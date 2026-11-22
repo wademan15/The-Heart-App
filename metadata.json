@@ -1,0 +1,10 @@
+{
+  "name": "Copy of The he'ART App - Grand Unification",
+  "description": "The complete biophysical suite. Combining HRV Coherence, Implosion Physics, 3-Axis Kinematics, Deep Learning, and Black Magic Analytics for total somatic alignment.",
+  "requestFramePermissions": [
+    "bluetooth",
+    "microphone",
+    "camera"
+  ],
+  "majorCapabilities": []
+}

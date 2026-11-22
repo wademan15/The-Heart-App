@@ -1,0 +1,586 @@
+import { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  analyzeHRV,
+  CarrierWaveAnalyzer,
+  HemodynamicAnalyzer,
+  KinematicAnalyzer,
+  ZeroPointAnalyzer
+} from '../services/signalProcessing';
+import { VibeCodeEngine } from '../services/machineLearning';
+import { calculateMSE } from '../services/complexity';
+import { MicroLSTM } from '../services/oracle';
+import { INITIAL_DIAGNOSTICS } from '../services/initialState';
+import {
+  HRMData,
+  DiagnosticsMetrics,
+  VoiceMetrics,
+  TuningSystem,
+  ChakraData,
+  CepstrumMetrics,
+  MayerWaveMetrics,
+  RecursionMetrics,
+  VagalMetrics,
+  VagalVisuals,
+  ReadinessMetrics,
+  SpectralMetrics,
+  AlphaMetrics,
+  BaevskyMetrics,
+  SomaticMetrics,
+  CarrierWaveMetrics,
+  ZeroPointMetrics,
+  LorenzMetrics,
+  HarmonicMetrics,
+  HemodynamicMetrics,
+  OracleMetrics
+} from '../types';
+
+interface BioEngineProps {
+  hrmData: HRMData;
+  userAge: number;
+  tuningSystem: TuningSystem;
+  isSimulating: boolean;
+  voiceMetrics: VoiceMetrics;
+  poweredModules?: Record<string, boolean>;
+}
+
+export const useBioEngine = ({
+  hrmData,
+  userAge,
+  tuningSystem,
+  isSimulating,
+  voiceMetrics,
+  poweredModules = {}
+}: BioEngineProps) => {
+  // --- 1. STATE ---
+  const [metrics, setMetrics] = useState<DiagnosticsMetrics>(INITIAL_DIAGNOSTICS);
+  const [chakras, setChakras] = useState<ChakraData[]>([]);
+  const [spectrum, setSpectrum] = useState<{ f: number; p: number }[]>([]);
+  const [cepstrumMetrics, setCepstrumMetrics] = useState<CepstrumMetrics>({
+    gamitude: 0,
+    dominantQuefrency: 0,
+    state: 'Initializing',
+    description: 'Waiting...',
+    graphData: []
+  });
+  const [mayerMetrics, setMayerMetrics] = useState<MayerWaveMetrics>({
+    power: 0,
+    peakFreq: 0,
+    resonanceScore: 0
+  });
+  const [recursionMetrics, setRecursionMetrics] = useState<RecursionMetrics>({
+    fundamentalFreq: 0,
+    fractalTargets: [],
+    recursionScore: 0,
+    isCoherent: false,
+    internal: { phiRatio: 0, depth: 0 }
+  });
+  const [vagalMetrics, setVagalMetrics] = useState<VagalMetrics>({
+    rmssd: 0,
+    lnRmssd: 0,
+    sdnn: 0,
+    meanRr: 0,
+    meanHr: 0,
+    sd1: 0,
+    sd2: 0,
+    sd1Sd2Ratio: 0,
+    pnn50: 0,
+    sdsd: 0,
+    zScore: 0,
+    physioAge: 30,
+    chronologicalAge: 30,
+    state: 'Calibrating...'
+  });
+  const [vagalVisuals, setVagalVisuals] = useState<VagalVisuals>({
+    rsaWave: [],
+    poincare: [],
+    avgRr: 0
+  });
+  const [readinessMetrics, setReadinessMetrics] = useState<ReadinessMetrics>({
+    alpha1: 0,
+    readinessScore: 0,
+    zone: 'CALIBRATING',
+    message: 'Buffering...',
+    state: 'CALIBRATING',
+    color: '#64748b',
+    bufferSize: 0,
+    isReliable: false,
+    artifactPercentage: 0,
+    statusReason: 'BUFFERING'
+  });
+  const [spectralMetrics, setSpectralMetrics] = useState<SpectralMetrics>({
+    lfHfRatio: 0,
+    totalPower: 0,
+    vlfPower: 0,
+    lfPower: 0,
+    hfPower: 0,
+    lfNu: 0,
+    hfNu: 0,
+    dominantFreq: 0,
+    coherenceScore: 0,
+    spectralState: 'CALIBRATING',
+    stateDescription: 'Buffering...',
+    stateColor: '#64748b',
+    noiseFloor: 0,
+    respRate: 0
+  });
+  const [alphaMetrics, setAlphaMetrics] = useState<AlphaMetrics>({
+    schumannScore: 0,
+    isLocked: false,
+    brainState: 'CALIBRATING',
+    voiceMessage: 'Waiting...',
+    bestLockType: 'NONE',
+    bestLockHarmonic: 0,
+    targetFreq: 0,
+    currentFreq: 0,
+    schumannTarget: 0,
+    schumannDeviation: 0
+  });
+  const [baevskyMetrics, setBaevskyMetrics] = useState<BaevskyMetrics>({
+    si: 0,
+    amo: 0,
+    mo: 0,
+    mxdm: 0,
+    zone: 'READY'
+  });
+  const [somaticMetrics, setSomaticMetrics] = useState<SomaticMetrics>({
+    status: 'BUFFERING',
+    progress: 0,
+    currentNoise: 0,
+    noiseRatio: 0,
+    score: 0,
+    state: 'CALIBRATING',
+    message: 'Waiting...',
+    internal: { jerk: 0, tension: 0, kinetic: 0, sway: 0, resp: 0, impulse: 0 }
+  });
+  const [carrierWaveMetrics, setCarrierWaveMetrics] = useState<CarrierWaveMetrics>({
+    status: 'BUFFERING',
+    amplitude_mv: 0,
+    jitter_percent: 0,
+    integrity_score: 0,
+    state: 'BUFFERING',
+    message: 'Waiting...',
+    envelopeBuffer: [],
+    qtc: 0,
+    qrsDuration: 0
+  });
+  const [zeroPointMetrics, setZeroPointMetrics] = useState<ZeroPointMetrics>({
+    status: 'CALIBRATING',
+    zero_score: 0,
+    refraction_index: 0,
+    noise_level_mv: 0,
+    orbit_radius: 0,
+    phase: 'IDLE',
+    state: 'CALIBRATING',
+    message: 'Waiting...',
+    lastBeatTimestamp: 0
+  });
+  const [lorenzMetrics, setLorenzMetrics] = useState<LorenzMetrics>({
+    points: [],
+    dimensionScore: 0,
+    coreDensity: 0,
+    state: 'CALIBRATING'
+  });
+  const [harmonicMetrics, setHarmonicMetrics] = useState<HarmonicMetrics>({
+    currentInterval: null,
+    history: [],
+    consonanceScore: 0,
+    rootNote: 'C',
+    tuningSystem: 'JUST_INTONATION'
+  });
+  const [hemoMetrics, setHemoMetrics] = useState<HemodynamicMetrics>(INITIAL_DIAGNOSTICS.hemo!);
+  const [oracleMetrics, setOracleMetrics] = useState<OracleMetrics>({ nextBeatMs: 800, confidence: 0 });
+  const [livingStoneMesh, setLivingStoneMesh] = useState<Float32Array | null>(null);
+  const [hysteresisHistory, setHysteresisHistory] = useState<{ hr: number; hrv: number }[]>([]);
+
+  const [signalHistory, setSignalHistory] = useState<number[]>([]);
+  const [waveform, setWaveform] = useState<{ i: number; v: number }[]>([]);
+  const [mlConfidence, setMlConfidence] = useState(0);
+  const [status, setStatus] = useState<'IDLE' | 'CALIBRATING' | 'ACTIVE' | 'ERROR'>('IDLE');
+  const [mode, setMode] = useState<'WORKER' | 'FALLBACK'>('WORKER');
+
+  // --- 2. BUFFERS & REFS ---
+  const rrBufferRef = useRef<number[]>([]);
+  const rawEcgBufferRef = useRef<number[]>([]);
+  const ecgBufferRef = useRef<{ i: number; v: number }[]>([]);
+  const accBufferRef = useRef<{ t: number; x: number; y: number; z: number }[]>([]);
+  const lastAccTimestampRef = useRef<number>(0);
+  const lastRmssdRef = useRef<number>(0);
+
+  // Keep simulation flag in ref so toggling simulation does NOT destroy/recreate the worker
+  const isSimulatingRef = useRef(isSimulating);
+  isSimulatingRef.current = isSimulating;
+
+  // Worker backpressure queue (prevents message pile-up under bursty input)
+  const workerRef = useRef<Worker | null>(null);
+  const isWorkerBusyRef = useRef<boolean>(false);
+  const pendingPayloadRef = useRef<any | null>(null);
+
+  const fallbackEngines = useRef({
+    ml: new VibeCodeEngine(),
+    hemo: new HemodynamicAnalyzer(),
+    carrier: new CarrierWaveAnalyzer(),
+    kinematic: new KinematicAnalyzer(),
+    zeroPoint: new ZeroPointAnalyzer(),
+    oracle: new MicroLSTM(),
+    hysteresis: [] as { hr: number; hrv: number }[]
+  });
+
+  const applyResults = useCallback((r: any) => {
+    if (!r.diagnostics) return;
+
+    if (isSimulatingRef.current) {
+      r.diagnostics.ecgSource = 'McSharry-Clifford ODE';
+      r.diagnostics.ecgProtocol = 'DYNAMICAL SYSTEM';
+    }
+
+    lastRmssdRef.current = r.diagnostics.rmssd || 0;
+    setMetrics(r.diagnostics);
+    setChakras(r.chakras);
+    setSpectrum(r.spectrum);
+    setCepstrumMetrics(r.cepstrum);
+    setMayerMetrics(r.mayerWave);
+    setRecursionMetrics(r.recursion);
+    setVagalMetrics(r.vagal);
+    setVagalVisuals(r.vagalVisuals);
+    setReadinessMetrics(r.readiness);
+    setSpectralMetrics(r.spectral);
+    setAlphaMetrics(r.alpha);
+    setBaevskyMetrics(r.baevsky);
+    setLorenzMetrics(r.lorenz);
+    setHarmonicMetrics(r.harmonics);
+    setSignalHistory(r.signal);
+    setWaveform(r.signal.map((v: number, i: number) => ({ i, v: Math.round(v) })));
+    setMlConfidence(r.mlConfidence);
+    setZeroPointMetrics(r.zeroPoint);
+    setCarrierWaveMetrics(r.carrier);
+    setSomaticMetrics({
+      status: 'ACTIVE',
+      progress: 100,
+      currentNoise: 0,
+      noiseRatio: 0,
+      score: r.diagnostics.somaticScore,
+      state: r.diagnostics.somaticState as any,
+      message: r.diagnostics.somaticState === 'TUNED' ? 'Low Tension' : 'Movement Detected',
+      internal: {
+        jerk: r.diagnostics.somaticJerk,
+        tension: 0,
+        kinetic: r.diagnostics.accTotalPower,
+        sway: r.diagnostics.swayFreq,
+        resp: r.diagnostics.mechRespRate,
+        impulse: 0
+      }
+    });
+    if (r.diagnostics.hemo) setHemoMetrics(r.diagnostics.hemo);
+    if (r.oracle) setOracleMetrics(r.oracle);
+    if (Array.isArray(r.hysteresis)) setHysteresisHistory(r.hysteresis);
+
+    // Zero-copy adoption of transferred Float32Array
+    if (r.livingStoneMesh) {
+      setLivingStoneMesh(
+        r.livingStoneMesh instanceof Float32Array
+          ? r.livingStoneMesh
+          : new Float32Array(r.livingStoneMesh)
+      );
+    }
+
+    setStatus('ACTIVE');
+  }, []);
+
+  // Initialize worker ONCE on mount
+  useEffect(() => {
+    try {
+      const worker = new Worker(new URL('../services/bio.worker.ts', import.meta.url), {
+        type: 'module'
+      });
+      workerRef.current = worker;
+
+      worker.onmessage = e => {
+        const { type, payload } = e.data;
+        if (type === 'RESULTS_READY') {
+          isWorkerBusyRef.current = false;
+          applyResults(payload);
+          if (pendingPayloadRef.current && workerRef.current) {
+            const next = pendingPayloadRef.current;
+            pendingPayloadRef.current = null;
+            isWorkerBusyRef.current = true;
+            workerRef.current.postMessage({ type: 'PROCESS_BEAT', payload: next });
+          }
+        } else if (type === 'RESET_COMPLETE') {
+          isWorkerBusyRef.current = false;
+          pendingPayloadRef.current = null;
+          setStatus('IDLE');
+        }
+      };
+
+      worker.onerror = e => {
+        console.warn('[BioEngine] Worker Error. Switching to Main Thread.', e);
+        isWorkerBusyRef.current = false;
+        pendingPayloadRef.current = null;
+        worker.terminate();
+        workerRef.current = null;
+        setMode('FALLBACK');
+      };
+    } catch (e) {
+      console.warn('[BioEngine] Worker Init Failed. Using Main Thread.', e);
+      setMode('FALLBACK');
+    }
+
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+    };
+  }, [applyResults]);
+
+  const clearBuffers = useCallback(() => {
+    rrBufferRef.current = [];
+    rawEcgBufferRef.current = [];
+    ecgBufferRef.current = [];
+    accBufferRef.current = [];
+    lastAccTimestampRef.current = 0;
+    setSignalHistory([]);
+    setWaveform([]);
+    setLivingStoneMesh(null);
+    setHysteresisHistory([]);
+  }, []);
+
+  // --- 5. TRIGGER LOOP (Runs per beat / config change) ---
+  useEffect(() => {
+    if (!hrmData.rrIntervals.length) return;
+
+    // Extract only incremental new accelerometer samples since last dispatch
+    const allAcc = accBufferRef.current;
+    const newAcc: { t: number; x: number; y: number; z: number }[] = [];
+    const lastTs = lastAccTimestampRef.current;
+    for (let i = 0; i < allAcc.length; i++) {
+      if (allAcc[i].t > lastTs) newAcc.push(allAcc[i]);
+    }
+    if (newAcc.length > 0) {
+      lastAccTimestampRef.current = newAcc[newAcc.length - 1].t;
+    }
+
+    const payload = {
+      rrBuffer: hrmData.rrIntervals,
+      bpm: hrmData.bpm,
+      userAge,
+      tuningSystem,
+      rawEcgBuffer: rawEcgBufferRef.current.slice(-256),
+      voiceMetrics,
+      accSnapshot: newAcc,
+      lastRmssd: lastRmssdRef.current,
+      poweredModules
+    };
+
+    if (mode === 'WORKER' && workerRef.current) {
+      if (isWorkerBusyRef.current) {
+        // Coalesce pending payloads while preserving incremental accelerometer samples
+        if (pendingPayloadRef.current && pendingPayloadRef.current.accSnapshot.length > 0) {
+          payload.accSnapshot = [...pendingPayloadRef.current.accSnapshot, ...payload.accSnapshot];
+        }
+        pendingPayloadRef.current = payload;
+      } else {
+        isWorkerBusyRef.current = true;
+        workerRef.current.postMessage({ type: 'PROCESS_BEAT', payload });
+      }
+    } else {
+      try {
+        const eng = fallbackEngines.current;
+        for (let i = 0; i < payload.accSnapshot.length; i++) {
+          const s = payload.accSnapshot[i];
+          eng.kinematic.pushSample(s.t, s.x, s.y, s.z);
+        }
+
+        const results = analyzeHRV(
+          payload.rrBuffer,
+          payload.bpm,
+          payload.userAge,
+          payload.tuningSystem,
+          eng.kinematic,
+          payload.rawEcgBuffer,
+          0,
+          eng.carrier.rWaveAmps,
+          eng.hemo,
+          eng.hysteresis,
+          payload.voiceMetrics,
+          poweredModules
+        );
+
+        const cw = eng.carrier.getMetrics();
+        if (results.diagnostics) {
+          results.diagnostics.qtc = cw.qtc;
+          results.diagnostics.qrsDuration = cw.qrsDuration;
+          results.diagnostics.qtState =
+            cw.qtc > 450 ? 'PROLONGED' : cw.qtc > 0 && cw.qtc < 350 ? 'SHORT' : 'NORMAL';
+          results.diagnostics.carrierAmp = cw.amplitude_mv;
+          results.diagnostics.carrierJitter = cw.jitter_percent;
+          results.diagnostics.carrierIntegrity = cw.integrity_score;
+          results.diagnostics.carrierState = cw.state;
+          results.diagnostics.twa = {
+            alternansVolts: eng.carrier.alternansVolts,
+            riskScore: Math.min(100, eng.carrier.alternansVolts * 5),
+            beatParity: eng.carrier.getBeatParity()
+          };
+        }
+
+        let mlResult = { systolic: 0, diastolic: 0, confidence: 0 };
+        if (poweredModules['vascular'] !== false && results.diagnostics.hemo) {
+          const h = results.diagnostics.hemo;
+          mlResult = eng.ml.infer(eng.hemo.getPttHistory(), payload.bpm, h.stiffnessIndex, h.ppgSignalQuality);
+          if (mlResult.systolic > 0 && h.calibrationStatus === 'UNCALIBRATED') {
+            results.diagnostics.hemo.estSys = mlResult.systolic;
+            results.diagnostics.hemo.estDia = mlResult.diastolic;
+          }
+        }
+
+        const zp = eng.zeroPoint.getMetrics(results.diagnostics.accTotalPower);
+        results.diagnostics.zpScore = zp.zero_score;
+        results.diagnostics.zpRefraction = zp.refraction_index;
+        results.diagnostics.zpState = zp.state;
+        results.diagnostics.zpPhase = zp.phase;
+        results.diagnostics.noise_level_mv = zp.noise_level_mv;
+
+        eng.hysteresis.push({ hr: payload.bpm, hrv: results.diagnostics.rmssd });
+        if (eng.hysteresis.length > 100) eng.hysteresis.shift();
+
+        if (poweredModules['resilience'] !== false && payload.rrBuffer.length >= 60) {
+          const mseResults = calculateMSE(payload.rrBuffer.slice(-300), 5);
+          results.diagnostics.mse = mseResults;
+          results.diagnostics.multiscaleEntropy = mseResults.complexityIndex;
+        }
+
+        let oracleResult = { nextBeatMs: 800, confidence: 0 };
+        if (poweredModules['oracle'] !== false && payload.rrBuffer.length >= 2) {
+          const lastRR = payload.rrBuffer[payload.rrBuffer.length - 1];
+          const prevRR = payload.rrBuffer[payload.rrBuffer.length - 2];
+          const inputDeltaSec = (lastRR - prevRR) / 1000;
+          const predictedDeltaSec = eng.oracle.predict(inputDeltaSec);
+          const predictedNextRR = lastRR + predictedDeltaSec * 1000;
+          oracleResult = {
+            nextBeatMs: Math.max(300, Math.min(2000, predictedNextRR)),
+            confidence: eng.oracle.getConfidence()
+          };
+        }
+
+        applyResults({
+          ...results,
+          mlConfidence: mlResult.confidence,
+          zeroPoint: zp,
+          carrier: cw,
+          oracle: oracleResult,
+          hysteresis: [...eng.hysteresis]
+        });
+      } catch (err) {
+        console.error('[BioEngine] Fallback Error', err);
+        setStatus('ERROR');
+      }
+    }
+  }, [hrmData.timestamp, hrmData.bpm, hrmData.rrIntervals, userAge, tuningSystem, voiceMetrics, mode, applyResults, poweredModules]);
+
+  const resetEngine = useCallback(() => {
+    setMetrics(INITIAL_DIAGNOSTICS);
+    setMlConfidence(0);
+    clearBuffers();
+    if (mode === 'WORKER' && workerRef.current) {
+      workerRef.current.postMessage({ type: 'RESET_ENGINES' });
+    } else {
+      fallbackEngines.current.ml = new VibeCodeEngine();
+      fallbackEngines.current.hemo = new HemodynamicAnalyzer();
+      fallbackEngines.current.carrier = new CarrierWaveAnalyzer();
+      fallbackEngines.current.kinematic = new KinematicAnalyzer();
+      fallbackEngines.current.zeroPoint = new ZeroPointAnalyzer();
+      fallbackEngines.current.oracle.reset();
+      fallbackEngines.current.hysteresis = [];
+      setStatus('IDLE');
+    }
+  }, [clearBuffers, mode]);
+
+  const processOpticalSample = useCallback(
+    (val: number, time: number, redness: number) => {
+      if (mode === 'WORKER' && workerRef.current) {
+        workerRef.current.postMessage({ type: 'PROCESS_PPG', payload: { val, time, redness } });
+      } else {
+        fallbackEngines.current.hemo.processPPG(val, time, redness);
+      }
+    },
+    [mode]
+  );
+
+  const processEcgBatch = useCallback(
+    (samples: { v: number; t: number }[]) => {
+      if (samples.length === 0) return;
+      if (mode === 'WORKER' && workerRef.current) {
+        workerRef.current.postMessage({ type: 'PROCESS_ECG', payload: samples });
+      } else {
+        for (let i = 0; i < samples.length; i++) {
+          fallbackEngines.current.carrier.processSample(samples[i].v, samples[i].t);
+          fallbackEngines.current.zeroPoint.processSample(samples[i].v, samples[i].t);
+        }
+      }
+    },
+    [mode]
+  );
+
+  const notifyBeat = useCallback(
+    (time: number, ecgVal: number = 1.0) => {
+      if (mode === 'WORKER' && workerRef.current) {
+        workerRef.current.postMessage({ type: 'ON_BEAT', payload: { time, ecgVal } });
+      } else {
+        fallbackEngines.current.carrier.onBeat(time);
+        fallbackEngines.current.zeroPoint.onBeat(time);
+        fallbackEngines.current.hemo.registerRPeak(time, ecgVal);
+        fallbackEngines.current.kinematic.notifyRPeak(time);
+      }
+    },
+    [mode]
+  );
+
+  const calibrateBP = useCallback(
+    (sys: number, dia: number) => {
+      if (mode === 'WORKER' && workerRef.current) {
+        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia } });
+      } else {
+        fallbackEngines.current.hemo.setCalibration(sys, dia);
+      }
+    },
+    [mode]
+  );
+
+  const engines = useRef<any>(fallbackEngines.current);
+
+  return {
+    metrics,
+    chakras,
+    spectrum,
+    cepstrumMetrics,
+    mayerMetrics,
+    recursionMetrics,
+    vagalMetrics,
+    vagalVisuals,
+    readinessMetrics,
+    spectralMetrics,
+    alphaMetrics,
+    baevskyMetrics,
+    somaticMetrics,
+    carrierWaveMetrics,
+    zeroPointMetrics,
+    lorenzMetrics,
+    harmonicMetrics,
+    hemoMetrics,
+    signalHistory,
+    waveform,
+    mlConfidence,
+    livingStoneMesh,
+    oracleMetrics,
+    hysteresisHistory,
+    rrBufferRef,
+    rawEcgBufferRef,
+    ecgBufferRef,
+    accBufferRef,
+    engines,
+    status,
+    resetEngine,
+    processOpticalSample,
+    processEcgBatch,
+    notifyBeat,
+    calibrateBP
+  };
+};
