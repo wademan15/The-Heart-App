@@ -85,7 +85,7 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   prestimulus_lab: {
     title: 'Does Your Body React Before an Image Even Appears?',
-    body: 'This experiment shows a completely random mix of calm and startling pictures—chosen secretly at the last second—while recording your heartbeat a few seconds beforehand. Over 10 or 20 uninterrupted rounds, it checks statistically whether your heart shifts early or stays purely random.',
+    body: 'This experiment shows a completely random mix of calm and startling pictures—picked by a coin flip at the last second—while recording your heartbeat a few seconds beforehand. Over 10, 20 or 30 rounds, it checks statistically whether your heart shifts early or stays purely random.',
     takeaway: 'Intuitive cue: Think of it as a blind coin-flip test for gut intuition—keep still and finish all trials for a fair result.'
   },
 

@@ -241,18 +241,20 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   prestimulus_lab: {
     summary:
-      'Runs a cryptographically blinded Calm vs. Arousing pre-stimulus trial protocol paired with a real-time Micro-LSTM beat forecaster to test anticipatory HRV shifts.',
-    target: '10 or 20 Uninterrupted Blinded Trials',
-    sensorNote: 'Live ECG / RR Stream · Optional Webcam Pupil',
+      'Runs blinded Calm vs. Arousing pre-stimulus trials (independent crypto coin flip at reveal) with beat-accurate ΔHR, Welch t / Cohen\'s d / permutation statistics, and a Micro-LSTM next-beat forecaster scored against a naive guess.',
+    target: '10, 20 or 30 Sealed Trials per Session',
+    sensorNote: 'Live RR Stream (chest strap / ECG) · Optional Experimental Webcam Proxy',
     accentColor: '#f59e0b',
     steps: [
-      'Select your session length (10 or 20 trials) and optionally toggle webcam pupil tracking or audio cues.',
-      'Press "Start Protocol" and stay relaxed and still through each trial’s Baseline → Pre-Stimulus → Reveal → Cooldown phases.',
-      'Wait for the full balanced queue to complete before interpreting the Welch Z-score and ΔHR divergence.',
-      'Export the raw trial log as CSV or JSON for external statistical verification.'
+      'Connect your heart sensor, then pick the planned trial count (10/20/30) and baseline length (6/8/10 s). Keep Sealed on.',
+      'Optionally turn on Sounds (off by default) for eyes-closed runs; the header speaker icon mutes in one click.',
+      'Press "Start Protocol" and stay still through Baseline → 5 s blind window → 3 s reveal → jittered cooldown.',
+      'Results unseal when all planned trials finish. Compare the Calm vs. Arousing average curve, d with its CI, and the permutation p.',
+      'Use "Pooled completed" to combine finished sessions, and export CSV / JSON / PNG for outside checks.'
     ],
     tips: [
-      'Avoid moving, talking, or shifting breathing abruptly mid-trial so pre-stimulus windows stay clean.'
+      'Avoid moving, talking, or sudden breaths mid-trial; trials with poor beat coverage are excluded automatically.',
+      'Aborted sessions are saved but never pooled, so stopping early cannot inflate the result.'
     ]
   },
 
