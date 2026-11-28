@@ -2461,7 +2461,8 @@ export class CPCAnalyzer {
 
     // Welch cross-spectral coherence over overlapping 64-sample segments (or 2 segments)
     const segLen = Math.min(64, nextPow2(Math.max(16, Math.floor(N / 2))) >> 1 || 32);
-    const M = nextPow2(Math.max(segLen, 64));
+    // Zero-pad to 256 so the 0–0.4 Hz display has smooth (interpolated) bins
+    const M = nextPow2(Math.max(segLen, 256));
     const step = Math.max(8, segLen >> 1);
     const halfM = M >> 1;
 
@@ -2497,7 +2498,9 @@ export class CPCAnalyzer {
       segCount++;
     }
 
-    if (segCount === 0) return { coherence: 0, spectrum: new Array(32).fill(0) };
+    // Magnitude-squared coherence is trivially 1.0 with a single segment and heavily
+    // biased upward with very few; refuse to report until ≥3 Welch segments exist.
+    if (segCount < 3) return { coherence: 0, spectrum: new Array(32).fill(0) };
 
     const df = 4 / M;
     const spectrum: number[] = [];
@@ -2506,7 +2509,7 @@ export class CPCAnalyzer {
 
     for (let k = 1; k < halfM; k++) {
       const f = k * df;
-      if (f > 0.5) break;
+      if (f > 0.4) break;
       const denom = pxx[k] * pyy[k];
       const crossMagSq = pxyRe[k] * pxyRe[k] + pxyIm[k] * pxyIm[k];
       const coh = denom > 1e-12 ? Math.min(1, crossMagSq / denom) : 0;
@@ -2517,7 +2520,7 @@ export class CPCAnalyzer {
       }
     }
 
-    // Resample spectrum to 32 visual bins
+    // Resample spectrum to 32 visual bins spanning 0–0.4 Hz
     const outSpec = new Array<number>(32).fill(0);
     if (spectrum.length > 0) {
       for (let i = 0; i < 32; i++) {
