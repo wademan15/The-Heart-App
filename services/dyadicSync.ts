@@ -1,66 +1,120 @@
 /**
  * Dyadic "Two-Heart" Synchronization DSP & Dual-BLE Partner B Receiver
- * Computes uniform-grid Cross-Spectral HRV Coherence, Phase-Locking Value (PLV),
- * and directional Cross-Correlation Lead/Lag between Subject A and Partner B.
+ *
+ * Both RR tachograms are placed on a shared wall-clock time base, resampled to a
+ * uniform 2 Hz grid, linearly detrended and band-limited to the HRV/respiratory
+ * band (0.04–0.26 Hz). From there we compute:
+ *  - Phase-Locking Value (PLV) from the band-limited analytic (Hilbert) signals
+ *  - Welch-averaged magnitude-squared cross-spectral coherence (3 × 50%-overlap Hann segments)
+ *  - Lead/lag from normalised cross-correlation (±4 s), aware of anti-phase coupling
+ *
+ * Pure functions with no imports so they can be unit-tested directly (see tests/dyadicSync.test.ts).
  */
 
 export type PartnerSourceMode = 'IDLE' | 'BLE_HRM_B' | 'SIM_COUPLED';
 export type SimPartnerRegime = 'COUPLED_MIRROR' | 'LEAD_LAG' | 'INDEPENDENT' | 'ANTI_PHASE';
+export type DyadicState = 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT';
 
 export interface DyadicMetrics {
   ready: boolean;
-  crossCoherence: number;   // 0 - 100 %
-  plv: number;              // 0.00 - 1.00 Phase-Locking Value
+  crossCoherence: number;   // 0 - 100 % (Welch MSC, bias-corrected, band 0.04–0.26 Hz)
+  plv: number;              // 0.00 - 1.00 Phase-Locking Value (band-limited)
   leadLagSec: number;       // + = Subject A leads Partner B, - = Partner B leads Subject A
-  phaseDiffDeg: number;     // -180 .. +180 instantaneous mean phase offset
-  state: 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT';
-  traceA: number[];         // Resampled detrended BPM trace A (last 60 pts @ 2 Hz)
-  traceB: number[];         // Resampled detrended BPM trace B (last 60 pts @ 2 Hz)
+  lagCorrelation: number;   // -1 .. +1 correlation at the best lag (negative = anti-phase)
+  antiPhase: boolean;       // true when the dominant coupling is inverted (≈180°)
+  phaseDiffDeg: number;     // -180 .. +180 mean phase offset (A − B)
+  state: DyadicState;
+  traceA: number[];         // Band-limited BPM deviation trace A (last 64 pts @ 2 Hz = 32 s)
+  traceB: number[];         // Band-limited BPM deviation trace B (last 64 pts @ 2 Hz = 32 s)
 }
 
-/**
- * Resample an RR interval array (ms) onto a uniform grid of `count` samples at `fs` Hz.
- */
-function resampleRRToBpmGrid(rrMs: number[], count: number, fs: number): Float64Array | null {
-  if (!rrMs || rrMs.length < 8) return null;
+export interface DyadicTiming {
+  /** Wall-clock time (ms) of Subject A's most recent beat. Omit to assume both series end together. */
+  endTimeA?: number;
+  /** Wall-clock time (ms) of Partner B's most recent beat. */
+  endTimeB?: number;
+}
 
-  // Build cumulative time series from end backwards
+export const DYADIC_FS_HZ = 2;
+export const DYADIC_WINDOW_SAMPLES = 128; // 64 s analysis window
+export const DYADIC_BAND_HZ: [number, number] = [0.04, 0.26];
+const SEGMENT = 64;
+const SEGMENT_HOP = 32;
+const MAX_LAG_SEC = 4;
+const MAX_ALIGN_SKEW_SEC = 6;
+
+export const EMPTY_DYADIC_METRICS: DyadicMetrics = {
+  ready: false,
+  crossCoherence: 0,
+  plv: 0,
+  leadLagSec: 0,
+  lagCorrelation: 0,
+  antiPhase: false,
+  phaseDiffDeg: 0,
+  state: 'CALIBRATING',
+  traceA: [],
+  traceB: []
+};
+
+interface BeatSeries {
+  times: Float64Array; // seconds, relative to the shared reference (last beat at endSec)
+  bpms: Float64Array;
+}
+
+function buildBeatSeries(rrMs: number[], endSec: number): BeatSeries | null {
+  if (!rrMs || rrMs.length < 8) return null;
   const n = rrMs.length;
   const times = new Float64Array(n);
   const bpms = new Float64Array(n);
-  let accT = 0;
-  for (let i = 0; i < n; i++) {
+  // Walk backwards from the last beat so its timestamp is exactly endSec
+  let t = endSec;
+  for (let i = n - 1; i >= 0; i--) {
     const rr = Math.max(320, Math.min(1800, rrMs[i]));
-    accT += rr / 1000;
-    times[i] = accT;
+    times[i] = t;
     bpms[i] = 60000 / rr;
+    t -= rr / 1000;
   }
+  return { times, bpms };
+}
 
-  const totalSpan = times[n - 1] - times[0];
-  const desiredSpan = (count - 1) / fs;
-  if (totalSpan < Math.min(8, desiredSpan * 0.45)) return null;
-
-  const endT = times[n - 1];
-  const startT = Math.max(times[0], endT - desiredSpan);
-  const dt = (endT - startT) / (count - 1);
-
+/** Linear interpolation of instantaneous BPM onto a uniform grid ending at gridEndSec. */
+function resampleOnGrid(series: BeatSeries, gridEndSec: number, count: number, fs: number): Float64Array | null {
+  const { times, bpms } = series;
+  const n = times.length;
+  const gridStart = gridEndSec - (count - 1) / fs;
+  if (times[0] > gridStart + 0.5 * (count / fs)) return null; // less than half the window covered
   const out = new Float64Array(count);
   let idx = 0;
-  let mean = 0;
   for (let k = 0; k < count; k++) {
-    const t = startT + k * dt;
+    const t = gridStart + k / fs;
+    if (t <= times[0]) {
+      out[k] = bpms[0];
+      continue;
+    }
+    if (t >= times[n - 1]) {
+      out[k] = bpms[n - 1];
+      continue;
+    }
     while (idx < n - 2 && times[idx + 1] < t) idx++;
     const t0 = times[idx];
     const t1 = times[idx + 1];
-    const frac = t1 > t0 ? Math.max(0, Math.min(1, (t - t0) / (t1 - t0))) : 0;
-    const val = bpms[idx] + frac * (bpms[idx + 1] - bpms[idx]);
-    out[k] = val;
-    mean += val;
+    const frac = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+    out[k] = bpms[idx] + frac * (bpms[idx + 1] - bpms[idx]);
   }
-  mean /= count;
+  return out;
+}
 
-  // Detrend (remove mean)
-  for (let k = 0; k < count; k++) out[k] -= mean;
+function linearDetrend(x: Float64Array): Float64Array {
+  const n = x.length;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (let i = 0; i < n; i++) {
+    sx += i; sy += x[i]; sxx += i * i; sxy += i * x[i];
+  }
+  const den = n * sxx - sx * sx;
+  const slope = den !== 0 ? (n * sxy - sx * sy) / den : 0;
+  const icept = (sy - slope * sx) / n;
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) out[i] = x[i] - (icept + slope * i);
   return out;
 }
 
@@ -115,145 +169,195 @@ function fftRadix2(re: Float64Array, im: Float64Array, inverse: boolean): void {
 }
 
 /**
- * Fast discrete Hilbert transform via radix-2 FFT (N = 64) to extract instantaneous phase angles.
+ * Band-limited analytic signal in one pass: FFT, keep only positive-frequency bins inside
+ * the band (doubled), inverse FFT. Real part = band-passed signal, angle = instantaneous phase.
  */
-function analyticPhases(signal: Float64Array): Float64Array {
-  const N = signal.length;
-  const re = new Float64Array(signal);
+function bandAnalytic(x: Float64Array, fs: number, band: [number, number]): { re: Float64Array; im: Float64Array } {
+  const N = x.length;
+  const re = new Float64Array(x);
   const im = new Float64Array(N);
-
   fftRadix2(re, im, false);
-
-  // Zero negative frequencies, double positive frequencies (analytic signal)
+  const df = fs / N;
   const half = N >> 1;
-  for (let k = 1; k < half; k++) {
-    re[k] *= 2;
-    im[k] *= 2;
+  for (let k = 0; k < N; k++) {
+    const f = k * df;
+    const inBand = k > 0 && k < half && f >= band[0] && f <= band[1];
+    if (inBand) {
+      re[k] *= 2;
+      im[k] *= 2;
+    } else {
+      re[k] = 0;
+      im[k] = 0;
+    }
   }
-  for (let k = half + 1; k < N; k++) {
-    re[k] = 0;
-    im[k] = 0;
-  }
-
   fftRadix2(re, im, true);
-
-  const phases = new Float64Array(N);
-  for (let n = 0; n < N; n++) {
-    phases[n] = Math.atan2(im[n], re[n]);
-  }
-  return phases;
+  return { re, im };
 }
 
-export function computeDyadicSync(rrA: number[], rrB: number[]): DyadicMetrics {
-  const N = 64;
-  const fs = 2.0; // 2 Hz -> 32s window
-  const sigA = resampleRRToBpmGrid(rrA.slice(-60), N, fs);
-  const sigB = resampleRRToBpmGrid(rrB.slice(-60), N, fs);
-
-  if (!sigA || !sigB) {
-    return {
-      ready: false,
-      crossCoherence: 0,
-      plv: 0,
-      leadLagSec: 0,
-      phaseDiffDeg: 0,
-      state: 'CALIBRATING',
-      traceA: [],
-      traceB: []
-    };
+/** Welch magnitude-squared coherence pooled across the band, bias-corrected for the segment count. */
+function welchBandCoherence(a: Float64Array, b: Float64Array, fs: number, band: [number, number]): number {
+  const N = a.length;
+  const kLo = Math.max(1, Math.ceil((band[0] * SEGMENT) / fs));
+  const kHi = Math.min(SEGMENT / 2 - 1, Math.floor((band[1] * SEGMENT) / fs));
+  const bins = kHi - kLo + 1;
+  if (bins <= 0) return 0;
+  const sxyRe = new Float64Array(bins);
+  const sxyIm = new Float64Array(bins);
+  const sxx = new Float64Array(bins);
+  const syy = new Float64Array(bins);
+  const reA = new Float64Array(SEGMENT);
+  const imA = new Float64Array(SEGMENT);
+  const reB = new Float64Array(SEGMENT);
+  const imB = new Float64Array(SEGMENT);
+  let segments = 0;
+  for (let start = 0; start + SEGMENT <= N; start += SEGMENT_HOP) {
+    let mA = 0, mB = 0;
+    for (let n = 0; n < SEGMENT; n++) { mA += a[start + n]; mB += b[start + n]; }
+    mA /= SEGMENT; mB /= SEGMENT;
+    for (let n = 0; n < SEGMENT; n++) {
+      const w = 0.5 * (1 - Math.cos((2 * Math.PI * n) / (SEGMENT - 1)));
+      reA[n] = (a[start + n] - mA) * w; imA[n] = 0;
+      reB[n] = (b[start + n] - mB) * w; imB[n] = 0;
+    }
+    fftRadix2(reA, imA, false);
+    fftRadix2(reB, imB, false);
+    for (let j = 0; j < bins; j++) {
+      const k = kLo + j;
+      const ar = reA[k], ai = imA[k], br = reB[k], bi = imB[k];
+      sxyRe[j] += ar * br + ai * bi;
+      sxyIm[j] += ai * br - ar * bi;
+      sxx[j] += ar * ar + ai * ai;
+      syy[j] += br * br + bi * bi;
+    }
+    segments++;
   }
+  if (segments === 0) return 0;
 
-  // 1. Instantaneous Phase-Locking Value (PLV) over interior points to avoid edge artifacts
-  const phA = analyticPhases(sigA);
-  const phB = analyticPhases(sigB);
+  // Power-weighted mean of per-bin MSC so bins carrying the shared rhythm dominate
+  let num = 0;
+  let wSum = 0;
+  for (let j = 0; j < bins; j++) {
+    const p = sxx[j] * syy[j];
+    if (p <= 1e-12) continue;
+    const msc = (sxyRe[j] * sxyRe[j] + sxyIm[j] * sxyIm[j]) / p;
+    const w = Math.sqrt(p);
+    num += msc * w;
+    wSum += w;
+  }
+  if (wSum <= 0) return 0;
+  const raw = Math.min(1, num / wSum);
+  // Independent signals give MSC ≈ 1/K_eff on average; 50% overlap Hann → K_eff ≈ 0.85·K
+  const floor = 1 / Math.max(1, segments * 0.85);
+  return Math.max(0, Math.min(1, (raw - floor) / (1 - floor)));
+}
+
+/** Normalised cross-correlation over overlapping samples at each lag; picks the largest |r|. */
+function bestLag(a: Float64Array, b: Float64Array, fs: number): { lagSec: number; r: number } {
+  const N = a.length;
+  const maxLag = Math.round(MAX_LAG_SEC * fs);
+  let best = 0;
+  let bestR = 0;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    let dot = 0, na = 0, nb = 0;
+    for (let i = 0; i < N; i++) {
+      const j = i + lag;
+      if (j < 0 || j >= N) continue;
+      dot += a[i] * b[j];
+      na += a[i] * a[i];
+      nb += b[j] * b[j];
+    }
+    const r = na > 0 && nb > 0 ? dot / Math.sqrt(na * nb) : 0;
+    if (Math.abs(r) > Math.abs(bestR) + 1e-9) {
+      bestR = r;
+      best = lag;
+    }
+  }
+  return { lagSec: best / fs, r: bestR };
+}
+
+export function classifyDyadicState(plv: number, crossCoherence: number): DyadicState {
+  if (plv >= 0.75 && crossCoherence >= 70) return 'DEEP_SYNC';
+  if (plv >= 0.55 && crossCoherence >= 45) return 'ENTRAINING';
+  if (plv >= 0.35 || crossCoherence >= 35) return 'PARTIAL';
+  return 'INDEPENDENT';
+}
+
+export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTiming = {}): DyadicMetrics {
+  const N = DYADIC_WINDOW_SAMPLES;
+  const fs = DYADIC_FS_HZ;
+  if (!rrA || !rrB || rrA.length < 8 || rrB.length < 8) return EMPTY_DYADIC_METRICS;
+
+  // Shared wall-clock reference: the grid ends at the earlier of the two last beats
+  let endA = 0;
+  let endB = 0;
+  if (timing.endTimeA && timing.endTimeB) {
+    const skew = (timing.endTimeA - timing.endTimeB) / 1000;
+    if (Math.abs(skew) <= MAX_ALIGN_SKEW_SEC) {
+      endA = skew > 0 ? skew : 0;
+      endB = skew > 0 ? 0 : -skew;
+    }
+  }
+  const gridEnd = Math.min(endA, endB);
+  const seriesA = buildBeatSeries(rrA.slice(-140), endA);
+  const seriesB = buildBeatSeries(rrB.slice(-140), endB);
+  if (!seriesA || !seriesB) return EMPTY_DYADIC_METRICS;
+  const rawA = resampleOnGrid(seriesA, gridEnd, N, fs);
+  const rawB = resampleOnGrid(seriesB, gridEnd, N, fs);
+  if (!rawA || !rawB) return EMPTY_DYADIC_METRICS;
+
+  const sigA = linearDetrend(rawA);
+  const sigB = linearDetrend(rawB);
+
+  // 1. Band-limited analytic signals → PLV over the interior (edges carry FFT wrap-around)
+  const anA = bandAnalytic(sigA, fs, DYADIC_BAND_HZ);
+  const anB = bandAnalytic(sigB, fs, DYADIC_BAND_HZ);
+  const trim = 12;
   let sumCos = 0;
   let sumSin = 0;
-  const trim = 6;
-  const count = N - 2 * trim;
+  let count = 0;
   for (let i = trim; i < N - trim; i++) {
-    const dPhi = phA[i] - phB[i];
+    const dPhi = Math.atan2(anA.im[i], anA.re[i]) - Math.atan2(anB.im[i], anB.re[i]);
     sumCos += Math.cos(dPhi);
     sumSin += Math.sin(dPhi);
+    count++;
   }
   const plv = Math.min(1, Math.sqrt(sumCos * sumCos + sumSin * sumSin) / Math.max(1, count));
   const phaseDiffDeg = (Math.atan2(sumSin, sumCos) * 180) / Math.PI;
 
-  // 2. Normalized Cross-Correlation across lags [-4s .. +4s] (steps of 0.5s)
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < N; i++) {
-    normA += sigA[i] * sigA[i];
-    normB += sigB[i] * sigB[i];
-  }
-  const denom = Math.sqrt(normA * normB) + 1e-9;
+  // 2. Lead/lag on the band-passed signals (interior only)
+  const innerA = anA.re.subarray(trim, N - trim);
+  const innerB = anB.re.subarray(trim, N - trim);
+  const lag = bestLag(innerA, innerB, fs);
 
-  const maxLagBins = 8; // ±4.0 sec
-  let bestCorr = -2;
-  let bestLag = 0;
-  for (let lag = -maxLagBins; lag <= maxLagBins; lag++) {
-    let dot = 0;
-    for (let i = 0; i < N; i++) {
-      const j = i + lag;
-      if (j >= 0 && j < N) {
-        dot += sigA[i] * sigB[j];
-      }
-    }
-    const r = dot / denom;
-    if (r > bestCorr) {
-      bestCorr = r;
-      bestLag = lag;
-    }
-  }
-  const leadLagSec = +(bestLag / fs).toFixed(2);
+  // 3. Welch cross-spectral coherence on the detrended (unfiltered) signals
+  const coh = welchBandCoherence(sigA, sigB, fs, DYADIC_BAND_HZ);
+  const crossCoherence = Math.round(coh * 100);
 
-  // 3. Band-limited Cross-Spectral Coherence (0.04–0.25 Hz) via radix-2 FFT
-  const reA = new Float64Array(N);
-  const imA = new Float64Array(N);
-  const reB = new Float64Array(N);
-  const imB = new Float64Array(N);
-  const invNm1 = (2 * Math.PI) / (N - 1);
-  for (let n = 0; n < N; n++) {
-    const win = 0.5 * (1 - Math.cos(invNm1 * n));
-    reA[n] = sigA[n] * win;
-    reB[n] = sigB[n] * win;
-  }
-  fftRadix2(reA, imA, false);
-  fftRadix2(reB, imB, false);
-
-  let numReal = 0;
-  let numImag = 0;
-  let pAA = 0;
-  let pBB = 0;
-  for (let k = 1; k <= 8; k++) {
-    const ar = reA[k], ai = imA[k], br = reB[k], bi = imB[k];
-    numReal += ar * br + ai * bi;
-    numImag += ai * br - ar * bi;
-    pAA += ar * ar + ai * ai;
-    pBB += br * br + bi * bi;
-  }
-  const magCross = Math.sqrt(numReal * numReal + numImag * numImag);
-  const specCoh = pAA * pBB > 1e-9 ? Math.min(1, magCross / Math.sqrt(pAA * pBB)) : 0;
-  const crossCoherence = Math.round(Math.max(0, Math.min(100, (specCoh * 0.65 + plv * 0.35) * 100)));
-
-  const state: DyadicMetrics['state'] =
-    plv >= 0.75 && crossCoherence >= 72
-      ? 'DEEP_SYNC'
-      : plv >= 0.55 || crossCoherence >= 55
-        ? 'ENTRAINING'
-        : plv >= 0.35
-          ? 'PARTIAL'
-          : 'INDEPENDENT';
-
+  const traceLen = 64;
   return {
     ready: true,
     crossCoherence,
     plv: +plv.toFixed(2),
-    leadLagSec,
+    leadLagSec: +lag.lagSec.toFixed(1),
+    lagCorrelation: +lag.r.toFixed(2),
+    antiPhase: lag.r < -0.3 && Math.abs(phaseDiffDeg) > 120,
     phaseDiffDeg: +phaseDiffDeg.toFixed(1),
-    state,
-    traceA: Array.from(sigA.slice(-48)).map(v => +v.toFixed(2)),
-    traceB: Array.from(sigB.slice(-48)).map(v => +v.toFixed(2))
+    state: classifyDyadicState(plv, crossCoherence),
+    traceA: Array.from(anA.re.subarray(N - traceLen)).map(v => +v.toFixed(2)),
+    traceB: Array.from(anB.re.subarray(N - traceLen)).map(v => +v.toFixed(2))
   };
+}
+
+/** RMSSD (ms) of the last `n` RR intervals, used when logging a dyad session. */
+export function rmssdOf(rrMs: number[], n = 60): number {
+  const rr = rrMs.slice(-n).filter(r => r >= 320 && r <= 1800);
+  if (rr.length < 3) return 0;
+  let sum = 0;
+  for (let i = 1; i < rr.length; i++) {
+    const d = rr[i] - rr[i - 1];
+    sum += d * d;
+  }
+  return Math.sqrt(sum / (rr.length - 1));
 }
 
 /**
