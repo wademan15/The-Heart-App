@@ -30,6 +30,7 @@ import {
 } from '../types';
 import { CHAKRA_CONFIG } from '../constants';
 import { sampleEntropy, calculateMSE } from './complexity';
+import { vagalAgeFromLn, zScoreFor } from './vagalAgeNorms';
 
 export const PHI = 1.61803398875;
 
@@ -531,8 +532,10 @@ export class VagalAnalyzer {
     const meanRr = MathCore.mean(rr);
     const meanHr = meanRr > 0 ? 60000 / meanRr : 0;
     const lnRmssd = rmssd > 1 ? Math.log(rmssd) : 0;
-    const physioAge = Math.max(18, Math.min(90, 80 - lnRmssd * 10));
-    let zScore = (lnRmssd - (4.5 - age * 0.03)) / 0.5;
+    // Shared norm model (services/vagalAgeNorms.ts) so engine and VagalAgeModule agree
+    const vagalAgeEst = vagalAgeFromLn(lnRmssd, 'pooled');
+    const physioAge = isFinite(vagalAgeEst.age) ? vagalAgeEst.age : age;
+    let zScore = zScoreFor(lnRmssd, age, 'pooled');
     if (!isFinite(zScore)) zScore = -3.0;
 
     // Exact Poincare geometry (Brennan et al., 2001): SD1 = SDSD / sqrt(2)
