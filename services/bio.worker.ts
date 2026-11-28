@@ -21,6 +21,8 @@ import {
   EMPTY_BENTOV_ANALYSIS
 } from './bentovDsp';
 
+import { TwaAnalyzer } from './twaAnalyzer';
+
 const ctx: Worker = self as any;
 let bentovAccRing: AccSamplePoint[] = [];
 
@@ -28,6 +30,7 @@ const engines = {
   ml: new VibeCodeEngine(),
   hemo: new HemodynamicAnalyzer(),
   carrier: new CarrierWaveAnalyzer(),
+  twa: new TwaAnalyzer(),
   kinematic: new KinematicAnalyzer(),
   zeroPoint: new ZeroPointAnalyzer(),
   oracle: new MicroLSTM(),
@@ -139,11 +142,8 @@ self.onmessage = (e: MessageEvent) => {
         results.diagnostics.carrierJitter = cw.jitter_percent;
         results.diagnostics.carrierIntegrity = cw.integrity_score;
         results.diagnostics.carrierState = cw.state;
-        results.diagnostics.twa = {
-          alternansVolts: engines.carrier.alternansVolts,
-          riskScore: Math.min(100, engines.carrier.alternansVolts * 5),
-          beatParity: engines.carrier.getBeatParity()
-        };
+        engines.twa.setFixedRate(telemetryMeta?.source === 'SIMULATOR' ? 50 : 0);
+        results.diagnostics.twa = engines.twa.getMetrics();
       }
 
       // Machine Learning BP Inference (uses true PTT history, not raw PPG pixels)
@@ -307,10 +307,12 @@ self.onmessage = (e: MessageEvent) => {
       for (let i = 0; i < payload.length; i++) {
         const s = payload[i];
         engines.carrier.processSample(s.v, s.t);
+        engines.twa.processSample(s.v, s.t);
         engines.zeroPoint.processSample(s.v, s.t);
       }
     } else if (payload) {
       engines.carrier.processSample(payload.val ?? payload.v, payload.time ?? payload.t);
+      engines.twa.processSample(payload.val ?? payload.v, payload.time ?? payload.t);
       engines.zeroPoint.processSample(payload.val ?? payload.v, payload.time ?? payload.t);
     }
     return;
@@ -368,6 +370,7 @@ self.onmessage = (e: MessageEvent) => {
     engines.ml = new VibeCodeEngine();
     engines.hemo = new HemodynamicAnalyzer();
     engines.carrier = new CarrierWaveAnalyzer();
+    engines.twa = new TwaAnalyzer();
     engines.kinematic = new KinematicAnalyzer();
     engines.zeroPoint = new ZeroPointAnalyzer();
     engines.oracle.reset();

@@ -20,6 +20,7 @@ import {
   BentovAnalysisResult,
   EMPTY_BENTOV_ANALYSIS
 } from '../services/bentovDsp';
+import { TwaAnalyzer } from '../services/twaAnalyzer';
 import { PolarPmdStats } from '../services/polarPmd';
 import {
   HRMData,
@@ -253,6 +254,7 @@ export const useBioEngine = ({
     ml: new VibeCodeEngine(),
     hemo: new HemodynamicAnalyzer(),
     carrier: new CarrierWaveAnalyzer(),
+    twa: new TwaAnalyzer(),
     kinematic: new KinematicAnalyzer(),
     zeroPoint: new ZeroPointAnalyzer(),
     oracle: new MicroLSTM(),
@@ -566,11 +568,8 @@ export const useBioEngine = ({
           results.diagnostics.carrierJitter = cw.jitter_percent;
           results.diagnostics.carrierIntegrity = cw.integrity_score;
           results.diagnostics.carrierState = cw.state;
-          results.diagnostics.twa = {
-            alternansVolts: eng.carrier.alternansVolts,
-            riskScore: Math.min(100, eng.carrier.alternansVolts * 5),
-            beatParity: eng.carrier.getBeatParity()
-          };
+          eng.twa.setFixedRate(payload.telemetryMeta?.source === 'SIMULATOR' ? 50 : 0);
+          results.diagnostics.twa = eng.twa.getMetrics();
         }
 
         let mlResult = { systolic: 0, diastolic: 0, confidence: 0 };
@@ -668,6 +667,7 @@ export const useBioEngine = ({
       fallbackEngines.current.ml = new VibeCodeEngine();
       fallbackEngines.current.hemo = new HemodynamicAnalyzer();
       fallbackEngines.current.carrier = new CarrierWaveAnalyzer();
+      fallbackEngines.current.twa = new TwaAnalyzer();
       fallbackEngines.current.kinematic = new KinematicAnalyzer();
       fallbackEngines.current.zeroPoint = new ZeroPointAnalyzer();
       fallbackEngines.current.oracle.reset();
@@ -695,6 +695,7 @@ export const useBioEngine = ({
       } else {
         for (let i = 0; i < samples.length; i++) {
           fallbackEngines.current.carrier.processSample(samples[i].v, samples[i].t);
+          fallbackEngines.current.twa.processSample(samples[i].v, samples[i].t);
           fallbackEngines.current.zeroPoint.processSample(samples[i].v, samples[i].t);
         }
       }
