@@ -1055,7 +1055,7 @@ export const App: React.FC = () => {
         );
       case 'carrier': return <CarrierWaveModule key={id} metrics={carrierWaveMetrics} {...commonProps} />;
       case 'zeropoint': return <ZeroPointModule key={id} metrics={zeroPointMetrics} accBuffer={accBufferRef} bentovMetrics={bentovMetrics} {...commonProps} />;
-      case 'tuner': return <PlanetaryTunerModule key={id} metrics={alphaMetrics} bpm={hrmData.bpm} coherence={spectralMetrics.coherenceScore} {...commonProps} />;
+      case 'tuner': return <PlanetaryTunerModule key={id} metrics={alphaMetrics} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} coherence={spectralMetrics.coherenceScore} {...commonProps} />;
       case 'spectral': return <SpectralCoherenceModule key={id} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
       case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} {...commonProps} />;
       case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} {...commonProps} />;

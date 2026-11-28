@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Globe, Power, Save, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useContext, useMemo } from 'react';
+import { Drum, Globe, Headphones, Power, Save, Timer, Trash2, Volume2, VolumeX, Waves } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
 import { AlphaMetrics } from '../../types';
 import { audioArbiter } from '../../services/audioArbiter';
 import {
@@ -11,6 +11,7 @@ import {
   DEFAULT_REVERB_CONFIG,
   DEFAULT_REVERB_PRESETS,
   GENTLE_EARTH_PRESET,
+  HarmonicChannel,
   KickConfig,
   KickPreset,
   LATTICE_CHANNELS,
@@ -22,6 +23,13 @@ import {
 } from './planetary/planetaryTypes';
 import { PlanetaryAudioEngine } from './planetary/planetaryAudioEngine';
 import {
+  ConductorInput,
+  ConductorSummary,
+  findNearestLock,
+  lockDeviation,
+  PlanetaryConductor
+} from './planetary/planetaryConductor';
+import {
   KickDesignerPanel,
   LatticeStackPanel,
   PrecisionSlider,
@@ -31,6 +39,8 @@ import {
 interface Props {
   metrics: AlphaMetrics;
   bpm: number;
+  /** Beat-to-beat RR intervals in ms. When present, the cardiac kick replays your real rhythm. */
+  rrIntervals?: number[];
   coherence: number;
   mode: any;
   theme: any;
@@ -48,9 +58,60 @@ interface Props {
 }
 
 type ConsoleTab = 'LATTICE' | 'KICK' | 'SPACE';
+type FadeMinutes = 0 | 5 | 10 | 20;
+
+// ---------- Safe persistence ----------
+const safeLoad = <T,>(key: string, isValid: (v: unknown) => v is T): T | null => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isValid(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+const safeStore = (key: string, value: unknown) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full or blocked: presets stay in memory for this session.
+  }
+};
+const isPresetArray = <T,>(field: string) => (v: unknown): v is T[] =>
+  Array.isArray(v) && v.every((p) => p && typeof p === 'object' && typeof (p as any).id === 'string' && field in (p as any));
+
+// ---------- Log-frequency lattice geometry (fits all 20 modes, 7.83 → 53.7 Hz) ----------
+const F_MIN = 6.5;
+const F_MAX = 60;
+const ringRadius = (freq: number, minR: number, maxR: number) =>
+  minR + (Math.log(freq / F_MIN) / Math.log(F_MAX / F_MIN)) * (maxR - minR);
+
+const lensLabel = (lens: ScienceLens) => (lens === 'INTUITIVE' ? 'Intuitive' : lens === 'CLASSICAL' ? 'Empirical' : 'Frontier');
+
+const hudCopy = (lens: ScienceLens, hasSignal: boolean, winner: HarmonicChannel | null | undefined, exciterHz: number) => {
+  if (!hasSignal) {
+    return lens === 'INTUITIVE'
+      ? 'Waiting for your heartbeat'
+      : lens === 'CLASSICAL'
+        ? 'NO CARDIAC EXCITER SIGNAL'
+        : 'AWAITING CARDIAC OSCILLATOR';
+  }
+  if (winner) {
+    const n = Math.round(winner.freq / exciterHz);
+    if (lens === 'INTUITIVE') return `Your rhythm is in tune with ${LATTICE_META[winner.type as Exclude<LatticeType, 'HEART'>].label}`;
+    if (lens === 'CLASSICAL') return `LOCKED · ${winner.name} ${winner.freq.toFixed(2)} Hz · n = ${n}`;
+    return `CAVITY COUPLING · ${winner.name} ≈ ${n}× cardiac fundamental`;
+  }
+  if (lens === 'INTUITIVE') return 'Between notes, gently drifting';
+  if (lens === 'CLASSICAL') return `EXCITER ${exciterHz.toFixed(3)} Hz · NO INTEGER LOCK`;
+  return `FREE-RUNNING ${exciterHz.toFixed(3)} Hz · OFF-RESONANCE`;
+};
 
 export const PlanetaryTunerModule: React.FC<Props> = ({
+  metrics,
   bpm: externalBpm,
+  rrIntervals,
   coherence,
   mode,
   isDarkMode,
@@ -65,12 +126,21 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   onTogglePower,
   isPowered = true
 }) => {
+  const { globalLens } = useContext(GlobalLensContext);
+
   const [audioEnabled, setAudioEnabled] = useState(false);
+  const [droneMuted, setDroneMuted] = useState(false);
+  const [kickMuted, setKickMuted] = useState(false);
+  const [fadeMinutes, setFadeMinutes] = useState<FadeMinutes>(0);
+  const [fadeRemainingMin, setFadeRemainingMin] = useState<number | null>(null);
   const [isSimulatingBpm, setIsSimulatingBpm] = useState(false);
   const [localBpm, setLocalBpm] = useState(60);
   const [activeTab, setActiveTab] = useState<ConsoleTab>('LATTICE');
   const [selectedLattice, setSelectedLattice] = useState<Exclude<LatticeType, 'HEART'>>('EARTH');
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
+  const [selectedRingId, setSelectedRingId] = useState<string | null>(null);
+  const [summary, setSummary] = useState<ConductorSummary>({ hasSignal: false, smoothBpm: 0, rrDriven: false });
+  const [analyzerSnap, setAnalyzerSnap] = useState<AlphaMetrics>(metrics);
 
   const [volumes, setVolumes] = useState<Record<string, number>>(GENTLE_EARTH_PRESET.volumes);
   const [mutes, setMutes] = useState<Record<string, boolean>>(GENTLE_EARTH_PRESET.mutes);
@@ -107,57 +177,58 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     engineRef.current = new PlanetaryAudioEngine();
   }
 
-  const lastBeatSecRef = useRef<number>(0);
-  const prevWinnerRef = useRef<string | null>(null);
-
-  // Sync volatile state into a single ref for zero-churn CanvasStage rendering
-  const liveRef = useRef({
+  // Live inputs for the timer-driven conductor (never tied to the canvas loop).
+  const inputRef = useRef<ConductorInput>(null as unknown as ConductorInput);
+  inputRef.current = {
+    externalBpm,
+    rrIntervals,
+    isSimulatingBpm,
+    localBpm,
     volumes,
     mutes,
     stackMutes,
-    isSimulatingBpm,
-    localBpm,
-    externalBpm,
     attackTime,
     releaseTime,
     coherence,
     isApertureActive,
     kickConfig,
     audioEnabled,
-    isDarkMode
-  });
-  liveRef.current = {
-    volumes,
-    mutes,
-    stackMutes,
-    isSimulatingBpm,
-    localBpm,
-    externalBpm,
-    attackTime,
-    releaseTime,
-    coherence,
-    isApertureActive,
-    kickConfig,
-    audioEnabled,
-    isDarkMode
+    droneMuted,
+    kickMuted
   };
+  const metricsRef = useRef(metrics);
+  metricsRef.current = metrics;
 
-  // Load saved localStorage presets once
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('ppl_presets');
-      if (saved) {
-        const parsed = JSON.parse(saved) as PlanetaryPreset[];
-        const custom = parsed.filter((p) => p.id !== GENTLE_EARTH_PRESET.id);
-        setPresets([GENTLE_EARTH_PRESET, ...custom]);
+  const conductorRef = useRef<PlanetaryConductor | null>(null);
+  if (!conductorRef.current) {
+    conductorRef.current = new PlanetaryConductor(
+      engineRef.current,
+      () => inputRef.current,
+      (winner) => setActiveChannelId(winner),
+      (s) => {
+        // 1 Hz summary: readouts update calmly, never per-frame.
+        setSummary((prev) =>
+          prev.hasSignal === s.hasSignal && prev.smoothBpm === s.smoothBpm && prev.rrDriven === s.rrDriven ? prev : s
+        );
+        setAnalyzerSnap(metricsRef.current);
       }
-      const savedKicks = localStorage.getItem('ppl_kick_presets');
-      if (savedKicks) setKickPresets(JSON.parse(savedKicks));
-      const savedReverbs = localStorage.getItem('ppl_reverb_presets');
-      if (savedReverbs) setReverbPresets(JSON.parse(savedReverbs));
-    } catch {
-      // Ignore malformed storage
-    }
+    );
+  }
+
+  // Visual-only state for the canvas
+  const viewRef = useRef({ isDarkMode, stackMutes, mutes, selectedRingId, lens: globalLens });
+  viewRef.current = { isDarkMode, stackMutes, mutes, selectedRingId, lens: globalLens };
+  const ringAlphaRef = useRef<Map<string, number>>(new Map());
+  const lastDrawRef = useRef<number>(0);
+
+  // Load saved presets once (validated; malformed storage is ignored)
+  useEffect(() => {
+    const saved = safeLoad('ppl_presets', isPresetArray<PlanetaryPreset>('volumes'));
+    if (saved) setPresets([GENTLE_EARTH_PRESET, ...saved.filter((p) => p.id !== GENTLE_EARTH_PRESET.id)]);
+    const savedKicks = safeLoad('ppl_kick_presets', isPresetArray<KickPreset>('config'));
+    if (savedKicks && savedKicks.length) setKickPresets(savedKicks);
+    const savedReverbs = safeLoad('ppl_reverb_presets', isPresetArray<ReverbPreset>('config'));
+    if (savedReverbs && savedReverbs.length) setReverbPresets(savedReverbs);
   }, []);
 
   // Register cleanly with AudioArbiter
@@ -172,13 +243,23 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     };
   }, []);
 
+  // Conductor runs while the module is powered, independent of visibility.
+  useEffect(() => {
+    const c = conductorRef.current;
+    if (!c) return;
+    if (isPowered) c.start();
+    else c.stop();
+    return () => c.stop();
+  }, [isPowered]);
+
   // Start / Stop Web Audio engine cleanly
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng) return;
     if (audioEnabled && isPowered) {
       eng.start(reverbConfig, binauralFreqs);
-      lastBeatSecRef.current = eng.currentTime;
+      eng.setMasterLevel(1, 0.05);
+      conductorRef.current?.invalidateAudio();
     } else {
       eng.stop();
     }
@@ -192,6 +273,28 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
   useEffect(() => {
     engineRef.current?.updateBinauralBeats(binauralFreqs);
   }, [binauralFreqs]);
+
+  // Session fade-out timer: gentle 30 s fade, then audio switches off.
+  useEffect(() => {
+    if (!audioEnabled || fadeMinutes === 0) {
+      setFadeRemainingMin(null);
+      return;
+    }
+    const endsAt = Date.now() + fadeMinutes * 60_000;
+    let fading = false;
+    const check = () => {
+      const left = endsAt - Date.now();
+      setFadeRemainingMin(Math.max(0, Math.ceil(left / 60_000)));
+      if (!fading && left <= 30_000) {
+        fading = true;
+        engineRef.current?.setMasterLevel(0, 8);
+      }
+      if (left <= 0) setAudioEnabled(false);
+    };
+    check();
+    const t = setInterval(check, 5000);
+    return () => clearInterval(t);
+  }, [audioEnabled, fadeMinutes]);
 
   // Preset handlers
   const applyMasterPreset = (p: PlanetaryPreset) => {
@@ -224,7 +327,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     const next = [...presets, created];
     setPresets(next);
     setActivePresetId(created.id);
-    localStorage.setItem('ppl_presets', JSON.stringify(next));
+    safeStore('ppl_presets', next);
     setPresetDraftName('');
     setShowPresetSave(false);
   };
@@ -233,127 +336,87 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     if (presetId === GENTLE_EARTH_PRESET.id) return;
     const next = presets.filter((p) => p.id !== presetId);
     setPresets(next);
-    localStorage.setItem('ppl_presets', JSON.stringify(next));
+    safeStore('ppl_presets', next);
     if (activePresetId === presetId) applyMasterPreset(GENTLE_EARTH_PRESET);
   };
 
-  // Retina Harmonic Lattice Canvas + Beat-Driven Synth Trigger
-  const drawLattice = useCallback(({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-    const s = liveRef.current;
-    const eng = engineRef.current;
-    const nowSec = eng?.isRunning ? eng.currentTime : performance.now() / 1000;
-    if (nowSec < lastBeatSecRef.current) lastBeatSecRef.current = nowSec;
+  // Calm log-scale lattice view (30 fps, no wobble, slow low-contrast beat glow)
+  const drawLattice = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+    const v = viewRef.current;
+    const c = conductorRef.current;
+    const now = performance.now();
+    const dt = Math.min(0.2, Math.max(0, (now - (lastDrawRef.current || now)) / 1000));
+    lastDrawRef.current = now;
 
-    const effectiveBpm = s.isSimulatingBpm ? s.localBpm : s.externalBpm || 0;
-    const hasSignal = effectiveBpm > 25;
+    const winnerId = c?.winner ?? null;
+    const bpm = c?.bpm ?? 0;
+    const hasSignal = bpm > 25;
+    const exciterHz = bpm / 60;
+    const phase = c ? c.beatPhase() : -1;
 
-    let winnerId: string | null = null;
-    if (hasSignal) {
-      const beatInterval = 60 / effectiveBpm;
-      if (nowSec - lastBeatSecRef.current >= beatInterval) {
-        lastBeatSecRef.current = nowSec;
-        if (s.audioEnabled && eng?.isRunning) {
-          eng.triggerKick(
-            s.kickConfig,
-            s.volumes['HEART_KICK'] ?? 0.8,
-            !!s.stackMutes['HEART'] || !!s.mutes['HEART_KICK']
-          );
-        }
-      }
-
-      const exciterHz = effectiveBpm / 60;
-      const hits: { id: string; type: LatticeType }[] = [];
-      for (const ch of LATTICE_CHANNELS) {
-        if (s.mutes[ch.id] || s.stackMutes[ch.type]) continue;
-        const ratio = ch.freq / exciterHz;
-        if (Math.abs(ratio - Math.round(ratio)) < 0.055) {
-          hits.push({ id: ch.id, type: ch.type });
-        }
-      }
-
-      const priority: LatticeType[] = ['EARTH', 'COSMIC', 'FLOW', 'INSIGHT'];
-      for (const p of priority) {
-        const hit = hits.find((h) => h.type === p);
-        if (hit) {
-          winnerId = hit.id;
-          break;
-        }
-      }
-
-      if (s.audioEnabled && eng?.isRunning) {
-        eng.updateAperture(s.coherence, s.isApertureActive);
-        eng.updateVoiceGates(winnerId, s.volumes, s.attackTime, s.releaseTime);
-      }
-    } else if (s.audioEnabled && eng?.isRunning) {
-      eng.silenceAllVoices();
-    }
-
-    // Only update React state when locked harmonic channel ACTUALLY changes (zero 60fps churn!)
-    if (winnerId !== prevWinnerRef.current) {
-      prevWinnerRef.current = winnerId;
-      setActiveChannelId(winnerId);
-    }
-
-    // --- DRAW RETINA PLANETARY LATTICE ---
-    ctx.fillStyle = s.isDarkMode ? '#050811' : '#f8fafc';
+    ctx.fillStyle = v.isDarkMode ? '#050811' : '#f8fafc';
     ctx.fillRect(0, 0, width, height);
 
     const cx = width / 2;
-    const cy = height / 2;
-    const maxR = Math.min(width, height) * 0.44;
-    const maxFreq = 52;
+    const cy = (height - 18) / 2;
+    const maxR = Math.min(width, height - 18) * 0.46;
+    const minR = 20;
 
-    // Cardiac pulse ripple
-    if (hasSignal && !s.stackMutes['HEART']) {
-      const beatProgress = Math.min(1, Math.max(0, (nowSec - lastBeatSecRef.current) / (60 / effectiveBpm)));
-      for (let i = 0; i < 2; i++) {
-        const r = beatProgress * maxR * (1 - i * 0.14);
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(1, r), 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(244,63,94,${(1 - beatProgress) * 0.45})`;
-        ctx.lineWidth = 1.75;
-        ctx.stroke();
-      }
+    // Slow breathing glow with each beat (raised cosine, max ~10% alpha; no expanding rings)
+    if (hasSignal && phase >= 0 && !v.stackMutes['HEART']) {
+      const env = 0.5 * (1 + Math.cos(2 * Math.PI * phase));
+      const glow = ctx.createRadialGradient(cx, cy, minR * 0.6, cx, cy, maxR);
+      glow.addColorStop(0, `rgba(244,63,94,${0.02 + env * 0.08})`);
+      glow.addColorStop(1, 'rgba(244,63,94,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Concentric Harmonic Rings
+    // Harmonic rings with ~0.8 s crossfade on lock changes
+    const k = 1 - Math.exp(-dt / 0.8);
     for (const ch of LATTICE_CHANNELS) {
-      if (s.stackMutes[ch.type] && ch.id !== winnerId) continue;
-      const r = (ch.freq / maxFreq) * maxR;
-      const color = LATTICE_META[ch.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+      const hidden = v.stackMutes[ch.type] || v.mutes[ch.id];
       const isWinner = ch.id === winnerId;
+      const target = isWinner ? 1 : 0;
+      const prev = ringAlphaRef.current.get(ch.id) ?? 0;
+      const a = prev + (target - prev) * k;
+      ringAlphaRef.current.set(ch.id, a);
+      if (hidden && a < 0.02) continue;
+
+      const r = ringRadius(ch.freq, minR, maxR);
+      const color = LATTICE_META[ch.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
+      const baseAlpha = hidden ? 0 : v.isDarkMode ? 0.22 : 0.28;
 
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(2, r), 0, Math.PI * 2);
-      if (isWinner) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2.5;
-        ctx.globalAlpha = 0.95;
-        ctx.setLineDash([]);
-        ctx.stroke();
-
-        // Harmonic standing-wave wobble ring
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(2, r + Math.sin(elapsed * 8) * 3), 0, Math.PI * 2);
-        ctx.lineWidth = 1;
-        ctx.globalAlpha = 0.45;
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.globalAlpha = s.isDarkMode ? 0.2 : 0.25;
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1 + a * 1.75;
+      ctx.globalAlpha = baseAlpha + (0.92 - baseAlpha) * a;
+      if (a < 0.5) {
         if (ch.type === 'EARTH') ctx.setLineDash([4, 4]);
         else if (ch.type === 'COSMIC') ctx.setLineDash([2, 6]);
         else if (ch.type === 'FLOW') ctx.setLineDash([1, 4]);
-        else ctx.setLineDash([]);
-        ctx.stroke();
       }
+      ctx.stroke();
       ctx.setLineDash([]);
+
+      if (ch.id === v.selectedRingId) {
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = v.isDarkMode ? '#e2e8f0' : '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       ctx.globalAlpha = 1;
     }
 
-    // Core Planetary Cavity Sphere
-    const coreR = 14;
+    // Core planetary cavity sphere
+    const coreR = 12;
     const coreGrad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, coreR);
     coreGrad.addColorStop(0, '#38bdf8');
     coreGrad.addColorStop(0.55, '#0284c7');
@@ -362,37 +425,89 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
     ctx.fillStyle = coreGrad;
     ctx.fill();
-
-    // Subtle latitude meridian
     ctx.beginPath();
     ctx.ellipse(cx, cy, coreR, coreR * 0.35, 0.2, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // HUD Caption
+    // HUD caption (changes only when lock state changes)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = s.isDarkMode ? '#94a3b8' : '#475569';
+    ctx.fillStyle = v.isDarkMode ? '#94a3b8' : '#475569';
     ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
-    const winnerObj = winnerId ? LATTICE_CHANNELS.find((c) => c.id === winnerId) : null;
-    const hudText = !hasSignal
-      ? 'WAITING FOR CARDIAC EXCITER SIGNAL'
-      : winnerObj
-        ? `LOCKED · ${winnerObj.name} (${winnerObj.freq.toFixed(2)} Hz)`
-        : `EXCITER ${(effectiveBpm / 60).toFixed(2)} Hz · DRIFTING BETWEEN LATTICE MODES`;
-    ctx.fillText(hudText, cx, height - 10);
+    const winnerObj = winnerId ? LATTICE_CHANNELS.find((ch) => ch.id === winnerId) : null;
+    ctx.fillText(hudCopy(v.lens, hasSignal, winnerObj, exciterHz), cx, height - 6);
   }, []);
 
-  const displayBpm = isSimulatingBpm ? localBpm : externalBpm || 0;
+  // Tap a ring to inspect it
+  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.width / 2;
+    const cy = (rect.height - 18) / 2;
+    const maxR = Math.min(rect.width, rect.height - 18) * 0.46;
+    const d = Math.hypot(e.clientX - rect.left - cx, e.clientY - rect.top - cy);
+    let best: { id: string; gap: number } | null = null;
+    for (const ch of LATTICE_CHANNELS) {
+      if (stackMutes[ch.type] || mutes[ch.id]) continue;
+      const gap = Math.abs(ringRadius(ch.freq, 20, maxR) - d);
+      if (!best || gap < best.gap) best = { id: ch.id, gap };
+    }
+    setSelectedRingId(best && best.gap <= 10 ? (best.id === selectedRingId ? null : best.id) : null);
+  };
+
+  const displayBpm = isSimulatingBpm ? localBpm : summary.smoothBpm || externalBpm || 0;
   const activeChannel = activeChannelId ? LATTICE_CHANNELS.find((c) => c.id === activeChannelId) : null;
+  const selectedRing = selectedRingId ? LATTICE_CHANNELS.find((c) => c.id === selectedRingId) : null;
+  const exciterHz = summary.smoothBpm / 60;
+
+  const nearest = useMemo(
+    () => (activeChannel ? null : findNearestLock(summary.smoothBpm, mutes, stackMutes)),
+    [activeChannel, summary.smoothBpm, mutes, stackMutes]
+  );
+
+  // Lock quality: 100% = exact integer ratio for the locked (or nearest) mode
+  const qualityChannel = activeChannel ?? nearest?.channel ?? null;
+  const lockQuality =
+    summary.hasSignal && qualityChannel ? Math.max(0, 1 - lockDeviation(qualityChannel, exciterHz) / 0.5) : 0;
+
+  const lens = globalLens;
+  const coachText = !summary.hasSignal
+    ? lens === 'INTUITIVE'
+      ? 'Connect a heart sensor, or switch to Manual BPM to explore.'
+      : 'No exciter: connect HR source or enable Manual BPM.'
+    : activeChannel
+      ? lens === 'INTUITIVE'
+        ? `Holding ${LATTICE_META[activeChannel.type as Exclude<LatticeType, 'HEART'>].label}. Keep breathing slowly to stay here.`
+        : lens === 'CLASSICAL'
+          ? `Locked ${activeChannel.name}: ${activeChannel.freq.toFixed(2)} Hz ≈ ${Math.round(activeChannel.freq / exciterHz)} × ${exciterHz.toFixed(3)} Hz.`
+          : `Integer coupling to cavity mode ${activeChannel.name}, harmonic ${Math.round(activeChannel.freq / exciterHz)}.`
+      : nearest
+        ? lens === 'INTUITIVE'
+          ? `A ${nearest.deltaBpm > 0 ? 'slightly faster' : 'slightly slower'} heart rate (${nearest.targetBpm.toFixed(1)} BPM) would tune you to ${nearest.channel.name}.`
+          : `${nearest.deltaBpm >= 0 ? '+' : '−'}${Math.abs(nearest.deltaBpm).toFixed(1)} BPM to lock ${nearest.channel.name} (×${nearest.harmonic} → ${nearest.targetBpm.toFixed(1)} BPM).`
+        : 'All lattice modes muted.';
+
+  const chip = (active: boolean, tone: 'ok' | 'off') =>
+    `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+      tone === 'off'
+        ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+        : active
+          ? isDarkMode
+            ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+            : 'border-cyan-400 bg-cyan-50 text-cyan-800'
+          : isDarkMode
+            ? 'border-slate-700 text-slate-300 hover:border-slate-500'
+            : 'border-slate-300 text-slate-700 hover:border-slate-400'
+    }`;
+  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Planetary Phase Lock"
-      subtitle="Binaural Schumann & Cardiac Synth Console"
+      title="Planetary & Schumann Harmonic Tuner"
+      subtitle="Binaural Schumann lattice driven by your heartbeat"
       icon={<Globe className="text-cyan-400" size={18} />}
       isMinimized={isMinimized}
       onToggleMinimize={onToggleMinimize}
@@ -405,7 +520,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       mode={mode}
       headerContent={
         <span className={`text-[11px] font-mono ${activeChannel ? 'text-cyan-400 font-semibold' : 'text-slate-400'}`}>
-          {activeChannel ? `${activeChannel.freq.toFixed(2)} Hz Lock` : `${displayBpm.toFixed(1)} BPM`}
+          {activeChannel
+            ? lens === 'INTUITIVE'
+              ? `In tune · ${activeChannel.name}`
+              : `${activeChannel.freq.toFixed(2)} Hz Lock`
+            : `${displayBpm.toFixed(1)} BPM${summary.rrDriven ? ' · RR' : ''}`}
         </span>
       }
       audioOverride={{
@@ -420,9 +539,63 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       }}
     >
       <div className="space-y-4">
-        {/* Top Preset & Exciter Source Strip */}
+        {/* Sound strip: master, drone-only / kick-only mutes, fade timer, headphones hint */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAudioEnabled((v) => !v)}
+            className={chip(audioEnabled, 'ok')}
+            aria-pressed={audioEnabled}
+            title={audioEnabled ? 'Mute all tuner sound' : 'Turn tuner sound on'}
+          >
+            {audioEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+            {audioEnabled ? 'Sound On' : 'Sound Off'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDroneMuted((v) => !v)}
+            className={chip(!droneMuted, droneMuted ? 'off' : 'ok')}
+            aria-pressed={!droneMuted}
+            title="Toggle the binaural lattice drone"
+          >
+            <Waves size={13} />
+            {droneMuted ? 'Drone Muted' : 'Drone'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setKickMuted((v) => !v)}
+            className={chip(!kickMuted, kickMuted ? 'off' : 'ok')}
+            aria-pressed={!kickMuted}
+            title="Toggle the cardiac kick"
+          >
+            <Drum size={13} />
+            {kickMuted ? 'Kick Muted' : 'Kick'}
+          </button>
+          <label className={`inline-flex items-center gap-1.5 text-xs ${subtle}`}>
+            <Timer size={13} />
+            <select
+              value={fadeMinutes}
+              onChange={(e) => setFadeMinutes(Number(e.target.value) as FadeMinutes)}
+              className={`rounded-md border px-1.5 py-1 text-xs font-mono ${
+                isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-900'
+              }`}
+              aria-label="Session fade-out timer"
+            >
+              <option value={0}>No fade</option>
+              <option value={5}>Fade 5 min</option>
+              <option value={10}>Fade 10 min</option>
+              <option value={20}>Fade 20 min</option>
+            </select>
+            {fadeRemainingMin !== null && <span className="font-mono">{fadeRemainingMin} min left</span>}
+          </label>
+          <span className={`inline-flex items-center gap-1 text-[11px] ml-auto ${subtle}`}>
+            <Headphones size={12} />
+            Headphones needed for binaural beats
+          </span>
+        </div>
+
+        {/* Preset & Exciter Source Strip */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          {/* Master Preset Selector */}
           <div className="md:col-span-6 flex items-center gap-2">
             <select
               value={activePresetId}
@@ -466,7 +639,6 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             )}
           </div>
 
-          {/* Live / Local Exciter Toggle */}
           <div className="md:col-span-6 flex items-center gap-3">
             <button
               type="button"
@@ -478,9 +650,10 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                     : 'border-emerald-300 bg-emerald-50 text-emerald-700'
               }`}
+              title={summary.rrDriven ? 'Kick replays your real beat-to-beat intervals' : 'Kick follows smoothed heart rate'}
             >
               <Power size={12} />
-              {isSimulatingBpm ? 'Manual BPM' : 'Live HR Feed'}
+              {isSimulatingBpm ? 'Manual BPM' : summary.rrDriven ? 'Live RR Beats' : 'Live HR Feed'}
             </button>
             <div className="flex-1 min-w-0">
               <PrecisionSlider
@@ -522,19 +695,63 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Retina Planetary Lattice Stage */}
+        {/* Planetary Lattice Stage (tap a ring to inspect) */}
         <div
-          className={`h-52 w-full rounded-lg border overflow-hidden ${
+          className={`h-60 w-full rounded-lg border overflow-hidden cursor-pointer ${
             isDarkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
           }`}
+          onClick={handleStageClick}
         >
           <CanvasStage
             onDraw={drawLattice}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            maxFps={60}
-            ariaLabel="Planetary harmonic lattice rings"
+            maxFps={30}
+            ariaLabel="Planetary harmonic lattice rings on a log-frequency scale"
           />
+        </div>
+
+        {/* Lock quality + coaching + analyzer (updates at most once per second) */}
+        <div
+          className={`rounded-lg border p-3 space-y-2 ${
+            isDarkMode ? 'border-slate-800 bg-slate-900/40' : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <span className={`font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+              {lens === 'INTUITIVE' ? 'How in tune you are' : 'Lock quality'}
+              {qualityChannel ? ` · ${qualityChannel.name}` : ''}
+            </span>
+            <span className={`font-mono ${subtle}`}>{Math.round(lockQuality * 100)}%</span>
+          </div>
+          <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+            <div
+              className="h-full bg-cyan-500 transition-[width] duration-700 ease-out"
+              style={{ width: `${Math.round(lockQuality * 100)}%` }}
+            />
+          </div>
+          <p className={`text-xs ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>{coachText}</p>
+          {lens !== 'INTUITIVE' && analyzerSnap.currentFreq > 0 && (
+            <p className={`text-[11px] font-mono ${subtle}`}>
+              Global analyzer: ×{analyzerSnap.bestLockHarmonic} of {analyzerSnap.currentFreq.toFixed(3)} Hz →{' '}
+              {analyzerSnap.bestLockType} {analyzerSnap.targetFreq.toFixed(2)} Hz · Δ {analyzerSnap.schumannDeviation.toFixed(3)} Hz ·
+              score {Math.round(analyzerSnap.schumannScore)}
+            </p>
+          )}
+          {selectedRing && (
+            <p className={`text-[11px] font-mono ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+              {selectedRing.name} · {selectedRing.freq.toFixed(2)} Hz · {LATTICE_META[selectedRing.type as Exclude<LatticeType, 'HEART'>].label}
+              {summary.hasSignal
+                ? ` · ratio ${(selectedRing.freq / exciterHz).toFixed(2)} · nearest lock at ${(
+                    (selectedRing.freq * 60) /
+                    Math.max(1, Math.round(selectedRing.freq / exciterHz))
+                  ).toFixed(1)} BPM`
+                : ''}
+            </p>
+          )}
+          <p className={`text-[10px] ${subtle}`}>
+            {lensLabel(lens)} lens · Schumann values are textbook mode frequencies, not a live geomagnetic feed.
+          </p>
         </div>
 
         {/* Modular Console Tabs */}
@@ -619,12 +836,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               const next = [...kickPresets, created];
               setKickPresets(next);
               setActiveKickPresetId(created.id);
-              localStorage.setItem('ppl_kick_presets', JSON.stringify(next));
+              safeStore('ppl_kick_presets', next);
             }}
             onDeletePreset={(pid) => {
               const next = kickPresets.filter((p) => p.id !== pid);
               setKickPresets(next);
-              localStorage.setItem('ppl_kick_presets', JSON.stringify(next));
+              safeStore('ppl_kick_presets', next);
               const fallback = next[0] || DEFAULT_KICK_PRESETS[0];
               setActiveKickPresetId(fallback.id);
               setKickConfig(fallback.config);
@@ -648,12 +865,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               const next = [...reverbPresets, created];
               setReverbPresets(next);
               setActiveReverbPresetId(created.id);
-              localStorage.setItem('ppl_reverb_presets', JSON.stringify(next));
+              safeStore('ppl_reverb_presets', next);
             }}
             onDeletePreset={(pid) => {
               const next = reverbPresets.filter((p) => p.id !== pid);
               setReverbPresets(next);
-              localStorage.setItem('ppl_reverb_presets', JSON.stringify(next));
+              safeStore('ppl_reverb_presets', next);
               const fallback = next[0] || DEFAULT_REVERB_PRESETS[0];
               setActiveReverbPresetId(fallback.id);
               setReverbConfig(fallback.config);
@@ -669,12 +886,16 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           />
         )}
 
+
         <DualLensPanel
+          laymanTitle="Tuning your heartbeat to Earth's hum"
+          laymanBody="Earth's atmosphere rings at a few low notes (the Schumann resonances, the lowest near 7.83 Hz). This tuner listens to your heart rate and plays a soft drone whenever a whole-number multiple of your heartbeat lands on one of those notes. Wear headphones: each ear gets a slightly different pitch, and your brain hears the difference as a slow beat."
+          laymanTakeaway="Slow, steady breathing nudges your heart rate; watch the lock quality bar rise as you settle onto a note."
           classicalTitle="Coherence-Gated Binaural Synthesis"
-          classicalBody="Maps cardiac frequency (HR/60 Hz) onto integer-harmonic oscillator banks with true stereo interaural frequency offsets (L carrier / R carrier + Δf) routed through an HRV-coherence-gated lowpass aperture and procedural convolver reverb."
-          classicalFormula="Lock Criterion: |f_lattice / (BPM / 60) − round(·)| < 0.055 · f_c = 300 + C^2.5 · 14.7 kHz"
+          classicalBody="Maps the smoothed cardiac frequency (HR/60 Hz, or the median of recent RR intervals) onto integer-harmonic oscillator banks with true stereo interaural frequency offsets (L carrier / R carrier + Δf). Locks use hysteresis (enter < 0.045, exit > 0.075, 2 s minimum hold) and kicks are scheduled ~150 ms ahead on the AudioContext clock, then routed through an HRV-coherence-gated lowpass aperture and procedural convolver reverb."
+          classicalFormula="Lock: |f_mode / f_HR − round(·)| < 0.045 (hold until > 0.075) · f_c = 300 + C^2.5 · 14.7 kHz"
           frontierTitle="Earth–Ionosphere Cavity Resonance"
-          frontierBody="Explores harmonic lock between human cardiac/EEG sub-harmonics and the fundamental Schumann cavity eigenmodes (7.83, 14.3, 20.8, 27.3, 33.8 Hz) discussed in geomagnetic-cardiac synchronization hypotheses."
+          frontierBody="Explores harmonic lock between human cardiac/EEG sub-harmonics and the fundamental Schumann cavity eigenmodes (7.83, 14.3, 20.8, 27.3, 33.8 Hz) discussed in geomagnetic-cardiac synchronization hypotheses. Mode frequencies here are textbook values; real cavity modes drift with ionospheric conditions."
           frontierCitation="Oschman & Oschman (2015) · McCraty et al. (2017) · Geomagnetic Resonance"
           isDarkMode={isDarkMode}
         />
