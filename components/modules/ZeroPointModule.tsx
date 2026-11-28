@@ -561,7 +561,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           const next = !chimeOnLock;
           setChimeOnLock(next);
           if (next) {
-            sensoryCueEngine.playChime('crystal', { freqHz: 528, force: true });
+            sensoryCueEngine.playChime('crystal', { freqHz: 528 });
             sensoryCueEngine.speak('Zero point stillness lock chime active', { interrupt: true });
           }
         },
@@ -645,7 +645,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
                   const next = !chimeOnLock;
                   setChimeOnLock(next);
                   if (next) {
-                    sensoryCueEngine.playChime('crystal', { freqHz: 528, force: true });
+                    sensoryCueEngine.playChime('crystal', { freqHz: 528 });
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${

@@ -799,7 +799,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
     sensoryCueEngine.playChime('crystal', { freqHz: 528 });
     sensoryCueEngine.speak(
       `Signal quality ${sqiVal} percent. Heart rate ${Math.round(bpm)} beats per minute. R M S S D ${rmssdVal} milliseconds. Cardiopulmonary lock ${cpcPct} percent. Readiness ${readinessVal}.`,
-      { interrupt: true, force: true }
+      { interrupt: true }
     );
   };
 

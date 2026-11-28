@@ -88,7 +88,7 @@ export const SensoryCueControls: React.FC<SensoryCueControlsProps> = ({
             onClick={() => {
               const next = !cfg.chimesEnabled;
               sensoryCueEngine.updateConfig({ chimesEnabled: next });
-              if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+              if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
             }}
             aria-pressed={cfg.chimesEnabled}
             className={`${btnBase} ${cfg.chimesEnabled ? cyanActive : inactiveCls}`}

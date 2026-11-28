@@ -23,6 +23,7 @@ import { exportSessionSummaryPng } from './services/sessionCardExporter';
 import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
 import { moduleAudioEngine } from './services/moduleAudioEngine';
 import { breathAudioEngine } from './services/breathAudioEngine';
+import { createAudioContext } from './services/audioArbiter';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
@@ -690,17 +691,16 @@ export const App: React.FC = () => {
 
   const toggleAudio = () => {
       if (!audioCtxRef.current) {
-          const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-          audioCtxRef.current = new AudioContextClass();
+          audioCtxRef.current = createAudioContext();
       }
       
       if (audioEnabled) {
-          audioCtxRef.current.suspend();
+          audioCtxRef.current?.suspend();
           breathAudioEngine.stop();
           wasStdPacerAudioRef.current = false;
           setAudioEnabled(false);
       } else {
-          audioCtxRef.current.resume();
+          audioCtxRef.current?.resume();
           if (isPacerRunning) {
               breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
               wasStdPacerAudioRef.current = true;
@@ -1338,7 +1338,7 @@ export const App: React.FC = () => {
                       onClick={() => {
                         const next = !cueCfg.chimesEnabled;
                         sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                        if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+                        if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
                       }}
                       aria-pressed={cueCfg.chimesEnabled}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${

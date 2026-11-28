@@ -115,7 +115,7 @@ export const TelemetryModule: React.FC<Props> = ({
     : 'bg-slate-50 border-slate-200';
 
   const handleSpeakCheck = () => {
-    sensoryCueEngine.playChime('crystal', { freqHz: 528, force: true, gainScale: 0.7 });
+    sensoryCueEngine.playChime('crystal', { freqHz: 528, gainScale: 0.7 });
     const hrSpeech = bpm > 0 ? `Heart rate ${Math.round(bpm)} beats per minute.` : 'Waiting for heartbeats.';
     sensoryCueEngine.speak(
       `Signal quality ${sqiClamped} percent, artifacts ${artifactPct.toFixed(1)} percent. ${hrSpeech}`,
