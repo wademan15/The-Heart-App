@@ -1,8 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { Infinity as InfinityIcon, Radar, Activity } from 'lucide-react';
+import { Infinity as InfinityIcon, Radar, Activity, Pause, Play } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ActionToggleButton,
+  ActionRangeControl
+} from '../shared/ModuleTemplatePrimitives';
 
 interface CardioPulmonaryLockModuleProps {
   id: string;
@@ -56,12 +61,14 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 }) => {
   const [view, setView] = useState<LockView>('LISSAJOUS');
   const [lissajousLock, setLissajousLock] = useState(0);
+  const [lockThreshold, setLockThreshold] = useState(60);
+  const [isFrozen, setIsFrozen] = useState(false);
 
   const coh = Math.max(0, Math.min(100, safe(cpcCoherence)));
 
   // Ref-stabilized physics so heartbeat prop updates NEVER tear down or restart rAF!
-  const liveRef = useRef({ rr, coh, cpcSpectrum, view, isDarkMode });
-  liveRef.current = { rr, coh, cpcSpectrum, view, isDarkMode };
+  const liveRef = useRef({ rr, coh, cpcSpectrum, view, lockThreshold, isFrozen, isDarkMode });
+  liveRef.current = { rr, coh, cpcSpectrum, view, lockThreshold, isFrozen, isDarkMode };
 
   const physRef = useRef({
     smoothBreath: 0,
@@ -78,61 +85,63 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   });
 
   const handleDraw = ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
-    const { rr: liveRr, coh: liveCoh, cpcSpectrum: spec, view: curView, isDarkMode: dark } = liveRef.current;
+    const { rr: liveRr, coh: liveCoh, cpcSpectrum: spec, view: curView, lockThreshold: thresh, isFrozen: frozen, isDarkMode: dark } = liveRef.current;
     const phys = physRef.current;
 
-    // Continuously integrate breath × RR phase orbit in background even when viewing Spectrum/Sonar
-    const buf = accBuffer.current;
-    const rawBreath = buf && buf.length > 0 ? buf[buf.length - 1].x : Math.sin(elapsed * 0.628) * 0.08;
-    const targetRr = liveRr > 300 && liveRr < 1900 ? liveRr : 850;
+    if (!frozen) {
+      // Continuously integrate breath × RR phase orbit in background even when viewing Spectrum/Sonar
+      const buf = accBuffer.current;
+      const rawBreath = buf && buf.length > 0 ? buf[buf.length - 1].x : Math.sin(elapsed * 0.628) * 0.08;
+      const targetRr = liveRr > 300 && liveRr < 1900 ? liveRr : 850;
 
-    const alphaB = Math.min(1, dt * 4.5);
-    const alphaR = Math.min(1, dt * 3.0);
-    phys.smoothBreath += (rawBreath - phys.smoothBreath) * alphaB;
-    phys.smoothRr += (targetRr - phys.smoothRr) * alphaR;
+      const alphaB = Math.min(1, dt * 4.5);
+      const alphaR = Math.min(1, dt * 3.0);
+      phys.smoothBreath += (rawBreath - phys.smoothBreath) * alphaB;
+      phys.smoothRr += (targetRr - phys.smoothRr) * alphaR;
 
-    phys.breathHist.push(phys.smoothBreath);
-    phys.rrHist.push(phys.smoothRr);
-    if (phys.breathHist.length > 260) phys.breathHist.shift();
-    if (phys.rrHist.length > 260) phys.rrHist.shift();
+      phys.breathHist.push(phys.smoothBreath);
+      phys.rrHist.push(phys.smoothRr);
+      if (phys.breathHist.length > 260) phys.breathHist.shift();
+      if (phys.rrHist.length > 260) phys.rrHist.shift();
 
-    let minB = Infinity;
-    let maxB = -Infinity;
-    for (let i = 0; i < phys.breathHist.length; i++) {
-      const v = phys.breathHist[i];
-      if (v < minB) minB = v;
-      if (v > maxB) maxB = v;
-    }
-    let minR = Infinity;
-    let maxR = -Infinity;
-    for (let i = 0; i < phys.rrHist.length; i++) {
-      const v = phys.rrHist[i];
-      if (v < minR) minR = v;
-      if (v > maxR) maxR = v;
-    }
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (let i = 0; i < phys.breathHist.length; i++) {
+        const v = phys.breathHist[i];
+        if (v < minB) minB = v;
+        if (v > maxB) maxB = v;
+      }
+      let minR = Infinity;
+      let maxR = -Infinity;
+      for (let i = 0; i < phys.rrHist.length; i++) {
+        const v = phys.rrHist[i];
+        if (v < minR) minR = v;
+        if (v > maxR) maxR = v;
+      }
 
-    if (maxB - minB < 0.02) {
-      maxB += 0.05;
-      minB -= 0.05;
-    }
-    if (maxR - minR < 40) {
-      maxR += 40;
-      minR -= 40;
-    }
+      if (maxB - minB < 0.02) {
+        maxB += 0.05;
+        minB -= 0.05;
+      }
+      if (maxR - minR < 40) {
+        maxR += 40;
+        minR -= 40;
+      }
 
-    const normX = (phys.smoothBreath - minB) / (maxB - minB);
-    const normY = (phys.smoothRr - minR) / (maxR - minR);
-    phys.trail.push({ x: normX, y: normY });
-    if (phys.trail.length > 130) phys.trail.shift();
+      const normX = (phys.smoothBreath - minB) / (maxB - minB);
+      const normY = (phys.smoothRr - minR) / (maxR - minR);
+      phys.trail.push({ x: normX, y: normY });
+      if (phys.trail.length > 130) phys.trail.shift();
 
-    const dist = Math.hypot(normX - 0.5, normY - 0.5);
-    const dev = Math.abs(dist - 0.36);
-    phys.lockScore = Math.max(0, Math.min(100, phys.lockScore + (dev < 0.14 ? 0.65 : -0.45)));
+      const dist = Math.hypot(normX - 0.5, normY - 0.5);
+      const dev = Math.abs(dist - 0.36);
+      phys.lockScore = Math.max(0, Math.min(100, phys.lockScore + (dev < 0.14 ? 0.65 : -0.45)));
 
-    const now = performance.now();
-    if (now - phys.lastUiSync > 250) {
-      phys.lastUiSync = now;
-      setLissajousLock(Math.round(phys.lockScore));
+      const now = performance.now();
+      if (now - phys.lastUiSync > 250) {
+        phys.lastUiSync = now;
+        setLissajousLock(Math.round(phys.lockScore));
+      }
     }
 
     ctx.clearRect(0, 0, width, height);
@@ -141,7 +150,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       const cx = width / 2;
       const cy = height / 2;
       const radius = Math.min(width, height) * 0.36;
-      const isLocked = phys.lockScore >= 60;
+      const isLocked = phys.lockScore >= thresh;
 
       // Ideal circular 90° phase-lock target ring
       ctx.save();
@@ -249,7 +258,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       const cx = width / 2;
       const cy = height / 2;
       const maxR = Math.min(width, height) * 0.4;
-      const isStrong = liveCoh >= 60;
+      const isStrong = liveCoh >= thresh;
 
       ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.14)';
       [0.33, 0.66, 1.0].forEach(s => {
@@ -297,7 +306,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     }
   };
 
-  const locked = coh >= 60 || lissajousLock >= 60;
+  const locked = coh >= lockThreshold || lissajousLock >= lockThreshold;
   const accent = locked ? '#fbbf24' : '#22d3ee';
 
   return (
@@ -317,10 +326,24 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="CPC"
+          value={Math.round(coh)}
+          unit="%"
+          accentColor={accent}
+        />
+      }
+      coachingPrefix={locked ? '90° Quadrature Lock' : 'Seeking Quadrature'}
+      coachingAccentColor={accent}
+      coachingCue={
+        locked
+          ? `Breath and RR period are phase-locked above your ${lockThreshold}% target; an open circular orbit marks maximal gas-exchange efficiency.`
+          : `Aim for an open circular Lissajous loop (target ≥ ${lockThreshold}%); collapsed diagonal lines mean breath and heart-rate acceleration are still drifting out of quadrature.`
+      }
     >
       <div className="flex flex-col gap-4">
-        {/* View Switcher */}
+        {/* View Switcher + Lock Threshold & Freeze */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             className={`inline-flex items-center p-0.5 rounded-lg border ${
@@ -340,7 +363,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
                   key={tab.key}
                   type="button"
                   onClick={() => setView(tab.key)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     view === tab.key
                       ? isDarkMode
                         ? 'bg-slate-800 text-amber-300'
@@ -354,9 +377,27 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               );
             })}
           </div>
-          <span className="text-[11px] font-mono tabular-nums" style={{ color: accent }}>
-            {locked ? 'RESONANT LOCK' : 'SEEKING PHASE'}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ActionRangeControl
+              label="Lock"
+              value={lockThreshold}
+              min={45}
+              max={85}
+              step={5}
+              valueLabel={`${lockThreshold}%`}
+              onChange={setLockThreshold}
+              accent="amber"
+              isDarkMode={isDarkMode}
+            />
+            <ActionToggleButton
+              active={isFrozen}
+              onClick={() => setIsFrozen(v => !v)}
+              icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              label={isFrozen ? 'Resume' : 'Freeze'}
+              accent="cyan"
+              isDarkMode={isDarkMode}
+            />
+          </div>
         </div>
 
         {/* Retina Canvas Stage */}

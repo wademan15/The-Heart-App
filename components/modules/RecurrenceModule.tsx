@@ -1,9 +1,16 @@
-import React, { useRef } from 'react';
-import { Grid } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Grid, Pause, Play } from 'lucide-react';
 import { RQAMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionRangeControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface RecurrenceModuleProps {
   id: string;
@@ -23,6 +30,8 @@ interface RecurrenceModuleProps {
   isDarkMode?: boolean;
 }
 
+type RqaFilter = 'ALL' | 'DET' | 'LAM';
+
 const STATE_ACCENT: Record<RQAMetrics['state'], string> = {
   PERIODIC: '#22d3ee',
   LAMINAR: '#fbbf24',
@@ -34,7 +43,7 @@ const STATE_ACCENT: Record<RQAMetrics['state'], string> = {
  * Recurrence Quantification Analysis (RQA) Matrix Visualizer.
  * Classifies every individual recurrence pixel into:
  * - Identity Diagonal (i === j): Crisp white
- * - Diagonal Deterministic Structures (adjacent along i+1, j+1): Cyan
+ * - Diagonal Deterministic Structures (adjacent along i+1, j+1, length >= lMin): Cyan
  * - Vertical / Horizontal Laminar Blocks: Amber
  * - Isolated Chaotic Recurrences: Muted Slate
  */
@@ -55,13 +64,41 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const drawRef = useRef({ metrics, isDarkMode });
-  drawRef.current = { metrics, isDarkMode };
+  const [filterMode, setFilterMode] = useState<RqaFilter>('ALL');
+  const [minLineLen, setMinLineLen] = useState<number>(2);
+  const [frozenMetrics, setFrozenMetrics] = useState<RQAMetrics | null>(null);
 
-  const hasMatrix = !!(metrics.matrix && metrics.matrix.length > 2);
+  const activeMetrics = frozenMetrics || metrics;
+  const hasMatrix = !!(activeMetrics.matrix && activeMetrics.matrix.length > 2);
+
+  // Precompute diagonal run length for each (i, j) so minLineLen genuinely filters deterministic lines
+  const diagLenGrid = useMemo(() => {
+    const mat = activeMetrics.matrix;
+    if (!mat || mat.length < 3) return null;
+    const n = mat.length;
+    const grid: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        if (i === j || mat[i]?.[j] !== 1) continue;
+        // Start of a diagonal run if predecessor isn't 1
+        if (i > 0 && j > 0 && mat[i - 1]?.[j - 1] === 1) continue;
+        let len = 0;
+        while (i + len < n && j + len < n && i + len !== j + len && mat[i + len]?.[j + len] === 1) {
+          len++;
+        }
+        for (let k = 0; k < len; k++) {
+          grid[i + k][j + k] = len;
+        }
+      }
+    }
+    return grid;
+  }, [activeMetrics.matrix]);
+
+  const drawRef = useRef({ metrics: activeMetrics, diagLenGrid, filterMode, minLineLen, isDarkMode });
+  drawRef.current = { metrics: activeMetrics, diagLenGrid, filterMode, minLineLen, isDarkMode };
 
   const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-    const { metrics: m, isDarkMode: dark } = drawRef.current;
+    const { metrics: m, diagLenGrid: dGrid, filterMode: flt, minLineLen: lMin, isDarkMode: dark } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const pad = 16;
@@ -122,20 +159,22 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         if (i === j) {
           ctx.fillStyle = dark ? 'rgba(248, 250, 252, 0.85)' : 'rgba(15, 23, 42, 0.75)';
         } else {
-          const diagNeighbor =
-            (i > 0 && j > 0 && mat[i - 1]?.[j - 1] === 1) ||
-            (i < n - 1 && j < n - 1 && mat[i + 1]?.[j + 1] === 1);
+          const runLen = dGrid ? dGrid[i][j] : 0;
+          const isDet = runLen >= lMin;
           const orthoNeighbor =
             (i > 0 && mat[i - 1]?.[j] === 1) ||
             (i < n - 1 && mat[i + 1]?.[j] === 1) ||
             (j > 0 && mat[i]?.[j - 1] === 1) ||
             (j < n - 1 && mat[i]?.[j + 1] === 1);
 
-          if (diagNeighbor) {
-            ctx.fillStyle = '#22d3ee'; // Deterministic diagonal structure
+          if (isDet) {
+            if (flt === 'LAM') continue;
+            ctx.fillStyle = '#22d3ee'; // Deterministic diagonal structure >= lMin
           } else if (orthoNeighbor) {
+            if (flt === 'DET') continue;
             ctx.fillStyle = '#fbbf24'; // Laminar vertical/horizontal trap
           } else {
+            if (flt !== 'ALL') continue;
             ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.5)'; // Isolated chaotic point
           }
         }
@@ -145,15 +184,47 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     }
   };
 
-  const accent = STATE_ACCENT[metrics.state] || '#22d3ee';
+  const accent = STATE_ACCENT[activeMetrics.state] || '#22d3ee';
+
+  const coachingCue =
+    activeMetrics.state === 'CALIBRATING'
+      ? 'Accumulating at least 32 consecutive RR intervals to construct the phase-space recurrence matrix.'
+      : activeMetrics.state === 'PERIODIC'
+        ? `Strong cyan diagonals (DET ${activeMetrics.det.toFixed(0)}%, LMAX ${activeMetrics.lmax} beats) show your heart rhythm revisiting coherent periodic trajectories.`
+        : activeMetrics.state === 'LAMINAR'
+          ? `Amber laminar blocks dominate — the rhythm is pausing in low-variation plateaus; gentle rhythmic breathing restores diagonal flow.`
+          : `Scattered isolated recurrences (DET ${activeMetrics.det.toFixed(0)}%) show high beat-to-beat irregularity — slow exhales lengthen deterministic diagonals.`;
+
+  const toggleFreeze = () => {
+    setFrozenMetrics(prev =>
+      prev
+        ? null
+        : {
+            ...metrics,
+            matrix: metrics.matrix ? metrics.matrix.map(r => [...r]) : undefined
+          }
+    );
+  };
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Recurrence Quantification (RQA)"
-      subtitle={`Phase-Space Return Matrix · ${metrics.state}`}
+      subtitle={`Phase-Space Return Matrix · ${activeMetrics.state}${frozenMetrics ? ' · Frozen' : ''}`}
       icon={<Grid className="w-4 h-4 text-cyan-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="DET"
+          value={activeMetrics.det.toFixed(0)}
+          unit="%"
+          accentColor={accent}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix={activeMetrics.state}
+      coachingAccentColor={accent}
+      haloAccentHex={accent}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -167,11 +238,51 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl<RqaFilter>
+              ariaLabel="Recurrence matrix structure filter"
+              options={[
+                { value: 'ALL', label: 'All Points' },
+                { value: 'DET', label: 'Diagonals' },
+                { value: 'LAM', label: 'Laminar' }
+              ]}
+              value={filterMode}
+              onChange={setFilterMode}
+              accent="cyan"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <>
+              <ActionRangeControl
+                label="Min l"
+                value={minLineLen}
+                min={2}
+                max={6}
+                step={1}
+                valueLabel={`${minLineLen}b`}
+                onChange={setMinLineLen}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={!!frozenMetrics}
+                onClick={toggleFreeze}
+                icon={frozenMetrics ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozenMetrics ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         {/* Pixel Classification Legend */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="flex items-center gap-1.5 text-cyan-400">
-              <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400 inline-block" /> Diagonal (DET)
+              <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400 inline-block" /> Diagonal ≥{minLineLen} (DET)
             </span>
             <span className="flex items-center gap-1.5 text-amber-400">
               <span className="w-2.5 h-2.5 rounded-xs bg-amber-400 inline-block" /> Laminar Block
@@ -181,7 +292,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
             </span>
           </div>
           <span style={{ color: accent }} className="font-semibold">
-            {metrics.state}
+            {activeMetrics.state}
           </span>
         </div>
 
@@ -194,7 +305,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
           <CanvasStage
             mode={hasMatrix ? 'ondemand' : 'continuous'}
             maxFps={24}
-            redrawKey={`${metrics.rec.toFixed(1)}-${metrics.det.toFixed(1)}-${metrics.lmax}-${isDarkMode}`}
+            redrawKey={`${activeMetrics.rec.toFixed(1)}-${activeMetrics.det.toFixed(1)}-${activeMetrics.lmax}-${filterMode}-${minLineLen}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -206,14 +317,14 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <MetricReadout
             label="Recurrence (REC)"
-            value={metrics.rec.toFixed(1)}
+            value={activeMetrics.rec.toFixed(1)}
             unit="%"
             sublabel="State-revisit density"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label="Determinism (DET)"
-            value={metrics.det.toFixed(1)}
+            value={activeMetrics.det.toFixed(1)}
             unit="%"
             sublabel="Diagonal line ratio"
             accentColor="#22d3ee"
@@ -221,7 +332,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
           />
           <MetricReadout
             label="Max Line (LMAX)"
-            value={metrics.lmax}
+            value={activeMetrics.lmax}
             unit="beats"
             sublabel="Attractor stability"
             accentColor="#fbbf24"
@@ -229,7 +340,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
           />
           <MetricReadout
             label="Line Entropy (ENTR)"
-            value={metrics.entr.toFixed(2)}
+            value={activeMetrics.entr.toFixed(2)}
             unit="bits"
             sublabel="Diagonal complexity"
             isDarkMode={isDarkMode}
@@ -249,3 +360,4 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     </ModuleWrapper>
   );
 };
+

@@ -9,6 +9,7 @@ import {
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { SensoryCueControls } from '../shared/SensoryCueControls';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 
@@ -236,7 +237,19 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="Carrier"
+          value={Math.round(compositeCoherence)}
+          unit="%"
+          accentColor="#22d3ee"
+        />
+      }
+      haloAccentHex="#06b6d4"
+      haloIntensity={compositeCoherence / 100}
+      coachingPrefix="4-Channel Synthesis"
+      coachingAccentColor="#22d3ee"
+      coachingCue={`Composite multi-channel carrier coherence is ${Math.round(compositeCoherence)}%; toggle individual physical channels above to inspect how torsion, ECG, SCG, and PPG lock together.`}
     >
       <div className="flex flex-col gap-4">
         <SensoryCueControls

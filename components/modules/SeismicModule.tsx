@@ -1,10 +1,17 @@
-import React, { useMemo, useRef } from 'react';
-import { Activity } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Activity, Pause, Play, Sparkles, Volume2 } from 'lucide-react';
 import { SeismicMetrics } from '../../types';
 import { fftRadix2 } from '../../services/signalProcessing';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface SeismicModuleProps {
   id: string;
@@ -24,6 +31,8 @@ interface SeismicModuleProps {
   theme: any;
   isDarkMode?: boolean;
 }
+
+type GainZoom = 1 | 2 | 4;
 
 const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
 const FFT_N = 64;
@@ -48,6 +57,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
+  const [gainZoom, setGainZoom] = useState<GainZoom>(1);
+  const [highlightValveBand, setHighlightValveBand] = useState<boolean>(true);
+  const [isFrozen, setIsFrozen] = useState<boolean>(false);
+
   const fftHistoryRef = useRef<Float32Array[]>([]);
   const scratchRef = useRef({
     re: new Float64Array(FFT_N),
@@ -55,44 +68,48 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     hann: Float64Array.from({ length: FFT_N }, (_, i) => 0.5 * (1 - Math.cos((2 * Math.PI * i) / (FFT_N - 1))))
   });
 
-  const darkRef = useRef(isDarkMode);
-  darkRef.current = isDarkMode;
+  const cfgRef = useRef({ isDarkMode, gainZoom, highlightValveBand, isFrozen });
+  cfgRef.current = { isDarkMode, gainZoom, highlightValveBand, isFrozen };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const dark = darkRef.current;
+    const { isDarkMode: dark, gainZoom: gain, highlightValveBand: showBand, isFrozen: frozen } = cfgRef.current;
     const { re, im, hann } = scratchRef.current;
 
-    const frame = new Float32Array(BINS);
-    const buf = accBuffer.current;
+    if (!frozen) {
+      const frame = new Float32Array(BINS);
+      const buf = accBuffer.current;
 
-    if (buf && buf.length >= FFT_N) {
-      const start = buf.length - FFT_N;
-      let sumZ = 0;
-      let maxAbs = 0;
-      for (let i = 0; i < FFT_N; i++) {
-        const z = buf[start + i].z;
-        sumZ += z;
-        const az = Math.abs(z);
-        if (az > maxAbs) maxAbs = az;
-      }
-      const meanZ = sumZ / FFT_N;
-      const unitScale = maxAbs > 20 ? 1 / 1000 : 1; // Auto-scale Polar mG vs SI G
+      if (buf && buf.length >= FFT_N) {
+        const start = buf.length - FFT_N;
+        let sumZ = 0;
+        let maxAbs = 0;
+        for (let i = 0; i < FFT_N; i++) {
+          const z = buf[start + i].z;
+          sumZ += z;
+          const az = Math.abs(z);
+          if (az > maxAbs) maxAbs = az;
+        }
+        const meanZ = sumZ / FFT_N;
+        const unitScale = maxAbs > 20 ? 1 / 1000 : 1; // Auto-scale Polar mG vs SI G
 
-      for (let i = 0; i < FFT_N; i++) {
-        re[i] = (buf[start + i].z - meanZ) * unitScale * hann[i];
-        im[i] = 0;
-      }
-      fftRadix2(re, im);
+        for (let i = 0; i < FFT_N; i++) {
+          re[i] = (buf[start + i].z - meanZ) * unitScale * hann[i];
+          im[i] = 0;
+        }
+        fftRadix2(re, im);
 
-      for (let k = 0; k < BINS; k++) {
-        const mag = Math.hypot(re[k], im[k]) / FFT_N;
-        frame[k] = Math.min(1, mag * 38);
+        for (let k = 0; k < BINS; k++) {
+          const mag = Math.hypot(re[k], im[k]) / FFT_N;
+          frame[k] = Math.min(1, mag * 38 * gain);
+        }
       }
+
+      const hist = fftHistoryRef.current;
+      hist.push(frame);
+      if (hist.length > HISTORY_COLS) hist.shift();
     }
 
     const hist = fftHistoryRef.current;
-    hist.push(frame);
-    if (hist.length > HISTORY_COLS) hist.shift();
 
     ctx.fillStyle = dark ? '#05080f' : '#0f172a';
     ctx.fillRect(0, 0, width, height);
@@ -106,6 +123,14 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     const colW = plotW / HISTORY_COLS;
     const rowH = plotH / BINS;
+
+    // Optional S1/S2 Valve Band Highlight (15–45 Hz)
+    if (showBand) {
+      const yTop = padT + plotH - (45 / 65) * plotH;
+      const yBot = padT + plotH - (15 / 65) * plotH;
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.08)';
+      ctx.fillRect(padL, yTop, plotW, Math.max(2, yBot - yTop));
+    }
 
     // Inferno-inspired high-contrast spectrogram rendering
     for (let c = 0; c < hist.length; c++) {
@@ -141,7 +166,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     // S1/S2 primary valve acoustics band label
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(251, 146, 60, 0.85)';
-    ctx.fillText('S1 / S2 Valve Band (15–45 Hz)', padL + 6, padT + 11);
+    ctx.fillText(`S1 / S2 Valve Band (15–45 Hz) · ${gain}× Gain${frozen ? ' · FROZEN' : ''}`, padL + 6, padT + 11);
   };
 
   const crispness = safe(metrics.valveCrispness);
@@ -152,13 +177,39 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     return { label: 'Broadband Chest Energy', color: '#fbbf24' };
   }, [crispness, murmur]);
 
+  const handleAuditionValves = () => {
+    // Schedule an acoustic S1 (lub) -> S2 (dub) pair weighted by live valve crispness
+    const s1Freq = 92 + Math.min(40, crispness * 0.4);
+    const s2Freq = 138 + Math.min(60, crispness * 0.6);
+    sensoryCueEngine.playScheduledTone(0, s1Freq, 75, -0.15);
+    sensoryCueEngine.playScheduledTone(290, s2Freq, 55, 0.15);
+  };
+
+  const coachingCue =
+    crispness <= 0.01 && murmur <= 0.01
+      ? 'Awaiting 200 Hz dorso-ventral Z-axis accelerometry to resolve S1/S2 mechanical valve bursts.'
+      : crispness >= murmur * 1.4
+        ? `Sharp S1/S2 acoustic transients (crispness ${crispness.toFixed(2)}) stand cleanly above the inter-beat chest floor (${murmur.toFixed(2)}).`
+        : `Elevated inter-beat broadband energy (${murmur.toFixed(2)}) — relax chest wall and hold still to sharpen mechanical valve bursts.`;
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Seismocardiogram Spectrogram"
-      subtitle={`Z-Axis Radix-2 STFT (0–65 Hz) · ${acoustics.label}`}
+      subtitle={`Z-Axis Radix-2 STFT (0–65 Hz) · ${acoustics.label}${isFrozen ? ' · Frozen' : ''}`}
       icon={<Activity className="w-4 h-4 text-orange-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="CRISP"
+          value={crispness.toFixed(2)}
+          accentColor={acoustics.color}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="SCG"
+      coachingAccentColor={acoustics.color}
+      haloAccentHex="#fb923c"
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -172,10 +223,56 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl<GainZoom>
+              ariaLabel="SCG spectrogram gain zoom"
+              options={[
+                { value: 1, label: '1× Gain' },
+                { value: 2, label: '2× Gain' },
+                { value: 4, label: '4× Gain' }
+              ]}
+              value={gainZoom}
+              onChange={setGainZoom}
+              accent="amber"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <>
+              <ActionToggleButton
+                active={highlightValveBand}
+                onClick={() => setHighlightValveBand(v => !v)}
+                icon={<Sparkles className="w-3.5 h-3.5" />}
+                label="Valve Band"
+                accent="amber"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                onClick={handleAuditionValves}
+                icon={<Volume2 className="w-3.5 h-3.5" />}
+                label="Hear S1/S2"
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                title="Audition an acoustic S1/S2 valve closure pair weighted by live crispness"
+              />
+              <ActionToggleButton
+                active={isFrozen}
+                onClick={() => setIsFrozen(v => !v)}
+                icon={isFrozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={isFrozen ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         <div className="w-full h-48 rounded-xl border border-slate-800/80 overflow-hidden bg-[#05080f]">
           <CanvasStage
-            mode="continuous"
+            mode={isFrozen ? 'ondemand' : 'continuous'}
             maxFps={15}
+            redrawKey={`${gainZoom}-${highlightValveBand}-${isFrozen}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -202,7 +299,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
             label="STFT Window"
             value={FFT_N}
             unit="pts"
-            sublabel="Hann-windowed Radix-2"
+            sublabel={`Hann Radix-2 · ${gainZoom}× gain`}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -220,3 +317,4 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     </ModuleWrapper>
   );
 };
+

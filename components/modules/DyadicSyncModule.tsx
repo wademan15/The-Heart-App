@@ -4,6 +4,7 @@ import { Users, Bluetooth, Sparkles, Headphones, VolumeX, Unplug } from 'lucide-
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { SensoryCueControls, EyesClosedPulseFrame } from '../shared/SensoryCueControls';
 import {
   computeDyadicSync,
@@ -410,7 +411,22 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="PLV"
+          value={dyadic.plv.toFixed(2)}
+          accentColor={dyadic.plv >= 0.72 ? '#10b981' : '#38bdf8'}
+        />
+      }
+      haloAccentHex={dyadic.plv >= 0.72 ? '#10b981' : '#06b6d4'}
+      haloIntensity={dyadic.plv}
+      coachingPrefix={leadLabel}
+      coachingAccentColor={dyadic.plv >= 0.72 ? '#10b981' : '#38bdf8'}
+      coachingCue={
+        dyadic.plv >= 0.72
+          ? `Phase-locking value (${dyadic.plv.toFixed(2)}) confirms strong inter-heart phase alignment; sustain shared 0.1 Hz cadence to preserve zero-lag mirror coupling.`
+          : 'Match exhale onset gently with the stereo chime pair; aligning respiratory sinus arrhythmia cycles pulls two independent heart oscillators into phase lock.'
+      }
     >
       <div className="flex flex-col gap-4">
         <SensoryCueControls isDarkMode={isDarkMode} />

@@ -1,9 +1,17 @@
-import React, { useRef, useState } from 'react';
-import { Move, Wind, Hexagon } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Move, Compass, Bell, BellOff, RotateCcw } from 'lucide-react';
 import { GaitMetrics, SomaticMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionToggleButton,
+  ActionSegmentedControl,
+  ActionRangeControl
+} from '../shared/ModuleTemplatePrimitives';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 
 interface AccSummary {
   total: number;
@@ -69,22 +77,75 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   isDarkMode = true
 }) => {
   const [view, setView] = useState<FieldView>('KINEMATICS');
+  const [calibratedPitchDeg, setCalibratedPitchDeg] = useState<number | null>(null);
+  const [driftChimeEnabled, setDriftChimeEnabled] = useState<boolean>(false);
+  const [toleranceDeg, setToleranceDeg] = useState<number>(10);
 
   const angle = safe(postureAngle);
+  const relativeTiltDeg = calibratedPitchDeg !== null ? angle - calibratedPitchDeg : angle;
+  const isPostureDrifting = Math.abs(relativeTiltDeg) > toleranceDeg;
   const tremor = safe(microTremor);
   const symmetry = safe(gait.symmetryIndex, 100);
   const respBpm = safe(accData.mechResp * 60);
   const swayHz = safe(accData.swayFreq);
   const somaticScore = Math.max(0, Math.min(100, safe(somaticMetrics?.score, 100)));
 
+  const driftStartRef = useRef<number | null>(null);
+  const lastDriftChimeAtRef = useRef<number>(0);
+
+  // Calm debounced posture-drift chime (fires only after >= 2s sustained tilt beyond tolerance, 10s cooldown)
+  useEffect(() => {
+    if (!isPowered || !driftChimeEnabled) {
+      driftStartRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    if (isPostureDrifting) {
+      if (driftStartRef.current === null) {
+        driftStartRef.current = now;
+      } else if (now - driftStartRef.current >= 2000 && now - lastDriftChimeAtRef.current >= 10000) {
+        lastDriftChimeAtRef.current = now;
+        sensoryCueEngine.playChime('release', { freqHz: 396, gainScale: 0.72 });
+        sensoryCueEngine.speak('Gently stack your posture back toward neutral.', { interrupt: false });
+      }
+    } else {
+      driftStartRef.current = null;
+    }
+  }, [isPowered, driftChimeEnabled, isPostureDrifting, angle]);
+
   const swayTrailRef = useRef<{ x: number; y: number }[]>([]);
-  const liveRef = useRef({ view, angle, tremor, symmetry, accData, somaticScore, isDarkMode });
-  liveRef.current = { view, angle, tremor, symmetry, accData, somaticScore, isDarkMode };
+  const liveRef = useRef({
+    view,
+    angle,
+    calibratedPitchDeg,
+    relativeTiltDeg,
+    toleranceDeg,
+    tremor,
+    symmetry,
+    accData,
+    somaticScore,
+    isDarkMode
+  });
+  liveRef.current = {
+    view,
+    angle,
+    calibratedPitchDeg,
+    relativeTiltDeg,
+    toleranceDeg,
+    tremor,
+    symmetry,
+    accData,
+    somaticScore,
+    isDarkMode
+  };
 
   const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
     const {
       view: modeView,
       angle: tiltDeg,
+      calibratedPitchDeg: calRef,
+      relativeTiltDeg: relTilt,
+      toleranceDeg: tolDeg,
       tremor: trem,
       symmetry: sym,
       accData: acc,
@@ -107,11 +168,28 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       ctx.arc(cx, cy, horizonR, 0, Math.PI * 2);
       ctx.stroke();
 
+      // Dashed neutral upright reference line when calibrated
+      if (calRef !== null) {
+        const calRad = (Math.max(-45, Math.min(45, calRef)) * Math.PI) / 180;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(calRad);
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-horizonR * 0.94, 0);
+        ctx.lineTo(horizonR * 0.94, 0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
       const pitchRad = (Math.max(-45, Math.min(45, tiltDeg)) * Math.PI) / 180;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(pitchRad);
-      ctx.strokeStyle = Math.abs(tiltDeg) < 12 ? '#2dd4bf' : '#fbbf24';
+      ctx.strokeStyle = Math.abs(relTilt) <= tolDeg ? '#2dd4bf' : '#fbbf24';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(-horizonR * 0.82, 0);
@@ -129,7 +207,13 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       ctx.fillStyle = dark ? '#94a3b8' : '#475569';
       ctx.font = '10px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`PITCH ${tiltDeg.toFixed(1)}°`, cx, height - 10);
+      ctx.fillText(
+        calRef !== null
+          ? `ΔPITCH ${relTilt >= 0 ? '+' : ''}${relTilt.toFixed(1)}° (REF ${calRef.toFixed(0)}°)`
+          : `PITCH ${tiltDeg.toFixed(1)}°`,
+        cx,
+        height - 10
+      );
 
       // Divider
       ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
@@ -292,47 +376,88 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label={calibratedPitchDeg !== null ? 'ΔTilt' : 'Tilt'}
+          value={`${relativeTiltDeg >= 0 ? '+' : ''}${relativeTiltDeg.toFixed(1)}°`}
+          accentColor={!isPostureDrifting ? '#10b981' : '#f59e0b'}
+        />
+      }
+      coachingPrefix="Thoracic Kinematics"
+      coachingAccentColor={!isPostureDrifting ? '#10b981' : '#f59e0b'}
+      coachingCue={
+        calibratedPitchDeg !== null
+          ? `Drift from calibrated upright neutral is ${relativeTiltDeg >= 0 ? '+' : ''}${relativeTiltDeg.toFixed(1)}° (gate ±${toleranceDeg}°); ${driftChimeEnabled ? 'gentle eyes-closed posture chime armed.' : 'enable Drift Chime for hands-free posture reminders.'}`
+          : `Thoracic tilt is ${angle.toFixed(1)}° with somatic steadiness at ${Math.round(somaticScore)}%; calibrate your neutral upright sternum to track eyes-closed posture drift.`
+      }
     >
       <div className="flex flex-col gap-4">
-        {/* Segmented Sub-View Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            className={`inline-flex items-center p-0.5 rounded-lg border ${
-              isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
-            }`}
-          >
-            {(
-              [
-                { key: 'KINEMATICS', label: 'Kinematics', icon: Move },
-                { key: 'THORACIC', label: 'Thoracic Tide', icon: Wind },
-                { key: 'SPINAL_TORUS', label: 'Spinal & Torus', icon: Hexagon }
-              ] as const
-            ).map(tab => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setView(tab.key)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                    view === tab.key
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-cyan-300'
-                        : 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Icon size={11} />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-            X {accData.x.toFixed(2)} · Y {accData.y.toFixed(2)} · Z {accData.z.toFixed(2)} g
-          </span>
-        </div>
+        {/* Layer 2 Tactile Action Strip */}
+        <ModuleActionStrip
+          left={
+            <>
+              <ActionSegmentedControl
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: 'KINEMATICS' as const, label: 'Kinematics' },
+                  { value: 'THORACIC' as const, label: 'Thoracic Tide' },
+                  { value: 'SPINAL_TORUS' as const, label: 'Spinal & Torus' }
+                ]}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                ariaLabel="Biomechanical view"
+              />
+              <ActionToggleButton
+                active={calibratedPitchDeg !== null}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                onClick={() => {
+                  setCalibratedPitchDeg(angle);
+                  sensoryCueEngine.playChime('lock', { freqHz: 432, gainScale: 0.5 });
+                }}
+                icon={<Compass size={12} />}
+                label={calibratedPitchDeg !== null ? `Ref ${calibratedPitchDeg.toFixed(0)}°` : 'Calibrate Upright'}
+                title="Capture current upright pitch as neutral posture zero-reference"
+              />
+              {calibratedPitchDeg !== null && (
+                <ActionToggleButton
+                  accent="rose"
+                  isDarkMode={isDarkMode}
+                  onClick={() => setCalibratedPitchDeg(null)}
+                  icon={<RotateCcw size={11} />}
+                  label="Clear Ref"
+                />
+              )}
+            </>
+          }
+          right={
+            <>
+              <ActionToggleButton
+                active={driftChimeEnabled}
+                accent="emerald"
+                isDarkMode={isDarkMode}
+                onClick={() => setDriftChimeEnabled(v => !v)}
+                icon={driftChimeEnabled ? <Bell size={12} /> : <BellOff size={12} />}
+                label={driftChimeEnabled ? 'Drift Chime On' : 'Drift Chime'}
+                title="Play a calm chime if posture drifts beyond tolerance for 2+ seconds"
+              />
+              {(driftChimeEnabled || calibratedPitchDeg !== null) && (
+                <ActionRangeControl
+                  label="Gate"
+                  value={toleranceDeg}
+                  min={5}
+                  max={20}
+                  step={1}
+                  valueLabel={`±${toleranceDeg}°`}
+                  onChange={setToleranceDeg}
+                  accent="amber"
+                  isDarkMode={isDarkMode}
+                />
+              )}
+            </>
+          }
+        />
 
         {/* Unified Retina Canvas Stage */}
         <div
@@ -361,10 +486,11 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Posture Pitch"
-            value={angle.toFixed(1)}
+            label={calibratedPitchDeg !== null ? 'Relative Pitch' : 'Posture Pitch'}
+            value={`${relativeTiltDeg >= 0 ? '+' : ''}${relativeTiltDeg.toFixed(1)}`}
             unit="°"
-            sublabel={Math.abs(angle) < 12 ? 'Aligned upright' : 'Tilt drift'}
+            sublabel={!isPostureDrifting ? 'Within upright gate' : `Beyond ±${toleranceDeg}° gate`}
+            accentColor={!isPostureDrifting ? '#2dd4bf' : '#fbbf24'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout

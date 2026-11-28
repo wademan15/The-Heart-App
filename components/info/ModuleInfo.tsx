@@ -41,32 +41,32 @@ interface Props {
 const MODULE_DATA: Record<string, MetricInfoData> = {
   bentov_wave: {
     title: "Bentov Aortic Standing-Wave & LV Vortex Lab",
-    subtitle: "6.8–7.5 Hz Thoracic ACC Narrowband FFT · 3-Stage Eyes-Closed Protocol · 3D LV Vortex",
+    subtitle: "6.8–7.5 Hz Zero-Phase ACC Narrowband FFT · 3-Stage Eyes-Closed Protocol · 3D LV Vortex",
     icon: Waves,
     color: "#f59e0b",
     concept: {
-      description: "Measures thoracic ballistocardiographic resonance in the 4.5–9.5 Hz band from Polar H10 200 Hz 3-axis accelerometry (or simulator), guiding a safe 3-stage eyes-closed protocol to observe aortic standing-wave amplification and 60° oblique LV vortex geometry.",
-      bullet: "Exhale-pauses are strictly capped at 10–20 seconds with spoken cues, harmonic chimes, and optional binaural auto-lock."
+      description: "Measures thoracic ballistocardiographic resonance in the 4.5–9.5 Hz band from Polar H10 200 Hz 3-axis accelerometry (or simulator), guiding a safe 3-stage eyes-closed protocol with a live filtered standing-wave oscilloscope and 3D LV vortex + iliac bifurcation model.",
+      bullet: "Exhale-pauses are strictly capped at 10–20 seconds with Spacebar early release, spoken cues, harmonic chimes, and smooth binaural auto-lock."
     },
     system: {
-      description: "Runs a Hann-windowed narrowband DFT over high-passed vertical and anteroposterior chest acceleration to extract peak aortic frequency, narrowband spectral purity, pause gain ratio, and mechanical zero-velocity rest points.",
-      mechanism: "Narrowband Thoracic Ballistocardiography & Coupled Oscillator Model"
+      description: "Projects 3-axis acceleration onto the gravity-aligned longitudinal and thoracic recoil axes, applies a zero-phase 2nd-order Butterworth bandpass (3.0–10.5 Hz) with transfer-function gain compensation, and runs a Hann-windowed Goertzel DFT with parabolic peak refinement inside the Web Worker.",
+      mechanism: "Zero-Phase Thoracic Ballistocardiography & Coupled Resonator Model"
     },
     physics: {
-      description: "Half-wavelength aortic standing wave between aortic valve and iliac bifurcation, plus binaural beat lock.",
-      equation: "f_aorta ≈ c_pwv / (2 · L_aorta) ≈ 6.8–7.5 Hz · f_beat = |f_R − f_L|",
+      description: "Half-wavelength aortic standing wave between aortic valve and iliac bifurcation, plus EMA-smoothed binaural beat lock.",
+      equation: "f_aorta ≈ c_pwv / (2 · L_aorta) ≈ 6.8–7.5 Hz · Q = f_0 / FWHM · f_beat = |f_R − f_L|",
       variables: [
-        { label: "Gain", value: "Exhale-Pause / Baseline RMS Amplitude Ratio (Target ~3×)" },
-        { label: "Rest Pts", value: "Mechanical Zero-Velocity Turning Points (~14/sec at 7 Hz)" },
-        { label: "Δ Schumann", value: "Offset from 7.83 Hz Earth–Ionosphere Fundamental" }
+        { label: "Gain", value: "Settled Exhale-Pause / Baseline RMS Amplitude Ratio (Target ~3×)" },
+        { label: "Rest Pts", value: "Sample-Rate-Invariant Zero-Velocity Turning Points (~14/sec at 7 Hz)" },
+        { label: "Q / ΔSch", value: "Resonator Q-Factor & Offset from 7.83 Hz Schumann Fundamental" }
       ]
     },
     protocol: {
       target: "Effortless 10–20s Pause · Calm Shallow Sustain",
-      description: "Put on headphones, enable Voice + Chimes, close your eyes, and press Start Eyes-Closed Protocol. Release breath immediately if any air hunger arises.",
+      description: "Put on headphones, choose your carrier base (136.1 / 216 / 256 Hz), close your eyes, and press Start Eyes-Closed Protocol. Press Spacebar immediately to release breath early at any sign of air hunger.",
       tips: [
-        "Click Lock Binaural to continuously tune stereo beat frequency to your live measured aortic peak.",
-        "Switch to 3D LV Vortex & Aorta to inspect the 60° oblique ventricular loop and node–antinode rings."
+        "Click Lock Binaural to smoothly track your parabolic aortic peak frequency without stair-stepping.",
+        "Switch to 3D LV Vortex & Aorta to inspect live amplitude-driven ½λ wall oscillation from valve to iliac fork."
       ]
     }
   },
@@ -2085,6 +2085,10 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   }
 };
+
+export function getModuleInfoRecord(moduleId: string): MetricInfoData | undefined {
+  return MODULE_DATA[moduleId];
+}
 
 export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) => {
   // If opening a specific module, default to that. If 'info', we start in MENU mode (currentId = null).

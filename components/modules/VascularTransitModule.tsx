@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Droplet, Sliders, Lock, X } from 'lucide-react';
+import { Droplet, Sliders, Lock, X, Camera, CameraOff } from 'lucide-react';
 import { HemodynamicMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
@@ -12,7 +12,7 @@ interface VascularTransitModuleProps {
   isCameraActive?: boolean;
   mlConfidence?: number;
   onCalibrate?: (sys: number, dia: number) => void;
-  customControls?: React.ReactNode;
+  onToggleCamera?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -36,7 +36,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   isCameraActive = false,
   mlConfidence = 0,
   onCalibrate,
-  customControls,
+  onToggleCamera,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -120,7 +120,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       ctx.fillStyle = dark ? '#94a3b8' : '#475569';
       ctx.font = '10px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Toggle Camera Icon (top-right) or Run Simulator for Optical PPG', cx, height - 10);
+      ctx.fillText('Tap Start Camera PPG above or Run Simulator for Optical PPG', cx, height - 10);
       ctx.textAlign = 'left';
       return;
     }
@@ -205,31 +205,53 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
-      customControls={customControls}
+      headerContent={
+        <span className="text-[11px] font-mono tabular-nums" style={{ color: pttColor }}>
+          {isIdle ? 'Standby' : `PTT ${Math.round(ptt)} ms`}
+        </span>
+      }
     >
       <div className="flex flex-col gap-4">
-        {/* Top Calibration Toolbar */}
+        {/* Top Calibration & Camera PPG Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-mono text-slate-400 tabular-nums">
             {metrics.thermalState === 'COOLING'
               ? 'Torch Thermal Guard Active'
               : `Model Confidence ${Math.round(conf)}% · PEP ${Math.round(pep)} ms`}
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCalibrate(s => !s)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
-              metrics.calibrationStatus === 'CALIBRATED'
-                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
-                : isDarkMode
-                  ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60'
-                  : 'bg-slate-100 border-slate-300 text-slate-800'
-            }`}
-          >
-            {metrics.calibrationStatus === 'CALIBRATED' ? <Lock size={11} /> : <Sliders size={11} />}
-            {metrics.calibrationStatus === 'CALIBRATED' ? 'Recalibrate Cuff Anchor' : 'Calibrate Cuff Anchor'}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onToggleCamera && (
+              <button
+                type="button"
+                onClick={onToggleCamera}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isCameraActive
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 hover:bg-rose-500/25'
+                    : isDarkMode
+                      ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-rose-500/50'
+                      : 'bg-slate-100 border-slate-300 text-slate-800 hover:border-rose-400'
+                }`}
+                aria-pressed={isCameraActive}
+              >
+                {isCameraActive ? <CameraOff size={12} /> : <Camera size={12} />}
+                <span>{isCameraActive ? 'Stop Camera PPG' : 'Start Camera PPG'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowCalibrate(s => !s)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                metrics.calibrationStatus === 'CALIBRATED'
+                  ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                  : isDarkMode
+                    ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60'
+                    : 'bg-slate-100 border-slate-300 text-slate-800'
+              }`}
+            >
+              {metrics.calibrationStatus === 'CALIBRATED' ? <Lock size={11} /> : <Sliders size={11} />}
+              <span>{metrics.calibrationStatus === 'CALIBRATED' ? 'Recalibrate Cuff' : 'Calibrate Cuff'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Inline Cuff Anchor Calibration Panel */}

@@ -15,6 +15,11 @@ import {
   computeHvmbMetrics,
   computeHeartDnaMetrics
 } from '../services/frontierMetrics';
+import {
+  analyzeBentovStandingWave,
+  BentovAnalysisResult,
+  EMPTY_BENTOV_ANALYSIS
+} from '../services/bentovDsp';
 import { PolarPmdStats } from '../services/polarPmd';
 import {
   HRMData,
@@ -209,6 +214,7 @@ export const useBioEngine = ({
   const [syntropyMetrics, setSyntropyMetrics] = useState<SyntropyMetrics>(INITIAL_DIAGNOSTICS.syntropy!);
   const [hvmbMetrics, setHvmbMetrics] = useState<HvmbMetrics>(INITIAL_DIAGNOSTICS.hvmb!);
   const [heartDnaMetrics, setHeartDnaMetrics] = useState<HeartDnaMetrics>(INITIAL_DIAGNOSTICS.heartDna!);
+  const [bentovMetrics, setBentovMetrics] = useState<BentovAnalysisResult>(EMPTY_BENTOV_ANALYSIS);
   const [livingStoneMesh, setLivingStoneMesh] = useState<Float32Array | null>(null);
   const [hysteresisHistory, setHysteresisHistory] = useState<{ hr: number; hrv: number }[]>([]);
 
@@ -224,6 +230,8 @@ export const useBioEngine = ({
   const ecgBufferRef = useRef<{ i: number; v: number }[]>([]);
   const accBufferRef = useRef<{ t: number; x: number; y: number; z: number }[]>([]);
   const lastAccTimestampRef = useRef<number>(0);
+  const lastBentovAccTimestampRef = useRef<number>(0);
+  const isBentovBusyRef = useRef<boolean>(false);
   const lastRmssdRef = useRef<number>(0);
 
   // Keep simulation flag in ref so toggling simulation does NOT destroy/recreate the worker
@@ -399,8 +407,12 @@ export const useBioEngine = ({
             isWorkerBusyRef.current = true;
             workerRef.current.postMessage({ type: 'PROCESS_BEAT', payload: next });
           }
+        } else if (type === 'BENTOV_READY') {
+          isBentovBusyRef.current = false;
+          setBentovMetrics(payload);
         } else if (type === 'RESET_COMPLETE') {
           isWorkerBusyRef.current = false;
+          isBentovBusyRef.current = false;
           pendingPayloadRef.current = null;
           setStatus('IDLE');
         }
@@ -409,6 +421,7 @@ export const useBioEngine = ({
       worker.onerror = e => {
         console.warn('[BioEngine] Worker Error. Switching to Main Thread.', e);
         isWorkerBusyRef.current = false;
+        isBentovBusyRef.current = false;
         pendingPayloadRef.current = null;
         worker.terminate();
         workerRef.current = null;
@@ -431,11 +444,55 @@ export const useBioEngine = ({
     ecgBufferRef.current = [];
     accBufferRef.current = [];
     lastAccTimestampRef.current = 0;
+    lastBentovAccTimestampRef.current = 0;
+    isBentovBusyRef.current = false;
+    setBentovMetrics(EMPTY_BENTOV_ANALYSIS);
     setSignalHistory([]);
     setWaveform([]);
     setLivingStoneMesh(null);
     setHysteresisHistory([]);
   }, []);
+
+  // --- 4B. SHARED OFF-MAIN-THREAD BENTOV ACC DSP LOOP (380ms) ---
+  const hasPoweredMap = Object.keys(poweredModules).length > 0;
+  const bentovConsumersActive =
+    !hasPoweredMap ||
+    poweredModules['bentov_wave'] === true ||
+    poweredModules['time_dilation'] === true ||
+    poweredModules['zeropoint'] === true;
+
+  useEffect(() => {
+    if (!bentovConsumersActive) return;
+    const timer = window.setInterval(() => {
+      const allAcc = accBufferRef.current;
+      if (allAcc.length < 40) return;
+
+      const latestT = allAcc[allAcc.length - 1].t;
+      if (latestT < lastBentovAccTimestampRef.current) {
+        lastBentovAccTimestampRef.current = 0;
+      }
+
+      if (mode === 'WORKER' && workerRef.current) {
+        if (isBentovBusyRef.current) return;
+        const delta: { t: number; x: number; y: number; z: number }[] = [];
+        const lastTs = lastBentovAccTimestampRef.current;
+        for (let i = 0; i < allAcc.length; i++) {
+          if (allAcc[i].t > lastTs) delta.push(allAcc[i]);
+        }
+        if (delta.length === 0) return;
+        lastBentovAccTimestampRef.current = delta[delta.length - 1].t;
+        isBentovBusyRef.current = true;
+        workerRef.current.postMessage({
+          type: 'PROCESS_BENTOV',
+          payload: { accDelta: delta, windowSec: 4.0 }
+        });
+      } else {
+        const res = analyzeBentovStandingWave(allAcc, 4.0);
+        setBentovMetrics(res);
+      }
+    }, 180);
+    return () => window.clearInterval(timer);
+  }, [bentovConsumersActive, mode]);
 
   // --- 5. TRIGGER LOOP (Runs per beat / config change) ---
   useEffect(() => {
@@ -694,6 +751,7 @@ export const useBioEngine = ({
     syntropyMetrics,
     hvmbMetrics,
     heartDnaMetrics,
+    bentovMetrics,
     signalHistory,
     waveform,
     mlConfidence,

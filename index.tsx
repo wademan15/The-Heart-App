@@ -3,6 +3,23 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 
+// Suppress benign Chromium ResizeObserver loop notifications emitted by Recharts ResponsiveContainer during grid/drawer transitions
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'error',
+    (e: ErrorEvent) => {
+      if (
+        e.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+        e.message === 'ResizeObserver loop limit exceeded'
+      ) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      }
+    },
+    true
+  );
+}
+
 // Timeline Anchor: Restore Point - The Harmonic Convergence (Chakra Alignment, Phase Locking, Full Physics Suite)
 const rootElement = document.getElementById('root');
 if (!rootElement) {

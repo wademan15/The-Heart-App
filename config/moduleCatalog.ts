@@ -72,7 +72,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
     title: 'Resonant Breath Pacer Studio',
     shortTitle: 'Breath Pacer',
     chapter: 'SANCTUARY',
-    span: 'compact',
+    span: 'wide',
     keywords: ['breath', 'pacer', 'resonance', 'inhale', 'exhale', '0.1hz'],
     eyesClosed: true
   },

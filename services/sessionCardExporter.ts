@@ -6,9 +6,14 @@ export interface SessionSummaryCardInput {
   coherenceScore: number;
   syntropyIndex: number;
   optimalCadenceBpm: number;
+  recommendedInhaleSec?: number;
+  recommendedExhaleSec?: number;
   circadianBucket: CircadianBucket;
+  bucketMeanCoherence?: number;
+  bucketSdCoherence?: number;
   personalZScore: number | null;
   sourceLabel: string;
+  note?: string;
   records: CoherenceSessionRecord[];
 }
 
@@ -136,7 +141,10 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
       label: 'HEART RATE',
       value: input.bpm > 0 ? `${Math.round(input.bpm)}` : '--',
       unit: 'BPM',
-      sub: `Optimal Pace ${input.optimalCadenceBpm.toFixed(1)} br/min`,
+      sub:
+        input.recommendedInhaleSec && input.recommendedExhaleSec
+          ? `Pace ${input.optimalCadenceBpm.toFixed(1)} (${input.recommendedInhaleSec}s/${input.recommendedExhaleSec}s)`
+          : `Optimal Pace ${input.optimalCadenceBpm.toFixed(1)} br/min`,
       color: '#f1f5f9'
     },
     {
@@ -231,6 +239,31 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   }
 
   if (hasTrend) {
+    // Optional circadian ±1σ baseline band
+    if (
+      typeof input.bucketMeanCoherence === 'number' &&
+      typeof input.bucketSdCoherence === 'number' &&
+      input.bucketMeanCoherence > 0
+    ) {
+      const topVal = Math.min(100, input.bucketMeanCoherence + input.bucketSdCoherence);
+      const botVal = Math.max(0, input.bucketMeanCoherence - input.bucketSdCoherence);
+      const bandTopY = gy + gh - (topVal / 100) * gh;
+      const bandBotY = gy + gh - (botVal / 100) * gh;
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
+      ctx.fillRect(gx, bandTopY, gw, Math.max(2, bandBotY - bandTopY));
+
+      const meanY = gy + gh - (Math.min(100, input.bucketMeanCoherence) / 100) * gh;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(gx, meanY);
+      ctx.lineTo(gx + gw, meanY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const maxRmssd = Math.max(100, ...series.map(r => r.rmssd));
     // RMSSD curve
     ctx.beginPath();
@@ -310,11 +343,10 @@ export function exportSessionSummaryPng(input: SessionSummaryCardInput): string 
   // 5. Footer Disclosure
   ctx.fillStyle = '#64748b';
   ctx.font = '400 12px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillText(
-    '100% Private Local Telemetry · Polar H10 130 Hz ECG / 200 Hz ACC & ODE Biophysics Studio',
-    72,
-    height - 62
-  );
+  const footerLeft = input.note
+    ? `Note: ${input.note.slice(0, 68)} · 100% Private Local Telemetry`
+    : '100% Private Local Telemetry · Polar H10 130 Hz ECG / 200 Hz ACC & ODE Biophysics Studio';
+  ctx.fillText(footerLeft, 72, height - 62);
   ctx.textAlign = 'right';
   ctx.fillText('Experimental biofeedback research instrument — not medical diagnosis', width - 72, height - 62);
   ctx.textAlign = 'left';

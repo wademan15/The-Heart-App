@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
-import { ModuleFocusContext } from '../ModuleWrapper';
+import { ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
+import { ModuleFocusContext, ModuleIdContext } from '../ModuleWrapper';
+import { getModuleLaymanExplanation } from '../../data/moduleLaymanExplanations';
 
-export type ScienceLens = 'CLASSICAL' | 'FRONTIER';
+export type ScienceLens = 'INTUITIVE' | 'CLASSICAL' | 'FRONTIER';
 
 export interface GlobalLensContextValue {
   globalLens: ScienceLens;
@@ -19,20 +20,22 @@ export const GlobalLensContext = createContext<GlobalLensContextValue>({
 interface DualLensSwitchProps {
   lens: ScienceLens;
   onChange: (lens: ScienceLens) => void;
+  laymanLabel?: string;
   classicalLabel?: string;
   frontierLabel?: string;
   isDarkMode?: boolean;
 }
 
 /**
- * Clean segmented button control toggling between Classical DSP/Physiology
- * and Frontier Biophysics theoretical lenses.
+ * Clean 3-way segmented control toggling between Layman's plain-English,
+ * Empirical DSP/Physiology, and Frontier Biophysics theoretical lenses.
  */
 export const DualLensSwitch: React.FC<DualLensSwitchProps> = ({
   lens,
   onChange,
-  classicalLabel = 'Empirical DSP',
-  frontierLabel = 'Frontier Model',
+  laymanLabel = 'Intuitive',
+  classicalLabel = 'Empirical',
+  frontierLabel = 'Frontier',
   isDarkMode = true
 }) => {
   return (
@@ -45,6 +48,26 @@ export const DualLensSwitch: React.FC<DualLensSwitchProps> = ({
       role="tablist"
       aria-label="Analysis lens selector"
     >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={lens === 'INTUITIVE'}
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange('INTUITIVE');
+        }}
+        className={`px-2 sm:px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+          lens === 'INTUITIVE'
+            ? isDarkMode
+              ? 'bg-slate-800 text-emerald-300'
+              : 'bg-white text-emerald-700 shadow-sm'
+            : isDarkMode
+              ? 'text-slate-400 hover:text-slate-200'
+              : 'text-slate-600 hover:text-slate-900'
+        }`}
+      >
+        {laymanLabel}
+      </button>
       <button
         type="button"
         role="tab"
@@ -94,6 +117,8 @@ interface MetricReadoutProps {
   value: string | number;
   unit?: string;
   sublabel?: string;
+  /** Optional plain-language micro-explanation surfaced on hover/focus. */
+  tooltip?: string;
   accentColor?: string;
   isDarkMode?: boolean;
   onClick?: () => void;
@@ -108,6 +133,7 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
   value,
   unit,
   sublabel,
+  tooltip,
   accentColor,
   isDarkMode = true,
   onClick
@@ -117,14 +143,22 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
+      title={tooltip}
       className={`text-left p-2.5 sm:p-3.5 rounded-lg border transition-colors min-w-0 overflow-hidden ${
         isDarkMode
           ? 'bg-slate-900/50 border-slate-800/90'
           : 'bg-slate-50 border-slate-200'
       } ${onClick ? 'hover:border-cyan-500/50 cursor-pointer' : ''}`}
     >
-      <div className="text-[11px] font-medium text-slate-400 tracking-wide truncate">
-        {label}
+      <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-400 tracking-wide">
+        <span className="truncate">{label}</span>
+        {tooltip && (
+          <HelpCircle
+            size={11}
+            className="shrink-0 opacity-60 hover:opacity-100 transition-opacity"
+            aria-label={tooltip}
+          />
+        )}
       </div>
       <div className="mt-1 flex items-baseline min-w-0 flex-wrap gap-x-1">
         <span
@@ -157,15 +191,20 @@ interface DualLensPanelProps {
   frontierTitle: string;
   frontierBody: string;
   frontierCitation?: string;
+  /** Optional explicit plain-English overrides (auto-resolved from ModuleIdContext when omitted). */
+  laymanTitle?: string;
+  laymanBody?: string;
+  laymanTakeaway?: string;
+  moduleId?: string;
   isDarkMode?: boolean;
   defaultLens?: ScienceLens;
   defaultExpanded?: boolean;
 }
 
 /**
- * Collapsible Dual-Lens scientific accordion synced to GlobalLensContext.
- * Starts collapsed on multi-card decks to keep instrument viewports airy,
- * and auto-expands inside Focus Theater for deep reading.
+ * Collapsible Tri-Lens scientific accordion (Layman's / Empirical / Frontier)
+ * synced to GlobalLensContext. Starts collapsed on multi-card decks to keep
+ * instrument viewports airy, and auto-expands inside Focus Theater for deep reading.
  */
 export const DualLensPanel: React.FC<DualLensPanelProps> = ({
   classicalTitle,
@@ -174,12 +213,18 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
   frontierTitle,
   frontierBody,
   frontierCitation,
+  laymanTitle,
+  laymanBody,
+  laymanTakeaway,
+  moduleId: moduleIdProp,
   isDarkMode = true,
   defaultLens,
   defaultExpanded
 }) => {
   const { globalLens, lensVersion } = useContext(GlobalLensContext);
   const { focusedModuleId } = useContext(ModuleFocusContext);
+  const ctxModuleId = useContext(ModuleIdContext);
+  const resolvedModuleId = moduleIdProp ?? ctxModuleId;
   const inFocusTheater = focusedModuleId !== null;
 
   const [lens, setLens] = useState<ScienceLens>(defaultLens ?? globalLens);
@@ -197,7 +242,45 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
     }
   }, [inFocusTheater]);
 
-  const activeTitle = lens === 'CLASSICAL' ? classicalTitle : frontierTitle;
+  const layman = React.useMemo(
+    () =>
+      getModuleLaymanExplanation(resolvedModuleId, {
+        title: laymanTitle,
+        body: laymanBody,
+        takeaway: laymanTakeaway
+      }),
+    [resolvedModuleId, laymanTitle, laymanBody, laymanTakeaway]
+  );
+
+  const lensBadgeLabel =
+    lens === 'INTUITIVE' ? 'Intuitive' : lens === 'CLASSICAL' ? 'Empirical' : 'Frontier';
+
+  const lensBadgeColor =
+    lens === 'INTUITIVE'
+      ? isDarkMode
+        ? 'text-emerald-400'
+        : 'text-emerald-700'
+      : lens === 'CLASSICAL'
+        ? isDarkMode
+          ? 'text-cyan-400'
+          : 'text-cyan-700'
+        : isDarkMode
+          ? 'text-amber-400'
+          : 'text-amber-700';
+
+  const activeTitle =
+    lens === 'INTUITIVE'
+      ? layman.title
+      : lens === 'CLASSICAL'
+        ? classicalTitle
+        : frontierTitle;
+
+  const activeBody =
+    lens === 'INTUITIVE'
+      ? layman.body
+      : lens === 'CLASSICAL'
+        ? classicalBody
+        : frontierBody;
 
   return (
     <div
@@ -215,12 +298,8 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
           aria-expanded={expanded}
           className="flex items-center gap-2 text-left min-w-0 flex-1 group"
         >
-          <span
-            className={`text-[10px] font-mono shrink-0 ${
-              lens === 'CLASSICAL' ? 'text-cyan-400' : 'text-amber-400'
-            }`}
-          >
-            {lens === 'CLASSICAL' ? 'Empirical' : 'Frontier'}
+          <span className={`text-[10px] font-mono shrink-0 ${lensBadgeColor}`}>
+            {lensBadgeLabel}
           </span>
           <span className="text-slate-600 shrink-0" aria-hidden="true">·</span>
           <span
@@ -244,6 +323,7 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
               setLens(nextLens);
               setExpanded(true);
             }}
+            laymanLabel="Intuitive"
             classicalLabel="Empirical"
             frontierLabel="Frontier"
             isDarkMode={isDarkMode}
@@ -251,20 +331,47 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
         )}
       </div>
 
-      {/* Expandable Scientific Body */}
+      {/* Expandable Scientific / Intuitive Body */}
       {expanded && (
-        <div className="px-3 pb-3 pt-1 border-t border-slate-800/50">
+        <div
+          className={`px-3 pb-3 pt-1 border-t ${
+            isDarkMode ? 'border-slate-800/50' : 'border-slate-200/80'
+          }`}
+        >
           <p className={`text-xs leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-            {lens === 'CLASSICAL' ? classicalBody : frontierBody}
+            {activeBody}
           </p>
 
+          {lens === 'INTUITIVE' && layman.takeaway && (
+            <div
+              className={`mt-2.5 pt-2 border-t text-[11px] font-medium break-words ${
+                isDarkMode
+                  ? 'border-slate-800/60 text-emerald-300/90'
+                  : 'border-slate-200/80 text-emerald-800'
+              }`}
+            >
+              {layman.takeaway}
+            </div>
+          )}
           {lens === 'CLASSICAL' && classicalFormula && (
-            <div className="mt-2.5 pt-2 border-t border-slate-800/60 text-[11px] font-mono text-cyan-400/90 break-words">
+            <div
+              className={`mt-2.5 pt-2 border-t text-[11px] font-mono break-words ${
+                isDarkMode
+                  ? 'border-slate-800/60 text-cyan-400/90'
+                  : 'border-slate-200/80 text-cyan-800'
+              }`}
+            >
               {classicalFormula}
             </div>
           )}
           {lens === 'FRONTIER' && frontierCitation && (
-            <div className="mt-2.5 pt-2 border-t border-slate-800/60 text-[11px] font-mono text-amber-400/85 break-words">
+            <div
+              className={`mt-2.5 pt-2 border-t text-[11px] font-mono break-words ${
+                isDarkMode
+                  ? 'border-slate-800/60 text-amber-400/85'
+                  : 'border-slate-200/80 text-amber-800'
+              }`}
+            >
               {frontierCitation}
             </div>
           )}

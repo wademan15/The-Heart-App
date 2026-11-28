@@ -4,6 +4,7 @@ import { VagalMetrics, VagalVisuals } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 
 interface VagalAgeModuleProps {
   id: string;
@@ -206,7 +207,17 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="Bio-Age"
+          value={metrics.physioAge > 0 ? Math.round(metrics.physioAge) : '--'}
+          unit="yr"
+          accentColor={statusMeta.color}
+        />
+      }
+      coachingPrefix={statusMeta.label}
+      coachingAccentColor={statusMeta.color}
+      coachingCue={`ln(RMSSD) is ${lnRmssd.toFixed(2)} compared against the Umetani age-${userAge} reference norm; consistent slow-breathing practice raises resting vagal reserve over weeks.`}
     >
       <div className="flex flex-col gap-4">
         {/* Chronological Age Stepper Row */}

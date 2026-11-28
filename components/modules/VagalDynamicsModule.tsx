@@ -3,6 +3,7 @@ import { Activity, Circle, Square, FileText, X, Download } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 
 interface VagalDynamicsModuleProps {
   id: string;
@@ -327,7 +328,17 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="RMSSD"
+          value={rmssd > 0 ? Math.round(rmssd) : '--'}
+          unit="ms"
+          accentColor={brakeStatus.color}
+        />
+      }
+      coachingPrefix={brakeStatus.label}
+      coachingAccentColor={brakeStatus.color}
+      coachingCue={`Deceleration capacity (DC ${dc.toFixed(1)} ms) tracks parasympathetic braking strength; lengthening exhalations increases beat-to-beat vagal deceleration gain.`}
     >
       <div className="flex flex-col gap-4">
         {/* Top Mode & Session Recorder Controls */}

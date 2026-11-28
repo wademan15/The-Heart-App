@@ -11,11 +11,17 @@ import {
     MessageSquare,
     Volume2,
     VolumeX,
-    Square
+    Square,
+    ChevronDown,
+    BookOpen
 } from 'lucide-react';
 import { StyleContext, DEFAULT_UI_CONFIG } from './system/StyleEditor';
 import { moduleAudioEngine, ModuleAudioState } from '../services/moduleAudioEngine';
 import { sensoryCueEngine, SensoryCueConfig } from '../services/sensoryCueEngine';
+import { CoachingCueBar } from './shared/ModuleTemplatePrimitives';
+import { VoiceCustomizerPanel } from './shared/VoiceCustomizerPanel';
+import { ModuleHowToDrawer } from './shared/ModuleHowToDrawer';
+import { getModuleHowToGuide, ModuleHowToGuide } from '../data/moduleHowToGuides';
 
 export interface ModuleFocusContextValue {
     focusedModuleId: string | null;
@@ -31,6 +37,9 @@ export const ModuleFocusContext = createContext<ModuleFocusContextValue>({
     isDarkMode: true
 });
 
+/** Broadcasts the enclosing module's catalog ID to shared child panels (e.g., DualLensPanel). */
+export const ModuleIdContext = createContext<string | null>(null);
+
 interface ThemeProps {
     mode: {
         text: string;
@@ -39,6 +48,19 @@ interface ThemeProps {
         modalBorder: string;
     };
     isDarkMode?: boolean;
+}
+
+export interface ModuleAudioOverride {
+    active: boolean;
+    onToggle: () => void;
+    onStop?: () => void;
+    /** Report this module as actively emitting audio in the InstrumentRail sidebar (defaults to active). */
+    reportInRail?: boolean;
+    /** Optional callback invoked if another module's audio starts and should preempt this native synth. */
+    onPreempt?: () => void;
+    buttonLabel?: string;
+    profileLabel: string;
+    tuningSummary?: string;
 }
 
 interface ModuleWrapperProps extends ThemeProps {
@@ -59,6 +81,17 @@ interface ModuleWrapperProps extends ThemeProps {
     isDragOver?: boolean;
     headerContent?: ReactNode;
     customControls?: ReactNode;
+    /** Binds the single unified header Audio button to a module's native synth/chime engine instead of the universal drone. */
+    audioOverride?: ModuleAudioOverride;
+    /** Optional 1-line mechanistic coaching cue rendered cleanly at the base of the instrument. */
+    coachingCue?: string;
+    coachingPrefix?: string;
+    coachingAccentColor?: string;
+    /** Optional custom accent hex or normalized 0..1 intensity for the automatic Eyes-Closed peripheral halo. */
+    haloAccentHex?: string;
+    haloIntensity?: number;
+    /** Optional per-module override or enrichment for the collapsible inline "How to Use" quick-start drawer. */
+    howToUse?: Partial<ModuleHowToGuide>;
 }
 
 export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
@@ -67,6 +100,13 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     index, isDragOver,
     onDragStart, onDragOver: onDragOverProp, onDrop,
     headerContent, customControls,
+    audioOverride,
+    coachingCue,
+    coachingPrefix,
+    coachingAccentColor,
+    haloAccentHex,
+    haloIntensity: haloIntensityProp,
+    howToUse,
     isDarkMode: isDarkModeProp
 }) => {
     const uiConfig = useContext(StyleContext) || DEFAULT_UI_CONFIG;
@@ -82,35 +122,128 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
     const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
     const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+    const [showVoiceStudio, setShowVoiceStudio] = useState<boolean>(false);
+    const [showHowTo, setShowHowTo] = useState<boolean>(false);
+
+    const resolvedHowToGuide = React.useMemo(
+        () => getModuleHowToGuide(id, howToUse),
+        [id, howToUse]
+    );
+
+    const handleToggleHowTo = () => {
+        if (isMinimized && !isFocused) {
+            onToggleMinimize(id);
+            setShowHowTo(true);
+            return;
+        }
+        setShowHowTo(prev => !prev);
+    };
 
     useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
     useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
-    const isAudioPlaying = isPowered && audioState.activeModuleId === id;
+    const isUniversalAudioPlaying =
+        !audioOverride && isPowered && !audioState.isNativeOverride && audioState.activeModuleId === id;
+    const isAudioPlaying = audioOverride
+        ? isPowered && audioOverride.active
+        : isUniversalAudioPlaying;
 
-    // Automatically stop this module's audio if the instrument is powered off
+    const haloActive =
+        isPowered && cueCfg.visualPulseEnabled && (isAudioPlaying || isFocused || dimMode);
+    const [liveHalo, setLiveHalo] = useState<number>(() => moduleAudioEngine.getHaloIntensity());
+
     useEffect(() => {
-        if (!isPowered && audioState.activeModuleId === id) {
+        if (!haloActive || haloIntensityProp !== undefined) return;
+        return moduleAudioEngine.subscribeHalo(setLiveHalo);
+    }, [haloActive, haloIntensityProp]);
+
+    const effectiveHalo = Math.max(0, Math.min(1, haloIntensityProp ?? liveHalo));
+    const haloHex = haloAccentHex || (isAudioPlaying ? '#f59e0b' : uiConfig.primaryColor || '#06b6d4');
+
+    const audioProfileLabel = audioOverride ? audioOverride.profileLabel : audioState.profileLabel;
+    const audioTuningSummary = audioOverride
+        ? audioOverride.tuningSummary || ''
+        : audioState.tuningSummary;
+
+    const audioPreemptRef = React.useRef(audioOverride?.onPreempt);
+    audioPreemptRef.current = audioOverride?.onPreempt;
+
+    const shouldReportInRail = audioOverride
+        ? isPowered && (audioOverride.reportInRail ?? audioOverride.active)
+        : false;
+
+    // Sync native audio modules with the global sidebar indicator (without triggering feedback loops)
+    useEffect(() => {
+        if (!audioOverride) return;
+        moduleAudioEngine.setNativeActive(id, shouldReportInRail, {
+            profileLabel: audioOverride.profileLabel,
+            tuningSummary: audioOverride.tuningSummary,
+            onPreempt: audioPreemptRef.current ? () => audioPreemptRef.current?.() : undefined
+        });
+        return () => {
+            moduleAudioEngine.setNativeActive(id, false);
+        };
+    }, [id, !!audioOverride, shouldReportInRail, audioOverride?.profileLabel, audioOverride?.tuningSummary]);
+
+    // Automatically stop universal module audio if the instrument is powered off
+    useEffect(() => {
+        if (!isPowered && !audioState.isNativeOverride && audioState.activeModuleId === id) {
             moduleAudioEngine.stop();
         }
-    }, [isPowered, audioState.activeModuleId, id]);
+    }, [isPowered, audioState.activeModuleId, audioState.isNativeOverride, id]);
+
+    const handleAudioToggle = () => {
+        if (audioOverride) {
+            // Ensure any running universal drone stops quietly before starting a native synth
+            if (!audioOverride.active && audioState.activeModuleId && !audioState.isNativeOverride) {
+                moduleAudioEngine.stopQuiet();
+            }
+            audioOverride.onToggle();
+        } else {
+            moduleAudioEngine.toggle(id);
+        }
+    };
+
+    const handleAudioStop = () => {
+        if (audioOverride) {
+            if (audioOverride.onStop) audioOverride.onStop();
+            else if (audioOverride.active) audioOverride.onToggle();
+        } else {
+            moduleAudioEngine.stop();
+        }
+    };
 
     const borderRgb = uiConfig.borderRgb || (isDarkMode ? '148, 163, 184' : '15, 23, 42');
     const borderColor = isDragOver
         ? uiConfig.primaryColor
         : isAudioPlaying
             ? 'rgba(245, 158, 11, 0.45)'
-            : dimMode
-                ? 'rgba(148, 163, 184, 0.08)'
-                : `rgba(${borderRgb}, ${uiConfig.borderOpacity})`;
+            : haloActive && isFocused
+                ? `${haloHex}55`
+                : dimMode
+                    ? 'rgba(148, 163, 184, 0.12)'
+                    : `rgba(${borderRgb}, ${uiConfig.borderOpacity})`;
 
     const bgColor = dimMode ? '#04060a' : `rgba(${uiConfig.cardRgb}, ${uiConfig.bgOpacity})`;
     const headerBgColor = dimMode ? '#05070c' : `rgba(${uiConfig.cardRgb}, ${uiConfig.headerOpacity})`;
 
+    const haloAlphaHex = (a: number) =>
+        Math.round(Math.max(0, Math.min(1, a)) * 255)
+            .toString(16)
+            .padStart(2, '0');
+
+    const eyesClosedHaloShadow = haloActive
+        ? `inset 0 0 ${Math.round(14 + effectiveHalo * 24)}px ${haloHex}${haloAlphaHex(
+              0.08 + effectiveHalo * 0.18
+          )}, 0 0 ${Math.round(14 + effectiveHalo * 22)}px ${haloHex}${haloAlphaHex(
+              0.08 + effectiveHalo * 0.16
+          )}`
+        : null;
+
     const shadow = isDragOver
         ? `0 0 18px ${uiConfig.primaryColor}40`
-        : isAudioPlaying && cueCfg.visualPulseEnabled
-            ? '0 0 22px rgba(245, 158, 11, 0.14)'
+        : eyesClosedHaloShadow
+            ? eyesClosedHaloShadow
             : uiConfig.glowIntensity > 0
                 ? `0 4px ${20 * uiConfig.glowIntensity}px rgba(0,0,0,${0.25 * uiConfig.glowIntensity})`
                 : 'none';
@@ -234,11 +367,11 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         </div>
                     )}
 
-                    {/* UNIVERSAL AUDIO MODE TOGGLE (Coherent across all 44 modules) */}
+                    {/* UNIFIED AUDIO MODE TOGGLE (Single entry point across all 44 modules) */}
                     {isPowered && (
                         <button
                             type="button"
-                            onClick={() => moduleAudioEngine.toggle(id)}
+                            onClick={handleAudioToggle}
                             className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                                 isAudioPlaying
                                     ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
@@ -246,12 +379,18 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                         ? 'border-slate-800/90 bg-slate-900/70 text-slate-400 hover:text-slate-100 hover:border-slate-700'
                                         : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300'
                             }`}
-                            title={isAudioPlaying ? 'Stop Instrument Audio Mode' : 'Start Live Biophysical Audio Mode'}
+                            title={
+                                isAudioPlaying
+                                    ? `Stop ${audioProfileLabel || 'Instrument Audio Mode'}`
+                                    : `Start ${audioOverride?.profileLabel || 'Live Biophysical Audio Mode'}`
+                            }
                             aria-label={isAudioPlaying ? `Stop audio mode for ${title}` : `Start audio mode for ${title}`}
                             aria-pressed={isAudioPlaying}
                         >
                             <Headphones size={12} />
-                            <span className="hidden min-[420px]:inline">{isAudioPlaying ? 'Audio On' : 'Audio'}</span>
+                            <span className="hidden min-[420px]:inline">
+                                {audioOverride?.buttonLabel ?? (isAudioPlaying ? 'Audio On' : 'Audio')}
+                            </span>
                         </button>
                     )}
 
@@ -267,10 +406,31 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
                     <button
                         type="button"
+                        onClick={handleToggleHowTo}
+                        className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            showHowTo && (!isMinimized || isFocused)
+                                ? isDarkMode
+                                    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                                    : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                                : isDarkMode
+                                    ? 'border-slate-800/90 bg-slate-900/70 text-slate-400 hover:text-slate-100 hover:border-slate-700'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                        }`}
+                        title={showHowTo ? 'Hide How to Use Guide' : 'Show Quick-Start How to Use Guide'}
+                        aria-label={showHowTo ? `Hide how to use guide for ${title}` : `Show how to use guide for ${title}`}
+                        aria-expanded={showHowTo && (!isMinimized || isFocused)}
+                        aria-controls={`howto-${id}`}
+                    >
+                        <BookOpen size={12} />
+                        <span className="hidden md:inline">How to Use</span>
+                    </button>
+
+                    <button
+                        type="button"
                         onClick={onOpenInfo}
                         className={ctrlBtnClass}
-                        title="Instrument Documentation"
-                        aria-label="Instrument Documentation"
+                        title="Full Physics & Theory Documentation"
+                        aria-label="Full Physics and Theory Documentation"
                     >
                         <Info size={13} />
                     </button>
@@ -318,33 +478,58 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     <div className="flex items-center gap-2 min-w-0 font-mono text-[11px]">
                         <Headphones size={12} className="text-amber-400 shrink-0" />
                         <span className="truncate font-medium text-amber-300">
-                            {audioState.profileLabel}
+                            {audioProfileLabel}
                         </span>
-                        <span className="hidden sm:inline text-slate-500" aria-hidden="true">·</span>
-                        <span className="hidden sm:inline text-slate-400 tabular-nums shrink-0">
-                            {audioState.tuningSummary}
-                        </span>
+                        {audioTuningSummary && (
+                            <>
+                                <span className="hidden sm:inline text-slate-500" aria-hidden="true">·</span>
+                                <span className="hidden sm:inline text-slate-400 tabular-nums shrink-0">
+                                    {audioTuningSummary}
+                                </span>
+                            </>
+                        )}
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                const next = !cueCfg.voiceEnabled;
-                                sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                                if (next) sensoryCueEngine.speak('Voice on', { interrupt: true });
-                            }}
-                            className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap ${
-                                cueCfg.voiceEnabled
-                                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                                    : isDarkMode
-                                        ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                                        : 'border-slate-300 bg-white text-slate-500'
-                            }`}
-                        >
-                            <MessageSquare size={11} />
-                            <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
-                        </button>
+                        <div className="inline-flex items-center">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const next = !cueCfg.voiceEnabled;
+                                    sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                                    if (next) sensoryCueEngine.speak('Voice on', { interrupt: true });
+                                }}
+                                className={`h-7 px-2 inline-flex items-center gap-1 rounded-l-md border border-r-0 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                    cueCfg.voiceEnabled
+                                        ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                                        : isDarkMode
+                                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                                            : 'border-slate-300 bg-white text-slate-500'
+                                }`}
+                            >
+                                <MessageSquare size={11} />
+                                <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowVoiceStudio(v => !v)}
+                                aria-expanded={showVoiceStudio}
+                                aria-label="Customize voice settings"
+                                title="Customize Voice"
+                                className={`h-7 px-1.5 inline-flex items-center justify-center rounded-r-md border text-[11px] transition-colors ${
+                                    showVoiceStudio || cueCfg.voiceEnabled
+                                        ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                                        : isDarkMode
+                                            ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                                            : 'border-slate-300 bg-white text-slate-500 hover:text-slate-900'
+                                }`}
+                            >
+                                <ChevronDown
+                                    size={11}
+                                    className={`transition-transform ${showVoiceStudio ? 'rotate-180' : ''}`}
+                                />
+                            </button>
+                        </div>
 
                         <button
                             type="button"
@@ -367,7 +552,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
                         <button
                             type="button"
-                            onClick={() => moduleAudioEngine.stop()}
+                            onClick={handleAudioStop}
                             className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-[11px] font-medium transition-colors whitespace-nowrap"
                             title="Stop Audio Mode"
                         >
@@ -378,21 +563,58 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 </div>
             )}
 
+            {/* INLINE VOICE CUSTOMIZER DRAWER (Opened from Active Audio Mode Strip) */}
+            {isAudioPlaying && showVoiceStudio && (!isMinimized || isFocused) && (
+                <div
+                    className={`relative z-10 px-3 sm:px-4 py-3 border-b ${
+                        isDarkMode
+                            ? 'bg-[#090d15] border-slate-800/80 text-slate-200'
+                            : 'bg-slate-50 border-slate-200 text-slate-800'
+                    }`}
+                >
+                    <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
+                </div>
+            )}
+
+            {/* REUSABLE COLLAPSIBLE "HOW TO USE" QUICK-START DRAWER */}
+            {showHowTo && (!isMinimized || isFocused) && (
+                <ModuleHowToDrawer
+                    id={id}
+                    title={title}
+                    guide={resolvedHowToGuide}
+                    isDarkMode={isDarkMode}
+                    dimMode={dimMode}
+                    accentColor={coachingAccentColor || resolvedHowToGuide.accentColor || uiConfig.primaryColor}
+                    onClose={() => setShowHowTo(false)}
+                    onOpenFullInfo={onOpenInfo}
+                />
+            )}
+
             {/* CONTENT BODY */}
             {(!isMinimized || isFocused) && (
-                <div className="relative min-h-[160px] z-10 flex-1 p-3 sm:p-5 min-w-0 overflow-x-clip">
-                    {isPowered ? (
-                        <div className="min-w-0 w-full">
-                            {children}
-                        </div>
-                    ) : (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                            <span className="text-xs font-mono text-slate-400 flex items-center gap-2">
-                                <Power size={13} /> Instrument Standby
-                            </span>
-                        </div>
-                    )}
-                </div>
+                <ModuleIdContext.Provider value={id}>
+                    <div className="relative min-h-[160px] z-10 flex-1 p-3 sm:p-5 min-w-0 overflow-x-clip">
+                        {isPowered ? (
+                            <div className="min-w-0 w-full space-y-3">
+                                {children}
+                                {coachingCue && (
+                                    <CoachingCueBar
+                                        text={coachingCue}
+                                        prefix={coachingPrefix}
+                                        accentColor={coachingAccentColor}
+                                        isDarkMode={isDarkMode}
+                                    />
+                                )}
+                            </div>
+                        ) : (
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                                <span className="text-xs font-mono text-slate-400 flex items-center gap-2">
+                                    <Power size={13} /> Instrument Standby
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                </ModuleIdContext.Provider>
             )}
         </div>
     );

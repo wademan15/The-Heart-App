@@ -94,10 +94,22 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
       sizeRef.current = { w, h };
     };
 
+    let resizeRafId = 0;
+    const scheduleResize = () => {
+      if (resizeRafId) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        resize();
+      });
+    };
+
     resize();
-    const ro = new ResizeObserver(resize);
+    const ro = new ResizeObserver(scheduleResize);
     ro.observe(container);
-    return () => ro.disconnect();
+    return () => {
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      ro.disconnect();
+    };
   }, [isDarkMode]);
 
   // Clear buffer cleanly when theme flips so contrast stays uniform
@@ -211,7 +223,7 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
         isDarkMode ? 'bg-[#060a12] border-slate-800' : 'bg-slate-50 border-slate-200'
       }`}
     >
-      <canvas ref={canvasRef} className="w-full h-full block" />
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full block" />
       <div
         className={`absolute top-2 right-2.5 px-2 py-0.5 rounded text-[9px] font-mono tabular-nums tracking-wider uppercase border ${
           isDarkMode

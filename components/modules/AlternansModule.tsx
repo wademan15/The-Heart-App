@@ -1,9 +1,15 @@
-import React, { useRef } from 'react';
-import { Activity } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Activity, Pause, Play } from 'lucide-react';
 import { TWAMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionToggleButton,
+  ActionRangeControl
+} from '../shared/ModuleTemplatePrimitives';
 
 interface AlternansModuleProps {
   id: string;
@@ -40,23 +46,33 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const volts = Number.isFinite(metrics.alternansVolts) ? Math.max(0, metrics.alternansVolts) : 0;
+  const [isFrozen, setIsFrozen] = useState(false);
+  const [alertThresholdUv, setAlertThresholdUv] = useState(15);
+  const frozenVoltsRef = useRef(0);
+
+  const liveVolts = Number.isFinite(metrics.alternansVolts) ? Math.max(0, metrics.alternansVolts) : 0;
+  const volts = isFrozen ? frozenVoltsRef.current : liveVolts;
   const stabilityIdx = Number.isFinite(metrics.riskScore)
     ? Math.max(0, Math.min(100, 100 - metrics.riskScore))
     : 100;
 
   const status =
-    volts > 15
+    volts > alertThresholdUv
       ? { label: 'Elevated AB-AB Split', color: '#f43f5e' }
-      : volts > 6
+      : volts > alertThresholdUv * 0.45
         ? { label: 'Mild Alternation', color: '#fbbf24' }
         : { label: 'Uniform Repolarization', color: '#2dd4bf' };
 
-  const drawRef = useRef({ volts, parity: metrics.beatParity, status, isDarkMode });
-  drawRef.current = { volts, parity: metrics.beatParity, status, isDarkMode };
+  const drawRef = useRef({ volts, parity: metrics.beatParity, status, isFrozen, isDarkMode });
+  drawRef.current = { volts, parity: metrics.beatParity, status, isFrozen, isDarkMode };
+
+  const handleToggleFreeze = () => {
+    if (!isFrozen) frozenVoltsRef.current = liveVolts;
+    setIsFrozen(v => !v);
+  };
 
   const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-    const { volts: v, parity, status: st, isDarkMode: dark } = drawRef.current;
+    const { volts: v, parity, status: st, isFrozen: frozen, isDarkMode: dark } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const padL = 34;
@@ -83,7 +99,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     const splitFrac = Math.min(1, v / 28);
     const ampBase = plotH * 0.56;
     const splitPx = splitFrac * plotH * 0.24;
-    const breathMod = Math.sin(elapsed * 2.2) * 1.5;
+    const breathMod = frozen ? 0 : Math.sin(elapsed * 2.2) * 1.5;
 
     const evalTWave = (u: number, peakH: number) => {
       // Asymmetric Gaussian approximating physiological ST-T repolarization dome
@@ -186,9 +202,48 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="ΔV"
+          value={volts.toFixed(1)}
+          unit="µV"
+          accentColor={status.color}
+        />
+      }
+      coachingPrefix={status.label}
+      coachingAccentColor={status.color}
+      coachingCue={
+        volts > alertThresholdUv
+          ? `Even–odd T-wave split (${volts.toFixed(1)} µV) exceeds your ${alertThresholdUv} µV marker; check chest strap contact and keep thoracic motion still to rule out baseline wander.`
+          : `Beat-to-beat repolarization amplitude split (${volts.toFixed(1)} µV) sits safely below the ${alertThresholdUv} µV reference marker.`
+      }
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionRangeControl
+              label="Alert Gate"
+              value={alertThresholdUv}
+              min={10}
+              max={35}
+              step={5}
+              valueLabel={`${alertThresholdUv} µV`}
+              onChange={setAlertThresholdUv}
+              accent="emerald"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <ActionToggleButton
+              active={isFrozen}
+              onClick={handleToggleFreeze}
+              icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              label={isFrozen ? 'Resume' : 'Freeze'}
+              accent="cyan"
+              isDarkMode={isDarkMode}
+            />
+          }
+        />
         <div
           className={`w-full h-48 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'

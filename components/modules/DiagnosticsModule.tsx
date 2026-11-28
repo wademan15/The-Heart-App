@@ -10,6 +10,9 @@ import {
   Download,
   FileSpreadsheet,
   Sparkles,
+  Volume2,
+  Copy,
+  Check
 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import {
@@ -21,9 +24,11 @@ import {
   SimPreset,
 } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { DiagnosticsSpectrogram, SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { definitions } from '../../data/glossary';
 import { DualLensPanel } from '../shared/DualLensCard';
+import { HeaderStatusReadout, ActionToggleButton } from '../shared/ModuleTemplatePrimitives';
 
 interface MetricDefinition {
   id: string;
@@ -143,6 +148,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+  const [copiedJson, setCopiedJson] = useState(false);
 
   const selectedDef = selectedMetricId ? GLOSSARY_MAP.get(selectedMetricId) || null : null;
 
@@ -758,13 +764,70 @@ export const DiagnosticsModule: React.FC<Props> = ({
     setTimeout(() => setExportFeedback(null), 2200);
   };
 
+  const handleCopyJson = async () => {
+    const payload = {
+      schemaVersion: '2.0.0',
+      exportedAt: new Date().toISOString(),
+      bpm,
+      rrBufferLength: rrCount,
+      sqi: metrics.signalQualityIndex ?? 100,
+      rmssd: metrics.rmssd,
+      sdnn: metrics.sdnn,
+      readinessScore: metrics.readinessScore,
+      cpcCoherence: metrics.cpcCoherence,
+      classicalDiagnostics: metrics,
+      frontierModels: {
+        hvmb: hvmb || null,
+        syntropy: syntropy || null,
+        heartDna: heartDna || null
+      }
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      setCopiedJson(true);
+      setTimeout(() => setCopiedJson(false), 1800);
+    } catch {
+      handleExportJson();
+    }
+  };
+
+  const handleSpeakSummary = () => {
+    const sqiVal = Math.round(metrics.signalQualityIndex ?? 100);
+    const rmssdVal = Number.isFinite(metrics.rmssd) ? Math.round(metrics.rmssd) : 0;
+    const readinessVal = Number.isFinite(metrics.readinessScore) ? Math.round(metrics.readinessScore) : 0;
+    const cpcPct = Math.round((metrics.cpcCoherence || 0) * 100);
+    sensoryCueEngine.playChime('crystal', { freqHz: 528 });
+    sensoryCueEngine.speak(
+      `Signal quality ${sqiVal} percent. Heart rate ${Math.round(bpm)} beats per minute. R M S S D ${rmssdVal} milliseconds. Cardiopulmonary lock ${cpcPct} percent. Readiness ${readinessVal}.`,
+      { interrupt: true, force: true }
+    );
+  };
+
   const sqi = metrics.signalQualityIndex ?? 100;
+  const sqiAccent = sqi >= 80 ? '#34d399' : sqi >= 55 ? '#fbbf24' : '#f43f5e';
+  const artifactPct = metrics.readinessArtifacts ?? 0;
+  const coachingCue =
+    sqi >= 80
+      ? `Clean telemetry lock (SQI ${fmt(sqi, 0)}%, artifacts ${fmt(artifactPct, 1)}%) across ${rrCount} beats — tap any biomarker with an info icon to inspect its mechanism.`
+      : `Signal quality at ${fmt(sqi, 0)}% (${fmt(artifactPct, 1)}% artifacts) — check electrode moisture or press Speak Summary for an eyes-closed status readout.`;
 
   return (
     <ModuleWrapper
       title="Telemetry & Biomarker Matrix"
       subtitle="Full Autonomic, Spectral & Frontier Export"
       icon={<Database size={16} />}
+      headerContent={
+        <HeaderStatusReadout
+          label="SQI"
+          value={fmt(sqi, 0)}
+          unit="%"
+          accentColor={sqiAccent}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="Telemetry"
+      coachingAccentColor={sqiAccent}
+      haloAccentHex={sqiAccent}
       isDarkMode={isDarkMode}
       {...props}
     >
@@ -824,7 +887,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {exportFeedback && (
               <span
                 className={`text-[11px] font-mono ${
@@ -834,10 +897,27 @@ export const DiagnosticsModule: React.FC<Props> = ({
                 {exportFeedback}
               </span>
             )}
+            <ActionToggleButton
+              onClick={handleSpeakSummary}
+              icon={<Volume2 className="w-3.5 h-3.5" />}
+              label="Speak Summary"
+              accent="cyan"
+              isDarkMode={isDarkMode}
+              title="Read a live eyes-closed voice summary of SQI, BPM, RMSSD, and readiness"
+            />
+            <ActionToggleButton
+              active={copiedJson}
+              onClick={handleCopyJson}
+              icon={copiedJson ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              label={copiedJson ? 'Copied' : 'Copy JSON'}
+              accent="emerald"
+              isDarkMode={isDarkMode}
+              title="Copy full biomarker snapshot JSON to clipboard"
+            />
             <button
               type="button"
               onClick={handleExportJson}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+              className={`h-8 sm:h-7 flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 isDarkMode
                   ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60 hover:text-cyan-300'
                   : 'bg-white border-slate-300 text-slate-700 hover:border-cyan-600 hover:text-cyan-700'
@@ -850,7 +930,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleExportCsv}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+              className={`h-8 sm:h-7 flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 isDarkMode
                   ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300'
                   : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-600 hover:text-emerald-700'
@@ -1052,9 +1132,9 @@ export const DiagnosticsModule: React.FC<Props> = ({
         <DualLensPanel
           isDarkMode={isDarkMode}
           classicalTitle="Empirical Biomarker Matrix & Snapshot Export"
-          classicalText="Time-domain (RMSSD, SDNN, pNN50, DC/AC), frequency-domain (Welch PSD VLF/LF/HF), nonlinear dynamics (DFA α₁/α₂, Sample Entropy, RQA, MSE), and single-lead ECG/SCG research proxies computed live from the RR, ECG, and accelerometer buffers. Single-lead consumer chest straps are non-diagnostic."
+          classicalBody="Time-domain (RMSSD, SDNN, pNN50, DC/AC), frequency-domain (Welch PSD VLF/LF/HF), nonlinear dynamics (DFA α₁/α₂, Sample Entropy, RQA, MSE), and single-lead ECG/SCG research proxies computed live from the RR, ECG, and accelerometer buffers. Single-lead consumer chest straps are non-diagnostic."
           frontierTitle="Unified Classical + Oschman/Fantappiè Telemetry"
-          frontierText="Logs empirical autonomic invariants alongside experimental HVMB Möbius torsion, Fantappiè converging-wave syntropy, and Φ-harmonic DNA braiding indices in the same timestamped JSON/CSV snapshot for repeatable longitudinal research."
+          frontierBody="Logs empirical autonomic invariants alongside experimental HVMB Möbius torsion, Fantappiè converging-wave syntropy, and Φ-harmonic DNA braiding indices in the same timestamped JSON/CSV snapshot for repeatable longitudinal research."
         />
 
         {/* Interactive Glossary Drawer (O(1) Lookup) */}

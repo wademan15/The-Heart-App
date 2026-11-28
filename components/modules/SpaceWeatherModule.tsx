@@ -11,6 +11,7 @@ import {
   ReferenceLine
 } from 'recharts';
 import { AlphaMetrics, SpectralMetrics } from '../../types';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 import { SensoryCueControls } from '../shared/SensoryCueControls';
@@ -166,7 +167,16 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="Kp"
+          value={snapshot.kpIndex.toFixed(1)}
+          accentColor={kpColor(snapshot.kpIndex)}
+        />
+      }
+      coachingPrefix={snapshot.geomagneticState}
+      coachingAccentColor={kpColor(snapshot.kpIndex)}
+      coachingCue={`IMF Bz is ${snapshot.imfBzNt.toFixed(1)} nT with ${snapshot.solarWindSpeedKmS} km/s solar wind; ${snapshot.kpIndex >= 4 ? 'elevated geomagnetic flux favors slower, vagally stabilizing exhalations.' : 'quiet magnetospheric conditions support stable autonomic VLF/LF baseline coupling.'}`}
     >
       <div className="flex flex-col gap-4">
         <SensoryCueControls

@@ -18,7 +18,8 @@ import {
   Eye,
   Volume2,
   VolumeX,
-  Headphones
+  Headphones,
+  SlidersHorizontal
 } from 'lucide-react';
 import {
   CHAPTER_META,
@@ -30,6 +31,7 @@ import { ScienceLens } from '../shared/DualLensCard';
 import { SimPreset } from '../../types';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { moduleAudioEngine, ModuleAudioState } from '../../services/moduleAudioEngine';
+import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
@@ -98,6 +100,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
+  const [showVoiceCustomizer, setShowVoiceCustomizer] = useState(false);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
@@ -241,14 +244,27 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
           <div>
             <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Analysis Lens</div>
             <div
-              className={`grid grid-cols-2 p-0.5 rounded-lg border ${
+              className={`grid grid-cols-3 p-0.5 rounded-lg border ${
                 isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
               }`}
             >
               <button
                 type="button"
+                onClick={() => onChangeGlobalLens('INTUITIVE')}
+                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
+                  globalLens === 'INTUITIVE'
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-emerald-300'
+                      : 'bg-white text-emerald-700 shadow-sm'
+                    : 'text-slate-400'
+                }`}
+              >
+                Intuitive
+              </button>
+              <button
+                type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
                   globalLens === 'CLASSICAL'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
@@ -256,12 +272,12 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     : 'text-slate-400'
                 }`}
               >
-                Empirical DSP
+                Empirical
               </button>
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('FRONTIER')}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
                   globalLens === 'FRONTIER'
                     ? isDarkMode
                       ? 'bg-slate-800 text-amber-300'
@@ -269,7 +285,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     : 'text-slate-400'
                 }`}
               >
-                Frontier Model
+                Frontier
               </button>
             </div>
           </div>
@@ -343,6 +359,35 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 {Math.round(cueCfg.masterVolume * 100)}%
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowVoiceCustomizer(v => !v)}
+              aria-expanded={showVoiceCustomizer}
+              className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-medium transition-colors ${
+                showVoiceCustomizer
+                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                  : 'border-slate-800 bg-slate-900/50 text-slate-300 hover:text-white'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal size={12} />
+                <span>Customize Voice</span>
+              </span>
+              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
+                {cueCfg.voiceRate.toFixed(2)}×
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${showVoiceCustomizer ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
+
+            {showVoiceCustomizer && (
+              <div className="p-2.5 rounded-lg border border-slate-800/90 bg-slate-950/60">
+                <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
+              </div>
+            )}
 
             {/* Studio Tools */}
             <div className="grid grid-cols-3 gap-1.5 pt-0.5">

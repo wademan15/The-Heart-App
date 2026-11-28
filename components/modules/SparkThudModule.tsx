@@ -1,8 +1,15 @@
-import React, { useRef } from 'react';
-import { Zap } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Zap, Pause, Play, Volume2 } from 'lucide-react';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface SparkThudModuleProps {
   id: string;
@@ -23,6 +30,8 @@ interface SparkThudModuleProps {
   theme: any;
   isDarkMode?: boolean;
 }
+
+type SweepWindowMs = 1600 | 2400 | 4000;
 
 const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
 
@@ -45,7 +54,15 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const pep = safe(pepLatency);
+  const [windowMs, setWindowMs] = useState<SweepWindowMs>(2400);
+  const [frozen, setFrozen] = useState<{
+    pep: number;
+    now: number;
+    ecg: { i: number; v: number }[];
+    acc: { t: number; x: number; y: number; z: number }[];
+  } | null>(null);
+
+  const pep = safe(frozen ? frozen.pep : pepLatency);
   const isCalibrating = pep <= 0;
   const drive =
     isCalibrating
@@ -56,19 +73,18 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
           ? { label: 'Balanced Contractility', color: '#2dd4bf' }
           : { label: 'Relaxed Pre-Ejection', color: '#38bdf8' };
 
-  const liveRef = useRef({ pep, isDarkMode });
-  liveRef.current = { pep, isDarkMode };
+  const liveRef = useRef({ pep, windowMs, frozen, isDarkMode });
+  liveRef.current = { pep, windowMs, frozen, isDarkMode };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { pep: curPep, isDarkMode: dark } = liveRef.current;
+    const { pep: curPep, windowMs: sweepMs, frozen: snap, isDarkMode: dark } = liveRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const midY = height / 2;
     const ecgMid = height * 0.27;
     const scgMid = height * 0.74;
-    const windowMs = 2400;
-    const now = Date.now();
-    const startTime = now - windowMs;
+    const now = snap ? snap.now : Date.now();
+    const startTime = now - sweepMs;
 
     // Channel divider & faint grid
     ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
@@ -79,8 +95,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     ctx.stroke();
 
     // Channel 1: ECG Spark (Amber)
-    const ecgRaw = ecgBuffer.current || [];
-    const ecgSlice = ecgRaw.filter(p => p.i >= startTime);
+    const ecgRaw = snap ? snap.ecg : ecgBuffer.current || [];
+    const ecgSlice = ecgRaw.filter(p => p.i >= startTime && p.i <= now);
     if (ecgSlice.length >= 2) {
       let maxV = 0.8;
       for (let i = 0; i < ecgSlice.length; i++) {
@@ -92,7 +108,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.beginPath();
       for (let i = 0; i < ecgSlice.length; i++) {
         const p = ecgSlice[i];
-        const x = ((p.i - startTime) / windowMs) * width;
+        const x = ((p.i - startTime) / sweepMs) * width;
         const y = ecgMid - p.v * scaleY;
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -109,8 +125,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     }
 
     // Channel 2: SCG Z-Axis Mechanical Recoil (Sky Blue)
-    const accRaw = accBuffer.current || [];
-    const accSlice = accRaw.filter(p => p.t >= startTime);
+    const accRaw = snap ? snap.acc : accBuffer.current || [];
+    const accSlice = accRaw.filter(p => p.t >= startTime && p.t <= now);
     if (accSlice.length >= 2) {
       let sumZ = 0;
       let maxAbsZ = 0;
@@ -132,7 +148,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.beginPath();
       for (let i = 0; i < accSlice.length; i++) {
         const p = accSlice[i];
-        const x = ((p.t - startTime) / windowMs) * width;
+        const x = ((p.t - startTime) / sweepMs) * width;
         const zAc = (p.z - meanZ) * unitScale;
         const y = scgMid - zAc * scaleY;
         if (i === 0) ctx.moveTo(x, y);
@@ -152,7 +168,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     // Visual PEP interval bracket marker when active
     if (curPep > 0) {
       const x1 = width * 0.78;
-      const dx = Math.max(6, (curPep / windowMs) * width);
+      const dx = Math.max(6, (curPep / sweepMs) * width);
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
@@ -172,18 +188,58 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     // Channel badges (plain text, zero pills)
     ctx.font = '10px monospace';
     ctx.fillStyle = '#fbbf24';
-    ctx.fillText('CH1 · ECG SPARK (mV)', 10, 14);
+    ctx.fillText(`CH1 · ECG SPARK (mV) · ${(sweepMs / 1000).toFixed(1)}s`, 10, 14);
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText('CH2 · SCG Z-RECOIL (g)', 10, midY + 14);
+    ctx.fillText(`CH2 · SCG Z-RECOIL (g)${snap ? ' · FROZEN' : ''}`, 10, midY + 14);
   };
+
+  const handleHearSparkThud = () => {
+    const delayMs = pep > 0 ? Math.max(40, Math.min(200, Math.round(pep))) : 95;
+    // Exact Web Audio hardware-scheduled Q-spark click followed by aortic-opening thud after `delayMs`
+    sensoryCueEngine.playScheduledTone(0, 1180, 28, -0.25);
+    sensoryCueEngine.playScheduledTone(delayMs, 118, 90, 0.25);
+  };
+
+  const toggleFreeze = () => {
+    setFrozen(prev =>
+      prev
+        ? null
+        : {
+            pep: safe(pepLatency),
+            now: Date.now(),
+            ecg: (ecgBuffer.current || []).slice(-600),
+            acc: (accBuffer.current || []).slice(-900)
+          }
+    );
+  };
+
+  const coachingCue = isCalibrating
+    ? 'Aligning 130 Hz ECG QRS onset with 200 Hz Z-axis aortic recoil to measure Pre-Ejection Period.'
+    : pep < 75
+      ? `Short ${Math.round(pep)} ms electromechanical delay reflects strong β-adrenergic ventricular contractility — tap Hear Spark→Thud to feel this interval.`
+      : pep < 115
+        ? `Balanced ${Math.round(pep)} ms Spark→Thud coupling — electrical excitation converts smoothly into aortic valve opening.`
+        : `Relaxed ${Math.round(pep)} ms pre-ejection delay confirms low sympathetic cardiac contractility load.`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Electromechanical Coupling (PEP)"
-      subtitle={`ECG Spark → SCG Valve Thud · ${drive.label}`}
+      subtitle={`ECG Spark → SCG Valve Thud · ${drive.label}${frozen ? ' · Frozen' : ''}`}
       icon={<Zap className="w-4 h-4 text-amber-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="PEP"
+          value={isCalibrating ? '--' : Math.round(pep)}
+          unit="ms"
+          accentColor={drive.color}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="Coupling"
+      coachingAccentColor={drive.color}
+      haloAccentHex={drive.color}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -197,14 +253,52 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl<SweepWindowMs>
+              ariaLabel="Electromechanical sweep window"
+              options={[
+                { value: 1600, label: '1.6s' },
+                { value: 2400, label: '2.4s' },
+                { value: 4000, label: '4.0s' }
+              ]}
+              value={windowMs}
+              onChange={setWindowMs}
+              accent="amber"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <>
+              <ActionToggleButton
+                onClick={handleHearSparkThud}
+                icon={<Volume2 className="w-3.5 h-3.5" />}
+                label={isCalibrating ? 'Hear 95ms Demo' : `Hear ${Math.round(pep)}ms Delay`}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                title="Audition your exact Q-spark to aortic-opening delay via Web Audio scheduling"
+              />
+              <ActionToggleButton
+                active={!!frozen}
+                onClick={toggleFreeze}
+                icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozen ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         <div
           className={`w-full h-48 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <CanvasStage
-            mode="continuous"
+            mode={frozen ? 'ondemand' : 'continuous'}
             maxFps={40}
+            redrawKey={`${windowMs}-${!!frozen}-${Math.round(pep)}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -243,3 +337,4 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     </ModuleWrapper>
   );
 };
+

@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Radio, Volume2, VolumeX, Sliders, Square, Play, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { Radio, Sliders, Square, Play, RotateCcw, CheckCircle2 } from 'lucide-react';
 import { useResonanceScan, RESONANCE_STEPS } from '../../hooks/useResonanceScan';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 import { audioArbiter } from '../../services/audioArbiter';
-import { BellType } from '../../types';
+import { BellType, NoiseColor } from '../../types';
 
 interface Props {
   bpm: number;
@@ -13,10 +13,11 @@ interface Props {
   onLockFrequency: (freq: number) => void;
   audioConfig: {
     waveVolume: number;
+    toneVolume?: number;
     chimeVolume: number;
     inhalePitch: number;
     exhalePitch: number;
-    noiseType: 'brown' | 'white';
+    noiseType: NoiseColor;
     bellType: BellType;
   };
   setAudioConfig: React.Dispatch<React.SetStateAction<any>>;
@@ -379,40 +380,16 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               : 'Idle'}
         </span>
       }
-      customControls={
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowSettings((s) => !s);
-            }}
-            className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
-              showSettings
-                ? 'border-pink-500/50 bg-pink-500/15 text-pink-400'
-                : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
-            }`}
-            title="Audio Settings"
-          >
-            <Sliders size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleAudio();
-            }}
-            className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
-              audioEnabled
-                ? 'border-pink-500/50 bg-pink-500/15 text-pink-400'
-                : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
-            }`}
-            title={audioEnabled ? 'Mute Audio' : 'Enable Audio'}
-          >
-            {audioEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-          </button>
-        </div>
-      }
+      audioOverride={{
+        active: audioEnabled,
+        onToggle: toggleAudio,
+        reportInRail: audioEnabled && status === 'SCANNING',
+        profileLabel: 'Resonance Sweep Chimes & Ocean Wave',
+        tuningSummary:
+          status === 'SCANNING'
+            ? `${currentFreq.toFixed(1)} BPM · ${Math.ceil(timeLeft)}s left`
+            : `Armed (${audioConfig.inhalePitch}→${audioConfig.exhalePitch} Hz) · Start Sweep to hear chimes`
+      }}
     >
       <div className="space-y-4">
         {/* Top Action & Pace Selector Bar */}
@@ -441,12 +418,29 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowSettings((s) => !s)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                showSettings
+                  ? 'border-pink-500/50 bg-pink-500/15 text-pink-300'
+                  : isDarkMode
+                    ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+              }`}
+              title="Sweep Audio Settings"
+              aria-pressed={showSettings}
+            >
+              <Sliders size={12} />
+              <span>Mixer</span>
+            </button>
+
             {status === 'SCANNING' ? (
               <button
                 type="button"
                 onClick={handleStop}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 <Square size={12} fill="currentColor" /> Stop Sweep
               </button>
@@ -454,7 +448,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleStart}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 {status === 'COMPLETE' ? <RotateCcw size={12} /> : <Play size={12} fill="currentColor" />}
                 {status === 'COMPLETE' ? 'Run New Sweep' : 'Start 5-Step Sweep'}

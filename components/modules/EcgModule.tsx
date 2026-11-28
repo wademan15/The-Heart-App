@@ -3,6 +3,7 @@ import { Activity, Pause, Play, Crosshair, RotateCcw } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 
 interface EcgSample {
   i: number;
@@ -298,7 +299,20 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          value={bpm > 0 ? Math.round(bpm) : '--'}
+          unit="BPM"
+          accentColor="#10b981"
+        />
+      }
+      coachingPrefix={isFrozen ? 'Frozen Inspection' : 'Lead-I Trace'}
+      coachingAccentColor="#10b981"
+      coachingCue={
+        dtMs !== null
+          ? `Caliper span measures ${Math.round(dtMs)} ms (${caliperRate ? `${caliperRate} BPM equivalent` : 'sub-beat interval'}) and ${dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)} mV` : ''}.`
+          : 'Freeze the trace and tap two points on the waveform to measure PR, QRS, QT, or beat-to-beat R–R intervals with millisecond precision.'
+      }
     >
       <div className="flex flex-col gap-3.5">
         {/* Controls Toolbar */}

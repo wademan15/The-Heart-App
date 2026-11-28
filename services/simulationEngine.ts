@@ -108,10 +108,15 @@ export class BioSimEngine {
   private mainsPhase = 0;
   private aorticWavePhase = 0;
   private pinkNoiseState = 0;
-  private static breathPauseActive = false;
+  private pauseEnvelope = 0; // Smooth 0..1 Q-factor buildup during exhale-pause
+  private static breathPauseMode: 'NONE' | 'EXHALE_PAUSE' | 'MEDITATIVE_SUSTAIN' = 'NONE';
+
+  public static setBreathPauseMode(mode: 'NONE' | 'EXHALE_PAUSE' | 'MEDITATIVE_SUSTAIN') {
+    BioSimEngine.breathPauseMode = mode;
+  }
 
   public static setBreathPauseActive(active: boolean) {
-    BioSimEngine.breathPauseActive = active;
+    BioSimEngine.breathPauseMode = active ? 'EXHALE_PAUSE' : 'NONE';
   }
 
   // Smoothly interpolated live parameters
@@ -196,8 +201,22 @@ export class BioSimEngine {
     // Subtle 1/f-like colored autonomic drift
     this.pinkNoiseState = this.pinkNoiseState * 0.985 + (Math.random() - 0.5) * 0.16;
 
+    // Smooth physiological Q-factor buildup during exhale-pause & gentle shallow meditative sustain
+    const targetEnvelope =
+      BioSimEngine.breathPauseMode === 'EXHALE_PAUSE'
+        ? 1.0
+        : BioSimEngine.breathPauseMode === 'MEDITATIVE_SUSTAIN'
+          ? 0.42
+          : 0.0;
+    const envTauSec = BioSimEngine.breathPauseMode === 'EXHALE_PAUSE' ? 2.2 : 1.8;
+    const envAlpha = 1 - Math.exp(-dt / envTauSec);
+    this.pauseEnvelope += (targetEnvelope - this.pauseEnvelope) * envAlpha;
+
+    // Consistent respiratory mechanical/autonomic damping across ECG, RSA, and ACC
+    const respDamp = 1 - this.pauseEnvelope * 0.85;
+
     // Instantaneous Heart Rate (BPM)
-    const rsaMod = Math.sin(this.breathPhase) * this.rsaGain;
+    const rsaMod = Math.sin(this.breathPhase) * this.rsaGain * respDamp;
     const mayerMod = Math.sin(this.mayerPhase) * this.mayerGain;
     const phiMod =
       (Math.sin(this.phiPhase) * 0.65 + Math.sin(this.phi2Phase) * 0.35) * this.phiHarmonic;
@@ -223,7 +242,7 @@ export class BioSimEngine {
       z0 += w.a * Math.exp(-(dTheta * dTheta) / (2 * w.b * w.b));
     }
 
-    const respWander = Math.sin(this.breathPhase) * 0.045;
+    const respWander = Math.sin(this.breathPhase) * 0.045 * respDamp;
     const mainsHum = Math.sin(this.mainsPhase) * 0.004;
     const emg = (Math.random() - 0.5) * this.emgNoise;
     this.z = z0 + respWander + mainsHum + emg;
@@ -252,8 +271,8 @@ export class BioSimEngine {
       accZ += Math.sin(dClosure * 34) * (this.scgGain * 0.35) * env2;
     }
 
-    // Bentov ~7 Hz aortic half-wavelength standing wave (builds ~2.6x during exhale-pause)
-    const pauseBoost = BioSimEngine.breathPauseActive ? 2.65 : 1.0;
+    // Bentov ~7 Hz aortic half-wavelength standing wave (smooth Q-factor buildup up to ~2.75x during exhale-pause)
+    const pauseBoost = 1.0 + this.pauseEnvelope * 1.75;
     const baseAorticAmp =
       this.preset === 'DEEP_SYNTROPY'
         ? 0.011
@@ -263,7 +282,6 @@ export class BioSimEngine {
             ? 0.0065
             : 0.0025;
     const aorticSignal = Math.sin(this.aorticWavePhase) * baseAorticAmp * pauseBoost;
-    const respDamp = BioSimEngine.breathPauseActive ? 0.15 : 1.0;
 
     accZ +=
       Math.sin(this.breathPhase) * 0.04 * respDamp +

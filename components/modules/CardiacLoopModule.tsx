@@ -1,8 +1,14 @@
 import React, { useRef, useState } from 'react';
-import { Activity } from 'lucide-react';
+import { Activity, Pause, Play, Copy, RotateCcw } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface CardiacLoopModuleProps {
   id: string;
@@ -42,15 +48,35 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   isDarkMode = true
 }) => {
   const [delaySamples, setDelaySamples] = useState<DelayOption>(4);
+  const [isFrozen, setIsFrozen] = useState(false);
+  const [hasGhost, setHasGhost] = useState(false);
   const [vectorMag, setVectorMag] = useState(0);
   const [peakMag, setPeakMag] = useState(0);
 
-  const liveRef = useRef({ delaySamples, isDarkMode });
-  liveRef.current = { delaySamples, isDarkMode };
+  const frozenSliceRef = useRef<{ i: number; v: number }[]>([]);
+  const ghostSliceRef = useRef<{ i: number; v: number }[]>([]);
+
+  const liveRef = useRef({ delaySamples, isFrozen, hasGhost, isDarkMode });
+  liveRef.current = { delaySamples, isFrozen, hasGhost, isDarkMode };
   const statsRef = useRef({ smoothMag: 0, peak: 0, lastSync: 0 });
 
+  const handleToggleFreeze = () => {
+    if (!isFrozen && ecgBuffer.current?.length) {
+      frozenSliceRef.current = ecgBuffer.current.slice(-240);
+    }
+    setIsFrozen(v => !v);
+  };
+
+  const handleCaptureGhost = () => {
+    const src = isFrozen && frozenSliceRef.current.length ? frozenSliceRef.current : ecgBuffer.current?.slice(-240) || [];
+    if (src.length > 20) {
+      ghostSliceRef.current = src;
+      setHasGhost(true);
+    }
+  };
+
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { delaySamples: tau, isDarkMode: dark } = liveRef.current;
+    const { delaySamples: tau, isFrozen: frozen, hasGhost: ghostOn, isDarkMode: dark } = liveRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const cx = width / 2;
@@ -72,7 +98,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     ctx.lineTo(cx, cy + radius);
     ctx.stroke();
 
-    const buf = ecgBuffer.current;
+    const buf = frozen && frozenSliceRef.current.length ? frozenSliceRef.current : ecgBuffer.current;
     if (!buf || buf.length < tau + 12) {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
@@ -82,7 +108,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       return;
     }
 
-    const slice = buf.slice(-240);
+    const slice = frozen ? buf : buf.slice(-240);
     // Auto-scale cleanly without clipping high-amplitude QRS spikes
     let maxAbs = 0.5;
     for (let i = 0; i < slice.length; i++) {
@@ -90,6 +116,24 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       if (a > maxAbs) maxAbs = a;
     }
     const scale = (radius * 0.92) / maxAbs;
+
+    // Optional Baseline Ghost Loop overlay (amber dashed)
+    if (ghostOn && ghostSliceRef.current.length > tau + 4) {
+      const g = ghostSliceRef.current;
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.48)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = tau; i < g.length; i++) {
+        const gx = cx + g[i].v * scale;
+        const gy = cy - g[i - tau].v * scale;
+        if (i === tau) ctx.moveTo(gx, gy);
+        else ctx.lineTo(gx, gy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Draw recency-faded vector trajectory
     const total = slice.length - tau;
@@ -166,31 +210,61 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label="|V|"
+          value={vectorMag.toFixed(2)}
+          unit="mV"
+          accentColor="#2dd4bf"
+        />
+      }
+      coachingPrefix={hasGhost ? 'Ghost Comparison Active' : 'VCG Phase Orbit'}
+      coachingAccentColor={hasGhost ? '#fbbf24' : '#2dd4bf'}
+      coachingCue={
+        hasGhost
+          ? 'Amber dashed loop shows your captured reference beat; tight overlap with the live teal petals indicates consistent ventricular depolarization geometry.'
+          : 'Capture a Ghost Reference loop at rest to spot subtle beat-to-beat QRS axis shifts or respiratory torsion changes.'
+      }
     >
       <div className="flex flex-col gap-4">
-        {/* Delay Embedding Selector */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-slate-400">Embedding Delay (τ)</span>
-          <div className="flex items-center gap-1.5">
-            {([2, 4, 6] as DelayOption[]).map(opt => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setDelaySamples(opt)}
-                className={`px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
-                  delaySamples === opt
-                    ? 'bg-teal-500/20 border-teal-500/60 text-teal-300'
-                    : isDarkMode
-                      ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                      : 'bg-slate-100 border-slate-300 text-slate-600'
-                }`}
-              >
-                {Math.round((opt / 130) * 1000)} ms
-              </button>
-            ))}
-          </div>
-        </div>
+        {/* Layer 2: Tactile Action Strip */}
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl
+              ariaLabel="Embedding delay tau"
+              value={delaySamples}
+              onChange={setDelaySamples}
+              accent="emerald"
+              isDarkMode={isDarkMode}
+              options={[
+                { value: 2 as DelayOption, label: 'τ 15 ms' },
+                { value: 4 as DelayOption, label: 'τ 30 ms' },
+                { value: 6 as DelayOption, label: 'τ 45 ms' }
+              ]}
+            />
+          }
+          right={
+            <>
+              <ActionToggleButton
+                active={hasGhost}
+                onClick={hasGhost ? () => { ghostSliceRef.current = []; setHasGhost(false); } : handleCaptureGhost}
+                icon={hasGhost ? <RotateCcw size={11} /> : <Copy size={11} />}
+                label={hasGhost ? 'Clear Ghost' : 'Ghost Ref'}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                title="Capture current QRS phase loop as a reference overlay"
+              />
+              <ActionToggleButton
+                active={isFrozen}
+                onClick={handleToggleFreeze}
+                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
+                label={isFrozen ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
 
         <div
           className={`w-full h-56 rounded-xl border overflow-hidden ${

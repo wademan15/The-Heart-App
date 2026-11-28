@@ -633,6 +633,8 @@ export interface ZeroPointMetrics {
   noise_level_mv: number; 
   target_floor_mv?: number; 
   diastole_duration_ms?: number;
+  electrical_stillness?: number;
+  mechanical_stillness?: number;
   state: 'ZERO_POINT' | 'RIPPLES' | 'EYE_OF_STORM' | 'UNGROUNDED' | 'TURBULENCE' | 'CALIBRATING';
   message: string;
   bpm?: number;
@@ -677,6 +679,19 @@ export interface HarmonicMetrics {
 
 export type BreathPhase = 'Inhale' | 'Hold (Full)' | 'Exhale' | 'Hold (Empty)';
 export type BellType = 'bowl' | 'bell' | 'chime';
+export type NoiseColor = 'brown' | 'pink' | 'green' | 'white' | 'blue' | 'violet' | 'off';
+
+export interface BreathAudioConfig {
+  waveVolume: number;
+  toneVolume?: number;
+  chimeVolume: number;
+  inhalePitch: number;
+  exhalePitch: number;
+  noiseType: NoiseColor;
+  bellType: BellType;
+  voiceCues?: boolean;
+  hapticCues?: boolean;
+}
 
 // --- BREATH COMPOSER TYPES ---
 export type BreathType = 'INHALE' | 'EXHALE' | 'HOLD_FULL' | 'HOLD_EMPTY';
@@ -686,6 +701,22 @@ export interface BreathBlock {
   type: BreathType;
   startTime: number; // in seconds
   duration: number;  // in seconds
+}
+
+export interface SavedBreathRoutine {
+  id: string;
+  name: string;
+  blocks: BreathBlock[];
+  createdAt: number;
+}
+
+export interface RetentionRoundRecord {
+  id: string;
+  round: number;
+  chargeBreaths: number;
+  holdSec: number;
+  recoverySec: number;
+  timestamp: number;
 }
 
 export interface BreathSession {

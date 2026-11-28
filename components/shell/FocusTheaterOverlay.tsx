@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Moon, Sun, X, MessageSquare, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Moon, Sun, X, MessageSquare, Volume2, VolumeX, ChevronDown } from 'lucide-react';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 
 interface FocusTheaterOverlayProps {
   moduleId: string | null;
@@ -31,8 +32,25 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
   children
 }) => {
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const voicePopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+
+  useEffect(() => {
+    if (!voicePopoverOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
+        setVoicePopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [voicePopoverOpen]);
+
+  useEffect(() => {
+    if (!moduleId) setVoicePopoverOpen(false);
+  }, [moduleId]);
 
   useEffect(() => {
     if (!moduleId) return;
@@ -67,23 +85,54 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const next = !cueCfg.voiceEnabled;
-                sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-              }}
-              aria-pressed={cueCfg.voiceEnabled}
-              className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                cueCfg.voiceEnabled
-                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <MessageSquare size={12} />
-              <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
-            </button>
+            <div className="relative inline-flex items-center" ref={voicePopoverRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !cueCfg.voiceEnabled;
+                  sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                  if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                }}
+                aria-pressed={cueCfg.voiceEnabled}
+                className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-l-lg border border-r-0 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  cueCfg.voiceEnabled
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                    : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <MessageSquare size={12} />
+                <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVoicePopoverOpen(o => !o)}
+                aria-expanded={voicePopoverOpen}
+                aria-label="Customize voice settings"
+                title="Customize Voice (Speaker, Speed, Pitch, Level)"
+                className={`h-9 sm:h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                  voicePopoverOpen || cueCfg.voiceEnabled
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${voicePopoverOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {voicePopoverOpen && (
+                <div
+                  className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] rounded-xl border p-3.5 shadow-2xl z-[100] ${
+                    isDarkMode
+                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle />
+                </div>
+              )}
+            </div>
 
             <button
               type="button"

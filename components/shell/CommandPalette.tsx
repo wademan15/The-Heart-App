@@ -89,19 +89,48 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onClose();
         }
       },
-      {
-        id: 'act-lens',
-        label:
-          globalLens === 'CLASSICAL'
-            ? 'Switch All Cards to Frontier Biophysics Lens'
-            : 'Switch All Cards to Empirical DSP Lens',
-        sublabel: 'Synchronize Dual-Lens explanation panels across every module',
-        category: 'Action',
-        onSelect: () => {
-          onChangeGlobalLens(globalLens === 'CLASSICAL' ? 'FRONTIER' : 'CLASSICAL');
-          onClose();
-        }
-      },
+      ...(globalLens !== 'INTUITIVE'
+        ? [
+            {
+              id: 'act-lens-intuitive',
+              label: 'Switch All Cards to Intuitive Lens',
+              sublabel: 'Show approachable everyday explanations & simplified cues across all 44 modules',
+              category: 'Action' as const,
+              onSelect: () => {
+                onChangeGlobalLens('INTUITIVE');
+                onClose();
+              }
+            }
+          ]
+        : []),
+      ...(globalLens !== 'CLASSICAL'
+        ? [
+            {
+              id: 'act-lens-classical',
+              label: 'Switch All Cards to Empirical DSP Lens',
+              sublabel: 'Show clinical physiology & signal-processing explanations across all 44 modules',
+              category: 'Action' as const,
+              onSelect: () => {
+                onChangeGlobalLens('CLASSICAL');
+                onClose();
+              }
+            }
+          ]
+        : []),
+      ...(globalLens !== 'FRONTIER'
+        ? [
+            {
+              id: 'act-lens-frontier',
+              label: 'Switch All Cards to Frontier Biophysics Lens',
+              sublabel: 'Show frontier biophysics hypotheses & citations across all 44 modules',
+              category: 'Action' as const,
+              onSelect: () => {
+                onChangeGlobalLens('FRONTIER');
+                onClose();
+              }
+            }
+          ]
+        : []),
       {
         id: 'act-ble',
         label: 'Connect Polar H10 / BLE Heart Rate Strap',

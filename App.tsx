@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { 
   ChakraType, HRMData, TuningSystem, VoiceMetrics, 
-  BreathPhase, BellType, SimPreset
+  BreathPhase, BellType, SimPreset, BreathAudioConfig
 } from './types';
 import { BioSimEngine } from './services/simulationEngine';
 import { OpticalGate } from './services/opticalGate';
@@ -22,6 +22,7 @@ import {
 import { exportSessionSummaryPng } from './services/sessionCardExporter';
 import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
 import { moduleAudioEngine } from './services/moduleAudioEngine';
+import { breathAudioEngine } from './services/breathAudioEngine';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
@@ -34,6 +35,7 @@ import { WorkspaceHeader } from './components/shell/WorkspaceHeader';
 import { InstrumentRail } from './components/shell/InstrumentRail';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
+import { BreathPacerDockPill } from './components/shared/BreathPacerDockPill';
 
 // Frontier Flagships (Batch 2 — Oschman 2015 Dual-Lens + 3D WebGL)
 import { HvmbHeartModule } from './components/modules/HvmbHeartModule';
@@ -94,7 +96,7 @@ import { RecurrenceModule } from './components/modules/RecurrenceModule';
 import { ModuleInfo } from './components/info/ModuleInfo';
 
 import {
-  ShieldAlert, Play, Square, Maximize2, Camera, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX
+  ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX
 } from 'lucide-react';
 
 const HR_SERVICE = "heart_rate";
@@ -170,11 +172,24 @@ export const App: React.FC = () => {
   const [audioEnabled, setAudioEnabled] = useState(false);
   const [isPacerDocked, setIsPacerDocked] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
-  const [audioConfig, setAudioConfig] = useState({ waveVolume: 0.75, chimeVolume: 0.6, inhalePitch: 220, exhalePitch: 330, noiseType: 'brown' as const, bellType: 'bell' as BellType });
+  const [audioConfig, setAudioConfig] = useState<BreathAudioConfig>({
+    waveVolume: 0.75,
+    toneVolume: 0,
+    chimeVolume: 0.6,
+    inhalePitch: 220,
+    exhalePitch: 330,
+    noiseType: 'brown',
+    bellType: 'bowl'
+  });
   const [resonantFreq, setResonantFreq] = useState<number>(6.0);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const noiseBufferRef = useRef<AudioBuffer | null>(null);
   const cycleStartRef = useRef<number>(Date.now());
+  const audioConfigRef = useRef<BreathAudioConfig>(audioConfig);
+  audioConfigRef.current = audioConfig;
+  const audioEnabledRef = useRef<boolean>(audioEnabled);
+  audioEnabledRef.current = audioEnabled;
+  const wasStdPacerAudioRef = useRef<boolean>(false);
 
   // Workspace Shell & Layout State (Phase A + B)
   const [activeModal, setActiveModal] = useState<string | null>(null);
@@ -187,7 +202,7 @@ export const App: React.FC = () => {
 
   const [globalLens, setGlobalLensState] = useState<ScienceLens>('CLASSICAL');
   const [lensVersion, setLensVersion] = useState<number>(0);
-  const [gridMode, setGridMode] = useState<'bento' | 'stack'>('bento');
+  const [gridMode, setGridMode] = useState<'bento' | 'stack'>('stack');
   const [dimMode, setDimMode] = useState<boolean>(false);
   const [railOpen, setRailOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
@@ -239,6 +254,7 @@ export const App: React.FC = () => {
       syntropyMetrics,
       hvmbMetrics,
       heartDnaMetrics,
+      bentovMetrics,
       signalHistory,
       waveform,
       mlConfidence,
@@ -580,6 +596,23 @@ export const App: React.FC = () => {
       }
   };
 
+  // --- STANDARD PACER AUDIO LIFECYCLE (keeps ocean-wave colored noise running when docked) ---
+  useEffect(() => {
+      if (isPacerRunning && audioEnabled) {
+          breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+          wasStdPacerAudioRef.current = true;
+      } else if (wasStdPacerAudioRef.current) {
+          breathAudioEngine.stop();
+          wasStdPacerAudioRef.current = false;
+      }
+  }, [isPacerRunning, audioEnabled]);
+
+  useEffect(() => {
+      return () => {
+          breathAudioEngine.stop();
+      };
+  }, []);
+
   // --- PACER LOOP (Throttled to ~20fps so root doesn't re-render 49 modules at 60fps) ---
   useEffect(() => {
       if (!isPacerRunning) return;
@@ -623,6 +656,9 @@ export const App: React.FC = () => {
               timeLeft = (phaseDur - (elapsed - (inhale + holdIn + exhale) * 1000)) / 1000;
           }
 
+          if (audioEnabledRef.current) {
+              breathAudioEngine.update(phase, phaseProgress, audioConfigRef.current);
+          }
           setPacerState({ phase, progress: phaseProgress, timeLeft, totalProgress: elapsed / cycleDur });
       };
       frameId = requestAnimationFrame(loop);
@@ -633,6 +669,10 @@ export const App: React.FC = () => {
       if (isPacerRunning) {
           setIsPacerRunning(false);
       } else {
+          if (audioEnabledRef.current) {
+              breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+              wasStdPacerAudioRef.current = true;
+          }
           setIsPacerRunning(true);
           cycleStartRef.current = Date.now();
       }
@@ -656,9 +696,15 @@ export const App: React.FC = () => {
       
       if (audioEnabled) {
           audioCtxRef.current.suspend();
+          breathAudioEngine.stop();
+          wasStdPacerAudioRef.current = false;
           setAudioEnabled(false);
       } else {
           audioCtxRef.current.resume();
+          if (isPacerRunning) {
+              breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+              wasStdPacerAudioRef.current = true;
+          }
           setAudioEnabled(true);
       }
   };
@@ -893,7 +939,7 @@ export const App: React.FC = () => {
           />
         );
 
-      case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} {...commonProps} customControls={<button onClick={(e) => { e.stopPropagation(); toggleOpticalGate(); }} className={`w-6 h-6 rounded-full border ${mode.modalBorder} flex items-center justify-center ${isOpticalGateActive ? 'bg-red-500 text-white' : 'text-slate-500 hover:text-white'}`} title="Toggle Camera PPG"><Camera size={12} /></button>} />;
+      case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} onToggleCamera={toggleOpticalGate} {...commonProps} />;
       case 'loop': return <CardiacLoopModule key={id} ecgBuffer={ecgBufferRef} {...commonProps} />; 
       case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} {...commonProps} />;
       case 'lens': return <FragmentationLensModule key={id} pas={safeDiagnostics.pas} {...commonProps} />;
@@ -913,14 +959,18 @@ export const App: React.FC = () => {
       case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} {...commonProps} />;
       case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} onSetTuningSystem={setTuningSystem} {...commonProps} />;
       case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} {...commonProps} />;
-      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />;
+      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} coherenceScore={spectralMetrics.coherenceScore} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />;
       case 'bentov_wave':
         return (
           <BentovStandingWaveModule
             key={id}
             accBuffer={accBufferRef}
+            bentovMetrics={bentovMetrics}
             bpm={hrmData.bpm}
+            rmssd={vagalMetrics.rmssd}
             coherenceScore={spectralMetrics.coherenceScore}
+            syntropyIndex={syntropyMetrics.syntropyIndex}
+            breathCadenceBpm={resonantFreq}
             isSimulating={isSimulating}
             {...commonProps}
           />
@@ -931,6 +981,7 @@ export const App: React.FC = () => {
             key={id}
             coherenceScore={spectralMetrics.coherenceScore}
             accBuffer={accBufferRef}
+            bentovMetrics={bentovMetrics}
             {...commonProps}
           />
         );
@@ -1003,7 +1054,7 @@ export const App: React.FC = () => {
           />
         );
       case 'carrier': return <CarrierWaveModule key={id} metrics={carrierWaveMetrics} {...commonProps} />;
-      case 'zeropoint': return <ZeroPointModule key={id} metrics={zeroPointMetrics} accBuffer={accBufferRef} {...commonProps} />;
+      case 'zeropoint': return <ZeroPointModule key={id} metrics={zeroPointMetrics} accBuffer={accBufferRef} bentovMetrics={bentovMetrics} {...commonProps} />;
       case 'tuner': return <PlanetaryTunerModule key={id} metrics={alphaMetrics} bpm={hrmData.bpm} coherence={spectralMetrics.coherenceScore} {...commonProps} />;
       case 'spectral': return <SpectralCoherenceModule key={id} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
       case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} {...commonProps} />;
@@ -1099,54 +1150,20 @@ export const App: React.FC = () => {
               />
             )}
 
-            {/* BREATH PACER DOCK */}
+            {/* FLOATING DOCKED BREATH PACER PILL */}
             {isPacerDocked && (
-              <div className={`fixed bottom-0 left-0 right-0 z-[80] ${mode.dockBar} border-t shadow-2xl`}>
-                <div className="max-w-4xl mx-auto flex items-center justify-between gap-3 px-3 sm:px-6 py-2.5 sm:py-3">
-                  <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-                    <div className="relative w-9 h-9 flex items-center justify-center">
-                      <div className={`absolute inset-0 rounded-full border ${theme.border} opacity-30`} />
-                      <div
-                        className="w-full h-full bg-cyan-400 rounded-full transition-transform duration-100 ease-linear opacity-50"
-                        style={{ transform: `scale(${0.3 + pacerState.progress * 0.7})` }}
-                      />
-                    </div>
-                    <div className="flex flex-col">
-                      <div className="flex items-center gap-2 text-xs font-mono">
-                        <span className="font-semibold text-cyan-400">{pacerState.phase}</span>
-                        <span className="text-slate-500">·</span>
-                        <span className="text-slate-400 tabular-nums">
-                          {(60 / (breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut)).toFixed(1)} BPM
-                        </span>
-                      </div>
-                      <span className="text-xl font-mono font-semibold tabular-nums leading-tight">
-                        {pacerState.timeLeft.toFixed(1)}<span className="text-xs text-slate-500 ml-1">s</span>
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={togglePacer}
-                      className={`w-9 h-9 flex items-center justify-center rounded-lg border transition-colors ${
-                        isPacerRunning
-                          ? 'bg-cyan-500 border-cyan-400 text-slate-950'
-                          : 'border-slate-700 bg-slate-900 text-slate-200'
-                      }`}
-                    >
-                      {isPacerRunning ? <Square size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsPacerDocked(false)}
-                      className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white transition-colors"
-                      title="Restore Breath Pacer"
-                    >
-                      <Maximize2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <BreathPacerDockPill
+                pacerState={pacerState}
+                breathConfig={breathConfig}
+                audioConfig={audioConfig}
+                setAudioConfig={setAudioConfig}
+                isPacerRunning={isPacerRunning}
+                togglePacer={togglePacer}
+                audioEnabled={audioEnabled}
+                toggleAudio={toggleAudio}
+                onRestore={() => setIsPacerDocked(false)}
+                isDarkMode={isDarkMode}
+              />
             )}
 
             {/* STICKY MISSION-CONTROL HEADER & TELEMETRY RIBBON */}
@@ -1274,7 +1291,7 @@ export const App: React.FC = () => {
                           {activeLayout.name}
                         </h1>
                         <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
-                          {moduleOrder.length} instruments · {globalLens === 'CLASSICAL' ? 'Empirical' : 'Frontier'}
+                          {moduleOrder.length} instruments · {globalLens === 'INTUITIVE' ? 'Intuitive' : globalLens === 'CLASSICAL' ? 'Empirical' : 'Frontier'}
                         </span>
                       </div>
                       <p className="hidden sm:block text-xs text-slate-400 mt-0.5">{activeLayout.description}</p>
@@ -1372,12 +1389,12 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                {/* ADAPTIVE 2-COLUMN BENTO INSTRUMENT DECK */}
+                {/* INSTRUMENT DECK (Full-Width Stack by default; optional 2-Column Bento toggle in header) */}
                 <main
                   className={
                     gridMode === 'bento'
                       ? 'grid grid-cols-1 xl:grid-cols-2 items-stretch'
-                      : 'flex flex-col max-w-4xl mx-auto'
+                      : 'flex flex-col w-full'
                   }
                   style={{ gap: `${uiConfig.gap}px` }}
                 >

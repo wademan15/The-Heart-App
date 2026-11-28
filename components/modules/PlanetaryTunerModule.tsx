@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Globe, Volume2, VolumeX, Power, Save, Trash2 } from 'lucide-react';
+import { Globe, Power, Save, Trash2 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel } from '../shared/DualLensCard';
@@ -408,23 +408,16 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           {activeChannel ? `${activeChannel.freq.toFixed(2)} Hz Lock` : `${displayBpm.toFixed(1)} BPM`}
         </span>
       }
-      customControls={
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setAudioEnabled((prev) => !prev);
-          }}
-          className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
-            audioEnabled
-              ? 'border-cyan-500/50 bg-cyan-500/20 text-cyan-400'
-              : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
-          }`}
-          title={audioEnabled ? 'Mute Planetary Synth' : 'Enable Planetary Synth'}
-        >
-          {audioEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-        </button>
-      }
+      audioOverride={{
+        active: audioEnabled,
+        onToggle: () => setAudioEnabled((prev) => !prev),
+        onStop: () => setAudioEnabled(false),
+        onPreempt: () => setAudioEnabled(false),
+        profileLabel: 'Planetary Binaural Lattice Synth',
+        tuningSummary: activeChannel
+          ? `${activeChannel.name} (${activeChannel.freq.toFixed(2)} Hz) · ${displayBpm.toFixed(1)} BPM`
+          : `Exciter ${displayBpm.toFixed(1)} BPM · Coherence Aperture ${isApertureActive ? 'On' : 'Bypass'}`
+      }}
     >
       <div className="space-y-4">
         {/* Top Preset & Exciter Source Strip */}

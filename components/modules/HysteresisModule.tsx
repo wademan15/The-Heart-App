@@ -1,8 +1,13 @@
-import React, { useRef } from 'react';
-import { RefreshCcw } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { RefreshCcw, Bookmark, Navigation, Pause, Play, X } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface HysteresisPoint {
   hr: number;
@@ -48,11 +53,23 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const drawRef = useRef({ history, isDarkMode });
-  drawRef.current = { history, isDarkMode };
+  const [ghostLoop, setGhostLoop] = useState<HysteresisPoint[] | null>(null);
+  const [showArrows, setShowArrows] = useState<boolean>(true);
+  const [frozen, setFrozen] = useState<{
+    history: HysteresisPoint[];
+    area: number;
+    elasticity: number;
+  } | null>(null);
+
+  const activeHistory = frozen ? frozen.history : history;
+  const activeArea = frozen ? frozen.area : area;
+  const activeElasticity = frozen ? frozen.elasticity : elasticity;
+
+  const drawRef = useRef({ history: activeHistory, ghostLoop, showArrows, isDarkMode });
+  drawRef.current = { history: activeHistory, ghostLoop, showArrows, isDarkMode };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { history: pts, isDarkMode: dark } = drawRef.current;
+    const { history: pts, ghostLoop: ghost, showArrows: arrows, isDarkMode: dark } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const padL = 38;
@@ -82,6 +99,8 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     }
 
     const valid = pts.filter(p => Number.isFinite(p.hr) && Number.isFinite(p.hrv) && p.hr > 25);
+    const validGhost = (ghost || []).filter(p => Number.isFinite(p.hr) && Number.isFinite(p.hrv) && p.hr > 25);
+
     if (valid.length < 3) {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
@@ -91,9 +110,10 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       return;
     }
 
-    // Adaptive bounds so narrow resting loops AND high-exertion loops remain well-framed
-    const hrs = valid.map(p => p.hr);
-    const hrvs = valid.map(p => p.hrv);
+    // Adaptive bounds combining live loop and optional ghost loop
+    const combined = validGhost.length >= 3 ? [...valid, ...validGhost] : valid;
+    const hrs = combined.map(p => p.hr);
+    const hrvs = combined.map(p => p.hrv);
     const minHr = Math.max(35, Math.floor((Math.min(...hrs) - 6) / 5) * 5);
     const maxHr = Math.min(200, Math.ceil((Math.max(...hrs) + 6) / 5) * 5);
     const minHrv = Math.max(0, Math.floor((Math.min(...hrvs) - 8) / 10) * 10);
@@ -104,6 +124,23 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
     const mapX = (hr: number) => padL + ((hr - minHr) / spanHr) * plotW;
     const mapY = (hrv: number) => padT + plotH - ((hrv - minHrv) / spanHrv) * plotH;
+
+    // Optional Ghost Baseline Loop Overlay (amber dashed)
+    if (validGhost.length >= 3) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      validGhost.forEach((p, idx) => {
+        const x = mapX(p.hr);
+        const y = mapY(p.hrv);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Translucent enclosed loop fill
     ctx.beginPath();
@@ -117,7 +154,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(2, 132, 199, 0.08)';
     ctx.fill();
 
-    // Color-coded segments: Amber/Rose when HR rising (Load), Cyan/Teal when HR falling (Recovery)
+    // Color-coded segments: Amber when HR rising (Load), Teal when HR falling (Recovery)
     for (let i = 1; i < valid.length; i++) {
       const a = valid[i - 1];
       const b = valid[i];
@@ -138,7 +175,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       ctx.stroke();
 
       // Draw directional arrowheads every ~12 steps so loop orientation (CW vs CCW) is legible
-      if (i % 12 === 0 || i === valid.length - 1) {
+      if (arrows && (i % 12 === 0 || i === valid.length - 1)) {
         const dx = x2 - x1;
         const dy = y2 - y1;
         const len = Math.hypot(dx, dy);
@@ -190,19 +227,47 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   };
 
   const elasticityState =
-    elasticity >= 0.8
+    activeElasticity >= 0.8
       ? { label: 'Elastic Rebound', color: '#2dd4bf' }
-      : elasticity >= 0.45
+      : activeElasticity >= 0.45
         ? { label: 'Moderate Lag', color: '#fbbf24' }
         : { label: 'Recovery Debt', color: '#f43f5e' };
+
+  const toggleGhostLoop = () => {
+    setGhostLoop(prev => (prev ? null : activeHistory.slice()));
+  };
+
+  const toggleFreeze = () => {
+    setFrozen(prev =>
+      prev ? null : { history: history.slice(), area, elasticity }
+    );
+  };
+
+  const coachingCue =
+    activeElasticity >= 0.8
+      ? `Tight, reversible hysteresis loop (elasticity ${activeElasticity.toFixed(2)}) — vagal RMSSD rebounds swiftly as heart rate drops.`
+      : activeElasticity >= 0.45
+        ? `Moderate autonomic lag (area ${Math.round(activeArea)} u²) — capture a Ghost Loop and lengthen recovery exhales to tighten the return arc.`
+        : `Wide recovery debt loop (elasticity ${activeElasticity.toFixed(2)}) — heart rate is falling faster than vagal reactivation; pause for slow nasal exhales.`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Autonomic Hysteresis Loop"
-      subtitle={`Load vs. Recovery Trajectory · ${elasticityState.label}`}
+      subtitle={`Load vs. Recovery Trajectory · ${elasticityState.label}${frozen ? ' · Frozen' : ''}`}
       icon={<RefreshCcw className="w-4 h-4 text-cyan-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="ELAST"
+          value={activeElasticity.toFixed(2)}
+          accentColor={elasticityState.color}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="Hysteresis"
+      coachingAccentColor={elasticityState.color}
+      haloAccentHex={elasticityState.color}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -216,6 +281,41 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionToggleButton
+              active={!!ghostLoop}
+              onClick={toggleGhostLoop}
+              icon={ghostLoop ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+              label={ghostLoop ? 'Clear Ghost Loop' : 'Ghost Loop'}
+              accent="amber"
+              isDarkMode={isDarkMode}
+              disabled={!ghostLoop && activeHistory.length < 3}
+              title="Overlay an amber dashed reference hysteresis loop"
+            />
+          }
+          right={
+            <>
+              <ActionToggleButton
+                active={showArrows}
+                onClick={() => setShowArrows(v => !v)}
+                icon={<Navigation className="w-3.5 h-3.5" />}
+                label="Vectors"
+                accent="emerald"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={!!frozen}
+                onClick={toggleFreeze}
+                icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozen ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         <div
           className={`w-full h-52 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
@@ -223,7 +323,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${history.length}-${area.toFixed(1)}-${isDarkMode}`}
+            redrawKey={`${activeHistory.length}-${ghostLoop ? ghostLoop.length : 0}-${showArrows}-${activeArea.toFixed(1)}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -234,7 +334,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
           <MetricReadout
             label="Loop Area (Debt)"
-            value={Math.round(area)}
+            value={Math.round(activeArea)}
             unit="u²"
             sublabel="Shoelace hysteresis"
             accentColor="#fbbf24"
@@ -242,14 +342,14 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
           />
           <MetricReadout
             label="Recovery Elasticity"
-            value={elasticity.toFixed(2)}
+            value={activeElasticity.toFixed(2)}
             sublabel={elasticityState.label}
             accentColor={elasticityState.color}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label="Loop Samples"
-            value={history.length}
+            value={activeHistory.length}
             unit="pts"
             sublabel="Adaptive HR × HRV axes"
             isDarkMode={isDarkMode}
@@ -269,3 +369,4 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     </ModuleWrapper>
   );
 };
+

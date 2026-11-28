@@ -1,8 +1,15 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { Eye, Play, Square, Download, Camera, CameraOff, Sparkles, RotateCcw } from 'lucide-react';
+import { Eye, Play, Square, Download, Camera, CameraOff, RotateCcw, Headphones } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionToggleButton,
+  ActionSegmentedControl
+} from '../shared/ModuleTemplatePrimitives';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { OracleMetrics, PreStimulusTrial, PreStimulusSummary } from '../../types';
 
 interface PreStimulusLabModuleProps {
@@ -122,11 +129,16 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
   isDarkMode = true
 }) => {
   const [trialCount, setTrialCount] = useState<10 | 20>(10);
+  const [audioTrialsEnabled, setAudioTrialsEnabled] = useState<boolean>(true);
   const [phase, setPhase] = useState<ProtocolPhase>('IDLE');
   const [phaseRemainingSec, setPhaseRemainingSec] = useState(0);
   const [currentTrialIdx, setCurrentTrialIdx] = useState(0);
   const [revealedStimulus, setRevealedStimulus] = useState<'CALM' | 'AROUSING' | null>(null);
   const [trials, setTrials] = useState<PreStimulusTrial[]>([]);
+  const audioTrialsRef = useRef(audioTrialsEnabled);
+  audioTrialsRef.current = audioTrialsEnabled;
+  const trialsRef = useRef(trials);
+  trialsRef.current = trials;
 
   // Optional Webcam Pupillometry State
   const [pupilActive, setPupilActive] = useState(false);
@@ -233,12 +245,21 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     phaseStartRef.current = performance.now();
     setPhase('BASELINE');
     setPhaseRemainingSec(PHASE_DURATIONS_SEC.BASELINE);
+
+    if (audioTrialsRef.current) {
+      sensoryCueEngine.playChime('crystal', { freqHz: 432, gainScale: 0.45 });
+      sensoryCueEngine.speak(
+        `Starting ${trialCount} blinded trials. You may close your eyes and relax.`,
+        { interrupt: true }
+      );
+    }
   };
 
   const stopProtocol = () => {
     setPhase('IDLE');
     setRevealedStimulus(null);
     setPhaseRemainingSec(0);
+    sensoryCueEngine.cancelSpeech();
   };
 
   useEffect(() => {
@@ -271,6 +292,10 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           preSamplesRef.current = [];
           phaseStartRef.current = performance.now();
           setPhase('ANTICIPATION');
+          if (audioTrialsRef.current) {
+            // Subtle neutral pre-window anchor tone (identical for both calm and arousing trials)
+            sensoryCueEngine.playScheduledTone(0, 396, 65, 0);
+          }
         } else if (phase === 'ANTICIPATION') {
           // Reveal the blinded stimulus ONLY now
           const nextType = queueRef.current[currentTrialIdx] || 'CALM';
@@ -278,6 +303,18 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           postSamplesRef.current = [];
           phaseStartRef.current = performance.now();
           setPhase('STIMULUS');
+          if (audioTrialsRef.current) {
+            if (nextType === 'CALM') {
+              // Serene harmonic 528 Hz singing bowl + warm sub-fifth chord
+              sensoryCueEngine.playChime('bowl', { freqHz: 528, gainScale: 0.85 });
+              sensoryCueEngine.playScheduledTone(120, 352, 420, 0);
+            } else {
+              // High-contrast staccato dissonant alert burst for eyes-closed arousing trials
+              sensoryCueEngine.playScheduledTone(0, 880, 95, 0);
+              sensoryCueEngine.playScheduledTone(135, 1046.5, 95, 0);
+              sensoryCueEngine.playScheduledTone(270, 932.3, 145, 0);
+            }
+          }
         } else if (phase === 'STIMULUS') {
           // Finalize trial statistics
           const stimType = queueRef.current[currentTrialIdx] || 'CALM';
@@ -310,10 +347,21 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           setRevealedStimulus(null);
           phaseStartRef.current = performance.now();
           setPhase('COOLDOWN');
+          if (audioTrialsRef.current) {
+            sensoryCueEngine.playChime('release', { freqHz: 330, gainScale: 0.4 });
+          }
         } else if (phase === 'COOLDOWN') {
           const nextIdx = currentTrialIdx + 1;
           if (nextIdx >= queueRef.current.length) {
             setPhase('COMPLETE');
+            if (audioTrialsRef.current) {
+              const finalSummary = summarizeTrials(trialsRef.current);
+              sensoryCueEngine.playChime('lock', { freqHz: 528, gainScale: 0.75 });
+              sensoryCueEngine.speak(
+                `Session complete. ${finalSummary.trialsCompleted} trials recorded. Cumulative Z score ${finalSummary.zScore.toFixed(2)}.`,
+                { interrupt: true }
+              );
+            }
           } else {
             setCurrentTrialIdx(nextIdx);
             baselineSamplesRef.current = [];
@@ -533,107 +581,120 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       mode={mode}
       isDarkMode={isDarkMode}
       headerContent={
-        <div className="flex items-center gap-3 text-[11px] font-mono">
-          <span className="text-slate-400">
-            Next RR <strong className="text-cyan-300 tabular-nums">{oracle.nextBeatMs > 0 ? `${Math.round(oracle.nextBeatMs)} ms` : '--'}</strong>
-          </span>
-          <span className="text-slate-600">·</span>
-          <span className="text-amber-300 tabular-nums">
-            Z = {summary.zScore.toFixed(2)} (n={summary.trialsCompleted})
-          </span>
-        </div>
+        <HeaderStatusReadout
+          label={summary.trialsCompleted > 0 ? `Z (n=${summary.trialsCompleted})` : 'Next RR'}
+          value={
+            summary.trialsCompleted > 0
+              ? summary.zScore.toFixed(2)
+              : oracle.nextBeatMs > 0
+                ? `${Math.round(oracle.nextBeatMs)} ms`
+                : '--'
+          }
+          accentColor={summary.trialsCompleted > 0 ? '#f59e0b' : '#22d3ee'}
+        />
+      }
+      coachingPrefix="Anticipatory HRV"
+      coachingAccentColor="#f59e0b"
+      coachingCue={
+        phase === 'ANTICIPATION'
+          ? `Trial ${currentTrialIdx + 1}/${trialCount} blinded 5s pre-stimulus window active; heart-rate shift is sampled at 10 Hz before cryptographic reveal.`
+          : summary.trialsCompleted >= 4
+            ? `Welch Z = ${summary.zScore.toFixed(2)} (p=${summary.pValueApprox.toFixed(3)}) across ${summary.trialsCompleted} blinded trials; ${audioTrialsEnabled ? 'acoustic calm/arousing stimuli allow full eyes-closed runs.' : 'enable Eyes-Closed Audio for acoustic stimuli.'}`
+            : 'Each trial records 4s baseline and 5s blinded anticipation before revealing a randomized Calm (528 Hz bowl) or Arousing (alert burst) stimulus.'
       }
     >
       <div className="flex flex-col gap-4">
         {/* Protocol Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {phase === 'IDLE' || phase === 'COMPLETE' ? (
-              <button
-                type="button"
-                onClick={startProtocol}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 text-xs font-mono font-semibold transition-colors"
-              >
-                <Play size={13} />
-                <span>{phase === 'COMPLETE' ? 'Run New Session' : 'Start Blinded Protocol'}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopProtocol}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 hover:bg-rose-500/30 text-xs font-mono font-semibold transition-colors"
-              >
-                <Square size={12} />
-                <span>Abort Trial {currentTrialIdx + 1}/{trialCount}</span>
-              </button>
-            )}
+        <ModuleActionStrip
+          left={
+            <>
+              {phase === 'IDLE' || phase === 'COMPLETE' ? (
+                <ActionToggleButton
+                  active
+                  accent="cyan"
+                  isDarkMode={isDarkMode}
+                  onClick={startProtocol}
+                  icon={<Play size={12} />}
+                  label={phase === 'COMPLETE' ? 'New Session' : 'Start Protocol'}
+                />
+              ) : (
+                <ActionToggleButton
+                  active
+                  accent="rose"
+                  isDarkMode={isDarkMode}
+                  onClick={stopProtocol}
+                  icon={<Square size={11} />}
+                  label={`Abort ${currentTrialIdx + 1}/${trialCount}`}
+                />
+              )}
 
-            {/* Trial Count Segmented Selector */}
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] font-mono">
-              {([10, 20] as const).map(n => (
-                <button
-                  key={n}
-                  type="button"
-                  disabled={phase !== 'IDLE' && phase !== 'COMPLETE'}
-                  onClick={() => setTrialCount(n)}
-                  className={`px-2.5 py-1 rounded transition-colors ${
-                    trialCount === n
-                      ? 'bg-slate-800 text-slate-100'
-                      : 'text-slate-400 hover:text-slate-200'
-                  } disabled:opacity-40`}
-                >
-                  {n} Trials
-                </button>
-              ))}
-            </div>
+              <ActionSegmentedControl
+                value={trialCount}
+                onChange={v => {
+                  if (phase === 'IDLE' || phase === 'COMPLETE') setTrialCount(v);
+                }}
+                options={[
+                  { value: 10 as const, label: '10 Trials' },
+                  { value: 20 as const, label: '20 Trials' }
+                ]}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                ariaLabel="Trial count"
+              />
 
-            <button
-              type="button"
-              onClick={togglePupillometry}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors ${
-                pupilActive
-                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-              title="Optional webcam dark-core pupil diameter proxy"
-            >
-              {pupilActive ? <CameraOff size={12} /> : <Camera size={12} />}
-              <span>{pupilActive ? `Pupil ${pupilRadiusProxy ?? '--'}%` : 'Pupillometry'}</span>
-            </button>
-          </div>
+              <ActionToggleButton
+                active={audioTrialsEnabled}
+                accent="emerald"
+                isDarkMode={isDarkMode}
+                onClick={() => setAudioTrialsEnabled(v => !v)}
+                icon={<Headphones size={12} />}
+                label="Eyes-Closed Audio"
+                title="Play 528 Hz Calm bowl vs dissonant Arousing alert burst during trials"
+              />
 
-          {/* Export Controls */}
-          <div className="flex items-center gap-1.5">
-            {trials.length > 0 && (
+              <ActionToggleButton
+                active={pupilActive}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                onClick={togglePupillometry}
+                icon={pupilActive ? <CameraOff size={12} /> : <Camera size={12} />}
+                label={pupilActive ? `Pupil ${pupilRadiusProxy ?? '--'}%` : 'Pupillometry'}
+                title="Optional webcam dark-core pupil diameter proxy"
+              />
+            </>
+          }
+          right={
+            trials.length > 0 ? (
               <>
-                <button
-                  type="button"
+                <ActionToggleButton
+                  accent="cyan"
+                  isDarkMode={isDarkMode}
                   onClick={() => exportLog('csv')}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-[11px] font-mono text-slate-300 hover:text-white transition-colors"
-                >
-                  <Download size={12} />
-                  <span>CSV</span>
-                </button>
-                <button
-                  type="button"
+                  icon={<Download size={12} />}
+                  label="CSV"
+                />
+                <ActionToggleButton
+                  accent="cyan"
+                  isDarkMode={isDarkMode}
                   onClick={() => exportLog('json')}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-[11px] font-mono text-slate-300 hover:text-white transition-colors"
-                >
-                  <Download size={12} />
-                  <span>JSON</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setTrials([]); setPhase('IDLE'); }}
-                  className="p-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-slate-400 hover:text-white transition-colors"
+                  icon={<Download size={12} />}
+                  label="JSON"
+                />
+                <ActionToggleButton
+                  accent="rose"
+                  isDarkMode={isDarkMode}
+                  onClick={() => {
+                    setTrials([]);
+                    setPhase('IDLE');
+                  }}
+                  icon={<RotateCcw size={12} />}
+                  label="Clear"
                   title="Clear Trials"
-                >
-                  <RotateCcw size={12} />
-                </button>
+                />
               </>
-            )}
-          </div>
-        </div>
+            ) : undefined
+          }
+        />
 
         {pupilError && (
           <div className="text-xs font-mono text-rose-400 bg-rose-950/30 border border-rose-500/30 rounded-lg px-3 py-1.5">

@@ -3,6 +3,7 @@ import { Heart, RotateCcw } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 
 interface PulseModuleProps {
   id: string;
@@ -171,7 +172,20 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          value={bpm > 0 ? Math.round(bpm) : '--'}
+          unit="BPM"
+          accentColor="#fb7185"
+        />
+      }
+      coachingPrefix="RR Tachogram"
+      coachingAccentColor="#fb7185"
+      coachingCue={
+        bpm > 0
+          ? `Instantaneous heart rate is ${Math.round(bpm)} BPM (~${Math.round(60000 / bpm)} ms R–R interval); smooth sinusoidal rise-and-fall waves indicate healthy respiratory sinus arrhythmia.`
+          : 'Connect a Polar H10 strap or run Demo mode to stream beat-to-beat heart rate cadence.'
+      }
     >
       <div className="flex flex-col gap-4">
         {/* Primary Hero Row */}

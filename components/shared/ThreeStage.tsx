@@ -195,13 +195,29 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // ResizeObserver for crisp responsive viewport
+    // ResizeObserver for crisp responsive viewport (deferred to rAF to prevent RO loops)
+    let resizeRafId = 0;
+    let lastW = initW;
+    let lastH = initH;
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.inset = '0';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+
     const ro = new ResizeObserver(() => {
-      const w = Math.max(1, mountEl.clientWidth);
-      const h = Math.max(1, mountEl.clientHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      if (resizeRafId || disposed) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (disposed) return;
+        const w = Math.max(1, mountEl.clientWidth);
+        const h = Math.max(1, mountEl.clientHeight);
+        if (w === lastW && h === lastH) return;
+        lastW = w;
+        lastH = h;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      });
     });
     ro.observe(mountEl);
 
@@ -258,6 +274,7 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
       window.clearTimeout(timerId);
       ro.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
@@ -301,7 +318,7 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
       className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-800/80 bg-[#07090e] select-none`}
     >
       {/* Isolated WebGL Mount Container */}
-      <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+      <div ref={mountRef} className="relative w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* WebGL Fallback */}
       {contextLost && (

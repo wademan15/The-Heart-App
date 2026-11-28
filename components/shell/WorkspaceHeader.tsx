@@ -17,13 +17,16 @@ import {
   MessageSquare,
   Eye,
   Unplug,
-  ImageDown
+  ImageDown,
+  ChevronDown,
+  SlidersHorizontal
 } from 'lucide-react';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { SimPreset } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
@@ -106,21 +109,26 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   isDarkMode
 }) => {
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false);
+  const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const popoverRef = useRef<HTMLDivElement>(null);
+  const voicePopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
   useEffect(() => {
-    if (!audioPopoverOpen) return;
+    if (!audioPopoverOpen && !voicePopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+      if (audioPopoverOpen && popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setAudioPopoverOpen(false);
+      }
+      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
+        setVoicePopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [audioPopoverOpen]);
+  }, [audioPopoverOpen, voicePopoverOpen]);
 
   const surfaceBg = dimMode
     ? 'bg-[#030408]/95 border-slate-900'
@@ -354,6 +362,21 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             >
               <button
                 type="button"
+                onClick={() => onChangeGlobalLens('INTUITIVE')}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  globalLens === 'INTUITIVE'
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-emerald-300'
+                      : 'bg-white text-emerald-700 shadow-sm'
+                    : isDarkMode
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Intuitive
+              </button>
+              <button
+                type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
                 className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   globalLens === 'CLASSICAL'
@@ -393,23 +416,61 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {gridMode === 'bento' ? <LayoutGrid size={13} /> : <Rows3 size={13} />}
             </button>
 
-            {/* Direct 1-Tap Voice Guidance Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !cueCfg.voiceEnabled;
-                sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-              }}
-              aria-pressed={cueCfg.voiceEnabled}
-              className={`${iconBtn} ${
-                cueCfg.voiceEnabled ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300' : ''
-              }`}
-              title={cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
-            >
-              <MessageSquare size={13} />
-              <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
-            </button>
+            {/* Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover */}
+            <div className="relative inline-flex items-center" ref={voicePopoverRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !cueCfg.voiceEnabled;
+                  sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                  if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                }}
+                aria-pressed={cueCfg.voiceEnabled}
+                className={`${iconBtn} rounded-r-none border-r-0 ${
+                  cueCfg.voiceEnabled ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300' : ''
+                }`}
+                title={cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
+              >
+                <MessageSquare size={13} />
+                <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAudioPopoverOpen(false);
+                  setVoicePopoverOpen(o => !o);
+                }}
+                aria-expanded={voicePopoverOpen}
+                aria-label="Customize voice settings"
+                title="Customize Voice (Speaker, Speed, Pitch, Level)"
+                className={`h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                  voicePopoverOpen || cueCfg.voiceEnabled
+                    ? isDarkMode
+                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                      : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
+                }`}
+              >
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${voicePopoverOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {voicePopoverOpen && (
+                <div
+                  className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] rounded-xl border p-3.5 shadow-2xl z-50 ${
+                    isDarkMode
+                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle />
+                </div>
+              )}
+            </div>
 
             {/* Direct 1-Tap Audio Cues Toggle */}
             <button
@@ -500,22 +561,44 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       <span className="font-mono text-[10px]">{cueCfg.visualPulseEnabled ? 'ON' : 'OFF'}</span>
                     </button>
 
-                    <div className="pt-2 mt-1 border-t border-slate-800/80">
-                      <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
-                        <span>Master Volume</span>
-                        <span>{Math.round(cueCfg.masterVolume * 100)}%</span>
+                    <div className="pt-2 mt-1 border-t border-slate-800/80 space-y-2.5">
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
+                          <span>Master Volume</span>
+                          <span>{Math.round(cueCfg.masterVolume * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={cueCfg.masterVolume}
+                          onChange={e =>
+                            sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })
+                          }
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={cueCfg.masterVolume}
-                        onChange={e =>
-                          sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })
-                        }
-                        className="w-full accent-amber-400 cursor-pointer"
-                      />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAudioPopoverOpen(false);
+                          setVoicePopoverOpen(true);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                          isDarkMode
+                            ? 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                            : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <SlidersHorizontal size={12} /> Customize Voice
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums">
+                          {cueCfg.voiceRate.toFixed(2)}× · P{cueCfg.voicePitch.toFixed(1)}
+                        </span>
+                      </button>
                     </div>
                   </div>
                 </div>

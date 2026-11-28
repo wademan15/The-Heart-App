@@ -1289,6 +1289,10 @@ export class ZeroPointAnalyzer {
     zero_score: 0,
     refraction_index: 0,
     noise_level_mv: 0,
+    diastole_duration_ms: 0,
+    electrical_stillness: 0,
+    mechanical_stillness: 100,
+    bpm: 0,
     orbit_radius: 0,
     phase: 'IDLE',
     state: 'CALIBRATING',
@@ -1304,33 +1308,98 @@ export class ZeroPointAnalyzer {
 
   onBeat(timestamp: number) {
     if (this.lastRPeak > 0) {
-      const qtcEst = 380;
-      const diastoleStart = this.lastRPeak + qtcEst + 40;
-      const diastoleEnd = timestamp - 50;
-      if (diastoleEnd > diastoleStart) {
-        const voltages: number[] = [];
-        for (let i = 0; i < this.ecgBuffer.length; i++) {
-          const s = this.ecgBuffer[i];
-          if (s.t >= diastoleStart && s.t <= diastoleEnd) voltages.push(s.v);
-        }
-        if (voltages.length >= 6) {
-          const stdDev = MathCore.stdDev(voltages);
-          const refraction = Math.min(100, Math.max(0, (stdDev / 0.05) * 100));
+      const rrMs = timestamp - this.lastRPeak;
+      // Ignore implausible RR spikes (<250ms or >2500ms)
+      if (rrMs >= 250 && rrMs <= 2500) {
+        const bpm = Math.round((60000 / rrMs) * 10) / 10;
+        // Rate-adapted physiological QT duration (Bazett: 390 ms * sqrt(RR_sec))
+        const qtEstMs = Math.min(440, Math.max(260, Math.round(390 * Math.sqrt(rrMs / 1000))));
+        const diastoleStart = this.lastRPeak + qtEstMs + 35;
+        const diastoleEnd = timestamp - 60;
+        const diastoleDurationMs = Math.max(0, Math.round(diastoleEnd - diastoleStart));
+
+        if (diastoleEnd > diastoleStart) {
+          const pts: { t: number; v: number }[] = [];
+          for (let i = 0; i < this.ecgBuffer.length; i++) {
+            const s = this.ecgBuffer[i];
+            if (s.t >= diastoleStart && s.t <= diastoleEnd) pts.push(s);
+          }
+
+          if (pts.length >= 6) {
+            // Linear detrending across TP segment isolates EMG/electrical floor from slow breathing drift
+            let sumT = 0;
+            let sumV = 0;
+            for (let i = 0; i < pts.length; i++) {
+              sumT += pts[i].t;
+              sumV += pts[i].v;
+            }
+            const meanT = sumT / pts.length;
+            const meanV = sumV / pts.length;
+            let covTV = 0;
+            let varT = 0;
+            for (let i = 0; i < pts.length; i++) {
+              const dt = pts[i].t - meanT;
+              covTV += dt * (pts[i].v - meanV);
+              varT += dt * dt;
+            }
+            const slope = varT > 1e-6 ? covTV / varT : 0;
+            let residSq = 0;
+            for (let i = 0; i < pts.length; i++) {
+              const pred = meanV + slope * (pts[i].t - meanT);
+              const resid = pts[i].v - pred;
+              residSq += resid * resid;
+            }
+            const detrendedRms = Math.sqrt(residSq / pts.length);
+            const rawRefraction = Math.min(100, Math.max(0, (detrendedRms / 0.05) * 100));
+            const prevRef =
+              this.currentMetrics.status === 'ACTIVE'
+                ? this.currentMetrics.refraction_index
+                : rawRefraction;
+            const refraction = prevRef * 0.35 + rawRefraction * 0.65;
+            const electricalStillness = Math.max(0, 100 - refraction);
+
+            this.currentMetrics = {
+              status: 'ACTIVE',
+              zero_score: electricalStillness,
+              refraction_index: refraction,
+              noise_level_mv: detrendedRms,
+              diastole_duration_ms: diastoleDurationMs,
+              electrical_stillness: Math.round(electricalStillness),
+              mechanical_stillness: this.currentMetrics.mechanical_stillness ?? 100,
+              bpm,
+              orbit_radius: refraction,
+              phase: bpm > 95 ? 'REFRACTORY' : 'MEASURING',
+              state: refraction < 15 ? 'ZERO_POINT' : refraction < 35 ? 'RIPPLES' : 'TURBULENCE',
+              message:
+                bpm > 95
+                  ? 'High BPM Gating'
+                  : refraction < 15
+                    ? 'Vacuum Locked'
+                    : refraction < 35
+                      ? 'Mild Baseline Ripples'
+                      : 'Noise Detected',
+              lastBeatTimestamp: timestamp
+            };
+          } else {
+            this.currentMetrics = {
+              ...this.currentMetrics,
+              bpm,
+              diastole_duration_ms: diastoleDurationMs,
+              phase: bpm > 95 ? 'REFRACTORY' : this.currentMetrics.phase,
+              lastBeatTimestamp: timestamp
+            };
+          }
+        } else {
           this.currentMetrics = {
-            status: 'ACTIVE',
-            zero_score: Math.max(0, 100 - refraction),
-            refraction_index: refraction,
-            noise_level_mv: stdDev,
-            orbit_radius: refraction,
-            phase: 'MEASURING',
-            state: refraction < 10 ? 'ZERO_POINT' : refraction < 30 ? 'RIPPLES' : 'TURBULENCE',
-            message: refraction < 10 ? 'Vacuum Locked' : refraction < 30 ? 'Mild Baseline Ripples' : 'Noise Detected',
+            ...this.currentMetrics,
+            bpm,
+            diastole_duration_ms: 0,
+            phase: 'REFRACTORY',
+            state: 'TURBULENCE',
+            message: 'High BPM Gating',
             lastBeatTimestamp: timestamp
           };
         }
-      } else {
-        this.currentMetrics.phase = 'REFRACTORY';
-        this.currentMetrics.message = 'High BPM Gating';
       }
     }
     this.lastRPeak = timestamp;
@@ -1343,7 +1412,12 @@ export class ZeroPointAnalyzer {
     const electricalStability = Math.max(0, 100 - this.currentMetrics.refraction_index);
     const mechanicalStillness = Math.max(0, 100 - Math.min(100, accNoise * 1000));
     const totalVacuum = (electricalStability * mechanicalStillness) / 100;
-    return { ...this.currentMetrics, zero_score: totalVacuum };
+    return {
+      ...this.currentMetrics,
+      zero_score: totalVacuum,
+      electrical_stillness: Math.round(electricalStability),
+      mechanical_stillness: Math.round(mechanicalStillness)
+    };
   }
 }
 

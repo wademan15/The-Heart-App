@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Music, Volume2, VolumeX } from 'lucide-react';
+import { Music } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
@@ -280,24 +280,19 @@ export const HarmonicsModule: React.FC<Props> = ({
           )}
         </div>
       }
-      customControls={
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (isAudioActive) shutdownAudio();
-            else startAudio();
-          }}
-          className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
-            isAudioActive
-              ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-400'
-              : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
-          }`}
-          title={isAudioActive ? 'Mute Harmonic Drone' : 'Play Harmonic Drone'}
-        >
-          {isAudioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
-        </button>
-      }
+      audioOverride={{
+        active: isAudioActive,
+        onToggle: () => {
+          if (isAudioActive) shutdownAudio();
+          else startAudio();
+        },
+        onStop: shutdownAudio,
+        onPreempt: shutdownAudio,
+        profileLabel: `Bio-Harmonic Drone · ${metrics.tuningSystem.replace(/_/g, ' ')}`,
+        tuningSummary: current
+          ? `${current.name} · ${(current.baseHz * 256).toFixed(1)} Hz`
+          : 'Awaiting heartbeats'
+      }}
     >
       <div className="space-y-4">
         {/* Tuning Temperament Selector */}

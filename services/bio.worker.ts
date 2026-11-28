@@ -15,8 +15,14 @@ import {
   computeHvmbMetrics,
   computeHeartDnaMetrics
 } from './frontierMetrics';
+import {
+  analyzeBentovStandingWave,
+  AccSamplePoint,
+  EMPTY_BENTOV_ANALYSIS
+} from './bentovDsp';
 
 const ctx: Worker = self as any;
+let bentovAccRing: AccSamplePoint[] = [];
 
 const engines = {
   ml: new VibeCodeEngine(),
@@ -327,6 +333,36 @@ self.onmessage = (e: MessageEvent) => {
     return;
   }
 
+  // --- E2. OFF-MAIN-THREAD BENTOV NARROWBAND ACC DSP ---
+  if (type === 'PROCESS_BENTOV') {
+    try {
+      const { accDelta = [], windowSec = 4.0 } = payload || {};
+      if (Array.isArray(accDelta) && accDelta.length > 0) {
+        const lastTs = bentovAccRing.length > 0 ? bentovAccRing[bentovAccRing.length - 1].t : -Infinity;
+        // Detect sensor switch or clock reset
+        if (accDelta[0].t < lastTs - 2000) {
+          bentovAccRing = [];
+        }
+        const effectiveLastTs =
+          bentovAccRing.length > 0 ? bentovAccRing[bentovAccRing.length - 1].t : -Infinity;
+        for (let i = 0; i < accDelta.length; i++) {
+          const s = accDelta[i];
+          if (s && s.t > effectiveLastTs) {
+            bentovAccRing.push(s);
+          }
+        }
+        if (bentovAccRing.length > 1000) {
+          bentovAccRing.splice(0, bentovAccRing.length - 1000);
+        }
+      }
+      const res = analyzeBentovStandingWave(bentovAccRing, windowSec);
+      ctx.postMessage({ type: 'BENTOV_READY', payload: res });
+    } catch (error) {
+      console.error('[BioWorker] PROCESS_BENTOV error:', error);
+    }
+    return;
+  }
+
   // --- F. RESET ---
   if (type === 'RESET_ENGINES') {
     engines.ml = new VibeCodeEngine();
@@ -336,6 +372,8 @@ self.onmessage = (e: MessageEvent) => {
     engines.zeroPoint = new ZeroPointAnalyzer();
     engines.oracle.reset();
     engines.hysteresis = [];
+    bentovAccRing = [];
+    ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS });
     ctx.postMessage({ type: 'RESET_COMPLETE' });
   }
 };

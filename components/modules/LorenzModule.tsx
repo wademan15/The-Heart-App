@@ -5,6 +5,7 @@ import { LorenzMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 
 interface LorenzModuleProps {
   id: string;
@@ -284,7 +285,19 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          value={metrics.state}
+          accentColor={accent}
+        />
+      }
+      coachingPrefix="Takens Phase Orbit"
+      coachingAccentColor={accent}
+      coachingCue={
+        metrics.state === 'COHERENT'
+          ? 'The 3D delay-embedded trajectory forms a smooth toroidal limit cycle, indicating synchronized cardiorespiratory phase coupling.'
+          : 'Drag to orbit the 3D phase portrait; smooth periodic breathing collapses scattered trajectories into a clean, repeatable torus.'
+      }
     >
       <div className="flex flex-col gap-4">
         {/* Real 3D Three.js WebGL Stage */}

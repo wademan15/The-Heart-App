@@ -1,8 +1,15 @@
-import React, { useRef } from 'react';
-import { ScanEye } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ScanEye, Bookmark, Pause, Play, X } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionRangeControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface FragmentationLensModuleProps {
   id: string;
@@ -22,6 +29,8 @@ interface FragmentationLensModuleProps {
   isDarkMode?: boolean;
 }
 
+type SignalMode = 'RAW' | 'SMOOTH';
+
 export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = ({
   id,
   index,
@@ -39,26 +48,40 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   theme,
   isDarkMode = true
 }) => {
-  const safePas = Math.max(0, Math.min(100, pas || 0));
+  const [signalMode, setSignalMode] = useState<SignalMode>('RAW');
+  const [alertGate, setAlertGate] = useState<number>(40);
+  const [baselinePas, setBaselinePas] = useState<number | null>(null);
+  const [frozenPas, setFrozenPas] = useState<number | null>(null);
+  const emaRef = useRef<number>(Math.max(0, Math.min(100, pas || 0)));
+
+  const rawPas = Math.max(0, Math.min(100, pas || 0));
+  useEffect(() => {
+    emaRef.current = emaRef.current * 0.82 + rawPas * 0.18;
+  }, [rawPas]);
+
+  const livePas = signalMode === 'SMOOTH' ? emaRef.current : rawPas;
+  const safePas = frozenPas !== null ? frozenPas : livePas;
   const continuity = Math.max(0, 100 - safePas);
+
   const status =
-    safePas < 25
+    safePas < alertGate * 0.62
       ? { label: 'Smooth Fluid Modulation', color: '#2dd4bf' }
-      : safePas < 50
+      : safePas < alertGate
         ? { label: 'Mild Alternation', color: '#fbbf24' }
         : { label: 'High Beat Fragmentation', color: '#f43f5e' };
 
-  const drawRef = useRef({ safePas, status, isDarkMode });
-  drawRef.current = { safePas, status, isDarkMode };
+  const drawRef = useRef({ safePas, alertGate, status, isFrozen: frozenPas !== null, isDarkMode });
+  drawRef.current = { safePas, alertGate, status, isFrozen: frozenPas !== null, isDarkMode };
 
   const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-    const { safePas: p, status: st, isDarkMode: dark } = drawRef.current;
+    const { safePas: p, alertGate: gate, status: st, isFrozen: frz, isDarkMode: dark } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const cx = width / 2;
     const cy = height / 2;
     const baseR = Math.min(width, height) * 0.34;
     const frac = p / 100;
+    const t = frz ? 0 : elapsed;
 
     // Subtle concentric optical calibration rings
     ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
@@ -69,11 +92,22 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       ctx.stroke();
     });
 
+    // Gate threshold indicator arc around outer calibration ring
+    const gateRad = (gate / 100) * Math.PI * 2;
+    ctx.save();
+    ctx.strokeStyle = dark ? 'rgba(244, 63, 94, 0.35)' : 'rgba(225, 29, 72, 0.32)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR * 1.25, -Math.PI / 2, -Math.PI / 2 + gateRad);
+    ctx.stroke();
+    ctx.restore();
+
     // Deterministic segmented optical ring — unbroken when PAS is low, fractured into alternating shards as PAS rises
     const segments = 36;
     const gapFraction = frac * 0.42;
     const radialJitter = frac * 14;
-    const spin = elapsed * (0.2 + frac * 0.5);
+    const spin = t * (0.2 + frac * 0.5);
 
     for (let i = 0; i < segments; i++) {
       const a0 = (i / segments) * Math.PI * 2 + spin;
@@ -82,7 +116,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
       // Deterministic alternating radial offset (+ / - like Costa alternation segments)
       const dir = i % 2 === 0 ? 1 : -1;
-      const r = baseR + dir * radialJitter * (0.65 + 0.35 * Math.sin(i * 1.7 + elapsed * 1.5));
+      const r = baseR + dir * radialJitter * (0.65 + 0.35 * Math.sin(i * 1.7 + t * 1.5));
 
       ctx.beginPath();
       ctx.arc(cx, cy, r, a0, a1);
@@ -99,17 +133,39 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     ctx.fillText(`${(100 - p).toFixed(0)}%`, cx, cy + 4);
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '10px monospace';
-    ctx.fillText('CONTINUITY', cx, cy + 18);
+    ctx.fillText(frz ? 'FROZEN' : 'CONTINUITY', cx, cy + 18);
     ctx.textAlign = 'left';
   };
+
+  const deltaPas = baselinePas !== null ? safePas - baselinePas : null;
+  const coachingCue =
+    deltaPas !== null
+      ? `PAS is ${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)}% from your ${baselinePas!.toFixed(0)}% baseline — ${deltaPas <= -4 ? 'smoother multi-beat arcs show cleaner vagal continuity.' : deltaPas >= 4 ? 'higher beat-to-beat alternation points to jitter or strap motion.' : 'continuity is steady relative to baseline.'}`
+      : safePas < alertGate * 0.62
+        ? `Fluid respiratory continuity (${continuity.toFixed(0)}%) — beat-to-beat inflections follow smooth vagal arcs rather than erratic alternation.`
+        : safePas < alertGate
+          ? `Mild beat alternation (PAS ${safePas.toFixed(0)}%) below your ${alertGate}% gate — steady chest stillness helps separate true vagal HRV from noise.`
+          : `PAS (${safePas.toFixed(0)}%) crossed your ${alertGate}% alert gate — check strap contact or posture for erratic +/− beat alternation.`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Heart Rate Fragmentation Lens"
-      subtitle={`Costa PAS Alternation · ${status.label}`}
+      subtitle={`Costa PAS Alternation · ${status.label}${frozenPas !== null ? ' · Frozen' : ''}`}
       icon={<ScanEye className="w-4 h-4 text-teal-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="PAS"
+          value={safePas.toFixed(0)}
+          unit="%"
+          accentColor={status.color}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="Continuity"
+      coachingAccentColor={status.color}
+      haloAccentHex={status.color}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -123,14 +179,62 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl<SignalMode>
+              ariaLabel="Fragmentation smoothing mode"
+              options={[
+                { value: 'RAW', label: 'Raw PAS' },
+                { value: 'SMOOTH', label: 'Smoothed' }
+              ]}
+              value={signalMode}
+              onChange={setSignalMode}
+              accent="emerald"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <>
+              <ActionRangeControl
+                label="Gate"
+                value={alertGate}
+                min={20}
+                max={60}
+                step={5}
+                valueLabel={`${alertGate}%`}
+                onChange={setAlertGate}
+                accent="rose"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={baselinePas !== null}
+                onClick={() => setBaselinePas(prev => (prev !== null ? null : safePas))}
+                icon={baselinePas !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                label={baselinePas !== null ? 'Clear Ref' : 'Anchor'}
+                accent="amber"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={frozenPas !== null}
+                onClick={() => setFrozenPas(prev => (prev !== null ? null : livePas))}
+                icon={frozenPas !== null ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozenPas !== null ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         <div
           className={`w-full h-48 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <CanvasStage
-            mode="continuous"
+            mode={frozenPas !== null ? 'ondemand' : 'continuous'}
             maxFps={30}
+            redrawKey={`${safePas.toFixed(1)}-${alertGate}-${frozenPas !== null}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -143,7 +247,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
             label="PAS Fragmentation"
             value={safePas.toFixed(1)}
             unit="%"
-            sublabel="≥4 alternating inflections"
+            sublabel={deltaPas !== null ? `Δ ${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)}% vs ref` : '≥4 alternating inflections'}
             accentColor={status.color}
             isDarkMode={isDarkMode}
           />
@@ -157,8 +261,8 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
           />
           <MetricReadout
             label="Rhythm Quality"
-            value={safePas < 25 ? 'FLUID' : safePas < 50 ? 'MIXED' : 'CHOPPY'}
-            sublabel="Vagal vs noise screen"
+            value={safePas < alertGate * 0.62 ? 'FLUID' : safePas < alertGate ? 'MIXED' : 'CHOPPY'}
+            sublabel={`Alert gate ${alertGate}%`}
             accentColor={status.color}
             isDarkMode={isDarkMode}
           />
@@ -177,3 +281,4 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     </ModuleWrapper>
   );
 };
+

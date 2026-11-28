@@ -4,6 +4,7 @@ import { usePolyvagalLogic, AutonomicState } from '../../hooks/usePolyvagalLogic
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 
 interface AutonomicCompassModuleProps {
   id: string;
@@ -230,7 +231,19 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          value={meta.label}
+          accentColor={accent}
+        />
+      }
+      coachingPrefix="Autonomic State"
+      coachingAccentColor={accent}
+      coachingCue={
+        baseline
+          ? `Live HR ${Math.round(bpm)} BPM / RMSSD ${Math.round(rmssd)} ms relative to your personal anchor (${Math.round(baseline.bpm)} BPM / ${Math.round(baseline.rmssd)} ms).`
+          : 'Tap Set Personal Anchor while seated and resting to plot live sympathetic and ventral-vagal excursions against your own baseline.'
+      }
     >
       <div className="flex flex-col gap-4">
         {/* Top State Summary + Personal Baseline Calibration */}

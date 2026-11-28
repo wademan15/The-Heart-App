@@ -1,9 +1,14 @@
-import React, { useRef } from 'react';
-import { Waves } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Waves, Bookmark, Layers, Pause, Play, X } from 'lucide-react';
 import { CarrierWaveMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface CarrierWaveModuleProps {
   id: string;
@@ -42,25 +47,37 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const integrity = safe(metrics.integrity_score);
-  const amplitude = safe(metrics.amplitude_mv);
-  const jitter = safe(metrics.jitter_percent);
-  const envelope = metrics.envelopeBuffer || [];
+  const [showCorridor, setShowCorridor] = useState<boolean>(true);
+  const [baselineMv, setBaselineMv] = useState<number | null>(null);
+  const [frozenMetrics, setFrozenMetrics] = useState<CarrierWaveMetrics | null>(null);
+
+  const activeMetrics = frozenMetrics || metrics;
+  const integrity = safe(activeMetrics.integrity_score);
+  const amplitude = safe(activeMetrics.amplitude_mv);
+  const jitter = safe(activeMetrics.jitter_percent);
+  const envelope = activeMetrics.envelopeBuffer || [];
 
   const accent =
-    metrics.status === 'BUFFERING'
+    activeMetrics.status === 'BUFFERING'
       ? '#94a3b8'
-      : metrics.state === 'LOCKED'
+      : activeMetrics.state === 'LOCKED'
         ? '#2dd4bf'
-        : metrics.state === 'JITTER'
+        : activeMetrics.state === 'JITTER'
           ? '#fbbf24'
           : '#f43f5e';
 
-  const drawRef = useRef({ envelope, amplitude, accent, isDarkMode });
-  drawRef.current = { envelope, amplitude, accent, isDarkMode };
+  const drawRef = useRef({ envelope, amplitude, accent, showCorridor, baselineMv, isDarkMode });
+  drawRef.current = { envelope, amplitude, accent, showCorridor, baselineMv, isDarkMode };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { envelope: env, amplitude: amp, accent: col, isDarkMode: dark } = drawRef.current;
+    const {
+      envelope: env,
+      amplitude: amp,
+      accent: col,
+      showCorridor: corridor,
+      baselineMv: refMv,
+      isDarkMode: dark
+    } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const padL = 36;
@@ -91,18 +108,36 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     }
 
     const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
-    const minV = Math.max(0, Math.min(...valid, mean * 0.8) * 0.9);
-    const maxV = Math.max(...valid, mean * 1.2) * 1.08;
+    const minCandidate = refMv !== null ? Math.min(...valid, mean * 0.8, refMv * 0.92) : Math.min(...valid, mean * 0.8);
+    const maxCandidate = refMv !== null ? Math.max(...valid, mean * 1.2, refMv * 1.08) : Math.max(...valid, mean * 1.2);
+    const minV = Math.max(0, minCandidate * 0.9);
+    const maxV = maxCandidate * 1.08;
     const span = Math.max(0.2, maxV - minV);
 
     const mapX = (i: number) => padL + (i / (valid.length - 1)) * plotW;
     const mapY = (v: number) => padT + plotH - ((v - minV) / span) * plotH;
 
     // ±10% carrier stability corridor
-    const topBand = mapY(mean * 1.1);
-    const botBand = mapY(mean * 0.9);
-    ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.08)';
-    ctx.fillRect(padL, topBand, plotW, Math.max(2, botBand - topBand));
+    if (corridor) {
+      const topBand = mapY(mean * 1.1);
+      const botBand = mapY(mean * 0.9);
+      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.08)';
+      ctx.fillRect(padL, topBand, plotW, Math.max(2, botBand - topBand));
+    }
+
+    // Optional Baseline Amplitude Reference Line (amber dashed)
+    if (refMv !== null) {
+      const ry = mapY(refMv);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(padL, ry);
+      ctx.lineTo(width - padR, ry);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Mean dashed reference
     ctx.save();
@@ -142,19 +177,50 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     ctx.fillText(`${maxV.toFixed(2)}`, padL - 5, padT + 8);
     ctx.fillText(`${minV.toFixed(2)}`, padL - 5, padT + plotH);
     ctx.textAlign = 'left';
-    ctx.fillText(`R-Peak Envelope (mV) · ±10% Stability Band`, padL + 4, padT - 5);
+    ctx.fillText(`R-Peak Envelope (mV) · ${corridor ? '±10% Band On' : 'Raw Envelope'}`, padL + 4, padT - 5);
     ctx.textAlign = 'right';
     ctx.fillText(`μ ${amp.toFixed(2)} mV`, width - padR, height - 6);
     ctx.textAlign = 'left';
   };
+
+  const toggleFreeze = () => {
+    setFrozenMetrics(prev =>
+      prev
+        ? null
+        : {
+            ...metrics,
+            envelopeBuffer: metrics.envelopeBuffer ? [...metrics.envelopeBuffer] : []
+          }
+    );
+  };
+
+  const deltaMv = baselineMv !== null ? amplitude - baselineMv : null;
+  const coachingCue =
+    deltaMv !== null
+      ? `R-wave amplitude is ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs your ${baselineMv!.toFixed(2)} mV anchor — ${Math.abs(deltaMv) > 0.15 ? 'notable shift indicates posture change or strap drift.' : 'stable electrode contact across the chest wall.'}`
+      : activeMetrics.state === 'LOCKED'
+        ? `Locked carrier envelope (${integrity.toFixed(0)}% integrity, ${jitter.toFixed(1)}% jitter) — gentle cyclic ripple reflects clean ECG-derived respiration.`
+        : `Amplitude jitter at ${jitter.toFixed(1)}% — moisten chest strap electrodes or steady ribcage posture to settle back inside the ±10% corridor.`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Carrier Wave Integrity"
-      subtitle={`R-Peak Envelope Stability · ${metrics.status === 'BUFFERING' ? 'BUFFERING' : metrics.state}`}
+      subtitle={`R-Peak Envelope Stability · ${activeMetrics.status === 'BUFFERING' ? 'BUFFERING' : activeMetrics.state}${frozenMetrics ? ' · Frozen' : ''}`}
       icon={<Waves className="w-4 h-4 text-teal-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="CARRIER"
+          value={integrity.toFixed(0)}
+          unit="%"
+          accentColor={accent}
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="Carrier"
+      coachingAccentColor={accent}
+      haloAccentHex={accent}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -168,6 +234,40 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionToggleButton
+              active={showCorridor}
+              onClick={() => setShowCorridor(v => !v)}
+              icon={<Layers className="w-3.5 h-3.5" />}
+              label="±10% Band"
+              accent="emerald"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <>
+              <ActionToggleButton
+                active={baselineMv !== null}
+                onClick={() => setBaselineMv(prev => (prev !== null ? null : amplitude))}
+                icon={baselineMv !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                label={baselineMv !== null ? `Ref ${baselineMv.toFixed(2)}mV` : 'Anchor mV'}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                disabled={baselineMv === null && amplitude <= 0}
+              />
+              <ActionToggleButton
+                active={!!frozenMetrics}
+                onClick={toggleFreeze}
+                icon={frozenMetrics ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozenMetrics ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         <div
           className={`w-full h-44 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
@@ -175,7 +275,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${envelope.length}-${integrity.toFixed(1)}-${isDarkMode}`}
+            redrawKey={`${envelope.length}-${integrity.toFixed(1)}-${showCorridor}-${baselineMv ?? 'none'}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -188,7 +288,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             label="Envelope Integrity"
             value={integrity.toFixed(1)}
             unit="%"
-            sublabel={metrics.state}
+            sublabel={activeMetrics.state}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
@@ -196,7 +296,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             label="Peak R-Wave"
             value={amplitude.toFixed(2)}
             unit="mV"
-            sublabel="Lead-I depolarization"
+            sublabel={deltaMv !== null ? `Δ ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs ref` : 'Lead-I depolarization'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -222,3 +322,4 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     </ModuleWrapper>
   );
 };
+

@@ -13,6 +13,7 @@ import {
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 
 type WaveExplorerMode = 'MCG_DIPOLE' | 'WAVE_PHYSICS';
@@ -281,7 +282,17 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
+      headerContent={
+        <HeaderStatusReadout
+          label={`${probeCm} cm`}
+          value={formattedField}
+          unit={formattedUnit}
+          accentColor="#22d3ee"
+        />
+      }
+      coachingPrefix="Inverse-Cube Dipole"
+      coachingAccentColor="#22d3ee"
+      coachingCue={`Modeled cardiac magnetic flux at ${probeCm} cm is ${formattedField} ${formattedUnit} (${bentovKneePct.toFixed(0)}% of Bentov's 10 cm boundary knee); field strength decays as 1/r³ from the myocardial dipole.`}
     >
       <div className="flex flex-col gap-4">
         {/* Mode Switcher + Spoken Probe Readout */}

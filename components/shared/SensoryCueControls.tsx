@@ -6,10 +6,12 @@ import {
   Eye,
   EyeOff,
   MessageSquare,
-  SlidersHorizontal
+  SlidersHorizontal,
+  ChevronDown
 } from 'lucide-react';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { ModuleFocusContext } from '../ModuleWrapper';
+import { VoiceCustomizerPanel } from './VoiceCustomizerPanel';
 
 interface SensoryCueControlsProps {
   isDarkMode?: boolean;
@@ -36,6 +38,7 @@ export const SensoryCueControls: React.FC<SensoryCueControlsProps> = ({
 
   const [cfg, setCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const [showMixer, setShowMixer] = useState<boolean>(inFocusTheater);
+  const [showVoiceStudio, setShowVoiceStudio] = useState<boolean>(false);
 
   useEffect(() => sensoryCueEngine.subscribe(setCfg), []);
 
@@ -109,24 +112,57 @@ export const SensoryCueControls: React.FC<SensoryCueControlsProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowMixer(v => !v)}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-            showMixer
-              ? isDarkMode
-                ? 'text-amber-300 bg-amber-500/10'
-                : 'text-amber-700 bg-amber-50'
-              : isDarkMode
-                ? 'text-slate-400 hover:text-slate-200'
-                : 'text-slate-600 hover:text-slate-900'
-          }`}
-          aria-expanded={showMixer}
-        >
-          <SlidersHorizontal size={11} />
-          <span>{showMixer ? 'Hide Mixer' : 'Mixer'}</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowVoiceStudio(v => !v)}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+              showVoiceStudio
+                ? amberActive
+                : isDarkMode
+                  ? 'border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  : 'border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
+            }`}
+            aria-expanded={showVoiceStudio}
+            title="Customize voice speaker, speed, pitch, and volume"
+          >
+            <span>Voice Style</span>
+            <ChevronDown
+              size={11}
+              className={`transition-transform ${showVoiceStudio ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMixer(v => !v)}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              showMixer
+                ? isDarkMode
+                  ? 'text-amber-300 bg-amber-500/10'
+                  : 'text-amber-700 bg-amber-50'
+                : isDarkMode
+                  ? 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-600 hover:text-slate-900'
+            }`}
+            aria-expanded={showMixer}
+          >
+            <SlidersHorizontal size={11} />
+            <span>{showMixer ? 'Hide Mixer' : 'Mixer'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Expandable Voice Customizer Drawer */}
+      {showVoiceStudio && (
+        <div
+          className={`px-3 py-3 border-t ${
+            isDarkMode ? 'border-slate-800/70 bg-slate-950/35' : 'border-slate-200 bg-white/70'
+          }`}
+        >
+          <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
+        </div>
+      )}
 
       {/* Expandable Mixer Row: Peripheral Halo & Master Volume */}
       {showMixer && (

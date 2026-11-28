@@ -1,8 +1,14 @@
-import React, { useMemo, useRef } from 'react';
-import { Crosshair } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Crosshair, Pause, Play, Bookmark, X } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
 
 interface PoincareModuleProps {
   id: string;
@@ -24,6 +30,14 @@ interface PoincareModuleProps {
   isDarkMode?: boolean;
 }
 
+type TrailWindow = 30 | 60 | 120;
+
+interface BaselineEllipse {
+  meanRr: number;
+  sd1: number;
+  sd2: number;
+}
+
 export const PoincareModule: React.FC<PoincareModuleProps> = ({
   id,
   index,
@@ -43,25 +57,33 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
+  const [trailWindow, setTrailWindow] = useState<TrailWindow>(120);
+  const [baseline, setBaseline] = useState<BaselineEllipse | null>(null);
+  const [frozen, setFrozen] = useState<{ rr: number[]; sd1: number; sd2: number } | null>(null);
+
+  const activeRr = frozen ? frozen.rr : rrIntervals;
+  const activeSd1 = frozen ? frozen.sd1 : sd1;
+  const activeSd2 = frozen ? frozen.sd2 : sd2;
+
   const geometry = useMemo(() => {
-    const clean = rrIntervals.filter(r => r > 320 && r < 1850).slice(-140);
+    const clean = activeRr.filter(r => r > 320 && r < 1850).slice(-trailWindow);
     const pairs: { x: number; y: number }[] = [];
     for (let i = 0; i < clean.length - 1; i++) {
       pairs.push({ x: clean[i], y: clean[i + 1] });
     }
     const meanRr = clean.length > 0 ? clean.reduce((a, b) => a + b, 0) / clean.length : 850;
-    const ratio = sd2 > 0.1 ? sd1 / sd2 : 0;
+    const ratio = activeSd2 > 0.1 ? activeSd1 / activeSd2 : 0;
     // Toichi Cardiac Vagal Index (log10(16 * SD1 * SD2)) & Sympathetic Index (SD2 / SD1)
-    const cvi = sd1 > 0.5 && sd2 > 0.5 ? Math.log10(16 * sd1 * sd2) : 0;
-    const csi = sd1 > 0.5 ? sd2 / sd1 : 0;
+    const cvi = activeSd1 > 0.5 && activeSd2 > 0.5 ? Math.log10(16 * activeSd1 * activeSd2) : 0;
+    const csi = activeSd1 > 0.5 ? activeSd2 / activeSd1 : 0;
     return { pairs, meanRr, ratio, cvi, csi };
-  }, [rrIntervals, sd1, sd2]);
+  }, [activeRr, trailWindow, activeSd1, activeSd2]);
 
-  const drawRef = useRef({ geometry, sd1, sd2, isDarkMode });
-  drawRef.current = { geometry, sd1, sd2, isDarkMode };
+  const drawRef = useRef({ geometry, sd1: activeSd1, sd2: activeSd2, baseline, isDarkMode });
+  drawRef.current = { geometry, sd1: activeSd1, sd2: activeSd2, baseline, isDarkMode };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { geometry: g, sd1: s1, sd2: s2, isDarkMode: dark } = drawRef.current;
+    const { geometry: g, sd1: s1, sd2: s2, baseline: base, isDarkMode: dark } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
     const pad = 34;
@@ -70,7 +92,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     const originY = (height - size) / 2 - 4;
 
     // Auto-centered dynamic square bounds around mean RR
-    const halfSpan = Math.max(160, Math.min(420, Math.max(s1, s2) * 3.4));
+    const maxAxis = Math.max(s1, s2, base ? Math.max(base.sd1, base.sd2) : 0);
+    const halfSpan = Math.max(160, Math.min(420, maxAxis * 3.4));
     const minRr = Math.max(300, Math.round((g.meanRr - halfSpan) / 50) * 50);
     const maxRr = Math.min(1900, Math.round((g.meanRr + halfSpan) / 50) * 50);
     const span = Math.max(200, maxRr - minRr);
@@ -112,11 +135,33 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       return;
     }
 
+    // Optional Baseline Ghost Ellipse (amber dashed reference)
+    if (base) {
+      const bcx = mapX(base.meanRr);
+      const bcy = mapY(base.meanRr);
+      const brx = Math.max(4, ((base.sd2 * 1.5) / span) * size);
+      const bry = Math.max(4, ((base.sd1 * 1.5) / span) * size);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(originX, originY, size, size);
+      ctx.clip();
+      ctx.translate(bcx, bcy);
+      ctx.rotate(-Math.PI / 4);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, brx, bry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Fitted 1.5σ SD1/SD2 Ellipse rotated 45° along the identity line
     const cx = mapX(g.meanRr);
     const cy = mapY(g.meanRr);
-    const rx = Math.max(4, (s2 * 1.5 / span) * size);
-    const ry = Math.max(4, (s1 * 1.5 / span) * size);
+    const rx = Math.max(4, ((s2 * 1.5) / span) * size);
+    const ry = Math.max(4, ((s1 * 1.5) / span) * size);
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -182,13 +227,47 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     ctx.textAlign = 'left';
   };
 
+  const toggleBaseline = () => {
+    if (baseline) {
+      setBaseline(null);
+    } else if (geometry.pairs.length >= 3) {
+      setBaseline({ meanRr: geometry.meanRr, sd1: activeSd1, sd2: activeSd2 });
+    }
+  };
+
+  const toggleFreeze = () => {
+    setFrozen(prev => (prev ? null : { rr: rrIntervals.slice(-140), sd1, sd2 }));
+  };
+
+  const deltaSd1 = baseline ? activeSd1 - baseline.sd1 : null;
+  const coachingCue =
+    deltaSd1 !== null
+      ? `SD1 shifted ${deltaSd1 >= 0 ? '+' : ''}${deltaSd1.toFixed(1)} ms against your amber baseline ellipse (${baseline!.sd1.toFixed(1)} ms) — ${deltaSd1 >= 3 ? 'wider transverse dispersion reflects heightened vagal braking.' : deltaSd1 <= -3 ? 'narrower transverse spread reflects tighter sympathetic tone.' : 'holding steady around your baseline dispersion.'}`
+      : activeSd1 >= 40
+        ? `Broad transverse SD1 (${activeSd1.toFixed(1)} ms) and ${geometry.pairs.length}-beat comet spread confirm elastic beat-to-beat parasympathetic modulation.`
+        : activeSd1 >= 20
+          ? `Moderate transverse dispersion (SD1 ${activeSd1.toFixed(1)} ms) — longer unhurried exhales widen the teal SD1 axis perpendicular to the diagonal.`
+          : `Compact beat cloud (SD1 ${activeSd1.toFixed(1)} ms) — capture a Baseline Ellipse, then lengthen your exhale to watch the teal axis expand.`;
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Poincaré Return Map"
-      subtitle={`RRₙ vs RRₙ₊₁ Ellipse · ${geometry.pairs.length} pairs`}
+      subtitle={`RRₙ vs RRₙ₊₁ Ellipse · ${geometry.pairs.length} pairs${frozen ? ' · Frozen' : ''}`}
       icon={<Crosshair className="w-4 h-4 text-cyan-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label="SD1"
+          value={activeSd1.toFixed(1)}
+          unit="ms"
+          accentColor="#2dd4bf"
+        />
+      }
+      coachingCue={coachingCue}
+      coachingPrefix="Poincaré"
+      coachingAccentColor="#2dd4bf"
+      haloAccentHex="#22d3ee"
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -202,6 +281,45 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       theme={theme}
     >
       <div className="flex flex-col gap-4">
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl<TrailWindow>
+              ariaLabel="Poincaré beat trail length"
+              options={[
+                { value: 30, label: '30 beats' },
+                { value: 60, label: '60 beats' },
+                { value: 120, label: '120 beats' }
+              ]}
+              value={trailWindow}
+              onChange={setTrailWindow}
+              accent="cyan"
+              isDarkMode={isDarkMode}
+            />
+          }
+          right={
+            <>
+              <ActionToggleButton
+                active={!!baseline}
+                onClick={toggleBaseline}
+                icon={baseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                label={baseline ? 'Clear Baseline' : 'Baseline Ellipse'}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                disabled={!baseline && geometry.pairs.length < 3}
+                title="Capture or clear an amber dashed baseline SD1/SD2 reference ellipse"
+              />
+              <ActionToggleButton
+                active={!!frozen}
+                onClick={toggleFreeze}
+                icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozen ? 'Resume' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
+          }
+        />
+
         <div
           className={`w-full h-64 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
@@ -209,7 +327,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${geometry.pairs.length}-${sd1.toFixed(1)}-${sd2.toFixed(1)}-${isDarkMode}`}
+            redrawKey={`${geometry.pairs.length}-${trailWindow}-${activeSd1.toFixed(1)}-${activeSd2.toFixed(1)}-${baseline ? `${baseline.sd1.toFixed(1)}-${baseline.sd2.toFixed(1)}` : 'none'}-${isDarkMode}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -220,15 +338,15 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <MetricReadout
             label="SD1 (Short-Term)"
-            value={sd1.toFixed(1)}
+            value={activeSd1.toFixed(1)}
             unit="ms"
-            sublabel="Transverse · Vagal"
+            sublabel={deltaSd1 !== null ? `Δ ${deltaSd1 >= 0 ? '+' : ''}${deltaSd1.toFixed(1)} ms vs ref` : 'Transverse · Vagal'}
             accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label="SD2 (Long-Term)"
-            value={sd2.toFixed(1)}
+            value={activeSd2.toFixed(1)}
             unit="ms"
             sublabel="Longitudinal · Overall"
             accentColor="#fbbf24"
@@ -262,3 +380,4 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     </ModuleWrapper>
   );
 };
+

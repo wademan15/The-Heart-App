@@ -52,14 +52,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const sizeRef = useRef({ width: 0, height: 0, dpr: 1 });
   const isActive = useVisibilityPause(containerRef, isMinimized, isPowered);
 
-  // Track container dimensions cleanly via ResizeObserver
+  // Track container dimensions cleanly via ResizeObserver (deferred to rAF to avoid RO loops)
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
+    let resizeRafId = 0;
+
     const syncSize = () => {
       const rect = container.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = Math.max(1, Math.round(rect.width));
       const cssH = Math.max(1, Math.round(rect.height));
@@ -73,10 +76,21 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       sizeRef.current = { width: cssW, height: cssH, dpr };
     };
 
+    const scheduleSync = () => {
+      if (resizeRafId) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        syncSize();
+      });
+    };
+
     syncSize();
-    const ro = new ResizeObserver(syncSize);
+    const ro = new ResizeObserver(scheduleSync);
     ro.observe(container);
-    return () => ro.disconnect();
+    return () => {
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      ro.disconnect();
+    };
   }, []);
 
   // Continuous animation loop (pauses when invisible/minimized/off)
@@ -137,10 +151,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   }, [mode, isActive, redrawKey]);
 
   return (
-    <div ref={containerRef} className="relative w-full h-full overflow-hidden">
+    <div ref={containerRef} className="relative w-full h-full min-h-[inherit] overflow-hidden">
       <canvas
         ref={canvasRef}
-        className={className}
+        className={`absolute inset-0 ${className}`}
         style={style}
         role={ariaLabel ? 'img' : undefined}
         aria-label={ariaLabel}

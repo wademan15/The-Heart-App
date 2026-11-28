@@ -1,15 +1,71 @@
 import { audioArbiter, createAudioContext } from './audioArbiter';
 
+export type VoicePresetId = 'calm' | 'warm' | 'crisp' | 'whisper' | 'custom';
+
+export interface VoicePresetDefinition {
+  id: Exclude<VoicePresetId, 'custom'>;
+  label: string;
+  description: string;
+  rate: number;
+  pitch: number;
+  volume: number;
+}
+
+export const VOICE_PRESETS: VoicePresetDefinition[] = [
+  {
+    id: 'calm',
+    label: 'Calm Guide',
+    description: 'Balanced somatic pacing',
+    rate: 0.92,
+    pitch: 0.96,
+    volume: 0.9
+  },
+  {
+    id: 'warm',
+    label: 'Warm Deep',
+    description: 'Slow, grounded lower timbre',
+    rate: 0.84,
+    pitch: 0.82,
+    volume: 0.95
+  },
+  {
+    id: 'crisp',
+    label: 'Crisp Lab',
+    description: 'Clear telemetry readout',
+    rate: 1.08,
+    pitch: 1.04,
+    volume: 1.0
+  },
+  {
+    id: 'whisper',
+    label: 'Soft Drift',
+    description: 'Gentle eyes-closed cueing',
+    rate: 0.78,
+    pitch: 0.9,
+    volume: 0.62
+  }
+];
+
+export const DEFAULT_VOICE_PREVIEW_PHRASE =
+  'Breathe gently. Heart coherence is settling into steady resonance.';
+
 export interface SensoryCueConfig {
   voiceEnabled: boolean;
   chimesEnabled: boolean;
   binauralEnabled: boolean;
   visualPulseEnabled: boolean;
-  masterVolume: number; // 0.0 - 1.0
-  voiceRate: number;    // 0.75 - 1.15
+  masterVolume: number;     // 0.0 - 1.0
+  voiceRate: number;        // 0.60 - 1.40
+  voicePitch: number;       // 0.50 - 1.50
+  voiceVolume: number;      // 0.10 - 1.00 (relative to masterVolume)
+  voiceURI: string;         // '' = auto-select best natural voice
+  voicePreset: VoicePresetId;
+  voiceLeadInChime: boolean;
 }
 
 export type ChimeVoice = 'crystal' | 'bowl' | 'tick' | 'lock' | 'release' | 'heartbeat';
+
+const STORAGE_KEY = 'heartapp_sensory_cue_v1';
 
 const DEFAULT_CONFIG: SensoryCueConfig = {
   voiceEnabled: true,
@@ -17,20 +73,98 @@ const DEFAULT_CONFIG: SensoryCueConfig = {
   binauralEnabled: false,
   visualPulseEnabled: true,
   masterVolume: 0.65,
-  voiceRate: 0.92
+  voiceRate: 0.92,
+  voicePitch: 0.96,
+  voiceVolume: 0.9,
+  voiceURI: '',
+  voicePreset: 'calm',
+  voiceLeadInChime: false
 };
 
 type ConfigListener = (cfg: SensoryCueConfig) => void;
+type VoicesListener = (voices: SpeechSynthesisVoice[]) => void;
+type SpeakingListener = (speaking: boolean) => void;
+
+const clamp = (val: number, min: number, max: number): number =>
+  Number.isFinite(val) ? Math.max(min, Math.min(max, val)) : min;
+
+const detectMatchingPreset = (rate: number, pitch: number, volume: number): VoicePresetId => {
+  const match = VOICE_PRESETS.find(
+    p =>
+      Math.abs(p.rate - rate) < 0.015 &&
+      Math.abs(p.pitch - pitch) < 0.015 &&
+      Math.abs(p.volume - volume) < 0.025
+  );
+  return match ? match.id : 'custom';
+};
+
+const loadPersistedConfig = (): SensoryCueConfig => {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ...DEFAULT_CONFIG };
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<SensoryCueConfig>;
+    const rate = clamp(parsed.voiceRate ?? DEFAULT_CONFIG.voiceRate, 0.6, 1.4);
+    const pitch = clamp(parsed.voicePitch ?? DEFAULT_CONFIG.voicePitch, 0.5, 1.5);
+    const voiceVol = clamp(parsed.voiceVolume ?? DEFAULT_CONFIG.voiceVolume, 0.1, 1.0);
+    return {
+      voiceEnabled:
+        typeof parsed.voiceEnabled === 'boolean' ? parsed.voiceEnabled : DEFAULT_CONFIG.voiceEnabled,
+      chimesEnabled:
+        typeof parsed.chimesEnabled === 'boolean' ? parsed.chimesEnabled : DEFAULT_CONFIG.chimesEnabled,
+      binauralEnabled: false, // Never auto-start continuous binaural oscillators on page load
+      visualPulseEnabled:
+        typeof parsed.visualPulseEnabled === 'boolean'
+          ? parsed.visualPulseEnabled
+          : DEFAULT_CONFIG.visualPulseEnabled,
+      masterVolume: clamp(parsed.masterVolume ?? DEFAULT_CONFIG.masterVolume, 0, 1),
+      voiceRate: rate,
+      voicePitch: pitch,
+      voiceVolume: voiceVol,
+      voiceURI: typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '',
+      voicePreset: detectMatchingPreset(rate, pitch, voiceVol),
+      voiceLeadInChime:
+        typeof parsed.voiceLeadInChime === 'boolean'
+          ? parsed.voiceLeadInChime
+          : DEFAULT_CONFIG.voiceLeadInChime
+    };
+  } catch {
+    return { ...DEFAULT_CONFIG };
+  }
+};
+
+const scoreVoice = (voice: SpeechSynthesisVoice): number => {
+  let score = 0;
+  const lang = (voice.lang || '').toLowerCase();
+  const name = (voice.name || '').toLowerCase();
+  if (lang.startsWith('en')) score += 40;
+  if (/natural|neural|enhanced|premium|online/.test(name)) score += 30;
+  if (/samantha|google us english|google uk english|daniel|karen|ava|allison|serena|aria|jenny/.test(name)) {
+    score += 20;
+  }
+  if (voice.localService) score += 5;
+  if (voice.default) score += 3;
+  return score;
+};
 
 /**
  * Unified Eyes-Closed Sensory Cue Engine
- * Coordinates Web Speech API spoken prompts, procedural Web Audio harmonic chimes,
- * stereo-panned Left/Right markers, precise R-peak scheduled tones, and
- * adaptive stereo binaural beat synthesis through the shared AudioArbiter.
+ * Coordinates Web Speech API spoken prompts, customizable voice profiles,
+ * procedural Web Audio harmonic chimes, stereo-panned Left/Right markers,
+ * precise R-peak scheduled tones, and adaptive stereo binaural beat synthesis
+ * through the shared AudioArbiter.
  */
 class SensoryCueEngineService {
-  private config: SensoryCueConfig = { ...DEFAULT_CONFIG };
+  private config: SensoryCueConfig = loadPersistedConfig();
   private listeners = new Set<ConfigListener>();
+  private voicesListeners = new Set<VoicesListener>();
+  private speakingListeners = new Set<SpeakingListener>();
+
+  private cachedVoices: SpeechSynthesisVoice[] = [];
+  private isSpeakingNow = false;
+  private leadInTimer: ReturnType<typeof setTimeout> | null = null;
 
   private ctx: AudioContext | null = null;
   private binauralNodes: {
@@ -51,7 +185,102 @@ class SensoryCueEngineService {
   constructor() {
     audioArbiter.register('sensory-binaural', 'DRONE', () => {
       this.stopBinauralInternal();
+      if (this.config.binauralEnabled) {
+        this.config.binauralEnabled = false;
+        this.listeners.forEach(fn => fn(this.getConfig()));
+      }
     });
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.refreshVoices();
+      const synth = window.speechSynthesis;
+      if (typeof synth.addEventListener === 'function') {
+        synth.addEventListener('voiceschanged', () => this.refreshVoices());
+      } else {
+        synth.onvoiceschanged = () => this.refreshVoices();
+      }
+    }
+  }
+
+  private persistConfig(): void {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const { binauralEnabled: _omit, ...persistable } = this.config;
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persistable));
+    } catch {
+      // Ignore storage quota or privacy mode errors
+    }
+  }
+
+  private notifySpeaking(speaking: boolean): void {
+    if (this.isSpeakingNow === speaking) return;
+    this.isSpeakingNow = speaking;
+    this.speakingListeners.forEach(fn => fn(speaking));
+  }
+
+  public refreshVoices(): SpeechSynthesisVoice[] {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.cachedVoices = [];
+      return [];
+    }
+    try {
+      const raw = window.speechSynthesis.getVoices() || [];
+      const sorted = [...raw].sort((a, b) => {
+        const diff = scoreVoice(b) - scoreVoice(a);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name);
+      });
+      this.cachedVoices = sorted;
+      this.voicesListeners.forEach(fn => fn([...this.cachedVoices]));
+      return [...this.cachedVoices];
+    } catch {
+      return [...this.cachedVoices];
+    }
+  }
+
+  public getAvailableVoices(): SpeechSynthesisVoice[] {
+    if (this.cachedVoices.length === 0) {
+      return this.refreshVoices();
+    }
+    return [...this.cachedVoices];
+  }
+
+  public getResolvedVoice(voices?: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+    const list = voices ?? this.getAvailableVoices();
+    if (list.length === 0) return null;
+
+    if (this.config.voiceURI) {
+      const exact = list.find(v => v.voiceURI === this.config.voiceURI);
+      if (exact) return exact;
+    }
+
+    return (
+      list.find(
+        v => /en/i.test(v.lang) && /natural|neural|samantha|google us english|daniel|karen|aria/i.test(v.name)
+      ) ||
+      list.find(v => /en/i.test(v.lang)) ||
+      list[0]
+    );
+  }
+
+  public subscribeVoices(listener: VoicesListener): () => void {
+    this.voicesListeners.add(listener);
+    listener(this.getAvailableVoices());
+    return () => {
+      this.voicesListeners.delete(listener);
+    };
+  }
+
+  public isSpeaking(): boolean {
+    return this.isSpeakingNow;
+  }
+
+  public subscribeSpeaking(listener: SpeakingListener): () => void {
+    this.speakingListeners.add(listener);
+    listener(this.isSpeakingNow);
+    return () => {
+      this.speakingListeners.delete(listener);
+    };
   }
 
   public getConfig(): SensoryCueConfig {
@@ -59,7 +288,27 @@ class SensoryCueEngineService {
   }
 
   public updateConfig(partial: Partial<SensoryCueConfig>): SensoryCueConfig {
-    this.config = { ...this.config, ...partial };
+    const next: SensoryCueConfig = {
+      ...this.config,
+      ...partial
+    };
+
+    next.masterVolume = clamp(next.masterVolume, 0, 1);
+    next.voiceRate = clamp(next.voiceRate, 0.6, 1.4);
+    next.voicePitch = clamp(next.voicePitch, 0.5, 1.5);
+    next.voiceVolume = clamp(next.voiceVolume, 0.1, 1.0);
+
+    if (
+      partial.voicePreset === undefined &&
+      (partial.voiceRate !== undefined ||
+        partial.voicePitch !== undefined ||
+        partial.voiceVolume !== undefined)
+    ) {
+      next.voicePreset = detectMatchingPreset(next.voiceRate, next.voicePitch, next.voiceVolume);
+    }
+
+    this.config = next;
+
     if (!this.config.voiceEnabled) {
       this.cancelSpeech();
     }
@@ -72,8 +321,38 @@ class SensoryCueEngineService {
         0.12
       );
     }
+
+    this.persistConfig();
     this.listeners.forEach(fn => fn(this.getConfig()));
     return this.getConfig();
+  }
+
+  public applyVoicePreset(presetId: Exclude<VoicePresetId, 'custom'>): SensoryCueConfig {
+    const preset = VOICE_PRESETS.find(p => p.id === presetId);
+    if (!preset) return this.getConfig();
+    return this.updateConfig({
+      voicePreset: preset.id,
+      voiceRate: preset.rate,
+      voicePitch: preset.pitch,
+      voiceVolume: preset.volume
+    });
+  }
+
+  public resetVoiceDefaults(): SensoryCueConfig {
+    return this.updateConfig({
+      voiceURI: DEFAULT_CONFIG.voiceURI,
+      voiceRate: DEFAULT_CONFIG.voiceRate,
+      voicePitch: DEFAULT_CONFIG.voicePitch,
+      voiceVolume: DEFAULT_CONFIG.voiceVolume,
+      voicePreset: DEFAULT_CONFIG.voicePreset,
+      voiceLeadInChime: DEFAULT_CONFIG.voiceLeadInChime
+    });
+  }
+
+  public previewVoice(customText?: string): void {
+    const trimmed = customText?.trim();
+    const phrase = trimmed && trimmed.length > 0 ? trimmed : DEFAULT_VOICE_PREVIEW_PHRASE;
+    this.speak(phrase, { interrupt: true, force: true });
   }
 
   public subscribe(listener: ConfigListener): () => void {
@@ -110,29 +389,58 @@ class SensoryCueEngineService {
     this.lastSpokenText = text;
     this.lastSpokenAt = now;
 
-    try {
-      const synth = window.speechSynthesis;
-      if (options?.interrupt !== false) {
-        synth.cancel();
+    if (this.leadInTimer) {
+      clearTimeout(this.leadInTimer);
+      this.leadInTimer = null;
+    }
+
+    const dispatchUtterance = () => {
+      try {
+        const synth = window.speechSynthesis;
+        if (options?.interrupt !== false) {
+          synth.cancel();
+        }
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = this.config.voiceRate;
+        utter.pitch = this.config.voicePitch;
+        utter.volume = Math.max(
+          0.05,
+          Math.min(1, this.config.masterVolume * this.config.voiceVolume)
+        );
+
+        const voices = this.getAvailableVoices();
+        const chosen = this.getResolvedVoice(voices);
+        if (chosen) {
+          utter.voice = chosen;
+          if (chosen.lang) utter.lang = chosen.lang;
+        }
+
+        utter.onstart = () => this.notifySpeaking(true);
+        utter.onend = () => this.notifySpeaking(false);
+        utter.onerror = () => this.notifySpeaking(false);
+
+        synth.speak(utter);
+      } catch {
+        this.notifySpeaking(false);
       }
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = this.config.voiceRate;
-      utter.pitch = 0.96;
-      utter.volume = Math.max(0.1, Math.min(1, this.config.masterVolume));
+    };
 
-      const voices = synth.getVoices();
-      const preferred =
-        voices.find(v => /en/i.test(v.lang) && /natural|samantha|google us english|daniel|karen/i.test(v.name)) ||
-        voices.find(v => /en/i.test(v.lang));
-      if (preferred) utter.voice = preferred;
-
-      synth.speak(utter);
-    } catch {
-      // Gracefully ignore speech synthesis errors in restricted environments
+    if (this.config.voiceLeadInChime && this.config.chimesEnabled) {
+      this.playChime('crystal', { freqHz: 528, gainScale: 0.28, force: options?.force });
+      this.leadInTimer = setTimeout(() => {
+        this.leadInTimer = null;
+        dispatchUtterance();
+      }, 160);
+    } else {
+      dispatchUtterance();
     }
   }
 
   public cancelSpeech(): void {
+    if (this.leadInTimer) {
+      clearTimeout(this.leadInTimer);
+      this.leadInTimer = null;
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -140,6 +448,7 @@ class SensoryCueEngineService {
         // Ignore
       }
     }
+    this.notifySpeaking(false);
   }
 
   /**
@@ -369,6 +678,7 @@ class SensoryCueEngineService {
       beatHz: clampedBeat,
       ownerId
     };
+    this.listeners.forEach(fn => fn(this.getConfig()));
   }
 
   public isBinauralActive(ownerId?: string): boolean {
