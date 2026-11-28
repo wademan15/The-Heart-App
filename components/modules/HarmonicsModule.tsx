@@ -1,9 +1,10 @@
-
-import React, { useState, useEffect, useRef } from 'react';
-import { Music, Mic2, ChevronDown, Compass, BadgeCheck, Activity, Volume2, VolumeX, Info, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Music, Volume2, VolumeX } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
 import { HarmonicMetrics, TuningSystem } from '../../types';
-import { HarmonicVisualizer } from '../HarmonicVisualizer';
 
 interface Props {
   metrics: HarmonicMetrics;
@@ -11,7 +12,6 @@ interface Props {
   mode: any;
   theme: any;
   isDarkMode: boolean;
-  // Wrapper Props
   id: string;
   index: number;
   isMinimized: boolean;
@@ -24,355 +24,396 @@ interface Props {
   isPowered?: boolean;
 }
 
-// --- AUDIO PHYSICS UTILS ---
-const createReverbBuffer = (ctx: AudioContext, duration: number = 3.0, decay: number = 2.0) => {
-    const rate = ctx.sampleRate;
-    const length = rate * duration;
-    const impulse = ctx.createBuffer(2, length, rate);
-    const left = impulse.getChannelData(0);
-    const right = impulse.getChannelData(1);
+const TUNING_OPTIONS: { id: TuningSystem; label: string; group: string }[] = [
+  { id: 'JUST_INTONATION', label: 'Just Intonation (Pure)', group: 'Pure' },
+  { id: 'PYTHAGOREAN', label: 'Pythagorean (3:2)', group: 'Pure' },
+  { id: 'MEANTONE', label: 'Meantone (1/4 Comma)', group: 'Pure' },
+  { id: 'WELL_TEMPERED', label: 'Werckmeister III', group: 'Tempered' },
+  { id: '12_TET', label: '12-TET (Modern)', group: 'Tempered' },
+  { id: '19_EDO', label: '19-EDO (Microtonal)', group: 'Microtonal' }
+];
 
-    for (let i = 0; i < length; i++) {
-        const n = i / length;
-        // Exponential decay noise for reverb tail
-        const env = Math.pow(1 - n, decay);
-        left[i] = (Math.random() * 2 - 1) * env;
-        right[i] = (Math.random() * 2 - 1) * env;
-    }
-    return impulse;
+const createHallImpulse = (ctx: AudioContext, duration = 2.8, decay = 2.4): AudioBuffer => {
+  const rate = ctx.sampleRate;
+  const length = Math.floor(rate * duration);
+  const impulse = ctx.createBuffer(2, length, rate);
+  const left = impulse.getChannelData(0);
+  const right = impulse.getChannelData(1);
+  for (let i = 0; i < length; i++) {
+    const env = Math.pow(1 - i / length, decay);
+    left[i] = (Math.random() * 2 - 1) * env;
+    right[i] = (Math.random() * 2 - 1) * env;
+  }
+  return impulse;
 };
 
 export const HarmonicsModule: React.FC<Props> = ({
-  metrics, onSetTuningSystem, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+  metrics,
+  onSetTuningSystem,
+  mode,
+  isDarkMode,
+  id,
+  index,
+  isMinimized,
+  onToggleMinimize,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onOpenInfo,
+  onTogglePower,
+  isPowered = true
 }) => {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isAudioActive, setIsAudioActive] = useState(false);
-  const [activeOverlay, setActiveOverlay] = useState<'RATIO' | 'CENTS' | 'CONSONANCE' | null>(null);
-  
-  // --- AUDIO ENGINE REFS (The Synth) ---
+
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const oscRootRef = useRef<OscillatorNode | null>(null);
-  const oscRootSubRef = useRef<OscillatorNode | null>(null); // Added for warmth/bass
-  const oscHarmonicRef = useRef<OscillatorNode | null>(null);
-  const gainNodeRef = useRef<GainNode | null>(null);
-  const reverbNodeRef = useRef<ConvolverNode | null>(null);
+  const voicesRef = useRef<{
+    root: OscillatorNode;
+    sub: OscillatorNode;
+    harmonic: OscillatorNode;
+    master: GainNode;
+  } | null>(null);
 
   const current = metrics.currentInterval;
   const isStandby = !current;
-  
-  // Consonance (0 to 1)
-  const consonance = metrics.consonanceScore / 100;
-  const isPerfect = consonance > 0.9;
-  
-  // Color logic
-  const accentColor = isPerfect ? '#facc15' : consonance > 0.6 ? '#10b981' : '#22d3ee';
+  const consonance = Math.max(0, Math.min(1, (metrics.consonanceScore || 0) / 100));
+  const isPureLock = !isStandby && consonance > 0.88;
+  const accentColor = isPureLock ? '#f59e0b' : consonance > 0.6 ? '#10b981' : '#06b6d4';
 
-  // Tuning System Display Name
-  const formatTuningName = (s: string) => s ? s.replace(/_/g, ' ').replace('12 TET', '12-TET').replace('19 EDO', '19-EDO') : '--';
+  const ratioRef = useRef(current?.ratio || 1.0);
+  ratioRef.current = current?.ratio || 1.0;
+  const consonanceRef = useRef(consonance);
+  consonanceRef.current = consonance;
+  const isDarkModeRef = useRef(isDarkMode);
+  isDarkModeRef.current = isDarkMode;
+  const animStateRef = useRef({ phase: 0, smoothRatio: 1.0 });
 
-  const handleSelection = (system: TuningSystem) => {
-    onSetTuningSystem(system);
-    setIsMenuOpen(false);
-  };
-
-  const toggleAudio = () => {
-    if (isAudioActive) {
-        // Shutdown Sequence
-        if (gainNodeRef.current && audioCtxRef.current) {
-            gainNodeRef.current.gain.setTargetAtTime(0, audioCtxRef.current.currentTime, 0.1);
-        }
+  const shutdownAudio = useCallback(() => {
+    const ctx = audioCtxRef.current;
+    const voices = voicesRef.current;
+    if (voices && ctx) {
+      try {
+        voices.master.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
         setTimeout(() => {
-            oscRootRef.current?.stop();
-            oscRootSubRef.current?.stop();
-            oscHarmonicRef.current?.stop();
-            audioCtxRef.current?.close();
-            audioCtxRef.current = null;
-        }, 200);
-        setIsAudioActive(false);
-    } else {
-        // Startup Sequence
-        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-        const ctx = new AudioContextClass();
-        audioCtxRef.current = ctx;
-
-        // 1. Master Output Gain
-        const masterGain = ctx.createGain();
-        masterGain.gain.value = 0; // Start silent
-        masterGain.connect(ctx.destination);
-        gainNodeRef.current = masterGain;
-
-        // 2. Reverb (Space)
-        const reverb = ctx.createConvolver();
-        reverb.buffer = createReverbBuffer(ctx, 3.5, 2.5); // 3.5s Hall Reverb
-        // Create a wet/dry mix. 
-        const reverbGain = ctx.createGain();
-        reverbGain.gain.value = 0.4; // 40% Wet
-        reverb.connect(reverbGain);
-        reverbGain.connect(masterGain);
-
-        // 3. Oscillators
-        const t = ctx.currentTime;
-
-        // Voice 1: Root Fundamental (Triangle for body)
-        const osc1 = ctx.createOscillator(); 
-        osc1.type = 'triangle';
-        osc1.frequency.value = 200; 
-
-        // Voice 2: Root Sub-Octave (Sine for foundation/warmth)
-        const osc1Sub = ctx.createOscillator();
-        osc1Sub.type = 'sine';
-        osc1Sub.frequency.value = 100;
-
-        // Voice 3: Harmonic Interval (Sine for purity/glassy top end)
-        const osc2 = ctx.createOscillator(); 
-        osc2.type = 'sine'; 
-        osc2.frequency.value = 300;
-
-        // Connect Oscillators -> Master & Reverb
-        // We use individual gains to balance the timbre
-        const g1 = ctx.createGain(); g1.gain.value = 0.3;
-        const g1Sub = ctx.createGain(); g1Sub.gain.value = 0.4;
-        const g2 = ctx.createGain(); g2.gain.value = 0.25;
-
-        osc1.connect(g1);
-        osc1Sub.connect(g1Sub);
-        osc2.connect(g2);
-
-        // Connect voices to both Dry (Master) and Wet (Reverb) paths
-        [g1, g1Sub, g2].forEach(g => {
-            g.connect(masterGain); // Dry
-            g.connect(reverb);     // Wet
-        });
-
-        osc1.start(t);
-        osc1Sub.start(t);
-        osc2.start(t);
-
-        oscRootRef.current = osc1;
-        oscRootSubRef.current = osc1Sub;
-        oscHarmonicRef.current = osc2;
-        reverbNodeRef.current = reverb;
-
-        // Fade In Master
-        masterGain.gain.setTargetAtTime(0.5, t, 1.0); // Slow fade in
-        
-        setIsAudioActive(true);
-    }
-  };
-
-  // --- AUDIO UPDATE LOOP ---
-  useEffect(() => {
-      if (!isAudioActive || !audioCtxRef.current || !oscRootRef.current || !oscHarmonicRef.current || !oscRootSubRef.current) return;
-
-      const ctx = audioCtxRef.current;
-      const t = ctx.currentTime;
-      
-      const OCTAVE_SHIFT = 256;
-      
-      const baseHz = Math.max(0.5, metrics.currentInterval?.baseHz || 1.0);
-      const ratio = Math.max(1.0, metrics.currentInterval?.ratio || 1.0); // Safety clamp
-
-      const targetRootFreq = baseHz * OCTAVE_SHIFT;
-      const targetHarmonicFreq = targetRootFreq * ratio;
-
-      oscRootRef.current.frequency.setTargetAtTime(targetRootFreq, t, 0.2);
-      oscRootSubRef.current.frequency.setTargetAtTime(targetRootFreq * 0.5, t, 0.2); 
-      oscHarmonicRef.current.frequency.setTargetAtTime(targetHarmonicFreq, t, 0.2);
-      
-  }, [metrics.currentInterval?.baseHz, metrics.currentInterval?.ratio, isAudioActive]);
-
-  useEffect(() => {
-      return () => {
-          if (audioCtxRef.current) {
-              audioCtxRef.current.close();
+          try {
+            voices.root.stop();
+            voices.sub.stop();
+            voices.harmonic.stop();
+          } catch {
+            // Ignore
           }
-      };
+          ctx.close().catch(() => {});
+        }, 160);
+      } catch {
+        ctx.close().catch(() => {});
+      }
+    } else if (ctx) {
+      ctx.close().catch(() => {});
+    }
+    voicesRef.current = null;
+    audioCtxRef.current = null;
+    setIsAudioActive(false);
+    audioArbiter.release('harmonics_drone');
   }, []);
 
-  const getOverlayContent = () => {
-      if (!activeOverlay || !current) return null;
-      
-      if (activeOverlay === 'RATIO') {
-          return {
-              title: "Harmonic Ratio",
-              value: `${current.ratio.toFixed(4)} : 1`,
-              desc: "The frequency relationship between two consecutive heartbeats.",
-              insight: isPerfect 
-                  ? "Perfect Integer Ratio. Your heart is beating in Just Intonation." 
-                  : "Complex Ratio. Your rhythm is dissonant or transitioning.",
-              color: accentColor
-          };
-      }
-      if (activeOverlay === 'CENTS') {
-          return {
-              title: "Cents Deviation",
-              value: `${current.cents.toFixed(1)} ¢`,
-              desc: "The micro-tuning error from a perfect musical interval.",
-              insight: Math.abs(current.cents) < 10 
-                  ? "Highly Tuned. Less than 10 cents deviation is considered 'In Tune' by musical standards."
-                  : "Detuned. Significant drift from harmonic alignment.",
-              color: Math.abs(current.cents) < 10 ? '#facc15' : '#64748b'
-          };
-      }
-      if (activeOverlay === 'CONSONANCE') {
-          return {
-              title: "Consonance Score",
-              value: `${metrics.consonanceScore.toFixed(0)}%`,
-              desc: "A composite measure of harmonic stability and purity.",
-              insight: metrics.consonanceScore > 80 
-                  ? "Resonant State. Biological harmonics are constructive." 
-                  : "Dissonant State. Harmonics are interfering destructively.",
-              color: accentColor
-          };
-      }
-      return null;
-  };
+  const startAudio = useCallback(() => {
+    const ctx = createAudioContext();
+    if (!ctx) return;
+    audioCtxRef.current = ctx;
+    audioArbiter.claim('harmonics_drone', 'DRONE');
 
-  const overlay = getOverlayContent();
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    master.connect(ctx.destination);
+
+    const reverb = ctx.createConvolver();
+    reverb.buffer = createHallImpulse(ctx);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    reverb.connect(wet);
+    wet.connect(master);
+
+    const baseHz = Math.max(0.6, metrics.currentInterval?.baseHz || 1.0);
+    const ratio = Math.max(1.0, metrics.currentInterval?.ratio || 1.0);
+    const rootFreq = baseHz * 256;
+
+    const root = ctx.createOscillator();
+    root.type = 'triangle';
+    root.frequency.value = rootFreq;
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.value = rootFreq * 0.5;
+
+    const harmonic = ctx.createOscillator();
+    harmonic.type = 'sine';
+    harmonic.frequency.value = rootFreq * ratio;
+
+    const gRoot = ctx.createGain(); gRoot.gain.value = 0.25;
+    const gSub = ctx.createGain(); gSub.gain.value = 0.35;
+    const gHarm = ctx.createGain(); gHarm.gain.value = 0.22;
+
+    root.connect(gRoot);
+    sub.connect(gSub);
+    harmonic.connect(gHarm);
+
+    [gRoot, gSub, gHarm].forEach((g) => {
+      g.connect(master);
+      g.connect(reverb);
+    });
+
+    const t = ctx.currentTime;
+    root.start(t);
+    sub.start(t);
+    harmonic.start(t);
+    master.gain.setTargetAtTime(0.4, t, 0.6);
+
+    voicesRef.current = { root, sub, harmonic, master };
+    setIsAudioActive(true);
+  }, [metrics.currentInterval?.baseHz, metrics.currentInterval?.ratio]);
+
+  // Register with AudioArbiter & clean up on unmount or power-off
+  useEffect(() => {
+    const unregister = audioArbiter.register('harmonics_drone', 'DRONE', shutdownAudio);
+    return () => {
+      unregister();
+      shutdownAudio();
+    };
+  }, [shutdownAudio]);
+
+  useEffect(() => {
+    if (!isPowered && isAudioActive) shutdownAudio();
+  }, [isPowered, isAudioActive, shutdownAudio]);
+
+  // Retune drone oscillators smoothly on heartbeat intervals
+  useEffect(() => {
+    if (!isAudioActive || !audioCtxRef.current || !voicesRef.current) return;
+    const t = audioCtxRef.current.currentTime;
+    const baseHz = Math.max(0.6, metrics.currentInterval?.baseHz || 1.0);
+    const ratio = Math.max(1.0, Math.min(2.5, metrics.currentInterval?.ratio || 1.0));
+    const rootFreq = baseHz * 256;
+
+    voicesRef.current.root.frequency.setTargetAtTime(rootFreq, t, 0.2);
+    voicesRef.current.sub.frequency.setTargetAtTime(rootFreq * 0.5, t, 0.2);
+    voicesRef.current.harmonic.frequency.setTargetAtTime(rootFreq * ratio, t, 0.2);
+  }, [metrics.currentInterval?.baseHz, metrics.currentInterval?.ratio, isAudioActive]);
+
+  // Retina Lissajous Phase-Interferometer (replaces leaky HarmonicVisualizer)
+  const drawInterferometer = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const dark = isDarkModeRef.current;
+    ctx.fillStyle = dark ? '#050811' : '#f8fafc';
+    ctx.fillRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const radius = Math.min(width, height) * 0.37;
+
+    // Subtle polar calibration reticle
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.1)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.moveTo(cx - radius - 8, cy);
+    ctx.lineTo(cx + radius + 8, cy);
+    ctx.moveTo(cx, cy - radius - 8);
+    ctx.lineTo(cx, cy + radius + 8);
+    ctx.stroke();
+
+    const targetRatio = Number.isFinite(ratioRef.current) ? ratioRef.current : 1.0;
+    const cons = Number.isFinite(consonanceRef.current) ? consonanceRef.current : 0;
+
+    animStateRef.current.smoothRatio += (targetRatio - animStateRef.current.smoothRatio) * Math.min(1, dt * 4);
+    const driftSpeed = 0.25 + (1 - cons) * 0.9;
+    animStateRef.current.phase += dt * driftSpeed;
+
+    const rSmooth = animStateRef.current.smoothRatio;
+    const phase = animStateRef.current.phase;
+    const locked = cons > 0.85;
+    const strokeHex = locked ? '#f59e0b' : cons > 0.6 ? '#10b981' : '#06b6d4';
+
+    ctx.beginPath();
+    const steps = 480;
+    const turns = 12;
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2 * turns;
+      const x = cx + Math.sin(t * rSmooth + phase) * radius;
+      const y = cy + Math.sin(t) * radius;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+
+    ctx.strokeStyle = strokeHex;
+    ctx.globalAlpha = locked ? 0.88 : 0.62;
+    ctx.lineWidth = locked ? 2 : 1.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }, []);
+
+  const cents = current?.cents ?? 0;
+  const clampedCents = Math.max(-50, Math.min(50, cents));
+  const centsOffsetPct = ((clampedCents + 50) / 100) * 100;
 
   return (
     <ModuleWrapper
-      id={id} index={index} 
-      title="Bio-Harmonics" 
-      subtitle="Phase-Interferometry"
+      id={id}
+      index={index}
+      title="Bio-Harmonics"
+      subtitle="Beat-to-Beat Phase Interferometry"
       icon={<Music style={{ color: accentColor }} size={18} />}
       isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
+      onToggleMinimize={onToggleMinimize}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onOpenInfo={onOpenInfo}
+      onTogglePower={onTogglePower}
+      isPowered={isPowered}
+      mode={mode}
+      headerContent={
+        <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+          <span style={{ color: accentColor }}>{current ? current.name : 'Standby'}</span>
+          {metrics.rootNote && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Root {metrics.rootNote}</span>
+            </>
+          )}
+        </div>
+      }
       customControls={
         <button
-            onClick={(e) => {
-                e.stopPropagation();
-                toggleAudio();
-            }}
-            className={`flex items-center justify-center w-6 h-6 rounded-full border border-white/10 transition-all duration-300 ${isAudioActive ? 'bg-emerald-500 text-white border-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.4)]' : `${mode.muted} hover:${mode.text} hover:bg-slate-800`}`}
-            title={isAudioActive ? "Mute Sonification" : "Enable Audio Feedback"}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isAudioActive) shutdownAudio();
+            else startAudio();
+          }}
+          className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
+            isAudioActive
+              ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-400'
+              : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
+          }`}
+          title={isAudioActive ? 'Mute Harmonic Drone' : 'Play Harmonic Drone'}
         >
-            {isAudioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+          {isAudioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
         </button>
       }
-      headerContent={
-         <div className="flex items-center gap-2">
-             <div className="relative">
-                 <button 
-                    onClick={() => setIsMenuOpen(!isMenuOpen)}
-                    className={`flex items-center gap-1 text-[8px] font-bold uppercase tracking-widest ${mode.muted} hover:${mode.text} transition-colors border border-white/10 rounded-full px-2 py-0.5`}
-                 >
-                     {formatTuningName(metrics.tuningSystem)}
-                     <ChevronDown size={8} className={`transition-transform duration-200 ${isMenuOpen ? 'rotate-180' : ''}`} />
-                 </button>
-                 
-                 {isMenuOpen && (
-                   <>
-                     <div className="fixed inset-0 z-40" onClick={() => setIsMenuOpen(false)} />
-                     <div className="absolute right-0 top-full mt-2 w-48 bg-slate-900 border border-slate-700 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-200 flex flex-col p-1">
-                         <span className="text-[7px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 border-b border-slate-800">Historical & Pure</span>
-                         <button onClick={() => handleSelection('JUST_INTONATION')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">Just Intonation (Pure)</button>
-                         <button onClick={() => handleSelection('PYTHAGOREAN')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">Pythagorean (5ths)</button>
-                         <button onClick={() => handleSelection('MEANTONE')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">Meantone (1/4 Comma)</button>
-                         
-                         <span className="text-[7px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 border-b border-slate-800 mt-1">Tempered</span>
-                         <button onClick={() => handleSelection('WELL_TEMPERED')} className="text-left px-3 py-2 text-[9px] font-bold text-yellow-400 hover:bg-slate-800 rounded-lg transition-colors">Werckmeister III (Well)</button>
-                         <button onClick={() => handleSelection('12_TET')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">12-TET (Modern)</button>
-                         
-                         <span className="text-[7px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 border-b border-slate-800 mt-1">Microtonal</span>
-                         <button onClick={() => handleSelection('19_EDO')} className="text-left px-3 py-2 text-[9px] font-bold text-cyan-400 hover:bg-slate-800 rounded-lg transition-colors">19-EDO (Microtonal)</button>
-                     </div>
-                   </>
-                 )}
-             </div>
-         </div>
-      }
     >
-      <div className="relative">
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="space-y-4">
+        {/* Tuning Temperament Selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-400">Reference Temperament</span>
+          <select
+            value={metrics.tuningSystem}
+            onChange={(e) => onSetTuningSystem(e.target.value as TuningSystem)}
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-mono ${
+              isDarkMode
+                ? 'bg-slate-900 border-slate-700 text-slate-200'
+                : 'bg-white border-slate-300 text-slate-900'
+            }`}
+          >
+            {TUNING_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
 
-          <div className={`relative w-full h-[280px] rounded-2xl border border-white/10 bg-transparent overflow-hidden shadow-inner flex items-center justify-center group`}>
-               
-               {isStandby && (
-                   <div className="absolute inset-0 z-20 flex flex-col items-center justify-center pointer-events-none opacity-60">
-                       <Loader2 size={32} className="text-slate-500 animate-spin mb-3" />
-                       <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Waiting for Interval...</span>
-                   </div>
-               )}
+        {/* Retina Lissajous Phase-Interferometer */}
+        <div
+          className={`h-56 w-full rounded-lg border overflow-hidden relative ${
+            isDarkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
+          <CanvasStage
+            onDraw={drawInterferometer}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            maxFps={60}
+            ariaLabel="Beat-to-beat harmonic Lissajous interferometer"
+          />
+          {isStandby && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <span className="text-xs font-mono text-slate-500">Waiting for consecutive heartbeats...</span>
+            </div>
+          )}
+        </div>
 
-               {!isStandby && (
-                   <div className={`absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-[120px] font-black opacity-5 pointer-events-none select-none ${mode.text}`}>
-                       {metrics.rootNote}
-                   </div>
-               )}
-
-               <div className="absolute inset-0 z-10">
-                   <HarmonicVisualizer 
-                      ratio={current?.ratio || 1.0} 
-                      consonance={consonance} 
-                      isDarkMode={isDarkMode} 
-                   />
-               </div>
-
-               {isPerfect && (
-                   <div className="absolute top-4 right-4 z-20 flex items-center gap-2 animate-in fade-in zoom-in duration-500">
-                       <div className="bg-yellow-500/10 border border-yellow-500/40 text-yellow-500 px-3 py-1 rounded-full flex items-center gap-1.5 shadow-[0_0_15px_rgba(250,204,21,0.2)]">
-                           <BadgeCheck size={10} />
-                           <span className="text-[8px] font-bold uppercase tracking-widest">Perfect Tuning</span>
-                       </div>
-                   </div>
-               )}
-
-               <div 
-                  className="absolute bottom-4 left-4 z-20 space-y-1 cursor-pointer group/ratio"
-                  onClick={() => !isStandby && setActiveOverlay('RATIO')}
-               >
-                   <div className="flex items-center gap-2">
-                       <Compass size={12} className={mode.muted} />
-                       <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Current Ratio</span>
-                       {!isStandby && <Info size={8} className="opacity-0 group-hover/ratio:opacity-100 text-slate-500 transition-opacity" />}
-                   </div>
-                   <div className="flex items-baseline gap-2">
-                       <span className={`text-2xl font-mono font-bold ${mode.text} tracking-tighter`}>
-                           {current?.ratio.toFixed(4) || '--'}
-                       </span>
-                       <span className={`text-[10px] font-bold uppercase tracking-widest ${isPerfect ? 'text-yellow-500' : 'text-cyan-500'}`}>
-                           {current?.name || ''}
-                       </span>
-                   </div>
-                   <div 
-                      className="text-[8px] font-mono text-slate-500 hover:text-white transition-colors cursor-pointer"
-                      onClick={(e) => { e.stopPropagation(); !isStandby && setActiveOverlay('CENTS'); }}
-                   >
-                       Dev: {current?.cents.toFixed(1) || 0} cents
-                   </div>
-               </div>
-
-               <div 
-                  className="absolute bottom-4 right-4 z-20 text-right cursor-pointer group/score"
-                  onClick={() => !isStandby && setActiveOverlay('CONSONANCE')}
-               >
-                    <div className="flex items-center justify-end gap-1">
-                        <Info size={8} className="opacity-0 group-hover/score:opacity-100 text-slate-500 transition-opacity" />
-                        <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted} block mb-1`}>Signal Purity</span>
-                    </div>
-                    <span className={`text-xl font-bold font-mono`} style={{ color: accentColor }}>
-                        {metrics.consonanceScore.toFixed(0)}%
-                    </span>
-               </div>
-
+        {/* Cents Deviation Micro-Tuning Bar (-50c to +50c) */}
+        <div
+          className={`rounded-lg border p-3 ${
+            isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-mono mb-2">
+            <span className="text-slate-400">Micro-Tuning Deviation</span>
+            <span
+              className="font-semibold tabular-nums"
+              style={{ color: Math.abs(cents) < 10 ? '#f59e0b' : accentColor }}
+            >
+              {isStandby ? '--' : `${cents >= 0 ? '+' : ''}${cents.toFixed(1)} ¢`}
+              {!isStandby && Math.abs(cents) < 10 ? ' · In Tune' : ''}
+            </span>
           </div>
-      </div>
+          <div className={`relative h-2 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+            {/* Center 0-cent target window (±10c) */}
+            <div
+              className="absolute top-0 bottom-0 bg-emerald-500/25 rounded"
+              style={{ left: '40%', width: '20%' }}
+            />
+            <div className="absolute top-0 bottom-0 left-1/2 w-px bg-slate-400/70" />
+            {!isStandby && (
+              <div
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white transition-all duration-150"
+                style={{ left: `${centsOffsetPct}%`, backgroundColor: accentColor }}
+              />
+            )}
+          </div>
+          <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+            <span>-50 ¢</span>
+            <span>0 ¢ Pure</span>
+            <span>+50 ¢</span>
+          </div>
+        </div>
 
+        {/* Telemetry Readout Row */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Interval Ratio"
+            value={current ? current.ratio.toFixed(4) : '--'}
+            unit=": 1"
+            sublabel={current?.name || 'Awaiting beats'}
+            accentColor={accentColor}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Consonance"
+            value={isStandby ? '--' : (metrics.consonanceScore || 0).toFixed(0)}
+            unit="%"
+            sublabel={isPureLock ? 'Pure Lock' : 'Harmonic Index'}
+            accentColor={accentColor}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Transposed Root"
+            value={current ? (current.baseHz * 256).toFixed(1) : '--'}
+            unit="Hz"
+            sublabel={metrics.rootNote ? `Pitch ${metrics.rootNote} (×256)` : '8-octave shift'}
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        <DualLensPanel
+          classicalTitle="Beat-to-Beat Period Ratio Interferometry"
+          classicalBody="Computes the instantaneous frequency ratio between consecutive cardiac intervals (RR_n / RR_{n-1}) and projects deviations in logarithmic cents against the chosen musical temperament while sonifying an 8-octave transposed harmonic drone."
+          classicalFormula="Δ¢ = 1200 · log₂(r_measured / r_target) · f_audio = 256 · (1000 / RR)"
+          frontierTitle="Acoustic Standing-Wave Consonance"
+          frontierBody="Explores how low-integer cardiac period ratios (unison 1:1, major third 5:4, perfect fifth 3:2) produce closed, stationary Lissajous phase orbits reflecting constructive autonomic phase coupling."
+          frontierCitation="Harmonic Ratio Analysis · Just Intonation & Microtonal Temperament Mapping"
+          isDarkMode={isDarkMode}
+        />
+      </div>
     </ModuleWrapper>
   );
 };

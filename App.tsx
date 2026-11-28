@@ -2,38 +2,67 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { 
   ChakraType, HRMData, TuningSystem, VoiceMetrics, 
-  BreathPhase, BellType
+  BreathPhase, BellType, SimPreset
 } from './types';
 import { BioSimEngine } from './services/simulationEngine';
 import { OpticalGate } from './services/opticalGate';
 import { sanitizeHeartRate } from './services/dataSanitizer';
+import {
+  PolarPmdClient,
+  PolarPmdStats,
+  POLAR_PMD_SERVICE,
+  BLE_BATTERY_SERVICE
+} from './services/polarPmd';
+import {
+  computeCircadianBaselines,
+  computeOptimalResonance,
+  getCircadianBucket,
+  loadCoherenceSessions
+} from './services/coherenceMemory';
+import { exportSessionSummaryPng } from './services/sessionCardExporter';
+import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
+import { moduleAudioEngine } from './services/moduleAudioEngine';
 
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
 import { ModuleShield } from './components/system/ModuleShield';
-import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor'; 
+import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
+import { GlobalLensContext, ScienceLens } from './components/shared/DualLensCard';
+import { ModuleFocusContext } from './components/ModuleWrapper';
+import { MODULE_MAP, WORKSPACE_PRESETS } from './config/moduleCatalog';
+import { WorkspaceHeader } from './components/shell/WorkspaceHeader';
+import { InstrumentRail } from './components/shell/InstrumentRail';
+import { CommandPalette } from './components/shell/CommandPalette';
+import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
 
-// UI Components
-import { CustomHeart } from './components/ui/CustomHeart'; 
+// Frontier Flagships (Batch 2 — Oschman 2015 Dual-Lens + 3D WebGL)
+import { HvmbHeartModule } from './components/modules/HvmbHeartModule';
+import { PreStimulusLabModule } from './components/modules/PreStimulusLabModule';
+import { SyntropyWaveModule } from './components/modules/SyntropyWaveModule';
+import { HeartDnaCouplerModule } from './components/modules/HeartDnaCouplerModule';
 
-// Modules
+// Phase 2 Frontier & Eyes-Closed Modules (Batches 7–10)
+import { BentovStandingWaveModule } from './components/modules/BentovStandingWaveModule';
+import { TimeDilationModule } from './components/modules/TimeDilationModule';
+import { DyadicSyncModule } from './components/modules/DyadicSyncModule';
+import { BioinfoCarrierModule } from './components/modules/BioinfoCarrierModule';
+import { InteroceptionLabModule } from './components/modules/InteroceptionLabModule';
+import { SpaceWeatherModule } from './components/modules/SpaceWeatherModule';
+import { McgDipoleModule } from './components/modules/McgDipoleModule';
+import { CoherenceMemoryModule } from './components/modules/CoherenceMemoryModule';
+
+// Core & Clinical Modules
 import { EcgModule } from './components/modules/EcgModule';
 import { PulseModule } from './components/modules/PulseModule';
-import { ReadinessModule } from './components/modules/ReadinessModule';
 import { PlanetaryTunerModule } from './components/modules/PlanetaryTunerModule';
 import { SpectralCoherenceModule } from './components/modules/SpectralCoherenceModule';
-import { ChakraModule } from './components/modules/ChakraModule';
 import { MayerModule } from './components/modules/MayerModule';
-import { RecursionModule } from './components/modules/RecursionModule';
-import { CepstrumModule } from './components/modules/CepstrumModule';
 import { VagalAgeModule } from './components/modules/VagalAgeModule'; 
 import { VagalDynamicsModule } from './components/modules/VagalDynamicsModule'; 
-import { BreathPacerModule } from './components/modules/BreathPacerModule';
-import { GoldenBreathModule } from './components/modules/GoldenBreathModule'; 
-import { SomaticModule } from './components/modules/SomaticModule';
+import { BreathStudioModule } from './components/modules/BreathStudioModule';
 import { CarrierWaveModule } from './components/modules/CarrierWaveModule';
 import { ZeroPointModule } from './components/modules/ZeroPointModule';
-import { BaevskyModule } from './components/modules/BaevskyModule';
+import { DistributionTopologyModule } from './components/modules/DistributionTopologyModule';
 import { DiagnosticsModule } from './components/modules/DiagnosticsModule';
 import { LorenzModule } from './components/modules/LorenzModule'; 
 import { HarmonicsModule } from './components/modules/HarmonicsModule';
@@ -41,100 +70,34 @@ import { PoincareModule } from './components/modules/PoincareModule';
 import { ResonanceTunerModule } from './components/modules/ResonanceTunerModule';
 import { AutonomicCompassModule } from './components/modules/AutonomicCompassModule'; 
 import { VascularTransitModule } from './components/modules/VascularTransitModule';
-import { RepolarizationTimerModule } from './components/modules/RepolarizationTimerModule';
-import { BreathComposerModule } from './components/modules/BreathComposerModule';
 import { ResilienceModule } from './components/modules/ResilienceModule'; 
-import { LivingStoneModule } from './components/modules/LivingStoneModule';
-import { GhostBeatModule } from './components/modules/GhostBeatModule';
 
-// Kinetic Modules
+// Kinetic & Biomechanical Modules
 import { SparkThudModule } from './components/modules/SparkThudModule';
-import { ThoracicTideModule } from './components/modules/ThoracicTideModule';
-import { KundaliniModule } from './components/modules/KundaliniModule';
-import { KinematicsModule } from './components/modules/KinematicsModule';
+import { BiomechanicalFieldModule } from './components/modules/BiomechanicalFieldModule';
 
-// The Seven Seals
+// Electrophysiology & Hemodynamics
 import { SeismicModule } from './components/modules/SeismicModule';
-import { LissajousModule } from './components/modules/LissajousModule';
+import { CardioPulmonaryLockModule } from './components/modules/CardioPulmonaryLockModule';
 import { AlternansModule } from './components/modules/AlternansModule';
 import { HysteresisModule } from './components/modules/HysteresisModule';
 import { SonicMirrorModule } from './components/modules/SonicMirrorModule';
 import { TelemetryModule } from './components/modules/TelemetryModule';
 
-// The Unseen
+// Complexity & Phase Topology
 import { ChronoStrataModule } from './components/modules/ChronoStrataModule';
-import { EntropyEngineModule } from './components/modules/EntropyEngineModule';
 import { NeuroCapacitanceModule } from './components/modules/NeuroCapacitanceModule';
-import { ResiliencePyramidModule } from './components/modules/ResiliencePyramidModule';
-import { SkewnessTopologyModule } from './components/modules/SkewnessTopologyModule';
-
-// The Deep Physics
-import { AsymmetryCompassModule } from './components/modules/AsymmetryCompassModule';
 import { FragmentationLensModule } from './components/modules/FragmentationLensModule';
-import { MemoryHorizonModule } from './components/modules/MemoryHorizonModule';
 import { CardiacLoopModule } from './components/modules/CardiacLoopModule';
 import { RecurrenceModule } from './components/modules/RecurrenceModule';
 
-// The Black Magic
-import { PrsaModule } from './components/modules/PrsaModule';
-import { CpcModule } from './components/modules/CpcModule';
-
 import { ModuleInfo } from './components/info/ModuleInfo';
 
-import { 
-  Bluetooth, Zap, Activity, ShieldAlert, BookOpen, Sun, Moon, Layout, Check, Play, Square, Maximize2, Wind, Camera, Sliders, ChevronDown, Palette, Heart
+import {
+  ShieldAlert, Play, Square, Maximize2, Camera, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX
 } from 'lucide-react';
 
-const POLAR_PMD_SERVICE = "fb005c80-02e7-f387-1cad-8acd2d8df0c8";
 const HR_SERVICE = "heart_rate";
-const BATTERY_SERVICE = "battery_service";
-
-interface LayoutGroup {
-  title: string;
-  modules: string[];
-  defaultPowered: boolean;
-  defaultMinimized: boolean;
-}
-
-interface LayoutDefinition {
-  id: string;
-  name: string;
-  type: 'PRESET' | 'USER';
-  groups: LayoutGroup[];
-}
-
-const ALL_MODULES = [
-    'alternans', 'baevsky', 'carrier', 'cepstrum', 'chakra', 'compass', 'cpc', 
-    'ecg', 'entropy', 'kinematics', 'harmonics', 'horizon', 'hysteresis', 
-    'kundalini', 'lens', 'lissajous', 'loop', 'lorenz', 'mayer', 'neuro', 
-    'pacer', 'composer', 'poincare', 'polyvagal', 'prsa', 'pulse', 'pyramid', 'readiness', 'recurrence', 'recursion', 'resilience',
-    'resonance', 'stone', 'oracle',
-    'seismic', 'skew', 'somatic', 'sonic', 'spark', 'spectral', 'strata', 
-    'telemetry', 'tide', 'timer', 'tuner', 'vagal_age', 'vagal_dynamics', 
-    'zeropoint', 'diagnostics', 'vascular'
-];
-
-const PRESET_LAYOUTS: LayoutDefinition[] = [
-    {
-        id: 'grand_unification',
-        name: 'The Grand Unification',
-        type: 'PRESET',
-        groups: [
-            { 
-                title: "The He'Art Modules", 
-                modules: ALL_MODULES.filter(m => m !== 'diagnostics'),
-                defaultPowered: true,
-                defaultMinimized: false
-            },
-            { 
-                title: "System Diagnostics", 
-                modules: ['diagnostics'],
-                defaultMinimized: true,
-                defaultPowered: true
-            }
-        ]
-    }
-];
 
 // Helper to determine text contrast (YIQ)
 const getLuminance = (hex: string) => {
@@ -185,14 +148,16 @@ export const App: React.FC = () => {
   }, [uiConfig.appBgColor]);
 
   const [showStyleEditor, setShowStyleEditor] = useState(false);
-  const [isPresetMenuOpen, setIsPresetMenuOpen] = useState(false);
 
-  // Simulation State
-  const [isSimulating, setIsSimulating] = useState(false);
+  // Simulation State — auto-starts in gentle Resonance Flow so instruments are alive on frame 1
+  const [isSimulating, setIsSimulating] = useState(true);
+  const [simPreset, setSimPreset] = useState<SimPreset>('RESONANCE_FLOW');
   const simulatorRef = useRef<BioSimEngine | null>(null);
   
   // Hardware & I/O State
   const [hrmData, setHrmData] = useState<HRMData>({ bpm: 0, rrIntervals: [], timestamp: 0 });
+  const [pmdStats, setPmdStats] = useState<PolarPmdStats | null>(null);
+  const pmdClientRef = useRef<PolarPmdClient | null>(null);
   const [voiceMetrics, setVoiceMetrics] = useState<VoiceMetrics>({ formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 });
   const [isOpticalGateActive, setIsOpticalGateActive] = useState(false);
   const opticalGateRef = useRef<OpticalGate | null>(null);
@@ -211,17 +176,45 @@ export const App: React.FC = () => {
   const noiseBufferRef = useRef<AudioBuffer | null>(null);
   const cycleStartRef = useRef<number>(Date.now());
 
-  // Layout State
+  // Workspace Shell & Layout State (Phase A + B)
   const [activeModal, setActiveModal] = useState<string | null>(null);
-  const [activeLayoutId, setActiveLayoutId] = useState<string>('grand_unification');
-  const [customLayouts, setCustomLayouts] = useState<LayoutDefinition[]>([]);
-  const [isLayoutMenuOpen, setIsLayoutMenuOpen] = useState(false);
-  const [poweredModules, setPoweredModules] = useState<Record<string, boolean>>({}); 
+  const [activeLayoutId, setActiveLayoutId] = useState<string>('flagship_showcase');
+  const [poweredModules, setPoweredModules] = useState<Record<string, boolean>>({});
   const [minimizedModules, setMinimizedModules] = useState<Record<string, boolean>>({});
   const [moduleOrder, setModuleOrder] = useState<string[]>([]);
-  const [dormantOrder, setDormantOrder] = useState<string[]>([]); 
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  const [globalLens, setGlobalLensState] = useState<ScienceLens>('CLASSICAL');
+  const [lensVersion, setLensVersion] = useState<number>(0);
+  const [gridMode, setGridMode] = useState<'bento' | 'stack'>('bento');
+  const [dimMode, setDimMode] = useState<boolean>(false);
+  const [railOpen, setRailOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
+  );
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [focusedModuleId, setFocusedModuleId] = useState<string | null>(null);
+  const [showIntroBanner, setShowIntroBanner] = useState<boolean>(true);
+  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+
+  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+
+  const handleChangeGlobalLens = useCallback((lens: ScienceLens) => {
+    setGlobalLensState(lens);
+    setLensVersion(v => v + 1);
+  }, []);
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(open => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // --- THE BIO ENGINE HOOK ---
   const {
@@ -243,10 +236,12 @@ export const App: React.FC = () => {
       lorenzMetrics,
       harmonicMetrics,
       hemoMetrics,
+      syntropyMetrics,
+      hvmbMetrics,
+      heartDnaMetrics,
       signalHistory,
       waveform,
       mlConfidence,
-      livingStoneMesh,
       oracleMetrics,
       hysteresisHistory,
       
@@ -265,9 +260,22 @@ export const App: React.FC = () => {
       userAge,
       tuningSystem,
       isSimulating,
+      simPreset,
+      pmdStats,
+      isConnected,
       voiceMetrics,
       poweredModules
   });
+
+  // Feed live physiological telemetry into the universal 44-module Audio Mode engine
+  useEffect(() => {
+      moduleAudioEngine.updateTelemetry({
+          bpm: hrmData.bpm,
+          coherenceScore: spectralMetrics.coherenceScore,
+          rmssd: vagalMetrics.rmssd,
+          syntropyIndex: syntropyMetrics.syntropyIndex
+      });
+  }, [hrmData.bpm, spectralMetrics.coherenceScore, vagalMetrics.rmssd, syntropyMetrics.syntropyIndex]);
 
   const mode = useMemo(() => ({
       card: isDarkMode ? 'bg-[#0b0e14]/80' : 'bg-white/80',
@@ -296,11 +304,29 @@ export const App: React.FC = () => {
       [spectrum]
   );
 
-  // Layout Logic...
+  // Active Workspace Preset
   const activeLayout = useMemo(() => {
-      const all = [...PRESET_LAYOUTS, ...customLayouts];
-      return all.find(l => l.id === activeLayoutId) || PRESET_LAYOUTS[0];
-  }, [activeLayoutId, customLayouts]);
+      return WORKSPACE_PRESETS.find(l => l.id === activeLayoutId) || WORKSPACE_PRESETS[0];
+  }, [activeLayoutId]);
+
+  const handleJumpToModule = useCallback((id: string) => {
+      setFocusedModuleId(null);
+      setPoweredModules(prev => ({ ...prev, [id]: true }));
+      setMinimizedModules(prev => ({ ...prev, [id]: false }));
+      setModuleOrder(prev => (prev.includes(id) ? prev : [id, ...prev]));
+      window.requestAnimationFrame(() => {
+          window.setTimeout(() => {
+              const el = document.getElementById(`module-${id}`);
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 40);
+      });
+  }, []);
+
+  const handleFocusModule = useCallback((id: string) => {
+      setPoweredModules(prev => ({ ...prev, [id]: true }));
+      setMinimizedModules(prev => ({ ...prev, [id]: false }));
+      setFocusedModuleId(id);
+  }, []);
 
   const toggleMinimize = useCallback((id: string) => {
       setMinimizedModules(prev => ({ ...prev, [id]: !prev[id] }));
@@ -341,6 +367,13 @@ export const App: React.FC = () => {
       setDragOverIndex(null);
   }, [draggedIndex, moduleOrder]);
 
+  // Keep active simulator preset synced smoothly without resetting buffers
+  useEffect(() => {
+      if (simulatorRef.current) {
+          simulatorRef.current.setPreset(simPreset);
+      }
+  }, [simPreset]);
+
   // --- SIMULATOR (True R-Peak Detection @ ~1Hz beat emission, 50Hz waveform sampling) ---
   useEffect(() => {
       if (!isSimulating) {
@@ -348,7 +381,7 @@ export const App: React.FC = () => {
           return;
       }
 
-      if (!simulatorRef.current) simulatorRef.current = new BioSimEngine();
+      if (!simulatorRef.current) simulatorRef.current = new BioSimEngine(130, simPreset);
       let prevPhase = -Math.PI;
       let lastBeatMs = 0;
       let ecgPendingBatch: { v: number; t: number }[] = [];
@@ -359,12 +392,16 @@ export const App: React.FC = () => {
 
           const now = Date.now();
 
-          // Stream high-rate ECG, ACC, and PPG into buffers/worker
+          // Stream high-rate ECG, ACC, and PPG into buffers/worker (amortized chunk trim avoids O(N) shift per tick)
           rawEcgBufferRef.current.push(packet.voltage);
-          if (rawEcgBufferRef.current.length > 500) rawEcgBufferRef.current.shift();
+          if (rawEcgBufferRef.current.length > 600) {
+              rawEcgBufferRef.current.splice(0, rawEcgBufferRef.current.length - 500);
+          }
 
           ecgBufferRef.current.push({ i: now, v: packet.voltage });
-          if (ecgBufferRef.current.length > 500) ecgBufferRef.current.shift();
+          if (ecgBufferRef.current.length > 600) {
+              ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 500);
+          }
 
           ecgPendingBatch.push({ v: packet.voltage, t: now });
           if (ecgPendingBatch.length >= 5) {
@@ -373,7 +410,9 @@ export const App: React.FC = () => {
           }
 
           accBufferRef.current.push({ t: now, x: packet.acc.x, y: packet.acc.y, z: packet.acc.z });
-          if (accBufferRef.current.length > 500) accBufferRef.current.shift();
+          if (accBufferRef.current.length > 600) {
+              accBufferRef.current.splice(0, accBufferRef.current.length - 500);
+          }
 
           processOpticalSample(packet.ppg.val, now, packet.ppg.redness);
 
@@ -411,6 +450,7 @@ export const App: React.FC = () => {
 
   // --- BLUETOOTH ---
   const hrCharRef = useRef<any>(null);
+  const intentionalDisconnectRef = useRef<boolean>(false);
 
   const handleHrUpdate = useCallback((event: any) => {
       const value = event.target.value;
@@ -431,7 +471,12 @@ export const App: React.FC = () => {
   }, [notifyBeat, rrBufferRef]);
 
   const disconnectBluetooth = useCallback(() => {
+      intentionalDisconnectRef.current = true;
       try {
+          if (pmdClientRef.current) {
+              pmdClientRef.current.detach().catch(() => {});
+              pmdClientRef.current = null;
+          }
           if (hrCharRef.current) {
               hrCharRef.current.removeEventListener('characteristicvaluechanged', handleHrUpdate);
               hrCharRef.current.stopNotifications?.().catch(() => {});
@@ -444,8 +489,10 @@ export const App: React.FC = () => {
       } catch (e) {
           console.warn('[Bluetooth] Disconnect error:', e);
       }
+      setPmdStats(null);
       setIsConnected(false);
       setIsPolar(false);
+      setError(null);
   }, [handleHrUpdate]);
 
   useEffect(() => {
@@ -462,17 +509,25 @@ export const App: React.FC = () => {
       setError(null);
       try {
           const nav = navigator as any;
-          if (!nav.bluetooth) throw new Error("Web Bluetooth not supported");
+          if (!nav.bluetooth) throw new Error("Web Bluetooth not supported in this browser");
           
           const device = await nav.bluetooth.requestDevice({
               filters: [{ services: [HR_SERVICE] }],
-              optionalServices: [BATTERY_SERVICE, POLAR_PMD_SERVICE]
+              optionalServices: [BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE]
           });
           
+          intentionalDisconnectRef.current = false;
           deviceRef.current = device;
           device.addEventListener('gattserverdisconnected', () => {
+              pmdClientRef.current?.detach().catch(() => {});
+              pmdClientRef.current = null;
+              setPmdStats(null);
               setIsConnected(false);
-              setError("Device Disconnected");
+              setIsPolar(false);
+              if (!intentionalDisconnectRef.current) {
+                  setError("Device Disconnected");
+              }
+              intentionalDisconnectRef.current = false;
           });
 
           const server = await device.gatt.connect();
@@ -481,8 +536,41 @@ export const App: React.FC = () => {
           hrCharRef.current = char;
           await char.startNotifications();
           char.addEventListener('characteristicvaluechanged', handleHrUpdate);
-          
-          setIsPolar(device.name?.includes('Polar') || false);
+
+          // Attach Polar H10 PMD Client (130 Hz Raw ECG + 200 Hz 3-Axis ACC + BLE Battery)
+          const pmdClient = new PolarPmdClient({
+              onEcgBatch: samples => {
+                  for (let i = 0; i < samples.length; i++) {
+                      const s = samples[i];
+                      rawEcgBufferRef.current.push(s.v);
+                      ecgBufferRef.current.push({ i: s.t, v: s.v });
+                  }
+                  if (rawEcgBufferRef.current.length > 650) {
+                      rawEcgBufferRef.current.splice(0, rawEcgBufferRef.current.length - 650);
+                  }
+                  if (ecgBufferRef.current.length > 650) {
+                      ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 650);
+                  }
+                  processEcgBatch(samples);
+              },
+              onAccBatch: samples => {
+                  for (let i = 0; i < samples.length; i++) {
+                      accBufferRef.current.push(samples[i]);
+                  }
+                  // Keep 900 samples (4.5s @ 200 Hz Polar H10) so Bentov 4.0s narrowband DFT has full resolution
+                  if (accBufferRef.current.length > 900) {
+                      accBufferRef.current.splice(0, accBufferRef.current.length - 900);
+                  }
+              },
+              onStatsUpdate: stats => {
+                  setPmdStats(stats);
+              }
+          });
+          pmdClientRef.current = pmdClient;
+          const initialStats = await pmdClient.attach(server, device.name || 'BLE HRM');
+          setIsSimulating(false);
+          setPmdStats(initialStats);
+          setIsPolar(initialStats.ecgActive || device.name?.toLowerCase().includes('polar') || false);
           setIsConnected(true);
       } catch (err: any) {
           console.error(err);
@@ -587,6 +675,14 @@ export const App: React.FC = () => {
       gain.gain.setValueAtTime(0, ctx.currentTime);
       gain.gain.linearRampToValueAtTime(audioConfig.chimeVolume, ctx.currentTime + 0.05);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.5);
+      osc.onended = () => {
+          try {
+              osc.disconnect();
+              gain.disconnect();
+          } catch {
+              // Already disconnected
+          }
+      };
       osc.start(ctx.currentTime);
       osc.stop(ctx.currentTime + 2.0);
   }, [audioEnabled, audioConfig.chimeVolume]);
@@ -617,22 +713,29 @@ export const App: React.FC = () => {
           gain.gain.setValueAtTime(audioConfig.waveVolume, t);
           gain.gain.linearRampToValueAtTime(0, t + dur);
       }
+      src.onended = () => {
+          try {
+              src.disconnect();
+              filter.disconnect();
+              gain.disconnect();
+          } catch {
+              // Already disconnected
+          }
+      };
       src.start(t);
       src.stop(t + dur + 0.1);
   }, [audioEnabled, audioConfig.waveVolume]);
 
-  // Layout Effect
+  // Apply Workspace Preset Modules
   useEffect(() => {
       if (activeLayout) {
-          const allModules = activeLayout.groups.flatMap(g => g.modules);
-          setModuleOrder(allModules);
+          setModuleOrder(activeLayout.modules);
+          const minSet = new Set(activeLayout.minimized || []);
           const newPowered: Record<string, boolean> = {};
           const newMinimized: Record<string, boolean> = {};
-          activeLayout.groups.forEach(g => {
-              g.modules.forEach(m => {
-                  newPowered[m] = g.defaultPowered;
-                  newMinimized[m] = g.defaultMinimized;
-              });
+          activeLayout.modules.forEach(m => {
+              newPowered[m] = true;
+              newMinimized[m] = minSet.has(m);
           });
           setPoweredModules(newPowered);
           setMinimizedModules(newMinimized);
@@ -673,6 +776,45 @@ export const App: React.FC = () => {
       }
   };
 
+  const handleExportSessionPng = useCallback(() => {
+      const records = loadCoherenceSessions();
+      const bucket = getCircadianBucket();
+      const baselines = computeCircadianBaselines(records);
+      const rec = computeOptimalResonance(records);
+      const bucketStats = baselines[bucket];
+      const zScore =
+          bucketStats.count >= 2
+              ? +((spectralMetrics.coherenceScore - bucketStats.meanCoherence) / Math.max(4, bucketStats.sdCoherence)).toFixed(2)
+              : null;
+      const sourceLabel = isConnected
+          ? `${pmdStats?.deviceName || 'Polar H10'} · ${pmdStats?.ecgActive ? `${pmdStats.ecgSampleRate || 130} Hz ECG` : 'BLE RR'}`
+          : isSimulating
+            ? `ODE Simulator · ${simPreset.replace(/_/g, ' ')}`
+            : 'Standby Session';
+
+      exportSessionSummaryPng({
+          bpm: hrmData.bpm,
+          rmssd: vagalMetrics.rmssd,
+          coherenceScore: spectralMetrics.coherenceScore,
+          syntropyIndex: syntropyMetrics.syntropyIndex,
+          optimalCadenceBpm: rec.recommendedCadenceBpm,
+          circadianBucket: bucket,
+          personalZScore: zScore,
+          sourceLabel,
+          records
+      });
+      sensoryCueEngine.playChime('crystal', { freqHz: 528 });
+  }, [
+      hrmData.bpm,
+      vagalMetrics.rmssd,
+      spectralMetrics.coherenceScore,
+      syntropyMetrics.syntropyIndex,
+      isConnected,
+      pmdStats,
+      isSimulating,
+      simPreset
+  ]);
+
   const renderModule = (id: string, idx: number) => {
     return (
         <ModuleShield id={id}>
@@ -701,288 +843,581 @@ export const App: React.FC = () => {
     };
 
     switch(id) {
-      case 'stone': return <LivingStoneModule key={id} meshData={livingStoneMesh} {...commonProps} />;
-      case 'oracle': return <GhostBeatModule key={id} lastBeatTime={hrmData.timestamp} predictedNextRR={oracleMetrics.nextBeatMs} {...commonProps} />;
-      case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} {...commonProps} customControls={<button onClick={(e) => { e.stopPropagation(); toggleOpticalGate(); }} className={`w-6 h-6 rounded-full border ${mode.modalBorder} flex items-center justify-center ${isOpticalGateActive ? 'bg-red-500 text-white animate-pulse' : 'text-slate-500 hover:text-white'}`} title="Toggle Camera PPG"><Camera size={12} /></button>} />;
+      // --- FRONTIER FLAGSHIPS (BATCH 2) ---
+      case 'hvmb_heart':
+        return (
+          <HvmbHeartModule
+            key={id}
+            hvmb={hvmbMetrics}
+            bpm={hrmData.bpm}
+            lastBeatTime={hrmData.timestamp}
+            coherenceScore={spectralMetrics.coherenceScore}
+            {...commonProps}
+          />
+        );
+      case 'prestimulus_lab':
+        return (
+          <PreStimulusLabModule
+            key={id}
+            bpm={hrmData.bpm}
+            rmssd={vagalMetrics.rmssd}
+            rrIntervals={hrmData.rrIntervals}
+            lastBeatTime={hrmData.timestamp}
+            oracle={oracleMetrics}
+            {...commonProps}
+          />
+        );
+      case 'syntropy_wave':
+        return (
+          <SyntropyWaveModule
+            key={id}
+            syntropy={syntropyMetrics}
+            readiness={readinessMetrics}
+            alpha1={safeDiagnostics.alpha1}
+            alpha2={safeDiagnostics.alpha2}
+            sampEn={safeDiagnostics.sampEn}
+            portaIndex={safeDiagnostics.portaIndex}
+            guzikIndex={safeDiagnostics.guzikIndex}
+            {...commonProps}
+          />
+        );
+      case 'heart_dna':
+        return (
+          <HeartDnaCouplerModule
+            key={id}
+            heartDna={heartDnaMetrics}
+            spectrum={spectrum}
+            cepstrum={cepstrumMetrics}
+            chakras={chakras}
+            {...commonProps}
+          />
+        );
+
+      case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} {...commonProps} customControls={<button onClick={(e) => { e.stopPropagation(); toggleOpticalGate(); }} className={`w-6 h-6 rounded-full border ${mode.modalBorder} flex items-center justify-center ${isOpticalGateActive ? 'bg-red-500 text-white' : 'text-slate-500 hover:text-white'}`} title="Toggle Camera PPG"><Camera size={12} /></button>} />;
       case 'loop': return <CardiacLoopModule key={id} ecgBuffer={ecgBufferRef} {...commonProps} />; 
       case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} {...commonProps} />;
-      case 'compass': return <AsymmetryCompassModule key={id} porta={safeDiagnostics.portaIndex} guzik={safeDiagnostics.guzikIndex} {...commonProps} />;
       case 'lens': return <FragmentationLensModule key={id} pas={safeDiagnostics.pas} {...commonProps} />;
-      case 'horizon': return <MemoryHorizonModule key={id} alpha2={safeDiagnostics.alpha2} rawSignal={signalHistory} {...commonProps} />;
       case 'strata': return <ChronoStrataModule key={id} d3={safeDiagnostics.wavelet?.d3Energy || 0} d4={safeDiagnostics.wavelet?.d4Energy || 0} a4={safeDiagnostics.wavelet?.a4Energy || 0} {...commonProps} />;
-      case 'entropy': return <EntropyEngineModule key={id} sampEn={safeDiagnostics.sampEn} {...commonProps} />;
       case 'neuro': return <NeuroCapacitanceModule key={id} capacitance={safeDiagnostics.cognitive?.capacitance || 0} state={safeDiagnostics.cognitive?.state || 'OK'} {...commonProps} />;
-      case 'pyramid': return <ResiliencePyramidModule key={id} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} {...commonProps} />;
-      case 'timer': return <RepolarizationTimerModule key={id} qtc={safeDiagnostics.qtc} qrs={safeDiagnostics.qrsDuration} lastBeatTime={hrmData.timestamp} bpm={hrmData.bpm} {...commonProps} />;
-      case 'skew': return <SkewnessTopologyModule key={id} skew={safeDiagnostics.skewness} kurt={safeDiagnostics.kurtosis} {...commonProps} />;
+      case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} {...commonProps} />;
       case 'seismic': return <SeismicModule key={id} metrics={safeDiagnostics.seismic || { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 }} accBuffer={accBufferRef} {...commonProps} />;
-      case 'lissajous': return <LissajousModule key={id} accBuffer={accBufferRef} rr={hrmData.rrIntervals[hrmData.rrIntervals.length-1] || 800} {...commonProps} />;
+      case 'cardiopulmonary': return <CardioPulmonaryLockModule key={id} accBuffer={accBufferRef} rr={hrmData.rrIntervals[hrmData.rrIntervals.length-1] || 800} cpcCoherence={safeDiagnostics.cpcCoherence} cpcSpectrum={safeDiagnostics.cpcSpectrum || []} {...commonProps} />;
       case 'alternans': return <AlternansModule key={id} metrics={safeDiagnostics.twa || { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' }} {...commonProps} />;
       case 'hysteresis': return <HysteresisModule key={id} history={hysteresisHistory} area={safeDiagnostics.hysteresisArea} elasticity={safeDiagnostics.recoveryElasticity} {...commonProps} />;
-      case 'kinematics': return <KinematicsModule key={id} gait={safeDiagnostics.gait || { symmetryIndex: 100, leftImpact: 0, rightImpact: 0, cadence: 0, harmonicRatio: 0 }} postureAngle={safeDiagnostics.postureAngle} microTremor={safeDiagnostics.microTremor} {...commonProps} />;
-      case 'telemetry': return <TelemetryModule key={id} metrics={safeDiagnostics.telemetry || { batteryLevel: 100, temperature: 37, rssi: -60 }} {...commonProps} />;
+      case 'biomechanical': return <BiomechanicalFieldModule key={id} gait={safeDiagnostics.gait || { symmetryIndex: 100, leftImpact: 0, rightImpact: 0, cadence: 0, harmonicRatio: 0 }} postureAngle={safeDiagnostics.postureAngle} microTremor={safeDiagnostics.microTremor} somaticMetrics={somaticMetrics} accData={{ total: safeDiagnostics.accTotalPower, x: safeDiagnostics.accX, y: safeDiagnostics.accY, z: safeDiagnostics.accZ, swayFreq: safeDiagnostics.swayFreq, mechResp: safeDiagnostics.mechRespRate, contractility: safeDiagnostics.contractility }} {...commonProps} />;
+      case 'telemetry': return <TelemetryModule key={id} metrics={safeDiagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }} pmdStats={pmdStats} isConnected={isConnected} isSimulating={isSimulating} simPreset={simPreset} sqi={safeDiagnostics.signalQualityIndex} artifactPct={safeDiagnostics.readinessArtifacts} rrCount={signalHistory.length} bpm={hrmData.bpm} isOpticalGateActive={isOpticalGateActive} {...commonProps} />;
       case 'sonic': return <SonicMirrorModule key={id} onAnalysis={setVoiceMetrics} {...commonProps} />;
-      case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} {...commonProps} />;
+      case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating} simPreset={simPreset} rrCount={signalHistory.length} bpm={hrmData.bpm} {...commonProps} />;
       case 'spark': return <SparkThudModule key={id} pepLatency={safeDiagnostics.pepLatency || 0} ecgBuffer={ecgBufferRef} accBuffer={accBufferRef} {...commonProps} />;
-      case 'tide': return <ThoracicTideModule key={id} mechRespRate={safeDiagnostics.mechRespRate} accX={safeDiagnostics.accX} {...commonProps} />;
-      case 'kundalini': return <KundaliniModule key={id} swayFreq={safeDiagnostics.swayFreq} accY={safeDiagnostics.accY} {...commonProps} />;
       case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating} bpm={hrmData.bpm} {...commonProps} />;
       case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} {...commonProps} />;
       case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} onSetTuningSystem={setTuningSystem} {...commonProps} />;
-      case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} {...commonProps} />;
-      case 'pacer': return <BreathPacerModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} startGoldenSequence={startGoldenSequence} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />; 
-      case 'composer': return <BreathComposerModule key={id} {...commonProps} />;
-      case 'golden': return <GoldenBreathModule key={id} {...commonProps} />; 
-      case 'readiness': return <ReadinessModule key={id} metrics={readinessMetrics} bpm={hrmData.bpm} {...commonProps} />;
-      case 'baevsky': return <BaevskyModule key={id} latestRrIntervals={hrmData.rrIntervals} metrics={baevskyMetrics} {...commonProps} />;
-      case 'somatic': return <SomaticModule key={id} latestRrIntervals={hrmData.rrIntervals} somaticMetrics={somaticMetrics} accData={{ total: safeDiagnostics.accTotalPower, x: safeDiagnostics.accX, y: safeDiagnostics.accY, z: safeDiagnostics.accZ, swayFreq: safeDiagnostics.swayFreq, mechResp: safeDiagnostics.mechRespRate, contractility: safeDiagnostics.contractility }} {...commonProps} />;
+      case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} {...commonProps} />;
+      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />;
+      case 'bentov_wave':
+        return (
+          <BentovStandingWaveModule
+            key={id}
+            accBuffer={accBufferRef}
+            bpm={hrmData.bpm}
+            coherenceScore={spectralMetrics.coherenceScore}
+            isSimulating={isSimulating}
+            {...commonProps}
+          />
+        );
+      case 'time_dilation':
+        return (
+          <TimeDilationModule
+            key={id}
+            coherenceScore={spectralMetrics.coherenceScore}
+            accBuffer={accBufferRef}
+            {...commonProps}
+          />
+        );
+      case 'dyadic_sync':
+        return (
+          <DyadicSyncModule
+            key={id}
+            subjectABpm={hrmData.bpm}
+            subjectARr={signalHistory}
+            lastBeatTimeA={hrmData.timestamp}
+            {...commonProps}
+          />
+        );
+      case 'bioinfo_carrier':
+        return (
+          <BioinfoCarrierModule
+            key={id}
+            hvmb={hvmbMetrics}
+            carrier={carrierWaveMetrics}
+            seismic={safeDiagnostics.seismic || { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 }}
+            hemo={hemoMetrics}
+            bpm={hrmData.bpm}
+            coherenceScore={spectralMetrics.coherenceScore}
+            {...commonProps}
+          />
+        );
+      case 'interoception_lab':
+        return (
+          <InteroceptionLabModule
+            key={id}
+            bpm={hrmData.bpm}
+            lastBeatTime={hrmData.timestamp}
+            coherenceScore={spectralMetrics.coherenceScore}
+            {...commonProps}
+          />
+        );
+      case 'space_weather':
+        return (
+          <SpaceWeatherModule
+            key={id}
+            spectral={spectralMetrics}
+            alpha={alphaMetrics}
+            {...commonProps}
+          />
+        );
+      case 'mcg_dipole':
+        return (
+          <McgDipoleModule
+            key={id}
+            bpm={hrmData.bpm}
+            carrierAmpMv={safeDiagnostics.carrierAmp || carrierWaveMetrics.amplitude_mv || 1.15}
+            coherenceScore={spectralMetrics.coherenceScore}
+            {...commonProps}
+          />
+        );
+      case 'coherence_memory':
+        return (
+          <CoherenceMemoryModule
+            key={id}
+            bpm={hrmData.bpm}
+            rmssd={vagalMetrics.rmssd}
+            coherenceScore={spectralMetrics.coherenceScore}
+            syntropyIndex={syntropyMetrics.syntropyIndex}
+            currentCadenceBpm={resonantFreq}
+            onApplyRecommendedCadence={(cadence, inhale, exhale) => {
+              setResonantFreq(cadence);
+              setBreathConfig({ inhale, holdIn: 0, exhale, holdOut: 0 });
+            }}
+            {...commonProps}
+          />
+        );
       case 'carrier': return <CarrierWaveModule key={id} metrics={carrierWaveMetrics} {...commonProps} />;
-      case 'zeropoint': return <ZeroPointModule key={id} metrics={zeroPointMetrics} {...commonProps} />;
+      case 'zeropoint': return <ZeroPointModule key={id} metrics={zeroPointMetrics} accBuffer={accBufferRef} {...commonProps} />;
       case 'tuner': return <PlanetaryTunerModule key={id} metrics={alphaMetrics} bpm={hrmData.bpm} coherence={spectralMetrics.coherenceScore} {...commonProps} />;
       case 'spectral': return <SpectralCoherenceModule key={id} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
-      case 'chakra': return <ChakraModule key={id} chakras={chakras} {...commonProps} />;
       case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} {...commonProps} />;
-      case 'recursion': return <RecursionModule key={id} metrics={recursionMetrics} {...commonProps} />;
-      case 'cepstrum': return <CepstrumModule key={id} metrics={cepstrumMetrics} {...commonProps} />;
       case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} {...commonProps} />;
-      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={signalHistory} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity }} vagalEfficiency={safeDiagnostics.vagalEfficiency} {...commonProps} />;
-      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} onLockFrequency={setResonantFreq} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
+      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={signalHistory} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} {...commonProps} />;
+      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} onLockFrequency={(freq) => { setResonantFreq(freq); const half = Math.round(((60 / Math.max(4, Math.min(8, freq))) / 2) * 2) / 2; setBreathConfig({ inhale: half, holdIn: 0, exhale: half, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
       case 'poincare': return <PoincareModule key={id} rrIntervals={signalHistory} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} {...commonProps} />;
       case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} {...commonProps} />;
-      case 'prsa': return <PrsaModule key={id} dc={safeDiagnostics.decelerationCapacity} ac={safeDiagnostics.accelerationCapacity} curve={safeDiagnostics.prsaCurve || []} {...commonProps} />;
-      case 'cpc': return <CpcModule key={id} coherence={safeDiagnostics.cpcCoherence} spectrum={safeDiagnostics.cpcSpectrum || []} {...commonProps} />;
       case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} {...commonProps} />;
       
       default: return null;
     }
   };
 
-  // Font Theme Logic
-  const getFontClass = () => {
-      switch(uiConfig.fontTheme) {
-          case 'SPIRITUAL': return 'spiritual-title';
-          case 'CYBER': return 'font-mono';
-          default: return 'font-sans';
-      }
-  };
+  const globalLensCtxValue = useMemo(
+    () => ({ globalLens, lensVersion, setGlobalLens: handleChangeGlobalLens }),
+    [globalLens, lensVersion, handleChangeGlobalLens]
+  );
+
+  const focusCtxValue = useMemo(
+    () => ({ focusedModuleId, setFocusedModuleId, dimMode, isDarkMode }),
+    [focusedModuleId, dimMode, isDarkMode]
+  );
 
   return (
     <StyleContext.Provider value={uiConfig}>
-    <div 
-        className={`min-h-screen p-4 lg:p-10 flex flex-col items-center transition-colors duration-500 pb-32`}
-        style={{ 
-            backgroundColor: uiConfig.appBgColor,
-            color: uiConfig.textColor,
-            gap: `${uiConfig.gap}px` 
-        }}
-    >
-      
-      {activeModal && <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md" onClick={() => setActiveModal(null)}><div className={`relative w-full max-w-3xl max-h-[85vh] ${mode.modalBg} border ${mode.modalBorder} rounded-3xl overflow-y-auto flex flex-col shadow-2xl`} onClick={e => e.stopPropagation()}><ModuleInfo moduleId={activeModal} onClose={() => setActiveModal(null)} theme={theme} mode={mode} /></div></div>}
+      <GlobalLensContext.Provider value={globalLensCtxValue}>
+        <ModuleFocusContext.Provider value={focusCtxValue}>
+          <div
+            className="min-h-screen flex flex-col transition-colors duration-300"
+            style={{
+              backgroundColor: dimMode ? '#020306' : uiConfig.appBgColor,
+              color: uiConfig.textColor
+            }}
+          >
+            {/* MODULE DOCUMENTATION MODAL */}
+            {activeModal && (
+              <div
+                className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80"
+                onClick={() => setActiveModal(null)}
+              >
+                <div
+                  className={`relative w-full max-w-3xl max-h-[85vh] ${mode.modalBg} border ${mode.modalBorder} rounded-2xl overflow-y-auto flex flex-col shadow-2xl`}
+                  onClick={e => e.stopPropagation()}
+                >
+                  <ModuleInfo moduleId={activeModal} onClose={() => setActiveModal(null)} theme={theme} mode={mode} />
+                </div>
+              </div>
+            )}
 
-      {/* STYLE EDITOR */}
-      {showStyleEditor && (
-          <StyleEditor 
-              config={uiConfig} 
-              onChange={setUiConfig} 
-              onClose={() => setShowStyleEditor(false)}
-              onReset={() => setUiConfig(DEFAULT_UI_CONFIG)}
-          />
-      )}
-      
-      {/* BREATH PACER DOCK */}
-      {isPacerDocked && (
-        <div className={`fixed bottom-0 left-0 right-0 z-[100] ${mode.dockBar} backdrop-blur-xl shadow-[0_-10px_40px_rgba(0,0,0,0.3)] animate-in slide-in-from-bottom-full duration-500`}>
-             <div className="max-w-4xl mx-auto flex items-center justify-between px-6 py-3">
-                <div className="flex items-center gap-6">
-                    <div className="relative w-10 h-10 flex items-center justify-center">
-                        <div className={`absolute inset-0 rounded-full border ${theme.border} opacity-30`} />
-                        <div className={`w-full h-full bg-cyan-400 rounded-full transition-transform duration-100 ease-linear opacity-50`} style={{ transform: `scale(${0.3 + (pacerState.progress * 0.7)})` }} />
+            {/* COMMAND PALETTE (Cmd+K) */}
+            <CommandPalette
+              isOpen={searchOpen}
+              onClose={() => setSearchOpen(false)}
+              onSelectWorkspace={id => {
+                setActiveLayoutId(id);
+                setFocusedModuleId(null);
+              }}
+              onJumpToModule={handleJumpToModule}
+              onFocusModule={handleFocusModule}
+              onToggleDimMode={() => setDimMode(d => !d)}
+              dimMode={dimMode}
+              globalLens={globalLens}
+              onChangeGlobalLens={handleChangeGlobalLens}
+              onConnectBluetooth={connectBluetooth}
+              onToggleSim={() => setIsSimulating(s => !s)}
+              onExportSessionPng={handleExportSessionPng}
+              isSimulating={isSimulating}
+              isDarkMode={isDarkMode}
+            />
+
+            {/* SINGLE-LAB FOCUS THEATER & EYES-CLOSED DIM CHAMBER */}
+            <FocusTheaterOverlay
+              moduleId={focusedModuleId}
+              bpm={hrmData.bpm}
+              coherenceScore={spectralMetrics.coherenceScore}
+              rmssd={vagalMetrics.rmssd}
+              dimMode={dimMode}
+              onToggleDimMode={() => setDimMode(d => !d)}
+              onClose={() => setFocusedModuleId(null)}
+              isDarkMode={isDarkMode}
+            >
+              {focusedModuleId ? renderModule(focusedModuleId, 0) : null}
+            </FocusTheaterOverlay>
+
+            {/* STYLE CONSOLE */}
+            {showStyleEditor && (
+              <StyleEditor
+                config={uiConfig}
+                onChange={setUiConfig}
+                onClose={() => setShowStyleEditor(false)}
+                onReset={() => setUiConfig(DEFAULT_UI_CONFIG)}
+              />
+            )}
+
+            {/* BREATH PACER DOCK */}
+            {isPacerDocked && (
+              <div className={`fixed bottom-0 left-0 right-0 z-[80] ${mode.dockBar} border-t shadow-2xl`}>
+                <div className="max-w-4xl mx-auto flex items-center justify-between gap-3 px-3 sm:px-6 py-2.5 sm:py-3">
+                  <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+                    <div className="relative w-9 h-9 flex items-center justify-center">
+                      <div className={`absolute inset-0 rounded-full border ${theme.border} opacity-30`} />
+                      <div
+                        className="w-full h-full bg-cyan-400 rounded-full transition-transform duration-100 ease-linear opacity-50"
+                        style={{ transform: `scale(${0.3 + pacerState.progress * 0.7})` }}
+                      />
                     </div>
                     <div className="flex flex-col">
-                        <div className="flex items-center gap-2">
-                            <span className={`text-[10px] font-bold uppercase tracking-widest ${theme.primary}`}>{pacerState.phase}</span>
-                            <span className={`text-[10px] font-mono ${mode.muted}`}>{(60/(breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut)).toFixed(1)} BPM</span>
-                        </div>
-                        <span className={`text-2xl font-light tracking-tighter ${mode.text} tabular-nums leading-none`}>
-                            {pacerState.timeLeft.toFixed(1)}<span className="text-[10px] text-slate-500 font-bold ml-1">s</span>
+                      <div className="flex items-center gap-2 text-xs font-mono">
+                        <span className="font-semibold text-cyan-400">{pacerState.phase}</span>
+                        <span className="text-slate-500">·</span>
+                        <span className="text-slate-400 tabular-nums">
+                          {(60 / (breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut)).toFixed(1)} BPM
                         </span>
-                    </div>
-                </div>
-                <div className="flex items-center gap-3">
-                     <button onClick={togglePacer} className={`w-10 h-10 flex items-center justify-center rounded-full ${isPacerRunning ? 'bg-cyan-500 text-white shadow-lg shadow-cyan-500/40' : `${mode.iconBg} ${mode.text} border ${mode.modalBorder}`} transition-all`}>
-                        {isPacerRunning ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
-                    </button>
-                    <button onClick={() => setIsPacerDocked(false)} className={`w-10 h-10 flex items-center justify-center rounded-full ${mode.iconBg} ${mode.muted} hover:${mode.text} border ${mode.modalBorder} transition-all`} title="Restore">
-                        <Maximize2 size={16} />
-                    </button>
-                </div>
-            </div>
-        </div>
-      )}
-
-      <header className="w-full flex flex-col items-center mb-6 text-center relative z-10">
-        
-        {/* NEW COMPOSITE LOGO LAYOUT */}
-        <div className="flex items-center justify-center gap-6 mb-8 select-none">
-            {/* Left: Heart Graphic */}
-            <div className="transform hover:scale-110 transition-transform duration-700 ease-out cursor-pointer">
-                <CustomHeart 
-                    style={{ 
-                        height: 100, 
-                        width: 'auto', 
-                        color: uiConfig.primaryColor, 
-                        filter: `drop-shadow(0 0 30px ${uiConfig.primaryColor}40)` 
-                    }} 
-                />
-            </div>
-
-            {/* Right: Typography Stack */}
-            <div className="flex flex-col">
-                {/* Top Row: "The" (Left aligned) */}
-                <span className={`text-xs font-bold uppercase tracking-[0.3em] ${mode.muted} text-left ml-1 mb-[-4px]`}>
-                    The
-                </span>
-                
-                {/* Middle Row: "HeART" */}
-                <h1 
-                    className={`text-7xl md:text-8xl font-black tracking-tighter leading-[0.8] ${getFontClass()}`}
-                >
-                    <span 
-                        style={{ 
-                            color: uiConfig.primaryColor,
-                            textShadow: `0 0 40px ${uiConfig.primaryColor}40`
-                        }}
-                    >
-                        He
-                    </span>
-                    <span className="text-white drop-shadow-lg">ART</span>
-                </h1>
-
-                {/* Bottom Row: "App" (Right aligned) */}
-                <span className={`text-xs font-bold uppercase tracking-[0.3em] ${mode.muted} text-right mr-1 mt-[-4px]`}>
-                    App
-                </span>
-            </div>
-        </div>
-
-        <p className={`text-[10px] font-bold uppercase tracking-[0.5em] ${mode.subtext} mb-8 opacity-60`}>
-            Art is Everything
-        </p>
-        
-        <div className={`relative z-[60] flex items-center gap-6 px-8 py-3 rounded-full border ${mode.modalBorder} ${mode.iconBg} backdrop-blur-xl shadow-lg mb-4`}>
-            {/* NEW PRESET SELECTOR */}
-            <div className="relative">
-                <button 
-                  onClick={() => setIsPresetMenuOpen(!isPresetMenuOpen)}
-                  className={`flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest ${mode.muted} hover:${mode.text} transition-colors pr-4 border-r border-slate-500/20`}
-                >
-                   <Palette size={14} />
-                   <span>Preset</span>
-                   <ChevronDown size={10} className={`transition-transform duration-200 ${isPresetMenuOpen ? 'rotate-180' : ''}`} />
-                </button>
-                
-                {isPresetMenuOpen && (
-                    <>
-                        <div className="fixed inset-0 z-40" onClick={() => setIsPresetMenuOpen(false)} />
-                        <div className={`absolute left-0 top-full mt-2 w-48 ${mode.modalBg} border ${mode.modalBorder} rounded-xl shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-200 flex flex-col p-1`}>
-                            {FACTORY_PRESETS.map(p => (
-                                <button
-                                    key={p.id}
-                                    onClick={() => {
-                                        setUiConfig(p.config);
-                                        setIsPresetMenuOpen(false);
-                                    }}
-                                    className={`text-left px-3 py-2 text-[9px] font-bold uppercase tracking-wider rounded-lg transition-colors hover:bg-white/10 ${mode.text}`}
-                                >
-                                    {p.name}
-                                </button>
-                            ))}
-                        </div>
-                    </>
-                )}
-            </div>
-
-            <button onClick={() => setShowStyleEditor(!showStyleEditor)} className={`text-slate-500 hover:${mode.text} transition-colors ${showStyleEditor ? 'text-cyan-400' : ''}`} title="UI Console"><Sliders size={14} /></button>
-            <button onClick={() => setActiveModal('info')} className={`text-slate-500 hover:${mode.text} transition-colors`} title="User Guide"><BookOpen size={14} /></button>
-        </div>
-
-        <div className="relative z-50">
-            <button onClick={() => setIsLayoutMenuOpen(!isLayoutMenuOpen)} className={`flex items-center gap-2 px-6 py-2 rounded-full border ${mode.modalBorder} ${mode.iconBg} backdrop-blur-xl shadow-lg text-[10px] font-bold uppercase tracking-widest ${mode.muted} hover:${mode.text} transition-all`}>
-                <Layout size={14} />
-                <span>{activeLayout.name}</span>
-                <ChevronDown size={10} className={`transition-transform ${isLayoutMenuOpen ? 'rotate-180' : ''}`} />
-            </button>
-            
-            {isLayoutMenuOpen && (
-                <>
-                    <div className="fixed inset-0 z-40" onClick={() => setIsLayoutMenuOpen(false)} />
-                    <div className={`absolute left-1/2 -translate-x-1/2 top-full mt-2 w-64 ${mode.modalBg} border ${mode.modalBorder} rounded-xl shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-200`}>
-                        <div className="p-2 space-y-1">
-                            <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 block">Protocol Presets</span>
-                            {PRESET_LAYOUTS.map(layout => (
-                                <button key={layout.id} onClick={() => { setActiveLayoutId(layout.id); setIsLayoutMenuOpen(false); }} className={`w-full text-left px-3 py-2 text-[10px] font-bold uppercase tracking-wider rounded-lg flex items-center justify-between group transition-colors hover:bg-slate-800 ${activeLayoutId === layout.id ? 'bg-white/10' : ''}`}>
-                                    <span>{layout.name}</span>
-                                    {activeLayoutId === layout.id && <Check size={12} />}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </>
-            )}
-        </div>
-      </header>
-      {isSimulating && (<div className="flex items-center gap-2 mb-8 bg-yellow-500/10 border border-yellow-500/30 text-yellow-500 px-4 py-2 rounded-full animate-pulse"><Zap size={14} /><span className="text-[10px] font-bold uppercase tracking-widest">Simulation Active</span></div>)}
-      <div className="flex gap-4 mb-6">
-        {(!isConnected && !isSimulating) ? (
-          <>
-            <button 
-              onClick={connectBluetooth} 
-              disabled={isConnecting} 
-              className={`flex items-center gap-3 px-8 py-4 rounded-xl font-bold uppercase tracking-widest text-xs transition-all duration-300 hover:scale-105`}
-              style={{
-                backgroundColor: uiConfig.primaryColor,
-                boxShadow: `0 0 20px ${uiConfig.primaryColor}40`,
-                color: getLuminance(uiConfig.primaryColor) > 0.6 ? '#000' : '#fff'
-              }}
-            >
-                {isConnecting ? 'Linking...' : 'Connect HR Monitor'}
-            </button>
-            <button onClick={() => setIsSimulating(true)} className={`flex items-center gap-3 px-8 py-4 ${mode.iconBg} border ${mode.modalBorder} ${mode.muted} rounded-xl font-bold uppercase tracking-widest text-xs`}>Simulator</button>
-          </>
-        ) : (
-          <button onClick={() => { setIsConnected(false); setIsSimulating(false); resetSession(); }} className={`flex items-center gap-6 px-6 py-3 ${mode.iconBg} border ${theme.border}/30 rounded-2xl`}><div className={`flex items-center gap-3`} style={{ color: uiConfig.primaryColor }}><Activity size={18} className="animate-pulse" /><span className="font-bold uppercase text-[10px] tracking-widest">Active</span></div><span className="text-[10px] text-slate-500 font-bold uppercase">{isSimulating ? 'Stop Simulation' : 'End Session'}</span></button>
-        )}
-      </div>
-      {error && <div className="w-full max-w-xl bg-red-950/20 border border-red-500/30 p-4 rounded-xl text-red-200 mb-8 flex items-center gap-4"><ShieldAlert size={20} className="text-red-500" />{error}</div>}
-      
-      <main 
-          className="w-full max-w-4xl flex flex-col"
-          style={{ gap: `${uiConfig.gap}px` }}
-      >
-          {moduleOrder.map((id, idx) => (
-             <div key={id} className="relative group transition-all duration-500 ease-out">
-                <div className={`absolute -top-4 left-0 right-0 h-1.5 bg-cyan-400 shadow-[0_0_20px_#22d3ee] rounded-full z-50 pointer-events-none transition-all duration-300 ${dragOverIndex === idx ? 'opacity-100 scale-x-100' : 'opacity-0 scale-x-0'}`} />
-                <div className={`transition-all duration-300 ${dragOverIndex === idx ? 'translate-y-2' : ''}`}>
-                    {renderModule(id, idx)}
-                </div>
-             </div>
-          ))}
-          
-          {dormantOrder.length > 0 && (
-              <div 
-                  className="flex flex-col mt-12 opacity-60 grayscale transition-all hover:grayscale-0 hover:opacity-100"
-              >
-                  <div className="flex items-center gap-4 px-4"><div className="h-px bg-slate-800 flex-1" /><span className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-700">System Dormant</span><div className="h-px bg-slate-800 flex-1" /></div>
-                  {dormantOrder.map((id, idx) => (
-                      <div key={id}>
-                          {renderModule(id, idx + moduleOrder.length)}
                       </div>
-                  ))}
+                      <span className="text-xl font-mono font-semibold tabular-nums leading-tight">
+                        {pacerState.timeLeft.toFixed(1)}<span className="text-xs text-slate-500 ml-1">s</span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={togglePacer}
+                      className={`w-9 h-9 flex items-center justify-center rounded-lg border transition-colors ${
+                        isPacerRunning
+                          ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                          : 'border-slate-700 bg-slate-900 text-slate-200'
+                      }`}
+                    >
+                      {isPacerRunning ? <Square size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsPacerDocked(false)}
+                      className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-400 hover:text-white transition-colors"
+                      title="Restore Breath Pacer"
+                    >
+                      <Maximize2 size={14} />
+                    </button>
+                  </div>
+                </div>
               </div>
-          )}
-      </main>
-      <footer className="mt-20 text-center max-w-2xl px-4"><div className="h-px w-20 bg-slate-800 mx-auto mb-6" /><p className={`text-[10px] ${mode.muted} uppercase tracking-[0.2em]`}>Non-destructive charge compression and phase-conjugate optics.</p></footer>
-    </div>
+            )}
+
+            {/* STICKY MISSION-CONTROL HEADER & TELEMETRY RIBBON */}
+            <WorkspaceHeader
+              activeLayoutId={activeLayoutId}
+              onSelectLayout={id => {
+                setActiveLayoutId(id);
+                setFocusedModuleId(null);
+              }}
+              isConnected={isConnected}
+              isConnecting={isConnecting}
+              isSimulating={isSimulating}
+              simPreset={simPreset}
+              onSelectSimPreset={setSimPreset}
+              onConnectBluetooth={connectBluetooth}
+              onDisconnect={() => {
+                setIsConnected(false);
+                setIsSimulating(false);
+                resetSession();
+              }}
+              onToggleSim={() => setIsSimulating(s => !s)}
+              pmdStats={pmdStats}
+              bpm={hrmData.bpm}
+              coherenceScore={spectralMetrics.coherenceScore}
+              rmssd={vagalMetrics.rmssd}
+              globalLens={globalLens}
+              onChangeGlobalLens={handleChangeGlobalLens}
+              gridMode={gridMode}
+              onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
+              dimMode={dimMode}
+              onToggleDimMode={() => setDimMode(d => !d)}
+              railOpen={railOpen}
+              onToggleRail={() => setRailOpen(o => !o)}
+              onOpenSearch={() => setSearchOpen(true)}
+              onExportSessionPng={handleExportSessionPng}
+              onToggleStyleEditor={() => setShowStyleEditor(s => !s)}
+              showStyleEditor={showStyleEditor}
+              onOpenGuide={() => setActiveModal('info')}
+              primaryColor={uiConfig.primaryColor}
+              isDarkMode={isDarkMode}
+            />
+
+            {/* SPLIT WORKSPACE SHELL: COLLAPSIBLE 5-CHAPTER RAIL + ADAPTIVE BENTO DECK */}
+            <div className="w-full max-w-[1600px] mx-auto flex flex-1 min-h-0">
+              <InstrumentRail
+                isOpen={railOpen}
+                onCloseMobile={() => {
+                  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                    setRailOpen(false);
+                  }
+                }}
+                activeModuleIds={moduleOrder}
+                poweredModules={poweredModules}
+                onJumpToModule={handleJumpToModule}
+                onFocusModule={handleFocusModule}
+                activeLayoutId={activeLayoutId}
+                onSelectLayout={id => {
+                  setActiveLayoutId(id);
+                  setFocusedModuleId(null);
+                }}
+                isConnected={isConnected}
+                isSimulating={isSimulating}
+                simPreset={simPreset}
+                onSelectSimPreset={setSimPreset}
+                onToggleSim={() => setIsSimulating(s => !s)}
+                globalLens={globalLens}
+                onChangeGlobalLens={handleChangeGlobalLens}
+                onToggleDimMode={() => setDimMode(d => !d)}
+                onExportSessionPng={handleExportSessionPng}
+                onToggleStyleEditor={() => setShowStyleEditor(s => !s)}
+                onOpenGuide={() => setActiveModal('info')}
+                primaryColor={uiConfig.primaryColor}
+                isDarkMode={isDarkMode}
+                dimMode={dimMode}
+              />
+
+              <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3.5 sm:py-5 pb-24 sm:pb-28">
+                {/* RAZOR-CLEAN DISMISSIBLE ORIENTATION STRIP (Zero duplicate CTA, keeps instruments above the fold) */}
+                {showIntroBanner && !dimMode && !isConnected && (
+                  <div
+                    className={`mb-3.5 sm:mb-4 rounded-lg border px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
+                      isDarkMode
+                        ? 'bg-[#0b0f17] border-slate-800/80 text-slate-300'
+                        : 'bg-white border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate">
+                        Streaming{' '}
+                        <span className="font-mono text-cyan-400">
+                          {simPreset.replace(/_/g, ' ').toLowerCase()}
+                        </span>{' '}
+                        demo.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveLayoutId('eyes_closed_sanctuary');
+                          setShowIntroBanner(false);
+                        }}
+                        className="inline-flex items-center gap-1 text-amber-400 hover:text-amber-300 font-medium whitespace-nowrap shrink-0"
+                      >
+                        <Headphones size={12} />
+                        <span>Sanctuary</span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowIntroBanner(false)}
+                      className="p-1 rounded text-slate-500 hover:text-slate-300 shrink-0"
+                      title="Dismiss notice"
+                      aria-label="Dismiss notice"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+
+                {/* WORKSPACE CHAPTER SUB-HEADER (Compact & calm with 1-tap Voice / Audio Cues / Dim on mobile) */}
+                <div className="mb-3.5 sm:mb-5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                        <h1 className={`text-base sm:text-lg font-semibold tracking-tight truncate ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                          {activeLayout.name}
+                        </h1>
+                        <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
+                          {moduleOrder.length} instruments · {globalLens === 'CLASSICAL' ? 'Empirical' : 'Frontier'}
+                        </span>
+                      </div>
+                      <p className="hidden sm:block text-xs text-slate-400 mt-0.5">{activeLayout.description}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(true)}
+                      aria-label="Search 44 instruments"
+                      className={`md:hidden h-8 w-8 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                        isDarkMode
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      <Search size={14} />
+                    </button>
+                  </div>
+
+                  {/* Mobile-Only Clean 1-Tap Sensory Bar: Voice On/Off · Audio Cues On/Off · Dim */}
+                  <div className="md:hidden grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !cueCfg.voiceEnabled;
+                        sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                        if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                      }}
+                      aria-pressed={cueCfg.voiceEnabled}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        cueCfg.voiceEnabled
+                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                          : isDarkMode
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                            : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      <MessageSquare size={12} />
+                      <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !cueCfg.chimesEnabled;
+                        sensoryCueEngine.updateConfig({ chimesEnabled: next });
+                        if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+                      }}
+                      aria-pressed={cueCfg.chimesEnabled}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        cueCfg.chimesEnabled
+                          ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                          : isDarkMode
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                            : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                      <span>Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setDimMode(d => !d)}
+                      aria-pressed={dimMode}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        dimMode
+                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                          : isDarkMode
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                            : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      {dimMode ? <Sun size={12} /> : <Moon size={12} />}
+                      <span>{dimMode ? 'Dim On' : 'Dim'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* ERROR NOTIFICATION */}
+                {error && (
+                  <div className="mb-5 bg-rose-950/30 border border-rose-500/35 px-4 py-3 rounded-xl text-rose-200 text-xs flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2.5">
+                      <ShieldAlert size={16} className="text-rose-400 shrink-0" />
+                      <span>{error}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setError(null)}
+                      className="text-rose-400 hover:text-rose-200"
+                      aria-label="Dismiss error"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+
+                {/* ADAPTIVE 2-COLUMN BENTO INSTRUMENT DECK */}
+                <main
+                  className={
+                    gridMode === 'bento'
+                      ? 'grid grid-cols-1 xl:grid-cols-2 items-stretch'
+                      : 'flex flex-col max-w-4xl mx-auto'
+                  }
+                  style={{ gap: `${uiConfig.gap}px` }}
+                >
+                  {moduleOrder.map((id, idx) => {
+                    if (focusedModuleId === id) return null;
+                    const meta = MODULE_MAP[id];
+                    const isWide = !meta || meta.span === 'wide';
+
+                    return (
+                      <div
+                        key={id}
+                        className={`relative min-w-0 ${
+                          gridMode === 'bento' && isWide ? 'xl:col-span-2' : ''
+                        }`}
+                      >
+                        <div
+                          className={`absolute -top-2.5 left-0 right-0 h-1 rounded-full z-30 pointer-events-none transition-opacity duration-200 ${
+                            dragOverIndex === idx ? 'opacity-100 bg-cyan-400' : 'opacity-0'
+                          }`}
+                        />
+                        {renderModule(id, idx)}
+                      </div>
+                    );
+                  })}
+                </main>
+
+                {/* CREDIBLE SCIENTIFIC DISCLOSURE FOOTER */}
+                <footer className="mt-16 pt-6 border-t border-slate-800/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+                  <div className="font-mono">
+                    The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage
+                  </div>
+                  <div>
+                    Experimental biofeedback and biophysics research instrument — not a medical diagnostic device.
+                  </div>
+                </footer>
+              </div>
+            </div>
+          </div>
+        </ModuleFocusContext.Provider>
+      </GlobalLensContext.Provider>
     </StyleContext.Provider>
   );
 };

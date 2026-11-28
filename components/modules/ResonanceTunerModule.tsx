@@ -1,15 +1,16 @@
-
-import React, { useState, useEffect, useRef } from 'react';
-import { Scan, Wind, CheckCircle2, Radio, Volume2, VolumeX, Sliders, Square, RotateCcw, Info } from 'lucide-react';
-import { useResonanceScan } from '../../hooks/useResonanceScan';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Radio, Volume2, VolumeX, Sliders, Square, Play, RotateCcw, CheckCircle2 } from 'lucide-react';
+import { useResonanceScan, RESONANCE_STEPS } from '../../hooks/useResonanceScan';
 import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { audioArbiter } from '../../services/audioArbiter';
 import { BellType } from '../../types';
 
 interface Props {
   bpm: number;
   rrIntervals: number[];
   onLockFrequency: (freq: number) => void;
-  // Audio Props
   audioConfig: {
     waveVolume: number;
     chimeVolume: number;
@@ -23,9 +24,12 @@ interface Props {
   toggleAudio: () => void;
   playChime: (pitch: number) => void;
   playOceanWave: (direction: 'In' | 'Out', duration: number) => void;
-  
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode: boolean;
+  id: string;
+  index: number;
+  isMinimized: boolean;
   onToggleMinimize: (id: string) => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
@@ -35,273 +39,611 @@ interface Props {
   isPowered?: boolean;
 }
 
-// Pacer Animation Component
-const BreathingPacer = ({ freq, color }: { freq: number, color: string }) => {
-  const duration = (60 / freq) * 1000;
-  return (
-    <div className="relative flex items-center justify-center w-32 h-32">
-        <div 
-            className="w-full h-full rounded-full border-4 animate-ping absolute opacity-20"
-            style={{ 
-                borderColor: color,
-                animationDuration: `${duration}ms` 
-            }} 
-        />
-        <div 
-            className="w-16 h-16 rounded-full flex items-center justify-center backdrop-blur-sm transition-all duration-1000 border-2"
-            style={{ 
-                borderColor: color,
-                backgroundColor: `${color}20`,
-                animation: `breathe-${freq.toString().replace('.','-')} ${duration}ms infinite ease-in-out`
-            }}
-        >
-            <span className="text-xl font-bold" style={{ color }}>{freq}</span>
-        </div>
-        <div className="absolute -bottom-6 text-[10px] font-mono uppercase tracking-widest" style={{ color }}>
-            BPM Target
-        </div>
-        <style>{`
-          @keyframes breathe-${freq.toString().replace('.','-')} {
-            0%, 100% { transform: scale(0.8); opacity: 0.5; }
-            50% { transform: scale(1.2); opacity: 1; }
-          }
-        `}</style>
-    </div>
-  );
-};
-
 export const ResonanceTunerModule: React.FC<Props> = ({
-  bpm, rrIntervals, onLockFrequency, 
-  audioConfig, setAudioConfig, audioEnabled, toggleAudio, playChime, playOceanWave,
-  mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+  bpm,
+  rrIntervals,
+  onLockFrequency,
+  audioConfig,
+  setAudioConfig,
+  audioEnabled,
+  toggleAudio,
+  playChime,
+  playOceanWave,
+  mode,
+  isDarkMode,
+  id,
+  index,
+  isMinimized,
+  onToggleMinimize,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onOpenInfo,
+  onTogglePower,
+  isPowered = true
 }) => {
-  const { status, currentFreq, progress, results, bestFreq, startScan, stopScan, currentAmplitude } = useResonanceScan(bpm, rrIntervals);
+  const [stepDurationSec, setStepDurationSec] = useState<15 | 30>(30);
   const [showSettings, setShowSettings] = useState(false);
-  const [activeOverlay, setActiveOverlay] = useState<number | null>(null);
+  const [lockedBanner, setLockedBanner] = useState<number | null>(null);
 
-  // --- AUDIO LOOP FOR PACER ---
+  const {
+    status,
+    currentFreq,
+    progress,
+    timeLeft,
+    results,
+    bestFreq,
+    startScan,
+    stopScan,
+    currentAmplitude
+  } = useResonanceScan(bpm, rrIntervals, stepDurationSec);
+
+  const phaseStartRef = useRef<number>(performance.now());
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const freqRef = useRef(currentFreq);
+  freqRef.current = currentFreq;
+  const resultsRef = useRef(results);
+  resultsRef.current = results;
+  const bestFreqRef = useRef(bestFreq);
+  bestFreqRef.current = bestFreq;
+  const currentAmpRef = useRef(currentAmplitude);
+  currentAmpRef.current = currentAmplitude;
+  const isDarkModeRef = useRef(isDarkMode);
+  isDarkModeRef.current = isDarkMode;
+
+  // Register with AudioArbiter so Breath Studio & Resonance Tuner never overlap
   useEffect(() => {
-      if (status !== 'SCANNING' || !audioEnabled) return;
+    const unregister = audioArbiter.register('resonance_tuner', 'PACER', () => {
+      stopScan();
+    });
+    return () => {
+      unregister();
+      audioArbiter.release('resonance_tuner');
+    };
+  }, [stopScan]);
 
-      const cycleSeconds = 60 / currentFreq;
-      const phaseDuration = cycleSeconds / 2; // Equal Inhale/Exhale for Scan
-      
-      let timer: any;
-      let phase: 'In' | 'Out' = 'In';
-
-      const playPhase = () => {
-          if (phase === 'In') {
-              playChime(audioConfig.inhalePitch);
-              playOceanWave('In', phaseDuration);
-              phase = 'Out';
-          } else {
-              playChime(audioConfig.exhalePitch);
-              playOceanWave('Out', phaseDuration);
-              phase = 'In';
-          }
-          timer = setTimeout(playPhase, phaseDuration * 1000);
-      };
-
-      // Start immediately
-      playPhase();
-
-      return () => clearTimeout(timer);
-  }, [status, currentFreq, audioEnabled, audioConfig, playChime, playOceanWave]);
-
-  const getOverlayContent = () => {
-      if (activeOverlay === null) return null;
-      const result = results.find(r => r.frequency === activeOverlay);
-      if (!result) return null;
-
-      return {
-          title: `${activeOverlay} BPM`,
-          value: `${result.rsaAmplitude.toFixed(1)} BPM`,
-          desc: "Respiratory Sinus Arrhythmia (RSA) Amplitude at this frequency.",
-          insight: `At ${activeOverlay} breaths per minute, your heart rate swings by ${result.rsaAmplitude.toFixed(1)} BPM. Higher is better (Resonance).`,
-          color: activeOverlay === bestFreq ? '#10b981' : '#f472b6'
-      };
+  const handleStart = () => {
+    audioArbiter.claim('resonance_tuner', 'PACER');
+    phaseStartRef.current = performance.now();
+    setLockedBanner(null);
+    startScan();
   };
 
-  const overlay = getOverlayContent();
+  const handleStop = () => {
+    stopScan();
+    audioArbiter.release('resonance_tuner');
+  };
+
+  // Reset pacer phase cleanly on each frequency step transition
+  useEffect(() => {
+    if (status === 'SCANNING') {
+      phaseStartRef.current = performance.now();
+    }
+  }, [status, currentFreq]);
+
+  // Coordinated audio cues during sweep
+  useEffect(() => {
+    if (status !== 'SCANNING' || !audioEnabled || !isPowered) return;
+
+    const cycleSec = 60 / currentFreq;
+    const halfSec = cycleSec / 2;
+    let timer: ReturnType<typeof setTimeout>;
+    let dir: 'In' | 'Out' = 'In';
+
+    const tick = () => {
+      if (dir === 'In') {
+        playChime(audioConfig.inhalePitch);
+        playOceanWave('In', halfSec);
+        dir = 'Out';
+      } else {
+        playChime(audioConfig.exhalePitch);
+        playOceanWave('Out', halfSec);
+        dir = 'In';
+      }
+      timer = setTimeout(tick, halfSec * 1000);
+    };
+
+    tick();
+    return () => clearTimeout(timer);
+  }, [status, currentFreq, audioEnabled, isPowered, audioConfig.inhalePitch, audioConfig.exhalePitch, playChime, playOceanWave]);
+
+  // Left Canvas: Retina Breathing Sweep Pacer
+  const drawSweepPacer = useCallback(({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+    const dark = isDarkModeRef.current;
+    ctx.clearRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const maxR = Math.min(width, height) * 0.36;
+    const minR = maxR * 0.3;
+
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.12)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (statusRef.current === 'SCANNING') {
+      const freq = freqRef.current;
+      const cycleMs = (60 / freq) * 1000;
+      const tInCycle = ((performance.now() - phaseStartRef.current) % cycleMs) / cycleMs;
+      const isInhale = tInCycle < 0.5;
+      const phaseProgress = isInhale ? tInCycle * 2 : (tInCycle - 0.5) * 2;
+      const smooth = 0.5 - 0.5 * Math.cos(phaseProgress * Math.PI);
+      const scale = isInhale ? smooth : 1 - smooth;
+
+      const r = minR + scale * (maxR - minR);
+      const accent = isInhale ? '#ec4899' : '#10b981';
+
+      const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+      grad.addColorStop(0, `${accent}55`);
+      grad.addColorStop(1, `${accent}10`);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+      ctx.font = '600 20px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillText(`${freq.toFixed(1)} BPM`, cx, cy - 8);
+
+      ctx.fillStyle = accent;
+      ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(isInhale ? 'INHALE' : 'EXHALE', cx, cy + 13);
+    } else if (statusRef.current === 'COMPLETE' && bestFreqRef.current) {
+      const r = maxR * 0.72 + Math.sin(elapsed * 2) * 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(16,185,129,0.14)';
+      ctx.fill();
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+      ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillText(`${bestFreqRef.current.toFixed(1)} BPM`, cx, cy - 8);
+      ctx.fillStyle = '#10b981';
+      ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillText(`PEAK ${(60 / bestFreqRef.current).toFixed(1)}s CYCLE`, cx, cy + 14);
+    } else {
+      const r = maxR * 0.52 + Math.sin(elapsed * 1.5) * 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = dark ? 'rgba(236,72,153,0.45)' : 'rgba(219,39,119,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
+      ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillText('6.5 → 4.5 BPM', cx, cy - 6);
+      ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('5-Step RSA Sweep', cx, cy + 12);
+    }
+  }, []);
+
+  // Right Canvas: Empirical RSA Response Bell Curve across all 5 steps
+  const drawRsaCurve = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+    const dark = isDarkModeRef.current;
+    ctx.clearRect(0, 0, width, height);
+
+    const padL = 34;
+    const padR = 16;
+    const padT = 18;
+    const padB = 26;
+    const plotW = Math.max(20, width - padL - padR);
+    const plotH = Math.max(20, height - padT - padB);
+
+    const recorded = resultsRef.current;
+    const activeStep = statusRef.current === 'SCANNING' ? freqRef.current : null;
+    const liveAmp = currentAmpRef.current;
+
+    const maxAmp = Math.max(
+      15,
+      liveAmp * 1.15,
+      ...recorded.map((r) => r.rsaAmplitude * 1.2)
+    );
+
+    // Horizontal gridlines
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.1)';
+    ctx.lineWidth = 1;
+    ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.fillStyle = dark ? '#64748b' : '#64748b';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i <= 3; i++) {
+      const val = (maxAmp / 3) * i;
+      const y = padT + plotH - (i / 3) * plotH;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.fillText(val.toFixed(0), padL - 6, y);
+    }
+
+    // Bars & curve points for all 5 steps
+    const stepCount = RESONANCE_STEPS.length;
+    const colW = plotW / stepCount;
+    const pts: { x: number; y: number; amp: number; freq: number; isBest: boolean; isLive: boolean }[] = [];
+
+    RESONANCE_STEPS.forEach((step, idx) => {
+      const xCenter = padL + colW * (idx + 0.5);
+      const found = recorded.find((r) => r.frequency === step);
+      const isLive = activeStep === step;
+      const amp = found ? found.rsaAmplitude : isLive ? liveAmp : 0;
+      const isBest = statusRef.current === 'COMPLETE' && bestFreqRef.current === step;
+
+      const barH = Math.max(0, (amp / maxAmp) * plotH);
+      const barW = Math.min(28, colW * 0.48);
+
+      if (found || isLive) {
+        ctx.fillStyle = isBest
+          ? 'rgba(16,185,129,0.35)'
+          : isLive
+            ? 'rgba(236,72,153,0.32)'
+            : 'rgba(6,182,212,0.22)';
+        ctx.fillRect(xCenter - barW / 2, padT + plotH - barH, barW, barH);
+
+        ctx.strokeStyle = isBest ? '#10b981' : isLive ? '#ec4899' : '#06b6d4';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(xCenter - barW / 2, padT + plotH - barH, barW, barH);
+
+        pts.push({
+          x: xCenter,
+          y: padT + plotH - barH,
+          amp,
+          freq: step,
+          isBest,
+          isLive
+        });
+      } else {
+        ctx.fillStyle = dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.06)';
+        ctx.fillRect(xCenter - barW / 2, padT + plotH - 4, barW, 4);
+      }
+
+      // X-axis label
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = isBest ? '#10b981' : isLive ? '#ec4899' : dark ? '#94a3b8' : '#475569';
+      ctx.font = `${isBest || isLive ? '700' : '500'} 10px "IBM Plex Mono", ui-monospace, monospace`;
+      ctx.fillText(step.toFixed(1), xCenter, padT + plotH + 7);
+    });
+
+    // Smooth response spline connecting measured points
+    if (pts.length >= 2) {
+      ctx.beginPath();
+      ctx.strokeStyle = dark ? '#38bdf8' : '#0284c7';
+      ctx.lineWidth = 2;
+      pts.forEach((pt, i) => {
+        if (i === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.stroke();
+    }
+
+    // Value markers
+    pts.forEach((pt) => {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.isBest ? 4.5 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = pt.isBest ? '#10b981' : pt.isLive ? '#ec4899' : '#38bdf8';
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
+      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillText(`${pt.amp.toFixed(1)}`, pt.x, pt.y - 6);
+    });
+  }, []);
+
+  const bestResult = results.find((r) => r.frequency === bestFreq);
 
   return (
     <ModuleWrapper
-      id={id} index={index} 
-      title="Resonance Tuner" 
-      subtitle="Frequency Calibration"
+      id={id}
+      index={index}
+      title="Resonance Frequency Tuner"
+      subtitle="Lehrer–Vaschillo Baroreflex Sweep"
       icon={<Radio className="text-pink-400" size={18} />}
       isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
+      onToggleMinimize={onToggleMinimize}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
       onOpenInfo={onOpenInfo}
       onTogglePower={onTogglePower}
       isPowered={isPowered}
       mode={mode}
       headerContent={
-          <div className="flex items-center gap-2">
-              <span className={`text-[9px] font-bold uppercase tracking-widest ${status === 'SCANNING' ? 'text-pink-400 animate-pulse' : 'text-slate-500'}`}>
-                  {status === 'SCANNING' ? `Scanning ${currentFreq} BPM` : status}
-              </span>
-          </div>
+        <span className={`text-[11px] font-mono ${status === 'SCANNING' ? 'text-pink-400 font-semibold' : 'text-slate-400'}`}>
+          {status === 'SCANNING'
+            ? `${currentFreq.toFixed(1)} BPM · ${Math.ceil(timeLeft)}s`
+            : status === 'COMPLETE' && bestFreq
+              ? `Peak ${bestFreq.toFixed(1)} BPM`
+              : 'Idle'}
+        </span>
       }
       customControls={
-            <div className="flex gap-2">
-                <button 
-                    onClick={(e) => { e.stopPropagation(); setShowSettings(!showSettings); }}
-                    className={`p-1.5 rounded-full border ${mode.modalBorder} ${showSettings ? 'bg-pink-500 text-white' : 'text-slate-500 hover:text-slate-300'}`}
-                >
-                    <Sliders size={12} />
-                </button>
-                <button 
-                    onClick={(e) => { e.stopPropagation(); toggleAudio(); }}
-                    className={`p-1.5 rounded-full border ${mode.modalBorder} ${audioEnabled ? 'bg-pink-500 text-white' : 'text-slate-500 hover:text-slate-300'}`}
-                >
-                    {audioEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                </button>
-            </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowSettings((s) => !s);
+            }}
+            className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
+              showSettings
+                ? 'border-pink-500/50 bg-pink-500/15 text-pink-400'
+                : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
+            }`}
+            title="Audio Settings"
+          >
+            <Sliders size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleAudio();
+            }}
+            className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors ${
+              audioEnabled
+                ? 'border-pink-500/50 bg-pink-500/15 text-pink-400'
+                : `${mode.modalBorder} text-slate-400 hover:text-slate-200`
+            }`}
+            title={audioEnabled ? 'Mute Audio' : 'Enable Audio'}
+          >
+            {audioEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+          </button>
+        </div>
       }
     >
-      <div className="relative">
-          {/* OVERLAY POPUP */}
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
-
-          <div className="flex flex-col md:flex-row h-full gap-6 mt-2">
-            
-            {/* SECTION 1: THE PACER (Active Test) */}
-            <div className={`flex-1 flex flex-col items-center justify-center py-6 rounded-xl border ${mode.modalBorder} bg-white/5 relative overflow-hidden`}>
-                
-                {showSettings && (
-                    <div className="absolute inset-0 bg-black/90 z-20 p-4 flex flex-col gap-4 animate-in fade-in">
-                        <div className="flex justify-between items-center text-pink-400">
-                            <span className="text-[10px] font-bold uppercase tracking-widest">Audio Config</span>
-                            <button onClick={() => setShowSettings(false)} className="text-[9px] hover:text-white">CLOSE</button>
-                        </div>
-                        <div>
-                            <div className="flex justify-between text-[8px] text-slate-400 mb-1"><span>Wave Vol</span><span>{(audioConfig.waveVolume * 100).toFixed(0)}%</span></div>
-                            <input type="range" min="0" max="1" step="0.1" value={audioConfig.waveVolume} onChange={e => setAudioConfig((p: any) => ({ ...p, waveVolume: parseFloat(e.target.value) }))} className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-pink-500" />
-                        </div>
-                        <div>
-                            <div className="flex justify-between text-[8px] text-slate-400 mb-1"><span>Chime Vol</span><span>{(audioConfig.chimeVolume * 100).toFixed(0)}%</span></div>
-                            <input type="range" min="0" max="1" step="0.1" value={audioConfig.chimeVolume} onChange={e => setAudioConfig((p: any) => ({ ...p, chimeVolume: parseFloat(e.target.value) }))} className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-pink-500" />
-                        </div>
-                        <div>
-                            <div className="flex justify-between text-[8px] text-slate-400 mb-1"><span>In Pitch</span><span>{audioConfig.inhalePitch}Hz</span></div>
-                            <input type="range" min="100" max="600" step="5" value={audioConfig.inhalePitch} onChange={e => setAudioConfig((p: any) => ({ ...p, inhalePitch: parseFloat(e.target.value) }))} className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-pink-500" />
-                        </div>
-                        <div>
-                            <div className="flex justify-between text-[8px] text-slate-400 mb-1"><span>Out Pitch</span><span>{audioConfig.exhalePitch}Hz</span></div>
-                            <input type="range" min="100" max="600" step="5" value={audioConfig.exhalePitch} onChange={e => setAudioConfig((p: any) => ({ ...p, exhalePitch: parseFloat(e.target.value) }))} className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-pink-500" />
-                        </div>
-                    </div>
-                )}
-
-                {status === 'SCANNING' ? (
-                    <>
-                        <BreathingPacer freq={currentFreq} color="#ec4899" />
-                        <div className="mt-4 w-32 h-1 bg-slate-800 rounded-full overflow-hidden">
-                            <div className="h-full bg-pink-500 transition-all duration-300" style={{ width: `${progress}%` }} />
-                        </div>
-                        {/* Live RSA Amplitude Feedback */}
-                        {currentAmplitude > 0 && (
-                            <div className="absolute top-2 right-2 flex flex-col items-end">
-                                <span className="text-[9px] font-bold text-pink-400">RSA Delta</span>
-                                <span className="text-xl font-mono font-bold text-white">{currentAmplitude.toFixed(0)}</span>
-                            </div>
-                        )}
-                    </>
-                ) : status === 'COMPLETE' && bestFreq ? (
-                    <div className="flex flex-col items-center gap-4 animate-in fade-in slide-in-from-bottom-2">
-                        <CheckCircle2 size={48} className="text-emerald-400" />
-                        <div className="text-center">
-                            <span className="block text-[10px] uppercase tracking-widest text-slate-500">Resonant Frequency</span>
-                            <span className="block text-4xl font-black text-white">{bestFreq} BPM</span>
-                            <span className="block text-[10px] text-slate-400 mt-1">{(60/bestFreq).toFixed(1)}s Cycle</span>
-                        </div>
-                        <button 
-                            onClick={() => onLockFrequency(bestFreq)}
-                            className="px-6 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold uppercase text-xs tracking-widest rounded-full transition-colors"
-                        >
-                            Lock System
-                        </button>
-                        <button 
-                            onClick={startScan} 
-                            className="text-[10px] text-slate-500 hover:text-white uppercase font-bold flex items-center gap-1"
-                        >
-                            <RotateCcw size={10} /> Retest
-                        </button>
-                    </div>
-                ) : (
-                    <div className="flex flex-col items-center gap-4 opacity-60">
-                        <Scan size={48} className="text-pink-500/50" />
-                        <div className="text-center max-w-[200px]">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Calibration Required</p>
-                            <p className="text-[9px] text-slate-500 leading-relaxed">
-                                We will scan frequencies from 6.5 to 4.5 BPM to find your unique resonance point.
-                            </p>
-                        </div>
-                        <button 
-                            onClick={startScan}
-                            className="px-6 py-2 border border-pink-500/50 text-pink-400 hover:bg-pink-500/10 font-bold uppercase text-xs tracking-widest rounded-full transition-colors"
-                        >
-                            Start Scan
-                        </button>
-                    </div>
-                )}
-            </div>
-
-            {/* SECTION 2: RESULTS GRID */}
-            <div className="flex-1 flex flex-col gap-2">
-                <div className="flex items-center gap-2 mb-2 text-slate-500">
-                    <Wind size={12} />
-                    <span className="text-[9px] font-bold uppercase tracking-widest">Sweep Results</span>
-                </div>
-                
-                {results.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center border border-dashed border-slate-800 rounded-xl bg-slate-900/50">
-                        <span className="text-[9px] text-slate-600 font-mono">NO DATA RECORDED</span>
-                    </div>
-                ) : (
-                    <div className="flex-1 flex flex-col gap-2">
-                        {results.map((res, i) => (
-                            <div 
-                                key={i} 
-                                onClick={() => setActiveOverlay(res.frequency)}
-                                className={`flex items-center justify-between p-3 rounded-lg border transition-all cursor-pointer ${bestFreq === res.frequency && status === 'COMPLETE' ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-white/5 border-white/5 hover:bg-white/10'}`}
-                            >
-                                <div className="flex items-center gap-3">
-                                    <div className={`w-2 h-2 rounded-full ${bestFreq === res.frequency && status === 'COMPLETE' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-                                    <span className="text-xs font-bold text-white font-mono">{res.frequency} BPM</span>
-                                </div>
-                                <div className="flex flex-col items-end">
-                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${bestFreq === res.frequency && status === 'COMPLETE' ? 'text-emerald-400' : 'text-slate-400'}`}>
-                                        {res.rsaAmplitude.toFixed(1)} BPM
-                                    </span>
-                                    <div className="w-16 h-1 bg-slate-800 rounded-full overflow-hidden mt-1">
-                                        <div 
-                                            className={`h-full ${bestFreq === res.frequency && status === 'COMPLETE' ? 'bg-emerald-500' : 'bg-slate-500'}`} 
-                                            style={{ width: `${Math.min(100, res.rsaAmplitude * 4)}%` }} 
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
-
+      <div className="space-y-4">
+        {/* Top Action & Pace Selector Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={`inline-flex p-0.5 rounded-lg border ${
+              isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+            }`}
+          >
+            {([15, 30] as const).map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                disabled={status === 'SCANNING'}
+                onClick={() => setStepDurationSec(sec)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  stepDurationSec === sec
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-pink-300'
+                      : 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {sec === 15 ? 'Fast Lab (15s/step)' : 'Clinical (30s/step)'}
+              </button>
+            ))}
           </div>
+
+          <div className="flex items-center gap-2">
+            {status === 'SCANNING' ? (
+              <button
+                type="button"
+                onClick={handleStop}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors"
+              >
+                <Square size={12} fill="currentColor" /> Stop Sweep
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStart}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition-colors"
+              >
+                {status === 'COMPLETE' ? <RotateCcw size={12} /> : <Play size={12} fill="currentColor" />}
+                {status === 'COMPLETE' ? 'Run New Sweep' : 'Start 5-Step Sweep'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Collapsible Audio Config */}
+        {showSettings && (
+          <div
+            className={`rounded-lg border p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 ${
+              isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div>
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className="text-slate-400">Wave</span>
+                <span className="font-mono tabular-nums">{Math.round(audioConfig.waveVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audioConfig.waveVolume}
+                onChange={(e) => setAudioConfig((p: any) => ({ ...p, waveVolume: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-pink-500"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className="text-slate-400">Chime</span>
+                <span className="font-mono tabular-nums">{Math.round(audioConfig.chimeVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audioConfig.chimeVolume}
+                onChange={(e) => setAudioConfig((p: any) => ({ ...p, chimeVolume: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-pink-500"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className="text-slate-400">In Pitch</span>
+                <span className="font-mono tabular-nums">{audioConfig.inhalePitch} Hz</span>
+              </div>
+              <input
+                type="range"
+                min={110}
+                max={520}
+                step={5}
+                value={audioConfig.inhalePitch}
+                onChange={(e) => setAudioConfig((p: any) => ({ ...p, inhalePitch: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-pink-500"
+              />
+            </div>
+            <div>
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className="text-slate-400">Out Pitch</span>
+                <span className="font-mono tabular-nums">{audioConfig.exhalePitch} Hz</span>
+              </div>
+              <input
+                type="range"
+                min={110}
+                max={520}
+                step={5}
+                value={audioConfig.exhalePitch}
+                onChange={(e) => setAudioConfig((p: any) => ({ ...p, exhalePitch: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-pink-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Dual Retina Viewports: Pacer + RSA Frequency Response Curve */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+          <div
+            className={`md:col-span-5 rounded-lg border overflow-hidden min-h-[210px] relative ${
+              isDarkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <CanvasStage
+              onDraw={drawSweepPacer}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              maxFps={60}
+              ariaLabel="Resonance sweep breathing guide"
+            />
+            {status === 'SCANNING' && (
+              <div className="absolute bottom-2 left-3 right-3 h-1 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-pink-500 transition-all duration-150"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div
+            className={`md:col-span-7 rounded-lg border p-2.5 flex flex-col justify-between min-h-[210px] ${
+              isDarkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1 mb-1">
+              <span>RSA Response Curve (Peak–Trough ΔHR)</span>
+              <span>BPM Steps</span>
+            </div>
+            <div className="flex-1 min-h-[160px]">
+              <CanvasStage
+                onDraw={drawRsaCurve}
+                mode="ondemand"
+                redrawKey={`${status}_${results.length}_${Math.round(currentAmplitude * 10)}_${isDarkMode}`}
+                isMinimized={isMinimized}
+                isPowered={isPowered}
+                ariaLabel="RSA amplitude across breathing frequencies"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Metrics & Lock Action */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <MetricReadout
+            label="Active / Peak Rate"
+            value={
+              status === 'COMPLETE' && bestFreq
+                ? bestFreq.toFixed(1)
+                : status === 'SCANNING'
+                  ? currentFreq.toFixed(1)
+                  : '--'
+            }
+            unit="BPM"
+            sublabel={
+              bestFreq ? `${(60 / bestFreq).toFixed(1)}s cycle` : `${stepDurationSec * 5}s total sweep`
+            }
+            accentColor={status === 'COMPLETE' ? '#10b981' : '#ec4899'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="RSA Amplitude"
+            value={
+              status === 'COMPLETE' && bestResult
+                ? bestResult.rsaAmplitude.toFixed(1)
+                : currentAmplitude.toFixed(1)
+            }
+            unit="BPM"
+            sublabel="5th–95th percentile ΔHR"
+            accentColor="#06b6d4"
+            isDarkMode={isDarkMode}
+          />
+          <div
+            className={`col-span-2 sm:col-span-1 rounded-lg border p-3 flex flex-col justify-between ${
+              isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="text-[11px] font-medium text-slate-400">System Calibration</div>
+            {bestFreq ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onLockFrequency(bestFreq);
+                  setLockedBanner(bestFreq);
+                }}
+                className="mt-2 w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+              >
+                <CheckCircle2 size={13} />
+                {lockedBanner === bestFreq ? `Locked ${bestFreq.toFixed(1)} BPM` : `Apply ${bestFreq.toFixed(1)} BPM`}
+              </button>
+            ) : (
+              <div className="mt-2 text-[11px] font-mono text-slate-500">
+                Complete sweep to lock personal frequency into Breath Studio.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <DualLensPanel
+          classicalTitle="Lehrer–Vaschillo Resonance Protocol"
+          classicalBody="Sweeps 6.5 to 4.5 breaths/min while measuring 5th–95th percentile heart rate swing (RSA amplitude) and RMSSD. The individual peak occurs where respiratory sinus arrhythmia locks in phase with the 0.10 Hz arterial baroreflex delay."
+          classicalFormula="RSA_Δ = P95(HR) − P05(HR) · Resonance = argmax_f RSA_Δ(f)"
+          frontierTitle="0.10 Hz Cardiorespiratory Standing Wave"
+          frontierBody="At personal resonance frequency, cardiac acceleration and arterial baroreceptor feedback form a high-Q standing wave across vascular and thoracic cavities, minimizing metabolic phase drag."
+          frontierCitation="Vaschillo et al. (2006) · Lehrer & Gevirtz (2014) · Biofeedback Resonance"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

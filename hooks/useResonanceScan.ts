@@ -4,31 +4,35 @@ export type ScanState = 'IDLE' | 'SCANNING' | 'COMPLETE';
 export type FrequencyStep = 6.5 | 6.0 | 5.5 | 5.0 | 4.5;
 
 export interface StepResult {
-  frequency: number;
-  rsaAmplitude: number; // Max HR - Min HR (BPM)
-  coherence: number;
+  frequency: FrequencyStep;
+  rsaAmplitude: number; // Peak-to-trough HR swing (BPM)
+  rmssdEstimate: number; // Step RMSSD (ms)
+  coherence: number; // Normalized 0-100 score
 }
 
-const STEP_DURATION = 30; // Seconds per frequency
-const STEPS: FrequencyStep[] = [6.5, 6.0, 5.5, 5.0, 4.5];
+export const RESONANCE_STEPS: FrequencyStep[] = [6.5, 6.0, 5.5, 5.0, 4.5];
 
-export const useResonanceScan = (bpm: number, rrIntervals: number[]) => {
+export const useResonanceScan = (bpm: number, rrIntervals: number[], stepDurationSec = 30) => {
   const [status, setStatus] = useState<ScanState>('IDLE');
   const [currentFreq, setCurrentFreq] = useState<FrequencyStep>(6.5);
   const [progress, setProgress] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(stepDurationSec);
   const [results, setResults] = useState<StepResult[]>([]);
-  const [bestFreq, setBestFreq] = useState<number | null>(null);
+  const [bestFreq, setBestFreq] = useState<FrequencyStep | null>(null);
   const [currentAmplitude, setCurrentAmplitude] = useState(0);
 
-  const minHrRef = useRef(999);
-  const maxHrRef = useRef(0);
+  const hrSamplesRef = useRef<number[]>([]);
+  const rrSnapshotRef = useRef<number[]>([]);
   const resultsRef = useRef<StepResult[]>([]);
   resultsRef.current = results;
+  const stepDurRef = useRef(stepDurationSec);
+  stepDurRef.current = stepDurationSec;
 
   const resetStepMetrics = useCallback(() => {
-    minHrRef.current = 999;
-    maxHrRef.current = 0;
+    hrSamplesRef.current = [];
+    rrSnapshotRef.current = [];
     setProgress(0);
+    setTimeLeft(stepDurRef.current);
     setCurrentAmplitude(0);
   }, []);
 
@@ -43,39 +47,60 @@ export const useResonanceScan = (bpm: number, rrIntervals: number[]) => {
 
   const stopScan = useCallback(() => {
     setStatus('IDLE');
-    setResults([]);
-    resultsRef.current = [];
     setProgress(0);
+    setTimeLeft(stepDurRef.current);
     setCurrentAmplitude(0);
   }, []);
 
+  const computeRobustAmplitude = (hrs: number[]): number => {
+    if (hrs.length < 2) return 0;
+    const sorted = [...hrs].sort((a, b) => a - b);
+    // 5th–95th percentile range resists single-beat artifact spikes
+    const loIdx = Math.floor(sorted.length * 0.05);
+    const hiIdx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
+    const amp = sorted[hiIdx] - sorted[loIdx];
+    return amp > 45 || amp < 0 ? 0 : amp;
+  };
+
+  const computeRmssd = (rrs: number[]): number => {
+    if (rrs.length < 3) return 0;
+    let sumSq = 0;
+    let count = 0;
+    for (let i = 1; i < rrs.length; i++) {
+      const diff = rrs[i] - rrs[i - 1];
+      if (Math.abs(diff) < 350) {
+        sumSq += diff * diff;
+        count++;
+      }
+    }
+    return count > 0 ? Math.sqrt(sumSq / count) : 0;
+  };
+
   const finishStep = useCallback(
     (stepFreq: FrequencyStep) => {
-      let amplitude = 0;
-      if (minHrRef.current !== 999 && maxHrRef.current !== 0) {
-        amplitude = maxHrRef.current - minHrRef.current;
-      }
-      const safeAmp = amplitude > 40 || amplitude < 0 ? 0 : amplitude;
+      const safeAmp = computeRobustAmplitude(hrSamplesRef.current);
+      const rmssdEstimate = computeRmssd(rrSnapshotRef.current);
 
       const newResult: StepResult = {
         frequency: stepFreq,
         rsaAmplitude: safeAmp,
-        coherence: Math.min(100, Math.round((safeAmp / 20) * 100))
+        rmssdEstimate,
+        coherence: Math.min(100, Math.round((safeAmp / 18) * 100))
       };
 
       const updatedResults = [...resultsRef.current, newResult];
       resultsRef.current = updatedResults;
       setResults(updatedResults);
 
-      const currentIndex = STEPS.indexOf(stepFreq);
-      if (currentIndex < STEPS.length - 1) {
-        setCurrentFreq(STEPS[currentIndex + 1]);
+      const currentIndex = RESONANCE_STEPS.indexOf(stepFreq);
+      if (currentIndex < RESONANCE_STEPS.length - 1) {
+        setCurrentFreq(RESONANCE_STEPS[currentIndex + 1]);
         resetStepMetrics();
       } else {
         setStatus('COMPLETE');
         if (updatedResults.length > 0) {
-          const winner = updatedResults.reduce((prev, current) =>
-            prev.rsaAmplitude > current.rsaAmplitude ? prev : current
+          const winner = updatedResults.reduce((prev, curr) =>
+            curr.rsaAmplitude > prev.rsaAmplitude ? curr : prev
           );
           setBestFreq(winner.frequency);
         } else {
@@ -90,17 +115,19 @@ export const useResonanceScan = (bpm: number, rrIntervals: number[]) => {
   useEffect(() => {
     if (status !== 'SCANNING') return;
 
+    const dur = stepDurRef.current;
     const startTime = Date.now();
     const interval = setInterval(() => {
       const elapsed = (Date.now() - startTime) / 1000;
-      const p = Math.min(100, (elapsed / STEP_DURATION) * 100);
+      const p = Math.min(100, (elapsed / dur) * 100);
       setProgress(p);
+      setTimeLeft(Math.max(0, dur - elapsed));
 
-      if (minHrRef.current !== 999 && maxHrRef.current !== 0) {
-        setCurrentAmplitude(Math.max(0, maxHrRef.current - minHrRef.current));
+      if (hrSamplesRef.current.length >= 2) {
+        setCurrentAmplitude(computeRobustAmplitude(hrSamplesRef.current));
       }
 
-      if (elapsed >= STEP_DURATION) {
+      if (elapsed >= dur) {
         clearInterval(interval);
         finishStep(currentFreq);
       }
@@ -109,14 +136,29 @@ export const useResonanceScan = (bpm: number, rrIntervals: number[]) => {
     return () => clearInterval(interval);
   }, [status, currentFreq, finishStep]);
 
-  // Capture HR swing on every BPM update while scanning
+  // Capture HR & instantaneous RR while scanning
   useEffect(() => {
     if (status !== 'SCANNING') return;
-    if (bpm > 0) {
-      if (bpm > maxHrRef.current) maxHrRef.current = bpm;
-      if (bpm < minHrRef.current) minHrRef.current = bpm;
+    if (bpm > 30 && bpm < 200) {
+      hrSamplesRef.current.push(bpm);
+    }
+    if (rrIntervals.length > 0) {
+      const latestRr = rrIntervals[rrIntervals.length - 1];
+      if (latestRr > 300 && latestRr < 2000) {
+        rrSnapshotRef.current.push(latestRr);
+      }
     }
   }, [status, bpm, rrIntervals]);
 
-  return { status, currentFreq, progress, results, bestFreq, startScan, stopScan, currentAmplitude };
+  return {
+    status,
+    currentFreq,
+    progress,
+    timeLeft,
+    results,
+    bestFreq,
+    startScan,
+    stopScan,
+    currentAmplitude
+  };
 };

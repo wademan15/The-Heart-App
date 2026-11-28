@@ -1,184 +1,263 @@
-
-import React, { useState } from 'react';
-import { ScatterChart, Expand, Minimize2, Info } from 'lucide-react';
+import React, { useMemo, useRef } from 'react';
+import { Crosshair } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
-import { PoincareVisualizer } from '../PoincareVisualizer';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface PoincareModuleProps {
+  id: string;
+  index: number;
   rrIntervals: number[];
   sd1: number;
   sd2: number;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-export const PoincareModule: React.FC<Props> = ({
-  rrIntervals, sd1, sd2, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+export const PoincareModule: React.FC<PoincareModuleProps> = ({
+  id,
+  index,
+  rrIntervals,
+  sd1,
+  sd2,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const [activeOverlay, setActiveOverlay] = useState<'SD1' | 'SD2' | 'RATIO' | null>(null);
+  const geometry = useMemo(() => {
+    const clean = rrIntervals.filter(r => r > 320 && r < 1850).slice(-140);
+    const pairs: { x: number; y: number }[] = [];
+    for (let i = 0; i < clean.length - 1; i++) {
+      pairs.push({ x: clean[i], y: clean[i + 1] });
+    }
+    const meanRr = clean.length > 0 ? clean.reduce((a, b) => a + b, 0) / clean.length : 850;
+    const ratio = sd2 > 0.1 ? sd1 / sd2 : 0;
+    // Toichi Cardiac Vagal Index (log10(16 * SD1 * SD2)) & Sympathetic Index (SD2 / SD1)
+    const cvi = sd1 > 0.5 && sd2 > 0.5 ? Math.log10(16 * sd1 * sd2) : 0;
+    const csi = sd1 > 0.5 ? sd2 / sd1 : 0;
+    return { pairs, meanRr, ratio, cvi, csi };
+  }, [rrIntervals, sd1, sd2]);
 
-  // Shape Classification Logic
-  let shape = 'CALIBRATING';
-  let shapeColor = 'text-slate-500';
-  const ratio = sd2 > 0 ? sd1 / sd2 : 0;
-  const isStandby = rrIntervals.length < 5;
+  const drawRef = useRef({ geometry, sd1, sd2, isDarkMode });
+  drawRef.current = { geometry, sd1, sd2, isDarkMode };
 
-  if (rrIntervals.length > 20) {
-      if (sd1 < 10 && sd2 < 20) {
-          shape = 'POINT (RIGID)';
-          shapeColor = 'text-red-500';
-      } else if (sd1 < 15 && ratio < 0.2) {
-          shape = 'STICK (STRESS)';
-          shapeColor = 'text-orange-400';
-      } else if (sd1 > 40) {
-          shape = 'FAN (ELITE)';
-          shapeColor = 'text-teal-400';
-      } else {
-          shape = 'TORPEDO (FLOW)';
-          shapeColor = 'text-cyan-400';
-      }
-  }
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const { geometry: g, sd1: s1, sd2: s2, isDarkMode: dark } = drawRef.current;
+    ctx.clearRect(0, 0, width, height);
 
-  // OVERLAY CONTENT
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'SD1') return {
-          title: "SD1 (Width)",
-          value: sd1.toFixed(1),
-          unit: "ms",
-          desc: "The width of the plot perpendicular to the diagonal. Measures short-term variability (pure Vagal Tone).",
-          insight: "A wider cloud means better parasympathetic activity.",
-          color: "#2dd4bf"
-      };
-      if (activeOverlay === 'SD2') return {
-          title: "SD2 (Length)",
-          value: sd2.toFixed(1),
-          unit: "ms",
-          desc: "The length of the plot along the diagonal. Measures long-term variability (Sympathetic + Vagal).",
-          insight: "A longer cloud means good overall autonomic capacity.",
-          color: "#818cf8"
-      };
-      if (activeOverlay === 'RATIO') return {
-          title: "SD1/SD2 Ratio",
-          value: ratio.toFixed(2),
-          unit: "",
-          desc: "The balance between short-term and long-term variability. Indicates randomness vs predictability.",
-          insight: "A healthy ratio is typically between 0.2 and 0.5. Very low means rigidity.",
-          color: "#facc15"
-      };
-      return null;
+    const pad = 34;
+    const size = Math.min(width - pad * 1.6, height - pad * 1.4);
+    const originX = (width - size) / 2 + 8;
+    const originY = (height - size) / 2 - 4;
+
+    // Auto-centered dynamic square bounds around mean RR
+    const halfSpan = Math.max(160, Math.min(420, Math.max(s1, s2) * 3.4));
+    const minRr = Math.max(300, Math.round((g.meanRr - halfSpan) / 50) * 50);
+    const maxRr = Math.min(1900, Math.round((g.meanRr + halfSpan) / 50) * 50);
+    const span = Math.max(200, maxRr - minRr);
+
+    const mapX = (rr: number) => originX + ((rr - minRr) / span) * size;
+    const mapY = (rr: number) => originY + size - ((rr - minRr) / span) * size;
+
+    // Square plot frame & 4x4 subtle grid
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(originX, originY, size, size);
+    for (let i = 1; i < 4; i++) {
+      const gx = originX + (size * i) / 4;
+      const gy = originY + (size * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(gx, originY);
+      ctx.lineTo(gx, originY + size);
+      ctx.moveTo(originX, gy);
+      ctx.lineTo(originX + size, gy);
+      ctx.stroke();
+    }
+
+    // Identity diagonal line (RR_n = RR_{n+1})
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.4)' : 'rgba(71, 85, 105, 0.4)';
+    ctx.beginPath();
+    ctx.moveTo(originX, originY + size);
+    ctx.lineTo(originX + size, originY);
+    ctx.stroke();
+    ctx.restore();
+
+    if (g.pairs.length < 3) {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Awaiting beat pairs for Poincaré return map...', width / 2, height / 2);
+      ctx.textAlign = 'left';
+      return;
+    }
+
+    // Fitted 1.5σ SD1/SD2 Ellipse rotated 45° along the identity line
+    const cx = mapX(g.meanRr);
+    const cy = mapY(g.meanRr);
+    const rx = Math.max(4, (s2 * 1.5 / span) * size);
+    const ry = Math.max(4, (s1 * 1.5 / span) * size);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-Math.PI / 4);
+
+    // Ellipse fill & stroke
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = dark ? 'rgba(34, 211, 238, 0.10)' : 'rgba(2, 132, 199, 0.08)';
+    ctx.fill();
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // SD2 axis (longitudinal, amber)
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-rx, 0);
+    ctx.lineTo(rx, 0);
+    ctx.stroke();
+
+    // SD1 axis (transverse, teal)
+    ctx.strokeStyle = '#2dd4bf';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -ry);
+    ctx.lineTo(0, ry);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Recency-shaded beat cloud
+    const total = g.pairs.length;
+    for (let i = 0; i < total; i++) {
+      const p = g.pairs[i];
+      const px = mapX(p.x);
+      const py = mapY(p.y);
+      if (px < originX || px > originX + size || py < originY || py > originY + size) continue;
+
+      const age = i / Math.max(1, total - 1);
+      const isLast = i === total - 1;
+      ctx.beginPath();
+      ctx.arc(px, py, isLast ? 4.2 : 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = isLast
+        ? '#fbbf24'
+        : `rgba(34, 211, 238, ${(0.22 + age * 0.72).toFixed(2)})`;
+      ctx.fill();
+    }
+
+    // Axis ticks & labels
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${minRr}`, originX, originY + size + 14);
+    ctx.textAlign = 'center';
+    ctx.fillText('RRₙ (ms)', originX + size / 2, originY + size + 14);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${maxRr}`, originX + size, originY + size + 14);
+
+    ctx.fillText(`${maxRr}`, originX - 5, originY + 8);
+    ctx.fillText(`${minRr}`, originX - 5, originY + size);
+    ctx.textAlign = 'left';
   };
-  const overlay = getOverlayContent();
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="The Geometry Lens" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={<span className={`text-[9px] font-bold ${shapeColor}`}>{shape}</span>}
+      id={id}
+      index={index}
+      title="Poincaré Return Map"
+      subtitle={`RRₙ vs RRₙ₊₁ Ellipse · ${geometry.pairs.length} pairs`}
+      icon={<Crosshair className="w-4 h-4 text-cyan-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
     >
-      <div className="relative">
-          
-          {/* OVERLAY POPUP */}
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <div className="flex items-baseline gap-2 mb-3">
-                       <span className="text-3xl font-mono font-bold" style={{ color: overlay.color }}>{overlay.value}</span>
-                       <span className="text-xs font-bold text-slate-500">{overlay.unit}</span>
-                   </div>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="flex flex-col gap-4">
+        <div
+          className={`w-full h-64 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="ondemand"
+            redrawKey={`${geometry.pairs.length}-${sd1.toFixed(1)}-${sd2.toFixed(1)}-${isDarkMode}`}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Poincaré RR_n versus RR_n+1 return map with SD1 and SD2 ellipse"
+          />
+        </div>
 
-          <div className="flex justify-between items-center mb-4">
-            <div className="flex items-center gap-3">
-              <ScatterChart className={shapeColor.replace('text-','text-')} size={18} />
-              <div className="flex flex-col">
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black`}>The Geometry Lens</span>
-                <span className={`text-[8px] ${mode.muted} uppercase tracking-wider`}>Poincaré Phase Space</span>
-              </div>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <MetricReadout
+            label="SD1 (Short-Term)"
+            value={sd1.toFixed(1)}
+            unit="ms"
+            sublabel="Transverse · Vagal"
+            accentColor="#2dd4bf"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="SD2 (Long-Term)"
+            value={sd2.toFixed(1)}
+            unit="ms"
+            sublabel="Longitudinal · Overall"
+            accentColor="#fbbf24"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="SD1 / SD2 Ratio"
+            value={geometry.ratio.toFixed(2)}
+            sublabel="Autonomic balance"
+            accentColor="#22d3ee"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Toichi CVI / CSI"
+            value={geometry.cvi > 0 ? geometry.cvi.toFixed(2) : '--'}
+            sublabel={`CSI ${geometry.csi.toFixed(2)}`}
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-          <div className="flex flex-col gap-4">
-              {/* Main Visualizer Stage */}
-              <div className={`aspect-square w-full ${isDarkMode ? 'bg-[#0b0e14]' : 'bg-slate-900'} rounded-xl border ${mode.modalBorder} relative overflow-hidden shadow-inner flex items-center justify-center`}>
-                  <PoincareVisualizer 
-                      rrIntervals={rrIntervals} 
-                      sd1={sd1} 
-                      sd2={sd2} 
-                      isDarkMode={isDarkMode} 
-                  />
-                  
-                  {isStandby && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none opacity-50">
-                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">Collecting Points...</span>
-                      </div>
-                  )}
-
-                  <div className="absolute top-2 left-2 text-[8px] font-mono text-slate-500">
-                      RR(n+1)
-                  </div>
-                  <div className="absolute bottom-2 right-2 text-[8px] font-mono text-slate-500">
-                      RR(n)
-                  </div>
-              </div>
-
-              {/* Metrics Row */}
-              <div className="grid grid-cols-2 gap-4">
-                  <div 
-                      onClick={() => !isStandby && setActiveOverlay('SD1')}
-                      className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex flex-col justify-center cursor-pointer hover:bg-white/5 transition-all`}
-                  >
-                      <div className="flex justify-between items-center mb-1">
-                          <div className="flex items-center gap-2">
-                              <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Vagal Width (SD1)</span>
-                              {!isStandby && <Info size={8} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                          </div>
-                      </div>
-                      <span className={`text-2xl font-mono font-bold ${mode.text} tracking-tighter`}>
-                          {sd1.toFixed(1)} <span className="text-xs text-slate-500 font-normal">ms</span>
-                      </span>
-                  </div>
-                  
-                  <div 
-                      onClick={() => !isStandby && setActiveOverlay('SD2')}
-                      className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex flex-col justify-center cursor-pointer hover:bg-white/5 transition-all`}
-                  >
-                      <div className="flex justify-between items-center mb-1">
-                          <div className="flex items-center gap-2">
-                              <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Total Length (SD2)</span>
-                              {!isStandby && <Info size={8} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                          </div>
-                      </div>
-                      <span className={`text-2xl font-mono font-bold ${mode.text} tracking-tighter`}>
-                          {sd2.toFixed(1)} <span className="text-xs text-slate-500 font-normal">ms</span>
-                      </span>
-                  </div>
-              </div>
-              
-              <div 
-                  onClick={() => !isStandby && setActiveOverlay('RATIO')}
-                  className={`text-[9px] text-center ${mode.muted} font-mono mt-1 cursor-pointer hover:text-white transition-colors`}
-              >
-                  Ratio: {ratio.toFixed(2)}
-              </div>
-          </div>
+        <DualLensPanel
+          classicalTitle="Brennan Poincaré Ellipse & Toichi Indices"
+          classicalBody="Plots each inter-beat interval against its successor. Transverse dispersion (SD1) quantifies rapid beat-to-beat parasympathetic modulation, while longitudinal dispersion (SD2) captures slower baroreflex and sympathetic variability. Healthy physiology forms a comet-shaped cloud widening at longer RR intervals."
+          classicalFormula="SD1 = √(Var(RRₙ₊₁ − RRₙ) / 2)   |   CVI = log₁₀(16 · SD1 · SD2)"
+          frontierTitle="2D Phase-Space Elasticity"
+          frontierBody="The aspect ratio between rapid vagal dispersion (SD1) and slow orbital excursion (SD2) visualizes how freely the cardiac oscillator breathes around its equilibrium diagonal."
+          frontierCitation="Brennan et al. (2001) IEEE TBME & Toichi et al. (1997) JANS"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

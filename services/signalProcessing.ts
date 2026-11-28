@@ -2661,17 +2661,17 @@ export function analyzeHRV(
 
   // --- GEOMETRIC & TOPOLOGY ---
   let baevsky: BaevskyMetrics = { si: 0, amo: 0, mo: 0, mxdm: 0, zone: 'READY' };
-  if (isPowered('baevsky')) {
+  if (isPowered('distribution') || isPowered('baevsky') || isPowered('diagnostics')) {
     baevsky = BaevskyAnalyzer.analyze(correctedRr);
   }
 
   let geometric = { hti: 0, tinn: 0 };
-  if (isPowered('pyramid') || isPowered('diagnostics')) {
+  if (isPowered('distribution') || isPowered('pyramid') || isPowered('diagnostics')) {
     geometric = GeometricAnalyzer.analyze(correctedRr);
   }
 
   let asymmetry = { porta: 50, guzik: 50, mad: 0, pas: 0, timeIrreversibility: 0 };
-  if (isPowered('compass') || isPowered('lens') || isPowered('diagnostics')) {
+  if (isPowered('syntropy_wave') || isPowered('compass') || isPowered('lens') || isPowered('diagnostics')) {
     asymmetry = AsymmetryAnalyzer.analyze(correctedRr);
   }
 
@@ -2719,12 +2719,12 @@ export function analyzeHRV(
   }
 
   let prsaData: { dc: number; ac: number; curve: number[] } = { dc: 0, ac: 0, curve: [] };
-  if (isPowered('prsa')) {
+  if (isPowered('vagal_dynamics') || isPowered('prsa') || isPowered('diagnostics')) {
     prsaData = PRSAAnalyzer.calculate(correctedRr);
   }
 
   let cpcData: { coherence: number; spectrum: number[] } = { coherence: 0, spectrum: [] };
-  if (isPowered('cpc')) {
+  if (isPowered('cardiopulmonary') || isPowered('cpc') || isPowered('diagnostics')) {
     cpcData = CPCAnalyzer.analyze(correctedRr, rWaveAmps || [], accMetrics?.accX);
   }
 
@@ -2744,7 +2744,7 @@ export function analyzeHRV(
   // Hysteresis & Lissajous
   const hysteresis = HysteresisAnalyzer.analyze(hysteresisHistory || []);
   let lissajousLock = 0;
-  if (isPowered('lissajous') && accMetrics) {
+  if ((isPowered('cardiopulmonary') || isPowered('lissajous')) && accMetrics) {
     lissajousLock = LissajousAnalyzer.analyze(
       accMetrics.accX.map(x => ({ x })),
       correctedRr

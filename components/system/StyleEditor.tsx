@@ -40,36 +40,40 @@ export interface UIPreset {
 }
 
 export const DEFAULT_UI_CONFIG: UIConfig = {
-    borderOpacity: 0.1, 
-    bgOpacity: 0.1, 
-    backdropBlur: 20,
-    shadowOpacity: 0.2,
-    borderRadius: 24,
-    padding: 16, 
-    gap: 24,
-    glowIntensity: 0.2,
-    headerOpacity: 0.2,
+    borderOpacity: 0.12,
+    bgOpacity: 0.96,
+    backdropBlur: 0,
+    shadowOpacity: 0,
+    borderRadius: 14,
+    padding: 18,
+    gap: 20,
+    glowIntensity: 0,
+    headerOpacity: 0.98,
     texture: 'NONE',
-    textureOpacity: 0.05,
+    textureOpacity: 0,
     animationSpeed: 'STILL',
     fontTheme: 'SCIENTIFIC',
-    appBgColor: '#020617', 
-    textColor: '#ffffff',
-    primaryColor: '#22d3ee', 
-    secondaryColor: '#a855f7', 
-    cardRgb: '10, 10, 10',
-    borderRgb: '255, 255, 255',
+    appBgColor: '#05070c',
+    textColor: '#f1f5f9',
+    primaryColor: '#06b6d4',
+    secondaryColor: '#f59e0b',
+    cardRgb: '11, 15, 23',
+    borderRgb: '148, 163, 184',
     chromaticAberration: 0,
     noiseIntensity: 0,
     zenMode: false,
-    glassReflection: 0.1,
+    glassReflection: 0,
     saturation: 1.0
 };
 
 export const FACTORY_PRESETS: UIPreset[] = [
     {
-        id: 'protocol_zero', name: 'Protocol Zero', isFactory: true,
+        id: 'obsidian_instrument', name: 'Obsidian Instrument', isFactory: true,
         config: DEFAULT_UI_CONFIG
+    },
+    {
+        id: 'protocol_zero', name: 'Protocol Zero', isFactory: true,
+        config: { ...DEFAULT_UI_CONFIG, appBgColor: '#020617', cardRgb: '10, 10, 10', bgOpacity: 0.35, borderOpacity: 0.12, backdropBlur: 12, borderRadius: 20, glowIntensity: 0.2, primaryColor: '#22d3ee', secondaryColor: '#a855f7' }
     },
     {
         id: 'midnight_oil', name: 'Midnight Oil', isFactory: true,
@@ -264,7 +268,7 @@ export const StyleEditor: React.FC<Props> = ({ config, onChange, onClose, onRese
     };
 
     return (
-        <div className="fixed bottom-4 right-4 z-[100] w-80 bg-black/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl animate-in slide-in-from-right-10 duration-300 overflow-hidden flex flex-col max-h-[80vh]">
+        <div className="fixed bottom-3 left-3 right-3 sm:bottom-4 sm:left-auto sm:right-4 z-[100] sm:w-80 bg-black/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl animate-in slide-in-from-right-10 duration-300 overflow-hidden flex flex-col max-h-[80vh]">
             <div className="flex items-center justify-between p-4 border-b border-white/10 bg-white/5 shrink-0">
                 <div className="flex items-center gap-2" style={{ color: config.primaryColor }}>
                     <Sliders size={16} />

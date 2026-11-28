@@ -1,0 +1,135 @@
+import React, { useEffect, useState } from 'react';
+import { Moon, Sun, X, MessageSquare, Volume2, VolumeX } from 'lucide-react';
+import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+
+interface FocusTheaterOverlayProps {
+  moduleId: string | null;
+  bpm: number;
+  coherenceScore: number;
+  rmssd: number;
+  dimMode: boolean;
+  onToggleDimMode: () => void;
+  onClose: () => void;
+  isDarkMode: boolean;
+  children: React.ReactNode;
+}
+
+/**
+ * Single-Lab Focus Theater & Eyes-Closed Dim Chamber.
+ * Includes direct 1-tap Voice On/Off, Audio Cues On/Off, and Dim Mode toggles
+ * so eyes-closed sessions stay effortless without leaving Focus Theater.
+ */
+export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
+  moduleId,
+  bpm,
+  coherenceScore,
+  rmssd,
+  dimMode,
+  onToggleDimMode,
+  onClose,
+  isDarkMode,
+  children
+}) => {
+  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+
+  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+
+  useEffect(() => {
+    if (!moduleId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moduleId, onClose]);
+
+  if (!moduleId) return null;
+
+  return (
+    <div
+      className={`fixed inset-0 z-[90] overflow-y-auto transition-colors duration-300 ${
+        dimMode ? 'bg-[#020306]' : isDarkMode ? 'bg-[#05070c]/96' : 'bg-slate-100/96'
+      }`}
+    >
+      <div className="max-w-5xl mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-5 flex flex-col gap-3 sm:gap-4 min-h-screen">
+        {/* Minimal Theater Bar with Direct Voice & Audio Cue Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-slate-400 min-w-0">
+            <span className="text-slate-200 font-semibold">Focus Theater</span>
+            <span aria-hidden="true">·</span>
+            <span>{bpm > 0 ? Math.round(bpm) : '--'} BPM</span>
+            <span aria-hidden="true">·</span>
+            <span className={coherenceScore >= 70 ? 'text-emerald-400' : ''}>
+              {Math.round(coherenceScore)}% Coh
+            </span>
+            <span className="hidden sm:inline" aria-hidden="true">·</span>
+            <span className="hidden sm:inline">{Math.round(rmssd)} ms RMSSD</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !cueCfg.voiceEnabled;
+                sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+              }}
+              aria-pressed={cueCfg.voiceEnabled}
+              className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                cueCfg.voiceEnabled
+                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                  : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <MessageSquare size={12} />
+              <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !cueCfg.chimesEnabled;
+                sensoryCueEngine.updateConfig({ chimesEnabled: next });
+                if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+              }}
+              aria-pressed={cueCfg.chimesEnabled}
+              className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                cueCfg.chimesEnabled
+                  ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                  : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+              <span>Audio {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleDimMode}
+              className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                dimMode
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white'
+              }`}
+            >
+              {dimMode ? <Sun size={13} /> : <Moon size={13} />}
+              <span>{dimMode ? 'Exit Dim' : 'Dim'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <X size={13} />
+              <span>Close</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Focused Instrument Stage */}
+        <div className="flex-1 min-w-0">{children}</div>
+      </div>
+    </div>
+  );
+};

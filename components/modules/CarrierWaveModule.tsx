@@ -1,210 +1,223 @@
-
-import React, { useState } from 'react';
-import { Waves, ZapOff, CheckCircle2, AlertOctagon, Activity, Info } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import React, { useRef } from 'react';
+import { Waves } from 'lucide-react';
 import { CarrierWaveMetrics } from '../../types';
+import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
-  metrics: CarrierWaveMetrics;
-  mode: any;
-  theme: any;
-  isDarkMode: boolean;
-  // Wrapper Props
+interface CarrierWaveModuleProps {
   id: string;
   index: number;
+  metrics: CarrierWaveMetrics;
   isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safeNum = (n: number, fallback = 0) => Number.isFinite(n) && !isNaN(n) ? n : fallback;
+const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
 
-export const CarrierWaveModule: React.FC<Props> = ({
-  metrics, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
+  id,
+  index,
+  metrics,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const [activeOverlay, setActiveOverlay] = useState<'INTEGRITY' | 'AMP' | 'JITTER' | null>(null);
+  const integrity = safe(metrics.integrity_score);
+  const amplitude = safe(metrics.amplitude_mv);
+  const jitter = safe(metrics.jitter_percent);
+  const envelope = metrics.envelopeBuffer || [];
 
-  // SANITIZATION
-  const integrity = safeNum(metrics.integrity_score);
-  const amplitude = safeNum(metrics.amplitude_mv);
-  const jitter = safeNum(metrics.jitter_percent);
+  const accent =
+    metrics.status === 'BUFFERING'
+      ? '#94a3b8'
+      : metrics.state === 'LOCKED'
+        ? '#2dd4bf'
+        : metrics.state === 'JITTER'
+          ? '#fbbf24'
+          : '#f43f5e';
 
-  const isBuffering = metrics.status === 'BUFFERING';
-  const isLocked = metrics.state === 'LOCKED';
-  const isJitter = metrics.state === 'JITTER';
-  const isFractured = metrics.state === 'FRACTURED';
-  const isEctopic = metrics.status === 'ECTOPIC_IGNORED';
+  const drawRef = useRef({ envelope, amplitude, accent, isDarkMode });
+  drawRef.current = { envelope, amplitude, accent, isDarkMode };
 
-  // State Color Logic
-  let color = theme.hex;
-  if (isBuffering) color = '#64748b'; // Slate
-  else if (isLocked) color = '#2dd4bf'; // Teal
-  else if (isJitter) color = '#facc15'; // Yellow
-  else if (isFractured) color = '#ef4444'; // Red
-  
-  if (isEctopic) color = '#94a3b8'; // Grey (Neutral) - Filtered out
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const { envelope: env, amplitude: amp, accent: col, isDarkMode: dark } = drawRef.current;
+    ctx.clearRect(0, 0, width, height);
 
-  // OVERLAY
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'INTEGRITY') return {
-          title: "Signal Integrity",
-          value: `${integrity.toFixed(1)}%`,
-          desc: "Morphological stability of the QRS complex over time.",
-          insight: isLocked 
-            ? "Waveform is consistent. Electrical propagation is efficient."
-            : "Waveform is changing shape. Indicates electrical instability or noise.",
-          color: color
-      };
-      if (activeOverlay === 'AMP') return {
-          title: "Peak Amplitude",
-          value: `${amplitude.toFixed(2)} mV`,
-          desc: "Voltage of the R-Wave spike.",
-          insight: "Consistent amplitude means stable sensor contact and myocardial depolarization.",
-          color: '#ffffff'
-      };
-      if (activeOverlay === 'JITTER') return {
-          title: "Amplitude Jitter",
-          value: `${jitter.toFixed(1)}%`,
-          desc: "Beat-to-beat variation in peak voltage.",
-          insight: "High jitter can indicate breathing movement (normal) or loose sensor (artifact).",
-          color: jitter > 10 ? '#ef4444' : '#2dd4bf'
-      };
-      return null;
+    const padL = 36;
+    const padR = 14;
+    const padT = 18;
+    const padB = 22;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 2; i++) {
+      const y = padT + (plotH * i) / 2;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(width - padR, y);
+      ctx.stroke();
+    }
+
+    const valid = env.filter(v => Number.isFinite(v) && v > 0).slice(-60);
+    if (valid.length < 3) {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Accumulating R-wave peak amplitude envelope...', width / 2, height / 2 + 4);
+      ctx.textAlign = 'left';
+      return;
+    }
+
+    const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
+    const minV = Math.max(0, Math.min(...valid, mean * 0.8) * 0.9);
+    const maxV = Math.max(...valid, mean * 1.2) * 1.08;
+    const span = Math.max(0.2, maxV - minV);
+
+    const mapX = (i: number) => padL + (i / (valid.length - 1)) * plotW;
+    const mapY = (v: number) => padT + plotH - ((v - minV) / span) * plotH;
+
+    // ±10% carrier stability corridor
+    const topBand = mapY(mean * 1.1);
+    const botBand = mapY(mean * 0.9);
+    ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.08)';
+    ctx.fillRect(padL, topBand, plotW, Math.max(2, botBand - topBand));
+
+    // Mean dashed reference
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.4)' : 'rgba(71, 85, 105, 0.4)';
+    ctx.beginPath();
+    ctx.moveTo(padL, mapY(mean));
+    ctx.lineTo(width - padR, mapY(mean));
+    ctx.stroke();
+    ctx.restore();
+
+    // R-wave amplitude envelope stroke
+    ctx.beginPath();
+    valid.forEach((v, i) => {
+      const x = mapX(i);
+      const y = mapY(v);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Sample markers
+    valid.forEach((v, i) => {
+      const x = mapX(i);
+      const y = mapY(v);
+      ctx.beginPath();
+      ctx.arc(x, y, i === valid.length - 1 ? 3.5 : 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = i === valid.length - 1 ? '#fbbf24' : col;
+      ctx.fill();
+    });
+
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${maxV.toFixed(2)}`, padL - 5, padT + 8);
+    ctx.fillText(`${minV.toFixed(2)}`, padL - 5, padT + plotH);
+    ctx.textAlign = 'left';
+    ctx.fillText(`R-Peak Envelope (mV) · ±10% Stability Band`, padL + 4, padT - 5);
+    ctx.textAlign = 'right';
+    ctx.fillText(`μ ${amp.toFixed(2)} mV`, width - padR, height - 6);
+    ctx.textAlign = 'left';
   };
-  const overlay = getOverlayContent();
 
   return (
     <ModuleWrapper
-      id={id} index={index} 
-      title="Carrier Wave Integrity" 
-      subtitle="Perfusion Bridge Logic"
-      icon={<Waves style={{ color }} size={18} />}
+      id={id}
+      index={index}
+      title="Carrier Wave Integrity"
+      subtitle={`R-Peak Envelope Stability · ${metrics.status === 'BUFFERING' ? 'BUFFERING' : metrics.state}`}
+      icon={<Waves className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-         <div className="flex items-center gap-2">
-             {isEctopic ? (
-                 <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 animate-pulse">Filtering...</span>
-             ) : (
-                <div 
-                    className="px-3 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest border transition-colors duration-500"
-                    style={{ 
-                        color: color, 
-                        borderColor: `${color}40`, 
-                        backgroundColor: `${color}10` 
-                    }}
-                >
-                    {isBuffering ? "NO SIGNAL" : metrics.state}
-                </div>
-             )}
-         </div>
-      }
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
     >
-      <div className="relative pt-2">
-          
-          {/* OVERLAY POPUP */}
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="flex flex-col gap-4">
+        <div
+          className={`w-full h-44 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="ondemand"
+            redrawKey={`${envelope.length}-${integrity.toFixed(1)}-${isDarkMode}`}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Beat-to-beat R-wave peak amplitude envelope chart"
+          />
+        </div>
 
-          <div className="flex flex-col gap-6">
-              
-              {/* Top: Metrics Row */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-                  <div className="space-y-6">
-                      <div className="flex justify-between items-end">
-                         <div 
-                             onClick={() => !isBuffering && setActiveOverlay('INTEGRITY')}
-                             className={`flex flex-col cursor-pointer group`}
-                         >
-                            <div className="flex items-center gap-2">
-                                <span className={`text-[9px] ${mode.subtext} font-bold uppercase tracking-widest mt-1 group-hover:text-white`}>Integrity Score</span>
-                                {!isBuffering && <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                            </div>
-                            <span className={`text-5xl font-bold tracking-tighter transition-colors duration-300`} style={{ color }}>
-                                {integrity.toFixed(1)}
-                            </span>
-                         </div>
-                         
-                         <div 
-                             onClick={() => !isBuffering && setActiveOverlay('AMP')}
-                             className="text-right cursor-pointer group"
-                         >
-                             <div className="flex items-baseline justify-end gap-1">
-                                <span className={`text-xl font-mono font-bold ${mode.text}`}>{amplitude.toFixed(2)}</span>
-                                <span className="text-[9px] text-slate-500">mV</span>
-                             </div>
-                             <div className="flex items-center justify-end gap-2">
-                                {!isBuffering && <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                                <span className={`text-[9px] ${mode.muted} font-bold uppercase tracking-widest group-hover:text-white`}>Peak Amplitude</span>
-                             </div>
-                         </div>
-                      </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Envelope Integrity"
+            value={integrity.toFixed(1)}
+            unit="%"
+            sublabel={metrics.state}
+            accentColor={accent}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Peak R-Wave"
+            value={amplitude.toFixed(2)}
+            unit="mV"
+            sublabel="Lead-I depolarization"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Amplitude Jitter"
+            value={jitter.toFixed(1)}
+            unit="%"
+            sublabel="EDR + contact drift"
+            accentColor={jitter > 12 ? '#fbbf24' : '#2dd4bf'}
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-                      {/* Message Box */}
-                      <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex items-start gap-3 transition-colors duration-300`} style={{ borderColor: `${color}30` }}>
-                          <div className="mt-0.5">
-                              {isBuffering ? <Activity size={14} className="text-slate-500 animate-pulse" /> :
-                               isLocked ? <CheckCircle2 size={14} style={{ color }} /> : 
-                               isFractured ? <ZapOff size={14} style={{ color }} /> : 
-                               isEctopic ? <Activity size={14} style={{ color }} /> :
-                               <AlertOctagon size={14} style={{ color }} />}
-                          </div>
-                          <div className="space-y-1">
-                              <span className="text-[9px] font-bold uppercase tracking-widest opacity-80" style={{ color }}>
-                                  {isBuffering ? "Waiting for Data" : 
-                                   isEctopic ? "Ectopic Filter" : 
-                                   isLocked ? "Signal Locked" : 
-                                   isFractured ? "Signal Fractured" : 
-                                   "Jitter Detected"}
-                              </span>
-                              <p className={`text-[10px] ${mode.subtext} leading-relaxed font-medium`}>
-                                  "{metrics.message}"
-                              </p>
-                          </div>
-                      </div>
-                  </div>
-
-                  {/* Jitter Bar */}
-                  <div 
-                      onClick={() => !isBuffering && setActiveOverlay('JITTER')}
-                      className="space-y-1 md:self-end cursor-pointer group"
-                  >
-                     <div className="flex justify-between text-[8px] font-bold uppercase tracking-widest text-slate-500">
-                         <div className="flex items-center gap-2">
-                             <span className="group-hover:text-white transition-colors">Jitter / Deviation</span>
-                             {!isBuffering && <Info size={8} className="opacity-0 group-hover:opacity-100 transition-opacity" />}
-                         </div>
-                         <span>{jitter.toFixed(1)}%</span>
-                     </div>
-                     <div className={`h-1 w-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'} rounded-full overflow-hidden`}>
-                         <div 
-                            className="h-full transition-all duration-300"
-                            style={{ width: `${Math.min(100, jitter * 2)}%`, backgroundColor: color }} 
-                         />
-                     </div>
-                  </div>
-              </div>
-
-          </div>
+        <DualLensPanel
+          classicalTitle="ECG-Derived Respiration & Electrode Contact Integrity"
+          classicalBody="Tracks beat-to-beat R-peak voltage stability across the ±10% reference corridor. Smooth rhythmic oscillation in R-peak amplitude reflects physiological chest-wall respiratory modulation (EDR), while sudden spikes or dropouts expose strap slippage or ectopy."
+          classicalFormula="Jitter = (σ_Rpeak / μ_Rpeak) × 100%   |   Integrity = 100 − scaled(Jitter)"
+          frontierTitle="Bioelectromagnetic Carrier Modulation"
+          frontierBody="A low-jitter cardiac voltage envelope preserves a clean carrier wave for downstream respiratory and autonomic phase modulation across the torso's conductive fascia."
+          frontierCitation="Moody et al. (1985) ECG-Derived Respiration (EDR) Amplitude Tracking"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

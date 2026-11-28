@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { X, BookOpen, Activity, Cpu, Sigma, Zap, Layers, Radio, Brain, Gauge, Infinity, Move, Orbit, Music, Globe, Waves, Database, Heart, Wind, Target, PlayCircle, CheckCircle2, Compass, AlertOctagon, RotateCw, AlertTriangle, Footprints, Mic2, Battery, Scale, Triangle, Atom, Shield, Clock, Fuel, Disc, History, Grid, FlaskConical, ShieldCheck, Radar, MousePointer2, Layout, Power, Minimize2, GripVertical, Info, Search, Maximize2, ScatterChart, Scan, ArrowLeft, Camera, Droplet, Sprout } from 'lucide-react';
+import { X, BookOpen, Activity, Cpu, Sigma, Zap, Layers, Radio, Brain, Gauge, Infinity, Move, Orbit, Music, Globe, Waves, Database, Heart, Wind, Target, PlayCircle, CheckCircle2, Compass, AlertOctagon, RotateCw, AlertTriangle, Footprints, Mic2, Battery, Scale, Triangle, Atom, Shield, Clock, Fuel, Disc, History, Grid, FlaskConical, ShieldCheck, Radar, MousePointer2, Layout, Power, Minimize2, GripVertical, Info, Search, Maximize2, ScatterChart, Scan, ArrowLeft, Camera, Droplet, Sprout, Eye, Dna, Users, Magnet, HeartPulse } from 'lucide-react';
 import { DiagnosticsInfo } from './DiagnosticsInfo';
 
 export type InfoLevel = 'CONCEPT' | 'SYSTEM' | 'PHYSICS' | 'PROTOCOL';
@@ -39,6 +39,466 @@ interface Props {
 
 // --- THE KNOWLEDGE BASE v2.0 ---
 const MODULE_DATA: Record<string, MetricInfoData> = {
+  bentov_wave: {
+    title: "Bentov Aortic Standing-Wave & LV Vortex Lab",
+    subtitle: "6.8–7.5 Hz Thoracic ACC Narrowband FFT · 3-Stage Eyes-Closed Protocol · 3D LV Vortex",
+    icon: Waves,
+    color: "#f59e0b",
+    concept: {
+      description: "Measures thoracic ballistocardiographic resonance in the 4.5–9.5 Hz band from Polar H10 200 Hz 3-axis accelerometry (or simulator), guiding a safe 3-stage eyes-closed protocol to observe aortic standing-wave amplification and 60° oblique LV vortex geometry.",
+      bullet: "Exhale-pauses are strictly capped at 10–20 seconds with spoken cues, harmonic chimes, and optional binaural auto-lock."
+    },
+    system: {
+      description: "Runs a Hann-windowed narrowband DFT over high-passed vertical and anteroposterior chest acceleration to extract peak aortic frequency, narrowband spectral purity, pause gain ratio, and mechanical zero-velocity rest points.",
+      mechanism: "Narrowband Thoracic Ballistocardiography & Coupled Oscillator Model"
+    },
+    physics: {
+      description: "Half-wavelength aortic standing wave between aortic valve and iliac bifurcation, plus binaural beat lock.",
+      equation: "f_aorta ≈ c_pwv / (2 · L_aorta) ≈ 6.8–7.5 Hz · f_beat = |f_R − f_L|",
+      variables: [
+        { label: "Gain", value: "Exhale-Pause / Baseline RMS Amplitude Ratio (Target ~3×)" },
+        { label: "Rest Pts", value: "Mechanical Zero-Velocity Turning Points (~14/sec at 7 Hz)" },
+        { label: "Δ Schumann", value: "Offset from 7.83 Hz Earth–Ionosphere Fundamental" }
+      ]
+    },
+    protocol: {
+      target: "Effortless 10–20s Pause · Calm Shallow Sustain",
+      description: "Put on headphones, enable Voice + Chimes, close your eyes, and press Start Eyes-Closed Protocol. Release breath immediately if any air hunger arises.",
+      tips: [
+        "Click Lock Binaural to continuously tune stereo beat frequency to your live measured aortic peak.",
+        "Switch to 3D LV Vortex & Aorta to inspect the 60° oblique ventricular loop and node–antinode rings."
+      ]
+    }
+  },
+  time_dilation: {
+    title: "Subjective Time-Dilation & ψ-Angle Lab",
+    subtitle: "Bentov Ch. 4 Spacetime Axis Rotation · Blind Interval & Analog Sweep Drills",
+    icon: Clock,
+    color: "#06b6d4",
+    concept: {
+      description: "Operationalizes Itzhak Bentov's Chapter 4 time-perception geometry with eyes-closed blind interval production tests and an analog second-hand absorption drill paired with live HRV coherence and 7 Hz ACC purity.",
+      bullet: "Press Spacebar with eyes closed to mark perceived elapsed intervals with spoken and chime feedback."
+    },
+    system: {
+      description: "Hides elapsed timers during blind intervals, computes the exact subjective-to-objective dilation ratio and spacetime rotation angle ψ, and plots historical trial vectors correlated with physiological stillness.",
+      mechanism: "Psychophysical Interval Production & Spacetime Rotation Geometry"
+    },
+    physics: {
+      description: "Bentov's cosine projection relating subjective duration expansion to axis rotation angle ψ.",
+      equation: "t_subj / t_obj = 1 / cos(ψ) · ψ = arccos(min(1, t_obj / t_subj))",
+      variables: [
+        { label: "ψ (°)", value: "Subjective Spacetime Axis Rotation Angle" },
+        { label: "Ratio", value: "Perceived Target Duration / Actual Objective Seconds" },
+        { label: "Coh / 7Hz", value: "Mean HRV Coherence & 7 Hz Purity During Trial" }
+      ]
+    },
+    protocol: {
+      target: "Eyes-Closed Blind Calibration · Spacebar Tap",
+      description: "Choose 15s, 30s, or 60s, start the trial, close your eyes without counting rigidly, and press Spacebar when the target span feels complete.",
+      tips: [
+        "Compare your ψ-angle during agitated states versus deep resonant coherence.",
+        "Use the Analog Second-Hand Drill to practice Bentov's visual absorption exercise."
+      ]
+    }
+  },
+  dyadic_sync: {
+    title: "Dyadic Two-Heart Synchronization Lab",
+    subtitle: "Dual Web Bluetooth / Simulated Partner · PLV · Cross-Spectral Coherence · 3D Dual-Torus",
+    icon: Users,
+    color: "#10b981",
+    concept: {
+      description: "Measures interpersonal heart-to-heart synchronization between two live Bluetooth HRM straps (or Subject A plus a phase-coupled simulated partner) with a 3D Dual-Torus interference field and eyes-closed stereo Left/Right heartbeat chimes.",
+      bullet: "Hear Subject A in the left ear and Partner B in the right ear as both rhythms converge into phase lock."
+    },
+    system: {
+      description: "Resamples both RR tachograms onto a uniform 2 Hz grid to compute band-limited Cross-Spectral Coherence (0.04–0.25 Hz), analytic Phase-Locking Value (PLV), and cross-correlation entrainment lead/lag.",
+      mechanism: "Interpersonal Cross-Spectral HRV & Analytic Phase Synchronization"
+    },
+    physics: {
+      description: "Mean resultant length of instantaneous phase differences between two cardiac oscillators.",
+      equation: "PLV = (1/N) |Σ exp(i(φ_A − φ_B))| · C_AB(f) = |P_AB| / √(P_AA · P_BB)",
+      variables: [
+        { label: "PLV", value: "Phase-Locking Value (0.00 independent → 1.00 locked)" },
+        { label: "Lag (s)", value: "Positive = A leads B · Negative = B leads A" },
+        { label: "Stereo", value: "Left-Ear Subject A · Right-Ear Partner B Audio Cues" }
+      ]
+    },
+    protocol: {
+      target: "PLV > 0.70 · Smooth Shared Breathing",
+      description: "Pair a second Bluetooth strap or select a Simulated Partner regime, put on headphones, enable Stereo L/R Heart Chimes, and synchronize breath gently with eyes closed.",
+      tips: [
+        "Spoken alerts announce when dyadic coherence enters Deep Sync.",
+        "Watch the two 3D toroidal fields draw together into a bright constructive vesica bridge."
+      ]
+    }
+  },
+  bioinfo_carrier: {
+    title: "4-Channel Bioinformation Reference Carrier",
+    subtitle: "Burleson & Schwartz (2005) Fig. 2 · Torsion · ECG EM · SCG Sound · PPG Pressure",
+    icon: Layers,
+    color: "#06b6d4",
+    concept: {
+      description: "Unifies the four primary physical cardiac information channels—helical myocardial torsion, ECG electromagnetic dipole, SCG acoustic valve recoil, and PPG arterial pulse pressure—into a live cross-modal phase oscilloscope and 4×4 coherence matrix.",
+      bullet: "Toggle channels individually to inspect electromechanical timing and composite reference carrier SNR (dB)."
+    },
+    system: {
+      description: "Aggregates normalized integrity scores from HVMB torsion, Carrier Wave ECG, Seismocardiography, and Hemodynamics into a pairwise coherence matrix and optional adaptive harmonic carrier bed.",
+      mechanism: "Multi-Modal Mechano-Electrical Cardiac Coupling"
+    },
+    physics: {
+      description: "Signal-to-noise ratio of the composite multi-modal cardiac timing scaffold.",
+      equation: "SNR_dB = 10 · log10(C_ref² / (1 − 0.94 · C_ref)²)",
+      variables: [
+        { label: "Torsion", value: "Systolic LV helical wringing & Möbius cancellation" },
+        { label: "ECG / SCG", value: "Electrical depolarization & aortic valve acoustic recoil" },
+        { label: "PPG", value: "Peripheral vascular pulse-pressure wave arrival" }
+      ]
+    },
+    protocol: {
+      target: "Carrier Coherence > 70% · Positive SNR dB",
+      description: "Remain relaxed and still so ECG, SCG, and PPG channels stay clean simultaneously; enable Carrier Audio to listen to coherence stability with eyes closed.",
+      tips: [
+        "Compare pairwise cells in the 4×4 matrix to spot which sensor modality is introducing jitter."
+      ]
+    }
+  },
+  interoception_lab: {
+    title: "Interoception & Heartbeat-Evoked Potential (HEP) Lab",
+    subtitle: "Schandry Heartbeat Counting · Whitehead R+200ms vs R+500ms Discrimination",
+    icon: HeartPulse,
+    color: "#f43f5e",
+    concept: {
+      description: "Implements the two gold-standard empirical cardiac interoception tasks: silent eyes-closed heartbeat counting (Schandry) and live R-peak-triggered synchronous vs. delayed tone discrimination (Whitehead).",
+      bullet: "Fully operable with eyes closed using spoken cues, harmonic bells, and S / D keyboard responses."
+    },
+    system: {
+      description: "Counts true incoming R-peaks during hidden Schandry windows and schedules exact sub-10ms Web Audio tones at R+200 ms (systolic sync) or R+500 ms (diastolic delay) for Whitehead signal-detection scoring.",
+      mechanism: "Psychophysiological Cardiac Interoception & Signal Detection Theory"
+    },
+    physics: {
+      description: "Interoceptive accuracy formula and signal-detection sensitivity index d-prime.",
+      equation: "IAcc = 1 − |N_real − N_counted| / N_real · d′ = Z(Hit) − Z(FalseAlarm)",
+      variables: [
+        { label: "IAcc", value: "Schandry Counting Accuracy (0–100%)" },
+        { label: "R+200ms", value: "Synchronous systolic tone offset (perceived in-sync)" },
+        { label: "R+500ms", value: "Delayed diastolic tone offset (perceived out-of-phase)" }
+      ]
+    },
+    protocol: {
+      target: "IAcc > 75% · Whitehead d′ > 1.0",
+      description: "Rest quietly without touching your wrist or neck pulse. Complete three Schandry windows (25s / 35s / 45s) or six Whitehead R-peak trials with eyes closed.",
+      tips: [
+        "Press S (In-Sync) or D (Delayed) after the eight tones finish without opening your eyes."
+      ]
+    }
+  },
+  space_weather: {
+    title: "Live Space-Weather & Geomagnetic Coupler",
+    subtitle: "NOAA SWPC Planetary Kp · Solar Wind · IMF Bz · 7.83 Hz Schumann Coupling",
+    icon: Globe,
+    color: "#06b6d4",
+    concept: {
+      description: "Fetches live public NOAA Space Weather Prediction Center JSON telemetry (Kp index, solar wind speed/density, IMF Bz) with offline storm scenario presets and pairs planetary geomagnetic activity with your live VLF/LF HRV.",
+      bullet: "Includes a spoken eyes-closed geomagnetic weather briefing and subtle 7.83 Hz Schumann binaural bed."
+    },
+    system: {
+      description: "Queries NOAA SWPC 1-minute JSON endpoints with a respectful 5-minute local cache and automatic offline fallback, classifying quiet through G4 severe storm states.",
+      mechanism: "Magnetospheric Telemetry & Chronobiological HRV Coupling"
+    },
+    physics: {
+      description: "Planetary geomagnetic disturbance scale and southward interplanetary magnetic field coupling.",
+      equation: "Kp ∈ [0, 9] · Bz < 0 nT (Southward Reconnection) · f_Schumann ≈ 7.83 Hz",
+      variables: [
+        { label: "Kp", value: "Planetary Geomagnetic Index (≥5 indicates storm)" },
+        { label: "IMF Bz", value: "North–South magnetic orientation (negative increases coupling)" },
+        { label: "Wind", value: "Solar wind proton velocity (km/s)" }
+      ]
+    },
+    protocol: {
+      target: "Track Autonomic Resilience Across Quiet & Storm Days",
+      description: "Click Refresh for live NOAA data or switch presets to compare quiet solar minimum against G2/G4 storm conditions alongside your real-time coherence.",
+      tips: [
+        "Tap Briefing for a spoken summary before beginning an eyes-closed session."
+      ]
+    }
+  },
+  mcg_dipole: {
+    title: "3D Cardio-Magnetic (MCG) Dipole & Wave-Physics Explorer",
+    subtitle: "Inverse-Cube B(r) ∝ 1/r³ Model · Bentov 4″ Knee · Transverse EM vs. Potential (A, Φ)",
+    icon: Magnet,
+    color: "#06b6d4",
+    concept: {
+      description: "Interactive Three.js 3D viewer modeling the heart's inverse-cube magnetic dipole attenuation (~50 pT at chest wall) compared quantitatively to brain MEG (~75 fT) and Earth's field (50 µT), plus a Maxwell E⊥B vs. Vector/Scalar Potential (A, Φ) explorer.",
+      bullet: "Scrub the 3D probe sphere from 5 cm to 150 cm and inspect Bentov's 4-inch (10 cm) near-field boundary knee."
+    },
+    system: {
+      description: "Scales cardiac dipole intensity from live ECG R-wave amplitude and renders either 3D dipolar flux loops with a movable distance shell or orthogonal transverse E/B plane waves beside an Aharonov–Bohm toroidal vector potential.",
+      mechanism: "Quasi-Static Biomagnetic Dipole Physics & Quantum Potential Geometry"
+    },
+    physics: {
+      description: "Inverse-cube dipole field attenuation and Maxwell transverse radiation equations.",
+      equation: "B(r) = B_0 · (r_0 / r)³ · ∇×E = −∂B/∂t · B = ∇×A",
+      variables: [
+        { label: "B(r)", value: "Modeled Cardiac Magnetic Flux Density (pT / fT)" },
+        { label: "4″ Knee", value: "Bentov Fig. 19 near-field electrostatic boundary (~10 cm)" },
+        { label: "A, Φ", value: "Electromagnetic Vector & Scalar Potentials (Aharonov–Bohm)" }
+      ]
+    },
+    protocol: {
+      target: "Quantitative Biophysics Calibration",
+      description: "Drag the Probe Distance slider inside the 3D bottom dock or tap Speak Field Probe to hear the exact modeled picotesla/femtotesla intensity at any distance.",
+      tips: [
+        "Toggle E⊥B vs. Potential (A, Φ) to compare classical transverse EM radiation with curl-free toroidal vector potentials."
+      ]
+    }
+  },
+  coherence_memory: {
+    title: "Adaptive Coherence Memory & Circadian Baseline",
+    subtitle: "Private Local Storage · Personal Circadian Z-Scores · Learned Optimal Breath Cadence",
+    icon: Brain,
+    color: "#10b981",
+    concept: {
+      description: "Stores timestamped biometric snapshots privately inside your browser (with JSON export/import), calculates personal Morning/Afternoon/Evening/Night z-scores, and learns your optimal resonance breathing cadence.",
+      bullet: "Apply your learned personal cadence directly to the global Breath Pacer in one click."
+    },
+    system: {
+      description: "Groups stored sessions by circadian time window to compute rolling mean and standard deviation z-scores, then applies a recency-weighted contextual optimizer over recorded cadences.",
+      mechanism: "Local Chronobiological Baselines & On-Device Contextual Optimization"
+    },
+    physics: {
+      description: "Circadian-normalized personal z-score and recency-weighted cadence reward.",
+      equation: "Z = (Coh_live − μ_window) / σ_window · R = 0.65·Coh + 0.35·Syntropy",
+      variables: [
+        { label: "Z (σ)", value: "Standard deviations above or below your time-of-day baseline" },
+        { label: "Cadence", value: "Learned optimal breathing frequency (4.0–8.0 BPM)" },
+        { label: "Ledger", value: "100% private on-device JSON-exportable session history" }
+      ]
+    },
+    protocol: {
+      target: "Record 3+ Sessions Across Different Times of Day",
+      description: "Click Record Snapshot at the end of any coherent session to update your circadian baseline and refine your personal optimal cadence recommendation.",
+      tips: [
+        "Export JSON periodically if you want a permanent archive or want to move your profile to another browser."
+      ]
+    }
+  },
+  biomechanical: {
+    title: "Biomechanical & Somatic Field",
+    subtitle: "3-Axis Kinematics · Thoracic Tide · Spinal Sway & Piezoelectric Torus",
+    icon: Footprints,
+    color: "#10b981",
+    concept: {
+      description: "Consolidates chest-strap 3-axis accelerometry into one biomechanical workstation: posture inclination, gait symmetry, micro-tremor, mechanical chest-wall breathing tide, and vertical spinal sway.",
+      bullet: "Switch seamlessly between Kinematics, Thoracic Tide, and Spinal & Torus views on live 200 Hz ACC streams."
+    },
+    system: {
+      description: "Decomposes triaxial strap accelerometry into low-frequency chest-wall tilt (X-axis), vertical postural/gait harmonic sway (Y-axis), and seismocardiographic Z-axis recoil alongside somatic stillness.",
+      mechanism: "Triaxial Inertial Biomechanics & Piezoelectric Matrix Model"
+    },
+    physics: {
+      description: "Tilt angle, gait bilateral symmetry, and fascial piezoelectric stress-potential coupling.",
+      equation: "Sym = 100 · (1 − |L − R| / (L + R)) · θ = atan2(a_x, a_y)",
+      variables: [
+        { label: "θ / Sway", value: "Sagittal Posture (°) & Spinal Oscillation (Hz)" },
+        { label: "Resp", value: "Mechanical Chest-Wall Rate (BPM)" },
+        { label: "Tremor", value: "High-Frequency Neuromuscular Micro-Jitter (mG)" }
+      ]
+    },
+    protocol: {
+      target: "Still Posture · Smooth 5–7 BPM Tide",
+      description: "Sit upright with relaxed shoulders to observe clean sinusoidal thoracic excursion on the X-axis and low-amplitude postural micro-sway on the Y-axis.",
+      tips: [
+        "Walking activates bilateral gait cadence and left/right step symmetry metrics.",
+        "In the Frontier Lens, rhythmic mechanical strain models collagen piezoelectric streaming potentials across the living matrix."
+      ]
+    }
+  },
+  cardiopulmonary: {
+    title: "Cardiopulmonary Phase Lock",
+    subtitle: "Lissajous Phase Orbit · Cross-Spectral CPC · Phase-Lock Sonar",
+    icon: Infinity,
+    color: "#ec4899",
+    concept: {
+      description: "Unifies the mechanical-cardiac Lissajous phase orbit with cross-spectral Cardiopulmonary Coupling (CPC) to measure how tightly heart rate oscillations lock to respiratory chest-wall motion.",
+      bullet: "Stable, open elliptical Lissajous orbits paired with high CPC coherence indicate deep vagal respiratory sinus arrhythmia."
+    },
+    system: {
+      description: "Plots real-time chest-wall X-axis acceleration against instantaneous heart-period deviation in a phase-plane Lissajous figure while computing cross-spectral coherence between RR and EDR/ACC envelopes.",
+      mechanism: "Phase-Plane Mechanics & Cross-Spectral Coupling (CPC)"
+    },
+    physics: {
+      description: "Cross-spectral coherence magnitude squared between cardiac RR series and respiratory drive.",
+      equation: "C_xy(f) = |P_xy(f)|² / (P_xx(f) · P_yy(f))",
+      variables: [
+        { label: "CPC", value: "Cardiopulmonary Coupling Index (0–100%)" },
+        { label: "Orbit", value: "X(t) Mechanical Tide vs. Y(t) Instantaneous RR" },
+        { label: "Lock", value: "Phase-Synchronized Resonance Band (0.08–0.15 Hz)" }
+      ]
+    },
+    protocol: {
+      target: "CPC > 65% · Clean Elliptical Orbit",
+      description: "Match your inhalation and exhalation smoothly near 0.10 Hz (6 breaths/min) until the Lissajous loop stops tangling and stabilizes into a luminous ellipse.",
+      tips: [
+        "Switch to CPC Spectrum to distinguish high-frequency deep restorative coupling from low-frequency fragmented breathing.",
+        "Use Lock Sonar to visualize phase drift around the target coherence ring."
+      ]
+    }
+  },
+  distribution: {
+    title: "RR Distribution & Stress Topology",
+    subtitle: "Baevsky SI · HTI / TINN · Empirical Gaussian KDE",
+    icon: Triangle,
+    color: "#fbbf24",
+    concept: {
+      description: "Consolidates Baevsky's Regulatory Stress Index (SI), Task Force HRV Triangular Index (HTI/TINN), and true empirical Gaussian Kernel Density skewness & kurtosis into one geometric distribution instrument.",
+      bullet: "Wide, mildly right-skewed histograms signify deep vagal reserve; narrow tall spikes signify sympathetic constriction."
+    },
+    system: {
+      description: "Bins consecutive RR intervals in standard 50 ms columns, fits a Silverman-bandwidth KDE curve reflecting real asymmetry, and overlays the TINN baseline triangle around the Mode.",
+      mechanism: "Geometric & Higher-Order Moment HRV Analysis"
+    },
+    physics: {
+      description: "Baevsky regulatory tension combined with geometric triangular width.",
+      equation: "SI = AMo / (2 · Mo · MxDM) · HTI = N_total / N_modal_bin",
+      variables: [
+        { label: "SI", value: "Baevsky Stress Index (s⁻²)" },
+        { label: "HTI / TINN", value: "Triangular Index & Base Width (ms)" },
+        { label: "γ₁ / γ₂", value: "Empirical Skewness & Excess Kurtosis" }
+      ]
+    },
+    protocol: {
+      target: "SI < 150 · HTI > 15 · Broad Bell",
+      description: "Observe how slow, rhythmic exhalations broaden the RR variation range (MxDM) and lower the modal peak amplitude (AMo).",
+      tips: [
+        "Requires at least 60–120 beats for stable geometric HTI and TINN estimation.",
+        "Right-skewed tails (+γ₁) reflect strong beat-to-beat vagal deceleration sweeps."
+      ]
+    }
+  },
+  hvmb_heart: {
+    title: "3D HVMB Möbius Heart",
+    subtitle: "Torrent-Guasp Helical Band · Aharonov–Bohm Scalar Vortex",
+    icon: Orbit,
+    color: "#22d3ee",
+    concept: {
+      description: "Models the heart as Francisco Torrent-Guasp's single continuous Helical Ventricular Myocardial Band (HVMB)—unwrappable in 3D—coupled to live QTc repolarization and counter-wound Aharonov–Bohm scalar vortex streamlines.",
+      bullet: "Drag to orbit, unwrap the myocardial band, and track real-time systolic apical twist."
+    },
+    system: {
+      description: "Combines live ECG QRS duration, Fridericia & Bazett QTc repolarization, and contractility torsion with Oschman & Oschman's (2015) counter-wound scalar potential cancellation model.",
+      mechanism: "Dual-Lens 3D WebGL Electrophysiology & HVMB Topology"
+    },
+    physics: {
+      description: "Rate-corrected repolarization paired with counter-rotating helical current cancellation.",
+      equation: "QTcF = QT / RR^(1/3) · QTcB = QT / √RR",
+      variables: [
+        { label: "QTcF", value: "Fridericia Rate-Corrected QT (ms)" },
+        { label: "Twist", value: "Systolic LV Apical Torsion (°)" },
+        { label: "Scalar", value: "Phase-Conjugate Cancellation Index (%)" }
+      ]
+    },
+    protocol: {
+      target: "Phase-Conjugate Flow (>72%)",
+      description: "Breathe smoothly at ~6 breaths/min (0.10 Hz) to stabilize cardiac coherence and observe clean systolic wavefront propagation along the unwrapped band.",
+      tips: [
+        "Use the Unwrap Band slider to inspect Torrent-Guasp's basal and apical loops.",
+        "Single-lead chest strap QTc is an informational research metric, not a clinical diagnosis."
+      ]
+    }
+  },
+  prestimulus_lab: {
+    title: "Pre-Stimulus Anticipation Lab & Oracle",
+    subtitle: "Blinded Cryptographic Trials · Micro-LSTM Predictor",
+    icon: Eye,
+    color: "#f59e0b",
+    concept: {
+      description: "A self-experimentation harness pairing a live Micro-LSTM next-beat RR predictor with a cryptographically blinded Calm vs. Arousing pre-stimulus anticipation protocol inspired by McCraty (2004) and Davis (2013).",
+      bullet: "Every trial sequence is sealed with crypto.getRandomValues until the exact reveal moment."
+    },
+    system: {
+      description: "Measures 4s baseline, 5s blinded anticipation ΔHR/ΔRMSSD (and optional webcam pupillometry slope), 3s visual reveal, and 3s cooldown, updating a two-sample Welch Z-score live.",
+      mechanism: "Blinded Randomized Psychophysiology + Online RNN"
+    },
+    physics: {
+      description: "Two-sample Welch statistic comparing pre-stimulus autonomic divergence prior to arousing vs. calm stimuli.",
+      equation: "Z = (μ_arousing − μ_calm) / √(s²_a/n_a + s²_c/n_c)",
+      variables: [
+        { label: "Pre-ΔHR", value: "5s Pre-Reveal HR Shift (bpm)" },
+        { label: "Z / p", value: "Cumulative Two-Sample Divergence" },
+        { label: "Oracle", value: "Micro-LSTM Next-Beat RR Forecast (ms)" }
+      ]
+    },
+    protocol: {
+      target: "10 or 20 Uninterrupted Blinded Trials",
+      description: "Sit quietly, keep your gaze relaxed on the center reticle, and export CSV/JSON logs at the end of a session to review effect sizes objectively.",
+      tips: [
+        "Avoid speaking or shifting posture during the 5-second anticipation window.",
+        "Enable optional webcam Pupillometry only in steady ambient lighting."
+      ]
+    }
+  },
+  syntropy_wave: {
+    title: "Syntropy Dual-Wave & Complexity Engine",
+    subtitle: "Fantappiè Converging Waves · DFA α1/α2 · Time Irreversibility",
+    icon: Waves,
+    color: "#22d3ee",
+    concept: {
+      description: "Maps real nonlinear HRV complexity (DFA α1/α2, Sample Entropy, Lag-1 Mutual Information, Porta & Guzik Time Irreversibility) onto Luigi Fantappiè and Szent-Györgyi's dual-wave Syntropy vs. Entropy model.",
+      bullet: "Converging cyan waves indicate negentropic coherence; diverging rose waves indicate stochastic dispersion."
+    },
+    system: {
+      description: "Balances short-term predictive mutual information and 1/f fractal criticality (α1 ≈ 1.0) against entropic dispersion, with local Horizon Snapshot logging and CSV export.",
+      mechanism: "Dual-Wave Nonlinear Complexity & Time-Asymmetry"
+    },
+    physics: {
+      description: "Gaussian lag-1 mutual information and multi-scale detrended fluctuation scaling.",
+      equation: "I(X_t; X_{t+1}) = -½ ln(1 − r₁²) · Net = Conv − Diverg",
+      variables: [
+        { label: "α1 / α2", value: "Short & Long-Horizon DFA Slopes" },
+        { label: "SampEn", value: "Stochastic Dispersion (nats)" },
+        { label: "P / G", value: "Porta & Guzik Asymmetry (%)" }
+      ]
+    },
+    protocol: {
+      target: "Syntropic Attractor (Net > +10, α1 ≈ 1.0)",
+      description: "Record Horizon Snapshots before and after breathwork sessions to track longitudinal shifts in α2 and net negentropy.",
+      tips: [
+        "Watch the Time Asymmetry vector compass for shifts away from the 50/50 center.",
+        "Export snapshots to CSV to compare across days."
+      ]
+    }
+  },
+  heart_dna: {
+    title: "Heart–DNA 3D Harmonic Coupler",
+    subtitle: "B-DNA Conformational Resonance · Integer vs. Φ Cascade · Cepstrum",
+    icon: Dna,
+    color: "#f59e0b",
+    concept: {
+      description: "An interactive 3D B-DNA double-helix standing-wave viewport coupled to your live HRV FFT spectrum—explicitly comparing classical integer overtones (2f₀, 3f₀) against Golden Ratio (Φ = 1.618) cascade alignment and cepstral quefrency.",
+      bullet: "Transparently displays both classical Fourier overtones and Golden Mean harmonic ratios side by side."
+    },
+    system: {
+      description: "Samples spectral power around the dominant fundamental f₀ (Mayer 0.10 Hz band), 2f₀/3f₀ integer overtones, Φf₀/Φ²f₀ cascade peaks, cepstral echoes, and 7-band spectral energy.",
+      mechanism: "3D WebGL Macromolecular Coupling + FFT/Cepstrum DSP"
+    },
+    physics: {
+      description: "Direct harmonic ratio and cepstral periodicity comparison.",
+      equation: "f_n = n·f₀  vs  f_Φ = Φ^k · f₀  ·  C(q) = |IFFT(log|FFT(RR)|)|",
+      variables: [
+        { label: "f₀", value: "Dominant HRV Fundamental (Hz)" },
+        { label: "2f₀/3f₀", value: "Classical Integer Overtone Lock (%)" },
+        { label: "Φ Lock", value: "Golden Ratio Cascade Lock (%)" }
+      ]
+    },
+    protocol: {
+      target: "0.100 Hz Mayer Fundamental + High Coupling (>65%)",
+      description: "Engage 6 breaths/min resonant breathing to anchor f₀ at 0.10 Hz and compare integer vs. Φ overtone emergence on the live PSD plot.",
+      tips: [
+        "Switch between Φ vs 2f/3f PSD, Cepstrum, and 7-Band Power tabs below the 3D helix.",
+        "Drag the 3D B-DNA viewport to inspect base-pair standing-wave excitation."
+      ]
+    }
+  },
   resilience: {
     title: "Fractal Resilience",
     subtitle: "Multi-Scale Entropy (MSE)",
@@ -460,35 +920,34 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   pacer: {
-    title: "Breath Pacer",
-    subtitle: "Resonant Driver",
+    title: "Unified Breath Studio",
+    subtitle: "Resonant Pacer · Interactive Timeline Composer · Golden Φ Caduceus",
     icon: Wind,
-    color: "#3b82f6", 
+    color: "#06b6d4",
     concept: {
-        description: "The conductor's baton. By controlling your breath, you control your heart. 6 breaths a minute (0.1 Hz) is the magic number for blood pressure resonance.",
-        bullet: "Sync your breath with the visual to force your heart into coherence."
+        description: "Consolidates precision respiratory pacing, drag-and-resize breath sequence composition, and Golden Ratio (Φ = 1.618) Caduceus implosion/expansion breathing into a single audio-coordinated studio.",
+        bullet: "Sync directly with your calibrated Resonance Frequency, build custom multi-cycle timelines, or measure a freestyle inhale into a Φ cascade."
     },
     system: {
-        description: "Induces Respiratory Sinus Arrhythmia (RSA). Breathing at 0.1Hz maximizes the gain of the baroreflex loop.",
-        mechanism: "Baroreflex Gain"
+        description: "Aligns mechanical thoracic pressure swings with the ~10-second arterial baroreflex loop (0.10 Hz) to maximize Respiratory Sinus Arrhythmia (RSA) gain and vagal efferent modulation.",
+        mechanism: "Baroreflex Resonance & Coordinated Web Audio Synthesis"
     },
     physics: {
-        description: "Creates a sinusoidal driver function for the autonomic nervous system.",
-        equation: "f_target = 0.1 Hz (6 BPM)",
+        description: "Sinusoidal respiratory driver and Φ-scaled envelope compression.",
+        equation: "f_resp = 1 / (T_in + T_h1 + T_ex + T_h2) · T_{k+1} = T_k / Φ",
         variables: [
-            { label: "Inhale", value: "Accelerate HR" },
-            { label: "Exhale", value: "Decelerate HR" },
-            { label: "0.1 Hz", value: "Resonance Frequency" }
+            { label: "0.10 Hz", value: "Classic Baroreflex Resonance (~6 BPM)" },
+            { label: "I:E Ratio", value: "Exhale-Weighted Vagal Recovery Duty" },
+            { label: "Φ = 1.618", value: "Caduceus Implosion / Expansion Scale" }
         ]
     },
     protocol: {
-        target: "Synchrony (Phase Lock)",
-        description: "The goal is 'Phase Locking'. Your breath should turn exactly when the pacer turns.",
+        target: "Smooth Phase Lock (4.5–6.5 BPM)",
+        description: "Run the Resonance Frequency Tuner first, then click Sync in Standard Pacer—or compose a progressive Vagal Ramp in Timeline Composer.",
         tips: [
-            "Do not anticipate the turn; follow it.",
-            "Keep the breath smooth and circular, no holding.",
-            "If you get dizzy, breathe shallower but keep the rhythm.",
-            "Sync your exhale to the contracting sphere."
+            "In Composer mode, click any lane to place a block, drag to move, drag the right edge to resize, and double-click to delete.",
+            "In Caduceus mode, press and hold 'Hold to Measure Inhale' to seed a custom Φ cascade from your natural lung capacity.",
+            "Audio automatically yields to the Resonance Tuner so breath cues never overlap."
         ]
     }
   },

@@ -1,260 +1,360 @@
-
-import React, { useState } from 'react';
-import { Minus, Zap, Play, Anchor, Sliders, AlertOctagon, Info } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import React, { useEffect, useRef, useState } from 'react';
+import { Zap, RotateCcw, Bell, BellOff } from 'lucide-react';
 import { ZeroPointMetrics } from '../../types';
-import { GravityWell } from '../GravityWell';
+import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { analyzeBentovStandingWave, AccSamplePoint } from '../../services/bentovDsp';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import { useVisibilityPause } from '../../hooks/useVisibilityPause';
 
-interface Props {
-  metrics: ZeroPointMetrics;
-  mode: any;
-  theme: any;
-  isDarkMode: boolean;
-  // Wrapper Props
+interface ZeroPointModuleProps {
   id: string;
   index: number;
+  metrics: ZeroPointMetrics;
+  accBuffer?: React.MutableRefObject<AccSamplePoint[]>;
   isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safeNum = (n: number, fallback = 0) => Number.isFinite(n) && !isNaN(n) ? n : fallback;
+const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
 
-export const ZeroPointModule: React.FC<Props> = ({
-  metrics, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
+  id,
+  index,
+  metrics,
+  accBuffer,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  // Manual Test State
   const [manualRefraction, setManualRefraction] = useState<number | null>(null);
-  const [activeOverlay, setActiveOverlay] = useState<'VACUUM' | 'REFRACTION' | null>(null);
+  const [chimeOnLock, setChimeOnLock] = useState(false);
+  const [mechStats, setMechStats] = useState({ restPointsPerSec: 0, peakFreqHz: 7.0, purity: 0, hasAcc: false });
+  const lastChimeRef = useRef(0);
 
-  // 1. SIGNAL PROCESSING:
-  const refractionScore = manualRefraction !== null ? manualRefraction : metrics.refraction_index;
-  const vacuumScore = manualRefraction !== null ? (100 - manualRefraction) : metrics.zero_score;
-  
-  const radius = Math.max(0, Math.min(100, refractionScore));
-  const phase = manualRefraction !== null ? 'MEASURING' : metrics.phase;
-  
-  const isHighBpm = (metrics.bpm || 0) > 90;
-  const isIdle = metrics.status === 'CALIBRATING';
+  const refraction = safe(manualRefraction !== null ? manualRefraction : metrics.refraction_index);
+  const vacuumScore = Math.max(0, Math.min(100, safe(manualRefraction !== null ? 100 - manualRefraction : metrics.zero_score)));
+  const noiseUv = safe(metrics.noise_level_mv * 1000);
+  const isHighBpm = (metrics.bpm || 0) > 95 && manualRefraction === null;
 
-  // State Classification (Lower Refraction is Better)
-  let state = metrics.state;
-  if (manualRefraction !== null) {
-      if (refractionScore <= 10) state = 'ZERO_POINT';       // Perfect
-      else if (refractionScore <= 40) state = 'RIPPLES';     // Good
-      else state = 'TURBULENCE';                             // Bad
-  }
+  const containerRef = useRef<HTMLDivElement>(null);
+  const isVisible = useVisibilityPause(containerRef, isMinimized, isPowered, '160px 0px');
+  const shouldPollAcc = isPowered && !isMinimized && (isVisible || chimeOnLock);
 
-  const isZeroPoint = state === 'ZERO_POINT';
-  const isRipples = state === 'RIPPLES';
-  const isTurbulence = state === 'TURBULENCE';
-  const isEyeOfStorm = state === 'EYE_OF_STORM';
-  const isUngrounded = state === 'UNGROUNDED';
-  
-  // UI Colors
-  let uiColor = theme.hex;
-  if (isHighBpm) uiColor = '#f97316'; // Orange (Warning)
-  else if (isZeroPoint) uiColor = '#facc15'; // Gold (The Goal)
-  else if (isRipples) uiColor = '#2dd4bf'; // Teal
-  else if (isTurbulence || isUngrounded) uiColor = '#ef4444'; // Red
-  else if (isEyeOfStorm) uiColor = '#06b6d4'; // Cyan
-  else uiColor = '#94a3b8'; // Grey
+  // Poll Bentov mechanical zero-velocity turning points (~14/sec at 7 Hz) from thoracic ACC stream
+  useEffect(() => {
+    if (!shouldPollAcc) return;
+    const timer = window.setInterval(() => {
+      const samples = accBuffer?.current || [];
+      if (samples.length < 40) {
+        setMechStats(prev => (prev.hasAcc ? { restPointsPerSec: 0, peakFreqHz: 7.0, purity: 0, hasAcc: false } : prev));
+        return;
+      }
+      const res = analyzeBentovStandingWave(samples, 3.0);
+      setMechStats({
+        restPointsPerSec: res.restPointsPerSec,
+        peakFreqHz: res.peakFreqHz,
+        purity: res.spectralPurity,
+        hasAcc: res.hasData
+      });
+    }, 550);
+    return () => window.clearInterval(timer);
+  }, [accBuffer, shouldPollAcc]);
 
-  const displayState = isHighBpm ? 'HIGH BPM (GATE)' : isIdle ? 'STANDBY' : state.replace(/_/g, ' ').replace('RIPPLES', 'SIGNAL DRIFT');
+  // Optional eyes-closed lock shimmer when both electrical stillness & mechanical rest-point cadence align
+  useEffect(() => {
+    if (!chimeOnLock || !isPowered || isHighBpm) return;
+    const now = Date.now();
+    if (vacuumScore >= 82 && now - lastChimeRef.current > 6500) {
+      lastChimeRef.current = now;
+      sensoryCueEngine.playChime('crystal', { freqHz: 528, gainScale: 0.7 });
+    }
+  }, [chimeOnLock, isPowered, isHighBpm, vacuumScore]);
 
-  // OVERLAY LOGIC
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'VACUUM') return {
-          title: "Vacuum Integrity",
-          value: `${safeNum(vacuumScore).toFixed(0)}%`,
-          desc: "The depth of silence between your heartbeats. 100% means absolute electrical stillness (Zero Point).",
-          insight: "A high vacuum allows the body to reset its electromagnetic field.",
-          color: uiColor
-      };
-      if (activeOverlay === 'REFRACTION') return {
-          title: "Refraction Index",
-          value: `${safeNum(metrics.noise_level_mv * 1000).toFixed(1)} µV`,
-          desc: "The raw noise floor measured in microvolts during the diastole phase.",
-          insight: "High refraction means somatic noise (tension/movement) is disrupting the signal.",
-          color: '#64748b'
-      };
-      return null;
+  const stateLabel = isHighBpm
+    ? 'HIGH BPM GATE'
+    : manualRefraction !== null
+      ? refraction <= 15
+        ? 'ZERO POINT'
+        : refraction <= 45
+          ? 'SIGNAL DRIFT'
+          : 'TURBULENCE'
+      : metrics.state.replace(/_/g, ' ');
+
+  const accent = isHighBpm
+    ? '#f97316'
+    : vacuumScore >= 85
+      ? '#fbbf24'
+      : vacuumScore >= 55
+        ? '#2dd4bf'
+        : '#f43f5e';
+
+  const drawRef = useRef({
+    refraction,
+    vacuumScore,
+    accent,
+    phase: metrics.phase,
+    isDarkMode,
+    restPoints: mechStats.restPointsPerSec,
+    mechPurity: mechStats.purity
+  });
+  drawRef.current = {
+    refraction,
+    vacuumScore,
+    accent,
+    phase: metrics.phase,
+    isDarkMode,
+    restPoints: mechStats.restPointsPerSec,
+    mechPurity: mechStats.purity
   };
-  const overlay = getOverlayContent();
+
+  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+    const {
+      refraction: refIdx,
+      accent: col,
+      phase,
+      isDarkMode: dark,
+      restPoints,
+      mechPurity
+    } = drawRef.current;
+    ctx.clearRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const maxR = Math.min(width, height) * 0.42;
+    const normRef = Math.max(0, Math.min(1, refIdx / 100));
+
+    // Concentric diastolic gravity well contours
+    for (let ring = 1; ring <= 5; ring++) {
+      const frac = ring / 5;
+      const r = maxR * frac;
+      ctx.beginPath();
+      const wobble = normRef * 6 * frac;
+      for (let s = 0; s <= 72; s++) {
+        const theta = (s / 72) * Math.PI * 2;
+        const dr = Math.sin(theta * 5 + elapsed * (1.2 + normRef * 3.5)) * wobble;
+        const x = cx + Math.cos(theta) * (r + dr);
+        const y = cy + Math.sin(theta) * (r + dr);
+        if (s === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle =
+        ring === 1
+          ? col
+          : dark
+            ? `rgba(148, 163, 184, ${(0.28 - frac * 0.16).toFixed(2)})`
+            : `rgba(15, 23, 42, ${(0.22 - frac * 0.12).toFixed(2)})`;
+      ctx.lineWidth = ring === 1 ? 1.8 : 1;
+      ctx.stroke();
+    }
+
+    // Bentov mechanical zero-velocity rest-point ticks around outer ring (~14 turning points/sec)
+    const tickCount = Math.max(6, Math.min(20, Math.round(restPoints || 14)));
+    const tickAlpha = restPoints > 0 ? 0.25 + (mechPurity / 100) * 0.55 : 0.12;
+    for (let i = 0; i < tickCount; i++) {
+      const a = (i / tickCount) * Math.PI * 2 - Math.PI / 2;
+      const r0 = maxR * 1.03;
+      const r1 = maxR * 1.11;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.strokeStyle =
+        restPoints >= 11 && restPoints <= 17
+          ? `rgba(251, 191, 36, ${tickAlpha.toFixed(2)})`
+          : dark
+            ? `rgba(148, 163, 184, ${tickAlpha.toFixed(2)})`
+            : `rgba(71, 85, 105, ${tickAlpha.toFixed(2)})`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Orbiting diastolic phase particle — collapses toward center stillness as refraction -> 0
+    const orbitR = maxR * (0.06 + normRef * 0.82);
+    const orbitAngle = elapsed * (0.8 + normRef * 2.6);
+    const px = cx + Math.cos(orbitAngle) * orbitR;
+    const py = cy + Math.sin(orbitAngle) * orbitR;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, orbitR, orbitAngle - 1.1, orbitAngle);
+    ctx.strokeStyle = `${col}88`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Central Zero-Point anchor
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = normRef < 0.15 ? '#fbbf24' : dark ? '#334155' : '#94a3b8';
+    ctx.fill();
+
+    // Orbiting particle
+    ctx.beginPath();
+    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.fillText(`GATE: ${phase}`, 10, 15);
+    ctx.textAlign = 'right';
+    ctx.fillText(`ORBIT r = ${Math.round(refIdx)}% · REST ${restPoints.toFixed(1)}/s`, width - 10, 15);
+    ctx.textAlign = 'left';
+  };
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="Zero-Point Stability" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-         <span className="text-[9px] font-bold uppercase tracking-widest whitespace-nowrap" style={{ color: uiColor }}>
-            {displayState}
-         </span>
+      id={id}
+      index={index}
+      title="Diastolic Zero-Point & Mechanical Rest Stability"
+      subtitle={`Isoelectric TP Baseline · Bentov Mechanical Turning Points · ${stateLabel}`}
+      icon={<Zap className="w-4 h-4 text-amber-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
+      customControls={
+        <button
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            const next = !chimeOnLock;
+            setChimeOnLock(next);
+            if (next) sensoryCueEngine.playChime('crystal', { freqHz: 528, force: true });
+          }}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono border transition-colors whitespace-nowrap shrink-0 ${
+            chimeOnLock
+              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+              : isDarkMode
+                ? 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                : 'bg-white text-slate-600 border-slate-300 hover:text-slate-900'
+          }`}
+          title="Play a soft eyes-closed chime whenever Zero-Point stillness exceeds 82%"
+        >
+          {chimeOnLock ? <Bell size={11} /> : <BellOff size={11} />}
+          <span>{chimeOnLock ? 'Chime On' : 'Chime'}</span>
+        </button>
       }
     >
-      <div className="flex justify-between items-center mb-6">
-        <div className="flex items-center gap-3">
-          <Zap style={{ color: uiColor }} size={18} />
-          <div className="flex flex-col">
-            <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black whitespace-nowrap`}>
-                Zero-Point ({metrics.mode === 'VELOCITY_GROUND' ? 'Velocity' : 'Vacuum'})
-            </span>
-            <span className={`text-[8px] ${mode.muted} uppercase tracking-wider whitespace-nowrap`}>Deepen the Silence</span>
-          </div>
-        </div>
-        <div 
-          className="px-3 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest border transition-colors duration-500 whitespace-nowrap"
-          style={{ 
-            color: uiColor, 
-            borderColor: `${uiColor}40`, 
-            backgroundColor: `${uiColor}10` 
-          }}
+      <div ref={containerRef} className="flex flex-col gap-4">
+        <div
+          className={`w-full h-52 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
         >
-          {displayState}
+          <CanvasStage
+            mode="continuous"
+            maxFps={30}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Diastolic isoelectric gravity well and mechanical rest-point visualizer"
+          />
         </div>
-      </div>
 
-      <div className="flex flex-col gap-6 relative">
-          
-          {/* OVERLAY POPUP */}
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <MetricReadout
+            label="Stillness Index"
+            value={Math.round(vacuumScore)}
+            unit="%"
+            sublabel={stateLabel}
+            accentColor={accent}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Diastolic Floor"
+            value={noiseUv.toFixed(1)}
+            unit="µV"
+            sublabel="TP-segment RMS"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Mech Rest Points"
+            value={mechStats.hasAcc ? mechStats.restPointsPerSec.toFixed(1) : '--'}
+            unit="/s"
+            sublabel={mechStats.hasAcc ? `Peak ${mechStats.peakFreqHz.toFixed(2)} Hz` : 'Need ACC'}
+            accentColor={mechStats.restPointsPerSec >= 11 && mechStats.restPointsPerSec <= 17 ? '#fbbf24' : undefined}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Refraction Drift"
+            value={Math.round(refraction)}
+            unit="%"
+            sublabel={`Gate ${metrics.phase}`}
+            accentColor={accent}
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-          {/* Top: Metrics Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
-              
-              {/* VACUUM CARD */}
-              <div 
-                  onClick={() => setActiveOverlay('VACUUM')}
-                  className={`flex justify-between items-end bg-black/5 p-4 rounded-xl border border-slate-500/10 h-24 cursor-pointer hover:bg-white/5 transition-all group`}
+        {/* Clean Calibration / Refraction Sandbox Slider */}
+        <div
+          className={`rounded-lg border px-3.5 py-2.5 flex flex-col gap-2 ${
+            isDarkMode ? 'bg-slate-900/50 border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>
+              Refraction Inspector {manualRefraction !== null ? '(Manual Override)' : '(Live Passthrough)'}
+            </span>
+            {manualRefraction !== null && (
+              <button
+                type="button"
+                onClick={() => setManualRefraction(null)}
+                className="flex items-center gap-1 text-cyan-400 hover:text-cyan-300"
               >
-                 <div className="flex flex-col">
-                    <span className={`text-4xl font-bold tracking-tighter transition-colors duration-300 whitespace-nowrap`} style={{ color: uiColor }}>
-                        {safeNum(vacuumScore).toFixed(0)}%
-                    </span>
-                    <div className="flex items-center gap-1.5 mt-1">
-                        <span className={`text-[9px] ${mode.subtext} font-bold uppercase tracking-widest whitespace-nowrap`}>
-                            Vacuum Integrity
-                        </span>
-                        <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </div>
-                 </div>
-                 
-                 {/* REFRACTION SUB-METRIC */}
-                 <div className="text-right flex flex-col items-end gap-1" onClick={(e) => { e.stopPropagation(); setActiveOverlay('REFRACTION'); }}>
-                     <div className="flex items-baseline justify-end gap-1">
-                        <span className={`text-xl font-mono font-bold ${mode.text}`}>{safeNum(metrics.noise_level_mv * 1000).toFixed(1)}</span>
-                        <span className="text-[9px] text-slate-500">µV</span>
-                     </div>
-                     <span className={`text-[9px] ${mode.muted} font-bold uppercase tracking-widest whitespace-nowrap`}>Noise Floor</span>
-                     
-                     <div className="flex items-center gap-1 mt-1 opacity-50 justify-end">
-                         <span className="text-[7px] uppercase tracking-wider whitespace-nowrap">Gate:</span>
-                         <span className={`text-[8px] font-bold whitespace-nowrap ${phase === 'REFRACTORY' ? 'text-red-400' : 'text-teal-400'}`}>
-                            {phase}
-                         </span>
-                     </div>
-                 </div>
-              </div>
-
-              {/* Message Box */}
-              <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex items-start gap-3 transition-colors duration-300 h-24`} style={{ borderColor: `${uiColor}30` }}>
-                  <div className="mt-0.5">
-                      {isHighBpm ? <AlertOctagon size={14} style={{ color: uiColor }} /> :
-                       isZeroPoint ? <Minus size={14} style={{ color: uiColor }} /> : 
-                       isEyeOfStorm ? <Zap size={14} style={{ color: uiColor }} /> :
-                       (isTurbulence || isUngrounded) ? <Anchor size={14} style={{ color: uiColor }} /> : 
-                       <Play size={14} style={{ color: uiColor }} />}
-                  </div>
-                  <div className="space-y-1">
-                      <span className="text-[9px] font-bold uppercase tracking-widest opacity-80 whitespace-nowrap" style={{ color: uiColor }}>
-                          {isHighBpm ? "Diastole Gated" :
-                           isZeroPoint ? "Absolute Vacuum" : 
-                           isEyeOfStorm ? "Velocity Grounding" :
-                           isRipples ? "Stabilize the Null" : 
-                           "Grounding Required"}
-                      </span>
-                      <p className={`text-[10px] ${mode.subtext} leading-relaxed font-medium italic`}>
-                          "{isHighBpm ? "Heart Rate > 90. Silence window too short for measurement." : manualRefraction !== null ? "Simulation Mode Active" : metrics.message}"
-                      </p>
-                  </div>
-              </div>
+                <RotateCcw size={11} /> Live
+              </button>
+            )}
           </div>
-
-          {/* Bottom: The Gravity Well Visualizer */}
-          <div className={`w-full p-1 rounded-xl border ${mode.modalBorder} ${isDarkMode ? 'bg-[#0b0e14]' : 'bg-slate-50'} shadow-lg overflow-hidden`}>
-              <div className="flex justify-between items-center px-4 py-2 border-b border-slate-500/10 mb-2">
-                 <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted} whitespace-nowrap`}>Gravity Well Visualizer</span>
-                 <span className={`text-[9px] font-bold uppercase tracking-widest whitespace-nowrap ${isDarkMode ? 'text-teal-400' : 'text-teal-600'}`}>{isIdle ? 'STANDBY' : 'PHYSICS ENGINE ACTIVE'}</span>
-              </div>
-              
-              <div className="w-full h-[280px]">
-                 <GravityWell 
-                   orbitRadius={radius}
-                   phase={phase}
-                   isDarkMode={isDarkMode}
-                   lastBeatTimestamp={metrics.lastBeatTimestamp}
-                   bpm={metrics.bpm || 60}
-                   refractionScore={refractionScore} 
-                 />
-              </div>
-          </div>
-
-          {/* Testing Slider */}
-          <div className={`w-full p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-            <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                    <Sliders size={12} className={mode.muted} />
-                    <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted} whitespace-nowrap`}>
-                        Refraction Sim {manualRefraction !== null ? '(Active)' : '(Passthrough)'}
-                    </span>
-                </div>
-                {manualRefraction !== null && (
-                    <button 
-                        onClick={() => setManualRefraction(null)}
-                        className="text-[9px] text-red-400 hover:text-red-300 uppercase font-bold tracking-wider whitespace-nowrap"
-                    >
-                        Reset to Live
-                    </button>
-                )}
-            </div>
-            
-            <input 
-                type="range" 
-                min="0" 
-                max="100" 
-                step="1" 
-                value={refractionScore}
-                onChange={(e) => setManualRefraction(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-teal-500"
-            />
-            
-            <div className="flex justify-between text-[8px] font-mono mt-2 opacity-50 uppercase tracking-widest">
-                <span>0 (Silence)</span>
-                <span>50</span>
-                <span>100 (Noise)</span>
-            </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(refraction)}
+            onChange={e => setManualRefraction(parseFloat(e.target.value))}
+            className="w-full accent-amber-400 cursor-pointer"
+          />
         </div>
 
+        <DualLensPanel
+          classicalTitle="TP-Segment Electrical Stillness & Thoracic Turning Points"
+          classicalBody="Combines ventricular diastolic ECG quietness (TP-segment microvolt RMS between T-wave end and the next P-wave) with real-time 4.5–9.5 Hz thoracic accelerometer zero-velocity turning points (d(a_z)/dt sign reversals). Low microvolt RMS indicates relaxed thoracic musculature; ~14 turning points/sec corresponds to a ~7 Hz sinusoidal chest-wall oscillation."
+          classicalFormula="Stillness = 100 − clamp(RMS_TP / V_ref × 100) · f_rest ≈ 2 · f_aortic"
+          frontierTitle="Bentov Mechanical Rest-Point & Isoelectric Ground State"
+          frontierBody="In Itzhak Bentov's pendulum mechanics (Ch. 3), a pure ~7 Hz aortic standing wave brings the body-brain system to instantaneous zero velocity roughly 14 times per second at each turning point. Pairing diastolic electrical quietness with rhythmic mechanical rest points models the synchronous stillness window explored in contemplative biofeedback."
+          frontierCitation="Bentov (1977) Ch. 3 · Oschman & Oschman (2015) Ground-State Stillness"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

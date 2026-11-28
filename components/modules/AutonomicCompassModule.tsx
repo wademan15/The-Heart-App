@@ -1,385 +1,322 @@
-
-import React, { useRef, useEffect, useState } from 'react';
-import { Compass, Heart, Activity, Navigation, Info } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Compass, RotateCcw } from 'lucide-react';
+import { usePolyvagalLogic, AutonomicState } from '../../hooks/usePolyvagalLogic';
 import { ModuleWrapper } from '../ModuleWrapper';
-import { usePolyvagalLogic } from '../../hooks/usePolyvagalLogic';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface AutonomicCompassModuleProps {
+  id: string;
+  index: number;
   bpm: number;
   rmssd: number;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safe = (n: number) => Number.isFinite(n) ? n : 0;
+const STATE_META: Record<AutonomicState, { label: string; description: string; color: string }> = {
+  VENTRAL: {
+    label: 'Ventral Vagal Flow',
+    description: 'High vagal reserve with calm resting rate — optimal restorative safety.',
+    color: '#2dd4bf'
+  },
+  MIXED: {
+    label: 'Engaged Mobilization (Play)',
+    description: 'Co-active sympathetic drive paired with preserved parasympathetic braking.',
+    color: '#38bdf8'
+  },
+  SYMPATHETIC: {
+    label: 'Sympathetic Mobilization',
+    description: 'Elevated heart rate with reduced RMSSD — active vigilance or exertion.',
+    color: '#fbbf24'
+  },
+  DORSAL: {
+    label: 'Dorsal Conservation',
+    description: 'Low heart rate paired with low vagal variability — fatigue or withdrawal.',
+    color: '#f43f5e'
+  },
+  CALIBRATING: {
+    label: 'Calibrating Autonomic State',
+    description: 'Awaiting live heart rate and RMSSD telemetry.',
+    color: '#94a3b8'
+  }
+};
 
-export const AutonomicCompassModule: React.FC<Props> = ({
-  bpm, rmssd, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
+  id,
+  index,
+  bpm,
+  rmssd,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  // Use hook to get raw target coordinates and state classification
-  const { x: rawTargetX, y: rawTargetY, state } = usePolyvagalLogic(bpm, rmssd);
-  const [activeOverlay, setActiveOverlay] = useState<'STATE' | 'BPM' | 'HRV' | null>(null);
-  
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  
-  // PHYSICS STATE (The Smoother)
-  const physics = useRef({
-    currentX: 50, // Start center
-    currentY: 50,
-    trail: [] as {x: number, y: number, opacity: number}[]
+  const poly = usePolyvagalLogic(bpm, rmssd);
+  const [baseline, setBaseline] = useState<{ bpm: number; rmssd: number } | null>(null);
+
+  const liveRef = useRef({ bpm, rmssd, poly, baseline, isDarkMode });
+  liveRef.current = { bpm, rmssd, poly, baseline, isDarkMode };
+
+  // Smooth spring-damped trail state kept outside React renders
+  const physicsRef = useRef({
+    x: 0.5,
+    y: 0.5,
+    trail: [] as { x: number; y: number }[]
   });
 
-  const isStandby = bpm === 0 || rmssd === 0;
+  const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const { bpm: liveBpm, rmssd: liveRmssd, poly: p, baseline: base, isDarkMode: dark } = liveRef.current;
 
-  // Colors based on State
-  const stateConfig = {
-    VENTRAL: { color: '#10b981', label: 'VENTRAL VAGAL', desc: 'Safety & Flow' }, // Emerald
-    SYMPATHETIC: { color: '#f43f5e', label: 'SYMPATHETIC', desc: 'Fight / Flight' }, // Rose
-    DORSAL: { color: '#64748b', label: 'DORSAL VAGAL', desc: 'Freeze / Shutdown' }, // Slate
-    MIXED: { color: '#facc15', label: 'MIXED STATE', desc: 'Transitioning' }, // Gold
-    CALIBRATING: { color: '#94a3b8', label: 'CALIBRATING', desc: 'Acquiring Signal' }
-  };
+    ctx.clearRect(0, 0, width, height);
 
-  const currentConfig = stateConfig[isStandby ? 'CALIBRATING' : state];
+    const padL = 34;
+    const padR = 16;
+    const padT = 18;
+    const padB = 26;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
 
-  // Render Loop
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    // Normalize: X = HR (45..135 BPM), Y = RMSSD (5..120 ms)
+    const normX = (hr: number) => Math.max(0.03, Math.min(0.97, (hr - 45) / 90));
+    const normY = (rv: number) => Math.max(0.03, Math.min(0.97, 1 - (rv - 5) / 115));
 
-    let frameId: number;
+    const targetX = liveBpm > 0 ? normX(liveBpm) : 0.35;
+    const targetY = liveRmssd > 0 ? normY(liveRmssd) : 0.55;
 
-    const render = () => {
-        // 1. Setup Canvas
-        const parent = canvas.parentElement;
-        if (parent) {
-            const dpr = window.devicePixelRatio || 1;
-            // Force square aspect ratio logic if needed, or rely on CSS
-            const size = Math.min(parent.clientWidth, parent.clientHeight);
-            if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
-                canvas.width = size * dpr;
-                canvas.height = size * dpr;
-                ctx.scale(dpr, dpr);
-                canvas.style.width = `${size}px`;
-                canvas.style.height = `${size}px`;
-            }
-        }
+    const phys = physicsRef.current;
+    const alpha = Math.min(1, dt * 4.0);
+    phys.x += (targetX - phys.x) * alpha;
+    phys.y += (targetY - phys.y) * alpha;
 
-        const size = safe(canvas.width / (window.devicePixelRatio || 1));
-        const w = size;
-        const h = size;
-        
-        ctx.clearRect(0, 0, w, h);
+    if (liveBpm > 0) {
+      const last = phys.trail[phys.trail.length - 1];
+      if (!last || Math.hypot(last.x - phys.x, last.y - phys.y) > 0.004) {
+        phys.trail.push({ x: phys.x, y: phys.y });
+        if (phys.trail.length > 70) phys.trail.shift();
+      }
+    }
 
-        // --- 2. PHYSICS INTERPOLATION ---
-        
-        // If Standby, target is center
-        const tX = isStandby ? 50 : rawTargetX;
-        const tY = isStandby ? 50 : rawTargetY;
+    const midX = padL + plotW * 0.42; // ~83 BPM divider
+    const midY = padT + plotH * 0.65; // ~45 ms divider
 
-        const targetScreenX = (tX / 100) * w;
-        const targetScreenY = h - ((tY / 100) * h);
-
-        // Lerp towards target (The "Liquid" feel)
-        // 0.05 factor = smooth drag.
-        physics.current.currentX += (targetScreenX - physics.current.currentX) * 0.05;
-        physics.current.currentY += (targetScreenY - physics.current.currentY) * 0.05;
-
-        const curX = physics.current.currentX;
-        const curY = physics.current.currentY;
-
-        // Update Trail (High Frequency Sampling)
-        physics.current.trail.push({ x: curX, y: curY, opacity: 1.0 });
-        
-        // Decay Trail
-        // Limit length to ~150 frames (2.5 seconds)
-        if (physics.current.trail.length > 150) physics.current.trail.shift();
-        
-        // --- 3. DRAW ZONES (The Map) ---
-        // We draw these *before* the trail so the trail is on top
-        
-        // SYMPATHETIC (Top Left: High BPM, Low HRV)
-        const gradSym = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.9);
-        gradSym.addColorStop(0, 'rgba(244, 63, 94, 0.15)');
-        gradSym.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = gradSym;
-        ctx.fillRect(0, 0, w, h);
-
-        // DORSAL (Bottom Left: Low BPM, Low HRV)
-        const gradDor = ctx.createRadialGradient(0, h, 0, 0, h, w * 0.7);
-        gradDor.addColorStop(0, 'rgba(100, 116, 139, 0.15)');
-        gradDor.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = gradDor;
-        ctx.fillRect(0, 0, w, h);
-
-        // VENTRAL (Bottom Right: Low BPM, High HRV)
-        const gradVen = ctx.createRadialGradient(w, h, 0, w, h, w * 1.0);
-        gradVen.addColorStop(0, 'rgba(16, 185, 129, 0.15)');
-        gradVen.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = gradVen;
-        ctx.fillRect(0, 0, w, h);
-
-        // Grid Lines (Subtle)
-        ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        // Crosshairs
-        ctx.moveTo(w/2, 0); ctx.lineTo(w/2, h);
-        ctx.moveTo(0, h/2); ctx.lineTo(w, h/2);
-        // Diagonals (The Polyvagal Triangle Boundaries)
-        ctx.moveTo(0, h); ctx.lineTo(w, 0);
-        ctx.stroke();
-
-        // Labels
-        ctx.font = '9px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.5)'; ctx.fillText('FIGHT', 10, 20); 
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.5)'; ctx.fillText('FREEZE', 10, h-10);
-        ctx.textAlign = 'right';
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.5)'; ctx.fillText('FLOW', w-10, h-10);
-
-        // --- 4. DRAW TRAIL (The Neon Lasso) ---
-        if (physics.current.trail.length > 2) {
-            ctx.lineJoin = 'round';
-            ctx.lineCap = 'round';
-            
-            const trail = physics.current.trail;
-            
-            // Draw segment by segment for gradient opacity
-            for (let i = 1; i < trail.length; i++) {
-                const p1 = trail[i-1];
-                const p2 = trail[i];
-                
-                const progress = i / trail.length;
-                const alpha = Math.pow(progress, 3); // Cubic fade for smoother tail
-                
-                ctx.beginPath();
-                ctx.moveTo(safe(p1.x), safe(p1.y));
-                ctx.lineTo(safe(p2.x), safe(p2.y));
-                
-                // Dynamic color based on current state color
-                ctx.strokeStyle = currentConfig.color;
-                ctx.globalAlpha = alpha;
-                ctx.lineWidth = 2 + (progress * 2); // Tapering width
-                
-                // Add glow to the leading edge
-                if (i > trail.length - 10) {
-                    ctx.shadowBlur = 10;
-                    ctx.shadowColor = currentConfig.color;
-                } else {
-                    ctx.shadowBlur = 0;
-                }
-                
-                ctx.stroke();
-            }
-            ctx.globalAlpha = 1.0;
-            ctx.shadowBlur = 0;
-        }
-
-        // --- 5. DRAW CURSOR HEAD ---
-        const time = Date.now() / 500;
-        const pulse = 1 + Math.sin(time) * 0.15;
-
-        // Ghost Target (Where the raw data is) - helps user see the lag/smoothing
-        if (!isStandby) {
-            ctx.beginPath();
-            ctx.arc(safe(targetScreenX), safe(targetScreenY), 3, 0, Math.PI * 2);
-            ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.1)';
-            ctx.fill();
-        }
-
-        // Main Cursor
-        ctx.beginPath();
-        ctx.arc(safe(curX), safe(curY), 6 * pulse, 0, Math.PI * 2);
-        ctx.fillStyle = currentConfig.color;
-        ctx.shadowBlur = 20;
-        ctx.shadowColor = currentConfig.color;
-        ctx.fill();
-        
-        ctx.beginPath();
-        ctx.arc(safe(curX), safe(curY), 2, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.shadowBlur = 0;
-        ctx.fill();
-
-        // Connector line from Ghost to Cursor (Spring visualization)
-        if (!isStandby) {
-            ctx.beginPath();
-            ctx.moveTo(safe(targetScreenX), safe(targetScreenY));
-            ctx.lineTo(safe(curX), safe(curY));
-            ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-            ctx.setLineDash([2, 4]);
-            ctx.stroke();
-            ctx.setLineDash([]);
-        }
-
-        frameId = requestAnimationFrame(render);
+    // 4 Polyvagal Quadrant Tint Zones
+    const drawQuad = (x: number, y: number, w: number, h: number, fill: string, label: string, alignRight = false) => {
+      ctx.fillStyle = fill;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = dark ? 'rgba(203, 213, 225, 0.5)' : 'rgba(51, 65, 85, 0.55)';
+      ctx.font = '10px monospace';
+      ctx.textAlign = alignRight ? 'right' : 'left';
+      ctx.fillText(label, alignRight ? x + w - 8 : x + 8, y + 14);
     };
 
-    render();
-    return () => cancelAnimationFrame(frameId);
-  }, [bpm, rmssd, state, isDarkMode]); // Dependencies trigger updates but logic handles smoothing
+    drawQuad(padL, padT, midX - padL, midY - padT, 'rgba(45, 212, 191, 0.08)', 'VENTRAL REST');
+    drawQuad(midX, padT, padL + plotW - midX, midY - padT, 'rgba(56, 189, 248, 0.08)', 'ENGAGED PLAY', true);
+    drawQuad(padL, midY, midX - padL, padT + plotH - midY, 'rgba(244, 63, 94, 0.08)', 'DORSAL SHUTDOWN');
+    drawQuad(midX, midY, padL + plotW - midX, padT + plotH - midY, 'rgba(251, 191, 36, 0.08)', 'SYMPATHETIC DRIVE', true);
 
-  // OVERLAY CONTENT
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'STATE') {
-          return {
-              title: currentConfig.label,
-              value: "Current Zone",
-              desc: currentConfig.desc,
-              insight: isStandby ? "Acquiring physiological signal..." : state === 'VENTRAL' 
-                  ? "Optimal state. High HRV and relaxed Heart Rate indicate social engagement and restoration." 
-                  : state === 'SYMPATHETIC' 
-                      ? "Mobilization state. High Heart Rate and Low HRV indicate fight or flight." 
-                      : state === 'DORSAL' 
-                          ? "Shutdown state. Low Heart Rate and Low HRV indicate freeze or collapse."
-                          : "Transition zone. Navigating between states.",
-              color: currentConfig.color
-          };
+    // Quadrant crosshairs & border
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, plotW, plotH);
+    ctx.beginPath();
+    ctx.moveTo(midX, padT);
+    ctx.lineTo(midX, padT + plotH);
+    ctx.moveTo(padL, midY);
+    ctx.lineTo(padL + plotW, midY);
+    ctx.stroke();
+
+    // Optional personal resting baseline pin
+    if (base) {
+      const bx = padL + normX(base.bpm) * plotW;
+      const by = padT + normY(base.rmssd) * plotH;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(bx - 6, by);
+      ctx.lineTo(bx + 6, by);
+      ctx.moveTo(bx, by - 6);
+      ctx.lineTo(bx, by + 6);
+      ctx.stroke();
+      ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('BASE', bx + 7, by - 4);
+    }
+
+    const color = (STATE_META[p.state] || STATE_META.CALIBRATING).color;
+
+    // Motion trajectory trail
+    if (phys.trail.length > 1) {
+      for (let i = 1; i < phys.trail.length; i++) {
+        const a = phys.trail[i - 1];
+        const b = phys.trail[i];
+        const fade = i / phys.trail.length;
+        ctx.strokeStyle = `${color}${Math.round(fade * 180)
+          .toString(16)
+          .padStart(2, '0')}`;
+        ctx.lineWidth = 1.2 + fade * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(padL + a.x * plotW, padT + a.y * plotH);
+        ctx.lineTo(padL + b.x * plotW, padT + b.y * plotH);
+        ctx.stroke();
       }
-      if (activeOverlay === 'BPM') return {
-          title: "Arousal (BPM)",
-          value: Math.round(bpm).toString(),
-          desc: "The Y-Axis coordinate. Represents activation energy.",
-          insight: "Higher BPM moves you North (Sympathetic). Lower BPM moves you South (Ventral/Dorsal).",
-          color: "#f43f5e"
-      };
-      if (activeOverlay === 'HRV') return {
-          title: "Safety (HRV)",
-          value: Math.round(rmssd).toString() + " ms",
-          desc: "The X-Axis coordinate. Represents the safety signal.",
-          insight: "Higher HRV moves you East (Ventral). Lower HRV moves you West (Defense).",
-          color: "#10b981"
-      };
-      return null;
+    }
+
+    // Current autonomic state puck
+    const cx = padL + phys.x * plotW;
+    const cy = padT + phys.y * plotH;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+    ctx.fillStyle = `${color}33`;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Axis labels
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Heart Rate Arousal (45 → 135 BPM)', padL + plotW / 2, height - 6);
+    ctx.save();
+    ctx.translate(12, padT + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText('Vagal RMSSD (ms)', 0, 0);
+    ctx.restore();
+    ctx.textAlign = 'left';
   };
-  const overlay = getOverlayContent();
+
+  const meta = STATE_META[poly.state] || STATE_META.CALIBRATING;
+  const accent = meta.color;
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="Autonomic Compass" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-        <span className="text-[9px] font-bold uppercase tracking-widest" style={{ color: currentConfig.color }}>
-            {currentConfig.label}
-        </span>
-      }
+      id={id}
+      index={index}
+      title="Polyvagal Autonomic Compass"
+      subtitle={`HR × RMSSD State Space · ${meta.label}`}
+      icon={<Compass className="w-4 h-4 text-teal-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
     >
-      <div className="relative">
-          {/* OVERLAY POPUP */}
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
-
-          <div className="flex justify-between items-center mb-6">
-            <div className="flex items-center gap-3">
-              <Navigation size={18} style={{ color: currentConfig.color }} />
-              <div className="flex flex-col">
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black`}>Autonomic Compass</span>
-                <span className={`text-[8px] ${mode.muted} uppercase tracking-wider`}>Polyvagal State Map</span>
-              </div>
+      <div className="flex flex-col gap-4">
+        {/* Top State Summary + Personal Baseline Calibration */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold" style={{ color: accent }}>
+              {meta.label}
             </div>
-            <div 
-              className="px-3 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest border transition-colors duration-500"
-              style={{ 
-                color: currentConfig.color, 
-                borderColor: `${currentConfig.color}40`, 
-                backgroundColor: `${currentConfig.color}10` 
-              }}
+            <div className="text-xs text-slate-400 mt-0.5">{meta.description}</div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={bpm <= 0}
+              onClick={() => bpm > 0 && setBaseline({ bpm, rmssd })}
+              className={`px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors disabled:opacity-40 ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-teal-500/60'
+                  : 'bg-slate-100 border-slate-300 text-slate-800'
+              }`}
             >
-              {isStandby ? 'CALIBRATING' : state}
-            </div>
+              {baseline ? `Base ${Math.round(baseline.bpm)}/${Math.round(baseline.rmssd)}` : 'Pin Baseline'}
+            </button>
+            {baseline && (
+              <button
+                type="button"
+                onClick={() => setBaseline(null)}
+                className="p-1.5 rounded-lg border border-slate-700 text-slate-400 hover:text-white"
+                title="Clear Baseline"
+              >
+                <RotateCcw size={12} />
+              </button>
+            )}
           </div>
+        </div>
 
-          <div className="flex flex-col md:flex-row gap-6 h-full">
-            
-            {/* THE MAP (Aspect Square Container) */}
-            <div className={`relative aspect-square h-64 w-full md:w-auto ${isDarkMode ? 'bg-[#0b0e14]' : 'bg-slate-50'} rounded-xl border ${mode.modalBorder} overflow-hidden flex items-center justify-center shadow-inner`}>
-                 <canvas ref={canvasRef} className="w-full h-full block" />
-                 
-                 {/* Axis Labels */}
-                 <div className="absolute top-2 left-2 text-[8px] text-slate-500 font-mono font-bold whitespace-nowrap pointer-events-none flex items-center gap-1 z-10 opacity-70">
-                     <Heart size={8} /> <span>BPM</span>
-                 </div>
-                 <div className="absolute bottom-2 right-2 text-[8px] text-slate-500 font-mono font-bold whitespace-nowrap pointer-events-none flex items-center gap-1 z-10 opacity-70">
-                     <Activity size={8} /> <span>HRV</span>
-                 </div>
-            </div>
+        {/* Continuous Ref-Stabilized Quadrant Compass */}
+        <div
+          className={`w-full h-56 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="continuous"
+            maxFps={30}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Polyvagal autonomic HR vs RMSSD quadrant compass"
+          />
+        </div>
 
-            {/* THE LEGEND / STATS */}
-            <div className="flex-1 flex flex-col justify-center gap-6">
-                
-                {/* Current State Card (Clickable) */}
-                <div 
-                    onClick={() => setActiveOverlay('STATE')}
-                    className={`p-4 rounded-xl border-l-4 ${isDarkMode ? 'bg-white/5' : 'bg-slate-100'} transition-all duration-300 cursor-pointer hover:bg-white/10`} 
-                    style={{ borderLeftColor: currentConfig.color }}
-                >
-                    <div className="flex justify-between items-center mb-1">
-                        <div className="text-[9px] text-slate-500 uppercase tracking-widest font-bold">Current State</div>
-                        <Info size={10} className="text-slate-500 opacity-50" />
-                    </div>
-                    <div className={`text-lg font-black ${mode.text} uppercase tracking-wide`}>{currentConfig.desc}</div>
-                </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Arousal (HR)"
+            value={bpm > 0 ? Math.round(bpm) : '--'}
+            unit="BPM"
+            sublabel="Horizontal axis"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Vagal Safety (RMSSD)"
+            value={rmssd.toFixed(1)}
+            unit="ms"
+            sublabel="Vertical axis"
+            accentColor={accent}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Branch Regime"
+            value={poly.state}
+            sublabel="Live quadrant"
+            accentColor={accent}
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-                {/* Coordinates */}
-                <div className="space-y-4">
-                    {/* Arousal (BPM) */}
-                    <div className="cursor-pointer group" onClick={() => !isStandby && setActiveOverlay('BPM')}>
-                        <div className="flex justify-between text-[9px] mb-1">
-                            <div className="flex items-center gap-2">
-                                <Heart size={10} className="text-rose-500" />
-                                <span className="text-slate-500 font-bold uppercase tracking-wider group-hover:text-rose-400 transition-colors">Arousal (BPM)</span>
-                            </div>
-                            <span className="font-mono text-slate-300 font-bold">{Math.round(bpm)}</span>
-                        </div>
-                        {/* Visual Bar */}
-                        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                            <div className="h-full bg-rose-500 transition-all duration-500" style={{ width: `${Math.min(100, (bpm/120)*100)}%` }} />
-                        </div>
-                    </div>
-
-                    {/* Tone (HRV) */}
-                    <div className="cursor-pointer group" onClick={() => !isStandby && setActiveOverlay('HRV')}>
-                        <div className="flex justify-between text-[9px] mb-1">
-                            <div className="flex items-center gap-2">
-                                <Activity size={10} className="text-emerald-500" />
-                                <span className="text-slate-500 font-bold uppercase tracking-wider group-hover:text-emerald-400 transition-colors">Tone (RMSSD)</span>
-                            </div>
-                            <span className="font-mono text-slate-300 font-bold">{Math.round(rmssd)}</span>
-                        </div>
-                        {/* Visual Bar */}
-                        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                            <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${Math.min(100, (rmssd/100)*100)}%` }} />
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-          </div>
+        <DualLensPanel
+          classicalTitle="Autonomic Space (Berntson & Porges)"
+          classicalBody="Maps heart rate (sympathetic + vagal withdrawal) against RMSSD (parasympathetic tone) across four regulatory quadrants. Co-activation of elevated HR with preserved RMSSD corresponds to engaged play/flow, whereas low HR paired with low RMSSD reflects dorsal conservation or fatigue."
+          classicalFormula="Axes: X = HR (45–135 BPM)   |   Y = RMSSD (5–120 ms)"
+          frontierTitle="Neuroception & Field Readiness"
+          frontierBody="Ventral vagal dominance maintains an open, low-noise somatic baseline in which heart-brain afferent signaling supports intuitive perception and rapid emotional recovery."
+          frontierCitation="Porges (2011) Polyvagal Theory & Berntson et al. (1991) Autonomic Space"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

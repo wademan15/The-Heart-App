@@ -1,854 +1,1136 @@
-import React, { useState, useMemo } from 'react';
-import { Activity, Radio, Hash, Database, Scale, Sigma, Layers, Infinity, Wifi, Zap, Globe, FlaskConical, Waves, Disc, Brain, Triangle, Gauge, TrendingUp, Eye, Search, Music, Orbit, Move, Compass, Ruler, ChevronDown, ZapOff, Wind, Cpu, Microscope, ShieldCheck, HeartPulse, Sparkles, MessageSquare, Network, Mic2, ArrowRightLeft, Unplug, Droplet, Thermometer, RotateCw, AlertTriangle, X, GraduationCap, Calculator, Info } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Database,
+  ShieldAlert,
+  Radio,
+  Info,
+  X,
+  BookOpen,
+  Search,
+  Download,
+  FileSpreadsheet,
+  Sparkles,
+} from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
-import { DiagnosticsMetrics, TuningSystem } from '../../types';
-import { DiagnosticsSpectrogram } from '../DiagnosticsSpectrogram';
+import {
+  DiagnosticsMetrics,
+  TuningSystem,
+  HvmbMetrics,
+  SyntropyMetrics,
+  HeartDnaMetrics,
+  SimPreset,
+} from '../../types';
+import { PolarPmdStats } from '../../services/polarPmd';
+import { DiagnosticsSpectrogram, SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { definitions } from '../../data/glossary';
+import { DualLensPanel } from '../shared/DualLensCard';
+
+interface MetricDefinition {
+  id: string;
+  name: string;
+  module: string;
+  b: string;
+  i: string;
+  a: string;
+  eq: string;
+  category: string;
+}
+
+// Build an O(1) lookup map once at module load instead of scanning nested arrays per row per beat
+const GLOSSARY_MAP: Map<string, MetricDefinition> = (() => {
+  const map = new Map<string, MetricDefinition>();
+  for (const cat of definitions) {
+    for (const m of cat.metrics) {
+      map.set(m.id, { ...m, category: cat.category });
+    }
+  }
+  return map;
+})();
+
+type CategoryFilter =
+  | 'all'
+  | 'autonomic'
+  | 'spectral'
+  | 'electrophysiology'
+  | 'biomechanics'
+  | 'frontier';
+
+const CATEGORY_TABS: { id: CategoryFilter; label: string }[] = [
+  { id: 'all', label: 'All Metrics' },
+  { id: 'autonomic', label: 'Autonomic & HRV' },
+  { id: 'spectral', label: 'Spectral & Chaos' },
+  { id: 'electrophysiology', label: 'Electrophysiology' },
+  { id: 'biomechanics', label: 'Biomechanics & Audio' },
+  { id: 'frontier', label: 'Frontier Models' },
+];
+
+interface MetricRowSpec {
+  key: string;
+  label: string;
+  val: string;
+  unit?: string;
+  desc: string;
+  tone?: 'default' | 'cyan' | 'emerald' | 'amber' | 'violet' | 'rose';
+  glossaryId?: string;
+}
+
+interface MetricSectionSpec {
+  id: string;
+  category: Exclude<CategoryFilter, 'all'>;
+  title: string;
+  accent: string;
+  rows: MetricRowSpec[];
+}
 
 interface Props {
   metrics: DiagnosticsMetrics;
-  visualizerData?: any[]; 
-  onSetTuningSystem?: (system: TuningSystem) => void;
+  visualizerData: SpectrumPoint[];
+  onSetTuningSystem: (sys: TuningSystem) => void;
+  hvmb?: HvmbMetrics;
+  syntropy?: SyntropyMetrics;
+  heartDna?: HeartDnaMetrics;
+  pmdStats?: PolarPmdStats | null;
+  isSimulating?: boolean;
+  simPreset?: SimPreset;
+  rrCount?: number;
+  bpm?: number;
+  id: string;
+  index: number;
+  isMinimized: boolean;
+  isPowered: boolean;
+  onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
+  onDragStart: (e: React.DragEvent, i: number) => void;
+  onDragOver: (e: React.DragEvent, i: number) => void;
+  onDrop: (e: React.DragEvent, i: number) => void;
+  isDragOver: boolean;
   mode: any;
   theme: any;
-  isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
-  onToggleMinimize: (id: string) => void;
-  onDragStart: (e: React.DragEvent, index: number) => void;
-  onDragOver: (e: React.DragEvent, index: number) => void;
-  onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDarkMode?: boolean;
+}
+
+const fmt = (val: number | undefined | null, digits = 1): string =>
+  typeof val === 'number' && Number.isFinite(val) ? val.toFixed(digits) : '--';
+
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export const DiagnosticsModule: React.FC<Props> = ({
-  metrics, visualizerData = [], onSetTuningSystem, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+  metrics,
+  visualizerData,
+  hvmb,
+  syntropy,
+  heartDna,
+  pmdStats,
+  isSimulating = false,
+  simPreset,
+  rrCount = 0,
+  bpm = 0,
+  isDarkMode = true,
+  ...props
 }) => {
-  const [isBioMusicMenuOpen, setIsBioMusicMenuOpen] = useState(false);
   const [selectedMetricId, setSelectedMetricId] = useState<string | null>(null);
+  const [activeCategory, setActiveCategory] = useState<CategoryFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
 
-  // LOOKUP DEFINITION
-  const activeDefinition = useMemo(() => {
-      if (!selectedMetricId) return null;
-      for (const cat of definitions) {
-          const found = cat.metrics.find(m => m.id === selectedMetricId);
-          if (found) return { ...found, category: cat.category };
-      }
-      return null;
-  }, [selectedMetricId]);
+  const selectedDef = selectedMetricId ? GLOSSARY_MAP.get(selectedMetricId) || null : null;
 
-  const renderRow = (metricId: string, label: string, value: number | undefined | null | string, unit: string, description: string, decimals: number = 0) => {
-    let displayValue: string | number = '--';
-    if (typeof value === 'number') { displayValue = isNaN(value) ? 0 : value.toFixed(decimals); } 
-    else if (typeof value === 'string') { displayValue = value; }
+  const toneClass = (tone?: MetricRowSpec['tone']) => {
+    switch (tone) {
+      case 'cyan':
+        return isDarkMode ? 'text-cyan-400' : 'text-cyan-700';
+      case 'emerald':
+        return isDarkMode ? 'text-emerald-400' : 'text-emerald-700';
+      case 'amber':
+        return isDarkMode ? 'text-amber-400' : 'text-amber-700';
+      case 'violet':
+        return isDarkMode ? 'text-violet-400' : 'text-violet-700';
+      case 'rose':
+        return isDarkMode ? 'text-rose-400' : 'text-rose-700';
+      default:
+        return isDarkMode ? 'text-slate-100' : 'text-slate-900';
+    }
+  };
 
-    // Check if we have a definition for this ID to show interactive affordance
-    const hasDef = definitions.some(cat => cat.metrics.some(m => m.id === metricId));
+  const sections: MetricSectionSpec[] = useMemo(() => {
+    const sqi = metrics.signalQualityIndex ?? 100;
+    const artifact = metrics.readinessArtifacts ?? 0;
 
-    return (
-      <div 
-        onClick={() => hasDef && setSelectedMetricId(metricId)}
-        className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/10 px-2 rounded transition-all group ${hasDef ? 'cursor-pointer active:scale-[0.98]' : 'cursor-default'}`}
-      >
-        <div className="flex flex-col">
-          <div className="flex items-center gap-1.5">
-              <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted} group-hover:${mode.text} transition-colors`}>{label}</span>
-              {hasDef && <Info size={8} className="opacity-0 group-hover:opacity-50 transition-opacity text-blue-400" />}
-          </div>
-          <span className="text-[7px] text-slate-500 opacity-60 group-hover:opacity-100 transition-opacity delay-75 font-medium">{description}</span>
-        </div>
-        <div className="flex items-baseline gap-1">
-          <span className={`text-xs font-mono font-bold ${mode.text} text-right group-hover:text-blue-400 transition-colors`}>{displayValue}</span>
-          <span className="text-[8px] text-slate-500">{unit}</span>
-        </div>
-      </div>
+    return [
+      {
+        id: 'signal_integrity',
+        category: 'autonomic',
+        title: 'Signal Integrity & Readiness',
+        accent: isDarkMode ? 'text-cyan-400' : 'text-cyan-700',
+        rows: [
+          {
+            key: 'sqi',
+            label: 'Signal Quality Index (SQI)',
+            val: fmt(sqi, 0),
+            unit: '%',
+            desc: 'Sensor Contact & Noise Ratio',
+            tone: sqi >= 80 ? 'emerald' : sqi >= 50 ? 'amber' : 'rose',
+          },
+          {
+            key: 'artifact_rate',
+            label: 'RR Artifact Ratio',
+            val: fmt(artifact, 1),
+            unit: '%',
+            desc: 'Ectopic / Movement Beat Filter',
+            tone: artifact < 5 ? 'emerald' : 'amber',
+            glossaryId: 'artifact',
+          },
+          {
+            key: 'readiness',
+            label: 'ANS Readiness Score',
+            val: fmt(metrics.readinessScore, 0),
+            unit: '/100',
+            desc: `Zone: ${metrics.readinessZone || 'CALIBRATING'}`,
+            tone: 'cyan',
+            glossaryId: 'readiness',
+          },
+          {
+            key: 'vagal_eff',
+            label: 'Vagal Efficiency',
+            val: fmt(metrics.vagalEfficiency, 2),
+            unit: 'ms/bpm',
+            desc: 'Dynamic RSA-to-Heart-Rate Slope',
+            tone: 'emerald',
+          },
+          {
+            key: 'hysteresis',
+            label: 'Vagal Hysteresis Area',
+            val: fmt(metrics.hysteresisArea, 1),
+            unit: 'ms·bpm',
+            desc: 'Autonomic Acceleration/Recovery Loop',
+            glossaryId: 'hysteresis',
+          },
+          {
+            key: 'elasticity',
+            label: 'Recovery Elasticity',
+            val: fmt(metrics.recoveryElasticity, 2),
+            unit: 'ratio',
+            desc: 'Post-Exertion Return Velocity',
+          },
+          {
+            key: 'cognitive_cap',
+            label: 'Neuro-Capacitance',
+            val: fmt(metrics.cognitive?.capacitance, 0),
+            unit: '%',
+            desc: `Prefrontal Reserve (${metrics.cognitive?.state || 'OK'})`,
+            tone: 'violet',
+            glossaryId: 'capacitance',
+          },
+        ],
+      },
+      {
+        id: 'time_domain',
+        category: 'autonomic',
+        title: 'Time-Domain & Geometric HRV',
+        accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
+        rows: [
+          {
+            key: 'rmssd',
+            label: 'RMSSD',
+            val: fmt(metrics.rmssd, 1),
+            unit: 'ms',
+            desc: `ln(RMSSD): ${fmt(metrics.vagalLogRmssd, 2)} · Bio-Age ${fmt(metrics.vagalPhysioAge, 0)}y`,
+            tone: 'emerald',
+            glossaryId: 'rmssd',
+          },
+          {
+            key: 'sdnn',
+            label: 'SDNN',
+            val: fmt(metrics.sdnn, 1),
+            unit: 'ms',
+            desc: 'Total Global HRV Variance',
+            tone: 'cyan',
+            glossaryId: 'sdnn',
+          },
+          {
+            key: 'pnn50',
+            label: 'pNN50 / NN50',
+            val: `${fmt(metrics.pnn50, 1)}%`,
+            desc: `${Math.round(metrics.nn50 || 0)} adjacent pairs > 50 ms`,
+            glossaryId: 'pnn50',
+          },
+          {
+            key: 'sdsd',
+            label: 'SDSD',
+            val: fmt(metrics.sdsd, 1),
+            unit: 'ms',
+            desc: 'Std Dev of Successive RR Diffs',
+            glossaryId: 'sdsd',
+          },
+          {
+            key: 'hti',
+            label: 'Triangular Index (HTI)',
+            val: fmt(metrics.hti, 1),
+            unit: 'idx',
+            desc: `TINN ${fmt(metrics.tinn, 0)} ms · Baevsky SI ${fmt(metrics.stressIndex, 0)}`,
+            glossaryId: 'hti',
+          },
+          {
+            key: 'dc',
+            label: 'Deceleration Capacity (DC)',
+            val: fmt(metrics.decelerationCapacity, 1),
+            unit: 'ms',
+            desc: 'PRSA Vagal Braking Gain',
+            tone: 'emerald',
+            glossaryId: 'dc',
+          },
+          {
+            key: 'ac',
+            label: 'Acceleration Capacity (AC)',
+            val: fmt(metrics.accelerationCapacity, 1),
+            unit: 'ms',
+            desc: 'PRSA Sympathetic Drive',
+            tone: 'amber',
+            glossaryId: 'ac',
+          },
+          {
+            key: 'cv_rr',
+            label: 'CV-RR / MAD',
+            val: `${fmt(metrics.cv, 2)}%`,
+            desc: `Median Abs Dev: ${fmt(metrics.mad, 1)} ms`,
+          },
+          {
+            key: 'skew_kurt',
+            label: 'Skewness / Kurtosis',
+            val: `${fmt(metrics.skewness, 2)} / ${fmt(metrics.kurtosis, 2)}`,
+            desc: 'RR Distribution Shape Moments',
+            glossaryId: 'skew',
+          },
+        ],
+      },
+      {
+        id: 'spectral_domain',
+        category: 'spectral',
+        title: 'Spectral Band Power & Cardiopulmonary Lock',
+        accent: isDarkMode ? 'text-amber-400' : 'text-amber-700',
+        rows: [
+          {
+            key: 'total_power',
+            label: 'Total Power',
+            val: fmt(metrics.totalPower, 0),
+            unit: 'ms²',
+            desc: 'Integrated Variance (0–0.40 Hz)',
+            tone: 'amber',
+            glossaryId: 'totpow',
+          },
+          {
+            key: 'vlf',
+            label: 'VLF Power (0.003–0.04 Hz)',
+            val: fmt(metrics.vlf, 0),
+            unit: 'ms²',
+            desc: 'Thermoregulatory & Intrinsic Cardiac Rhythm',
+            glossaryId: 'vlf',
+          },
+          {
+            key: 'lf',
+            label: 'LF Power (0.04–0.15 Hz)',
+            val: fmt(metrics.lf, 0),
+            unit: 'ms²',
+            desc: 'Baroreflex / Mayer Loop Energy',
+            tone: 'amber',
+            glossaryId: 'lf',
+          },
+          {
+            key: 'hf',
+            label: 'HF Power (0.15–0.40 Hz)',
+            val: fmt(metrics.hf, 0),
+            unit: 'ms²',
+            desc: 'Respiratory Sinus Arrhythmia (Vagal)',
+            tone: 'cyan',
+            glossaryId: 'hf',
+          },
+          {
+            key: 'lf_hf',
+            label: 'LF / HF Ratio',
+            val: fmt(metrics.lfHfRatio, 2),
+            unit: 'ratio',
+            desc: `Normalized: ${fmt(metrics.lfNu, 0)}% LF / ${fmt(metrics.hfNu, 0)}% HF`,
+            glossaryId: 'lfhf',
+          },
+          {
+            key: 'mayer_band',
+            label: 'Mayer Peak / Purity',
+            val: `${fmt(metrics.mayerPeak, 3)} Hz`,
+            desc: `Power ${fmt(metrics.mayerPower, 0)} ms² · Purity ${fmt(metrics.mayerPurity, 0)}%`,
+            tone: 'amber',
+          },
+          {
+            key: 'cpc',
+            label: 'Cardiopulmonary Coherence',
+            val: fmt((metrics.cpcCoherence || 0) * 100, 0),
+            unit: '%',
+            desc: 'Heart-Respiration Cross-Spectral Lock',
+            tone: 'cyan',
+            glossaryId: 'cpc',
+          },
+          {
+            key: 'wavelet_bands',
+            label: 'Haar Wavelet (D3 / D4 / A4)',
+            val: `${fmt(metrics.wavelet?.d3Energy, 0)} / ${fmt(metrics.wavelet?.d4Energy, 0)} / ${fmt(metrics.wavelet?.a4Energy, 0)}`,
+            unit: 'ms²',
+            desc: 'Fast Vagal / Baroreflex / Slow Drift',
+            glossaryId: 'd3',
+          },
+        ],
+      },
+      {
+        id: 'nonlinear_chaos',
+        category: 'spectral',
+        title: 'Nonlinear Dynamics, Fractals & Entropy',
+        accent: isDarkMode ? 'text-violet-400' : 'text-violet-700',
+        rows: [
+          {
+            key: 'dfa_a1',
+            label: 'DFA Alpha-1 (Short-Range)',
+            val: fmt(metrics.alpha1, 2),
+            unit: 'α₁',
+            desc: 'Fractal Self-Similarity (1.0 ≈ 1/f Pink)',
+            tone: 'violet',
+            glossaryId: 'alpha1',
+          },
+          {
+            key: 'dfa_a2',
+            label: 'DFA Alpha-2 (Long-Range)',
+            val: fmt(metrics.alpha2, 2),
+            unit: 'α₂',
+            desc: 'Macro-Scale Regulatory Memory',
+            glossaryId: 'alpha2',
+          },
+          {
+            key: 'samp_en',
+            label: 'Sample Entropy',
+            val: fmt(metrics.sampEn, 2),
+            unit: 'nats',
+            desc: `Spectral Entropy: ${fmt(metrics.spectralEntropy, 2)}`,
+            tone: 'cyan',
+            glossaryId: 'sampen',
+          },
+          {
+            key: 'lyapunov',
+            label: 'Largest Lyapunov Exponent',
+            val: fmt(metrics.lyapunovExponent, 3),
+            unit: 'LLE',
+            desc: `Correntropy: ${fmt(metrics.correntropy, 3)}`,
+          },
+          {
+            key: 'rqa_det',
+            label: 'RQA Determinism / Recurrence',
+            val: `${fmt(metrics.rqa?.det, 1)}%`,
+            desc: `REC ${fmt(metrics.rqa?.rec, 1)}% · Lmax ${fmt(metrics.rqa?.lmax, 0)} (${metrics.rqa?.state || 'CALIBRATING'})`,
+            tone: 'emerald',
+            glossaryId: 'det',
+          },
+          {
+            key: 'poincare_sd',
+            label: 'Poincaré SD1 / SD2',
+            val: `${fmt(metrics.sd1, 1)} / ${fmt(metrics.sd2, 1)}`,
+            unit: 'ms',
+            desc: `CVI ${fmt(metrics.cvi, 2)} · CSI ${fmt(metrics.csi, 2)}`,
+          },
+          {
+            key: 'porta_guzik',
+            label: 'Porta / Guzik Asymmetry',
+            val: `${fmt(metrics.portaIndex, 1)}% / ${fmt(metrics.guzikIndex, 1)}%`,
+            desc: `Time Irreversibility: ${fmt(metrics.timeIrreversibility, 2)}`,
+            glossaryId: 'porta',
+          },
+          {
+            key: 'frag_pas',
+            label: 'Fragmentation (PAS / TPR)',
+            val: `${fmt(metrics.pas, 1)}%`,
+            desc: `Turning Point Ratio: ${fmt(metrics.turningPointRatio, 2)}`,
+            tone: (metrics.pas || 0) > 65 ? 'amber' : 'default',
+            glossaryId: 'pas',
+          },
+          {
+            key: 'mse_ci',
+            label: 'Multiscale Entropy (CI)',
+            val: fmt(metrics.mse?.complexityIndex ?? metrics.multiscaleEntropy, 2),
+            unit: 'area',
+            desc: 'Cross-Scale Adaptive Complexity Integral',
+            glossaryId: 'mse_ci',
+          },
+        ],
+      },
+      {
+        id: 'electrophysiology',
+        category: 'electrophysiology',
+        title: 'Single-Lead Electrophysiology (Research Indices)',
+        accent: isDarkMode ? 'text-rose-400' : 'text-rose-700',
+        rows: [
+          {
+            key: 'qrs_width',
+            label: 'QRS Duration (Est.)',
+            val: fmt(metrics.qrsDuration, 0),
+            unit: 'ms',
+            desc: 'Single-Lead Ventricular Depolarization Width',
+            glossaryId: 'qrs',
+          },
+          {
+            key: 'qtc',
+            label: 'QTc Interval (Bazett Est.)',
+            val: fmt(metrics.qtc, 0),
+            unit: 'ms',
+            desc: 'Rate-Corrected Repolarization Proxy (Non-Diagnostic)',
+            glossaryId: 'qtc',
+          },
+          {
+            key: 'carrier_amp',
+            label: 'R-Wave Carrier Amplitude',
+            val: fmt(metrics.carrierAmp, 2),
+            unit: 'mV',
+            desc: `Carrier Integrity ${fmt(metrics.carrierIntegrity, 0)}% · Jitter ${fmt(metrics.carrierJitter, 1)}%`,
+            tone: 'cyan',
+          },
+          {
+            key: 'twa',
+            label: 'T-Wave Alternans Index',
+            val: fmt(metrics.twa?.alternansVolts, 1),
+            unit: 'µV',
+            desc: `Odd/Even Repolarization Delta (${metrics.twa?.beatParity || 'ODD'}) · Non-Diagnostic`,
+            glossaryId: 'twa',
+          },
+          {
+            key: 'edr',
+            label: 'Derived Respiration Rate',
+            val: fmt(metrics.respRate, 1),
+            unit: 'bpm',
+            desc: 'RSA & R-Wave Amplitude Modulation Rate',
+            tone: 'emerald',
+          },
+          {
+            key: 'pep',
+            label: 'Pre-Ejection Period (PEP)',
+            val: fmt(metrics.pepLatency, 0),
+            unit: 'ms',
+            desc: 'ECG Q-Peak to SCG Aortic Valve Opening',
+            tone: 'amber',
+            glossaryId: 'pep',
+          },
+          {
+            key: 'zp_noise',
+            label: 'Diastolic Quiet Floor',
+            val: fmt(metrics.noise_level_mv, 3),
+            unit: 'mV',
+            desc: `Zero-Point Score ${fmt(metrics.zpScore, 0)}% (${metrics.zpState || 'CALIBRATING'})`,
+          },
+        ],
+      },
+      {
+        id: 'biomechanics',
+        category: 'biomechanics',
+        title: 'Seismocardiography, Biomechanics & Voice',
+        accent: isDarkMode ? 'text-sky-400' : 'text-sky-700',
+        rows: [
+          {
+            key: 'valve_crisp',
+            label: 'Valve Closure Crispness',
+            val: fmt(metrics.seismic?.valveCrispness, 0),
+            unit: '%',
+            desc: 'SCG Z-Axis Acoustic Impulse Sharpness',
+            tone: 'cyan',
+            glossaryId: 'valve',
+          },
+          {
+            key: 'contractility',
+            label: 'Myocardial Impulse (SCG)',
+            val: fmt(metrics.contractility, 1),
+            unit: 'mG',
+            desc: 'Chest-Wall Mechanical Recoil Energy',
+          },
+          {
+            key: 'mech_resp',
+            label: 'Mechanical Breath Rate',
+            val: fmt(metrics.mechRespRate, 1),
+            unit: 'bpm',
+            desc: '3-Axis Accelerometer Thoracic Expansion',
+          },
+          {
+            key: 'posture',
+            label: 'Thoracic Tilt Angle',
+            val: fmt(metrics.postureAngle, 1),
+            unit: '°',
+            desc: 'Gravity-Vector Trunk Inclination',
+            glossaryId: 'posture',
+          },
+          {
+            key: 'sway',
+            label: 'Postural Sway Frequency',
+            val: fmt(metrics.swayFreq, 2),
+            unit: 'Hz',
+            desc: `Micro-Tremor: ${fmt(metrics.microTremor, 2)} mG`,
+          },
+          {
+            key: 'gait_sym',
+            label: 'Gait Harmonic Symmetry',
+            val: fmt(metrics.gait?.symmetryIndex, 0),
+            unit: '%',
+            desc: `Cadence ${fmt(metrics.gait?.cadence, 0)} spm`,
+            glossaryId: 'gait',
+          },
+          {
+            key: 'voice_hnr',
+            label: 'Vocal HNR / Formant',
+            val: `${fmt(metrics.voice?.hnr, 1)} dB`,
+            desc: `Formant Alignment ${fmt(metrics.voice?.formantTuning, 0)}%`,
+            tone: 'violet',
+            glossaryId: 'hnr',
+          },
+          {
+            key: 'voice_jitter',
+            label: 'Vocal Jitter / Shimmer',
+            val: `${fmt(metrics.voice?.jitter, 2)}% / ${fmt(metrics.voice?.shimmer, 2)}%`,
+            desc: 'Laryngeal Micro-Stability Indices',
+            glossaryId: 'jitter',
+          },
+        ],
+      },
+      {
+        id: 'frontier',
+        category: 'frontier',
+        title: 'Frontier Biophysics Models (Oschman 2015 / Fantappiè)',
+        accent: isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700',
+        rows: [
+          {
+            key: 'hvmb_scalar',
+            label: 'HVMB Scalar Cancellation',
+            val: fmt(hvmb?.scalarCancellationIndex, 1),
+            unit: '%',
+            desc: `Möbius State: ${hvmb?.mobiusState || 'CALIBRATING'}`,
+            tone: 'violet',
+          },
+          {
+            key: 'hvmb_torsion',
+            label: 'HVMB Apical Twist Torsion',
+            val: fmt(hvmb?.apicalTwistDeg, 1),
+            unit: '°',
+            desc: `Basal/Apical Coil Ratio ${fmt(hvmb?.basalCoilRatio, 2)}`,
+            tone: 'cyan',
+          },
+          {
+            key: 'hvmb_qtc',
+            label: 'HVMB QTc (Bazett / Frid.)',
+            val: `${fmt(hvmb?.qtcBazett, 0)} / ${fmt(hvmb?.qtcFridericia, 0)}`,
+            unit: 'ms',
+            desc: `Raw QT ${fmt(hvmb?.rawQtMs, 0)} ms · Non-Diagnostic`,
+          },
+          {
+            key: 'syntropy_idx',
+            label: 'Syntropy Index',
+            val: fmt(syntropy?.syntropyIndex, 1),
+            unit: '/100',
+            desc: `Regime: ${syntropy?.regime || 'CALIBRATING'}`,
+            tone: 'emerald',
+          },
+          {
+            key: 'syntropy_net',
+            label: 'Net Negentropy (S − E)',
+            val: fmt(syntropy?.netNegentropy, 1),
+            unit: 'Δ',
+            desc: `Converging ${fmt(syntropy?.convergingGain, 0)} vs. Retarded ${fmt(syntropy?.retardedDivergence, 0)}`,
+            tone: (syntropy?.netNegentropy || 0) >= 0 ? 'emerald' : 'amber',
+          },
+          {
+            key: 'syntropy_mi',
+            label: 'Predictive Mutual Info',
+            val: fmt(syntropy?.predictiveMutualInfo, 3),
+            unit: 'nats',
+            desc: `Time-Asymmetry Bias ${fmt(syntropy?.timeAsymmetryBias, 1)}%`,
+          },
+          {
+            key: 'dna_phi',
+            label: 'Heart–DNA Φ Cascade Lock',
+            val: fmt(heartDna?.phiCascadeLock, 1),
+            unit: '%',
+            desc: `Measured Φ Ratio ${fmt(heartDna?.measuredPhiRatio, 3)} (${heartDna?.dominantMode || 'CALIBRATING'})`,
+            tone: 'amber',
+          },
+          {
+            key: 'dna_coupling',
+            label: 'Conformational Coupling',
+            val: fmt(heartDna?.conformationalCouplingIndex, 1),
+            unit: '%',
+            desc: `Integer Lock ${fmt(heartDna?.integerHarmonicLock, 0)}% · Quefrency ${fmt(heartDna?.peakQuefrency, 2)} s`,
+            tone: 'violet',
+          },
+        ],
+      },
+    ];
+  }, [metrics, hvmb, syntropy, heartDna, isDarkMode]);
+
+  const filteredSections = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sections
+      .filter((sec) => activeCategory === 'all' || sec.category === activeCategory)
+      .map((sec) => ({
+        ...sec,
+        rows: q
+          ? sec.rows.filter(
+              (r) =>
+                r.label.toLowerCase().includes(q) ||
+                r.desc.toLowerCase().includes(q) ||
+                r.val.toLowerCase().includes(q)
+            )
+          : sec.rows,
+      }))
+      .filter((sec) => sec.rows.length > 0);
+  }, [sections, activeCategory, searchQuery]);
+
+  const totalVisibleMetrics = useMemo(
+    () => filteredSections.reduce((acc, s) => acc + s.rows.length, 0),
+    [filteredSections]
+  );
+
+  const handleExportJson = () => {
+    const timestamp = new Date().toISOString();
+    const payload = {
+      schemaVersion: '2.0.0',
+      exportedAt: timestamp,
+      source: {
+        mode: isSimulating ? `SIMULATOR:${simPreset || 'RESONANCE_FLOW'}` : pmdStats?.deviceName || 'STANDBY',
+        ecgActive: !!pmdStats?.ecgActive,
+        accActive: !!pmdStats?.accActive,
+        batteryLevel: pmdStats?.batteryLevel ?? null,
+        bpm,
+        rrBufferLength: rrCount,
+      },
+      classicalDiagnostics: metrics,
+      frontierModels: {
+        hvmb: hvmb || null,
+        syntropy: syntropy || null,
+        heartDna: heartDna || null,
+      },
+    };
+    const stamp = timestamp.replace(/[:.]/g, '-').slice(0, 19);
+    triggerDownload(
+      `heart-diagnostics-snapshot-${stamp}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json'
     );
+    setExportFeedback('JSON saved');
+    setTimeout(() => setExportFeedback(null), 2200);
   };
 
-  const formatTuningName = (s: string) => s ? s.replace(/_/g, ' ').replace('12 TET', '12-TET').replace('19 EDO', '19-EDO') : '--';
-  const handleTuningChange = (system: TuningSystem) => { if (onSetTuningSystem) onSetTuningSystem(system); setIsBioMusicMenuOpen(false); };
+  const handleExportCsv = () => {
+    const timestamp = new Date().toISOString();
+    const header = ['timestamp', 'category', 'section', 'metric', 'value', 'unit', 'description'];
+    const lines = [header.join(',')];
+    const esc = (s: string) => `"${String(s).replace(/"/g, '""')}"`;
 
-  // --- OVERLAY COMPONENT ---
-  const MetricOverlay = ({ def, onClose }: { def: any, onClose: () => void }) => {
-      if (!def) return null;
-      return (
-          <div className="absolute inset-0 z-50 bg-slate-950/95 backdrop-blur-xl flex flex-col p-6 animate-in fade-in zoom-in-95 duration-200 overflow-hidden">
-              <button 
-                  onClick={(e) => { e.stopPropagation(); onClose(); }}
-                  className="absolute top-4 right-4 p-2 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
-              >
-                  <X size={18} />
-              </button>
-              
-              <div className="flex-1 flex flex-col gap-6 overflow-y-auto pr-2">
-                  {/* HEADER */}
-                  <div>
-                      <span className="text-[9px] font-bold uppercase tracking-widest text-blue-400 mb-2 block">{def.category}</span>
-                      <h3 className="text-2xl font-bold text-white mb-1">{def.name}</h3>
-                      <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-white/10 text-[9px] font-mono text-slate-300">{def.module}</span>
-                          <span className="px-2 py-0.5 rounded bg-blue-500/10 text-[9px] font-mono text-blue-400 border border-blue-500/20">{def.id}</span>
-                      </div>
-                  </div>
-
-                  {/* EQUATION CARD */}
-                  <div className="p-4 bg-black/40 rounded-xl border border-white/10 font-mono text-center relative overflow-hidden">
-                      <div className="absolute top-2 left-2 text-[8px] font-bold text-slate-600 uppercase flex items-center gap-1">
-                          <Calculator size={10} /> Physics
-                      </div>
-                      <span className="text-lg text-blue-300 relative z-10">{def.eq}</span>
-                      <div className="absolute inset-0 bg-blue-500/5 pointer-events-none" />
-                  </div>
-
-                  {/* LAYMAN */}
-                  <div className="space-y-2">
-                      <div className="flex items-center gap-2 text-slate-400">
-                          <Activity size={14} />
-                          <span className="text-[10px] font-bold uppercase tracking-widest">Concept</span>
-                      </div>
-                      <p className="text-sm font-medium text-slate-200 leading-relaxed">{def.b}</p>
-                  </div>
-
-                  {/* MECHANISM */}
-                  <div className="space-y-2">
-                      <div className="flex items-center gap-2 text-slate-400">
-                          <GraduationCap size={14} />
-                          <span className="text-[10px] font-bold uppercase tracking-widest">Mechanism</span>
-                      </div>
-                      <p className="text-xs text-slate-400 leading-relaxed bg-white/5 p-3 rounded-lg border border-white/5">
-                          {def.i}
-                      </p>
-                  </div>
-
-                  {/* ACTION */}
-                  <div className="mt-auto pt-4 border-t border-white/10">
-                      <div className="flex items-center gap-2 text-emerald-400 mb-2">
-                          <Zap size={14} />
-                          <span className="text-[10px] font-bold uppercase tracking-widest">Clinical Insight</span>
-                      </div>
-                      <p className="text-xs text-emerald-200 leading-relaxed">
-                          {def.a}
-                      </p>
-                  </div>
-              </div>
-          </div>
-      );
+    for (const sec of sections) {
+      for (const r of sec.rows) {
+        lines.push(
+          [
+            esc(timestamp),
+            esc(sec.category),
+            esc(sec.title),
+            esc(r.label),
+            esc(r.val),
+            esc(r.unit || ''),
+            esc(r.desc),
+          ].join(',')
+        );
+      }
+    }
+    const stamp = timestamp.replace(/[:.]/g, '-').slice(0, 19);
+    triggerDownload(
+      `heart-diagnostics-snapshot-${stamp}.csv`,
+      lines.join('\n'),
+      'text/csv;charset=utf-8'
+    );
+    setExportFeedback('CSV saved');
+    setTimeout(() => setExportFeedback(null), 2200);
   };
+
+  const sqi = metrics.signalQualityIndex ?? 100;
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="Data Stream Diagnostics" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-        <div className="flex items-center gap-2 text-[8px] font-bold uppercase tracking-widest text-emerald-400">
-           <Database size={10} /> <span>LIVE</span>
-        </div>
-      }
+      title="Telemetry & Biomarker Matrix"
+      subtitle="Full Autonomic, Spectral & Frontier Export"
+      icon={<Database size={16} />}
+      isDarkMode={isDarkMode}
+      {...props}
     >
-      <div className="relative">
-          
-          {/* THE HOLOGRAPHIC OVERLAY (Phase 4 Integration) */}
-          {activeDefinition && (
-              <MetricOverlay def={activeDefinition} onClose={() => setSelectedMetricId(null)} />
-          )}
+      <div className="flex flex-col gap-4 relative">
+        {/* Top Toolbar: Live Signal Summary + Export Controls */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border ${
+            isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-4 text-xs">
+            <div className="flex items-center gap-1.5">
+              <Radio
+                size={13}
+                className={
+                  sqi >= 80
+                    ? isDarkMode
+                      ? 'text-emerald-400'
+                      : 'text-emerald-600'
+                    : isDarkMode
+                    ? 'text-amber-400'
+                    : 'text-amber-600'
+                }
+              />
+              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>SQI</span>
+              <span
+                className={`font-mono font-bold tabular-nums ${
+                  sqi >= 80
+                    ? isDarkMode
+                      ? 'text-emerald-400'
+                      : 'text-emerald-700'
+                    : isDarkMode
+                    ? 'text-amber-400'
+                    : 'text-amber-700'
+                }`}
+              >
+                {fmt(sqi, 0)}%
+              </span>
+            </div>
 
-          <div className="flex justify-between items-center mb-6">
-            <div className="flex items-center gap-3">
-              <Database className="text-emerald-400" size={18} />
-              <div className="flex flex-col">
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black`}>Data Stream Diagnostics</span>
-                <span className={`text-[8px] ${mode.muted} uppercase tracking-wider`}>Interactive Telemetry</span>
+            <div className={`h-3.5 w-px ${isDarkMode ? 'bg-slate-800' : 'bg-slate-300'}`} />
+
+            <div className="flex items-center gap-1.5">
+              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Metrics</span>
+              <span className={`font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                {totalVisibleMetrics}
+              </span>
+            </div>
+
+            <div className={`h-3.5 w-px ${isDarkMode ? 'bg-slate-800' : 'bg-slate-300'}`} />
+
+            <div className="flex items-center gap-1.5">
+              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>RR Buffer</span>
+              <span className={`font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                {rrCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {exportFeedback && (
+              <span
+                className={`text-[11px] font-mono ${
+                  isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
+                }`}
+              >
+                {exportFeedback}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60 hover:text-cyan-300'
+                  : 'bg-white border-slate-300 text-slate-700 hover:border-cyan-600 hover:text-cyan-700'
+              }`}
+              title="Export full classical & frontier snapshot as JSON"
+            >
+              <Download size={12} />
+              <span>Export JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300'
+                  : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-600 hover:text-emerald-700'
+              }`}
+              title="Export biomarker table as CSV"
+            >
+              <FileSpreadsheet size={12} />
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Low-SQI Advisory */}
+        {sqi < 55 && (
+          <div
+            className={`flex items-center gap-2.5 px-3 py-2 rounded-lg border text-xs ${
+              isDarkMode
+                ? 'bg-amber-950/30 border-amber-500/40 text-amber-300'
+                : 'bg-amber-50 border-amber-300 text-amber-800'
+            }`}
+          >
+            <ShieldAlert size={14} className="shrink-0" />
+            <span>
+              Low signal quality detected ({fmt(sqi, 0)}%). Check chest-strap electrode moisture or switch to an ODE simulator preset for clean baseline testing.
+            </span>
+          </div>
+        )}
+
+        {/* DPR-Safe Real-Time STFT Waterfall Spectrogram */}
+        <DiagnosticsSpectrogram
+          spectrum={visualizerData}
+          isDarkMode={isDarkMode}
+          isActive={props.isPowered && !props.isMinimized}
+        />
+
+        {/* Category Tabs + Search Input */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          <div
+            className={`flex flex-wrap gap-1 p-1 rounded-lg border ${
+              isDarkMode ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-100 border-slate-200'
+            }`}
+          >
+            {CATEGORY_TABS.map((tab) => {
+              const active = activeCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveCategory(tab.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    active
+                      ? isDarkMode
+                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                        : 'bg-white text-cyan-800 border border-cyan-300 shadow-sm'
+                      : isDarkMode
+                      ? 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      : 'text-slate-600 hover:text-slate-900 border border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-full sm:w-auto sm:min-w-[190px]">
+            <Search
+              size={13}
+              className={`absolute left-2.5 top-1/2 -translate-y-1/2 ${
+                isDarkMode ? 'text-slate-500' : 'text-slate-400'
+              }`}
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter biomarkers..."
+              className={`w-full pl-8 pr-7 py-1.5 rounded-lg text-xs border outline-none transition-colors ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-800 text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/60'
+                  : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-cyan-600'
+              }`}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className={`absolute right-2 top-1/2 -translate-y-1/2 ${
+                  isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-800'
+                }`}
+                aria-label="Clear filter"
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Structured Biomarker Sections */}
+        {filteredSections.length === 0 ? (
+          <div
+            className={`text-center py-8 text-xs rounded-xl border ${
+              isDarkMode
+                ? 'bg-slate-900/40 border-slate-800 text-slate-400'
+                : 'bg-slate-50 border-slate-200 text-slate-600'
+            }`}
+          >
+            No biomarkers match "{searchQuery}".
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {filteredSections.map((section) => (
+              <div
+                key={section.id}
+                className={`rounded-xl border p-3.5 flex flex-col gap-1 ${
+                  isDarkMode ? 'bg-slate-900/45 border-slate-800' : 'bg-white border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between pb-2 mb-1 border-b border-current/10">
+                  <span
+                    className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${section.accent}`}
+                  >
+                    {section.category === 'frontier' && <Sparkles size={11} />}
+                    {section.title}
+                  </span>
+                  <span
+                    className={`text-[10px] font-mono tabular-nums ${
+                      isDarkMode ? 'text-slate-500' : 'text-slate-400'
+                    }`}
+                  >
+                    {section.rows.length}
+                  </span>
+                </div>
+
+                {section.rows.map((row) => {
+                  const hasGlossary = !!(row.glossaryId && GLOSSARY_MAP.has(row.glossaryId));
+                  return (
+                    <div
+                      key={row.key}
+                      onClick={() => {
+                        if (hasGlossary && row.glossaryId) setSelectedMetricId(row.glossaryId);
+                      }}
+                      className={`flex items-baseline justify-between gap-3 py-1.5 px-1.5 rounded-md transition-colors border-b last:border-b-0 ${
+                        isDarkMode ? 'border-slate-800/60' : 'border-slate-100'
+                      } ${
+                        hasGlossary
+                          ? isDarkMode
+                            ? 'cursor-pointer hover:bg-slate-800/60'
+                            : 'cursor-pointer hover:bg-slate-50'
+                          : ''
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`text-xs font-medium truncate ${
+                              isDarkMode ? 'text-slate-200' : 'text-slate-800'
+                            }`}
+                          >
+                            {row.label}
+                          </span>
+                          {hasGlossary && (
+                            <Info
+                              size={11}
+                              className={isDarkMode ? 'text-slate-500 shrink-0' : 'text-slate-400 shrink-0'}
+                            />
+                          )}
+                        </div>
+                        <div
+                          className={`text-[10px] truncate ${
+                            isDarkMode ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {row.desc}
+                        </div>
+                      </div>
+
+                      <div className="flex items-baseline gap-1 shrink-0 font-mono tabular-nums">
+                        <span className={`text-xs font-bold ${toneClass(row.tone)}`}>{row.val}</span>
+                        {row.unit && (
+                          <span
+                            className={`text-[10px] ${
+                              isDarkMode ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {row.unit}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Dual-Lens Scientific Framing */}
+        <DualLensPanel
+          isDarkMode={isDarkMode}
+          classicalTitle="Empirical Biomarker Matrix & Snapshot Export"
+          classicalText="Time-domain (RMSSD, SDNN, pNN50, DC/AC), frequency-domain (Welch PSD VLF/LF/HF), nonlinear dynamics (DFA α₁/α₂, Sample Entropy, RQA, MSE), and single-lead ECG/SCG research proxies computed live from the RR, ECG, and accelerometer buffers. Single-lead consumer chest straps are non-diagnostic."
+          frontierTitle="Unified Classical + Oschman/Fantappiè Telemetry"
+          frontierText="Logs empirical autonomic invariants alongside experimental HVMB Möbius torsion, Fantappiè converging-wave syntropy, and Φ-harmonic DNA braiding indices in the same timestamped JSON/CSV snapshot for repeatable longitudinal research."
+        />
+
+        {/* Interactive Glossary Drawer (O(1) Lookup) */}
+        {selectedDef && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            onClick={() => setSelectedMetricId(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-lg rounded-2xl border p-5 shadow-2xl flex flex-col gap-3 ${
+                isDarkMode
+                  ? 'bg-slate-950 border-slate-700 text-slate-100'
+                  : 'bg-white border-slate-300 text-slate-900'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div
+                    className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${
+                      isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
+                    }`}
+                  >
+                    <BookOpen size={12} />
+                    <span>{selectedDef.category}</span>
+                  </div>
+                  <h4 className="text-base font-bold mt-0.5">{selectedDef.name}</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMetricId(null)}
+                  className={`p-1.5 rounded-lg transition-colors ${
+                    isDarkMode
+                      ? 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                  aria-label="Close definition"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="space-y-2.5 text-xs leading-relaxed">
+                <div>
+                  <span className={`font-bold ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
+                    Overview:{' '}
+                  </span>
+                  <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.b}</span>
+                </div>
+                <div>
+                  <span className={`font-bold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                    Physiological Mechanism:{' '}
+                  </span>
+                  <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.i}</span>
+                </div>
+                <div>
+                  <span className={`font-bold ${isDarkMode ? 'text-violet-400' : 'text-violet-700'}`}>
+                    Mathematical Basis:{' '}
+                  </span>
+                  <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.a}</span>
+                </div>
+                {selectedDef.eq && (
+                  <div
+                    className={`p-2.5 rounded-lg font-mono text-[11px] border ${
+                      isDarkMode
+                        ? 'bg-slate-900 border-slate-800 text-amber-300'
+                        : 'bg-slate-50 border-slate-200 text-amber-800'
+                    }`}
+                  >
+                    {selectedDef.eq}
+                  </div>
+                )}
               </div>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-
-            {/* HEMODYNAMICS & VASCULAR */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Droplet size={12} className="text-red-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Hemodynamics</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("bp_est", "Est. Systolic", metrics?.hemo?.estSys, "mmHg", "Peak Pressure (Cuffless)", 0)}
-                    {renderRow("bp_est", "Est. Diastolic", metrics?.hemo?.estDia, "mmHg", "Resting Pressure", 0)}
-                    {renderRow("stiffness", "Art. Stiffness", metrics?.hemo?.stiffnessIndex, "m/s", "Vessel Wall Rigidity", 1)}
-                    {renderRow("pat", "Pulse Arrival", metrics?.hemo?.patMs, "ms", "ECG-PPG Transit Time", 0)}
-                    {renderRow("sqi_ppg", "Optic Quality", metrics?.hemo?.ppgSignalQuality, "%", "PPG Signal-to-Noise", 0)}
-                </div>
-            </div>
-
-            {/* ELECTRICAL INSTABILITY */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <AlertTriangle size={12} className="text-yellow-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Electrical Stability</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("twa_volts", "T-Wave Alt.", metrics?.twa?.alternansVolts, "µV", "Repolarization Jitter", 1)}
-                    {renderRow("twa_risk", "TWA Risk", metrics?.twa?.riskScore, "%", "Arrhythmia Probability", 0)}
-                    {renderRow("beat_parity", "Beat Parity", metrics?.twa?.beatParity, "", "AB-AB Pattern Lock", 0)}
-                </div>
-            </div>
-
-            {/* METABOLIC HYSTERESIS */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <RotateCw size={12} className="text-purple-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Metabolic Recovery</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("hysteresis", "Hysteresis Area", metrics?.hysteresisArea, "u²", "Recovery Debt Load", 0)}
-                    {renderRow("elasticity", "Elasticity", metrics?.recoveryElasticity, "x", "Bounce-Back Rate", 2)}
-                    {renderRow("lissajous", "Lissajous Lock", metrics?.lissajousLock, "%", "Phase Circularity", 0)}
-                </div>
-            </div>
-
-            {/* CAUSALITY & DIRECTIONALITY (The Driver) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <ArrowRightLeft size={12} className="text-teal-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Causality & Driver</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 px-2 rounded transition-colors`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Direction</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.causality?.direction === 'TOP_DOWN' ? 'text-teal-400' : metrics?.causality?.direction === 'BOTTOM_UP' ? 'text-red-400' : 'text-slate-500'}`}>
-                                {metrics?.causality?.direction === 'TOP_DOWN' ? 'BREATH → HEART' : metrics?.causality?.direction === 'BOTTOM_UP' ? 'HEART → BREATH' : 'BALANCED'}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("transfer_entropy", "Transfer Entropy", metrics?.causality?.transferEntropy, "bits", "Information Flow", 3)}
-                    {renderRow("phase_slope", "Phase Slope", metrics?.causality?.phaseSlopeIndex, "psi", "Causal Strength", 2)}
-                    {renderRow("correntropy", "Correntropy", metrics?.correntropy, "K", "Non-Linear Sync", 3)}
-                </div>
-            </div>
-
-            {/* SYMBOLIC DYNAMICS (Language of Heart) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <MessageSquare size={12} className="text-pink-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Symbolic Dynamics</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("zeroV", "0V (Monotonic)", metrics?.symbolic?.zeroV, "%", "Rigid Patterns (Sympathetic)", 1)}
-                    {renderRow("oneV", "1V (Shift)", metrics?.symbolic?.oneV, "%", "Single Variations", 1)}
-                    {renderRow("twoV", "2V (Alternating)", metrics?.symbolic?.twoV, "%", "Complex Patterns (Vagal)", 1)}
-                    {renderRow("lzc", "Lempel-Ziv", metrics?.symbolic?.lzc, "bits", "Algorithmic Complexity", 2)}
-                    {renderRow("forbidden", "Forbidden Words", metrics?.symbolic?.forbiddenWords, "#", "The Glitch Count", 0)}
-                </div>
-            </div>
-
-            {/* GRAPH THEORY & TOPOLOGY */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Network size={12} className="text-indigo-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Network Topology</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("visibility", "Visibility Dens.", metrics?.topology?.visibilityGraphDensity, "den", "Graph Connectivity", 2)}
-                    {renderRow("assortativity", "Assortativity", metrics?.topology?.assortativity, "r", "Hub Connections", 2)}
-                    {renderRow("rich_club", "Rich Club", metrics?.topology?.richClub, "ϕ", "Elite Node Linking", 2)}
-                </div>
-            </div>
-
-            {/* BREATH MECHANICS */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Wind size={12} className="text-cyan-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Breath Mechanics</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("rsa_amp", "RSA Amplitude", metrics?.breathMech?.rsaAmplitude, "bpm", "Peak-to-Trough Delta", 0)}
-                    {renderRow("rsa_gain", "RSA Gain", metrics?.breathMech?.rsaGain, "x", "Mechanical Efficiency", 2)}
-                    {renderRow("rsa_lag", "RSA Phase Lag", metrics?.breathMech?.rsaPhaseLag, "°", "Delay vs Breath", 0)}
-                    {renderRow("vel_ratio", "Vel. Ratio", metrics?.breathMech?.velocityRatio, "I:E", "Inhale vs Exhale Power", 2)}
-                </div>
-            </div>
-
-            {/* PSYCHO-ACOUSTICS */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Mic2 size={12} className="text-emerald-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Psycho-Acoustics</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("formant", "Formant Tuning", metrics?.voice?.formantTuning, "%", "Vocal Resonance Align", 0)}
-                    {renderRow("jitter_voice", "Jitter", metrics?.voice?.jitter, "%", "Pitch Stability", 2)}
-                    {renderRow("shimmer", "Shimmer", metrics?.voice?.shimmer, "%", "Volume Stability", 2)}
-                    {renderRow("hnr", "HNR", metrics?.voice?.hnr, "dB", "Harmonics-to-Noise", 1)}
-                </div>
-            </div>
-            
-            {/* THE BLACK MAGIC SUITE (PRSA & CPC) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <ShieldCheck size={12} className="text-emerald-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Phase-Rectified Signal (PRSA)</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("dc", "Decel Capacity", metrics?.decelerationCapacity, "ms", "Vagal Protection Index", 2)}
-                    {renderRow("ac", "Accel Capacity", metrics?.accelerationCapacity, "ms", "Sympathetic Recruitment", 2)}
-                    {renderRow("turb_onset", "Turbulence Onset", metrics?.turbulenceOnset, "%", "PVC Response (Simulated)", 2)}
-                    {renderRow("turb_slope", "Turbulence Slope", metrics?.turbulenceSlope, "ms", "Baroreflex Gain (Simulated)", 2)}
-                    {renderRow("cpc", "CPC Coherence", metrics?.cpcCoherence, "%", "RSA-EDR Coupling", 1)}
-                </div>
-            </div>
-
-            {/* NEURAL NET FEATURES (ML) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Cpu size={12} className="text-pink-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Deep Learning Features</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("zcr", "ZCR (ACC)", metrics?.mlFeatures?.zcrAcc, "hz", "Motion Frequency", 2)}
-                    {renderRow("kurtosis", "Kurtosis (ECG)", metrics?.mlFeatures?.kurtosisEcg, "k", "Signal Spikiness", 1)}
-                    {renderRow("skewness", "Skewness (ACC)", metrics?.mlFeatures?.skewAcc, "", "Impact Asymmetry", 2)}
-                    {renderRow("jerk", "Jerk (ACC)", metrics?.mlFeatures?.jerkMetric, "g/s", "Smoothness Index", 1)}
-                </div>
-            </div>
-
-            {/* WAVELET ANALYSIS */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Waves size={12} className="text-cyan-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Wavelet Transform (Db4)</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("d4_energy", "D4 Energy", metrics?.wavelet?.d4Energy, "uV²", "QRS Band (8-16Hz)", 0)}
-                    {renderRow("d3_energy", "D3 Energy", metrics?.wavelet?.d3Energy, "uV²", "Mid Band (16-32Hz)", 0)}
-                    {renderRow("a4_energy", "A4 Energy", metrics?.wavelet?.a4Energy, "uV²", "Baseline (0-8Hz)", 0)}
-                    {renderRow("pvc_index", "PVC Prob", metrics?.wavelet?.pvcIndex, "%", "Ectopic Probability", 1)}
-                </div>
-            </div>
-
-            {/* COGNITIVE LOAD */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Brain size={12} className="text-purple-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Cognitive & Neural</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("capacitance", "Capacitance", metrics?.cognitive?.capacitance, "%", "Neural Reserve", 0)}
-                    {renderRow("cog_state", "State", metrics?.cognitive?.state, "", "Mental Focus", 0)}
-                    {renderRow("lms_noise", "Noise Red.", metrics?.lmsNoiseReductionDb, "dB", "LMS Adaptive Filter", 1)}
-                </div>
-            </div>
-
-            {/* SIGNAL PROCESSING ENGINE (SPECTROGRAM) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg} col-span-1 md:col-span-2 lg:col-span-3`}>
-                <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-500/20">
-                    <div className="flex items-center gap-2">
-                        <Search size={14} className="text-pink-400" />
-                        <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Time-Frequency Analysis (Spectrogram)</span>
-                    </div>
-                </div>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {/* Text Specs */}
-                    <div className="space-y-0.5 lg:col-span-1">
-                        {renderRow("algo", "Algorithm", metrics?.fftAlgorithm, "", "Transform Method", 0)}
-                        {renderRow("window", "Windowing", metrics?.fftWindow, "", "Leakage Mitigation", 0)}
-                        {renderRow("detrend", "Detrend", metrics?.fftDetrend, "", "Stationarity Enforcer", 0)}
-                        {renderRow("interp", "Interpolation", metrics?.fftInterpolation, "", "Time-Series Uniformity", 0)}
-                        {renderRow("sqi", "SQI", metrics?.signalQualityIndex, "%", "Signal Quality Index", 1)}
-                        <div className="mt-4 p-3 bg-black/20 rounded border border-slate-500/10">
-                            <p className="text-[9px] text-slate-400 leading-relaxed italic">
-                                "Standard FFT assumes signal stationarity. The heart is non-stationary. This Spectrogram (right) provides Time-Localized frequency data, mimicking a Wavelet Transform to reveal 'When' coherence occurs."
-                            </p>
-                        </div>
-                    </div>
-                    {/* VISUALIZER: SPECTROGRAM */}
-                    <div className="lg:col-span-2 h-32 relative rounded-lg overflow-hidden border border-slate-500/20">
-                        <DiagnosticsSpectrogram data={visualizerData} isDarkMode={isDarkMode} />
-                        <div className="absolute top-1 right-1 text-[8px] font-mono text-white/30">t →</div>
-                    </div>
-                </div>
-            </div>
-
-            {/* --- CARDIAC MORPHOLOGY --- */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Activity size={12} className="text-red-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Cardiac Morphology</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("qtc", "QTc (Bazett)", metrics?.qtc, "ms", "Corrected Repolarization", 0)}
-                    {renderRow("qrs", "QRS Duration", metrics?.qrsDuration, "ms", "Ventricular Depolarization", 0)}
-                    {renderRow("ecg_gain", "Voltage Peak", metrics?.ecgGain, "mV", "R-Wave Amplitude", 2)}
-                    {renderRow("pat", "PTT (Proxy)", metrics?.pulseTransitTime, "ms", "Pulse Transit Time Estimate", 0)}
-                    {renderRow("status", "Status", metrics?.qtc > 450 ? 'PROLONGED' : 'NORMAL', "", "Safety Check", 0)}
-                </div>
-            </div>
-
-            {/* --- KINEMATIC BIOMECHANICS --- */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Move size={12} className="text-orange-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Biomechanics (ACC)</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("vert_osc", "Vert. Oscillation", metrics?.verticalOscillation, "cm", "Bounce (Double Int.)", 1)}
-                    {renderRow("harmonic_ratio", "Harmonic Ratio", metrics?.gait?.harmonicRatio, "", "Gait Smoothness", 2)}
-                    {renderRow("micro_tremor", "Micro-Tremor", metrics?.microTremor, "g", "Somatic Noise", 4)}
-                    {renderRow("sway_freq", "Spinal Sway", metrics?.swayFreq, "Hz", "Lateral Rhythm", 2)}
-                </div>
-            </div>
-
-            {/* --- RAW KINEMATICS (3-AXIS) --- */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Move size={12} className="text-blue-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Raw Kinematics (3-Axis)</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("acc_x", "Axis X (Lateral)", metrics?.accX, "g", "Breathing/Tilt", 3)}
-                    {renderRow("acc_y", "Axis Y (Vertical)", metrics?.accY, "g", "Spinal Sway/Gravity", 3)}
-                    {renderRow("acc_z", "Axis Z (Depth)", metrics?.accZ, "g", "Pre-Ejection Recoil", 3)}
-                    {renderRow("acc_total", "Total Vector", metrics?.accTotalPower, "g", "Combined Magnitude", 3)}
-                </div>
-            </div>
-
-            {/* THE SPARK & THE THUD */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Zap size={12} className="text-yellow-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Sympathetic Drive (PEP)</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("pep", "PEP Latency", metrics?.pepLatency, "ms", "R-Peak to Mechanical Recoil", 0)}
-                    {renderRow("pep_status", "Status", metrics?.pepLatency < 50 ? 'ADRENALINE' : 'RELAXED', "", "Tone Estimate", 0)}
-                </div>
-            </div>
-
-            {/* THE THORACIC TIDE */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Wind size={12} className="text-cyan-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Mech. Respiration</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("mech_resp", "Chest Rate", metrics?.mechRespRate, "bpm", "From Tilt/Expansion", 1)}
-                    {renderRow("rsa_delta", "RSA Delta", Math.abs(metrics?.mechRespRate - metrics?.respRate), "bpm", "Elec/Mech Divergence", 1)}
-                    {renderRow("insp_cycle", "Inhale Ratio", metrics?.inspiratoryDutyCycle * 100, "%", "Inspiratory Duty Cycle", 0)}
-                </div>
-            </div>
-
-            {/* THE VECTOR OF ALIGNMENT */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Compass size={12} className="text-slate-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Postural Alignment</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("posture_angle", "Z-Tilt", metrics?.postureAngle, "deg", "Vertical Deviation", 1)}
-                    {renderRow("posture_zone", "Zone", Math.abs(metrics?.postureAngle) < 15 ? "UPRIGHT" : "SLUMPED", "", "Diaphragm Compression", 0)}
-                </div>
-            </div>
-
-            {/* ECG Telemetry */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <TrendingUp size={12} className="text-emerald-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>ECG Signal Telemetry</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("source", "Source", metrics?.ecgSource, "", "Hardware Identifier", 0)}
-                    {renderRow("protocol", "Protocol", metrics?.ecgProtocol, "", "Transmission Layer", 0)}
-                    {renderRow("sampling", "Sampling", metrics?.ecgSampleRate, "Hz", "Data Resolution", 0)}
-                    {renderRow("peak_amp", "Peak Amp", metrics?.ecgGain, "mV", "Signal Strength", 2)}
-                    {renderRow("artifacts", "Artifacts", metrics?.readinessArtifacts, "%", "Noise Contamination", 1)}
-                </div>
-            </div>
-
-            {/* Time Domain */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Activity size={12} className="text-blue-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Time Domain</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("sdnn", "SDNN", metrics?.sdnn, "ms", "Overall Variability", 0)}
-                    {renderRow("rmssd", "RMSSD", metrics?.rmssd, "ms", "Vagal Tone (Short-term)", 0)}
-                    {renderRow("cv", "CV", metrics?.cv, "%", "Coeff. of Variation", 1)}
-                    {renderRow("rr_range", "RR Range", metrics?.rrRange, "ms", "Max - Min Interval", 0)}
-                    {renderRow("pnn50", "pNN50", metrics?.pnn50, "%", ">50ms Jumps", 1)}
-                    {renderRow("mean_rr", "Mean RR", metrics?.meanRr, "ms", "Avg Interval", 0)}
-                    {renderRow("mean_hr", "Mean HR", metrics?.meanHr, "bpm", "Avg Heart Rate", 0)}
-                </div>
-            </div>
-
-            {/* Frequency Domain */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Radio size={12} className="text-purple-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Frequency Domain</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("vlf_power", "VLF Power", metrics?.vlf, "ms²", "Very Low Freq", 0)}
-                    {renderRow("lf_power", "LF Power", metrics?.lf, "ms²", "Low Freq (Baroreflex)", 0)}
-                    {renderRow("hf_power", "HF Power", metrics?.hf, "ms²", "High Freq (Vagal)", 0)}
-                    {renderRow("lf_nu", "LF (nu)", metrics?.lfNu, "nu", "Normalized LF", 1)}
-                    {renderRow("hf_nu", "HF (nu)", metrics?.hfNu, "nu", "Normalized HF", 1)}
-                    {renderRow("lf_hf", "LF/HF", metrics?.lfHfRatio, "ratio", "Balance", 2)}
-                    {renderRow("edr", "EDR", metrics?.respRate, "bpm", "Derived Breath Rate", 1)}
-                    {renderRow("main_peak", "Main Peak", metrics?.mainPeak, "Hz", "Dominant Driver", 3)}
-                    {renderRow("coherence", "Coherence", metrics?.coherenceScore, "%", "Spectral Lock", 1)}
-                </div>
-            </div>
-
-            {/* Non-Linear */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Hash size={12} className="text-pink-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Non-Linear / Complexity</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("sd1", "SD1", metrics?.sd1, "ms", "Short-term (Parasympathetic)", 1)}
-                    {renderRow("sd2", "SD2", metrics?.sd2, "ms", "Long-term (Sympathetic)", 1)}
-                    {renderRow("vagal_eff", "Vagal Eff.", metrics?.vagalEfficiency, "idx", "Tone per Second", 2)}
-                    {renderRow("cvi", "CVI", metrics?.cvi, "log", "Cardiac Vagal Index", 2)}
-                    {renderRow("csi", "CSI", metrics?.csi, "ratio", "Cardiac Sympathetic Index", 2)}
-                    {renderRow("samp_en", "SampEn", metrics?.sampEn, "", "Sample Entropy", 3)}
-                    {renderRow("mse", "MSE (2)", metrics?.multiscaleEntropy, "", "Multiscale Entropy", 2)}
-                    {renderRow("lyapunov", "Lyapunov", metrics?.lyapunovExponent, "", "Chaos Divergence", 2)}
-                    {renderRow("alpha1", "DFA α1", metrics?.alpha1, "", "Short-term Fractal", 3)}
-                </div>
-            </div>
-
-            {/* Geometric & Asymmetry */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Scale size={12} className="text-orange-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Geometric & Asymmetry</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("stress_index", "Stress Index", metrics?.stressIndex, "SI", "Baevsky Index", 0)}
-                    {renderRow("hti", "Triangular Idx", metrics?.hti, "", "HRV Triangular Index", 2)}
-                    {renderRow("tinn", "TINN", metrics?.tinn, "ms", "Triangular Interpolation", 0)}
-                    {renderRow("porta", "Porta's Idx", metrics?.portaIndex, "%", "Deceleration % (Vagal)", 1)}
-                    {renderRow("guzik", "Guzik's Idx", metrics?.guzikIndex, "%", "Amplitude Asymmetry", 1)}
-                    {renderRow("mad", "MAD", metrics?.mad, "ms", "Robust Variability (Median)", 0)}
-                    {renderRow("irreversibility", "Irreversibility", metrics?.timeIrreversibility, "", "Time Asymmetry", 4)}
-                </div>
-            </div>
-
-            {/* Statistical Topology */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Sigma size={12} className="text-teal-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Statistical Topology</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("skewness", "Skewness", metrics?.skewness, "", "Distribution Asymmetry", 3)}
-                    {renderRow("kurtosis", "Kurtosis", metrics?.kurtosis, "", "Peak Sharpness", 3)}
-                    {renderRow("turns", "Turn Points", metrics?.turningPointRatio, "ratio", "Randomness Test", 3)}
-                    {renderRow("sdnn_index", "SDNN Index", metrics?.sdnnIndex, "ms", "Mean of 5min SDNNs", 0)}
-                </div>
-            </div>
-
-            {/* Internal Coherence (CEPSTRAL) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Layers size={12} className="text-yellow-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Internal Coherence</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("gamnitude", "Gamnitude", metrics?.cepstralGamitude, "mag", "Cepstral Magnitude", 3)}
-                    {renderRow("quefrency", "Quefrency", metrics?.peakQuefrency, "s", "Periodicity Cycle", 3)}
-                    {renderRow("entropy", "Entropy", metrics?.spectralEntropy, "bit", "Information Disorder", 3)}
-                    {renderRow("complexity", "Complexity", metrics?.harmonicComplexity, "cnt", "Harmonic Density", 0)}
-                </div>
-            </div>
-
-            {/* Lorenz Phase Space */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Orbit size={12} className="text-pink-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Lorenz Phase Space</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Topology</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.lorenzState === 'FRACTAL' ? 'text-teal-400' : metrics?.lorenzState === 'LINEAR' ? 'text-red-400' : 'text-yellow-400'}`}>
-                                {metrics?.lorenzState}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("dimension", "Dimension", metrics?.lorenzDimension, "px", "Spatial Trajectory Spread", 0)}
-                    {renderRow("density", "Core Density", metrics?.lorenzDensity, "idx", "Attractor Tightness", 2)}
-                </div>
-            </div>
-
-            {/* Bio-Musicality */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-500/20">
-                    <div className="flex items-center gap-2">
-                        <Music size={12} className="text-emerald-400" />
-                        <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Bio-Musicality</span>
-                    </div>
-                    {onSetTuningSystem && (
-                        <div className="relative">
-                            <button 
-                                onClick={(e) => { e.stopPropagation(); setIsBioMusicMenuOpen(!isBioMusicMenuOpen); }}
-                                className={`flex items-center gap-1 text-[8px] font-bold uppercase tracking-widest ${mode.muted} hover:${mode.text} transition-colors border ${mode.modalBorder} rounded-full px-2 py-0.5 bg-black/20`}
-                            >
-                                {formatTuningName(metrics?.harmonicTuningSystem)}
-                                <ChevronDown size={8} className={`transition-transform duration-200 ${isBioMusicMenuOpen ? 'rotate-180' : ''}`} />
-                            </button>
-                            {isBioMusicMenuOpen && (
-                                <>
-                                    <div className="fixed inset-0 z-40" onClick={() => setIsBioMusicMenuOpen(false)} />
-                                    <div className="absolute right-0 top-full mt-1 w-48 bg-slate-900 border border-slate-700 rounded-xl shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-200 flex flex-col p-1">
-                                        <span className="text-[7px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 border-b border-slate-800">Historical & Pure</span>
-                                        <button onClick={() => handleTuningChange('JUST_INTONATION')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">Just Intonation (Pure)</button>
-                                        <button onClick={() => handleTuningChange('PYTHAGOREAN')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">Pythagorean (5ths)</button>
-                                        <button onClick={() => handleTuningChange('MEANTONE')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">Meantone (1/4 Comma)</button>
-                                        
-                                        <span className="text-[7px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 border-b border-slate-800 mt-1">Tempered</span>
-                                        <button onClick={() => handleTuningChange('WELL_TEMPERED')} className="text-left px-3 py-2 text-[9px] font-bold text-yellow-400 hover:bg-slate-800 rounded-lg transition-colors">Werckmeister III (Well)</button>
-                                        <button onClick={() => handleTuningChange('12_TET')} className="text-left px-3 py-2 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white rounded-lg transition-colors">12-TET (Modern)</button>
-                                        
-                                        <span className="text-[7px] font-bold uppercase tracking-widest text-slate-500 px-3 py-2 border-b border-slate-800 mt-1">Microtonal</span>
-                                        <button onClick={() => handleTuningChange('19_EDO')} className="text-left px-3 py-2 text-[9px] font-bold text-cyan-400 hover:bg-slate-800 rounded-lg transition-colors">19-EDO (Microtonal)</button>
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("root", "Root Note", metrics?.harmonicRoot, "", "Musical Key Center", 0)}
-                    {renderRow("interval", "Interval", metrics?.harmonicInterval, "", "Musical Ratio Name", 0)}
-                    {renderRow("ratio", "Ratio", metrics?.harmonicRatio, ":1", "Frequency Ratio", 4)}
-                    {renderRow("cents", "Cents", metrics?.harmonicCents, "¢", "Detuning from Pure", 1)}
-                    {renderRow("accuracy", "Accuracy", metrics?.harmonicAccuracy, "%", "Tuning Precision", 1)}
-                    {renderRow("consonance", "Consonance", metrics?.harmonicConsonance, "%", "Harmonic Stability", 0)}
-                    {renderRow("base_hz", "Base Freq", metrics?.harmonicBaseHz, "Hz", "Lower Tone", 3)}
-                    {renderRow("target_hz", "Target Freq", metrics?.harmonicTargetHz, "Hz", "Upper Tone", 3)}
-                </div>
-            </div>
-
-            {/* Harmonic Recursion (IMPLOSION) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Infinity size={12} className="text-indigo-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Harmonic Recursion</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("fund_freq", "Fund. Freq", metrics?.fundamentalFreq, "Hz", "Carrier Frequency", 3)}
-                    {renderRow("phi_ratio", "Phi Ratio", metrics?.phiRatio, "φ", "Golden Mean Fit", 3)}
-                    {renderRow("depth", "Recur Depth", metrics?.recursionDepth, "lvl", "Fractal Cascade Depth", 0)}
-                    {renderRow("implosion", "Implosion", metrics?.implosionIndex, "idx", "Charge Collapse Efficiency", 2)}
-                </div>
-            </div>
-
-            {/* Resonance (Mayer 0.10Hz) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Wifi size={12} className="text-orange-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Resonance (Mayer)</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("mayer_power", "Mayer Power", metrics?.mayerPower, "ms²", "0.07-0.13Hz Band", 0)}
-                    {renderRow("mayer_peak", "Peak Freq", metrics?.mayerPeak, "Hz", "Resonance Target: 0.10Hz", 3)}
-                    {renderRow("mayer_purity", "Purity", metrics?.mayerPurity, "%", "Mayer/Total Power Ratio", 1)}
-                </div>
-            </div>
-
-            {/* Bio-Energetics & Zero-Point Vacuum */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <FlaskConical size={12} className="text-yellow-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Zero-Point Vacuum</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Vacuum State</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.zpState === 'ZERO_POINT' ? 'text-yellow-400' : metrics?.zpState === 'TURBULENCE' ? 'text-red-400' : 'text-slate-500'}`}>
-                                {metrics?.zpState?.replace('_', ' ')}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("vacuum_score", "Vacuum Score", metrics?.zpScore, "%", "Stillpoint Depth", 0)}
-                    {renderRow("refraction", "Refraction", metrics?.zpRefraction, "idx", "Noise Scattering", 0)}
-                    {renderRow("noise_level", "Noise Floor", (metrics?.noise_level_mv || 0) * 1000, "µV", "Raw Voltage Variance", 1)}
-                    {renderRow("gate_phase", "Gating Phase", undefined, "", metrics?.zpPhase, 0)}
-                </div>
-            </div>
-
-            {/* Carrier Wave Integrity */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Waves size={12} className="text-indigo-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Carrier Wave Integrity</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Wave State</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.carrierState === 'LOCKED' ? 'text-teal-400' : metrics?.carrierState === 'FRACTURED' ? 'text-red-400' : 'text-slate-500'}`}>
-                                {metrics?.carrierState}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("amplitude", "Amplitude", metrics?.carrierAmp, "mV", "R-Peak Voltage", 3)}
-                    {renderRow("jitter", "Jitter", metrics?.carrierJitter, "%", "Waveform Noise", 1)}
-                    {renderRow("integrity", "Integrity", metrics?.carrierIntegrity, "score", "Morphological Health", 0)}
-                </div>
-            </div>
-
-            {/* Somatic Core */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Disc size={12} className="text-cyan-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Somatic Core</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Field State</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.somaticScore > 50 ? 'text-teal-400' : 'text-red-400'}`}>
-                                {metrics?.somaticState}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("somatic_score", "Somatic Score", metrics?.somaticScore, "%", "Flow vs Tension", 0)}
-                    {renderRow("somatic_jerk", "Jerk Delta", metrics?.somaticJerk, "ms", "Acceleration Spike", 0)}
-                    {renderRow("somatic_int", "Integration", metrics?.somaticIntegration, "idx", "Driver Coupling", 0)}
-                </div>
-            </div>
-
-            {/* Vagal Bio-Age & Norms */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Brain size={12} className="text-teal-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Vagal Bio-Age & Norms</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Status</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.vagalZScore > 0 ? 'text-teal-400' : 'text-red-400'}`}>
-                                {metrics?.vagalState?.split('(')[0]}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("physio_age", "Physio Age", metrics?.vagalPhysioAge, "yrs", "Calculated Biological Age", 0)}
-                    {renderRow("z_score", "Z-Score", metrics?.vagalZScore, "σ", "Population Deviation", 2)}
-                    {renderRow("ln_rmssd", "lnRMSSD", metrics?.vagalLogRmssd, "log", "Natural Log of Vagal Tone", 2)}
-                </div>
-            </div>
-
-            {/* Baevsky Stress Prism */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Triangle size={12} className="text-red-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Baevsky Stress Prism</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Reg. Zone</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.baevskyZone === 'READY' ? 'text-teal-400' : metrics?.baevskyZone === 'LOAD' ? 'text-yellow-400' : 'text-red-400'}`}>
-                                {metrics?.baevskyZone}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("stress_index", "SI (Stress)", metrics?.stressIndex, "SI", "Baevsky Index", 0)}
-                    {renderRow("amo", "AMo (Rigidity)", metrics?.baevskyAmplitude, "%", "Amplitude of Mode (Sympathetic)", 1)}
-                    {renderRow("mo", "Mo (Center)", metrics?.baevskyMode, "s", "Mode (Dominant Rhythm)", 3)}
-                    {renderRow("mxdm", "MxDM (Range)", metrics?.baevskyRange, "s", "Variation Range (Parasym)", 3)}
-                </div>
-            </div>
-
-            {/* Fractal Readiness */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Gauge size={12} className="text-teal-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Fractal Readiness</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Flux State</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.readinessZone === 'FLOW' ? 'text-teal-400' : metrics?.readinessZone === 'RIGID' ? 'text-yellow-400' : 'text-red-400'}`}>
-                                {metrics?.readinessZone}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("alpha1", "DFA Alpha-1", metrics?.readinessAlpha, "α", "Fractal Scaling Exponent", 2)}
-                    {renderRow("readiness", "Readiness", metrics?.readinessScore, "%", "Adaptability Score", 0)}
-                    {renderRow("artifacts", "Artifacts", metrics?.readinessArtifacts, "%", "Signal Noise", 1)}
-                </div>
-            </div>
-
-            {/* Planetary Resonance (SCHUMANN) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Globe size={12} className="text-cyan-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Planetary Resonance</span>
-                </div>
-                <div className="space-y-0.5">
-                    <div className={`flex justify-between items-center py-2 border-b border-slate-500/10 last:border-0 hover:bg-slate-500/5 px-2 rounded transition-colors group`}>
-                        <div className="flex flex-col">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>Lock Type</span>
-                        </div>
-                        <div className="flex items-baseline gap-1">
-                            <span className={`text-xs font-bold ${metrics?.schumannType === 'PHI' ? 'text-yellow-400' : metrics?.schumannType === 'HARMONIC' ? 'text-cyan-400' : 'text-slate-500'}`}>
-                                {metrics?.schumannType}
-                            </span>
-                        </div>
-                    </div>
-                    {renderRow("schumann_lock", "Lock Score", metrics?.schumannLockScore, "%", "Harmonic Proximity", 0)}
-                    {renderRow("grid_target", "Grid Target", metrics?.schumannTarget, "Hz", "Earth or Phi Freq", 2)}
-                    {renderRow("harmonic_n", "Heart Harmonic", metrics?.schumannHarmonic, "x", "Fundamental Multiplier", 0)}
-                    {renderRow("deviation", "Deviation", metrics?.schumannDeviation, "Hz", "Distance from Grid", 3)}
-                </div>
-            </div>
-
-            {/* Bio-Energetic Alignment (CHAKRA) */}
-            <div className={`p-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg}`}>
-                <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-500/20">
-                    <Zap size={12} className="text-rose-400" />
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${mode.subtext}`}>Bio-Energetic Alignment</span>
-                </div>
-                <div className="space-y-0.5">
-                    {renderRow("crown_power", "Crown (VHF)", metrics?.crownPower, "ms²", `${metrics?.crownFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("third_eye_power", "3rd Eye (HHF)", metrics?.thirdEyePower, "ms²", `${metrics?.thirdEyeFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("throat_power", "Throat (LHF)", metrics?.throatPower, "ms²", `${metrics?.throatFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("heart_power", "Heart (Res)", metrics?.heartPower, "ms²", `${metrics?.heartFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("solar_power", "Solar (HLF)", metrics?.solarPower, "ms²", `${metrics?.solarFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("sacral_power", "Sacral (LLF)", metrics?.sacralPower, "ms²", `${metrics?.sacralFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("root_power", "Root (VLF)", metrics?.rootPower, "ms²", `${metrics?.rootFreq?.toFixed(3)} Hz`, 0)}
-                    {renderRow("alignment", "Alignment", metrics?.alignmentScore, "%", "Composite Coherence", 1)}
-                </div>
-            </div>
-
-          </div>
+        )}
       </div>
     </ModuleWrapper>
   );

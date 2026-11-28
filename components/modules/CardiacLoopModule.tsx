@@ -1,190 +1,247 @@
-
-import React, { useRef, useEffect, useState } from 'react';
-import { Activity, Info } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Activity } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface CardiacLoopModuleProps {
+  id: string;
+  index: number;
   ecgBuffer: React.MutableRefObject<{ i: number; v: number }[]>;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safe = (n: number) => Number.isFinite(n) ? n : 0;
+type DelayOption = 2 | 4 | 6; // samples (~15ms, ~30ms, ~45ms at 130Hz)
 
-export const CardiacLoopModule: React.FC<Props> = ({
-  ecgBuffer, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
+  id,
+  index,
+  ecgBuffer,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [delaySamples, setDelaySamples] = useState<DelayOption>(4);
   const [vectorMag, setVectorMag] = useState(0);
-  const [activeOverlay, setActiveOverlay] = useState<'VEC' | 'TAU' | null>(null);
+  const [peakMag, setPeakMag] = useState(0);
 
-  const magRef = useRef(0);
+  const liveRef = useRef({ delaySamples, isDarkMode });
+  liveRef.current = { delaySamples, isDarkMode };
+  const statsRef = useRef({ smoothMag: 0, peak: 0, lastSync: 0 });
 
-  useEffect(() => {
-    if (isMinimized || isPowered === false) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const { delaySamples: tau, isDarkMode: dark } = liveRef.current;
+    ctx.clearRect(0, 0, width, height);
 
-    const DELAY_SAMPLES = 4; // ~30ms at 130Hz
-    const TRAIL_LENGTH = 300; 
+    const cx = width / 2;
+    const cy = height / 2;
+    const radius = Math.min(width, height) * 0.42;
 
-    let frameId: number;
-    let lastUiSync = 0;
-
-    const render = (now: number) => {
-      const parent = canvas.parentElement;
-      const dpr = window.devicePixelRatio || 1;
-      if (parent) {
-          const targetW = Math.round(parent.clientWidth * dpr);
-          const targetH = Math.round(parent.clientHeight * dpr);
-          if (targetW > 0 && targetH > 0 && (canvas.width !== targetW || canvas.height !== targetH)) {
-              canvas.width = targetW;
-              canvas.height = targetH;
-              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          }
-      }
-      const w = safe(canvas.width / dpr);
-      const h = safe(canvas.height / dpr);
-      const cx = w / 2, cy = h / 2;
-
-      ctx.fillStyle = isDarkMode ? 'rgba(0,0,0,0.12)' : 'rgba(15,23,42,0.12)';
-      ctx.fillRect(0, 0, w, h);
-
-      const data = ecgBuffer.current;
-      if (data.length < DELAY_SAMPLES + 10) {
-          frameId = requestAnimationFrame(render);
-          return;
-      }
-
-      const slice = data.slice(-TRAIL_LENGTH);
-      
-      // Calculate Vector Mag for display (smoothed in ref, synced to React at ~5Hz)
-      const latest = slice[slice.length - 1];
-      const delayed = slice[slice.length - 1 - DELAY_SAMPLES];
-      if (latest && delayed) {
-          const mag = Math.sqrt(latest.v * latest.v + delayed.v * delayed.v);
-          magRef.current = magRef.current + (mag - magRef.current) * 0.1;
-          if (now - lastUiSync > 200) {
-              lastUiSync = now;
-              setVectorMag(magRef.current);
-          }
-      }
-
+    // Subtle polar reference grid
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+    ctx.lineWidth = 1;
+    [0.5, 1.0].forEach(r => {
       ctx.beginPath();
-      ctx.strokeStyle = '#2dd4bf'; // Teal
-      ctx.lineWidth = 2;
-      ctx.lineJoin = 'round';
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = '#2dd4bf';
-
-      for (let i = DELAY_SAMPLES; i < slice.length; i++) {
-          const currentV = slice[i].v;
-          const delayedV = slice[i - DELAY_SAMPLES].v;
-          const scale = 150; 
-          const x = cx + (currentV * scale);
-          const y = cy - (delayedV * scale); 
-          if (i === DELAY_SAMPLES) ctx.moveTo(safe(x), safe(y));
-          else ctx.lineTo(safe(x), safe(y));
-      }
+      ctx.arc(cx, cy, radius * r, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.shadowBlur = 0;
+    });
+    ctx.beginPath();
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.stroke();
 
-      const last = slice[slice.length - 1];
-      const prev = slice[slice.length - 1 - DELAY_SAMPLES];
-      if (last && prev) {
-          const headX = cx + (last.v * 150);
-          const headY = cy - (prev.v * 150);
-          ctx.beginPath(); ctx.arc(safe(headX), safe(headY), 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-      }
+    const buf = ecgBuffer.current;
+    if (!buf || buf.length < tau + 12) {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Awaiting ECG stream for V(t) × V(t − τ) loop...', cx, cy - 8);
+      ctx.textAlign = 'left';
+      return;
+    }
 
-      frameId = requestAnimationFrame(render);
-    };
-    frameId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(frameId);
-  }, [isDarkMode, ecgBuffer, isMinimized, isPowered]);
+    const slice = buf.slice(-240);
+    // Auto-scale cleanly without clipping high-amplitude QRS spikes
+    let maxAbs = 0.5;
+    for (let i = 0; i < slice.length; i++) {
+      const a = Math.abs(slice[i].v);
+      if (a > maxAbs) maxAbs = a;
+    }
+    const scale = (radius * 0.92) / maxAbs;
 
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'VEC') return {
-          title: "Vector Magnitude",
-          value: vectorMag.toFixed(3),
-          desc: "The strength of the electrical vector in 2D phase space.",
-          insight: "Higher magnitude corresponds to stronger ventricular depolarization.",
-          color: "#2dd4bf"
-      };
-      if (activeOverlay === 'TAU') return {
-          title: "Tau (Delay)",
-          value: "30 ms",
-          desc: "The time delay used to embed the ECG signal into 2D space.",
-          insight: "A 30ms delay reveals the QRS loop structure.",
-          color: "#2dd4bf"
-      };
-      return null;
+    // Draw recency-faded vector trajectory
+    const total = slice.length - tau;
+    for (let i = tau + 1; i < slice.length; i++) {
+      const v0 = slice[i - 1].v;
+      const d0 = slice[i - 1 - tau].v;
+      const v1 = slice[i].v;
+      const d1 = slice[i - tau].v;
+
+      const x0 = cx + v0 * scale;
+      const y0 = cy - d0 * scale;
+      const x1 = cx + v1 * scale;
+      const y1 = cy - d1 * scale;
+
+      const age = (i - tau) / Math.max(1, total);
+      ctx.strokeStyle = `rgba(45, 212, 191, ${(0.12 + age * 0.85).toFixed(2)})`;
+      ctx.lineWidth = 1.2 + age * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+
+    // Leading depolarization cursor
+    const last = slice[slice.length - 1];
+    const prev = slice[slice.length - 1 - tau];
+    const hx = cx + last.v * scale;
+    const hy = cy - prev.v * scale;
+
+    ctx.beginPath();
+    ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+
+    // Update throttled React telemetry at ~5 Hz
+    const mag = Math.hypot(last.v, prev.v);
+    statsRef.current.smoothMag += (mag - statsRef.current.smoothMag) * 0.15;
+    statsRef.current.peak = Math.max(statsRef.current.peak * 0.992, mag);
+    const now = performance.now();
+    if (now - statsRef.current.lastSync > 200) {
+      statsRef.current.lastSync = now;
+      setVectorMag(statsRef.current.smoothMag);
+      setPeakMag(statsRef.current.peak);
+    }
+
+    // Axis labels
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('V(t) →', width - 10, cy - 5);
+    ctx.textAlign = 'left';
+    ctx.fillText('↑ V(t − τ)', cx + 6, 14);
   };
-  const overlay = getOverlayContent();
+
+  const tauMs = Math.round((delaySamples / 130) * 1000);
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="Cardiac Phase Space" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={<span className="text-[9px] font-bold text-teal-400">VECTOR LOOP</span>}
+      id={id}
+      index={index}
+      title="Cardiac Phase Loop (VCG Proxy)"
+      subtitle={`Delay Portrait V(t) × V(t − ${tauMs}ms)`}
+      icon={<Activity className="w-4 h-4 text-teal-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
     >
-      <div className="relative">
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
-
-          <div className="flex justify-between items-center mb-4">
-            <div className="flex items-center gap-3">
-              <Activity className="text-teal-400" size={18} />
-              <div className="flex flex-col">
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black whitespace-nowrap`}>Vectorcardiogram Proxy</span>
-                <span className={`text-[8px] ${mode.muted} uppercase tracking-wider whitespace-nowrap`}>Phase Space: V(t) vs V(t-τ)</span>
-              </div>
-            </div>
+      <div className="flex flex-col gap-4">
+        {/* Delay Embedding Selector */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-slate-400">Embedding Delay (τ)</span>
+          <div className="flex items-center gap-1.5">
+            {([2, 4, 6] as DelayOption[]).map(opt => (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => setDelaySamples(opt)}
+                className={`px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
+                  delaySamples === opt
+                    ? 'bg-teal-500/20 border-teal-500/60 text-teal-300'
+                    : isDarkMode
+                      ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      : 'bg-slate-100 border-slate-300 text-slate-600'
+                }`}
+              >
+                {Math.round((opt / 130) * 1000)} ms
+              </button>
+            ))}
           </div>
+        </div>
 
-          <div className={`h-40 w-full ${isDarkMode ? 'bg-[#020202]' : 'bg-slate-900'} rounded-xl border ${mode.modalBorder} relative overflow-hidden flex items-center justify-center mb-4`}>
-              <canvas ref={canvasRef} className="w-full h-full block" />
-          </div>
+        <div
+          className={`w-full h-56 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="continuous"
+            maxFps={45}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="2D ECG delay-embedding vectorcardiogram phase loop"
+          />
+        </div>
 
-          <div className="grid grid-cols-2 gap-4">
-              <div onClick={() => setActiveOverlay('VEC')} className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} cursor-pointer hover:bg-white/5 transition-all`}>
-                  <div className="flex justify-between items-center mb-1">
-                      <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Magnitude</span>
-                      <Info size={10} className="text-slate-500 opacity-50" />
-                  </div>
-                  <span className={`text-xl font-mono font-bold text-teal-400`}>{vectorMag.toFixed(2)}</span>
-              </div>
-              <div onClick={() => setActiveOverlay('TAU')} className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} cursor-pointer hover:bg-white/5 transition-all`}>
-                  <div className="flex justify-between items-center mb-1">
-                      <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Tau (Delay)</span>
-                      <Info size={10} className="text-slate-500 opacity-50" />
-                  </div>
-                  <span className={`text-xl font-mono font-bold text-teal-400`}>30ms</span>
-              </div>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Instant Vector |V|"
+            value={vectorMag.toFixed(2)}
+            unit="mV"
+            sublabel="RMS phase radius"
+            accentColor="#2dd4bf"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Peak QRS Loop"
+            value={peakMag.toFixed(2)}
+            unit="mV"
+            sublabel="Rolling envelope"
+            accentColor="#fbbf24"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Delay τ"
+            value={tauMs}
+            unit="ms"
+            sublabel={`${delaySamples} samples @ 130Hz`}
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        <DualLensPanel
+          classicalTitle="Single-Lead Phase-Space Vectorcardiogram"
+          classicalBody="Reconstructs a 2D orbital portrait of the cardiac depolarization cycle by plotting ECG voltage V(t) against its time-delayed value V(t − τ). Normal beats trace crisp, repeatable petal-shaped QRS and T loops around the isoelectric origin; ectopic beats or artifacts immediately deform the loop trajectory."
+          classicalFormula="P(t) = [ V(t), V(t − τ) ]   |   |V| = √(V(t)² + V(t − τ)²)"
+          frontierTitle="Rotational Dipole Vortex"
+          frontierBody="Reveals the rhythmic helical sweep of ventricular excitation as an orbital geometric figure rather than a flat linear trace."
+          frontierCitation="Richter et al. (1998) Nonlinear Phase-Space ECG Embedding"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

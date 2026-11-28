@@ -1,130 +1,319 @@
-
-import React, { useState } from 'react';
-import { Brain, Info, Loader2 } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
-import { VagalAnalysis } from '../VagalAnalysis';
+import React, { useMemo, useRef, useState } from 'react';
+import { Sparkles, Minus, Plus } from 'lucide-react';
 import { VagalMetrics, VagalVisuals } from '../../types';
+import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface VagalAgeModuleProps {
+  id: string;
+  index: number;
   metrics: VagalMetrics;
   visuals: VagalVisuals;
   userAge: number;
   setUserAge: (age: number) => void;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-export const VagalAgeModule: React.FC<Props> = ({
-  metrics, visuals, userAge, setUserAge, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+type InspectorKey = 'AGE' | 'ZSCORE' | 'LN_RMSSD' | null;
+
+// Umetani et al. (1998) JACC normative median ln(RMSSD) trajectory from age 15 to 80
+function expectedLnRmssdForAge(age: number): number {
+  const clamped = Math.max(15, Math.min(85, age));
+  return Math.max(2.3, 4.35 - 0.0235 * clamped);
+}
+
+export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
+  id,
+  index,
+  metrics,
+  userAge,
+  setUserAge,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const [activeOverlay, setActiveOverlay] = useState<'AGE' | 'SCORE' | null>(null);
+  const [selectedMetric, setSelectedMetric] = useState<InspectorKey>(null);
 
-  const safeZScore = Number.isFinite(metrics.zScore) ? metrics.zScore : 0;
-  const isElite = safeZScore > 0.5;
-  const isGood = safeZScore > -0.5;
-  const stateColor = isElite ? '#2dd4bf' : isGood ? '#facc15' : '#ef4444';
-  
-  // SANITIZATION: Default to empty string or known value if state is missing
-  const safeState = metrics.state && metrics.state !== 'NaN' ? metrics.state : 'CALIBRATING';
-  const displayState = safeState.includes('(') ? safeState.split('(')[0] : safeState;
-  
-  const isStandby = safeState === 'CALIBRATING' || metrics.physioAge === 0;
+  const ageDelta = Math.round(metrics.physioAge - userAge);
+  const lnRmssd = metrics.lnRmssd || (metrics.rmssd > 0 ? Math.log(metrics.rmssd) : 0);
 
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'AGE') return {
-          title: "Physiological Age",
-          value: Number.isFinite(metrics.physioAge) ? metrics.physioAge.toFixed(1) : '--',
-          unit: "yrs",
-          desc: "An estimate of your biological age based on Vagal Tone (HRV). Higher vagal tone correlates with younger physiology.",
-          insight: metrics.physioAge < userAge 
-              ? `You are testing ${ (userAge - metrics.physioAge).toFixed(1) } years younger than your calendar age.`
-              : `You are testing ${ (metrics.physioAge - userAge).toFixed(1) } years older. Needs recovery.`,
-          color: stateColor
-      };
-      if (activeOverlay === 'SCORE') return {
-          title: "Z-Score (Deviation)",
-          value: safeZScore > 0 ? `+${safeZScore.toFixed(2)}` : safeZScore.toFixed(2),
-          unit: "σ",
-          desc: "How far you are from the population average for your age group.",
-          insight: safeZScore > 0.5 
-              ? "Elite Status: Top 30% of population." 
-              : safeZScore < -0.5 
-                  ? "Below Average: Indication of accumulated stress load."
-                  : "Average range.",
-          color: stateColor
-      };
-      return null;
+  const statusMeta = useMemo(() => {
+    if (metrics.zScore >= 1.0) return { label: 'Above Age Cohort (+1σ)', color: '#2dd4bf' };
+    if (metrics.zScore >= -0.5) return { label: 'Within Healthy Norm', color: '#38bdf8' };
+    if (metrics.zScore >= -1.5) return { label: 'Below Cohort Median', color: '#fbbf24' };
+    return { label: 'Low Vagal Reserve', color: '#f43f5e' };
+  }, [metrics.zScore]);
+
+  const drawRef = useRef({ userAge, lnRmssd, physioAge: metrics.physioAge, statusMeta, isDarkMode });
+  drawRef.current = { userAge, lnRmssd, physioAge: metrics.physioAge, statusMeta, isDarkMode };
+
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const { userAge: age, lnRmssd: lnVal, statusMeta: sm, isDarkMode: dark } = drawRef.current;
+    ctx.clearRect(0, 0, width, height);
+
+    const padL = 36;
+    const padR = 16;
+    const padT = 18;
+    const padB = 24;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    const minAge = 15;
+    const maxAge = 80;
+    const minLn = 2.0;
+    const maxLn = 5.0;
+
+    const mapX = (a: number) => padL + ((a - minAge) / (maxAge - minAge)) * plotW;
+    const mapY = (ln: number) => padT + plotH - ((ln - minLn) / (maxLn - minLn)) * plotH;
+
+    // Horizontal grid lines
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+    ctx.lineWidth = 1;
+    [2.5, 3.5, 4.5].forEach(val => {
+      const y = mapY(val);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(width - padR, y);
+      ctx.stroke();
+    });
+
+    // ±1 SD normative reference ribbon (SD ≈ 0.42 ln units in Umetani norms)
+    ctx.beginPath();
+    for (let a = minAge; a <= maxAge; a += 2) {
+      const x = mapX(a);
+      const y = mapY(Math.min(maxLn, expectedLnRmssdForAge(a) + 0.42));
+      if (a === minAge) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    for (let a = maxAge; a >= minAge; a -= 2) {
+      const x = mapX(a);
+      const y = mapY(Math.max(minLn, expectedLnRmssdForAge(a) - 0.42));
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.14)' : 'rgba(2, 132, 199, 0.12)';
+    ctx.fill();
+
+    // Normative median line
+    ctx.beginPath();
+    for (let a = minAge; a <= maxAge; a += 2) {
+      const x = mapX(a);
+      const y = mapY(expectedLnRmssdForAge(a));
+      if (a === minAge) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.7)' : 'rgba(71, 85, 105, 0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // User crosshair & live marker
+    const clampedAge = Math.max(minAge, Math.min(maxAge, age));
+    const ux = mapX(clampedAge);
+    const expectedY = mapY(expectedLnRmssdForAge(clampedAge));
+
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(ux, padT);
+    ctx.lineTo(ux, padT + plotH);
+    ctx.stroke();
+    ctx.restore();
+
+    if (lnVal > 0.5) {
+      const clampedLn = Math.max(minLn, Math.min(maxLn, lnVal));
+      const uy = mapY(clampedLn);
+
+      // Vertical deviation stem from expected median
+      ctx.strokeStyle = sm.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ux, expectedY);
+      ctx.lineTo(ux, uy);
+      ctx.stroke();
+
+      // Glowing live marker
+      ctx.beginPath();
+      ctx.arc(ux, uy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = sm.color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Labels
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('4.5', padL - 5, mapY(4.5) + 3);
+    ctx.fillText('3.5', padL - 5, mapY(3.5) + 3);
+    ctx.fillText('2.5', padL - 5, mapY(2.5) + 3);
+
+    ctx.textAlign = 'center';
+    [20, 40, 60, 80].forEach(a => {
+      ctx.fillText(`${a}y`, mapX(a), height - 6);
+    });
+    ctx.textAlign = 'left';
+    ctx.fillText('Umetani Normative ln(RMSSD) ± 1σ Band', padL + 4, padT - 5);
   };
 
-  const overlay = getOverlayContent();
+  const inspectorText: Record<Exclude<InspectorKey, null>, string> = {
+    AGE: `Estimated autonomic bio-age (${Math.round(metrics.physioAge)} yrs) maps your resting ln(RMSSD) onto the Umetani et al. age-regression slope. ${
+      ageDelta <= 0
+        ? `Currently ${Math.abs(ageDelta)} yrs younger than your chronological age (${userAge} yrs).`
+        : `Currently ${ageDelta} yrs older than chronological age — transient fatigue, caffeine, or acute stress shifts this immediately.`
+    }`,
+    ZSCORE: `Z-Score (${metrics.zScore >= 0 ? '+' : ''}${metrics.zScore.toFixed(2)}σ) measures standard deviations above or below the age-${userAge} population median. Values between −1.0σ and +1.0σ reflect typical resting autonomic distribution.`,
+    LN_RMSSD: `Log-transformed RMSSD (${lnRmssd.toFixed(2)} ln ms; raw ${metrics.rmssd.toFixed(1)} ms) corrects the right-skew of raw HRV intervals, producing a linear Gaussian scale suitable for day-to-day longitudinal tracking.`
+  };
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="Bio-Age (Vagal)" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-         <span className={`text-[9px] font-bold uppercase tracking-widest`} style={{ color: stateColor }}>
-            AGE: {Number.isFinite(metrics.physioAge) ? metrics.physioAge.toFixed(1) : '--'}
-         </span>
-      }
+      id={id}
+      index={index}
+      title="Autonomic Bio-Age & Norms"
+      subtitle={`Umetani Cohort Regression · ${statusMeta.label}`}
+      icon={<Sparkles className="w-4 h-4 text-cyan-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
     >
-        <div className="relative">
-            {/* OVERLAY POPUP */}
-            {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <div className="flex items-baseline gap-2 mb-3">
-                       <span className="text-3xl font-mono font-bold" style={{ color: overlay.color }}>{overlay.value}</span>
-                       <span className="text-xs font-bold text-slate-500">{overlay.unit}</span>
-                   </div>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
-
-            <div className="flex justify-between items-center mb-6">
-                <div className="flex items-center gap-3">
-                    <Brain style={{ color: stateColor }} size={18} />
-                    <div className="flex flex-col">
-                        <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black`}>Bio-Age Analysis</span>
-                        <span className={`text-[8px] ${mode.muted} uppercase tracking-wider`}>Population Norms (Umetani)</span>
-                    </div>
-                </div>
-                <div 
-                   className="px-3 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest border transition-colors duration-500"
-                   style={{ color: stateColor, borderColor: `${stateColor}40`, backgroundColor: `${stateColor}10` }}
-                >
-                  {displayState}
-                </div>
-            </div>
-            
-            <div className="relative">
-                <VagalAnalysis 
-                    metrics={metrics} 
-                    visuals={visuals} 
-                    userAge={userAge} 
-                    setUserAge={setUserAge} 
-                    isDarkMode={isDarkMode} 
-                    theme={theme} 
-                    mode={mode} 
-                />
-            </div>
+      <div className="flex flex-col gap-4">
+        {/* Chronological Age Stepper Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-medium text-slate-400">
+            Reference Cohort Age
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setUserAge(Math.max(15, userAge - 1))}
+              className={`p-1.5 rounded border transition-colors ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                  : 'bg-slate-100 border-slate-300 text-slate-700'
+              }`}
+              aria-label="Decrease age"
+            >
+              <Minus size={12} />
+            </button>
+            <span className="text-sm font-mono font-semibold tabular-nums w-14 text-center">
+              {userAge} yrs
+            </span>
+            <button
+              type="button"
+              onClick={() => setUserAge(Math.min(85, userAge + 1))}
+              className={`p-1.5 rounded border transition-colors ${
+                isDarkMode
+                  ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                  : 'bg-slate-100 border-slate-300 text-slate-700'
+              }`}
+              aria-label="Increase age"
+            >
+              <Plus size={12} />
+            </button>
+          </div>
         </div>
+
+        {/* Normative Percentile Ribbon Chart */}
+        <div
+          className={`w-full h-44 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="ondemand"
+            redrawKey={`${userAge}-${lnRmssd.toFixed(2)}-${isDarkMode}`}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Umetani normative ln(RMSSD) age trajectory chart"
+          />
+        </div>
+
+        {/* Clickable Readout Cards (wired inspector!) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Autonomic Age"
+            value={metrics.rmssd > 0 ? Math.round(metrics.physioAge) : '--'}
+            unit="yrs"
+            sublabel={metrics.rmssd > 0 ? `${ageDelta > 0 ? '+' : ''}${ageDelta}y vs chrono` : 'Awaiting beats'}
+            accentColor={statusMeta.color}
+            isDarkMode={isDarkMode}
+            onClick={() => setSelectedMetric(prev => (prev === 'AGE' ? null : 'AGE'))}
+          />
+          <MetricReadout
+            label="Cohort Z-Score"
+            value={metrics.rmssd > 0 ? `${metrics.zScore >= 0 ? '+' : ''}${metrics.zScore.toFixed(2)}` : '--'}
+            unit="σ"
+            sublabel="Click to inspect"
+            accentColor={statusMeta.color}
+            isDarkMode={isDarkMode}
+            onClick={() => setSelectedMetric(prev => (prev === 'ZSCORE' ? null : 'ZSCORE'))}
+          />
+          <MetricReadout
+            label="ln(RMSSD)"
+            value={lnRmssd > 0 ? lnRmssd.toFixed(2) : '--'}
+            unit="ln ms"
+            sublabel={`RMSSD ${metrics.rmssd.toFixed(1)} ms`}
+            isDarkMode={isDarkMode}
+            onClick={() => setSelectedMetric(prev => (prev === 'LN_RMSSD' ? null : 'LN_RMSSD'))}
+          />
+        </div>
+
+        {/* Interactive Metric Inspector Drawer */}
+        {selectedMetric && (
+          <div
+            className={`rounded-lg border px-3.5 py-2.5 text-xs leading-relaxed ${
+              isDarkMode
+                ? 'bg-slate-900/90 border-cyan-500/40 text-slate-200'
+                : 'bg-cyan-50 border-cyan-200 text-slate-800'
+            }`}
+          >
+            {inspectorText[selectedMetric]}
+          </div>
+        )}
+
+        <DualLensPanel
+          classicalTitle="Age-Normalized Parasympathetic Decline"
+          classicalBody="Vagal modulation naturally tapers ~2–3% per decade in population norms (Umetani et al., 1998). Taking the natural log of RMSSD linearizes this relationship so resting parasympathetic vitality can be benchmarked cleanly against your age cohort."
+          classicalFormula="Z = [ ln(RMSSD) − μ_age ] / σ_age   (Umetani JACC 1998)"
+          frontierTitle="Adaptive Biological Time"
+          frontierBody="Chronological age advances linearly, whereas physiological elasticity responds dynamically to vagal training, sleep recovery, and resonant breathing — preserving high-dimensional cardiac responsiveness across decades."
+          frontierCitation="Umetani et al. (1998) JACC — 24h HRV Age & Gender Norms"
+          isDarkMode={isDarkMode}
+        />
+      </div>
     </ModuleWrapper>
   );
 };

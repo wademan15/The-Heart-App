@@ -43,7 +43,17 @@ export const INITIAL_DIAGNOSTICS: DiagnosticsMetrics = {
     cpc: { hfc: 0, lfc: 0, elfc: 0, sleepStability: 0 },
     seismic: { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 },
     gait: { symmetryIndex: 100, leftImpact: 0, rightImpact: 0, cadence: 0, harmonicRatio: 0 },
-    telemetry: { batteryLevel: 100, temperature: 37, rssi: -60 },
+    telemetry: {
+        batteryLevel: 0,
+        temperature: 0,
+        rssi: 0,
+        source: 'IDLE',
+        deviceName: 'No Sensor',
+        ecgSampleRate: 0,
+        accSampleRate: 0,
+        packetsPerSec: 0,
+        hasBattery: false
+    },
     twa: { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' },
     rqa: { rec: 0, det: 0, lmax: 0, entr: 0, state: 'CALIBRATING', matrix: [] },
     decelerationCapacity: 0, accelerationCapacity: 0,
@@ -53,5 +63,35 @@ export const INITIAL_DIAGNOSTICS: DiagnosticsMetrics = {
     hemo: { patMs: 0, pttMs: 0, pepMs: 0, estSys: 120, estDia: 80, stiffnessIndex: 0, ppgSignalQuality: 0, calibrationStatus: 'UNCALIBRATED', ppgBuffer: [], thermalState: 'NORMAL', cameraState: 'OFF' },
     voice: { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 },
     causality: { transferEntropy: 0, phaseSlopeIndex: 0, direction: 'BALANCED' },
-    hysteresisArea: 0, recoveryElasticity: 0, lissajousLock: 0
+    hysteresisArea: 0, recoveryElasticity: 0, lissajousLock: 0,
+    syntropy: {
+        syntropyIndex: 0,
+        entropyDispersion: 0,
+        convergingGain: 0,
+        retardedDivergence: 0,
+        timeAsymmetryBias: 0,
+        predictiveMutualInfo: 0,
+        netNegentropy: 0,
+        regime: 'CALIBRATING'
+    },
+    hvmb: {
+        qtcBazett: 0,
+        qtcFridericia: 0,
+        rawQtMs: 0,
+        qrsDuration: 0,
+        apicalTwistDeg: 14,
+        basalCoilRatio: 1.0,
+        scalarCancellationIndex: 0,
+        mobiusState: 'CALIBRATING'
+    },
+    heartDna: {
+        fundamentalHz: 0,
+        integerHarmonicLock: 0,
+        phiCascadeLock: 0,
+        measuredPhiRatio: 0,
+        spectralCoherence: 0,
+        conformationalCouplingIndex: 0,
+        peakQuefrency: 0,
+        dominantMode: 'CALIBRATING'
+    }
 };

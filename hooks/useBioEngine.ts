@@ -11,6 +11,12 @@ import { calculateMSE } from '../services/complexity';
 import { MicroLSTM } from '../services/oracle';
 import { INITIAL_DIAGNOSTICS } from '../services/initialState';
 import {
+  computeSyntropyMetrics,
+  computeHvmbMetrics,
+  computeHeartDnaMetrics
+} from '../services/frontierMetrics';
+import { PolarPmdStats } from '../services/polarPmd';
+import {
   HRMData,
   DiagnosticsMetrics,
   VoiceMetrics,
@@ -31,7 +37,12 @@ import {
   LorenzMetrics,
   HarmonicMetrics,
   HemodynamicMetrics,
-  OracleMetrics
+  OracleMetrics,
+  SyntropyMetrics,
+  HvmbMetrics,
+  HeartDnaMetrics,
+  SimPreset,
+  SensorSource
 } from '../types';
 
 interface BioEngineProps {
@@ -39,6 +50,9 @@ interface BioEngineProps {
   userAge: number;
   tuningSystem: TuningSystem;
   isSimulating: boolean;
+  simPreset?: SimPreset;
+  pmdStats?: PolarPmdStats | null;
+  isConnected?: boolean;
   voiceMetrics: VoiceMetrics;
   poweredModules?: Record<string, boolean>;
 }
@@ -48,6 +62,9 @@ export const useBioEngine = ({
   userAge,
   tuningSystem,
   isSimulating,
+  simPreset = 'RESONANCE_FLOW',
+  pmdStats = null,
+  isConnected = false,
   voiceMetrics,
   poweredModules = {}
 }: BioEngineProps) => {
@@ -189,6 +206,9 @@ export const useBioEngine = ({
   });
   const [hemoMetrics, setHemoMetrics] = useState<HemodynamicMetrics>(INITIAL_DIAGNOSTICS.hemo!);
   const [oracleMetrics, setOracleMetrics] = useState<OracleMetrics>({ nextBeatMs: 800, confidence: 0 });
+  const [syntropyMetrics, setSyntropyMetrics] = useState<SyntropyMetrics>(INITIAL_DIAGNOSTICS.syntropy!);
+  const [hvmbMetrics, setHvmbMetrics] = useState<HvmbMetrics>(INITIAL_DIAGNOSTICS.hvmb!);
+  const [heartDnaMetrics, setHeartDnaMetrics] = useState<HeartDnaMetrics>(INITIAL_DIAGNOSTICS.heartDna!);
   const [livingStoneMesh, setLivingStoneMesh] = useState<Float32Array | null>(null);
   const [hysteresisHistory, setHysteresisHistory] = useState<{ hr: number; hrv: number }[]>([]);
 
@@ -209,6 +229,12 @@ export const useBioEngine = ({
   // Keep simulation flag in ref so toggling simulation does NOT destroy/recreate the worker
   const isSimulatingRef = useRef(isSimulating);
   isSimulatingRef.current = isSimulating;
+  const simPresetRef = useRef(simPreset);
+  simPresetRef.current = simPreset;
+  const pmdStatsRef = useRef(pmdStats);
+  pmdStatsRef.current = pmdStats;
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
 
   // Worker backpressure queue (prevents message pile-up under bursty input)
   const workerRef = useRef<Worker | null>(null);
@@ -225,13 +251,78 @@ export const useBioEngine = ({
     hysteresis: [] as { hr: number; hrv: number }[]
   });
 
+  const buildTelemetryMeta = useCallback(() => {
+    const pmd = pmdStatsRef.current;
+    if (isSimulatingRef.current) {
+      const label = simPresetRef.current.replace(/_/g, ' ');
+      return {
+        source: 'SIMULATOR' as SensorSource,
+        deviceName: `McSharry-Clifford (${label})`,
+        ecgSource: `McSharry-Clifford ODE`,
+        ecgProtocol: `SIM · ${label}`,
+        ecgSampleRate: 50,
+        accSampleRate: 50,
+        packetsPerSec: 50,
+        batteryLevel: 100,
+        hasBattery: false
+      };
+    }
+    if (isConnectedRef.current && pmd && (pmd.ecgActive || pmd.accActive)) {
+      return {
+        source: 'POLAR_H10_PMD' as SensorSource,
+        deviceName: pmd.deviceName || 'Polar H10',
+        ecgSource: pmd.deviceName || 'Polar H10',
+        ecgProtocol: 'BLE PMD 130Hz ECG + 200Hz ACC',
+        ecgSampleRate: pmd.ecgSampleRate || (pmd.ecgActive ? 130 : 0),
+        accSampleRate: pmd.accSampleRate || (pmd.accActive ? 200 : 0),
+        packetsPerSec: pmd.packetsPerSec,
+        batteryLevel: pmd.batteryLevel ?? 0,
+        hasBattery: pmd.batteryLevel !== null
+      };
+    }
+    if (isConnectedRef.current) {
+      return {
+        source: 'BLE_HRM' as SensorSource,
+        deviceName: pmd?.deviceName || 'BLE Heart Rate Monitor',
+        ecgSource: pmd?.deviceName || 'BLE HRM',
+        ecgProtocol: 'BLE Standard HRM (RR Only)',
+        ecgSampleRate: 0,
+        accSampleRate: 0,
+        packetsPerSec: 1,
+        batteryLevel: pmd?.batteryLevel ?? 0,
+        hasBattery: pmd?.batteryLevel !== null && pmd?.batteryLevel !== undefined
+      };
+    }
+    return {
+      source: 'IDLE' as SensorSource,
+      deviceName: 'No Sensor',
+      ecgSource: 'Waiting...',
+      ecgProtocol: '--',
+      ecgSampleRate: 0,
+      accSampleRate: 0,
+      packetsPerSec: 0,
+      batteryLevel: 0,
+      hasBattery: false
+    };
+  }, []);
+
   const applyResults = useCallback((r: any) => {
     if (!r.diagnostics) return;
 
-    if (isSimulatingRef.current) {
-      r.diagnostics.ecgSource = 'McSharry-Clifford ODE';
-      r.diagnostics.ecgProtocol = 'DYNAMICAL SYSTEM';
-    }
+    const meta = buildTelemetryMeta();
+    r.diagnostics.ecgSource = meta.ecgSource;
+    r.diagnostics.ecgProtocol = meta.ecgProtocol;
+    r.diagnostics.ecgSampleRate = meta.ecgSampleRate;
+    r.diagnostics.telemetry = {
+      ...(r.diagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }),
+      source: meta.source,
+      deviceName: meta.deviceName,
+      batteryLevel: meta.batteryLevel,
+      hasBattery: meta.hasBattery,
+      ecgSampleRate: meta.ecgSampleRate,
+      accSampleRate: meta.accSampleRate,
+      packetsPerSec: meta.packetsPerSec
+    };
 
     lastRmssdRef.current = r.diagnostics.rmssd || 0;
     setMetrics(r.diagnostics);
@@ -272,6 +363,9 @@ export const useBioEngine = ({
     });
     if (r.diagnostics.hemo) setHemoMetrics(r.diagnostics.hemo);
     if (r.oracle) setOracleMetrics(r.oracle);
+    if (r.syntropy || r.diagnostics.syntropy) setSyntropyMetrics(r.syntropy || r.diagnostics.syntropy);
+    if (r.hvmb || r.diagnostics.hvmb) setHvmbMetrics(r.hvmb || r.diagnostics.hvmb);
+    if (r.heartDna || r.diagnostics.heartDna) setHeartDnaMetrics(r.heartDna || r.diagnostics.heartDna);
     if (Array.isArray(r.hysteresis)) setHysteresisHistory(r.hysteresis);
 
     // Zero-copy adoption of transferred Float32Array
@@ -284,7 +378,7 @@ export const useBioEngine = ({
     }
 
     setStatus('ACTIVE');
-  }, []);
+  }, [buildTelemetryMeta]);
 
   // Initialize worker ONCE on mount
   useEffect(() => {
@@ -367,7 +461,8 @@ export const useBioEngine = ({
       voiceMetrics,
       accSnapshot: newAcc,
       lastRmssd: lastRmssdRef.current,
-      poweredModules
+      poweredModules,
+      telemetryMeta: buildTelemetryMeta()
     };
 
     if (mode === 'WORKER' && workerRef.current) {
@@ -448,7 +543,7 @@ export const useBioEngine = ({
         }
 
         let oracleResult = { nextBeatMs: 800, confidence: 0 };
-        if (poweredModules['oracle'] !== false && payload.rrBuffer.length >= 2) {
+        if ((poweredModules['oracle'] !== false || poweredModules['prestimulus_lab'] !== false) && payload.rrBuffer.length >= 2) {
           const lastRR = payload.rrBuffer[payload.rrBuffer.length - 1];
           const prevRR = payload.rrBuffer[payload.rrBuffer.length - 2];
           const inputDeltaSec = (lastRR - prevRR) / 1000;
@@ -460,8 +555,39 @@ export const useBioEngine = ({
           };
         }
 
+        const syntropy = computeSyntropyMetrics(
+          payload.rrBuffer,
+          results.diagnostics.alpha1,
+          results.diagnostics.alpha2,
+          results.diagnostics.sampEn,
+          results.diagnostics.portaIndex,
+          results.diagnostics.guzikIndex,
+          results.diagnostics.coherenceScore
+        );
+        const hvmb = computeHvmbMetrics(
+          results.diagnostics.qtc,
+          results.diagnostics.qrsDuration,
+          results.diagnostics.meanRr,
+          results.diagnostics.coherenceScore,
+          results.diagnostics.contractility,
+          results.diagnostics.carrierIntegrity
+        );
+        const heartDna = computeHeartDnaMetrics(
+          results.spectrum,
+          results.diagnostics.fundamentalFreq,
+          results.diagnostics.phiRatio,
+          results.diagnostics.coherenceScore,
+          results.diagnostics.peakQuefrency
+        );
+        results.diagnostics.syntropy = syntropy;
+        results.diagnostics.hvmb = hvmb;
+        results.diagnostics.heartDna = heartDna;
+
         applyResults({
           ...results,
+          syntropy,
+          hvmb,
+          heartDna,
           mlConfidence: mlResult.confidence,
           zeroPoint: zp,
           carrier: cw,
@@ -473,7 +599,7 @@ export const useBioEngine = ({
         setStatus('ERROR');
       }
     }
-  }, [hrmData.timestamp, hrmData.bpm, hrmData.rrIntervals, userAge, tuningSystem, voiceMetrics, mode, applyResults, poweredModules]);
+  }, [hrmData.timestamp, hrmData.bpm, hrmData.rrIntervals, userAge, tuningSystem, voiceMetrics, mode, applyResults, poweredModules, buildTelemetryMeta]);
 
   const resetEngine = useCallback(() => {
     setMetrics(INITIAL_DIAGNOSTICS);
@@ -565,6 +691,9 @@ export const useBioEngine = ({
     lorenzMetrics,
     harmonicMetrics,
     hemoMetrics,
+    syntropyMetrics,
+    hvmbMetrics,
+    heartDnaMetrics,
     signalHistory,
     waveform,
     mlConfidence,

@@ -1,391 +1,346 @@
-
-import React, { useRef, useEffect, useState } from 'react';
-import { Activity, Droplet, Gauge, HeartPulse, Camera, Flame, Info, Sliders, Play, Lock, Brain, Network, Loader2 } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import React, { useEffect, useRef, useState } from 'react';
+import { Droplet, Sliders, Lock, X } from 'lucide-react';
 import { HemodynamicMetrics } from '../../types';
+import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface VascularTransitModuleProps {
+  id: string;
+  index: number;
   metrics: HemodynamicMetrics;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isCameraActive?: boolean;
+  mlConfidence?: number;
+  onCalibrate?: (sys: number, dia: number) => void;
+  customControls?: React.ReactNode;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
-  customControls?: React.ReactNode;
-  isCameraActive?: boolean; 
-  mlConfidence?: number;
-  onCalibrate?: (sys: number, dia: number) => void;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safe = (n: number) => Number.isFinite(n) ? n : 0;
-const safeNum = (n: number, fallback = 0) => Number.isFinite(n) && !isNaN(n) ? n : fallback;
+const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
 
-export const VascularTransitModule: React.FC<Props> = ({
-  metrics, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered,
-  customControls, isCameraActive, mlConfidence = 0, onCalibrate
+export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
+  id,
+  index,
+  metrics,
+  isCameraActive = false,
+  mlConfidence = 0,
+  onCalibrate,
+  customControls,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [activeOverlay, setActiveOverlay] = useState<'PAT' | 'STIFFNESS' | 'PRESSURE' | 'CALIBRATE' | 'ML' | null>(null);
+  const [showCalibrate, setShowCalibrate] = useState(false);
   const [calSys, setCalSys] = useState(120);
   const [calDia, setCalDia] = useState(80);
 
-  // SANITIZATION
-  const pat = safeNum(metrics.patMs);
-  const ptt = safeNum(metrics.pttMs);
-  const sys = safeNum(metrics.estSys, 120);
-  const dia = safeNum(metrics.estDia, 80);
-  const isIdle = pat === 0;
-  
-  // Camera State Logic
-  const cameraStatus = metrics.cameraState || 'OFF';
+  const pat = safe(metrics.patMs);
+  const ptt = safe(metrics.pttMs);
+  const pep = safe(metrics.pepMs);
+  const sys = safe(metrics.estSys, 120);
+  const dia = safe(metrics.estDia, 80);
+  const conf = safe(mlConfidence);
+  const isIdle = pat <= 0;
 
-  // Haptic Pulse
   useEffect(() => {
-    if (metrics.patMs > 0 && isCameraActive && navigator.vibrate) {
-        navigator.vibrate(5);
+    if (pat > 0 && isCameraActive && navigator.vibrate) {
+      navigator.vibrate(5);
     }
-  }, [metrics.patMs]);
+  }, [pat, isCameraActive]);
 
-  const liveRef = useRef({ ppgBuffer: metrics.ppgBuffer, cameraStatus });
-  liveRef.current = { ppgBuffer: metrics.ppgBuffer, cameraStatus };
+  const liveRef = useRef({
+    ppgBuffer: metrics.ppgBuffer || [],
+    cameraState: metrics.cameraState || 'OFF',
+    isCameraActive,
+    isDarkMode
+  });
+  liveRef.current = {
+    ppgBuffer: metrics.ppgBuffer || [],
+    cameraState: metrics.cameraState || 'OFF',
+    isCameraActive,
+    isDarkMode
+  };
 
-  // --- RENDER LOOP ---
-  useEffect(() => {
-    if (isMinimized || isPowered === false) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+    const { ppgBuffer, cameraState, isCameraActive: camOn, isDarkMode: dark } = liveRef.current;
+    ctx.clearRect(0, 0, width, height);
 
-    let frameId: number;
+    const padX = 12;
+    const padY = 16;
+    const plotW = width - padX * 2;
+    const plotH = height - padY * 2;
 
-    const render = () => {
-      // 1. SETUP
-      const parent = canvas.parentElement;
-      const dpr = window.devicePixelRatio || 1;
-      if (parent) {
-          const targetW = Math.round(parent.clientWidth * dpr);
-          const targetH = Math.round(parent.clientHeight * dpr);
-          if (targetW > 0 && targetH > 0 && (canvas.width !== targetW || canvas.height !== targetH)) {
-              canvas.width = targetW;
-              canvas.height = targetH;
-              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          }
-      }
-      const w = safe(canvas.width / dpr);
-      const h = safe(canvas.height / dpr);
-      const cx = w / 2;
-      const cy = h / 2;
+    // Subtle oscilloscope reference grid
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 2; i++) {
+      const y = padY + (plotH * i) / 2;
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(width - padX, y);
+      ctx.stroke();
+    }
 
-      ctx.clearRect(0, 0, w, h);
+    const slice = ppgBuffer.slice(-120);
+    if (!camOn && slice.length < 10) {
+      // Standby optical reticle
+      const cx = width / 2;
+      const cy = height / 2;
+      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(15, 23, 42, 0.2)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
-      // --- 2. CAMERA STATE RENDERING ---
-      if (!isCameraActive) {
-          // IDLE SCAN
-          const t = Date.now() / 1000;
-          ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-          ctx.lineWidth = 1;
-          ctx.setLineDash([5, 5]);
-          ctx.beginPath();
-          ctx.arc(cx, cy, 40, 0, Math.PI * 2);
-          ctx.stroke();
-          
-          ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
-          const scanY = cy + Math.sin(t * 2) * 40;
-          ctx.fillRect(cx - 30, scanY, 60, 2);
-          
-          ctx.setLineDash([]);
-          frameId = requestAnimationFrame(render);
-          return;
-      }
+      const scanY = cy + Math.sin(elapsed * 2.1) * 30;
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.5)';
+      ctx.fillRect(cx - 28, scanY, 56, 1.5);
 
-      // ACTIVE PROCESSING
-      const { ppgBuffer, cameraStatus: status } = liveRef.current;
-      
-      let min = 999999;
-      let max = -999999;
-      
-      const displayData = ppgBuffer.slice(-120);
-      
-      if (displayData.length > 10) {
-           for (let v of displayData) {
-               if (v < min) min = v;
-               if (v > max) max = v;
-           }
-           const range = max - min || 1;
-           min -= range * 0.1;
-           max += range * 0.1;
-           
-           const traceColor = status === 'MEASURING' ? '#ef4444' : '#facc15'; 
-           
-           ctx.beginPath();
-           ctx.strokeStyle = traceColor;
-           ctx.lineWidth = 3;
-           ctx.lineJoin = 'round';
-           
-           const stepX = w / (displayData.length - 1);
-           
-           for (let i = 0; i < displayData.length; i++) {
-               const val = displayData[i];
-               const x = i * stepX;
-               const normalizedY = (val - min) / (max - min); 
-               const y = h - ((1 - normalizedY) * h); 
-               
-               if (i === 0) ctx.moveTo(x, y);
-               else ctx.lineTo(x, y);
-           }
-           ctx.stroke();
-           
-           ctx.shadowBlur = 10;
-           ctx.shadowColor = traceColor;
-           ctx.stroke();
-           ctx.shadowBlur = 0;
-           
-           ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-           ctx.lineWidth = 1;
-           ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
-           
-      } else {
-          ctx.fillStyle = '#64748b';
-          ctx.textAlign = 'center';
-          ctx.fillText("BUFFERING...", cx, cy);
-      }
-
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
       ctx.font = '10px monospace';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'bottom';
-      
-      if (status === 'SEARCHING') {
-          ctx.fillStyle = '#facc15';
-          ctx.fillText("ADJUSTING...", w - 10, h - 10);
-      } else if (status === 'MEASURING') {
-          ctx.fillStyle = '#2dd4bf';
-          ctx.fillText("SIGNAL LOCKED", w - 10, h - 10);
-      }
+      ctx.textAlign = 'center';
+      ctx.fillText('Toggle Camera Icon (top-right) or Run Simulator for Optical PPG', cx, height - 10);
+      ctx.textAlign = 'left';
+      return;
+    }
 
-      frameId = requestAnimationFrame(render);
-    };
-    
-    frameId = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(frameId);
-  }, [isDarkMode, isCameraActive, isMinimized, isPowered]);
+    if (slice.length < 8) {
+      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Buffering photoplethysmogram optical channel...', width / 2, height / 2);
+      ctx.textAlign = 'left';
+      return;
+    }
 
-  // --- HUD & STATUS LOGIC ---
-  const isCooling = metrics.thermalState === 'COOLING';
+    let min = Infinity;
+    let max = -Infinity;
+    for (let i = 0; i < slice.length; i++) {
+      if (slice[i] < min) min = slice[i];
+      if (slice[i] > max) max = slice[i];
+    }
+    const range = Math.max(0.01, max - min);
+    min -= range * 0.12;
+    max += range * 0.12;
 
-  const getStatusColor = (val: number) => {
-    if (val === 0) return '#64748b'; 
-    if (val < 150) return '#f97316'; 
-    if (val < 200) return '#facc15'; 
-    return '#2dd4bf'; 
+    const traceColor = cameraState === 'MEASURING' || !camOn ? '#f43f5e' : '#fbbf24';
+
+    // Area fill
+    const grad = ctx.createLinearGradient(0, padY, 0, padY + plotH);
+    grad.addColorStop(0, `${traceColor}33`);
+    grad.addColorStop(1, `${traceColor}00`);
+
+    ctx.beginPath();
+    slice.forEach((val, idx) => {
+      const x = padX + (idx / (slice.length - 1)) * plotW;
+      const y = padY + plotH - ((val - min) / (max - min)) * plotH;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.lineTo(padX + plotW, padY + plotH);
+    ctx.lineTo(padX, padY + plotH);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Primary PPG pulse wave stroke
+    ctx.beginPath();
+    slice.forEach((val, idx) => {
+      const x = padX + (idx / (slice.length - 1)) * plotW;
+      const y = padY + plotH - ((val - min) / (max - min)) * plotH;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = traceColor;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.fillText('Optical PPG Volume Pulse Wave', padX + 4, 13);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = traceColor;
+    ctx.fillText(camOn ? `CAM · ${cameraState}` : 'SIM PPG', width - padX, 13);
+    ctx.textAlign = 'left';
   };
-  const statusColor = getStatusColor(pat);
 
-  const getPressureConfig = (s: number, d: number) => {
-      if (isIdle) return { label: "WAITING", color: '#64748b' };
-      if (s > 140 || d > 90) return { label: "HIGH RANGE", color: '#ef4444' };
-      if (s > 120 || d > 80) return { label: "ELEVATED", color: '#facc15' };
-      return { label: "OPTIMAL", color: '#38bdf8' }; 
-  };
-  const pressureConfig = getPressureConfig(sys, dia);
-
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'PAT') {
-          return {
-              title: "Pulse Transit Time (PTT)",
-              value: `${ptt.toFixed(0)} ms`,
-              desc: "True vascular transit time (PAT - PEP). Measures arterial elasticity independent of heart contractility.",
-              insight: ptt < 140 ? "Fast transit indicates arterial stiffness or stress." : "Slow transit indicates elastic vessels and relaxation.",
-              color: statusColor
-          };
-      }
-      if (activeOverlay === 'PRESSURE') {
-          return {
-              title: "Estimated Pressure",
-              value: `${sys.toFixed(0)} / ${dia.toFixed(0)}`,
-              desc: "Cuffless estimation derived from PTT. Requires calibration for absolute accuracy.",
-              insight: "Trends correlate with BP changes. Relaxing increases PTT and lowers BP.",
-              color: '#38bdf8'
-          };
-      }
-      if (activeOverlay === 'ML') {
-          return {
-              title: "Hybrid CNN-LSTM Confidence",
-              value: `${safeNum(mlConfidence).toFixed(0)}%`,
-              desc: "Neural Network Certainty. Based on Signal Quality (SQI) and Temporal Consistency.",
-              insight: "The model weighs beats based on Attention scores. Higher confidence means cleaner data.",
-              color: '#a855f7'
-          };
-      }
-      return null;
-  };
-  const overlay = getOverlayContent();
+  const pttColor = isIdle ? '#94a3b8' : ptt < 140 ? '#fbbf24' : '#2dd4bf';
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="Vascular Transit" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-          <div className="flex items-center gap-2">
-              <Camera size={10} className={`text-red-400 ${isCameraActive ? 'animate-pulse' : ''}`} />
-              <span className={`text-[9px] font-bold uppercase tracking-widest`} style={{ color: statusColor }}>
-                  {isIdle ? 'NO SIGNAL' : (isCooling ? 'COOLING' : `${sys.toFixed(0)}/${dia.toFixed(0)}`)}
-              </span>
-          </div>
-      }
+      id={id}
+      index={index}
+      title="Vascular Transit & Optical PPG"
+      subtitle={`Pulse Transit Time (PTT) · ${metrics.calibrationStatus}`}
+      icon={<Droplet className="w-4 h-4 text-rose-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
       customControls={customControls}
     >
-      <div className="relative">
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="flex flex-col gap-4">
+        {/* Top Calibration Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-mono text-slate-400 tabular-nums">
+            {metrics.thermalState === 'COOLING'
+              ? 'Torch Thermal Guard Active'
+              : `Model Confidence ${Math.round(conf)}% · PEP ${Math.round(pep)} ms`}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCalibrate(s => !s)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+              metrics.calibrationStatus === 'CALIBRATED'
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                : isDarkMode
+                  ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60'
+                  : 'bg-slate-100 border-slate-300 text-slate-800'
+            }`}
+          >
+            {metrics.calibrationStatus === 'CALIBRATED' ? <Lock size={11} /> : <Sliders size={11} />}
+            {metrics.calibrationStatus === 'CALIBRATED' ? 'Recalibrate Cuff Anchor' : 'Calibrate Cuff Anchor'}
+          </button>
+        </div>
 
-          {activeOverlay === 'CALIBRATE' && (
-              <div className="absolute inset-0 z-50 bg-slate-950/95 backdrop-blur-xl p-6 flex flex-col items-center justify-center rounded-2xl animate-in fade-in zoom-in-95">
-                  <div className="flex items-center gap-2 text-yellow-400 mb-4">
-                      <Sliders size={18} />
-                      <h3 className="text-sm font-bold uppercase tracking-widest">Calibrate Pressure</h3>
-                  </div>
-                  
-                  <div className="w-full space-y-4 mb-6">
-                      <div>
-                          <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Systolic (Top)</label>
-                          <input type="number" min={70} max={220} value={calSys} onChange={e => setCalSys(parseInt(e.target.value, 10) || 0)} className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-white font-mono text-center" />
-                      </div>
-                      <div>
-                          <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Diastolic (Bottom)</label>
-                          <input type="number" min={40} max={140} value={calDia} onChange={e => setCalDia(parseInt(e.target.value, 10) || 0)} className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-white font-mono text-center" />
-                      </div>
-                  </div>
-                  
-                  <div className="flex gap-2 w-full">
-                      <button onClick={() => setActiveOverlay(null)} className="flex-1 py-2 rounded bg-slate-800 text-slate-400 text-xs font-bold uppercase">Cancel</button>
-                      <button
-                          onClick={() => {
-                              if (calSys >= 70 && calSys <= 220 && calDia >= 40 && calDia <= 140 && calSys > calDia) {
-                                  onCalibrate?.(calSys, calDia);
-                              }
-                              setActiveOverlay(null);
-                          }}
-                          className="flex-1 py-2 rounded bg-yellow-500 text-black text-xs font-bold uppercase"
-                      >
-                          Set Anchor
-                      </button>
-                  </div>
-              </div>
-          )}
-
-          <div className="flex justify-between items-center mb-6">
-            <div className="flex items-center gap-3">
-              <Droplet className="text-red-400" size={18} />
-              <div className="flex flex-col">
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black`}>Vascular Transit</span>
-                <span className={`text-[8px] ${mode.muted} uppercase tracking-wider`}>CNN-LSTM Hybrid Model</span>
-              </div>
+        {/* Inline Cuff Anchor Calibration Panel */}
+        {showCalibrate && (
+          <div
+            className={`rounded-lg border p-3.5 flex flex-col gap-3 ${
+              isDarkMode ? 'bg-slate-900/90 border-amber-500/40' : 'bg-amber-50 border-amber-200'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-amber-400">
+                Reference Sphygmomanometer Calibration
+              </span>
+              <button type="button" onClick={() => setShowCalibrate(false)} className="text-slate-400 hover:text-white">
+                <X size={13} />
+              </button>
             </div>
-            
-            {isCooling ? (
-                <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-blue-500/30 bg-blue-500/10">
-                    <Flame size={10} className="text-blue-400 animate-pulse" />
-                    <span className="text-[8px] font-bold text-blue-400 uppercase tracking-widest">COOLING DOWN</span>
-                </div>
-            ) : (
-                <button 
-                    onClick={() => setActiveOverlay('CALIBRATE')}
-                    className={`px-3 py-1 rounded-full text-[8px] font-bold border transition-colors flex items-center gap-1 ${metrics.calibrationStatus === 'CALIBRATED' ? 'text-emerald-400 border-emerald-500/30' : 'text-slate-500 border-slate-700 hover:text-white'}`}
-                >
-                    {metrics.calibrationStatus === 'CALIBRATED' ? <Lock size={8} /> : <Sliders size={8} />}
-                    {metrics.calibrationStatus}
-                </button>
-            )}
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-[11px] font-mono text-slate-400 flex flex-col gap-1">
+                Systolic (mmHg)
+                <input
+                  type="number"
+                  min={70}
+                  max={220}
+                  value={calSys}
+                  onChange={e => setCalSys(parseInt(e.target.value, 10) || 0)}
+                  className={`px-2.5 py-1.5 rounded border font-mono text-sm ${
+                    isDarkMode ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+              </label>
+              <label className="text-[11px] font-mono text-slate-400 flex flex-col gap-1">
+                Diastolic (mmHg)
+                <input
+                  type="number"
+                  min={40}
+                  max={140}
+                  value={calDia}
+                  onChange={e => setCalDia(parseInt(e.target.value, 10) || 0)}
+                  className={`px-2.5 py-1.5 rounded border font-mono text-sm ${
+                    isDarkMode ? 'bg-slate-950 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (calSys >= 70 && calSys <= 220 && calDia >= 40 && calDia <= 140 && calSys > calDia) {
+                  onCalibrate?.(calSys, calDia);
+                  setShowCalibrate(false);
+                }
+              }}
+              className="py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400 transition-colors"
+            >
+              Lock Reference Anchor
+            </button>
           </div>
+        )}
 
-          <div className={`h-64 w-full ${isDarkMode ? 'bg-[#020202]' : 'bg-slate-900'} rounded-xl border ${mode.modalBorder} relative overflow-hidden mb-4 flex items-center justify-center`}>
-              <canvas ref={canvasRef} className="w-full h-full block absolute inset-0" />
-              
-              {isCameraActive && !isIdle && metrics.cameraState === 'MEASURING' && (
-                  <div 
-                    onClick={() => setActiveOverlay('ML')}
-                    className="absolute top-4 left-4 flex items-center gap-2 bg-black/40 backdrop-blur-md px-3 py-1.5 rounded-full border border-purple-500/30 cursor-pointer hover:bg-purple-500/10 transition-colors"
-                  >
-                      <Brain size={10} className="text-purple-400" />
-                      <div className="flex flex-col">
-                          <span className="text-[7px] font-bold text-slate-400 uppercase leading-none">Hybrid Model</span>
-                          <span className="text-[9px] font-mono font-bold text-purple-300 leading-none">{safeNum(mlConfidence).toFixed(0)}% Conf</span>
-                      </div>
-                  </div>
-              )}
-          </div>
+        {/* PPG Canvas Stage */}
+        <div
+          className={`w-full h-48 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="continuous"
+            maxFps={35}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Live photoplethysmogram optical pulse waveform"
+          />
+        </div>
 
-          {/* PAT METRIC CARD */}
-          <div 
-              onClick={() => !isIdle && setActiveOverlay('PAT')}
-              className={`p-4 mb-4 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex items-center justify-between transition-all ${isIdle ? 'opacity-50 cursor-default' : 'cursor-pointer hover:bg-white/5 active:scale-[0.98]'} ${activeOverlay === 'PAT' ? 'ring-1 ring-white/20' : ''}`}
-          >
-              <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5">
-                      <span className={`text-[9px] font-bold uppercase tracking-widest ${mode.muted}`}>True Transit Time (PTT)</span>
-                      {!isIdle && <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                  </div>
-                  <div className="flex items-baseline gap-1">
-                      <span className="text-3xl font-mono font-bold tracking-tighter" style={{ color: statusColor }}>
-                          {isIdle ? '--' : ptt.toFixed(0)}
-                      </span>
-                      <span className="text-xs text-slate-500 font-bold">ms</span>
-                  </div>
-              </div>
-              
-              <div className="flex flex-col items-end">
-                  <div className="flex items-center gap-1 text-[8px] text-slate-500 mb-1">
-                     <span>PEP: {safeNum(metrics.pepMs).toFixed(0)}ms</span>
-                  </div>
-                  <div className={`px-3 py-1.5 rounded-lg border text-[9px] font-bold uppercase tracking-widest text-center shadow-sm`}
-                       style={{ color: statusColor, borderColor: `${statusColor}40`, backgroundColor: `${statusColor}10` }}>
-                      {ptt < 140 ? 'STIFF' : 'ELASTIC'}
-                  </div>
-              </div>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Pulse Transit (PTT)"
+            value={isIdle ? '--' : Math.round(ptt)}
+            unit="ms"
+            sublabel={isIdle ? 'Awaiting PPG' : ptt < 140 ? 'Faster wave speed' : 'Compliant vessels'}
+            accentColor={pttColor}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Arrival (PAT)"
+            value={isIdle ? '--' : Math.round(pat)}
+            unit="ms"
+            sublabel="R-peak to PPG foot"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Cuffless Trend"
+            value={isIdle ? '-- / --' : `${Math.round(sys)}/${Math.round(dia)}`}
+            unit="mmHg"
+            sublabel={metrics.calibrationStatus === 'CALIBRATED' ? 'Anchored trend' : 'Uncalibrated proxy'}
+            accentColor="#38bdf8"
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-          {/* PRESSURE CARD */}
-          <div 
-              onClick={() => !isIdle && setActiveOverlay('PRESSURE')}
-              className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex flex-col justify-between min-h-[100px] transition-all ${isIdle ? 'opacity-50 cursor-default' : 'cursor-pointer hover:bg-white/5 active:scale-[0.98]'} ${activeOverlay === 'PRESSURE' ? 'ring-1 ring-white/20' : ''}`}
-          >
-              <div>
-                  <div className="flex items-center gap-2 mb-1">
-                      <HeartPulse size={12} className="text-pink-400" />
-                      <span className={`text-[8px] font-bold uppercase ${mode.muted}`}>Est. Pressure</span>
-                      {!isIdle && <Info size={8} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                  </div>
-                  <span className={`text-2xl font-bold ${mode.text} tracking-tighter`}>
-                      {isIdle ? '-- / --' : `${sys.toFixed(0)} / ${dia.toFixed(0)}`}
-                  </span>
-                  <div className="text-[8px] text-slate-500">mmHg (Cuffless)</div>
-              </div>
-
-              <div className={`mt-2 px-2 py-1 rounded border text-[8px] font-bold uppercase tracking-widest text-center shadow-sm w-full`}
-                   style={{ color: pressureConfig.color, borderColor: `${pressureConfig.color}40`, backgroundColor: `${pressureConfig.color}10` }}>
-                  {pressureConfig.label}
-              </div>
-          </div>
+        <DualLensPanel
+          classicalTitle="Moens-Korteweg Pulse Wave Velocity & PTT"
+          classicalBody="Computes Pulse Arrival Time (ECG R-peak to peripheral optical PPG foot) minus Pre-Ejection Period (PEP) to isolate arterial transit time. Shorter PTT reflects faster pulse wave velocity and higher transient vascular tone. Cuffless pressure readouts are experimental trend proxies and require validated cuff calibration."
+          classicalFormula="PTT = PAT − PEP   |   PWV = √(E · h / (2 · ρ · r))"
+          frontierTitle="Hydrodynamic Arterial Resonance"
+          frontierBody="Arterial compliance modulates the hydraulic reflection timing of every systolic pressure wave—synchronizing mechanical vessel elasticity with vagal baroreflex feedback."
+          frontierCitation="Mukkamala et al. (2015) IEEE TBME — Cuffless BP Monitoring via PTT"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

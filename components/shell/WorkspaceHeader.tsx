@@ -1,0 +1,574 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Bluetooth,
+  Search,
+  PanelLeft,
+  Sliders,
+  BookOpen,
+  Moon,
+  Sun,
+  Volume2,
+  VolumeX,
+  LayoutGrid,
+  Rows3,
+  Play,
+  Square,
+  Bell,
+  MessageSquare,
+  Eye,
+  Unplug,
+  ImageDown
+} from 'lucide-react';
+import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
+import { ScienceLens } from '../shared/DualLensCard';
+import { SimPreset } from '../../types';
+import { PolarPmdStats } from '../../services/polarPmd';
+import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+
+const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
+  { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
+  { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge' },
+  { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery' },
+  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' }
+];
+
+interface WorkspaceHeaderProps {
+  activeLayoutId: string;
+  onSelectLayout: (id: string) => void;
+  isConnected: boolean;
+  isConnecting: boolean;
+  isSimulating: boolean;
+  simPreset: SimPreset;
+  onSelectSimPreset: (preset: SimPreset) => void;
+  onConnectBluetooth: () => void;
+  onDisconnect: () => void;
+  onToggleSim: () => void;
+  pmdStats: PolarPmdStats | null;
+  bpm: number;
+  coherenceScore: number;
+  rmssd: number;
+  globalLens: ScienceLens;
+  onChangeGlobalLens: (lens: ScienceLens) => void;
+  gridMode: 'bento' | 'stack';
+  onToggleGridMode: () => void;
+  dimMode: boolean;
+  onToggleDimMode: () => void;
+  railOpen: boolean;
+  onToggleRail: () => void;
+  onOpenSearch: () => void;
+  onExportSessionPng: () => void;
+  onToggleStyleEditor: () => void;
+  showStyleEditor: boolean;
+  onOpenGuide: () => void;
+  primaryColor: string;
+  isDarkMode: boolean;
+}
+
+/**
+ * Calm, Uncluttered Sticky Shell:
+ * - Row 1 (<header>, always sticky, 56px):
+ *     Left: Permanently available Menu Sidebar toggle + Brand wordmark
+ *     Center: 5 single-line Workspace links on md+, quiet unboxed BPM · Coh% readout on mobile
+ *     Right: Single primary Hardware CTA (Connect Polar H10 / Disconnect)
+ * - Row 2 (Desktop-only md+ Studio Ribbon, 44px):
+ *     Clean single-line telemetry, demo regime, Cmd+K, Global Dual-Lens, Bento/Stack, Dim, Audio, PNG, Style, Guide.
+ *     (On mobile <md, these live spaciously inside the always-available Sidebar drawer—eliminating all top clutter!)
+ */
+export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
+  activeLayoutId,
+  onSelectLayout,
+  isConnected,
+  isConnecting,
+  isSimulating,
+  simPreset,
+  onSelectSimPreset,
+  onConnectBluetooth,
+  onDisconnect,
+  onToggleSim,
+  pmdStats,
+  bpm,
+  coherenceScore,
+  rmssd,
+  globalLens,
+  onChangeGlobalLens,
+  gridMode,
+  onToggleGridMode,
+  dimMode,
+  onToggleDimMode,
+  railOpen,
+  onToggleRail,
+  onOpenSearch,
+  onExportSessionPng,
+  onToggleStyleEditor,
+  showStyleEditor,
+  onOpenGuide,
+  primaryColor,
+  isDarkMode
+}) => {
+  const [audioPopoverOpen, setAudioPopoverOpen] = useState(false);
+  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+
+  useEffect(() => {
+    if (!audioPopoverOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setAudioPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [audioPopoverOpen]);
+
+  const surfaceBg = dimMode
+    ? 'bg-[#030408]/95 border-slate-900'
+    : isDarkMode
+      ? 'bg-[#070a11]/95 border-slate-800/80'
+      : 'bg-white/95 border-slate-200';
+
+  const toolbarBg = dimMode
+    ? 'bg-[#020306]/95 border-slate-900'
+    : isDarkMode
+      ? 'bg-[#05070c]/95 border-slate-800/70'
+      : 'bg-slate-50/95 border-slate-200';
+
+  const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+    isDarkMode
+      ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
+      : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
+  }`;
+
+  return (
+    <>
+      {/* ALWAYS-STICKY TOP BAR (56px, Sidebar Menu Permanently Accessible) */}
+      <header className={`sticky top-0 z-40 w-full border-b ${surfaceBg} transition-colors`}>
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-2.5 md:gap-8">
+          {/* Zone 1: Permanent Sidebar Trigger + Brand Wordmark */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleRail}
+              aria-label={railOpen ? 'Close instrument menu sidebar' : 'Open instrument menu sidebar'}
+              aria-expanded={railOpen}
+              title="Instrument & Studio Sidebar"
+              className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                railOpen
+                  ? isDarkMode
+                    ? 'border-cyan-500/45 bg-cyan-500/10 text-cyan-300'
+                    : 'border-cyan-500 bg-cyan-50 text-cyan-700'
+                  : isDarkMode
+                    ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
+                    : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              <PanelLeft size={16} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectLayout('flagship_showcase')}
+              className={`text-[15px] sm:text-base font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+                isDarkMode ? 'text-slate-100' : 'text-slate-900'
+              }`}
+            >
+              <span style={{ color: primaryColor }}>The He</span>ART App
+            </button>
+          </div>
+
+          {/* Zone 2: Desktop Workspace Links OR Mobile Quiet Vitals */}
+          <nav
+            aria-label="Workspace presets"
+            className="hidden md:flex items-center gap-6 overflow-x-auto min-w-0"
+          >
+            {WORKSPACE_PRESETS.map(preset => {
+              const active = activeLayoutId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => onSelectLayout(preset.id)}
+                  className={`relative py-4 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? isDarkMode
+                        ? 'text-white'
+                        : 'text-slate-950'
+                      : isDarkMode
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {preset.shortName}
+                  {active && (
+                    <span
+                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
+                      style={{ backgroundColor: primaryColor }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Mobile-Only Quiet Live Telemetry (Zero boxes, instant glanceable HR & Coherence) */}
+          <div className="md:hidden flex items-center gap-1.5 text-xs font-mono tabular-nums min-w-0">
+            <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+              {bpm > 0 ? Math.round(bpm) : '--'}
+              <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
+            </span>
+            <span className="text-slate-700" aria-hidden="true">·</span>
+            <span className={coherenceScore >= 70 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}>
+              {Math.round(coherenceScore)}%
+            </span>
+          </div>
+
+          {/* Zone 3: Single Primary Hardware Action */}
+          <div className="flex items-center shrink-0">
+            {isConnected ? (
+              <button
+                type="button"
+                onClick={onDisconnect}
+                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Unplug size={13} />
+                <span className="hidden sm:inline">Disconnect Sensor</span>
+                <span className="sm:hidden">Disconnect</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onConnectBluetooth}
+                disabled={isConnecting}
+                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 rounded-lg text-xs font-semibold text-slate-950 transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0"
+                style={{ backgroundColor: primaryColor }}
+              >
+                <Bluetooth size={13} />
+                <span className="hidden sm:inline">
+                  {isConnecting ? 'Pairing Polar H10...' : 'Connect Polar H10'}
+                </span>
+                <span className="sm:hidden">
+                  {isConnecting ? 'Pairing...' : 'Polar H10'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* DESKTOP-ONLY SINGLE-ROW TELEMETRY & UTILITY RIBBON (Hidden on mobile to keep top area calm & uncluttered) */}
+      <div className={`hidden md:block md:sticky md:top-14 z-30 w-full border-b ${toolbarBg} transition-colors`}>
+        <div className="max-w-[1600px] mx-auto px-4 lg:px-6 h-11 flex items-center justify-between gap-3">
+          {/* Left: Live Unboxed Telemetry Readout + Source / Sim Controls */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums">
+              <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+                {bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
+              </span>
+              <span className="text-slate-700" aria-hidden="true">·</span>
+              <span className={coherenceScore >= 70 ? 'text-emerald-400 font-semibold' : isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
+                {Math.round(coherenceScore)}% <span className="text-slate-500 font-normal">Coherence</span>
+              </span>
+              <span className="text-slate-700 hidden xl:inline" aria-hidden="true">·</span>
+              <span className={`hidden xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                {Math.round(rmssd)} <span className="text-slate-500">ms RMSSD</span>
+              </span>
+            </div>
+
+            {!isConnected && (
+              <div className="flex items-center gap-1.5 border-l border-slate-800/80 pl-3">
+                <button
+                  type="button"
+                  onClick={onToggleSim}
+                  className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                    isSimulating
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                      : isDarkMode
+                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                        : 'border-slate-300 bg-white text-slate-600'
+                  }`}
+                  title={isSimulating ? 'Pause live ODE simulator' : 'Start live ODE simulator'}
+                >
+                  {isSimulating ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+                  <span>{isSimulating ? 'Live Demo' : 'Start Demo'}</span>
+                </button>
+
+                {isSimulating && (
+                  <select
+                    aria-label="Simulation physiological state"
+                    value={simPreset}
+                    onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
+                    className={`h-7 px-2 rounded-md border text-[11px] font-mono focus:outline-none ${
+                      isDarkMode
+                        ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
+                        : 'bg-white border-slate-300 text-slate-800'
+                    }`}
+                  >
+                    {SIM_PRESET_OPTIONS.map(opt => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            {isConnected && (
+              <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono text-cyan-400 border-l border-slate-800/80 pl-3">
+                <span>
+                  {pmdStats?.ecgActive
+                    ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
+                    : `${pmdStats?.deviceName || 'BLE HRM'} · RR Stream`}
+                </span>
+                {pmdStats?.batteryLevel !== null && pmdStats?.batteryLevel !== undefined && (
+                  <>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-slate-400">Batt {pmdStats.batteryLevel}%</span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Command Jump, Global Lens, Bento Density, Eyes-Closed Dim, Audio Popover, PNG Card, Style, Guide */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className={iconBtn}
+              title="Quick Jump & Commands (Ctrl/Cmd + K)"
+              aria-label="Search instruments"
+            >
+              <Search size={13} />
+              <span className="hidden lg:inline text-slate-400">Jump</span>
+              <kbd className="hidden xl:inline text-[10px] font-mono text-slate-500 ml-0.5">⌘K</kbd>
+            </button>
+
+            <div
+              className={`inline-flex items-center p-0.5 rounded-lg border ${
+                isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
+              }`}
+              role="group"
+              aria-label="Global science lens"
+            >
+              <button
+                type="button"
+                onClick={() => onChangeGlobalLens('CLASSICAL')}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  globalLens === 'CLASSICAL'
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-cyan-300'
+                      : 'bg-white text-slate-900 shadow-sm'
+                    : isDarkMode
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Empirical
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeGlobalLens('FRONTIER')}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  globalLens === 'FRONTIER'
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-amber-300'
+                      : 'bg-white text-amber-700 shadow-sm'
+                    : isDarkMode
+                      ? 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Frontier
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleGridMode}
+              className={`hidden xl:inline-flex ${iconBtn}`}
+              title={gridMode === 'bento' ? 'Switch to 1-Column Stack' : 'Switch to 2-Column Bento Grid'}
+            >
+              {gridMode === 'bento' ? <LayoutGrid size={13} /> : <Rows3 size={13} />}
+            </button>
+
+            {/* Direct 1-Tap Voice Guidance Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !cueCfg.voiceEnabled;
+                sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+              }}
+              aria-pressed={cueCfg.voiceEnabled}
+              className={`${iconBtn} ${
+                cueCfg.voiceEnabled ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300' : ''
+              }`}
+              title={cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
+            >
+              <MessageSquare size={13} />
+              <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            {/* Direct 1-Tap Audio Cues Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !cueCfg.chimesEnabled;
+                sensoryCueEngine.updateConfig({ chimesEnabled: next });
+                if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+              }}
+              aria-pressed={cueCfg.chimesEnabled}
+              className={`${iconBtn} ${
+                cueCfg.chimesEnabled ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300' : '!text-slate-500'
+              }`}
+              title={cueCfg.chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On'}
+            >
+              {cueCfg.chimesEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              <span>Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
+            </button>
+
+            {/* Compact Volume & Halo Mixer Popover */}
+            <div className="relative" ref={popoverRef}>
+              <button
+                type="button"
+                onClick={() => setAudioPopoverOpen(o => !o)}
+                className={`${iconBtn} ${
+                  audioPopoverOpen ? '!border-amber-500/40 !text-amber-300' : ''
+                }`}
+                title="Audio Volume & Peripheral Halo Settings"
+                aria-label="Audio Volume & Peripheral Halo Settings"
+              >
+                <Bell size={13} />
+              </button>
+
+              {audioPopoverOpen && (
+                <div
+                  className={`absolute right-0 top-full mt-2 w-64 rounded-xl border p-3.5 shadow-2xl z-50 ${
+                    isDarkMode
+                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <div className="text-xs font-semibold mb-2.5">Audio & Eyes-Closed Mixer</div>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => sensoryCueEngine.updateConfig({ voiceEnabled: !cueCfg.voiceEnabled })}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
+                        cueCfg.voiceEnabled
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : isDarkMode
+                            ? 'border-slate-800 text-slate-400'
+                            : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2"><MessageSquare size={13} /> Voice Prompts</span>
+                      <span className="font-mono text-[10px]">{cueCfg.voiceEnabled ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => sensoryCueEngine.updateConfig({ chimesEnabled: !cueCfg.chimesEnabled })}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
+                        cueCfg.chimesEnabled
+                          ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                          : isDarkMode
+                            ? 'border-slate-800 text-slate-400'
+                            : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2"><Bell size={13} /> Audio Cues & Chimes</span>
+                      <span className="font-mono text-[10px]">{cueCfg.chimesEnabled ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
+                      }
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
+                        cueCfg.visualPulseEnabled
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : isDarkMode
+                            ? 'border-slate-800 text-slate-400'
+                            : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2"><Eye size={13} /> Peripheral Halo</span>
+                      <span className="font-mono text-[10px]">{cueCfg.visualPulseEnabled ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <div className="pt-2 mt-1 border-t border-slate-800/80">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
+                        <span>Master Volume</span>
+                        <span>{Math.round(cueCfg.masterVolume * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={cueCfg.masterVolume}
+                        onChange={e =>
+                          sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })
+                        }
+                        className="w-full accent-amber-400 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleDimMode}
+              className={`${iconBtn} ${
+                dimMode ? '!border-amber-500/40 !bg-amber-500/15 !text-amber-300' : ''
+              }`}
+              title="Toggle Eyes-Closed Low-Glare Dim Mode"
+              aria-label="Toggle Dim Mode"
+            >
+              {dimMode ? <Sun size={13} /> : <Moon size={13} />}
+              <span className="hidden xl:inline">{dimMode ? 'Dim On' : 'Dim'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportSessionPng}
+              className={iconBtn}
+              title="Download PNG Session Summary Card"
+              aria-label="Download PNG Session Summary Card"
+            >
+              <ImageDown size={13} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleStyleEditor}
+              className={`${iconBtn} ${
+                showStyleEditor ? '!border-cyan-500/40 !text-cyan-300' : ''
+              }`}
+              title="Appearance & Style Console"
+              aria-label="Appearance & Style Console"
+            >
+              <Sliders size={13} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              className={iconBtn}
+              title="Scientific User Guide"
+              aria-label="Scientific User Guide"
+            >
+              <BookOpen size={13} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+};

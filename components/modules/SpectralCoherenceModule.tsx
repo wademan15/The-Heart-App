@@ -1,275 +1,220 @@
-
-import React, { useState } from 'react';
-import { Activity, Anchor, Lock, Mic2, Sparkles, Eye, Info } from 'lucide-react';
-import { ResponsiveContainer, ComposedChart, CartesianGrid, XAxis, YAxis, Tooltip, Area, ReferenceLine, ReferenceArea, Label } from 'recharts';
+import React, { useMemo } from 'react';
+import { Sparkles } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ReferenceLine,
+} from 'recharts';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { SpectralMetrics, RecursionMetrics } from '../../types';
+import { SpectrumPoint } from '../DiagnosticsSpectrogram';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
 interface Props {
   metrics: SpectralMetrics;
   recursion: RecursionMetrics;
-  visualizerData: any[];
+  visualizerData: SpectrumPoint[];
   phiColors: string[];
-  mode: any;
-  theme: any;
-  isDarkMode: boolean;
-  // Wrapper Props
   id: string;
   index: number;
   isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
-  onDragStart: (e: React.DragEvent, index: number) => void;
-  onDragOver: (e: React.DragEvent, index: number) => void;
-  onDrop: (e: React.DragEvent, index: number) => void;
+  onTogglePower: (id: string) => void;
   onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  onDragStart: (e: React.DragEvent, i: number) => void;
+  onDragOver: (e: React.DragEvent, i: number) => void;
+  onDrop: (e: React.DragEvent, i: number) => void;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
 export const SpectralCoherenceModule: React.FC<Props> = ({
-  metrics, recursion, visualizerData, phiColors, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+  metrics,
+  recursion,
+  visualizerData,
+  phiColors,
+  isDarkMode = true,
+  ...props
 }) => {
-  const [activeOverlay, setActiveOverlay] = useState<'RATIO' | 'DOM' | 'COH' | null>(null);
-  const isStandby = metrics.totalPower === 0;
+  const chartData = useMemo(() => {
+    if (!visualizerData || visualizerData.length === 0) return [];
+    return visualizerData
+      .filter((pt) => pt.f >= 0.01 && pt.f <= 0.45)
+      .map((pt) => ({
+        f: Number(pt.f.toFixed(3)),
+        p: Math.max(0, pt.p),
+      }));
+  }, [visualizerData]);
 
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'RATIO') return {
-          title: "LF/HF Ratio",
-          value: metrics.lfHfRatio.toFixed(2),
-          desc: "Sympathovagal Balance. Ratio of Low Frequency (Baroreflex) to High Frequency (Vagal) power.",
-          insight: "Resonance breathing typically elevates this ratio as energy moves into the LF band.",
-          color: metrics.stateColor
-      };
-      if (activeOverlay === 'DOM') return {
-          title: "Dominant Frequency",
-          value: metrics.dominantFreq.toFixed(3),
-          unit: "Hz",
-          desc: "The frequency with the highest energy peak. This is your primary driver.",
-          insight: "Target: 0.10 Hz (Mayer Wave). This indicates systemic resonance.",
-          color: "#facc15"
-      };
-      if (activeOverlay === 'COH') return {
-          title: "Coherence Score",
-          value: metrics.coherenceScore.toFixed(1),
-          unit: "%",
-          desc: "Percentage of total power concentrated in the dominant peak.",
-          insight: "High coherence means all systems are synchronized to a single rhythm.",
-          color: metrics.stateColor
-      };
-      return null;
-  };
-  const overlay = getOverlayContent();
+  const coherenceScore = Number.isFinite(metrics.coherenceScore) ? metrics.coherenceScore : 0;
+  const peakFreq = Number.isFinite(metrics.dominantFreq) ? metrics.dominantFreq : 0;
+  const lfHfRatio = Number.isFinite(metrics.lfHfRatio) ? metrics.lfHfRatio : 0;
+  const phiIndex = Number.isFinite(recursion?.recursionScore) ? recursion.recursionScore * 100 : 0;
+  const fundamental = Number.isFinite(recursion?.fundamentalFreq) ? recursion.fundamentalFreq : 0;
+
+  // Golden ratio harmonic anchor lines derived from the fundamental
+  const phiMarkers = useMemo(() => {
+    const base = fundamental > 0.03 ? fundamental : 0.1;
+    const f1 = base;
+    const f2 = base * 1.618;
+    const f3 = base * 2.618;
+    return [
+      { f: f1, label: 'f₀', color: phiColors[0] || '#d946ef' },
+      { f: f2, label: 'Φ·f₀', color: phiColors[1] || '#f59e0b' },
+      { f: f3, label: 'Φ²·f₀', color: phiColors[2] || '#0ea5e9' },
+    ].filter((m) => m.f <= 0.44);
+  }, [fundamental, phiColors]);
+
+  const strokeMain = isDarkMode ? '#22d3ee' : '#0284c7';
+  const axisTick = isDarkMode ? '#94a3b8' : '#475569';
+  const gridBorder = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
 
   return (
     <ModuleWrapper
-      id={id} index={index} 
-      title="Spectral Coherence" 
-      subtitle="Frequency Domain Power"
-      icon={<Activity className="text-purple-400" size={18} style={{ color: metrics.stateColor }} />}
-      isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo}
-      onTogglePower={onTogglePower}
-      isPowered={isPowered}
-      mode={mode}
-      headerContent={
-        <span 
-          className="text-[9px] font-bold uppercase tracking-widest"
-          style={{ color: isStandby ? '#64748b' : metrics.stateColor }}
-        >
-          {isStandby ? 'CALIBRATING' : metrics.spectralState}
-        </span>
-      }
+      title="Spectral Coherence & Φ Cascade"
+      subtitle="Welch PSD & Golden-Ratio Harmonics"
+      icon={<Sparkles size={16} />}
+      isDarkMode={isDarkMode}
+      {...props}
     >
-       <div className="relative">
-           {/* OVERLAY POPUP */}
-           {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <div className="flex items-baseline gap-2 mb-3">
-                       <span className="text-3xl font-mono font-bold" style={{ color: overlay.color }}>{overlay.value}</span>
-                       <span className="text-xs font-bold text-slate-500">{overlay.unit}</span>
-                   </div>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="flex flex-col gap-3.5">
+        {/* Top Scientific Metric Readouts */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <MetricReadout
+            label="Coherence Score"
+            value={coherenceScore.toFixed(0)}
+            unit="%"
+            subtext={metrics.spectralState || 'Narrowband Peak Ratio'}
+            accentClass={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Peak Frequency"
+            value={peakFreq.toFixed(3)}
+            unit="Hz"
+            subtext={peakFreq > 0 ? `${(peakFreq * 60).toFixed(1)} cycles/min` : 'Calibrating'}
+            accentClass={isDarkMode ? 'text-amber-400' : 'text-amber-700'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="LF / HF Balance"
+            value={lfHfRatio.toFixed(2)}
+            unit="ratio"
+            subtext={`LF ${Math.round(metrics.lfNu || 0)}% · HF ${Math.round(metrics.hfNu || 0)}%`}
+            accentClass={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Φ Cascade Lock"
+            value={phiIndex.toFixed(0)}
+            unit="%"
+            subtext={`f₀ = ${fundamental.toFixed(3)} Hz`}
+            accentClass={isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700'}
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-           {/* Ambient glow matching state color */}
-           <div 
-              className="absolute top-0 right-0 w-64 h-64 rounded-full blur-3xl opacity-10 pointer-events-none transition-colors duration-1000"
-              style={{ backgroundColor: isStandby ? '#00000000' : metrics.stateColor }}
-           />
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 relative z-10">
-              {/* Metric 1: LF/HF Ratio */}
-              <div 
-                  onClick={() => !isStandby && setActiveOverlay('RATIO')}
-                  className={`p-4 rounded-xl border border-white/10 bg-white/5 flex flex-col justify-between cursor-pointer hover:bg-white/10 transition-all`}
-              >
-                    <div className="flex justify-between items-start mb-2">
-                      <span className={`text-[9px] ${mode.muted} font-bold uppercase tracking-widest`}>LF/HF Ratio</span>
-                      {!isStandby && <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                    </div>
-                    <span className={`text-2xl font-bold tracking-tighter ${mode.text}`}>{isStandby ? '--' : metrics.lfHfRatio.toFixed(2)}</span>
-                    <span className="text-[8px] text-slate-500">Target: {'>'} 1.5 (Resonance)</span>
-              </div>
-
-              {/* Metric 2: Dominant Freq */}
-              <div 
-                  onClick={() => !isStandby && setActiveOverlay('DOM')}
-                  className={`p-4 rounded-xl border border-white/10 bg-white/5 flex flex-col justify-between cursor-pointer hover:bg-white/10 transition-all`}
-              >
-                    <div className="flex justify-between items-start mb-2">
-                      <span className={`text-[9px] ${mode.muted} font-bold uppercase tracking-widest`}>Dominant Freq</span>
-                      {!isStandby && <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                    </div>
-                    <div className="flex items-baseline gap-1">
-                      <span className={`text-2xl font-bold tracking-tighter ${mode.text}`}>{isStandby ? '--' : metrics.dominantFreq.toFixed(3)}</span>
-                      <span className="text-xs font-mono text-slate-500">Hz</span>
-                    </div>
-                    <span className="text-[8px] text-slate-500">Target: 0.10 Hz (Mayer)</span>
-              </div>
-
-              {/* Metric 3: Coherence Score */}
-              <div 
-                  onClick={() => !isStandby && setActiveOverlay('COH')}
-                  className={`p-4 rounded-xl border border-white/10 bg-white/5 flex flex-col justify-between relative overflow-hidden cursor-pointer hover:bg-white/10 transition-all`}
-              >
-                    <div className="flex justify-between items-start mb-2 relative z-10">
-                      <span className={`text-[9px] ${mode.muted} font-bold uppercase tracking-widest`}>Quality of Lock</span>
-                      {!isStandby && <Info size={10} className="text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                    </div>
-                    <div className="flex items-baseline gap-1 relative z-10">
-                      <span className={`text-2xl font-bold tracking-tighter ${mode.text}`}>{isStandby ? '--' : metrics.coherenceScore.toFixed(1)}</span>
-                      <span className="text-xs font-mono text-slate-500">%</span>
-                    </div>
-                    <div className={`h-1 w-full bg-slate-500/20 rounded-full mt-auto overflow-hidden`}>
-                      <div 
-                          className="h-full transition-all duration-700"
-                          style={{ width: `${Math.min(100, metrics.coherenceScore)}%`, backgroundColor: metrics.stateColor }}
-                      />
-                    </div>
-              </div>
-          </div>
-
-          {/* Voice / Interpretation */}
-          <div className={`relative p-5 rounded-2xl border border-white/10 bg-white/5 flex gap-4 items-start mb-8`}>
-                <div className={`p-2 rounded-full border ${mode.modalBorder} shrink-0`} style={{ backgroundColor: `${metrics.stateColor}10`, borderColor: `${metrics.stateColor}30` }}>
-                  <Mic2 size={16} style={{ color: metrics.stateColor }} />
-                </div>
-                <div className="space-y-1">
-                    <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Spectral Analyst</span>
-                    <p className={`text-xs md:text-sm font-medium leading-relaxed ${mode.text} transition-all duration-300`}>
-                      "{metrics.stateDescription}"
-                    </p>
-                </div>
-          </div>
-
-          {/* Internal Scan Visualizer */}
-          <div className="border-t border-slate-500/10 pt-6">
-            <div className="flex justify-between items-center mb-6">
-              <div className="flex items-center gap-3">
-                <Eye className="text-pink-400" size={18} />
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black`}>Spectral Scan</span>
-              </div>
+        {/* PSD Chart with Band & Golden-Ratio Harmonic Markers */}
+        <div className={`w-full h-52 rounded-xl border p-2.5 ${gridBorder}`}>
+          {chartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 14, right: 12, left: -16, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="spectralCohGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={strokeMain} stopOpacity={isDarkMode ? 0.45 : 0.35} />
+                    <stop offset="95%" stopColor={strokeMain} stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <XAxis
+                  dataKey="f"
+                  type="number"
+                  domain={[0.01, 0.45]}
+                  tickCount={6}
+                  tickFormatter={(v) => `${Number(v).toFixed(2)}`}
+                  stroke={axisTick}
+                  fontSize={10}
+                  tickLine={false}
+                />
+                <YAxis stroke={axisTick} fontSize={10} tickLine={false} width={44} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
+                    borderColor: isDarkMode ? '#334155' : '#cbd5e1',
+                    borderRadius: '0.5rem',
+                    fontSize: '11px',
+                    color: isDarkMode ? '#f8fafc' : '#0f172a',
+                  }}
+                  formatter={(v: number) => [`${v.toFixed(1)} ms²/Hz`, 'PSD']}
+                  labelFormatter={(f) => `Frequency: ${Number(f).toFixed(3)} Hz`}
+                />
+                <ReferenceLine
+                  x={0.04}
+                  stroke={isDarkMode ? '#475569' : '#94a3b8'}
+                  strokeDasharray="3 3"
+                  label={{ value: 'VLF', position: 'insideTopLeft', fill: axisTick, fontSize: 9 }}
+                />
+                <ReferenceLine
+                  x={0.15}
+                  stroke={isDarkMode ? '#475569' : '#94a3b8'}
+                  strokeDasharray="3 3"
+                  label={{ value: 'LF|HF', position: 'insideTopRight', fill: axisTick, fontSize: 9 }}
+                />
+                {phiMarkers.map((m) => (
+                  <ReferenceLine
+                    key={m.label}
+                    x={m.f}
+                    stroke={m.color}
+                    strokeWidth={1.5}
+                    strokeDasharray="2 2"
+                    label={{ value: m.label, position: 'top', fill: m.color, fontSize: 9 }}
+                  />
+                ))}
+                <Area
+                  type="monotone"
+                  dataKey="p"
+                  stroke={strokeMain}
+                  strokeWidth={2}
+                  fill="url(#spectralCohGrad)"
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className={`w-full h-full flex items-center justify-center text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+              Collecting RR series for Welch spectral density...
             </div>
+          )}
+        </div>
 
-            <div className="h-64 w-full relative overflow-hidden flex items-center justify-center">
-                {!isStandby && visualizerData.length > 0 ? (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={visualizerData} margin={{ top: 20, right: 20, bottom: 20, left: 10 }}>
-                        <defs>
-                            <linearGradient id="lfGradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#facc15" stopOpacity={0.1}/>
-                                <stop offset="100%" stopColor="#facc15" stopOpacity={0.0}/>
-                            </linearGradient>
-                            <linearGradient id="hfGradient" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#2dd4bf" stopOpacity={0.1}/>
-                                <stop offset="100%" stopColor="#2dd4bf" stopOpacity={0.0}/>
-                            </linearGradient>
-                        </defs>
-                        <CartesianGrid stroke="#334155" strokeDasharray="3 3" opacity={0.2} />
-                        <XAxis 
-                          dataKey="f" 
-                          type="number" 
-                          domain={[0, 0.6]} 
-                          ticks={[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]}
-                          tick={{ fill: '#64748b', fontSize: 10 }}
-                          tickFormatter={(val) => `${val.toFixed(1)}Hz`}
-                          allowDataOverflow
-                        />
-                        <YAxis scale="log" domain={['auto', 'auto']} hide />
-                        <Tooltip 
-                          contentStyle={{ backgroundColor: isDarkMode ? '#0f172a' : '#fff', border: isDarkMode ? '1px solid #1e293b' : '1px solid #e2e8f0', borderRadius: '8px', fontSize: '9px' }}
-                          itemStyle={{ color: '#22d3ee' }}
-                          labelFormatter={(v) => `${v.toFixed(3)} Hz`}
-                          formatter={(v: number) => [v.toFixed(5), 'Log Power']}
-                        />
-                        
-                        {/* Visual Audit Zones */}
-                        <ReferenceArea x1={0.04} x2={0.15} fill="url(#lfGradient)" strokeOpacity={0} label={{ value: "LF (Resonance)", position: 'insideTop', fill: '#facc15', fontSize: 9, dy: 10 }} />
-                        <ReferenceArea x1={0.15} x2={0.40} fill="url(#hfGradient)" strokeOpacity={0} label={{ value: "HF (Vagal)", position: 'insideTop', fill: '#2dd4bf', fontSize: 9, dy: 10 }} />
-                        
-                        <ReferenceArea 
-                          y1={0.0001} 
-                          y2={Math.max(0.00011, metrics.noiseFloor)} 
-                          fill="#94a3b8" 
-                          fillOpacity={0.15} 
-                          label={{ value: "Ignored Noise (0.1%)", position: 'insideBottomLeft', fill: '#64748b', fontSize: 9, dx: 10, dy: -5 }} 
-                        />
+        {/* Band Legend Strip */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] font-mono tabular-nums ${
+            isDarkMode ? 'bg-slate-900/40 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <span>VLF: 0.003–0.04 Hz</span>
+          <span>LF (Baroreflex): 0.04–0.15 Hz</span>
+          <span>HF (Vagal RSA): 0.15–0.40 Hz</span>
+          <span className={isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700'}>
+            Φ Series: f₀ · 1.618f₀ · 2.618f₀
+          </span>
+        </div>
 
-                        <Area type="monotone" dataKey="pLog" stroke="#22d3ee" fill="#22d3ee" fillOpacity={0.2} strokeWidth={2} isAnimationActive={false} />
-                        
-                        {/* PHI MARKERS with LABELS */}
-                        {recursion.fractalTargets.map((target, idx) => {
-                           let label = "";
-                           if (idx === 0) label = "Fund";
-                           else label = `Φ^${idx}`;
-                           
-                           return (
-                              <ReferenceLine 
-                                key={idx} 
-                                x={target} 
-                                stroke={idx === 0 ? '#facc15' : phiColors[idx % phiColors.length]} 
-                                strokeDasharray={idx === 0 ? "5 5" : "3 3"} 
-                                strokeWidth={idx === 0 ? 2 : 1.5}
-                                opacity={0.7}
-                              >
-                                 <Label 
-                                   value={label} 
-                                   position="top" 
-                                   fill={idx === 0 ? '#facc15' : phiColors[idx % phiColors.length]} 
-                                   fontSize={9} 
-                                   fontWeight="bold"
-                                 />
-                              </ReferenceLine>
-                           );
-                        })}
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                ) : (
-                    <div className="flex flex-col items-center justify-center opacity-40">
-                         <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Waiting for Spectrum Data</span>
-                    </div>
-                )}
-            </div>
-            <div className={`mt-3 flex items-center justify-between text-[8px] ${mode.muted} uppercase tracking-widest font-bold`}>
-              <div className="flex items-center gap-2">
-                  <Sparkles size={10} />
-                  <span>Goal: Harmonic Cascades aligning with Phi Markers</span>
-              </div>
-            </div>
-          </div>
-       </div>
-
+        <DualLensPanel
+          isDarkMode={isDarkMode}
+          classicalTitle="Welch Power Spectral Density & Coherence Ratio"
+          classicalText="Computes the integrated power within a ±0.015 Hz window around the dominant spectral peak divided by total remaining HRV power (0.04–0.40 Hz). High coherence reflects synchronized respiration and arterial baroreflex oscillation near 0.10 Hz."
+          frontierTitle="Golden-Ratio (Φ) Harmonic Phase Conjugation"
+          frontierText="Maps golden-mean frequency multiples (f₀, Φ·f₀, Φ²·f₀) onto the HRV spectrum to explore Winter & Oschman's hypothesis of non-destructive wave compression and fractal phase-conjugate coherence."
+        />
+      </div>
     </ModuleWrapper>
   );
 };

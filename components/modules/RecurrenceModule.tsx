@@ -1,141 +1,250 @@
-
-import React, { useRef, useEffect } from 'react';
-import { Grid, GitCommit, Radar } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import React, { useRef } from 'react';
+import { Grid } from 'lucide-react';
 import { RQAMetrics } from '../../types';
+import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface RecurrenceModuleProps {
+  id: string;
+  index: number;
   metrics: RQAMetrics;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safe = (n: number) => Number.isFinite(n) ? n : 0;
+const STATE_ACCENT: Record<RQAMetrics['state'], string> = {
+  PERIODIC: '#22d3ee',
+  LAMINAR: '#fbbf24',
+  CHAOS: '#f43f5e',
+  CALIBRATING: '#94a3b8'
+};
 
-export const RecurrenceModule: React.FC<Props> = ({
-  metrics, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+/**
+ * Recurrence Quantification Analysis (RQA) Matrix Visualizer.
+ * Classifies every individual recurrence pixel into:
+ * - Identity Diagonal (i === j): Crisp white
+ * - Diagonal Deterministic Structures (adjacent along i+1, j+1): Cyan
+ * - Vertical / Horizontal Laminar Blocks: Amber
+ * - Isolated Chaotic Recurrences: Muted Slate
+ */
+export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
+  id,
+  index,
+  metrics,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawRef = useRef({ metrics, isDarkMode });
+  drawRef.current = { metrics, isDarkMode };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const hasMatrix = !!(metrics.matrix && metrics.matrix.length > 2);
 
-    const render = () => {
-        const parent = canvas.parentElement;
-        if (parent) {
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = parent.clientWidth * dpr;
-            canvas.height = parent.clientHeight * dpr;
-            ctx.scale(dpr, dpr);
+  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+    const { metrics: m, isDarkMode: dark } = drawRef.current;
+    ctx.clearRect(0, 0, width, height);
+
+    const pad = 16;
+    const size = Math.min(width - pad * 2, height - pad * 2);
+    const ox = (width - size) / 2;
+    const oy = (height - size) / 2;
+
+    // Matrix dark frame
+    ctx.fillStyle = dark ? '#05080f' : '#f1f5f9';
+    ctx.fillRect(ox, oy, size, size);
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(ox, oy, size, size);
+
+    const mat = m.matrix;
+    if (!mat || mat.length < 3) {
+      // Animated idle phase-space radar scan while calibrating
+      const cx = ox + size / 2;
+      const cy = oy + size / 2;
+      const maxR = size * 0.42;
+
+      ctx.strokeStyle = dark ? 'rgba(56, 189, 248, 0.18)' : 'rgba(2, 132, 199, 0.18)';
+      [0.33, 0.66, 1.0].forEach(s => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxR * s, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+
+      const angle = elapsed * 1.4;
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(angle) * maxR, cy + Math.sin(angle) * maxR);
+      ctx.stroke();
+
+      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('CALIBRATING RQA MATRIX (≥32 BEATS)', cx, oy + size - 10);
+      ctx.textAlign = 'left';
+      return;
+    }
+
+    const n = mat.length;
+    const cell = size / n;
+
+    // Render pixel-level structural classification (origin at bottom-left, standard Eckmann convention)
+    for (let i = 0; i < n; i++) {
+      const row = mat[i];
+      if (!row) continue;
+      for (let j = 0; j < n; j++) {
+        if (row[j] !== 1) continue;
+
+        const px = ox + i * cell;
+        const py = oy + (n - 1 - j) * cell;
+
+        if (i === j) {
+          ctx.fillStyle = dark ? 'rgba(248, 250, 252, 0.85)' : 'rgba(15, 23, 42, 0.75)';
+        } else {
+          const diagNeighbor =
+            (i > 0 && j > 0 && mat[i - 1]?.[j - 1] === 1) ||
+            (i < n - 1 && j < n - 1 && mat[i + 1]?.[j + 1] === 1);
+          const orthoNeighbor =
+            (i > 0 && mat[i - 1]?.[j] === 1) ||
+            (i < n - 1 && mat[i + 1]?.[j] === 1) ||
+            (j > 0 && mat[i]?.[j - 1] === 1) ||
+            (j < n - 1 && mat[i]?.[j + 1] === 1);
+
+          if (diagNeighbor) {
+            ctx.fillStyle = '#22d3ee'; // Deterministic diagonal structure
+          } else if (orthoNeighbor) {
+            ctx.fillStyle = '#fbbf24'; // Laminar vertical/horizontal trap
+          } else {
+            ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.5)'; // Isolated chaotic point
+          }
         }
-        const w = safe(canvas.width / (window.devicePixelRatio || 1));
-        const h = safe(canvas.height / (window.devicePixelRatio || 1));
 
-        ctx.clearRect(0, 0, w, h);
+        ctx.fillRect(px, py, Math.max(1.2, cell - 0.3), Math.max(1.2, cell - 0.3));
+      }
+    }
+  };
 
-        const hasData = metrics && metrics.matrix && metrics.matrix.length > 5;
-
-        if (!hasData) {
-            // IDLE STATE: Radar Scan
-            const time = Date.now() / 1000;
-            const scanLine = (time % 2) / 2 * h;
-            
-            // Draw Grid
-            ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
-            ctx.lineWidth = 1;
-            for(let i=0; i<w; i+=20) { ctx.beginPath(); ctx.moveTo(safe(i), 0); ctx.lineTo(safe(i), h); ctx.stroke(); }
-            for(let j=0; j<h; j+=20) { ctx.beginPath(); ctx.moveTo(0, safe(j)); ctx.lineTo(w, safe(j)); ctx.stroke(); }
-            
-            // Scan Bar
-            ctx.fillStyle = `rgba(45, 212, 191, 0.1)`;
-            ctx.fillRect(0, safe(scanLine), w, 20);
-            ctx.strokeStyle = '#2dd4bf';
-            ctx.beginPath(); ctx.moveTo(0, safe(scanLine+20)); ctx.lineTo(w, safe(scanLine+20)); ctx.stroke();
-            
-            return;
-        }
-
-        const N = metrics.matrix.length;
-        const cellW = w / N;
-        const cellH = h / N;
-
-        // Draw Matrix
-        for(let i=0; i<N; i++) {
-            if (!metrics.matrix[i]) continue;
-            
-            for(let j=0; j<N; j++) {
-                if(metrics.matrix[i][j] === 1) {
-                    // Color Logic based on State
-                    if (i===j) {
-                        ctx.fillStyle = '#fff'; // Identity Line (White)
-                    } else if (metrics.state === 'LAMINAR') {
-                        ctx.fillStyle = '#facc15'; // Yellow blocks (Stuck)
-                    } else if (metrics.state === 'PERIODIC') {
-                        ctx.fillStyle = '#2dd4bf'; // Teal diagonals (Rhythm)
-                    } else {
-                        ctx.fillStyle = isDarkMode ? '#475569' : '#94a3b8'; // Scattered (Chaos)
-                    }
-                    
-                    // Optimization: Draw slightly larger to avoid sub-pixel gaps
-                    ctx.fillRect(safe(i * cellW), safe(h - ((j+1) * cellH)), safe(cellW + 0.5), safe(cellH + 0.5));
-                }
-            }
-        }
-    };
-    render();
-  }, [metrics, isDarkMode]);
-
-  // Safety fallbacks
-  const rec = metrics?.rec || 0;
-  const det = metrics?.det || 0;
-  const state = metrics?.state || 'CALIBRATING';
-  
-  const stateColor = state === 'PERIODIC' ? 'text-teal-400' : state === 'LAMINAR' ? 'text-yellow-400' : 'text-slate-500';
+  const accent = STATE_ACCENT[metrics.state] || '#22d3ee';
 
   return (
     <ModuleWrapper
-      id={id} index={index} 
-      title="Recurrence Texture" 
-      subtitle="Memory & Determinism"
-      icon={<Grid className={stateColor.replace('text-','text-')} size={18} />}
+      id={id}
+      index={index}
+      title="Recurrence Quantification (RQA)"
+      subtitle={`Phase-Space Return Matrix · ${metrics.state}`}
+      icon={<Grid className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo}
-      onTogglePower={onTogglePower}
       isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
       mode={mode}
-      headerContent={<span className={`text-[9px] font-bold ${stateColor}`}>{state}</span>}
+      theme={theme}
     >
-      <div className={`h-64 w-full ${isDarkMode ? 'bg-[#020202]' : 'bg-slate-900'} rounded-xl border ${mode.modalBorder} relative overflow-hidden flex items-center justify-center`}>
-          <canvas ref={canvasRef} className="w-full h-full block image-pixelated" style={{imageRendering: 'pixelated'}} />
-          {(!metrics || !metrics.matrix || metrics.matrix.length <= 5) && (
-              <div className="absolute bottom-4 left-4 text-[9px] font-mono text-teal-500/80 animate-pulse flex items-center gap-2">
-                  <Radar size={12} />
-                  <span>SCANNING TOPOLOGY...</span>
-              </div>
-          )}
-      </div>
+      <div className="flex flex-col gap-4">
+        {/* Pixel Classification Legend */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-1.5 text-cyan-400">
+              <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400 inline-block" /> Diagonal (DET)
+            </span>
+            <span className="flex items-center gap-1.5 text-amber-400">
+              <span className="w-2.5 h-2.5 rounded-xs bg-amber-400 inline-block" /> Laminar Block
+            </span>
+            <span className="flex items-center gap-1.5 text-slate-400">
+              <span className="w-2.5 h-2.5 rounded-xs bg-slate-500 inline-block" /> Isolated
+            </span>
+          </div>
+          <span style={{ color: accent }} className="font-semibold">
+            {metrics.state}
+          </span>
+        </div>
 
-      <div className="grid grid-cols-2 gap-4 mt-4">
-          <div className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex flex-col items-center`}>
-              <span className={`text-[8px] font-bold uppercase ${mode.muted}`}>Recurrence Rate</span>
-              <span className={`text-xl font-bold ${mode.text}`}>{rec.toFixed(1)}%</span>
-          </div>
-          <div className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} flex flex-col items-center`}>
-              <span className={`text-[8px] font-bold uppercase ${mode.muted}`}>Determinism</span>
-              <span className={`text-xl font-bold ${mode.text}`}>{det.toFixed(1)}%</span>
-          </div>
+        {/* Retina RQA Matrix Viewport */}
+        <div
+          className={`w-full h-60 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode={hasMatrix ? 'ondemand' : 'continuous'}
+            maxFps={24}
+            redrawKey={`${metrics.rec.toFixed(1)}-${metrics.det.toFixed(1)}-${metrics.lmax}-${isDarkMode}`}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Recurrence quantification matrix colored by diagonal determinism and laminar blocks"
+          />
+        </div>
+
+        {/* 4 RQA Standard Metrics */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <MetricReadout
+            label="Recurrence (REC)"
+            value={metrics.rec.toFixed(1)}
+            unit="%"
+            sublabel="State-revisit density"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Determinism (DET)"
+            value={metrics.det.toFixed(1)}
+            unit="%"
+            sublabel="Diagonal line ratio"
+            accentColor="#22d3ee"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Max Line (LMAX)"
+            value={metrics.lmax}
+            unit="beats"
+            sublabel="Attractor stability"
+            accentColor="#fbbf24"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Line Entropy (ENTR)"
+            value={metrics.entr.toFixed(2)}
+            unit="bits"
+            sublabel="Diagonal complexity"
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        <DualLensPanel
+          classicalTitle="Eckmann-Marwan Recurrence Plot"
+          classicalBody="Maps every pair of beat states (i, j) that revisit the same neighborhood within threshold ε. Long parallel cyan diagonals quantify deterministic periodic stability (DET, LMAX), amber vertical/horizontal blocks indicate laminar freezing (sympathetic lock), and scattered dots indicate stochastic irregularity."
+          classicalFormula="R(i,j) = Θ(ε − ‖xᵢ − xⱼ‖)   |   DET = Σ l·P(l) / Σ R(i,j)"
+          frontierTitle="Temporal Phase Memory Topology"
+          frontierBody="Recurrence diagonals reveal self-similar echoes of past autonomic states returning across time, visually exposing transitions between rigid laminar locking and resilient periodic coherence."
+          frontierCitation="Marwan et al. (2007) Physics Reports — Recurrence Plots for Complex Systems"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

@@ -1,159 +1,305 @@
+// McSharry-Clifford Dynamical ECG + Multi-Sensor Physiological Simulator
+// Supports selectable autonomic regimes with realistic PEP latency,
+// rate-adapted QT intervals, 3-axis thoracic SCG/respiration/sway, and optical PPG.
 
-// STATUS: GOLDEN - DO NOT MODIFY
-// === THE McSHARRY-CLIFFORD DYNAMICAL MODEL ===
-// A 3D trajectory generator for synthetic ECG with autonomic modulation.
-// Author: Dr. Aris
+import { SimPreset } from '../types';
 
 export interface SimulationState {
-    voltage: number;
-    trajectory: { x: number, y: number, z: number };
-    bpm: number;
-    phase: number;
-    acc: { x: number, y: number, z: number }; 
-    ppg: { val: number, redness: number }; // Added PPG Output
+  voltage: number;
+  trajectory: { x: number; y: number; z: number };
+  bpm: number;
+  phase: number;
+  acc: { x: number; y: number; z: number };
+  ppg: { val: number; redness: number };
 }
 
 interface WaveParameter {
-    name: string;
-    a: number;      // Amplitude (mV)
-    b: number;      // Width (Radians)
-    theta: number;  // Center Angle (Radians)
+  name: string;
+  a: number;     // Amplitude (mV)
+  b: number;     // Width (Radians)
+  theta: number; // Center Angle (Radians)
 }
 
+interface PresetProfile {
+  baseHr: number;
+  respHz: number;      // Respiratory frequency (Hz)
+  rsaGain: number;     // BPM swing from respiration
+  mayerGain: number;   // BPM swing from 0.10 Hz Mayer baroreflex wave
+  phiHarmonic: number; // Secondary golden-ratio modulation (0.1618 Hz)
+  pepMs: number;       // Pre-Ejection Period delay (ms)
+  scgGain: number;     // Aortic valve opening SCG amplitude (G)
+  emgNoise: number;    // Baseline neuromuscular noise (mV)
+  tremorGain: number;  // Micro-tremor amplitude on ACC (G)
+  swayGain: number;    // Postural lateral sway amplitude (G)
+}
+
+const PHI = 1.61803398875;
+
+export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
+  RESONANCE_FLOW: {
+    baseHr: 62,
+    respHz: 0.10, // 6 breaths/min resonant breathing
+    rsaGain: 10.5,
+    mayerGain: 5.5,
+    phiHarmonic: 1.2,
+    pepMs: 92,
+    scgGain: 0.55,
+    emgNoise: 0.01,
+    tremorGain: 0.006,
+    swayGain: 0.035
+  },
+  SYMPATHETIC_SURGE: {
+    baseHr: 94,
+    respHz: 0.30, // 18 breaths/min shallow rapid breathing
+    rsaGain: 3.2,
+    mayerGain: 1.5,
+    phiHarmonic: 0.2,
+    pepMs: 68, // Faster sympathetic contractility shortens PEP
+    scgGain: 0.85,
+    emgNoise: 0.032,
+    tremorGain: 0.028,
+    swayGain: 0.065
+  },
+  VAGAL_RECOVERY: {
+    baseHr: 54,
+    respHz: 0.14, // ~8.4 breaths/min deep rest
+    rsaGain: 13.0,
+    mayerGain: 3.0,
+    phiHarmonic: 0.6,
+    pepMs: 104,
+    scgGain: 0.45,
+    emgNoise: 0.008,
+    tremorGain: 0.004,
+    swayGain: 0.02
+  },
+  DEEP_SYNTROPY: {
+    baseHr: 58,
+    respHz: 0.10, // Exact 0.10 Hz Mayer lock + Phi overtone cascade
+    rsaGain: 9.0,
+    mayerGain: 6.0,
+    phiHarmonic: 3.8, // 0.1618 Hz & 0.2618 Hz coherent golden cascade
+    pepMs: 96,
+    scgGain: 0.62,
+    emgNoise: 0.005,
+    tremorGain: 0.003,
+    swayGain: 0.018
+  }
+};
+
 // Standard Lead II Morphology Approximation
-const ATRACTORS: WaveParameter[] = [
-    { name: 'P', a: 0.15,  b: 0.25, theta: -Math.PI / 3 },      // Atrial Depolarization
-    { name: 'Q', a: -0.15, b: 0.1,  theta: -Math.PI / 12 },     // Septal Depolarization
-    { name: 'R', a: 1.2,   b: 0.1,  theta: 0 },                 // Ventricular Depolarization (Main Spike)
-    { name: 'S', a: -0.25, b: 0.1,  theta: Math.PI / 12 },      // Late Ventricular Depolarization
-    { name: 'T', a: 0.3,   b: 0.2,  theta: Math.PI / 2 }        // Ventricular Repolarization
+const ATTRACTORS: WaveParameter[] = [
+  { name: 'P', a: 0.15, b: 0.25, theta: -Math.PI / 3 },
+  { name: 'Q', a: -0.15, b: 0.09, theta: -Math.PI / 13 },
+  { name: 'R', a: 1.25, b: 0.085, theta: 0 },
+  { name: 'S', a: -0.25, b: 0.095, theta: Math.PI / 13 },
+  { name: 'T', a: 0.32, b: 0.22, theta: Math.PI / 2 }
 ];
 
 export class BioSimEngine {
-    // State Vectors
-    private theta: number = 0; // Angular position on limit cycle (-PI to PI)
-    private z: number = 0;     // Vertical position (Voltage)
-    
-    // Autonomic Drivers
-    private breathPhase: number = 0;
-    private mayerPhase: number = 0;
-    private mainsPhase: number = 0; // Power line hum
+  private theta = 0;
+  private z = 0;
 
-    // Configuration
-    private baseHr: number = 60;
-    private sampleRate: number = 130; // Matches Polar H10
-    
-    // Dynamics
-    private rsaGain: number = 12;   // Amplitude of RSA (BPM swing)
-    private mayerGain: number = 4;  // Amplitude of Mayer waves (BPM swing)
-    
-    // Mechanical State
-    private mechPhase: number = 0;
+  // Autonomic phase accumulators
+  private breathPhase = 0;
+  private mayerPhase = 0;
+  private phiPhase = 0;
+  private phi2Phase = 0;
+  private swayPhase = 0;
+  private mainsPhase = 0;
+  private aorticWavePhase = 0;
+  private pinkNoiseState = 0;
+  private static breathPauseActive = false;
 
-    constructor(sampleRate: number = 130) {
-        this.sampleRate = sampleRate;
+  public static setBreathPauseActive(active: boolean) {
+    BioSimEngine.breathPauseActive = active;
+  }
+
+  // Smoothly interpolated live parameters
+  private preset: SimPreset = 'RESONANCE_FLOW';
+  private baseHr: number;
+  private respHz: number;
+  private rsaGain: number;
+  private mayerGain: number;
+  private phiHarmonic: number;
+  private pepMs: number;
+  private scgGain: number;
+  private emgNoise: number;
+  private tremorGain: number;
+  private swayGain: number;
+
+  private sampleRate: number;
+
+  constructor(sampleRate: number = 130, initialPreset: SimPreset = 'RESONANCE_FLOW') {
+    this.sampleRate = sampleRate;
+    this.preset = initialPreset;
+    const p = SIM_PRESET_PROFILES[initialPreset];
+    this.baseHr = p.baseHr;
+    this.respHz = p.respHz;
+    this.rsaGain = p.rsaGain;
+    this.mayerGain = p.mayerGain;
+    this.phiHarmonic = p.phiHarmonic;
+    this.pepMs = p.pepMs;
+    this.scgGain = p.scgGain;
+    this.emgNoise = p.emgNoise;
+    this.tremorGain = p.tremorGain;
+    this.swayGain = p.swayGain;
+  }
+
+  public setPreset(preset: SimPreset) {
+    this.preset = preset;
+  }
+
+  public getPreset(): SimPreset {
+    return this.preset;
+  }
+
+  public setBaseHeartRate(bpm: number) {
+    this.baseHr = Math.max(40, Math.min(160, bpm));
+  }
+
+  public getSampleRate(): number {
+    return this.sampleRate;
+  }
+
+  public nextSample(dt: number): SimulationState {
+    // 1. Smoothly ease physiological state toward active preset target
+    const target = SIM_PRESET_PROFILES[this.preset];
+    const alpha = Math.min(1, dt * 0.8);
+    this.baseHr += (target.baseHr - this.baseHr) * alpha;
+    this.respHz += (target.respHz - this.respHz) * alpha;
+    this.rsaGain += (target.rsaGain - this.rsaGain) * alpha;
+    this.mayerGain += (target.mayerGain - this.mayerGain) * alpha;
+    this.phiHarmonic += (target.phiHarmonic - this.phiHarmonic) * alpha;
+    this.pepMs += (target.pepMs - this.pepMs) * alpha;
+    this.scgGain += (target.scgGain - this.scgGain) * alpha;
+    this.emgNoise += (target.emgNoise - this.emgNoise) * alpha;
+    this.tremorGain += (target.tremorGain - this.tremorGain) * alpha;
+    this.swayGain += (target.swayGain - this.swayGain) * alpha;
+
+    // 2. Advance autonomic oscillators
+    this.breathPhase += 2 * Math.PI * this.respHz * dt;
+    this.mayerPhase += 2 * Math.PI * 0.10 * dt;
+    this.phiPhase += 2 * Math.PI * (0.10 * PHI) * dt;
+    this.phi2Phase += 2 * Math.PI * (0.10 * PHI * PHI) * dt;
+    this.swayPhase += 2 * Math.PI * 0.18 * dt;
+    this.mainsPhase += 2 * Math.PI * 50.0 * dt;
+    const aorticHz =
+      this.preset === 'DEEP_SYNTROPY'
+        ? 7.22
+        : this.preset === 'RESONANCE_FLOW'
+          ? 7.08
+          : this.preset === 'VAGAL_RECOVERY'
+            ? 6.94
+            : 6.15;
+    this.aorticWavePhase += 2 * Math.PI * aorticHz * dt;
+
+    // Subtle 1/f-like colored autonomic drift
+    this.pinkNoiseState = this.pinkNoiseState * 0.985 + (Math.random() - 0.5) * 0.16;
+
+    // Instantaneous Heart Rate (BPM)
+    const rsaMod = Math.sin(this.breathPhase) * this.rsaGain;
+    const mayerMod = Math.sin(this.mayerPhase) * this.mayerGain;
+    const phiMod =
+      (Math.sin(this.phiPhase) * 0.65 + Math.sin(this.phi2Phase) * 0.35) * this.phiHarmonic;
+    const instHr = Math.max(42, Math.min(165, this.baseHr + rsaMod + mayerMod + phiMod + this.pinkNoiseState * 2.5));
+
+    // 3. Angular Velocity (rad/s) on cardiac limit cycle
+    const angularVelocity = (2 * Math.PI * instHr) / 60;
+    this.theta += angularVelocity * dt;
+    if (this.theta > Math.PI) this.theta -= 2 * Math.PI;
+
+    // Rate-adapted T-wave angular position (models physiological QT shortening at higher HR)
+    const hrRatio = Math.sqrt(60 / instHr);
+    const tCenterTheta = Math.min(Math.PI * 0.72, Math.max(Math.PI * 0.36, (Math.PI / 2) * hrRatio));
+
+    // 4. McSharry-Clifford Analytic ECG Projection
+    let z0 = 0;
+    for (let i = 0; i < ATTRACTORS.length; i++) {
+      const w = ATTRACTORS[i];
+      const center = w.name === 'T' ? tCenterTheta : w.theta;
+      let dTheta = this.theta - center;
+      if (dTheta > Math.PI) dTheta -= 2 * Math.PI;
+      if (dTheta < -Math.PI) dTheta += 2 * Math.PI;
+      z0 += w.a * Math.exp(-(dTheta * dTheta) / (2 * w.b * w.b));
     }
 
-    public nextSample(dt: number): SimulationState {
-        // 1. Autonomic Modulation (HRV)
-        // RSA: 0.25 Hz (15 breaths/min)
-        // Mayer: 0.10 Hz (Baroreflex)
-        this.breathPhase += 2 * Math.PI * 0.25 * dt;
-        this.mayerPhase += 2 * Math.PI * 0.10 * dt;
-        this.mainsPhase += 2 * Math.PI * 50.0 * dt; // 50Hz Hum
+    const respWander = Math.sin(this.breathPhase) * 0.045;
+    const mainsHum = Math.sin(this.mainsPhase) * 0.004;
+    const emg = (Math.random() - 0.5) * this.emgNoise;
+    this.z = z0 + respWander + mainsHum + emg;
 
-        // Instantaneous Heart Rate
-        const rsaMod = Math.sin(this.breathPhase) * this.rsaGain;
-        const mayerMod = Math.sin(this.mayerPhase) * this.mayerGain;
-        const instHr = this.baseHr + rsaMod + mayerMod;
+    const x = Math.cos(this.theta);
+    const y = Math.sin(this.theta);
 
-        // 2. Angular Velocity (dTheta/dt)
-        // omega = 2 * PI * f
-        const angularVelocity = (2 * Math.PI * instHr) / 60;
-        
-        this.theta += angularVelocity * dt;
-        
-        // Wrap Theta to -PI..PI
-        if (this.theta > Math.PI) this.theta -= 2 * Math.PI;
+    // 5. Realistic Seismocardiogram (SCG) delayed by true PEP (ms -> radians)
+    const pepDelayRad = (this.pepMs / 1000) * angularVelocity;
+    let dMech = this.theta - pepDelayRad;
+    if (dMech > Math.PI) dMech -= 2 * Math.PI;
+    if (dMech < -Math.PI) dMech += 2 * Math.PI;
 
-        // 3. McSharry-Clifford Z-Axis Projection (Analytic)
-        // z = sum( a_i * exp( -(theta - theta_i)^2 / (2 * b_i^2) ) )
-        let z0 = 0;
-        for (const w of ATRACTORS) {
-            // Distance on circle (shortest path)
-            let dTheta = this.theta - w.theta;
-            if (dTheta > Math.PI) dTheta -= 2 * Math.PI;
-            if (dTheta < -Math.PI) dTheta += 2 * Math.PI;
-
-            z0 += w.a * Math.exp( -(dTheta * dTheta) / (2 * w.b * w.b) );
-        }
-
-        // 4. Clinical Noise Injection
-        // Baseline Wander (Respiration linked)
-        const baselineWander = Math.sin(this.breathPhase) * 0.05;
-        
-        // Mains Hum (50Hz)
-        const mainsHum = Math.sin(this.mainsPhase) * 0.005;
-        
-        // EMG / Thermal Noise (Pinkish)
-        const emgNoise = (Math.random() - 0.5) * 0.015;
-
-        this.z = z0 + baselineWander + mainsHum + emgNoise;
-
-        // 5. Trajectory (Limit Cycle)
-        const x = Math.cos(this.theta);
-        const y = Math.sin(this.theta);
-        
-        // NEW: Generate Synthetic Seismocardiogram (SCG) - The "Thud"
-        // The mechanical heart beats slightly AFTER the electrical R-wave.
-        // We delay the phase by ~30 degrees (approx 50-80ms at 60bpm)
-        const delay = Math.PI / 6; 
-        
-        // Simulating the Aortic Valve opening (AO) peak
-        // It's a sharp jerk, modeled by a high-frequency sine burst
-        let accZ = 0;
-        const mechTheta = this.theta - delay;
-        
-        // Only trigger the "Thud" when phase is near 0 (the R-peak equivalent)
-        // Wrap for check
-        let dMech = mechTheta;
-        if (dMech > Math.PI) dMech -= 2*Math.PI;
-        if (dMech < -Math.PI) dMech += 2*Math.PI;
-
-        if (dMech > -0.2 && dMech < 0.2) {
-            accZ = Math.sin(dMech * 20) * 0.5; // High freq kick
-        }
-        
-        // Add Respiratory Sway (Breathing moves the body)
-        accZ += Math.sin(this.breathPhase) * 0.05;
-        
-        // Add Micro-Tremor
-        accZ += (Math.random() - 0.5) * 0.01;
-
-        // PPG Generation
-        const ppgPhase = this.theta - 1.5; 
-        let ppgVal = 0;
-        if (ppgPhase > -1 && ppgPhase < 1) {
-            ppgVal = Math.pow(Math.cos(ppgPhase), 2) * 100;
-        }
-        ppgVal += Math.random() * 2;
-
-        return {
-            voltage: this.z,
-            trajectory: { x, y, z: this.z },
-            bpm: instHr,
-            phase: this.theta,
-            acc: { 
-                x: baselineWander, // Chest expansion
-                y: 0.98, // Gravity
-                z: accZ // Seismocardiogram
-            },
-            ppg: { val: ppgVal, redness: 0.95 }
-        };
+    let accZ = 0;
+    if (Math.abs(dMech) < 0.24) {
+      // Damped aortic valve opening (AO) mechanical impulse
+      const env = Math.exp(-(dMech * dMech) / (2 * 0.075 * 0.075));
+      accZ = Math.sin(dMech * 28) * this.scgGain * env;
+    }
+    // Secondary aortic closure (AC) near T-wave end
+    let dClosure = this.theta - (tCenterTheta + 0.12);
+    if (dClosure > Math.PI) dClosure -= 2 * Math.PI;
+    if (dClosure < -Math.PI) dClosure += 2 * Math.PI;
+    if (Math.abs(dClosure) < 0.14) {
+      const env2 = Math.exp(-(dClosure * dClosure) / (2 * 0.05 * 0.05));
+      accZ += Math.sin(dClosure * 34) * (this.scgGain * 0.35) * env2;
     }
 
-    public setBaseHeartRate(bpm: number) {
-        // Smooth transition logic could go here
-        this.baseHr = bpm;
+    // Bentov ~7 Hz aortic half-wavelength standing wave (builds ~2.6x during exhale-pause)
+    const pauseBoost = BioSimEngine.breathPauseActive ? 2.65 : 1.0;
+    const baseAorticAmp =
+      this.preset === 'DEEP_SYNTROPY'
+        ? 0.011
+        : this.preset === 'RESONANCE_FLOW'
+          ? 0.008
+          : this.preset === 'VAGAL_RECOVERY'
+            ? 0.0065
+            : 0.0025;
+    const aorticSignal = Math.sin(this.aorticWavePhase) * baseAorticAmp * pauseBoost;
+    const respDamp = BioSimEngine.breathPauseActive ? 0.15 : 1.0;
+
+    accZ +=
+      Math.sin(this.breathPhase) * 0.04 * respDamp +
+      aorticSignal * 0.65 +
+      (Math.random() - 0.5) * this.tremorGain;
+
+    // Thoracic respiration (X) & postural sway + aortic vertical recoil + gravity (Y)
+    const accX =
+      Math.sin(this.breathPhase) * 0.09 * respDamp + (Math.random() - 0.5) * this.tremorGain * 0.5;
+    const accY =
+      0.98 +
+      Math.sin(this.swayPhase) * this.swayGain +
+      aorticSignal +
+      (Math.random() - 0.5) * this.tremorGain * 0.5;
+
+    // 6. Optical PPG waveform delayed by PTT + PEP (~240ms after R-peak)
+    const pttDelayRad = ((this.pepMs + 145) / 1000) * angularVelocity;
+    let ppgPhase = this.theta - pttDelayRad;
+    if (ppgPhase > Math.PI) ppgPhase -= 2 * Math.PI;
+    if (ppgPhase < -Math.PI) ppgPhase += 2 * Math.PI;
+
+    let ppgVal = 0;
+    if (ppgPhase > -0.9 && ppgPhase < 1.1) {
+      const systolicPeak = Math.exp(-(ppgPhase * ppgPhase) / (2 * 0.22 * 0.22)) * 95;
+      const dicroticNotch = Math.exp(-Math.pow(ppgPhase - 0.55, 2) / (2 * 0.18 * 0.18)) * 32;
+      ppgVal = systolicPeak + dicroticNotch;
     }
+    ppgVal += Math.random() * 1.5;
+
+    return {
+      voltage: this.z,
+      trajectory: { x, y, z: this.z },
+      bpm: instHr,
+      phase: this.theta,
+      acc: { x: accX, y: accY, z: accZ },
+      ppg: { val: ppgVal, redness: 0.96 }
+    };
+  }
 }

@@ -1,0 +1,359 @@
+import React, { useRef, useEffect, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
+import { useVisibilityPause } from '../../hooks/useVisibilityPause';
+
+// Cached one-time software WebGL detector (never parses userAgent)
+let cachedSoftwareGl: boolean | null = null;
+export function detectSoftwareWebGL(): boolean {
+  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) {
+      cachedSoftwareGl = true;
+      return true;
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return cachedSoftwareGl;
+  } catch {
+    cachedSoftwareGl = true;
+    return true;
+  }
+}
+
+export interface ThreeSceneHandles {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  renderer: THREE.WebGLRenderer;
+  controls: OrbitControls;
+  isSoftwareGl: boolean;
+}
+
+export interface ThreeStageProps {
+  /** Called once on mount to populate scene geometry/materials; return optional cleanup & per-frame updater */
+  onInit: (handles: ThreeSceneHandles) => {
+    onFrame?: (dt: number, elapsed: number, handles: ThreeSceneHandles) => void;
+    onDispose?: () => void;
+  };
+  cameraPosition?: [number, number, number];
+  cameraTarget?: [number, number, number];
+  fov?: number;
+  backgroundHex?: number;
+  fogDensity?: number;
+  autoRotate?: boolean;
+  autoRotateSpeed?: number;
+  isMinimized?: boolean;
+  isPowered?: boolean;
+  /** Optional top-left minimal spec label (plain text, zero backdrop-blur) */
+  specLabel?: string;
+  /** Optional collapsible bottom dock controls */
+  controlsDock?: React.ReactNode;
+  heightClass?: string;
+}
+
+/**
+ * Shared production-grade Three.js WebGL stage.
+ * - Procedural RoomEnvironment PBR reflections + 3-point warm/cool studio lighting
+ * - ACESFilmic tone mapping + SRGBColorSpace
+ * - Software WebGL guard with fenceSync afterDraw pacing
+ * - Automatic pause when off-screen, minimized, powered off, or tab hidden
+ * - WebGL context-lost fallback + full GPU memory disposal on unmount
+ * - Collapsible bottom dock (zero backdrop-filter over active WebGL canvas)
+ */
+export const ThreeStage: React.FC<ThreeStageProps> = ({
+  onInit,
+  cameraPosition = [0, 0.8, 5.2],
+  cameraTarget = [0, 0, 0],
+  fov = 45,
+  backgroundHex = 0x07090e,
+  fogDensity = 0.045,
+  autoRotate = true,
+  autoRotateSpeed = 0.55,
+  isMinimized = false,
+  isPowered = true,
+  specLabel,
+  controlsDock,
+  heightClass = 'h-80'
+}) => {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const initRef = useRef(onInit);
+  initRef.current = onInit;
+
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+
+  const [contextLost, setContextLost] = useState(false);
+  const [dockOpen, setDockOpen] = useState(true);
+
+  const isActive = useVisibilityPause(outerRef, isMinimized, isPowered, '260px 0px');
+
+  useEffect(() => {
+    const mountEl = mountRef.current;
+    if (!mountEl || !isActive) return;
+
+    setContextLost(false);
+    const isSoftwareGl = detectSoftwareWebGL();
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+        alpha: false
+      });
+    } catch {
+      setContextLost(true);
+      return;
+    }
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const initW = Math.max(1, mountEl.clientWidth);
+    const initH = Math.max(1, mountEl.clientHeight);
+    renderer.setSize(initW, initH);
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    mountEl.innerHTML = '';
+    mountEl.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(backgroundHex);
+    if (fogDensity > 0) {
+      scene.fog = new THREE.FogExp2(backgroundHex, fogDensity);
+    }
+
+    // Procedural RoomEnvironment for crisp metallic/physical reflections
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    roomEnv.dispose();
+    pmremGenerator.dispose();
+
+    // Balanced 3-point warm/cool studio rig
+    const hemi = new THREE.HemisphereLight(0xb8dcff, 0x101828, 0.7);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff4e0, 1.8);
+    keyLight.position.set(5, 7, 5);
+    if (!isSoftwareGl) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+    }
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x22d3ee, 1.1);
+    rimLight.position.set(-5, -2, -5);
+    scene.add(rimLight);
+
+    const camera = new THREE.PerspectiveCamera(fov, initW / initH, 0.1, 120);
+    camera.position.set(cameraPosition[0], cameraPosition[1], cameraPosition[2]);
+    cameraRef.current = camera;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(cameraTarget[0], cameraTarget[1], cameraTarget[2]);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = false;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 14.0;
+    controls.autoRotate = isSoftwareGl ? false : autoRotate;
+    controls.autoRotateSpeed = autoRotateSpeed;
+    controls.update();
+    controlsRef.current = controls;
+
+    // Context loss safety
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    const handleContextRestored = () => {
+      setContextLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
+
+    const handles: ThreeSceneHandles = { scene, camera, renderer, controls, isSoftwareGl };
+    const { onFrame, onDispose } = initRef.current(handles);
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    // ResizeObserver for crisp responsive viewport
+    const ro = new ResizeObserver(() => {
+      const w = Math.max(1, mountEl.clientWidth);
+      const h = Math.max(1, mountEl.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    ro.observe(mountEl);
+
+    let frameId = 0;
+    let timerId = 0;
+    let disposed = false;
+    let lastPerf = performance.now();
+    const startPerf = lastPerf;
+
+    const scheduleSoftwareNext = (cb: () => void) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (gl && typeof gl.fenceSync === 'function') {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          if (disposed) {
+            if (sync) gl.deleteSync(sync);
+            return;
+          }
+          const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+          if (state === gl.UNSIGNALED) {
+            timerId = window.setTimeout(poll, 8);
+          } else {
+            if (sync) gl.deleteSync(sync);
+            timerId = window.setTimeout(cb, 80);
+          }
+        };
+        timerId = window.setTimeout(poll, 8);
+      } else {
+        timerId = window.setTimeout(cb, 100);
+      }
+    };
+
+    const tick = () => {
+      if (disposed) return;
+
+      const now = performance.now();
+      const dt = Math.min(0.08, Math.max(0.001, (now - lastPerf) / 1000));
+      lastPerf = now;
+
+      controls.update();
+      onFrame?.(dt, (now - startPerf) / 1000, handles);
+      renderer.render(scene, camera);
+
+      if (isSoftwareGl) {
+        scheduleSoftwareNext(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    tick();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      window.clearTimeout(timerId);
+      ro.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      controls.dispose();
+      onDispose?.();
+      envRT.dispose();
+      scene.traverse(obj => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) mesh.material.forEach(m => m.dispose());
+          else mesh.material.dispose();
+        }
+      });
+      renderer.dispose();
+      // Explicitly release browser WebGL context slot when scrolled off-screen or minimized
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // Ignore if context already lost
+      }
+      if (renderer.domElement.parentNode === mountEl) {
+        mountEl.removeChild(renderer.domElement);
+      }
+      controlsRef.current = null;
+      cameraRef.current = null;
+    };
+  }, [isActive, backgroundHex, fogDensity, fov, autoRotate, autoRotateSpeed]);
+
+  const handleResetView = () => {
+    if (!cameraRef.current || !controlsRef.current) return;
+    cameraRef.current.position.set(cameraPosition[0], cameraPosition[1], cameraPosition[2]);
+    controlsRef.current.target.set(cameraTarget[0], cameraTarget[1], cameraTarget[2]);
+    controlsRef.current.update();
+  };
+
+  return (
+    <div
+      ref={outerRef}
+      className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-800/80 bg-[#07090e] select-none`}
+    >
+      {/* Isolated WebGL Mount Container */}
+      <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+      {/* WebGL Fallback */}
+      {contextLost && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#07090e] text-slate-300 p-4 text-center">
+          <span className="text-xs font-mono tracking-wider text-amber-400">
+            WebGL Context Unavailable
+          </span>
+          <p className="text-xs text-slate-400 mt-1 max-w-xs">
+            3D acceleration paused or unavailable in this browser environment. Telemetry metrics continue updating below.
+          </p>
+        </div>
+      )}
+
+      {/* Minimal Top-Left Spec Label (solid rgba, NO backdrop-filter over WebGL) */}
+      {specLabel && !contextLost && (
+        <div className="absolute top-3 left-3 z-10 pointer-events-none px-2.5 py-1 rounded bg-[#0b0e17]/85 border border-slate-700/60">
+          <span className="text-[11px] font-mono text-slate-300 tracking-wide">
+            {specLabel}
+          </span>
+        </div>
+      )}
+
+      {/* Top-Right Reset Camera Action */}
+      {!contextLost && (
+        <button
+          type="button"
+          onClick={handleResetView}
+          className="absolute top-3 right-3 z-10 p-1.5 rounded bg-[#0b0e17]/85 border border-slate-700/60 text-slate-400 hover:text-white transition-colors"
+          title="Reset 3D Camera"
+        >
+          <RotateCcw size={13} />
+        </button>
+      )}
+
+      {/* Collapsible Bottom Control Dock (Zero side-panel occlusion, no backdrop-filter) */}
+      {controlsDock && !contextLost && (
+        <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center max-w-[94%]">
+          <button
+            type="button"
+            onClick={() => setDockOpen(o => !o)}
+            className="flex items-center gap-1 px-2.5 py-0.5 rounded-t bg-[#0b0e17]/90 border-x border-t border-slate-700/70 text-[10px] font-mono text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            {dockOpen ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
+            <span>{dockOpen ? 'Hide Controls' : 'Show Controls'}</span>
+          </button>
+          {dockOpen && (
+            <div className="px-3 py-2 rounded-lg bg-[#0b0e17]/95 border border-slate-700/70 shadow-lg flex flex-wrap items-center justify-center gap-3">
+              {controlsDock}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -10,6 +10,11 @@ import { VibeCodeEngine } from './machineLearning';
 import { calculateMSE } from './complexity';
 import { createPermutationTable, noise3D } from './noise';
 import { MicroLSTM } from './oracle';
+import {
+  computeSyntropyMetrics,
+  computeHvmbMetrics,
+  computeHeartDnaMetrics
+} from './frontierMetrics';
 
 const ctx: Worker = self as any;
 
@@ -81,7 +86,8 @@ self.onmessage = (e: MessageEvent) => {
         voiceMetrics,
         accSnapshot,
         lastRmssd,
-        poweredModules = {}
+        poweredModules = {},
+        telemetryMeta = null
       } = payload;
 
       const isPowered = (id: string) => poweredModules[id] !== false;
@@ -113,7 +119,11 @@ self.onmessage = (e: MessageEvent) => {
       const cw = engines.carrier.getMetrics();
       if (
         results.diagnostics &&
-        (isPowered('carrier') || isPowered('timer') || isPowered('alternans') || isPowered('diagnostics'))
+        (isPowered('carrier') ||
+          isPowered('timer') ||
+          isPowered('hvmb_heart') ||
+          isPowered('alternans') ||
+          isPowered('diagnostics'))
       ) {
         results.diagnostics.qtc = cw.qtc;
         results.diagnostics.qrsDuration = cw.qrsDuration;
@@ -179,7 +189,7 @@ self.onmessage = (e: MessageEvent) => {
 
       // Oracle (MicroLSTM next-beat prediction in seconds -> ms)
       let oracleResult = { nextBeatMs: 800, confidence: 0 };
-      if (isPowered('oracle') && rrBuffer.length >= 2) {
+      if ((isPowered('oracle') || isPowered('prestimulus_lab')) && rrBuffer.length >= 2) {
         const lastRR = rrBuffer[rrBuffer.length - 1];
         const prevRR = rrBuffer[rrBuffer.length - 2];
         const inputDeltaSec = (lastRR - prevRR) / 1000;
@@ -191,6 +201,55 @@ self.onmessage = (e: MessageEvent) => {
         };
       }
 
+      // Frontier Biophysics Models (Dual-Lens: Classical DSP + Oschman 2015)
+      const syntropy = computeSyntropyMetrics(
+        rrBuffer,
+        results.diagnostics.alpha1,
+        results.diagnostics.alpha2,
+        results.diagnostics.sampEn,
+        results.diagnostics.portaIndex,
+        results.diagnostics.guzikIndex,
+        results.diagnostics.coherenceScore
+      );
+
+      const hvmb = computeHvmbMetrics(
+        results.diagnostics.qtc,
+        results.diagnostics.qrsDuration,
+        results.diagnostics.meanRr,
+        results.diagnostics.coherenceScore,
+        results.diagnostics.contractility,
+        results.diagnostics.carrierIntegrity
+      );
+
+      const heartDna = computeHeartDnaMetrics(
+        results.spectrum,
+        results.diagnostics.fundamentalFreq,
+        results.diagnostics.phiRatio,
+        results.diagnostics.coherenceScore,
+        results.diagnostics.peakQuefrency
+      );
+
+      results.diagnostics.syntropy = syntropy;
+      results.diagnostics.hvmb = hvmb;
+      results.diagnostics.heartDna = heartDna;
+
+      // Apply authentic hardware / simulator telemetry metadata
+      if (telemetryMeta) {
+        results.diagnostics.ecgSource = telemetryMeta.ecgSource || results.diagnostics.ecgSource;
+        results.diagnostics.ecgProtocol = telemetryMeta.ecgProtocol || results.diagnostics.ecgProtocol;
+        results.diagnostics.ecgSampleRate = telemetryMeta.ecgSampleRate ?? results.diagnostics.ecgSampleRate;
+        results.diagnostics.telemetry = {
+          ...(results.diagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }),
+          source: telemetryMeta.source,
+          deviceName: telemetryMeta.deviceName,
+          batteryLevel: telemetryMeta.batteryLevel ?? 0,
+          hasBattery: telemetryMeta.hasBattery ?? false,
+          ecgSampleRate: telemetryMeta.ecgSampleRate ?? 0,
+          accSampleRate: telemetryMeta.accSampleRate ?? 0,
+          packetsPerSec: telemetryMeta.packetsPerSec ?? 0
+        };
+      }
+
       const transferables: Transferable[] = [];
       if (meshBuffer) transferables.push(meshBuffer.buffer);
 
@@ -199,6 +258,9 @@ self.onmessage = (e: MessageEvent) => {
           type: 'RESULTS_READY',
           payload: {
             ...results,
+            syntropy,
+            hvmb,
+            heartDna,
             mlConfidence: mlResult.confidence,
             zeroPoint:
               zp || {

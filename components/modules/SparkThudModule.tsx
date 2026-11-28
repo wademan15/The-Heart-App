@@ -1,208 +1,244 @@
-
-import React, { useRef, useEffect, useState } from 'react';
-import { Zap, Activity, Info } from 'lucide-react';
+import React, { useRef } from 'react';
+import { Zap } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface SparkThudModuleProps {
+  id: string;
+  index: number;
   pepLatency: number; // ms
   ecgBuffer: React.MutableRefObject<{ i: number; v: number }[]>;
-  accBuffer: React.MutableRefObject<{ t: number, x: number, y: number, z: number }[]>;
-  mode: any;
-  theme: any;
-  isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  accBuffer: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safe = (n: number) => Number.isFinite(n) ? n : 0;
-const safeNum = (n: number, fallback = 0) => Number.isFinite(n) && !isNaN(n) ? n : fallback;
+const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
 
-export const SparkThudModule: React.FC<Props> = ({
-  pepLatency, ecgBuffer, accBuffer, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
+  id,
+  index,
+  pepLatency,
+  ecgBuffer,
+  accBuffer,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [activeOverlay, setActiveOverlay] = useState<'PEP' | 'DRIVE' | null>(null);
-  const isStandby = pepLatency === 0;
+  const pep = safe(pepLatency);
+  const isCalibrating = pep <= 0;
+  const drive =
+    isCalibrating
+      ? { label: 'Calibrating', color: '#94a3b8' }
+      : pep < 75
+        ? { label: 'High Sympathetic Drive', color: '#fbbf24' }
+        : pep < 115
+          ? { label: 'Balanced Contractility', color: '#2dd4bf' }
+          : { label: 'Relaxed Pre-Ejection', color: '#38bdf8' };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const liveRef = useRef({ pep, isDarkMode });
+  liveRef.current = { pep, isDarkMode };
 
-    let frameId: number;
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const { pep: curPep, isDarkMode: dark } = liveRef.current;
+    ctx.clearRect(0, 0, width, height);
 
-    const render = () => {
-      const parent = canvas.parentElement;
-      if (parent) {
-          const dpr = window.devicePixelRatio || 1;
-          canvas.width = parent.clientWidth * dpr;
-          canvas.height = parent.clientHeight * dpr;
-          ctx.scale(dpr, dpr);
+    const midY = height / 2;
+    const ecgMid = height * 0.27;
+    const scgMid = height * 0.74;
+    const windowMs = 2400;
+    const now = Date.now();
+    const startTime = now - windowMs;
+
+    // Channel divider & faint grid
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, midY);
+    ctx.lineTo(width, midY);
+    ctx.stroke();
+
+    // Channel 1: ECG Spark (Amber)
+    const ecgRaw = ecgBuffer.current || [];
+    const ecgSlice = ecgRaw.filter(p => p.i >= startTime);
+    if (ecgSlice.length >= 2) {
+      let maxV = 0.8;
+      for (let i = 0; i < ecgSlice.length; i++) {
+        const a = Math.abs(ecgSlice[i].v);
+        if (a > maxV) maxV = a;
       }
-      const w = safe(canvas.width / (window.devicePixelRatio || 1));
-      const h = safe(canvas.height / (window.devicePixelRatio || 1));
-      
-      ctx.clearRect(0, 0, w, h);
-      
-      const now = Date.now();
-      const windowMs = 2000; 
-      const startTime = now - windowMs;
+      const scaleY = (height * 0.2) / maxV;
 
-      const ecgData = ecgBuffer.current.filter(p => p.i > startTime);
-      if (ecgData.length < 2) {
-          ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-          ctx.textAlign = 'center';
-          ctx.font = '10px monospace';
-          ctx.fillText("WAITING FOR SPARK...", w/2, h/4);
-      } else {
-          ctx.beginPath();
-          ctx.strokeStyle = '#facc15'; 
-          ctx.lineWidth = 2;
-          for(let i=0; i<ecgData.length; i++) {
-              const p = ecgData[i];
-              const x = ((p.i - startTime) / windowMs) * w;
-              const y = (h / 4) - (p.v * (h / 4)); 
-              if (i===0) ctx.moveTo(safe(x), safe(y)); else ctx.lineTo(safe(x), safe(y));
-          }
-          ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < ecgSlice.length; i++) {
+        const p = ecgSlice[i];
+        const x = ((p.i - startTime) / windowMs) * width;
+        const y = ecgMid - p.v * scaleY;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
       }
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Awaiting ECG Electrical Spark...', width / 2, ecgMid + 4);
+      ctx.textAlign = 'left';
+    }
 
-      const accData = accBuffer.current.filter(p => p.t > startTime);
-      if (accData.length < 2) {
-           ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-           ctx.textAlign = 'center';
-           ctx.font = '10px monospace';
-           ctx.fillText("WAITING FOR THUD...", w/2, (h/4)*3);
-      } else {
-          ctx.beginPath();
-          ctx.strokeStyle = '#3b82f6'; 
-          ctx.lineWidth = 2;
-          for(let i=0; i<accData.length; i++) {
-              const p = accData[i];
-              const x = ((p.t - startTime) / windowMs) * w;
-              
-              // INTELLIGENT SCALING: Detect if Raw (1000) or SI (1.0)
-              let zAC = 0;
-              if (p.z > 500) {
-                  zAC = p.z - 1000; // Raw Mode
-              } else {
-                  zAC = (p.z - 1.0) * 1000; // SI Mode (Scale up to match visual range)
-              }
-
-              const y = (3 * h / 4) - (zAC / 100) * (h / 4);
-              if (i===0) ctx.moveTo(safe(x), safe(y)); else ctx.lineTo(safe(x), safe(y));
-          }
-          ctx.stroke();
+    // Channel 2: SCG Z-Axis Mechanical Recoil (Sky Blue)
+    const accRaw = accBuffer.current || [];
+    const accSlice = accRaw.filter(p => p.t >= startTime);
+    if (accSlice.length >= 2) {
+      let sumZ = 0;
+      let maxAbsZ = 0;
+      for (let i = 0; i < accSlice.length; i++) {
+        sumZ += accSlice[i].z;
+        const az = Math.abs(accSlice[i].z);
+        if (az > maxAbsZ) maxAbsZ = az;
       }
+      const meanZ = sumZ / accSlice.length;
+      const unitScale = maxAbsZ > 20 ? 1 / 1000 : 1; // Auto-detect Polar mG vs SI G
 
-      if (!isStandby) {
-          const measureX = w * 0.8;
-          ctx.beginPath();
-          ctx.strokeStyle = isDarkMode ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.5)';
-          ctx.setLineDash([4, 4]);
-          ctx.lineWidth = 1;
-          ctx.moveTo(safe(measureX), h/4);
-          ctx.lineTo(safe(measureX), (h/4)*3);
-          ctx.stroke();
-          ctx.setLineDash([]);
+      let maxAc = 0.05;
+      for (let i = 0; i < accSlice.length; i++) {
+        const ac = Math.abs((accSlice[i].z - meanZ) * unitScale);
+        if (ac > maxAc) maxAc = ac;
       }
+      const scaleY = (height * 0.19) / maxAc;
 
-      frameId = requestAnimationFrame(render);
-    };
-    render();
-    return () => cancelAnimationFrame(frameId);
-  }, [pepLatency, ecgBuffer, accBuffer, isDarkMode]);
+      ctx.beginPath();
+      for (let i = 0; i < accSlice.length; i++) {
+        const p = accSlice[i];
+        const x = ((p.t - startTime) / windowMs) * width;
+        const zAc = (p.z - meanZ) * unitScale;
+        const y = scgMid - zAc * scaleY;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Awaiting 3-Axis Seismocardiogram Recoil...', width / 2, scgMid + 4);
+      ctx.textAlign = 'left';
+    }
 
-  const safePep = safeNum(pepLatency);
-  const driveState = safePep < 50 ? 'ADRENERGIC' : 'RELAXED';
-  const color = safePep < 50 ? '#facc15' : '#3b82f6';
+    // Visual PEP interval bracket marker when active
+    if (curPep > 0) {
+      const x1 = width * 0.78;
+      const dx = Math.max(6, (curPep / windowMs) * width);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(x1, ecgMid - 18);
+      ctx.lineTo(x1, scgMid + 18);
+      ctx.stroke();
 
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'PEP') return {
-          title: "PEP Latency",
-          value: `${safePep.toFixed(0)} ms`,
-          desc: "Pre-Ejection Period. Time from electrical spark (Q) to mechanical recoil (B).",
-          insight: "Short PEP (<50ms) means high adrenaline/sympathetic drive.",
-          color: color
-      };
-      if (activeOverlay === 'DRIVE') return {
-          title: "Drive State",
-          value: driveState,
-          desc: "Estimated autonomic tone based on electromechanical delay.",
-          insight: "Adrenergic state prepares for action. Relaxed state conserves energy.",
-          color: color
-      };
-      return null;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(x1 + dx, ecgMid - 18);
+      ctx.lineTo(x1 + dx, scgMid + 18);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Channel badges (plain text, zero pills)
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillText('CH1 · ECG SPARK (mV)', 10, 14);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillText('CH2 · SCG Z-RECOIL (g)', 10, midY + 14);
   };
-  const overlay = getOverlayContent();
 
   return (
     <ModuleWrapper
-      id={id} index={index} title="The Spark & The Thud" isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo} onTogglePower={onTogglePower} isPowered={isPowered} mode={mode}
-      headerContent={
-         <span className={`text-[9px] font-bold ${isStandby ? 'text-slate-500' : 'text-blue-400'}`}>
-            {isStandby ? 'CALIBRATING' : `PEP: ${safePep.toFixed(0)}ms`}
-         </span>
-      }
+      id={id}
+      index={index}
+      title="Electromechanical Coupling (PEP)"
+      subtitle={`ECG Spark → SCG Valve Thud · ${drive.label}`}
+      icon={<Zap className="w-4 h-4 text-amber-400" />}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
     >
-      <div className="relative">
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="flex flex-col gap-4">
+        <div
+          className={`w-full h-48 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="continuous"
+            maxFps={40}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="Dual-channel synchronized ECG and seismocardiogram Z-axis trace"
+          />
+        </div>
 
-          <div className="flex justify-between items-center mb-4">
-            <div className="flex items-center gap-3">
-              <Zap className="text-yellow-400" size={18} />
-              <div className="flex flex-col">
-                <span className={`text-[10px] ${mode.subtext} uppercase tracking-[0.2em] font-black whitespace-nowrap`}>Pre-Ejection Period</span>
-                <span className={`text-[8px] ${mode.muted} uppercase tracking-wider whitespace-nowrap`}>Sympathetic Latency</span>
-              </div>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <MetricReadout
+            label="Pre-Ejection Period (PEP)"
+            value={isCalibrating ? '--' : Math.round(pep)}
+            unit="ms"
+            sublabel="Q-onset to aortic opening"
+            accentColor={drive.color}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="β-Adrenergic State"
+            value={drive.label}
+            sublabel="Shorter PEP = stronger inotropy"
+            accentColor={drive.color}
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-          <div className={`h-40 w-full ${isDarkMode ? 'bg-[#020202]' : 'bg-slate-900'} rounded-xl border ${mode.modalBorder} relative overflow-hidden shadow-inner mb-4`}>
-              <canvas ref={canvasRef} className="w-full h-full block" />
-              <div className="absolute top-2 left-2 text-[8px] text-yellow-400 font-mono">ECG (Electrical)</div>
-              <div className="absolute bottom-2 left-2 text-[8px] text-blue-400 font-mono">ACC (Mechanical)</div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-              <div onClick={() => setActiveOverlay('PEP')} className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} cursor-pointer hover:bg-white/5 transition-all`}>
-                  <div className="flex justify-between items-center mb-1">
-                      <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>PEP Latency</span>
-                      <Info size={10} className="text-slate-500 opacity-50" />
-                  </div>
-                  <span className={`text-xl font-mono font-bold`} style={{ color }}>{safePep.toFixed(0)} ms</span>
-              </div>
-              <div onClick={() => setActiveOverlay('DRIVE')} className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} cursor-pointer hover:bg-white/5 transition-all`}>
-                  <div className="flex justify-between items-center mb-1">
-                      <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Drive State</span>
-                      <Info size={10} className="text-slate-500 opacity-50" />
-                  </div>
-                  <span className={`text-sm font-bold`} style={{ color }}>{driveState}</span>
-              </div>
-          </div>
+        <DualLensPanel
+          classicalTitle="Pre-Ejection Period (Sympathetic Inotropy)"
+          classicalBody="Measures the electromechanical delay between electrical ventricular depolarization (ECG Q/R spark) and physical aortic valve opening recoil on the chest accelerometer (SCG Z-axis thud). Because PEP is governed primarily by β-adrenergic sympathetic contractility rather than vagal tone, it cleanly complements HRV."
+          classicalFormula="PEP = t(SCG_AO_peak) − t(ECG_QRS_onset)  [Typical rest: 80–120 ms]"
+          frontierTitle="Electromechanical Transduction Bridge"
+          frontierBody="Visualizes the precise millisecond handshake where bioelectric excitation converts into helical myocardial torsion and acoustic pressure propagation."
+          frontierCitation="Cacioppo et al. (1994) Psychophysiology — PEP as Sympathetic Index"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

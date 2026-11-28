@@ -1,218 +1,282 @@
-
-import React, { useRef, useEffect, useState } from 'react';
-import { Sprout, Info, AlertTriangle } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import React, { useRef } from 'react';
+import { Sprout } from 'lucide-react';
 import { MSEMetrics } from '../../types';
+import { ModuleWrapper } from '../ModuleWrapper';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
 
-interface Props {
+interface ResilienceModuleProps {
+  id: string;
+  index: number;
   mse?: MSEMetrics;
-  mode: any; theme: any; isDarkMode: boolean;
-  id: string; index: number; isMinimized: boolean;
+  isMinimized: boolean;
+  isPowered: boolean;
   onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
   onDragStart: (e: React.DragEvent, index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (e: React.DragEvent, index: number) => void;
-  onOpenInfo: () => void;
-  onTogglePower?: (id: string) => void;
-  isPowered?: boolean;
+  isDragOver: boolean;
+  mode: any;
+  theme: any;
+  isDarkMode?: boolean;
 }
 
-const safe = (n: number) => Number.isFinite(n) ? n : 0;
-const safeNum = (n: number, fallback = 0) => Number.isFinite(n) && !isNaN(n) ? n : fallback;
-
-export const ResilienceModule: React.FC<Props> = ({
-  mse, mode, theme, isDarkMode,
-  id, index, isMinimized, onToggleMinimize, onDragStart, onDragOver, onDrop, onOpenInfo, onTogglePower, isPowered
+/**
+ * Multi-Scale Entropy (MSE) & Adaptive Complexity Canopy.
+ * Renders BOTH the real 5-scale Costa MSE curve (τ = 1..5) AND the
+ * recursive physiological complexity canopy in one unified Retina CanvasStage.
+ */
+export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
+  id,
+  index,
+  mse,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode = true
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [activeOverlay, setActiveOverlay] = useState<'CI' | 'SCALE' | null>(null);
+  const scales = mse?.scales?.length ? mse.scales : [1, 2, 3, 4, 5];
+  const entropy = mse?.entropy?.length ? mse.entropy : [0, 0, 0, 0, 0];
+  const complexityIndex = mse?.complexityIndex || 0;
 
-  // Fractal Tree Renderer
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  const status =
+    complexityIndex >= 5.5
+      ? { label: 'High Multi-Scale Resilience', color: '#2dd4bf' }
+      : complexityIndex >= 3.0
+        ? { label: 'Adaptive Complexity', color: '#38bdf8' }
+        : complexityIndex > 0.1
+          ? { label: 'Narrow-Scale Rigidity', color: '#fbbf24' }
+          : { label: 'Calibrating Scales', color: '#94a3b8' };
 
-    let frameId: number;
-    let swayPhase = 0;
+  const drawRef = useRef({ scales, entropy, complexityIndex, status, isDarkMode });
+  drawRef.current = { scales, entropy, complexityIndex, status, isDarkMode };
 
-    const render = () => {
-      const parent = canvas.parentElement;
-      if (parent) {
-          const dpr = window.devicePixelRatio || 1;
-          const rect = parent.getBoundingClientRect();
-          if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-              canvas.width = rect.width * dpr;
-              canvas.height = rect.height * dpr;
-              ctx.scale(dpr, dpr);
-          }
-      }
-      
-      const w = safe(canvas.width / (window.devicePixelRatio || 1));
-      const h = safe(canvas.height / (window.devicePixelRatio || 1));
-      const cx = w / 2;
-      const cy = h - 10;
+  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+    const { scales: sc, entropy: ent, complexityIndex: ci, status: st, isDarkMode: dark } = drawRef.current;
+    ctx.clearRect(0, 0, width, height);
 
-      ctx.clearRect(0, 0, w, h);
-      
-      swayPhase += 0.02;
+    const splitX = width * 0.56;
 
-      // Determine Complexity Level
-      // SANITIZATION: Check for existence and finiteness
-      const ci = mse && Number.isFinite(mse.complexityIndex) ? mse.complexityIndex : 0;
-      const growthFactor = Math.min(1, Math.max(0, ci / 6)); // Normalize to 0-1
-      
-      // Tree Params
-      const maxDepth = Math.floor(2 + (growthFactor * 5)); // Depth 2 to 7
-      const branchAngle = (Math.PI / 6) + (Math.sin(swayPhase * 0.5) * 0.05);
-      const trunkLen = h * 0.25;
-      
-      // Color Logic
-      const trunkColor = isDarkMode ? '#a16207' : '#78350f'; // Brown
-      const leafColor = ci > 4 ? '#22c55e' : ci > 2 ? '#facc15' : '#ef4444'; // Green/Yellow/Red
+    // --- LEFT PANEL: Real 5-Scale Costa MSE Curve (τ = 1..5) ---
+    const padL = 34;
+    const padR = 14;
+    const padT = 20;
+    const padB = 26;
+    const plotW = Math.max(60, splitX - padL - padR);
+    const plotH = height - padT - padB;
 
-      const drawBranch = (x: number, y: number, length: number, angle: number, depth: number) => {
-          if (depth === 0) return;
+    const maxY = 2.4;
+    const mapX = (idx: number) => padL + (idx / Math.max(1, sc.length - 1)) * plotW;
+    const mapY = (val: number) => padT + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
 
-          const x2 = x + Math.cos(angle) * length;
-          const y2 = y - Math.sin(angle) * length;
+    // Grid lines
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+    ctx.lineWidth = 1;
+    [0.6, 1.2, 1.8, 2.4].forEach(v => {
+      const y = mapY(v);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+    });
 
-          ctx.beginPath();
-          ctx.moveTo(safe(x), safe(y));
-          ctx.lineTo(safe(x2), safe(y2));
-          
-          // Style
-          ctx.lineWidth = depth;
-          ctx.strokeStyle = depth > 1 ? trunkColor : leafColor;
-          ctx.stroke();
+    // Healthy 1/f pink-noise reference band (sustained SampEn ~ 1.1..1.7 across scales)
+    ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.08)';
+    ctx.fillRect(padL, mapY(1.75), plotW, mapY(1.05) - mapY(1.75));
 
-          // Sway
-          const sway = Math.sin(swayPhase + depth) * 0.05;
+    // Area under MSE curve (= Complexity Index)
+    const hasData = ent.some(v => v > 0.01);
+    if (hasData) {
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, `${st.color}44`);
+      grad.addColorStop(1, `${st.color}05`);
 
-          drawBranch(x2, y2, length * 0.75, angle - branchAngle + sway, depth - 1);
-          drawBranch(x2, y2, length * 0.75, angle + branchAngle + sway, depth - 1);
-          
-          // Leaves on tips
-          if (depth === 1) {
-              ctx.fillStyle = leafColor;
-              ctx.beginPath();
-              ctx.arc(safe(x2), safe(y2), 2 + (growthFactor * 3), 0, Math.PI * 2);
-              ctx.fill();
-          }
-      };
+      ctx.beginPath();
+      ent.forEach((v, i) => {
+        const x = mapX(i);
+        const y = mapY(v);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(mapX(ent.length - 1), padT + plotH);
+      ctx.lineTo(padL, padT + plotH);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
 
-      if (!mse || ci === 0) {
-          // Idle / Loading State
-          ctx.fillStyle = isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
-          ctx.textAlign = 'center';
-          ctx.font = '10px monospace';
-          ctx.fillText("GATHERING COMPLEXITY DATA...", cx, h/2);
-      } else {
-          // Draw Tree
-          drawBranch(cx, cy, trunkLen, Math.PI / 2, maxDepth);
-      }
+      // MSE Curve Stroke
+      ctx.beginPath();
+      ent.forEach((v, i) => {
+        const x = mapX(i);
+        const y = mapY(v);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = st.color;
+      ctx.lineWidth = 2.25;
+      ctx.stroke();
 
-      frameId = requestAnimationFrame(render);
+      // Scale Nodes
+      ent.forEach((v, i) => {
+        const x = mapX(i);
+        const y = mapY(v);
+        ctx.beginPath();
+        ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = st.color;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      });
+    } else {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Buffering scales τ1..τ5', padL + plotW / 2, padT + plotH / 2);
+    }
+
+    // Left Axis Labels
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('2.4', padL - 5, mapY(2.4) + 3);
+    ctx.fillText('1.2', padL - 5, mapY(1.2) + 3);
+    ctx.fillText('0.0', padL - 5, padT + plotH);
+
+    ctx.textAlign = 'center';
+    sc.forEach((tau, i) => {
+      ctx.fillText(`τ${tau}`, mapX(i), height - 7);
+    });
+    ctx.textAlign = 'left';
+    ctx.fillText('Costa MSE Curve (SampEn)', padL + 2, padT - 6);
+
+    // Subtle divider between chart and fractal canopy
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.12)';
+    ctx.beginPath();
+    ctx.moveTo(splitX, padT);
+    ctx.lineTo(splitX, height - padB);
+    ctx.stroke();
+
+    // --- RIGHT PANEL: Recursive Fractal Complexity Canopy driven by Complexity Index ---
+    const canopyCenterX = splitX + (width - splitX) / 2;
+    const baseY = height - 18;
+    const normCi = Math.max(0.18, Math.min(1, ci / 8.0));
+    const maxDepth = Math.min(6, Math.max(2, Math.round(2 + normCi * 4)));
+    const trunkLen = Math.min(height * 0.28, (width - splitX) * 0.25) * (0.75 + normCi * 0.3);
+    const sway = Math.sin(elapsed * 1.1) * 0.045;
+
+    const drawBranch = (x: number, y: number, len: number, angle: number, depth: number) => {
+      if (depth <= 0 || len < 3) return;
+      const nx = x + Math.sin(angle) * len;
+      const ny = y - Math.cos(angle) * len;
+
+      ctx.strokeStyle = depth <= 2 ? st.color : dark ? 'rgba(203, 213, 225, 0.7)' : 'rgba(51, 65, 85, 0.7)';
+      ctx.lineWidth = Math.max(0.9, depth * 0.75);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+
+      const spread = 0.34 + normCi * 0.18;
+      drawBranch(nx, ny, len * 0.72, angle - spread + sway, depth - 1);
+      drawBranch(nx, ny, len * 0.72, angle + spread + sway, depth - 1);
     };
 
-    render();
-    return () => cancelAnimationFrame(frameId);
-  }, [mse, isDarkMode]);
+    drawBranch(canopyCenterX, baseY, trunkLen, sway * 0.5, maxDepth);
 
-  // SANITIZATION: Check for existence before access
-  const ci = mse && Number.isFinite(mse.complexityIndex) ? mse.complexityIndex : 0;
-  const color = ci > 5 ? 'text-green-400' : ci > 3 ? 'text-yellow-400' : 'text-red-400';
-
-  const getOverlayContent = () => {
-      if (!activeOverlay) return null;
-      if (activeOverlay === 'CI') return {
-          title: "Complexity Index (CI)",
-          value: ci.toFixed(2),
-          desc: "Area under the Multi-Scale Entropy curve. Measures total system resilience.",
-          insight: "Higher complexity means your heart can adapt to stress across multiple time scales.",
-          color: color.replace('text-', '#').replace('green-400', '22c55e').replace('yellow-400', 'facc15').replace('red-400', 'ef4444')
-      };
-      if (activeOverlay === 'SCALE') {
-          // SANITIZATION: Ensure array exists and map handles undefined values
-          const entropyValues = mse && Array.isArray(mse.entropy) 
-              ? mse.entropy.map(e => safeNum(e).toFixed(1)).join(' | ') 
-              : '--';
-          
-          return {
-              title: "Multi-Scale Entropy",
-              value: entropyValues,
-              desc: "Entropy values at Scale 1 through 5.",
-              insight: "Scale 1 = Short Term (Vagal). Scale 5 = Long Term (Systemic).",
-              color: "#a855f7"
-          };
-      }
-      return null;
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`Depth ${maxDepth} Canopy`, canopyCenterX, padT - 6);
+    ctx.textAlign = 'left';
   };
-  const overlay = getOverlayContent();
 
-  // SANITIZATION: Safe access for Scale 5 entropy
-  const scale5Entropy = mse && mse.entropy && mse.entropy.length >= 5 && Number.isFinite(mse.entropy[4]) 
-      ? mse.entropy[4].toFixed(2) 
-      : '--';
+  const scale1 = entropy[0] || 0;
+  const scale5 = entropy[entropy.length - 1] || 0;
+  const slopeLabel =
+    scale5 >= scale1 * 0.85 && scale1 > 0.1
+      ? 'Sustained 1/f Pink'
+      : scale1 > 0.1
+        ? 'White-Noise Decay'
+        : 'Calibrating';
 
   return (
     <ModuleWrapper
-      id={id} index={index} 
-      title="Fractal Resilience" 
-      subtitle="Multi-Scale Entropy"
-      icon={<Sprout className={color.replace('text-', 'text-')} size={18} />}
+      id={id}
+      index={index}
+      title="Multi-Scale Entropy & Resilience"
+      subtitle={`Costa MSE (τ1–τ5) · ${status.label}`}
+      icon={<Sprout className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
-      onToggleMinimize={onToggleMinimize} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
-      onOpenInfo={onOpenInfo}
-      onTogglePower={onTogglePower}
       isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
       mode={mode}
-      headerContent={<span className={`text-[9px] font-bold uppercase tracking-widest ${color}`}>CI: {ci.toFixed(1)}</span>}
+      theme={theme}
     >
-      <div className="relative">
-          {overlay && (
-               <div 
-                   className="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200 cursor-pointer rounded-xl border border-white/10"
-                   onClick={(e) => { e.stopPropagation(); setActiveOverlay(null); }}
-               >
-                   <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-2">{overlay.title}</span>
-                   <span className="text-3xl font-mono font-bold mb-3" style={{ color: overlay.color }}>{overlay.value}</span>
-                   <p className="text-xs text-white leading-relaxed mb-2 max-w-[240px]">{overlay.desc}</p>
-                   <div className="h-px w-10 bg-white/10 my-2" />
-                   <p className="text-[9px] font-medium opacity-80 max-w-[200px]" style={{ color: overlay.color }}>{overlay.insight}</p>
-                   <span className="absolute bottom-4 text-[8px] text-slate-600 uppercase tracking-widest">Tap to Close</span>
-               </div>
-           )}
+      <div className="flex flex-col gap-4">
+        <div
+          className={`w-full h-52 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <CanvasStage
+            mode="continuous"
+            maxFps={24}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="5-scale Costa multiscale entropy curve and fractal resilience canopy"
+          />
+        </div>
 
-          <div className={`h-40 w-full ${isDarkMode ? 'bg-[#020202]' : 'bg-slate-900'} rounded-xl border ${mode.modalBorder} relative overflow-hidden mb-4 flex items-center justify-center`}>
-              <canvas ref={canvasRef} className="w-full h-full block" />
-              {!mse && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none opacity-50">
-                      <AlertTriangle size={16} className="text-yellow-500 mb-1" />
-                      <span className="text-[8px] font-bold text-yellow-500 uppercase tracking-widest">NEEDS 100 BEATS</span>
-                  </div>
-              )}
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          <MetricReadout
+            label="Complexity Index"
+            value={complexityIndex.toFixed(2)}
+            sublabel="Area under τ1..τ5"
+            accentColor={status.color}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Fine Scale (τ1)"
+            value={scale1.toFixed(2)}
+            sublabel="Beat-to-beat SampEn"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label="Coarse Scale (τ5)"
+            value={scale5.toFixed(2)}
+            sublabel={slopeLabel}
+            accentColor="#2dd4bf"
+            isDarkMode={isDarkMode}
+          />
+        </div>
 
-          <div className="grid grid-cols-2 gap-4">
-              <div onClick={() => setActiveOverlay('CI')} className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} cursor-pointer hover:bg-white/5 transition-all`}>
-                  <div className="flex justify-between items-center mb-1">
-                      <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Complexity Index</span>
-                      <Info size={10} className="text-slate-500 opacity-50" />
-                  </div>
-                  <span className={`text-xl font-mono font-bold ${color}`}>{ci.toFixed(2)}</span>
-              </div>
-              <div onClick={() => setActiveOverlay('SCALE')} className={`p-3 rounded-xl border ${mode.modalBorder} ${mode.iconBg} cursor-pointer hover:bg-white/5 transition-all`}>
-                  <div className="flex justify-between items-center mb-1">
-                      <span className={`text-[8px] font-bold uppercase tracking-widest ${mode.muted}`}>Scale 5 Entropy</span>
-                      <Info size={10} className="text-slate-500 opacity-50" />
-                  </div>
-                  <span className={`text-xl font-mono font-bold text-purple-400`}>
-                      {scale5Entropy}
-                  </span>
-              </div>
-          </div>
+        <DualLensPanel
+          classicalTitle="Costa Multi-Scale Entropy (MSE)"
+          classicalBody="Evaluates Sample Entropy across progressively coarse-grained time scales (τ = 1 to 5 beats). Pure white noise shows high entropy at τ1 that collapses rapidly at coarser scales, whereas healthy physiological 1/f complexity sustains rich information across every temporal horizon."
+          classicalFormula="CI = Σ_{τ=1..5} SampEn(y^(τ), m=2, r=0.15·σ)"
+          frontierTitle="Multi-Scale Adaptive Branching"
+          frontierBody="Physiological resilience behaves like a living fractal canopy: the more nested temporal scales maintain active information exchange, the more gracefully the organism absorbs sudden autonomic perturbation."
+          frontierCitation="Costa, Goldberger & Peng (2002) Physical Review Letters — Multiscale Entropy"
+          isDarkMode={isDarkMode}
+        />
       </div>
     </ModuleWrapper>
   );

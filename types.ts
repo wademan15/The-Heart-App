@@ -141,10 +141,93 @@ export interface GaitMetrics {
   harmonicRatio: number; // NEW: Vertical Harmonic Ratio (Smoothness)
 }
 
+export type SensorSource = 'IDLE' | 'POLAR_H10_PMD' | 'BLE_HRM' | 'SIMULATOR';
+
+export type SimPreset =
+  | 'RESONANCE_FLOW'
+  | 'SYMPATHETIC_SURGE'
+  | 'VAGAL_RECOVERY'
+  | 'DEEP_SYNTROPY';
+
 export interface TelemetryMetrics {
   batteryLevel: number;
   temperature: number;
   rssi: number; // Signal strength
+  source?: SensorSource;
+  deviceName?: string;
+  ecgSampleRate?: number;
+  accSampleRate?: number;
+  packetsPerSec?: number;
+  hasBattery?: boolean;
+}
+
+export interface SyntropyMetrics {
+  syntropyIndex: number;        // 0-100 composite negentropic coherence
+  entropyDispersion: number;    // 0-100 normalized SampEn dispersion
+  convergingGain: number;       // 0-100 advanced / syntropic wave proxy
+  retardedDivergence: number;   // 0-100 retarded / entropic wave proxy
+  timeAsymmetryBias: number;    // 0-100 Porta/Guzik irreversibility deviation
+  predictiveMutualInfo: number; // nats (Gaussian lag-1 MI)
+  netNegentropy: number;        // -100..+100 converging - retarded
+  regime:
+    | 'CALIBRATING'
+    | 'SYNTROPIC_ATTRACTOR'
+    | 'BALANCED'
+    | 'ENTROPIC_DISPERSION'
+    | 'RIGID_LOCK';
+}
+
+export interface HvmbMetrics {
+  qtcBazett: number;               // ms
+  qtcFridericia: number;           // ms
+  rawQtMs: number;                 // ms
+  qrsDuration: number;             // ms
+  apicalTwistDeg: number;          // deg (systolic LV twist model)
+  basalCoilRatio: number;          // basal vs apical loop balance
+  scalarCancellationIndex: number; // 0-100 Aharonov-Bohm counter-wound cancellation index
+  mobiusState:
+    | 'CALIBRATING'
+    | 'PHASE_CONJUGATE'
+    | 'COILED_FLOW'
+    | 'TURBULENT_VORTEX';
+}
+
+export interface HeartDnaMetrics {
+  fundamentalHz: number;
+  integerHarmonicLock: number;         // 0-100 (2f, 3f Fourier lock)
+  phiCascadeLock: number;              // 0-100 (f*Phi, f*Phi^2 cascade lock)
+  measuredPhiRatio: number;
+  spectralCoherence: number;           // 0-100
+  conformationalCouplingIndex: number; // 0-100
+  peakQuefrency: number;               // s
+  dominantMode:
+    | 'CALIBRATING'
+    | 'PHI_CASCADE'
+    | 'INTEGER_HARMONIC'
+    | 'MAYER_LOCK'
+    | 'INCOHERENT';
+}
+
+export interface PreStimulusTrial {
+  trialIndex: number;
+  stimulusType: 'CALM' | 'AROUSING';
+  baselineHr: number;
+  preStimulusHrDelta: number;    // BPM change in 5s before reveal
+  preStimulusRmssdDelta: number; // ms change in 5s before reveal
+  postStimulusHrDelta: number;   // BPM change during 3s reveal
+  pupilSlope?: number;           // Optional webcam pupillometry slope
+  timestamp: number;
+}
+
+export interface PreStimulusSummary {
+  trialsCompleted: number;
+  calmCount: number;
+  arousingCount: number;
+  meanCalmPreDelta: number;
+  meanArousingPreDelta: number;
+  effectDifference: number;
+  zScore: number;
+  pValueApprox: number;
 }
 
 export interface RQAMetrics {
@@ -458,6 +541,9 @@ export interface DiagnosticsMetrics {
   voice?: VoiceMetrics; 
   causality?: CausalityMetrics; 
   hemo?: HemodynamicMetrics; // NEW: VASCULAR TRANSIT
+  syntropy?: SyntropyMetrics;
+  hvmb?: HvmbMetrics;
+  heartDna?: HeartDnaMetrics;
 }
 
 export interface VagalVisuals {

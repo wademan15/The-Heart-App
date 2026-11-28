@@ -1,0 +1,510 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  X,
+  Expand,
+  Search,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  Play,
+  Square,
+  Moon,
+  Sun,
+  ImageDown,
+  Sliders,
+  BookOpen,
+  MessageSquare,
+  Bell,
+  Eye,
+  Volume2,
+  VolumeX,
+  Headphones
+} from 'lucide-react';
+import {
+  CHAPTER_META,
+  MODULE_CATALOG,
+  ModuleChapter,
+  WORKSPACE_PRESETS
+} from '../../config/moduleCatalog';
+import { ScienceLens } from '../shared/DualLensCard';
+import { SimPreset } from '../../types';
+import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+import { moduleAudioEngine, ModuleAudioState } from '../../services/moduleAudioEngine';
+
+const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
+  { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
+  { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge' },
+  { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery' },
+  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' }
+];
+
+interface InstrumentRailProps {
+  isOpen: boolean;
+  onCloseMobile: () => void;
+  activeModuleIds: string[];
+  poweredModules: Record<string, boolean>;
+  onJumpToModule: (id: string) => void;
+  onFocusModule: (id: string) => void;
+  // Studio controls (rendered cleanly inside the mobile sidebar so the top bar stays uncluttered)
+  activeLayoutId: string;
+  onSelectLayout: (id: string) => void;
+  isConnected: boolean;
+  isSimulating: boolean;
+  simPreset: SimPreset;
+  onSelectSimPreset: (preset: SimPreset) => void;
+  onToggleSim: () => void;
+  globalLens: ScienceLens;
+  onChangeGlobalLens: (lens: ScienceLens) => void;
+  onToggleDimMode: () => void;
+  onExportSessionPng: () => void;
+  onToggleStyleEditor: () => void;
+  onOpenGuide: () => void;
+  primaryColor: string;
+  isDarkMode: boolean;
+  dimMode: boolean;
+}
+
+/**
+ * Always-Accessible 5-Chapter Instrument Navigator & Mobile Studio Drawer.
+ * Desktop (lg+): Sticky 264px left sidebar anchored directly under the top bar.
+ * Mobile/Tablet (<lg): Full-height slide-over drawer accessible anytime from the sticky top-left menu icon,
+ * housing workspaces, simulator regime, science lens, eyes-closed cues, tools, and all 44 instruments.
+ */
+export const InstrumentRail: React.FC<InstrumentRailProps> = ({
+  isOpen,
+  onCloseMobile,
+  activeModuleIds,
+  poweredModules,
+  onJumpToModule,
+  onFocusModule,
+  activeLayoutId,
+  onSelectLayout,
+  isConnected,
+  isSimulating,
+  simPreset,
+  onSelectSimPreset,
+  onToggleSim,
+  globalLens,
+  onChangeGlobalLens,
+  onToggleDimMode,
+  onExportSessionPng,
+  onToggleStyleEditor,
+  onOpenGuide,
+  primaryColor,
+  isDarkMode,
+  dimMode
+}) => {
+  const [query, setQuery] = useState('');
+  const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
+
+  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+  useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
+
+  const activeSet = useMemo(() => new Set(activeModuleIds), [activeModuleIds]);
+
+  const filteredByChapter = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const map: Record<ModuleChapter, typeof MODULE_CATALOG> = {
+      SANCTUARY: [],
+      FRONTIER: [],
+      CLINICAL: [],
+      NONLINEAR: [],
+      SOMATIC: []
+    };
+    for (const m of MODULE_CATALOG) {
+      if (
+        q &&
+        !m.title.toLowerCase().includes(q) &&
+        !m.shortTitle.toLowerCase().includes(q) &&
+        !m.keywords.some(k => k.includes(q))
+      ) {
+        continue;
+      }
+      map[m.chapter].push(m);
+    }
+    return map;
+  }, [query]);
+
+  if (!isOpen) return null;
+
+  const railBg = dimMode
+    ? 'bg-[#030408] border-slate-900'
+    : isDarkMode
+      ? 'bg-[#070a11] border-slate-800/80'
+      : 'bg-white border-slate-200';
+
+  const borderCls = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
+
+  const content = (
+    <div className={`flex flex-col h-full ${railBg}`}>
+      {/* Drawer Header / Search Filter */}
+      <div className={`p-3 border-b ${borderCls} flex items-center gap-2 shrink-0`}>
+        <div className="relative flex-1 min-w-0">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input
+            type="text"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Filter 44 instruments..."
+            className={`w-full pl-8 pr-3 py-2 lg:py-1.5 rounded-lg border text-xs focus:outline-none ${
+              isDarkMode
+                ? 'bg-slate-900/90 border-slate-800 text-slate-200 placeholder:text-slate-500 focus:border-cyan-500/50'
+                : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-cyan-500'
+            }`}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          className="lg:hidden h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-800 text-slate-300 hover:text-white shrink-0"
+          aria-label="Close sidebar menu"
+        >
+          <X size={16} />
+        </button>
+      </div>
+
+      {/* Scrollable Body: Mobile Studio Controls + 5-Chapter 44-Instrument Navigator */}
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {/* MOBILE-ONLY STUDIO CONTROL CENTER (Replaces cluttered mobile top toolbar!) */}
+        <div className={`md:hidden space-y-3 pb-4 border-b ${borderCls}`}>
+          {/* Workspaces */}
+          <div>
+            <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Workspaces</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {WORKSPACE_PRESETS.map(ws => {
+                const active = activeLayoutId === ws.id;
+                return (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectLayout(ws.id);
+                      onCloseMobile();
+                    }}
+                    className={`px-2.5 py-2 rounded-lg border text-left text-xs font-medium transition-colors truncate ${
+                      active
+                        ? 'border-cyan-500/45 bg-cyan-500/12 text-cyan-300'
+                        : isDarkMode
+                          ? 'border-slate-800/90 bg-slate-900/60 text-slate-300 hover:text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    {ws.shortName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Demo Signal & Regime */}
+          {!isConnected && (
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Signal Source</div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleSim}
+                  className={`h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border text-xs font-mono shrink-0 ${
+                    isSimulating
+                      ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
+                      : 'border-slate-800 bg-slate-900 text-slate-400'
+                  }`}
+                >
+                  {isSimulating ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+                  <span>{isSimulating ? 'Demo' : 'Start'}</span>
+                </button>
+                {isSimulating && (
+                  <select
+                    aria-label="Simulation physiological state"
+                    value={simPreset}
+                    onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
+                    className={`flex-1 min-w-0 h-9 px-2.5 rounded-lg border text-xs font-mono focus:outline-none ${
+                      isDarkMode
+                        ? 'bg-slate-900 border-slate-800 text-cyan-300'
+                        : 'bg-white border-slate-300 text-slate-800'
+                    }`}
+                  >
+                    {SIM_PRESET_OPTIONS.map(opt => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Global Science Lens */}
+          <div>
+            <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Analysis Lens</div>
+            <div
+              className={`grid grid-cols-2 p-0.5 rounded-lg border ${
+                isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onChangeGlobalLens('CLASSICAL')}
+                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  globalLens === 'CLASSICAL'
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-cyan-300'
+                      : 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-400'
+                }`}
+              >
+                Empirical DSP
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeGlobalLens('FRONTIER')}
+                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  globalLens === 'FRONTIER'
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-amber-300'
+                      : 'bg-white text-amber-700 shadow-sm'
+                    : 'text-slate-400'
+                }`}
+              >
+                Frontier Model
+              </button>
+            </div>
+          </div>
+
+          {/* Direct 1-Tap Voice & Audio Cues Control Block (Zero hidden drawers) */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold text-slate-400 px-0.5">Voice & Audio Cues</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !cueCfg.voiceEnabled;
+                  sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                  if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                }}
+                aria-pressed={cueCfg.voiceEnabled}
+                className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
+                  cueCfg.voiceEnabled
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                    : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                }`}
+              >
+                <MessageSquare size={13} />
+                <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !cueCfg.chimesEnabled;
+                  sensoryCueEngine.updateConfig({ chimesEnabled: next });
+                  if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+                }}
+                aria-pressed={cueCfg.chimesEnabled}
+                className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
+                  cueCfg.chimesEnabled
+                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                    : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                }`}
+              >
+                {cueCfg.chimesEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                <span>Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg border border-slate-800/90 bg-slate-900/40">
+              <button
+                type="button"
+                onClick={() =>
+                  sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
+                }
+                className={`inline-flex items-center gap-1 text-[11px] font-medium shrink-0 ${
+                  cueCfg.visualPulseEnabled ? 'text-amber-300' : 'text-slate-500'
+                }`}
+                title="Toggle Peripheral Visual Halo"
+              >
+                <Eye size={12} />
+                <span>Halo</span>
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={cueCfg.masterVolume}
+                onChange={e => sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })}
+                aria-label="Master audio volume"
+                className="flex-1 min-w-0 accent-amber-400 cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0 w-7 text-right">
+                {Math.round(cueCfg.masterVolume * 100)}%
+              </span>
+            </div>
+
+            {/* Studio Tools */}
+            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+              <button
+                type="button"
+                onClick={onToggleDimMode}
+                className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-medium ${
+                  dimMode
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                    : 'border-slate-800 bg-slate-900/60 text-slate-300'
+                }`}
+              >
+                {dimMode ? <Sun size={12} /> : <Moon size={12} />}
+                <span>Dim</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onExportSessionPng();
+                  onCloseMobile();
+                }}
+                className="h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-300 text-[11px] font-medium"
+              >
+                <ImageDown size={12} />
+                <span>PNG</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleStyleEditor();
+                  onCloseMobile();
+                }}
+                className="h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-300 text-[11px] font-medium"
+              >
+                <Sliders size={12} />
+                <span>Style</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenGuide();
+                onCloseMobile();
+              }}
+              className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/40 text-slate-300 text-xs font-medium"
+            >
+              <BookOpen size={13} />
+              <span>Scientific User Guide</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 5 Editorial Chapters (All 44 Instruments) */}
+        {CHAPTER_META.map(chapter => {
+          const items = filteredByChapter[chapter.id];
+          if (items.length === 0) return null;
+          const isCollapsed = !query && !!collapsedChapters[chapter.id];
+
+          return (
+            <div key={chapter.id}>
+              <button
+                type="button"
+                onClick={() =>
+                  setCollapsedChapters(prev => ({ ...prev, [chapter.id]: !prev[chapter.id] }))
+                }
+                className="w-full flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold tracking-wide text-slate-400 hover:text-slate-200 transition-colors"
+              >
+                <span>{chapter.label}</span>
+                <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
+                  {items.length}
+                  {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                </span>
+              </button>
+
+              {!isCollapsed && (
+                <ul className="mt-1 space-y-0.5">
+                  {items.map(item => {
+                    const inDeck = activeSet.has(item.id);
+                    const powered = poweredModules[item.id] !== false;
+                    const isAudioHere = audioState.activeModuleId === item.id;
+                    return (
+                      <li key={item.id} className="group flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onJumpToModule(item.id);
+                            onCloseMobile();
+                          }}
+                          className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 lg:py-1.5 rounded-lg text-left text-xs transition-colors ${
+                            inDeck
+                              ? isDarkMode
+                                ? 'text-slate-200 hover:bg-slate-800/70'
+                                : 'text-slate-800 hover:bg-slate-100'
+                              : isDarkMode
+                                ? 'text-slate-500 hover:text-slate-300 hover:bg-slate-900/70'
+                                : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="truncate inline-flex items-center gap-1.5 min-w-0">
+                            {isAudioHere && <Headphones size={11} className="text-amber-400 shrink-0" />}
+                            <span className="truncate">{item.shortTitle}</span>
+                          </span>
+                          <span className="text-[10px] font-mono shrink-0 text-slate-500">
+                            {isAudioHere ? (
+                              <span className="text-amber-400">Audio</span>
+                            ) : inDeck ? (
+                              powered ? (
+                                <span style={{ color: primaryColor }}>Active</span>
+                              ) : (
+                                'Off'
+                              )
+                            ) : (
+                              <Plus size={11} className="opacity-60 group-hover:opacity-100" />
+                            )}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onFocusModule(item.id);
+                            onCloseMobile();
+                          }}
+                          className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
+                          title={`Open ${item.shortTitle} in Focus Theater`}
+                          aria-label={`Focus ${item.shortTitle}`}
+                        >
+                          <Expand size={11} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Footer Summary */}
+      <div className={`px-3.5 py-2.5 border-t text-[11px] font-mono text-slate-500 shrink-0 ${borderCls}`}>
+        {activeModuleIds.length} of {MODULE_CATALOG.length} instruments in deck
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Sticky Rail */}
+      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-800/70 sticky top-[100px] h-[calc(100vh-100px)]">
+        {content}
+      </aside>
+
+      {/* Mobile / Tablet Slide-Over Drawer */}
+      <div className="lg:hidden fixed inset-0 z-50 flex">
+        <div className="fixed inset-0 bg-black/70" onClick={onCloseMobile} />
+        <aside className="relative z-10 w-[300px] max-w-[86vw] h-full border-r border-slate-800 shadow-2xl">
+          {content}
+        </aside>
+      </div>
+    </>
+  );
+};
