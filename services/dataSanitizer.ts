@@ -1,5 +1,6 @@
 
 import { HRMData } from '../types';
+import { telemetryHealth } from './telemetryHealth';
 
 /**
  * STRICT CUSTOMS CONTROL
@@ -53,6 +54,7 @@ export const sanitizeHeartRate = (
 
         // 6. Extract and Validate RR Intervals
         const rrs: number[] = [];
+        let rejectedRr = 0;
         if (rrPresent) {
             while (offset + 1 < value.byteLength) {
                 const rrRaw = value.getUint16(offset, true);
@@ -67,12 +69,16 @@ export const sanitizeHeartRate = (
                 if (rrMs > 250 && rrMs < 3000) {
                     rrs.push(rrMs);
                 } else {
+                    rejectedRr++;
                     // console.warn(`[SANITIZER] Rejected Artifact RR: ${rrMs.toFixed(1)}ms`);
                 }
             }
         }
 
-        // 7. Final Payload Construction
+        // 7. Feed transport/contact health (flags bits 1–2 = skin-contact status)
+        telemetryHealth.notePacket(flags, rrs.length, rejectedRr, currentTimestamp);
+
+        // 8. Final Payload Construction
         return {
             bpm,
             rrIntervals: rrs,
