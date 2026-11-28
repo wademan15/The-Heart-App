@@ -13,7 +13,7 @@
 
 export type PartnerSourceMode = 'IDLE' | 'BLE_HRM_B' | 'SIM_COUPLED';
 export type SimPartnerRegime = 'COUPLED_MIRROR' | 'LEAD_LAG' | 'INDEPENDENT' | 'ANTI_PHASE';
-export type DyadicState = 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT';
+export type DyadicState = 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT' | 'ANTI_PHASE';
 
 export interface DyadicMetrics {
   ready: boolean;
@@ -334,15 +334,18 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const crossCoherence = Math.round(coh * 100);
 
   const traceLen = 64;
+  const antiPhase = lag.r < -0.3 && Math.abs(phaseDiffDeg) > 120;
+  // Locked but inverted (one heart speeds up while the other slows) is its own state, not "deep sync"
+  const state: DyadicState = antiPhase && plv >= 0.55 ? 'ANTI_PHASE' : classifyDyadicState(plv, crossCoherence);
   return {
     ready: true,
     crossCoherence,
     plv: +plv.toFixed(2),
     leadLagSec: +lag.lagSec.toFixed(1),
     lagCorrelation: +lag.r.toFixed(2),
-    antiPhase: lag.r < -0.3 && Math.abs(phaseDiffDeg) > 120,
+    antiPhase,
     phaseDiffDeg: +phaseDiffDeg.toFixed(1),
-    state: classifyDyadicState(plv, crossCoherence),
+    state,
     traceA: Array.from(anA.re.subarray(N - traceLen)).map(v => +v.toFixed(2)),
     traceB: Array.from(anB.re.subarray(N - traceLen)).map(v => +v.toFixed(2))
   };
