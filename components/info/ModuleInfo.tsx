@@ -699,28 +699,28 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     icon: Compass,
     color: "#10b981", 
     concept: {
-        description: "Your nervous system is not a simple 'Stress vs. Relax' switch. It is a hierarchy. This map plots exactly where you are: engaged (Safe), mobilized (Fight), or shut down (Freeze).",
-        bullet: "We want to be in the bottom-right corner: High Energy Capacity (HRV) with Calm Arousal (HR)."
+        description: "Your nervous system is not a simple 'Stress vs. Relax' switch. It is a hierarchy. This map plots where you are: calm and connected (Ventral), energized but safe (Play), mobilized (Sympathetic), or shut down (Dorsal).",
+        bullet: "The calm zone is the top-left: lower heart rate (left) with high HRV (top)."
     },
     system: {
-        description: "Maps Heart Rate (Y-Axis) against Vagal Tone (X-Axis). This distinguishes between 'Calm' (Low HR/High HRV) and 'Burnout' (Low HR/Low HRV).",
+        description: "Maps Heart Rate (X-axis, left to right) against Vagal Tone as RMSSD (Y-axis, log scale, bottom to top). This distinguishes between 'Calm' (Low HR/High HRV) and 'Burnout' (Low HR/Low HRV).",
         mechanism: "Polyvagal Hierarchy (Porges)"
     },
     physics: {
-        description: "Ventral Vagal = Low HR + High HRV. Sympathetic = High HR + Low HRV. Dorsal Vagal = Low HR + Low HRV.",
+        description: "Ventral Vagal = Low HR + High HRV. Play = High HR + High HRV. Sympathetic = High HR + Low HRV. Dorsal Vagal = Low HR + Low HRV. Thresholds come from your age norm or your own 60-second baseline; a state only changes after 8 seconds in a new zone.",
         equation: "State = f( BPM, RMSSD )",
         variables: [
-            { label: "Y-Axis", value: "Arousal (BPM)" },
-            { label: "X-Axis", value: "Safety (RMSSD)" }
+            { label: "X-Axis", value: "Arousal (BPM)" },
+            { label: "Y-Axis", value: "Safety (RMSSD, log)" }
         ]
     },
     protocol: {
         target: "Navigate to Ventral Vagal",
-        description: "If you are in the Red (Fight), extend the exhale to slow the heart. If you are in the Grey (Freeze), use gentle movement or rhythmic breathing to mobilize energy back to safety.",
+        description: "If you are in Amber (Sympathetic), extend the exhale to slow the heart. If you are in Red (Dorsal), use gentle movement or rhythmic breathing to mobilize energy back to safety.",
         tips: [
-            "Red Zone: Use long exhalations (4s in, 8s out) to brake.",
-            "Grey Zone: Stand up, shake the limbs, or use a slightly faster breath (4s in, 4s out).",
-            "Green Zone: Maintain flow with resonant breathing."
+            "Amber (Sympathetic): Use long exhalations (4s in, 8s out) to brake.",
+            "Red (Dorsal): Stand up, shake the limbs, or use a slightly faster breath (4s in, 4s out).",
+            "Teal (Ventral): Maintain flow with resonant breathing."
         ]
     }
   },
