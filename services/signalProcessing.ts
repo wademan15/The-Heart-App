@@ -2715,15 +2715,15 @@ export function analyzeHRV(
   let lle = 0;
   let mse: MSEMetrics = { scales: [], entropy: [], complexityIndex: 0 };
 
-  if (isPowered('readiness')) {
+  if (isPowered('readiness') || isPowered('syntropy_wave')) {
     const dfa1 = ComplexityAnalyzer.computeDFA(correctedRr, 'alpha1');
     alpha1 = dfa1.alpha;
   }
-  if (isPowered('horizon')) {
+  if (isPowered('horizon') || isPowered('syntropy_wave')) {
     const dfa2 = ComplexityAnalyzer.computeDFA(correctedRr, 'alpha2');
     alpha2 = dfa2.alpha;
   }
-  if (isPowered('entropy') || isPowered('diagnostics')) {
+  if (isPowered('entropy') || isPowered('diagnostics') || isPowered('syntropy_wave')) {
     sampEn = ComplexityAnalyzer.computeSampEn(correctedRr);
     if (correctedRr.length >= 60) {
       mse = ComplexityAnalyzer.computeMSE(correctedRr);

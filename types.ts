@@ -169,6 +169,10 @@ export interface SyntropyMetrics {
   timeAsymmetryBias: number;    // 0-100 Porta/Guzik irreversibility deviation
   predictiveMutualInfo: number; // nats (Gaussian lag-1 MI)
   netNegentropy: number;        // -100..+100 converging - retarded
+  /** Beats in the analysis buffer (drives warm-up state). */
+  beatCount?: number;
+  /** Which complexity inputs had enough beats to be used (others are excluded, not defaulted). */
+  inputsReady?: { alpha1: boolean; alpha2: boolean; sampEn: boolean };
   regime:
     | 'CALIBRATING'
     | 'SYNTROPIC_ATTRACTOR'
