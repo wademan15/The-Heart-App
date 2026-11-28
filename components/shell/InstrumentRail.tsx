@@ -317,7 +317,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 onClick={() => {
                   const next = !cueCfg.chimesEnabled;
                   sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                  if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+                  if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
                 }}
                 aria-pressed={cueCfg.chimesEnabled}
                 className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${

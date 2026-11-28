@@ -536,7 +536,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             onClick={() => {
                                 const next = !cueCfg.chimesEnabled;
                                 sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                                if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+                                if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
                             }}
                             className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap ${
                                 cueCfg.chimesEnabled

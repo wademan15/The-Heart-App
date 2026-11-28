@@ -19,7 +19,8 @@ import {
   Unplug,
   ImageDown,
   ChevronDown,
-  SlidersHorizontal
+  SlidersHorizontal,
+  BellOff
 } from 'lucide-react';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
@@ -27,6 +28,7 @@ import { SimPreset } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
+import { useMasterMute } from '../../hooks/useSettled';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
@@ -111,6 +113,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [masterMuted, setMasterMuted] = useMasterMute();
   const popoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
 
@@ -472,13 +475,25 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               )}
             </div>
 
+            {/* App-wide Master Mute: silences every chime, voice prompt and audio engine */}
+            <button
+              type="button"
+              onClick={() => setMasterMuted(!masterMuted)}
+              aria-pressed={masterMuted}
+              className={`${iconBtn} ${masterMuted ? '!border-rose-500/50 !bg-rose-500/15 !text-rose-300' : ''}`}
+              title={masterMuted ? 'Unmute all sound' : 'Mute all sound (chimes, voice, tones)'}
+            >
+              {masterMuted ? <BellOff size={13} /> : <Bell size={13} />}
+              <span>{masterMuted ? 'Muted' : 'Mute All'}</span>
+            </button>
+
             {/* Direct 1-Tap Audio Cues Toggle */}
             <button
               type="button"
               onClick={() => {
                 const next = !cueCfg.chimesEnabled;
                 sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+                if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
               }}
               aria-pressed={cueCfg.chimesEnabled}
               className={`${iconBtn} ${

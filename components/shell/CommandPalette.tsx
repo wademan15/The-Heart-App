@@ -171,7 +171,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         onSelect: () => {
           const next = !sensoryCueEngine.getConfig().chimesEnabled;
           sensoryCueEngine.updateConfig({ chimesEnabled: next });
-          if (next) sensoryCueEngine.playChime('crystal', { force: true, gainScale: 0.7 });
+          if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
           onClose();
         }
       },
