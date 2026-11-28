@@ -1,20 +1,31 @@
-import React, { useRef, useState } from 'react';
-import { Sprout, Bookmark, Pause, Play, X } from 'lucide-react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Sprout, Bookmark, Pause, Play, X, Wind, NotebookPen, Trash2, Check } from 'lucide-react';
 import { MSEMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
   ActionSegmentedControl,
   ActionToggleButton
 } from '../shared/ModuleTemplatePrimitives';
+import { appendCoherenceSession } from '../../services/coherenceMemory';
+import {
+  RESILIENCE_MIN_BEATS,
+  RESILIENCE_MIN_MATCHES,
+  RESILIENCE_SURROGATES
+} from '../../services/complexity';
 
 interface ResilienceModuleProps {
   id: string;
   index: number;
   mse?: MSEMetrics;
+  bpm?: number;
+  rmssd?: number;
+  coherenceScore?: number;
+  syntropyIndex?: number;
+  breathCadenceBpm?: number;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -30,16 +41,158 @@ interface ResilienceModuleProps {
 }
 
 type ViewMode = 'SPLIT' | 'CURVE' | 'CANOPY';
+/** 0 collecting · 1 low · 2 mid · 3 high · 4 no temporal structure (indistinguishable from shuffled beats) */
+type StatusLevel = 0 | 1 | 2 | 3 | 4;
+
+interface AnchorRecord {
+  entropy: number[];
+  ci: number;
+  ts: number;
+}
+interface LogRecord {
+  ts: number;
+  ci: number;
+  meanSe: number;
+  /** Across-scale slope advantage over the shuffled surrogate (entropy per scale). */
+  persistence: number | null;
+  beats: number;
+  /** Saved silently by the module (at most once per 10 min) rather than by the Log button. */
+  auto?: boolean;
+}
+interface StoredResilience {
+  anchor: AnchorRecord | null;
+  log: LogRecord[];
+}
+
+const STORAGE_KEY = 'heart.resilience.v2';
+const MAX_LOG = 200;
+const TREND_POINTS = 40;
+const AUTO_LOG_MS = 10 * 60 * 1000;
+const MIN_BAND_N = 5;
+const EMA_ALPHA = 0.4;
+const TWEEN_MS = 1200;
+const LEVEL_THRESHOLDS = [0.6, 1.1]; // mean SampEn per defined scale
+const HYSTERESIS = 0.06;
+const STATUS_COLORS = ['#94a3b8', '#fbbf24', '#38bdf8', '#2dd4bf', '#a78bfa'];
+const P_SIG = 0.05;
+
+const loadStored = (): StoredResilience => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { anchor: null, log: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      anchor: parsed?.anchor && Array.isArray(parsed.anchor.entropy) ? parsed.anchor : null,
+      log: Array.isArray(parsed?.log) ? parsed.log.slice(0, MAX_LOG) : []
+    };
+  } catch {
+    return { anchor: null, log: [] };
+  }
+};
+
+const saveStored = (data: StoredResilience) => {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    /* storage unavailable: keep in-memory only */
+  }
+};
+
+const nextLevel = (
+  prev: StatusLevel,
+  meanSe: number,
+  calibrating: boolean,
+  unstructured: boolean
+): StatusLevel => {
+  if (calibrating) return 0;
+  // High entropy alone is not complexity: uncorrelated noise scores highest of all.
+  if (unstructured) return 4;
+  if (prev === 4) prev = 0;
+  const raw: StatusLevel = meanSe >= LEVEL_THRESHOLDS[1] ? 3 : meanSe >= LEVEL_THRESHOLDS[0] ? 2 : 1;
+  if (prev === 0 || raw === prev) return raw;
+  // Only move one boundary when clearly past it, so the label does not flicker.
+  if (raw > prev) {
+    const boundary = LEVEL_THRESHOLDS[prev - 1];
+    return meanSe >= boundary + HYSTERESIS ? raw : prev;
+  }
+  const boundary = LEVEL_THRESHOLDS[prev - 2];
+  return meanSe <= boundary - HYSTERESIS ? raw : prev;
+};
+
+const LENS_COPY: Record<
+  ScienceLens,
+  {
+    header: string;
+    status: [string, string, string, string, string];
+    ci: string;
+    ciSub: string;
+    fine: string;
+    fineSub: string;
+    coarse: string;
+    margin: string;
+    marginSub: string;
+    curveTitle: string;
+    canopyTitle: string;
+  }
+> = {
+  INTUITIVE: {
+    header: 'Resilience',
+    status: ['Warming up', 'Very regular', 'Flexible', 'Richly adaptable', 'Scattered, no clear pattern'],
+    ci: 'Resilience Score',
+    ciSub: 'Richness across all zoom levels',
+    fine: 'Up Close',
+    fineSub: 'Beat-to-beat richness',
+    coarse: 'Big Picture',
+    margin: 'Holds Up Zoomed Out',
+    marginSub: 'vs. shuffled beats',
+    curveTitle: 'Richness at each zoom level',
+    canopyTitle: 'Resilience tree'
+  },
+  CLASSICAL: {
+    header: 'RCMSE CI',
+    status: ['Collecting Beats', 'Low Complexity (Regular)', 'Moderate Complexity', 'High Multi-Scale Complexity', 'Unstructured (Noise-Like)'],
+    ci: 'Complexity Index',
+    ciSub: 'Σ SampEn τ1..τ5',
+    fine: 'SampEn τ1',
+    fineSub: 'Beat-to-beat',
+    coarse: 'SampEn τ5',
+    margin: 'Slope vs Surrogate',
+    marginSub: 'Δ SampEn per scale',
+    curveTitle: 'RCMSE curve (m=2, r=0.15σ)',
+    canopyTitle: 'Canopy'
+  },
+  FRONTIER: {
+    header: 'Canopy CI',
+    status: ['Seeding Scales', 'Tightly Entrained Scales', 'Adaptive Branching', 'Deep Fractal Resilience', 'Uncoupled Scales (Noise-Like)'],
+    ci: 'Complexity Canopy',
+    ciSub: 'Nested-scale information',
+    fine: 'Fine-Scale Info',
+    fineSub: 'τ1 exchange',
+    coarse: 'Coarse-Scale Info',
+    margin: 'Scale Persistence',
+    marginSub: 'Cross-scale memory',
+    curveTitle: 'Information across temporal horizons',
+    canopyTitle: 'Fractal canopy'
+  }
+};
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 /**
- * Multi-Scale Entropy (MSE) & Adaptive Complexity Canopy.
- * Renders BOTH the real 5-scale Costa MSE curve (τ = 1..5) AND the
- * recursive physiological complexity canopy in one unified Retina CanvasStage.
+ * Multi-Scale Entropy & Resilience.
+ * Artifact-cleaned Refined Composite MSE (τ1..τ5) with a shuffled-surrogate
+ * rank test, calm EMA-smoothed readouts, persistent anchor/trend and tri-lens copy.
  */
 export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   id,
   index,
   mse,
+  bpm,
+  rmssd,
+  coherenceScore,
+  syntropyIndex,
+  breathCadenceBpm,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -53,77 +206,242 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
+  const { globalLens } = useContext(GlobalLensContext);
+  const copy = LENS_COPY[globalLens] || LENS_COPY.CLASSICAL;
+
   const [viewMode, setViewMode] = useState<ViewMode>('SPLIT');
-  const [baseline, setBaseline] = useState<{ entropy: number[]; ci: number } | null>(null);
-  const [frozenMse, setFrozenMse] = useState<MSEMetrics | null>(null);
+  const [stored, setStored] = useState<StoredResilience>(() => loadStored());
+  const [isFrozen, setIsFrozen] = useState(false);
+  const [swayOn, setSwayOn] = useState(false);
+  const [transitioning, setTransitioning] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [justLogged, setJustLogged] = useState(false);
 
-  const activeMse = frozenMse || mse;
-  const scales = activeMse?.scales?.length ? activeMse.scales : [1, 2, 3, 4, 5];
-  const entropy = activeMse?.entropy?.length ? activeMse.entropy : [0, 0, 0, 0, 0];
-  const complexityIndex = activeMse?.complexityIndex || 0;
-
-  const status =
-    complexityIndex >= 5.5
-      ? { label: 'High Multi-Scale Resilience', color: '#2dd4bf' }
-      : complexityIndex >= 3.0
-        ? { label: 'Adaptive Complexity', color: '#38bdf8' }
-        : complexityIndex > 0.1
-          ? { label: 'Narrow-Scale Rigidity', color: '#fbbf24' }
-          : { label: 'Calibrating Scales', color: '#94a3b8' };
-
-  const drawRef = useRef({
-    scales,
-    entropy,
-    complexityIndex,
-    status,
-    viewMode,
-    baseline,
-    isFrozen: !!frozenMse,
-    isDarkMode
+  // Smoothed display state, advanced only when the engine publishes a new computation.
+  const [display, setDisplay] = useState<{
+    entropy: number[];
+    valid: boolean[];
+    surrogate: number[];
+    surLo: number[];
+    surHi: number[];
+    surValid: boolean[];
+    /** null until all five scales are defined: a partial sum would read as falsely low. */
+    ci: number | null;
+    meanSe: number;
+    persistence: number | null;
+    persistenceSig: boolean;
+    /** null = not testable yet, true = τ1 entropy below every shuffle. */
+    structured: boolean | null;
+    surrogateCount: number;
+    beats: number;
+    artifactPct: number;
+    level: StatusLevel;
+    computedAt: number;
+  }>({
+    entropy: [0, 0, 0, 0, 0],
+    valid: [false, false, false, false, false],
+    surrogate: [0, 0, 0, 0, 0],
+    surLo: [0, 0, 0, 0, 0],
+    surHi: [0, 0, 0, 0, 0],
+    surValid: [false, false, false, false, false],
+    ci: null,
+    meanSe: 0,
+    persistence: null,
+    persistenceSig: false,
+    structured: null,
+    surrogateCount: 0,
+    beats: 0,
+    artifactPct: 0,
+    level: 0,
+    computedAt: 0
   });
-  drawRef.current = {
-    scales,
-    entropy,
-    complexityIndex,
-    status,
-    viewMode,
-    baseline,
-    isFrozen: !!frozenMse,
-    isDarkMode
+
+  const tweenRef = useRef<{ from: number[]; to: number[]; start: number }>({
+    from: [0, 0, 0, 0, 0],
+    to: [0, 0, 0, 0, 0],
+    start: 0
+  });
+  // Verdict flips (structured / significant) need two consecutive agreeing updates.
+  const flipRef = useRef({ structured: 0, persistence: 0 });
+
+  const lastSeenAt = useRef<number>(0);
+  useEffect(() => {
+    if (!mse || isFrozen) return;
+    const at = mse.computedAt ?? 0;
+    // Legacy producers (no computedAt) are throttled here instead.
+    const now = Date.now();
+    if (at ? at === lastSeenAt.current : now - lastSeenAt.current < 5000) return;
+    lastSeenAt.current = at || now;
+
+    const n = 5;
+    const pick = (arr: number[] | undefined) => Array.from({ length: n }, (_, i) => arr?.[i] ?? 0);
+    const ent = pick(mse.entropy);
+    const valid = Array.from({ length: n }, (_, i) =>
+      mse.valid ? !!mse.valid[i] : (mse.entropy?.[i] ?? 0) > 0.01
+    );
+    const surValid = Array.from({ length: n }, (_, i) => !!mse.surrogateValid?.[i]);
+    const sur = pick(mse.surrogateEntropy);
+    const surLo = pick(mse.surrogateLo);
+    const surHi = pick(mse.surrogateHi);
+    const allValid = valid.every(Boolean);
+
+    setDisplay(prev => {
+      const ema = (prevVals: number[], prevOk: boolean[], vals: number[], ok: boolean[]) =>
+        vals.map((v, i) => (!ok[i] ? prevVals[i] : prevOk[i] ? lerp(prevVals[i], v, EMA_ALPHA) : v));
+      const smoothed = ema(prev.entropy, prev.valid, ent, valid);
+      const ci = allValid ? smoothed.reduce((a, v) => a + v, 0) : null;
+      const meanSe = ci !== null ? ci / n : 0;
+
+      const rawPersistence =
+        mse.scaleSlope !== undefined && mse.surrogateSlope !== undefined
+          ? mse.scaleSlope - mse.surrogateSlope
+          : null;
+      const persistence =
+        rawPersistence === null
+          ? null
+          : prev.persistence === null
+            ? rawPersistence
+            : lerp(prev.persistence, rawPersistence, EMA_ALPHA);
+
+      const settle = (key: 'structured' | 'persistence', prevVal: boolean | null, raw: boolean | null) => {
+        if (raw === null) return prevVal;
+        if (prevVal === null || raw === prevVal) {
+          flipRef.current[key] = 0;
+          return raw;
+        }
+        flipRef.current[key] += 1;
+        if (flipRef.current[key] >= 2) {
+          flipRef.current[key] = 0;
+          return raw;
+        }
+        return prevVal;
+      };
+      const structured = settle(
+        'structured',
+        prev.structured,
+        mse.structureP !== undefined ? mse.structureP <= P_SIG : null
+      );
+      const persistenceSig = !!settle(
+        'persistence',
+        prev.persistenceSig,
+        mse.persistenceP !== undefined ? mse.persistenceP <= P_SIG : null
+      );
+
+      tweenRef.current = { from: prev.entropy.slice(), to: smoothed, start: performance.now() };
+
+      return {
+        entropy: smoothed,
+        valid,
+        surrogate: ema(prev.surrogate, prev.surValid, sur, surValid),
+        surLo: ema(prev.surLo, prev.surValid, surLo, surValid),
+        surHi: ema(prev.surHi, prev.surValid, surHi, surValid),
+        surValid,
+        ci,
+        meanSe,
+        persistence,
+        persistenceSig,
+        structured,
+        surrogateCount: mse.surrogateCount ?? 0,
+        beats: mse.beatsUsed ?? 0,
+        artifactPct: mse.artifactPct ?? 0,
+        level: nextLevel(prev.level, meanSe, ci === null, structured === false),
+        computedAt: at || now
+      };
+    });
+    setTransitioning(true);
+  }, [mse, isFrozen]);
+
+  useEffect(() => {
+    if (!transitioning) return;
+    const t = window.setTimeout(() => setTransitioning(false), TWEEN_MS + 100);
+    return () => window.clearTimeout(t);
+  }, [transitioning, display.computedAt]);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = window.setTimeout(() => setConfirmClear(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [confirmClear]);
+
+  useEffect(() => {
+    if (!justLogged) return;
+    const t = window.setTimeout(() => setJustLogged(false), 2500);
+    return () => window.clearTimeout(t);
+  }, [justLogged]);
+
+  const updateStored = (next: StoredResilience) => {
+    setStored(next);
+    saveStored(next);
   };
+
+  const anchor = stored.anchor;
+  const personalBand = useMemo(() => {
+    const vals = stored.log.map(r => r.ci).filter(Number.isFinite);
+    if (vals.length < MIN_BAND_N) return null;
+    const mean = vals.reduce((a, v) => a + v, 0) / vals.length;
+    const sd = Math.sqrt(vals.reduce((a, v) => a + (v - mean) ** 2, 0) / (vals.length - 1));
+    return { mean, sd, n: vals.length };
+  }, [stored.log]);
+
+  const calibrating = display.level === 0;
+  const statusColor = STATUS_COLORS[display.level];
+  const statusLabel = copy.status[display.level];
+  const validCount = display.valid.filter(Boolean).length;
+  const scale1 = display.entropy[0] || 0;
+  const scale5 = display.entropy[4] || 0;
+  const ciText = display.ci !== null ? display.ci.toFixed(2) : '—';
+  const deltaCi = anchor && display.ci !== null ? display.ci - anchor.ci : null;
+  const zScore =
+    personalBand && display.ci !== null
+      ? (display.ci - personalBand.mean) / Math.max(0.15, personalBand.sd)
+      : null;
+  const persistenceText =
+    display.persistence === null
+      ? '—'
+      : `${display.persistence >= 0 ? '+' : ''}${display.persistence.toFixed(2)}`;
+
+  const logChrono = useMemo(() => stored.log.slice(0, TREND_POINTS).reverse(), [stored.log]);
+  const canLogToMemory = coherenceScore !== undefined;
+
+  const drawRef = useRef({ display, anchor, viewMode, isFrozen, swayOn, isDarkMode, statusColor, copy });
+  drawRef.current = { display, anchor, viewMode, isFrozen, swayOn, isDarkMode, statusColor, copy };
 
   const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
     const {
-      scales: sc,
-      entropy: ent,
-      complexityIndex: ci,
-      status: st,
+      display: d,
+      anchor: base,
       viewMode: vm,
-      baseline: base,
       isFrozen: frz,
-      isDarkMode: dark
+      swayOn: sw,
+      isDarkMode: dark,
+      statusColor: color,
+      copy: cp
     } = drawRef.current;
     ctx.clearRect(0, 0, width, height);
 
+    const tw = tweenRef.current;
+    const tRaw = frz ? 1 : Math.min(1, (performance.now() - tw.start) / TWEEN_MS);
+    const t = easeInOut(tRaw);
+    const ent = d.entropy.map((v, i) => lerp(tw.from[i] ?? v, tw.to[i] ?? v, t));
+    const muted = dark ? '#94a3b8' : '#475569';
+
     const padT = 20;
     const padB = 26;
-    const splitX = vm === 'SPLIT' ? width * 0.56 : vm === 'CURVE' ? width : 0;
+    const splitX = vm === 'SPLIT' ? width * 0.58 : vm === 'CURVE' ? width : 0;
 
-    // --- LEFT PANEL: Real 5-Scale Costa MSE Curve (τ = 1..5) ---
     if (vm !== 'CANOPY') {
       const padL = 34;
       const padR = 16;
       const plotW = Math.max(60, splitX - padL - padR);
       const plotH = height - padT - padB;
-
-      const maxY = 2.4;
-      const mapX = (idx: number) => padL + (idx / Math.max(1, sc.length - 1)) * plotW;
+      const maxY = 3.0;
+      const n = ent.length;
+      const mapX = (idx: number) => padL + (idx / Math.max(1, n - 1)) * plotW;
       const mapY = (val: number) => padT + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
 
-      // Grid lines
       ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
       ctx.lineWidth = 1;
-      [0.6, 1.2, 1.8, 2.4].forEach(v => {
+      [1, 2, 3].forEach(v => {
         const y = mapY(v);
         ctx.beginPath();
         ctx.moveTo(padL, y);
@@ -131,193 +449,389 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         ctx.stroke();
       });
 
-      // Healthy 1/f pink-noise reference band (sustained SampEn ~ 1.1..1.7 across scales)
-      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.08)';
-      ctx.fillRect(padL, mapY(1.75), plotW, mapY(1.05) - mapY(1.75));
+      // Draws a polyline through the defined scales only; undefined scales break the line.
+      const strokeDefined = (vals: number[], ok: boolean[]) => {
+        ctx.beginPath();
+        let pen = false;
+        vals.forEach((v, i) => {
+          if (!ok[i]) {
+            pen = false;
+            return;
+          }
+          if (pen) ctx.lineTo(mapX(i), mapY(v));
+          else ctx.moveTo(mapX(i), mapY(v));
+          pen = true;
+        });
+        ctx.stroke();
+      };
 
-      // Optional Baseline Anchor Curve (amber dashed)
-      if (base && base.entropy.length === ent.length) {
+      const validIdx = d.valid.map((ok, i) => (ok ? i : -1)).filter(i => i >= 0);
+      const hasData = validIdx.length > 0;
+      const surIdx = d.surValid.map((ok, i) => (ok ? i : -1)).filter(i => i >= 0);
+
+      // Shuffled-surrogate ensemble: min–max envelope plus dashed mean (slate)
+      if (hasData && surIdx.length > 0) {
+        if (surIdx.length > 1) {
+          ctx.beginPath();
+          surIdx.forEach((i, k) => (k === 0 ? ctx.moveTo(mapX(i), mapY(d.surHi[i])) : ctx.lineTo(mapX(i), mapY(d.surHi[i]))));
+          for (let k = surIdx.length - 1; k >= 0; k--) ctx.lineTo(mapX(surIdx[k]), mapY(d.surLo[surIdx[k]]));
+          ctx.closePath();
+          ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(71, 85, 105, 0.10)';
+          ctx.fill();
+        }
+        ctx.save();
+        ctx.setLineDash([2, 4]);
+        ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.6)' : 'rgba(71, 85, 105, 0.6)';
+        ctx.lineWidth = 1.4;
+        strokeDefined(d.surrogate, d.surValid);
+        ctx.restore();
+      }
+
+      // Anchor curve — amber dashed
+      if (base && base.entropy.length === n) {
         ctx.save();
         ctx.setLineDash([4, 4]);
         ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
         ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        base.entropy.forEach((v, i) => {
-          const x = mapX(i);
-          const y = mapY(v);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+        strokeDefined(base.entropy, base.entropy.map(() => true));
         ctx.restore();
       }
 
-      // Area under MSE curve (= Complexity Index)
-      const hasData = ent.some(v => v > 0.01);
       if (hasData) {
-        const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-        grad.addColorStop(0, `${st.color}44`);
-        grad.addColorStop(1, `${st.color}05`);
-
-        ctx.beginPath();
-        ent.forEach((v, i) => {
-          const x = mapX(i);
-          const y = mapY(v);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.lineTo(mapX(ent.length - 1), padT + plotH);
-        ctx.lineTo(padL, padT + plotH);
-        ctx.closePath();
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // MSE Curve Stroke
-        ctx.beginPath();
-        ent.forEach((v, i) => {
-          const x = mapX(i);
-          const y = mapY(v);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.strokeStyle = st.color;
-        ctx.lineWidth = 2.25;
-        ctx.stroke();
-
-        // Scale Nodes
-        ent.forEach((v, i) => {
-          const x = mapX(i);
-          const y = mapY(v);
+        // Area under the curve is only shaded when every scale is defined (that area is the CI).
+        if (validIdx.length === n) {
+          const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+          grad.addColorStop(0, `${color}40`);
+          grad.addColorStop(1, `${color}05`);
           ctx.beginPath();
-          ctx.arc(x, y, 3.5, 0, Math.PI * 2);
-          ctx.fillStyle = st.color;
+          ent.forEach((v, i) => (i === 0 ? ctx.moveTo(mapX(i), mapY(v)) : ctx.lineTo(mapX(i), mapY(v))));
+          ctx.lineTo(mapX(n - 1), padT + plotH);
+          ctx.lineTo(padL, padT + plotH);
+          ctx.closePath();
+          ctx.fillStyle = grad;
           ctx.fill();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.25;
-          ctx.stroke();
+        }
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.25;
+        strokeDefined(ent, d.valid);
+
+        ent.forEach((v, i) => {
+          const x = mapX(i);
+          if (d.valid[i]) {
+            ctx.beginPath();
+            ctx.arc(x, mapY(v), 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+          } else {
+            // Undefined scale: hollow marker on the axis, never plotted as a value.
+            const y = padT + plotH - 9;
+            ctx.beginPath();
+            ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+            ctx.strokeStyle = muted;
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+            ctx.fillStyle = muted;
+            ctx.font = '9px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('n/a', x, y - 8);
+          }
         });
       } else {
         ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
         ctx.font = '10px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('Buffering scales τ1..τ5', padL + plotW / 2, padT + plotH / 2);
+        ctx.fillText(
+          d.beats < RESILIENCE_MIN_BEATS
+            ? `Collecting clean beats (${d.beats}/${RESILIENCE_MIN_BEATS})`
+            : `Collecting more beats (${d.beats} so far)`,
+          padL + plotW / 2,
+          padT + plotH / 2
+        );
       }
 
-      // Left Axis Labels
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      ctx.fillStyle = muted;
       ctx.font = '10px monospace';
       ctx.textAlign = 'right';
-      ctx.fillText('2.4', padL - 5, mapY(2.4) + 3);
-      ctx.fillText('1.2', padL - 5, mapY(1.2) + 3);
+      ctx.fillText('3.0', padL - 5, mapY(3) + 3);
+      ctx.fillText('1.5', padL - 5, mapY(1.5) + 3);
       ctx.fillText('0.0', padL - 5, padT + plotH);
-
       ctx.textAlign = 'center';
-      sc.forEach((tau, i) => {
-        ctx.fillText(`τ${tau}`, mapX(i), height - 7);
-      });
+      for (let i = 0; i < n; i++) ctx.fillText(`τ${i + 1}`, mapX(i), height - 7);
       ctx.textAlign = 'left';
-      ctx.fillText('Costa MSE Curve (SampEn)', padL + 2, padT - 6);
+      ctx.fillText(cp.curveTitle, padL + 2, padT - 6);
     }
 
     if (vm === 'SPLIT') {
-      // Subtle divider between chart and fractal canopy
       ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.12)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(splitX, padT);
       ctx.lineTo(splitX, height - padB);
       ctx.stroke();
     }
 
-    // --- RIGHT PANEL: Recursive Fractal Complexity Canopy driven by Complexity Index ---
     if (vm !== 'CURVE') {
       const panelW = width - splitX;
-      const canopyCenterX = splitX + panelW / 2;
+      const cx = splitX + panelW / 2;
       const baseY = height - 18;
-      const normCi = Math.max(0.18, Math.min(1, ci / 8.0));
-      const maxDepth = Math.min(6, Math.max(2, Math.round(2 + normCi * 4)));
+      const defined = d.ci !== null;
+      // Noise-like rhythms have high entropy but no structure, so they do not grow the canopy.
+      const meanSe = defined && d.level !== 4 ? ent.reduce((a, v) => a + v, 0) / ent.length : 0;
+      const normCi = Math.max(0.18, Math.min(1, meanSe / 1.8));
+      const depthF = 2 + normCi * 4; // continuous depth so growth is gradual
+      const fullDepth = Math.floor(depthF);
+      const frac = depthF - fullDepth;
       const trunkLen = Math.min(height * 0.3, panelW * 0.25) * (0.75 + normCi * 0.3);
-      const sway = frz ? 0 : Math.sin(elapsed * 1.1) * 0.045;
+      const sway = sw && !frz ? Math.sin(elapsed * 0.6) * 0.03 : 0;
+      const spread = 0.34 + normCi * 0.18;
+      const branchColor = dark ? 'rgba(203, 213, 225, 0.7)' : 'rgba(51, 65, 85, 0.7)';
+      const totalLevels = fullDepth + 1;
 
-      const drawBranch = (x: number, y: number, len: number, angle: number, depth: number) => {
-        if (depth <= 0 || len < 3) return;
+      const drawBranch = (x: number, y: number, len: number, angle: number, level: number) => {
+        if (level > totalLevels || len < 3) return;
+        const alpha = level === totalLevels ? frac : 1;
+        if (alpha <= 0.02) return;
         const nx = x + Math.sin(angle) * len;
         const ny = y - Math.cos(angle) * len;
-
-        ctx.strokeStyle = depth <= 2 ? st.color : dark ? 'rgba(203, 213, 225, 0.7)' : 'rgba(51, 65, 85, 0.7)';
-        ctx.lineWidth = Math.max(0.9, depth * 0.75);
+        const remaining = totalLevels - level + 1;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = remaining <= 2 ? color : branchColor;
+        ctx.lineWidth = Math.max(0.9, remaining * 0.75);
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(nx, ny);
         ctx.stroke();
-
-        const spread = 0.34 + normCi * 0.18;
-        drawBranch(nx, ny, len * 0.72, angle - spread + sway, depth - 1);
-        drawBranch(nx, ny, len * 0.72, angle + spread + sway, depth - 1);
+        ctx.globalAlpha = 1;
+        drawBranch(nx, ny, len * 0.72, angle - spread + sway, level + 1);
+        drawBranch(nx, ny, len * 0.72, angle + spread + sway, level + 1);
       };
+      drawBranch(cx, baseY, trunkLen, sway * 0.5, 1);
 
-      drawBranch(canopyCenterX, baseY, trunkLen, sway * 0.5, maxDepth);
-
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      ctx.fillStyle = muted;
       ctx.font = '10px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`Depth ${maxDepth} Canopy`, canopyCenterX, padT - 6);
+      ctx.fillText(
+        defined ? `${cp.canopyTitle} · depth ${depthF.toFixed(1)}` : `${cp.canopyTitle} · waiting for 5 scales`,
+        cx,
+        padT - 6
+      );
       ctx.textAlign = 'left';
     }
   };
 
-  const scale1 = entropy[0] || 0;
-  const scale5 = entropy[entropy.length - 1] || 0;
-  const slopeLabel =
-    scale5 >= scale1 * 0.85 && scale1 > 0.1
-      ? 'Sustained 1/f Pink'
-      : scale1 > 0.1
-        ? 'White-Noise Decay'
-        : 'Calibrating';
+  const trendDrawRef = useRef({ log: logChrono, live: display.ci, band: personalBand, anchor, isDarkMode, statusColor });
+  trendDrawRef.current = { log: logChrono, live: display.ci, band: personalBand, anchor, isDarkMode, statusColor };
 
-  const toggleBaseline = () => {
-    setBaseline(prev => (prev ? null : { entropy: [...entropy], ci: complexityIndex }));
+  const handleTrendDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const { log, live, band, anchor: base, isDarkMode: dark, statusColor: color } = trendDrawRef.current;
+    ctx.clearRect(0, 0, width, height);
+    const padL = 34;
+    const padR = 14;
+    const padT = 8;
+    const padB = 8;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+    const vals = log.map(p => p.ci);
+    if (live !== null) vals.push(live);
+    if (band) vals.push(band.mean - band.sd, band.mean + band.sd);
+    if (base) vals.push(base.ci);
+    const lo = vals.length ? Math.max(0, Math.min(...vals) - 0.5) : 0;
+    const hi = vals.length ? Math.max(...vals) + 0.5 : 10;
+    const mapY = (v: number) => padT + plotH - ((v - lo) / Math.max(0.1, hi - lo)) * plotH;
+    // Saved snapshots fill slots left to right; the last slot is reserved for the live value.
+    const mapX = (i: number) => padL + (i / TREND_POINTS) * plotW;
+    const muted = dark ? '#64748b' : '#94a3b8';
+
+    if (band) {
+      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.10)' : 'rgba(13, 148, 136, 0.10)';
+      const yTop = mapY(band.mean + band.sd);
+      ctx.fillRect(padL, yTop, plotW, mapY(band.mean - band.sd) - yTop);
+      ctx.strokeStyle = dark ? 'rgba(45, 212, 191, 0.35)' : 'rgba(13, 148, 136, 0.4)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, mapY(band.mean));
+      ctx.lineTo(padL + plotW, mapY(band.mean));
+      ctx.stroke();
+    }
+    if (base) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, mapY(base.ci));
+      ctx.lineTo(padL + plotW, mapY(base.ci));
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (log.length > 0) {
+      const lineColor = dark ? 'rgba(203, 213, 225, 0.75)' : 'rgba(51, 65, 85, 0.75)';
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      log.forEach((p, i) => (i === 0 ? ctx.moveTo(mapX(i), mapY(p.ci)) : ctx.lineTo(mapX(i), mapY(p.ci))));
+      ctx.stroke();
+      ctx.fillStyle = lineColor;
+      log.forEach((p, i) => {
+        ctx.beginPath();
+        ctx.arc(mapX(i), mapY(p.ci), 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (live === null) {
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Saved snapshots will appear here', padL + plotW / 2, padT + plotH / 2 + 3);
+    }
+    if (live !== null) {
+      const x = padL + plotW;
+      ctx.beginPath();
+      ctx.arc(x, mapY(live), 4, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
+    ctx.fillStyle = muted;
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(hi.toFixed(1), padL - 6, padT + 6);
+    ctx.fillText(lo.toFixed(1), padL - 6, padT + plotH);
+    ctx.textAlign = 'left';
   };
 
-  const toggleFreeze = () => {
-    setFrozenMse(prev =>
-      prev
-        ? null
-        : {
-            scales: [...scales],
-            entropy: [...entropy],
-            complexityIndex
-          }
-    );
+  const toggleAnchor = () => {
+    if (!anchor && display.ci === null) return;
+    updateStored({
+      ...stored,
+      anchor: anchor ? null : { entropy: display.entropy.slice(), ci: display.ci as number, ts: Date.now() }
+    });
   };
 
-  const deltaCi = baseline ? complexityIndex - baseline.ci : null;
-  const coachingCue =
-    deltaCi !== null
-      ? `Complexity Index shifted ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} against your amber baseline curve (${baseline!.ci.toFixed(2)}) — ${deltaCi >= 0.3 ? 'richer multi-scale branching indicates deeper adaptive resilience.' : deltaCi <= -0.3 ? 'narrower area reflects tighter autonomic focus or fatigue.' : 'holding steady with your baseline profile.'}`
-      : complexityIndex >= 5.5
-        ? `Sustained 1/f complexity across scales τ1–τ5 (CI ${complexityIndex.toFixed(2)}) confirms deep adaptive physiological resilience.`
-        : complexityIndex > 0.1
-          ? `Multi-scale entropy CI at ${complexityIndex.toFixed(2)} (${slopeLabel.toLowerCase()}) — unhurried breath cycles lift coarse-scale τ5 entropy.`
-          : 'Accumulating beat windows across coarse-graining scales τ1 through τ5 to map multi-scale resilience.';
+  const makeRecord = (auto: boolean): LogRecord => ({
+    ts: Date.now(),
+    ci: +(display.ci as number).toFixed(3),
+    meanSe: +display.meanSe.toFixed(3),
+    persistence: display.persistence !== null ? +display.persistence.toFixed(3) : null,
+    beats: display.beats,
+    ...(auto ? { auto: true } : {})
+  });
+
+  // Loggable = all five scales defined and the rhythm is not noise-like.
+  const loggable = display.ci !== null && display.level !== 4;
+
+  const logSnapshot = () => {
+    if (!loggable) return;
+    updateStored({ ...stored, log: [makeRecord(false), ...stored.log].slice(0, MAX_LOG) });
+    if (canLogToMemory) {
+      try {
+        appendCoherenceSession({
+          bpm: Math.round(bpm || 0),
+          rmssd: Math.round(rmssd || 0),
+          coherenceScore: Math.round(coherenceScore || 0),
+          syntropyIndex: Math.round(syntropyIndex || 0),
+          breathCadenceBpm: breathCadenceBpm || 6.0,
+          note: `MSE Resilience · CI ${ciText} · slope vs surrogate ${persistenceText}${
+            display.persistenceSig ? ' (p≤0.05)' : ''
+          } · ${display.beats} beats`
+        });
+      } catch {
+        /* coherence memory unavailable */
+      }
+    }
+    setJustLogged(true);
+  };
+
+  // Silent background trend: one snapshot per 10 min once a full, clean window is available.
+  useEffect(() => {
+    if (!loggable || isFrozen || display.beats < 300) return;
+    const lastTs = stored.log[0]?.ts ?? 0;
+    if (Date.now() - lastTs < AUTO_LOG_MS) return;
+    updateStored({ ...stored, log: [makeRecord(true), ...stored.log].slice(0, MAX_LOG) });
+  }, [display.computedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const clearLog = () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    updateStored({ ...stored, log: [] });
+    setConfirmClear(false);
+  };
+
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const qualityLine = isIntuitive
+    ? `${display.beats} clean beats · ${validCount} of 5 zoom levels ready`
+    : `${display.beats} clean beats · ${display.artifactPct.toFixed(1)}% artifacts removed · ${validCount}/5 scales defined`;
+
+  const coachingCue = (() => {
+    if (calibrating) {
+      if (isIntuitive) {
+        return display.beats < RESILIENCE_MIN_BEATS
+          ? 'Sit comfortably and breathe normally. This reading needs a few minutes of clean heartbeats.'
+          : `${validCount} of 5 zoom levels are ready. The wider views need more heartbeats, so keep going; no score is shown until all five are solid.`;
+      }
+      return display.beats < RESILIENCE_MIN_BEATS
+        ? `Collecting artifact-free beats for RCMSE (${display.beats}/${RESILIENCE_MIN_BEATS} minimum; window is 500).`
+        : `${validCount}/5 scales have enough template matches (≥ ${RESILIENCE_MIN_MATCHES}). CI is withheld until all five are defined; undefined scales are not counted as zero.`;
+    }
+    if (display.level === 4) {
+      return isIntuitive
+        ? 'Your beats look scattered, with no pattern from one to the next. That usually means a loose sensor or movement. Sit still and check the strap.'
+        : globalLens === 'FRONTIER'
+          ? 'Beat-to-beat entropy matches the shuffled surrogates, so the scales are not exchanging information right now. High entropy without structure is noise, not complexity; check signal quality.'
+          : `τ1 SampEn is not below the ${display.surrogateCount} shuffled surrogates (p > 0.05): variability is indistinguishable from uncorrelated noise, so CI ${ciText} is not interpreted as complexity. Check signal quality.`;
+    }
+    if (isIntuitive) {
+      const vsNormal =
+        zScore === null
+          ? ''
+          : zScore >= 0.5
+            ? ' That is above your usual.'
+            : zScore <= -0.5
+              ? ' That is below your usual.'
+              : ' That is right around your usual.';
+      return display.level === 3
+        ? `Your heartbeat stays rich whether we zoom in or out.${vsNormal}`
+        : display.level === 2
+          ? `Healthy flexibility across zoom levels.${vsNormal}`
+          : `Your rhythm is very regular right now. That is expected during slow paced breathing and deep relaxation.${vsNormal}`;
+    }
+    const sigTxt = display.persistenceSig ? 'p ≤ 0.05' : 'n.s.';
+    if (globalLens === 'FRONTIER') {
+      return `Scale persistence ${persistenceText} per scale (${sigTxt}): ${
+        display.persistenceSig
+          ? 'entropy holds up across temporal horizons where shuffled beats decay, the signature of cross-scale memory.'
+          : 'the curve falls with scale about as fast as shuffled beats, so cross-scale memory is weak right now.'
+      }`;
+    }
+    const anchorTxt = deltaCi !== null ? ` Δ ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} vs anchor.` : '';
+    const zTxt =
+      zScore !== null
+        ? ` z ${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)} vs personal log (n=${personalBand!.n}).`
+        : '';
+    return `RCMSE CI ${ciText} (mean SampEn ${display.meanSe.toFixed(2)}/scale); slope vs surrogate ${persistenceText}/scale (${sigTxt}).${anchorTxt}${zTxt}`;
+  })();
+
+  const continuous = !isFrozen && (swayOn || transitioning);
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Multi-Scale Entropy & Resilience"
-      subtitle={`Costa MSE (τ1–τ5) · ${status.label}${frozenMse ? ' · Frozen' : ''}`}
+      subtitle={`Refined Composite MSE (τ1–τ5) · ${statusLabel}${isFrozen ? ' · Frozen' : ''}`}
       icon={<Sprout className="w-4 h-4 text-teal-400" />}
-      headerContent={
-        <HeaderStatusReadout
-          label="MSE CI"
-          value={complexityIndex.toFixed(2)}
-          accentColor={status.color}
-        />
-      }
+      headerContent={<HeaderStatusReadout label={copy.header} value={ciText} accentColor={statusColor} />}
       coachingCue={coachingCue}
       coachingPrefix="Resilience"
-      coachingAccentColor={status.color}
-      haloAccentHex={status.color}
+      coachingAccentColor={statusColor}
+      haloAccentHex={statusColor}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -349,20 +863,30 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           right={
             <>
               <ActionToggleButton
-                active={!!baseline}
-                onClick={toggleBaseline}
-                icon={baseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={baseline ? 'Clear Ref' : 'Anchor CI'}
+                active={!!anchor}
+                onClick={toggleAnchor}
+                icon={anchor ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                label={anchor ? 'Clear Anchor' : 'Anchor'}
+                title="Save the current curve as a reference (kept across reloads)"
                 accent="amber"
                 isDarkMode={isDarkMode}
-                disabled={!baseline && complexityIndex <= 0.05}
+                disabled={!anchor && !loggable}
               />
               <ActionToggleButton
-                active={!!frozenMse}
-                onClick={toggleFreeze}
-                icon={frozenMse ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenMse ? 'Resume' : 'Freeze'}
+                active={isFrozen}
+                onClick={() => setIsFrozen(f => !f)}
+                icon={isFrozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={isFrozen ? 'Resume' : 'Freeze'}
                 accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={swayOn}
+                onClick={() => setSwayOn(v => !v)}
+                icon={<Wind className="w-3.5 h-3.5" />}
+                label="Sway"
+                title="Gentle canopy sway (off by default)"
+                accent="emerald"
                 isDarkMode={isDarkMode}
               />
             </>
@@ -375,50 +899,151 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           }`}
         >
           <CanvasStage
-            mode={frozenMse ? 'ondemand' : 'continuous'}
+            mode={continuous ? 'continuous' : 'ondemand'}
             maxFps={24}
-            redrawKey={`${viewMode}-${complexityIndex.toFixed(2)}-${baseline ? baseline.ci.toFixed(2) : 'none'}-${!!frozenMse}-${isDarkMode}`}
+            redrawKey={`${viewMode}-${display.computedAt}-${anchor ? anchor.ts : 'none'}-${isFrozen}-${isDarkMode}-${globalLens}-${continuous}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="5-scale Costa multiscale entropy curve and fractal resilience canopy"
+            ariaLabel="Refined composite multiscale entropy curve with shuffled surrogate band and resilience canopy"
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono text-slate-500">
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-3 h-0.5" style={{ background: statusColor }} /> Live
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-3 border-t border-dashed border-slate-400" />
+            {isIntuitive ? 'Same beats, shuffled' : `Shuffled surrogates (n=${display.surrogateCount || RESILIENCE_SURROGATES}, min–max)`}
+          </span>
+          {anchor && (
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block w-3 border-t border-dashed border-amber-400" /> Anchor
+            </span>
+          )}
+          <span className="ml-auto">{qualityLine}</span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
           <MetricReadout
-            label="Complexity Index"
-            value={complexityIndex.toFixed(2)}
-            sublabel={deltaCi !== null ? `Δ ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} vs ref` : 'Area under τ1..τ5'}
-            accentColor={status.color}
+            label={copy.ci}
+            value={ciText}
+            sublabel={
+              display.ci === null
+                ? `${validCount}/5 ${isIntuitive ? 'zoom levels ready' : 'scales defined'}`
+                : deltaCi !== null
+                  ? `Δ ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} vs anchor`
+                  : zScore !== null
+                    ? isIntuitive
+                      ? zScore >= 0.5
+                        ? 'Above your usual'
+                        : zScore <= -0.5
+                          ? 'Below your usual'
+                          : 'Around your usual'
+                      : `z ${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)} vs your log`
+                    : copy.ciSub
+            }
+            tooltip="Sum of entropy over all five scales. Shown only when every scale has enough data."
+            accentColor={statusColor}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Fine Scale (τ1)"
-            value={scale1.toFixed(2)}
-            sublabel="Beat-to-beat SampEn"
+            label={copy.fine}
+            value={display.valid[0] ? scale1.toFixed(2) : '—'}
+            sublabel={display.valid[0] ? copy.fineSub : 'Needs more beats'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Coarse Scale (τ5)"
-            value={scale5.toFixed(2)}
-            sublabel={slopeLabel}
-            accentColor="#2dd4bf"
+            label={copy.coarse}
+            value={display.valid[4] ? scale5.toFixed(2) : '—'}
+            sublabel={display.valid[4] ? (isIntuitive ? '5-beat averages' : 'τ5 coarse-grained') : 'Needs more beats'}
             isDarkMode={isDarkMode}
           />
+          <MetricReadout
+            label={copy.margin}
+            value={persistenceText}
+            sublabel={
+              display.persistence === null
+                ? display.ci === null
+                  ? 'Needs all 5 scales'
+                  : 'Needs more beats'
+                : isIntuitive
+                  ? display.persistenceSig
+                    ? 'Clearly better than shuffled'
+                    : 'About the same as shuffled'
+                  : `${copy.marginSub} · ${display.persistenceSig ? 'p ≤ 0.05' : 'n.s.'}`
+            }
+            tooltip="How much better entropy holds up from scale 1 to 5 than the same beats in shuffled order. Positive and significant means real cross-scale structure."
+            accentColor={display.persistenceSig && (display.persistence ?? 0) > 0 ? '#2dd4bf' : undefined}
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        <div
+          className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
+            isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 justify-between">
+            <div className="text-[11px] font-medium text-slate-400">
+              {isIntuitive ? 'Your history' : 'Saved CI trend'}
+              <span className="ml-2 font-mono text-slate-500">
+                {personalBand
+                  ? isIntuitive
+                    ? `shaded = your usual range (${personalBand.n} snapshots)`
+                    : `band = mean ±1σ (${personalBand.mean.toFixed(2)} ± ${personalBand.sd.toFixed(2)}, n=${personalBand.n})`
+                  : `usual-range band appears after ${MIN_BAND_N} snapshots (${stored.log.length} so far)`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <ActionToggleButton
+                active={justLogged}
+                onClick={logSnapshot}
+                icon={justLogged ? <Check className="w-3.5 h-3.5" /> : <NotebookPen className="w-3.5 h-3.5" />}
+                label={justLogged ? 'Logged' : canLogToMemory ? 'Log to Memory' : 'Log Snapshot'}
+                title={
+                  canLogToMemory
+                    ? 'Save to your resilience trend and to Coherence Memory'
+                    : 'Save to your resilience trend'
+                }
+                accent="emerald"
+                isDarkMode={isDarkMode}
+                disabled={!loggable}
+              />
+              <ActionToggleButton
+                active={confirmClear}
+                onClick={clearLog}
+                icon={<Trash2 className="w-3.5 h-3.5" />}
+                label={confirmClear ? 'Confirm Clear' : `Clear Log (${stored.log.length})`}
+                accent="rose"
+                isDarkMode={isDarkMode}
+                disabled={stored.log.length === 0}
+              />
+            </div>
+          </div>
+          <div className="w-full h-16">
+            <CanvasStage
+              mode="ondemand"
+              redrawKey={`${stored.log.length}-${stored.log[0]?.ts ?? 0}-${display.computedAt}-${anchor ? anchor.ts : 'none'}-${isDarkMode}-${statusColor}`}
+              onDraw={handleTrendDraw}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel="Saved complexity index snapshots with personal baseline band and live value"
+            />
+          </div>
         </div>
 
         <DualLensPanel
-          classicalTitle="Costa Multi-Scale Entropy (MSE)"
-          classicalBody="Evaluates Sample Entropy across progressively coarse-grained time scales (τ = 1 to 5 beats). Pure white noise shows high entropy at τ1 that collapses rapidly at coarser scales, whereas healthy physiological 1/f complexity sustains rich information across every temporal horizon."
-          classicalFormula="CI = Σ_{τ=1..5} SampEn(y^(τ), m=2, r=0.15·σ)"
+          classicalTitle="Refined Composite Multi-Scale Entropy (RCMSE)"
+          classicalBody="Sample Entropy (m=2, r=0.15·σ of the original series) is evaluated on coarse-grained RR series for τ = 1 to 5 beats. RCMSE pools template matches over every coarse-graining offset before taking the log, which sharply reduces variance on short recordings. Ectopic and missed beats are removed first (>20% from the local median). A scale with fewer than 20 pooled matches is reported as undefined, never as zero, and the Complexity Index is withheld until all five scales are defined. Nineteen shuffled surrogates keep the same beat distribution but destroy temporal order: if τ1 entropy is not below all of them (rank test, p ≤ 0.05) the rhythm is treated as noise-like rather than complex, and the slope test asks whether entropy persists across scales better than shuffled beats do."
+          classicalFormula="RCMSE(τ) = −ln( Σ_k A_k(τ) / Σ_k B_k(τ) ),  CI = Σ_{τ=1..5} RCMSE(τ)"
           frontierTitle="Multi-Scale Adaptive Branching"
-          frontierBody="Physiological resilience behaves like a living fractal canopy: the more nested temporal scales maintain active information exchange, the more gracefully the organism absorbs sudden autonomic perturbation."
-          frontierCitation="Costa, Goldberger & Peng (2002) Physical Review Letters — Multiscale Entropy"
+          frontierBody="Resilience behaves like a living fractal canopy: the more nested temporal scales keep exchanging information, the more gracefully the organism absorbs sudden perturbation. Shuffled beats lose entropy as you zoom out; a rhythm that holds its entropy across scales carries cross-scale memory that randomness alone cannot produce. The canopy only grows when that structure is statistically present."
+          frontierCitation="Costa, Goldberger & Peng (2002) Phys. Rev. Lett. 89:068102; Wu, Wu, Lin, Lee & Peng (2014) Phys. Lett. A 378:1369 (Refined Composite MSE)"
           isDarkMode={isDarkMode}
         />
       </div>
     </ModuleWrapper>
   );
 };
-
