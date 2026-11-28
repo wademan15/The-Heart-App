@@ -152,9 +152,9 @@ interface SegmentOption<T extends string | number> {
 }
 
 interface ActionSegmentedControlProps<T extends string | number> {
-  options: SegmentOption<T>[];
+  options: SegmentOption<NoInfer<T>>[];
   value: T;
-  onChange: (value: T) => void;
+  onChange: (value: NoInfer<T>) => void;
   accent?: ActionAccent;
   isDarkMode?: boolean;
   ariaLabel?: string;

@@ -427,9 +427,9 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       isDragOver={isDragOver}
       mode={mode}
       audioOverride={{
-        isActive: isHumPlaying,
+        active: isHumPlaying,
         onToggle: toggleHumDrone,
-        label: isHumPlaying ? `Stop ${targetHz} Hz Reference Hum` : `Play ${targetHz} Hz Reference Hum`
+        profileLabel: isHumPlaying ? `Stop ${targetHz} Hz Reference Hum` : `Play ${targetHz} Hz Reference Hum`
       }}
       headerContent={
         <HeaderStatusReadout

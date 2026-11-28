@@ -294,7 +294,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       coachingPrefix="Takens Phase Orbit"
       coachingAccentColor={accent}
       coachingCue={
-        metrics.state === 'COHERENT'
+        metrics.state === 'LINEAR'
           ? 'The 3D delay-embedded trajectory forms a smooth toroidal limit cycle, indicating synchronized cardiorespiratory phase coupling.'
           : 'Drag to orbit the 3D phase portrait; smooth periodic breathing collapses scattered trajectories into a clean, repeatable torus.'
       }
