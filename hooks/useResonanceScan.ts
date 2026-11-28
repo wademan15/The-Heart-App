@@ -1,164 +1,286 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  Beat,
+  StepAnalysis,
+  analyzeStep,
+  compositeScores,
+  pickResonance,
+  QUALITY_THRESHOLD
+} from '../services/resonanceAnalysis';
 
-export type ScanState = 'IDLE' | 'SCANNING' | 'COMPLETE';
-export type FrequencyStep = 6.5 | 6.0 | 5.5 | 5.0 | 4.5;
+export type ScanState = 'IDLE' | 'SCANNING' | 'COMPLETE' | 'NO_SIGNAL';
+export type ScanPass = 'sweep' | 'refine';
 
-export interface StepResult {
-  frequency: FrequencyStep;
-  rsaAmplitude: number; // Peak-to-trough HR swing (BPM)
-  rmssdEstimate: number; // Step RMSSD (ms)
-  coherence: number; // Normalized 0-100 score
+export const RESONANCE_STEPS: number[] = [7.0, 6.5, 6.0, 5.5, 5.0, 4.5];
+
+export interface ProtocolPreset {
+  id: 'quick' | 'standard' | 'clinical';
+  label: string;
+  stepSec: number;
 }
 
-export const RESONANCE_STEPS: FrequencyStep[] = [6.5, 6.0, 5.5, 5.0, 4.5];
+export const PROTOCOL_PRESETS: ProtocolPreset[] = [
+  { id: 'quick', label: 'Quick · 1 min/step', stepSec: 60 },
+  { id: 'standard', label: 'Standard · 2 min/step', stepSec: 120 },
+  { id: 'clinical', label: 'Clinical · 3 min/step', stepSec: 180 }
+];
 
-export const useResonanceScan = (bpm: number, rrIntervals: number[], stepDurationSec = 30) => {
+export interface StepResult {
+  frequency: number;
+  pass: ScanPass;
+  analysis: StepAnalysis;
+  valid: boolean;
+  retried: boolean;
+  /** Composite resonance score 0–1 (recomputed across all valid steps). */
+  score: number;
+}
+
+export interface ResonanceOutcome {
+  best: number;
+  refined: number;
+  confidence: number;
+}
+
+interface QueuedStep {
+  frequency: number;
+  pass: ScanPass;
+  retry: boolean;
+}
+
+/** Settle window discarded at the start of each step while breathing adapts. */
+export const settleMsFor = (stepSec: number) => Math.min(20000, stepSec * 250);
+
+const TICK_MS = 250;
+const LIVE_ANALYSIS_EVERY = 4; // ticks → 1 Hz
+
+/**
+ * Lehrer–Vaschillo resonance sweep engine.
+ * `rrIntervals` is the rolling beat-to-beat RR buffer (ms); new beats are detected
+ * by diffing successive buffers so a capped / sliced buffer still works.
+ */
+export const useResonanceScan = (
+  rrIntervals: number[],
+  options: { stepSec: number; refine: boolean }
+) => {
   const [status, setStatus] = useState<ScanState>('IDLE');
-  const [currentFreq, setCurrentFreq] = useState<FrequencyStep>(6.5);
-  const [progress, setProgress] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(stepDurationSec);
+  const [currentStep, setCurrentStep] = useState<QueuedStep>({ frequency: RESONANCE_STEPS[0], pass: 'sweep', retry: false });
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [stepNumber, setStepNumber] = useState(0);
+  const [plannedSteps, setPlannedSteps] = useState(RESONANCE_STEPS.length);
   const [results, setResults] = useState<StepResult[]>([]);
-  const [bestFreq, setBestFreq] = useState<FrequencyStep | null>(null);
-  const [currentAmplitude, setCurrentAmplitude] = useState(0);
+  const [outcome, setOutcome] = useState<ResonanceOutcome | null>(null);
+  const [liveAnalysis, setLiveAnalysis] = useState<StepAnalysis | null>(null);
 
-  const hrSamplesRef = useRef<number[]>([]);
-  const rrSnapshotRef = useRef<number[]>([]);
+  const optsRef = useRef(options);
+  optsRef.current = options;
+  const statusRef = useRef<ScanState>('IDLE');
+  statusRef.current = status;
+
+  /** Last ~90 s of beats, absolute performance.now() time. Read by canvases. */
+  const beatsRef = useRef<Beat[]>([]);
+  /** performance.now() at the current step's start (= breath cycle origin). */
+  const stepStartRef = useRef(0);
+  const stepBeatsRef = useRef<Beat[]>([]);
+  const queueRef = useRef<QueuedStep[]>([]);
+  const currentRef = useRef<QueuedStep>(currentStep);
   const resultsRef = useRef<StepResult[]>([]);
-  resultsRef.current = results;
-  const stepDurRef = useRef(stepDurationSec);
-  stepDurRef.current = stepDurationSec;
+  const stepSecRef = useRef(options.stepSec);
+  const prevBufRef = useRef<number[]>(rrIntervals);
+  const lastBeatTRef = useRef<number | null>(null);
 
-  const resetStepMetrics = useCallback(() => {
-    hrSamplesRef.current = [];
-    rrSnapshotRef.current = [];
-    setProgress(0);
-    setTimeLeft(stepDurRef.current);
-    setCurrentAmplitude(0);
+  // ---- Beat ingestion -------------------------------------------------------
+  useEffect(() => {
+    const prev = prevBufRef.current;
+    const cur = rrIntervals;
+    prevBufRef.current = cur;
+    if (cur === prev || !cur.length) return;
+
+    let newCount = 0;
+    if (!prev.length) newCount = Math.min(cur.length, 3);
+    else if (cur.length > prev.length && cur[prev.length - 1] === prev[prev.length - 1]) {
+      newCount = cur.length - prev.length;
+    } else {
+      // Rolling buffer: find where prev's tail sits in cur.
+      const k = Math.min(3, prev.length);
+      const tail = prev.slice(-k);
+      let found = -1;
+      for (let j = cur.length - 1; j >= k - 1; j--) {
+        let ok = true;
+        for (let m = 0; m < k; m++) {
+          if (cur[j - (k - 1) + m] !== tail[m]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          found = j;
+          break;
+        }
+      }
+      newCount = found >= 0 ? cur.length - 1 - found : 1;
+    }
+    newCount = Math.min(newCount, 10);
+    if (newCount <= 0) return;
+
+    const fresh = cur.slice(-newCount);
+    const now = performance.now();
+    const sum = fresh.reduce((a, b) => a + b, 0);
+    let t: number;
+    const last = lastBeatTRef.current;
+    // Keep an RR-accurate beat clock; re-anchor to wall time if it drifts > 3 s.
+    if (last !== null && Math.abs(last + sum - now) < 3000) t = last;
+    else t = now - sum;
+
+    const beats = beatsRef.current;
+    for (const rr of fresh) {
+      t += rr;
+      const beat = { t, rr };
+      beats.push(beat);
+      if (statusRef.current === 'SCANNING') {
+        const rel = t - stepStartRef.current;
+        if (rel >= settleMsFor(stepSecRef.current) && rel <= stepSecRef.current * 1000) {
+          stepBeatsRef.current.push({ t: rel, rr });
+        }
+      }
+    }
+    lastBeatTRef.current = t;
+    const cutoff = now - 90000;
+    while (beats.length && beats[0].t < cutoff) beats.shift();
+  }, [rrIntervals]);
+
+  // ---- Step control ---------------------------------------------------------
+  const beginStep = useCallback((step: QueuedStep) => {
+    currentRef.current = step;
+    setCurrentStep(step);
+    stepStartRef.current = performance.now();
+    stepBeatsRef.current = [];
+    setElapsedSec(0);
+    setLiveAnalysis(null);
+    setStepNumber((n) => n + 1);
   }, []);
 
   const startScan = useCallback(() => {
-    setStatus('SCANNING');
-    setCurrentFreq(6.5);
-    setResults([]);
+    stepSecRef.current = optsRef.current.stepSec;
+    const queue = RESONANCE_STEPS.map((f) => ({ frequency: f, pass: 'sweep' as ScanPass, retry: false }));
+    const first = queue.shift()!;
+    queueRef.current = queue;
     resultsRef.current = [];
-    setBestFreq(null);
-    resetStepMetrics();
-  }, [resetStepMetrics]);
+    setResults([]);
+    setOutcome(null);
+    setStepNumber(0);
+    setPlannedSteps(RESONANCE_STEPS.length + (optsRef.current.refine ? 2 : 0));
+    setStatus('SCANNING');
+    statusRef.current = 'SCANNING';
+    beginStep(first);
+  }, [beginStep]);
 
   const stopScan = useCallback(() => {
+    queueRef.current = [];
     setStatus('IDLE');
-    setProgress(0);
-    setTimeLeft(stepDurRef.current);
-    setCurrentAmplitude(0);
+    statusRef.current = 'IDLE';
+    setElapsedSec(0);
+    setLiveAnalysis(null);
   }, []);
 
-  const computeRobustAmplitude = (hrs: number[]): number => {
-    if (hrs.length < 2) return 0;
-    const sorted = [...hrs].sort((a, b) => a - b);
-    // 5th–95th percentile range resists single-beat artifact spikes
-    const loIdx = Math.floor(sorted.length * 0.05);
-    const hiIdx = Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1);
-    const amp = sorted[hiIdx] - sorted[loIdx];
-    return amp > 45 || amp < 0 ? 0 : amp;
+  const rescore = (list: StepResult[]): { list: StepResult[]; out: ResonanceOutcome | null } => {
+    const scores = compositeScores(list);
+    const next = list.map((r) => ({ ...r, score: scores.get(r.frequency) ?? 0 }));
+    // Best result per frequency (a retry replaces a failed first attempt).
+    const byFreq = new Map<number, StepResult>();
+    for (const r of next) {
+      const ex = byFreq.get(r.frequency);
+      if (!ex || r.score > ex.score) byFreq.set(r.frequency, r);
+    }
+    const uniq = [...byFreq.values()];
+    const out = pickResonance(
+      uniq.map((r) => ({ frequency: r.frequency, score: r.score })),
+      uniq.filter((r) => r.valid).map((r) => r.analysis.quality)
+    );
+    return { list: next, out };
   };
 
-  const computeRmssd = (rrs: number[]): number => {
-    if (rrs.length < 3) return 0;
-    let sumSq = 0;
-    let count = 0;
-    for (let i = 1; i < rrs.length; i++) {
-      const diff = rrs[i] - rrs[i - 1];
-      if (Math.abs(diff) < 350) {
-        sumSq += diff * diff;
-        count++;
-      }
+  const finishStep = useCallback(() => {
+    const step = currentRef.current;
+    const stepSec = stepSecRef.current;
+    const windowMs = stepSec * 1000 - settleMsFor(stepSec);
+    const analysis = analyzeStep(stepBeatsRef.current, step.frequency, windowMs);
+    const valid = analysis.quality >= QUALITY_THRESHOLD && analysis.cycles >= 2;
+
+    // A retried step replaces the failed attempt at the same frequency/pass.
+    const kept = resultsRef.current.filter((r) => !(step.retry && r.frequency === step.frequency && r.pass === step.pass));
+    const { list, out } = rescore([
+      ...kept,
+      { frequency: step.frequency, pass: step.pass, analysis, valid, retried: step.retry, score: 0 }
+    ]);
+    resultsRef.current = list;
+    setResults(list);
+
+    if (!valid && !step.retry) {
+      queueRef.current.push({ ...step, retry: true });
+      setPlannedSteps((p) => p + 1);
     }
-    return count > 0 ? Math.sqrt(sumSq / count) : 0;
-  };
 
-  const finishStep = useCallback(
-    (stepFreq: FrequencyStep) => {
-      const safeAmp = computeRobustAmplitude(hrSamplesRef.current);
-      const rmssdEstimate = computeRmssd(rrSnapshotRef.current);
+    // Queue the refine pass once the coarse sweep (incl. retries) is done.
+    if (!queueRef.current.length && step.pass === 'sweep' && optsRef.current.refine && out) {
+      const measured = new Set(list.map((r) => r.frequency));
+      const refine = [out.best - 0.25, out.best + 0.25]
+        .filter((f) => f >= 4 && f <= 7.5 && !measured.has(f))
+        .map((f) => ({ frequency: f, pass: 'refine' as ScanPass, retry: false }));
+      queueRef.current.push(...refine);
+      setPlannedSteps((p) => p - 2 + refine.length);
+    } else if (!queueRef.current.length && step.pass === 'sweep' && optsRef.current.refine && !out) {
+      setPlannedSteps((p) => p - 2);
+    }
 
-      const newResult: StepResult = {
-        frequency: stepFreq,
-        rsaAmplitude: safeAmp,
-        rmssdEstimate,
-        coherence: Math.min(100, Math.round((safeAmp / 18) * 100))
-      };
+    const next = queueRef.current.shift();
+    if (next) {
+      beginStep(next);
+      return;
+    }
+    setOutcome(out);
+    setLiveAnalysis(null);
+    const st: ScanState = out ? 'COMPLETE' : 'NO_SIGNAL';
+    statusRef.current = st;
+    setStatus(st);
+  }, [beginStep]);
 
-      const updatedResults = [...resultsRef.current, newResult];
-      resultsRef.current = updatedResults;
-      setResults(updatedResults);
-
-      const currentIndex = RESONANCE_STEPS.indexOf(stepFreq);
-      if (currentIndex < RESONANCE_STEPS.length - 1) {
-        setCurrentFreq(RESONANCE_STEPS[currentIndex + 1]);
-        resetStepMetrics();
-      } else {
-        setStatus('COMPLETE');
-        if (updatedResults.length > 0) {
-          const winner = updatedResults.reduce((prev, curr) =>
-            curr.rsaAmplitude > prev.rsaAmplitude ? curr : prev
-          );
-          setBestFreq(winner.frequency);
-        } else {
-          setBestFreq(6.0);
-        }
-      }
-    },
-    [resetStepMetrics]
-  );
-
-  // Step progress timer
+  // ---- 4 Hz tick ------------------------------------------------------------
   useEffect(() => {
     if (status !== 'SCANNING') return;
-
-    const dur = stepDurRef.current;
-    const startTime = Date.now();
-    const interval = setInterval(() => {
-      const elapsed = (Date.now() - startTime) / 1000;
-      const p = Math.min(100, (elapsed / dur) * 100);
-      setProgress(p);
-      setTimeLeft(Math.max(0, dur - elapsed));
-
-      if (hrSamplesRef.current.length >= 2) {
-        setCurrentAmplitude(computeRobustAmplitude(hrSamplesRef.current));
+    let ticks = 0;
+    const iv = setInterval(() => {
+      const elapsed = (performance.now() - stepStartRef.current) / 1000;
+      setElapsedSec(elapsed);
+      ticks++;
+      if (ticks % LIVE_ANALYSIS_EVERY === 0 && stepBeatsRef.current.length > 6) {
+        const settle = settleMsFor(stepSecRef.current);
+        setLiveAnalysis(
+          analyzeStep(stepBeatsRef.current, currentRef.current.frequency, Math.max(1, elapsed * 1000 - settle))
+        );
       }
+      if (elapsed >= stepSecRef.current) finishStep();
+    }, TICK_MS);
+    return () => clearInterval(iv);
+  }, [status, finishStep]);
 
-      if (elapsed >= dur) {
-        clearInterval(interval);
-        finishStep(currentFreq);
-      }
-    }, 100);
-
-    return () => clearInterval(interval);
-  }, [status, currentFreq, finishStep]);
-
-  // Capture HR & instantaneous RR while scanning
-  useEffect(() => {
-    if (status !== 'SCANNING') return;
-    if (bpm > 30 && bpm < 200) {
-      hrSamplesRef.current.push(bpm);
-    }
-    if (rrIntervals.length > 0) {
-      const latestRr = rrIntervals[rrIntervals.length - 1];
-      if (latestRr > 300 && latestRr < 2000) {
-        rrSnapshotRef.current.push(latestRr);
-      }
-    }
-  }, [status, bpm, rrIntervals]);
+  const stepSec = status === 'SCANNING' ? stepSecRef.current : options.stepSec;
 
   return {
     status,
-    currentFreq,
-    progress,
-    timeLeft,
+    currentFreq: currentStep.frequency,
+    currentPass: currentStep.pass,
+    isRetry: currentStep.retry,
+    elapsedSec,
+    stepSec,
+    settling: status === 'SCANNING' && elapsedSec * 1000 < settleMsFor(stepSec),
+    stepNumber,
+    plannedSteps,
     results,
-    bestFreq,
+    outcome,
+    liveAnalysis,
     startScan,
     stopScan,
-    currentAmplitude
+    beatsRef,
+    stepStartRef
   };
 };

@@ -1,0 +1,264 @@
+/**
+ * Resonance Frequency analysis (Lehrer–Vaschillo protocol).
+ *
+ * Pure functions that score one paced-breathing step from beat-to-beat RR
+ * intervals. All timestamps are in milliseconds on the performance.now() clock,
+ * with t = 0 meaning the start of the step's breath cycle (inhale onset).
+ */
+
+export interface Beat {
+  /** Beat time (ms, performance.now() clock). */
+  t: number;
+  /** RR interval ending at this beat (ms). */
+  rr: number;
+}
+
+export interface StepAnalysis {
+  /** Mean per-breath peak-to-trough heart-rate swing (BPM). */
+  rsaAmplitude: number;
+  /** Low-frequency (0.04–0.15 Hz) RR power, Lomb–Scargle (ms²). */
+  lfPower: number;
+  /** Phase of HR relative to lung volume at the breathing frequency (degrees, −180..180). 0° = in phase. */
+  phaseDeg: number;
+  /** RMSSD over accepted beats (ms). */
+  rmssd: number;
+  /** Mean heart rate (BPM). */
+  meanHr: number;
+  /** Signal quality 0–1 (artifact-free fraction × time coverage). */
+  quality: number;
+  /** Number of complete breath cycles analyzed. */
+  cycles: number;
+  /** Number of accepted beats. */
+  beats: number;
+}
+
+export const QUALITY_THRESHOLD = 0.6;
+
+/** Malik 20 % rule: drop a beat whose RR differs >20 % from the last accepted RR. */
+export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: number } {
+  const clean: Beat[] = [];
+  let rejected = 0;
+  for (const b of beats) {
+    if (b.rr < 300 || b.rr > 2000) {
+      rejected++;
+      continue;
+    }
+    const prev = clean[clean.length - 1];
+    if (prev && Math.abs(b.rr - prev.rr) / prev.rr > 0.2) {
+      rejected++;
+      continue;
+    }
+    clean.push(b);
+  }
+  return { clean, rejected };
+}
+
+function rmssdOf(beats: Beat[]): number {
+  if (beats.length < 3) return 0;
+  let s = 0;
+  for (let i = 1; i < beats.length; i++) {
+    const d = beats[i].rr - beats[i - 1].rr;
+    s += d * d;
+  }
+  return Math.sqrt(s / (beats.length - 1));
+}
+
+/** Lomb–Scargle periodogram of RR(t), integrated over [fLo, fHi] Hz. Returns ms². */
+export function lombBandPower(beats: Beat[], fLo = 0.04, fHi = 0.15, df = 0.0025): number {
+  const n = beats.length;
+  if (n < 8) return 0;
+  const ts = beats.map((b) => b.t / 1000);
+  const mean = beats.reduce((a, b) => a + b.rr, 0) / n;
+  const ys = beats.map((b) => b.rr - mean);
+  let power = 0;
+  for (let f = fLo; f <= fHi + 1e-9; f += df) {
+    const w = 2 * Math.PI * f;
+    let s2 = 0;
+    let c2 = 0;
+    for (let i = 0; i < n; i++) {
+      s2 += Math.sin(2 * w * ts[i]);
+      c2 += Math.cos(2 * w * ts[i]);
+    }
+    const tau = Math.atan2(s2, c2) / (2 * w);
+    let yc = 0;
+    let ys2 = 0;
+    let cc = 0;
+    let ss = 0;
+    for (let i = 0; i < n; i++) {
+      const arg = w * (ts[i] - tau);
+      const c = Math.cos(arg);
+      const s = Math.sin(arg);
+      yc += ys[i] * c;
+      ys2 += ys[i] * s;
+      cc += c * c;
+      ss += s * s;
+    }
+    // Scaled so the integral approximates the variance contributed by the band.
+    const p = ((cc > 0 ? (yc * yc) / cc : 0) + (ss > 0 ? (ys2 * ys2) / ss : 0)) / n;
+    power += p * df * 2;
+  }
+  return power;
+}
+
+/**
+ * Least-squares sinusoid fit of HR at the breathing frequency.
+ * Lung volume is modeled as (1 − cos ωt)/2, peaking at end-inhale (ωt = π).
+ * Returns HR phase relative to lung volume: 0° means HR peaks at end-inhale.
+ */
+function breathPhaseDeg(beats: Beat[], periodMs: number): number {
+  if (beats.length < 6) return 0;
+  const w = (2 * Math.PI) / periodMs;
+  // Solve [cos sin 1] · [a b c]ᵀ ≈ hr via normal equations (3×3).
+  const M = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0]
+  ];
+  const v = [0, 0, 0];
+  for (const b of beats) {
+    // An RR interval describes the span ending at b.t; centre it to avoid a half-beat phase lag.
+    const tc = b.t - b.rr / 2;
+    const x = [Math.cos(w * tc), Math.sin(w * tc), 1];
+    const hr = 60000 / b.rr;
+    for (let i = 0; i < 3; i++) {
+      v[i] += x[i] * hr;
+      for (let j = 0; j < 3; j++) M[i][j] += x[i] * x[j];
+    }
+  }
+  const sol = solve3(M, v);
+  if (!sol) return 0;
+  const [a, bCoef] = sol;
+  // hr ≈ R cos(ωt − φ); lung volume ∝ −cos(ωt) = cos(ωt − π).
+  const phi = Math.atan2(bCoef, a);
+  let lag = ((phi - Math.PI) * 180) / Math.PI;
+  while (lag > 180) lag -= 360;
+  while (lag < -180) lag += 360;
+  return lag;
+}
+
+function solve3(M: number[][], v: number[]): number[] | null {
+  const A = M.map((row, i) => [...row, v[i]]);
+  for (let c = 0; c < 3; c++) {
+    let p = c;
+    for (let r = c + 1; r < 3; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-9) return null;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < 3; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 4; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  return [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
+}
+
+/**
+ * Analyze one step. `beats` must already exclude the settle window and use
+ * t relative to the step's breath-cycle origin. `windowMs` is the analyzed span.
+ */
+export function analyzeStep(beats: Beat[], breathBpm: number, windowMs: number): StepAnalysis {
+  const { clean, rejected } = rejectArtifacts(beats);
+  const total = clean.length + rejected;
+  const artifactFree = total > 0 ? clean.length / total : 0;
+  const covered = clean.reduce((a, b) => a + b.rr, 0);
+  const coverage = windowMs > 0 ? Math.min(1, covered / windowMs) : 0;
+  const quality = artifactFree * coverage;
+
+  const periodMs = 60000 / breathBpm;
+  // Per-breath peak-to-trough HR.
+  const swings: number[] = [];
+  if (clean.length > 0) {
+    const firstCycle = Math.ceil(clean[0].t / periodMs);
+    const lastCycle = Math.floor(clean[clean.length - 1].t / periodMs);
+    for (let c = firstCycle; c < lastCycle; c++) {
+      const t0 = c * periodMs;
+      const t1 = t0 + periodMs;
+      let lo = Infinity;
+      let hi = -Infinity;
+      let count = 0;
+      for (const b of clean) {
+        if (b.t < t0 || b.t >= t1) continue;
+        const hr = 60000 / b.rr;
+        if (hr < lo) lo = hr;
+        if (hr > hi) hi = hr;
+        count++;
+      }
+      if (count >= 3 && hi - lo < 45) swings.push(hi - lo);
+    }
+  }
+  const rsaAmplitude = swings.length ? swings.reduce((a, b) => a + b, 0) / swings.length : 0;
+  const meanHr = clean.length ? clean.reduce((a, b) => a + 60000 / b.rr, 0) / clean.length : 0;
+
+  return {
+    rsaAmplitude,
+    lfPower: lombBandPower(clean),
+    phaseDeg: breathPhaseDeg(clean, periodMs),
+    rmssd: rmssdOf(clean),
+    meanHr,
+    quality,
+    cycles: swings.length,
+    beats: clean.length
+  };
+}
+
+export interface ScoredStep {
+  frequency: number;
+  score: number;
+}
+
+/**
+ * Composite resonance score per step (0–1): 45 % RSA amplitude, 35 % LF power,
+ * 20 % phase alignment, each normalized to the best valid step.
+ */
+export function compositeScores<T extends { frequency: number; analysis: StepAnalysis; valid: boolean }>(
+  steps: T[]
+): Map<number, number> {
+  const valid = steps.filter((s) => s.valid);
+  const maxAmp = Math.max(1e-6, ...valid.map((s) => s.analysis.rsaAmplitude));
+  const maxLf = Math.max(1e-6, ...valid.map((s) => s.analysis.lfPower));
+  const out = new Map<number, number>();
+  for (const s of steps) {
+    if (!s.valid) {
+      out.set(s.frequency, 0);
+      continue;
+    }
+    const a = s.analysis;
+    const score =
+      0.45 * (a.rsaAmplitude / maxAmp) + 0.35 * (a.lfPower / maxLf) + 0.2 * (1 - Math.abs(a.phaseDeg) / 180);
+    out.set(s.frequency, score);
+  }
+  return out;
+}
+
+/**
+ * Pick the winner and a parabolic-interpolated peak between neighbours.
+ * Confidence (0–1) blends mean quality and the winner's margin over the runner-up.
+ */
+export function pickResonance(
+  scored: ScoredStep[],
+  qualities: number[]
+): { best: number; refined: number; confidence: number } | null {
+  const sorted = [...scored].filter((s) => s.score > 0).sort((a, b) => a.frequency - b.frequency);
+  if (!sorted.length) return null;
+  let bi = 0;
+  sorted.forEach((s, i) => {
+    if (s.score > sorted[bi].score) bi = i;
+  });
+  const best = sorted[bi];
+  let refined = best.frequency;
+  if (bi > 0 && bi < sorted.length - 1) {
+    const l = sorted[bi - 1];
+    const r = sorted[bi + 1];
+    const step = (r.frequency - l.frequency) / 2;
+    const denom = l.score - 2 * best.score + r.score;
+    if (Math.abs(denom) > 1e-6) {
+      const off = (0.5 * (l.score - r.score)) / denom;
+      refined = best.frequency + Math.max(-0.5, Math.min(0.5, off)) * step;
+    }
+  }
+  const runnerUp = sorted.filter((_, i) => i !== bi).reduce((m, s) => Math.max(m, s.score), 0);
+  const margin = best.score > 0 ? Math.min(1, (best.score - runnerUp) / best.score / 0.25) : 0;
+  const meanQ = qualities.length ? qualities.reduce((a, b) => a + b, 0) / qualities.length : 0;
+  const confidence = Math.max(0, Math.min(1, 0.6 * meanQ + 0.4 * margin));
+  return { best: best.frequency, refined: Math.round(refined * 20) / 20, confidence };
+}

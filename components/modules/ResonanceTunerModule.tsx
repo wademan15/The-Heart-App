@@ -1,16 +1,53 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Radio, Sliders, Square, Play, RotateCcw, CheckCircle2 } from 'lucide-react';
-import { useResonanceScan, RESONANCE_STEPS } from '../../hooks/useResonanceScan';
+import React, { useState, useEffect, useRef, useCallback, useContext, useMemo } from 'react';
+import {
+  Radio,
+  Sliders,
+  Square,
+  Play,
+  RotateCcw,
+  CheckCircle2,
+  Volume2,
+  VolumeX,
+  Bell,
+  BellOff,
+  History,
+  Trash2,
+  Download,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp
+} from 'lucide-react';
+import {
+  useResonanceScan,
+  RESONANCE_STEPS,
+  PROTOCOL_PRESETS,
+  ProtocolPreset,
+  StepResult,
+  settleMsFor
+} from '../../hooks/useResonanceScan';
+import { QUALITY_THRESHOLD } from '../../services/resonanceAnalysis';
+import {
+  ResonanceSweepRecord,
+  appendResonanceSweep,
+  buildResonanceCsv,
+  clearResonanceSweeps,
+  deleteResonanceSweep,
+  downloadText,
+  loadResonanceSweeps,
+  subscribeResonanceSweeps
+} from '../../services/resonanceHistory';
+import { appendCoherenceSession } from '../../services/coherenceMemory';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import { audioArbiter } from '../../services/audioArbiter';
 import { BellType, NoiseColor } from '../../types';
 
 interface Props {
   bpm: number;
   rrIntervals: number[];
-  onLockFrequency: (freq: number) => void;
+  /** exhaleRatio: fraction of the cycle spent exhaling (0.5 = even, 0.6 = longer exhale). */
+  onLockFrequency: (freq: number, exhaleRatio?: number) => void;
   audioConfig: {
     waveVolume: number;
     toneVolume?: number;
@@ -40,6 +77,31 @@ interface Props {
   isPowered?: boolean;
 }
 
+const PREFS_KEY = 'heart_resonance_prefs_v1';
+interface Prefs {
+  presetId: ProtocolPreset['id'];
+  refine: boolean;
+  cuesMuted: boolean;
+  chimeOn: boolean;
+  exhaleRatio: 0.5 | 0.6;
+}
+const DEFAULT_PREFS: Prefs = { presetId: 'standard', refine: true, cuesMuted: false, chimeOn: false, exhaleRatio: 0.5 };
+
+const loadPrefs = (): Prefs => {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    return raw ? { ...DEFAULT_PREFS, ...JSON.parse(raw) } : DEFAULT_PREFS;
+  } catch {
+    return DEFAULT_PREFS;
+  }
+};
+
+const fmtMin = (sec: number) => {
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return m > 0 ? `${m}m ${s.toString().padStart(2, '0')}s` : `${s}s`;
+};
+
 export const ResonanceTunerModule: React.FC<Props> = ({
   bpm,
   rrIntervals,
@@ -63,37 +125,66 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   onTogglePower,
   isPowered = true
 }) => {
-  const [stepDurationSec, setStepDurationSec] = useState<15 | 30>(30);
-  const [showSettings, setShowSettings] = useState(false);
-  const [lockedBanner, setLockedBanner] = useState<number | null>(null);
+  const { globalLens } = useContext(GlobalLensContext);
+  const intuitive = globalLens === 'INTUITIVE';
+  const frontier = globalLens === 'FRONTIER';
 
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const updatePrefs = (patch: Partial<Prefs>) =>
+    setPrefs((p) => {
+      const next = { ...p, ...patch };
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+
+  const preset = PROTOCOL_PRESETS.find((p) => p.id === prefs.presetId) || PROTOCOL_PRESETS[1];
+  const [showSettings, setShowSettings] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [lockedBanner, setLockedBanner] = useState<string | null>(null);
+  const [history, setHistory] = useState<ResonanceSweepRecord[]>(loadResonanceSweeps);
+
+  useEffect(() => subscribeResonanceSweeps(setHistory), []);
+
+  const scan = useResonanceScan(rrIntervals, { stepSec: preset.stepSec, refine: prefs.refine });
   const {
     status,
     currentFreq,
-    progress,
-    timeLeft,
+    currentPass,
+    isRetry,
+    elapsedSec,
+    stepSec,
+    settling,
+    stepNumber,
+    plannedSteps,
     results,
-    bestFreq,
+    outcome,
+    liveAnalysis,
     startScan,
     stopScan,
-    currentAmplitude
-  } = useResonanceScan(bpm, rrIntervals, stepDurationSec);
+    beatsRef,
+    stepStartRef
+  } = scan;
 
-  const phaseStartRef = useRef<number>(performance.now());
+  // Refs read by rAF canvases (no React re-render per frame).
   const statusRef = useRef(status);
   statusRef.current = status;
   const freqRef = useRef(currentFreq);
   freqRef.current = currentFreq;
   const resultsRef = useRef(results);
   resultsRef.current = results;
-  const bestFreqRef = useRef(bestFreq);
-  bestFreqRef.current = bestFreq;
-  const currentAmpRef = useRef(currentAmplitude);
-  currentAmpRef.current = currentAmplitude;
+  const outcomeRef = useRef(outcome);
+  outcomeRef.current = outcome;
+  const stepSecRef = useRef(stepSec);
+  stepSecRef.current = stepSec;
   const isDarkModeRef = useRef(isDarkMode);
   isDarkModeRef.current = isDarkMode;
 
-  // Register with AudioArbiter so Breath Studio & Resonance Tuner never overlap
+  // ---- Audio arbitration ----------------------------------------------------
   useEffect(() => {
     const unregister = audioArbiter.register('resonance_tuner', 'PACER', () => {
       stopScan();
@@ -106,7 +197,6 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
   const handleStart = () => {
     audioArbiter.claim('resonance_tuner', 'PACER');
-    phaseStartRef.current = performance.now();
     setLockedBanner(null);
     startScan();
   };
@@ -116,48 +206,91 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     audioArbiter.release('resonance_tuner');
   };
 
-  // Reset pacer phase cleanly on each frequency step transition
+  // Soft breath cues: ocean wave each half-cycle; chime only when opted in.
   useEffect(() => {
-    if (status === 'SCANNING') {
-      phaseStartRef.current = performance.now();
-    }
-  }, [status, currentFreq]);
-
-  // Coordinated audio cues during sweep
-  useEffect(() => {
-    if (status !== 'SCANNING' || !audioEnabled || !isPowered) return;
-
-    const cycleSec = 60 / currentFreq;
-    const halfSec = cycleSec / 2;
+    if (status !== 'SCANNING' || !audioEnabled || !isPowered || prefs.cuesMuted) return;
+    const halfMs = (60 / currentFreq / 2) * 1000;
+    const origin = stepStartRef.current;
     let timer: ReturnType<typeof setTimeout>;
-    let dir: 'In' | 'Out' = 'In';
-
-    const tick = () => {
-      if (dir === 'In') {
-        playChime(audioConfig.inhalePitch);
-        playOceanWave('In', halfSec);
-        dir = 'Out';
-      } else {
-        playChime(audioConfig.exhalePitch);
-        playOceanWave('Out', halfSec);
-        dir = 'In';
-      }
-      timer = setTimeout(tick, halfSec * 1000);
+    const schedule = () => {
+      const t = performance.now() - origin;
+      const idx = Math.floor(t / halfMs);
+      const isInhale = idx % 2 === 0;
+      if (prefs.chimeOn) playChime(isInhale ? audioConfig.inhalePitch : audioConfig.exhalePitch);
+      playOceanWave(isInhale ? 'In' : 'Out', halfMs / 1000);
+      timer = setTimeout(schedule, (idx + 1) * halfMs - t + 5);
     };
-
-    tick();
+    schedule();
     return () => clearTimeout(timer);
-  }, [status, currentFreq, audioEnabled, isPowered, audioConfig.inhalePitch, audioConfig.exhalePitch, playChime, playOceanWave]);
+  }, [
+    status,
+    currentFreq,
+    stepNumber,
+    audioEnabled,
+    isPowered,
+    prefs.cuesMuted,
+    prefs.chimeOn,
+    audioConfig.inhalePitch,
+    audioConfig.exhalePitch,
+    playChime,
+    playOceanWave,
+    stepStartRef
+  ]);
 
-  // Left Canvas: Retina Breathing Sweep Pacer
-  const drawSweepPacer = useCallback(({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+  // ---- Persist completed sweeps --------------------------------------------
+  const savedRunRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (status !== 'COMPLETE' || !outcome) return;
+    const key = `${stepNumber}_${outcome.best}_${results.length}`;
+    if (savedRunRef.current === key) return;
+    savedRunRef.current = key;
+    audioArbiter.release('resonance_tuner');
+    const valid = results.filter((r) => r.valid);
+    const meanHr = valid.length ? valid.reduce((a, r) => a + r.analysis.meanHr, 0) / valid.length : bpm;
+    const bestStep = results.find((r) => r.frequency === outcome.best);
+    appendResonanceSweep({
+      protocol: preset.id,
+      stepSec,
+      bestFreq: outcome.best,
+      refinedFreq: outcome.refined,
+      confidence: outcome.confidence,
+      meanHr,
+      steps: results.map((r) => ({
+        frequency: r.frequency,
+        pass: r.pass,
+        rsaAmplitude: r.analysis.rsaAmplitude,
+        lfPower: r.analysis.lfPower,
+        phaseDeg: r.analysis.phaseDeg,
+        rmssd: r.analysis.rmssd,
+        quality: r.analysis.quality,
+        score: r.score,
+        valid: r.valid
+      }))
+    });
+    try {
+      appendCoherenceSession({
+        bpm: Math.round(meanHr),
+        rmssd: Math.round(bestStep?.analysis.rmssd || 0),
+        coherenceScore: Math.round((bestStep?.score || 0) * 100),
+        syntropyIndex: Math.round(outcome.confidence * 100),
+        breathCadenceBpm: outcome.refined,
+        tag: 'Breathwork',
+        captureMode: 'auto',
+        note: `Resonance sweep · peak ${outcome.best.toFixed(2)} BPM (refined ${outcome.refined.toFixed(2)}) · confidence ${Math.round(outcome.confidence * 100)}%`
+      });
+    } catch {
+      /* memory ledger optional */
+    }
+  }, [status, outcome, results, stepNumber, preset.id, stepSec, bpm]);
+
+  // ---- Canvas: breathing guide ---------------------------------------------
+  const drawPacer = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const dark = isDarkModeRef.current;
     ctx.clearRect(0, 0, width, height);
-
     const cx = width / 2;
     const cy = height / 2;
     const maxR = Math.min(width, height) * 0.36;
-    const minR = maxR * 0.3;
+    const minR = maxR * 0.32;
 
     ctx.strokeStyle = dark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.12)';
     ctx.lineWidth = 1;
@@ -167,200 +300,381 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     ctx.stroke();
     ctx.setLineDash([]);
 
-    if (statusRef.current === 'SCANNING') {
+    const st = statusRef.current;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (st === 'SCANNING') {
       const freq = freqRef.current;
       const cycleMs = (60 / freq) * 1000;
-      const tInCycle = ((performance.now() - phaseStartRef.current) % cycleMs) / cycleMs;
+      const t = performance.now() - stepStartRef.current;
+      const tInCycle = (((t % cycleMs) + cycleMs) % cycleMs) / cycleMs;
       const isInhale = tInCycle < 0.5;
-      const phaseProgress = isInhale ? tInCycle * 2 : (tInCycle - 0.5) * 2;
-      const smooth = 0.5 - 0.5 * Math.cos(phaseProgress * Math.PI);
+      const pp = isInhale ? tInCycle * 2 : (tInCycle - 0.5) * 2;
+      const smooth = 0.5 - 0.5 * Math.cos(pp * Math.PI);
       const scale = isInhale ? smooth : 1 - smooth;
-
       const r = minR + scale * (maxR - minR);
       const accent = isInhale ? '#ec4899' : '#10b981';
 
       const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
-      grad.addColorStop(0, `${accent}55`);
-      grad.addColorStop(1, `${accent}10`);
+      grad.addColorStop(0, `${accent}44`);
+      grad.addColorStop(1, `${accent}0d`);
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.strokeStyle = accent;
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
-      ctx.font = '600 20px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillText(`${freq.toFixed(1)} BPM`, cx, cy - 8);
-
-      ctx.fillStyle = accent;
-      ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(isInhale ? 'INHALE' : 'EXHALE', cx, cy + 13);
-    } else if (statusRef.current === 'COMPLETE' && bestFreqRef.current) {
-      const r = maxR * 0.72 + Math.sin(elapsed * 2) * 3;
+      // Step progress ring (slow, continuous)
+      const prog = Math.min(1, t / (stepSecRef.current * 1000));
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(16,185,129,0.14)';
-      ctx.fill();
-      ctx.strokeStyle = '#10b981';
+      ctx.arc(cx, cy, maxR + 6, -Math.PI / 2, -Math.PI / 2 + prog * Math.PI * 2);
+      ctx.strokeStyle = dark ? 'rgba(236,72,153,0.5)' : 'rgba(219,39,119,0.5)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
-      ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillText(`${bestFreqRef.current.toFixed(1)} BPM`, cx, cy - 8);
-      ctx.fillStyle = '#10b981';
-      ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillText(`PEAK ${(60 / bestFreqRef.current).toFixed(1)}s CYCLE`, cx, cy + 14);
+      ctx.font = '600 20px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.fillText(`${freq.toFixed(2).replace(/0$/, '')} BPM`, cx, cy - 8);
+      ctx.fillStyle = accent;
+      ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(isInhale ? 'INHALE' : 'EXHALE', cx, cy + 13);
     } else {
-      const r = maxR * 0.52 + Math.sin(elapsed * 1.5) * 4;
+      const out = outcomeRef.current;
+      const dimText = dark ? '#94a3b8' : '#64748b';
+      if (st === 'COMPLETE' && out) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxR * 0.72, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(16,185,129,0.12)';
+        ctx.fill();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
+        ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillText(`${out.refined.toFixed(2)} BPM`, cx, cy - 8);
+        ctx.fillStyle = '#10b981';
+        ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillText(`${(60 / out.refined).toFixed(1)}s CYCLE`, cx, cy + 14);
+      } else if (st === 'NO_SIGNAL') {
+        ctx.fillStyle = '#f59e0b';
+        ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText('Not enough clean beats', cx, cy - 6);
+        ctx.fillStyle = dimText;
+        ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText('Check strap contact and retry', cx, cy + 12);
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxR * 0.52, 0, Math.PI * 2);
+        ctx.strokeStyle = dark ? 'rgba(236,72,153,0.4)' : 'rgba(219,39,119,0.4)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = dimText;
+        ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.fillText('7.0 → 4.5 BPM', cx, cy - 6);
+        ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(`${RESONANCE_STEPS.length}-step sweep`, cx, cy + 12);
+      }
+    }
+  }, [stepStartRef]);
+
+  // ---- Canvas: live HR vs breath trace (45 s window, slow scroll) ----------
+  const drawTrace = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      const dark = isDarkModeRef.current;
+      ctx.clearRect(0, 0, width, height);
+      const now = performance.now();
+      const windowMs = 45000;
+      const beats = beatsRef.current.filter((b) => b.t >= now - windowMs && b.rr > 300 && b.rr < 2000);
+      const padT = 6;
+      const padB = 6;
+      const h = height - padT - padB;
+      const xOf = (t: number) => ((t - (now - windowMs)) / windowMs) * width;
+
+      // Target breath wave (lung volume) while scanning
+      if (statusRef.current === 'SCANNING') {
+        const periodMs = (60 / freqRef.current) * 1000;
+        const origin = stepStartRef.current;
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += 3) {
+          const t = now - windowMs + (x / width) * windowMs;
+          const lung = t < origin ? 0.5 : (1 - Math.cos((2 * Math.PI * (t - origin)) / periodMs)) / 2;
+          const y = padT + h - lung * h;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = dark ? 'rgba(236,72,153,0.35)' : 'rgba(219,39,119,0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      if (beats.length < 2) {
+        ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+        ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Waiting for beats…', width / 2, height / 2);
+        return;
+      }
+      const hrs = beats.map((b) => 60000 / b.rr);
+      let lo = Math.min(...hrs);
+      let hi = Math.max(...hrs);
+      if (hi - lo < 8) {
+        const mid = (hi + lo) / 2;
+        lo = mid - 4;
+        hi = mid + 4;
+      }
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = dark ? 'rgba(236,72,153,0.45)' : 'rgba(219,39,119,0.45)';
-      ctx.lineWidth = 1.5;
+      beats.forEach((b, i) => {
+        const x = xOf(b.t);
+        const y = padT + h - ((hrs[i] - lo) / (hi - lo)) * h;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = dark ? '#38bdf8' : '#0284c7';
+      ctx.lineWidth = 1.75;
       ctx.stroke();
 
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
-      ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillText('6.5 → 4.5 BPM', cx, cy - 6);
-      ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText('5-Step RSA Sweep', cx, cy + 12);
-    }
-  }, []);
+      ctx.fillStyle = dark ? '#64748b' : '#64748b';
+      ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`${hi.toFixed(0)}`, 4, padT);
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`${lo.toFixed(0)} BPM`, 4, height - padB);
+    },
+    [beatsRef, stepStartRef]
+  );
 
-  // Right Canvas: Empirical RSA Response Bell Curve across all 5 steps
-  const drawRsaCurve = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+  // ---- Canvas: resonance curve --------------------------------------------
+  const drawCurve = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const dark = isDarkModeRef.current;
     ctx.clearRect(0, 0, width, height);
-
-    const padL = 34;
-    const padR = 16;
-    const padT = 18;
-    const padB = 26;
+    const padL = 30;
+    const padR = 12;
+    const padT = 16;
+    const padB = 24;
     const plotW = Math.max(20, width - padL - padR);
     const plotH = Math.max(20, height - padT - padB);
+    const fMin = 4.25;
+    const fMax = 7.25;
+    const xOf = (f: number) => padL + ((fMax - f) / (fMax - fMin)) * plotW; // high → low, left → right
+    const yOf = (s: number) => padT + plotH - s * plotH;
 
-    const recorded = resultsRef.current;
-    const activeStep = statusRef.current === 'SCANNING' ? freqRef.current : null;
-    const liveAmp = currentAmpRef.current;
-
-    const maxAmp = Math.max(
-      15,
-      liveAmp * 1.15,
-      ...recorded.map((r) => r.rsaAmplitude * 1.2)
-    );
-
-    // Horizontal gridlines
+    // Grid
     ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.1)';
     ctx.lineWidth = 1;
+    ctx.fillStyle = '#64748b';
     ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.fillStyle = dark ? '#64748b' : '#64748b';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-
-    for (let i = 0; i <= 3; i++) {
-      const val = (maxAmp / 3) * i;
-      const y = padT + plotH - (i / 3) * plotH;
+    for (let i = 0; i <= 4; i++) {
+      const y = yOf(i / 4);
       ctx.beginPath();
       ctx.moveTo(padL, y);
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
-      ctx.fillText(val.toFixed(0), padL - 6, y);
+      ctx.fillText(`${i * 25}`, padL - 5, y);
     }
 
-    // Bars & curve points for all 5 steps
-    const stepCount = RESONANCE_STEPS.length;
-    const colW = plotW / stepCount;
-    const pts: { x: number; y: number; amp: number; freq: number; isBest: boolean; isLive: boolean }[] = [];
+    const recorded = resultsRef.current;
+    const best = new Map<number, StepResult>();
+    recorded.forEach((r) => {
+      const ex = best.get(r.frequency);
+      if (!ex || r.score > ex.score) best.set(r.frequency, r);
+    });
+    const freqs = Array.from(new Set([...RESONANCE_STEPS, ...recorded.map((r) => r.frequency)])).sort((a, b) => b - a);
+    const st = statusRef.current;
+    const out = outcomeRef.current;
 
-    RESONANCE_STEPS.forEach((step, idx) => {
-      const xCenter = padL + colW * (idx + 0.5);
-      const found = recorded.find((r) => r.frequency === step);
-      const isLive = activeStep === step;
-      const amp = found ? found.rsaAmplitude : isLive ? liveAmp : 0;
-      const isBest = statusRef.current === 'COMPLETE' && bestFreqRef.current === step;
+    // Confidence band around the refined peak
+    if (st === 'COMPLETE' && out) {
+      const half = 0.15 + (1 - out.confidence) * 0.5;
+      const x0 = xOf(Math.min(fMax, out.refined + half));
+      const x1 = xOf(Math.max(fMin, out.refined - half));
+      ctx.fillStyle = 'rgba(16,185,129,0.10)';
+      ctx.fillRect(x0, padT, x1 - x0, plotH);
+      ctx.strokeStyle = 'rgba(16,185,129,0.7)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(xOf(out.refined), padT);
+      ctx.lineTo(xOf(out.refined), padT + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
-      const barH = Math.max(0, (amp / maxAmp) * plotH);
-      const barW = Math.min(28, colW * 0.48);
-
-      if (found || isLive) {
-        ctx.fillStyle = isBest
-          ? 'rgba(16,185,129,0.35)'
-          : isLive
-            ? 'rgba(236,72,153,0.32)'
-            : 'rgba(6,182,212,0.22)';
-        ctx.fillRect(xCenter - barW / 2, padT + plotH - barH, barW, barH);
-
-        ctx.strokeStyle = isBest ? '#10b981' : isLive ? '#ec4899' : '#06b6d4';
+    const barW = Math.min(18, plotW / 16);
+    const pts: { x: number; y: number }[] = [];
+    freqs.forEach((f) => {
+      const x = xOf(f);
+      const r = best.get(f);
+      const isLive = st === 'SCANNING' && freqRef.current === f;
+      const isBest = st === 'COMPLETE' && out?.best === f;
+      if (r) {
+        if (r.valid) {
+          const y = yOf(r.score);
+          ctx.fillStyle = isBest ? 'rgba(16,185,129,0.32)' : r.pass === 'refine' ? 'rgba(168,85,247,0.22)' : 'rgba(6,182,212,0.22)';
+          ctx.fillRect(x - barW / 2, y, barW, padT + plotH - y);
+          ctx.strokeStyle = isBest ? '#10b981' : r.pass === 'refine' ? '#a855f7' : '#06b6d4';
+          ctx.lineWidth = 1.25;
+          ctx.strokeRect(x - barW / 2, y, barW, padT + plotH - y);
+          pts.push({ x, y });
+        } else {
+          ctx.strokeStyle = '#f59e0b';
+          ctx.setLineDash([2, 2]);
+          ctx.strokeRect(x - barW / 2, padT + plotH - 10, barW, 10);
+          ctx.setLineDash([]);
+        }
+      } else if (isLive) {
+        ctx.strokeStyle = '#ec4899';
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(xCenter - barW / 2, padT + plotH - barH, barW, barH);
-
-        pts.push({
-          x: xCenter,
-          y: padT + plotH - barH,
-          amp,
-          freq: step,
-          isBest,
-          isLive
-        });
+        ctx.strokeRect(x - barW / 2, padT + plotH - 6, barW, 6);
       } else {
         ctx.fillStyle = dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.06)';
-        ctx.fillRect(xCenter - barW / 2, padT + plotH - 4, barW, 4);
+        ctx.fillRect(x - barW / 2, padT + plotH - 3, barW, 3);
       }
-
-      // X-axis label
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = isBest ? '#10b981' : isLive ? '#ec4899' : dark ? '#94a3b8' : '#475569';
-      ctx.font = `${isBest || isLive ? '700' : '500'} 10px "IBM Plex Mono", ui-monospace, monospace`;
-      ctx.fillText(step.toFixed(1), xCenter, padT + plotH + 7);
+      if (RESONANCE_STEPS.includes(f) || r) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = isBest ? '#10b981' : isLive ? '#ec4899' : dark ? '#94a3b8' : '#475569';
+        ctx.font = `${isBest || isLive ? '700' : '500'} 9px "IBM Plex Mono", ui-monospace, monospace`;
+        if (RESONANCE_STEPS.includes(f)) ctx.fillText(f.toFixed(1), x, padT + plotH + 6);
+      }
     });
 
-    // Smooth response spline connecting measured points
+    // Smooth curve through valid points (Catmull-Rom → Bézier)
     if (pts.length >= 2) {
       ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i - 1] || pts[i];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[i + 2] || p2;
+        ctx.bezierCurveTo(
+          p1.x + (p2.x - p0.x) / 6,
+          p1.y + (p2.y - p0.y) / 6,
+          p2.x - (p3.x - p1.x) / 6,
+          p2.y - (p3.y - p1.y) / 6,
+          p2.x,
+          p2.y
+        );
+      }
       ctx.strokeStyle = dark ? '#38bdf8' : '#0284c7';
       ctx.lineWidth = 2;
-      pts.forEach((pt, i) => {
-        if (i === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
       ctx.stroke();
     }
+  }, []);
 
-    // Value markers
-    pts.forEach((pt) => {
+  // ---- Canvas: peak-frequency trend across past sweeps ---------------------
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const drawTrend = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+    const dark = isDarkModeRef.current;
+    ctx.clearRect(0, 0, width, height);
+    const recs = [...historyRef.current].reverse().slice(-30);
+    const pad = 8;
+    const yOf = (f: number) => pad + ((7.25 - f) / 3) * (height - pad * 2);
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.1)';
+    [7, 6, 5].forEach((f) => {
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.isBest ? 4.5 : 3, 0, Math.PI * 2);
-      ctx.fillStyle = pt.isBest ? '#10b981' : pt.isLive ? '#ec4899' : '#38bdf8';
+      ctx.moveTo(24, yOf(f));
+      ctx.lineTo(width - pad, yOf(f));
+      ctx.stroke();
+      ctx.fillStyle = '#64748b';
+      ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(f.toFixed(0), 18, yOf(f));
+    });
+    if (!recs.length) return;
+    const xOf = (i: number) => (recs.length === 1 ? width / 2 : 24 + (i / (recs.length - 1)) * (width - 24 - pad));
+    ctx.beginPath();
+    recs.forEach((r, i) => (i ? ctx.lineTo(xOf(i), yOf(r.refinedFreq)) : ctx.moveTo(xOf(i), yOf(r.refinedFreq))));
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    recs.forEach((r, i) => {
+      ctx.beginPath();
+      ctx.arc(xOf(i), yOf(r.refinedFreq), 2.5 + r.confidence * 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(16,185,129,${0.35 + r.confidence * 0.6})`;
       ctx.fill();
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
-      ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillText(`${pt.amp.toFixed(1)}`, pt.x, pt.y - 6);
     });
   }, []);
 
-  const bestResult = results.find((r) => r.frequency === bestFreq);
+  // ---- Derived display ------------------------------------------------------
+  const bestResult = outcome ? results.find((r) => r.frequency === outcome.best) : undefined;
+  const shown = status === 'SCANNING' ? liveAnalysis : bestResult?.analysis ?? null;
+  const totalSec = useMemo(
+    () => RESONANCE_STEPS.length * preset.stepSec + (prefs.refine ? 2 * preset.stepSec : 0),
+    [preset.stepSec, prefs.refine]
+  );
+  const remainingInStep = Math.max(0, stepSec - elapsedSec);
+  const settleLeft = Math.max(0, settleMsFor(stepSec) / 1000 - elapsedSec);
+
+  const lockLabel = (f: number) => `${f.toFixed(2)} BPM · ${prefs.exhaleRatio === 0.5 ? '50/50' : '40/60'}`;
+  const handleApply = () => {
+    if (!outcome) return;
+    onLockFrequency(outcome.refined, prefs.exhaleRatio);
+    setLockedBanner(lockLabel(outcome.refined));
+  };
+
+  const statusText = (() => {
+    if (status === 'SCANNING') {
+      const passLabel = currentPass === 'refine' ? (intuitive ? 'fine-tune' : 'refine') : isRetry ? 'retry' : '';
+      return `Step ${stepNumber}/${plannedSteps}${passLabel ? ` · ${passLabel}` : ''} · ${
+        settling ? (intuitive ? `settling in ${Math.ceil(settleLeft)}s` : `settle ${Math.ceil(settleLeft)}s`) : `${Math.ceil(remainingInStep)}s left`
+      }`;
+    }
+    if (status === 'COMPLETE' && outcome)
+      return intuitive ? `Your best pace: ${outcome.refined.toFixed(2)} breaths/min` : `Peak ${outcome.refined.toFixed(2)} BPM · conf ${Math.round(outcome.confidence * 100)}%`;
+    if (status === 'NO_SIGNAL') return intuitive ? 'Signal too noisy — try again' : 'No valid steps (quality gate)';
+    return 'Idle';
+  })();
+
+  const coaching = (() => {
+    if (status !== 'SCANNING') return null;
+    if (settling)
+      return intuitive
+        ? 'Ease into the new pace. Measuring starts after a few breaths.'
+        : frontier
+          ? 'Transient phase: baroreflex loop re-entraining to the new drive frequency.'
+          : 'Settle window: beats discarded while the cardiorespiratory loop adapts.';
+    if (shown && shown.quality < QUALITY_THRESHOLD)
+      return intuitive ? 'Signal is patchy — stay still and check the strap.' : `Low signal quality (${Math.round(shown.quality * 100)}%). Step will be re-queued if it stays below ${Math.round(QUALITY_THRESHOLD * 100)}%.`;
+    return intuitive
+      ? 'Breathe smoothly with the circle. Relaxed belly, no forcing.'
+      : frontier
+        ? 'Watch the blue heart trace line up with the pink breath wave — that alignment is the resonance lock.'
+        : 'Recording: per-breath ΔHR, LF power and HR–breath phase.';
+  })();
+
+  const exportJson = () => downloadText(`resonance-sweeps-${Date.now()}.json`, JSON.stringify(history, null, 2), 'application/json');
+  const exportCsv = () => downloadText(`resonance-sweeps-${Date.now()}.csv`, buildResonanceCsv(history), 'text/csv');
+
+  const seg = (active: boolean) =>
+    `px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+      active ? (isDarkMode ? 'bg-slate-800 text-pink-300' : 'bg-white text-slate-900 shadow-sm') : 'text-slate-400 hover:text-slate-200'
+    }`;
+  const chip = (active: boolean) =>
+    `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+      active
+        ? 'border-pink-500/50 bg-pink-500/15 text-pink-300'
+        : isDarkMode
+          ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
+          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+    }`;
+  const panel = isDarkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200';
+  const cuesAudible = audioEnabled && !prefs.cuesMuted;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Resonance Frequency Tuner"
-      subtitle="Lehrer–Vaschillo Baroreflex Sweep"
+      subtitle={intuitive ? 'Find your best breathing pace' : 'Lehrer–Vaschillo Baroreflex Sweep'}
       icon={<Radio className="text-pink-400" size={18} />}
       isMinimized={isMinimized}
       onToggleMinimize={onToggleMinimize}
@@ -373,76 +687,88 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       mode={mode}
       headerContent={
         <span className={`text-[11px] font-mono ${status === 'SCANNING' ? 'text-pink-400 font-semibold' : 'text-slate-400'}`}>
-          {status === 'SCANNING'
-            ? `${currentFreq.toFixed(1)} BPM · ${Math.ceil(timeLeft)}s`
-            : status === 'COMPLETE' && bestFreq
-              ? `Peak ${bestFreq.toFixed(1)} BPM`
-              : 'Idle'}
+          {status === 'SCANNING' ? `${currentFreq.toFixed(2)} BPM · ${statusText}` : statusText}
         </span>
       }
       audioOverride={{
         active: audioEnabled,
         onToggle: toggleAudio,
-        reportInRail: audioEnabled && status === 'SCANNING',
-        profileLabel: 'Resonance Sweep Chimes & Ocean Wave',
+        reportInRail: cuesAudible && status === 'SCANNING',
+        profileLabel: prefs.chimeOn ? 'Resonance Sweep Ocean Wave + Chime' : 'Resonance Sweep Ocean Wave',
         tuningSummary:
           status === 'SCANNING'
-            ? `${currentFreq.toFixed(1)} BPM · ${Math.ceil(timeLeft)}s left`
-            : `Armed (${audioConfig.inhalePitch}→${audioConfig.exhalePitch} Hz) · Start Sweep to hear chimes`
+            ? `${currentFreq.toFixed(2)} BPM · ${Math.ceil(remainingInStep)}s left`
+            : 'Armed · Start Sweep to hear breath cues'
       }}
     >
       <div className="space-y-4">
-        {/* Top Action & Pace Selector Bar */}
+        {/* Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div
-            className={`inline-flex p-0.5 rounded-lg border ${
-              isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
-            }`}
-          >
-            {([15, 30] as const).map((sec) => (
-              <button
-                key={sec}
-                type="button"
+          <div className="flex flex-wrap items-center gap-2">
+            <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+              {PROTOCOL_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={status === 'SCANNING'}
+                  onClick={() => updatePrefs({ presetId: p.id })}
+                  className={seg(prefs.presetId === p.id)}
+                  aria-pressed={prefs.presetId === p.id}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-400 select-none">
+              <input
+                type="checkbox"
+                checked={prefs.refine}
                 disabled={status === 'SCANNING'}
-                onClick={() => setStepDurationSec(sec)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  stepDurationSec === sec
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-pink-300'
-                      : 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {sec === 15 ? 'Fast Lab (15s/step)' : 'Clinical (30s/step)'}
-              </button>
-            ))}
+                onChange={(e) => updatePrefs({ refine: e.target.checked })}
+                className="accent-pink-500"
+              />
+              {intuitive ? 'Fine-tune ±0.25' : 'Refine ±0.25 BPM'}
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => updatePrefs({ cuesMuted: !prefs.cuesMuted })}
+              className={chip(!prefs.cuesMuted && audioEnabled)}
+              title={prefs.cuesMuted ? 'Unmute breath cues' : 'Mute breath cues'}
+              aria-pressed={!prefs.cuesMuted}
+            >
+              {prefs.cuesMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+              <span>{prefs.cuesMuted ? 'Cues muted' : audioEnabled ? 'Cues on' : 'Cues (audio off)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => updatePrefs({ chimeOn: !prefs.chimeOn })}
+              className={chip(prefs.chimeOn)}
+              title="Add a soft chime at each breath turn"
+              aria-pressed={prefs.chimeOn}
+            >
+              {prefs.chimeOn ? <Bell size={12} /> : <BellOff size={12} />}
+              <span>Chime</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowSettings((s) => !s)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                showSettings
-                  ? 'border-pink-500/50 bg-pink-500/15 text-pink-300'
-                  : isDarkMode
-                    ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-              title="Sweep Audio Settings"
+              className={chip(showSettings)}
+              title="Sweep audio mixer"
               aria-pressed={showSettings}
             >
               <Sliders size={12} />
               <span>Mixer</span>
             </button>
-
             {status === 'SCANNING' ? (
               <button
                 type="button"
                 onClick={handleStop}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
-                <Square size={12} fill="currentColor" /> Stop Sweep
+                <Square size={12} fill="currentColor" /> Stop
               </button>
             ) : (
               <button
@@ -450,192 +776,283 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 onClick={handleStart}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
-                {status === 'COMPLETE' ? <RotateCcw size={12} /> : <Play size={12} fill="currentColor" />}
-                {status === 'COMPLETE' ? 'Run New Sweep' : 'Start 5-Step Sweep'}
+                {status === 'IDLE' ? <Play size={12} fill="currentColor" /> : <RotateCcw size={12} />}
+                {status === 'IDLE' ? `Start Sweep · ~${fmtMin(totalSec)}` : 'Run New Sweep'}
               </button>
             )}
           </div>
         </div>
 
-        {/* Collapsible Audio Config */}
         {showSettings && (
-          <div
-            className={`rounded-lg border p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 ${
-              isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div>
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className="text-slate-400">Wave</span>
-                <span className="font-mono tabular-nums">{Math.round(audioConfig.waveVolume * 100)}%</span>
+          <div className={`rounded-lg border p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+            {(
+              [
+                ['Wave', 'waveVolume', 0, 1, 0.05, (v: number) => `${Math.round(v * 100)}%`],
+                ['Chime', 'chimeVolume', 0, 1, 0.05, (v: number) => `${Math.round(v * 100)}%`],
+                ['In Pitch', 'inhalePitch', 110, 520, 5, (v: number) => `${v} Hz`],
+                ['Out Pitch', 'exhalePitch', 110, 520, 5, (v: number) => `${v} Hz`]
+              ] as const
+            ).map(([label, key, min, max, step, fmt]) => (
+              <div key={key}>
+                <div className="flex justify-between text-[11px] mb-1">
+                  <span className="text-slate-400">{label}</span>
+                  <span className="font-mono tabular-nums">{fmt(audioConfig[key] as number)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  step={step}
+                  value={audioConfig[key] as number}
+                  onChange={(e) => setAudioConfig((p: any) => ({ ...p, [key]: parseFloat(e.target.value) }))}
+                  className="w-full h-1.5 accent-pink-500"
+                />
               </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioConfig.waveVolume}
-                onChange={(e) => setAudioConfig((p: any) => ({ ...p, waveVolume: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-pink-500"
-              />
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className="text-slate-400">Chime</span>
-                <span className="font-mono tabular-nums">{Math.round(audioConfig.chimeVolume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioConfig.chimeVolume}
-                onChange={(e) => setAudioConfig((p: any) => ({ ...p, chimeVolume: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-pink-500"
-              />
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className="text-slate-400">In Pitch</span>
-                <span className="font-mono tabular-nums">{audioConfig.inhalePitch} Hz</span>
-              </div>
-              <input
-                type="range"
-                min={110}
-                max={520}
-                step={5}
-                value={audioConfig.inhalePitch}
-                onChange={(e) => setAudioConfig((p: any) => ({ ...p, inhalePitch: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-pink-500"
-              />
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className="text-slate-400">Out Pitch</span>
-                <span className="font-mono tabular-nums">{audioConfig.exhalePitch} Hz</span>
-              </div>
-              <input
-                type="range"
-                min={110}
-                max={520}
-                step={5}
-                value={audioConfig.exhalePitch}
-                onChange={(e) => setAudioConfig((p: any) => ({ ...p, exhalePitch: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-pink-500"
-              />
-            </div>
+            ))}
           </div>
         )}
 
-        {/* Dual Retina Viewports: Pacer + RSA Frequency Response Curve */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
-          <div
-            className={`md:col-span-5 rounded-lg border overflow-hidden min-h-[210px] relative ${
-              isDarkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <CanvasStage
-              onDraw={drawSweepPacer}
-              isMinimized={isMinimized}
-              isPowered={isPowered}
-              maxFps={60}
-              ariaLabel="Resonance sweep breathing guide"
-            />
-            {status === 'SCANNING' && (
-              <div className="absolute bottom-2 left-3 right-3 h-1 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-pink-500 transition-all duration-150"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-            )}
-          </div>
+        {coaching && <div className="text-[11px] text-slate-400 px-1">{coaching}</div>}
 
-          <div
-            className={`md:col-span-7 rounded-lg border p-2.5 flex flex-col justify-between min-h-[210px] ${
-              isDarkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1 mb-1">
-              <span>RSA Response Curve (Peak–Trough ΔHR)</span>
-              <span>BPM Steps</span>
-            </div>
-            <div className="flex-1 min-h-[160px]">
+        {/* Viewports */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+          <div className={`md:col-span-5 rounded-lg border overflow-hidden flex flex-col ${panel}`}>
+            <div className="relative min-h-[200px] flex-1">
               <CanvasStage
-                onDraw={drawRsaCurve}
-                mode="ondemand"
-                redrawKey={`${status}_${results.length}_${Math.round(currentAmplitude * 10)}_${isDarkMode}`}
+                onDraw={drawPacer}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="RSA amplitude across breathing frequencies"
+                maxFps={60}
+                ariaLabel="Resonance sweep breathing guide"
               />
+            </div>
+            <div className={`border-t px-2 pt-1 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+              <div className="flex justify-between text-[10px] font-mono text-slate-500">
+                <span>{intuitive ? 'Heart (blue) vs breath (pink)' : 'HR (blue) vs lung volume (pink) · 45 s'}</span>
+              </div>
+              <div className="h-[64px]">
+                <CanvasStage
+                  onDraw={drawTrace}
+                  isMinimized={isMinimized}
+                  isPowered={isPowered}
+                  maxFps={30}
+                  ariaLabel="Live heart rate trace against breathing guide"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className={`md:col-span-7 rounded-lg border p-2.5 flex flex-col min-h-[210px] ${panel}`}>
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1 mb-1">
+              <span>{intuitive ? 'How strongly your heart responded at each pace' : 'Composite resonance score (RSA · LF · phase)'}</span>
+              <span>BPM</span>
+            </div>
+            <div className="flex-1 min-h-[170px]">
+              <CanvasStage
+                onDraw={drawCurve}
+                mode="ondemand"
+                redrawKey={`${status}_${results.length}_${currentFreq}_${outcome?.refined ?? 0}_${isDarkMode}`}
+                isMinimized={isMinimized}
+                isPowered={isPowered}
+                ariaLabel="Resonance score across breathing frequencies"
+              />
+            </div>
+            <div className="flex flex-wrap gap-3 text-[10px] text-slate-500 px-1 pt-1">
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-cyan-500/60 mr-1" />sweep</span>
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-purple-500/60 mr-1" />{intuitive ? 'fine-tune' : 'refine'}</span>
+              <span><span className="inline-block w-2 h-2 rounded-sm border border-amber-500 border-dashed mr-1" />{intuitive ? 'too noisy' : 'below quality gate'}</span>
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-emerald-500/60 mr-1" />{intuitive ? 'best pace' : 'peak ± confidence'}</span>
             </div>
           </div>
         </div>
 
-        {/* Metrics & Lock Action */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        {/* Metrics */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <MetricReadout
-            label="Active / Peak Rate"
-            value={
-              status === 'COMPLETE' && bestFreq
-                ? bestFreq.toFixed(1)
-                : status === 'SCANNING'
-                  ? currentFreq.toFixed(1)
-                  : '--'
-            }
+            label={intuitive ? 'Pace' : 'Active / Peak Rate'}
+            value={status === 'COMPLETE' && outcome ? outcome.refined.toFixed(2) : status === 'SCANNING' ? currentFreq.toFixed(2) : '--'}
             unit="BPM"
-            sublabel={
-              bestFreq ? `${(60 / bestFreq).toFixed(1)}s cycle` : `${stepDurationSec * 5}s total sweep`
-            }
+            sublabel={outcome ? `${(60 / outcome.refined).toFixed(1)}s cycle` : `~${fmtMin(totalSec)} total`}
             accentColor={status === 'COMPLETE' ? '#10b981' : '#ec4899'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="RSA Amplitude"
-            value={
-              status === 'COMPLETE' && bestResult
-                ? bestResult.rsaAmplitude.toFixed(1)
-                : currentAmplitude.toFixed(1)
-            }
+            label={intuitive ? 'Heart Wave' : 'RSA Amplitude'}
+            value={shown ? shown.rsaAmplitude.toFixed(1) : '--'}
             unit="BPM"
-            sublabel="5th–95th percentile ΔHR"
+            sublabel={intuitive ? 'bigger is calmer' : 'mean per-breath ΔHR'}
+            tooltip="Average difference between highest and lowest heart rate within each breath."
             accentColor="#06b6d4"
             isDarkMode={isDarkMode}
           />
-          <div
-            className={`col-span-2 sm:col-span-1 rounded-lg border p-3 flex flex-col justify-between ${
-              isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className="text-[11px] font-medium text-slate-400">System Calibration</div>
-            {bestFreq ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onLockFrequency(bestFreq);
-                  setLockedBanner(bestFreq);
-                }}
-                className="mt-2 w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
-              >
-                <CheckCircle2 size={13} />
-                {lockedBanner === bestFreq ? `Locked ${bestFreq.toFixed(1)} BPM` : `Apply ${bestFreq.toFixed(1)} BPM`}
-              </button>
+          <MetricReadout
+            label={intuitive ? 'Rhythm Power' : 'LF Power'}
+            value={shown ? Math.round(shown.lfPower).toString() : '--'}
+            unit="ms²"
+            sublabel="0.04–0.15 Hz"
+            tooltip="Lomb–Scargle power of RR intervals in the baroreflex band."
+            accentColor="#38bdf8"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={intuitive ? 'In Sync' : frontier ? 'Phase Lock' : 'HR–Breath Phase'}
+            value={shown ? (intuitive ? `${Math.round(100 - (Math.abs(shown.phaseDeg) / 180) * 100)}` : shown.phaseDeg.toFixed(0)) : '--'}
+            unit={intuitive ? '%' : '°'}
+            sublabel={intuitive ? 'heart follows breath' : '0° = resonance'}
+            accentColor="#a855f7"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={intuitive ? 'Signal' : 'Step Quality'}
+            value={shown ? Math.round(shown.quality * 100).toString() : '--'}
+            unit="%"
+            sublabel={shown ? `${shown.beats} beats · ${shown.cycles} breaths` : `gate ${Math.round(QUALITY_THRESHOLD * 100)}%`}
+            accentColor={shown && shown.quality < QUALITY_THRESHOLD ? '#f59e0b' : '#10b981'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={intuitive ? 'Sureness' : 'Confidence'}
+            value={outcome ? Math.round(outcome.confidence * 100).toString() : '--'}
+            unit="%"
+            sublabel={outcome ? `best step ${outcome.best.toFixed(2)}` : 'after sweep'}
+            accentColor="#10b981"
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        {/* Apply */}
+        <div className={`rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3 ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+          <div className="text-[11px] text-slate-400">
+            {status === 'NO_SIGNAL' ? (
+              <span className="inline-flex items-center gap-1.5 text-amber-400">
+                <AlertTriangle size={12} /> No step passed the quality gate. Nothing to apply.
+              </span>
+            ) : outcome ? (
+              intuitive ? 'Send this pace to Breath Studio.' : 'Lock refined resonance into Breath Studio.'
             ) : (
-              <div className="mt-2 text-[11px] font-mono text-slate-500">
-                Complete sweep to lock personal frequency into Breath Studio.
-              </div>
+              'Complete a sweep to lock your personal frequency into Breath Studio.'
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+              {([0.5, 0.6] as const).map((r) => (
+                <button key={r} type="button" onClick={() => updatePrefs({ exhaleRatio: r })} className={seg(prefs.exhaleRatio === r)} aria-pressed={prefs.exhaleRatio === r}>
+                  {r === 0.5 ? 'Even 50/50' : 'Long exhale 40/60'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={!outcome}
+              onClick={handleApply}
+              className="inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white text-xs font-semibold transition-colors"
+            >
+              <CheckCircle2 size={13} />
+              {outcome && lockedBanner === lockLabel(outcome.refined) ? `Locked ${lockedBanner}` : outcome ? `Apply ${lockLabel(outcome.refined)}` : 'Apply'}
+            </button>
+          </div>
+        </div>
+
+        {/* History */}
+        <div className={`rounded-lg border ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+          <button
+            type="button"
+            onClick={() => setShowHistory((s) => !s)}
+            className="w-full flex items-center justify-between px-3 py-2 text-xs text-slate-400"
+            aria-expanded={showHistory}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <History size={13} /> {intuitive ? 'Past sweeps' : 'Sweep history'} ({history.length})
+            </span>
+            {showHistory ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+          {showHistory && (
+            <div className="px-3 pb-3 space-y-2">
+              <div className="h-[70px]">
+                <CanvasStage
+                  onDraw={drawTrend}
+                  mode="ondemand"
+                  redrawKey={`${history.length}_${history[0]?.id ?? ''}_${isDarkMode}`}
+                  isMinimized={isMinimized}
+                  isPowered={isPowered}
+                  ariaLabel="Peak resonance frequency across past sweeps"
+                />
+              </div>
+              {history.length === 0 ? (
+                <div className="text-[11px] text-slate-500">No completed sweeps yet.</div>
+              ) : (
+                <div className="max-h-48 overflow-y-auto">
+                  <table className="w-full text-[11px] font-mono tabular-nums">
+                    <thead className="text-slate-500">
+                      <tr className="text-left">
+                        <th className="py-1 font-medium">Date</th>
+                        <th className="font-medium">Peak</th>
+                        <th className="font-medium">Conf</th>
+                        <th className="font-medium">Protocol</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody className="text-slate-300">
+                      {history.map((r) => (
+                        <tr key={r.id} className={`border-t ${isDarkMode ? 'border-slate-800' : 'border-slate-200 text-slate-700'}`}>
+                          <td className="py-1">{new Date(r.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                          <td>{r.refinedFreq.toFixed(2)}</td>
+                          <td>{Math.round(r.confidence * 100)}%</td>
+                          <td>{r.protocol}</td>
+                          <td className="text-right">
+                            <button type="button" onClick={() => deleteResonanceSweep(r.id)} className="text-slate-500 hover:text-rose-400 p-1" title="Delete this sweep" aria-label="Delete this sweep">
+                              <Trash2 size={12} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button type="button" onClick={exportJson} disabled={!history.length} className={chip(false)}>
+                  <Download size={12} /> JSON
+                </button>
+                <button type="button" onClick={exportCsv} disabled={!history.length} className={chip(false)}>
+                  <Download size={12} /> CSV
+                </button>
+                {confirmClear ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearResonanceSweeps();
+                        setConfirmClear(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
+                    >
+                      <Trash2 size={12} /> Confirm clear all
+                    </button>
+                    <button type="button" onClick={() => setConfirmClear(false)} className={chip(false)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmClear(true)} disabled={!history.length} className={chip(false)}>
+                    <Trash2 size={12} /> Clear…
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         <DualLensPanel
           classicalTitle="Lehrer–Vaschillo Resonance Protocol"
-          classicalBody="Sweeps 6.5 to 4.5 breaths/min while measuring 5th–95th percentile heart rate swing (RSA amplitude) and RMSSD. The individual peak occurs where respiratory sinus arrhythmia locks in phase with the 0.10 Hz arterial baroreflex delay."
-          classicalFormula="RSA_Δ = P95(HR) − P05(HR) · Resonance = argmax_f RSA_Δ(f)"
-          frontierTitle="0.10 Hz Cardiorespiratory Standing Wave"
-          frontierBody="At personal resonance frequency, cardiac acceleration and arterial baroreceptor feedback form a high-Q standing wave across vascular and thoracic cavities, minimizing metabolic phase drag."
-          frontierCitation="Vaschillo et al. (2006) · Lehrer & Gevirtz (2014) · Biofeedback Resonance"
+          classicalBody="Paced breathing at 7.0 → 4.5 breaths/min (1–3 min each, 20 s settle discarded). Each step is scored from mean per-breath peak-to-trough heart rate (RSA), Lomb–Scargle LF power (0.04–0.15 Hz) and the HR-to-breath phase angle. Steps below the signal-quality gate are re-measured. An optional ±0.25 BPM refine pass and parabolic interpolation estimate the peak between steps."
+          classicalFormula="Score = 0.45·RSA/RSAmax + 0.35·LF/LFmax + 0.20·(1 − |φ|/180°) · f* = argmax Score"
+          frontierTitle="0.1 Hz Cardiorespiratory Standing Wave"
+          frontierBody="At resonance the ~5 s baroreflex delay lines up with breathing so heart-rate oscillation and breath come into phase (φ ≈ 0°) and amplitude is maximal — a high-Q resonance of the cardiovascular control loop."
+          frontierCitation="Vaschillo et al. (2006) · Lehrer et al. (2000, 2020) · Shaffer & Meehan (2020)"
+          laymanTitle="A Personal Speed Test for Your Best Breathing Pace"
+          laymanBody="Your heart naturally speeds up a little when you breathe in and slows when you breathe out. At one special slow pace, those waves get as big and smooth as they can. This sweep tries several slow paces, measures how strongly your heart rides each one, and picks the winner."
+          laymanTakeaway="Intuitive cue: Run a Standard sweep once a week or so, then apply the result to Breath Studio."
           isDarkMode={isDarkMode}
         />
       </div>
