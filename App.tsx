@@ -942,7 +942,7 @@ export const App: React.FC = () => {
       case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} onToggleCamera={toggleOpticalGate} {...commonProps} />;
       case 'loop': return <CardiacLoopModule key={id} ecgBuffer={ecgBufferRef} {...commonProps} />; 
       case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} {...commonProps} />;
-      case 'lens': return <FragmentationLensModule key={id} pas={safeDiagnostics.pas} {...commonProps} />;
+      case 'lens': return <FragmentationLensModule key={id} rrIntervals={hrmData.rrIntervals} pas={safeDiagnostics.pas} {...commonProps} />;
       case 'strata': return <ChronoStrataModule key={id} d3={safeDiagnostics.wavelet?.d3Energy || 0} d4={safeDiagnostics.wavelet?.d4Energy || 0} a4={safeDiagnostics.wavelet?.a4Energy || 0} {...commonProps} />;
       case 'neuro': return <NeuroCapacitanceModule key={id} capacitance={safeDiagnostics.cognitive?.capacitance || 0} state={safeDiagnostics.cognitive?.state || 'OK'} {...commonProps} />;
       case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} {...commonProps} />;
