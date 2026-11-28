@@ -1,9 +1,9 @@
-import React, { useRef, useState } from 'react';
-import { Waves, Bookmark, Layers, Pause, Play, X } from 'lucide-react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { Waves, Bookmark, Layers, Pause, Play, X, Wind } from 'lucide-react';
 import { CarrierWaveMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
@@ -28,7 +28,57 @@ interface CarrierWaveModuleProps {
   isDarkMode?: boolean;
 }
 
-const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
+const safe = (n: number | undefined, fb = 0) =>
+  typeof n === 'number' && Number.isFinite(n) ? n : fb;
+
+const STORAGE_KEY = 'heart.carrier.prefs.v1';
+
+interface CarrierPrefs {
+  showCorridor: boolean;
+  showEdr: boolean;
+  baselineMv: number | null;
+}
+
+const loadPrefs = (): CarrierPrefs => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        showCorridor: p.showCorridor !== false,
+        showEdr: p.showEdr !== false,
+        baselineMv: typeof p.baselineMv === 'number' && p.baselineMv > 0 ? p.baselineMv : null
+      };
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return { showCorridor: true, showEdr: true, baselineMv: null };
+};
+
+/** Least-squares sinusoid at fHz through (t, v); returns evaluator around the mean. */
+const fitSine = (t: number[], v: number[], fHz: number) => {
+  const n = v.length;
+  const mu = v.reduce((a, b) => a + b, 0) / n;
+  const w = 2 * Math.PI * fHz;
+  let c = 0;
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    const ph = w * (t[i] / 1000);
+    c += (v[i] - mu) * Math.cos(ph);
+    s += (v[i] - mu) * Math.sin(ph);
+  }
+  c = (2 * c) / n;
+  s = (2 * s) / n;
+  return (tm: number) => mu + c * Math.cos(w * (tm / 1000)) + s * Math.sin(w * (tm / 1000));
+};
+
+const STATE_COLOR: Record<string, string> = {
+  BUFFERING: '#94a3b8',
+  LOCKED: '#2dd4bf',
+  JITTER: '#fbbf24',
+  FRACTURED: '#f43f5e'
+};
 
 export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
   id,
@@ -47,140 +97,247 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const [showCorridor, setShowCorridor] = useState<boolean>(true);
-  const [baselineMv, setBaselineMv] = useState<number | null>(null);
+  const { globalLens } = useContext(GlobalLensContext);
+  const lens = globalLens;
+  const isIntuitive = lens === 'INTUITIVE';
+  const isFrontier = lens === 'FRONTIER';
+
+  const [prefs, setPrefs] = useState<CarrierPrefs>(loadPrefs);
   const [frozenMetrics, setFrozenMetrics] = useState<CarrierWaveMetrics | null>(null);
+  const { showCorridor, showEdr, baselineMv } = prefs;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [prefs]);
 
   const activeMetrics = frozenMetrics || metrics;
+  const buffering = activeMetrics.status === 'BUFFERING' || activeMetrics.state === 'BUFFERING';
   const integrity = safe(activeMetrics.integrity_score);
   const amplitude = safe(activeMetrics.amplitude_mv);
+  const settledAmp = safe(activeMetrics.settledAmp_mv, amplitude);
+  const settledBeats = safe(activeMetrics.settledBeats);
   const jitter = safe(activeMetrics.jitter_percent);
+  const edrBpm = safe(activeMetrics.edrBpm);
+  const modIndex = safe(activeMetrics.modulationIndex);
+  const coupling = safe(activeMetrics.rsaCoupling);
+  const phaseLag = safe(activeMetrics.rsaPhaseLagDeg);
+  const ectopics = safe(activeMetrics.ectopicCount);
   const envelope = activeMetrics.envelopeBuffer || [];
+  const envTimes = activeMetrics.envelopeTimes || [];
+  const accent = buffering ? STATE_COLOR.BUFFERING : STATE_COLOR[activeMetrics.state] || '#f43f5e';
 
-  const accent =
-    activeMetrics.status === 'BUFFERING'
-      ? '#94a3b8'
-      : activeMetrics.state === 'LOCKED'
-        ? '#2dd4bf'
-        : activeMetrics.state === 'JITTER'
-          ? '#fbbf24'
-          : '#f43f5e';
-
-  const drawRef = useRef({ envelope, amplitude, accent, showCorridor, baselineMv, isDarkMode });
-  drawRef.current = { envelope, amplitude, accent, showCorridor, baselineMv, isDarkMode };
+  const drawRef = useRef({
+    envelope,
+    envTimes,
+    edrBpm,
+    modIndex,
+    coupling,
+    accent,
+    showCorridor,
+    showEdr,
+    baselineMv,
+    isDarkMode,
+    isIntuitive
+  });
+  drawRef.current = {
+    envelope,
+    envTimes,
+    edrBpm,
+    modIndex,
+    coupling,
+    accent,
+    showCorridor,
+    showEdr,
+    baselineMv,
+    isDarkMode,
+    isIntuitive
+  };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const {
-      envelope: env,
-      amplitude: amp,
-      accent: col,
-      showCorridor: corridor,
-      baselineMv: refMv,
-      isDarkMode: dark
-    } = drawRef.current;
+    const d = drawRef.current;
+    const dark = d.isDarkMode;
     ctx.clearRect(0, 0, width, height);
 
-    const padL = 36;
-    const padR = 14;
-    const padT = 18;
+    const gaugeW = width >= 420 ? 96 : 0;
+    const padL = 38;
+    const padR = 12 + gaugeW;
+    const padT = 20;
     const padB = 22;
-    const plotW = width - padL - padR;
+    const plotW = Math.max(40, width - padL - padR);
     const plotH = height - padT - padB;
+    const muted = dark ? '#94a3b8' : '#475569';
 
-    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.07)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 2; i++) {
       const y = padT + (plotH * i) / 2;
       ctx.beginPath();
       ctx.moveTo(padL, y);
-      ctx.lineTo(width - padR, y);
+      ctx.lineTo(padL + plotW, y);
       ctx.stroke();
     }
 
-    const valid = env.filter(v => Number.isFinite(v) && v > 0).slice(-60);
-    if (valid.length < 3) {
+    // Align values with beat times when available (clean beats share the tail)
+    const n = Math.min(d.envelope.length, d.envTimes.length || d.envelope.length);
+    const vals = d.envelope.slice(-n).filter(v => Number.isFinite(v) && v > 0);
+    const times =
+      d.envTimes.length >= vals.length ? d.envTimes.slice(-vals.length) : vals.map((_, i) => i * 1000);
+
+    if (vals.length < 4) {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Accumulating R-wave peak amplitude envelope...', width / 2, height / 2 + 4);
+      ctx.fillText(
+        d.isIntuitive ? 'Listening for your heartbeat signal…' : 'Accumulating R-peak amplitude envelope…',
+        padL + plotW / 2,
+        height / 2 + 4
+      );
       ctx.textAlign = 'left';
       return;
     }
 
-    const mean = valid.reduce((a, b) => a + b, 0) / valid.length;
-    const minCandidate = refMv !== null ? Math.min(...valid, mean * 0.8, refMv * 0.92) : Math.min(...valid, mean * 0.8);
-    const maxCandidate = refMv !== null ? Math.max(...valid, mean * 1.2, refMv * 1.08) : Math.max(...valid, mean * 1.2);
-    const minV = Math.max(0, minCandidate * 0.9);
-    const maxV = maxCandidate * 1.08;
-    const span = Math.max(0.2, maxV - minV);
-
-    const mapX = (i: number) => padL + (i / (valid.length - 1)) * plotW;
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const refMv = d.baselineMv;
+    let minV = Math.min(...vals, mean * 0.85);
+    let maxV = Math.max(...vals, mean * 1.15);
+    if (refMv !== null) {
+      minV = Math.min(minV, refMv * 0.95);
+      maxV = Math.max(maxV, refMv * 1.05);
+    }
+    minV = Math.max(0, minV * 0.96);
+    maxV = maxV * 1.04;
+    const span = Math.max(0.1, maxV - minV);
+    const t0 = times[0];
+    const t1 = times[times.length - 1];
+    const tSpan = Math.max(1, t1 - t0);
+    const mapX = (t: number) => padL + ((t - t0) / tSpan) * plotW;
     const mapY = (v: number) => padT + plotH - ((v - minV) / span) * plotH;
 
-    // ±10% carrier stability corridor
-    if (corridor) {
-      const topBand = mapY(mean * 1.1);
-      const botBand = mapY(mean * 0.9);
-      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.08)' : 'rgba(13, 148, 136, 0.08)';
-      ctx.fillRect(padL, topBand, plotW, Math.max(2, botBand - topBand));
+    if (d.showCorridor) {
+      const top = mapY(mean * 1.1);
+      const bot = mapY(mean * 0.9);
+      ctx.fillStyle = dark ? 'rgba(45, 212, 191, 0.07)' : 'rgba(13, 148, 136, 0.07)';
+      ctx.fillRect(padL, top, plotW, Math.max(2, bot - top));
     }
 
-    // Optional Baseline Amplitude Reference Line (amber dashed)
     if (refMv !== null) {
-      const ry = mapY(refMv);
       ctx.save();
       ctx.setLineDash([4, 3]);
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(padL, ry);
-      ctx.lineTo(width - padR, ry);
+      ctx.moveTo(padL, mapY(refMv));
+      ctx.lineTo(padL + plotW, mapY(refMv));
       ctx.stroke();
       ctx.restore();
     }
 
-    // Mean dashed reference
-    ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.4)' : 'rgba(71, 85, 105, 0.4)';
-    ctx.beginPath();
-    ctx.moveTo(padL, mapY(mean));
-    ctx.lineTo(width - padR, mapY(mean));
-    ctx.stroke();
-    ctx.restore();
+    // EDR breath overlay: fitted sinusoid at the demodulated breathing rate
+    if (d.showEdr && d.edrBpm > 0 && d.envTimes.length >= vals.length) {
+      const f = fitSine(times, vals, d.edrBpm / 60);
+      ctx.beginPath();
+      const steps = 120;
+      for (let k = 0; k <= steps; k++) {
+        const tm = t0 + (tSpan * k) / steps;
+        const x = mapX(tm);
+        const y = mapY(f(tm));
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = dark ? 'rgba(167, 139, 250, 0.55)' : 'rgba(124, 58, 237, 0.5)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
 
-    // R-wave amplitude envelope stroke
+    // Raw beats: faint dots
+    ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(71, 85, 105, 0.4)';
+    for (let i = 0; i < vals.length; i++) {
+      ctx.beginPath();
+      ctx.arc(mapX(times[i]), mapY(vals[i]), 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Smoothed envelope (3-beat centred average)
     ctx.beginPath();
-    valid.forEach((v, i) => {
-      const x = mapX(i);
-      const y = mapY(v);
+    for (let i = 0; i < vals.length; i++) {
+      const a = vals[Math.max(0, i - 1)];
+      const b = vals[i];
+      const c = vals[Math.min(vals.length - 1, i + 1)];
+      const x = mapX(times[i]);
+      const y = mapY((a + b + c) / 3);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = col;
+    }
+    ctx.strokeStyle = d.accent;
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Sample markers
-    valid.forEach((v, i) => {
-      const x = mapX(i);
-      const y = mapY(v);
-      ctx.beginPath();
-      ctx.arc(x, y, i === valid.length - 1 ? 3.5 : 1.8, 0, Math.PI * 2);
-      ctx.fillStyle = i === valid.length - 1 ? '#fbbf24' : col;
-      ctx.fill();
-    });
-
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.fillStyle = muted;
     ctx.font = '10px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(`${maxV.toFixed(2)}`, padL - 5, padT + 8);
-    ctx.fillText(`${minV.toFixed(2)}`, padL - 5, padT + plotH);
+    ctx.fillText(maxV.toFixed(2), padL - 5, padT + 8);
+    ctx.fillText(minV.toFixed(2), padL - 5, padT + plotH);
     ctx.textAlign = 'left';
-    ctx.fillText(`R-Peak Envelope (mV) · ${corridor ? '±10% Band On' : 'Raw Envelope'}`, padL + 4, padT - 5);
+    ctx.fillText(
+      d.isIntuitive ? 'Heartbeat strength' : 'R-peak envelope (mV)',
+      padL + 4,
+      padT - 6
+    );
+    if (d.showEdr && d.edrBpm > 0) {
+      ctx.fillStyle = dark ? '#a78bfa' : '#7c3aed';
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        d.isIntuitive ? `breath wave ${d.edrBpm.toFixed(1)}/min` : `EDR ${d.edrBpm.toFixed(1)} br/min`,
+        padL + plotW,
+        padT - 6
+      );
+    }
+    ctx.fillStyle = muted;
     ctx.textAlign = 'right';
-    ctx.fillText(`μ ${amp.toFixed(2)} mV`, width - padR, height - 6);
+    ctx.fillText(`${Math.round(tSpan / 1000)} s`, padL + plotW, height - 6);
     ctx.textAlign = 'left';
+
+    // Modulation-depth gauge + RSA coupling
+    if (gaugeW > 0) {
+      const gx = width - gaugeW + 8;
+      const gw = 18;
+      const gTop = padT;
+      const gH = plotH;
+      ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.06)';
+      ctx.fillRect(gx, gTop, gw, gH);
+      const mNorm = Math.min(1, d.modIndex / 0.3);
+      ctx.fillStyle = dark ? 'rgba(167, 139, 250, 0.7)' : 'rgba(124, 58, 237, 0.6)';
+      ctx.fillRect(gx, gTop + gH * (1 - mNorm), gw, gH * mNorm);
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.fillText(d.isIntuitive ? 'depth' : 'm', gx, height - 6);
+      ctx.font = '11px monospace';
+      ctx.fillText(d.modIndex.toFixed(2), gx + gw + 4, gTop + gH * (1 - mNorm) + 4);
+
+      const cx = gx + gw + 44;
+      const cy = gTop + gH - 22;
+      const r = 16;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.15)' : 'rgba(15, 23, 42, 0.08)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI);
+      ctx.stroke();
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * Math.min(1, d.coupling));
+      ctx.stroke();
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(d.isIntuitive ? 'in sync' : 'RSA coh', cx, cy + 12);
+      ctx.font = '11px monospace';
+      ctx.fillText(`${Math.round(d.coupling * 100)}%`, cx, cy - 4);
+      ctx.textAlign = 'left';
+    }
   };
 
   const toggleFreeze = () => {
@@ -189,30 +346,61 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         ? null
         : {
             ...metrics,
-            envelopeBuffer: metrics.envelopeBuffer ? [...metrics.envelopeBuffer] : []
+            envelopeBuffer: [...(metrics.envelopeBuffer || [])],
+            envelopeTimes: [...(metrics.envelopeTimes || [])]
           }
     );
   };
 
-  const deltaMv = baselineMv !== null ? amplitude - baselineMv : null;
-  const coachingCue =
-    deltaMv !== null
-      ? `R-wave amplitude is ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs your ${baselineMv!.toFixed(2)} mV anchor — ${Math.abs(deltaMv) > 0.15 ? 'notable shift indicates posture change or strap drift.' : 'stable electrode contact across the chest wall.'}`
-      : activeMetrics.state === 'LOCKED'
-        ? `Locked carrier envelope (${integrity.toFixed(0)}% integrity, ${jitter.toFixed(1)}% jitter) — gentle cyclic ripple reflects clean ECG-derived respiration.`
-        : `Amplitude jitter at ${jitter.toFixed(1)}% — moisten chest strap electrodes or steady ribcage posture to settle back inside the ±10% corridor.`;
+  const deltaMv = baselineMv !== null ? settledAmp - baselineMv : null;
+  const stateLabel = buffering
+    ? isIntuitive
+      ? 'Warming up'
+      : 'BUFFERING'
+    : isIntuitive
+      ? activeMetrics.state === 'LOCKED'
+        ? 'Steady'
+        : activeMetrics.state === 'JITTER'
+          ? 'A little shaky'
+          : 'Noisy'
+      : activeMetrics.state;
+
+  let coachingCue: string;
+  if (buffering) {
+    coachingCue = isIntuitive
+      ? 'Sit still for about 20 seconds while the carrier settles.'
+      : 'Collecting 6+ clean beats for baseline-corrected envelope; 20 beats over 15 s for EDR.';
+  } else if (deltaMv !== null && Math.abs(deltaMv) > 0.15) {
+    coachingCue = isIntuitive
+      ? `Your signal strength moved ${deltaMv > 0 ? 'up' : 'down'} from your saved anchor. Check posture or strap position.`
+      : `Settled R amplitude ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs ${baselineMv!.toFixed(2)} mV anchor: posture change or electrode drift.`;
+  } else if (activeMetrics.state === 'LOCKED') {
+    coachingCue = isIntuitive
+      ? edrBpm > 0
+        ? `Clean signal. Your breathing shows up as a gentle swell, about ${edrBpm.toFixed(0)} breaths a minute.`
+        : 'Clean, steady signal. Breathe slowly and the breath wave will appear.'
+      : isFrontier
+        ? `Carrier locked; respiratory AM depth m=${modIndex.toFixed(2)}, EDR–RSA coherence ${(coupling * 100).toFixed(0)}%.`
+        : `Residual jitter ${jitter.toFixed(1)}%, EDR ${edrBpm > 0 ? edrBpm.toFixed(1) + ' br/min' : 'unresolved'}, m=${modIndex.toFixed(2)}.`;
+  } else {
+    coachingCue = isIntuitive
+      ? 'The signal is a bit noisy. Moisten the strap contacts and keep your upper body still.'
+      : `Residual jitter ${jitter.toFixed(1)}% exceeds 6%: moisten electrodes, reduce torso motion.${ectopics > 0 ? ` ${ectopics} ectopic beats excluded.` : ''}`;
+  }
+
+  const redrawKey = `${envTimes[envTimes.length - 1] ?? envelope.length}-${envelope[envelope.length - 1] ?? 0}-${showCorridor}-${showEdr}-${baselineMv ?? 'none'}-${isDarkMode}-${lens}-${edrBpm.toFixed(1)}`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Carrier Wave Integrity"
-      subtitle={`R-Peak Envelope Stability · ${activeMetrics.status === 'BUFFERING' ? 'BUFFERING' : activeMetrics.state}${frozenMetrics ? ' · Frozen' : ''}`}
+      title="ECG Envelope Carrier Wave"
+      subtitle={`${isIntuitive ? 'Heartbeat strength & breathing' : 'R-Peak AM Envelope · EDR'} · ${stateLabel}${frozenMetrics ? ' · Frozen' : ''}`}
       icon={<Waves className="w-4 h-4 text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
-          label="CARRIER"
-          value={integrity.toFixed(0)}
+          label={isIntuitive ? 'SIGNAL' : 'CARRIER'}
+          value={buffering ? '--' : integrity.toFixed(0)}
           unit="%"
           accentColor={accent}
         />
@@ -236,25 +424,37 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       <div className="flex flex-col gap-4">
         <ModuleActionStrip
           left={
-            <ActionToggleButton
-              active={showCorridor}
-              onClick={() => setShowCorridor(v => !v)}
-              icon={<Layers className="w-3.5 h-3.5" />}
-              label="±10% Band"
-              accent="emerald"
-              isDarkMode={isDarkMode}
-            />
+            <>
+              <ActionToggleButton
+                active={showCorridor}
+                onClick={() => setPrefs(p => ({ ...p, showCorridor: !p.showCorridor }))}
+                icon={<Layers className="w-3.5 h-3.5" />}
+                label="±10% Band"
+                accent="emerald"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={showEdr}
+                onClick={() => setPrefs(p => ({ ...p, showEdr: !p.showEdr }))}
+                icon={<Wind className="w-3.5 h-3.5" />}
+                label={isIntuitive ? 'Breath Wave' : 'EDR Overlay'}
+                accent="violet"
+                isDarkMode={isDarkMode}
+              />
+            </>
           }
           right={
             <>
               <ActionToggleButton
                 active={baselineMv !== null}
-                onClick={() => setBaselineMv(prev => (prev !== null ? null : amplitude))}
+                onClick={() =>
+                  setPrefs(p => ({ ...p, baselineMv: p.baselineMv !== null ? null : settledAmp }))
+                }
                 icon={baselineMv !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
                 label={baselineMv !== null ? `Ref ${baselineMv.toFixed(2)}mV` : 'Anchor mV'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                disabled={baselineMv === null && amplitude <= 0}
+                disabled={baselineMv === null && settledAmp <= 0}
               />
               <ActionToggleButton
                 active={!!frozenMetrics}
@@ -269,57 +469,86 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         />
 
         <div
-          className={`w-full h-44 rounded-xl border overflow-hidden ${
+          className={`w-full h-48 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${envelope.length}-${integrity.toFixed(1)}-${showCorridor}-${baselineMv ?? 'none'}-${isDarkMode}`}
+            redrawKey={redrawKey}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Beat-to-beat R-wave peak amplitude envelope chart"
+            ariaLabel="R-wave amplitude envelope with ECG-derived respiration overlay"
           />
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
           <MetricReadout
-            label="Envelope Integrity"
-            value={integrity.toFixed(1)}
+            label={isIntuitive ? 'Signal Quality' : 'Carrier Integrity'}
+            value={buffering ? '--' : integrity.toFixed(0)}
             unit="%"
-            sublabel={activeMetrics.state}
+            sublabel={stateLabel}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Peak R-Wave"
-            value={amplitude.toFixed(2)}
+            label={isIntuitive ? 'Beat Strength (60 s)' : 'R Amplitude (60 s)'}
+            value={buffering ? '--' : settledAmp.toFixed(2)}
             unit="mV"
-            sublabel={deltaMv !== null ? `Δ ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs ref` : 'Lead-I depolarization'}
+            sublabel={
+              deltaMv !== null
+                ? `Δ ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs ref`
+                : `${settledBeats} beats · baseline-corrected`
+            }
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Amplitude Jitter"
-            value={jitter.toFixed(1)}
+            label={isIntuitive ? 'Shakiness' : 'Residual Jitter'}
+            value={buffering ? '--' : jitter.toFixed(1)}
             unit="%"
-            sublabel="EDR + contact drift"
-            accentColor={jitter > 12 ? '#fbbf24' : '#2dd4bf'}
+            sublabel={ectopics > 0 ? `${ectopics} ectopic excluded` : isIntuitive ? 'lower is better' : 'after EDR removal'}
+            accentColor={jitter > 15 ? '#f43f5e' : jitter > 6 ? '#fbbf24' : '#2dd4bf'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={isIntuitive ? 'Breathing (from ECG)' : 'EDR Rate'}
+            value={edrBpm > 0 ? edrBpm.toFixed(1) : '--'}
+            unit="br/min"
+            sublabel={edrBpm > 0 ? (isIntuitive ? 'read from heartbeat swell' : 'AM demodulated') : 'needs 15 s steady'}
+            accentColor="#a78bfa"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={isIntuitive ? 'Breath Swell' : 'Modulation Index'}
+            value={buffering ? '--' : (isIntuitive ? (modIndex * 100).toFixed(0) : modIndex.toFixed(3))}
+            unit={isIntuitive ? '%' : 'm'}
+            sublabel={isIntuitive ? 'how much breath moves the signal' : '(max−min)/(max+min)'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={isIntuitive ? 'Breath–Heart Sync' : isFrontier ? 'Carrier–RSA Lock' : 'EDR–RSA Coherence'}
+            value={edrBpm > 0 ? (coupling * 100).toFixed(0) : '--'}
+            unit="%"
+            sublabel={edrBpm > 0 && !isIntuitive ? `phase ${phaseLag.toFixed(0)}°` : 'breath vs heart rhythm'}
+            accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />
         </div>
 
         <DualLensPanel
-          classicalTitle="ECG-Derived Respiration & Electrode Contact Integrity"
-          classicalBody="Tracks beat-to-beat R-peak voltage stability across the ±10% reference corridor. Smooth rhythmic oscillation in R-peak amplitude reflects physiological chest-wall respiratory modulation (EDR), while sudden spikes or dropouts expose strap slippage or ectopy."
-          classicalFormula="Jitter = (σ_Rpeak / μ_Rpeak) × 100%   |   Integrity = 100 − scaled(Jitter)"
+          laymanTitle="Your heartbeat carries your breath"
+          laymanBody="Each heartbeat shows up as a spike of electrical voltage. When you breathe in and out, your chest and lungs move, and the spikes gently grow and shrink. This module reads that slow swell to estimate your breathing rate from the ECG alone, and checks that the signal is steady enough to trust."
+          laymanTakeaway="Steady signal plus a smooth breath wave means good electrode contact and relaxed breathing."
+          classicalTitle="ECG-Derived Respiration (AM Demodulation) & Contact Integrity"
+          classicalBody="R-peak amplitude is measured against the PR-segment isoelectric line on each clean beat (RR within ±20% of the recent median). Respiration amplitude-modulates this envelope through thoracic impedance and heart-axis rotation. A Lomb-style scan over 0.08–0.5 Hz demodulates the breathing rate (EDR); the residual after a 3-beat moving average is scored as jitter, separating contact noise from healthy breathing modulation. EDR–RSA coherence compares the envelope with the RR tachogram at the breath frequency."
+          classicalFormula="m = (A90 − A10)/(A90 + A10)  |  Jitter = mean|A − MA3| / μA  |  Coh = |Sxy|² / (Sxx·Syy)"
           frontierTitle="Bioelectromagnetic Carrier Modulation"
-          frontierBody="A low-jitter cardiac voltage envelope preserves a clean carrier wave for downstream respiratory and autonomic phase modulation across the torso's conductive fascia."
-          frontierCitation="Moody et al. (1985) ECG-Derived Respiration (EDR) Amplitude Tracking"
+          frontierBody="Read the heartbeat as a carrier wave and the breath as its modulating signal. High coherence between the amplitude envelope (mechanical/axis modulation) and RSA (vagal timing modulation) suggests both channels are being driven by one respiratory rhythm. This is a coupled cardiorespiratory state, which frontier models describe as a single coherent oscillator."
+          frontierCitation="Moody et al. (1985) ECG-Derived Respiration; Bartsch et al. (2012) cardiorespiratory phase synchronization"
           isDarkMode={isDarkMode}
         />
       </div>
     </ModuleWrapper>
   );
 };
-

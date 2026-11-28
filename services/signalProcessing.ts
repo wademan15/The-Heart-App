@@ -28,6 +28,7 @@ import {
   HemodynamicMetrics,
   MSEMetrics
 } from '../types';
+import { analyzeCarrierEnvelope, classifyCarrier, integrityFromJitter, median, EnvelopeBeat } from './carrierEnvelope';
 import { CHAKRA_CONFIG } from '../constants';
 import { sampleEntropy, calculateMSE } from './complexity';
 
@@ -1142,6 +1143,11 @@ export class CarrierWaveAnalyzer {
   rWaveAmps: number[] = [];
   alternansVolts: number = 0;
   beatCount: number = 0;
+  /** Clean (non-ectopic) beats with baseline-corrected R amplitude, for envelope/EDR analysis. */
+  envelopeBeats: EnvelopeBeat[] = [];
+  ectopicCount: number = 0;
+  private lastBeatEctopic = false;
+  private recentRr: number[] = [];
 
   private lastRTime = 0;
 
@@ -1215,8 +1221,35 @@ export class CarrierWaveAnalyzer {
         }
       }
       if (isFinite(rMax)) {
-        this.rWaveAmps.push(rMax);
-        if (this.rWaveAmps.length > 100) this.rWaveAmps.shift();
+        // Isoelectric reference: median of the PR segment (~120–60 ms before R)
+        const pr: number[] = [];
+        for (let i = 0; i < this.rawEcgBuffer.length; i++) {
+          const s = this.rawEcgBuffer[i];
+          if (s.t >= beatTime - 120 && s.t <= beatTime - 50) pr.push(s.v);
+        }
+        const iso = pr.length >= 3 ? median(pr) : 0;
+        const ampCorr = rMax - iso;
+
+        // Ectopic / artefact gate: RR outside ±20% of recent median
+        const rr = this.lastRTime > 0 ? beatTime - this.lastRTime : 0;
+        const rrMed = this.recentRr.length >= 4 ? median(this.recentRr) : 0;
+        const ectopic = rr > 0 && rrMed > 0 && Math.abs(rr - rrMed) / rrMed > 0.2;
+        if (rr > 300 && rr < 2000) {
+          this.recentRr.push(rr);
+          if (this.recentRr.length > 12) this.recentRr.shift();
+        }
+        this.lastBeatEctopic = ectopic;
+
+        if (ectopic) {
+          this.ectopicCount++;
+        } else if (ampCorr > 0.02) {
+          this.rWaveAmps.push(ampCorr);
+          if (this.rWaveAmps.length > 100) this.rWaveAmps.shift();
+          if (rr > 300 && rr < 2000) {
+            this.envelopeBeats.push({ t: beatTime, amp: ampCorr, rr });
+            if (this.envelopeBeats.length > 96) this.envelopeBeats.shift();
+          }
+        }
 
         const threshold = rMax * 0.5;
         let leftT = rMaxTime;
@@ -1254,7 +1287,7 @@ export class CarrierWaveAnalyzer {
   }
 
   getMetrics(): CarrierWaveMetrics {
-    if (this.tWaveAmps.length < 2 && this.rWaveAmps.length < 2) {
+    if (this.rWaveAmps.length < 6) {
       return {
         status: 'BUFFERING',
         amplitude_mv: 0,
@@ -1262,22 +1295,41 @@ export class CarrierWaveAnalyzer {
         integrity_score: 0,
         state: 'BUFFERING',
         message: 'Buffering Signal...',
-        envelopeBuffer: [],
+        envelopeBuffer: [...this.rWaveAmps],
         qtc: this.qtc,
-        qrsDuration: this.qrsDuration
+        qrsDuration: this.qrsDuration,
+        ectopicCount: this.ectopicCount
       };
     }
-    const currentAmp = this.rWaveAmps.length > 0 ? this.rWaveAmps[this.rWaveAmps.length - 1] : 0;
+    const a = analyzeCarrierEnvelope(this.envelopeBeats.slice(-64));
+    const state = classifyCarrier(a.jitterPercent);
+    const currentAmp = this.rWaveAmps[this.rWaveAmps.length - 1];
+    const settled = this.envelopeBeats.filter(
+      b => b.t >= (this.envelopeBeats[this.envelopeBeats.length - 1]?.t ?? 0) - 60000
+    );
     return {
-      status: 'ACTIVE',
+      status: this.lastBeatEctopic ? 'ECTOPIC_IGNORED' : 'ACTIVE',
       amplitude_mv: currentAmp,
-      jitter_percent: Math.min(100, this.alternansVolts),
-      integrity_score: Math.max(0, 100 - this.alternansVolts),
-      state: this.alternansVolts > 20 ? 'JITTER' : 'LOCKED',
-      message: this.alternansVolts > 20 ? 'Alternans Detected' : 'Stable Repolarization',
-      envelopeBuffer: this.rWaveAmps.slice(-32),
+      jitter_percent: Math.min(100, a.jitterPercent),
+      integrity_score: integrityFromJitter(a.jitterPercent),
+      state,
+      message:
+        state === 'LOCKED' ? 'Carrier Locked' : state === 'JITTER' ? 'Carrier Jitter' : 'Carrier Fractured',
+      envelopeBuffer: this.envelopeBeats.length >= 4
+        ? this.envelopeBeats.slice(-64).map(b => b.amp)
+        : this.rWaveAmps.slice(-64),
+      envelopeTimes: this.envelopeBeats.slice(-64).map(b => b.t),
       qtc: this.qtc,
-      qrsDuration: this.qrsDuration
+      qrsDuration: this.qrsDuration,
+      cv_percent: a.cvPercent,
+      edrBpm: a.edrBpm,
+      edrPower: a.edrPower,
+      modulationIndex: a.modulationIndex,
+      rsaCoupling: a.rsaCoupling,
+      rsaPhaseLagDeg: a.rsaPhaseLagDeg,
+      ectopicCount: this.ectopicCount,
+      settledAmp_mv: settled.length ? settled.reduce((s, b) => s + b.amp, 0) / settled.length : currentAmp,
+      settledBeats: settled.length
     };
   }
 }

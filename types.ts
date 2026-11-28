@@ -623,6 +623,23 @@ export interface CarrierWaveMetrics {
   envelopeBuffer: number[]; 
   qtc: number; // Added to carrier metrics for internal tracking
   qrsDuration: number;
+  /** Beat times (ms) aligned with the tail of envelopeBuffer (clean beats only). */
+  envelopeTimes?: number[];
+  /** Raw coefficient of variation of R amplitude (includes breathing modulation). */
+  cv_percent?: number;
+  /** ECG-derived respiration rate (breaths/min); 0 when unresolved. */
+  edrBpm?: number;
+  /** 0..1 share of envelope variance at the EDR peak. */
+  edrPower?: number;
+  /** AM modulation depth m = (max − min)/(max + min). */
+  modulationIndex?: number;
+  /** 0..1 coherence between EDR envelope and RSA (RR) at the breath frequency. */
+  rsaCoupling?: number;
+  rsaPhaseLagDeg?: number;
+  ectopicCount?: number;
+  /** 60 s settled mean R amplitude (mV). */
+  settledAmp_mv?: number;
+  settledBeats?: number;
 }
 
 export interface ZeroPointMetrics {
