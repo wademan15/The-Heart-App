@@ -1,10 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Dna, Waves, Pause, Play } from 'lucide-react';
+import { Dna, Waves, Pause, Play, Camera, Download, Trash2 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import { HeartDnaMetrics, CepstrumMetrics, ChakraData } from '../../types';
 
 interface HeartDnaCouplerModuleProps {
@@ -29,8 +29,105 @@ interface HeartDnaCouplerModuleProps {
 }
 
 const PHI = 1.61803398875;
+const CONTROL_RATIOS = [1.3, 1.85, 2.3];
+const RUNG_COUNT = 22;
+const RUNG_F_MIN = 0.03;
+const RUNG_F_MAX = 0.45;
+const TREND_WINDOW_S = 300;
+const TREND_SAMPLE_MS = 2000;
 
 type SpectrumViewMode = 'SPECTRUM' | 'CEPSTRUM' | 'BANDS';
+
+interface TrendSample {
+  t: number;
+  integer: number;
+  phi: number;
+  control: number;
+  coupling: number;
+}
+
+interface DnaSnapshot {
+  timestamp: string;
+  fundamentalHz: number;
+  integerLock: number;
+  phiLock: number;
+  controlLock: number;
+  phiAdvantage: number;
+  couplingIndex: number;
+  fundamentalSnr: number;
+  peakPowerFraction: number;
+  measuredPhiRatio: number;
+  peakQuefrency: number;
+  coherence: number;
+  dominantMode: string;
+  confidence: string;
+}
+
+const MODE_LABELS: Record<ScienceLens, Record<HeartDnaMetrics['dominantMode'], string>> = {
+  INTUITIVE: {
+    CALIBRATING: 'Listening…',
+    PHI_CASCADE: 'Golden harmony',
+    INTEGER_HARMONIC: 'Clean musical overtones',
+    MAYER_LOCK: 'Steady 10-second rhythm',
+    INCOHERENT: 'Rhythm still settling'
+  },
+  CLASSICAL: {
+    CALIBRATING: 'CALIBRATING',
+    PHI_CASCADE: 'Φ CASCADE > CONTROL',
+    INTEGER_HARMONIC: 'INTEGER OVERTONES',
+    MAYER_LOCK: '0.10 Hz MAYER PEAK',
+    INCOHERENT: 'BROADBAND / NO LOCK'
+  },
+  FRONTIER: {
+    CALIBRATING: 'CALIBRATING',
+    PHI_CASCADE: 'Φ CONFORMATIONAL BRAID',
+    INTEGER_HARMONIC: 'FOURIER BRAID',
+    MAYER_LOCK: 'MAYER CARRIER LOCK',
+    INCOHERENT: 'UNCOUPLED'
+  }
+};
+
+const fmt = (v: number | undefined, digits = 0, fallback = '--') =>
+  typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : fallback;
+
+const downloadText = (filename: string, text: string, mime: string) => {
+  try {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    /* download unavailable */
+  }
+};
+
+/** Map the live PSD onto the helix rungs: one rung per frequency slice, log-power normalized 0..1. */
+const computeRungLevels = (spectrum: { f: number; p: number }[], noiseFloor: number) => {
+  const levels = new Array(RUNG_COUNT).fill(0);
+  if (!spectrum || spectrum.length < 4) return levels;
+  const step = (RUNG_F_MAX - RUNG_F_MIN) / RUNG_COUNT;
+  const floor = Math.max(1e-9, noiseFloor);
+  for (let i = 0; i < RUNG_COUNT; i++) {
+    const lo = RUNG_F_MIN + i * step;
+    const hi = lo + step;
+    let maxP = 0;
+    for (const pt of spectrum) {
+      if (pt.f >= lo && pt.f < hi && pt.p > maxP) maxP = pt.p;
+    }
+    levels[i] = Math.max(0, Math.min(1, Math.log10(Math.max(maxP, 1e-12) / floor) / 1.3));
+  }
+  return levels;
+};
+
+const rungIndexForFreq = (f: number) => {
+  if (f < RUNG_F_MIN || f >= RUNG_F_MAX) return -1;
+  return Math.floor(((f - RUNG_F_MIN) / (RUNG_F_MAX - RUNG_F_MIN)) * RUNG_COUNT);
+};
 
 export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
   id,
@@ -51,12 +148,67 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
   mode,
   isDarkMode = true
 }) => {
-  const [showFieldShell, setShowFieldShell] = useState(true);
-  const [rotateHelix, setRotateHelix] = useState(true);
-  const [viewMode, setViewMode] = useState<SpectrumViewMode>('SPECTRUM');
+  const { globalLens } = useContext(GlobalLensContext);
+  const lens: ScienceLens = globalLens ?? 'CLASSICAL';
 
-  const liveRef = useRef({ heartDna, showFieldShell, rotateHelix });
-  liveRef.current = { heartDna, showFieldShell, rotateHelix };
+  const [showFieldShell, setShowFieldShell] = useState(true);
+  const [motionOn, setMotionOn] = useState(true);
+  const [viewMode, setViewMode] = useState<SpectrumViewMode>('SPECTRUM');
+  const [logScale, setLogScale] = useState(true);
+  const [snapshots, setSnapshots] = useState<DnaSnapshot[]>([]);
+  const [trend, setTrend] = useState<TrendSample[]>([]);
+
+  const noiseFloor = useMemo(() => {
+    if (heartDna.noiseFloor && heartDna.noiseFloor > 0) return heartDna.noiseFloor;
+    const vals = spectrum.filter(p => p.f >= 0.03 && p.f <= 0.45).map(p => p.p).sort((a, b) => a - b);
+    return vals.length ? Math.max(1e-9, vals[Math.floor(vals.length / 2)]) : 1e-9;
+  }, [spectrum, heartDna.noiseFloor]);
+
+  const rungLevels = useMemo(() => computeRungLevels(spectrum, noiseFloor), [spectrum, noiseFloor]);
+
+  const markerRungs = useMemo(() => {
+    const f0 = heartDna.fundamentalHz;
+    const m = new Map<number, number>();
+    if (f0 <= 0.03) return m;
+    // color codes: emerald f0, cyan integer, amber phi
+    const put = (f: number, c: number) => {
+      const i = rungIndexForFreq(f);
+      if (i >= 0 && !m.has(i)) m.set(i, c);
+    };
+    put(f0, 0x34d399);
+    put(f0 * 2, 0x38bdf8);
+    put(f0 * 3, 0x38bdf8);
+    put(f0 * PHI, 0xf59e0b);
+    put(f0 * PHI * PHI, 0xf59e0b);
+    return m;
+  }, [heartDna.fundamentalHz]);
+
+  const liveRef = useRef({ heartDna, showFieldShell, motionOn, rungLevels, markerRungs });
+  liveRef.current = { heartDna, showFieldShell, motionOn, rungLevels, markerRungs };
+
+  // Rolling 5-minute Integer vs Φ vs Control trend (sampled every 2 s, no per-frame churn)
+  const heartDnaRef = useRef(heartDna);
+  heartDnaRef.current = heartDna;
+  useEffect(() => {
+    if (!isPowered) return;
+    const timer = window.setInterval(() => {
+      const hd = heartDnaRef.current;
+      if (hd.dominantMode === 'CALIBRATING') return;
+      const now = Date.now() / 1000;
+      setTrend(prev => {
+        const next = prev.filter(s => now - s.t <= TREND_WINDOW_S);
+        next.push({
+          t: now,
+          integer: hd.integerHarmonicLock,
+          phi: hd.phiCascadeLock,
+          control: hd.controlLock ?? 0,
+          coupling: hd.conformationalCouplingIndex
+        });
+        return next;
+      });
+    }, TREND_SAMPLE_MS);
+    return () => window.clearInterval(timer);
+  }, [isPowered]);
 
   const modeColor = useMemo(() => {
     switch (heartDna.dominantMode) {
@@ -67,6 +219,10 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     }
   }, [heartDna.dominantMode]);
 
+  const modeLabel = MODE_LABELS[lens][heartDna.dominantMode];
+  const confidence = heartDna.confidence ?? 'LOW';
+  const confidenceColor = confidence === 'HIGH' ? '#34d399' : confidence === 'MODERATE' ? '#fbbf24' : '#94a3b8';
+
   const handleInitHelix = (handles: ThreeSceneHandles) => {
     const { scene, isSoftwareGl } = handles;
     const root = new THREE.Group();
@@ -75,7 +231,6 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     const helixGroup = new THREE.Group();
     root.add(helixGroup);
 
-    // Build B-DNA Double Helix (2 sugar-phosphate backbones + 22 hydrogen-bonded base pairs)
     const turns = 2.4;
     const heightSpan = 4.0;
     const baseRadius = 0.72;
@@ -88,70 +243,35 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       const y = (u - 0.5) * heightSpan;
       const ang = u * Math.PI * 2 * turns;
       curvePtsA.push(new THREE.Vector3(Math.cos(ang) * baseRadius, y, Math.sin(ang) * baseRadius));
-      // Major/minor groove offset (~140 deg vs 180 deg for realistic B-DNA asymmetry)
+      // Major/minor groove offset (~148° rather than 180° for B-DNA asymmetry)
       const angB = ang + Math.PI * 0.82;
       curvePtsB.push(new THREE.Vector3(Math.cos(angB) * baseRadius, y, Math.sin(angB) * baseRadius));
     }
 
-    const backboneTubeA = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3(curvePtsA),
-      isSoftwareGl ? 64 : 110,
-      0.065,
-      isSoftwareGl ? 8 : 14,
-      false
-    );
-    const backboneTubeB = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3(curvePtsB),
-      isSoftwareGl ? 64 : 110,
-      0.065,
-      isSoftwareGl ? 8 : 14,
-      false
-    );
+    const tubeSeg = isSoftwareGl ? 64 : 110;
+    const radSeg = isSoftwareGl ? 8 : 14;
+    const backboneTubeA = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curvePtsA), tubeSeg, 0.065, radSeg, false);
+    const backboneTubeB = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curvePtsB), tubeSeg, 0.065, radSeg, false);
 
     const matA = new THREE.MeshPhysicalMaterial({
-      color: 0x06b6d4,
-      roughness: 0.25,
-      metalness: 0.45,
-      clearcoat: 0.7,
-      emissive: 0x083344,
-      emissiveIntensity: 0.35
+      color: 0x06b6d4, roughness: 0.25, metalness: 0.45, clearcoat: 0.7, emissive: 0x083344, emissiveIntensity: 0.35
     });
     const matB = new THREE.MeshPhysicalMaterial({
-      color: 0xf59e0b,
-      roughness: 0.25,
-      metalness: 0.45,
-      clearcoat: 0.7,
-      emissive: 0x451a03,
-      emissiveIntensity: 0.35
+      color: 0xf59e0b, roughness: 0.25, metalness: 0.45, clearcoat: 0.7, emissive: 0x451a03, emissiveIntensity: 0.35
     });
 
     helixGroup.add(new THREE.Mesh(backboneTubeA, matA));
     helixGroup.add(new THREE.Mesh(backboneTubeB, matB));
 
-    // Base-Pair Rungs (A-T cyan/slate & G-C amber/rose pairs)
-    const rungCount = 22;
-    const rungGeo = new THREE.CylinderGeometry(0.028, 0.028, 1, 8);
+    // Base-pair rungs: rung i = spectral slice i (0.03 → 0.45 Hz, bottom → top).
+    const rungGeo = new THREE.CylinderGeometry(0.032, 0.032, 1, 8);
     const nodeGeo = new THREE.SphereGeometry(0.06, 10, 10);
-    const rungMatAT = new THREE.MeshStandardMaterial({
-      color: 0x67e8f9,
-      roughness: 0.35,
-      metalness: 0.3,
-      emissive: 0x0e7490,
-      emissiveIntensity: 0.3
-    });
-    const rungMatGC = new THREE.MeshStandardMaterial({
-      color: 0xfcd34d,
-      roughness: 0.35,
-      metalness: 0.3,
-      emissive: 0x92400e,
-      emissiveIntensity: 0.3
-    });
-
-    const rungs: { mesh: THREE.Mesh; baseScaleY: number; idx: number }[] = [];
+    const neutral = new THREE.Color(0x64748b);
+    const rungs: { mat: THREE.MeshStandardMaterial; level: number }[] = [];
     const upVec = new THREE.Vector3(0, 1, 0);
 
-    for (let i = 0; i < rungCount; i++) {
-      const u = (i + 0.5) / rungCount;
+    for (let i = 0; i < RUNG_COUNT; i++) {
+      const u = (i + 0.5) / RUNG_COUNT;
       const y = (u - 0.5) * heightSpan;
       const ang = u * Math.PI * 2 * turns;
       const angB = ang + Math.PI * 0.82;
@@ -162,89 +282,105 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       const len = dir.length();
       const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
 
-      const rungMesh = new THREE.Mesh(rungGeo, i % 2 === 0 ? rungMatAT : rungMatGC);
+      const mat = new THREE.MeshStandardMaterial({
+        color: neutral.clone(), roughness: 0.4, metalness: 0.25, emissive: neutral.clone(), emissiveIntensity: 0.05
+      });
+      const rungMesh = new THREE.Mesh(rungGeo, mat);
       rungMesh.position.copy(mid);
       rungMesh.scale.set(1, len, 1);
       rungMesh.quaternion.setFromUnitVectors(upVec, dir.clone().normalize());
       helixGroup.add(rungMesh);
-      rungs.push({ mesh: rungMesh, baseScaleY: len, idx: i });
+      rungs.push({ mat, level: 0 });
 
-      // Phosphate backbone beads
       const beadA = new THREE.Mesh(nodeGeo, matA);
       beadA.position.copy(pA);
       helixGroup.add(beadA);
-
       const beadB = new THREE.Mesh(nodeGeo, matB);
       beadB.position.copy(pB);
       helixGroup.add(beadB);
     }
 
-    // Coherent Cardiac EM / Acoustic Standing-Wave Resonance Rings
+    // Standing-wave shell: one calm body that breathes at f₀ (no travelling ring pulses)
     const shellGroup = new THREE.Group();
-    const shellRings: THREE.Mesh[] = [];
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.25,
-      side: THREE.DoubleSide
-    });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18, side: THREE.DoubleSide });
     for (let r = 0; r < 9; r++) {
       const y = ((r / 8) - 0.5) * 3.6;
       const radius = 1.25 + Math.cos(((r / 8) - 0.5) * Math.PI) * 0.55;
-      const tGeo = new THREE.TorusGeometry(radius, 0.012, 8, 48);
-      const tMesh = new THREE.Mesh(tGeo, ringMat);
+      const tMesh = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.012, 8, 48), ringMat);
       tMesh.rotation.x = Math.PI / 2;
       tMesh.position.y = y;
       shellGroup.add(tMesh);
-      shellRings.push(tMesh);
     }
     root.add(shellGroup);
 
-    // Slight clinical tilt
     helixGroup.rotation.z = 0.16;
 
+    const tmpColor = new THREE.Color();
+    let smoothCoupling = 0;
+    let phase = 0;
+
     return {
-      onFrame: (dt, elapsed) => {
-        const { heartDna: hd, showFieldShell: showShell, rotateHelix: doRotate } = liveRef.current;
-        const couplingNorm = Math.max(0.05, hd.conformationalCouplingIndex / 100);
-        const f0 = hd.fundamentalHz > 0.03 ? hd.fundamentalHz : 0.10;
+      onFrame: (dt) => {
+        const live = liveRef.current;
+        const hd = live.heartDna;
+        // ~1.5 s time constant so nothing jumps or flickers
+        const k = Math.min(1, dt / 1.5);
+        smoothCoupling += (Math.max(0.05, hd.conformationalCouplingIndex / 100) - smoothCoupling) * k;
+        const f0 = hd.fundamentalHz > 0.03 ? Math.min(0.2, hd.fundamentalHz) : 0.1;
 
-        if (doRotate) {
-          helixGroup.rotation.y += dt * (0.28 + couplingNorm * 0.45);
+        if (live.motionOn) {
+          helixGroup.rotation.y += dt * 0.12; // fixed slow spin, independent of metrics
+          phase += dt * Math.PI * 2 * f0;
         }
+        const breath = Math.sin(phase);
+        const radial = 1 + breath * 0.03 * smoothCoupling;
+        const axial = 1 - breath * 0.02 * smoothCoupling;
+        helixGroup.scale.set(radial, axial, radial);
 
-        // Conformational breathing (subtle winding/unwinding modulated by 0.10 Hz cardiac rhythm)
-        const breathWave = Math.sin(elapsed * Math.PI * 2 * Math.min(0.4, f0 * 2.5));
-        const radialStretch = 1 + breathWave * 0.06 * couplingNorm;
-        const axialStretch = 1 - breathWave * 0.04 * couplingNorm;
-        helixGroup.scale.set(radialStretch, axialStretch, radialStretch);
-
-        // Standing-wave excitation across base pairs
         for (let i = 0; i < rungs.length; i++) {
-          const w = 1 + Math.sin(elapsed * 2.5 - i * 0.45) * 0.04 * couplingNorm;
-          rungs[i].mesh.scale.set(w, rungs[i].baseScaleY, w);
+          const rung = rungs[i];
+          rung.level += ((live.rungLevels[i] ?? 0) - rung.level) * k;
+          const marker = live.markerRungs.get(i);
+          tmpColor.set(marker ?? 0x64748b);
+          if (marker === undefined) tmpColor.lerp(neutral, 0.4);
+          rung.mat.color.copy(tmpColor);
+          rung.mat.emissive.copy(tmpColor);
+          rung.mat.emissiveIntensity = 0.04 + rung.level * (marker !== undefined ? 0.9 : 0.55);
         }
 
-        shellGroup.visible = showShell;
-        if (showShell) {
-          ringMat.opacity = 0.12 + couplingNorm * 0.28;
-          shellRings.forEach((ring, idx) => {
-            const wave = 1 + Math.sin(elapsed * 2.2 - idx * 0.65) * 0.08 * couplingNorm;
-            ring.scale.set(wave, wave, 1);
-          });
+        shellGroup.visible = live.showFieldShell;
+        if (live.showFieldShell) {
+          ringMat.opacity = 0.08 + smoothCoupling * 0.2;
+          const s = 1 + breath * 0.025 * smoothCoupling;
+          shellGroup.scale.set(s, 1, s);
         }
       }
     };
   };
 
-  // Retina 2D Spectrum / Cepstrum / 7-Band Chart
+  const palette = useMemo(
+    () =>
+      isDarkMode
+        ? { bg: '#070a10', grid: 'rgba(148,163,184,0.10)', axis: '#64748b', text: '#cbd5e1', muted: '#94a3b8' }
+        : { bg: '#f8fafc', grid: 'rgba(15,23,42,0.08)', axis: '#64748b', text: '#0f172a', muted: '#475569' },
+    [isDarkMode]
+  );
+
+  const drawPlaceholder = (ctx: CanvasRenderingContext2D, width: number, height: number, text: string) => {
+    ctx.fillStyle = palette.axis;
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, width * 0.5, height * 0.5);
+  };
+
+  // Spectrum / Cepstrum / 7-Band plot
   const drawSpectralPlot = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = isDarkMode ? '#070a10' : '#0f172a';
+      ctx.fillStyle = palette.bg;
       ctx.fillRect(0, 0, width, height);
 
-      const padL = 36;
+      const padL = 40;
       const padR = 14;
       const padT = 22;
       const padB = 24;
@@ -252,27 +388,19 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       const plotH = height - padT - padB;
 
       if (viewMode === 'BANDS') {
-        // 7-Band Spectral Energy Distribution (honest Hz band mapping)
-        const bands = chakras.length > 0 ? chakras : [];
-        if (bands.length === 0) {
-          ctx.fillStyle = '#64748b';
-          ctx.font = '11px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText('Awaiting spectral bands...', width * 0.5, height * 0.5);
-          return;
-        }
-        const barStep = plotW / bands.length;
+        if (chakras.length === 0) return drawPlaceholder(ctx, width, height, 'Awaiting spectral bands...');
+        const barStep = plotW / chakras.length;
         const barW = Math.max(14, barStep * 0.55);
-        bands.forEach((b, i) => {
+        chakras.forEach((b, i) => {
           const x = padL + i * barStep + (barStep - barW) * 0.5;
           const h = Math.max(3, Math.min(1, b.score) * plotH);
           ctx.fillStyle = b.color || '#22d3ee';
           ctx.fillRect(x, padT + plotH - h, barW, h);
-          ctx.fillStyle = '#cbd5e1';
+          ctx.fillStyle = palette.text;
           ctx.font = '9px monospace';
           ctx.textAlign = 'center';
           ctx.fillText(b.type.slice(0, 5), x + barW * 0.5, height - 8);
-          ctx.fillStyle = '#94a3b8';
+          ctx.fillStyle = palette.muted;
           ctx.fillText(`${Math.round(b.score * 100)}%`, x + barW * 0.5, padT + plotH - h - 5);
         });
         return;
@@ -280,19 +408,24 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
 
       if (viewMode === 'CEPSTRUM') {
         const pts = cepstrum.graphData || [];
-        if (pts.length < 3) {
-          ctx.fillStyle = '#64748b';
-          ctx.font = '11px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText('Buffering cepstral quefrency...', width * 0.5, height * 0.5);
-          return;
-        }
+        if (pts.length < 3) return drawPlaceholder(ctx, width, height, 'Buffering cepstral quefrency...');
         const maxA = Math.max(1e-4, ...pts.map(p => p.a));
         const maxQ = Math.max(1, pts[pts.length - 1].q);
+        const qToX = (q: number) => padL + (q / maxQ) * plotW;
+
+        ctx.strokeStyle = palette.grid;
+        ctx.lineWidth = 1;
+        for (let g = 0; g <= 4; g++) {
+          const y = padT + (plotH * g) / 4;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + plotW, y);
+          ctx.stroke();
+        }
 
         ctx.beginPath();
         pts.forEach((p, i) => {
-          const x = padL + (p.q / maxQ) * plotW;
+          const x = qToX(p.q);
           const y = padT + plotH - (p.a / maxA) * plotH;
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
@@ -301,39 +434,100 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        ctx.fillStyle = '#c4b5fd';
+        if (cepstrum.dominantQuefrency > 0) {
+          const x = qToX(cepstrum.dominantQuefrency);
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = '#c4b5fd';
+          ctx.beginPath();
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + plotH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        ctx.fillStyle = palette.axis;
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'center';
+        const tickStep = maxQ > 20 ? 5 : maxQ > 8 ? 2 : 1;
+        for (let q = 0; q <= maxQ + 1e-6; q += tickStep) {
+          ctx.fillText(`${q}s`, qToX(q), height - 7);
+        }
+        ctx.textAlign = 'right';
+        ctx.fillText('amp', padL - 6, padT + 8);
+
+        ctx.fillStyle = '#a78bfa';
         ctx.font = '10px monospace';
         ctx.textAlign = 'left';
-        ctx.fillText(`CEPSTRAL QUEFRENCY · PEAK ${cepstrum.dominantQuefrency.toFixed(2)}s · GAMITUDE ${cepstrum.gamitude.toFixed(2)}`, padL, 14);
+        ctx.fillText(
+          `QUEFRENCY (s) · PEAK ${cepstrum.dominantQuefrency.toFixed(2)}s · GAMITUDE ${cepstrum.gamitude.toFixed(2)}`,
+          padL,
+          14
+        );
         return;
       }
 
-      // Default: Dual-Lens Harmonic Spectrum (0.00 -> 0.50 Hz) comparing Integer (2f, 3f) vs Phi (f*Φ, f*Φ²)
+      // PSD 0.01–0.50 Hz: integer (2f, 3f) vs Φ (Φf, Φ²f) vs control ratios
       const filtered = spectrum.filter(p => p.f >= 0.01 && p.f <= 0.5);
-      if (filtered.length < 4) {
-        ctx.fillStyle = '#64748b';
-        ctx.font = '11px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('Buffering HRV FFT spectrum (0.01–0.50 Hz)...', width * 0.5, height * 0.5);
-        return;
-      }
+      if (filtered.length < 4) return drawPlaceholder(ctx, width, height, 'Buffering HRV FFT spectrum (0.01–0.50 Hz)...');
 
-      const maxP = Math.max(1e-4, ...filtered.map(p => p.p));
+      const floor = Math.max(1e-9, noiseFloor);
+      // Log mode: dB above noise floor, −5 … +25 dB. Linear: normalized to peak.
+      const DB_MIN = -5;
+      const DB_MAX = 25;
+      const maxP = Math.max(1e-9, ...filtered.map(p => p.p));
+      const yFor = (p: number) => {
+        if (logScale) {
+          const db = 10 * Math.log10(Math.max(p, 1e-12) / floor);
+          const n = (Math.max(DB_MIN, Math.min(DB_MAX, db)) - DB_MIN) / (DB_MAX - DB_MIN);
+          return padT + plotH - n * plotH;
+        }
+        return padT + plotH - (p / maxP) * plotH;
+      };
       const freqToX = (f: number) => padL + (Math.min(0.5, Math.max(0, f)) / 0.5) * plotW;
 
-      // 0.10 Hz Mayer Baroreflex Reference Band
-      const mLeft = freqToX(0.085);
-      const mRight = freqToX(0.115);
+      // Grid + Y ticks
+      ctx.strokeStyle = palette.grid;
+      ctx.lineWidth = 1;
+      ctx.fillStyle = palette.axis;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'right';
+      const yTicks = logScale ? [0, 10, 20] : [0, 0.5, 1];
+      yTicks.forEach(v => {
+        const y = logScale
+          ? padT + plotH - ((v - DB_MIN) / (DB_MAX - DB_MIN)) * plotH
+          : padT + plotH - v * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.fillText(logScale ? `${v}dB` : v.toFixed(1), padL - 4, y + 3);
+      });
+
+      // 0.10 Hz Mayer reference band
       ctx.fillStyle = 'rgba(52, 211, 153, 0.09)';
-      ctx.fillRect(mLeft, padT, mRight - mLeft, plotH);
+      ctx.fillRect(freqToX(0.085), padT, freqToX(0.115) - freqToX(0.085), plotH);
+
+      // Noise floor (log mode only, at 0 dB)
+      if (logScale) {
+        const y0 = yFor(floor);
+        ctx.setLineDash([2, 4]);
+        ctx.strokeStyle = palette.muted;
+        ctx.beginPath();
+        ctx.moveTo(padL, y0);
+        ctx.lineTo(padL + plotW, y0);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = palette.muted;
+        ctx.textAlign = 'right';
+        ctx.fillText('noise floor', padL + plotW, y0 - 3);
+      }
 
       // Filled PSD curve
       ctx.beginPath();
       filtered.forEach((pt, idx) => {
         const x = freqToX(pt.f);
-        const y = padT + plotH - (pt.p / maxP) * plotH;
         if (idx === 0) ctx.moveTo(x, padT + plotH);
-        ctx.lineTo(x, y);
+        ctx.lineTo(x, yFor(pt.p));
       });
       ctx.lineTo(freqToX(filtered[filtered.length - 1].f), padT + plotH);
       ctx.closePath();
@@ -346,7 +540,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       ctx.beginPath();
       filtered.forEach((pt, idx) => {
         const x = freqToX(pt.f);
-        const y = padT + plotH - (pt.p / maxP) * plotH;
+        const y = yFor(pt.p);
         if (idx === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
@@ -354,44 +548,221 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Overlay Fundamental f0, Integer Overtones (2f, 3f), and Golden Cascade (Φf, Φ²f)
       const f0 = heartDna.fundamentalHz;
       if (f0 > 0.03) {
-        const markers: { f: number; label: string; color: string; dashed: boolean }[] = [
-          { f: f0, label: 'f₀', color: '#34d399', dashed: false },
-          { f: f0 * 2, label: '2f₀', color: '#38bdf8', dashed: true },
-          { f: f0 * 3, label: '3f₀', color: '#38bdf8', dashed: true },
-          { f: f0 * PHI, label: 'Φf₀', color: '#f59e0b', dashed: true },
-          { f: f0 * PHI * PHI, label: 'Φ²f₀', color: '#f59e0b', dashed: true }
+        const markers: { f: number; label: string; color: string; dash: number[] }[] = [
+          { f: f0, label: 'f₀', color: '#34d399', dash: [] },
+          { f: f0 * 2, label: '2f₀', color: '#38bdf8', dash: [3, 3] },
+          { f: f0 * 3, label: '3f₀', color: '#38bdf8', dash: [3, 3] },
+          { f: f0 * PHI, label: 'Φf₀', color: '#f59e0b', dash: [3, 3] },
+          { f: f0 * PHI * PHI, label: 'Φ²f₀', color: '#f59e0b', dash: [3, 3] },
+          ...CONTROL_RATIOS.map(r => ({ f: f0 * r, label: '', color: palette.muted, dash: [1, 4] }))
         ];
         markers.forEach(m => {
           if (m.f > 0.49) return;
           const x = freqToX(m.f);
           ctx.beginPath();
-          if (m.dashed) ctx.setLineDash([3, 3]);
+          ctx.setLineDash(m.dash);
           ctx.moveTo(x, padT);
           ctx.lineTo(x, padT + plotH);
           ctx.strokeStyle = m.color;
           ctx.lineWidth = 1.1;
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = m.color;
-          ctx.font = '9px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(m.label, x, padT - 6);
+          if (m.label) {
+            ctx.fillStyle = m.color;
+            ctx.font = '9px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(m.label, x, padT - 6);
+          }
         });
       }
 
-      // X-axis frequency ticks
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = palette.axis;
       ctx.font = '9px monospace';
       ctx.textAlign = 'center';
       [0.05, 0.1, 0.2, 0.3, 0.4, 0.5].forEach(f => {
         ctx.fillText(`${f.toFixed(2)}Hz`, freqToX(f), height - 7);
       });
     },
-    [isDarkMode, spectrum, cepstrum, chakras, heartDna, viewMode]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [palette, spectrum, cepstrum, chakras, heartDna.fundamentalHz, viewMode, logScale, noiseFloor]
   );
+
+  // Cheap content signature so the on-demand canvas redraws whenever the data actually changes
+  const spectralSignature = useMemo(() => {
+    let h = 0;
+    for (let i = 0; i < spectrum.length; i++) h = (h * 31 + Math.round(spectrum[i].p * 1e6)) | 0;
+    let c = 0;
+    for (const b of chakras) c = (c * 31 + Math.round(b.score * 1000)) | 0;
+    const cep = cepstrum.graphData?.length ?? 0;
+    return `${h}|${c}|${cep}|${cepstrum.gamitude}|${cepstrum.dominantQuefrency}`;
+  }, [spectrum, chakras, cepstrum]);
+
+  // Trend strip: Integer vs Φ vs Control (0–100) over the last 5 minutes
+  const drawTrend = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = palette.bg;
+      ctx.fillRect(0, 0, width, height);
+      const padL = 32;
+      const padR = 10;
+      const padT = 10;
+      const padB = 18;
+      const plotW = width - padL - padR;
+      const plotH = height - padT - padB;
+
+      ctx.strokeStyle = palette.grid;
+      ctx.fillStyle = palette.axis;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'right';
+      [0, 50, 100].forEach(v => {
+        const y = padT + plotH - (v / 100) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.fillText(`${v}`, padL - 4, y + 3);
+      });
+      ctx.textAlign = 'center';
+      ctx.fillText('−5 min', padL + 18, height - 5);
+      ctx.fillText('now', padL + plotW - 10, height - 5);
+
+      if (trend.length < 2) {
+        ctx.fillText('Collecting trend (one point every 2 s)...', padL + plotW / 2, padT + plotH / 2);
+        return;
+      }
+      const tEnd = trend[trend.length - 1].t;
+      const tx = (t: number) => padL + plotW - ((tEnd - t) / TREND_WINDOW_S) * plotW;
+      const line = (key: keyof TrendSample, color: string, dash: number[] = []) => {
+        ctx.beginPath();
+        ctx.setLineDash(dash);
+        trend.forEach((s, i) => {
+          const x = tx(s.t);
+          const y = padT + plotH - (Math.max(0, Math.min(100, s[key] as number)) / 100) * plotH;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      };
+      line('control', palette.muted, [2, 3]);
+      line('integer', '#38bdf8');
+      line('phi', '#f59e0b');
+    },
+    [palette, trend]
+  );
+
+  const takeSnapshot = () => {
+    const hd = heartDna;
+    setSnapshots(prev => [
+      ...prev,
+      {
+        timestamp: new Date().toISOString(),
+        fundamentalHz: hd.fundamentalHz,
+        integerLock: hd.integerHarmonicLock,
+        phiLock: hd.phiCascadeLock,
+        controlLock: hd.controlLock ?? 0,
+        phiAdvantage: hd.phiAdvantage ?? 0,
+        couplingIndex: hd.conformationalCouplingIndex,
+        fundamentalSnr: hd.fundamentalSnr ?? 0,
+        peakPowerFraction: hd.peakPowerFraction ?? 0,
+        measuredPhiRatio: hd.measuredPhiRatio,
+        peakQuefrency: hd.peakQuefrency,
+        coherence: hd.spectralCoherence,
+        dominantMode: hd.dominantMode,
+        confidence: hd.confidence ?? 'LOW'
+      }
+    ]);
+  };
+
+  const exportCsv = () => {
+    if (snapshots.length === 0) return;
+    const cols = Object.keys(snapshots[0]) as (keyof DnaSnapshot)[];
+    const rows = [cols.join(','), ...snapshots.map(s => cols.map(c => String(s[c])).join(','))];
+    downloadText(`heart-dna-snapshots-${Date.now()}.csv`, rows.join('\n'), 'text/csv');
+  };
+
+  const exportJson = () => {
+    if (snapshots.length === 0) return;
+    downloadText(
+      `heart-dna-snapshots-${Date.now()}.json`,
+      JSON.stringify({ module: 'heart_dna', controlRatios: CONTROL_RATIOS, snapshots, trend }, null, 2),
+      'application/json'
+    );
+  };
+
+  const phiAdv = heartDna.phiAdvantage ?? 0;
+  const control = heartDna.controlLock ?? 0;
+
+  const tiles = useMemo(() => {
+    const coupling = fmt(heartDna.conformationalCouplingIndex);
+    const f0 = heartDna.fundamentalHz > 0 ? heartDna.fundamentalHz.toFixed(3) : '--';
+    const bpmEquivalent = heartDna.fundamentalHz > 0 ? (heartDna.fundamentalHz * 60).toFixed(1) : '--';
+    const advStr = `${phiAdv >= 0 ? '+' : ''}${phiAdv.toFixed(0)}`;
+    if (lens === 'INTUITIVE') {
+      return [
+        { label: 'Harmony', value: coupling, unit: '%', sub: modeLabel, color: modeColor },
+        { label: 'Rhythm pace', value: bpmEquivalent, unit: '/min', sub: 'Aim for about 6', color: '#34d399' },
+        { label: 'Even overtones', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2× and 3× echoes', color: '#38bdf8' },
+        { label: 'Golden overtones', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: '1.618× echoes', color: '#f59e0b' },
+        {
+          label: 'Beats random?',
+          value: phiAdv >= 15 ? 'Yes' : phiAdv >= 5 ? 'Maybe' : 'No',
+          unit: '',
+          sub: `Golden vs random ratios ${advStr}`,
+          color: phiAdv >= 15 ? '#34d399' : '#94a3b8'
+        },
+        { label: 'Signal clarity', value: confidence === 'HIGH' ? 'Clear' : confidence === 'MODERATE' ? 'Fair' : 'Faint', unit: '', sub: 'How strong your main rhythm is', color: confidenceColor }
+      ];
+    }
+    if (lens === 'FRONTIER') {
+      return [
+        { label: 'Conformational Coupling', value: coupling, unit: '%', sub: modeLabel, color: modeColor },
+        { label: 'Mayer Carrier f₀', value: f0, unit: 'Hz', sub: 'Rein–McCraty band 0.10', color: '#34d399' },
+        { label: 'Fourier Braid', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2f₀ + 3f₀ SNR', color: '#38bdf8' },
+        { label: 'Φ Cascade', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: `Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`, color: '#f59e0b' },
+        { label: 'Φ Excess', value: advStr, unit: 'pts', sub: `vs control ${control.toFixed(0)}%`, color: phiAdv >= 15 ? '#34d399' : '#94a3b8' },
+        { label: 'Cepstral Echo', value: heartDna.peakQuefrency > 0 ? heartDna.peakQuefrency.toFixed(2) : '--', unit: 's', sub: `Gamitude ${cepstrum.gamitude.toFixed(2)}`, color: '#a78bfa' }
+      ];
+    }
+    return [
+      { label: 'Coupling Index', value: coupling, unit: '%', sub: modeLabel, color: modeColor },
+      { label: 'Fundamental f₀', value: f0, unit: 'Hz', sub: `SNR ${fmt(heartDna.fundamentalSnr, 1)}× · ${confidence}`, color: confidenceColor },
+      { label: 'Integer Lock', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2f₀/3f₀ SNR score', color: '#38bdf8' },
+      { label: 'Φ Lock', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: `Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`, color: '#f59e0b' },
+      { label: 'Φ − Control', value: advStr, unit: 'pts', sub: `Control ${control.toFixed(0)}% (1.30/1.85/2.30)`, color: phiAdv >= 15 ? '#34d399' : '#94a3b8' },
+      { label: 'Peak Power', value: fmt(heartDna.peakPowerFraction), unit: '%', sub: '±0.015 Hz of f₀ / 0.04–0.40 Hz', color: '#22d3ee' }
+    ];
+  }, [lens, heartDna, modeLabel, modeColor, phiAdv, control, confidence, confidenceColor, cepstrum.gamitude]);
+
+  const coaching = useMemo(() => {
+    const f0 = heartDna.fundamentalHz;
+    if (heartDna.dominantMode === 'CALIBRATING') {
+      return lens === 'INTUITIVE'
+        ? 'Sit still and breathe gently. The helix fills in once about a minute of rhythm is collected.'
+        : 'Awaiting ≥10 spectral bins and a fundamental above 0.02 Hz.';
+    }
+    if (lens === 'INTUITIVE') {
+      if (f0 > 0.12) return 'Slow your breathing a little: try 5 seconds in, 5 seconds out.';
+      if (f0 > 0 && f0 < 0.08) return 'Your rhythm is slower than the sweet spot. Breathe a touch quicker.';
+      if (phiAdv >= 15) return 'Your golden-ratio echoes stand out clearly above random. Keep the same easy pace.';
+      return 'Good pace. Keep it smooth and even and watch the colored rungs brighten.';
+    }
+    if (lens === 'FRONTIER') {
+      return phiAdv >= 15
+        ? 'Φ cascade exceeds the control baseline: candidate non-integer braid. Log a snapshot for longitudinal review.'
+        : 'Φ cascade within chance of control ratios. Integer/Fourier coupling dominates the conformational read.';
+    }
+    return `f₀ ${f0.toFixed(3)} Hz · Integer ${heartDna.integerHarmonicLock.toFixed(0)}% · Φ ${heartDna.phiCascadeLock.toFixed(0)}% · Control ${control.toFixed(0)}% · Φ claims need Φ − Control ≥ 15 pts and ${confidence === 'HIGH' ? 'confidence is HIGH' : `confidence is ${confidence} (want HIGH)`}.`;
+  }, [lens, heartDna, phiAdv, control, confidence]);
+
+  const btnBase = 'flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-mono border transition-colors';
+  const btnIdle = isDarkMode
+    ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+    : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900';
 
   return (
     <ModuleWrapper
@@ -417,14 +788,19 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
             f₀ <strong className="text-emerald-300 tabular-nums">{heartDna.fundamentalHz > 0 ? `${heartDna.fundamentalHz.toFixed(3)} Hz` : '--'}</strong>
           </span>
           <span className="text-slate-600">·</span>
-          <span style={{ color: modeColor }} className="font-semibold">
-            {heartDna.dominantMode.replace(/_/g, ' ')}
+          <span style={{ color: modeColor }} className="font-semibold">{modeLabel}</span>
+          <span
+            className="px-1.5 py-0.5 rounded border text-[10px]"
+            style={{ color: confidenceColor, borderColor: `${confidenceColor}66` }}
+            title="Confidence from f₀ signal-to-noise ratio"
+          >
+            {confidence}
           </span>
         </div>
       }
     >
       <div className="flex flex-col gap-4">
-        {/* 3D Interactive B-DNA Helical Viewport */}
+        {/* 3D B-DNA helix: each rung is one spectral slice (bottom 0.03 Hz → top 0.45 Hz) */}
         <ThreeStage
           onInit={handleInitHelix}
           cameraPosition={[0, 0.2, 5.2]}
@@ -434,13 +810,13 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           isMinimized={isMinimized}
           isPowered={isPowered}
           heightClass="h-[320px]"
-          specLabel={`HEART–DNA COUPLING ${heartDna.conformationalCouplingIndex.toFixed(0)}% · Φ LOCK ${heartDna.phiCascadeLock.toFixed(0)}% · 2f/3f LOCK ${heartDna.integerHarmonicLock.toFixed(0)}%`}
+          specLabel={`COUPLING ${heartDna.conformationalCouplingIndex.toFixed(0)}% · Φ ${heartDna.phiCascadeLock.toFixed(0)}% · 2f/3f ${heartDna.integerHarmonicLock.toFixed(0)}% · CONTROL ${control.toFixed(0)}%`}
           controlsDock={
             <>
               <button
                 type="button"
                 onClick={() => setShowFieldShell(v => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-mono border transition-colors ${
+                className={`${btnBase} ${
                   showFieldShell
                     ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
                     : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
@@ -451,111 +827,151 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setRotateHelix(v => !v)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-mono bg-slate-900 border border-slate-700 text-slate-300 hover:text-white transition-colors"
+                onClick={() => setMotionOn(v => !v)}
+                className={`${btnBase} bg-slate-900 border-slate-700 text-slate-300 hover:text-white`}
+                title="Freeze all helix motion"
               >
-                {rotateHelix ? <Pause size={12} /> : <Play size={12} />}
-                <span>{rotateHelix ? 'Rotating' : 'Paused'}</span>
+                {motionOn ? <Pause size={12} /> : <Play size={12} />}
+                <span>{motionOn ? 'Slow motion' : 'Still'}</span>
               </button>
             </>
           }
         />
+        <div className="flex flex-wrap gap-3 text-[10px] font-mono text-slate-500 -mt-2">
+          <span>Rungs = live spectrum, 0.03 Hz (bottom) → 0.45 Hz (top). Brighter = more power.</span>
+          <span className="text-emerald-400">■ f₀</span>
+          <span className="text-sky-400">■ 2f₀/3f₀</span>
+          <span className="text-amber-400">■ Φf₀/Φ²f₀</span>
+        </div>
 
-        {/* Spectrum / Cepstrum / 7-Band Switcher */}
+        {/* Coaching line (lens-aware) */}
+        <div
+          className={`text-[12px] leading-relaxed px-3 py-2 rounded-lg border ${
+            isDarkMode ? 'bg-slate-900/60 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          {coaching}
+        </div>
+
+        {/* Spectrum / Cepstrum / 7-Band switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-mono text-slate-400">
-            Live Spectral Harmonics (Cyan: Classical 2f₀/3f₀ · Amber: Golden Φ Cascade)
+            Cyan: integer 2f₀/3f₀ · Amber: Φ cascade · Grey dotted: control ratios
           </span>
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] font-mono">
-            {([
-              { id: 'SPECTRUM', label: 'Φ vs 2f/3f PSD' },
-              { id: 'CEPSTRUM', label: 'Cepstrum' },
-              { id: 'BANDS', label: '7-Band Power' }
-            ] as const).map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setViewMode(tab.id)}
-                className={`px-2.5 py-1 rounded transition-colors ${
-                  viewMode === tab.id
-                    ? 'bg-slate-800 text-cyan-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {tab.label}
+          <div className="flex items-center gap-2">
+            {viewMode === 'SPECTRUM' && (
+              <button type="button" onClick={() => setLogScale(v => !v)} className={`${btnBase} ${btnIdle}`}>
+                {logScale ? 'Log (dB)' : 'Linear'}
               </button>
-            ))}
+            )}
+            <div
+              className={`inline-flex items-center p-0.5 rounded-lg border text-[11px] font-mono ${
+                isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-300'
+              }`}
+            >
+              {([
+                { id: 'SPECTRUM', label: 'Φ vs 2f/3f PSD' },
+                { id: 'CEPSTRUM', label: 'Cepstrum' },
+                { id: 'BANDS', label: '7-Band Power' }
+              ] as const).map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setViewMode(tab.id)}
+                  className={`px-2.5 py-1 rounded transition-colors ${
+                    viewMode === tab.id
+                      ? isDarkMode ? 'bg-slate-800 text-cyan-300' : 'bg-slate-100 text-cyan-700'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Synchronized Retina Spectral / Cepstral Plot */}
-        <div className="w-full h-44 rounded-xl overflow-hidden border border-slate-800/80">
+        <div className={`w-full h-48 rounded-xl overflow-hidden border ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
           <CanvasStage
             onDraw={drawSpectralPlot}
             mode="ondemand"
-            redrawKey={`${viewMode}-${spectrum.length}-${heartDna.fundamentalHz}-${cepstrum.gamitude}`}
+            redrawKey={`${viewMode}-${logScale}-${isDarkMode}-${heartDna.fundamentalHz}-${spectralSignature}`}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Live HRV FFT harmonic spectrum comparing integer overtones and golden ratio cascade"
+            ariaLabel="Live HRV FFT harmonic spectrum comparing integer overtones, golden ratio cascade and control ratios"
           />
         </div>
 
-        {/* Telemetry Readout Grid */}
+        {/* Φ vs Integer vs Control trend */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>
+              {lens === 'INTUITIVE' ? 'Last 5 minutes: which overtones are rising?' : 'Lock trend · 5 min'}
+            </span>
+            <span className="flex gap-3">
+              <span className="text-sky-400">— Integer</span>
+              <span className="text-amber-400">— Φ</span>
+              <span className="text-slate-500">┄ Control</span>
+            </span>
+          </div>
+          <div className={`w-full h-28 rounded-xl overflow-hidden border ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+            <CanvasStage
+              onDraw={drawTrend}
+              mode="ondemand"
+              redrawKey={`${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${isDarkMode}`}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel="Five minute trend of integer, golden ratio and control harmonic lock"
+            />
+          </div>
+        </div>
+
+        {/* Telemetry readouts (lens-aware) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          <MetricReadout
-            label="Coupling Index"
-            value={heartDna.conformationalCouplingIndex.toFixed(0)}
-            unit="%"
-            sublabel={heartDna.dominantMode.replace(/_/g, ' ')}
-            accentColor={modeColor}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label="Fundamental f₀"
-            value={heartDna.fundamentalHz > 0 ? heartDna.fundamentalHz.toFixed(3) : '--'}
-            unit="Hz"
-            sublabel="Mayer target 0.100"
-            accentColor="#34d399"
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label="Integer Lock"
-            value={heartDna.integerHarmonicLock.toFixed(0)}
-            unit="%"
-            sublabel="2f₀ + 3f₀ power"
-            accentColor="#38bdf8"
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label="Φ Cascade Lock"
-            value={heartDna.phiCascadeLock.toFixed(0)}
-            unit="%"
-            sublabel={`Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`}
-            accentColor="#f59e0b"
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label="Peak Quefrency"
-            value={heartDna.peakQuefrency > 0 ? heartDna.peakQuefrency.toFixed(2) : '--'}
-            unit="s"
-            sublabel={`Gamitude ${cepstrum.gamitude.toFixed(2)}`}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label="Coherence"
-            value={heartDna.spectralCoherence.toFixed(0)}
-            unit="%"
-            sublabel="Peak/Total PSD"
-            isDarkMode={isDarkMode}
-          />
+          {tiles.map(t => (
+            <MetricReadout
+              key={t.label}
+              label={t.label}
+              value={t.value}
+              unit={t.unit}
+              sublabel={t.sub}
+              accentColor={t.color}
+              isDarkMode={isDarkMode}
+            />
+          ))}
+        </div>
+
+        {/* Snapshot & export */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={takeSnapshot} className={`${btnBase} ${btnIdle}`} disabled={heartDna.dominantMode === 'CALIBRATING'}>
+            <Camera size={12} />
+            <span>Snapshot</span>
+          </button>
+          <button type="button" onClick={exportCsv} className={`${btnBase} ${btnIdle}`} disabled={snapshots.length === 0}>
+            <Download size={12} />
+            <span>CSV</span>
+          </button>
+          <button type="button" onClick={exportJson} className={`${btnBase} ${btnIdle}`} disabled={snapshots.length === 0}>
+            <Download size={12} />
+            <span>JSON</span>
+          </button>
+          {snapshots.length > 0 && (
+            <button type="button" onClick={() => setSnapshots([])} className={`${btnBase} ${btnIdle}`} title="Clear this session's snapshots">
+              <Trash2 size={12} />
+              <span>Clear</span>
+            </button>
+          )}
+          <span className="text-[11px] font-mono text-slate-500">
+            {snapshots.length} snapshot{snapshots.length === 1 ? '' : 's'} this session
+          </span>
         </div>
 
         <DualLensPanel
-          classicalTitle="Empirical Spectral Overtones & Cepstral Periodicity"
-          classicalBody="Directly compares standard Fourier integer harmonic overtones (2f₀, 3f₀ arising from sinusoidal baroreflex/respiratory coupling near 0.10 Hz) against Golden Ratio (Φ = 1.618) frequency spacing on the real HRV FFT power spectrum, alongside cepstral quefrency (the inverse Fourier transform of the log power spectrum) to detect hidden periodic echoes."
-          classicalFormula="Integer Overtones: f_n = n·f₀  vs  Golden Cascade: f_Φ = Φ^k · f₀  ·  Cepstrum: C(q) = |IFFT(log|FFT(RR)|)|"
+          classicalTitle="Empirical Spectral Overtones vs. Chance Baseline"
+          classicalBody="Each target frequency (2f₀, 3f₀, Φf₀, Φ²f₀) is scored by its peak power above the median spectral noise floor, inside non-overlapping search windows, so one peak can never count twice. The same score is computed at arbitrary control ratios (1.30, 1.85, 2.30 × f₀). Golden-ratio structure is only claimed when Φ beats that control baseline by ≥15 points with a strong fundamental. Cepstral quefrency (inverse FFT of the log spectrum) reveals hidden periodic echoes."
+          classicalFormula="Lock(f) = clamp(log₁₀(P_peak(f) / P_median), 0, 1) · Integer: f = n·f₀ · Φ: f = Φᵏ·f₀ · C(q) = |IFFT(log|FFT(RR)|)|"
           frontierTitle="Rein & McCraty Heart–DNA & Liquid-Crystalline Resonance"
-          frontierBody="Oschman & Oschman (2015) highlight Rein & McCraty's UV-spectroscopy studies exploring whether highly coherent cardiac rhythms (~0.10 Hz) correlate with conformational winding/unwinding changes in DNA molecules via non-classical scalar or liquid-crystalline matrix coupling (Mae-Wan Ho). This instrument visualizes conformational coupling transparently alongside exact integer vs. Φ spectral measurements."
+          frontierBody="Oschman & Oschman (2015) highlight Rein & McCraty's UV-spectroscopy studies exploring whether highly coherent cardiac rhythms (~0.10 Hz) correlate with conformational winding/unwinding changes in DNA molecules via non-classical scalar or liquid-crystalline matrix coupling (Mae-Wan Ho). These are exploratory hypotheses, not established physiology. This instrument visualizes conformational coupling transparently alongside exact integer, Φ and control-ratio spectral measurements."
           frontierCitation="Rein G & McCraty R (1993–2003), HeartMath Research · Ho MW (2008) · Oschman & Oschman (2015), J Vortex Sci Technol 2:121"
           isDarkMode={isDarkMode}
         />
