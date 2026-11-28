@@ -951,14 +951,14 @@ export const App: React.FC = () => {
       case 'alternans': return <AlternansModule key={id} metrics={safeDiagnostics.twa || { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' }} {...commonProps} />;
       case 'hysteresis': return <HysteresisModule key={id} history={hysteresisHistory} area={safeDiagnostics.hysteresisArea} elasticity={safeDiagnostics.recoveryElasticity} {...commonProps} />;
       case 'biomechanical': return <BiomechanicalFieldModule key={id} gait={safeDiagnostics.gait || { symmetryIndex: 100, leftImpact: 0, rightImpact: 0, cadence: 0, harmonicRatio: 0 }} postureAngle={safeDiagnostics.postureAngle} microTremor={safeDiagnostics.microTremor} somaticMetrics={somaticMetrics} accData={{ total: safeDiagnostics.accTotalPower, x: safeDiagnostics.accX, y: safeDiagnostics.accY, z: safeDiagnostics.accZ, swayFreq: safeDiagnostics.swayFreq, mechResp: safeDiagnostics.mechRespRate, contractility: safeDiagnostics.contractility }} {...commonProps} />;
-      case 'telemetry': return <TelemetryModule key={id} metrics={safeDiagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }} pmdStats={pmdStats} isConnected={isConnected} isSimulating={isSimulating} simPreset={simPreset} sqi={safeDiagnostics.signalQualityIndex} artifactPct={safeDiagnostics.readinessArtifacts} rrCount={signalHistory.length} bpm={hrmData.bpm} isOpticalGateActive={isOpticalGateActive} {...commonProps} />;
+      case 'telemetry': return <TelemetryModule key={id} metrics={safeDiagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }} pmdStats={pmdStats} isConnected={isConnected} isSimulating={isSimulating} simPreset={simPreset} sqi={safeDiagnostics.signalQualityIndex} artifactPct={safeDiagnostics.readinessArtifacts} rrCount={hrmData.rrIntervals.length} bpm={hrmData.bpm} isOpticalGateActive={isOpticalGateActive} {...commonProps} />;
       case 'sonic': return <SonicMirrorModule key={id} onAnalysis={setVoiceMetrics} {...commonProps} />;
-      case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating} simPreset={simPreset} rrCount={signalHistory.length} bpm={hrmData.bpm} {...commonProps} />;
+      case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating} simPreset={simPreset} rrCount={hrmData.rrIntervals.length} bpm={hrmData.bpm} {...commonProps} />;
       case 'spark': return <SparkThudModule key={id} pepLatency={safeDiagnostics.pepLatency || 0} ecgBuffer={ecgBufferRef} accBuffer={accBufferRef} {...commonProps} />;
       case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating} bpm={hrmData.bpm} {...commonProps} />;
       case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} {...commonProps} />;
       case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} onSetTuningSystem={setTuningSystem} {...commonProps} />;
-      case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} {...commonProps} />;
+      case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} {...commonProps} />;
       case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} coherenceScore={spectralMetrics.coherenceScore} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />;
       case 'bentov_wave':
         return (
@@ -990,7 +990,7 @@ export const App: React.FC = () => {
           <DyadicSyncModule
             key={id}
             subjectABpm={hrmData.bpm}
-            subjectARr={signalHistory}
+            subjectARr={hrmData.rrIntervals}
             lastBeatTimeA={hrmData.timestamp}
             {...commonProps}
           />
@@ -1059,9 +1059,9 @@ export const App: React.FC = () => {
       case 'spectral': return <SpectralCoherenceModule key={id} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
       case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} {...commonProps} />;
       case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} {...commonProps} />;
-      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={signalHistory} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} {...commonProps} />;
-      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} onLockFrequency={(freq) => { setResonantFreq(freq); const half = Math.round(((60 / Math.max(4, Math.min(8, freq))) / 2) * 2) / 2; setBreathConfig({ inhale: half, holdIn: 0, exhale: half, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
-      case 'poincare': return <PoincareModule key={id} rrIntervals={signalHistory} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} {...commonProps} />;
+      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={hrmData.rrIntervals} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} {...commonProps} />;
+      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} onLockFrequency={(freq) => { setResonantFreq(freq); const half = Math.round(((60 / Math.max(4, Math.min(8, freq))) / 2) * 2) / 2; setBreathConfig({ inhale: half, holdIn: 0, exhale: half, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
+      case 'poincare': return <PoincareModule key={id} rrIntervals={hrmData.rrIntervals} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} {...commonProps} />;
       case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} {...commonProps} />;
       case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} {...commonProps} />;
       

@@ -79,9 +79,10 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const ac = brake?.ac ?? 0;
 
   // Append telemetry sample whenever recording is active and new RR beats arrive
-  const lastLenRef = useRef(0);
-  if (isRecording && rrHistory.length !== lastLenRef.current) {
-    lastLenRef.current = rrHistory.length;
+  // Compare by array identity: the RR buffer is capped at 500 beats, so its length stops changing once full
+  const lastRrRef = useRef<number[] | null>(null);
+  if (isRecording && rrHistory !== lastRrRef.current) {
+    lastRrRef.current = rrHistory;
     recBufferRef.current.push({ rmssd, eff: vagalEfficiency, dc, ac });
   }
 
@@ -89,7 +90,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     if (!isRecording) {
       recBufferRef.current = [{ rmssd, eff: vagalEfficiency, dc, ac }];
       recStartRef.current = Date.now();
-      lastLenRef.current = rrHistory.length;
+      lastRrRef.current = rrHistory;
       setReport(null);
       setIsRecording(true);
     } else {
