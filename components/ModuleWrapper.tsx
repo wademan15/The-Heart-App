@@ -83,6 +83,8 @@ interface ModuleWrapperProps extends ThemeProps {
     customControls?: ReactNode;
     /** Binds the single unified header Audio button to a module's native synth/chime engine instead of the universal drone. */
     audioOverride?: ModuleAudioOverride;
+    /** Accepted for call-site compatibility; modules spread `theme` in, but the wrapper styles itself from `mode`. */
+    theme?: unknown;
     /** Optional 1-line mechanistic coaching cue rendered cleanly at the base of the instrument. */
     coachingCue?: string;
     coachingPrefix?: string;
