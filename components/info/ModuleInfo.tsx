@@ -1763,34 +1763,34 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   lorenz: {
-    title: "Strange Attractor",
-    subtitle: "Chaos Topology",
+    title: "Takens Phase-Space Attractor",
+    subtitle: "Delay Embedding & Nonlinear Tests",
     icon: Orbit,
-    color: "#f472b6", 
+    color: "#22d3ee",
     concept: {
-        description: "The shape of your heartbeat. A healthy heart looks like a beautiful cloud (flexible). A stressed heart looks like a line or knot.",
-        bullet: "We want a 'Torpedo' or 'Fan' shape. This is called a Strange Attractor."
+        description: "The shape of your heart rhythm. Each dot is three heartbeats in a row. Slow, even breathing draws the dots into a loop; ordinary rest spreads them into a soft cloud.",
+        bullet: "A loop means one steady rhythm is leading your heart. A cloud is normal at rest."
     },
     system: {
-        description: "Plots each heartbeat against the next in 3D space. Reveals hidden geometry of the autonomic nervous system.",
-        mechanism: "Phase Space Reconstruction"
+        description: "Rebuilds the hidden dynamics of heart-rate control from the beat series alone by plotting each interval against delayed copies of itself.",
+        mechanism: "Delay-Coordinate Reconstruction (m = 3, τ by mutual information)"
     },
     physics: {
-        description: "Poincaré plot extension into 3 dimensions. Measures Correlation Dimension (D2).",
-        equation: "D2 = lim(r→0) [ log C(r) / log r ]",
+        description: "Correlation dimension D₂ (Grassberger–Procaccia with a Theiler window), nearest-neighbour prediction error, Rosenstein divergence rate, and a 19-surrogate IAAFT rank test. Finite-sample estimates from 64–256 beats: D₂ is capped at 3 and noise reads about 2.6–2.7.",
+        equation: "C(r) ∝ r^D₂ ,  X(n) = [RR(n), RR(n+τ), RR(n+2τ)]",
         variables: [
-            { label: "D2", value: "Fractal Complexity" },
-            { label: "Density", value: "Central Stability" },
-            { label: "Topology", value: "Shape Class" }
+            { label: "D₂", value: "1 = loop, 3 = space-filling cloud" },
+            { label: "τ", value: "Delay in beats (first AMI minimum)" },
+            { label: "p", value: "Surrogate rank test; 0.05 = more predictable than all 19 look-alikes" }
         ]
     },
     protocol: {
-        target: "Shape: Fan / Torpedo",
-        description: "A healthy attractor requires both structure and flexibility.",
+        target: "Loop during paced breathing (D₂ below 1.6)",
+        description: "Use it to see entrainment happen, not as a score to maximise. A cloud at rest is healthy.",
         tips: [
-            "Allow breath to vary slightly naturally.",
-            "Release control.",
-            "Long sighs help expand the shape."
+            "Breathe at about six breaths per minute.",
+            "Freeze a baseline, change your breathing, then compare.",
+            "A passed surrogate test means 'not filtered noise', not proof of chaos."
         ]
     },
   },

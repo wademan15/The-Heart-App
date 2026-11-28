@@ -468,18 +468,23 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
   // ── 04. NONLINEAR & PHASE DYNAMICS ────────────────────────────────────────
   lorenz: {
     summary:
-      'Reconstructs your heartbeat intervals in 3D Takens delay phase space (RR[n], RR[n+1], RR[n+2]) to reveal chaotic vs. periodic attractor geometry.',
-    target: 'Open, Flowing Toroidal/Fan Attractor',
-    sensorNote: 'Continuous RR Stream · WebGL 3D',
+      'Plots each heartbeat interval against the ones that follow it (RR[n], RR[n+τ], RR[n+2τ]) so the shape of your rhythm becomes visible, then measures how loop-like or cloud-like that shape is.',
+    target: 'A clean loop during slow, even breathing',
+    sensorNote: 'Continuous RR Stream · 64+ beats · WebGL 3D',
     accentColor: '#06b6d4',
     steps: [
-      'Let 40+ heartbeats trace out your 3D phase-space trajectory.',
-      'Drag the 3D stage to inspect whether the trajectory collapses into a tight stressed knot or opens into a rhythmic loop.',
-      'Switch to 0.10 Hz resonant breathing and watch chaotic scatter fold into a smooth orbital ring.'
+      'Sit still for about a minute. The readouts start once 64 heartbeats have been collected.',
+      'Breathe slowly and evenly, around six breaths a minute, and watch the cloud draw itself into a loop.',
+      'Tap Freeze baseline before you change your breathing, then compare the live shape against the faint ghost.',
+      'Switch to the flat RRₙ × RRₙ₊τ view to read the intervals in milliseconds.'
+    ],
+    tips: [
+      'The picture only moves when a new beat arrives, and the state label waits a few seconds before it changes.',
+      'Hidden order "Yes" means the rhythm is more predictable than filtered noise. A steady breathing rhythm counts; it is not proof of chaos.'
     ],
     shortcuts: [
-      { key: 'Drag 3D', action: 'Rotate 3D phase-space attractor' },
-      { key: 'Scroll', action: 'Zoom trajectory' }
+      { key: 'Drag 3D', action: 'Rotate the phase portrait' },
+      { key: 'Scroll', action: 'Zoom' }
     ]
   },
 

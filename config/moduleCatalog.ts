@@ -258,11 +258,11 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   // 04. Nonlinear & Phase Dynamics
   {
     id: 'lorenz',
-    title: '3D Lorenz Phase-Space Attractor',
-    shortTitle: '3D Lorenz Attractor',
+    title: 'Takens Phase-Space Attractor',
+    shortTitle: 'Takens Attractor',
     chapter: 'NONLINEAR',
     span: 'wide',
-    keywords: ['lorenz', 'chaos', 'attractor', '3d', 'phase space'],
+    keywords: ['takens', 'lorenz', 'chaos', 'attractor', '3d', 'phase space', 'correlation dimension', 'surrogate'],
     has3D: true
   },
   {

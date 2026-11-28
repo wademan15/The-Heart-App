@@ -359,7 +359,7 @@ const MODULE_AUDIO_PROFILES: Record<string, Partial<ModuleAudioSignature>> = {
 
   // 04. Nonlinear & Phase Dynamics
   lorenz: {
-    label: '3D Lorenz Attractor Convergent Chord',
+    label: 'Takens Attractor Convergent Chord',
     baseHz: 162,
     oscTypes: ['sine', 'triangle', 'sine'],
     ratios: [1, 1.5, 2.25],
