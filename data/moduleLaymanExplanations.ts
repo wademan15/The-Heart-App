@@ -218,9 +218,9 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
   },
 
   strata: {
-    title: 'Peeling Apart Fast Ripples and Slow Tides in Your Pulse',
-    body: 'Your heartbeat is like an ocean with tiny surface ripples riding on top of slow, deep swells. This chart separates those layers into stacked bands so you can see quick breath-by-breath shifts separately from slower stress trends.',
-    takeaway: 'Intuitive cue: Smooth middle bands with quiet noise at the top mean calm, balanced breathing.'
+    title: 'Peeling Your Heartbeat Signal into Layers',
+    body: 'Your ECG is a mix of things happening at different speeds: the sharp electrical spike of each beat, the softer shape around it, slow drift from breathing and movement, and fast buzz from tense muscles. This module separates those layers so you can see how much of the signal is really your heart.',
+    takeaway: 'Intuitive cue: A big orange heartbeat layer with a thin grey muscle layer means a clean, relaxed reading.'
   },
 
   neuro: {
