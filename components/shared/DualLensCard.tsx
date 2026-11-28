@@ -202,7 +202,7 @@ interface DualLensPanelProps {
 }
 
 /**
- * Collapsible Tri-Lens scientific accordion (Layman's / Empirical / Frontier)
+ * Collapsible Tri-Lens scientific accordion (Intuitive / Empirical / Frontier)
  * synced to GlobalLensContext. Starts collapsed on multi-card decks to keep
  * instrument viewports airy, and auto-expands inside Focus Theater for deep reading.
  */
