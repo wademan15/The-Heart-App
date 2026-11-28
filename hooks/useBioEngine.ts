@@ -10,6 +10,7 @@ import { VibeCodeEngine } from '../services/machineLearning';
 import { calculateMSE } from '../services/complexity';
 import { MicroLSTM } from '../services/oracle';
 import { INITIAL_DIAGNOSTICS } from '../services/initialState';
+import { pushPpgSample, pushRPeak, clearPpgBus } from '../services/ppgBus';
 import {
   computeSyntropyMetrics,
   computeHvmbMetrics,
@@ -439,6 +440,7 @@ export const useBioEngine = ({
   }, [applyResults]);
 
   const clearBuffers = useCallback(() => {
+    clearPpgBus();
     rrBufferRef.current = [];
     rawEcgBufferRef.current = [];
     ecgBufferRef.current = [];
@@ -678,6 +680,7 @@ export const useBioEngine = ({
 
   const processOpticalSample = useCallback(
     (val: number, time: number, redness: number) => {
+      pushPpgSample(val, time);
       if (mode === 'WORKER' && workerRef.current) {
         workerRef.current.postMessage({ type: 'PROCESS_PPG', payload: { val, time, redness } });
       } else {
@@ -704,6 +707,7 @@ export const useBioEngine = ({
 
   const notifyBeat = useCallback(
     (time: number, ecgVal: number = 1.0) => {
+      pushRPeak(time);
       if (mode === 'WORKER' && workerRef.current) {
         workerRef.current.postMessage({ type: 'ON_BEAT', payload: { time, ecgVal } });
       } else {
@@ -717,11 +721,14 @@ export const useBioEngine = ({
   );
 
   const calibrateBP = useCallback(
-    (sys: number, dia: number) => {
+    // sys <= 0 clears the cuff anchor; anchorPtt pins the reference PTT (e.g. restored from storage)
+    (sys: number, dia: number, anchorPtt?: number) => {
       if (mode === 'WORKER' && workerRef.current) {
-        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia } });
+        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia, anchorPtt } });
+      } else if (sys <= 0) {
+        fallbackEngines.current.hemo.clearCalibration();
       } else {
-        fallbackEngines.current.hemo.setCalibration(sys, dia);
+        fallbackEngines.current.hemo.setCalibration(sys, dia, anchorPtt);
       }
     },
     [mode]

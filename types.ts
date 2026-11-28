@@ -286,6 +286,10 @@ export interface HemodynamicMetrics {
     ppgBuffer: number[];    // Raw Red Channel Data
     thermalState: 'NORMAL' | 'WARM' | 'COOLING'; // Torch Guard
     cameraState: 'OFF' | 'SEARCHING' | 'COVER_LENS' | 'MEASURING' | 'COOLDOWN';
+    perfusionIndex?: number;      // AC/DC optical perfusion (%)
+    pttBeats?: number[];          // Beat-to-beat PTT (ms), oldest first, up to 60
+    calibrationPttMs?: number;    // Reference PTT locked with the cuff anchor
+    rejectedBeatPct?: number;     // Share of recent beats rejected as outliers (0-100)
 }
 
 // NEW: ORACLE METRICS
