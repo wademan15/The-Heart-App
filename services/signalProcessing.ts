@@ -1,3 +1,4 @@
+import { analyzeMayerBand } from './mayerDsp';
 import {
   ChakraType,
   CepstrumMetrics,
@@ -604,32 +605,27 @@ export class BaevskyAnalyzer {
 }
 
 export class MayerAnalyzer {
-  static analyze(psd: number[], freqs: number[]): MayerWaveMetrics {
+  static analyze(
+    psd: number[],
+    freqs: number[],
+    band: [number, number] = [0.07, 0.13]
+  ): MayerWaveMetrics {
     if (freqs.length < 2) return { power: 0, peakFreq: 0, resonanceScore: 0 };
     const df = freqs[1] - freqs[0];
-    let power = 0;
     let lfPower = 0;
-    let peakP = 0;
-    let peakF = 0;
-
     for (let i = 0; i < freqs.length; i++) {
       const f = freqs[i];
-      if (f >= 0.04 && f < 0.15) {
-        lfPower += psd[i] * df;
-        if (f >= 0.07 && f <= 0.13) {
-          power += psd[i] * df;
-          if (psd[i] > peakP) {
-            peakP = psd[i];
-            peakF = f;
-          }
-        }
-      }
+      if (f >= 0.04 && f < 0.15) lfPower += psd[i] * df;
     }
+    const a = analyzeMayerBand(freqs, psd, band);
 
     return {
-      power,
-      peakFreq: peakF,
-      resonanceScore: lfPower > 0 ? (power / lfPower) * 100 : 0
+      power: a.power,
+      peakFreq: a.peakFreq,
+      resonanceScore: lfPower > 0 ? Math.min(100, (a.power / lfPower) * 100) : 0,
+      q: a.q,
+      prominence: a.prominence,
+      lockScore: a.lockScore
     };
   }
 }

@@ -42,6 +42,9 @@ export interface MayerWaveMetrics {
   power: number;    // ms^2 (Power in 0.07-0.13Hz band)
   peakFreq: number; // Hz (Dominant frequency in band)
   resonanceScore: number; // 0-100% (Mayer Band Power / Total LF Power)
+  q?: number;          // Peak sharpness (peakFreq / half-power bandwidth)
+  prominence?: number; // Peak density / median 0.02-0.40 Hz density
+  lockScore?: number;  // 0-100 composite (band fraction + Q + prominence)
 }
 
 export interface RecursionMetrics {
