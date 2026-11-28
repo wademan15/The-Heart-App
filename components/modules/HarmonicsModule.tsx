@@ -1,10 +1,18 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Music } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useContext, useMemo } from 'react';
+import { Music, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, MetricReadout, GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
 import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
 import { HarmonicMetrics, TuningSystem } from '../../types';
+import {
+  ARTIFACT_CENTS,
+  BeatClassification,
+  classifyBeat,
+  getScaleDegrees,
+  lissajousPair,
+  snapToTemperament
+} from '../../services/harmonicTemperaments';
 
 interface Props {
   metrics: HarmonicMetrics;
@@ -24,14 +32,95 @@ interface Props {
   isPowered?: boolean;
 }
 
-const TUNING_OPTIONS: { id: TuningSystem; label: string; group: string }[] = [
-  { id: 'JUST_INTONATION', label: 'Just Intonation (Pure)', group: 'Pure' },
-  { id: 'PYTHAGOREAN', label: 'Pythagorean (3:2)', group: 'Pure' },
-  { id: 'MEANTONE', label: 'Meantone (1/4 Comma)', group: 'Pure' },
-  { id: 'WELL_TEMPERED', label: 'Werckmeister III', group: 'Tempered' },
-  { id: '12_TET', label: '12-TET (Modern)', group: 'Tempered' },
-  { id: '19_EDO', label: '19-EDO (Microtonal)', group: 'Microtonal' }
+const TUNING_OPTIONS: { id: TuningSystem; label: string }[] = [
+  { id: 'JUST_INTONATION', label: 'Just Intonation (Pure)' },
+  { id: 'PYTHAGOREAN', label: 'Pythagorean (3:2 stack)' },
+  { id: 'MEANTONE', label: 'Meantone (¼ Comma)' },
+  { id: 'WELL_TEMPERED', label: 'Werckmeister III' },
+  { id: '12_TET', label: '12-TET (Modern)' },
+  { id: '19_EDO', label: '19-EDO (Microtonal)' }
 ];
+
+const MAX_BEATS = 240;
+const SMOOTH_BEATS = 16;
+const EMA_ALPHA = 2 / (SMOOTH_BEATS + 1);
+const LOCK_CENTS = 10;
+const HIST_RANGE = 240; // ± cents shown in session histogram
+const HIST_BIN = 10;
+
+// Accent tiers with hysteresis so colour never flickers beat to beat.
+const TIERS = [
+  { hex: '#06b6d4', rgb: [6, 182, 212] },
+  { hex: '#10b981', rgb: [16, 185, 129] },
+  { hex: '#f59e0b', rgb: [245, 158, 11] }
+];
+const TIER_UP = [0, 62, 82];
+const TIER_DOWN = [0, 52, 74];
+
+interface RawBeat {
+  prevRr: number;
+  rr: number;
+}
+
+const LENS_COPY: Record<
+  ScienceLens,
+  {
+    subtitle: string;
+    dominant: string;
+    consonance: string;
+    lock: string;
+    balance: string;
+    root: string;
+    artifacts: string;
+    histTitle: string;
+    timeTitle: string;
+    cue: (dominant: string, cons: number, slowPct: number) => string;
+  }
+> = {
+  INTUITIVE: {
+    subtitle: 'How musically your heartbeats step',
+    dominant: 'Main Note Step',
+    consonance: 'Sweetness',
+    lock: 'Right In Tune',
+    balance: 'Slowing / Quickening',
+    root: 'Your Heart Note',
+    artifacts: 'Skipped Beats',
+    histTitle: 'How big each beat-to-beat step was',
+    timeTitle: 'Steps you played most',
+    cue: (d, c) =>
+      c >= 75
+        ? `Your heartbeat is stepping cleanly (${d}). Keep the breath slow and even.`
+        : 'Soften the exhale and let each breath be a little longer. Smooth steps sound sweeter.'
+  },
+  CLASSICAL: {
+    subtitle: 'Beat-to-beat RR ratio in cents',
+    dominant: 'Dominant Interval',
+    consonance: 'Consonance (16-beat)',
+    lock: 'Lock ±10 ¢',
+    balance: 'Decel / Accel',
+    root: 'Drone Root (HR × 256)',
+    artifacts: 'Artifacts > 454 ¢',
+    histTitle: 'Signed Δ¢ distribution (RRₙ / RRₙ₋₁)',
+    timeTitle: 'Interval occupancy',
+    cue: (d, c, s) =>
+      `Dominant ${d}, consonance ${c.toFixed(0)}%. ${s.toFixed(0)}% of beats lengthened (vagal deceleration).`
+  },
+  FRONTIER: {
+    subtitle: 'Autonomic phase-ratio consonance',
+    dominant: 'Phase-Lock Mode',
+    consonance: 'Harmonic Coupling',
+    lock: 'Stationary Orbit',
+    balance: 'Expansion / Contraction',
+    root: 'Carrier Root',
+    artifacts: 'Broken Orbits',
+    histTitle: 'Phase-ratio spectrum around the 1:1 attractor',
+    timeTitle: 'Mode residence time',
+    cue: (d, c) =>
+      c >= 75
+        ? `Closed ${d} orbit. Low-integer phase locking is holding.`
+        : 'Orbit is open. Slow resonant breathing tends to pull the ratio back toward 1:1.'
+  }
+};
 
 const createHallImpulse = (ctx: AudioContext, duration = 2.8, decay = 2.4): AudioBuffer => {
   const rate = ctx.sampleRate;
@@ -63,29 +152,145 @@ export const HarmonicsModule: React.FC<Props> = ({
   onTogglePower,
   isPowered = true
 }) => {
-  const [isAudioActive, setIsAudioActive] = useState(false);
+  const { globalLens } = useContext(GlobalLensContext);
+  const copy = LENS_COPY[globalLens] || LENS_COPY.CLASSICAL;
+  const tuning = metrics.tuningSystem;
 
+  // ---------- Beat ingestion (module-local history; analyzer history is always empty) ----------
+  const rawBeatsRef = useRef<RawBeat[]>([]);
+  const lastKeyRef = useRef('');
+  const [beatVersion, setBeatVersion] = useState(0);
+
+  useEffect(() => {
+    const ci = metrics.currentInterval;
+    if (!ci || !(ci.baseHz > 0) || !(ci.targetHz > 0)) return;
+    // Analyzer reports baseHz/targetHz as 60000 / RR (i.e. BPM), so recover RR in ms.
+    const prevRr = 60000 / ci.baseHz;
+    const rr = 60000 / ci.targetHz;
+    if (!Number.isFinite(prevRr) || !Number.isFinite(rr)) return;
+    const key = `${prevRr.toFixed(2)}|${rr.toFixed(2)}`;
+    if (key === lastKeyRef.current) return;
+    lastKeyRef.current = key;
+    const buf = rawBeatsRef.current;
+    buf.push({ prevRr, rr });
+    if (buf.length > MAX_BEATS) buf.splice(0, buf.length - MAX_BEATS);
+    setBeatVersion((v) => v + 1);
+  }, [metrics.currentInterval]);
+
+  const resetSession = useCallback(() => {
+    rawBeatsRef.current = [];
+    setBeatVersion((v) => v + 1);
+  }, []);
+
+  // Re-classify the whole buffer whenever temperament changes, so the selector is never cosmetic.
+  const beats: BeatClassification[] = useMemo(
+    () => rawBeatsRef.current.map((b) => classifyBeat(b.prevRr, b.rr, tuning)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [beatVersion, tuning]
+  );
+
+  const stats = useMemo(() => {
+    const valid = beats.filter((b) => !b.isArtifact);
+    let ema: number | null = null;
+    for (const b of valid) ema = ema === null ? b.consonance : ema + EMA_ALPHA * (b.consonance - ema);
+    const recent = valid.slice(-SMOOTH_BEATS);
+    const counts = new Map<string, number>();
+    for (const b of recent) counts.set(b.degree.name, (counts.get(b.degree.name) || 0) + 1);
+    let dominant: { name: string; cents: number } | null = null;
+    let domCount = 0;
+    for (const b of recent) {
+      const c = counts.get(b.degree.name) || 0;
+      if (c > domCount) {
+        domCount = c;
+        dominant = { name: b.degree.name, cents: b.degree.cents };
+      }
+    }
+    const occupancy = new Map<string, number>();
+    for (const b of valid) occupancy.set(b.degree.name, (occupancy.get(b.degree.name) || 0) + 1);
+    const occupancyList = [...occupancy.entries()]
+      .map(([name, n]) => ({ name, pct: (n / Math.max(1, valid.length)) * 100 }))
+      .sort((a, b) => b.pct - a.pct)
+      .slice(0, 5);
+    const locked = valid.filter((b) => Math.abs(b.deviation) <= LOCK_CENTS).length;
+    const slowing = valid.filter((b) => b.signedCents > 0).length;
+    const speeding = valid.filter((b) => b.signedCents < 0).length;
+    const moved = Math.max(1, slowing + speeding);
+    return {
+      n: beats.length,
+      nValid: valid.length,
+      artifacts: beats.length - valid.length,
+      consonance: ema ?? 0,
+      dominant,
+      occupancyList,
+      lockPct: valid.length ? (locked / valid.length) * 100 : 0,
+      slowPct: (slowing / moved) * 100,
+      speedPct: (speeding / moved) * 100,
+      last: beats.length ? beats[beats.length - 1] : null
+    };
+  }, [beats]);
+
+  const isStandby = stats.nValid === 0;
+
+  // Tier with hysteresis
+  const tierRef = useRef(0);
+  const tier = useMemo(() => {
+    let t = tierRef.current;
+    const c = stats.consonance;
+    while (t < 2 && c >= TIER_UP[t + 1]) t++;
+    while (t > 0 && c < TIER_DOWN[t]) t--;
+    tierRef.current = isStandby ? 0 : t;
+    return tierRef.current;
+  }, [stats.consonance, isStandby]);
+  const accentColor = TIERS[tier].hex;
+
+  // Heart-rate-derived drone root, smoothed and snapped to the temperament.
+  const hrHzRef = useRef<number | null>(null);
+  const rootInfo = useMemo(() => {
+    const ci = metrics.currentInterval;
+    if (ci && ci.targetHz > 0) {
+      const hz = ci.targetHz / 60; // BPM -> beats per second
+      hrHzRef.current = hrHzRef.current === null ? hz : hrHzRef.current + 0.1 * (hz - hrHzRef.current);
+    }
+    const raw = (hrHzRef.current ?? 1) * 256;
+    return { raw, ...snapToTemperament(raw, tuning) };
+  }, [metrics.currentInterval, tuning]);
+
+  const intervalCents = stats.dominant?.cents ?? 0;
+  const harmonicHz = rootInfo.hz * Math.pow(2, intervalCents / 1200);
+
+  // ---------- Refs for rAF / audio ----------
+  const pairRef = useRef<[number, number]>([1, 1]);
+  pairRef.current = lissajousPair(intervalCents);
+  const tierRgbRef = useRef(TIERS[0].rgb);
+  tierRgbRef.current = TIERS[tier].rgb;
+  const isDarkModeRef = useRef(isDarkMode);
+  isDarkModeRef.current = isDarkMode;
+  const standbyRef = useRef(isStandby);
+  standbyRef.current = isStandby;
+  const animRef = useRef({
+    phase: 0,
+    from: [1, 1] as [number, number],
+    to: [1, 1] as [number, number],
+    mix: 1,
+    rgb: [6, 182, 212]
+  });
+
+  // ---------- Audio ----------
+  const [isAudioActive, setIsAudioActive] = useState(false);
+  const [volume, setVolume] = useState(0.35);
+  const [pluckOn, setPluckOn] = useState(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const voicesRef = useRef<{
     root: OscillatorNode;
     sub: OscillatorNode;
     harmonic: OscillatorNode;
     master: GainNode;
+    reverb: ConvolverNode;
   } | null>(null);
-
-  const current = metrics.currentInterval;
-  const isStandby = !current;
-  const consonance = Math.max(0, Math.min(1, (metrics.consonanceScore || 0) / 100));
-  const isPureLock = !isStandby && consonance > 0.88;
-  const accentColor = isPureLock ? '#f59e0b' : consonance > 0.6 ? '#10b981' : '#06b6d4';
-
-  const ratioRef = useRef(current?.ratio || 1.0);
-  ratioRef.current = current?.ratio || 1.0;
-  const consonanceRef = useRef(consonance);
-  consonanceRef.current = consonance;
-  const isDarkModeRef = useRef(isDarkMode);
-  isDarkModeRef.current = isDarkMode;
-  const animStateRef = useRef({ phase: 0, smoothRatio: 1.0 });
+  const freqRef = useRef({ root: rootInfo.hz, harmonic: harmonicHz });
+  freqRef.current = { root: rootInfo.hz, harmonic: harmonicHz };
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
 
   const shutdownAudio = useCallback(() => {
     const ctx = audioCtxRef.current;
@@ -99,10 +304,10 @@ export const HarmonicsModule: React.FC<Props> = ({
             voices.sub.stop();
             voices.harmonic.stop();
           } catch {
-            // Ignore
+            // already stopped
           }
           ctx.close().catch(() => {});
-        }, 160);
+        }, 200);
       } catch {
         ctx.close().catch(() => {});
       }
@@ -132,30 +337,23 @@ export const HarmonicsModule: React.FC<Props> = ({
     reverb.connect(wet);
     wet.connect(master);
 
-    const baseHz = Math.max(0.6, metrics.currentInterval?.baseHz || 1.0);
-    const ratio = Math.max(1.0, metrics.currentInterval?.ratio || 1.0);
-    const rootFreq = baseHz * 256;
-
+    const { root: rootHz, harmonic: harmHz } = freqRef.current;
     const root = ctx.createOscillator();
     root.type = 'triangle';
-    root.frequency.value = rootFreq;
-
+    root.frequency.value = rootHz;
     const sub = ctx.createOscillator();
     sub.type = 'sine';
-    sub.frequency.value = rootFreq * 0.5;
-
+    sub.frequency.value = rootHz * 0.5;
     const harmonic = ctx.createOscillator();
     harmonic.type = 'sine';
-    harmonic.frequency.value = rootFreq * ratio;
+    harmonic.frequency.value = harmHz;
 
-    const gRoot = ctx.createGain(); gRoot.gain.value = 0.25;
-    const gSub = ctx.createGain(); gSub.gain.value = 0.35;
-    const gHarm = ctx.createGain(); gHarm.gain.value = 0.22;
-
+    const gRoot = ctx.createGain(); gRoot.gain.value = 0.2;
+    const gSub = ctx.createGain(); gSub.gain.value = 0.32;
+    const gHarm = ctx.createGain(); gHarm.gain.value = 0.18;
     root.connect(gRoot);
     sub.connect(gSub);
     harmonic.connect(gHarm);
-
     [gRoot, gSub, gHarm].forEach((g) => {
       g.connect(master);
       g.connect(reverb);
@@ -165,13 +363,17 @@ export const HarmonicsModule: React.FC<Props> = ({
     root.start(t);
     sub.start(t);
     harmonic.start(t);
-    master.gain.setTargetAtTime(0.4, t, 0.6);
+    master.gain.setTargetAtTime(volumeRef.current, t, 0.8);
 
-    voicesRef.current = { root, sub, harmonic, master };
+    voicesRef.current = { root, sub, harmonic, master, reverb };
     setIsAudioActive(true);
-  }, [metrics.currentInterval?.baseHz, metrics.currentInterval?.ratio]);
+  }, []);
 
-  // Register with AudioArbiter & clean up on unmount or power-off
+  const toggleAudio = useCallback(() => {
+    if (audioCtxRef.current) shutdownAudio();
+    else startAudio();
+  }, [shutdownAudio, startAudio]);
+
   useEffect(() => {
     const unregister = audioArbiter.register('harmonics_drone', 'DRONE', shutdownAudio);
     return () => {
@@ -184,20 +386,50 @@ export const HarmonicsModule: React.FC<Props> = ({
     if (!isPowered && isAudioActive) shutdownAudio();
   }, [isPowered, isAudioActive, shutdownAudio]);
 
-  // Retune drone oscillators smoothly on heartbeat intervals
+  // Slow, temperament-snapped retune (no per-beat wobble).
   useEffect(() => {
-    if (!isAudioActive || !audioCtxRef.current || !voicesRef.current) return;
-    const t = audioCtxRef.current.currentTime;
-    const baseHz = Math.max(0.6, metrics.currentInterval?.baseHz || 1.0);
-    const ratio = Math.max(1.0, Math.min(2.5, metrics.currentInterval?.ratio || 1.0));
-    const rootFreq = baseHz * 256;
+    const ctx = audioCtxRef.current;
+    const v = voicesRef.current;
+    if (!isAudioActive || !ctx || !v) return;
+    const t = ctx.currentTime;
+    v.root.frequency.setTargetAtTime(rootInfo.hz, t, 0.9);
+    v.sub.frequency.setTargetAtTime(rootInfo.hz * 0.5, t, 0.9);
+    v.harmonic.frequency.setTargetAtTime(harmonicHz, t, 0.7);
+  }, [rootInfo.hz, harmonicHz, isAudioActive]);
 
-    voicesRef.current.root.frequency.setTargetAtTime(rootFreq, t, 0.2);
-    voicesRef.current.sub.frequency.setTargetAtTime(rootFreq * 0.5, t, 0.2);
-    voicesRef.current.harmonic.frequency.setTargetAtTime(rootFreq * ratio, t, 0.2);
-  }, [metrics.currentInterval?.baseHz, metrics.currentInterval?.ratio, isAudioActive]);
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    const v = voicesRef.current;
+    if (!isAudioActive || !ctx || !v) return;
+    v.master.gain.setTargetAtTime(volume, ctx.currentTime, 0.15);
+  }, [volume, isAudioActive]);
 
-  // Retina Lissajous Phase-Interferometer (replaces leaky HarmonicVisualizer)
+  // Optional soft per-beat pluck (off by default).
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    const v = voicesRef.current;
+    if (!pluckOn || !isAudioActive || !ctx || !v || !stats.last || stats.last.isArtifact) return;
+    try {
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freqRef.current.root * Math.pow(2, stats.last.degree.cents / 1200) * 2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.06, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + 1.4);
+      osc.connect(g);
+      g.connect(v.master);
+      g.connect(v.reverb);
+      osc.start(t);
+      osc.stop(t + 1.5);
+    } catch {
+      // ignore
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beatVersion]);
+
+  // ---------- Calm Lissajous phase orbit (30 fps, slow morph) ----------
   const drawInterferometer = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const dark = isDarkModeRef.current;
     ctx.fillStyle = dark ? '#050811' : '#f8fafc';
@@ -207,8 +439,7 @@ export const HarmonicsModule: React.FC<Props> = ({
     const cy = height / 2;
     const radius = Math.min(width, height) * 0.37;
 
-    // Subtle polar calibration reticle
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.1)';
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.1)' : 'rgba(15,23,42,0.08)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -218,47 +449,131 @@ export const HarmonicsModule: React.FC<Props> = ({
     ctx.lineTo(cx, cy + radius + 8);
     ctx.stroke();
 
-    const targetRatio = Number.isFinite(ratioRef.current) ? ratioRef.current : 1.0;
-    const cons = Number.isFinite(consonanceRef.current) ? consonanceRef.current : 0;
-
-    animStateRef.current.smoothRatio += (targetRatio - animStateRef.current.smoothRatio) * Math.min(1, dt * 4);
-    const driftSpeed = 0.25 + (1 - cons) * 0.9;
-    animStateRef.current.phase += dt * driftSpeed;
-
-    const rSmooth = animStateRef.current.smoothRatio;
-    const phase = animStateRef.current.phase;
-    const locked = cons > 0.85;
-    const strokeHex = locked ? '#f59e0b' : cons > 0.6 ? '#10b981' : '#06b6d4';
-
-    ctx.beginPath();
-    const steps = 480;
-    const turns = 12;
-    for (let i = 0; i <= steps; i++) {
-      const t = (i / steps) * Math.PI * 2 * turns;
-      const x = cx + Math.sin(t * rSmooth + phase) * radius;
-      const y = cy + Math.sin(t) * radius;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    const a = animRef.current;
+    const target = pairRef.current;
+    if (target[0] !== a.to[0] || target[1] !== a.to[1]) {
+      a.from = a.mix >= 0.5 ? a.to : a.from;
+      a.to = target;
+      a.mix = 0;
     }
+    a.mix = Math.min(1, a.mix + dt / 2.0); // 2 s crossfade between figures
+    a.phase += dt * 0.12; // constant, slow rotation
+    const goal = tierRgbRef.current;
+    const k = Math.min(1, dt * 0.8);
+    a.rgb = a.rgb.map((c, i) => c + (goal[i] - c) * k);
+    const [r, g, b] = a.rgb.map((c) => Math.round(c));
+    const baseAlpha = standbyRef.current ? 0.18 : 0.7;
 
-    ctx.strokeStyle = strokeHex;
-    ctx.globalAlpha = locked ? 0.88 : 0.62;
-    ctx.lineWidth = locked ? 2 : 1.4;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.globalAlpha = 1;
+    const drawFigure = (pair: [number, number], alpha: number) => {
+      if (alpha < 0.01) return;
+      const [p, q] = pair;
+      const steps = 360 + (p + q) * 24;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const x = cx + Math.sin(p * t + a.phase) * radius;
+        const y = cy + Math.sin(q * t) * radius;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `rgba(${r},${g},${b},${alpha})`;
+      ctx.lineWidth = 1.5;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    };
+    const ease = a.mix * a.mix * (3 - 2 * a.mix);
+    drawFigure(a.from, baseAlpha * (1 - ease));
+    drawFigure(a.to, baseAlpha * ease);
+
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.fillStyle = dark ? 'rgba(148,163,184,0.7)' : 'rgba(71,85,105,0.8)';
+    ctx.fillText(`${a.to[0]}:${a.to[1]}`, 10, height - 10);
   }, []);
 
-  const cents = current?.cents ?? 0;
-  const clampedCents = Math.max(-50, Math.min(50, cents));
-  const centsOffsetPct = ((clampedCents + 50) / 100) * 100;
+  // ---------- Session histogram (on-demand redraw per beat) ----------
+  const drawHistogram = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      const dark = isDarkMode;
+      ctx.fillStyle = dark ? '#050811' : '#f8fafc';
+      ctx.fillRect(0, 0, width, height);
+      const padL = 8;
+      const padR = 8;
+      const padT = 14;
+      const padB = 20;
+      const w = width - padL - padR;
+      const h = height - padT - padB;
+      const xOf = (c: number) => padL + ((c + HIST_RANGE) / (2 * HIST_RANGE)) * w;
+
+      // Scale degree guides (mirrored for slowing/speeding)
+      const degrees = getScaleDegrees(tuning).filter((d) => d.cents <= HIST_RANGE);
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      for (const d of degrees) {
+        for (const sign of d.cents === 0 ? [1] : [-1, 1]) {
+          const x = xOf(sign * d.cents);
+          ctx.strokeStyle = dark ? 'rgba(245,158,11,0.28)' : 'rgba(217,119,6,0.35)';
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + h);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = dark ? 'rgba(245,158,11,0.75)' : 'rgba(180,83,9,0.85)';
+          ctx.fillText(d.short, x, padT - 4);
+        }
+      }
+
+      const nBins = Math.round((2 * HIST_RANGE) / HIST_BIN);
+      const bins = new Array(nBins).fill(0);
+      for (const bt of beats) {
+        if (bt.isArtifact) continue;
+        const c = Math.max(-HIST_RANGE, Math.min(HIST_RANGE - 0.001, bt.signedCents));
+        bins[Math.floor((c + HIST_RANGE) / HIST_BIN)]++;
+      }
+      const max = Math.max(1, ...bins);
+      const bw = w / nBins;
+      for (let i = 0; i < nBins; i++) {
+        if (!bins[i]) continue;
+        const bh = (bins[i] / max) * h;
+        const center = -HIST_RANGE + (i + 0.5) * HIST_BIN;
+        ctx.fillStyle = center >= 0 ? 'rgba(16,185,129,0.7)' : 'rgba(6,182,212,0.7)';
+        ctx.fillRect(padL + i * bw + 0.5, padT + h - bh, Math.max(1, bw - 1), bh);
+      }
+
+      // Axis
+      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.3)' : 'rgba(71,85,105,0.3)';
+      ctx.beginPath();
+      ctx.moveTo(padL, padT + h + 0.5);
+      ctx.lineTo(padL + w, padT + h + 0.5);
+      ctx.stroke();
+      ctx.fillStyle = dark ? 'rgba(148,163,184,0.75)' : 'rgba(71,85,105,0.85)';
+      ctx.textAlign = 'left';
+      ctx.fillText(`−${HIST_RANGE}¢ quicker`, padL, height - 6);
+      ctx.textAlign = 'right';
+      ctx.fillText(`slower +${HIST_RANGE}¢`, padL + w, height - 6);
+      ctx.textAlign = 'center';
+      ctx.fillText(`n=${stats.nValid}`, padL + w / 2, height - 6);
+
+      if (!beats.length) {
+        ctx.fillText('No beats yet', padL + w / 2, padT + h / 2);
+      }
+    },
+    [beats, tuning, isDarkMode, stats.nValid]
+  );
+
+  const last = stats.last;
+  const dev = last && !last.isArtifact ? last.deviation : 0;
+  const clampedDev = Math.max(-50, Math.min(50, dev));
+  const devPct = ((clampedDev + 50) / 100) * 100;
+  const dominantName = stats.dominant?.name ?? 'Standby';
+  const tuningLabel = TUNING_OPTIONS.find((t) => t.id === tuning)?.label ?? tuning;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Bio-Harmonics"
-      subtitle="Beat-to-Beat Phase Interferometry"
+      subtitle={copy.subtitle}
       icon={<Music style={{ color: accentColor }} size={18} />}
       isMinimized={isMinimized}
       onToggleMinimize={onToggleMinimize}
@@ -269,42 +584,44 @@ export const HarmonicsModule: React.FC<Props> = ({
       onTogglePower={onTogglePower}
       isPowered={isPowered}
       mode={mode}
+      coachingCue={isStandby ? undefined : copy.cue(dominantName, stats.consonance, stats.slowPct)}
+      coachingAccentColor={accentColor}
       headerContent={
         <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
-          <span style={{ color: accentColor }}>{current ? current.name : 'Standby'}</span>
-          {metrics.rootNote && (
+          <span style={{ color: accentColor }} className="transition-colors duration-1000">
+            {dominantName}
+          </span>
+          {!isStandby && (
             <>
               <span aria-hidden="true">·</span>
-              <span>Root {metrics.rootNote}</span>
+              <span>{rootInfo.note}</span>
             </>
           )}
         </div>
       }
       audioOverride={{
         active: isAudioActive,
-        onToggle: () => {
-          if (isAudioActive) shutdownAudio();
-          else startAudio();
-        },
+        onToggle: toggleAudio,
         onStop: shutdownAudio,
         onPreempt: shutdownAudio,
-        profileLabel: `Bio-Harmonic Drone · ${metrics.tuningSystem.replace(/_/g, ' ')}`,
-        tuningSummary: current
-          ? `${current.name} · ${(current.baseHz * 256).toFixed(1)} Hz`
-          : 'Awaiting heartbeats'
+        profileLabel: `Bio-Harmonic Drone · ${tuningLabel}`,
+        tuningSummary: isStandby
+          ? 'Awaiting heartbeats'
+          : `${rootInfo.note} ${rootInfo.hz.toFixed(1)} Hz + ${dominantName}`
       }}
     >
       <div className="space-y-4">
-        {/* Tuning Temperament Selector */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-slate-400">Reference Temperament</span>
+        {/* Temperament + audio controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs text-slate-400 mr-1" htmlFor={`${id}-tuning`}>
+            Temperament
+          </label>
           <select
-            value={metrics.tuningSystem}
+            id={`${id}-tuning`}
+            value={tuning}
             onChange={(e) => onSetTuningSystem(e.target.value as TuningSystem)}
             className={`rounded-lg border px-2.5 py-1.5 text-xs font-mono ${
-              isDarkMode
-                ? 'bg-slate-900 border-slate-700 text-slate-200'
-                : 'bg-white border-slate-300 text-slate-900'
+              isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-900'
             }`}
           >
             {TUNING_OPTIONS.map((opt) => (
@@ -313,9 +630,44 @@ export const HarmonicsModule: React.FC<Props> = ({
               </option>
             ))}
           </select>
+          <div className="flex-1" />
+          <button
+            type="button"
+            onClick={toggleAudio}
+            aria-pressed={isAudioActive}
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-mono transition-colors ${
+              isAudioActive
+                ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-400'
+                : isDarkMode
+                  ? 'border-slate-700 bg-slate-900 text-slate-300'
+                  : 'border-slate-300 bg-white text-slate-700'
+            }`}
+            title={isAudioActive ? 'Mute drone' : 'Play drone'}
+          >
+            {isAudioActive ? <Volume2 size={13} /> : <VolumeX size={13} />}
+            {isAudioActive ? 'Drone On' : 'Drone Off'}
+          </button>
+          {isAudioActive && (
+            <>
+              <input
+                type="range"
+                min={0}
+                max={0.8}
+                step={0.01}
+                value={volume}
+                onChange={(e) => setVolume(parseFloat(e.target.value))}
+                aria-label="Drone volume"
+                className="w-20 accent-emerald-500"
+              />
+              <label className="flex items-center gap-1 text-[11px] font-mono text-slate-400 cursor-pointer">
+                <input type="checkbox" checked={pluckOn} onChange={(e) => setPluckOn(e.target.checked)} />
+                Beat pluck
+              </label>
+            </>
+          )}
         </div>
 
-        {/* Retina Lissajous Phase-Interferometer */}
+        {/* Lissajous phase orbit */}
         <div
           className={`h-56 w-full rounded-lg border overflow-hidden relative ${
             isDarkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
@@ -325,8 +677,8 @@ export const HarmonicsModule: React.FC<Props> = ({
             onDraw={drawInterferometer}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            maxFps={60}
-            ariaLabel="Beat-to-beat harmonic Lissajous interferometer"
+            maxFps={30}
+            ariaLabel="Lissajous orbit of the dominant heartbeat interval"
           />
           {isStandby && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -335,33 +687,28 @@ export const HarmonicsModule: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Cents Deviation Micro-Tuning Bar (-50c to +50c) */}
-        <div
-          className={`rounded-lg border p-3 ${
-            isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
+        {/* Deviation from nearest scale degree */}
+        <div className={`rounded-lg border p-3 ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
           <div className="flex items-center justify-between text-[11px] font-mono mb-2">
-            <span className="text-slate-400">Micro-Tuning Deviation</span>
-            <span
-              className="font-semibold tabular-nums"
-              style={{ color: Math.abs(cents) < 10 ? '#f59e0b' : accentColor }}
-            >
-              {isStandby ? '--' : `${cents >= 0 ? '+' : ''}${cents.toFixed(1)} ¢`}
-              {!isStandby && Math.abs(cents) < 10 ? ' · In Tune' : ''}
+            <span className="text-slate-400">
+              Last beat vs {last && !last.isArtifact ? last.degree.name : 'nearest degree'}
+            </span>
+            <span className="font-semibold tabular-nums text-slate-300">
+              {!last ? '--' : last.isArtifact ? 'Artifact' : `${dev >= 0 ? '+' : ''}${dev.toFixed(1)} ¢`}
+              {last && !last.isArtifact && Math.abs(dev) <= LOCK_CENTS ? ' · In Tune' : ''}
             </span>
           </div>
           <div className={`relative h-2 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-            {/* Center 0-cent target window (±10c) */}
-            <div
-              className="absolute top-0 bottom-0 bg-emerald-500/25 rounded"
-              style={{ left: '40%', width: '20%' }}
-            />
+            <div className="absolute top-0 bottom-0 bg-emerald-500/25 rounded" style={{ left: '40%', width: '20%' }} />
             <div className="absolute top-0 bottom-0 left-1/2 w-px bg-slate-400/70" />
-            {!isStandby && (
+            {last && !last.isArtifact && (
               <div
-                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white transition-all duration-150"
-                style={{ left: `${centsOffsetPct}%`, backgroundColor: accentColor }}
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-white"
+                style={{
+                  left: `${devPct}%`,
+                  backgroundColor: accentColor,
+                  transition: 'left 700ms ease-out, background-color 1000ms ease'
+                }}
               />
             )}
           </div>
@@ -372,40 +719,108 @@ export const HarmonicsModule: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Telemetry Readout Row */}
+        {/* KPIs */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
           <MetricReadout
-            label="Interval Ratio"
-            value={current ? current.ratio.toFixed(4) : '--'}
-            unit=": 1"
-            sublabel={current?.name || 'Awaiting beats'}
+            label={copy.dominant}
+            value={stats.dominant ? stats.dominant.name : '--'}
+            sublabel={stats.dominant ? `${stats.dominant.cents.toFixed(0)} ¢ · ${pairRef.current[0]}:${pairRef.current[1]}` : 'Awaiting beats'}
             accentColor={accentColor}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Consonance"
-            value={isStandby ? '--' : (metrics.consonanceScore || 0).toFixed(0)}
+            label={copy.consonance}
+            value={isStandby ? '--' : stats.consonance.toFixed(0)}
             unit="%"
-            sublabel={isPureLock ? 'Pure Lock' : 'Harmonic Index'}
+            sublabel={tier === 2 ? 'Pure Lock' : tier === 1 ? 'Consonant' : 'Open'}
             accentColor={accentColor}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Transposed Root"
-            value={current ? (current.baseHz * 256).toFixed(1) : '--'}
+            label={copy.lock}
+            value={isStandby ? '--' : stats.lockPct.toFixed(0)}
+            unit="%"
+            sublabel={`${stats.nValid} beats`}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={copy.balance}
+            value={isStandby ? '--' : `${stats.slowPct.toFixed(0)} / ${stats.speedPct.toFixed(0)}`}
+            unit="%"
+            sublabel="lengthened / shortened"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={copy.root}
+            value={isStandby ? '--' : rootInfo.hz.toFixed(1)}
             unit="Hz"
-            sublabel={metrics.rootNote ? `Pitch ${metrics.rootNote} (×256)` : '8-octave shift'}
+            sublabel={isStandby ? 'C = 256 Hz reference' : `${rootInfo.note} · raw ${rootInfo.raw.toFixed(1)} Hz`}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={copy.artifacts}
+            value={String(stats.artifacts)}
+            sublabel={`ratio > 1.3 (${ARTIFACT_CENTS} ¢) excluded`}
             isDarkMode={isDarkMode}
           />
         </div>
 
+        {/* Session view */}
+        <div className={`rounded-lg border p-3 space-y-3 ${isDarkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-mono text-slate-400">{copy.histTitle}</span>
+            <button
+              type="button"
+              onClick={resetSession}
+              className="flex items-center gap-1 text-[11px] font-mono text-slate-400 hover:text-slate-200"
+              title="Clear session history"
+            >
+              <RotateCcw size={12} /> Reset
+            </button>
+          </div>
+          <div className={`h-32 w-full rounded border overflow-hidden ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+            <CanvasStage
+              onDraw={drawHistogram}
+              mode="ondemand"
+              redrawKey={`${beatVersion}|${tuning}|${isDarkMode}`}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel="Distribution of beat-to-beat intervals in cents with temperament degrees"
+            />
+          </div>
+          <div>
+            <div className="text-[11px] font-mono text-slate-400 mb-1.5">{copy.timeTitle}</div>
+            {stats.occupancyList.length === 0 ? (
+              <div className="text-[11px] font-mono text-slate-500">--</div>
+            ) : (
+              <div className="space-y-1">
+                {stats.occupancyList.map((o) => (
+                  <div key={o.name} className="flex items-center gap-2 text-[11px] font-mono">
+                    <span className="w-32 truncate text-slate-300">{o.name}</span>
+                    <div className={`flex-1 h-1.5 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                      <div
+                        className="h-full rounded-full bg-emerald-500/70"
+                        style={{ width: `${o.pct}%`, transition: 'width 800ms ease-out' }}
+                      />
+                    </div>
+                    <span className="w-10 text-right tabular-nums text-slate-400">{o.pct.toFixed(0)}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
         <DualLensPanel
-          classicalTitle="Beat-to-Beat Period Ratio Interferometry"
-          classicalBody="Computes the instantaneous frequency ratio between consecutive cardiac intervals (RR_n / RR_{n-1}) and projects deviations in logarithmic cents against the chosen musical temperament while sonifying an 8-octave transposed harmonic drone."
-          classicalFormula="Δ¢ = 1200 · log₂(r_measured / r_target) · f_audio = 256 · (1000 / RR)"
-          frontierTitle="Acoustic Standing-Wave Consonance"
-          frontierBody="Explores how low-integer cardiac period ratios (unison 1:1, major third 5:4, perfect fifth 3:2) produce closed, stationary Lissajous phase orbits reflecting constructive autonomic phase coupling."
-          frontierCitation="Harmonic Ratio Analysis · Just Intonation & Microtonal Temperament Mapping"
+          laymanTitle="Is your heart stepping in tune?"
+          laymanBody="Each heartbeat is a little longer or shorter than the one before. We treat that step like a musical interval. Small, smooth steps land close to pure notes; jerky steps land between notes."
+          laymanTakeaway="Slow, even breathing usually makes the steps smoother and the sound sweeter."
+          classicalTitle="Beat-to-Beat RR Ratio in Cents"
+          classicalBody="Each pair of consecutive artifact-cleaned RR intervals gives a signed ratio RRₙ/RRₙ₋₁ in cents (+ = deceleration). Its magnitude is mapped to the nearest degree of the selected temperament. At rest the ratio lives within about ±150 ¢, so unison, minor and major seconds dominate. Ratios above 1.3:1 are flagged as missed or ectopic beats instead of being scored as perfect intervals. Consonance is a 16-beat EMA of degree weight × tuning precision."
+          classicalFormula="Δ¢ = 1200 · log₂(RRₙ / RRₙ₋₁) · f_root = 256 · HR(Hz), snapped to temperament"
+          frontierTitle="Autonomic Phase-Ratio Consonance"
+          frontierBody="Treats the cardiac cycle as an oscillator whose successive periods trace closed, low-integer Lissajous orbits when autonomic coupling is stable, and open, drifting orbits when it is not. The temperament acts as the lattice of attractors."
+          frontierCitation="Harmonic ratio analysis · Just intonation, meantone, well-temperament and 19-EDO lattices"
           isDarkMode={isDarkMode}
         />
       </div>
