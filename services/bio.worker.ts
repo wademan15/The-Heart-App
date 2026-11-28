@@ -7,7 +7,7 @@ import {
   ZeroPointAnalyzer
 } from './signalProcessing';
 import { VibeCodeEngine } from './machineLearning';
-import { calculateMSE } from './complexity';
+import { computeResilienceMSE, resetResilienceMSE } from './complexity';
 import { createPermutationTable, noise3D } from './noise';
 import { MicroLSTM } from './oracle';
 import {
@@ -175,10 +175,9 @@ self.onmessage = (e: MessageEvent) => {
         if (engines.hysteresis.length > 100) engines.hysteresis.shift();
       }
 
-      // Multi-Scale Entropy (Costa et al. 2002)
+      // Refined Composite MSE on artifact-cleaned RR with shuffled-surrogate test (throttled to 5 s)
       if ((isPowered('resilience') || isPowered('diagnostics')) && rrBuffer.length >= 60) {
-        const bufferSlice = rrBuffer.slice(-300);
-        const mseResults = calculateMSE(bufferSlice, 5);
+        const mseResults = computeResilienceMSE(rrBuffer);
         if (results.diagnostics) {
           results.diagnostics.mse = mseResults;
           results.diagnostics.multiscaleEntropy = mseResults.complexityIndex;
@@ -372,6 +371,7 @@ self.onmessage = (e: MessageEvent) => {
     engines.zeroPoint = new ZeroPointAnalyzer();
     engines.oracle.reset();
     engines.hysteresis = [];
+    resetResilienceMSE();
     bentovAccRing = [];
     ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS });
     ctx.postMessage({ type: 'RESET_COMPLETE' });
