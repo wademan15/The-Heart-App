@@ -7,7 +7,7 @@ import {
   ZeroPointAnalyzer
 } from '../services/signalProcessing';
 import { VibeCodeEngine } from '../services/machineLearning';
-import { calculateMSE } from '../services/complexity';
+import { computeResilienceMSE, resetResilienceMSE } from '../services/complexity';
 import { MicroLSTM } from '../services/oracle';
 import { INITIAL_DIAGNOSTICS } from '../services/initialState';
 import {
@@ -594,7 +594,7 @@ export const useBioEngine = ({
         if (eng.hysteresis.length > 100) eng.hysteresis.shift();
 
         if (poweredModules['resilience'] !== false && payload.rrBuffer.length >= 60) {
-          const mseResults = calculateMSE(payload.rrBuffer.slice(-300), 5);
+          const mseResults = computeResilienceMSE(payload.rrBuffer);
           results.diagnostics.mse = mseResults;
           results.diagnostics.multiscaleEntropy = mseResults.complexityIndex;
         }
@@ -672,6 +672,7 @@ export const useBioEngine = ({
       fallbackEngines.current.zeroPoint = new ZeroPointAnalyzer();
       fallbackEngines.current.oracle.reset();
       fallbackEngines.current.hysteresis = [];
+      resetResilienceMSE();
       setStatus('IDLE');
     }
   }, [clearBuffers, mode]);

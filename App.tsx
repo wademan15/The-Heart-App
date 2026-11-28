@@ -1063,7 +1063,7 @@ export const App: React.FC = () => {
       case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={signalHistory} onLockFrequency={(freq) => { setResonantFreq(freq); const half = Math.round(((60 / Math.max(4, Math.min(8, freq))) / 2) * 2) / 2; setBreathConfig({ inhale: half, holdIn: 0, exhale: half, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
       case 'poincare': return <PoincareModule key={id} rrIntervals={signalHistory} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} {...commonProps} />;
       case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} userAge={userAge} onJumpToModule={handleJumpToModule} {...commonProps} />;
-      case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} {...commonProps} />;
+      case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} {...commonProps} />;
       
       default: return null;
     }

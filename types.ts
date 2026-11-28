@@ -310,6 +310,30 @@ export interface MSEMetrics {
     scales: number[]; // e.g., [1, 2, 3, 4, 5]
     entropy: number[]; // e.g., [1.2, 1.1, 0.9, ...]
     complexityIndex: number; // The area under the curve (Overall Resilience)
+    /** Per-scale definedness (false = too few template matches; the value is not meaningful, not zero). */
+    valid?: boolean[];
+    /** Pooled (m+1)-length template matches per scale (estimate confidence). */
+    matches?: number[];
+    /** True only when every scale is defined; complexityIndex is 0 otherwise. */
+    ciDefined?: boolean;
+    /** Shuffled-RR surrogate ensemble: mean, min and max per scale. */
+    surrogateEntropy?: number[];
+    surrogateLo?: number[];
+    surrogateHi?: number[];
+    surrogateValid?: boolean[];
+    surrogateCount?: number;
+    /** One-sided rank p that τ1 entropy is below the shuffles (temporal structure present). */
+    structureP?: number;
+    /** Least-squares slope of entropy vs scale, real and surrogate mean. */
+    scaleSlope?: number;
+    surrogateSlope?: number;
+    /** One-sided rank p that entropy persists across scales better than the shuffles. */
+    persistenceP?: number;
+    beatsUsed?: number;
+    artifactPct?: number;
+    method?: 'MSE' | 'RCMSE';
+    /** Epoch ms of the computation (stable between throttled recomputes). */
+    computedAt?: number;
 }
 
 export interface DiagnosticsMetrics {

@@ -512,11 +512,12 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
   resilience: {
     summary:
       'Evaluates Multiscale Sample Entropy (MSE) across fast and slow time scales to distinguish rich, adaptable biological complexity from rigidity or random noise.',
-    target: 'Complexity Index (CI) > 5.0 Across Scales',
-    sensorNote: 'Continuous RR Stream (≥ 2 min Best)',
+    target: 'Complexity Index (CI) > 5.0 With Real Structure (Not Noise)',
+    sensorNote: 'Continuous RR Stream (5–8 min for All 5 Scales)',
     accentColor: '#10b981',
     steps: [
-      'Allow at least 1–2 minutes of steady heartbeats for coarse-grained entropy scales to compute cleanly.',
+      'Sit still for several minutes. The score appears only once all five scales have enough clean beats (up to 500); scales still short on data show n/a, not zero.',
+      'Compare your curve with the grey shuffled-beats band: a real rhythm sits below it at τ1 and falls more slowly across scales.',
       'Read the Complexity Index curve: healthy resilient systems maintain rich entropy across both short and longer scales.',
       'Use this panel to compare baseline adaptability over multi-minute rest vs. focused work.'
     ]
