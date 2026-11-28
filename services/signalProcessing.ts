@@ -1983,41 +1983,66 @@ export class HemodynamicAnalyzer {
 }
 
 export class HysteresisAnalyzer {
+  /**
+   * Range-normalised load/recovery loop over the recent per-beat (HR, RMSSD) buffer.
+   * Returns zeros when there is no real load episode (HR range < 8 bpm) so a
+   * resting user is never flagged with "recovery debt".
+   *  - area: 0–100 lag index (shoelace area in unit-square HR×RMSSD space, ×200).
+   *  - elasticity: 0–1, ½·(HR drop since peak ÷ HR rise) + ½·(RMSSD regained ÷ deficit).
+   */
   static analyze(history: { hr: number; hrv: number }[]): { area: number; elasticity: number } {
-    if (history.length < 10) return { area: 0, elasticity: 0 };
+    const pts = history.filter(
+      p => Number.isFinite(p.hr) && Number.isFinite(p.hrv) && p.hr > 30 && p.hrv >= 0
+    );
+    if (pts.length < 10) return { area: 0, elasticity: 0 };
 
-    const n = history.length;
-    let maxHR = 1;
-    let maxHRV = 1;
-    for (let i = 0; i < n; i++) {
-      if (history[i].hr > maxHR) maxHR = history[i].hr;
-      if (history[i].hrv > maxHRV) maxHRV = history[i].hrv;
+    // Light smoothing so beat jitter does not masquerade as loop area.
+    const sm: { hr: number; hrv: number }[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = sm[i - 1];
+      sm.push(
+        prev
+          ? { hr: prev.hr + 0.25 * (pts[i].hr - prev.hr), hrv: prev.hrv + 0.3 * (pts[i].hrv - prev.hrv) }
+          : { ...pts[i] }
+      );
     }
 
-    const normalized = history.map(p => ({ x: p.hrv / maxHRV, y: p.hr / maxHR }));
+    let minHR = Infinity, maxHR = -Infinity, minHRV = Infinity, maxHRV = -Infinity, peakIdx = 0;
+    for (let i = 0; i < sm.length; i++) {
+      const p = sm[i];
+      if (p.hr < minHR) minHR = p.hr;
+      if (p.hr > maxHR) { maxHR = p.hr; peakIdx = i; }
+      if (p.hrv < minHRV) minHRV = p.hrv;
+      if (p.hrv > maxHRV) maxHRV = p.hrv;
+    }
+    const hrSpan = maxHR - minHR;
+    if (hrSpan < 8) return { area: 0, elasticity: 0 };
+    const hrvSpan = Math.max(4, maxHRV - minHRV);
 
-    // Closed Shoelace polygon area (includes closing segment n-1 -> 0)
     let area = 0;
-    for (let i = 0; i < n; i++) {
-      const next = (i + 1) % n;
-      area += normalized[i].x * normalized[next].y - normalized[next].x * normalized[i].y;
+    for (let i = 0; i < sm.length; i++) {
+      const a = sm[i];
+      const b = sm[(i + 1) % sm.length];
+      const ax = (a.hr - minHR) / hrSpan, ay = (a.hrv - minHRV) / hrvSpan;
+      const bx = (b.hr - minHR) / hrSpan, by = (b.hrv - minHRV) / hrvSpan;
+      area += ax * by - bx * ay;
     }
-    area = Math.abs(area) * 0.5 * 500;
+    const lagIndex = Math.min(100, Math.abs(area) * 0.5 * 200);
 
-    let peakIdx = 0;
-    for (let i = 1; i < n; i++) {
-      if (history[i].hr > history[peakIdx].hr) peakIdx = i;
-    }
+    const pre = sm.slice(0, peakIdx + 1);
+    const post = sm.slice(peakIdx);
+    if (post.length < 5 || pre.length < 2) return { area: lagIndex, elasticity: 0 };
+    const baseHR = Math.min(...pre.map(p => p.hr));
+    const baseHRV = Math.max(...pre.map(p => p.hrv));
+    const nadirHRV = Math.min(...post.map(p => p.hrv));
+    const last = post[post.length - 1];
+    const rise = Math.max(1, maxHR - baseHR);
+    const deficit = baseHRV - nadirHRV;
+    const hrFrac = Math.max(0, Math.min(1, (maxHR - last.hr) / rise));
+    const hrvFrac = deficit > 1 ? Math.max(0, Math.min(1, (last.hrv - nadirHRV) / deficit)) : 1;
+    const elasticity = Math.max(0, Math.min(1, 0.5 * hrFrac + 0.5 * hrvFrac));
 
-    const recoveryPhase = history.slice(peakIdx);
-    let elasticity = 0;
-    if (recoveryPhase.length > 5) {
-      const dHR = recoveryPhase[0].hr - recoveryPhase[recoveryPhase.length - 1].hr;
-      const dHRV = recoveryPhase[recoveryPhase.length - 1].hrv - recoveryPhase[0].hrv;
-      if (dHR > 0.5) elasticity = Math.max(0, dHRV / dHR);
-    }
-
-    return { area, elasticity };
+    return { area: lagIndex, elasticity };
   }
 }
 
