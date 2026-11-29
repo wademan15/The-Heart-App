@@ -26,6 +26,14 @@ const CMD_START_ECG = new Uint8Array([
 // point, so a link drop here vs. at the start command tells the two apart.
 const CMD_GET_ECG_SETTINGS = new Uint8Array([0x01, 0x00]);
 
+const CMD_STOP_ECG = new Uint8Array([0x03, 0x00]);
+const CMD_STOP_ACC = new Uint8Array([0x03, 0x02]);
+
+const hex = (view: DataView | Uint8Array): string => {
+  const bytes = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  return Array.from(bytes.subarray(0, 24), b => b.toString(16).padStart(2, '0')).join(' ');
+};
+
 const CMD_START_ACC = new Uint8Array([
   0x02, 0x02,
   0x00, 0x01, 0xc8, 0x00,
@@ -288,35 +296,90 @@ export class PolarPmdClient {
     return { promise, cancel };
   }
 
-  /** Write a start command and wait for the strap's verdict. Throws LinkLostError if the link drops. */
+  /** Write one control-point command and return the strap's error code (null if it never answered). */
+  private async cpCommand(session: LinkSession, cp: any, cmd: Uint8Array, timeoutMs = 2000): Promise<number | null> {
+    const response = this.waitCpResponse(cmd[1], timeoutMs);
+    try {
+      await session.op(() => (cp.writeValueWithResponse ? cp.writeValueWithResponse(cmd) : cp.writeValue(cmd)));
+      return await Promise.race([response.promise, session.lost]);
+    } catch (e) {
+      response.cancel();
+      throw e;
+    }
+  }
+
+  /**
+   * Start one stream and confirm it by real packets. The strap keeps a stream
+   * "started" across a dropped link (Polar: streams must be stopped by the
+   * app), so a start can be answered "already in state" or be accepted and
+   * still deliver nothing to this connection. In both cases the stream is
+   * stopped and started again. Throws LinkLostError if the link drops.
+   */
   private async startStream(
     session: LinkSession,
     cp: any,
-    cmd: Uint8Array,
-    label: string
+    startCmd: Uint8Array,
+    stopCmd: Uint8Array,
+    label: string,
+    packets: () => number
   ): Promise<{ ok: boolean; reason?: string }> {
-    const type = cmd[1];
     let lastReason = 'no response';
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const response = this.waitCpResponse(type, 2000);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      let code: number | null;
       try {
-        await session.op(() => (cp.writeValueWithResponse ? cp.writeValueWithResponse(cmd) : cp.writeValue(cmd)));
-        const code = await Promise.race([response.promise, session.lost]);
-        if (code === null || code === 0 || code === PMD_ERR_ALREADY_IN_STATE) {
-          return { ok: true };
-        }
-        lastReason = PMD_ERROR_TEXT[code] || `error code ${code}`;
-        // Only "invalid state" can clear on its own; parameter errors will not.
-        if (code !== PMD_ERR_INVALID_STATE) return { ok: false, reason: lastReason };
+        code = await this.cpCommand(session, cp, startCmd);
       } catch (e: any) {
-        response.cancel();
         if (e instanceof LinkLostError) throw e;
         lastReason = e?.message || String(e);
+        console.warn(`[PolarPMD] ${label} start attempt ${attempt} failed: ${lastReason}`);
+        await session.wait(400);
+        continue;
       }
-      console.warn(`[PolarPMD] ${label} start attempt ${attempt} failed: ${lastReason}`);
-      await session.wait(400);
+      const answer = code === null ? 'no answer' : code === 0 ? 'accepted' : PMD_ERROR_TEXT[code] || (code === PMD_ERR_ALREADY_IN_STATE ? 'already running' : `error code ${code}`);
+      console.log(`[PolarPMD] ${label} start attempt ${attempt}: ${answer}`);
+
+      if (code !== null && code !== 0 && code !== PMD_ERR_ALREADY_IN_STATE && code !== PMD_ERR_INVALID_STATE) {
+        // Parameter errors will not fix themselves on retry.
+        return { ok: false, reason: answer };
+      }
+      if (code === null || code === 0) {
+        if (await this.waitForPackets(session, packets)) {
+          console.log(`[PolarPMD] ${label} data is flowing`);
+          return { ok: true };
+        }
+        lastReason = code === null ? 'strap did not answer and no data arrived' : 'start accepted but no data arrived';
+      } else {
+        lastReason = answer;
+      }
+      if (attempt === 3) break;
+      // Clear whatever state the strap is holding, then ask again.
+      console.warn(`[PolarPMD] ${label}: ${lastReason}. Stopping the stream and starting it again.`);
+      try {
+        const stopCode = await this.cpCommand(session, cp, stopCmd, 1500);
+        console.log(`[PolarPMD] ${label} stop: ${stopCode === null ? 'no answer' : stopCode === 0 ? 'ok' : PMD_ERROR_TEXT[stopCode] || `code ${stopCode}`}`);
+      } catch (e: any) {
+        if (e instanceof LinkLostError) throw e;
+      }
+      await session.wait(500);
     }
     return { ok: false, reason: lastReason };
+  }
+
+  /**
+   * Tell the strap to stop its raw streams. Best effort, called before a
+   * deliberate disconnect: Polar documents that the H10 keeps a stream (and
+   * itself) running until the app stops it.
+   */
+  public async stopStreams(session: LinkSession): Promise<void> {
+    const cp = this.cpChar;
+    if (!cp) return;
+    for (const cmd of [CMD_STOP_ECG, CMD_STOP_ACC]) {
+      try {
+        await this.cpCommand(session, cp, cmd, 600);
+      } catch {
+        return; // link gone or busy: nothing more to do
+      }
+    }
   }
 
   /**
@@ -366,7 +429,7 @@ export class PolarPmdClient {
       if (text) {
         this.firmware = text;
         this.stats.firmware = text;
-        console.info(`[PolarPMD] Strap firmware ${text}`);
+        console.log(`[PolarPMD] Strap firmware ${text}`);
       }
     } catch (e) {
       if (e instanceof LinkLostError) throw e;
@@ -401,6 +464,9 @@ export class PolarPmdClient {
       const view: DataView | undefined = ev?.target?.value;
       if (this.detached || !view || view.byteLength < 10) return;
       const now = Date.now();
+      if (this.packetCounter === 0 && this.ecgPacketsTotal + this.accPacketsTotal === 0) {
+        console.log(`[PolarPMD] first data packet: ${hex(view)}`);
+      }
       this.packetCounter++;
 
       const type = view.getUint8(0);
@@ -423,6 +489,7 @@ export class PolarPmdClient {
     this.boundCpHandler = (ev: any) => {
       const view: DataView | undefined = ev?.target?.value;
       if (!view || view.byteLength < 4 || view.getUint8(0) !== PMD_CP_RESPONSE) return;
+      console.log(`[PolarPMD] control point says: ${hex(view)}`);
       const measType = view.getUint8(2);
       const code = view.getUint8(3);
       if (this.pendingCp && this.pendingCp.type === measType) {
@@ -457,31 +524,26 @@ export class PolarPmdClient {
     let acc: { ok: boolean; reason?: string } = { ok: false, reason: 'switched off' };
     if (options.ecg) {
       session.setPhase('pmd-ecg-settings');
-      const settings = this.waitCpResponse(0x00, 1500);
       try {
-        await session.op(() =>
-          cp.writeValueWithResponse ? cp.writeValueWithResponse(CMD_GET_ECG_SETTINGS) : cp.writeValue(CMD_GET_ECG_SETTINGS)
-        );
-        const code = await Promise.race([settings.promise, session.lost]);
-        console.info(`[PolarPMD] ECG settings query answered: ${code === null ? 'no response' : code === 0 ? 'ok' : PMD_ERROR_TEXT[code] || `error code ${code}`}`);
+        const features: any = await session.op(() => cp.readValue());
+        console.log(`[PolarPMD] features: ${hex(features)}`);
+      } catch (e) {
+        if (e instanceof LinkLostError) throw e;
+      }
+      try {
+        const code = await this.cpCommand(session, cp, CMD_GET_ECG_SETTINGS, 1500);
+        console.log(`[PolarPMD] ECG settings query: ${code === null ? 'no answer' : code === 0 ? 'ok' : PMD_ERROR_TEXT[code] || `error code ${code}`}`);
       } catch (e: any) {
-        settings.cancel();
         if (e instanceof LinkLostError) throw e;
         console.warn('[PolarPMD] ECG settings query failed:', e?.message || e);
       }
       session.setPhase('pmd-ecg-start');
-      ecg = await this.startStream(session, cp, CMD_START_ECG, 'ECG');
-      if (ecg.ok && !(await this.waitForPackets(session, () => this.ecgPacketsTotal))) {
-        ecg = { ok: false, reason: 'no data arrived' };
-      }
+      ecg = await this.startStream(session, cp, CMD_START_ECG, CMD_STOP_ECG, 'ECG', () => this.ecgPacketsTotal);
     }
     if (options.acc) {
       session.setPhase('pmd-acc-start');
       await session.wait(150);
-      acc = await this.startStream(session, cp, CMD_START_ACC, 'ACC');
-      if (acc.ok && !(await this.waitForPackets(session, () => this.accPacketsTotal))) {
-        acc = { ok: false, reason: 'no data arrived' };
-      }
+      acc = await this.startStream(session, cp, CMD_START_ACC, CMD_STOP_ACC, 'ACC', () => this.accPacketsTotal);
     }
     this.stats.ecgActive = ecg.ok;
     this.stats.accActive = acc.ok;

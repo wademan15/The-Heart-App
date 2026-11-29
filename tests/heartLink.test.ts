@@ -29,6 +29,10 @@ interface StrapOptions {
   /** Drop the link when the ACC start command is written, for the first N connections. */
   dropOnAccStart?: number;
   pmd?: boolean;
+  /** The strap still holds an ECG stream from an earlier link: start answers "already in state" until stopped. */
+  staleEcg?: boolean;
+  /** Accept the first N ECG starts but send no data until the stream is stopped and started again. */
+  silentEcgStarts?: number;
   opDelayMs?: number;
 }
 
@@ -100,7 +104,7 @@ class FakeStrap extends Emitter {
     const char: any = new Emitter();
     char.startNotifications = () => this.op(epoch, () => char);
     char.stopNotifications = () => this.op(epoch, () => char);
-    char.readValue = () => this.op(epoch, () => new DataView(new Uint8Array([87]).buffer));
+    char.readValue = () => this.op(epoch, () => new DataView(new Uint8Array([87, 0]).buffer));
     char.writeValueWithResponse = (data: Uint8Array) =>
       this.op(epoch, () => {
         const bytes = [...data];
@@ -123,8 +127,23 @@ class FakeStrap extends Emitter {
         }, 1);
         return;
       }
+      const reply = (op: number, code: number) =>
+        setTimeout(() => {
+          if (!self.connected || epoch !== self.epoch) return;
+          const view = new DataView(new Uint8Array([0xf0, op, bytes[1], code]).buffer);
+          cpChar.emit('characteristicvaluechanged', { target: { value: view } });
+        }, 1);
+      if (bytes[0] === 0x03) {
+        if (bytes[1] === 0x00) this.opt.staleEcg = false;
+        return reply(0x03, 0x00);
+      }
       if (bytes[0] !== 0x02) return;
       const type = bytes[1];
+      if (type === 0x00 && this.opt.staleEcg) return reply(0x02, 0x06);
+      if (type === 0x00 && (this.opt.silentEcgStarts || 0) > 0) {
+        this.opt.silentEcgStarts!--;
+        return reply(0x02, 0x00);
+      }
       if (type === 0x00 && connection <= (this.opt.dropOnEcgStart || 0)) return this.drop();
       if (type === 0x02 && connection <= (this.opt.dropOnAccStart || 0)) return this.drop();
       setTimeout(() => {
@@ -238,6 +257,7 @@ test('connects with heart rate, ECG and motion, with no overlapping GATT operati
   await tick(50);
   assert.ok(h.ecg() > 0 && h.acc() > 0);
   h.link.disconnect();
+  await tick(80);
   assert.equal(strap.connected, false);
 });
 
@@ -341,4 +361,40 @@ test('strap that never stays up gives up cleanly instead of looping forever', as
   assert.equal(strap.overlaps, 0);
   await tick(60);
   assert.equal(strap.connections, 6);
+});
+
+test('stream left running by an earlier link ("already in state") is stopped and restarted', async () => {
+  const strap = new FakeStrap({ staleEcg: true });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.stats().ecgActive, true);
+  assert.equal(h.stats().pmdStatus, 'ok');
+  assert.ok(strap.writes.some(w => w[0] === 0x03 && w[1] === 0x00), 'sent stop ECG');
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
+test('start accepted but no data: stop and start again gets the stream', async () => {
+  const strap = new FakeStrap({ silentEcgStarts: 1 });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.stats().ecgActive, true);
+  assert.equal(strap.connections, 1);
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
+test('user disconnect stops the raw streams before closing the link', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap);
+  await h.link.connect(strap);
+  strap.writes.length = 0;
+  h.link.disconnect();
+  assert.equal(h.last().state, 'idle');
+  await tick(80);
+  assert.deepEqual(strap.writes, [[0x03, 0x00], [0x03, 0x02]]);
+  assert.equal(strap.connected, false);
+  assert.equal(strap.overlaps, 0);
+  assert.equal(strap.connections, 1, 'no reconnect after a user disconnect');
 });
