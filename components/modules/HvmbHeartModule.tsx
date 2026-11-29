@@ -64,6 +64,7 @@ interface CardiacPhaseInfo {
   empiricalLabel: string;
   intuitiveLabel: string;
   shortDesc: string;
+  plainDesc: string;
 }
 
 const CARDIAC_PHASES: CardiacPhaseInfo[] = [
@@ -72,35 +73,40 @@ const CARDIAC_PHASES: CardiacPhaseInfo[] = [
     midpoint: 0.05,
     empiricalLabel: 'IVC Narrowing',
     intuitiveLabel: 'Gather',
-    shortDesc: 'Basal loop tightens around the chamber as ventricular pressure builds.'
+    shortDesc: 'Basal loop tightens around the chamber as ventricular pressure builds.',
+    plainDesc: 'The top ring of muscle tightens as pressure builds inside the heart.'
   },
   {
     id: 'EJECTION',
     midpoint: 0.24,
     empiricalLabel: 'Systolic Wringing',
     intuitiveLabel: 'Spiral Squeeze',
-    shortDesc: 'Descending and ascending helices counter-twist to launch the blood vortex.'
+    shortDesc: 'Descending and ascending helices counter-twist to launch the blood vortex.',
+    plainDesc: 'The spiral muscle wrings like a towel and pushes blood out in a swirl.'
   },
   {
     id: 'IVR',
     midpoint: 0.45,
     empiricalLabel: 'IVR Suction',
     intuitiveLabel: 'Elastic Untwist',
-    shortDesc: 'Stored helical recoil opens rapidly, creating active suction to pull blood in.'
+    shortDesc: 'Stored helical recoil opens rapidly, creating active suction to pull blood in.',
+    plainDesc: 'The muscle springs back and untwists, sucking fresh blood in.'
   },
   {
     id: 'FILLING',
     midpoint: 0.64,
     empiricalLabel: 'Rapid Filling',
     intuitiveLabel: 'Refill',
-    shortDesc: 'Ventricular walls widen smoothly as swirling inflow refills the apex.'
+    shortDesc: 'Ventricular walls widen smoothly as swirling inflow refills the apex.',
+    plainDesc: 'The heart widens as swirling blood fills it back up.'
   },
   {
     id: 'DIASTASIS',
     midpoint: 0.88,
     empiricalLabel: 'Diastasis',
     intuitiveLabel: 'Quiet Pause',
-    shortDesc: 'Isoelectric mechanical stillness before the next depolarization wave.'
+    shortDesc: 'Isoelectric mechanical stillness before the next depolarization wave.',
+    plainDesc: 'A short quiet rest before the next beat starts.'
   }
 ];
 
@@ -1038,7 +1044,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="3D Helical Ventricular Myocardial Band (HVMB)"
+      title={{ intuitive: '3D Spiral Heart Muscle', empirical: '3D Helical Ventricular Myocardial Band (HVMB)' }}
       subtitle={
         isIntuitive
           ? 'Continuous Spiral Heart Muscle · Live Wringing & Vortex Flow'
@@ -1074,25 +1080,25 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             <>
               <ActionSegmentedControl<SegmentFocus>
                 options={[
-                  { value: 'ALL', label: 'All 4 Segments' },
-                  { value: 'BASAL', label: 'Basal Loop' },
-                  { value: 'APICAL', label: 'Apical Loop' }
+                  { value: 'ALL', label: isIntuitive ? 'Whole band' : 'All 4 Segments' },
+                  { value: 'BASAL', label: isIntuitive ? 'Top ring' : 'Basal Loop' },
+                  { value: 'APICAL', label: isIntuitive ? 'Bottom spiral' : 'Apical Loop' }
                 ]}
                 value={segmentFocus}
                 onChange={setSegmentFocus}
                 accent="rose"
                 isDarkMode={isDarkMode}
-                ariaLabel="Isolate myocardial band segment"
+                ariaLabel={isIntuitive ? 'Show one part of the heart muscle' : 'Isolate myocardial band segment'}
               />
 
               <ActionToggleButton
                 active={showBloodVortex}
                 onClick={() => setShowBloodVortex(v => !v)}
                 icon={<Wind size={12} />}
-                label="LV Vortex"
+                label={isIntuitive ? 'Blood swirl' : 'LV Vortex'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title="Toggle internal left-ventricular swirling blood streamlines"
+                title={isIntuitive ? 'Show the swirling blood inside the heart' : 'Toggle internal left-ventricular swirling blood streamlines'}
               />
 
               <ActionToggleButton
@@ -1102,14 +1108,14 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
                 label={isIntuitive ? 'Torus Field' : 'Scalar Torus'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                title="Toggle Aharonov–Bohm counter-wound scalar potential torus"
+                title={isIntuitive ? 'Show the ring-shaped field idea around the heart (experimental)' : 'Toggle Aharonov–Bohm counter-wound scalar potential torus'}
               />
 
               <ActionToggleButton
                 active={wireframeMode}
                 onClick={() => setWireframeMode(v => !v)}
                 icon={<Layers size={12} />}
-                label="Wireframe"
+                label={isIntuitive ? 'Outline' : 'Wireframe'}
                 accent="violet"
                 isDarkMode={isDarkMode}
               />
@@ -1120,10 +1126,10 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
               active={!animateBeat}
               onClick={handleTogglePlay}
               icon={animateBeat ? <Pause size={12} /> : <Play size={12} />}
-              label={animateBeat ? 'Live Phase' : 'Scrubbing'}
+              label={animateBeat ? (isIntuitive ? 'Live' : 'Live Phase') : isIntuitive ? 'Paused' : 'Scrubbing'}
               accent="emerald"
               isDarkMode={isDarkMode}
-              title="Pause live beat to scrub manually through systolic wringing and diastolic suction"
+              title={isIntuitive ? 'Pause the beat and slide through the squeeze and refill yourself' : 'Pause live beat to scrub manually through systolic wringing and diastolic suction'}
             />
           }
         />
@@ -1142,7 +1148,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
           controlsDock={
             <>
               <label className="flex items-center gap-2 text-[11px] font-mono text-slate-300">
-                <span className="whitespace-nowrap">Unwrap Band</span>
+                <span className="whitespace-nowrap">{isIntuitive ? 'Unroll muscle' : 'Unwrap Band'}</span>
                 <input
                   type="range"
                   min={0}
@@ -1172,7 +1178,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
                         : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {preset.label}
+                    {isIntuitive ? ({ OBLIQUE: 'Angle', APEX: 'From below', BASE: 'From above', DISSECTION: 'Unrolled' } as Record<string, string>)[preset.id] ?? preset.label : preset.label}
                   </button>
                 ))}
               </div>
@@ -1220,7 +1226,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
 
             {animateBeat ? (
               <span className="text-[11px] text-slate-500 font-mono whitespace-nowrap">
-                Click any stage to pause &amp; inspect
+                {isIntuitive ? 'Tap a stage to pause and look closer' : 'Click any stage to pause & inspect'}
               </span>
             ) : (
               <button
@@ -1232,7 +1238,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
                     : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
                 }`}
               >
-                Resume Live
+                {isIntuitive ? 'Back to live' : 'Resume Live'}
               </button>
             )}
           </div>
@@ -1246,7 +1252,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>
-                  {scrubbedPhaseInfo.shortDesc}
+                  {isIntuitive ? scrubbedPhaseInfo.plainDesc : scrubbedPhaseInfo.shortDesc}
                 </span>
                 <span className="font-mono tabular-nums text-slate-400 shrink-0">
                   {Math.round(scrubPhase * 100)}% · {Math.round(scrubPhase * (bpm > 35 ? 60000 / bpm : 930))} ms
@@ -1259,7 +1265,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
                 step={0.01}
                 value={scrubPhase}
                 onChange={e => setScrubPhase(parseFloat(e.target.value))}
-                aria-label="Scrub cardiac cycle phase"
+                aria-label={isIntuitive ? 'Slide through one heartbeat' : 'Scrub cardiac cycle phase'}
                 className="w-full h-1.5 cursor-pointer accent-cyan-400"
               />
             </div>
@@ -1270,22 +1276,22 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-1.5 rounded-xs bg-[#f43f5e]" />
-                <span>Right Basal</span>
+                <span>{isIntuitive ? 'Top right' : 'Right Basal'}</span>
               </span>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-1.5 rounded-xs bg-[#fb7185]" />
-                <span>Left Basal</span>
+                <span>{isIntuitive ? 'Top left' : 'Left Basal'}</span>
               </span>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-1.5 rounded-xs bg-[#06b6d4]" />
-                <span>Descending</span>
+                <span>{isIntuitive ? 'Spiral down' : 'Descending'}</span>
               </span>
               <span className="text-slate-600" aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-1.5 rounded-xs bg-[#f59e0b]" />
-                <span>Ascending</span>
+                <span>{isIntuitive ? 'Spiral up' : 'Ascending'}</span>
               </span>
             </div>
             <span className="text-[10px] text-slate-500">
@@ -1301,15 +1307,15 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             value={hvmb.qtcFridericia > 0 ? hvmb.qtcFridericia.toFixed(0) : '--'}
             unit="ms"
             sublabel={isIntuitive ? 'Rate-adjusted reset' : 'QT / RR^(1/3)'}
-            tooltip="Rate-corrected ventricular repolarization window (Fridericia cube-root correction)."
+            tooltip={isIntuitive ? 'How long the heart muscle takes to electrically reset after each beat, adjusted for heart rate.' : 'Rate-corrected ventricular repolarization window (Fridericia cube-root correction).'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Raw Beat Window' : 'QTc (Bazett)'}
             value={hvmb.qtcBazett > 0 ? hvmb.qtcBazett.toFixed(0) : '--'}
             unit="ms"
-            sublabel={`Raw QT ${hvmb.rawQtMs > 0 ? hvmb.rawQtMs.toFixed(0) : '--'} ms`}
-            tooltip="Classic Bazett square-root rate-corrected QT interval alongside raw QT duration."
+            sublabel={`${isIntuitive ? 'Unadjusted' : 'Raw QT'} ${hvmb.rawQtMs > 0 ? hvmb.rawQtMs.toFixed(0) : '--'} ms`}
+            tooltip={isIntuitive ? 'The same reset time worked out a second, older way, next to the unadjusted time.' : 'Classic Bazett square-root rate-corrected QT interval alongside raw QT duration.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -1317,7 +1323,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             value={hvmb.qrsDuration > 0 ? hvmb.qrsDuration.toFixed(0) : '--'}
             unit="ms"
             sublabel={isIntuitive ? 'Muscle activation' : 'Ventricular depol.'}
-            tooltip="Time taken for the electrical spark to sweep through the ventricular myocardial band."
+            tooltip={isIntuitive ? 'How long the electrical spark takes to sweep through the heart muscle.' : 'Time taken for the electrical spark to sweep through the ventricular myocardial band.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -1325,16 +1331,16 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             value={hvmb.apicalTwistDeg.toFixed(1)}
             unit="°"
             sublabel={isIntuitive ? 'Towel-wring angle' : 'Systolic LV torsion'}
-            tooltip="Estimated counter-rotational systolic twist between left-ventricular apex and base (typical resting 12–18°)."
+            tooltip={isIntuitive ? 'How far the heart twists, like wringing a towel, with each squeeze. Usually 12 to 18 degrees at rest.' : 'Estimated counter-rotational systolic twist between left-ventricular apex and base (typical resting 12–18°).'}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Loop Balance' : 'Basal / Apical'}
             value={hvmb.basalCoilRatio.toFixed(2)}
-            unit="ratio"
+            unit={isIntuitive ? undefined : 'ratio'}
             sublabel={isIntuitive ? 'Collar vs. spiral' : 'RB+LB vs DS+AS'}
-            tooltip="Mechanical balance between the basal wrapping collar and the apical descending/ascending spiral."
+            tooltip={isIntuitive ? 'Balance between the top ring of muscle and the lower spiral.' : 'Mechanical balance between the basal wrapping collar and the apical descending/ascending spiral.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -1342,7 +1348,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             value={hvmb.scalarCancellationIndex.toFixed(0)}
             unit="%"
             sublabel={isIntuitive ? stateMeta.intuitive : stateMeta.empirical}
-            tooltip="Modeled symmetry of counter-wound helical currents producing phase-conjugate vortex order."
+            tooltip={isIntuitive ? 'A modelled score for how evenly the two spirals work together. Experimental.' : 'Modeled symmetry of counter-wound helical currents producing phase-conjugate vortex order.'}
             accentColor={stateMeta.color}
             isDarkMode={isDarkMode}
           />
