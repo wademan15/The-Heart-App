@@ -417,7 +417,7 @@ const StandingWaveOscilloscope: React.FC<{
         ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
         ctx.font = '10px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('Awaiting 3.0–10.5 Hz filtered thoracic waveform...', width / 2, midY + 4);
+        ctx.fillText(intuitive ? 'Waiting for your chest motion signal…' : 'Awaiting 3.0–10.5 Hz filtered thoracic waveform...', width / 2, midY + 4);
         return;
       }
 
@@ -551,7 +551,7 @@ const StandingWaveOscilloscope: React.FC<{
         13
       );
       ctx.textAlign = 'right';
-      ctx.fillText(`±${st.smoothMaxAbs.toFixed(1)} mG`, width - 8, 13);
+      ctx.fillText(intuitive ? `size ±${st.smoothMaxAbs.toFixed(1)}` : `±${st.smoothMaxAbs.toFixed(1)} mG`, width - 8, 13);
     }, []);
 
     return (
@@ -583,7 +583,7 @@ const StandingWaveOscilloscope: React.FC<{
             onDraw={drawOscilloscope}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Zero-crossing phase-locked thoracic standing-wave oscilloscope with anchored mechanical rest-point markers"
+            ariaLabel={isIntuitive ? 'Live picture of the tiny wave your heartbeat sends through your chest' : 'Zero-crossing phase-locked thoracic standing-wave oscilloscope with anchored mechanical rest-point markers'}
           />
         </div>
       </div>
@@ -1385,10 +1385,10 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
                     : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
               }`}
-              title="Adjust breath pause length and headphone carrier tone"
+              title={isIntuitive ? 'Change how long you pause your breath and the headphone tone' : 'Adjust breath pause length and headphone carrier tone'}
             >
               <SlidersHorizontal size={12} />
-              <span>Audio &amp; Pause</span>
+              <span>{isIntuitive ? 'Sound & pause' : 'Audio & Pause'}</span>
               <span className="text-[10px] font-mono opacity-75">· {pauseDurationCap}s</span>
               <ChevronDown
                 size={12}
@@ -1602,13 +1602,13 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     inTargetZone={analysis.inStandingWaveZone}
                     accentHex="#f59e0b"
                     valueLabel={isIntuitive ? 'Echo Strength' : 'Compensated Peak'}
-                    unit="mG"
+                    unit={isIntuitive ? undefined : 'mG'}
                     minYCeiling={2.4}
                     isDarkMode={isDarkMode}
                     isMinimized={isMinimized}
                     isPowered={isPowered}
                     heightClass="h-56"
-                    ariaLabel="Superfluid 4.5 to 9.5 Hz aortic standing-wave resonance spectrum"
+                    ariaLabel={isIntuitive ? 'How strong your chest pulse echo is at each speed' : 'Superfluid 4.5 to 9.5 Hz aortic standing-wave resonance spectrum'}
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center text-center gap-1.5">
