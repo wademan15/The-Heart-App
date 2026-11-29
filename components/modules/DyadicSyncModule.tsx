@@ -102,6 +102,13 @@ const REGIME_OPTIONS: { value: SimPartnerRegime; label: string }[] = [
   { value: 'ANTI_PHASE', label: 'Anti-Phase' }
 ];
 
+const REGIME_OPTIONS_PLAIN: { value: SimPartnerRegime; label: string }[] = [
+  { value: 'COUPLED_MIRROR', label: 'In step' },
+  { value: 'LEAD_LAG', label: 'Follows you' },
+  { value: 'INDEPENDENT', label: 'On their own' },
+  { value: 'ANTI_PHASE', label: 'Opposite' }
+];
+
 const PLV_TIERS = [
   { min: 0, label: 'LOW' as const },
   { min: 0.55, label: 'MID' as const },
@@ -733,7 +740,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       ctx.fill();
       ctx.fillStyle = text;
       ctx.textAlign = 'center';
-      ctx.fillText(`${p.label}${p.fromStudio ? ' · Studio' : ''}`, cx, cy + r * 0.5 + 4);
+      ctx.fillText(`${p.label}${p.fromStudio ? ' · Breath Studio' : ''}`, cx, cy + r * 0.5 + 4);
       ctx.textAlign = 'left';
     }
   };
@@ -918,7 +925,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Dyadic Two-Heart Synchronization Lab"
+      title={{ intuitive: 'Two Hearts in Step', empirical: 'Dyadic Two-Heart Synchronization Lab' }}
       subtitle={subtitle}
       icon={<Users className="w-4 h-4 text-emerald-400" />}
       isMinimized={isMinimized}
@@ -956,7 +963,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
                   active
                   onClick={useSimulatedPartner}
                   icon={<Unplug size={13} />}
-                  label={`Disconnect ${partnerDeviceName || 'Partner B'}`}
+                  label={`Disconnect ${partnerDeviceName || (isIntuitive ? 'partner' : 'Partner B')}`}
                   accent="rose"
                   isDarkMode={isDarkMode}
                 />
@@ -964,7 +971,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
                 <ActionToggleButton
                   onClick={connectPartnerBle}
                   icon={<Bluetooth size={13} />}
-                  label={bleStatus === 'CONNECTING' ? 'Pairing…' : 'Pair Partner B Strap'}
+                  label={bleStatus === 'CONNECTING' ? (isIntuitive ? 'Connecting…' : 'Pairing…') : isIntuitive ? "Connect partner's strap" : 'Pair Partner B Strap'}
                   accent="cyan"
                   isDarkMode={isDarkMode}
                   disabled={bleStatus === 'CONNECTING'}
@@ -974,7 +981,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
                 active={sharedPace}
                 onClick={() => setSharedPace(v => !v)}
                 icon={<Wind size={13} />}
-                label={sharedPace ? `Shared Pace · ${pacerLabel}` : 'Shared Pace'}
+                label={isIntuitive ? (sharedPace ? `Breathe together · ${pacerLabel}` : 'Breathe together') : sharedPace ? `Shared Pace · ${pacerLabel}` : 'Shared Pace'}
                 accent="emerald"
                 isDarkMode={isDarkMode}
                 title={`Breathe together at ${breathCadenceBpm.toFixed(1)} breaths/min, or follow Breath Studio when it is running`}
@@ -987,7 +994,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
                 active={stereoHeartChimes && !moduleMuted}
                 onClick={() => setStereoHeartChimes(v => !v)}
                 icon={<Headphones size={13} />}
-                label="L/R Heartbeats"
+                label={isIntuitive ? 'Hear both hearts' : 'L/R Heartbeats'}
                 accent="emerald"
                 isDarkMode={isDarkMode}
                 disabled={moduleMuted}
@@ -997,11 +1004,11 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
                 active={syncAlerts && !moduleMuted}
                 onClick={() => setSyncAlerts(v => !v)}
                 icon={<Sparkles size={13} />}
-                label="Sync Alert"
+                label={isIntuitive ? 'In-step chime' : 'Sync Alert'}
                 accent="violet"
                 isDarkMode={isDarkMode}
                 disabled={moduleMuted}
-                title="A soft chime and voice note when you reach Deep Sync (at most every 45 s)"
+                title={isIntuitive ? 'A soft chime and voice note when your hearts get deeply in step (at most every 45 s)' : 'A soft chime and voice note when you reach Deep Sync (at most every 45 s)'}
               />
               {sharedPace && (
                 <ActionToggleButton
@@ -1032,10 +1039,10 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
             <ActionSegmentedControl
               value={simRegime}
               onChange={selectRegime}
-              options={REGIME_OPTIONS}
+              options={isIntuitive ? REGIME_OPTIONS_PLAIN : REGIME_OPTIONS}
               accent="amber"
               isDarkMode={isDarkMode}
-              ariaLabel="Simulated partner pattern"
+              ariaLabel={isIntuitive ? 'How the pretend partner behaves' : 'Simulated partner pattern'}
             />
             <label className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
               <span>{isIntuitive ? 'Pull' : 'Coupling'} {couplingStrength}%</span>
@@ -1063,9 +1070,9 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
           <ThreeStage
             onInit={handleInit3D}
             cameraPosition={[0, 1.35, 5.4]}
-            specLabel={`${isIntuitive ? 'You' : 'Subject A'} (${Math.round(subjectABpm || 0)} BPM · Left) ↔ ${
+            specLabel={`${isIntuitive ? 'You' : 'Subject A'} (${Math.round(subjectABpm || 0)} ${isIntuitive ? 'beats/min' : 'BPM'} · Left) ↔ ${
               isIntuitive ? 'Partner' : 'Partner B'
-            } (${Math.round(partnerBpm || 0)} BPM · Right)`}
+            } (${Math.round(partnerBpm || 0)} ${isIntuitive ? 'beats/min' : 'BPM'} · Right)`}
             heightClass="h-64"
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -1083,7 +1090,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
             maxFps={30}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Dyad observatory: both heart waves, sync history and phase dial"
+            ariaLabel={isIntuitive ? 'Both heart waves, how in step you have been, and who is ahead' : 'Dyad observatory: both heart waves, sync history and phase dial'}
           />
         </div>
 
@@ -1114,7 +1121,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
           <MetricReadout
             label={labels.hr}
             value={`${Math.round(subjectABpm || 0)} / ${Math.round(partnerBpm || 0)}`}
-            unit="BPM"
+            unit={isIntuitive ? 'beats/min' : 'BPM'}
             sublabel={partnerSource === 'BLE_HRM_B' ? (isIntuitive ? 'two straps' : 'Dual BLE straps') : isIntuitive ? 'you + simulated' : 'A + Sim Partner'}
             isDarkMode={isDarkMode}
           />
@@ -1135,12 +1142,12 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
             <ActionToggleButton
               onClick={saveSession}
               icon={<Save size={13} />}
-              label={savedAt ? 'Saved to Memory' : 'Save to Coherence Memory'}
+              label={savedAt ? (isIntuitive ? 'Saved' : 'Saved to Memory') : isIntuitive ? 'Save this session' : 'Save to Coherence Memory'}
               accent="emerald"
               active={!!savedAt}
               disabled={!canSave}
               isDarkMode={isDarkMode}
-              title={canSave ? 'Log this dyad session (tagged Dyadic)' : 'Available after 1 minute of readings'}
+              title={canSave ? (isIntuitive ? 'Keep a record of this session together' : 'Log this dyad session (tagged Dyadic)') : 'Available after 1 minute of readings'}
             />
             <ActionToggleButton onClick={resetSession} icon={<RotateCcw size={13} />} label="New Session" isDarkMode={isDarkMode} />
           </span>
