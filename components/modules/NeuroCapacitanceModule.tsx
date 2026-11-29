@@ -328,7 +328,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     FRONTIER: { HIGH: 'Charged Field', MID: 'Discharging', LOW: 'Field Collapse' }
   } as const;
   const STATE_WORDS = { HIGH: 'FLOW', MID: 'FOCUSED', LOW: 'OVERLOAD' } as const;
-  const loadLabel = calibrating ? 'Calibrating…' : TIER_LABELS[lens][tier];
+  const loadLabel = calibrating ? (lens === 'INTUITIVE' ? 'Getting ready…' : 'Calibrating…') : TIER_LABELS[lens][tier];
   const stateWord = calibrating ? '—' : STATE_WORDS[tier];
 
   const trendDir: 'up' | 'down' | 'flat' =
@@ -339,8 +339,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       : trendDir === 'up' ? 'Recharging' : trendDir === 'down' ? 'Draining' : 'Stable';
 
   // ─── Canvas ────────────────────────────────────────────────────────────
-  const drawRef = useRef({ cap, color, reserveGate, baselineAnchor, isDarkMode, calibrating, baselineBand });
-  drawRef.current = { cap, color, reserveGate, baselineAnchor, isDarkMode, calibrating, baselineBand };
+  const drawRef = useRef({ cap, color, reserveGate, baselineAnchor, isDarkMode, calibrating, baselineBand, plain: lens === 'INTUITIVE' });
+  drawRef.current = { cap, color, reserveGate, baselineAnchor, isDarkMode, calibrating, baselineBand, plain: lens === 'INTUITIVE' };
   const displayRef = useRef(0);
 
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
@@ -411,7 +411,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     ctx.fillText(cal ? '…' : `${Math.round(shown)}`, cx, cy - 14);
     ctx.fillStyle = cal ? textDim : col;
     ctx.font = '10px monospace';
-    ctx.fillText(cal ? 'CALIBRATING' : 'CAPACITANCE', cx, cy + 2);
+    ctx.fillText(drawRef.current.plain ? (cal ? 'GETTING READY' : 'BATTERY') : cal ? 'CALIBRATING' : 'CAPACITANCE', cx, cy + 2);
 
     // ─── 5-minute reserve trace ───
     const top = gaugeH + 14;
@@ -452,7 +452,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     ctx.fillStyle = textDim;
     ctx.font = '9px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('−5 min', left + 4, top + 11);
+    ctx.fillText(drawRef.current.plain ? '5 min ago' : '−5 min', left + 4, top + 11);
     ctx.textAlign = 'right';
     ctx.fillText('now', right - 4, top + 11);
     ctx.textAlign = 'left';
@@ -470,22 +470,22 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   } else if (testPhase === 'recovery') {
     coachingCue = 'Load test, part 3: stop counting. Slow, easy exhales. Measuring how fast your reserve comes back.';
   } else if (calibrating) {
-    coachingCue = 'Calibrating. Sit still for about 15 seconds while beat-to-beat data builds up.';
+    coachingCue = lens === 'INTUITIVE' ? 'Getting ready. Sit still for about 15 seconds.' : 'Calibrating. Sit still for about 15 seconds while beat-to-beat data builds up.';
   } else if (deltaCap !== null) {
     const verb = deltaCap >= 5 ? 'expanding' : deltaCap <= -5 ? 'drawing down' : 'holding near';
     coachingCue =
       lens === 'INTUITIVE'
-        ? `You're ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs your saved anchor of ${Math.round(baselineAnchor!)}. Your reserve is ${verb === 'holding near' ? 'holding steady' : verb === 'expanding' ? 'growing' : 'being used up'}.`
+        ? `You're ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs your saved mark of ${Math.round(baselineAnchor!)}. Your reserve is ${verb === 'holding near' ? 'holding steady' : verb === 'expanding' ? 'growing' : 'being used up'}.`
         : `Reserve Δ ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs ${Math.round(baselineAnchor!)} anchor: vagal capacitance ${verb} the anchor.`;
   } else if (tier === 'HIGH') {
     coachingCue =
       lens === 'INTUITIVE'
-        ? `Reserve ${Math.round(cap)}, above your ${reserveGate} gate. Good headroom for focused work.`
+        ? `Battery ${Math.round(cap)}, above your low line of ${reserveGate}. Plenty left for focused work.`
         : `Index ${Math.round(cap)} ≥ gate ${reserveGate} (ln RMSSD z ${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)}): preserved prefrontal-vagal headroom.`;
   } else {
     coachingCue =
       lens === 'INTUITIVE'
-        ? `Reserve ${Math.round(cap)}, below your ${reserveGate} gate. Two minutes of slow exhales helps top it back up.`
+        ? `Battery ${Math.round(cap)}, below your low line of ${reserveGate}. Two minutes of slow out-breaths helps top it back up.`
         : `Index ${Math.round(cap)} < gate ${reserveGate} (ln RMSSD z ${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)}): vagal withdrawal under load. Try 2 min resonance breathing.`;
   }
 
@@ -521,8 +521,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Neuro-Capacitance"
-      subtitle={`Prefrontal-Vagal Cognitive Reserve · ${loadLabel}`}
+      title={lens === 'INTUITIVE' ? 'Brain Battery' : 'Neuro-Capacitance'}
+      subtitle={lens === 'INTUITIVE' ? `How much calm mental energy you have left · ${loadLabel}` : `Prefrontal-Vagal Cognitive Reserve · ${loadLabel}`}
       icon={<Brain className="w-4 h-4 text-cyan-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -552,7 +552,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
         <ModuleActionStrip
           left={
             <ActionRangeControl
-              label="Gate"
+              label={lens === 'INTUITIVE' ? 'Low line' : 'Gate'}
               value={reserveGate}
               min={40}
               max={80}
@@ -570,8 +570,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
                 disabled={calibrating && baselineAnchor === null}
                 onClick={() => updatePersisted({ anchor: baselineAnchor !== null ? null : Math.round(cap) })}
                 icon={baselineAnchor !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={baselineAnchor !== null ? `Clear ${Math.round(baselineAnchor)}` : 'Anchor'}
-                title="Save the current reserve as a reference point (kept across reloads)"
+                label={baselineAnchor !== null ? `Clear ${Math.round(baselineAnchor)}` : lens === 'INTUITIVE' ? 'Mark this level' : 'Anchor'}
+                title={lens === 'INTUITIVE' ? 'Remember this battery level to compare with later' : 'Save the current reserve as a reference point (kept across reloads)'}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
@@ -580,8 +580,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
                 disabled={calibrating && testPhase === 'idle'}
                 onClick={testPhase === 'idle' ? startTest : cancelTest}
                 icon={testPhase === 'idle' ? <Play className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
-                label={testPhase === 'idle' ? 'Load Test' : 'Stop Test'}
-                title="4-minute cognitive load test: 60 s rest, 90 s mental arithmetic, 90 s recovery. Silent."
+                label={testPhase === 'idle' ? (lens === 'INTUITIVE' ? 'Brain Test' : 'Load Test') : 'Stop Test'}
+                title={lens === 'INTUITIVE' ? '4-minute test: rest for 1 minute, do mental math for 1½ minutes, then rest again. Silent.' : '4-minute cognitive load test: 60 s rest, 90 s mental arithmetic, 90 s recovery. Silent.'}
                 accent="violet"
                 isDarkMode={isDarkMode}
               />
@@ -604,7 +604,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
           <div className={`rounded-xl border px-3 py-2.5 ${panelBg}`}>
             <div className="flex items-center justify-between text-[11px] font-mono">
               <span className={strongText}>
-                Load test · {phaseLabel}
+                {lens === 'INTUITIVE' ? 'Brain test' : 'Load test'} · {phaseLabel}
                 {testPhase === 'task' && <span className={dimText}> · count back by 7 from {serialStart}</span>}
               </span>
               <span className={dimText}>
@@ -625,15 +625,15 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
             label={labels.kpi1}
             value={calibrating ? '…' : Math.round(cap)}
             unit={calibrating ? '' : '/100'}
-            sublabel={deltaCap !== null ? `Δ ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs anchor` : loadLabel}
-            tooltip="45% ln(RMSSD), 25% vs your personal baseline, 20% HFnu, 10% coherence, scaled down by sustained movement. Smoothed over ~10 s."
+            sublabel={deltaCap !== null ? (lens === 'INTUITIVE' ? `${deltaCap >= 0 ? '+' : ''}${deltaCap} vs your mark` : `Δ ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs anchor`) : loadLabel}
+            tooltip={lens === 'INTUITIVE' ? 'Mostly from how relaxed your heart rhythm is, compared with your own usual. Moving around lowers it.' : '45% ln(RMSSD), 25% vs your personal baseline, 20% HFnu, 10% coherence, scaled down by sustained movement. Smoothed over ~10 s.'}
             accentColor={color}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={labels.kpi2}
             value={lens === 'INTUITIVE' ? loadLabel : stateWord}
-            sublabel={`Gate ${reserveGate}${motionFactor < 0.95 ? ` · movement −${Math.round((1 - motionFactor) * 100)}%` : ''}`}
+            sublabel={lens === 'INTUITIVE' ? `Low line ${reserveGate}${motionFactor < 0.95 ? ' · moving lowers it' : ''}` : `Gate ${reserveGate}${motionFactor < 0.95 ? ` · movement −${Math.round((1 - motionFactor) * 100)}%` : ''}`}
             accentColor={color}
             isDarkMode={isDarkMode}
           />
@@ -644,15 +644,15 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
               {calibrating ? '—' : trendLabel}
             </div>
             <div className={`text-[10px] font-mono ${dimText}`}>
-              {calibrating ? 'last 60 s' : `${trendPerMin >= 0 ? '+' : ''}${trendPerMin.toFixed(1)} / min`}
+              {calibrating ? (lens === 'INTUITIVE' ? 'last minute' : 'last 60 s') : `${trendPerMin >= 0 ? '+' : ''}${trendPerMin.toFixed(1)} / min`}
             </div>
           </div>
           <MetricReadout
             label={labels.kpi4}
             value={lastTest ? (lastTest.halfRecoverySec === null ? '>90' : lastTest.halfRecoverySec) : '—'}
             unit={lastTest ? 's' : ''}
-            sublabel={lastTest ? `Drop ${lastTest.drop} (${lastTest.restMean}→${lastTest.taskMin})` : 'Run a Load Test'}
-            tooltip="Seconds after the arithmetic stops until your reserve regains half of what it lost. Shorter means faster prefrontal-vagal recovery."
+            sublabel={lastTest ? `${lens === 'INTUITIVE' ? 'Dropped' : 'Drop'} ${lastTest.drop} (${lastTest.restMean}→${lastTest.taskMin})` : lens === 'INTUITIVE' ? 'Run a Brain Test' : 'Run a Load Test'}
+            tooltip={lens === 'INTUITIVE' ? 'How many seconds it takes after the mental math to win back half the battery you used. Shorter is better.' : 'Seconds after the arithmetic stops until your reserve regains half of what it lost. Shorter means faster prefrontal-vagal recovery.'}
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
@@ -661,7 +661,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
         {persisted.tests.length > 1 && (
           <div className={`rounded-xl border px-3 py-2.5 ${panelBg}`}>
             <div className={`text-[10px] uppercase tracking-wider font-mono mb-1.5 ${dimText}`}>
-              Load test history (last {Math.min(5, persisted.tests.length)})
+              {lens === 'INTUITIVE' ? 'Past brain tests' : 'Load test history'} (last {Math.min(5, persisted.tests.length)})
             </div>
             <div className="flex flex-col gap-1">
               {persisted.tests
@@ -671,7 +671,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
                   <div key={t.ts} className={`flex justify-between text-[11px] font-mono ${strongText}`}>
                     <span className={dimText}>{new Date(t.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
                     <span>
-                      drop {t.drop} · T½ {t.halfRecoverySec === null ? '>90' : t.halfRecoverySec}s
+                      {lens === 'INTUITIVE' ? 'dropped' : 'drop'} {t.drop} · {lens === 'INTUITIVE' ? 'half back in' : 'T½'} {t.halfRecoverySec === null ? '>90' : t.halfRecoverySec}s
                     </span>
                   </div>
                 ))}

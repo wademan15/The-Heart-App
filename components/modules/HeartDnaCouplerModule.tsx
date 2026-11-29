@@ -358,6 +358,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     };
   };
 
+  const plain = lens === 'INTUITIVE';
   const palette = useMemo(
     () =>
       isDarkMode
@@ -388,7 +389,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       const plotH = height - padT - padB;
 
       if (viewMode === 'BANDS') {
-        if (chakras.length === 0) return drawPlaceholder(ctx, width, height, 'Awaiting spectral bands...');
+        if (chakras.length === 0) return drawPlaceholder(ctx, width, height, plain ? 'Waiting for your rhythm…' : 'Awaiting spectral bands...');
         const barStep = plotW / chakras.length;
         const barW = Math.max(14, barStep * 0.55);
         chakras.forEach((b, i) => {
@@ -408,7 +409,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
 
       if (viewMode === 'CEPSTRUM') {
         const pts = cepstrum.graphData || [];
-        if (pts.length < 3) return drawPlaceholder(ctx, width, height, 'Buffering cepstral quefrency...');
+        if (pts.length < 3) return drawPlaceholder(ctx, width, height, plain ? 'Looking for repeating echoes…' : 'Buffering cepstral quefrency...');
         const maxA = Math.max(1e-4, ...pts.map(p => p.a));
         const maxQ = Math.max(1, pts[pts.length - 1].q);
         const qToX = (q: number) => padL + (q / maxQ) * plotW;
@@ -453,13 +454,15 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           ctx.fillText(`${q}s`, qToX(q), height - 7);
         }
         ctx.textAlign = 'right';
-        ctx.fillText('amp', padL - 6, padT + 8);
+        ctx.fillText(plain ? 'strength' : 'amp', padL - 6, padT + 8);
 
         ctx.fillStyle = '#a78bfa';
         ctx.font = '10px monospace';
         ctx.textAlign = 'left';
         ctx.fillText(
-          `QUEFRENCY (s) · PEAK ${cepstrum.dominantQuefrency.toFixed(2)}s · GAMITUDE ${cepstrum.gamitude.toFixed(2)}`,
+          plain
+            ? `Repeating echo every ${cepstrum.dominantQuefrency.toFixed(1)} s`
+            : `QUEFRENCY (s) · PEAK ${cepstrum.dominantQuefrency.toFixed(2)}s · GAMITUDE ${cepstrum.gamitude.toFixed(2)}`,
           padL,
           14
         );
@@ -468,7 +471,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
 
       // PSD 0.01–0.50 Hz: integer (2f, 3f) vs Φ (Φf, Φ²f) vs control ratios
       const filtered = spectrum.filter(p => p.f >= 0.01 && p.f <= 0.5);
-      if (filtered.length < 4) return drawPlaceholder(ctx, width, height, 'Buffering HRV FFT spectrum (0.01–0.50 Hz)...');
+      if (filtered.length < 4) return drawPlaceholder(ctx, width, height, plain ? 'Collecting about a minute of heartbeats…' : 'Buffering HRV FFT spectrum (0.01–0.50 Hz)...');
 
       const floor = Math.max(1e-9, noiseFloor);
       // Log mode: dB above noise floor, −5 … +25 dB. Linear: normalized to peak.
@@ -519,7 +522,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         ctx.setLineDash([]);
         ctx.fillStyle = palette.muted;
         ctx.textAlign = 'right';
-        ctx.fillText('noise floor', padL + plotW, y0 - 3);
+        ctx.fillText(plain ? 'background' : 'noise floor', padL + plotW, y0 - 3);
       }
 
       // Filled PSD curve
@@ -551,11 +554,11 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       const f0 = heartDna.fundamentalHz;
       if (f0 > 0.03) {
         const markers: { f: number; label: string; color: string; dash: number[] }[] = [
-          { f: f0, label: 'f₀', color: '#34d399', dash: [] },
-          { f: f0 * 2, label: '2f₀', color: '#38bdf8', dash: [3, 3] },
-          { f: f0 * 3, label: '3f₀', color: '#38bdf8', dash: [3, 3] },
-          { f: f0 * PHI, label: 'Φf₀', color: '#f59e0b', dash: [3, 3] },
-          { f: f0 * PHI * PHI, label: 'Φ²f₀', color: '#f59e0b', dash: [3, 3] },
+          { f: f0, label: plain ? 'main' : 'f₀', color: '#34d399', dash: [] },
+          { f: f0 * 2, label: plain ? '2×' : '2f₀', color: '#38bdf8', dash: [3, 3] },
+          { f: f0 * 3, label: plain ? '3×' : '3f₀', color: '#38bdf8', dash: [3, 3] },
+          { f: f0 * PHI, label: plain ? 'gold' : 'Φf₀', color: '#f59e0b', dash: [3, 3] },
+          { f: f0 * PHI * PHI, label: plain ? 'gold²' : 'Φ²f₀', color: '#f59e0b', dash: [3, 3] },
           ...CONTROL_RATIOS.map(r => ({ f: f0 * r, label: '', color: palette.muted, dash: [1, 4] }))
         ];
         markers.forEach(m => {
@@ -582,11 +585,11 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       ctx.font = '9px monospace';
       ctx.textAlign = 'center';
       [0.05, 0.1, 0.2, 0.3, 0.4, 0.5].forEach(f => {
-        ctx.fillText(`${f.toFixed(2)}Hz`, freqToX(f), height - 7);
+        ctx.fillText(plain ? `${Math.round(f * 60)}/min` : `${f.toFixed(2)}Hz`, freqToX(f), height - 7);
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [palette, spectrum, cepstrum, chakras, heartDna.fundamentalHz, viewMode, logScale, noiseFloor]
+    [palette, spectrum, cepstrum, chakras, heartDna.fundamentalHz, viewMode, logScale, noiseFloor, plain]
   );
 
   // Cheap content signature so the on-demand canvas redraws whenever the data actually changes
@@ -625,11 +628,11 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         ctx.fillText(`${v}`, padL - 4, y + 3);
       });
       ctx.textAlign = 'center';
-      ctx.fillText('−5 min', padL + 18, height - 5);
+      ctx.fillText(plain ? '5 min ago' : '−5 min', padL + 18, height - 5);
       ctx.fillText('now', padL + plotW - 10, height - 5);
 
       if (trend.length < 2) {
-        ctx.fillText('Collecting trend (one point every 2 s)...', padL + plotW / 2, padT + plotH / 2);
+        ctx.fillText(plain ? 'Your trend starts in a few seconds…' : 'Collecting trend (one point every 2 s)...', padL + plotW / 2, padT + plotH / 2);
         return;
       }
       const tEnd = trend[trend.length - 1].t;
@@ -652,7 +655,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       line('integer', '#38bdf8');
       line('phi', '#f59e0b');
     },
-    [palette, trend]
+    [palette, trend, plain]
   );
 
   const takeSnapshot = () => {
@@ -768,8 +771,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Heart–DNA 3D Harmonic Coupler"
-      subtitle="B-DNA Conformational Resonance · Integer vs. Φ Golden Cascade · Cepstrum"
+      title={plain ? 'Heart Rhythm Braid' : 'Heart–DNA 3D Harmonic Coupler'}
+      subtitle={plain ? 'Hidden patterns in your heartbeat, drawn as a braid' : 'B-DNA Conformational Resonance · Integer vs. Φ Golden Cascade · Cepstrum'}
       icon={<Dna size={16} />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -785,14 +788,14 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       headerContent={
         <div className="flex items-center gap-3 text-[11px] font-mono">
           <span className="text-slate-400">
-            f₀ <strong className="text-emerald-300 tabular-nums">{heartDna.fundamentalHz > 0 ? `${heartDna.fundamentalHz.toFixed(3)} Hz` : '--'}</strong>
+            {plain ? 'Pace ' : 'f₀ '}<strong className="text-emerald-300 tabular-nums">{heartDna.fundamentalHz > 0 ? (plain ? `${(heartDna.fundamentalHz * 60).toFixed(1)}/min` : `${heartDna.fundamentalHz.toFixed(3)} Hz`) : '--'}</strong>
           </span>
           <span className="text-slate-600">·</span>
           <span style={{ color: modeColor }} className="font-semibold">{modeLabel}</span>
           <span
             className="px-1.5 py-0.5 rounded border text-[10px]"
             style={{ color: confidenceColor, borderColor: `${confidenceColor}66` }}
-            title="Confidence from f₀ signal-to-noise ratio"
+            title={plain ? 'How clear your main rhythm is' : 'Confidence from f₀ signal-to-noise ratio'}
           >
             {confidence}
           </span>
@@ -810,7 +813,11 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           isMinimized={isMinimized}
           isPowered={isPowered}
           heightClass="h-[320px]"
-          specLabel={`COUPLING ${heartDna.conformationalCouplingIndex.toFixed(0)}% · Φ ${heartDna.phiCascadeLock.toFixed(0)}% · 2f/3f ${heartDna.integerHarmonicLock.toFixed(0)}% · CONTROL ${control.toFixed(0)}%`}
+          specLabel={
+            plain
+              ? `HARMONY ${heartDna.conformationalCouplingIndex.toFixed(0)}% · GOLDEN ${heartDna.phiCascadeLock.toFixed(0)}% · EVEN ${heartDna.integerHarmonicLock.toFixed(0)}%`
+              : `COUPLING ${heartDna.conformationalCouplingIndex.toFixed(0)}% · Φ ${heartDna.phiCascadeLock.toFixed(0)}% · 2f/3f ${heartDna.integerHarmonicLock.toFixed(0)}% · CONTROL ${control.toFixed(0)}%`
+          }
           controlsDock={
             <>
               <button
@@ -823,13 +830,13 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
                 }`}
               >
                 <Waves size={12} />
-                <span>Standing-Wave Shell</span>
+                <span>{plain ? 'Glow shell' : 'Standing-Wave Shell'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMotionOn(v => !v)}
                 className={`${btnBase} bg-slate-900 border-slate-700 text-slate-300 hover:text-white`}
-                title="Freeze all helix motion"
+                title={plain ? 'Stop the braid moving' : 'Freeze all helix motion'}
               >
                 {motionOn ? <Pause size={12} /> : <Play size={12} />}
                 <span>{motionOn ? 'Slow motion' : 'Still'}</span>
@@ -838,10 +845,10 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           }
         />
         <div className="flex flex-wrap gap-3 text-[10px] font-mono text-slate-500 -mt-2">
-          <span>Rungs = live spectrum, 0.03 Hz (bottom) → 0.45 Hz (top). Brighter = more power.</span>
-          <span className="text-emerald-400">■ f₀</span>
-          <span className="text-sky-400">■ 2f₀/3f₀</span>
-          <span className="text-amber-400">■ Φf₀/Φ²f₀</span>
+          <span>{plain ? 'Each rung is one rhythm speed, slow at the bottom, fast at the top. Brighter = stronger.' : 'Rungs = live spectrum, 0.03 Hz (bottom) → 0.45 Hz (top). Brighter = more power.'}</span>
+          <span className="text-emerald-400">■ {plain ? 'main rhythm' : 'f₀'}</span>
+          <span className="text-sky-400">■ {plain ? 'even echoes' : '2f₀/3f₀'}</span>
+          <span className="text-amber-400">■ {plain ? 'golden echoes' : 'Φf₀/Φ²f₀'}</span>
         </div>
 
         {/* Coaching line (lens-aware) */}
@@ -856,12 +863,12 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         {/* Spectrum / Cepstrum / 7-Band switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-mono text-slate-400">
-            Cyan: integer 2f₀/3f₀ · Amber: Φ cascade · Grey dotted: control ratios
+            {plain ? 'Blue: even echoes · Gold: golden echoes · Grey: random check' : 'Cyan: integer 2f₀/3f₀ · Amber: Φ cascade · Grey dotted: control ratios'}
           </span>
           <div className="flex items-center gap-2">
             {viewMode === 'SPECTRUM' && (
               <button type="button" onClick={() => setLogScale(v => !v)} className={`${btnBase} ${btnIdle}`}>
-                {logScale ? 'Log (dB)' : 'Linear'}
+                {plain ? (logScale ? 'Show small peaks' : 'Show big peaks') : logScale ? 'Log (dB)' : 'Linear'}
               </button>
             )}
             <div
@@ -870,9 +877,9 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
               }`}
             >
               {([
-                { id: 'SPECTRUM', label: 'Φ vs 2f/3f PSD' },
-                { id: 'CEPSTRUM', label: 'Cepstrum' },
-                { id: 'BANDS', label: '7-Band Power' }
+                { id: 'SPECTRUM', label: plain ? 'Echoes' : 'Φ vs 2f/3f PSD' },
+                { id: 'CEPSTRUM', label: plain ? 'Repeats' : 'Cepstrum' },
+                { id: 'BANDS', label: plain ? '7 Zones' : '7-Band Power' }
               ] as const).map(tab => (
                 <button
                   key={tab.id}
@@ -895,7 +902,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           <CanvasStage
             onDraw={drawSpectralPlot}
             mode="ondemand"
-            redrawKey={`${viewMode}-${logScale}-${isDarkMode}-${heartDna.fundamentalHz}-${spectralSignature}`}
+            redrawKey={`${viewMode}-${logScale}-${isDarkMode}-${heartDna.fundamentalHz}-${spectralSignature}-${lens}`}
             isMinimized={isMinimized}
             isPowered={isPowered}
             ariaLabel="Live HRV FFT harmonic spectrum comparing integer overtones, golden ratio cascade and control ratios"
@@ -909,16 +916,16 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
               {lens === 'INTUITIVE' ? 'Last 5 minutes: which overtones are rising?' : 'Lock trend · 5 min'}
             </span>
             <span className="flex gap-3">
-              <span className="text-sky-400">— Integer</span>
-              <span className="text-amber-400">— Φ</span>
-              <span className="text-slate-500">┄ Control</span>
+              <span className="text-sky-400">— {plain ? 'Even' : 'Integer'}</span>
+              <span className="text-amber-400">— {plain ? 'Golden' : 'Φ'}</span>
+              <span className="text-slate-500">┄ {plain ? 'Random check' : 'Control'}</span>
             </span>
           </div>
           <div className={`w-full h-28 rounded-xl overflow-hidden border ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
             <CanvasStage
               onDraw={drawTrend}
               mode="ondemand"
-              redrawKey={`${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${isDarkMode}`}
+              redrawKey={`${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${isDarkMode}-${lens}`}
               isMinimized={isMinimized}
               isPowered={isPowered}
               ariaLabel="Five minute trend of integer, golden ratio and control harmonic lock"
@@ -949,11 +956,11 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           </button>
           <button type="button" onClick={exportCsv} className={`${btnBase} ${btnIdle}`} disabled={snapshots.length === 0}>
             <Download size={12} />
-            <span>CSV</span>
+            <span>{plain ? 'Spreadsheet' : 'CSV'}</span>
           </button>
           <button type="button" onClick={exportJson} className={`${btnBase} ${btnIdle}`} disabled={snapshots.length === 0}>
             <Download size={12} />
-            <span>JSON</span>
+            <span>{plain ? 'File' : 'JSON'}</span>
           </button>
           {snapshots.length > 0 && (
             <button type="button" onClick={() => setSnapshots([])} className={`${btnBase} ${btnIdle}`} title="Clear this session's snapshots">

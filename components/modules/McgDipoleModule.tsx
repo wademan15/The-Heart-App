@@ -479,8 +479,9 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   const TRACE_WINDOW_SEC = 4;
   const TRACE_SAMPLES = 240;
   const traceRef = useRef({ buf: new Float32Array(TRACE_SAMPLES), lastIdx: -1 });
-  const traceLiveRef = useRef({ fieldPt, isDarkMode });
-  traceLiveRef.current = { fieldPt, isDarkMode };
+  const plain = lens === 'INTUITIVE';
+  const traceLiveRef = useRef({ fieldPt, isDarkMode, plain });
+  traceLiveRef.current = { fieldPt, isDarkMode, plain };
 
   const drawTrace = useCallback(
     ({ ctx, width: w, height: h }: CanvasDrawContext) => {
@@ -535,7 +536,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       ctx.fillStyle = dark ? '#94a3b8' : '#475569';
       ctx.font = '10px "JetBrains Mono", monospace';
       const pf = formatField(peak);
-      ctx.fillText(`R peak ≈ ${pf.value} ${pf.unit}`, 6, 12);
+      ctx.fillText(`${traceLiveRef.current.plain ? 'Strongest point' : 'R peak'} ≈ ${pf.value} ${pf.unit}`, 6, 12);
     },
     [secondsSinceBeat]
   );
@@ -607,7 +608,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
         ctx.fillStyle = s.color;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(`${s.shortName} floor`, plotR - 4, y - 2);
+        ctx.fillText(plain ? `${s.shortName} can sense above here` : `${s.shortName} floor`, plotR - 4, y - 2);
       }
 
       // Bentov knee marker
@@ -676,7 +677,9 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       // Readout box (hover wins over probe)
       const readCm = hoverCm ?? probeCm;
       const rf = formatField(fieldAtPt(readCm, b0Pt));
-      const text = `${readCm} cm · ${rf.value} ${rf.unit} · Bentov ${bentovBoundaryPct(readCm).toFixed(0)}%`;
+      const text = plain
+        ? `${readCm} cm away · ${rf.value} ${rf.unit}`
+        : `${readCm} cm · ${rf.value} ${rf.unit} · Bentov ${bentovBoundaryPct(readCm).toFixed(0)}%`;
       ctx.font = '10px "JetBrains Mono", monospace';
       const tw = ctx.measureText(text).width + 12;
       const bx = Math.min(plotR - tw, Math.max(plotL, chartXForCm(readCm, w) + 8));
@@ -689,7 +692,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       ctx.textBaseline = 'middle';
       ctx.fillText(text, bx + 6, plotT + 11);
     },
-    [isDarkMode, b0Pt, probeCm, fieldPt, hoverCm]
+    [isDarkMode, b0Pt, probeCm, fieldPt, hoverCm, plain]
   );
 
   const chartPointerCm = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -762,8 +765,8 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="3D Cardio-Magnetic (MCG) Dipole & Wave-Physics Explorer"
-      subtitle="Beat-locked 1/r³ dipole · Sensor detection ladder · Bentov 4″ knee · E⊥B vs. Potential (A, Φ)"
+      title={plain ? 'Your Heart’s Magnetic Field' : '3D Cardio-Magnetic (MCG) Dipole & Wave-Physics Explorer'}
+      subtitle={plain ? 'How strong it is, and how fast it fades with distance' : 'Beat-locked 1/r³ dipole · Sensor detection ladder · Bentov 4″ knee · E⊥B vs. Potential (A, Φ)'}
       icon={<Magnet className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -790,7 +793,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 active={explorerMode === 'MCG_DIPOLE'}
                 onClick={() => setExplorerMode('MCG_DIPOLE')}
                 icon={<Compass size={12} />}
-                label="3D MCG Dipole"
+                label={plain ? '3D Field' : '3D MCG Dipole'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -798,7 +801,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 active={explorerMode === 'WAVE_PHYSICS'}
                 onClick={() => setExplorerMode('WAVE_PHYSICS')}
                 icon={<Waves size={12} />}
-                label="E⊥B vs. Potential"
+                label={plain ? 'Wave Types' : 'E⊥B vs. Potential'}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
@@ -807,10 +810,10 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                   active={showVectorLoop}
                   onClick={() => setShowVectorLoop(v => !v)}
                   icon={<Orbit size={12} />}
-                  label="Vector loop"
+                  label={plain ? 'Beat path' : 'Vector loop'}
                   accent="rose"
                   isDarkMode={isDarkMode}
-                  title="Show the vector-MCG QRS loop traced by the heart's magnetic axis"
+                  title={plain ? 'Show the loop the field’s direction traces during each beat' : "Show the vector-MCG QRS loop traced by the heart's magnetic axis"}
                 />
               )}
             </>
@@ -829,19 +832,19 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 active={audioOn}
                 onClick={() => setAudioOn(v => !v)}
                 icon={audioOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={audioOn ? 'Audio On' : 'Muted'}
+                label={audioOn ? (plain ? 'Sound on' : 'Audio On') : 'Muted'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title="Voice + chime for the field probe (muted by default)"
+                title={plain ? 'Voice and chime for the distance reading (off by default)' : 'Voice + chime for the field probe (muted by default)'}
               />
               <ActionToggleButton
                 onClick={speakProbeReadout}
                 disabled={!audioOn}
                 icon={<Volume2 size={12} />}
-                label="Speak Probe"
+                label={plain ? 'Read it out' : 'Speak Probe'}
                 accent="violet"
                 isDarkMode={isDarkMode}
-                title={audioOn ? 'Speak the field reading at this distance' : 'Unmute audio to use voice readout'}
+                title={audioOn ? (plain ? 'Say how strong the field is at this distance' : 'Speak the field reading at this distance') : plain ? 'Turn sound on first' : 'Unmute audio to use voice readout'}
               />
             </>
           }
@@ -853,8 +856,12 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           autoRotate={false}
           specLabel={
             explorerMode === 'MCG_DIPOLE'
-              ? `Probe r = ${probeCm} cm (${probeIn.toFixed(1)} in) · peak B = ${fmt.value} ${fmt.unit} · 1 grid unit = ${CM_PER_UNIT} cm`
-              : 'Transverse Maxwell E ⊥ B (top) · Curl-free toroidal potential A (bottom)'
+              ? plain
+                ? `${probeCm} cm from your chest · ${fmt.value} ${fmt.unit}`
+                : `Probe r = ${probeCm} cm (${probeIn.toFixed(1)} in) · peak B = ${fmt.value} ${fmt.unit} · 1 grid unit = ${CM_PER_UNIT} cm`
+              : plain
+                ? 'Top: ordinary radio-type wave · Bottom: the hidden potential field idea'
+                : 'Transverse Maxwell E ⊥ B (top) · Curl-free toroidal potential A (bottom)'
           }
           heightClass="h-72"
           isMinimized={isMinimized}
@@ -863,7 +870,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             explorerMode === 'MCG_DIPOLE' ? (
               <div className="flex flex-col gap-1.5 text-[11px] font-mono text-slate-300">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span>Probe: {probeCm} cm ({probeIn.toFixed(1)}″)</span>
+                  <span>{plain ? 'Distance' : 'Probe'}: {probeCm} cm ({probeIn.toFixed(1)}″)</span>
                   <input
                     type="range"
                     min={PROBE_MIN_CM}
@@ -872,38 +879,40 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                     value={probeCm}
                     onChange={e => setProbeCm(Number(e.target.value))}
                     className="w-32 accent-cyan-400 cursor-pointer"
-                    aria-label="Probe distance in centimetres"
+                    aria-label={plain ? 'Distance from your chest in centimetres' : 'Probe distance in centimetres'}
                   />
                   <button
                     type="button"
                     onClick={() => setProbeCm(KNEE_CM)}
                     className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15"
                   >
-                    4″ Knee (10 cm)
+                    {plain ? '4 inches' : '4″ Knee (10 cm)'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setProbeCm(46)}
                     className="px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-white"
                   >
-                    18″ Tail
+                    {plain ? '18 inches' : '18″ Tail'}
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-400">
-                  <span className="text-rose-300">● chest wall 5 cm</span>
-                  <span className="text-amber-300">● knee 10 cm</span>
+                  <span className="text-rose-300">● {plain ? 'skin, 5 cm' : 'chest wall 5 cm'}</span>
+                  <span className="text-amber-300">● {plain ? 'where it drops off fast, 10 cm' : 'knee 10 cm'}</span>
                   {sensorReach
                     .filter(s => s.reachCm)
                     .map(s => (
                       <span key={s.key} style={{ color: s.color }}>
-                        ● {s.shortName} reach {Math.round(s.reachCm as number)} cm
+                        ● {s.shortName} {plain ? 'can sense up to' : 'reach'} {Math.round(s.reachCm as number)} cm
                       </span>
                     ))}
                 </div>
               </div>
             ) : (
               <span className="text-[11px] font-mono text-slate-300">
-                Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov–Bohm vector potential A
+                {plain
+                  ? 'Blue: electric part · Gold: magnetic part · Green: the hidden potential field idea'
+                  : 'Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov–Bohm vector potential A'}
               </span>
             )
           }
@@ -921,7 +930,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                   ? 'Your heartbeat as a magnetic pulse (modeled)'
                   : 'Synthetic MCG (P-QRS-T) at probe distance · beat-locked to live BPM'}
               </span>
-              <span>{Math.round(bpmRef.current)} BPM</span>
+              <span>{Math.round(bpmRef.current)} {plain ? 'beats/min' : 'BPM'}</span>
             </div>
             <div className="w-full h-16">
               <CanvasStage
@@ -966,7 +975,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             label={copy.labels.earth}
             value={`10${sup(earthLog)}`}
             unit="×"
-            sublabel="Earth ≈ 50 µT"
+            sublabel={plain ? 'Earth’s field is this much bigger' : 'Earth ≈ 50 µT'}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -982,7 +991,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 ? 'How fast the field fades with distance (drag to move the probe)'
                 : 'Peak B(r) log-log (cyan) · Bentov boundary % (amber, right axis) · sensor floors'}
             </span>
-            <span className="text-slate-500">Drag or click to set probe</span>
+            <span className="text-slate-500">{plain ? 'Drag or tap to change the distance' : 'Drag or click to set probe'}</span>
           </div>
           <div
             className="w-full h-48 cursor-crosshair touch-none select-none"

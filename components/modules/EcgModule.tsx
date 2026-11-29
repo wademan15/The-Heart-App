@@ -90,7 +90,7 @@ const LENS_TEXT: Record<
     qtcHint: 'usually 350–450 ms',
     cue: 'Sit still and breathe easy. The averaged beat below sharpens as more beats come in. Freeze to measure any two points yourself.',
     templateTitle: 'Your Typical Beat',
-    tpl: { pr: 'PR', qrs: 'QRS', qt: 'QT' }
+    tpl: { pr: 'Delay', qrs: 'Spark', qt: 'Recharge' }
   },
   CLASSICAL: {
     hr: 'Heart Rate',
@@ -432,7 +432,10 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   // ----------------------------------------------------------------------------
   // Export
   // ----------------------------------------------------------------------------
-  const sourceLabel = isPolar ? 'Polar H10 PMD · 130 Hz' : isSimulating ? 'Simulator' : 'Standby';
+  const plain = globalLens === 'INTUITIVE';
+  const sourceLabel = plain
+    ? isPolar ? 'Polar H10 chest strap' : isSimulating ? 'Demo mode' : 'Waiting for a sensor'
+    : isPolar ? 'Polar H10 PMD · 130 Hz' : isSimulating ? 'Simulator' : 'Standby';
   const filterLabel =
     filterMode === 'MONITOR' ? 'Monitor 0.5–40 Hz' : filterMode === 'DIAGNOSTIC' ? 'Diagnostic 0.05–40 Hz' : 'Raw (unfiltered)';
   const notchLabel = notch ? `${notch} Hz notch` : 'no notch';
@@ -518,7 +521,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   const qStyle = QUALITY_STYLE[quality?.level ?? 'NO_SIGNAL'];
 
   const coachingCue =
-    dtMs !== null
+    dtMs !== null && plain
+      ? `Your two points are ${Math.round(dtMs)} ms apart${caliperRate ? `, like a heart rate of ${caliperRate} beats a minute` : ''}.`
+      : dtMs !== null
       ? `Caliper span ${Math.round(dtMs)} ms${caliperRate ? ` (≈ ${caliperRate} BPM)` : ''}, ${dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)} mV` : ''}.${marchOut ? ' March-out ticks show where evenly spaced beats would fall.' : ''}`
       : quality?.issue && quality.level !== 'GOOD'
         ? quality.issue
@@ -546,8 +551,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Lead-I Biopotential Oscilloscope"
-      subtitle={`Calibrated ECG · ${sourceLabel}`}
+      title={plain ? 'Live Heartbeat Trace' : 'Lead-I Biopotential Oscilloscope'}
+      subtitle={plain ? `Your heart’s electrical signal · ${sourceLabel}` : `Calibrated ECG · ${sourceLabel}`}
       icon={<Activity className="w-4 h-4 text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -569,7 +574,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qStyle.color }} />
             {qStyle.label}
           </span>
-          <HeaderStatusReadout value={hr ? Math.round(hr) : '--'} unit="BPM" accentColor="#10b981" />
+          <HeaderStatusReadout value={hr ? Math.round(hr) : '--'} unit={plain ? 'beats/min' : 'BPM'} accentColor="#10b981" />
         </div>
       }
       audioOverride={{
@@ -578,14 +583,14 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         onStop: silenceClick,
         onPreempt: silenceClick,
         reportInRail: clickOn,
-        buttonLabel: clickOn ? 'Mute QRS Click' : 'QRS Click',
-        profileLabel: 'QRS Beat Click',
-        tuningSummary: 'Soft 660 Hz tick on each detected R peak'
+        buttonLabel: clickOn ? (plain ? 'Mute Beat Click' : 'Mute QRS Click') : plain ? 'Beat Click' : 'QRS Click',
+        profileLabel: plain ? 'Heartbeat Click' : 'QRS Beat Click',
+        tuningSummary: plain ? 'A soft tick on each heartbeat' : 'Soft 660 Hz tick on each detected R peak'
       }}
-      coachingPrefix={isFrozen ? 'Frozen Inspection' : globalLens === 'INTUITIVE' ? 'Live Heartbeat' : 'Lead-I Trace'}
+      coachingPrefix={isFrozen ? (plain ? 'Paused' : 'Frozen Inspection') : plain ? 'Live Heartbeat' : 'Lead-I Trace'}
       coachingAccentColor="#10b981"
       coachingCue={coachingCue}
-      howToUse={{
+      howToUse={plain ? undefined : {
         summary: 'Calibrated single-lead ECG with automatic beat analysis, freeze-and-measure calipers and rhythm-strip export.',
         target: 'Signal quality: Good',
         steps: [
@@ -603,8 +608,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Gain">
             {([5, 10, 20] as GainMmPerMv[]).map(opt => (
-              <button key={opt} type="button" onClick={() => setGain(opt)} className={btn(gain === opt)} title={`${opt} mm/mV`}>
-                {opt} mm/mV
+              <button key={opt} type="button" onClick={() => setGain(opt)} className={btn(gain === opt)} title={plain ? 'How tall the trace is drawn' : `${opt} mm/mV`}>
+                {plain ? (opt === 5 ? 'Small' : opt === 10 ? 'Normal' : 'Big') : `${opt} mm/mV`}
               </button>
             ))}
           </div>
@@ -615,9 +620,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 type="button"
                 onClick={() => setFilterMode(m)}
                 className={btn(filterMode === m)}
-                title={m === 'MONITOR' ? '0.5–40 Hz' : m === 'DIAGNOSTIC' ? '0.05–40 Hz' : 'Unfiltered'}
+                title={plain ? (m === 'MONITOR' ? 'Steady line, best for watching' : m === 'DIAGNOSTIC' ? 'Keeps more detail, wanders more' : 'No cleaning at all') : m === 'MONITOR' ? '0.5–40 Hz' : m === 'DIAGNOSTIC' ? '0.05–40 Hz' : 'Unfiltered'}
               >
-                {m === 'MONITOR' ? 'Monitor' : m === 'DIAGNOSTIC' ? 'Diagnostic' : 'Raw'}
+                {plain ? (m === 'MONITOR' ? 'Smooth' : m === 'DIAGNOSTIC' ? 'Detailed' : 'Raw') : m === 'MONITOR' ? 'Monitor' : m === 'DIAGNOSTIC' ? 'Diagnostic' : 'Raw'}
               </button>
             ))}
             <select
@@ -628,9 +633,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-700'
               }`}
             >
-              <option value={0}>Notch off</option>
-              <option value={50}>50 Hz notch</option>
-              <option value={60}>60 Hz notch</option>
+              <option value={0}>{plain ? 'Hum filter off' : 'Notch off'}</option>
+              <option value={50}>{plain ? 'Hum filter (Europe)' : '50 Hz notch'}</option>
+              <option value={60}>{plain ? 'Hum filter (US)' : '60 Hz notch'}</option>
             </select>
           </div>
         </div>
@@ -640,21 +645,21 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           <div className="flex flex-wrap items-center gap-1.5">
             {!isFrozen && (
               <>
-                <button type="button" onClick={() => setSweepMode('ERASE')} className={btn(sweepMode === 'ERASE')} title="Static trace with a moving erase bar">
-                  Still Sweep
+                <button type="button" onClick={() => setSweepMode('ERASE')} className={btn(sweepMode === 'ERASE')} title={plain ? 'Trace stays put while a bar redraws it' : 'Static trace with a moving erase bar'}>
+                  {plain ? 'Still' : 'Still Sweep'}
                 </button>
-                <button type="button" onClick={() => setSweepMode('SCROLL')} className={btn(sweepMode === 'SCROLL')} title="Whole strip scrolls right to left">
+                <button type="button" onClick={() => setSweepMode('SCROLL')} className={btn(sweepMode === 'SCROLL')} title={plain ? 'The line scrolls right to left' : 'Whole strip scrolls right to left'}>
                   Scroll
                 </button>
               </>
             )}
             {isFrozen && (
               <>
-                <button type="button" onClick={() => setSnap(s => !s)} className={iconBtn(snap)} aria-pressed={snap} title="Snap calipers to R peaks">
-                  <Magnet size={11} /> Snap R
+                <button type="button" onClick={() => setSnap(s => !s)} className={iconBtn(snap)} aria-pressed={snap} title={plain ? 'Snap the ruler to each heartbeat spike' : 'Snap calipers to R peaks'}>
+                  <Magnet size={11} /> {plain ? 'Snap to beats' : 'Snap R'}
                 </button>
-                <button type="button" onClick={() => setMarchOut(m => !m)} className={iconBtn(marchOut)} aria-pressed={marchOut} title="Repeat the caliper interval across the strip">
-                  <Ruler size={11} /> March-Out
+                <button type="button" onClick={() => setMarchOut(m => !m)} className={iconBtn(marchOut)} aria-pressed={marchOut} title={plain ? 'Repeat the measured gap along the trace' : 'Repeat the caliper interval across the strip'}>
+                  <Ruler size={11} /> {plain ? 'Repeat gap' : 'March-Out'}
                 </button>
                 {(caliperA || caliperB) && (
                   <button
@@ -677,16 +682,16 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               onClick={toggleClick}
               className={iconBtn(clickOn, 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300')}
               aria-pressed={clickOn}
-              title={clickOn ? 'Mute the QRS click' : 'Play a soft click on each beat'}
+              title={clickOn ? (plain ? 'Mute the beat click' : 'Mute the QRS click') : 'Play a soft click on each beat'}
             >
               {clickOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
               {clickOn ? 'Click On' : 'Muted'}
             </button>
-            <button type="button" onClick={exportPng} className={iconBtn(false)} title="Download the visible 4 s strip as PNG">
-              <Download size={11} /> PNG
+            <button type="button" onClick={exportPng} className={iconBtn(false)} title={plain ? 'Save a picture of the trace' : 'Download the visible 4 s strip as PNG'}>
+              <Download size={11} /> {plain ? 'Picture' : 'PNG'}
             </button>
-            <button type="button" onClick={exportCsv} className={iconBtn(false)} title="Download up to 30 s of raw + filtered samples">
-              <FileSpreadsheet size={11} /> CSV
+            <button type="button" onClick={exportCsv} className={iconBtn(false)} title={plain ? 'Save the last 30 seconds as a spreadsheet' : 'Download up to 30 s of raw + filtered samples'}>
+              <FileSpreadsheet size={11} /> {plain ? 'Spreadsheet' : 'CSV'}
             </button>
             <button
               type="button"
@@ -700,7 +705,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               }`}
             >
               {isFrozen ? <Play size={12} /> : <Pause size={12} />}
-              {isFrozen ? 'Resume Live' : 'Freeze & Calipers'}
+              {isFrozen ? (plain ? 'Back to live' : 'Resume Live') : plain ? 'Pause & Measure' : 'Freeze & Calipers'}
             </button>
           </div>
         </div>
@@ -715,7 +720,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           className={`w-full h-56 rounded-xl border overflow-hidden ${
             isFrozen ? 'cursor-crosshair border-amber-500/50 touch-none' : isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
           }`}
-          title={isFrozen ? 'Tap two points to measure; drag a caliper to adjust' : undefined}
+          title={isFrozen ? (plain ? 'Tap two points to measure the time between them' : 'Tap two points to measure; drag a caliper to adjust') : undefined}
         >
           <CanvasStage
             mode={isFrozen ? 'ondemand' : 'continuous'}
@@ -743,7 +748,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                 overviewDragRef.current = false;
                 if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
               }}
-              title="Tap or drag to scroll back through the frozen strip"
+              title={plain ? 'Tap or drag to go back in time' : 'Tap or drag to scroll back through the frozen strip'}
             >
               <CanvasStage
                 mode="ondemand"
@@ -757,7 +762,13 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             <div className="flex items-center gap-2 text-[11px] font-mono text-amber-400">
               <Crosshair size={13} />
               <span className="flex-1">
-                {!caliperA
+                {plain
+                  ? !caliperA
+                    ? 'Tap the trace to place your first point. Drag the bar above to go back in time.'
+                    : !caliperB
+                      ? 'Tap a second point.'
+                      : 'Drag either point to adjust. Tap elsewhere to start over.'
+                  : !caliperA
                   ? 'Tap the strip to place M1. Drag the bar above to scroll back.'
                   : !caliperB
                     ? 'Tap a second point for M2.'
@@ -773,31 +784,31 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         {/* Caliper readouts (frozen) */}
         {isFrozen && (
           <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
-            <MetricReadout label="Caliper Δt" value={dtMs !== null ? Math.round(dtMs) : '--'} unit="ms" sublabel="M2 − M1" accentColor="#38bdf8" isDarkMode={isDarkMode} />
+            <MetricReadout label={plain ? 'Time Between' : 'Caliper Δt'} value={dtMs !== null ? Math.round(dtMs) : '--'} unit="ms" sublabel={plain ? 'your two points' : 'M2 − M1'} accentColor="#38bdf8" isDarkMode={isDarkMode} />
             <MetricReadout
-              label="Caliper ΔV"
+              label={plain ? 'Height Difference' : 'Caliper ΔV'}
               value={dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)}` : '--'}
               unit="mV"
-              sublabel={filterLabel}
+              sublabel={plain ? 'between your two points' : filterLabel}
               accentColor="#fbbf24"
               isDarkMode={isDarkMode}
             />
-            <MetricReadout label="Rate Equivalent" value={caliperRate ?? '--'} unit="BPM" sublabel="60 000 / Δt" isDarkMode={isDarkMode} />
+            <MetricReadout label={plain ? 'As a Heart Rate' : 'Rate Equivalent'} value={caliperRate ?? '--'} unit={plain ? 'beats/min' : 'BPM'} sublabel={plain ? 'if beats were this far apart' : '60 000 / Δt'} isDarkMode={isDarkMode} />
           </div>
         )}
 
         {/* Beat analysis + averaged beat */}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
           <div className="lg:col-span-3 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
-            <MetricReadout label={L.hr} value={fmt(hr)} unit="BPM" sublabel={analysis?.hrBpm ? 'from detected R peaks' : 'strap HR'} accentColor="#34d399" isDarkMode={isDarkMode} />
-            <MetricReadout label={L.rr} value={fmt(analysis?.rrMs)} unit="ms" sublabel="median of 10 beats" isDarkMode={isDarkMode} />
+            <MetricReadout label={L.hr} value={fmt(hr)} unit={plain ? 'beats/min' : 'BPM'} sublabel={plain ? 'beats a minute' : analysis?.hrBpm ? 'from detected R peaks' : 'strap HR'} accentColor="#34d399" isDarkMode={isDarkMode} />
+            <MetricReadout label={L.rr} value={fmt(analysis?.rrMs)} unit="ms" sublabel={plain ? 'time between beats' : 'median of 10 beats'} isDarkMode={isDarkMode} />
             <MetricReadout label={L.qrs} value={fmt(analysis?.qrsMs)} unit="ms" sublabel={L.qrsHint} accentColor="#38bdf8" isDarkMode={isDarkMode} />
-            <MetricReadout label={L.pr} value={fmt(analysis?.prMs)} unit="ms" sublabel={analysis?.template && analysis.prMs === null ? 'P wave not resolved' : L.prHint} accentColor="#a78bfa" isDarkMode={isDarkMode} />
+            <MetricReadout label={L.pr} value={fmt(analysis?.prMs)} unit="ms" sublabel={analysis?.template && analysis.prMs === null ? (plain ? 'not clear yet' : 'P wave not resolved') : L.prHint} accentColor="#a78bfa" isDarkMode={isDarkMode} />
             <MetricReadout
               label={L.qtc}
               value={fmt(analysis?.qtcBazett)}
               unit="ms"
-              sublabel={analysis?.qtcFridericia ? `Fridericia ${Math.round(analysis.qtcFridericia)} · QT ${fmt(analysis.qtMs)}` : L.qtcHint}
+              sublabel={plain ? L.qtcHint : analysis?.qtcFridericia ? `Fridericia ${Math.round(analysis.qtcFridericia)} · QT ${fmt(analysis.qtMs)}` : L.qtcHint}
               accentColor="#fb7185"
               isDarkMode={isDarkMode}
             />
@@ -805,7 +816,11 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
               label={L.quality}
               value={qStyle.label}
               sublabel={
-                quality && quality.level !== 'NO_SIGNAL'
+                plain
+                  ? quality && quality.level !== 'NO_SIGNAL'
+                    ? quality.dropouts ? `${quality.dropouts} short gaps` : 'how clean the line is'
+                    : 'No heartbeat signal yet'
+                  : quality && quality.level !== 'NO_SIGNAL'
                   ? `${quality.fsMeasured.toFixed(0)} Hz · noise ${(quality.noiseMv * 1000).toFixed(0)} µV${quality.dropouts ? ` · ${quality.dropouts} gaps` : ''}`
                   : quality?.issue ?? 'No ECG stream'
               }
