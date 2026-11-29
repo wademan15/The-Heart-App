@@ -497,8 +497,9 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       target: "0.100 Hz Mayer Fundamental + High Coupling (>65%)",
       description: "Engage 6 breaths/min resonant breathing to anchor f₀ at 0.10 Hz and compare integer vs. Φ overtone emergence on the live PSD plot.",
       tips: [
-        "Switch between Φ vs 2f/3f PSD, Cepstrum, and 7-Band Power tabs below the 3D helix.",
-        "Drag the 3D B-DNA viewport to inspect base-pair standing-wave excitation."
+        "Each helix rung is one spectral slice (0.03 Hz bottom to 0.45 Hz top); colored rungs mark f₀, 2f₀/3f₀ and Φf₀/Φ²f₀.",
+        "Only trust a Φ reading when Φ − Control is at least +15 points and confidence is HIGH.",
+        "Use Snapshot, then CSV/JSON export, to compare sessions; toggle Still to freeze all motion."
       ]
     }
   },

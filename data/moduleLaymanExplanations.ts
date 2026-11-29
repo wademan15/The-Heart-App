@@ -97,8 +97,8 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   heart_dna: {
     title: 'Seeing Your Heart’s Hidden Musical Harmonics',
-    body: 'When you breathe slowly and calmly, your heart-rate rhythm stops sounding like flat noise and starts producing clean, evenly spaced musical overtones—much like a plucked guitar string. This 3D helix visualizes how cleanly those overtones line up in real time.',
-    takeaway: 'Intuitive cue: A brighter, tighter 3D helix means your heartbeat rhythm has clean, musical harmony.'
+    body: 'When you breathe slowly and calmly, your heart-rate rhythm stops sounding like flat noise and starts producing clean, evenly spaced musical overtones—much like a plucked guitar string. Each rung of the 3D helix is one slice of that rhythm: the colored rungs light up when your overtones are strong, and the app checks them against random ratios so you know the harmony is real.',
+    takeaway: 'Intuitive cue: Bright colored rungs and a "Yes" on Beats random? mean your heartbeat rhythm has clean, musical harmony.'
   },
 
   // ── 03. CLINICAL ECG & HRV ────────────────────────────────────────────────

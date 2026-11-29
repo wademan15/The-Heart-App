@@ -238,6 +238,17 @@ export interface HeartDnaMetrics {
     | 'INTEGER_HARMONIC'
     | 'MAYER_LOCK'
     | 'INCOHERENT';
+  /** Mean SNR lock (0-100) at arbitrary control ratios: the chance baseline. */
+  controlLock?: number;
+  /** Φ lock minus control lock (percentage points). */
+  phiAdvantage?: number;
+  /** Power at f₀ divided by the median spectral noise floor. */
+  fundamentalSnr?: number;
+  /** % of 0.04–0.40 Hz power within ±0.015 Hz of f₀. */
+  peakPowerFraction?: number;
+  /** Median PSD power (0.03–0.45 Hz) used as the SNR reference. */
+  noiseFloor?: number;
+  confidence?: 'LOW' | 'MODERATE' | 'HIGH';
 }
 
 export interface PreStimulusTrial {

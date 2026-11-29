@@ -175,13 +175,18 @@ export function computeHvmbMetrics(
 
 /**
  * Heart–DNA & Golden Mean (Phi) Spectral Coupling Analyzer.
- * Explicitly computes BOTH classical integer harmonic alignment (2f, 3f)
- * AND Golden Ratio (Phi = 1.618) cascade alignment from the real FFT spectrum.
+ * Scores classical integer overtones (2f₀, 3f₀) and Golden Ratio cascade
+ * (Φf₀, Φ²f₀) on equal footing, directly from the live FFT spectrum:
+ *  - Every target uses a non-overlapping search window (no double counting).
+ *  - Each target is scored by SNR above the median spectral noise floor.
+ *  - A control set of arbitrary ratios gives the chance baseline Φ must beat.
  */
+const HEART_DNA_CONTROL_RATIOS = [1.3, 1.85, 2.3];
+
 export function computeHeartDnaMetrics(
   spectrum: { f: number; p: number }[],
   fundamentalFreq: number,
-  phiRatio: number,
+  _phiRatio: number,
   coherenceScore: number,
   peakQuefrency: number
 ): HeartDnaMetrics {
@@ -194,61 +199,151 @@ export function computeHeartDnaMetrics(
       spectralCoherence: 0,
       conformationalCouplingIndex: 0,
       peakQuefrency: 0,
-      dominantMode: 'CALIBRATING'
+      dominantMode: 'CALIBRATING',
+      controlLock: 0,
+      phiAdvantage: 0,
+      fundamentalSnr: 0,
+      peakPowerFraction: 0,
+      noiseFloor: 0,
+      confidence: 'LOW'
     };
   }
 
-  const sampleBand = (targetHz: number, halfWidth = 0.02) => {
-    let maxP = 0;
-    for (let i = 0; i < spectrum.length; i++) {
-      if (Math.abs(spectrum[i].f - targetHz) <= halfWidth && spectrum[i].p > maxP) {
-        maxP = spectrum[i].p;
-      }
+  const f0 = fundamentalFreq;
+  const F_MAX = 0.5;
+
+  // Frequency resolution & noise floor (median power, 0.03–0.45 Hz)
+  let df = 0.004;
+  if (spectrum.length > 1) {
+    const d = Math.abs(spectrum[1].f - spectrum[0].f);
+    if (d > 0) df = d;
+  }
+  const floorSamples = spectrum
+    .filter(pt => pt.f >= 0.03 && pt.f <= 0.45 && Number.isFinite(pt.p))
+    .map(pt => pt.p)
+    .sort((x, y) => x - y);
+  const noiseFloor = Math.max(
+    1e-9,
+    floorSamples.length > 0 ? floorSamples[Math.floor(floorSamples.length / 2)] : 1e-9
+  );
+
+  type Target = { key: string; f: number };
+  const targets: Target[] = [
+    { key: 'f0', f: f0 },
+    { key: 'int2', f: f0 * 2 },
+    { key: 'int3', f: f0 * 3 },
+    { key: 'phi1', f: f0 * PHI },
+    { key: 'phi2', f: f0 * PHI * PHI },
+    ...HEART_DNA_CONTROL_RATIOS.map((r, i) => ({ key: `ctl${i}`, f: f0 * r }))
+  ];
+
+  // Non-overlapping half-width: never wider than half the gap to the nearest other target
+  const baseHalfWidth = Math.max(0.012, df * 1.5);
+  const halfWidthFor = (t: Target) => {
+    let minGap = Infinity;
+    for (const o of targets) {
+      if (o === t) continue;
+      minGap = Math.min(minGap, Math.abs(o.f - t.f));
     }
-    return maxP;
+    return Math.max(df * 0.5, Math.min(baseHalfWidth, minGap * 0.5));
   };
 
-  const f0Power = Math.max(1e-6, sampleBand(fundamentalFreq, 0.025));
-  const f2Power = sampleBand(fundamentalFreq * 2, 0.025);
-  const f3Power = sampleBand(fundamentalFreq * 3, 0.03);
-  const phi1Power = sampleBand(fundamentalFreq * PHI, 0.025);
-  const phi2Power = sampleBand(fundamentalFreq * PHI * PHI, 0.03);
+  const peakNear = (t: Target) => {
+    const hw = halfWidthFor(t);
+    let maxP = 0;
+    let atF = 0;
+    for (let i = 0; i < spectrum.length; i++) {
+      const pt = spectrum[i];
+      if (Math.abs(pt.f - t.f) <= hw && pt.p > maxP) {
+        maxP = pt.p;
+        atF = pt.f;
+      }
+    }
+    return { p: maxP, f: atF };
+  };
 
-  // Integer harmonic lock (classical Fourier overtone strength relative to fundamental)
-  const integerHarmonicLock = clamp(((f2Power + f3Power) / (f0Power * 0.6)) * 100, 0, 100);
+  // SNR → 0..1 score (1× floor = 0, 10× floor = 1, log-scaled)
+  const snrScore = (p: number) => clamp(Math.log10(Math.max(p, 1e-12) / noiseFloor), 0, 1);
+  const inBand = (t: Target) => t.f < F_MAX;
+  const meanScore = (keys: string[]) => {
+    const vals = targets
+      .filter(t => keys.includes(t.key) && inBand(t))
+      .map(t => snrScore(peakNear(t).p));
+    return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  };
 
-  // Phi cascade lock (proximity of measured harmonic ratio to 1.618 + power at f*Phi, f*Phi^2)
-  const ratioProximity = phiRatio > 0 ? clamp(1 - Math.abs(phiRatio - PHI) / 0.5, 0, 1) : 0;
-  const phiSpectralEnergy = clamp((phi1Power + phi2Power) / (f0Power * 0.5), 0, 1);
-  const phiCascadeLock = clamp((ratioProximity * 0.55 + phiSpectralEnergy * 0.45) * 100, 0, 100);
+  const byKey = (k: string) => targets.find(t => t.key === k)!;
+  const f0Peak = peakNear(byKey('f0'));
+  const fundamentalSnr = f0Peak.p / noiseFloor;
+
+  const integerHarmonicLock = clamp(meanScore(['int2', 'int3']) * 100, 0, 100);
+  const phiCascadeLock = clamp(meanScore(['phi1', 'phi2']) * 100, 0, 100);
+  const controlLock = clamp(
+    meanScore(HEART_DNA_CONTROL_RATIOS.map((_, i) => `ctl${i}`)) * 100,
+    0,
+    100
+  );
+  const phiAdvantage = phiCascadeLock - controlLock;
+
+  // Measured Φ ratio straight from this spectrum (only when the Φf₀ peak clears 2× floor)
+  const phiPeak = peakNear(byKey('phi1'));
+  const measuredPhiRatio = phiPeak.p > noiseFloor * 2 && phiPeak.f > 0 ? phiPeak.f / f0 : 0;
+
+  // Fraction of 0.04–0.40 Hz power concentrated within ±0.015 Hz of f₀
+  let total = 0;
+  let near = 0;
+  for (const pt of spectrum) {
+    if (pt.f < 0.04 || pt.f > 0.4) continue;
+    total += pt.p;
+    if (Math.abs(pt.f - f0) <= 0.015) near += pt.p;
+  }
+  const peakPowerFraction = total > 0 ? clamp((near / total) * 100, 0, 100) : 0;
 
   // Mayer 0.10 Hz proximity factor (Rein & McCraty heart-DNA coherence band)
-  const mayerLock = clamp(1 - Math.abs(fundamentalFreq - 0.1) / 0.06, 0, 1);
+  const mayerLock = clamp(1 - Math.abs(f0 - 0.1) / 0.06, 0, 1);
   const cohNorm = clamp((coherenceScore || 0) / 100, 0, 1);
+  const harmonicExcess = clamp(
+    (Math.max(integerHarmonicLock, phiCascadeLock) - controlLock * 0.5) / 100,
+    0,
+    1
+  );
 
   const conformationalCouplingIndex = clamp(
-    (cohNorm * 0.45 + mayerLock * 0.3 + (Math.max(integerHarmonicLock, phiCascadeLock) / 100) * 0.25) * 100,
+    (cohNorm * 0.45 + mayerLock * 0.3 + harmonicExcess * 0.25) * 100,
     0,
     100
   );
 
+  const confidence: NonNullable<HeartDnaMetrics['confidence']> =
+    fundamentalSnr >= 8 ? 'HIGH' : fundamentalSnr >= 3 ? 'MODERATE' : 'LOW';
+
   let dominantMode: HeartDnaMetrics['dominantMode'] = 'INCOHERENT';
-  if (conformationalCouplingIndex >= 65 && phiCascadeLock >= integerHarmonicLock) {
+  if (
+    conformationalCouplingIndex >= 65 &&
+    phiCascadeLock > integerHarmonicLock &&
+    phiAdvantage >= 15
+  ) {
     dominantMode = 'PHI_CASCADE';
-  } else if (conformationalCouplingIndex >= 55) {
+  } else if (conformationalCouplingIndex >= 55 && integerHarmonicLock - controlLock >= 10) {
     dominantMode = 'INTEGER_HARMONIC';
-  } else if (mayerLock >= 0.65) {
+  } else if (mayerLock >= 0.65 && fundamentalSnr >= 3) {
     dominantMode = 'MAYER_LOCK';
   }
 
   return {
-    fundamentalHz: Number(fundamentalFreq.toFixed(3)),
+    fundamentalHz: Number(f0.toFixed(3)),
     integerHarmonicLock: Number(integerHarmonicLock.toFixed(1)),
     phiCascadeLock: Number(phiCascadeLock.toFixed(1)),
-    measuredPhiRatio: Number((phiRatio || 0).toFixed(3)),
+    measuredPhiRatio: Number(measuredPhiRatio.toFixed(3)),
     spectralCoherence: Number((coherenceScore || 0).toFixed(1)),
     conformationalCouplingIndex: Number(conformationalCouplingIndex.toFixed(1)),
     peakQuefrency: Number((peakQuefrency || 0).toFixed(3)),
-    dominantMode
+    dominantMode,
+    controlLock: Number(controlLock.toFixed(1)),
+    phiAdvantage: Number(phiAdvantage.toFixed(1)),
+    fundamentalSnr: Number(fundamentalSnr.toFixed(2)),
+    peakPowerFraction: Number(peakPowerFraction.toFixed(1)),
+    noiseFloor,
+    confidence
   };
 }
