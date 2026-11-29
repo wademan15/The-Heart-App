@@ -287,7 +287,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.lineTo(x, height - padB);
       ctx.stroke();
       ctx.fillStyle = text;
-      ctx.fillText(ms === 0 ? 'R' : `${ms > 0 ? '+' : ''}${ms}`, x, height - 4);
+      ctx.fillText(ms === 0 ? (intuitive ? 'beat' : 'R') : `${ms > 0 ? '+' : ''}${ms}`, x, height - 4);
     }
     ctx.textAlign = 'left';
 
@@ -395,7 +395,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
 
   // ---- Live wipe scope (opt-in, fixed scaling) ----
   const drawLive = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const { frozen: snap, isDarkMode: dark } = liveRef.current;
+    const { frozen: snap, isDarkMode: dark, isIntuitive: intuitive } = liveRef.current;
     ctx.clearRect(0, 0, width, height);
     const sweepMs = 4000;
     const now = snap ? snap.now : Date.now();
@@ -449,7 +449,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     if (ecgPts.length >= 2) drawWipe(ecgPts, AMBER);
     else {
       ctx.fillStyle = text; ctx.font = '10px monospace'; ctx.textAlign = 'center';
-      ctx.fillText('Awaiting ECG...', width / 2, ecgMid + 4); ctx.textAlign = 'left';
+      ctx.fillText(intuitive ? 'Waiting for the electrical signal...' : 'Awaiting ECG...', width / 2, ecgMid + 4); ctx.textAlign = 'left';
     }
 
     let mean = 0, cnt = 0;
@@ -461,7 +461,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     if (accPts.length >= 2) drawWipe(accPts, SKY);
     else {
       ctx.fillStyle = text; ctx.font = '10px monospace'; ctx.textAlign = 'center';
-      ctx.fillText('Awaiting chest accelerometer...', width / 2, scgMid + 4); ctx.textAlign = 'left';
+      ctx.fillText(intuitive ? 'Waiting for the chest motion signal...' : 'Awaiting chest accelerometer...', width / 2, scgMid + 4); ctx.textAlign = 'left';
     }
 
     // erase bar just ahead of the cursor
@@ -470,14 +470,14 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
 
     ctx.font = '10px monospace';
     ctx.fillStyle = AMBER;
-    ctx.fillText(`CH1 · ECG (mV) · 4.0s${snap ? ' · FROZEN' : ''}`, 10, 14);
+    ctx.fillText(intuitive ? `Spark · electrical signal${snap ? ' · paused' : ''}` : `CH1 · ECG (mV) · 4.0s${snap ? ' · FROZEN' : ''}`, 10, 14);
     ctx.fillStyle = SKY;
-    ctx.fillText('CH2 · SCG Z (g)', 10, midY + 14);
+    ctx.fillText(intuitive ? 'Thud · chest motion' : 'CH2 · SCG Z (g)', 10, midY + 14);
   }, [ecgBuffer, accBuffer]);
 
   // ---- Trend sparkline ----
   const drawTrend = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const { smoothed: pts, baseline: base, frozen: snap, isDarkMode: dark } = liveRef.current;
+    const { smoothed: pts, baseline: base, frozen: snap, isDarkMode: dark, isIntuitive: intuitive } = liveRef.current;
     ctx.clearRect(0, 0, width, height);
     const text = dark ? '#64748b' : '#94a3b8';
     const now = snap ? snap.now : Date.now();
@@ -487,7 +487,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.fillStyle = text;
       ctx.font = '10px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Trend builds over the next minute', width / 2, height / 2 + 3);
+      ctx.fillText(intuitive ? 'Your trend shows up over the next minute' : 'Trend builds over the next minute', width / 2, height / 2 + 3);
       ctx.textAlign = 'left';
       return;
     }
@@ -626,8 +626,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Electromechanical Coupling (PEP)"
-      subtitle={`${isIntuitive ? 'Spark → Thud' : 'ECG Q-onset → SCG aortic opening'} · ${driveLabel}${source === 'ESTIMATE' ? ' · Estimate' : ''}${frozen ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Spark to Thud', empirical: 'Electromechanical Coupling (PEP)' }}
+      subtitle={`${isIntuitive ? 'The gap between each heartbeat’s signal and its push' : 'ECG Q-onset → SCG aortic opening'} · ${driveLabel}${source === 'ESTIMATE' ? (isIntuitive ? ' · Rough guess' : ' · Estimate') : ''}${frozen ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
       icon={<Zap className="w-4 h-4 text-amber-400" />}
       headerContent={
         <HeaderStatusReadout label={headerLabel} value={pepDisplay} unit="ms" accentColor={drive.color} />
@@ -653,10 +653,10 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
           left={
             <>
               <ActionSegmentedControl<ViewMode>
-                ariaLabel="Spark-Thud view"
+                ariaLabel={isIntuitive ? 'View' : 'Spark-Thud view'}
                 options={[
                   { value: 'ENSEMBLE', label: isIntuitive ? 'Averaged beat' : 'Ensemble' },
-                  { value: 'LIVE', label: 'Live scope' }
+                  { value: 'LIVE', label: isIntuitive ? 'Live signal' : 'Live scope' }
                 ]}
                 value={view}
                 onChange={setView}
@@ -664,7 +664,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                 isDarkMode={isDarkMode}
               />
               <ActionSegmentedControl<EnsembleN>
-                ariaLabel="Beats averaged"
+                ariaLabel={isIntuitive ? 'How many beats to average' : 'Beats averaged'}
                 options={[
                   { value: 8, label: '8' },
                   { value: 12, label: '12' },
@@ -683,24 +683,24 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                 active={beatCue}
                 onClick={() => setBeatCue(v => !v)}
                 icon={beatCue ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                label={beatCue ? 'Beat cue on' : 'Beat cue off'}
+                label={beatCue ? (isIntuitive ? 'Beat sound on' : 'Beat cue on') : isIntuitive ? 'Beat sound off' : 'Beat cue off'}
                 accent="violet"
                 isDarkMode={isDarkMode}
-                title="Soft spark→thud pair on every detected beat (off by default; one click to mute)"
+                title={isIntuitive ? 'A soft tick-tock on every heartbeat (off by default, one click to mute)' : 'Soft spark→thud pair on every detected beat (off by default; one click to mute)'}
               />
               <ActionToggleButton
                 onClick={handleHearSparkThud}
                 icon={<Volume2 className="w-3.5 h-3.5" />}
-                label={hasReading ? `Hear ${Math.round(pep)}ms` : 'Hear 95ms demo'}
+                label={hasReading ? `Hear ${Math.round(pep)}ms` : isIntuitive ? 'Hear an example' : 'Hear 95ms demo'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                title="Play your spark → valve-opening delay once"
+                title={isIntuitive ? 'Play your spark-to-thud gap as sound, once' : 'Play your spark → valve-opening delay once'}
               />
               <ActionToggleButton
                 active={!!frozen}
                 onClick={toggleFreeze}
                 icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozen ? 'Resume' : 'Freeze'}
+                label={frozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -720,17 +720,17 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
               onDraw={drawEnsemble}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Beat-locked averaged ECG and seismocardiogram with Q-onset and aortic-opening markers"
+              ariaLabel={isIntuitive ? 'Your averaged heartbeat: electrical spark and the chest thud after it' : 'Beat-locked averaged ECG and seismocardiogram with Q-onset and aortic-opening markers'}
             />
           ) : (
             <CanvasStage
               mode={frozen ? 'ondemand' : 'continuous'}
               maxFps={30}
-              redrawKey={`${!!frozen}-${isDarkMode}`}
+              redrawKey={`${!!frozen}-${isDarkMode}-${isIntuitive}`}
               onDraw={drawLive}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Live ECG and seismocardiogram Z-axis wipe scope"
+              ariaLabel={isIntuitive ? 'Live electrical and chest motion signals' : 'Live ECG and seismocardiogram Z-axis wipe scope'}
             />
           )}
         </div>
@@ -740,7 +740,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
             label={isIntuitive ? 'Spark → Thud gap' : 'PEP (Q → AO)'}
             value={pepDisplay}
             unit="ms"
-            sublabel={source === 'ESTIMATE' ? 'Rough estimate' : isIntuitive ? 'Electrical go to valve open' : 'Q-onset to aortic opening'}
+            sublabel={source === 'ESTIMATE' ? (isIntuitive ? 'Rough guess' : 'Rough estimate') : isIntuitive ? 'Electrical go to valve open' : 'Q-onset to aortic opening'}
             accentColor={drive.color}
             isDarkMode={isDarkMode}
           />
@@ -758,8 +758,10 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
             unit={zScore === null && !isIntuitive && rAo !== null ? 'ms' : undefined}
             sublabel={
               baseline
-                ? `Rest ${Math.round(baseline.mean)} ± ${Math.round(baseline.sd)} ms`
-                : isIntuitive ? 'Tap Calibrate rest' : 'Reads ~20–40 ms below PEP'
+                ? isIntuitive
+                  ? `Your rest: about ${Math.round(baseline.mean)} ms`
+                  : `Rest ${Math.round(baseline.mean)} ± ${Math.round(baseline.sd)} ms`
+                : isIntuitive ? 'Tap “Learn my rest”' : 'Reads ~20–40 ms below PEP'
             }
             accentColor={drive.color}
             isDarkMode={isDarkMode}
@@ -768,7 +770,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
             label={isIntuitive ? 'Share of each beat' : 'PEP / RR'}
             value={pepRrPct !== null ? pepRrPct.toFixed(1) : '--'}
             unit="%"
-            sublabel={meanRr > 0 ? `RR ${Math.round(meanRr)} ms` : 'Needs beats'}
+            sublabel={meanRr > 0 ? (isIntuitive ? `beat lasts ${Math.round(meanRr)} ms` : `RR ${Math.round(meanRr)} ms`) : isIntuitive ? 'Waiting for beats' : 'Needs beats'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -798,16 +800,22 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                 active={calibStart !== null}
                 onClick={startCalibration}
                 icon={<Target className="w-3.5 h-3.5" />}
-                label={calibStart !== null ? `Calibrating ${calibRemaining}s · Cancel` : baseline ? 'Recalibrate rest' : 'Calibrate rest (60s)'}
+                label={
+                  calibStart !== null
+                    ? isIntuitive ? `Learning ${calibRemaining}s · Cancel` : `Calibrating ${calibRemaining}s · Cancel`
+                    : baseline
+                      ? isIntuitive ? 'Relearn my rest' : 'Recalibrate rest'
+                      : isIntuitive ? 'Learn my rest (1 min)' : 'Calibrate rest (60s)'
+                }
                 accent="emerald"
                 isDarkMode={isDarkMode}
                 disabled={!!frozen}
-                title="Record a 60 s resting baseline so readings compare against your own normal"
+                title={isIntuitive ? 'Sit still for a minute so readings compare with your own normal' : 'Record a 60 s resting baseline so readings compare against your own normal'}
               />
               {baseline && calibStart === null && (
                 <ActionToggleButton
                   onClick={clearBaseline}
-                  label="Clear baseline"
+                  label={isIntuitive ? 'Forget my rest' : 'Clear baseline'}
                   accent="rose"
                   isDarkMode={isDarkMode}
                 />
@@ -815,11 +823,11 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
               <ActionToggleButton
                 onClick={logToMemory}
                 icon={logged ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-                label={logged ? 'Saved' : 'Log to Memory'}
+                label={logged ? 'Saved' : isIntuitive ? 'Save to my history' : 'Log to Memory'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 disabled={source !== 'ENSEMBLE'}
-                title="Save this PEP snapshot into Coherence Memory"
+                title={isIntuitive ? 'Save this reading to your history' : 'Save this PEP snapshot into Coherence Memory'}
               />
             </div>
           </div>
@@ -830,11 +838,11 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
           >
             <CanvasStage
               mode="ondemand"
-              redrawKey={`${smoothed.length}-${smoothed[smoothed.length - 1]?.t ?? 0}-${baseline?.timestamp ?? 0}-${isDarkMode}`}
+              redrawKey={`${smoothed.length}-${smoothed[smoothed.length - 1]?.t ?? 0}-${baseline?.timestamp ?? 0}-${isDarkMode}-${isIntuitive}`}
               onDraw={drawTrend}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Five-minute PEP trend with personal resting band"
+              ariaLabel={isIntuitive ? 'Your spark-to-thud gap over the last 5 minutes' : 'Five-minute PEP trend with personal resting band'}
             />
           </div>
         </div>

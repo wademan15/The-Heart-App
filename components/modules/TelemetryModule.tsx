@@ -301,7 +301,15 @@ export const TelemetryModule: React.FC<Props> = ({
   );
 
   // ---- Derived display values ----
-  const sourceLabel = isConnected
+  const sourceLabel = isIntuitive
+    ? isConnected
+      ? `${pmdStats?.deviceName || 'Chest strap'}${pmdStats?.ecgActive || pmdStats?.accActive ? ' (full detail)' : ''}`
+      : isSimulating
+      ? `Demo heart · ${PRESET_LABELS[simPreset] || simPreset}`
+      : isOpticalGateActive
+      ? 'Phone camera'
+      : 'Nothing connected yet'
+    : isConnected
     ? pmdStats?.ecgActive || pmdStats?.accActive
       ? `${pmdStats?.deviceName || 'Polar H10'} (PMD)`
       : `${pmdStats?.deviceName || 'BLE HRM Strap'}`
@@ -319,25 +327,38 @@ export const TelemetryModule: React.FC<Props> = ({
       ? `${metrics.batteryLevel}`
       : '--'
     : isSimulating
-    ? 'SIM'
+    ? isIntuitive ? 'Demo' : 'SIM'
     : '--';
 
   const ecgMeasured = isConnected && pmdStats?.ecgActive ? pmdStats.ecgSampleRate : null;
   const accMeasured = isConnected && pmdStats?.accActive ? pmdStats.accSampleRate : null;
   const ecgRateLabel = ecgMeasured !== null ? `${ecgMeasured}` : isSimulating ? '130' : '0';
   const accRateLabel = accMeasured !== null ? `${accMeasured}` : isSimulating ? '200' : '0';
-  const ecgSub = ecgMeasured !== null ? 'Measured · PMD raw ECG' : isSimulating ? 'Nominal · simulated ECG' : 'Inactive';
-  const accSub = accMeasured !== null ? 'Measured · PMD 3-axis ACC' : isSimulating ? 'Nominal · simulated SCG' : 'Inactive';
+  const ecgSub = isIntuitive
+    ? ecgMeasured !== null ? 'Counted live from the strap' : isSimulating ? 'Demo data' : 'Off'
+    : ecgMeasured !== null ? 'Measured · PMD raw ECG' : isSimulating ? 'Nominal · simulated ECG' : 'Inactive';
+  const accSub = isIntuitive
+    ? accMeasured !== null ? 'Counted live from the strap' : isSimulating ? 'Demo data' : 'Off'
+    : accMeasured !== null ? 'Measured · PMD 3-axis ACC' : isSimulating ? 'Nominal · simulated SCG' : 'Inactive';
 
   const transportPps = isConnected ? (pmdStats?.packetsPerSec ?? 0) + health.hrmPacketsPerSec : null;
   const beatCount = isConnected ? health.beatsLast60s : rrCount;
   const beatSub = isConnected
-    ? `${health.beatsLast60s} beats in last 60 s${health.rejectedLast60s ? ` · ${health.rejectedLast60s} rejected` : ''}`
+    ? `${health.beatsLast60s} beats in the last minute${health.rejectedLast60s ? ` · ${health.rejectedLast60s} ${isIntuitive ? 'thrown out' : 'rejected'}` : ''}`
+    : isIntuitive
+    ? `${rrCount} beats so far`
     : `RR window: ${rrCount}`;
 
   const contact: ContactStatus = isConnected ? health.contact : 'unknown';
   const contactLabel =
-    contact === 'good' ? 'Good' : contact === 'poor' ? 'Poor' : contact === 'unsupported' ? 'Not reported' : '—';
+    contact === 'good' ? 'Good' : contact === 'poor' ? 'Poor' : contact === 'unsupported' ? (isIntuitive ? 'Not shown by this sensor' : 'Not reported') : '—';
+  const plainText = (t: string) =>
+    isIntuitive
+      ? t
+          .replace('BLE strap', 'Strap')
+          .replace('No R–R beats', 'No heartbeats')
+          .replace('artifacts peaked at', 'glitches peaked at')
+      : t;
   const contactHex = contact === 'good' ? '#10b981' : contact === 'poor' ? '#f43f5e' : '#94a3b8';
 
   const surfaceClass = isDarkMode ? 'bg-slate-900/55 border-slate-800' : 'bg-slate-50 border-slate-200';
@@ -487,7 +508,7 @@ export const TelemetryModule: React.FC<Props> = ({
 
   return (
     <ModuleWrapper
-      title="Hardware & Stream Telemetry"
+      title={{ intuitive: 'Sensor Check', empirical: 'Hardware & Stream Telemetry' }}
       subtitle={isIntuitive ? 'Is my sensor working well?' : 'Polar H10 BLE GATT / PMD Monitor'}
       icon={<Bluetooth size={16} />}
       isDarkMode={isDarkMode}
@@ -513,20 +534,24 @@ export const TelemetryModule: React.FC<Props> = ({
                 active={voiceOn}
                 onClick={toggleVoice}
                 icon={voiceOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={voiceOn ? 'Voice On' : 'Voice Off'}
+                label={voiceOn ? (isIntuitive ? 'Talking on' : 'Voice On') : isIntuitive ? 'Talking off' : 'Voice Off'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                title="1-click mute for this module's spoken signal summaries (off by default)"
+                title={isIntuitive ? 'Turn spoken updates on or off (off by default)' : "1-click mute for this module's spoken signal summaries (off by default)"}
               />
               <ActionToggleButton
                 active={false}
                 onClick={handleSpeakCheck}
                 disabled={!voiceOn}
                 icon={<Volume2 size={12} />}
-                label="Speak Signal Check"
+                label={isIntuitive ? 'Tell me how it looks' : 'Speak Signal Check'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                title={voiceOn ? 'Speak signal quality and heart rate for eyes-closed setup' : 'Turn Voice on to use spoken checks'}
+                title={
+                  voiceOn
+                    ? isIntuitive ? 'Say the signal quality and heart rate out loud, so you can set up with eyes closed' : 'Speak signal quality and heart rate for eyes-closed setup'
+                    : isIntuitive ? 'Turn talking on first' : 'Turn Voice on to use spoken checks'
+                }
               />
             </>
           }
@@ -535,10 +560,16 @@ export const TelemetryModule: React.FC<Props> = ({
               active={copyState === 'copied'}
               onClick={handleCopyJson}
               icon={copyState === 'copied' ? <Check size={12} /> : copyState === 'failed' ? <AlertTriangle size={12} /> : <Copy size={12} />}
-              label={copyState === 'copied' ? 'Copied JSON' : copyState === 'failed' ? 'Copy Failed' : 'Copy Telemetry'}
+              label={
+                copyState === 'copied'
+                  ? isIntuitive ? 'Copied' : 'Copied JSON'
+                  : copyState === 'failed'
+                  ? isIntuitive ? 'Could not copy' : 'Copy Failed'
+                  : isIntuitive ? 'Copy sensor report' : 'Copy Telemetry'
+              }
               accent={copyState === 'failed' ? 'rose' : 'emerald'}
               isDarkMode={isDarkMode}
-              title="Copy current telemetry, last setup check and event log as JSON"
+              title={isIntuitive ? 'Copy a report of the sensor, the last check and any hiccups (handy for support)' : 'Copy current telemetry, last setup check and event log as JSON'}
             />
           }
         />
@@ -565,13 +596,13 @@ export const TelemetryModule: React.FC<Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums">
-            <span className="flex items-center gap-1" title="Skin-contact bit from the Heart Rate Measurement characteristic">
+            <span className="flex items-center gap-1" title={isIntuitive ? 'Whether the strap says it is touching your skin' : 'Skin-contact bit from the Heart Rate Measurement characteristic'}>
               <Hand size={12} style={{ color: contactHex }} />
-              <span className={mutedText}>Contact:</span>
+              <span className={mutedText}>{isIntuitive ? 'Skin contact:' : 'Contact:'}</span>
               <strong style={{ color: contactHex }}>{contactLabel}</strong>
             </span>
             <span className={mutedText}>
-              WebBLE:{' '}
+              {isIntuitive ? 'Bluetooth in this browser:' : 'WebBLE:'}{' '}
               <strong
                 className={
                   hasWebBluetooth
@@ -579,12 +610,12 @@ export const TelemetryModule: React.FC<Props> = ({
                     : isDarkMode ? 'text-amber-400' : 'text-amber-700'
                 }
               >
-                {hasWebBluetooth ? 'READY' : 'UNAVAILABLE'}
+                {hasWebBluetooth ? (isIntuitive ? 'yes' : 'READY') : isIntuitive ? 'no' : 'UNAVAILABLE'}
               </strong>
             </span>
             {isOpticalGateActive && (
               <span className={`flex items-center gap-1 ${isDarkMode ? 'text-rose-400' : 'text-rose-700'}`}>
-                <Camera size={12} /> PPG ON
+                <Camera size={12} /> {isIntuitive ? 'Camera on' : 'PPG ON'}
               </span>
             )}
           </div>
@@ -595,24 +626,32 @@ export const TelemetryModule: React.FC<Props> = ({
           <MetricReadout
             label={isIntuitive ? 'Strap Battery' : 'BLE Battery'}
             value={batteryVal}
-            unit={batteryVal !== '--' && batteryVal !== 'SIM' ? '%' : undefined}
-            sublabel={isConnected ? 'GATT Battery Service' : isSimulating ? 'Synthetic stream' : 'Awaiting strap'}
+            unit={batteryVal !== '--' && batteryVal !== 'SIM' && batteryVal !== 'Demo' ? '%' : undefined}
+            sublabel={
+              isIntuitive
+                ? isConnected ? 'from the strap' : isSimulating ? 'demo, no strap' : 'Waiting for the strap'
+                : isConnected ? 'GATT Battery Service' : isSimulating ? 'Synthetic stream' : 'Awaiting strap'
+            }
             accentColor="#34d399"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Heart Signal Rate' : 'ECG Stream Rate'}
             value={ecgRateLabel}
-            unit="Hz"
+            unit={isIntuitive ? 'per sec' : 'Hz'}
             sublabel={ecgSub}
-            tooltip="Raw ECG samples per second. 'Measured' means counted from live PMD frames; 'Nominal' is the simulator's design rate."
+            tooltip={
+              isIntuitive
+                ? 'How many heart signal readings arrive each second. More means more detail.'
+                : "Raw ECG samples per second. 'Measured' means counted from live PMD frames; 'Nominal' is the simulator's design rate."
+            }
             accentColor="#22d3ee"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Motion Signal Rate' : 'ACC Stream Rate'}
             value={accRateLabel}
-            unit="Hz"
+            unit={isIntuitive ? 'per sec' : 'Hz'}
             sublabel={accSub}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
@@ -621,15 +660,19 @@ export const TelemetryModule: React.FC<Props> = ({
             label={isIntuitive ? 'Signal Quality' : 'SQI'}
             value={hasStream ? `${sqiClamped}` : '--'}
             unit={hasStream ? '%' : undefined}
-            sublabel={`Artifacts: ${artifactPct.toFixed(1)}%`}
+            sublabel={isIntuitive ? `Glitches: ${artifactPct.toFixed(1)}%` : `Artifacts: ${artifactPct.toFixed(1)}%`}
             accentColor={sqiHex}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Data Packets' : 'Transport Throughput'}
             value={transportPps !== null ? `${transportPps}` : '—'}
-            unit={transportPps !== null ? 'pkt/s' : undefined}
-            sublabel={transportPps !== null ? 'PMD + HRM notifications' : 'No BLE transport'}
+            unit={transportPps !== null ? (isIntuitive ? 'per sec' : 'pkt/s') : undefined}
+            sublabel={
+              isIntuitive
+                ? transportPps !== null ? 'bundles of data from the strap' : 'No strap connected'
+                : transportPps !== null ? 'PMD + HRM notifications' : 'No BLE transport'
+            }
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
@@ -656,11 +699,11 @@ export const TelemetryModule: React.FC<Props> = ({
               </span>
               <span className="flex items-center gap-1">
                 <span className="inline-block w-3 h-0.5 rounded" style={{ background: isDarkMode ? '#a78bfa' : '#6d28d9' }} />
-                pkt/s
+                {isIntuitive ? 'data rate' : 'pkt/s'}
               </span>
               <span className="flex items-center gap-1">
                 <span className="inline-block w-3 border-t border-dashed" style={{ borderColor: isDarkMode ? '#64748b' : '#94a3b8' }} />
-                80%
+                {isIntuitive ? 'good line' : '80%'}
               </span>
             </span>
           </div>
@@ -671,7 +714,7 @@ export const TelemetryModule: React.FC<Props> = ({
               redrawKey={`${historyTick}-${isDarkMode}`}
               isMinimized={props.isMinimized}
               isPowered={props.isPowered}
-              ariaLabel="Signal quality and packet rate over the last 60 seconds"
+              ariaLabel={isIntuitive ? 'Signal quality over the last minute' : 'Signal quality and packet rate over the last 60 seconds'}
             />
           </div>
 
@@ -692,7 +735,7 @@ export const TelemetryModule: React.FC<Props> = ({
                         : isDarkMode ? 'text-amber-300' : 'text-amber-700'
                     }
                   >
-                    {e.text}
+                    {plainText(e.text)}
                   </span>
                 </div>
               ))
@@ -713,10 +756,14 @@ export const TelemetryModule: React.FC<Props> = ({
               <ActionToggleButton
                 onClick={startCheck}
                 disabled={!hasStream}
-                label={checkState === 'done' ? 'Run Again' : 'Start Check'}
+                label={checkState === 'done' ? (isIntuitive ? 'Check again' : 'Run Again') : isIntuitive ? 'Check now' : 'Start Check'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title={hasStream ? 'Sit still for 30 s while signal quality is assessed' : 'Start a stream first'}
+                title={
+                  hasStream
+                    ? isIntuitive ? 'Sit still for 30 seconds while we check the signal' : 'Sit still for 30 s while signal quality is assessed'
+                    : isIntuitive ? 'Connect a sensor first' : 'Start a stream first'
+                }
               />
             )}
           </div>
@@ -753,12 +800,14 @@ export const TelemetryModule: React.FC<Props> = ({
                   : 'REVIEW · below HRV-grade thresholds'}
               </div>
               <div className={`text-[10px] font-mono tabular-nums ${mutedText}`}>
-                Mean SQI {Math.round(checkResult.meanSqi)}% · peak artifacts {checkResult.maxArtifact.toFixed(1)}% · gaps {checkResult.gaps} · poor contact {Math.round(checkResult.contactPoorPct)}%
+                {isIntuitive
+                  ? `Quality ${Math.round(checkResult.meanSqi)}% · worst glitches ${checkResult.maxArtifact.toFixed(1)}% · missed beats ${checkResult.gaps} · loose strap ${Math.round(checkResult.contactPoorPct)}% of the time`
+                  : `Mean SQI ${Math.round(checkResult.meanSqi)}% · peak artifacts ${checkResult.maxArtifact.toFixed(1)}% · gaps ${checkResult.gaps} · poor contact ${Math.round(checkResult.contactPoorPct)}%`}
               </div>
               {!checkResult.pass && (
                 <ul className={`text-[10px] list-disc pl-4 ${isDarkMode ? 'text-amber-200/90' : 'text-amber-800'}`}>
                   {checkResult.reasons.map(r => (
-                    <li key={r}>{r}</li>
+                    <li key={r}>{plainText(r)}</li>
                   ))}
                 </ul>
               )}
@@ -767,18 +816,22 @@ export const TelemetryModule: React.FC<Props> = ({
 
           {checkState === 'idle' && (
             <div className={`text-[10px] ${mutedText}`}>
-              Pass needs mean SQI ≥ 80%, artifacts ≤ 5%, no R–R gaps over 2 s, and good contact.
+              {isIntuitive
+                ? 'To pass: quality at least 80%, almost no glitches, no missed heartbeats, and the strap touching your skin.'
+                : 'Pass needs mean SQI ≥ 80%, artifacts ≤ 5%, no R–R gaps over 2 s, and good contact.'}
             </div>
           )}
 
           <div className={`flex items-center justify-between gap-2 text-[10px] pt-1 ${mutedText}`}>
             <span className="flex items-center gap-1">
               <Battery size={11} className="shrink-0" />
-              Polar H10 exposes Battery, HRM, ECG &amp; ACC via Web Bluetooth.
+              {isIntuitive
+                ? 'A Polar H10 strap sends battery, heart rate, heart signal and chest motion over Bluetooth.'
+                : 'Polar H10 exposes Battery, HRM, ECG & ACC via Web Bluetooth.'}
             </span>
             <span className="flex items-center gap-1 shrink-0 font-mono">
               <Activity size={11} />
-              24-bit µV ECG frames
+              {isIntuitive ? 'high-detail heart signal' : '24-bit µV ECG frames'}
             </span>
           </div>
         </div>
