@@ -21,6 +21,11 @@ const CMD_START_ECG = new Uint8Array([
 ]);
 
 // ACC: type=0x02, sampleRate=200Hz (0x00C8), resolution=16bit (0x0010), range=8G (0x0008)
+// Request Stream Settings for ECG (op 0x01, type 0x00). Polar's own SDK asks
+// for settings before every start; it is also the first write to the control
+// point, so a link drop here vs. at the start command tells the two apart.
+const CMD_GET_ECG_SETTINGS = new Uint8Array([0x01, 0x00]);
+
 const CMD_START_ACC = new Uint8Array([
   0x02, 0x02,
   0x00, 0x01, 0xc8, 0x00,
@@ -48,6 +53,8 @@ export interface PolarPmdStats {
   accSampleRate: number;
   packetsPerSec: number;
   deviceName: string;
+  /** Strap firmware version, when the strap reports it. */
+  firmware?: string;
   /** ok: ECG+ACC streaming; partial: one of them; failed: PMD present but would not start; unavailable: no PMD service. */
   pmdStatus?: 'ok' | 'partial' | 'failed' | 'unavailable';
   /** Plain-language note when raw streams are degraded. */
@@ -229,6 +236,8 @@ export class PolarPmdClient {
   private pendingCp: { type: number; resolve: (code: number | null) => void } | null = null;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private detached = false;
+  /** Strap firmware version (Device Information service), once read. */
+  public firmware: string | null = null;
 
   private packetCounter = 0;
   private ecgSampleCounter = 0;
@@ -347,6 +356,23 @@ export class PolarPmdClient {
       // Battery is optional (and its notifications are optional on some straps).
     }
 
+    // 1b. Optional firmware version. Polar firmware 4.1.10+ demands a paired
+    // (encrypted) link, so the version matters when raw streams are refused.
+    try {
+      const dis: any = await session.op(() => server.getPrimaryService('device_information'));
+      const fwChar: any = await session.op(() => dis.getCharacteristic('firmware_revision_string'));
+      const fw: any = await session.op(() => fwChar.readValue());
+      const text = new TextDecoder().decode(new Uint8Array(fw.buffer, fw.byteOffset, fw.byteLength)).replace(/\0/g, '').trim();
+      if (text) {
+        this.firmware = text;
+        this.stats.firmware = text;
+        console.info(`[PolarPMD] Strap firmware ${text}`);
+      }
+    } catch (e) {
+      if (e instanceof LinkLostError) throw e;
+      // Not exposed on this strap or blocked by the browser.
+    }
+
     if (!options.ecg && !options.acc) {
       this.stats.pmdStatus = 'failed';
       return this.finishAttach(session);
@@ -430,6 +456,19 @@ export class PolarPmdClient {
     let ecg: { ok: boolean; reason?: string } = { ok: false, reason: 'switched off' };
     let acc: { ok: boolean; reason?: string } = { ok: false, reason: 'switched off' };
     if (options.ecg) {
+      session.setPhase('pmd-ecg-settings');
+      const settings = this.waitCpResponse(0x00, 1500);
+      try {
+        await session.op(() =>
+          cp.writeValueWithResponse ? cp.writeValueWithResponse(CMD_GET_ECG_SETTINGS) : cp.writeValue(CMD_GET_ECG_SETTINGS)
+        );
+        const code = await Promise.race([settings.promise, session.lost]);
+        console.info(`[PolarPMD] ECG settings query answered: ${code === null ? 'no response' : code === 0 ? 'ok' : PMD_ERROR_TEXT[code] || `error code ${code}`}`);
+      } catch (e: any) {
+        settings.cancel();
+        if (e instanceof LinkLostError) throw e;
+        console.warn('[PolarPMD] ECG settings query failed:', e?.message || e);
+      }
       session.setPhase('pmd-ecg-start');
       ecg = await this.startStream(session, cp, CMD_START_ECG, 'ECG');
       if (ecg.ok && !(await this.waitForPackets(session, () => this.ecgPacketsTotal))) {

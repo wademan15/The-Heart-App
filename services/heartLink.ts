@@ -83,6 +83,7 @@ export class HeartLink {
   private rawStartedAt = 0;
   private rawPhaseAtStart = '';
   private dropTimes: number[] = [];
+  private firmware: string | null = null;
 
   constructor(callbacks: HeartLinkCallbacks, options: HeartLinkOptions = {}) {
     this.cb = callbacks;
@@ -124,6 +125,7 @@ export class HeartLink {
     this.rawStrikes = 0;
     this.accStrikes = 0;
     this.dropTimes = [];
+    this.firmware = null;
     if (!this.listening.has(device)) {
       this.listening.add(device);
       device.addEventListener('gattserverdisconnected', () => this.onDisconnected(device));
@@ -145,6 +147,7 @@ export class HeartLink {
     this.session?.kill();
     this.session = null;
     if (this.pmd) {
+      if (this.pmd.firmware) this.firmware = this.pmd.firmware;
       this.pmd.detach();
       this.pmd = null;
     }
@@ -273,9 +276,14 @@ export class HeartLink {
 
     // Heart rate + RR are live from here on.
     const mode = this.rawMode();
+    // A strap that closes the link the moment a raw stream is requested is
+    // refusing an unpaired host: Polar firmware 4.1.10+ requires the link to
+    // be paired (encrypted), and a web page cannot start pairing itself.
     const hrOnlyNote =
-      'Raw ECG kept dropping the Bluetooth link, so it is switched off. Heart rate and RR are live. ' +
-      'To get raw ECG back, remove the Polar from your device\'s Bluetooth settings, then tap Connect.';
+      'Heart rate and RR are live. Raw ECG is off because the strap closed the link when it was requested' +
+      (this.firmware ? ` (strap firmware ${this.firmware})` : '') +
+      '. Newer Polar firmware needs the strap paired with this device first: add the Polar H10 in your ' +
+      'system Bluetooth settings and accept the pairing request, then tap Connect.';
     this.emit('connected', mode === 'hr-only' ? hrOnlyNote : null);
 
     session.setPhase('settle');
