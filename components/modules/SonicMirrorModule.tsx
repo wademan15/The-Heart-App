@@ -21,6 +21,7 @@ import { moduleAudioEngine } from '../../services/moduleAudioEngine';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
@@ -592,12 +593,21 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
   // Drawing
   // ------------------------------------------------------------------
   const drawRef = useRef({ isMicActive, isDarkMode, targetHz, isHumPlaying, isIntuitive });
+  const specFluidRef = useRef({
+    spec: new SpectrumFluid({ omega: 9 }),
+    env: new SpectrumFluid({ omega: 6.2 }),
+    xs: new Float32Array(ENVELOPE_POINTS),
+    ys: new Float32Array(ENVELOPE_POINTS),
+    f0: 0,
+    f1: 0,
+    f2: 0
+  });
   drawRef.current = { isMicActive, isDarkMode, targetHz, isHumPlaying, isIntuitive };
 
   const xOfHz = (hz: number, padL: number, plotW: number) =>
     padL + (Math.log(hz / ENVELOPE_MIN_HZ) / Math.log(ENVELOPE_MAX_HZ / ENVELOPE_MIN_HZ)) * plotW;
 
-  const drawSpectrum = ({ ctx, width, height }: CanvasDrawContext) => {
+  const drawSpectrum = ({ ctx, width, height, dt }: CanvasDrawContext) => {
     const { isMicActive: active, isDarkMode: dark, targetHz: tgt, isHumPlaying: humOn, isIntuitive: intu } = drawRef.current;
     const live = liveRef.current;
     ctx.clearRect(0, 0, width, height);
@@ -649,7 +659,11 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     ctx.fillText(intu ? `your note ${tgt} Hz` : `target ${tgt} Hz`, width - padR, padT - 5);
     ctx.textAlign = 'left';
 
+    const sf = specFluidRef.current;
     if (!active) {
+      sf.spec.reset();
+      sf.env.reset();
+      sf.f0 = sf.f1 = sf.f2 = 0;
       ctx.fillStyle = muted;
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
@@ -658,12 +672,20 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       return;
     }
 
-    // Smoothed spectrum (soft fill), −110…−20 dBFS
-    const spec = specDbRef.current;
+    // Superfluid: every point springs toward the measured value; drawn as a
+    // monotone spline (passes through each point, no invented bumps).
+    const xs = sf.xs;
+    const ys = sf.ys;
+    for (let p = 0; p < ENVELOPE_POINTS; p++) xs[p] = xOfHz(ENVELOPE_FREQS[p], padL, plotW);
+
+    // Smoothed spectrum (soft fill), −110…−20 dBFS (fixed absolute scale)
+    sf.spec.step(ENVELOPE_FREQS, specDbRef.current, dt);
+    const spec = sf.spec.values;
     const yOfDb = (db: number) => padT + plotH * (1 - Math.max(0, Math.min(1, (db + 110) / 90)));
+    for (let p = 0; p < ENVELOPE_POINTS; p++) ys[p] = yOfDb(spec[p]);
     ctx.beginPath();
     ctx.moveTo(padL, padT + plotH);
-    for (let p = 0; p < ENVELOPE_POINTS; p++) ctx.lineTo(xOfHz(ENVELOPE_FREQS[p], padL, plotW), yOfDb(spec[p]));
+    traceMonotoneSpline(ctx, xs, ys, ENVELOPE_POINTS, true);
     ctx.lineTo(padL + plotW, padT + plotH);
     ctx.closePath();
     ctx.fillStyle = dark ? 'rgba(52, 211, 153, 0.18)' : 'rgba(16, 185, 129, 0.16)';
@@ -671,21 +693,21 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
 
     // LPC vocal-tract envelope (peak-normalised, 40 dB range)
     if (envValidRef.current) {
-      const env = envDbRef.current;
+      sf.env.step(ENVELOPE_FREQS, envDbRef.current, dt);
+      const env = sf.env.values;
+      for (let p = 0; p < ENVELOPE_POINTS; p++) ys[p] = padT + plotH * 0.08 + plotH * 0.88 * Math.min(1, Math.max(0, -env[p] / 40));
       ctx.beginPath();
-      for (let p = 0; p < ENVELOPE_POINTS; p++) {
-        const x = xOfHz(ENVELOPE_FREQS[p], padL, plotW);
-        const y = padT + plotH * 0.08 + plotH * 0.88 * Math.min(1, Math.max(0, -env[p] / 40));
-        if (p === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
+      traceMonotoneSpline(ctx, xs, ys, ENVELOPE_POINTS);
       ctx.strokeStyle = dark ? 'rgba(196, 181, 253, 0.85)' : 'rgba(124, 58, 237, 0.8)';
       ctx.lineWidth = 1.5;
+      ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.fillStyle = dark ? '#c4b5fd' : '#7c3aed';
+      sf.f1 = live.f1 > 0 ? (sf.f1 > 0 ? glide(sf.f1, live.f1, 6, dt) : live.f1) : 0;
+      sf.f2 = live.f2 > 0 ? (sf.f2 > 0 ? glide(sf.f2, live.f2, 6, dt) : live.f2) : 0;
       for (const [name, f] of [
-        ['F1', live.f1],
-        ['F2', live.f2]
+        ['F1', sf.f1],
+        ['F2', sf.f2]
       ] as const) {
         if (f > ENVELOPE_MIN_HZ && f < ENVELOPE_MAX_HZ) {
           const x = xOfHz(f, padL, plotW);
@@ -695,11 +717,12 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       }
     }
 
-    // f0 + harmonic ticks
-    if (live.f0 > 0) {
+    // f0 + harmonic ticks (glide between pitch readings)
+    sf.f0 = live.f0 > 0 ? (sf.f0 > 0 ? glide(sf.f0, live.f0, 10, dt) : live.f0) : 0;
+    if (sf.f0 > 0) {
       ctx.fillStyle = live.locked ? '#10b981' : '#2dd4bf';
       for (let h = 1; h <= 8; h++) {
-        const hz = live.f0 * h;
+        const hz = sf.f0 * h;
         if (hz > ENVELOPE_MAX_HZ) break;
         const x = xOfHz(hz, padL, plotW);
         const len = h === 1 ? 14 : 6;
@@ -945,7 +968,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
           <CanvasStage
             mode={isMicActive ? 'continuous' : 'ondemand'}
             redrawKey={`${isMicActive}-${isHumPlaying}-${targetHz}-${isDarkMode}-${isIntuitive}`}
-            maxFps={24}
+            maxFps={60}
             onDraw={drawSpectrum}
             isMinimized={isMinimized}
             isPowered={isPowered}
