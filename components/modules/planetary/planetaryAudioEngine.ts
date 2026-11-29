@@ -28,6 +28,7 @@ export class PlanetaryAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private curveCache = new Map<number, Float32Array<ArrayBuffer>>();
   private reverbRebuildTimer: ReturnType<typeof setTimeout> | null = null;
+  private masterBus: GainNode | null = null;
 
   public get isRunning(): boolean {
     return this.ctx !== null && this.ctx.state !== 'closed';
@@ -63,6 +64,7 @@ export class PlanetaryAudioEngine {
 
     const masterBus = ctx.createGain();
     masterBus.gain.value = 1.0;
+    this.masterBus = masterBus;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
@@ -167,6 +169,7 @@ export class PlanetaryAudioEngine {
     this.reverbModGain = null;
     this.reverbNode = null;
     this.filterNode = null;
+    this.masterBus = null;
     this.wetGain = null;
     this.dryGain = null;
 
@@ -176,6 +179,12 @@ export class PlanetaryAudioEngine {
     }
 
     audioArbiter.release('planetary_tuner');
+  }
+
+  /** Smoothly ramp the master bus (used by the session fade-out timer). */
+  public setMasterLevel(level: number, timeConstant = 0.3): void {
+    if (!this.ctx || !this.masterBus) return;
+    this.masterBus.gain.setTargetAtTime(Math.max(0, Math.min(1, level)), this.ctx.currentTime, Math.max(0.01, timeConstant));
   }
 
   public updateReverb(config: ReverbConfig): void {
@@ -238,10 +247,14 @@ export class PlanetaryAudioEngine {
     });
   }
 
-  public triggerKick(kickConfig: KickConfig, volume: number, muted: boolean): void {
+  /**
+   * Schedule one cardiac kick. `when` is an AudioContext time (defaults to now) so the
+   * look-ahead conductor can place beats sample-accurately, independent of rendering.
+   */
+  public triggerKick(kickConfig: KickConfig, volume: number, muted: boolean, when?: number): void {
     if (!this.ctx || !this.dryGain || !this.reverbNode || muted) return;
     const ctx = this.ctx;
-    const now = ctx.currentTime;
+    const now = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const masterVol = Math.max(0.001, volume * 0.78);
 
     const osc = ctx.createOscillator();
