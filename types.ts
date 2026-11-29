@@ -265,7 +265,15 @@ export interface RQAMetrics {
   lmax: number; // Longest Diagonal (Stability)
   entr: number; // Entropy of diagonal lines
   state: 'CHAOS' | 'LAMINAR' | 'PERIODIC' | 'CALIBRATING';
-  matrix: number[][]; // Visual Grid
+  matrix: number[][]; // Legacy visual grid (empty; module rebuilds from series)
+  lam?: number; // Laminarity % (vertical lines)
+  tt?: number; // Trapping time (mean vertical line, beats)
+  vmax?: number; // Longest vertical line
+  lMean?: number; // Mean diagonal line length
+  eps?: number; // Threshold ε used (ms)
+  detZ?: number; // DET z-score vs shuffled surrogates
+  lamZ?: number; // LAM z-score vs shuffled surrogates
+  series?: number[]; // Recent cleaned RR beats (ms) for in-module re-analysis
 }
 
 export interface SymbolicMetrics {

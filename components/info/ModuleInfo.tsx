@@ -1552,20 +1552,22 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
         mechanism: "Phase Space Topology"
     },
     physics: {
-        description: "Plotting a dot at (i, j) if state vectors x_i and x_j are close.",
+        description: "Plotting a dot at (i, j) if embedded state vectors x_i and x_j (m = 10 consecutive RR intervals) are closer than ε = √m·SD. DET and LAM are judged against shuffled surrogates.",
         equation: "R_ij = Θ(ε - ||x_i - x_j||)",
         variables: [
             { label: "%REC", value: "Recurrence Rate" },
-            { label: "%DET", value: "Determinism" },
-            { label: "Lmax", value: "Max Stability" }
+            { label: "%DET", value: "Determinism (diagonal lines)" },
+            { label: "%LAM", value: "Laminarity (vertical lines)" },
+            { label: "TT", value: "Trapping Time" },
+            { label: "Lmax", value: "Longest Diagonal" }
         ]
     },
     protocol: {
-        target: "Periodic Texture (Teal)",
-        description: "Breathe rhythmically to create diagonals. Avoid holding breath (squares).",
+        target: "Periodic Texture (Cyan Diagonals)",
+        description: "Breathe rhythmically to create diagonals. Avoid holding breath (blocks).",
         tips: [
             "Use the Breath Pacer.",
-            "Watch diagonals form in real-time.",
+            "Watch diagonals build over a minute or two.",
             "Maintain steady rhythm."
         ]
     }

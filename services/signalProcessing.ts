@@ -1,3 +1,4 @@
+import { computeRqa, computeSurrogates, classifyRqa, RQA_KUBIOS_DEFAULTS, RQA_SERIES_RETAIN } from './rqaEngine';
 import {
   ChakraType,
   CepstrumMetrics,
@@ -2296,74 +2297,35 @@ export class CepstrumAnalyzer {
 }
 
 export class RecurrenceAnalyzer {
+  /**
+   * Embedded RQA with Kubios HRV defaults (m=10, τ=1, ε=√m·SD, lmin=2).
+   * The matrix is not shipped from here; the module rebuilds it from `series`
+   * with the user's own settings so postMessage stays small.
+   */
   static analyze(rr: number[]): RQAMetrics {
-    const N = Math.min(rr.length, 80);
-    if (N < 15) {
-      return { rec: 0, det: 0, lmax: 0, entr: 0, state: 'CALIBRATING', matrix: [] };
+    const series = rr.slice(-RQA_SERIES_RETAIN);
+    const r = computeRqa(series, RQA_KUBIOS_DEFAULTS);
+    if (!r.ok) {
+      return { rec: 0, det: 0, lmax: 0, entr: 0, state: 'CALIBRATING', matrix: [], series };
     }
-    const subset = rr.slice(-N);
-    const sd = MathCore.stdDev(subset);
-    const epsilon = Math.max(15, 0.2 * sd);
-
-    const matrix: number[][] = [];
-    let recurrenceCount = 0;
-
-    for (let i = 0; i < N; i++) {
-      const row = new Array<number>(N);
-      for (let j = 0; j < N; j++) {
-        const val = Math.abs(subset[i] - subset[j]) < epsilon ? 1 : 0;
-        row[j] = val;
-        if (i !== j && val === 1) recurrenceCount++;
-      }
-      matrix.push(row);
-    }
-
-    const rec = (recurrenceCount / (N * (N - 1))) * 100;
-
-    // Diagonal line statistics on off-diagonals (k = 1..N-1), multiplied by 2 for symmetry
-    const lineHist = new Map<number, number>();
-    let diagRecPoints = 0;
-    let lmax = 0;
-    let totalLines = 0;
-
-    for (let k = 1; k < N; k++) {
-      let run = 0;
-      for (let i = 0; i < N - k; i++) {
-        if (matrix[i][i + k] === 1) {
-          run++;
-        } else {
-          if (run >= 2) {
-            diagRecPoints += run * 2;
-            if (run > lmax) lmax = run;
-            lineHist.set(run, (lineHist.get(run) || 0) + 2);
-            totalLines += 2;
-          }
-          run = 0;
-        }
-      }
-      if (run >= 2) {
-        diagRecPoints += run * 2;
-        if (run > lmax) lmax = run;
-        lineHist.set(run, (lineHist.get(run) || 0) + 2);
-        totalLines += 2;
-      }
-    }
-
-    const det = recurrenceCount > 0 ? Math.min(100, (diagRecPoints / recurrenceCount) * 100) : 0;
-
-    let entr = 0;
-    if (totalLines > 0) {
-      lineHist.forEach(count => {
-        const p = count / totalLines;
-        if (p > 0) entr -= p * Math.log(p);
-      });
-    }
-
-    let state: RQAMetrics['state'] = 'CHAOS';
-    if (det > 75 && lmax >= 8) state = 'PERIODIC';
-    else if (det > 40) state = 'LAMINAR';
-
-    return { rec, det, lmax, entr, state, matrix };
+    // Same surrogate count and seed as the module, so Diagnostics and the module agree
+    const sur = computeSurrogates(r, RQA_KUBIOS_DEFAULTS);
+    return {
+      rec: r.rec,
+      det: r.det,
+      lmax: r.lmax,
+      entr: r.entr,
+      lam: r.lam,
+      tt: r.tt,
+      vmax: r.vmax,
+      lMean: r.lMean,
+      eps: r.eps,
+      state: classifyRqa(r, sur),
+      detZ: sur.ok ? sur.detZ : undefined,
+      lamZ: sur.ok ? sur.lamZ : undefined,
+      matrix: [],
+      series
+    };
   }
 }
 

@@ -505,12 +505,13 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
     summary:
       'Builds a 2D Recurrence Quantification Analysis (RQA) plot showing when your cardiac trajectory revisits similar dynamical states.',
     target: 'Structured Diagonal Lines · Balanced Determinism',
-    sensorNote: 'Rolling RR Buffer (64+ Beats)',
+    sensorNote: 'Rolling RR Buffer (map at 39 beats, state label at ~100)',
     accentColor: '#14b8a6',
     steps: [
-      'Watch the square recurrence matrix populate as beats arrive.',
-      'Look for clean diagonal striping during coherent slow breathing (high Determinism) versus dusty noise during erratic stress.',
-      'Avoid overly rigid solid blocks (high Laminarity without motion), which indicate frozen variability.'
+      'Sit still. The map appears after about 39 beats and refreshes calmly every 5 seconds; the state label follows at about 100 beats.',
+      'Look for long cyan diagonal stripes during slow, even breathing. Read "DET vs surrogate" rather than raw DET: raw DET is near 90% even for random beats, so only the distance above the shuffled copies shows real order.',
+      'Amber and green blocks (high Laminarity, long Trapping Time) mean the rhythm is lingering or drifting instead of cycling.',
+      'Hover or tap any cell to compare two moments. Open Settings to change embedding, threshold mode, Theiler window or line minimums; "Kubios defaults" restores the standard.'
     ]
   },
 
