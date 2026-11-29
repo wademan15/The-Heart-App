@@ -84,6 +84,7 @@ export class HeartLink {
   private rawPhaseAtStart = '';
   private dropTimes: number[] = [];
   private firmware: string | null = null;
+  private lastMessage: string | null = null;
 
   constructor(callbacks: HeartLinkCallbacks, options: HeartLinkOptions = {}) {
     this.cb = callbacks;
@@ -104,6 +105,7 @@ export class HeartLink {
 
   private emit(state: HeartLinkState, message: string | null) {
     this.state = state;
+    this.lastMessage = message;
     this.cb.onStatus({
       state,
       message,
@@ -331,9 +333,27 @@ export class HeartLink {
       onEcgBatch: this.cb.onEcgBatch,
       onAccBatch: this.cb.onAccBatch,
       onStatsUpdate: stats => {
-        if (this.pmd === pmd) this.cb.onPmdStats(stats);
+        if (this.pmd !== pmd) return;
+        this.cb.onPmdStats(stats);
+        // Raw streams can come alive (or be reported slow) long after setup:
+        // keep the user-facing note in step with them.
+        if (settled && this.state === 'connected' && session.alive()) {
+          const next = noteFor(stats);
+          if (next !== this.lastMessage) this.emit('connected', next);
+        }
       }
     });
+    let settled = false;
+    const isPolar = /polar/i.test(device.name || '');
+    const noteFor = (st: PolarPmdStats | null): string | null => {
+      if (mode === 'hr-only') return hrOnlyNote;
+      if (mode === 'ecg-only' && st?.ecgActive) {
+        return 'Motion sensor kept dropping the link, so it is switched off. ECG and heart rate are live.';
+      }
+      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
+      if (st?.pmdMessage && (isPolar || st.pmdStatus !== 'unavailable')) return st.pmdMessage;
+      return null;
+    };
     this.pmd = pmd;
     let stats: PolarPmdStats | null = null;
     try {
@@ -348,23 +368,11 @@ export class HeartLink {
     }
     session.check();
     session.setPhase('streaming');
-    if (stats?.ecgActive || stats?.accActive) {
+    if (stats && (stats.pmdStatus === 'ok' || stats.pmdStatus === 'partial' || stats.pmdStatus === 'starting')) {
       this.rawStartedAt = Date.now();
-      this.rawPhaseAtStart = stats.accActive ? 'pmd-acc-start' : 'pmd-ecg-start';
-      // ECG is the stream that matters most; if both run, blame ECG first.
-      if (stats.ecgActive) this.rawPhaseAtStart = 'pmd-ecg-start';
+      this.rawPhaseAtStart = 'pmd-ecg-start';
     }
-
-    const isPolar = /polar/i.test(device.name || '');
-    let message: string | null = null;
-    if (mode === 'hr-only') {
-      message = hrOnlyNote;
-    } else if (mode === 'ecg-only' && stats?.ecgActive) {
-      message = 'Motion sensor kept dropping the link, so it is switched off. ECG and heart rate are live.';
-    } else if (stats?.pmdMessage && (isPolar || stats.pmdStatus !== 'unavailable')) {
-      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
-      message = stats.pmdMessage;
-    }
-    this.emit('connected', message);
+    settled = true;
+    this.emit('connected', noteFor(stats));
   }
 }
