@@ -252,6 +252,8 @@ export class PolarPmdClient {
   private accSampleCounter = 0;
   private ecgPacketsTotal = 0;
   private accPacketsTotal = 0;
+  /** Every notification on the data characteristic, whatever its content. */
+  private dataEvents = 0;
   private stats: PolarPmdStats = PolarPmdClient.emptyStats();
 
   private static emptyStats(): PolarPmdStats {
@@ -324,7 +326,7 @@ export class PolarPmdClient {
     packets: () => number
   ): Promise<{ ok: boolean; reason?: string }> {
     let lastReason = 'no response';
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
       let code: number | null;
       try {
         code = await this.cpCommand(session, cp, startCmd);
@@ -351,7 +353,7 @@ export class PolarPmdClient {
       } else {
         lastReason = answer;
       }
-      if (attempt === 3) break;
+      if (attempt === 2) break;
       // Clear whatever state the strap is holding, then ask again.
       console.warn(`[PolarPMD] ${label}: ${lastReason}. Stopping the stream and starting it again.`);
       try {
@@ -360,8 +362,25 @@ export class PolarPmdClient {
       } catch (e: any) {
         if (e instanceof LinkLostError) throw e;
       }
+      if (code === 0 || code === null) {
+        // Accepted but silent: the subscription on the data channel may not have
+        // taken effect on this host. Switch it off and on again before the retry.
+        const data = this.dataChar;
+        if (data) {
+          try {
+            await session.op(() => data.stopNotifications());
+            await session.wait(200);
+            await session.op(() => data.startNotifications());
+            console.log('[PolarPMD] data channel re-subscribed');
+          } catch (e: any) {
+            if (e instanceof LinkLostError) throw e;
+            console.warn('[PolarPMD] data channel re-subscribe failed:', e?.message || e);
+          }
+        }
+      }
       await session.wait(500);
     }
+    console.warn(`[PolarPMD] ${label} gave up: ${lastReason}. Notifications seen on the data channel so far: ${this.dataEvents}`);
     return { ok: false, reason: lastReason };
   }
 
@@ -462,6 +481,7 @@ export class PolarPmdClient {
 
     this.boundDataHandler = (ev: any) => {
       const view: DataView | undefined = ev?.target?.value;
+      this.dataEvents++;
       if (this.detached || !view || view.byteLength < 10) return;
       const now = Date.now();
       if (this.packetCounter === 0 && this.ecgPacketsTotal + this.accPacketsTotal === 0) {
@@ -500,14 +520,8 @@ export class PolarPmdClient {
     };
 
     session.setPhase('pmd-notify');
-    // Control-point indications first so start responses are not missed.
-    try {
-      cp.addEventListener('characteristicvaluechanged', this.boundCpHandler);
-      await session.op(() => cp.startNotifications());
-    } catch (e) {
-      if (e instanceof LinkLostError) throw e;
-      // Proceed even if CP indications are rejected; the stream check decides.
-    }
+    // Data notifications first, then control-point indications: the order the
+    // app used before the connection rewrite.
     try {
       data.addEventListener('characteristicvaluechanged', this.boundDataHandler);
       await session.op(() => data.startNotifications());
@@ -517,6 +531,13 @@ export class PolarPmdClient {
       this.stats.pmdMessage = `Raw ECG/ACC channel would not open (${e?.message || e}). Heart rate and RR only.`;
       console.warn('[PolarPMD]', this.stats.pmdMessage);
       return this.finishAttach(session);
+    }
+    try {
+      cp.addEventListener('characteristicvaluechanged', this.boundCpHandler);
+      await session.op(() => cp.startNotifications());
+    } catch (e) {
+      if (e instanceof LinkLostError) throw e;
+      // Proceed even if CP indications are rejected; the stream check decides.
     }
 
     // Start ECG (130 Hz), then ACC (200 Hz). One control-point op at a time.
