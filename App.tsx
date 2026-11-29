@@ -1105,6 +1105,7 @@ export const App: React.FC = () => {
             key={id}
             spectral={spectralMetrics}
             alpha={alphaMetrics}
+            rmssd={vagalMetrics.rmssd}
             {...commonProps}
           />
         );
