@@ -256,11 +256,11 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
 
   // --- Matrix drawing ---
   const layoutRef = useRef({ ox: 0, oy: 0, size: 0, n: 0 });
-  const matrixDrawRef = useRef({ result, bitmap, hover, isDarkMode, minBeats });
-  matrixDrawRef.current = { result, bitmap, hover, isDarkMode, minBeats };
+  const matrixDrawRef = useRef({ result, bitmap, hover, isDarkMode, minBeats, plain: isIntuitive });
+  matrixDrawRef.current = { result, bitmap, hover, isDarkMode, minBeats, plain: isIntuitive };
 
   const handleMatrixDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { result: r, bitmap: bmp, hover: hv, isDarkMode: dark, minBeats: need } = matrixDrawRef.current;
+    const { result: r, bitmap: bmp, hover: hv, isDarkMode: dark, minBeats: need, plain } = matrixDrawRef.current;
     ctx.clearRect(0, 0, width, height);
     const pad = 12;
     const size = Math.max(10, Math.min(width - pad * 2, height - pad * 2));
@@ -285,7 +285,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ctx.fillStyle = dark ? '#94a3b8' : '#475569';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`Collecting beats ${Math.min(r.beats, need)} / ${need}`, cx, cy + 4);
+      ctx.fillText(`${plain ? 'Gathering heartbeats' : 'Collecting beats'} ${Math.min(r.beats, need)} / ${need}`, cx, cy + 4);
       ctx.textAlign = 'left';
     } else {
       ctx.imageSmoothingEnabled = false;
@@ -332,11 +332,11 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
   };
 
   // --- Trend drawing ---
-  const trendDrawRef = useRef({ trend, isDarkMode });
-  trendDrawRef.current = { trend, isDarkMode };
+  const trendDrawRef = useRef({ trend, isDarkMode, plain: isIntuitive });
+  trendDrawRef.current = { trend, isDarkMode, plain: isIntuitive };
 
   const handleTrendDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { trend: pts, isDarkMode: dark } = trendDrawRef.current;
+    const { trend: pts, isDarkMode: dark, plain } = trendDrawRef.current;
     ctx.clearRect(0, 0, width, height);
     const padL = 28;
     const padR = 8;
@@ -359,7 +359,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ctx.stroke();
       ctx.fillText(`${v}`, 4, y + 3);
     });
-    ctx.fillText('−5 min', padL, height - 4);
+    ctx.fillText(plain ? '5 min ago' : '−5 min', padL, height - 4);
     ctx.textAlign = 'right';
     ctx.fillText('now', padL + w, height - 4);
     ctx.textAlign = 'left';
@@ -368,7 +368,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       ctx.fillStyle = label;
       ctx.textAlign = 'center';
       ctx.font = '10px monospace';
-      ctx.fillText('Trend fills in every 5 s once the matrix is ready', padL + w / 2, padT + h / 2);
+      ctx.fillText(plain ? 'A new point is added every 5 seconds once the map is ready' : 'Trend fills in every 5 s once the matrix is ready', padL + w / 2, padT + h / 2);
       ctx.textAlign = 'left';
       return;
     }
@@ -409,8 +409,19 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       d += diff * diff;
     }
     d = Math.sqrt(d);
-    const clsName =
-      cls === CELL.EXCLUDED
+    const clsName = isIntuitive
+      ? cls === CELL.EXCLUDED
+        ? 'Too close in time to compare'
+        : cls === CELL.DIAGONAL
+          ? `Part of a stripe · ${result.diagLen![idx]} beats long`
+          : cls === CELL.VERTICAL
+            ? `Part of a block · ${result.vertLen![idx]} beats long`
+            : cls === CELL.BOTH
+              ? 'Part of a stripe and a block'
+              : cls === CELL.ISOLATED
+                ? 'Look alike, but no pattern'
+                : 'Not alike'
+      : cls === CELL.EXCLUDED
         ? 'Theiler band (excluded)'
         : cls === CELL.DIAGONAL
           ? `Diagonal line · ${result.diagLen![idx]} beats`
@@ -430,7 +441,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
       clsName,
       lagBeats: Math.abs(i - j)
     };
-  }, [hover, result, settings.m, settings.tau]);
+  }, [hover, result, settings.m, settings.tau, isIntuitive]);
 
   // --- Export ---
   const matrixWrapRef = useRef<HTMLDivElement>(null);
@@ -545,8 +556,8 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Recurrence Quantification (RQA)"
-      subtitle={`Embedded RR Recurrence Plot · ${stateLabel}${frozenSeries ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Heartbeat Pattern Map', empirical: 'Recurrence Quantification (RQA)' }}
+      subtitle={isIntuitive ? `When your rhythm repeats itself · ${stateLabel}${frozenSeries ? ' · Paused' : ''}` : `Embedded RR Recurrence Plot · ${stateLabel}${frozenSeries ? ' · Frozen' : ''}`}
       icon={<Grid className="w-4 h-4 text-cyan-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -576,7 +587,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         <ModuleActionStrip
           left={
             <ActionSegmentedControl<RqaFilter>
-              ariaLabel="Recurrence matrix structure filter"
+              ariaLabel={isIntuitive ? 'Which patterns to show' : 'Recurrence matrix structure filter'}
               options={[
                 { value: 'ALL', label: L.filter.ALL },
                 { value: 'DET', label: L.filter.DET },
@@ -594,7 +605,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
                 active={!!frozenSeries}
                 onClick={toggleFreeze}
                 icon={frozenSeries ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenSeries ? 'Resume' : 'Freeze'}
+                label={frozenSeries ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -602,7 +613,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
                 active={showSettings}
                 onClick={() => setShowSettings(v => !v)}
                 icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
-                label="Settings"
+                label={isIntuitive ? 'Adjust' : 'Settings'}
                 accent="violet"
                 isDarkMode={isDarkMode}
               />
@@ -630,14 +641,14 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
           <div className={`rounded-xl border p-3 flex flex-col gap-3 ${panelCls}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className={`text-[11px] font-mono uppercase tracking-wider ${mutedText}`}>
-                RQA parameters
+                {isIntuitive ? 'Map settings' : 'RQA parameters'}
               </span>
               <div className="flex items-center gap-2">
                 <ActionSegmentedControl<'SD' | 'FIXED_REC'>
-                  ariaLabel="Threshold mode"
+                  ariaLabel={isIntuitive ? 'How alike two moments must be' : 'Threshold mode'}
                   options={[
-                    { value: 'SD', label: 'ε = k·√m·SD' },
-                    { value: 'FIXED_REC', label: 'Fixed REC' }
+                    { value: 'SD', label: isIntuitive ? 'Scale to my rhythm' : 'ε = k·√m·SD' },
+                    { value: 'FIXED_REC', label: isIntuitive ? 'Fixed repeat rate' : 'Fixed REC' }
                   ]}
                   value={settings.epsMode}
                   onChange={v => setSettings({ epsMode: v })}
@@ -648,29 +659,35 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
                   active={false}
                   onClick={resetSettings}
                   icon={<RotateCcw className="w-3.5 h-3.5" />}
-                  label="Kubios defaults"
+                  label={isIntuitive ? 'Reset' : 'Kubios defaults'}
                   accent="violet"
                   isDarkMode={isDarkMode}
                 />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
-              <ActionRangeControl label="Embed m" value={settings.m} min={1} max={16} step={1} valueLabel={`${settings.m}`} onChange={v => setSettings({ m: v })} accent="violet" isDarkMode={isDarkMode} />
-              <ActionRangeControl label="Delay τ" value={settings.tau} min={1} max={6} step={1} valueLabel={`${settings.tau}b`} onChange={v => setSettings({ tau: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label={isIntuitive ? 'Beats per snapshot' : 'Embed m'} value={settings.m} min={1} max={16} step={1} valueLabel={`${settings.m}`} onChange={v => setSettings({ m: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label={isIntuitive ? 'Beat spacing' : 'Delay τ'} value={settings.tau} min={1} max={6} step={1} valueLabel={`${settings.tau}b`} onChange={v => setSettings({ tau: v })} accent="violet" isDarkMode={isDarkMode} />
               {settings.epsMode === 'SD' ? (
-                <ActionRangeControl label="ε factor k" value={settings.epsFactor} min={0.3} max={2} step={0.1} valueLabel={`${settings.epsFactor.toFixed(1)}`} onChange={v => setSettings({ epsFactor: v })} accent="violet" isDarkMode={isDarkMode} />
+                <ActionRangeControl label={isIntuitive ? 'How alike' : 'ε factor k'} value={settings.epsFactor} min={0.3} max={2} step={0.1} valueLabel={`${settings.epsFactor.toFixed(1)}`} onChange={v => setSettings({ epsFactor: v })} accent="violet" isDarkMode={isDarkMode} />
               ) : (
-                <ActionRangeControl label="Target REC" value={settings.recTarget} min={1} max={20} step={0.5} valueLabel={`${settings.recTarget}%`} onChange={v => setSettings({ recTarget: v })} accent="violet" isDarkMode={isDarkMode} />
+                <ActionRangeControl label={isIntuitive ? 'Repeat rate' : 'Target REC'} value={settings.recTarget} min={1} max={20} step={0.5} valueLabel={`${settings.recTarget}%`} onChange={v => setSettings({ recTarget: v })} accent="violet" isDarkMode={isDarkMode} />
               )}
-              <ActionRangeControl label="Theiler w" value={settings.theiler} min={1} max={20} step={1} valueLabel={`${settings.theiler}b`} onChange={v => setSettings({ theiler: v })} accent="violet" isDarkMode={isDarkMode} />
-              <ActionRangeControl label="Min diag l" value={settings.lmin} min={2} max={10} step={1} valueLabel={`${settings.lmin}b`} onChange={v => setSettings({ lmin: v })} accent="violet" isDarkMode={isDarkMode} />
-              <ActionRangeControl label="Min vert v" value={settings.vmin} min={2} max={10} step={1} valueLabel={`${settings.vmin}b`} onChange={v => setSettings({ vmin: v })} accent="violet" isDarkMode={isDarkMode} />
-              <ActionRangeControl label="Window" value={settings.window} min={100} max={300} step={10} valueLabel={`${settings.window}b`} onChange={v => setSettings({ window: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label={isIntuitive ? 'Skip nearby beats' : 'Theiler w'} value={settings.theiler} min={1} max={20} step={1} valueLabel={`${settings.theiler}b`} onChange={v => setSettings({ theiler: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label={isIntuitive ? 'Shortest stripe' : 'Min diag l'} value={settings.lmin} min={2} max={10} step={1} valueLabel={`${settings.lmin}b`} onChange={v => setSettings({ lmin: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label={isIntuitive ? 'Shortest block' : 'Min vert v'} value={settings.vmin} min={2} max={10} step={1} valueLabel={`${settings.vmin}b`} onChange={v => setSettings({ vmin: v })} accent="violet" isDarkMode={isDarkMode} />
+              <ActionRangeControl label={isIntuitive ? 'Beats shown' : 'Window'} value={settings.window} min={100} max={300} step={10} valueLabel={`${settings.window}b`} onChange={v => setSettings({ window: v })} accent="violet" isDarkMode={isDarkMode} />
             </div>
             <p className={`text-[11px] leading-relaxed ${mutedText}`}>
+              {isIntuitive ? (
+                'Reset brings back the standard settings. "Fixed repeat rate" keeps the map equally full as your rhythm changes, so the numbers stay comparable. Changing a setting restarts the 5-minute line.'
+              ) : (
+                <>
               Kubios HRV defaults: m=10, τ=1, ε=√m·SD, lmin=2. Fixed REC holds the point density constant so
               DET and LAM stay comparable as your variability changes. A larger Theiler window drops pairs
               that are close in time. Changing settings restarts the trend.
+                </>
+              )}
             </p>
           </div>
         )}
@@ -708,11 +725,11 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${seriesKey}-${settingsKey}-${filterMode}-${isDarkMode}-${hover ? `${hover.i},${hover.j}` : '-'}`}
+            redrawKey={`${seriesKey}-${settingsKey}-${filterMode}-${isDarkMode}-${globalLens}-${hover ? `${hover.i},${hover.j}` : '-'}`}
             onDraw={handleMatrixDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Recurrence plot of embedded RR intervals, colored by diagonal and vertical line structure"
+            ariaLabel={isIntuitive ? 'Map of which heartbeat moments look alike, colored by stripes and blocks' : 'Recurrence plot of embedded RR intervals, colored by diagonal and vertical line structure'}
           />
         </div>
 
@@ -722,7 +739,7 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
             isIntuitive ? (
               <>
                 Beat {hoverInfo.i + 1} and beat {hoverInfo.j + 1} ({hoverInfo.lagBeats} beats apart) ·{' '}
-                {hoverInfo.rrI.toFixed(0)} ms vs {hoverInfo.rrJ.toFixed(0)} ms · {hoverInfo.clsName}
+                {hoverInfo.rrI.toFixed(0)} ms gap vs {hoverInfo.rrJ.toFixed(0)} ms gap · {hoverInfo.clsName}
               </>
             ) : (
               <>
@@ -746,16 +763,16 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
           <MetricReadout
             label={L.sig[0]}
             value={result.ok && surrogate.ok ? zText : '—'}
-            unit="σ"
+            unit={isIntuitive ? undefined : 'σ'}
             sublabel={L.sig[1]}
             accentColor={surrogate.ok && surrogate.detZ >= RQA_STRUCTURE_Z ? '#22d3ee' : undefined}
-            tooltip={`How far DET sits above ${RQA_SURROGATE_COUNT} shuffled copies of the same beats, thresholded by the same rule. With embedding, even random beats score DET near 90%, so this is the number that shows real structure. ${RQA_STRUCTURE_Z}σ or more means it is very unlikely to be chance.`}
+            tooltip={isIntuitive ? 'Compares your beat order with the same beats shuffled randomly. A high number means the pattern is real, not chance.' : `How far DET sits above ${RQA_SURROGATE_COUNT} shuffled copies of the same beats, thresholded by the same rule. With embedding, even random beats score DET near 90%, so this is the number that shows real structure. ${RQA_STRUCTURE_Z}σ or more means it is very unlikely to be chance.`}
             isDarkMode={isDarkMode}
           />
           <MetricReadout label={L.lmax[0]} value={result.ok ? result.lmax : '—'} unit="beats" sublabel={L.lmax[1]} isDarkMode={isDarkMode} />
           <MetricReadout label={L.lMean[0]} value={fmt(result.lMean)} unit="beats" sublabel={L.lMean[1]} isDarkMode={isDarkMode} />
           <MetricReadout label={L.tt[0]} value={fmt(result.tt)} unit="beats" sublabel={L.tt[1]} isDarkMode={isDarkMode} />
-          <MetricReadout label={L.entr[0]} value={fmt(result.entr, 2)} unit="bits" sublabel={L.entr[1]} isDarkMode={isDarkMode} />
+          <MetricReadout label={L.entr[0]} value={fmt(result.entr, 2)} unit={isIntuitive ? undefined : 'bits'} sublabel={L.entr[1]} isDarkMode={isDarkMode} />
         </div>
 
         {/* Trend */}
@@ -765,17 +782,17 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
             <div className="flex items-center gap-3">
               <span className="text-cyan-400">{isIntuitive ? 'Order' : 'DET'}</span>
               <span className="text-amber-400">{isIntuitive ? 'Stuck-ness' : 'LAM'}</span>
-              <span className={mutedText}>{isIntuitive ? 'Repeat rate' : 'REC'} (dashed)</span>
+              <span className={mutedText}>{isIntuitive ? 'Repeat rate' : 'REC'} ({isIntuitive ? 'dotted' : 'dashed'})</span>
             </div>
           </div>
           <div className={`w-full h-28 rounded-xl border overflow-hidden ${panelCls}`}>
             <CanvasStage
               mode="ondemand"
-              redrawKey={`${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${isDarkMode}`}
+              redrawKey={`${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${isDarkMode}-${globalLens}`}
               onDraw={handleTrendDraw}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Five-minute trend of determinism, laminarity and recurrence rate"
+              ariaLabel={isIntuitive ? 'How order, stuck-ness and repeat rate changed over 5 minutes' : 'Five-minute trend of determinism, laminarity and recurrence rate'}
             />
           </div>
         </div>
