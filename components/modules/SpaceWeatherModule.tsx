@@ -48,18 +48,18 @@ interface SpaceWeatherModuleProps {
   isDarkMode?: boolean;
 }
 
-const SCENARIO_OPTIONS: { id: SpaceWeatherScenario; label: string }[] = [
-  { id: 'LIVE_NOAA', label: 'Live NOAA' },
-  { id: 'QUIET_MIN', label: 'Sim: Quiet' },
-  { id: 'UNSETTLED', label: 'Sim: Unsettled' },
-  { id: 'G2_STORM', label: 'Sim: G2 Storm' },
-  { id: 'G4_SEVERE', label: 'Sim: G4 Severe' }
+const SCENARIO_OPTIONS: { id: SpaceWeatherScenario; label: string; plain: string }[] = [
+  { id: 'LIVE_NOAA', label: 'Live NOAA', plain: 'Live' },
+  { id: 'QUIET_MIN', label: 'Sim: Quiet', plain: 'Pretend: calm' },
+  { id: 'UNSETTLED', label: 'Sim: Unsettled', plain: 'Pretend: restless' },
+  { id: 'G2_STORM', label: 'Sim: G2 Storm', plain: 'Pretend: storm' },
+  { id: 'G4_SEVERE', label: 'Sim: G4 Severe', plain: 'Pretend: big storm' }
 ];
 
-const VIEW_OPTIONS: { id: ObservatoryView; label: string }[] = [
-  { id: 'KP', label: 'Kp 7 days + forecast' },
-  { id: 'WIND', label: 'Solar wind & Bz (2 h)' },
-  { id: 'HRV', label: 'Your HRV vs Kp' }
+const VIEW_OPTIONS: { id: ObservatoryView; label: string; plain: string }[] = [
+  { id: 'KP', label: 'Kp 7 days + forecast', plain: 'Past week + forecast' },
+  { id: 'WIND', label: 'Solar wind & Bz (2 h)', plain: 'Solar wind (last 2 hours)' },
+  { id: 'HRV', label: 'Your HRV vs Kp', plain: 'You vs space weather' }
 ];
 
 const SAMPLE_MS = 5000;
@@ -240,6 +240,16 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
       return;
     }
     const s = snapshot;
+    if (globalLens === 'INTUITIVE') {
+      const plainParts = [
+        s.source === 'SIMULATED' ? 'This is pretend data.' : '',
+        `Earth's magnetic weather is ${STATE_WORDS.INTUITIVE[s.geomagneticState ?? 'QUIET'].toLowerCase()}, ${s.kpIndex.toFixed(0)} out of 9.`,
+        s.solarWindSpeedKmS !== null ? `The solar wind is blowing at ${s.solarWindSpeedKmS} kilometers a second.` : '',
+        s.imfBzNt !== null ? (s.imfBzNt < 0 ? "The Sun's field points south, so more energy is getting in." : "The Sun's field points north, so Earth is well shielded.") : ''
+      ];
+      sensoryCueEngine.speak(plainParts.filter(Boolean).join(' '), { interrupt: true });
+      return;
+    }
     const parts = [
       s.source === 'SIMULATED' ? 'Simulated scenario.' : '',
       `Geomagnetic conditions ${STATE_WORDS.INTUITIVE[s.geomagneticState ?? 'QUIET'].toLowerCase()}.`,
@@ -374,20 +384,29 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
 
   const s = snapshot;
   const lens = globalLens;
+  const isIntuitive = lens === 'INTUITIVE';
+  const lbl = (intuitive: string, empirical: string) => (isIntuitive ? intuitive : empirical);
   const isSim = s?.source === 'SIMULATED';
   const kp = s?.kpIndex ?? null;
   const accent = kp !== null ? kpColor(kp) : '#64748b';
   const stateLabel = s?.geomagneticState ? STATE_WORDS[lens][s.geomagneticState] : loading ? 'Loading' : 'No data';
-  const bzDir = s?.imfBzNt == null ? 'n/a' : s.imfBzNt < -4 ? 'Strongly southward' : s.imfBzNt < 0 ? 'Mildly southward' : 'Northward';
+  const bzDir =
+    s?.imfBzNt == null
+      ? 'n/a'
+      : s.imfBzNt < -4
+        ? lbl('Pointing south, lets lots of energy in', 'Strongly southward')
+        : s.imfBzNt < 0
+          ? lbl('Pointing a little south', 'Mildly southward')
+          : lbl('Pointing north, shields us', 'Northward');
   const sourceLabel = !s
-    ? 'Fetching NOAA'
+    ? lbl('Getting the latest data', 'Fetching NOAA')
     : s.source === 'NOAA_LIVE'
-      ? 'Live NOAA'
+      ? lbl('Live data', 'Live NOAA')
       : s.source === 'CACHED'
-        ? `Saved NOAA data, fetched ${fmtAge(s.fetchedAt, now)}`
+        ? lbl(`Saved data from ${fmtAge(s.fetchedAt, now)}`, `Saved NOAA data, fetched ${fmtAge(s.fetchedAt, now)}`)
         : s.source === 'SIMULATED'
-          ? 'Simulated scenario'
-          : 'NOAA unavailable';
+          ? lbl('Pretend data', 'Simulated scenario')
+          : lbl('Data not available', 'NOAA unavailable');
 
   const btnIdle = isDarkMode
     ? 'border-slate-800 text-slate-400 hover:text-slate-200'
@@ -399,8 +418,12 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Live Space-Weather & Geomagnetic Coupler"
-      subtitle={`NOAA SWPC · ${kp !== null ? `Kp ${kp.toFixed(1)} (${stateLabel})` : stateLabel} · ${sourceLabel}`}
+      title={{ intuitive: 'Space Weather & You', empirical: 'Live Space-Weather & Geomagnetic Coupler' }}
+      subtitle={
+        isIntuitive
+          ? `Earth's magnetic weather: ${stateLabel} · ${sourceLabel}`
+          : `NOAA SWPC · ${kp !== null ? `Kp ${kp.toFixed(1)} (${stateLabel})` : stateLabel} · ${sourceLabel}`
+      }
       icon={<Globe className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -413,11 +436,11 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
       isDragOver={isDragOver}
       mode={mode}
       headerContent={
-        <HeaderStatusReadout label={isSim ? 'Sim Kp' : 'Kp'} value={kp !== null ? kp.toFixed(1) : '--'} accentColor={accent} />
+        <HeaderStatusReadout label={isIntuitive ? (isSim ? 'Pretend activity' : 'Activity') : isSim ? 'Sim Kp' : 'Kp'} value={kp !== null ? kp.toFixed(1) : '--'} accentColor={accent} />
       }
       coachingPrefix={stateLabel.toUpperCase()}
       coachingAccentColor={accent}
-      coachingCue={s ? coachingFor(lens, s) : 'Fetching live NOAA space-weather data…'}
+      coachingCue={s ? coachingFor(lens, s) : lbl('Getting the latest space weather…', 'Fetching live NOAA space-weather data…')}
     >
       <div className="flex flex-col gap-4">
         {/* Audio: bed off by default, 1-click on/off with clear state */}
@@ -429,19 +452,23 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-[11px] font-medium ${
               schumannBedOn ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : btnIdle
             }`}
-            title={schumannBedOn ? 'Mute the 7.83 Hz bed' : 'Play a soft 7.83 Hz binaural bed (headphones)'}
+            title={
+              schumannBedOn
+                ? lbl('Turn the Earth hum off', 'Mute the 7.83 Hz bed')
+                : lbl('Play a soft Earth hum (best with headphones)', 'Play a soft 7.83 Hz binaural bed (headphones)')
+            }
           >
             {schumannBedOn ? <VolumeX size={12} /> : <Headphones size={12} />}
-            <span>{schumannBedOn ? 'Mute 7.83 Hz bed' : '7.83 Hz bed (off)'}</span>
+            <span>{schumannBedOn ? lbl('Earth hum on (tap to mute)', 'Mute 7.83 Hz bed') : lbl('Earth hum (off)', '7.83 Hz bed (off)')}</span>
           </button>
           <button
             type="button"
             onClick={speakBriefing}
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-medium ${btnIdle}`}
-            title="Speak a short space-weather briefing"
+            title={lbl('Hear a short space weather summary', 'Speak a short space-weather briefing')}
           >
             <Volume2 size={12} />
-            <span>Spoken briefing</span>
+            <span>{lbl('Read it to me', 'Spoken briefing')}</span>
           </button>
         </div>
         <SensoryCueControls isDarkMode={isDarkMode} />
@@ -458,7 +485,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                   scenario === opt.id ? btnOn : btnIdle
                 }`}
               >
-                {opt.label}
+                {isIntuitive ? opt.plain : opt.label}
               </button>
             ))}
           </div>
@@ -468,10 +495,10 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
               disabled={loading}
               onClick={() => loadLive(true)}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-mono ${btnIdle} disabled:opacity-50`}
-              title="Fetch fresh NOAA data now (auto-refreshes every 5 minutes)"
+              title={lbl('Get the newest data now (it also updates every 5 minutes)', 'Fetch fresh NOAA data now (auto-refreshes every 5 minutes)')}
             >
               <RefreshCw size={11} />
-              <span>{loading ? 'Fetching…' : 'Refresh'}</span>
+              <span>{loading ? lbl('Getting…', 'Fetching…') : lbl('Update', 'Refresh')}</span>
             </button>
           )}
         </div>
@@ -479,22 +506,25 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
         {/* Honest status banners */}
         {isSim && (
           <div className="text-[11px] font-mono text-amber-300 bg-amber-950/25 border border-amber-500/30 rounded-lg px-3 py-1.5">
-            Simulated scenario. These are not real conditions, and readings are not logged to your journal.
+            {lbl(
+              'Pretend data. This is not what space is doing right now, and nothing gets saved to your journal.',
+              'Simulated scenario. These are not real conditions, and readings are not logged to your journal.'
+            )}
           </div>
         )}
         {!s && (
           <div className={`text-[11px] font-mono rounded-lg px-3 py-1.5 border ${isDarkMode ? 'text-slate-400 border-slate-800' : 'text-slate-600 border-slate-200'}`}>
-            Fetching live NOAA data…
+            {lbl('Getting the latest space weather…', 'Fetching live NOAA data…')}
           </div>
         )}
         {s && s.source === 'CACHED' && s.errorNote && (
           <div className="text-[11px] font-mono text-amber-300 bg-amber-950/25 border border-amber-500/30 rounded-lg px-3 py-1.5">
-            Offline. Showing last NOAA data from {fmtAge(s.fetchedAt, now)}.
+            {lbl(`No connection. Showing the last data we saved, from ${fmtAge(s.fetchedAt, now)}.`, `Offline. Showing last NOAA data from ${fmtAge(s.fetchedAt, now)}.`)}
           </div>
         )}
         {s && s.source === 'UNAVAILABLE' && (
           <div className="text-[11px] font-mono text-rose-300 bg-rose-950/25 border border-rose-500/30 rounded-lg px-3 py-1.5">
-            {s.errorNote} Pick a Sim scenario to explore the instrument.
+            {s.errorNote} {lbl('Pick a pretend option above to try it out.', 'Pick a Sim scenario to explore the instrument.')}
           </div>
         )}
         {s && s.source === 'NOAA_LIVE' && s.errorNote && (
@@ -512,11 +542,11 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                   onClick={() => setView(v.id)}
                   className={`px-2 py-0.5 rounded border text-[10px] font-medium ${view === v.id ? btnOn : btnIdle}`}
                 >
-                  {v.label}
+                  {isIntuitive ? v.plain : v.label}
                 </button>
               ))}
             </div>
-            <span className="text-[10px] font-mono text-slate-500">IMF: {bzDir}</span>
+            <span className="text-[10px] font-mono text-slate-500">{lbl('Sun’s field', 'IMF')}: {bzDir}</span>
           </div>
           <SpaceWeatherObservatory
             view={view}
@@ -527,16 +557,24 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
             isMinimized={isMinimized}
             isPowered={isPowered}
             simulated={!!isSim}
+            plain={isIntuitive}
           />
           {view === 'KP' && (
             <div className="mt-1 text-[10px] font-mono text-slate-500">
-              Solid bars observed · faded bars estimated · outlined bars NOAA forecast · G1–G5 = storm levels
+              {lbl(
+                'Solid bars = measured · faded = best guess · outlined = forecast · 5 or more = magnetic storm',
+                'Solid bars observed · faded bars estimated · outlined bars NOAA forecast · G1–G5 = storm levels'
+              )}
             </div>
           )}
           {view === 'HRV' && (
             <div className="mt-1 text-[10px] font-mono text-slate-500">
               {bandStats
-                .map(b => `${b.label}: ${b.n ? `${Math.round(b.coherenceMean ?? 0)}% coh${b.rmssdMean ? ` · ${Math.round(b.rmssdMean)} ms` : ''} (n=${b.n})` : 'no data'}`)
+                .map(b =>
+                  isIntuitive
+                    ? `${b.label} days: ${b.n ? `calm ${Math.round(b.coherenceMean ?? 0)}% (${b.n} readings)` : 'nothing yet'}`
+                    : `${b.label}: ${b.n ? `${Math.round(b.coherenceMean ?? 0)}% coh${b.rmssdMean ? ` · ${Math.round(b.rmssdMean)} ms` : ''} (n=${b.n})` : 'no data'}`
+                )
                 .join('  ·  ')}
             </div>
           )}
@@ -554,26 +592,31 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                   ? `G${s?.gScale ?? 0} · ${s?.kpIsEstimate ? 'est.' : 'obs.'} ${fmtAge(s?.kpAt ?? null, now)}`
                   : `${stateLabel} · ${fmtAge(s?.kpAt ?? null, now)}`
             }
-            tooltip="Kp runs 0–9. 5 or more is a geomagnetic storm (G1–G5)."
+            tooltip={lbl('A 0 to 9 score for how stirred up Earth’s magnetic field is. 5 or more is a storm.', 'Kp runs 0–9. 5 or more is a geomagnetic storm (G1–G5).')}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label="Solar wind"
             value={s?.solarWindSpeedKmS ?? '--'}
-            unit="km/s"
+            unit={lbl('km per sec', 'km/s')}
             sublabel={
               s?.solarWindSpeedKmS == null
                 ? 'n/a'
-                : `${s.solarWindDensity !== null ? `${s.solarWindDensity} p/cm³ · ` : ''}${fmtAge(s.windAt, now)}`
+                : isIntuitive
+                  ? `updated ${fmtAge(s.windAt, now)}`
+                  : `${s.solarWindDensity !== null ? `${s.solarWindDensity} p/cm³ · ` : ''}${fmtAge(s.windAt, now)}`
             }
-            tooltip="Speed of charged particles streaming from the Sun, measured at L1 (DSCOVR or ACE)."
+            tooltip={lbl(
+              'How fast the stream of particles from the Sun is moving, measured by a spacecraft between us and the Sun.',
+              'Speed of charged particles streaming from the Sun, measured at L1 (DSCOVR or ACE).'
+            )}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={lens === 'INTUITIVE' ? 'Solar field direction' : 'IMF Bz / Bt'}
             value={s?.imfBzNt != null ? `${s.imfBzNt > 0 ? '+' : ''}${s.imfBzNt.toFixed(1)}` : '--'}
-            unit="nT"
+            unit={isIntuitive ? undefined : 'nT'}
             sublabel={
               s?.imfBzNt == null
                 ? 'n/a'
@@ -581,15 +624,25 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                   ? `${bzDir} · ${fmtAge(s.magAt, now)}`
                   : `Bt ${s.imfBtNt?.toFixed(1) ?? 'n/a'} · ${fmtAge(s.magAt, now)}${s.spacecraft ? ` · ${s.spacecraft}` : ''}`
             }
-            tooltip="Negative (southward) Bz lets solar wind energy couple into Earth's magnetic field."
+            tooltip={lbl(
+              'When the Sun’s magnetic field points south (a minus number), more solar energy gets into Earth’s field.',
+              "Negative (southward) Bz lets solar wind energy couple into Earth's magnetic field."
+            )}
             accentColor={s?.imfBzNt != null && s.imfBzNt < -4 ? '#f43f5e' : '#06b6d4'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={lens === 'INTUITIVE' ? 'Your calm under load' : 'Coherence-under-load index'}
             value={couplingMetrics.index ?? '--'}
-            sublabel={`Index, not a measurement · VLF ${couplingMetrics.vlfPct !== null ? Math.round(couplingMetrics.vlfPct * 100) : '--'}%`}
-            tooltip="A blended index: your live coherence and Schumann score, discounted by current Kp and southward Bz. Useful for your own comparisons, not a validated clinical metric."
+            sublabel={
+              isIntuitive
+                ? 'a rough score, not a medical test'
+                : `Index, not a measurement · VLF ${couplingMetrics.vlfPct !== null ? Math.round(couplingMetrics.vlfPct * 100) : '--'}%`
+            }
+            tooltip={lbl(
+              'How calm and steady your heart rhythm is, marked down a bit when space weather is stormy. Good for comparing your own days, not a medical score.',
+              'A blended index: your live coherence and Schumann score, discounted by current Kp and southward Bz. Useful for your own comparisons, not a validated clinical metric.'
+            )}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -599,7 +652,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
               <NotebookPen size={12} />
-              <span>Geo-HRV journal · {journal.length} entries</span>
+              <span>{lbl(`Your space weather diary · ${journal.length} saved`, `Geo-HRV journal · ${journal.length} entries`)}</span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -607,9 +660,12 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                 onClick={toggleAutoLog}
                 aria-pressed={autoLog}
                 className={`px-2.5 py-1 rounded-md border text-[11px] font-medium ${autoLog ? btnOn : btnIdle}`}
-                title="Log automatically after 2 steady minutes, at most once every 3 hours (live NOAA only)"
+                title={lbl(
+                  'Save a reading by itself after 2 steady minutes, at most every 3 hours (live data only)',
+                  'Log automatically after 2 steady minutes, at most once every 3 hours (live NOAA only)'
+                )}
               >
-                Auto-log {autoLog ? 'on' : 'off'}
+                {lbl('Auto-save', 'Auto-log')} {autoLog ? 'on' : 'off'}
               </button>
               <button
                 type="button"
@@ -618,13 +674,13 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                 className={`px-2.5 py-1 rounded-md border text-[11px] font-medium ${btnIdle} disabled:opacity-40`}
                 title={
                   canLog
-                    ? 'Log your 2-minute average with current NOAA conditions'
+                    ? lbl('Save your last 2 minutes with today’s space weather', 'Log your 2-minute average with current NOAA conditions')
                     : isSim
-                      ? 'Simulated data is never logged'
-                      : 'Needs live NOAA data and 2 minutes of steady signal'
+                      ? lbl('Pretend data is never saved', 'Simulated data is never logged')
+                      : lbl('Needs live data and 2 steady minutes from your sensor', 'Needs live NOAA data and 2 minutes of steady signal')
                 }
               >
-                Log reading
+                {lbl('Save reading', 'Log reading')}
               </button>
               <button
                 type="button"
@@ -632,21 +688,23 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                 aria-expanded={ledgerOpen}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] ${btnIdle}`}
               >
-                <span>Entries</span>
+                <span>{lbl('Saved readings', 'Entries')}</span>
                 <ChevronDown size={11} className={ledgerOpen ? 'rotate-180' : ''} />
               </button>
             </div>
           </div>
           <div className="mt-1.5 text-[10px] font-mono text-slate-500">
             {settledAvg
-              ? `2-min average: coherence ${settledAvg.coherence}%${settledAvg.rmssd ? ` · RMSSD ${settledAvg.rmssd} ms` : ''}`
-              : 'Waiting for 2 minutes of steady signal before a reading can be logged.'}
+              ? isIntuitive
+                ? `Last 2 minutes: calm ${settledAvg.coherence}%`
+                : `2-min average: coherence ${settledAvg.coherence}%${settledAvg.rmssd ? ` · RMSSD ${settledAvg.rmssd} ms` : ''}`
+              : lbl('Waiting for 2 steady minutes before you can save a reading.', 'Waiting for 2 minutes of steady signal before a reading can be logged.')}
           </div>
 
           {ledgerOpen && (
             <div className="mt-3 flex flex-col gap-2">
               {journal.length === 0 ? (
-                <div className="text-[11px] text-slate-500">No entries yet.</div>
+                <div className="text-[11px] text-slate-500">{lbl('Nothing saved yet.', 'No entries yet.')}</div>
               ) : (
                 <div className="max-h-64 overflow-y-auto flex flex-col gap-1">
                   {[...journal].reverse().slice(0, 100).map(e => (
@@ -659,14 +717,14 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                       <span className="text-slate-500 w-32 shrink-0">
                         {new Date(e.t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </span>
-                      <span style={{ color: kpColor(e.kp) }}>Kp {e.kp.toFixed(1)}</span>
-                      <span>coh {e.coherence}%</span>
-                      {e.rmssd !== null && <span>{e.rmssd} ms</span>}
-                      {e.bz !== null && <span className="text-slate-500">Bz {e.bz}</span>}
-                      {e.auto && <span className="text-slate-500">auto</span>}
+                      <span style={{ color: kpColor(e.kp) }}>{lbl('Activity', 'Kp')} {e.kp.toFixed(1)}</span>
+                      <span>{lbl('calm', 'coh')} {e.coherence}%</span>
+                      {e.rmssd !== null && !isIntuitive && <span>{e.rmssd} ms</span>}
+                      {e.bz !== null && !isIntuitive && <span className="text-slate-500">Bz {e.bz}</span>}
+                      {e.auto && <span className="text-slate-500">{lbl('auto-saved', 'auto')}</span>}
                       <input
                         defaultValue={e.note ?? ''}
-                        placeholder="note"
+                        placeholder={lbl('add a note', 'note')}
                         onBlur={ev => {
                           if ((ev.target.value || '') !== (e.note ?? '')) updateGeoHrvNote(e.id, ev.target.value);
                         }}
@@ -678,8 +736,8 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                         type="button"
                         onClick={() => deleteGeoHrvEntry(e.id)}
                         className="text-slate-500 hover:text-rose-400"
-                        title="Delete this entry"
-                        aria-label="Delete entry"
+                        title={lbl('Delete this reading', 'Delete this entry')}
+                        aria-label={lbl('Delete reading', 'Delete entry')}
                       >
                         <Trash2 size={12} />
                       </button>
@@ -695,7 +753,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] ${btnIdle} disabled:opacity-40`}
                 >
                   <Download size={11} />
-                  <span>Export CSV</span>
+                  <span>{lbl('Save as spreadsheet', 'Export CSV')}</span>
                 </button>
                 {!confirmClear ? (
                   <button
@@ -704,7 +762,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                     onClick={() => setConfirmClear(true)}
                     className={`px-2.5 py-1 rounded-md border text-[11px] ${btnIdle} disabled:opacity-40`}
                   >
-                    Clear all…
+                    {lbl('Delete all…', 'Clear all…')}
                   </button>
                 ) : (
                   <>
@@ -716,7 +774,7 @@ export const SpaceWeatherModule: React.FC<SpaceWeatherModuleProps> = ({
                       }}
                       className="px-2.5 py-1 rounded-md border text-[11px] border-rose-500/50 text-rose-300 bg-rose-950/30"
                     >
-                      Confirm: delete {journal.length} entries
+                      {lbl(`Yes, delete all ${journal.length}`, `Confirm: delete ${journal.length} entries`)}
                     </button>
                     <button
                       type="button"

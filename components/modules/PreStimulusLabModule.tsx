@@ -822,7 +822,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         ctx.fillText(`${label} · ${secondsLeft}s`, cx, cy + ring + 22);
         ctx.fillStyle = '#64748b';
         ctx.font = '11px monospace';
-        ctx.fillText(`Trial ${currentTrialIdx + 1} / ${settings.plannedTrials}`, cx, 20);
+        ctx.fillText(`${isIntuitive ? 'Picture' : 'Trial'} ${currentTrialIdx + 1} / ${settings.plannedTrials}`, cx, 20);
       }
     },
     [isDarkMode, isIntuitive, secondsLeft, currentTrialIdx, settings.plannedTrials]
@@ -847,7 +847,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         ctx.fillStyle = '#94a3b8';
         ctx.fillText(
           isIntuitive
-            ? 'Results are sealed until all trials finish, so you can’t be swayed mid-run.'
+            ? 'Results stay hidden until all pictures are done, so you can’t be swayed mid-run.'
             : `Sealed · results unlock at ${viewedSession?.plannedTrials ?? settings.plannedTrials}/${viewedSession?.plannedTrials ?? settings.plannedTrials} trials`,
           width / 2,
           height / 2
@@ -970,11 +970,11 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       ctx.font = '10px monospace';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#22d3ee';
-      ctx.fillText(`● ${isIntuitive ? 'Calm' : 'Calm'} n=${curves.nCalm}`, padL + 6, padT + 12);
+      ctx.fillText(isIntuitive ? `● Calm (${curves.nCalm})` : `● Calm n=${curves.nCalm}`, padL + 6, padT + 12);
       ctx.fillStyle = '#fb7185';
-      ctx.fillText(`● ${isIntuitive ? 'Startling' : 'Arousing'} n=${curves.nArousing}`, padL + 96, padT + 12);
+      ctx.fillText(isIntuitive ? `● Startling (${curves.nArousing})` : `● Arousing n=${curves.nArousing}`, padL + 96, padT + 12);
       ctx.fillStyle = '#64748b';
-      ctx.fillText('band = ±1 SE', padL + 206, padT + 12);
+      ctx.fillText(isIntuitive ? 'shading = wiggle room' : 'band = ±1 SE', padL + 206, padT + 12);
     },
     [isDarkMode, isIntuitive, hideResults, curves, viewedSession, settings.plannedTrials]
   );
@@ -988,7 +988,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       : oracle.nextBeatMs > 0
         ? `${Math.round(oracle.nextBeatMs)} ms`
         : '--';
-  const headerLabel = isRunning ? 'Trial' : hasStats ? (isIntuitive ? 'Effect' : "Cohen's d") : 'Next RR';
+  const headerLabel = isRunning ? (isIntuitive ? 'Picture' : 'Trial') : hasStats ? (isIntuitive ? 'Effect' : "Cohen's d") : isIntuitive ? 'Next beat gap' : 'Next RR';
 
   const coachingCue = (() => {
     if (bpm <= 0 && !isRunning) {
@@ -1030,8 +1030,11 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Pre-Stimulus Anticipation Lab & Oracle"
-      subtitle="Blinded Coin-Flip Trials · Beat-Accurate ΔHR · Micro-LSTM Beat Predictor"
+      title={{ intuitive: 'Gut-Feeling Test', empirical: 'Pre-Stimulus Anticipation Lab & Oracle' }}
+      subtitle={{
+        intuitive: 'Does your heart react before you see a surprise picture?',
+        empirical: 'Blinded Coin-Flip Trials · Beat-Accurate ΔHR · Micro-LSTM Beat Predictor'
+      }}
       icon={<Eye size={16} />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1062,8 +1065,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
                 : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200'
             }`}
-            title={settings.audioOn ? 'Mute trial sounds' : 'Unmute trial sounds'}
-            aria-label={settings.audioOn ? 'Mute trial sounds' : 'Unmute trial sounds'}
+            title={settings.audioOn ? lbl('Turn sounds off', 'Mute trial sounds') : lbl('Turn sounds on', 'Unmute trial sounds')}
+            aria-label={settings.audioOn ? lbl('Turn sounds off', 'Mute trial sounds') : lbl('Turn sounds on', 'Unmute trial sounds')}
             aria-pressed={settings.audioOn}
           >
             {settings.audioOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
@@ -1087,8 +1090,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                   onClick={startProtocol}
                   disabled={bpm <= 0}
                   icon={<Play size={12} />}
-                  label={phase === 'COMPLETE' ? 'New Session' : 'Start Protocol'}
-                  title={bpm <= 0 ? 'Connect a heart sensor first' : 'Start a blinded session'}
+                  label={phase === 'COMPLETE' ? lbl('Go again', 'New Session') : lbl('Start', 'Start Protocol')}
+                  title={bpm <= 0 ? lbl('Connect your heart sensor first', 'Connect a heart sensor first') : lbl('Start a round of surprise pictures', 'Start a blinded session')}
                 />
               ) : (
                 <ActionToggleButton
@@ -1097,8 +1100,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                   isDarkMode={isDarkMode}
                   onClick={stopProtocol}
                   icon={<Square size={11} />}
-                  label={`Abort ${currentTrialIdx + 1}/${settings.plannedTrials}`}
-                  title="Abort: partial sessions are kept but excluded from pooled stats"
+                  label={`${lbl('Stop', 'Abort')} ${currentTrialIdx + 1}/${settings.plannedTrials}`}
+                  title={lbl('Stop now. This round is saved but left out of the totals.', 'Abort: partial sessions are kept but excluded from pooled stats')}
                 />
               )}
 
@@ -1112,7 +1115,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 ]}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                ariaLabel="Planned trial count"
+                ariaLabel={lbl('How many pictures', 'Planned trial count')}
               />
 
               <ActionSegmentedControl
@@ -1125,7 +1128,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 ]}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                ariaLabel="Baseline duration"
+                ariaLabel={lbl('Rest time before each picture', 'Baseline duration')}
               />
 
               <ActionToggleButton
@@ -1135,8 +1138,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 disabled={!idle}
                 onClick={() => updateSettings({ sealed: !settings.sealed })}
                 icon={settings.sealed ? <Lock size={12} /> : <Unlock size={12} />}
-                label={settings.sealed ? 'Sealed' : 'Unsealed'}
-                title="Sealed hides results until the planned number of trials is done (prevents stopping early when it looks good)"
+                label={settings.sealed ? lbl('Results hidden', 'Sealed') : lbl('Results shown', 'Unsealed')}
+                title={lbl('Hide results until the round is done, so you are not tempted to stop when it looks good', 'Sealed hides results until the planned number of trials is done (prevents stopping early when it looks good)')}
               />
 
               <ActionToggleButton
@@ -1146,7 +1149,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 onClick={() => updateSettings({ audioOn: !settings.audioOn })}
                 icon={<Headphones size={12} />}
                 label={lbl('Sounds', 'Eyes-Closed Audio')}
-                title="Soft swell for Calm, short noise whoosh for Arousing. Off by default."
+                title={lbl('A soft swell for calm pictures, a quick whoosh for startling ones. Off by default.', 'Soft swell for Calm, short noise whoosh for Arousing. Off by default.')}
               />
 
               {settings.audioOn && (
@@ -1154,7 +1157,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                   className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-400 px-1"
                   onClick={e => e.stopPropagation()}
                 >
-                  Vol
+                  {lbl('Volume', 'Vol')}
                   <input
                     type="range"
                     min={0}
@@ -1163,7 +1166,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                     value={Math.round(settings.volume * 100)}
                     onChange={e => updateSettings({ volume: Number(e.target.value) / 100 })}
                     className="w-20 accent-emerald-400"
-                    aria-label="Trial sound volume"
+                    aria-label={lbl('Sound volume', 'Trial sound volume')}
                   />
                 </label>
               )}
@@ -1174,8 +1177,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 isDarkMode={isDarkMode}
                 onClick={() => setExperimental(v => !v)}
                 icon={<FlaskConical size={12} />}
-                label="Experimental"
-                title="Show experimental webcam pupil proxy"
+                label={lbl('Try the camera', 'Experimental')}
+                title={lbl('Show a rough camera check of your eyes', 'Show experimental webcam pupil proxy')}
               />
               {experimental && (
                 <ActionToggleButton
@@ -1184,8 +1187,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                   isDarkMode={isDarkMode}
                   onClick={togglePupillometry}
                   icon={pupilActive ? <CameraOff size={12} /> : <Camera size={12} />}
-                  label={pupilActive ? `Pupil proxy ${pupilRadiusProxy ?? '--'}` : 'Pupil proxy'}
-                  title="Dark-pixel count in the centre of the webcam frame. Not a validated pupil measure."
+                  label={pupilActive ? `${lbl('Eye check', 'Pupil proxy')} ${pupilRadiusProxy ?? '--'}` : lbl('Eye check', 'Pupil proxy')}
+                  title={lbl('Counts dark spots in the middle of the camera picture. A rough guess, not a real eye measurement.', 'Dark-pixel count in the centre of the webcam frame. Not a validated pupil measure.')}
                 />
               )}
             </>
@@ -1193,9 +1196,9 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
           right={
             sessions.length > 0 ? (
               <>
-                <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={() => exportLog('csv')} icon={<Download size={12} />} label="CSV" />
-                <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={() => exportLog('json')} icon={<Download size={12} />} label="JSON" />
-                <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={exportPng} icon={<ImageIcon size={12} />} label="PNG" title="Save the average curve chart" />
+                <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={() => exportLog('csv')} icon={<Download size={12} />} label={lbl('Save table', 'CSV')} />
+                <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={() => exportLog('json')} icon={<Download size={12} />} label={lbl('Save data', 'JSON')} />
+                <ActionToggleButton accent="cyan" isDarkMode={isDarkMode} onClick={exportPng} icon={<ImageIcon size={12} />} label={lbl('Save picture', 'PNG')} title={lbl('Save the chart as a picture', 'Save the average curve chart')} />
                 <ActionToggleButton
                   accent="rose"
                   active={confirmClear}
@@ -1203,8 +1206,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                   disabled={!idle}
                   onClick={clearAll}
                   icon={<Trash2 size={12} />}
-                  label={confirmClear ? 'Confirm clear all?' : 'Clear'}
-                  title="Delete all saved sessions (asks to confirm)"
+                  label={confirmClear ? lbl('Really delete all?', 'Confirm clear all?') : lbl('Delete all', 'Clear')}
+                  title={lbl('Delete every saved round (asks first)', 'Delete all saved sessions (asks to confirm)')}
                 />
               </>
             ) : undefined
@@ -1213,7 +1216,10 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
 
         {experimental && (
           <div className="text-[11px] font-mono text-violet-300/80 bg-violet-950/20 border border-violet-500/20 rounded-lg px-3 py-1.5">
-            Experimental: the pupil proxy counts dark pixels in the webcam frame centre. Lighting and hair dominate it; treat any slope as exploratory only.
+            {lbl(
+              'Just for fun: the eye check counts dark spots in the middle of the camera picture. Room light and hair throw it off a lot, so do not read much into it.',
+              'Experimental: the pupil proxy counts dark pixels in the webcam frame centre. Lighting and hair dominate it; treat any slope as exploratory only.'
+            )}
           </div>
         )}
         {pupilError && (
@@ -1230,7 +1236,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             maxFps={20}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Pre-stimulus fixation and stimulus viewport"
+            ariaLabel={lbl('Picture screen', 'Pre-stimulus fixation and stimulus viewport')}
           />
         </div>
 
@@ -1245,10 +1251,12 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             ]}
             accent="amber"
             isDarkMode={isDarkMode}
-            ariaLabel="Analysis scope"
+            ariaLabel={lbl('Which rounds to count', 'Analysis scope')}
           />
           <span className="text-[11px] font-mono text-slate-500">
-            {scopeTrials.length} trials · {excludedCount} excluded (artifact / low coverage)
+            {isIntuitive
+              ? `${scopeTrials.length} pictures · ${excludedCount} skipped (bad sensor reading)`
+              : `${scopeTrials.length} trials · ${excludedCount} excluded (artifact / low coverage)`}
           </span>
         </div>
 
@@ -1260,7 +1268,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             redrawKey={`${scopeTrials.length}-${hideResults}-${isIntuitive}-${isDarkMode}-${scope}-${viewedSession?.id}`}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Average heart-rate change around stimulus reveal, calm versus arousing"
+            ariaLabel={lbl('How your heart rate changed around each picture, calm versus startling', 'Average heart-rate change around stimulus reveal, calm versus arousing')}
           />
         </div>
 
@@ -1268,34 +1276,63 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <MetricReadout
             label={lbl('Early heart shift', 'Pre-ΔHR (A − C)')}
-            value={comparison ? signed(comparison.diff) : hideResults ? 'sealed' : '--'}
-            unit="bpm"
-            sublabel={comparison ? `n=${comparison.nA} A / ${comparison.nB} C` : 'needs ≥2 of each'}
-            tooltip="Mean heart-rate change in the 5 s before Arousing reveals minus before Calm reveals."
+            value={comparison ? signed(comparison.diff) : hideResults ? lbl('hidden', 'sealed') : '--'}
+            unit={lbl('beats/min', 'bpm')}
+            sublabel={
+              comparison
+                ? lbl(`${comparison.nA} startling · ${comparison.nB} calm`, `n=${comparison.nA} A / ${comparison.nB} C`)
+                : lbl('needs 2 of each kind', 'needs ≥2 of each')
+            }
+            tooltip={lbl(
+              'How much more your heart sped up in the 5 seconds before a startling picture than before a calm one.',
+              'Mean heart-rate change in the 5 s before Arousing reveals minus before Calm reveals.'
+            )}
             accentColor="#f59e0b"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={lbl('Fluke chance', 'Welch t-test')}
             value={comparison ? fmtP(comparison.pWelch) : '--'}
-            unit="p"
-            sublabel={comparison ? `t=${comparison.t.toFixed(2)} · df=${comparison.df.toFixed(1)}` : 'two-sided'}
-            tooltip="Welch two-sample t-test with Welch–Satterthwaite degrees of freedom."
+            unit={isIntuitive ? undefined : 'p'}
+            sublabel={
+              isIntuitive
+                ? 'lower = less likely luck'
+                : comparison
+                  ? `t=${comparison.t.toFixed(2)} · df=${comparison.df.toFixed(1)}`
+                  : 'two-sided'
+            }
+            tooltip={lbl(
+              'The chance you would see a gap this big by pure luck. Under 0.05 is usually called real.',
+              'Welch two-sample t-test with Welch–Satterthwaite degrees of freedom.'
+            )}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={lbl('Effect size', "Cohen's d")}
             value={comparison ? comparison.cohenD.toFixed(2) : '--'}
-            sublabel={comparison ? `95% CI ${comparison.dCiLow.toFixed(2)} … ${comparison.dCiHigh.toFixed(2)}` : 'pooled SD'}
-            tooltip="Standardised difference. If the CI crosses 0, the data are compatible with no effect."
+            sublabel={
+              comparison
+                ? lbl(
+                    `likely between ${comparison.dCiLow.toFixed(2)} and ${comparison.dCiHigh.toFixed(2)}`,
+                    `95% CI ${comparison.dCiLow.toFixed(2)} … ${comparison.dCiHigh.toFixed(2)}`
+                  )
+                : lbl('how big the gap is', 'pooled SD')
+            }
+            tooltip={lbl(
+              'How big the difference is. If the likely range includes 0, there may be no difference at all.',
+              'Standardised difference. If the CI crosses 0, the data are compatible with no effect.'
+            )}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={lbl('Shuffle test', 'Permutation p')}
             value={comparison && comparison.pPerm !== null ? fmtP(comparison.pPerm) : '--'}
-            unit="p"
-            sublabel={`${(PERMUTATIONS / 1000).toFixed(0)}k label shuffles`}
-            tooltip="Randomly reshuffles Calm/Arousing labels 10,000 times. Assumption-free check of the t-test."
+            unit={isIntuitive ? undefined : 'p'}
+            sublabel={lbl(`${(PERMUTATIONS / 1000).toFixed(0)}k random reshuffles`, `${(PERMUTATIONS / 1000).toFixed(0)}k label shuffles`)}
+            tooltip={lbl(
+              'Mixes up which pictures were calm or startling 10,000 times to see how often luck alone gives a gap this big.',
+              'Randomly reshuffles Calm/Arousing labels 10,000 times. Assumption-free check of the t-test.'
+            )}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -1304,17 +1341,23 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             unit="%"
             sublabel={
               oracleStats.n > 0
-                ? `MAE ${Math.round(oracleStats.maeOracle)} vs naive ${Math.round(oracleStats.maeNaive)} ms`
-                : 'vs "next = last" guess'
+                ? lbl(
+                    `off by ${Math.round(oracleStats.maeOracle)} ms vs ${Math.round(oracleStats.maeNaive)} ms simple guess`,
+                    `MAE ${Math.round(oracleStats.maeOracle)} vs naive ${Math.round(oracleStats.maeNaive)} ms`
+                  )
+                : lbl('vs guessing "same as last beat"', 'vs "next = last" guess')
             }
-            tooltip="Micro-LSTM next-beat forecast scored against the beat it actually predicted. Positive = beats the naive 'next beat equals last beat' guess."
+            tooltip={lbl(
+              'A small learning program guesses when your next heartbeat will land. Above 0 means it beats just guessing the same gap as last time.',
+              "Micro-LSTM next-beat forecast scored against the beat it actually predicted. Positive = beats the naive 'next beat equals last beat' guess."
+            )}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={lbl('Heart rate', 'Live HR')}
             value={bpm > 0 ? bpm : '--'}
-            unit="bpm"
-            sublabel={`RMSSD ${rmssd > 0 ? rmssd.toFixed(1) : '--'} ms`}
+            unit={lbl('beats/min', 'bpm')}
+            sublabel={lbl(`beat-to-beat wobble ${rmssd > 0 ? rmssd.toFixed(1) : '--'} ms`, `RMSSD ${rmssd > 0 ? rmssd.toFixed(1) : '--'} ms`)}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -1327,11 +1370,11 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                 <tr>
                   <th className="px-3 py-1.5">#</th>
                   <th className="px-3 py-1.5">{lbl('Picture', 'Valence')}</th>
-                  <th className="px-3 py-1.5">Base HR</th>
-                  <th className="px-3 py-1.5">Pre-ΔHR (5s)</th>
-                  <th className="px-3 py-1.5">Post-ΔHR</th>
-                  <th className="px-3 py-1.5">Coverage</th>
-                  <th className="px-3 py-1.5">Status</th>
+                  <th className="px-3 py-1.5">{lbl('Resting', 'Base HR')}</th>
+                  <th className="px-3 py-1.5">{lbl('Before', 'Pre-ΔHR (5s)')}</th>
+                  <th className="px-3 py-1.5">{lbl('After', 'Post-ΔHR')}</th>
+                  <th className="px-3 py-1.5">{lbl('Signal', 'Coverage')}</th>
+                  <th className="px-3 py-1.5">{lbl('Counted?', 'Status')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -1348,7 +1391,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                       <td className="px-3 py-1.5 tabular-nums">{signed(t.preHrDelta)} bpm</td>
                       <td className="px-3 py-1.5 tabular-nums">{signed(t.postHrDelta)} bpm</td>
                       <td className="px-3 py-1.5 tabular-nums">{Math.round(Math.min(t.baselineCoverage, t.preCoverage) * 100)}%</td>
-                      <td className="px-3 py-1.5">{t.excluded ? t.excludeReason : 'ok'}</td>
+                      <td className="px-3 py-1.5">{t.excluded ? (isIntuitive ? 'skipped' : t.excludeReason) : isIntuitive ? 'yes' : 'ok'}</td>
                     </tr>
                   ))}
               </tbody>
@@ -1362,11 +1405,11 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             <table className="w-full text-left font-mono text-[11px]">
               <thead className="bg-slate-900/80 text-slate-400 border-b border-slate-800">
                 <tr>
-                  <th className="px-3 py-1.5">{lbl('Session', 'Session')}</th>
-                  <th className="px-3 py-1.5">Trials</th>
-                  <th className="px-3 py-1.5">Baseline</th>
-                  <th className="px-3 py-1.5">Mode</th>
-                  <th className="px-3 py-1.5">Status</th>
+                  <th className="px-3 py-1.5">{lbl('Round', 'Session')}</th>
+                  <th className="px-3 py-1.5">{lbl('Pictures', 'Trials')}</th>
+                  <th className="px-3 py-1.5">{lbl('Rest', 'Baseline')}</th>
+                  <th className="px-3 py-1.5">{lbl('Results', 'Mode')}</th>
+                  <th className="px-3 py-1.5">{lbl('State', 'Status')}</th>
                   <th className="px-3 py-1.5" />
                 </tr>
               </thead>
@@ -1392,9 +1435,13 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                           {sess.trials.length}/{sess.plannedTrials}
                         </td>
                         <td className="px-3 py-1.5 tabular-nums">{sess.baselineSec}s</td>
-                        <td className="px-3 py-1.5">{sess.sealed ? 'sealed' : 'unsealed'}</td>
+                        <td className="px-3 py-1.5">{sess.sealed ? lbl('hidden', 'sealed') : lbl('shown', 'unsealed')}</td>
                         <td className={`px-3 py-1.5 ${sess.completed ? 'text-emerald-400' : 'text-slate-500'}`}>
-                          {isActive ? 'running' : sess.completed ? 'complete' : 'partial (not pooled)'}
+                          {isActive
+                            ? lbl('going now', 'running')
+                            : sess.completed
+                              ? lbl('done', 'complete')
+                              : lbl('stopped early (not counted)', 'partial (not pooled)')}
                         </td>
                         <td className="px-3 py-1.5 text-right">
                           {!isActive && (
@@ -1409,10 +1456,10 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
                                   ? 'border-rose-500/50 text-rose-300 bg-rose-500/10'
                                   : 'border-transparent text-slate-500 hover:text-rose-300'
                               }`}
-                              aria-label="Delete session"
+                              aria-label={lbl('Delete this round', 'Delete session')}
                             >
                               <Trash2 size={11} />
-                              {confirmDeleteId === sess.id ? 'confirm' : ''}
+                              {confirmDeleteId === sess.id ? lbl('sure?', 'confirm') : ''}
                             </button>
                           )}
                         </td>
