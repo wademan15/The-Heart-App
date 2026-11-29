@@ -607,7 +607,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
     }
     if (whPhase === 'LISTENING') {
       return {
-        label: `Listening ${whTonesPlayed}/8`,
+        label: isIntuitive ? `Tone ${whTonesPlayed} of 8` : `Listening ${whTonesPlayed}/8`,
         cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35'
       };
     }
@@ -751,8 +751,12 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
       ctx.textAlign = 'center';
       ctx.fillText(
         wPhase === 'JUDGING'
-          ? 'BLINDED · PRESS S (IN-SYNC) OR D (DELAYED)'
-          : `BLINDED TONE SEQUENCE · ${wTones} / 8`,
+          ? intuitive
+            ? 'WAS IT WITH YOUR PULSE? PRESS S (WITH) OR D (DELAYED)'
+            : 'BLINDED · PRESS S (IN-SYNC) OR D (DELAYED)'
+          : intuitive
+            ? `LISTEN · TONE ${wTones} OF 8`
+            : `BLINDED TONE SEQUENCE · ${wTones} / 8`,
         centerX,
         height - 10
       );
@@ -1031,13 +1035,13 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
                     ? 'bg-slate-900/50 border-slate-800 text-slate-400'
                     : 'bg-slate-50 border-slate-200 text-slate-600'
               }`}
-              title="Heart rate is automatically hidden during active trials to preserve true blind testing"
+              title={isIntuitive ? 'Your heart rate is hidden during a test so it cannot give you hints' : 'Heart rate is automatically hidden during active trials to preserve true blind testing'}
             >
               {isBlinded
-                ? 'BPM Blinded'
+                ? isIntuitive ? 'Heart rate hidden' : 'BPM Blinded'
                 : bpm > 0
-                  ? `${Math.round(bpm)} BPM`
-                  : 'Start Sensor'}
+                  ? `${Math.round(bpm)} ${isIntuitive ? 'beats/min' : 'BPM'}`
+                  : isIntuitive ? 'Turn on your sensor' : 'Start Sensor'}
             </span>
 
             <button
@@ -1053,7 +1057,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
               aria-expanded={showAudioDrawer}
             >
               <SlidersHorizontal size={12} />
-              <span>Voice &amp; Sound</span>
+              <span>{isIntuitive ? 'Voice & sound' : 'Voice & Sound'}</span>
             </button>
           </div>
         </div>
@@ -1150,7 +1154,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
                 onDraw={drawInteroCanvas}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="Cardiac systolic R+200ms vs diastolic R+500ms interoception phase ring"
+                ariaLabel={isIntuitive ? 'Ring showing the pulse part and the quiet pause of each heartbeat' : 'Cardiac systolic R+200ms vs diastolic R+500ms interoception phase ring'}
               />
             </div>
 
@@ -1285,7 +1289,9 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono text-amber-300">
                     <AlertTriangle size={12} />
                     <span>
-                      Elevated HR ({Math.round(bpm)} BPM) — delayed tone auto-clamped to mid-diastole for clear contrast.
+                      {isIntuitive
+                        ? `Your heart is fast (${Math.round(bpm)} beats/min), so the delayed tone is moved to keep the two easy to tell apart.`
+                        : `Elevated HR (${Math.round(bpm)} BPM) — delayed tone auto-clamped to mid-diastole for clear contrast.`}
                     </span>
                   </div>
                 )}
@@ -1353,7 +1359,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
                   <div className="flex flex-col items-center gap-3">
                     <div className="flex items-center gap-1.5 text-xs font-mono text-slate-400">
                       <Keyboard size={13} />
-                      <span>Press S (In-Sync) or D (Delayed)</span>
+                      <span>{isIntuitive ? 'Press S if it was with your pulse, D if delayed' : 'Press S (In-Sync) or D (Delayed)'}</span>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-3">
                       <button
