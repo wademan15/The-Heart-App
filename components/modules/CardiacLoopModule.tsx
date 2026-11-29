@@ -96,7 +96,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   const procRef = useRef({ lastProc: 0, scale: 0, tauSteps: 4 });
 
   const liveRef = useRef({ view, tauOption, isFrozen, isDarkMode });
-  liveRef.current = { view, tauOption, isFrozen, isDarkMode };
+  liveRef.current = { view, tauOption, isFrozen, isDarkMode, isIntuitive };
 
   useEffect(() => {
     templatePtsRef.current = template ? Float32Array.from(template.pts) : null;
@@ -201,7 +201,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   };
 
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { view: v, tauOption: opt, isFrozen: frozen, isDarkMode: dark } = liveRef.current;
+    const { view: v, tauOption: opt, isFrozen: frozen, isDarkMode: dark, isIntuitive: plain } = liveRef.current;
     const proc = procRef.current;
     const tracker = trackerRef.current;
     const tpl = templatePtsRef.current;
@@ -260,7 +260,9 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
       ctx.fillText(
-        v === 'beat' ? 'Waiting for clean beats from the ECG stream…' : 'Awaiting ECG stream for V(t) × V(t − τ)…',
+        plain
+          ? 'Waiting for a few clean heartbeats…'
+          : v === 'beat' ? 'Waiting for clean beats from the ECG stream…' : 'Awaiting ECG stream for V(t) × V(t − τ)…',
         cx,
         cy - 8
       );
@@ -322,9 +324,9 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '10px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText('V(t) →', width - 10, cy - 5);
+    ctx.fillText(plain ? 'signal now →' : 'V(t) →', width - 10, cy - 5);
     ctx.textAlign = 'left';
-    ctx.fillText('↑ V(t − τ)', cx + 6, 14);
+    ctx.fillText(plain ? '↑ a moment earlier' : '↑ V(t − τ)', cx + 6, 14);
   };
 
   // ---- Lens-adaptive copy ----
@@ -333,7 +335,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   const headerValue = cons === null ? '--' : isIntuitive || isFrontier ? `${Math.round(cons)}` : (cons / 100).toFixed(2);
   const headerUnit = cons === null ? '' : isIntuitive || isFrontier ? '%' : '';
 
-  let coachingPrefix = 'Phase Loop';
+  let coachingPrefix = isIntuitive ? 'Beat Loop' : 'Phase Loop';
   let coachingCue: string;
   let coachingColor = '#2dd4bf';
   if (stats.beats === 0) {
@@ -349,7 +351,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   } else if (!template) {
     coachingPrefix = isIntuitive ? 'Steady Loops' : 'Ready for Template';
     coachingCue = isIntuitive
-      ? 'Beats look consistent. Tap "Save Template" at rest so future loops are compared against your own normal shape.'
+      ? 'Beats look consistent. Tap "Save my normal" at rest so future loops are compared against your own normal shape.'
       : `Rolling median reference in use. Save a median template from ${TEMPLATE_MIN_BEATS}+ clean beats to score drift against a fixed baseline.`;
   } else {
     coachingPrefix = isIntuitive ? 'Matching Your Normal' : isFrontier ? 'Dipole Orbit Locked' : 'Template Comparison';
@@ -367,8 +369,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Cardiac Phase Loop (VCG Proxy)"
-      subtitle={`Delay Portrait V(t) × V(t − ${tauMs}ms) · ${fs} Hz`}
+      title={isIntuitive ? 'Heartbeat Loop Shape' : 'Cardiac Phase Loop (VCG Proxy)'}
+      subtitle={isIntuitive ? 'Each heartbeat drawn as a loop' : `Delay Portrait V(t) × V(t − ${tauMs}ms) · ${fs} Hz`}
       icon={<Activity className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -396,8 +398,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
-                  { value: 'beat' as ViewMode, label: 'Beat-locked' },
-                  { value: 'sweep' as ViewMode, label: 'Live sweep' }
+                  { value: 'beat' as ViewMode, label: isIntuitive ? 'One per beat' : 'Beat-locked' },
+                  { value: 'sweep' as ViewMode, label: isIntuitive ? 'Live' : 'Live sweep' }
                 ]}
               />
               <ActionSegmentedControl
@@ -407,7 +409,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                 accent="emerald"
                 isDarkMode={isDarkMode}
                 options={[
-                  { value: 'auto' as TauOption, label: 'τ Auto' },
+                  { value: 'auto' as TauOption, label: isIntuitive ? 'Loop width: auto' : 'τ Auto' },
                   { value: 10 as TauOption, label: '10' },
                   { value: 20 as TauOption, label: '20' },
                   { value: 40 as TauOption, label: '40 ms' }
@@ -422,10 +424,10 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   active={confirmClear}
                   onClick={handleClearTemplate}
                   icon={confirmClear ? <Check size={11} /> : <Trash2 size={11} />}
-                  label={confirmClear ? 'Confirm Clear' : 'Clear Template'}
+                  label={confirmClear ? (isIntuitive ? 'Yes, delete' : 'Confirm Clear') : isIntuitive ? 'Delete my normal' : 'Clear Template'}
                   accent="rose"
                   isDarkMode={isDarkMode}
-                  title="Two-step: click again within 4 s to delete the saved template"
+                  title={isIntuitive ? 'Tap again within 4 seconds to delete your saved normal shape' : 'Two-step: click again within 4 s to delete the saved template'}
                 />
               ) : null}
               {confirmClear ? (
@@ -441,17 +443,17 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
                   onClick={handleSetTemplate}
                   disabled={!canSetTemplate}
                   icon={<Bookmark size={11} />}
-                  label={template ? 'Update Template' : 'Save Template'}
+                  label={template ? (isIntuitive ? 'Update my normal' : 'Update Template') : isIntuitive ? 'Save my normal' : 'Save Template'}
                   accent="amber"
                   isDarkMode={isDarkMode}
-                  title={`Median of the last ${TEMPLATE_MIN_BEATS}–12 clean beats, saved on this device`}
+                  title={isIntuitive ? 'Saves the shape of your recent calm beats on this device' : `Median of the last ${TEMPLATE_MIN_BEATS}–12 clean beats, saved on this device`}
                 />
               )}
               <ActionToggleButton
                 active={isFrozen}
                 onClick={handleToggleFreeze}
                 icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                label={isFrozen ? 'Resume' : 'Freeze'}
+                label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -479,15 +481,15 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             label={isIntuitive ? 'Beat Match' : 'Morphology ρ'}
             value={cons === null ? '--' : isIntuitive ? Math.round(cons) : (cons / 100).toFixed(2)}
             unit={cons === null || !isIntuitive ? '' : '%'}
-            sublabel={template ? `vs template (${tplAge})` : 'vs rolling median'}
+            sublabel={isIntuitive ? (template ? `vs your normal (${tplAge})` : 'vs your recent beats') : template ? `vs template (${tplAge})` : 'vs rolling median'}
             accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Loop Size' : 'QRS Loop Area'}
             value={stats.area === null ? '--' : stats.area.toFixed(3)}
-            unit="mV²"
-            sublabel="±60 ms around R"
+            unit={isIntuitive ? '' : 'mV²'}
+            sublabel={isIntuitive ? 'Size of the main loop' : '±60 ms around R'}
             accentColor="#fbbf24"
             isDarkMode={isDarkMode}
           />
@@ -501,7 +503,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           <MetricReadout
             label={isIntuitive ? 'Odd Beats' : 'Outlier Beats'}
             value={stats.beats ? `${stats.oddCount}/${stats.beats}` : '--'}
-            sublabel={stats.hr ? `${Math.round(stats.hr)} bpm · ${fs} Hz` : `${fs} Hz · τ ${tauMs} ms`}
+            sublabel={isIntuitive ? (stats.hr ? `${Math.round(stats.hr)} beats a minute` : 'beats that look different') : stats.hr ? `${Math.round(stats.hr)} bpm · ${fs} Hz` : `${fs} Hz · τ ${tauMs} ms`}
             accentColor={stats.oddCount > 2 ? '#fb7185' : undefined}
             isDarkMode={isDarkMode}
           />
