@@ -192,8 +192,9 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   // ---- Main canvas ---------------------------------------------------------
   const hoverRef = useRef<{ x: number; y: number } | null>(null);
   const viewRef = useRef({ center: 0, half: 0, haloX: 0, haloY: 0, init: false });
-  const drawRef = useRef({ stats, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal });
-  drawRef.current = { stats, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal };
+  const plain = lens === 'INTUITIVE';
+  const drawRef = useRef({ stats, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal, plain });
+  drawRef.current = { stats, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal, plain };
 
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
     const { stats: g, sd1: s1, sd2: s2, reference: base, isDarkMode: dark, showArtifacts: showArt, hasLocal: local } =
@@ -256,11 +257,11 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       ctx.fillText(`${v}`, originX - 4, gy + 3);
     }
     ctx.textAlign = 'center';
-    ctx.fillText('RRₙ (ms)', originX + size / 2, originY + size + 23);
+    ctx.fillText(drawRef.current.plain ? 'This beat (ms)' : 'RRₙ (ms)', originX + size / 2, originY + size + 23);
     ctx.save();
     ctx.translate(10, originY + size / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText('RRₙ₊₁ (ms)', 0, 0);
+    ctx.fillText(drawRef.current.plain ? 'Next beat (ms)' : 'RRₙ₊₁ (ms)', 0, 0);
     ctx.restore();
 
     // Identity line
@@ -277,7 +278,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Awaiting beat pairs for Poincaré return map…', originX + size / 2, originY + size / 2);
+      ctx.fillText(drawRef.current.plain ? 'Waiting for a few heartbeats…' : 'Awaiting beat pairs for Poincaré return map…', originX + size / 2, originY + size / 2);
       ctx.textAlign = 'left';
       return;
     }
@@ -417,7 +418,9 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         ctx.strokeStyle = dark ? '#e2e8f0' : '#0f172a';
         ctx.stroke();
         const d = p.y - p.x;
-        const text = `RRₙ ${Math.round(p.x)} · RRₙ₊₁ ${Math.round(p.y)} · ΔRR ${d >= 0 ? '+' : ''}${Math.round(d)} ms${p.valid ? '' : ' · artifact'}`;
+        const text = drawRef.current.plain
+          ? `This beat ${Math.round(p.x)} ms · next ${Math.round(p.y)} ms · change ${d >= 0 ? '+' : ''}${Math.round(d)} ms${p.valid ? '' : ' · skipped (glitch)'}`
+          : `RRₙ ${Math.round(p.x)} · RRₙ₊₁ ${Math.round(p.y)} · ΔRR ${d >= 0 ? '+' : ''}${Math.round(d)} ms${p.valid ? '' : ' · artifact'}`;
         ctx.font = '10px monospace';
         const tw = ctx.measureText(text).width + 12;
         const bx = Math.min(originX + size - tw, Math.max(originX, px - tw / 2));
@@ -443,18 +446,18 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   };
 
   // ---- Trend strip ---------------------------------------------------------
-  const trendRef = useRef({ trend, isDarkMode });
-  trendRef.current = { trend, isDarkMode };
+  const trendRef = useRef({ trend, isDarkMode, plain });
+  trendRef.current = { trend, isDarkMode, plain };
 
   const drawTrend = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { trend: tr, isDarkMode: dark } = trendRef.current;
+    const { trend: tr, isDarkMode: dark, plain: pl } = trendRef.current;
     ctx.clearRect(0, 0, width, height);
     const pad = 6;
     ctx.font = '10px monospace';
     if (tr.length < 2) {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.textAlign = 'center';
-      ctx.fillText('Session trend builds every 5 s…', width / 2, height / 2 + 3);
+      ctx.fillText(pl ? 'Your trend appears after a few seconds…' : 'Session trend builds every 5 s…', width / 2, height / 2 + 3);
       ctx.textAlign = 'left';
       return;
     }
@@ -481,9 +484,9 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     line(tr.map(p => p.ratio), 1, dark ? 'rgba(34, 211, 238, 0.7)' : 'rgba(8, 145, 178, 0.8)', [4, 3]);
 
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-    ctx.fillText(`SD1 ${tr[tr.length - 1].sd1.toFixed(1)} ms`, pad, 12);
+    ctx.fillText(`${pl ? 'Flexibility' : 'SD1'} ${tr[tr.length - 1].sd1.toFixed(1)} ms`, pad, 12);
     ctx.textAlign = 'right';
-    ctx.fillText(`ratio ${tr[tr.length - 1].ratio.toFixed(2)}`, width - pad, 12);
+    ctx.fillText(`${pl ? 'flex vs range' : 'ratio'} ${tr[tr.length - 1].ratio.toFixed(2)}`, width - pad, 12);
     ctx.textAlign = 'left';
   };
 
@@ -501,7 +504,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     if (dSd1 !== null && reference) {
       if (lens === 'INTUITIVE') {
         return dSd1 >= 10
-          ? `Your beat-to-beat flexibility is ${fmtPct(dSd1)} above your ${refName}. The calming branch is more active.`
+          ? `Your beat-to-beat flexibility is ${fmtPct(dSd1)} above your ${refName}. Your body's calming side is more active.`
           : dSd1 <= -10
             ? `Flexibility is ${fmtPct(dSd1)} below your ${refName}. Try slower, longer exhales.`
             : `You're right around your ${refName}.`;
@@ -513,7 +516,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         ? 'Wide cloud across the diagonal: your heart is shifting gears freely.'
         : sd1 >= 20
           ? 'Moderate spread. Long, unhurried exhales widen the cloud.'
-          : 'Tight cluster. Save a rest baseline, then slow your breath and watch it widen.';
+          : 'Tight cluster. Save a calm reference, then slow your breath and watch it widen.';
     }
     if (lens === 'FRONTIER') {
       return `Aspect ${ratio.toFixed(2)} · GI ${stats.guzikGi.toFixed(0)}% · PI ${stats.portaPi.toFixed(0)}% · lag-SD1 ${stats.lagSd1[0].toFixed(0)}→${stats.lagSd1[4].toFixed(0)} ms.`;
@@ -533,12 +536,16 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Poincaré Return Map"
-      subtitle={`RRₙ vs RRₙ₊₁ · ${stats.validCount} clean pairs${stats.rejectedCount ? ` · ${stats.rejectedCount} rejected` : ''}${frozenRr ? ' · Frozen' : ''}`}
+      title={plain ? 'Heartbeat Pattern Map' : 'Poincaré Return Map'}
+      subtitle={
+        plain
+          ? `Each dot is one heartbeat and the next · ${stats.validCount} beats${frozenRr ? ' · Paused' : ''}`
+          : `RRₙ vs RRₙ₊₁ · ${stats.validCount} clean pairs${stats.rejectedCount ? ` · ${stats.rejectedCount} rejected` : ''}${frozenRr ? ' · Frozen' : ''}`
+      }
       icon={<Crosshair className="w-4 h-4 text-cyan-400" />}
       headerContent={<HeaderStatusReadout label={L.header} value={sd1.toFixed(1)} unit="ms" accentColor="#2dd4bf" />}
       coachingCue={coachingCue}
-      coachingPrefix="Poincaré"
+      coachingPrefix={plain ? 'Beat Map' : 'Poincaré'}
       coachingAccentColor="#2dd4bf"
       haloAccentHex="#22d3ee"
       isMinimized={isMinimized}
@@ -574,16 +581,16 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
                 active={showArtifacts}
                 onClick={() => setShowArtifacts(v => !v)}
                 icon={showArtifacts ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                label="Artifacts"
+                label={plain ? 'Glitches' : 'Artifacts'}
                 accent="rose"
                 isDarkMode={isDarkMode}
-                title="Show rejected (ectopic / out-of-range) beat pairs as faint rings"
+                title={plain ? 'Show skipped glitchy beats as faint rings' : 'Show rejected (ectopic / out-of-range) beat pairs as faint rings'}
               />
               <ActionToggleButton
                 active={!!frozenRr}
                 onClick={toggleFreeze}
                 icon={frozenRr ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenRr ? 'Resume' : 'Freeze'}
+                label={frozenRr ? 'Resume' : plain ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -615,7 +622,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
               accent="amber"
               isDarkMode={isDarkMode}
               disabled={!hasLocal}
-              title="Save the current ellipse as your resting reference (kept between sessions)"
+              title={plain ? 'Save this as your calm reference to compare with later' : 'Save the current ellipse as your resting reference (kept between sessions)'}
             />
           }
         />
@@ -637,12 +644,12 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono text-slate-500 -mt-2">
-          <span><span className="text-cyan-400">●</span> clean beats</span>
-          {showArtifacts && <span><span className="text-pink-400">○</span> artifacts ({artifactPct.toFixed(0)}%)</span>}
-          <span><span className="text-amber-400">●</span> latest</span>
+        <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] ${plain ? '' : 'font-mono'} text-slate-500 -mt-2`}>
+          <span><span className="text-cyan-400">●</span> {plain ? 'heartbeats' : 'clean beats'}</span>
+          {showArtifacts && <span><span className="text-pink-400">○</span> {plain ? 'glitches' : 'artifacts'} ({artifactPct.toFixed(0)}%)</span>}
+          <span><span className="text-amber-400">●</span> {plain ? 'newest beat' : 'latest'}</span>
           {reference && <span><span className="text-amber-400">- -</span> {refName}</span>}
-          <span>ellipse ±2 SD</span>
+          <span>{plain ? 'oval = your usual spread' : 'ellipse ±2 SD'}</span>
         </div>
 
         <div className={`w-full h-14 rounded-lg border overflow-hidden ${panelBg}`}>
@@ -661,7 +668,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
             label={L.sd1}
             value={sd1.toFixed(1)}
             unit="ms"
-            sublabel={dSd1 !== null ? `${fmtPct(dSd1)} vs ${compare === 'rest' ? 'rest' : 'last'}` : lens === 'INTUITIVE' ? 'Calming branch' : 'Transverse · Vagal'}
+            sublabel={dSd1 !== null ? `${fmtPct(dSd1)} vs ${compare === 'rest' ? 'rest' : 'last'}` : lens === 'INTUITIVE' ? 'How easily your heart adjusts' : 'Transverse · Vagal'}
             accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />
