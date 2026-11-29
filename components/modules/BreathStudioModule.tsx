@@ -1878,7 +1878,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         profileLabel: `${activeNoiseMeta.label} Ocean Wave & Chimes`,
         tuningSummary: isAnyRunning
           ? `${activeNoiseMeta.shortLabel} wave · ${studioMode.toLowerCase()}`
-          : 'Armed · Press Start to hear ocean breath waves'
+          : isIntuitive ? 'Ready · press Start to hear the ocean breath sound' : 'Armed · Press Start to hear ocean breath waves'
       }}
     >
       {isPacerDocked ? (
@@ -1914,14 +1914,14 @@ export const BreathStudioModule: React.FC<Props> = ({
                 isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
               }`}
               role="tablist"
-              aria-label="Breath studio mode"
+              aria-label={isIntuitive ? 'Breathing style' : 'Breath studio mode'}
             >
               {(
                 [
                   { id: 'STANDARD', label: isIntuitive ? 'Guided' : 'Standard' },
                   { id: 'COMPOSER', label: isIntuitive ? 'Custom' : 'Composer' },
                   { id: 'CADUCEUS', label: isIntuitive ? 'Golden Φ' : 'Φ Caduceus' },
-                  { id: 'RETENTION', label: 'Retention' }
+                  { id: 'RETENTION', label: isIntuitive ? 'Breath hold' : 'Retention' }
                 ] as { id: StudioMode; label: string }[]
               ).map(tab => (
                 <button
@@ -2009,11 +2009,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                       ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                 }`}
-                title="Ocean Wave Noise, Voice Cues & Chime Mixer"
+                title={isIntuitive ? 'Adjust the ocean sound, voice and chimes' : 'Ocean Wave Noise, Voice Cues & Chime Mixer'}
                 aria-pressed={showAudioSettings}
               >
                 <Sliders size={12} />
-                <span>Mixer</span>
+                <span>{isIntuitive ? 'Sounds' : 'Mixer'}</span>
               </button>
 
               <button
@@ -2024,10 +2024,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                     ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/40'
                     : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900 hover:border-slate-300'
                 }`}
-                title="Dock as a floating pill along the bottom of the screen"
+                title={isIntuitive ? 'Shrink to a small bar at the bottom of the screen' : 'Dock as a floating pill along the bottom of the screen'}
               >
                 <Minimize2 size={12} />
-                <span>Dock Pill</span>
+                <span>{isIntuitive ? 'Shrink' : 'Dock Pill'}</span>
               </button>
 
               {(studioMode === 'STANDARD' || studioMode === 'COMPOSER') && (
@@ -2280,7 +2280,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                 isMinimized={isMinimized}
                 isPowered={isPowered}
                 maxFps={60}
-                ariaLabel="Superfluid cosine-eased breath pacing orb"
+                ariaLabel={isIntuitive ? 'Glowing ball that grows as you breathe in and shrinks as you breathe out' : 'Superfluid cosine-eased breath pacing orb'}
               />
 
               {/* Top Overlay: Elapsed/Remaining Timer + Live HR/Coherence */}
@@ -2365,10 +2365,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                             ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-amber-300'
                             : 'bg-white border-slate-200 text-slate-600'
                       }`}
-                      title="Automatically nudges inhale/exhale ±0.25s within 4.5–6.5 BPM to chase your highest live HRV coherence"
+                      title={isIntuitive ? 'Gently adjusts your breathing pace to find where your heart is calmest' : 'Automatically nudges inhale/exhale ±0.25s within 4.5–6.5 BPM to chase your highest live HRV coherence'}
                     >
                       <Sparkles size={11} />
-                      <span>HRV Auto-Pace</span>
+                      <span>{isIntuitive ? 'Find my pace' : 'HRV Auto-Pace'}</span>
                     </button>
                     <button
                       type="button"
@@ -2378,9 +2378,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                           ? 'border-slate-800 text-slate-400 hover:text-cyan-300 hover:border-cyan-500/40'
                           : 'border-slate-200 text-slate-600 hover:text-slate-900'
                       }`}
-                      title="Send this breath pattern to Timeline Composer to customize individual breaths"
+                      title={isIntuitive ? 'Open this pattern in Custom to change single breaths' : 'Send this breath pattern to Timeline Composer to customize individual breaths'}
                     >
-                      <span>To Composer</span>
+                      <span>{isIntuitive ? 'Edit in Custom' : 'To Composer'}</span>
                       <ArrowRight size={11} />
                     </button>
                   </div>
@@ -2835,9 +2835,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                             ? 'border-slate-800 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/40'
                             : 'border-slate-300 text-slate-700'
                         }`}
-                        title="Materialize this exact Φ cascade into Timeline Composer to tweak individual breaths"
+                        title={isIntuitive ? 'Open this golden pattern in Custom to change single breaths' : 'Materialize this exact Φ cascade into Timeline Composer to tweak individual breaths'}
                       >
-                        <span>To Composer</span>
+                        <span>{isIntuitive ? 'Edit in Custom' : 'To Composer'}</span>
                         <ArrowRight size={11} />
                       </button>
                       <button
