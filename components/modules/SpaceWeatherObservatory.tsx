@@ -14,6 +14,8 @@ interface Props {
   isMinimized: boolean;
   isPowered: boolean;
   simulated: boolean;
+  /** Intuitive lens: plain-language chart labels. */
+  plain?: boolean;
 }
 
 export const kpColor = (kp: number) =>
@@ -41,8 +43,8 @@ function emptyState(ctx: CanvasRenderingContext2D, w: number, h: number, p: Pale
   ctx.fillText(msg, w / 2, h / 2);
 }
 
-function drawKp(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette, pts: KpPoint[]) {
-  if (pts.length === 0) return emptyState(ctx, w, h, p, 'No Kp history available yet');
+function drawKp(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette, pts: KpPoint[], plain = false) {
+  if (pts.length === 0) return emptyState(ctx, w, h, p, plain ? 'No magnetic activity history yet' : 'No Kp history available yet');
   const L = 30, R = 34, T = 10, B = 22;
   const pw = w - L - R, ph = h - T - B;
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t + 3 * 3600000;
@@ -66,7 +68,7 @@ function drawKp(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette,
     if (k >= 5 && k <= 9) {
       ctx.textAlign = 'left';
       ctx.fillStyle = 'rgba(244,63,94,0.7)';
-      ctx.fillText(`G${k - 4}`, L + pw + 6, (y(k) + y(Math.min(9, k + 1))) / 2 + (k === 9 ? 6 : 0));
+      ctx.fillText(plain ? (k === 5 ? 'storm' : '') : `G${k - 4}`, L + pw + 6, (y(k) + y(Math.min(9, k + 1))) / 2 + (k === 9 ? 6 : 0));
     }
   }
 
@@ -141,7 +143,7 @@ function drawSeries(
   ctx.stroke();
 }
 
-function drawWind(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette, pts: SolarWindPoint[]) {
+function drawWind(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette, pts: SolarWindPoint[], plain = false) {
   if (pts.length < 2) return emptyState(ctx, w, h, p, 'No real-time solar wind data available yet');
   const L = 40, R = 10, T = 14, B = 20, gap = 16;
   const pw = w - L - R;
@@ -169,7 +171,7 @@ function drawWind(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palett
   ctx.fillStyle = p.text;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('Solar wind speed (km/s)', L, T - 2);
+  ctx.fillText(plain ? 'How fast the solar wind is blowing (km per second)' : 'Solar wind speed (km/s)', L, T - 2);
   drawSeries(ctx, pts.map(q => ({ t: q.t, v: q.speed })), x, ys, '#06b6d4');
 
   // Bz panel
@@ -200,7 +202,7 @@ function drawWind(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palett
   ctx.fillStyle = p.text;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('IMF Bz (nT) · shaded = southward', L, T2 - 2);
+  ctx.fillText(plain ? 'Solar magnetic field direction · red = pointing south (lets energy in)' : 'IMF Bz (nT) · shaded = southward', L, T2 - 2);
   drawSeries(ctx, pts.map(q => ({ t: q.t, v: q.bz })), x, yb, '#a78bfa');
 
   // Time labels
@@ -213,9 +215,9 @@ function drawWind(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palett
   ctx.fillText(fmt(t1), L + pw, h - B + 6);
 }
 
-function drawHrv(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette, entries: GeoHrvEntry[]) {
+function drawHrv(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette, entries: GeoHrvEntry[], plain = false) {
   if (entries.length === 0) {
-    return emptyState(ctx, w, h, p, 'Log a few readings on different days to compare quiet vs storm');
+    return emptyState(ctx, w, h, p, plain ? 'Save a few readings on different days to compare calm days with storm days' : 'Log a few readings on different days to compare quiet vs storm');
   }
   const L = 34, R = 10, T = 22, B = 22;
   const pw = w - L - R, ph = h - T - B;
@@ -274,7 +276,7 @@ function drawHrv(ctx: CanvasRenderingContext2D, w: number, h: number, p: Palette
   ctx.fillStyle = p.text;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('Your coherence (0–100) vs Kp · line = band average', L, T - 6);
+  ctx.fillText(plain ? 'Your calm score (0–100) vs magnetic activity (0–9) · line = average' : 'Your coherence (0–100) vs Kp · line = band average', L, T - 6);
 }
 
 export const SpaceWeatherObservatory: React.FC<Props> = ({
@@ -285,24 +287,25 @@ export const SpaceWeatherObservatory: React.FC<Props> = ({
   isDarkMode,
   isMinimized,
   isPowered,
-  simulated
+  simulated,
+  plain = false
 }) => {
   const onDraw = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
       const p = palette(isDarkMode);
-      if (view === 'KP') drawKp(ctx, width, height, p, kpHistory);
-      else if (view === 'WIND') drawWind(ctx, width, height, p, windTrend);
-      else drawHrv(ctx, width, height, p, journal);
+      if (view === 'KP') drawKp(ctx, width, height, p, kpHistory, plain);
+      else if (view === 'WIND') drawWind(ctx, width, height, p, windTrend, plain);
+      else drawHrv(ctx, width, height, p, journal, plain);
       if (simulated && view !== 'HRV') {
         ctx.font = FONT;
         ctx.fillStyle = 'rgba(245,158,11,0.85)';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'top';
-        ctx.fillText('SIMULATED', width - 8, 2);
+        ctx.fillText(plain ? 'PRETEND DATA' : 'SIMULATED', width - 8, 2);
       }
     },
-    [view, kpHistory, windTrend, journal, isDarkMode, simulated]
+    [view, kpHistory, windTrend, journal, isDarkMode, simulated, plain]
   );
 
   return (
@@ -315,7 +318,9 @@ export const SpaceWeatherObservatory: React.FC<Props> = ({
         isMinimized={isMinimized}
         isPowered={isPowered}
         ariaLabel={
-          view === 'KP'
+          plain
+            ? 'Space weather chart'
+            : view === 'KP'
             ? 'Seven-day planetary Kp history with three-day forecast'
             : view === 'WIND'
               ? 'Two-hour solar wind speed and IMF Bz trend'

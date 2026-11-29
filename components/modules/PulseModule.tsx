@@ -332,8 +332,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
   /* ---------------- Canvas: tachogram ---------------- */
 
-  const dataRef = useRef({ stats, isDarkMode, baseline, view, hoverFrac, copy });
-  dataRef.current = { stats, isDarkMode, baseline, view, hoverFrac, copy };
+  const plain = globalLens === 'INTUITIVE';
+  const dataRef = useRef({ stats, isDarkMode, baseline, view, hoverFrac, copy, plain });
+  dataRef.current = { stats, isDarkMode, baseline, view, hoverFrac, copy, plain };
   // Eased y-range (persists between ondemand draws so the axis never snaps)
   const rangeRef = useRef<{ lo: number; hi: number; view: PlotView } | null>(null);
 
@@ -355,7 +356,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Awaiting beat-to-beat RR stream...', width / 2, height / 2 + 4);
+      ctx.fillText(dataRef.current.plain ? 'Waiting for your heartbeat…' : 'Awaiting beat-to-beat RR stream...', width / 2, height / 2 + 4);
       return;
     }
 
@@ -419,9 +420,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
     }
     ctx.fillStyle = tickText;
     ctx.textAlign = 'right';
-    ctx.fillText(v === 'HR' ? 'bpm' : 'ms', padL - 4, padT + plotH + 13);
+    ctx.fillText(v === 'HR' ? (dataRef.current.plain ? 'beats/min' : 'bpm') : 'ms', padL - 4, padT + plotH + 13);
     ctx.textAlign = 'left';
-    ctx.fillText(v === 'HR' ? 'ms' : 'bpm', padL + plotW + 4, padT + plotH + 13);
+    ctx.fillText(v === 'HR' ? 'ms' : dataRef.current.plain ? 'beats/min' : 'bpm', padL + plotW + 4, padT + plotH + 13);
 
     // Time ticks (seconds before now)
     const tickStep = tSpan > 90 ? 30 : tSpan > 40 ? 10 : 5;
@@ -434,7 +435,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       ctx.lineTo(x, padT + plotH);
       ctx.stroke();
       ctx.fillStyle = tickText;
-      ctx.fillText(t === 0 ? 'now' : `${t}s`, x, padT + plotH + 13);
+      ctx.fillText(t === 0 ? 'now' : dataRef.current.plain ? `${-t}s ago` : `${t}s`, x, padT + plotH + 13);
     }
 
     // Baseline ±1σ band
@@ -519,9 +520,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       ctx.moveTo(x, padT);
       ctx.lineTo(x, padT + plotH);
       ctx.stroke();
-      const label = `${nearest.hr.toFixed(1)} bpm · ${Math.round(nearest.rr)} ms · ${nearest.t.toFixed(1)}s${
-        nearest.ectopic ? ' · flagged' : ''
-      }`;
+      const label = dataRef.current.plain
+        ? `${nearest.hr.toFixed(0)} beats/min · ${Math.round(nearest.rr)} ms gap${nearest.ectopic ? ' · glitch, skipped' : ''}`
+        : `${nearest.hr.toFixed(1)} bpm · ${Math.round(nearest.rr)} ms · ${nearest.t.toFixed(1)}s${nearest.ectopic ? ' · flagged' : ''}`;
       ctx.font = '10px monospace';
       const tw = ctx.measureText(label).width + 10;
       const bx = Math.min(padL + plotW - tw, Math.max(padL, x - tw / 2));
@@ -605,14 +606,14 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       ? `${resting.today - resting.priorAvg > 0 ? '+' : ''}${(resting.today - resting.priorAvg).toFixed(1)} vs ${resting.days}-day avg`
       : resting.priorAvg !== null
       ? `${resting.days}-day avg ${resting.priorAvg.toFixed(1)}`
-      : 'Builds after 30 s of clean beats';
+      : plain ? 'Appears after 30 calm seconds' : 'Builds after 30 s of clean beats';
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Instantaneous Pulse & Tachogram"
-      subtitle="Beat-to-Beat Rate & RR Cadence"
+      title={plain ? 'Your Pulse, Beat by Beat' : 'Instantaneous Pulse & Tachogram'}
+      subtitle={plain ? 'How your heart rate rises and falls with each breath' : 'Beat-to-Beat Rate & RR Cadence'}
       icon={<Heart className="w-4 h-4 text-rose-500" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -627,7 +628,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       headerContent={
         <HeaderStatusReadout
           value={bpm > 0 ? Math.round(bpm) : '--'}
-          unit="BPM"
+          unit={plain ? 'beats/min' : 'BPM'}
           accentColor="#fb7185"
         />
       }
@@ -648,13 +649,13 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
               >
                 {bpm > 0 ? Math.round(bpm) : '--'}
               </span>
-              <span className="text-sm font-mono text-rose-500 ml-2">BPM</span>
+              <span className="text-sm font-mono text-rose-500 ml-2">{plain ? 'beats a minute' : 'BPM'}</span>
               {deltaText && (
                 <span
                   className={`ml-3 text-xs font-mono tabular-nums ${
                     deltaWithinBand ? 'text-slate-400' : (delta ?? 0) < 0 ? 'text-emerald-400' : 'text-amber-400'
                   }`}
-                  title={baseline ? `Baseline ${baseline.meanHr} ± ${baseline.sdHr} BPM (${baseline.beats} beats)` : undefined}
+                  title={baseline ? (plain ? `Your normal: about ${Math.round(baseline.meanHr)} beats a minute` : `Baseline ${baseline.meanHr} ± ${baseline.sdHr} BPM (${baseline.beats} beats)`) : undefined}
                 >
                   {deltaText}
                 </span>
@@ -667,14 +668,20 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
               type="button"
               onClick={pinBaseline}
               disabled={stats.settled30 === null || frozenRr !== null}
-              title="Pins the average of your last 30 seconds of clean beats"
+              title={plain ? 'Saves your average from the last 30 seconds as your normal' : 'Pins the average of your last 30 seconds of clean beats'}
               className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-40 ${
                 isDarkMode
                   ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60'
                   : 'bg-slate-100 border-slate-300 text-slate-800 hover:border-cyan-600'
               }`}
             >
-              {baseline
+              {plain
+                ? baseline
+                  ? `Your normal: ${baseline.meanHr.toFixed(0)}`
+                  : stats.settled30 === null
+                  ? 'Settling (30 s)…'
+                  : 'Save as my normal'
+                : baseline
                 ? `Base ${baseline.meanHr.toFixed(0)} ± ${baseline.sdHr.toFixed(0)}`
                 : stats.settled30 === null
                 ? 'Settling (30 s)…'
@@ -685,8 +692,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 type="button"
                 onClick={clearBaseline}
                 className="p-1.5 rounded-lg border border-slate-700/70 text-slate-400 hover:text-slate-200 transition-colors"
-                title="Clear Baseline"
-                aria-label="Clear baseline"
+                title={plain ? 'Forget my normal' : 'Clear Baseline'}
+                aria-label={plain ? 'Forget my normal' : 'Clear baseline'}
               >
                 <RotateCcw size={13} />
               </button>
@@ -698,8 +705,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <div className={groupCls} role="group" aria-label="Plot value">
-              <button type="button" className={btn(view === 'HR')} onClick={() => setView('HR')}>HR</button>
-              <button type="button" className={btn(view === 'RR')} onClick={() => setView('RR')}>RR</button>
+              <button type="button" className={btn(view === 'HR')} onClick={() => setView('HR')}>{plain ? 'Heart rate' : 'HR'}</button>
+              <button type="button" className={btn(view === 'RR')} onClick={() => setView('RR')}>{plain ? 'Gap between beats' : 'RR'}</button>
             </div>
             <div className={groupCls} role="group" aria-label="Beat window">
               {WINDOW_OPTIONS.map(w => (
@@ -721,7 +728,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
               aria-pressed={frozenRr !== null}
             >
               {frozenRr ? <Play size={11} /> : <Pause size={11} />}
-              {frozenRr ? 'Resume' : 'Freeze'}
+              {frozenRr ? 'Resume' : plain ? 'Pause' : 'Freeze'}
             </button>
           </div>
           <span
@@ -732,7 +739,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                 ? 'border-amber-500/40 text-amber-300'
                 : 'border-rose-500/40 text-rose-300'
             }`}
-            title="Beats deviating >20% from the local median are flagged and excluded from stats"
+            title={plain ? 'Glitchy beats that jump too far from their neighbours are skipped' : 'Beats deviating >20% from the local median are flagged and excluded from stats'}
           >
             {copy.clean} {stats.win.length ? `${Math.round(stats.cleanPct)}%` : '--'}
           </span>
@@ -750,7 +757,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
             mode="ondemand"
             redrawKey={`${allBeats.length}-${Math.round(stats.lastRr)}-${sourceRr.length}-${windowBeats}-${view}-${
               baseline?.at ?? 0
-            }-${isDarkMode}-${hoverFrac === null ? 'x' : hoverFrac.toFixed(3)}`}
+            }-${isDarkMode}-${plain}-${hoverFrac === null ? "x" : hoverFrac.toFixed(3)}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
@@ -762,7 +769,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         <div>
           <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 mb-1">
             <span>{globalLens === 'INTUITIVE' ? 'Beat-to-beat change' : 'ΔRR successive differences'}</span>
-            <span>{stats.diffs.length ? `± ${Math.round(Math.max(...stats.diffs.map(Math.abs)))} ms peak` : ''}</span>
+            <span>{stats.diffs.length ? (plain ? `biggest change ${Math.round(Math.max(...stats.diffs.map(Math.abs)))} ms` : `± ${Math.round(Math.max(...stats.diffs.map(Math.abs)))} ms peak`) : ''}</span>
           </div>
           <div
             className={`w-full h-10 rounded-lg border overflow-hidden ${
@@ -793,17 +800,17 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           <MetricReadout
             label={copy.mean}
             value={stats.clean.length ? stats.meanHr.toFixed(1) : '--'}
-            unit="BPM"
-            sublabel={stats.clean.length > 1 ? `Range ${Math.round(stats.minHr)}–${Math.round(stats.maxHr)}` : 'Buffering'}
+            unit={plain ? 'beats/min' : 'BPM'}
+            sublabel={stats.clean.length > 1 ? `${plain ? 'From' : 'Range'} ${Math.round(stats.minHr)}–${Math.round(stats.maxHr)}` : plain ? 'Collecting' : 'Buffering'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.rsa[0]}
             value={stats.rsa > 0 ? stats.rsa.toFixed(1) : '--'}
-            unit="BPM"
+            unit={plain ? 'beats/min' : 'BPM'}
             sublabel={copy.rsa[1]}
             accentColor="#f43f5e"
-            tooltip="Average heart-rate rise-and-fall between successive breath peaks and troughs (1 BPM hysteresis)."
+            tooltip={plain ? 'How much your heart rate rises and falls with each breath, on average.' : 'Average heart-rate rise-and-fall between successive breath peaks and troughs (1 BPM hysteresis).'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -817,16 +824,16 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           <MetricReadout
             label={copy.resting}
             value={resting.today !== null ? resting.today.toFixed(1) : '--'}
-            unit="BPM"
+            unit={plain ? 'beats/min' : 'BPM'}
             sublabel={restingSub}
-            tooltip="Lowest 30-second clean-beat average seen today, kept on this device for 30 days."
+            tooltip={plain ? 'Your calmest 30 seconds today. Kept on this device for 30 days.' : 'Lowest 30-second clean-beat average seen today, kept on this device for 30 days.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Window"
+            label={plain ? 'Showing' : 'Window'}
             value={stats.win.length ? Math.round(-(stats.win[0]?.t ?? 0)) : '--'}
             unit="s"
-            sublabel={`${stats.win.length} beats${frozenRr ? ' · frozen' : ''}`}
+            sublabel={`${stats.win.length} beats${frozenRr ? (plain ? ' · paused' : ' · frozen') : ''}`}
             isDarkMode={isDarkMode}
           />
         </div>
