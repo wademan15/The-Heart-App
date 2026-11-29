@@ -273,8 +273,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   const swayOk = !!sway && sway.areaDeg2 !== null && sway.confidence >= CONF_SHOW;
 
   // ------------------------------------------------------------------ canvas
-  const liveRef = useRef({ view, toleranceDeg, isDarkMode, baseline, referenced, snap });
-  liveRef.current = { view, toleranceDeg, isDarkMode, baseline, referenced, snap };
+  const liveRef = useRef({ view, toleranceDeg, isDarkMode, baseline, referenced, snap, isIntuitive });
+  liveRef.current = { view, toleranceDeg, isDarkMode, baseline, referenced, snap, isIntuitive };
   const breathScaleRef = useRef(0.002);
   const swayScaleRef = useRef(1);
 
@@ -293,7 +293,13 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     if (!snapNow?.hasData) {
       ctx.fillStyle = muted;
       ctx.textAlign = 'center';
-      ctx.fillText(accBuffer ? 'Waiting for chest accelerometer stream…' : 'No raw ACC stream connected', width / 2, height / 2);
+      ctx.fillText(
+        L.isIntuitive
+          ? accBuffer ? 'Waiting for the chest strap’s motion signal…' : 'No chest strap motion signal connected'
+          : accBuffer ? 'Waiting for chest accelerometer stream…' : 'No raw ACC stream connected',
+        width / 2,
+        height / 2
+      );
       return;
     }
 
@@ -342,12 +348,14 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
       ctx.fillStyle = muted;
       ctx.textAlign = 'left';
-      ctx.fillText('pitch ↕  roll ↔', 10, 16);
+      ctx.fillText(L.isIntuitive ? 'lean forward/back ↕  side to side ↔' : 'pitch ↕  roll ↔', 10, 16);
       ctx.textAlign = 'right';
-      ctx.fillText(`±${fullDeg.toFixed(0)}° full scale`, width - 10, 16);
+      ctx.fillText(L.isIntuitive ? `edge = ${fullDeg.toFixed(0)}°` : `±${fullDeg.toFixed(0)}° full scale`, width - 10, 16);
       ctx.textAlign = 'center';
       ctx.fillText(
-        `${L.referenced ? 'vs. your neutral' : 'vs. sensor vertical'} · pitch ${fmtSigned(pose.pitch)}° · roll ${fmtSigned(pose.roll)}°`,
+        L.isIntuitive
+          ? `${L.referenced ? 'compared with your upright' : 'compared with straight up'} · forward ${fmtSigned(pose.pitch)}° · side ${fmtSigned(pose.roll)}°`
+          : `${L.referenced ? 'vs. your neutral' : 'vs. sensor vertical'} · pitch ${fmtSigned(pose.pitch)}° · roll ${fmtSigned(pose.roll)}°`,
         cx,
         height - 8
       );
@@ -401,13 +409,17 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
       ctx.fillStyle = muted;
       ctx.textAlign = 'left';
-      ctx.fillText('chest-wall motion · last 30 s', 10, 16);
+      ctx.fillText(L.isIntuitive ? 'your chest rising and falling · last 30 s' : 'chest-wall motion · last 30 s', 10, 16);
       ctx.textAlign = 'center';
       const b = snapNow.breath;
       ctx.fillText(
         b.rateBpm !== null && b.confidence >= CONF_SHOW
-          ? `${b.rateBpm.toFixed(1)} br/min · depth ${b.depthMg!.toFixed(1)} mG · regularity ${Math.round(b.regularity! * 100)}%`
-          : 'settling: needs ~20 s of quiet breathing',
+          ? L.isIntuitive
+            ? `${b.rateBpm.toFixed(1)} breaths a minute · ${Math.round(b.regularity! * 100)}% even`
+            : `${b.rateBpm.toFixed(1)} br/min · depth ${b.depthMg!.toFixed(1)} mG · regularity ${Math.round(b.regularity! * 100)}%`
+          : L.isIntuitive
+            ? 'getting a read: breathe quietly for about 20 seconds'
+            : 'settling: needs ~20 s of quiet breathing',
         width / 2,
         height - 8
       );
@@ -467,19 +479,23 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
       ctx.fillStyle = muted;
       ctx.textAlign = 'left';
-      ctx.fillText('slow sway path · 30 s · 95% ellipse', 10, 16);
+      ctx.fillText(L.isIntuitive ? 'how your body slowly drifts · last 30 s' : 'slow sway path · 30 s · 95% ellipse', 10, 16);
       if (baseR > 0) {
         ctx.textAlign = 'right';
         ctx.fillStyle = 'rgba(245,158,11,0.8)';
-        ctx.fillText('- - your baseline', width - 10, 16);
+        ctx.fillText(L.isIntuitive ? '- - your usual' : '- - your baseline', width - 10, 16);
       }
       ctx.fillStyle = muted;
       ctx.textAlign = 'center';
       const sw = snapNow.sway;
       ctx.fillText(
         sw.areaDeg2 !== null && sw.confidence >= CONF_SHOW
-          ? `area ${sw.areaDeg2.toFixed(2)} deg² · path ${sw.pathDegPerSec!.toFixed(2)} °/s${sw.peakHz ? ` · peak ${sw.peakHz.toFixed(3)} Hz` : ''}`
-          : 'settling: needs ~30 s of stillness',
+          ? L.isIntuitive
+            ? `sway size ${sw.areaDeg2.toFixed(2)} · smaller is stiller`
+            : `area ${sw.areaDeg2.toFixed(2)} deg² · path ${sw.pathDegPerSec!.toFixed(2)} °/s${sw.peakHz ? ` · peak ${sw.peakHz.toFixed(3)} Hz` : ''}`
+          : L.isIntuitive
+            ? 'getting a read: stay still for about 30 seconds'
+            : 'settling: needs ~30 s of stillness',
         cx,
         height - 8
       );
@@ -488,17 +504,20 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     if (pose.moving) {
       ctx.fillStyle = dark ? 'rgba(251,191,36,0.85)' : 'rgba(180,83,9,0.9)';
       ctx.textAlign = 'center';
-      ctx.fillText('movement detected', width / 2, 30);
+      ctx.fillText(L.isIntuitive ? 'you moved' : 'movement detected', width / 2, 30);
     }
     ctx.textAlign = 'left';
   };
 
   // ------------------------------------------------------------------ copy
   const accent = moving ? '#f59e0b' : !isDrifting ? '#10b981' : '#f59e0b';
-  const tiltLabel = referenced ? copy.tilt : `${copy.tilt} (abs)`;
+  const tiltLabel = referenced ? copy.tilt : isIntuitive ? copy.tilt : `${copy.tilt} (abs)`;
 
   const coachingCue = (() => {
-    if (!hasStream) return 'Waiting for the chest strap accelerometer. Posture, breath and sway appear once data streams.';
+    if (!hasStream)
+      return isIntuitive
+        ? 'Waiting for your chest strap. Posture, breathing and sway show up once it’s sending data.'
+        : 'Waiting for the chest strap accelerometer. Posture, breath and sway appear once data streams.';
     if (moving) return copy.moving;
     if (sessionRemaining !== null)
       return isIntuitive
@@ -529,6 +548,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         ? ratio < 0.9 ? 'Calmer than usual' : ratio > 1.2 ? 'More sway than usual' : 'About your usual'
         : `${Math.round(ratio * 100)}% of baseline`;
     }
+    if (isIntuitive) return sway!.mayerLocked ? 'slow, even rocking' : 'smaller is stiller';
     return sway!.mayerLocked ? '≈0.1 Hz rhythm' : `${sway!.pathDegPerSec!.toFixed(2)} °/s path`;
   })();
 
@@ -536,8 +556,11 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     <ModuleWrapper
       id={id}
       index={index}
-      title="Thoracic Biomechanics, Posture & Sway"
-      subtitle="Posture level · Chest-wall breathing · Slow sway"
+      title={{ intuitive: 'Posture, Breathing & Stillness', empirical: 'Thoracic Biomechanics, Posture & Sway' }}
+      subtitle={{
+        intuitive: 'How upright you sit, how you breathe, and how still you are',
+        empirical: 'Posture level · Chest-wall breathing · Slow sway'
+      }}
       icon={<Move className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -550,7 +573,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       isDragOver={isDragOver}
       mode={mode}
       headerContent={
-        <HeaderStatusReadout label={referenced ? 'ΔTilt' : 'Tilt'} value={`${tilt.toFixed(1)}°`} accentColor={accent} />
+        <HeaderStatusReadout label={isIntuitive ? 'Lean' : referenced ? 'ΔTilt' : 'Tilt'} value={`${tilt.toFixed(1)}°`} accentColor={accent} />
       }
       coachingPrefix={isIntuitive ? 'Posture' : globalLens === 'FRONTIER' ? 'Somatic Field' : 'Thoracic Kinematics'}
       coachingAccentColor={accent}
@@ -565,12 +588,12 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                 onChange={v => setView(v as FieldView)}
                 options={[
                   { value: 'POSTURE' as const, label: 'Posture' },
-                  { value: 'BREATH' as const, label: 'Breath Tide' },
-                  { value: 'SWAY' as const, label: 'Sway Map' }
+                  { value: 'BREATH' as const, label: isIntuitive ? 'Breathing' : 'Breath Tide' },
+                  { value: 'SWAY' as const, label: isIntuitive ? 'Sway' : 'Sway Map' }
                 ]}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                ariaLabel="Biomechanical view"
+                ariaLabel={isIntuitive ? 'View' : 'Biomechanical view'}
               />
               <ActionToggleButton
                 active={referenced}
@@ -584,8 +607,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                   }
                 }}
                 icon={<Compass size={12} />}
-                label={referenced ? 'Recalibrate' : 'Calibrate Upright'}
-                title="Capture your current posture as neutral"
+                label={referenced ? (isIntuitive ? 'Reset upright' : 'Recalibrate') : isIntuitive ? 'Set my upright' : 'Calibrate Upright'}
+                title={isIntuitive ? 'Sit how you want to sit, then tap to save it as your upright' : 'Capture your current posture as neutral'}
               />
               {referenced && (
                 <ActionToggleButton
@@ -596,7 +619,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                     setSnap(trackerRef.current.analyze());
                   }}
                   icon={<RotateCcw size={11} />}
-                  label="Clear Ref"
+                  label={isIntuitive ? 'Forget upright' : 'Clear Ref'}
                 />
               )}
             </>
@@ -610,10 +633,10 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                 onClick={() => setCuesEnabled(v => !v)}
                 icon={cuesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
                 label={cuesEnabled ? 'Sound On' : 'Sound Off'}
-                title="Soft chimes for calibrate, posture drift (3 s+) and session end. Off by default."
+                title={isIntuitive ? 'Soft chimes when you set your upright, slouch for 3+ seconds, or finish. Off by default.' : 'Soft chimes for calibrate, posture drift (3 s+) and session end. Off by default.'}
               />
               <ActionRangeControl
-                label="Gate"
+                label={isIntuitive ? 'Allowed lean' : 'Gate'}
                 value={toleranceDeg}
                 min={3}
                 max={20}
@@ -638,7 +661,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Posture level, chest-wall breathing trace and slow sway map"
+            ariaLabel={isIntuitive ? 'Your posture, breathing and sway' : 'Posture level, chest-wall breathing trace and slow sway map'}
           />
         </div>
 
@@ -647,15 +670,21 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
             label={tiltLabel}
             value={tilt.toFixed(1)}
             unit="°"
-            sublabel={moving ? 'Moving' : isDrifting ? `Beyond ±${toleranceDeg}°` : `Within ±${toleranceDeg}°`}
-            tooltip="Angle between your current chest orientation and your calibrated neutral (or the sensor's vertical axis)."
+            sublabel={
+              moving
+                ? 'Moving'
+                : isIntuitive
+                  ? isDrifting ? 'Leaning too far' : 'Nicely upright'
+                  : isDrifting ? `Beyond ±${toleranceDeg}°` : `Within ±${toleranceDeg}°`
+            }
+            tooltip={isIntuitive ? 'How far you are leaning compared with your saved upright.' : "Angle between your current chest orientation and your calibrated neutral (or the sensor's vertical axis)."}
             accentColor={isDrifting ? '#fbbf24' : '#2dd4bf'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.breath}
             value={breathOk ? breath!.rateBpm!.toFixed(1) : '--'}
-            unit="br/m"
+            unit={isIntuitive ? 'per min' : 'br/m'}
             sublabel={
               breathOk
                 ? isIntuitive
@@ -663,25 +692,25 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                   : `Reg ${Math.round(breath!.regularity! * 100)}% · ${breath!.depthMg!.toFixed(1)} mG`
                 : copy.settling
             }
-            tooltip="Breathing rate from chest-wall motion (0.08–0.6 Hz band), using the median breath interval over the last 30 s."
+            tooltip={isIntuitive ? 'Breaths per minute, read from your chest moving in and out.' : 'Breathing rate from chest-wall motion (0.08–0.6 Hz band), using the median breath interval over the last 30 s.'}
             accentColor="#22d3ee"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.sway}
             value={swayOk ? sway!.areaDeg2!.toFixed(2) : '--'}
-            unit="deg²"
+            unit={isIntuitive ? undefined : 'deg²'}
             sublabel={swaySub}
-            tooltip="95% confidence-ellipse area of slow (<0.15 Hz) chest sway over 30 s. Smaller means stiller."
+            tooltip={isIntuitive ? 'How much your body slowly drifts around. Smaller means stiller.' : '95% confidence-ellipse area of slow (<0.15 Hz) chest sway over 30 s. Smaller means stiller.'}
             accentColor="#a855f7"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.tremor}
             value={snap?.tremorMg != null ? snap.tremorMg.toFixed(1) : '--'}
-            unit="mG"
+            unit={isIntuitive ? undefined : 'mG'}
             sublabel={snap?.tremorMg != null ? (isIntuitive ? (snap.tremorMg < 3 ? 'Very still' : 'Some fidgeting') : 'P20 floor, 0.5 s RMS') : copy.settling}
-            tooltip="4–12 Hz acceleration floor (20th percentile of half-second windows), so heartbeat transients don't count as tremor."
+            tooltip={isIntuitive ? 'Tiny shakes and fidgets. Your heartbeat itself is ignored.' : "4–12 Hz acceleration floor (20th percentile of half-second windows), so heartbeat transients don't count as tremor."}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />
@@ -701,10 +730,10 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
             <ActionSegmentedControl
               value={sessionLenMin}
               onChange={v => sessionRemaining === null && setSessionLenMin(v)}
-              options={[1, 2, 3, 5].map(m => ({ value: m, label: `${m}m` }))}
+              options={[1, 2, 3, 5].map(m => ({ value: m, label: isIntuitive ? `${m} min` : `${m}m` }))}
               accent="violet"
               isDarkMode={isDarkMode}
-              ariaLabel="Session length"
+              ariaLabel={isIntuitive ? 'How long' : 'Session length'}
             />
             {sessionRemaining === null ? (
               <ActionToggleButton
@@ -714,7 +743,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                 onClick={startSession}
                 icon={<Play size={11} />}
                 label="Start"
-                title="Calibrates neutral if needed, then scores stillness, posture hold and sway"
+                title={isIntuitive ? 'Sets your upright if needed, then scores how still and upright you stay' : 'Calibrates neutral if needed, then scores stillness, posture hold and sway'}
               />
             ) : (
               <ActionToggleButton
@@ -744,15 +773,19 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
               <div>
                 <span className="opacity-60">Sway </span>
                 <span className="font-mono">
-                  {lastResult.swayAreaDeg2 !== null ? `${lastResult.swayAreaDeg2.toFixed(2)} deg²` : '--'}
+                  {lastResult.swayAreaDeg2 !== null ? `${lastResult.swayAreaDeg2.toFixed(2)}${isIntuitive ? '' : ' deg²'}` : '--'}
                 </span>
               </div>
             </div>
           )}
           <div className={`text-[10px] ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
             {ledger.length > 0
-              ? `${ledger.length} session${ledger.length === 1 ? '' : 's'} saved on this device${baseline ? ` · sway baseline ${baseline.toFixed(2)} deg²` : ' · baseline after 2 sessions'}`
-              : 'Sessions are saved on this device and build your personal sway baseline.'}
+              ? isIntuitive
+                ? `${ledger.length} session${ledger.length === 1 ? '' : 's'} saved on this device${baseline ? ` · your usual sway ${baseline.toFixed(2)}` : ' · your usual shows after 2 sessions'}`
+                : `${ledger.length} session${ledger.length === 1 ? '' : 's'} saved on this device${baseline ? ` · sway baseline ${baseline.toFixed(2)} deg²` : ' · baseline after 2 sessions'}`
+              : isIntuitive
+                ? 'Sessions are saved on this device so you can see your usual sway.'
+                : 'Sessions are saved on this device and build your personal sway baseline.'}
           </div>
         </div>
 
