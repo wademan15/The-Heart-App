@@ -255,6 +255,9 @@ export const MayerModule: React.FC<Props> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const copy = LENS_COPY[globalLens] ?? LENS_COPY.CLASSICAL;
+  const plain = globalLens === 'INTUITIVE';
+  const plainRef = useRef(plain);
+  plainRef.current = plain;
 
   const [bandMode, setBandMode] = useState<MayerBandMode>('NARROW');
   const [isFrozen, setIsFrozen] = useState(false);
@@ -710,13 +713,13 @@ export const MayerModule: React.FC<Props> = ({
         ctx.stroke();
         if (s % 30 === 0) {
           ctx.textAlign = 'center';
-          ctx.fillText(s === 0 ? 'now' : `-${s}s`, x, height - 3);
+          ctx.fillText(s === 0 ? 'now' : plainRef.current ? `${s}s ago` : `-${s}s`, x, height - 3);
         }
       }
 
       if (raw.length < 16) {
         ctx.textAlign = 'center';
-        ctx.fillText('Awaiting RR oscillation…', padL + w / 2, padT + h / 2);
+        ctx.fillText(plainRef.current ? 'Waiting for your heartbeat…' : 'Awaiting RR oscillation…', padL + w / 2, padT + h / 2);
         return;
       }
 
@@ -798,7 +801,7 @@ export const MayerModule: React.FC<Props> = ({
       // axis ticks
       ctx.fillStyle = pal.text;
       ctx.textAlign = 'center';
-      [0.05, 0.1, 0.15, 0.2, 0.25].forEach(f => ctx.fillText(f.toFixed(2), xOf(f), height - 3));
+      [0.05, 0.1, 0.15, 0.2, 0.25].forEach(f => ctx.fillText(plainRef.current ? `${(1 / f).toFixed(0)}s` : f.toFixed(2), xOf(f), height - 3));
 
       // 0.10 Hz target line
       ctx.save();
@@ -820,7 +823,7 @@ export const MayerModule: React.FC<Props> = ({
       }
       if (freqs.length < 8) {
         ctx.fillStyle = pal.text;
-        ctx.fillText('Computing baroreflex spectrum…', padL + w / 2, padT + h / 2);
+        ctx.fillText(plainRef.current ? 'Collecting about a minute of heartbeats…' : 'Computing baroreflex spectrum…', padL + w / 2, padT + h / 2);
         return;
       }
 
@@ -877,7 +880,7 @@ export const MayerModule: React.FC<Props> = ({
           ctx.stroke();
           ctx.fillStyle = pal.breath;
           ctx.textAlign = 'center';
-          ctx.fillText('breath', xOf(bf), padT + h - 13);
+          ctx.fillText(plainRef.current ? 'your breathing' : 'breath', xOf(bf), padT + h - 13);
         }
       }
 
@@ -899,7 +902,7 @@ export const MayerModule: React.FC<Props> = ({
         ctx.arc(px, py, 3.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.textAlign = px > padL + w - 50 ? 'right' : 'left';
-        ctx.fillText(`${pk.toFixed(3)} Hz`, px + (ctx.textAlign === 'right' ? -6 : 6), Math.max(padT + 8, py - 4));
+        ctx.fillText(plainRef.current ? `every ${(1 / Math.max(0.01, pk)).toFixed(1)} s` : `${pk.toFixed(3)} Hz`, px + (ctx.textAlign === 'right' ? -6 : 6), Math.max(padT + 8, py - 4));
       }
     },
     [pal]
@@ -972,13 +975,13 @@ export const MayerModule: React.FC<Props> = ({
   const phaseSub =
     ui.phaseDeg === null
       ? ui.breathSource
-        ? 'Collecting breath cycles…'
-        : 'Start the Breath Pacer or Finder'
+        ? plain ? 'Watching a few breaths…' : 'Collecting breath cycles…'
+        : plain ? 'Start the Breathing Guide or pace finder' : 'Start the Breath Pacer or Finder'
       : Math.abs(ui.phaseDeg) <= 30
-      ? 'Near 0°: resonance'
+      ? plain ? 'Moving together' : 'Near 0°: resonance'
       : ui.phaseDeg > 0
-      ? 'HR leads breath'
-      : 'HR lags breath';
+      ? plain ? 'Heart is a bit early' : 'HR leads breath'
+      : plain ? 'Heart is a bit late' : 'HR lags breath';
 
   const finderResults = finderView.results.length ? finderView.results : profile?.steps ?? [];
   const maxComposite = finderResults.reduce((m, r) => Math.max(m, r.composite), 0) || 1;
@@ -993,12 +996,12 @@ export const MayerModule: React.FC<Props> = ({
 
   return (
     <ModuleWrapper
-      title="Mayer Wave & 0.10 Hz Baroreflex Loop"
-      subtitle="Arterial Pressure Resonance"
+      title={plain ? 'Your Blood-Pressure Wave' : 'Mayer Wave & 0.10 Hz Baroreflex Loop'}
+      subtitle={plain ? 'A slow natural wave about every 10 seconds' : 'Arterial Pressure Resonance'}
       icon={<Activity size={16} />}
       isDarkMode={isDarkMode}
       headerContent={
-        <HeaderStatusReadout value={ui.peakHz > 0 ? ui.peakHz.toFixed(3) : '--'} unit="Hz" accentColor={accent} />
+        <HeaderStatusReadout value={ui.peakHz > 0 ? (plain ? (1 / Math.max(0.01, ui.peakHz)).toFixed(1) : ui.peakHz.toFixed(3)) : '--'} unit={plain ? 's' : 'Hz'} accentColor={accent} />
       }
       coachingPrefix={ui.locked ? copy.prefixOn : copy.prefixOff}
       coachingAccentColor={accent}
@@ -1015,8 +1018,8 @@ export const MayerModule: React.FC<Props> = ({
               accent="amber"
               isDarkMode={isDarkMode}
               options={[
-                { value: 'NARROW', label: '0.08–0.12 Hz Strict' },
-                { value: 'WIDE', label: '0.05–0.15 Hz Wide LF' }
+                { value: 'NARROW', label: plain ? 'Strict' : '0.08–0.12 Hz Strict' },
+                { value: 'WIDE', label: plain ? 'Relaxed' : '0.05–0.15 Hz Wide LF' }
               ]}
             />
           }
@@ -1026,16 +1029,16 @@ export const MayerModule: React.FC<Props> = ({
                 active={showRefSine}
                 onClick={() => setShowRefSine(v => !v)}
                 icon={<Waves size={11} />}
-                label="0.1 Hz Ref"
+                label={plain ? 'Guide wave' : '0.1 Hz Ref'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                title="Show the fitted 0.10 Hz reference wave"
+                title={plain ? 'Show a perfect 10-second wave to compare with' : 'Show the fitted 0.10 Hz reference wave'}
               />
               <ActionToggleButton
                 active={isFrozen}
                 onClick={handleToggleFreeze}
                 icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                label={isFrozen ? 'Resume' : 'Freeze'}
+                label={isFrozen ? 'Resume' : plain ? 'Pause' : 'Freeze'}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
@@ -1048,16 +1051,16 @@ export const MayerModule: React.FC<Props> = ({
           <MetricReadout
             label={copy.power}
             value={ui.power.toFixed(0)}
-            unit="ms²"
-            sublabel={`${bandLabel} Hz band`}
+            unit={plain ? '' : 'ms²'}
+            sublabel={plain ? 'how big the 10-second wave is' : `${bandLabel} Hz band`}
             accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.peak}
-            value={ui.peakHz > 0 ? ui.peakHz.toFixed(3) : '--'}
-            unit="Hz"
-            sublabel={ui.peakHz > 0 ? `${(1 / Math.max(0.01, ui.peakHz)).toFixed(1)} s period` : 'Target: 10.0 s'}
+            value={ui.peakHz > 0 ? (plain ? (1 / Math.max(0.01, ui.peakHz)).toFixed(1) : ui.peakHz.toFixed(3)) : '--'}
+            unit={plain ? 's' : 'Hz'}
+            sublabel={plain ? 'one wave every… (aim for 10 s)' : ui.peakHz > 0 ? `${(1 / Math.max(0.01, ui.peakHz)).toFixed(1)} s period` : 'Target: 10.0 s'}
             accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
             isDarkMode={isDarkMode}
           />
@@ -1065,29 +1068,29 @@ export const MayerModule: React.FC<Props> = ({
             label={copy.lock}
             value={ui.lock.toFixed(0)}
             unit="%"
-            sublabel={`Q ${ui.q.toFixed(1)} · ${ui.locked ? copy.stateOn : copy.stateOff}`}
-            tooltip="Half band-power fraction, quarter peak sharpness (Q), quarter peak prominence. Locks at 60, releases below 45."
+            sublabel={plain ? (ui.locked ? copy.stateOn : copy.stateOff) : `Q ${ui.q.toFixed(1)} · ${ui.locked ? copy.stateOn : copy.stateOff}`}
+            tooltip={plain ? 'How clean and steady your 10-second wave is. Above 60 means you’re in the groove.' : 'Half band-power fraction, quarter peak sharpness (Q), quarter peak prominence. Locks at 60, releases below 45.'}
             accentColor={ui.locked ? '#10b981' : '#94a3b8'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.swing}
             value={ui.swing > 0 ? ui.swing.toFixed(1) : '--'}
-            unit="bpm"
-            sublabel="Mean peak–trough per 10 s"
+            unit={plain ? 'beats/min' : 'bpm'}
+            sublabel={plain ? 'how much your heart rate rises and falls' : 'Mean peak–trough per 10 s'}
             accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Breath Rate"
+            label={plain ? 'Breathing Pace' : 'Breath Rate'}
             value={ui.breathBpm > 0 ? ui.breathBpm.toFixed(1) : '--'}
             unit="/min"
             sublabel={
               ui.breathSource === 'FINDER'
-                ? 'Resonance Finder'
+                ? plain ? 'from the pace finder' : 'Resonance Finder'
                 : ui.breathSource === 'PACER'
-                ? `Breath Pacer · ${(ui.breathBpm / 60).toFixed(3)} Hz`
-                : 'Pacer not running'
+                ? plain ? 'from the Breathing Guide' : `Breath Pacer · ${(ui.breathBpm / 60).toFixed(3)} Hz`
+                : plain ? 'Breathing Guide is off' : 'Pacer not running'
             }
             accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
             isDarkMode={isDarkMode}
@@ -1097,7 +1100,7 @@ export const MayerModule: React.FC<Props> = ({
             value={phaseLabel}
             unit={ui.phaseDeg === null ? undefined : '°'}
             sublabel={phaseSub}
-            tooltip="Estimated phase of heart rate against the breathing guide at the breathing frequency. At resonance they move together (near 0°)."
+            tooltip={plain ? 'Whether your heart rate rises at the same moment you breathe in. Near 0 means they move together.' : 'Estimated phase of heart rate against the breathing guide at the breathing frequency. At resonance they move together (near 0°).'}
             accentColor={ui.phaseDeg !== null && Math.abs(ui.phaseDeg) <= 30 ? '#10b981' : '#94a3b8'}
             isDarkMode={isDarkMode}
           />
@@ -1107,16 +1110,16 @@ export const MayerModule: React.FC<Props> = ({
         <div className={`rounded-xl border p-2.5 flex flex-col gap-1.5 ${panelClass}`}>
           <div className="flex items-center justify-between px-1">
             <span className={`text-[11px] font-semibold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-              Detrended RR Oscillation · last 90 s
+              {plain ? 'Your heart-rate wave · last 90 seconds' : 'Detrended RR Oscillation · last 90 s'}
             </span>
             <span className={`text-[10px] font-mono ${isDarkMode ? 'text-sky-400' : 'text-sky-700'}`}>
-              {isFrozen ? 'Frozen snapshot' : '10 s grid'}
+              {isFrozen ? (plain ? 'Paused' : 'Frozen snapshot') : plain ? 'lines every 10 s' : '10 s grid'}
             </span>
           </div>
           <div className="h-44 w-full">
             <CanvasStage
               mode="ondemand"
-              redrawKey={`${ui.tick}-${showRefSine}-${isDarkMode}`}
+              redrawKey={`${ui.tick}-${showRefSine}-${isDarkMode}-${plain}`}
               onDraw={drawTrace}
               isMinimized={props.isMinimized}
               isPowered={props.isPowered}
@@ -1128,16 +1131,16 @@ export const MayerModule: React.FC<Props> = ({
         <div className={`rounded-xl border p-2.5 flex flex-col gap-1.5 ${panelClass}`}>
           <div className="flex items-center justify-between px-1">
             <span className={`text-[11px] font-semibold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-              Mayer Resonance Spectrum
+              {plain ? 'Which wave is strongest' : 'Mayer Resonance Spectrum'}
             </span>
             <span className={`text-[10px] font-mono ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
-              {bandLabel} Hz corridor
+              {plain ? 'shaded = target zone' : `${bandLabel} Hz corridor`}
             </span>
           </div>
           <div className="h-40 w-full">
             <CanvasStage
               mode="ondemand"
-              redrawKey={`${ui.tick}-${bandMode}-${isDarkMode}`}
+              redrawKey={`${ui.tick}-${bandMode}-${isDarkMode}-${plain}`}
               onDraw={drawPsd}
               isMinimized={props.isMinimized}
               isPowered={props.isPowered}
@@ -1150,11 +1153,11 @@ export const MayerModule: React.FC<Props> = ({
         <div className={`rounded-xl border p-2.5 flex flex-col gap-2 ${panelClass}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <span className={`text-[11px] font-semibold ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-              Lock History · last 5 min
+              {plain ? 'Time in the groove · last 5 minutes' : 'Lock History · last 5 min'}
             </span>
             <span className={`text-[10px] font-mono tabular-nums ${subtle}`}>
-              Time in lock {timeInLockPct.toFixed(0)}% · longest {Math.floor(ui.longestStreakSec / 60)}:
-              {String(ui.longestStreakSec % 60).padStart(2, '0')} · mean swing {ui.swingMean.toFixed(1)} bpm
+              {plain ? 'In the groove' : 'Time in lock'} {timeInLockPct.toFixed(0)}% · longest {Math.floor(ui.longestStreakSec / 60)}:
+              {String(ui.longestStreakSec % 60).padStart(2, '0')} · {plain ? 'average swing' : 'mean swing'} {ui.swingMean.toFixed(1)} {plain ? 'beats/min' : 'bpm'}
             </span>
           </div>
           <div className="h-3 w-full rounded overflow-hidden">
@@ -1169,13 +1172,13 @@ export const MayerModule: React.FC<Props> = ({
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <button type="button" className={btnClass} onClick={saveSnapshot}>
-              <Save size={12} /> Save to Coherence Memory
+              <Save size={12} /> {plain ? 'Save to Calm Journal' : 'Save to Coherence Memory'}
             </button>
             <button type="button" className={btnClass} onClick={exportCsv}>
-              <Download size={12} /> Export CSV
+              <Download size={12} /> {plain ? 'Save spreadsheet' : 'Export CSV'}
             </button>
             <button type="button" className={btnClass} onClick={resetSession}>
-              <RotateCcw size={12} /> Reset Session
+              <RotateCcw size={12} /> {plain ? 'Start over' : 'Reset Session'}
             </button>
             {savedNote && <span className="text-[11px] text-emerald-500">{savedNote}</span>}
           </div>
@@ -1186,11 +1189,13 @@ export const MayerModule: React.FC<Props> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-col">
               <span className={`text-[12px] font-semibold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-                Resonance Frequency Finder
+                {plain ? 'Find Your Best Breathing Pace' : 'Resonance Frequency Finder'}
               </span>
               <span className={`text-[11px] ${subtle}`}>
                 {profile
-                  ? `Your resonance rate: ${profile.rateBpm.toFixed(1)} breaths/min (${new Date(profile.timestamp).toLocaleDateString()})`
+                  ? `${plain ? 'Your best pace' : 'Your resonance rate'}: ${profile.rateBpm.toFixed(1)} breaths/min (${new Date(profile.timestamp).toLocaleDateString()})`
+                  : plain
+                  ? 'Tries 5 slow breathing paces for 2 minutes each and finds the one your heart likes best.'
                   : '5 steps × 2 min (6.5 → 4.5 breaths/min). Scores heart-rate swing at each pace.'}
               </span>
             </div>
@@ -1199,7 +1204,7 @@ export const MayerModule: React.FC<Props> = ({
                 type="button"
                 onClick={() => setChimeOn(v => !v)}
                 className={btnClass}
-                title={chimeOn ? 'Step chime on (click to mute)' : 'Step chime muted (click to enable)'}
+                title={chimeOn ? (plain ? 'Chime on (tap to mute)' : 'Step chime on (click to mute)') : plain ? 'Chime off (tap to turn on)' : 'Step chime muted (click to enable)'}
                 aria-pressed={chimeOn}
               >
                 {chimeOn ? <Bell size={12} /> : <BellOff size={12} />}
@@ -1211,7 +1216,7 @@ export const MayerModule: React.FC<Props> = ({
                 </button>
               ) : (
                 <button type="button" className={btnClass} onClick={startFinder}>
-                  <Target size={12} /> {profile ? 'Re-run Finder' : 'Start Finder'}
+                  <Target size={12} /> {plain ? (profile ? 'Try again' : 'Find my pace') : profile ? 'Re-run Finder' : 'Start Finder'}
                 </button>
               )}
             </div>
@@ -1231,11 +1236,12 @@ export const MayerModule: React.FC<Props> = ({
               </div>
               <div className="flex flex-col gap-1.5">
                 <span className={`text-[12px] font-semibold ${isDarkMode ? 'text-violet-300' : 'text-violet-700'}`}>
-                  Step {finderView.stepIdx + 1} of {FINDER_RATES.length}: {finderStepRate.toFixed(1)} breaths/min
+                  {plain ? 'Pace' : 'Step'} {finderView.stepIdx + 1} of {FINDER_RATES.length}: {finderStepRate.toFixed(1)} breaths/min
                 </span>
                 <span className={`text-[11px] ${subtle}`}>
-                  Follow the ring: breathe in as it grows, out as it shrinks. Scoring starts after the first{' '}
-                  {FINDER_SETTLE_SEC} s of each step. Eyes can close; the optional chime marks each new step.
+                  {plain
+                    ? 'Follow the ring: breathe in as it grows, out as it shrinks. You can close your eyes; the chime marks each new pace.'
+                    : `Follow the ring: breathe in as it grows, out as it shrinks. Scoring starts after the first ${FINDER_SETTLE_SEC} s of each step. Eyes can close; the optional chime marks each new step.`}
                 </span>
               </div>
             </div>
@@ -1257,7 +1263,7 @@ export const MayerModule: React.FC<Props> = ({
                       />
                     </div>
                     <span className={`w-36 text-right ${subtle}`}>
-                      {r.swingBpm.toFixed(1)} bpm · lock {r.lockScore.toFixed(0)}%
+                      {r.swingBpm.toFixed(1)} {plain ? 'beats/min swing' : 'bpm'} · {plain ? 'steady' : 'lock'} {r.lockScore.toFixed(0)}%
                     </span>
                   </div>
                 );
