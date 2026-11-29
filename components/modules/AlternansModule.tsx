@@ -128,9 +128,15 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   const coachingCue = !tracking
     ? status === 'ACQUIRING'
       ? rejectPct >= 50
-        ? `Most recent beats are being rejected (${rejectPct}%). Sit still, relax the shoulders, and wet or re-seat the strap electrodes.`
-        : 'Collecting clean beats. Sit still for about half a minute; the first reading needs 12 even and 12 odd beats.'
-      : 'This instrument reads the T-wave from raw ECG. Connect a Polar H10 chest strap; pulse-only sensors and RR-only straps cannot measure it.'
+        ? isIntuitive
+          ? `Many beats are too noisy to use (${rejectPct}%). Sit still, relax your shoulders, and wet the strap.`
+          : `Most recent beats are being rejected (${rejectPct}%). Sit still, relax the shoulders, and wet or re-seat the strap electrodes.`
+        : isIntuitive
+          ? 'Collecting heartbeats. Sit still for about half a minute.'
+          : 'Collecting clean beats. Sit still for about half a minute; the first reading needs 12 even and 12 odd beats.'
+      : isIntuitive
+        ? 'This check needs a Polar H10 chest strap. Basic heart-rate sensors can’t see this part of the heartbeat.'
+        : 'This instrument reads the T-wave from raw ECG. Connect a Polar H10 chest strap; pulse-only sensors and RR-only straps cannot measure it.'
     : verdict === 'DETECTED'
       ? isIntuitive
         ? `Your even and odd beats recharge about ${delta.toFixed(0)} µV differently, more than the measurement noise (${noise.toFixed(0)} µV). Check the strap is snug and stay still to confirm it holds. This is a research readout, not a medical test.`
@@ -159,7 +165,9 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       ctx.fillStyle = dim;
       ctx.textAlign = 'center';
       ctx.fillText(
-        s.status === 'ACQUIRING' ? 'Building even and odd T-wave averages…' : 'Waiting for raw ECG',
+        s.status === 'ACQUIRING'
+          ? plain ? 'Collecting heartbeats to compare…' : 'Building even and odd T-wave averages…'
+          : plain ? 'Waiting for the heartbeat trace' : 'Waiting for raw ECG',
         width / 2,
         height / 2
       );
@@ -268,7 +276,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         ctx.setLineDash([]);
         ctx.fillStyle = color;
         ctx.textAlign = x > width - 110 ? 'right' : 'left';
-        ctx.fillText(`ΔV ${(s.deltaUv ?? 0).toFixed(1)} µV`, x + (x > width - 110 ? -5 : 5), padT + 10);
+        ctx.fillText(`${plain ? 'Gap' : 'ΔV'} ${(s.deltaUv ?? 0).toFixed(1)} µV`, x + (x > width - 110 ? -5 : 5), padT + 10);
       }
     }
 
@@ -281,9 +289,9 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     ctx.textAlign = 'left';
     ctx.fillText('µV', 6, padT - 7);
     ctx.fillStyle = ink;
-    ctx.fillText(`— Even beats (${t.nEven})`, padL + 4, padT - 7);
+    ctx.fillText(`— ${plain ? 'Every 2nd beat' : 'Even beats'} (${t.nEven})`, padL + 4, padT - 7);
     ctx.fillStyle = color;
-    ctx.fillText(`— Odd beats (${t.nOdd})`, padL + 132, padT - 7);
+    ctx.fillText(`— ${plain ? 'The beats between' : 'Odd beats'} (${t.nOdd})`, padL + 132, padT - 7);
   };
 
   const handleDrawTrend = ({ ctx, width, height }: CanvasDrawContext) => {
@@ -349,8 +357,8 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="T-Wave Alternans (TWA)"
-      subtitle={`Even vs Odd Repolarization · ${verdictLabel}`}
+      title={isIntuitive ? 'Heartbeat Recovery Steadiness' : 'T-Wave Alternans (TWA)'}
+      subtitle={isIntuitive ? `Do your beats recover the same way each time? · ${verdictLabel}` : `Even vs Odd Repolarization · ${verdictLabel}`}
       icon={<Activity className="w-4 h-4 text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -364,7 +372,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       mode={mode}
       headerContent={
         <HeaderStatusReadout
-          label="ΔV"
+          label={isIntuitive ? 'Gap' : 'ΔV'}
           value={tracking ? delta.toFixed(1) : '--'}
           unit={tracking ? 'µV' : undefined}
           accentColor={accent}
@@ -378,7 +386,11 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         <ModuleActionStrip
           left={
             <span className={`text-[11px] font-mono ${mutedText}`}>
-              {status === 'NO_ECG'
+              {isIntuitive
+                ? status === 'NO_ECG'
+                  ? 'Needs a chest strap heartbeat trace'
+                  : `${isSimulating ? 'Demo heartbeat' : 'Live heartbeat'} · ${shown.validBeats ?? 0} of 64 beats · ${rejectPct}% skipped`
+                : status === 'NO_ECG'
                 ? 'Needs raw ECG (Polar H10)'
                 : `${isSimulating ? 'Simulated ECG' : 'Live ECG'} · ${shown.sampleRate || '--'} Hz · ${
                     shown.validBeats ?? 0
@@ -390,10 +402,10 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
               active={isFrozen}
               onClick={handleToggleFreeze}
               icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-              label={isFrozen ? 'Resume' : 'Freeze'}
+              label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
               accent="cyan"
               isDarkMode={isDarkMode}
-              title="Hold the whole snapshot (traces, trend and numbers) for inspection"
+              title={isIntuitive ? 'Pause everything so you can look closely' : 'Hold the whole snapshot (traces, trend and numbers) for inspection'}
             />
           }
         />
@@ -401,12 +413,12 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         {status === 'NO_ECG' ? (
           <div className={`${panelClass} px-5 py-8 text-center`}>
             <div className={`text-sm font-semibold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-              Needs a raw ECG signal
+              {isIntuitive ? 'Needs a chest strap' : 'Needs a raw ECG signal'}
             </div>
             <p className={`mt-2 text-xs leading-relaxed max-w-md mx-auto ${mutedText}`}>
-              T-wave alternans is measured on the ECG waveform itself. Connect a Polar H10 chest strap
-              (130 Hz ECG). Camera pulse, optical sensors and RR-only heart-rate straps do not carry a
-              T-wave, so no value is shown rather than a made-up one.
+              {isIntuitive
+                ? 'This check needs the full electrical heartbeat trace from a Polar H10 chest strap. A camera or a basic heart-rate strap can’t see it, so nothing is shown rather than a guess.'
+                : 'T-wave alternans is measured on the ECG waveform itself. Connect a Polar H10 chest strap (130 Hz ECG). Camera pulse, optical sensors and RR-only heart-rate straps do not carry a T-wave, so no value is shown rather than a made-up one.'}
             </p>
           </div>
         ) : (
@@ -425,7 +437,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
             {status === 'ACQUIRING' && (
               <div>
                 <div className={`flex justify-between text-[11px] font-mono mb-1 ${mutedText}`}>
-                  <span>Clean beats collected</span>
+                  <span>{isIntuitive ? 'Heartbeats collected' : 'Clean beats collected'}</span>
                   <span>{Math.round((shown.progress ?? 0) * 100)}%</span>
                 </div>
                 <div className={`h-1.5 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -453,7 +465,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
         {isIntuitive ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <MetricReadout
-              label="Even–Odd Difference"
+              label="Beat-to-Beat Gap"
               value={tracking ? delta.toFixed(0) : '--'}
               unit={tracking ? 'µV' : undefined}
               sublabel={verdictLabel}
@@ -461,16 +473,16 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label="Measurement Noise"
+              label="Background Wobble"
               value={tracking ? noise.toFixed(0) : '--'}
               unit={tracking ? 'µV' : undefined}
-              sublabel="Differences below this mean nothing"
+              sublabel="Gaps smaller than this don’t count"
               isDarkMode={isDarkMode}
             />
             <MetricReadout
               label="Reading Quality"
               value={tracking ? confidenceLabel : '--'}
-              sublabel={`${shown.validBeats ?? 0} clean beats · ${rejectPct}% skipped`}
+              sublabel={`${shown.validBeats ?? 0} good beats · ${rejectPct}% skipped`}
               isDarkMode={isDarkMode}
             />
           </div>
