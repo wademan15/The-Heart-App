@@ -383,14 +383,14 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   polyvagal: {
     summary:
-      'Maps your real-time autonomic nervous system state across Ventral Vagal (safe & social), Sympathetic (mobilized), and Dorsal Vagal (freeze/conserve) zones.',
+      'Maps your real-time autonomic state across Ventral Vagal (safe & social), Play (energized but safe), Sympathetic (mobilized), and Dorsal Vagal (freeze/conserve) zones.',
     target: 'Settled Ventral Vagal Quadrant',
     sensorNote: 'Live HR + HRV Stream',
     accentColor: '#06b6d4',
     steps: [
-      'Observe where the compass needle sits across Ventral Vagal, Sympathetic, and Dorsal states.',
-      'If mobilized (high HR, low HRV), use slow exhales or soft humming to guide the needle toward Ventral Vagal safety.',
-      'Notice how shifts in posture, thoughts, or breath cadence move your autonomic vector in real time.'
+      'Sit still and tap Capture baseline (60s) once to build your personal map, or use the age-norm thresholds.',
+      'Watch where the dot sits: Ventral (top-left), Play (top-right), Sympathetic (bottom-right), or Dorsal (bottom-left).',
+      'If mobilized (high HR, low HRV), use slow exhales or soft humming to glide the dot back toward Ventral. Track your bounce-back time.'
     ]
   },
 

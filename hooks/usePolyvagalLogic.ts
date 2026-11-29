@@ -1,42 +1,65 @@
-
 import { useMemo } from 'react';
 
-export type AutonomicState = 'VENTRAL' | 'SYMPATHETIC' | 'DORSAL' | 'CALIBRATING' | 'MIXED';
+/**
+ * Polyvagal / autonomic-space classifier.
+ *
+ * A single source of truth shared by the compass canvas (zone dividers) and the
+ * state label, so the plotted quadrant and the named state can never disagree.
+ *
+ * Quadrants (HR on X, RMSSD on Y):
+ *   VENTRAL      low HR  + preserved RMSSD   (calm, socially engaged)
+ *   PLAY         high HR + preserved RMSSD   (sympathetic + vagal co-activation)
+ *   SYMPATHETIC  high HR + low RMSSD         (mobilization / vagal withdrawal)
+ *   DORSAL       low HR  + low RMSSD         (conservation / low reserve)
+ */
+export type AutonomicState = 'VENTRAL' | 'PLAY' | 'SYMPATHETIC' | 'DORSAL' | 'CALIBRATING';
 
-export const usePolyvagalLogic = (bpm: number, rmssd: number) => {
-  return useMemo(() => {
-    // Basic signal check
-    if (bpm <= 0 || rmssd <= 0) return { x: 50, y: 50, state: 'CALIBRATING' as AutonomicState };
+export const ACTIVE_STATES: Exclude<AutonomicState, 'CALIBRATING'>[] = ['VENTRAL', 'PLAY', 'SYMPATHETIC', 'DORSAL'];
 
-    // 1. Normalize Inputs (Clamped 0-100)
-    // HRV (X-Axis): 10ms (Low) to 100ms (High)
-    // Range = 90
-    const normRMSSD = Math.min(100, Math.max(0, ((rmssd - 10) / 90) * 100));
-    
-    // HR (Y-Axis): 40bpm (Low) to 120bpm (High)
-    // Range = 80
-    const normBPM = Math.min(100, Math.max(0, ((bpm - 40) / 80) * 100));
+export interface AutonomicThresholds {
+  /** Heart-rate divider (BPM). Above = mobilized. */
+  hrSplit: number;
+  /** RMSSD divider (ms). Below = low vagal reserve. */
+  rmssdSplit: number;
+  source: 'POPULATION' | 'PERSONAL';
+}
 
-    // 2. Map Coordinates
-    const x = normRMSSD;
-    const y = normBPM;
+export interface PersonalBaseline {
+  bpm: number;
+  bpmSd: number;
+  rmssd: number;
+  rmssdSd: number;
+  samples: number;
+  capturedAt: number;
+}
 
-    // 3. Determine State (Triangle Logic)
-    let state: AutonomicState = 'MIXED';
-
-    // Top-Left Zone: Low HRV (<40%), High HR (>50%) -> Sympathetic (Fight/Flight)
-    if (x < 40 && y > 50) {
-        state = 'SYMPATHETIC';
-    }
-    // Bottom-Left Zone: Low HRV (<30%), Low HR (<40%) -> Dorsal (Freeze/Burnout)
-    else if (x < 30 && y < 40) {
-        state = 'DORSAL';
-    }
-    // Bottom-Right Zone: High HRV (>40%), Low/Mid HR (<70%) -> Ventral (Flow/Safety)
-    else if (x > 40 && y < 70) {
-        state = 'VENTRAL';
-    }
-    
-    return { x, y, state };
-  }, [bpm, rmssd]);
+/** Umetani et al. (1998) normative median ln(RMSSD) vs age (same curve as the Vagal Age module). */
+export const expectedRmssdForAge = (age: number): number => {
+  const clamped = Math.max(15, Math.min(85, age || 30));
+  return Math.exp(Math.max(2.3, 4.35 - 0.0235 * clamped));
 };
+
+export const populationThresholds = (age: number): AutonomicThresholds => ({
+  hrSplit: 80,
+  // ~0.75 x age-normative median keeps typical healthy adults out of "low reserve"
+  rmssdSplit: Math.max(12, expectedRmssdForAge(age) * 0.75),
+  source: 'POPULATION'
+});
+
+export const personalThresholds = (b: PersonalBaseline): AutonomicThresholds => ({
+  hrSplit: b.bpm + Math.max(10, 1.5 * b.bpmSd),
+  rmssdSplit: Math.max(8, b.rmssd - Math.max(0.3 * b.rmssd, b.rmssdSd)),
+  source: 'PERSONAL'
+});
+
+export const classifyAutonomic = (bpm: number, rmssd: number, t: AutonomicThresholds): AutonomicState => {
+  if (!(bpm > 0) || !(rmssd > 0)) return 'CALIBRATING';
+  const mobilized = bpm >= t.hrSplit;
+  const preserved = rmssd >= t.rmssdSplit;
+  if (preserved) return mobilized ? 'PLAY' : 'VENTRAL';
+  return mobilized ? 'SYMPATHETIC' : 'DORSAL';
+};
+
+/** Instantaneous (un-debounced) classification. The module adds smoothing + dwell hysteresis on top. */
+export const usePolyvagalLogic = (bpm: number, rmssd: number, thresholds: AutonomicThresholds) =>
+  useMemo(() => ({ state: classifyAutonomic(bpm, rmssd, thresholds) }), [bpm, rmssd, thresholds]);
