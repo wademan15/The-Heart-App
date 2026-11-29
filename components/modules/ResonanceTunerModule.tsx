@@ -284,8 +284,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   }, [status, outcome, results, stepNumber, preset.id, stepSec, bpm]);
 
   // ---- Canvas: breathing guide ---------------------------------------------
+  const plainRef = useRef(intuitive);
+  plainRef.current = intuitive;
   const drawPacer = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
     const dark = isDarkModeRef.current;
+    const pl = plainRef.current;
     ctx.clearRect(0, 0, width, height);
     const cx = width / 2;
     const cy = height / 2;
@@ -337,10 +340,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
       ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
       ctx.font = '600 20px "IBM Plex Mono", ui-monospace, monospace';
-      ctx.fillText(`${freq.toFixed(2).replace(/0$/, '')} BPM`, cx, cy - 8);
+      ctx.fillText(`${freq.toFixed(2).replace(/0$/, '')}${pl ? '/min' : ' BPM'}`, cx, cy - 8);
       ctx.fillStyle = accent;
       ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(isInhale ? 'INHALE' : 'EXHALE', cx, cy + 13);
+      ctx.fillText(isInhale ? (pl ? 'BREATHE IN' : 'INHALE') : pl ? 'BREATHE OUT' : 'EXHALE', cx, cy + 13);
     } else {
       const out = outcomeRef.current;
       const dimText = dark ? '#94a3b8' : '#64748b';
@@ -354,17 +357,17 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         ctx.stroke();
         ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
         ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
-        ctx.fillText(`${out.refined.toFixed(2)} BPM`, cx, cy - 8);
+        ctx.fillText(`${out.refined.toFixed(2)}${pl ? '/min' : ' BPM'}`, cx, cy - 8);
         ctx.fillStyle = '#10b981';
         ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
-        ctx.fillText(`${(60 / out.refined).toFixed(1)}s CYCLE`, cx, cy + 14);
+        ctx.fillText(pl ? `${(60 / out.refined).toFixed(1)}s PER BREATH` : `${(60 / out.refined).toFixed(1)}s CYCLE`, cx, cy + 14);
       } else if (st === 'NO_SIGNAL') {
         ctx.fillStyle = '#f59e0b';
         ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif';
         ctx.fillText('Not enough clean beats', cx, cy - 6);
         ctx.fillStyle = dimText;
         ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText('Check strap contact and retry', cx, cy + 12);
+        ctx.fillText(pl ? 'Check the strap is snug and try again' : 'Check strap contact and retry', cx, cy + 12);
       } else {
         ctx.beginPath();
         ctx.arc(cx, cy, maxR * 0.52, 0, Math.PI * 2);
@@ -373,9 +376,9 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         ctx.stroke();
         ctx.fillStyle = dimText;
         ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
-        ctx.fillText('7.0 → 4.5 BPM', cx, cy - 6);
+        ctx.fillText(pl ? '7 → 4.5 breaths/min' : '7.0 → 4.5 BPM', cx, cy - 6);
         ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText(`${RESONANCE_STEPS.length}-step sweep`, cx, cy + 12);
+        ctx.fillText(pl ? `tries ${RESONANCE_STEPS.length} paces` : `${RESONANCE_STEPS.length}-step sweep`, cx, cy + 12);
       }
     }
   }, [stepStartRef]);
@@ -443,7 +446,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       ctx.textBaseline = 'top';
       ctx.fillText(`${hi.toFixed(0)}`, 4, padT);
       ctx.textBaseline = 'bottom';
-      ctx.fillText(`${lo.toFixed(0)} BPM`, 4, height - padB);
+      ctx.fillText(`${lo.toFixed(0)}${plainRef.current ? ' beats/min' : ' BPM'}`, 4, height - padB);
     },
     [beatsRef, stepStartRef]
   );
@@ -614,7 +617,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   const remainingInStep = Math.max(0, stepSec - elapsedSec);
   const settleLeft = Math.max(0, settleMsFor(stepSec) / 1000 - elapsedSec);
 
-  const lockLabel = (f: number) => `${f.toFixed(2)} BPM · ${prefs.exhaleRatio === 0.5 ? '50/50' : '40/60'}`;
+  const lockLabel = (f: number) =>
+    intuitive
+      ? `${f.toFixed(2)} breaths/min · ${prefs.exhaleRatio === 0.5 ? 'even' : 'long out-breath'}`
+      : `${f.toFixed(2)} BPM · ${prefs.exhaleRatio === 0.5 ? '50/50' : '40/60'}`;
   const handleApply = () => {
     if (!outcome) return;
     onLockFrequency(outcome.refined, prefs.exhaleRatio);
@@ -623,15 +629,15 @@ export const ResonanceTunerModule: React.FC<Props> = ({
 
   const statusText = (() => {
     if (status === 'SCANNING') {
-      const passLabel = currentPass === 'refine' ? (intuitive ? 'fine-tune' : 'refine') : isRetry ? 'retry' : '';
-      return `Step ${stepNumber}/${plannedSteps}${passLabel ? ` · ${passLabel}` : ''} · ${
+      const passLabel = currentPass === 'refine' ? (intuitive ? 'fine-tune' : 'refine') : isRetry ? (intuitive ? 'trying again' : 'retry') : '';
+      return `${intuitive ? 'Pace' : 'Step'} ${stepNumber}/${plannedSteps}${passLabel ? ` · ${passLabel}` : ''} · ${
         settling ? (intuitive ? `settling in ${Math.ceil(settleLeft)}s` : `settle ${Math.ceil(settleLeft)}s`) : `${Math.ceil(remainingInStep)}s left`
       }`;
     }
     if (status === 'COMPLETE' && outcome)
       return intuitive ? `Your best pace: ${outcome.refined.toFixed(2)} breaths/min` : `Peak ${outcome.refined.toFixed(2)} BPM · conf ${Math.round(outcome.confidence * 100)}%`;
     if (status === 'NO_SIGNAL') return intuitive ? 'Signal too noisy — try again' : 'No valid steps (quality gate)';
-    return 'Idle';
+    return intuitive ? 'Ready' : 'Idle';
   })();
 
   const coaching = (() => {
@@ -673,7 +679,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Resonance Frequency Tuner"
+      title={{ intuitive: 'Best Breathing Pace Finder', empirical: 'Resonance Frequency Tuner' }}
       subtitle={intuitive ? 'Find your best breathing pace' : 'Lehrer–Vaschillo Baroreflex Sweep'}
       icon={<Radio className="text-pink-400" size={18} />}
       isMinimized={isMinimized}
@@ -687,7 +693,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       mode={mode}
       headerContent={
         <span className={`text-[11px] font-mono ${status === 'SCANNING' ? 'text-pink-400 font-semibold' : 'text-slate-400'}`}>
-          {status === 'SCANNING' ? `${currentFreq.toFixed(2)} BPM · ${statusText}` : statusText}
+          {status === 'SCANNING' ? `${currentFreq.toFixed(2)}${intuitive ? ' breaths/min' : ' BPM'} · ${statusText}` : statusText}
         </span>
       }
       audioOverride={{
@@ -736,11 +742,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               type="button"
               onClick={() => updatePrefs({ cuesMuted: !prefs.cuesMuted })}
               className={chip(!prefs.cuesMuted && audioEnabled)}
-              title={prefs.cuesMuted ? 'Unmute breath cues' : 'Mute breath cues'}
+              title={prefs.cuesMuted ? (intuitive ? 'Turn breathing sounds on' : 'Unmute breath cues') : intuitive ? 'Turn breathing sounds off' : 'Mute breath cues'}
               aria-pressed={!prefs.cuesMuted}
             >
               {prefs.cuesMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-              <span>{prefs.cuesMuted ? 'Cues muted' : audioEnabled ? 'Cues on' : 'Cues (audio off)'}</span>
+              <span>{intuitive ? (prefs.cuesMuted ? 'Sounds off' : audioEnabled ? 'Sounds on' : 'Sounds (audio off)') : prefs.cuesMuted ? 'Cues muted' : audioEnabled ? 'Cues on' : 'Cues (audio off)'}</span>
             </button>
             <button
               type="button"
@@ -756,11 +762,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               type="button"
               onClick={() => setShowSettings((s) => !s)}
               className={chip(showSettings)}
-              title="Sweep audio mixer"
+              title={intuitive ? 'Sound settings' : 'Sweep audio mixer'}
               aria-pressed={showSettings}
             >
               <Sliders size={12} />
-              <span>Mixer</span>
+              <span>{intuitive ? 'Sound settings' : 'Mixer'}</span>
             </button>
             {status === 'SCANNING' ? (
               <button
@@ -777,7 +783,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 {status === 'IDLE' ? <Play size={12} fill="currentColor" /> : <RotateCcw size={12} />}
-                {status === 'IDLE' ? `Start Sweep · ~${fmtMin(totalSec)}` : 'Run New Sweep'}
+                {status === 'IDLE' ? `${intuitive ? 'Start' : 'Start Sweep'} · ~${fmtMin(totalSec)}` : intuitive ? 'Try again' : 'Run New Sweep'}
               </button>
             )}
           </div>
@@ -787,10 +793,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           <div className={`rounded-lg border p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
             {(
               [
-                ['Wave', 'waveVolume', 0, 1, 0.05, (v: number) => `${Math.round(v * 100)}%`],
-                ['Chime', 'chimeVolume', 0, 1, 0.05, (v: number) => `${Math.round(v * 100)}%`],
-                ['In Pitch', 'inhalePitch', 110, 520, 5, (v: number) => `${v} Hz`],
-                ['Out Pitch', 'exhalePitch', 110, 520, 5, (v: number) => `${v} Hz`]
+                [intuitive ? 'Wave volume' : 'Wave', 'waveVolume', 0, 1, 0.05, (v: number) => `${Math.round(v * 100)}%`],
+                [intuitive ? 'Chime volume' : 'Chime', 'chimeVolume', 0, 1, 0.05, (v: number) => `${Math.round(v * 100)}%`],
+                [intuitive ? 'Breath-in tone' : 'In Pitch', 'inhalePitch', 110, 520, 5, (v: number) => `${v} Hz`],
+                [intuitive ? 'Breath-out tone' : 'Out Pitch', 'exhalePitch', 110, 520, 5, (v: number) => `${v} Hz`]
               ] as const
             ).map(([label, key, min, max, step, fmt]) => (
               <div key={key}>
@@ -823,7 +829,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                 isMinimized={isMinimized}
                 isPowered={isPowered}
                 maxFps={60}
-                ariaLabel="Resonance sweep breathing guide"
+                ariaLabel={intuitive ? 'Breathing guide circle' : 'Resonance sweep breathing guide'}
               />
             </div>
             <div className={`border-t px-2 pt-1 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -836,7 +842,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   isMinimized={isMinimized}
                   isPowered={isPowered}
                   maxFps={30}
-                  ariaLabel="Live heart rate trace against breathing guide"
+                  ariaLabel={intuitive ? 'Your heart rate moving with your breath' : 'Live heart rate trace against breathing guide'}
                 />
               </div>
             </div>
@@ -845,20 +851,20 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           <div className={`md:col-span-7 rounded-lg border p-2.5 flex flex-col min-h-[210px] ${panel}`}>
             <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1 mb-1">
               <span>{intuitive ? 'How strongly your heart responded at each pace' : 'Composite resonance score (RSA · LF · phase)'}</span>
-              <span>BPM</span>
+              <span>{intuitive ? 'breaths/min' : 'BPM'}</span>
             </div>
             <div className="flex-1 min-h-[170px]">
               <CanvasStage
                 onDraw={drawCurve}
                 mode="ondemand"
-                redrawKey={`${status}_${results.length}_${currentFreq}_${outcome?.refined ?? 0}_${isDarkMode}`}
+                redrawKey={`${status}_${results.length}_${currentFreq}_${outcome?.refined ?? 0}_${isDarkMode}_${intuitive}`}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="Resonance score across breathing frequencies"
+                ariaLabel={intuitive ? 'How well each breathing pace worked' : 'Resonance score across breathing frequencies'}
               />
             </div>
             <div className="flex flex-wrap gap-3 text-[10px] text-slate-500 px-1 pt-1">
-              <span><span className="inline-block w-2 h-2 rounded-sm bg-cyan-500/60 mr-1" />sweep</span>
+              <span><span className="inline-block w-2 h-2 rounded-sm bg-cyan-500/60 mr-1" />{intuitive ? 'paces tried' : 'sweep'}</span>
               <span><span className="inline-block w-2 h-2 rounded-sm bg-purple-500/60 mr-1" />{intuitive ? 'fine-tune' : 'refine'}</span>
               <span><span className="inline-block w-2 h-2 rounded-sm border border-amber-500 border-dashed mr-1" />{intuitive ? 'too noisy' : 'below quality gate'}</span>
               <span><span className="inline-block w-2 h-2 rounded-sm bg-emerald-500/60 mr-1" />{intuitive ? 'best pace' : 'peak ± confidence'}</span>
@@ -871,26 +877,26 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           <MetricReadout
             label={intuitive ? 'Pace' : 'Active / Peak Rate'}
             value={status === 'COMPLETE' && outcome ? outcome.refined.toFixed(2) : status === 'SCANNING' ? currentFreq.toFixed(2) : '--'}
-            unit="BPM"
-            sublabel={outcome ? `${(60 / outcome.refined).toFixed(1)}s cycle` : `~${fmtMin(totalSec)} total`}
+            unit={intuitive ? 'breaths/min' : 'BPM'}
+            sublabel={outcome ? (intuitive ? `${(60 / outcome.refined).toFixed(1)}s per breath` : `${(60 / outcome.refined).toFixed(1)}s cycle`) : `~${fmtMin(totalSec)} total`}
             accentColor={status === 'COMPLETE' ? '#10b981' : '#ec4899'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={intuitive ? 'Heart Wave' : 'RSA Amplitude'}
             value={shown ? shown.rsaAmplitude.toFixed(1) : '--'}
-            unit="BPM"
+            unit={intuitive ? 'beats/min' : 'BPM'}
             sublabel={intuitive ? 'bigger is calmer' : 'mean per-breath ΔHR'}
-            tooltip="Average difference between highest and lowest heart rate within each breath."
+            tooltip={intuitive ? 'How much your heart rate rises and falls with each breath.' : 'Average difference between highest and lowest heart rate within each breath.'}
             accentColor="#06b6d4"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={intuitive ? 'Rhythm Power' : 'LF Power'}
             value={shown ? Math.round(shown.lfPower).toString() : '--'}
-            unit="ms²"
-            sublabel="0.04–0.15 Hz"
-            tooltip="Lomb–Scargle power of RR intervals in the baroreflex band."
+            unit={intuitive ? undefined : 'ms²'}
+            sublabel={intuitive ? 'strength of the slow heart wave' : '0.04–0.15 Hz'}
+            tooltip={intuitive ? 'How strong the slow, calming wave in your heartbeat is. Bigger is better.' : 'Lomb–Scargle power of RR intervals in the baroreflex band.'}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />
@@ -906,7 +912,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             label={intuitive ? 'Signal' : 'Step Quality'}
             value={shown ? Math.round(shown.quality * 100).toString() : '--'}
             unit="%"
-            sublabel={shown ? `${shown.beats} beats · ${shown.cycles} breaths` : `gate ${Math.round(QUALITY_THRESHOLD * 100)}%`}
+            sublabel={shown ? `${shown.beats} beats · ${shown.cycles} breaths` : intuitive ? `needs ${Math.round(QUALITY_THRESHOLD * 100)}%` : `gate ${Math.round(QUALITY_THRESHOLD * 100)}%`}
             accentColor={shown && shown.quality < QUALITY_THRESHOLD ? '#f59e0b' : '#10b981'}
             isDarkMode={isDarkMode}
           />
@@ -914,7 +920,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             label={intuitive ? 'Sureness' : 'Confidence'}
             value={outcome ? Math.round(outcome.confidence * 100).toString() : '--'}
             unit="%"
-            sublabel={outcome ? `best step ${outcome.best.toFixed(2)}` : 'after sweep'}
+            sublabel={outcome ? (intuitive ? `best pace tried ${outcome.best.toFixed(2)}` : `best step ${outcome.best.toFixed(2)}`) : intuitive ? 'shows when done' : 'after sweep'}
             accentColor="#10b981"
             isDarkMode={isDarkMode}
           />
@@ -925,19 +931,19 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           <div className="text-[11px] text-slate-400">
             {status === 'NO_SIGNAL' ? (
               <span className="inline-flex items-center gap-1.5 text-amber-400">
-                <AlertTriangle size={12} /> No step passed the quality gate. Nothing to apply.
+                <AlertTriangle size={12} /> {intuitive ? 'The signal was too noisy at every pace, so there is nothing to use yet.' : 'No step passed the quality gate. Nothing to apply.'}
               </span>
             ) : outcome ? (
               intuitive ? 'Send this pace to Breath Studio.' : 'Lock refined resonance into Breath Studio.'
             ) : (
-              'Complete a sweep to lock your personal frequency into Breath Studio.'
+              intuitive ? 'Finish a run to send your best pace to Breath Studio.' : 'Complete a sweep to lock your personal frequency into Breath Studio.'
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
               {([0.5, 0.6] as const).map((r) => (
                 <button key={r} type="button" onClick={() => updatePrefs({ exhaleRatio: r })} className={seg(prefs.exhaleRatio === r)} aria-pressed={prefs.exhaleRatio === r}>
-                  {r === 0.5 ? 'Even 50/50' : 'Long exhale 40/60'}
+                  {r === 0.5 ? (intuitive ? 'Even in and out' : 'Even 50/50') : intuitive ? 'Longer breath out' : 'Long exhale 40/60'}
                 </button>
               ))}
             </div>
@@ -948,7 +954,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               className="inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:hover:bg-emerald-600 text-white text-xs font-semibold transition-colors"
             >
               <CheckCircle2 size={13} />
-              {outcome && lockedBanner === lockLabel(outcome.refined) ? `Locked ${lockedBanner}` : outcome ? `Apply ${lockLabel(outcome.refined)}` : 'Apply'}
+              {outcome && lockedBanner === lockLabel(outcome.refined)
+                ? `${intuitive ? 'Sent' : 'Locked'} ${lockedBanner}`
+                : outcome
+                  ? `${intuitive ? 'Use' : 'Apply'} ${lockLabel(outcome.refined)}`
+                  : intuitive ? 'Use' : 'Apply'}
             </button>
           </div>
         </div>
@@ -962,7 +972,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             aria-expanded={showHistory}
           >
             <span className="inline-flex items-center gap-1.5">
-              <History size={13} /> {intuitive ? 'Past sweeps' : 'Sweep history'} ({history.length})
+              <History size={13} /> {intuitive ? 'Past runs' : 'Sweep history'} ({history.length})
             </span>
             {showHistory ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
@@ -975,20 +985,20 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   redrawKey={`${history.length}_${history[0]?.id ?? ''}_${isDarkMode}`}
                   isMinimized={isMinimized}
                   isPowered={isPowered}
-                  ariaLabel="Peak resonance frequency across past sweeps"
+                  ariaLabel={intuitive ? 'Your best pace over past runs' : 'Peak resonance frequency across past sweeps'}
                 />
               </div>
               {history.length === 0 ? (
-                <div className="text-[11px] text-slate-500">No completed sweeps yet.</div>
+                <div className="text-[11px] text-slate-500">{intuitive ? 'No finished runs yet.' : 'No completed sweeps yet.'}</div>
               ) : (
                 <div className="max-h-48 overflow-y-auto">
                   <table className="w-full text-[11px] font-mono tabular-nums">
                     <thead className="text-slate-500">
                       <tr className="text-left">
                         <th className="py-1 font-medium">Date</th>
-                        <th className="font-medium">Peak</th>
-                        <th className="font-medium">Conf</th>
-                        <th className="font-medium">Protocol</th>
+                        <th className="font-medium">{intuitive ? 'Best pace' : 'Peak'}</th>
+                        <th className="font-medium">{intuitive ? 'Sureness' : 'Conf'}</th>
+                        <th className="font-medium">{intuitive ? 'Length' : 'Protocol'}</th>
                         <th />
                       </tr>
                     </thead>
@@ -1000,7 +1010,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                           <td>{Math.round(r.confidence * 100)}%</td>
                           <td>{r.protocol}</td>
                           <td className="text-right">
-                            <button type="button" onClick={() => deleteResonanceSweep(r.id)} className="text-slate-500 hover:text-rose-400 p-1" title="Delete this sweep" aria-label="Delete this sweep">
+                            <button type="button" onClick={() => deleteResonanceSweep(r.id)} className="text-slate-500 hover:text-rose-400 p-1" title={intuitive ? 'Delete this run' : 'Delete this sweep'} aria-label={intuitive ? 'Delete this run' : 'Delete this sweep'}>
                               <Trash2 size={12} />
                             </button>
                           </td>
@@ -1012,10 +1022,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               )}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button type="button" onClick={exportJson} disabled={!history.length} className={chip(false)}>
-                  <Download size={12} /> JSON
+                  <Download size={12} /> {intuitive ? 'Data file' : 'JSON'}
                 </button>
                 <button type="button" onClick={exportCsv} disabled={!history.length} className={chip(false)}>
-                  <Download size={12} /> CSV
+                  <Download size={12} /> {intuitive ? 'Spreadsheet' : 'CSV'}
                 </button>
                 {confirmClear ? (
                   <>
@@ -1027,7 +1037,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                       }}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
                     >
-                      <Trash2 size={12} /> Confirm clear all
+                      <Trash2 size={12} /> {intuitive ? 'Yes, delete all' : 'Confirm clear all'}
                     </button>
                     <button type="button" onClick={() => setConfirmClear(false)} className={chip(false)}>
                       Cancel
@@ -1035,7 +1045,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
                   </>
                 ) : (
                   <button type="button" onClick={() => setConfirmClear(true)} disabled={!history.length} className={chip(false)}>
-                    <Trash2 size={12} /> Clear…
+                    <Trash2 size={12} /> {intuitive ? 'Delete all…' : 'Clear…'}
                   </button>
                 )}
               </div>
