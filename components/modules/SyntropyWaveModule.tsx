@@ -623,7 +623,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
       ctx.fillText(`${L.net}  ·`, padL + w - ctx.measureText(L.syn).width - 6, height - 4);
     },
-    [isDarkMode, snapshots, L]
+    [isDarkMode, snapshots, L, plain]
   );
 
   const fmtNet = (v: number) => `${v >= 0 ? '+' : ''}${v}`;
