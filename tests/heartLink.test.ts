@@ -116,6 +116,13 @@ class FakeStrap extends Emitter {
     const battery = this.makeChar(epoch);
     const data = this.makeChar(epoch);
     const cp = this.makeChar(epoch, (bytes, cpChar) => {
+      if (bytes[0] === 0x01) {
+        setTimeout(() => {
+          const view = new DataView(new Uint8Array([0xf0, 0x01, bytes[1], 0x00, 0x00]).buffer);
+          cpChar.emit('characteristicvaluechanged', { target: { value: view } });
+        }, 1);
+        return;
+      }
       if (bytes[0] !== 0x02) return;
       const type = bytes[1];
       if (type === 0x00 && connection <= (this.opt.dropOnEcgStart || 0)) return this.drop();
@@ -263,7 +270,7 @@ test('link keeps dropping at ECG start: falls back to heart rate only and stays 
   await h.link.connect(strap);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.last().rawMode, 'hr-only');
-  assert.match(h.last().message || '', /Heart rate and RR are live/);
+  assert.match(h.last().message || '', /Heart rate and RR are live.*paired/);
   assert.equal(strap.connections, 3, 'two raw attempts, then heart rate only');
   assert.equal(strap.overlaps, 0);
   const ecgStarts = strap.writes.filter(w => w[0] === 0x02 && w[1] === 0x00).length;

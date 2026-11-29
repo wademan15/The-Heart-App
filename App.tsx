@@ -572,7 +572,7 @@ export const App: React.FC = () => {
 
           const device = await nav.bluetooth.requestDevice({
               filters: [{ services: [HR_SERVICE] }, { namePrefix: 'Polar' }],
-              optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE]
+              optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE, 'device_information']
           });
 
           deviceRef.current = device;
