@@ -487,18 +487,41 @@ export const App: React.FC = () => {
       }
   }, [notifyBeat, rrBufferRef]);
 
+  // Stable HR listener: handleHrUpdate's identity changes when the bio engine
+  // switches worker -> main-thread mode. Routing through a ref keeps the GATT
+  // listener and disconnectBluetooth stable, so the unmount cleanup below no
+  // longer fires mid-session (which used to drop the strap and null the PMD
+  // control point while attach() was still writing to it).
+  const hrHandlerRef = useRef(handleHrUpdate);
+  hrHandlerRef.current = handleHrUpdate;
+  const hrListener = useCallback((event: any) => hrHandlerRef.current(event), []);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const connectingRef = useRef(false);
+
+  const teardownGatt = useCallback(() => {
+      if (pmdClientRef.current) {
+          pmdClientRef.current.detach().catch(() => {});
+          pmdClientRef.current = null;
+      }
+      if (hrCharRef.current) {
+          try {
+              hrCharRef.current.removeEventListener('characteristicvaluechanged', hrListener);
+              hrCharRef.current.stopNotifications?.().catch(() => {});
+          } catch {
+              // Ignore: link may already be gone
+          }
+          hrCharRef.current = null;
+      }
+  }, [hrListener]);
+
   const disconnectBluetooth = useCallback(() => {
       intentionalDisconnectRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+      }
       try {
-          if (pmdClientRef.current) {
-              pmdClientRef.current.detach().catch(() => {});
-              pmdClientRef.current = null;
-          }
-          if (hrCharRef.current) {
-              hrCharRef.current.removeEventListener('characteristicvaluechanged', handleHrUpdate);
-              hrCharRef.current.stopNotifications?.().catch(() => {});
-              hrCharRef.current = null;
-          }
+          teardownGatt();
           if (deviceRef.current?.gatt?.connected) {
               deviceRef.current.gatt.disconnect();
           }
@@ -510,8 +533,9 @@ export const App: React.FC = () => {
       setIsConnected(false);
       setIsPolar(false);
       setError(null);
-  }, [handleHrUpdate]);
+  }, [teardownGatt]);
 
+  // Unmount only (disconnectBluetooth is stable).
   useEffect(() => {
       return () => {
           disconnectBluetooth();
@@ -521,78 +545,135 @@ export const App: React.FC = () => {
       };
   }, [disconnectBluetooth]);
 
+  /** Connect GATT, start HR notifications, then attach Polar PMD (ECG/ACC). HR works even if PMD fails. */
+  const setupGatt = async (device: any) => {
+      teardownGatt();
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(HR_SERVICE);
+      const char = await service.getCharacteristic('heart_rate_measurement');
+      hrCharRef.current = char;
+      char.addEventListener('characteristicvaluechanged', hrListener);
+      await char.startNotifications();
+
+      // Attach Polar H10 PMD Client (130 Hz Raw ECG + 200 Hz 3-Axis ACC + BLE Battery)
+      const pmdClient = new PolarPmdClient({
+          onEcgBatch: samples => {
+              for (let i = 0; i < samples.length; i++) {
+                  const s = samples[i];
+                  rawEcgBufferRef.current.push(s.v);
+                  ecgBufferRef.current.push({ i: s.t, v: s.v });
+              }
+              if (rawEcgBufferRef.current.length > 650) {
+                  rawEcgBufferRef.current.splice(0, rawEcgBufferRef.current.length - 650);
+              }
+              if (ecgBufferRef.current.length > 650) {
+                  ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 650);
+              }
+              processEcgBatch(samples);
+          },
+          onAccBatch: samples => {
+              for (let i = 0; i < samples.length; i++) {
+                  accBufferRef.current.push(samples[i]);
+              }
+              // Keep 900 samples (4.5s @ 200 Hz Polar H10) so Bentov 4.0s narrowband DFT has full resolution
+              if (accBufferRef.current.length > 900) {
+                  accBufferRef.current.splice(0, accBufferRef.current.length - 900);
+              }
+          },
+          onStatsUpdate: stats => {
+              setPmdStats(stats);
+          }
+      });
+      pmdClientRef.current = pmdClient;
+      let stats: PolarPmdStats | null = null;
+      try {
+          stats = await pmdClient.attach(server, device.name || 'BLE HRM');
+      } catch (e) {
+          // PMD is a bonus; never let it take down the HR connection.
+          console.warn('[PolarPMD] attach failed, continuing with HR only:', e);
+      }
+      if (!server.connected) throw new Error('Sensor disconnected during setup. Moisten the strap electrodes and try again.');
+      setIsSimulating(false);
+      setPmdStats(stats);
+      const isPolarName = device.name?.toLowerCase().includes('polar') || false;
+      setIsPolar(!!stats?.ecgActive || isPolarName);
+      setIsConnected(true);
+      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
+      if (stats?.pmdMessage && (isPolarName || stats.pmdStatus !== 'unavailable')) {
+          setError(stats.pmdMessage);
+      } else {
+          setError(null);
+      }
+  };
+
+  const scheduleReconnect = (device: any, attempt: number) => {
+      const MAX_ATTEMPTS = 4;
+      if (attempt > MAX_ATTEMPTS || intentionalDisconnectRef.current || deviceRef.current !== device) {
+          if (attempt > MAX_ATTEMPTS) setError('Sensor disconnected. Check the strap is worn and moist, then tap Connect.');
+          return;
+      }
+      setError(`Sensor connection lost. Reconnecting (${attempt}/${MAX_ATTEMPTS})...`);
+      reconnectTimerRef.current = window.setTimeout(async () => {
+          reconnectTimerRef.current = null;
+          if (intentionalDisconnectRef.current || deviceRef.current !== device) return;
+          try {
+              await setupGatt(device);
+              console.info('[Bluetooth] Reconnected');
+          } catch (e) {
+              console.warn(`[Bluetooth] Reconnect attempt ${attempt} failed:`, e);
+              if (!device.gatt?.connected) scheduleReconnect(device, attempt + 1);
+          }
+      }, 1000 * 2 ** (attempt - 1));
+  };
+
   const connectBluetooth = async () => {
+      if (connectingRef.current) return;
+      connectingRef.current = true;
       setIsConnecting(true);
       setError(null);
       try {
           const nav = navigator as any;
-          if (!nav.bluetooth) throw new Error("Web Bluetooth not supported in this browser");
-          
+          if (!nav.bluetooth) throw new Error("Web Bluetooth not supported in this browser. Use Chrome or Edge on desktop or Android.");
+
           const device = await nav.bluetooth.requestDevice({
-              filters: [{ services: [HR_SERVICE] }],
-              optionalServices: [BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE]
+              filters: [{ services: [HR_SERVICE] }, { namePrefix: 'Polar' }],
+              optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE]
           });
-          
+
+          // Replace any previous device cleanly.
+          if (deviceRef.current && deviceRef.current !== device) {
+              disconnectBluetooth();
+          }
+          if (reconnectTimerRef.current !== null) {
+              window.clearTimeout(reconnectTimerRef.current);
+              reconnectTimerRef.current = null;
+          }
           intentionalDisconnectRef.current = false;
-          deviceRef.current = device;
-          device.addEventListener('gattserverdisconnected', () => {
-              pmdClientRef.current?.detach().catch(() => {});
-              pmdClientRef.current = null;
-              setPmdStats(null);
-              setIsConnected(false);
-              setIsPolar(false);
-              if (!intentionalDisconnectRef.current) {
-                  setError("Device Disconnected");
-              }
-              intentionalDisconnectRef.current = false;
-          });
+          if (deviceRef.current !== device) {
+              deviceRef.current = device;
+              device.addEventListener('gattserverdisconnected', () => {
+                  if (deviceRef.current !== device) return;
+                  teardownGatt();
+                  setPmdStats(null);
+                  setIsConnected(false);
+                  setIsPolar(false);
+                  if (!intentionalDisconnectRef.current) {
+                      scheduleReconnect(device, 1);
+                  }
+              });
+          }
 
-          const server = await device.gatt.connect();
-          const service = await server.getPrimaryService(HR_SERVICE);
-          const char = await service.getCharacteristic('heart_rate_measurement');
-          hrCharRef.current = char;
-          await char.startNotifications();
-          char.addEventListener('characteristicvaluechanged', handleHrUpdate);
-
-          // Attach Polar H10 PMD Client (130 Hz Raw ECG + 200 Hz 3-Axis ACC + BLE Battery)
-          const pmdClient = new PolarPmdClient({
-              onEcgBatch: samples => {
-                  for (let i = 0; i < samples.length; i++) {
-                      const s = samples[i];
-                      rawEcgBufferRef.current.push(s.v);
-                      ecgBufferRef.current.push({ i: s.t, v: s.v });
-                  }
-                  if (rawEcgBufferRef.current.length > 650) {
-                      rawEcgBufferRef.current.splice(0, rawEcgBufferRef.current.length - 650);
-                  }
-                  if (ecgBufferRef.current.length > 650) {
-                      ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 650);
-                  }
-                  processEcgBatch(samples);
-              },
-              onAccBatch: samples => {
-                  for (let i = 0; i < samples.length; i++) {
-                      accBufferRef.current.push(samples[i]);
-                  }
-                  // Keep 900 samples (4.5s @ 200 Hz Polar H10) so Bentov 4.0s narrowband DFT has full resolution
-                  if (accBufferRef.current.length > 900) {
-                      accBufferRef.current.splice(0, accBufferRef.current.length - 900);
-                  }
-              },
-              onStatsUpdate: stats => {
-                  setPmdStats(stats);
-              }
-          });
-          pmdClientRef.current = pmdClient;
-          const initialStats = await pmdClient.attach(server, device.name || 'BLE HRM');
-          setIsSimulating(false);
-          setPmdStats(initialStats);
-          setIsPolar(initialStats.ecgActive || device.name?.toLowerCase().includes('polar') || false);
-          setIsConnected(true);
+          await setupGatt(device);
       } catch (err: any) {
-          console.error(err);
-          setError(err.message || "Connection Failed");
+          // Closing the chooser is not an error.
+          if (err?.name === 'NotFoundError' && /cancel/i.test(err?.message || '')) {
+              console.info('[Bluetooth] Device chooser cancelled');
+          } else {
+              console.error(err);
+              setError(err?.message || "Connection Failed");
+          }
       } finally {
+          connectingRef.current = false;
           setIsConnecting(false);
       }
   };

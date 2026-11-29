@@ -48,6 +48,10 @@ export interface PolarPmdStats {
   accSampleRate: number;
   packetsPerSec: number;
   deviceName: string;
+  /** ok: ECG+ACC streaming; partial: one of them; failed: PMD present but would not start; unavailable: no PMD service. */
+  pmdStatus?: 'ok' | 'partial' | 'failed' | 'unavailable';
+  /** Plain-language note when raw streams are degraded. */
+  pmdMessage?: string;
 }
 
 export interface PolarPmdCallbacks {
@@ -182,6 +186,34 @@ export function parsePolarAccPacket(view: DataView, receiveTimeMs: number): Pola
   }));
 }
 
+// PMD control-point response: [0xF0, opCode, measurementType, errorCode, ...]
+const PMD_CP_RESPONSE = 0xf0;
+const PMD_ERR_ALREADY_IN_STATE = 6;
+const PMD_ERROR_TEXT: Record<number, string> = {
+  1: 'invalid op code',
+  2: 'invalid measurement type',
+  3: 'not supported',
+  4: 'invalid length',
+  5: 'invalid parameter',
+  7: 'invalid resolution',
+  8: 'invalid sample rate',
+  9: 'invalid range',
+  10: 'invalid MTU',
+  11: 'invalid number of channels',
+  12: 'invalid state',
+  13: 'device is charging'
+};
+
+/** Thrown when attach() is superseded by detach() or the GATT link drops mid-setup. */
+class PmdAbortError extends Error {
+  constructor() {
+    super('PMD setup aborted (sensor disconnected)');
+    this.name = 'PmdAbortError';
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
 export class PolarPmdClient {
   private cpChar: any = null;
   private dataChar: any = null;
@@ -189,56 +221,150 @@ export class PolarPmdClient {
   private callbacks: PolarPmdCallbacks;
   private boundDataHandler: ((ev: any) => void) | null = null;
   private boundBatteryHandler: ((ev: any) => void) | null = null;
+  private boundCpHandler: ((ev: any) => void) | null = null;
+  private pendingCp: { type: number; resolve: (code: number | null) => void } | null = null;
   private statsTimer: number | null = null;
+  /** Bumped on every attach/detach so an in-flight attach can tell it has been cancelled. */
+  private generation = 0;
 
   private packetCounter = 0;
   private ecgSampleCounter = 0;
   private accSampleCounter = 0;
-  private stats: PolarPmdStats = {
-    ecgActive: false,
-    accActive: false,
-    batteryLevel: null,
-    ecgSampleRate: 0,
-    accSampleRate: 0,
-    packetsPerSec: 0,
-    deviceName: ''
-  };
+  private stats: PolarPmdStats = PolarPmdClient.emptyStats();
+
+  private static emptyStats(): PolarPmdStats {
+    return {
+      ecgActive: false,
+      accActive: false,
+      batteryLevel: null,
+      ecgSampleRate: 0,
+      accSampleRate: 0,
+      packetsPerSec: 0,
+      deviceName: '',
+      pmdStatus: 'unavailable'
+    };
+  }
 
   constructor(callbacks: PolarPmdCallbacks) {
     this.callbacks = callbacks;
   }
 
-  public async attach(server: any, deviceName: string): Promise<PolarPmdStats> {
-    this.stats.deviceName = deviceName || 'Polar Sensor';
+  private guard(gen: number, server: any) {
+    if (gen !== this.generation || (server && server.connected === false)) {
+      throw new PmdAbortError();
+    }
+  }
 
-    // 1. Optional Battery Service
-    try {
-      const battService = await server.getPrimaryService(BLE_BATTERY_SERVICE);
-      this.batteryChar = await battService.getCharacteristic(BLE_BATTERY_LEVEL_CHAR);
-      const val = await this.batteryChar.readValue();
-      this.stats.batteryLevel = val.getUint8(0);
-      this.boundBatteryHandler = (ev: any) => {
-        const level = ev?.target?.value?.getUint8?.(0);
-        if (typeof level === 'number') {
-          this.stats.batteryLevel = level;
-          this.emitStats();
+  /** Wait for the control-point indication answering a start/stop for `type`. */
+  private waitCpResponse(type: number, timeoutMs: number): Promise<number | null> {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this.pendingCp?.type === type) this.pendingCp = null;
+        resolve(null); // no indication (CP notifications unsupported): treat as unknown
+      }, timeoutMs);
+      this.pendingCp = {
+        type,
+        resolve: code => {
+          clearTimeout(timer);
+          resolve(code);
         }
       };
-      try {
-        await this.batteryChar.startNotifications();
-        this.batteryChar.addEventListener('characteristicvaluechanged', this.boundBatteryHandler);
-      } catch {
-        // Battery notifications optional on some straps
-      }
-    } catch {
-      this.stats.batteryLevel = null;
-    }
+    });
+  }
 
-    // 2. Polar PMD Service (Raw 130 Hz ECG + 200 Hz ACC)
+  /**
+   * Write a start command to the PMD control point, wait for its response and
+   * retry transient GATT failures ("operation already in progress", NetworkError).
+   */
+  private async startStream(
+    gen: number,
+    server: any,
+    cp: any,
+    cmd: Uint8Array,
+    label: string
+  ): Promise<{ ok: boolean; reason?: string }> {
+    const type = cmd[1];
+    let lastReason = 'no response';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      this.guard(gen, server);
+      try {
+        const response = this.waitCpResponse(type, 1500);
+        await (cp.writeValueWithResponse ? cp.writeValueWithResponse(cmd) : cp.writeValue(cmd));
+        const code = await response;
+        this.guard(gen, server);
+        if (code === null || code === 0 || code === PMD_ERR_ALREADY_IN_STATE) {
+          return { ok: true };
+        }
+        lastReason = PMD_ERROR_TEXT[code] || `error code ${code}`;
+        // Parameter errors will not fix themselves on retry.
+        if (code !== 12) return { ok: false, reason: lastReason };
+      } catch (e: any) {
+        if (e instanceof PmdAbortError) throw e;
+        this.guard(gen, server);
+        lastReason = e?.message || String(e);
+      }
+      console.warn(`[PolarPMD] ${label} start attempt ${attempt} failed: ${lastReason}`);
+      await sleep(250 * attempt);
+    }
+    return { ok: false, reason: lastReason };
+  }
+
+  public async attach(server: any, deviceName: string): Promise<PolarPmdStats> {
+    const gen = ++this.generation;
+    this.stats = PolarPmdClient.emptyStats();
+    this.stats.deviceName = deviceName || 'Polar Sensor';
+
     try {
-      const pmdService = await server.getPrimaryService(POLAR_PMD_SERVICE);
-      this.cpChar = await pmdService.getCharacteristic(POLAR_PMD_CP);
-      this.dataChar = await pmdService.getCharacteristic(POLAR_PMD_DATA);
+      // 1. Optional Battery Service
+      try {
+        const battService = await server.getPrimaryService(BLE_BATTERY_SERVICE);
+        const batteryChar = await battService.getCharacteristic(BLE_BATTERY_LEVEL_CHAR);
+        this.guard(gen, server);
+        this.batteryChar = batteryChar;
+        const val = await batteryChar.readValue();
+        this.stats.batteryLevel = val.getUint8(0);
+        this.boundBatteryHandler = (ev: any) => {
+          const level = ev?.target?.value?.getUint8?.(0);
+          if (typeof level === 'number') {
+            this.stats.batteryLevel = level;
+            this.emitStats();
+          }
+        };
+        try {
+          await batteryChar.startNotifications();
+          batteryChar.addEventListener('characteristicvaluechanged', this.boundBatteryHandler);
+        } catch {
+          // Battery notifications optional on some straps
+        }
+      } catch (e) {
+        if (e instanceof PmdAbortError) throw e;
+        this.stats.batteryLevel = null;
+      }
+
+      // 2. Polar PMD Service (Raw 130 Hz ECG + 200 Hz ACC)
+      let pmdService: any;
+      let cp: any;
+      let data: any;
+      try {
+        pmdService = await server.getPrimaryService(POLAR_PMD_SERVICE);
+        cp = await pmdService.getCharacteristic(POLAR_PMD_CP);
+        data = await pmdService.getCharacteristic(POLAR_PMD_DATA);
+      } catch (e: any) {
+        this.guard(gen, server);
+        // Standard BLE HRM sensor (or PMD blocked): heart rate + RR still work.
+        this.stats.pmdStatus = 'unavailable';
+        this.stats.pmdMessage = 'Raw ECG/ACC not available on this sensor. Heart rate and RR only.';
+        console.info('[PolarPMD] PMD service not found:', e?.message || e);
+        return this.finishAttach(gen);
+      }
+      this.guard(gen, server);
+      if (!cp || !data) {
+        this.stats.pmdStatus = 'failed';
+        this.stats.pmdMessage = 'Polar data channel missing. Heart rate and RR only.';
+        return this.finishAttach(gen);
+      }
+      this.cpChar = cp;
+      this.dataChar = data;
 
       this.boundDataHandler = (ev: any) => {
         const view: DataView | undefined = ev?.target?.value;
@@ -261,41 +387,68 @@ export class PolarPmdClient {
           }
         }
       };
+      this.boundCpHandler = (ev: any) => {
+        const view: DataView | undefined = ev?.target?.value;
+        if (!view || view.byteLength < 4 || view.getUint8(0) !== PMD_CP_RESPONSE) return;
+        const measType = view.getUint8(2);
+        const code = view.getUint8(3);
+        if (this.pendingCp && this.pendingCp.type === measType) {
+          const p = this.pendingCp;
+          this.pendingCp = null;
+          p.resolve(code);
+        }
+      };
 
-      await this.dataChar.startNotifications();
-      this.dataChar.addEventListener('characteristicvaluechanged', this.boundDataHandler);
-
-      // Start Control Point indications if supported
+      // Control-point indications first so start responses are not missed.
       try {
-        await this.cpChar.startNotifications();
-      } catch {
-        // Proceed even if CP indications are rejected
-      }
-
-      // Start ECG Stream (130 Hz)
-      try {
-        await this.cpChar.writeValue(CMD_START_ECG);
-        this.stats.ecgActive = true;
+        cp.addEventListener('characteristicvaluechanged', this.boundCpHandler);
+        await cp.startNotifications();
       } catch (e) {
-        console.warn('[PolarPMD] ECG stream rejected:', e);
+        if (e instanceof PmdAbortError) throw e;
+        // Proceed even if CP indications are rejected; writes are then unconfirmed.
       }
+      this.guard(gen, server);
 
-      // Brief delay between GATT writes for Polar H10 firmware stability
-      await new Promise(r => setTimeout(r, 120));
+      await data.startNotifications();
+      data.addEventListener('characteristicvaluechanged', this.boundDataHandler);
+      this.guard(gen, server);
 
-      // Start ACC Stream (200 Hz)
-      try {
-        await this.cpChar.writeValue(CMD_START_ACC);
-        this.stats.accActive = true;
-      } catch (e) {
-        console.warn('[PolarPMD] ACC stream rejected:', e);
+      // Start ECG (130 Hz), then ACC (200 Hz). Sequential: H10 handles one CP op at a time.
+      const ecg = await this.startStream(gen, server, cp, CMD_START_ECG, 'ECG');
+      this.stats.ecgActive = ecg.ok;
+      await sleep(150);
+      this.guard(gen, server);
+      const acc = await this.startStream(gen, server, cp, CMD_START_ACC, 'ACC');
+      this.stats.accActive = acc.ok;
+
+      if (ecg.ok && acc.ok) {
+        this.stats.pmdStatus = 'ok';
+      } else if (ecg.ok || acc.ok) {
+        this.stats.pmdStatus = 'partial';
+        this.stats.pmdMessage = ecg.ok
+          ? `Motion sensor did not start (${acc.reason}). ECG and heart rate are live.`
+          : `Raw ECG did not start (${ecg.reason}). Motion and heart rate are live.`;
+      } else {
+        this.stats.pmdStatus = 'failed';
+        this.stats.pmdMessage = `Raw ECG/ACC did not start (${ecg.reason}). Heart rate and RR only.`;
       }
-    } catch {
-      // Standard BLE HRM sensor without Polar PMD service
-      this.stats.ecgActive = false;
-      this.stats.accActive = false;
+      if (this.stats.pmdMessage) console.warn('[PolarPMD]', this.stats.pmdMessage);
+      return this.finishAttach(gen);
+    } catch (e) {
+      if (e instanceof PmdAbortError) {
+        // Superseded by detach() or the link dropped: report a clean, inactive state.
+        const aborted = PolarPmdClient.emptyStats();
+        aborted.deviceName = this.stats.deviceName;
+        aborted.pmdStatus = 'failed';
+        aborted.pmdMessage = 'Sensor disconnected during setup.';
+        return aborted;
+      }
+      throw e;
     }
+  }
 
+  private finishAttach(gen: number): PolarPmdStats {
+    if (gen !== this.generation) return { ...this.stats };
     // Start 1 Hz throughput telemetry reporter
     if (this.statsTimer !== null) window.clearInterval(this.statsTimer);
     this.statsTimer = window.setInterval(() => {
@@ -317,51 +470,59 @@ export class PolarPmdClient {
   }
 
   public async detach(): Promise<void> {
+    this.generation++;
     if (this.statsTimer !== null) {
       window.clearInterval(this.statsTimer);
       this.statsTimer = null;
     }
-    try {
-      if (this.cpChar && this.stats.ecgActive) {
-        await this.cpChar.writeValue(CMD_STOP_ECG).catch(() => {});
-      }
-      if (this.cpChar && this.stats.accActive) {
-        await this.cpChar.writeValue(CMD_STOP_ACC).catch(() => {});
-      }
-    } catch {
-      // Ignore write errors during disconnect
+    if (this.pendingCp) {
+      const p = this.pendingCp;
+      this.pendingCp = null;
+      p.resolve(null);
     }
-
-    if (this.dataChar && this.boundDataHandler) {
-      try {
-        this.dataChar.removeEventListener('characteristicvaluechanged', this.boundDataHandler);
-        await this.dataChar.stopNotifications().catch(() => {});
-      } catch {
-        // Ignore
-      }
-    }
-    if (this.batteryChar && this.boundBatteryHandler) {
-      try {
-        this.batteryChar.removeEventListener('characteristicvaluechanged', this.boundBatteryHandler);
-        await this.batteryChar.stopNotifications().catch(() => {});
-      } catch {
-        // Ignore
-      }
-    }
-
+    // Snapshot and clear first so a concurrent attach never sees half-torn-down state.
+    const cp = this.cpChar;
+    const data = this.dataChar;
+    const battery = this.batteryChar;
+    const dataHandler = this.boundDataHandler;
+    const cpHandler = this.boundCpHandler;
+    const batteryHandler = this.boundBatteryHandler;
+    const { ecgActive, accActive } = this.stats;
     this.cpChar = null;
     this.dataChar = null;
     this.batteryChar = null;
     this.boundDataHandler = null;
+    this.boundCpHandler = null;
     this.boundBatteryHandler = null;
-    this.stats = {
-      ecgActive: false,
-      accActive: false,
-      batteryLevel: null,
-      ecgSampleRate: 0,
-      accSampleRate: 0,
-      packetsPerSec: 0,
-      deviceName: ''
-    };
+    this.stats = PolarPmdClient.emptyStats();
+
+    const connected = cp?.service?.device?.gatt?.connected !== false;
+    if (cp && connected) {
+      if (ecgActive) await cp.writeValue(CMD_STOP_ECG).catch(() => {});
+      if (accActive) await cp.writeValue(CMD_STOP_ACC).catch(() => {});
+    }
+    if (cp && cpHandler) {
+      try {
+        cp.removeEventListener('characteristicvaluechanged', cpHandler);
+      } catch {
+        // Ignore
+      }
+    }
+    if (data && dataHandler) {
+      try {
+        data.removeEventListener('characteristicvaluechanged', dataHandler);
+        if (connected) await data.stopNotifications().catch(() => {});
+      } catch {
+        // Ignore
+      }
+    }
+    if (battery && batteryHandler) {
+      try {
+        battery.removeEventListener('characteristicvaluechanged', batteryHandler);
+        if (connected) await battery.stopNotifications().catch(() => {});
+      } catch {
+        // Ignore
+      }
+    }
   }
 }
