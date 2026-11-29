@@ -250,8 +250,8 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     const dead = candidates.find(k => channelState[k].prov === 'NO_SIGNAL');
     if (dead) return { id: dead, reason: 'no signal' };
     const worst = [...candidates].sort((a, b) => channelState[a].quality - channelState[b].quality)[0];
-    return { id: worst, reason: `${channelState[worst].quality}% quality` };
-  }, [activeIds.join(','), channelState]);
+    return { id: worst, reason: `${channelState[worst].quality}% ${isIntuitive ? 'clear' : 'quality'}` };
+  }, [activeIds.join(','), channelState, isIntuitive]);
 
   // ---------- Carrier audio: off by default, slow-changing, 1-click mute ----------
   const smoothedBeatHzRef = useRef(9);
@@ -375,9 +375,9 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
 
       const label = intuitive ? ch.intuitive : ch.short;
       const provText =
-        state.prov === 'MEASURED' ? 'measured'
-          : state.prov === 'TIMING' ? 'beat timing · shape schematic'
-            : state.prov === 'MODEL' ? 'model'
+        state.prov === 'MEASURED' ? (intuitive ? 'real reading' : 'measured')
+          : state.prov === 'TIMING' ? (intuitive ? 'real timing · drawn shape' : 'beat timing · shape schematic')
+            : state.prov === 'MODEL' ? (intuitive ? 'simulated' : 'model')
               : 'no signal';
 
       if (!en[ch.id]) {
@@ -463,7 +463,9 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       ctx.fillStyle = dimText;
       ctx.textAlign = 'right';
       ctx.fillText(
-        ch.id === 'scg' || ch.id === 'ppg' ? `${provText} · last ${(ch.id === 'scg' ? scgBuf : ppgBuf).length} samples` : `${provText} · ${SCOPE_WINDOW_MS / 1000}s`,
+        ch.id === 'scg' || ch.id === 'ppg'
+          ? intuitive ? provText : `${provText} · last ${(ch.id === 'scg' ? scgBuf : ppgBuf).length} samples`
+          : `${provText} · ${SCOPE_WINDOW_MS / 1000}s`,
         width - 10,
         top + 13
       );
@@ -501,9 +503,9 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
 
   const provBadge = (p: Provenance) => {
     const map: Record<Provenance, { t: string; c: string }> = {
-      MEASURED: { t: 'measured', c: isDarkMode ? 'text-emerald-300 border-emerald-800/70' : 'text-emerald-700 border-emerald-300' },
-      TIMING: { t: 'timing only', c: isDarkMode ? 'text-cyan-300 border-cyan-800/70' : 'text-cyan-700 border-cyan-300' },
-      MODEL: { t: 'model', c: isDarkMode ? 'text-amber-300 border-amber-800/70' : 'text-amber-700 border-amber-300' },
+      MEASURED: { t: isIntuitive ? 'real' : 'measured', c: isDarkMode ? 'text-emerald-300 border-emerald-800/70' : 'text-emerald-700 border-emerald-300' },
+      TIMING: { t: isIntuitive ? 'timing' : 'timing only', c: isDarkMode ? 'text-cyan-300 border-cyan-800/70' : 'text-cyan-700 border-cyan-300' },
+      MODEL: { t: isIntuitive ? 'simulated' : 'model', c: isDarkMode ? 'text-amber-300 border-amber-800/70' : 'text-amber-700 border-amber-300' },
       NO_SIGNAL: { t: 'no signal', c: isDarkMode ? 'text-slate-500 border-slate-700' : 'text-slate-400 border-slate-300' }
     };
     return <span className={`px-1 rounded border text-[9px] leading-4 ${map[p].c}`}>{map[p].t}</span>;
@@ -515,8 +517,8 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="4-Channel Bioinformation Reference Carrier"
-      subtitle="Burleson & Schwartz (2005) Fig. 2 · ECG · SCG · Torsion · PPG"
+      title={isIntuitive ? 'Four Views of One Heartbeat' : '4-Channel Bioinformation Reference Carrier'}
+      subtitle={isIntuitive ? 'Spark, chest thump, twist and fingertip pulse, side by side' : 'Burleson & Schwartz (2005) Fig. 2 · ECG · SCG · Torsion · PPG'}
       icon={<Layers className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -582,7 +584,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             type="button"
             onClick={toggleAudio}
             aria-pressed={audioOn}
-            title={audioOn ? 'Mute carrier audio' : 'Play carrier audio (soft binaural bed)'}
+            title={audioOn ? (isIntuitive ? 'Turn the sound off' : 'Mute carrier audio') : isIntuitive ? 'Play a soft background sound' : 'Play carrier audio (soft binaural bed)'}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] font-mono whitespace-nowrap ${
               audioOn
                 ? isDarkMode
@@ -594,7 +596,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             }`}
           >
             {audioOn ? <Headphones className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            {audioOn ? 'Carrier audio on · mute' : 'Carrier audio off'}
+            {isIntuitive ? (audioOn ? 'Sound on · mute' : 'Sound off') : audioOn ? 'Carrier audio on · mute' : 'Carrier audio off'}
           </button>
         </div>
 
@@ -615,7 +617,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-1 mb-3 text-[11px] font-mono text-slate-400">
             <span>{isIntuitive ? 'What happens inside one heartbeat' : 'Electromechanical sequence (ms after R)'}</span>
             <span className="text-slate-500">
-              {beats.length} beats{timing.rr ? ` · RR ${Math.round(timing.rr.m)} ms` : ''}
+              {beats.length} beats{timing.rr ? (isIntuitive ? ` · ${Math.round(timing.rr.m)} ms apart` : ` · RR ${Math.round(timing.rr.m)} ms`) : ''}
             </span>
           </div>
           {timelineMarks.length <= 1 ? (
@@ -664,8 +666,8 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
               label={isIntuitive ? 'Signal Clarity' : 'Composite Quality'}
               value={liveCount ? compositeQuality : '—'}
               unit={liveCount ? '%' : ''}
-              sublabel={`${liveCount}/4 live · torsion excluded (model)`}
-              tooltip="Average signal quality of the enabled, measured channels. The torsion lane is a model and is not counted."
+              sublabel={isIntuitive ? `${liveCount} of 4 signals live` : `${liveCount}/4 live · torsion excluded (model)`}
+              tooltip={isIntuitive ? 'How clean the real signals are on average. The heart twist is simulated, so it isn’t counted.' : 'Average signal quality of the enabled, measured channels. The torsion lane is a model and is not counted.'}
               accentColor={compositeQuality >= 70 ? '#10b981' : '#06b6d4'}
               isDarkMode={isDarkMode}
             />
@@ -683,7 +685,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
                 label={isIntuitive ? 'Heart → Finger' : 'PTT (PAT − PEP)'}
                 value={timing.pep && timing.pat ? Math.round(timing.pat.m - timing.pep.m) : '—'}
                 unit={timing.pep && timing.pat ? 'ms' : ''}
-                sublabel={timing.pep && timing.pat ? (isIntuitive ? 'travel time of your pulse' : 'pulse transit time') : 'needs SCG + PPG'}
+                sublabel={timing.pep && timing.pat ? (isIntuitive ? 'travel time of your pulse' : 'pulse transit time') : isIntuitive ? 'needs chest and fingertip signals' : 'needs SCG + PPG'}
                 isDarkMode={isDarkMode}
               />
             )}
@@ -708,13 +710,13 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
               <div />
               {CHANNELS.map(c => (
                 <div key={c.id} className="truncate py-1" style={{ color: enabled[c.id] ? c.color : '#64748b' }}>
-                  {c.short}
+                  {isIntuitive ? c.intuitive.split(' ').pop() : c.short}
                 </div>
               ))}
               {CHANNELS.map((rowCh, rIdx) => (
                 <React.Fragment key={rowCh.id}>
                   <div className="text-left py-1.5 truncate" style={{ color: enabled[rowCh.id] ? rowCh.color : '#64748b' }}>
-                    {rowCh.short}
+                    {isIntuitive ? rowCh.intuitive.split(' ').pop() : rowCh.short}
                   </div>
                   {matrix[rIdx].map((cell, cIdx) => {
                     const base = `py-1 rounded border min-h-[2.25rem] flex flex-col items-center justify-center ${
@@ -725,7 +727,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
                     }
                     if (cell.kind === 'off' || cell.kind === 'na') {
                       return (
-                        <div key={cIdx} className={`${base} text-slate-500`} title={cell.kind === 'off' ? 'Channel hidden' : 'Not enough beats with both channels'}>
+                        <div key={cIdx} className={`${base} text-slate-500`} title={cell.kind === 'off' ? (isIntuitive ? 'Signal hidden' : 'Channel hidden') : isIntuitive ? 'Not enough heartbeats yet' : 'Not enough beats with both channels'}>
                           {cell.kind === 'off' ? '·' : '—'}
                         </div>
                       );
@@ -735,7 +737,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
                       <div
                         key={cIdx}
                         className={base}
-                        title={`lag ${cell.lagMs} ms, jitter ±${cell.jitterMs} ms${cell.model ? ' (includes torsion model)' : ''}`}
+                        title={isIntuitive ? `${Math.abs(cell.lagMs)} ms apart, wobbles by about ${cell.jitterMs} ms${cell.model ? ' (uses the simulated twist)' : ''}` : `lag ${cell.lagMs} ms, jitter ±${cell.jitterMs} ms${cell.model ? ' (includes torsion model)' : ''}`}
                         style={{ backgroundColor: `rgba(6, 182, 212, ${op.toFixed(2)})`, transition: 'background-color 1.2s ease' }}
                       >
                         <span>{cell.stability}{cell.model ? '*' : ''}</span>
