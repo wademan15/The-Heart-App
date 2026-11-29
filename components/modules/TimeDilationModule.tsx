@@ -838,7 +838,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
         ctx.fillStyle = muted;
         ctx.font = '10px JetBrains Mono, monospace';
         ctx.fillText(
-          `${last.objectiveSec.toFixed(1)}s real / ${last.targetSec}s goal · Coh ${last.meanCoherence}%`,
+          `${last.objectiveSec.toFixed(1)}s real / ${last.targetSec}s goal · ${intuitive ? 'Calm' : 'Coh'} ${last.meanCoherence}%`,
           rx,
           ry + 35
         );
@@ -1019,13 +1019,13 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
                   ? 'bg-slate-900/50 border-slate-800 text-slate-400'
                   : 'bg-slate-50 border-slate-200 text-slate-600'
               }`}
-              title="Live physiological state sampled automatically during each trial"
+              title={isIntuitive ? 'How calm your body is right now, saved with each test' : 'Live physiological state sampled automatically during each trial'}
             >
               <span>{isIntuitive ? 'Calm' : 'Coh'} {Math.round(coherenceScore)}%</span>
               {livePurity !== null && (
                 <>
                   <span className="opacity-40">·</span>
-                  <span>7Hz {livePurity}%</span>
+                  <span>{isIntuitive ? 'Chest echo' : '7Hz'} {livePurity}%</span>
                 </>
               )}
             </span>
@@ -1067,9 +1067,9 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
                       ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                       : 'border-slate-200 text-slate-600'
                 } disabled:opacity-40`}
-                title="Softly dims the analog dial after 10 seconds to cue eyes-closed 10s interval marking"
+                title={isIntuitive ? 'Gently dims the clock after 10 seconds as a cue to close your eyes' : 'Softly dims the analog dial after 10 seconds to cue eyes-closed 10s interval marking'}
               >
-                {analogDimAfter10s ? 'Auto-Dim @ 10s' : 'Keep Dial Bright'}
+                {analogDimAfter10s ? (isIntuitive ? 'Dims after 10s' : 'Auto-Dim @ 10s') : isIntuitive ? 'Stays bright' : 'Keep Dial Bright'}
               </button>
             )}
 
@@ -1138,7 +1138,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
               isDarkMode={isDarkMode}
               onToggleBinaural={toggleBinaural}
               binauralActive={binauralOn}
-              binauralLabel={binauralOn ? '7.1 Hz Theta Bed On' : '7.1 Hz Theta Bed'}
+              binauralLabel={isIntuitive ? (binauralOn ? 'Calm tone on' : 'Calm tone') : binauralOn ? '7.1 Hz Theta Bed On' : '7.1 Hz Theta Bed'}
             />
             {!isIntuitive && (
               <p className="text-[10px] font-mono text-slate-400">
@@ -1184,7 +1184,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
               onDraw={handleDraw}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Bipolar subjective time-dilation horizon plot"
+              ariaLabel={isIntuitive ? 'Picture of whether time felt stretched or rushed' : 'Bipolar subjective time-dilation horizon plot'}
             />
           </div>
         </EyesClosedPulseFrame>

@@ -631,7 +631,9 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         ctx.fillStyle = dark ? 'rgba(16, 185, 129, 0.82)' : 'rgba(4, 120, 87, 0.85)';
         ctx.textAlign = 'left';
         ctx.fillText(
-          `${CIRCADIAN_BUCKET_META[baselineKey].shortLabel} μ ${Math.round(activeBaseline.meanCoherence)}% ±${Math.round(activeBaseline.sdCoherence)}`,
+          st.isIntuitive
+            ? `${CIRCADIAN_BUCKET_META[baselineKey].shortLabel} usual ${Math.round(activeBaseline.meanCoherence)}%`
+            : `${CIRCADIAN_BUCKET_META[baselineKey].shortLabel} μ ${Math.round(activeBaseline.meanCoherence)}% ±${Math.round(activeBaseline.sdCoherence)}`,
           padL + 6,
           Math.max(padT + 11, yTop - 4)
         );
@@ -643,9 +645,9 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       ctx.fillStyle = '#10b981';
       ctx.fillText(st.isIntuitive ? '— Calm %' : '— Coh %', padL, 18);
       ctx.fillStyle = '#06b6d4';
-      ctx.fillText('— RMSSD', padL + 64, 18);
+      ctx.fillText(st.isIntuitive ? '— Heart flex' : '— RMSSD', padL + 64, 18);
       ctx.fillStyle = '#f59e0b';
-      ctx.fillText('┄ Syntropy', padL + 126, 18);
+      ctx.fillText(st.isIntuitive ? '┄ Order' : '┄ Syntropy', padL + 126, 18);
 
       const liveMarkerX = padL + plotW - 4;
       const chartW = Math.max(24, plotW - 18);
@@ -779,7 +781,9 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
 
           // Top-right monospace hover HUD
           const tagPart = rec.tag ? ` · ${rec.tag}` : '';
-          const hudText = `${formatShortDateTime(rec.timestamp)} · ${Math.round(rec.coherenceScore)}% · ${rec.rmssd.toFixed(0)}ms · ${rec.breathCadenceBpm.toFixed(1)} BPM${tagPart}`;
+          const hudText = st.isIntuitive
+            ? `${formatShortDateTime(rec.timestamp)} · calm ${Math.round(rec.coherenceScore)}% · ${rec.breathCadenceBpm.toFixed(1)} breaths/min${tagPart}`
+            : `${formatShortDateTime(rec.timestamp)} · ${Math.round(rec.coherenceScore)}% · ${rec.rmssd.toFixed(0)}ms · ${rec.breathCadenceBpm.toFixed(1)} BPM${tagPart}`;
           ctx.textAlign = 'right';
           ctx.fillStyle = strongText;
           ctx.fillText(hudText, width - 12, 18);
@@ -845,7 +849,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       ctx.textAlign = 'right';
       ctx.fillStyle = '#10b981';
       ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText('LIVE', liveMarkerX + 2, height - 10);
+      ctx.fillText(st.isIntuitive ? 'NOW' : 'LIVE', liveMarkerX + 2, height - 10);
       return;
     }
 
@@ -871,7 +875,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       // Legend
       ctx.textAlign = 'left';
       ctx.fillStyle = '#10b981';
-      ctx.fillText(st.isIntuitive ? '■ Mean Calm (±1σ)' : '■ Mean Coh (±1σ)', padL, 18);
+      ctx.fillText(st.isIntuitive ? '■ Usual calm' : '■ Mean Coh (±1σ)', padL, 18);
       ctx.fillStyle = '#f59e0b';
       ctx.fillText('◆ Live Now', padL + 130, 18);
 
@@ -956,7 +960,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
 
           ctx.fillStyle = mutedText;
           ctx.font = '500 9px "JetBrains Mono", ui-monospace, monospace';
-          ctx.fillText(`n=${stats.count}`, cx, padT + plotH - 6);
+          ctx.fillText(st.isIntuitive ? `${stats.count} saved` : `n=${stats.count}`, cx, padT + plotH - 6);
         } else {
           ctx.textAlign = 'center';
           ctx.fillStyle = mutedText;
@@ -1001,7 +1005,9 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       if (insp.count > 0) {
         const bestStr = insp.bestCadenceBpm ? ` · Best ${insp.bestCadenceBpm.toFixed(1)} BPM` : '';
         ctx.fillText(
-          `${CIRCADIAN_BUCKET_META[inspectKey].label} (${CIRCADIAN_BUCKET_META[inspectKey].hoursLabel}) · Coh ${insp.meanCoherence}% ±${insp.sdCoherence} · RMSSD ${insp.meanRmssd}ms${bestStr}`,
+          st.isIntuitive
+            ? `${CIRCADIAN_BUCKET_META[inspectKey].label} (${CIRCADIAN_BUCKET_META[inspectKey].hoursLabel}) · usual calm ${insp.meanCoherence}%${bestStr}`
+            : `${CIRCADIAN_BUCKET_META[inspectKey].label} (${CIRCADIAN_BUCKET_META[inspectKey].hoursLabel}) · Coh ${insp.meanCoherence}% ±${insp.sdCoherence} · RMSSD ${insp.meanRmssd}ms${bestStr}`,
           width - 12,
           18
         );
@@ -1041,9 +1047,9 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
     ctx.fillStyle = '#f59e0b';
     ctx.fillText(st.isIntuitive ? '■ Best Pace' : '■ Learned Peak', padL, 18);
     ctx.fillStyle = '#10b981';
-    ctx.fillText('■ Observed Bin', padL + 105, 18);
+    ctx.fillText(st.isIntuitive ? '■ Your results' : '■ Observed Bin', padL + 105, 18);
     ctx.fillStyle = '#06b6d4';
-    ctx.fillText('▲ Current Pacer', padL + 205, 18);
+    ctx.fillText(st.isIntuitive ? '▲ Current pace' : '▲ Current Pacer', padL + 205, 18);
 
     const binCount = Math.max(1, bins.length);
     const slotW = plotW / binCount;
@@ -1097,7 +1103,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
 
         ctx.fillStyle = mutedText;
         ctx.font = '500 9px "JetBrains Mono", ui-monospace, monospace';
-        ctx.fillText(`n=${bin.count}`, cx, padT + plotH - 5);
+        ctx.fillText(st.isIntuitive ? `${bin.count}` : `n=${bin.count}`, cx, padT + plotH - 5);
       } else {
         // Subtle empty bin placeholder tick
         ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.07)';
@@ -1133,25 +1139,31 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       if (hb.count > 0) {
         ctx.fillStyle = strongText;
         ctx.fillText(
-          `${hb.cadenceBpm.toFixed(1)} BPM (n=${hb.count}) · Score ${hb.shrunkReward} · Coh ${hb.meanCoherence}% · RMSSD ${hb.meanRmssd}ms · Click to apply`,
+          st.isIntuitive
+            ? `${hb.cadenceBpm.toFixed(1)} breaths/min · ${hb.count} saved · calm ${hb.meanCoherence}% · tap to use this pace`
+            : `${hb.cadenceBpm.toFixed(1)} BPM (n=${hb.count}) · Score ${hb.shrunkReward} · Coh ${hb.meanCoherence}% · RMSSD ${hb.meanRmssd}ms · Click to apply`,
           width - 12,
           18
         );
       } else {
         ctx.fillStyle = mutedText;
         ctx.fillText(
-          `${hb.cadenceBpm.toFixed(1)} BPM · No sessions yet · Click to test pace`,
+          st.isIntuitive
+            ? `${hb.cadenceBpm.toFixed(1)} breaths/min · nothing saved yet · tap to try this pace`
+            : `${hb.cadenceBpm.toFixed(1)} BPM · No sessions yet · Click to test pace`,
           width - 12,
           18
         );
       }
     } else if (!st.recommendation.hasEnoughData) {
       ctx.fillStyle = mutedText;
-      ctx.fillText('Save 3+ snapshots across breathing paces to map your peak resonance', width - 12, 18);
+      ctx.fillText(st.isIntuitive ? 'Save 3 or more at different breathing paces to find your best one' : 'Save 3+ snapshots across breathing paces to map your peak resonance', width - 12, 18);
     } else {
       ctx.fillStyle = '#f59e0b';
       ctx.fillText(
-        `Peak ${st.recommendation.recommendedCadenceBpm.toFixed(1)} BPM (${st.recommendation.recommendedInhaleSec}s/${st.recommendation.recommendedExhaleSec}s) · Click any bin to apply`,
+        st.isIntuitive
+          ? `Best pace ${st.recommendation.recommendedCadenceBpm.toFixed(1)} breaths/min (in ${st.recommendation.recommendedInhaleSec}s, out ${st.recommendation.recommendedExhaleSec}s) · tap a bar to use it`
+          : `Peak ${st.recommendation.recommendedCadenceBpm.toFixed(1)} BPM (${st.recommendation.recommendedInhaleSec}s/${st.recommendation.recommendedExhaleSec}s) · Click any bin to apply`,
         width - 12,
         18
       );
@@ -1193,12 +1205,12 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
       const z = personalZ.coherenceZ;
       if (isIntuitive) {
         if (z >= 0.75) {
-          return `You are noticeably calmer than your usual ${currentBucketLabel.toLowerCase()} baseline (+${z.toFixed(1)}σ). Save a snapshot to anchor this state.`;
+          return `You are noticeably calmer than your usual ${currentBucketLabel.toLowerCase()} baseline. Save a snapshot to remember this state.`;
         }
         if (z <= -0.75) {
-          return `You are slightly below your typical ${currentBucketLabel.toLowerCase()} calm (${z.toFixed(1)}σ). Try applying your learned ${recommendation.recommendedCadenceBpm.toFixed(1)} BPM pace.`;
+          return `You are slightly below your typical ${currentBucketLabel.toLowerCase()} calm. Try your best breathing pace of ${recommendation.recommendedCadenceBpm.toFixed(1)} breaths a minute.`;
         }
-        return `Right on your personal ${currentBucketLabel.toLowerCase()} normal (${z >= 0 ? '+' : ''}${z.toFixed(1)}σ). Your sweet-spot pace is ${recommendation.recommendedCadenceBpm.toFixed(1)} BPM.`;
+        return `Right on your personal ${currentBucketLabel.toLowerCase()} normal. Your sweet-spot pace is ${recommendation.recommendedCadenceBpm.toFixed(1)} breaths a minute.`;
       }
       return `Live coherence is ${z >= 0 ? '+' : ''}${z.toFixed(2)}σ vs. your ${currentBucketLabel} baseline (μ=${currentBucketStats.meanCoherence}% ± ${currentBucketStats.sdCoherence}%, n=${currentBucketStats.count}); learned optimum is ${recommendation.recommendedCadenceBpm.toFixed(1)} BPM.`;
     }
@@ -1228,8 +1240,8 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         unit: '%',
         sub:
           recommendation.bestCircadianWindow
-            ? `Peak: ${CIRCADIAN_BUCKET_META[recommendation.bestCircadianWindow].label}`
-            : 'Recent vs. prior runs',
+            ? `${isIntuitive ? 'Best time' : 'Peak'}: ${CIRCADIAN_BUCKET_META[recommendation.bestCircadianWindow].label}`
+            : isIntuitive ? 'Recent vs. earlier' : 'Recent vs. prior runs',
         color: d >= 2 ? '#10b981' : d <= -2 ? '#f59e0b' : undefined
       };
     }
@@ -1239,7 +1251,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         ? CIRCADIAN_BUCKET_META[recommendation.bestCircadianWindow].label
         : '--',
       unit: undefined,
-      sub: 'Highest mean coherence',
+      sub: isIntuitive ? 'When you are calmest' : 'Highest mean coherence',
       color: undefined
     };
   }, [recommendation, isIntuitive]);
@@ -1248,8 +1260,10 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Adaptive Coherence Memory & Circadian Baseline"
-      subtitle={`Private Local Storage · ${records.length} Snapshot${records.length === 1 ? '' : 's'} · Window: ${currentBucketLabel}${autoIntervalMin > 0 ? ` · Auto ${formatCountdown(autoRemainingSec)}` : ''}`}
+      title={{ intuitive: 'Your Calm Diary', empirical: 'Adaptive Coherence Memory & Circadian Baseline' }}
+      subtitle={isIntuitive
+        ? `Saved only on this device · ${records.length} saved · ${currentBucketLabel}${autoIntervalMin > 0 ? ` · next auto-save ${formatCountdown(autoRemainingSec)}` : ''}`
+        : `Private Local Storage · ${records.length} Snapshot${records.length === 1 ? '' : 's'} · Window: ${currentBucketLabel}${autoIntervalMin > 0 ? ` · Auto ${formatCountdown(autoRemainingSec)}` : ''}`}
       icon={<Brain className="w-4 h-4 text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1265,11 +1279,11 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         <HeaderStatusReadout
           label={isIntuitive ? 'Sweet Spot' : 'Learned'}
           value={recommendation.recommendedCadenceBpm.toFixed(1)}
-          unit="BPM"
+          unit={isIntuitive ? 'breaths/min' : 'BPM'}
           accentColor="#10b981"
         />
       }
-      coachingPrefix={`${currentBucketLabel} Baseline`}
+      coachingPrefix={isIntuitive ? `Your ${currentBucketLabel.toLowerCase()} normal` : `${currentBucketLabel} Baseline`}
       coachingAccentColor="#10b981"
       coachingCue={coachingText}
     >
@@ -1284,7 +1298,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                 className="h-8 sm:h-7 px-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
               >
                 <Save size={13} />
-                <span>Record Snapshot</span>
+                <span>{isIntuitive ? 'Save now' : 'Record Snapshot'}</span>
               </button>
 
               <button
@@ -1301,10 +1315,10 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                     ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
                     : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
                 }`}
-                title={`Send ${recommendation.recommendedCadenceBpm.toFixed(1)} BPM (${recommendation.recommendedInhaleSec}s in / ${recommendation.recommendedExhaleSec}s out) to Breath Studio`}
+                title={isIntuitive ? `Use ${recommendation.recommendedCadenceBpm.toFixed(1)} breaths a minute (${recommendation.recommendedInhaleSec}s in, ${recommendation.recommendedExhaleSec}s out) in Breath Studio` : `Send ${recommendation.recommendedCadenceBpm.toFixed(1)} BPM (${recommendation.recommendedInhaleSec}s in / ${recommendation.recommendedExhaleSec}s out) to Breath Studio`}
               >
                 <Sparkles size={12} />
-                <span>Apply {recommendation.recommendedCadenceBpm.toFixed(1)} BPM</span>
+                <span>{isIntuitive ? `Use ${recommendation.recommendedCadenceBpm.toFixed(1)} breaths/min` : `Apply ${recommendation.recommendedCadenceBpm.toFixed(1)} BPM`}</span>
               </button>
 
               <ActionToggleButton
@@ -1312,22 +1326,24 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                 onClick={() => setCaptureSettled(v => !v)}
                 label={
                   captureSettled
-                    ? `15s Avg (${Math.min(ROLLING_WINDOW_SEC, bufferCount)}/${ROLLING_WINDOW_SEC}s)`
-                    : 'Instant'
+                    ? isIntuitive
+                      ? `Smoothed (${Math.min(ROLLING_WINDOW_SEC, bufferCount)}/${ROLLING_WINDOW_SEC}s)`
+                      : `15s Avg (${Math.min(ROLLING_WINDOW_SEC, bufferCount)}/${ROLLING_WINDOW_SEC}s)`
+                    : isIntuitive ? 'This moment' : 'Instant'
                 }
                 accent="emerald"
                 isDarkMode={isDarkMode}
-                title="Toggle between 15-second rolling mean (smoother HRV) and single-tick instant snapshot"
+                title={isIntuitive ? 'Save a smoothed 15-second average, or just this exact moment' : 'Toggle between 15-second rolling mean (smoother HRV) and single-tick instant snapshot'}
               />
 
               <ActionToggleButton
                 active={audioCuesEnabled}
                 onClick={() => setAudioCuesEnabled(v => !v)}
                 icon={audioCuesEnabled ? <Bell size={12} /> : <BellOff size={12} />}
-                label={audioCuesEnabled ? 'Chime On' : 'Muted'}
+                label={audioCuesEnabled ? (isIntuitive ? 'Chime on' : 'Chime On') : 'Muted'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title="Toggle soft confirmation chime when snapshots save (off by default)"
+                title={isIntuitive ? 'Play a soft chime when something is saved (off by default)' : 'Toggle soft confirmation chime when snapshots save (off by default)'}
               />
             </>
           }
@@ -1335,14 +1351,14 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
             <>
               <div className="inline-flex items-center gap-1.5">
                 <Clock size={12} className="text-slate-400 shrink-0" />
-                <span className="text-[11px] text-slate-400 whitespace-nowrap">Auto</span>
+                <span className="text-[11px] text-slate-400 whitespace-nowrap">{isIntuitive ? 'Auto-save' : 'Auto'}</span>
                 <ActionSegmentedControl
                   options={AUTO_INTERVAL_OPTIONS}
                   value={autoIntervalMin}
                   onChange={setAutoIntervalMin}
                   accent="emerald"
                   isDarkMode={isDarkMode}
-                  ariaLabel="Eyes-closed auto-checkpoint interval"
+                  ariaLabel={isIntuitive ? 'How often to save automatically' : 'Eyes-closed auto-checkpoint interval'}
                 />
               </div>
 
@@ -1350,7 +1366,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                 active={showLedger}
                 onClick={() => setShowLedger(v => !v)}
                 icon={<List size={12} />}
-                label={`Ledger (${records.length})`}
+                label={isIntuitive ? `History (${records.length})` : `Ledger (${records.length})`}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -1366,7 +1382,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               : 'bg-slate-50/90 border-slate-200'
           }`}
         >
-          <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">Tag</span>
+          <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">{isIntuitive ? 'Label' : 'Tag'}</span>
           <div className="flex flex-wrap items-center gap-1">
             {SESSION_CONTEXT_TAGS.map(tag => {
               const active = selectedTag === tag;
@@ -1398,7 +1414,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               if (e.key === 'Enter') recordSnapshotInternal('manual');
             }}
             maxLength={140}
-            placeholder="Optional session note (e.g. post-walk, quiet room)..."
+            placeholder={isIntuitive ? 'Add a note if you like (e.g. after a walk, quiet room)…' : 'Optional session note (e.g. post-walk, quiet room)...'}
             className={`flex-1 min-w-[180px] h-7 px-2.5 rounded-md border text-xs bg-transparent outline-none transition-colors ${
               isDarkMode
                 ? 'border-slate-800 text-slate-200 placeholder:text-slate-500 focus:border-emerald-500/50'
@@ -1441,7 +1457,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               onChange={setStageView}
               accent="emerald"
               isDarkMode={isDarkMode}
-              ariaLabel="Coherence memory chart view"
+              ariaLabel={isIntuitive ? 'Which chart to show' : 'Coherence memory chart view'}
             />
 
             {stageView === 'TREND' ? (
@@ -1451,13 +1467,15 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                 onChange={setFilterBucket}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                ariaLabel="Filter trend by circadian window"
+                ariaLabel={isIntuitive ? 'Show only one time of day' : 'Filter trend by circadian window'}
               />
             ) : (
               <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">
                 {stageView === 'CIRCADIAN'
-                  ? `Active: ${currentBucketLabel} (${CIRCADIAN_BUCKET_META[currentBucket].hoursLabel})`
-                  : `Confidence: ${recommendation.confidence.toLowerCase()} · Click bin to apply`}
+                  ? `${isIntuitive ? 'Now' : 'Active'}: ${currentBucketLabel} (${CIRCADIAN_BUCKET_META[currentBucket].hoursLabel})`
+                  : isIntuitive
+                    ? `How sure: ${recommendation.confidence.toLowerCase()} · tap a bar to use it`
+                    : `Confidence: ${recommendation.confidence.toLowerCase()} · Click bin to apply`}
               </span>
             )}
           </div>
@@ -1477,7 +1495,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               maxFps={24}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Adaptive coherence memory longitudinal and circadian baseline chart"
+              ariaLabel={isIntuitive ? 'Chart of your saved calm levels over time' : 'Adaptive coherence memory longitudinal and circadian baseline chart'}
             />
           </div>
         </div>
@@ -1486,14 +1504,16 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
           <MetricReadout
             label={isIntuitive ? `vs. ${currentBucketLabel} Normal` : `${currentBucketLabel} Z-Score`}
-            value={zScoreDisplay}
-            unit="σ"
+            value={isIntuitive ? (personalZ.coherenceZ === null ? '--' : personalZ.coherenceZ >= 0.5 ? 'Calmer' : personalZ.coherenceZ <= -0.5 ? 'Less calm' : 'Usual') : zScoreDisplay}
+            unit={isIntuitive ? undefined : 'σ'}
             sublabel={
               currentBucketStats.count >= 2
-                ? `Mean ${currentBucketStats.meanCoherence}% · RMSSD ${personalZ.rmssdZ !== null ? `${personalZ.rmssdZ >= 0 ? '+' : ''}${personalZ.rmssdZ.toFixed(1)}σ` : '--'}`
-                : 'Need ≥2 in window'
+                ? isIntuitive
+                  ? `your usual is ${currentBucketStats.meanCoherence}% calm`
+                  : `Mean ${currentBucketStats.meanCoherence}% · RMSSD ${personalZ.rmssdZ !== null ? `${personalZ.rmssdZ >= 0 ? '+' : ''}${personalZ.rmssdZ.toFixed(1)}σ` : '--'}`
+                : isIntuitive ? 'Save 2 at this time of day first' : 'Need ≥2 in window'
             }
-            tooltip="How many standard deviations your current coherence sits above or below your own baseline for this time of day."
+            tooltip={isIntuitive ? 'Compares how calm you are now with your own usual for this time of day.' : 'How many standard deviations your current coherence sits above or below your own baseline for this time of day.'}
             accentColor={
               personalZ.coherenceZ !== null && personalZ.coherenceZ >= 0.5 ? '#10b981' : '#06b6d4'
             }
@@ -1502,9 +1522,9 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
           <MetricReadout
             label={isIntuitive ? 'Best Breathing Pace' : 'Optimal Cadence'}
             value={recommendation.recommendedCadenceBpm.toFixed(1)}
-            unit="BPM"
+            unit={isIntuitive ? 'breaths/min' : 'BPM'}
             sublabel={`${recommendation.recommendedInhaleSec}s in / ${recommendation.recommendedExhaleSec}s out`}
-            tooltip="Personal resonance breathing rate learned from your recorded sessions using recency-weighted coherence + syntropy reward."
+            tooltip={isIntuitive ? 'The breathing pace that has made you calmest, learned from what you have saved.' : 'Personal resonance breathing rate learned from your recorded sessions using recency-weighted coherence + syntropy reward.'}
             accentColor="#f59e0b"
             isDarkMode={isDarkMode}
           />
@@ -1517,13 +1537,13 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Stored Ledger"
+            label={isIntuitive ? 'Saved' : 'Stored Ledger'}
             value={records.length}
-            unit="runs"
+            unit={isIntuitive ? undefined : 'runs'}
             sublabel={
               autoIntervalMin > 0
-                ? `Auto-log in ${formatCountdown(autoRemainingSec)}`
-                : '100% private local'
+                ? `${isIntuitive ? 'Next auto-save in' : 'Auto-log in'} ${formatCountdown(autoRemainingSec)}`
+                : isIntuitive ? 'Kept only on this device' : '100% private local'
             }
             isDarkMode={isDarkMode}
           />
@@ -1542,7 +1562,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
               }`}
             >
               <span className="font-medium">
-                Session Ledger · {filteredLedgerNewest.length}{' '}
+                {isIntuitive ? 'History' : 'Session Ledger'} · {filteredLedgerNewest.length}{' '}
                 {filterBucket === 'ALL'
                   ? 'total'
                   : CIRCADIAN_BUCKET_META[filterBucket].label.toLowerCase()}
@@ -1559,7 +1579,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
 
             {filteredLedgerNewest.length === 0 ? (
               <div className="px-3 py-6 text-center text-xs text-slate-400 font-mono">
-                No snapshots recorded in this window yet.
+                {isIntuitive ? 'Nothing saved at this time of day yet.' : 'No snapshots recorded in this window yet.'}
               </div>
             ) : (
               <div className="max-h-64 overflow-y-auto divide-y divide-slate-800/60">
@@ -1590,7 +1610,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                           {rec.captureMode === 'settled' && (
                             <>
                               <span className="text-slate-500" aria-hidden="true">·</span>
-                              <span className="text-slate-500">15s avg</span>
+                              <span className="text-slate-500">{isIntuitive ? 'smoothed' : '15s avg'}</span>
                             </>
                           )}
                         </div>
@@ -1687,10 +1707,10 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                   ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
                   : 'border-cyan-300 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
               }`}
-              title="Download a shareable 1200×675 PNG Session Summary Card"
+              title={isIntuitive ? 'Save a picture summary you can share' : 'Download a shareable 1200×675 PNG Session Summary Card'}
             >
               <ImageDown size={12} />
-              <span>PNG Card</span>
+              <span>{isIntuitive ? 'Picture' : 'PNG Card'}</span>
             </button>
             <button
               type="button"
@@ -1760,7 +1780,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
                     className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-mono whitespace-nowrap"
                   >
                     <Trash2 size={11} />
-                    <span>Confirm Clear ({records.length})</span>
+                    <span>{isIntuitive ? `Yes, delete all ${records.length}` : `Confirm Clear (${records.length})`}</span>
                   </button>
                   <button
                     type="button"

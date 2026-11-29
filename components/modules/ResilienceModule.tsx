@@ -537,7 +537,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             ctx.fillStyle = muted;
             ctx.font = '9px monospace';
             ctx.textAlign = 'center';
-            ctx.fillText('n/a', x, y - 8);
+            ctx.fillText(cp === LENS_COPY.INTUITIVE ? 'not yet' : 'n/a', x, y - 8);
           }
         });
       } else {
@@ -560,7 +560,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       ctx.fillText('1.5', padL - 5, mapY(1.5) + 3);
       ctx.fillText('0.0', padL - 5, padT + plotH);
       ctx.textAlign = 'center';
-      for (let i = 0; i < n; i++) ctx.fillText(`τ${i + 1}`, mapX(i), height - 7);
+      for (let i = 0; i < n; i++) ctx.fillText(cp === LENS_COPY.INTUITIVE ? `${i + 1}×` : `τ${i + 1}`, mapX(i), height - 7);
       ctx.textAlign = 'left';
       ctx.fillText(cp.curveTitle, padL + 2, padT - 6);
     }
@@ -824,8 +824,8 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Multi-Scale Entropy & Resilience"
-      subtitle={`Refined Composite MSE (τ1–τ5) · ${statusLabel}${isFrozen ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Heart Rhythm Resilience', empirical: 'Multi-Scale Entropy & Resilience' }}
+      subtitle={isIntuitive ? `How rich your rhythm is, up close and zoomed out · ${statusLabel}${isFrozen ? ' · Paused' : ''}` : `Refined Composite MSE (τ1–τ5) · ${statusLabel}${isFrozen ? ' · Frozen' : ''}`}
       icon={<Sprout className="w-4 h-4 text-teal-400" />}
       headerContent={<HeaderStatusReadout label={copy.header} value={ciText} accentColor={statusColor} />}
       coachingCue={coachingCue}
@@ -848,11 +848,11 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         <ModuleActionStrip
           left={
             <ActionSegmentedControl<ViewMode>
-              ariaLabel="Resilience stage layout"
+              ariaLabel={isIntuitive ? 'What to show' : 'Resilience stage layout'}
               options={[
-                { value: 'SPLIT', label: 'Split View' },
-                { value: 'CURVE', label: 'MSE Curve' },
-                { value: 'CANOPY', label: 'Canopy' }
+                { value: 'SPLIT', label: isIntuitive ? 'Both' : 'Split View' },
+                { value: 'CURVE', label: isIntuitive ? 'Curve' : 'MSE Curve' },
+                { value: 'CANOPY', label: isIntuitive ? 'Tree' : 'Canopy' }
               ]}
               value={viewMode}
               onChange={setViewMode}
@@ -866,7 +866,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                 active={!!anchor}
                 onClick={toggleAnchor}
                 icon={anchor ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={anchor ? 'Clear Anchor' : 'Anchor'}
+                label={anchor ? (isIntuitive ? 'Clear reference' : 'Clear Anchor') : isIntuitive ? 'Keep as reference' : 'Anchor'}
                 title="Save the current curve as a reference (kept across reloads)"
                 accent="amber"
                 isDarkMode={isDarkMode}
@@ -876,7 +876,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                 active={isFrozen}
                 onClick={() => setIsFrozen(f => !f)}
                 icon={isFrozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={isFrozen ? 'Resume' : 'Freeze'}
+                label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -905,7 +905,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Refined composite multiscale entropy curve with shuffled surrogate band and resilience canopy"
+            ariaLabel={isIntuitive ? 'Curve of how rich your rhythm is at each zoom level, and a tree that grows with it' : 'Refined composite multiscale entropy curve with shuffled surrogate band and resilience canopy'}
           />
         </div>
 
@@ -919,7 +919,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           </span>
           {anchor && (
             <span className="flex items-center gap-1.5">
-              <span className="inline-block w-3 border-t border-dashed border-amber-400" /> Anchor
+              <span className="inline-block w-3 border-t border-dashed border-amber-400" /> {isIntuitive ? 'Reference' : 'Anchor'}
             </span>
           )}
           <span className="ml-auto">{qualityLine}</span>
@@ -933,7 +933,9 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
               display.ci === null
                 ? `${validCount}/5 ${isIntuitive ? 'zoom levels ready' : 'scales defined'}`
                 : deltaCi !== null
-                  ? `Δ ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} vs anchor`
+                  ? isIntuitive
+                    ? `${deltaCi >= 0 ? 'up' : 'down'} ${Math.abs(deltaCi).toFixed(2)} from reference`
+                    : `Δ ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} vs anchor`
                   : zScore !== null
                     ? isIntuitive
                       ? zScore >= 0.5
@@ -944,14 +946,14 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                       : `z ${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)} vs your log`
                     : copy.ciSub
             }
-            tooltip="Sum of entropy over all five scales. Shown only when every scale has enough data."
+            tooltip={isIntuitive ? 'One score for how rich and varied your rhythm is at all five zoom levels. Shown once every level has enough beats.' : 'Sum of entropy over all five scales. Shown only when every scale has enough data.'}
             accentColor={statusColor}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.fine}
             value={display.valid[0] ? scale1.toFixed(2) : '—'}
-            sublabel={display.valid[0] ? copy.fineSub : 'Needs more beats'}
+            sublabel={display.valid[0] ? copy.fineSub : isIntuitive ? 'Needs more heartbeats' : 'Needs more beats'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -966,7 +968,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             sublabel={
               display.persistence === null
                 ? display.ci === null
-                  ? 'Needs all 5 scales'
+                  ? isIntuitive ? 'Needs all 5 zoom levels' : 'Needs all 5 scales'
                   : 'Needs more beats'
                 : isIntuitive
                   ? display.persistenceSig
@@ -974,7 +976,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                     : 'About the same as shuffled'
                   : `${copy.marginSub} · ${display.persistenceSig ? 'p ≤ 0.05' : 'n.s.'}`
             }
-            tooltip="How much better entropy holds up from scale 1 to 5 than the same beats in shuffled order. Positive and significant means real cross-scale structure."
+            tooltip={isIntuitive ? 'Compares how well your rhythm stays rich when zoomed out against the same beats in random order. Higher means real structure.' : 'How much better entropy holds up from scale 1 to 5 than the same beats in shuffled order. Positive and significant means real cross-scale structure.'}
             accentColor={display.persistenceSig && (display.persistence ?? 0) > 0 ? '#2dd4bf' : undefined}
             isDarkMode={isDarkMode}
           />
@@ -993,7 +995,9 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                   ? isIntuitive
                     ? `shaded = your usual range (${personalBand.n} snapshots)`
                     : `band = mean ±1σ (${personalBand.mean.toFixed(2)} ± ${personalBand.sd.toFixed(2)}, n=${personalBand.n})`
-                  : `usual-range band appears after ${MIN_BAND_N} snapshots (${stored.log.length} so far)`}
+                  : isIntuitive
+                    ? `your usual range shows after ${MIN_BAND_N} saves (${stored.log.length} so far)`
+                    : `usual-range band appears after ${MIN_BAND_N} snapshots (${stored.log.length} so far)`}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -1001,7 +1005,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                 active={justLogged}
                 onClick={logSnapshot}
                 icon={justLogged ? <Check className="w-3.5 h-3.5" /> : <NotebookPen className="w-3.5 h-3.5" />}
-                label={justLogged ? 'Logged' : canLogToMemory ? 'Log to Memory' : 'Log Snapshot'}
+                label={justLogged ? (isIntuitive ? 'Saved' : 'Logged') : isIntuitive ? 'Save now' : canLogToMemory ? 'Log to Memory' : 'Log Snapshot'}
                 title={
                   canLogToMemory
                     ? 'Save to your resilience trend and to Coherence Memory'
@@ -1015,7 +1019,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
                 active={confirmClear}
                 onClick={clearLog}
                 icon={<Trash2 className="w-3.5 h-3.5" />}
-                label={confirmClear ? 'Confirm Clear' : `Clear Log (${stored.log.length})`}
+                label={confirmClear ? (isIntuitive ? 'Tap again to clear' : 'Confirm Clear') : isIntuitive ? `Clear history (${stored.log.length})` : `Clear Log (${stored.log.length})`}
                 accent="rose"
                 isDarkMode={isDarkMode}
                 disabled={stored.log.length === 0}
@@ -1029,7 +1033,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
               onDraw={handleTrendDraw}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Saved complexity index snapshots with personal baseline band and live value"
+              ariaLabel={isIntuitive ? 'Your saved resilience scores with your usual range' : 'Saved complexity index snapshots with personal baseline band and live value'}
             />
           </div>
         </div>
