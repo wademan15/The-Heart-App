@@ -45,6 +45,8 @@ export interface HeartLinkOptions {
   rawProbationMs?: number;
   connectTimeoutMs?: number;
   opTimeoutMs?: number;
+  /** Pause after closing an old GATT link before starting a fresh connect. */
+  disconnectSettleMs?: number;
   /** Give up when the link drops this many times inside `flapWindowMs`. */
   maxFlaps?: number;
   flapWindowMs?: number;
@@ -55,7 +57,8 @@ const DEFAULTS: Required<HeartLinkOptions> = {
   settleMs: 400,
   rawProbationMs: 10000,
   connectTimeoutMs: 20000,
-  opTimeoutMs: 12000,
+  opTimeoutMs: 15000,
+  disconnectSettleMs: 250,
   maxFlaps: 8,
   flapWindowMs: 120000
 };
@@ -73,6 +76,10 @@ export class HeartLink {
   private token = 0;
   private loop: Promise<void> | null = null;
   private session: LinkSession | null = null;
+  /** Active graceful-disconnect session, killed immediately if the user reconnects. */
+  private goodbyeSession: LinkSession | null = null;
+  private serverRef: any = null;
+  private hrServiceRef: any = null;
   private hrChar: any = null;
   private pmd: PolarPmdClient | null = null;
 
@@ -84,7 +91,6 @@ export class HeartLink {
   private rawPhaseAtStart = '';
   private dropTimes: number[] = [];
   private firmware: string | null = null;
-  private lastMessage: string | null = null;
 
   constructor(callbacks: HeartLinkCallbacks, options: HeartLinkOptions = {}) {
     this.cb = callbacks;
@@ -97,6 +103,10 @@ export class HeartLink {
     return this.state;
   }
 
+  getDevice(): any {
+    return this.device;
+  }
+
   private rawMode(): HeartLinkStatus['rawMode'] {
     if (this.rawStrikes >= 2) return 'hr-only';
     if (this.accStrikes >= 1) return 'ecg-only';
@@ -105,7 +115,6 @@ export class HeartLink {
 
   private emit(state: HeartLinkState, message: string | null) {
     this.state = state;
-    this.lastMessage = message;
     this.cb.onStatus({
       state,
       message,
@@ -121,7 +130,20 @@ export class HeartLink {
    */
   connect(device: any): Promise<void> {
     if (this.loop && this.device === device) return this.loop;
+    // Cancel any graceful goodbye still in progress so it cannot collide with the new link.
+    if (this.goodbyeSession) {
+      this.goodbyeSession.kill();
+      this.goodbyeSession = null;
+    }
+    const hadConnectedGatt = Boolean(this.device?.gatt?.connected || device?.gatt?.connected);
     this.release();
+    if (device?.gatt?.connected) {
+      try {
+        device.gatt.disconnect();
+      } catch (e) {
+        console.warn('[Bluetooth] Pre-connect disconnect error:', e);
+      }
+    }
     this.token++;
     this.device = device;
     this.rawStrikes = 0;
@@ -132,7 +154,7 @@ export class HeartLink {
       this.listening.add(device);
       device.addEventListener('gattserverdisconnected', () => this.onDisconnected(device));
     }
-    return this.startLoop(device, false);
+    return this.startLoop(device, false, hadConnectedGatt);
   }
 
   /**
@@ -148,6 +170,7 @@ export class HeartLink {
     if (session?.alive() && pmd && device?.gatt?.connected && !this.loop) {
       // Hand the live connection to a short goodbye; nothing else references it now.
       this.session = null;
+      this.goodbyeSession = session;
       this.pmd = null;
       this.device = null;
       if (this.hrChar) {
@@ -158,11 +181,14 @@ export class HeartLink {
         }
         this.hrChar = null;
       }
+      this.hrServiceRef = null;
+      this.serverRef = null;
       this.rawStartedAt = 0;
       void pmd
         .stopStreams(session)
         .catch(() => {})
         .then(() => {
+          if (this.goodbyeSession === session) this.goodbyeSession = null;
           session.kill();
           pmd.detach();
           // Skip the close if the user already reconnected to this strap.
@@ -175,6 +201,10 @@ export class HeartLink {
           }
         });
     } else {
+      if (this.goodbyeSession) {
+        this.goodbyeSession.kill();
+        this.goodbyeSession = null;
+      }
       this.release();
       this.device = null;
     }
@@ -199,6 +229,8 @@ export class HeartLink {
       }
       this.hrChar = null;
     }
+    this.hrServiceRef = null;
+    this.serverRef = null;
     this.rawStartedAt = 0;
     try {
       if (this.device?.gatt?.connected) this.device.gatt.disconnect();
@@ -249,16 +281,21 @@ export class HeartLink {
     );
   }
 
-  private startLoop(device: any, isReconnect: boolean): Promise<void> {
+  private startLoop(device: any, isReconnect: boolean, settleBeforeFirstAttempt = false): Promise<void> {
     const token = this.token;
-    const loop = this.runLoop(device, token, isReconnect).finally(() => {
+    const loop = this.runLoop(device, token, isReconnect, settleBeforeFirstAttempt).finally(() => {
       if (this.loop === loop) this.loop = null;
     });
     this.loop = loop;
     return loop;
   }
 
-  private async runLoop(device: any, token: number, isReconnect: boolean): Promise<void> {
+  private async runLoop(
+    device: any,
+    token: number,
+    isReconnect: boolean,
+    settleBeforeFirstAttempt: boolean
+  ): Promise<void> {
     const delays = this.opt.backoffMs;
     const maxAttempts = delays.length + 1;
     let reconnecting = isReconnect;
@@ -270,6 +307,9 @@ export class HeartLink {
         await sleep(delays[Math.min(retries++, delays.length - 1)]);
       } else {
         this.emit('connecting', null);
+        if (attempt === 1 && settleBeforeFirstAttempt && this.opt.disconnectSettleMs > 0) {
+          await sleep(this.opt.disconnectSettleMs);
+        }
       }
       if (token !== this.token) return;
 
@@ -304,9 +344,11 @@ export class HeartLink {
   private async setup(device: any, session: LinkSession): Promise<void> {
     session.setPhase('gatt-connect');
     const server: any = await session.op(() => device.gatt.connect(), this.opt.connectTimeoutMs);
+    this.serverRef = server;
 
     session.setPhase('hr-service');
     const service: any = await session.op(() => server.getPrimaryService(HR_SERVICE_UUID));
+    this.hrServiceRef = service;
     const char: any = await session.op(() => service.getCharacteristic(HR_MEASUREMENT_CHAR));
 
     session.setPhase('hr-notify');
@@ -333,27 +375,9 @@ export class HeartLink {
       onEcgBatch: this.cb.onEcgBatch,
       onAccBatch: this.cb.onAccBatch,
       onStatsUpdate: stats => {
-        if (this.pmd !== pmd) return;
-        this.cb.onPmdStats(stats);
-        // Raw streams can come alive (or be reported slow) long after setup:
-        // keep the user-facing note in step with them.
-        if (settled && this.state === 'connected' && session.alive()) {
-          const next = noteFor(stats);
-          if (next !== this.lastMessage) this.emit('connected', next);
-        }
+        if (this.pmd === pmd) this.cb.onPmdStats(stats);
       }
     });
-    let settled = false;
-    const isPolar = /polar/i.test(device.name || '');
-    const noteFor = (st: PolarPmdStats | null): string | null => {
-      if (mode === 'hr-only') return hrOnlyNote;
-      if (mode === 'ecg-only' && st?.ecgActive) {
-        return 'Motion sensor kept dropping the link, so it is switched off. ECG and heart rate are live.';
-      }
-      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
-      if (st?.pmdMessage && (isPolar || st.pmdStatus !== 'unavailable')) return st.pmdMessage;
-      return null;
-    };
     this.pmd = pmd;
     let stats: PolarPmdStats | null = null;
     try {
@@ -368,11 +392,23 @@ export class HeartLink {
     }
     session.check();
     session.setPhase('streaming');
-    if (stats && (stats.pmdStatus === 'ok' || stats.pmdStatus === 'partial' || stats.pmdStatus === 'starting')) {
+    if (stats?.ecgActive || stats?.accActive) {
       this.rawStartedAt = Date.now();
-      this.rawPhaseAtStart = 'pmd-ecg-start';
+      // When both ECG and ACC are running, shed ACC first if combined bandwidth
+      // drops the link so 130 Hz ECG can survive; blame ECG only when ACC is off.
+      this.rawPhaseAtStart = stats.accActive ? 'pmd-acc-start' : 'pmd-ecg-start';
     }
-    settled = true;
-    this.emit('connected', noteFor(stats));
+
+    const isPolar = /polar/i.test(device.name || '');
+    let message: string | null = null;
+    if (mode === 'hr-only') {
+      message = hrOnlyNote;
+    } else if (mode === 'ecg-only' && stats?.ecgActive) {
+      message = 'Motion sensor kept dropping the link, so it is switched off. ECG and heart rate are live.';
+    } else if (stats?.pmdMessage && (isPolar || stats.pmdStatus !== 'unavailable')) {
+      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
+      message = stats.pmdMessage;
+    }
+    this.emit('connected', message);
   }
 }

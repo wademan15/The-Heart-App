@@ -23,6 +23,7 @@ export interface HRMData {
   bpm: number;
   rrIntervals: number[];
   timestamp: number;
+  rrFlagPresent?: boolean;
 }
 
 export interface CepstrumPoint {

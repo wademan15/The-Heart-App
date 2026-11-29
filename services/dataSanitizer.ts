@@ -82,7 +82,8 @@ export const sanitizeHeartRate = (
         return {
             bpm,
             rrIntervals: rrs,
-            timestamp: currentTimestamp
+            timestamp: currentTimestamp,
+            rrFlagPresent: Boolean(rrPresent)
         };
 
     } catch (error) {

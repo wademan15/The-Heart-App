@@ -12,7 +12,7 @@ import {
   POLAR_PMD_SERVICE,
   BLE_BATTERY_SERVICE
 } from './services/polarPmd';
-import { HeartLink } from './services/heartLink';
+import { HeartLink, HeartLinkState } from './services/heartLink';
 import {
   computeCircadianBaselines,
   computeOptimalResonance,
@@ -118,6 +118,8 @@ export const App: React.FC = () => {
   const [tuningSystem, setTuningSystem] = useState<TuningSystem>('JUST_INTONATION');
   const [isConnecting, setIsConnecting] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
+  const [btState, setBtState] = useState<HeartLinkState>('idle');
+  const [btNeedsNewTab, setBtNeedsNewTab] = useState(false);
   const [isPolar, setIsPolar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
@@ -465,15 +467,26 @@ export const App: React.FC = () => {
   }, [isSimulating, processOpticalSample, processEcgBatch, notifyBeat, rawEcgBufferRef, ecgBufferRef, accBufferRef, rrBufferRef]);
 
   // --- BLUETOOTH ---
+  const hasNativeRrRef = useRef(false);
+  const bleSessionStartedRef = useRef(false);
 
   const handleHrUpdate = useCallback((event: any) => {
       const value = event.target.value;
       const now = Date.now();
       const cleanData = sanitizeHeartRate(value, now);
       if (cleanData) {
+          if (cleanData.rrFlagPresent) hasNativeRrRef.current = true;
+          const addedRRs =
+              cleanData.rrIntervals.length > 0
+                  ? cleanData.rrIntervals
+                  : !hasNativeRrRef.current && cleanData.bpm > 0
+                    ? [Math.round(60000 / cleanData.bpm)]
+                    : [];
           notifyBeat(cleanData.timestamp, 1.0);
           setHrmData(prev => {
-              const newRRs = [...prev.rrIntervals, ...cleanData.rrIntervals].slice(-500);
+              const newRRs = addedRRs.length > 0
+                  ? [...prev.rrIntervals, ...addedRRs].slice(-500)
+                  : prev.rrIntervals;
               rrBufferRef.current = newRRs;
               return {
                   bpm: cleanData.bpm,
@@ -489,8 +502,8 @@ export const App: React.FC = () => {
   // disconnect listener once, so retries can never overlap. Callbacks go
   // through a ref because their identities change when the bio engine
   // switches worker -> main-thread mode.
-  const linkHandlersRef = useRef({ handleHrUpdate, processEcgBatch });
-  linkHandlersRef.current = { handleHrUpdate, processEcgBatch };
+  const linkHandlersRef = useRef({ handleHrUpdate, processEcgBatch, resetEngine });
+  linkHandlersRef.current = { handleHrUpdate, processEcgBatch, resetEngine };
   const heartLinkRef = useRef<HeartLink | null>(null);
   const connectingRef = useRef(false);
 
@@ -529,12 +542,27 @@ export const App: React.FC = () => {
           },
           onStatus: status => {
               const connected = status.state === 'connected';
+              setBtState(status.state);
               setIsConnected(connected);
               if (connected) {
-                  setIsSimulating(false);
+                  setBtNeedsNewTab(false);
+                  if (!bleSessionStartedRef.current) {
+                      // Clear synthetic simulator buffers once when entering a fresh hardware session,
+                      // without wiping real HRV history on a silent auto-reconnect.
+                      bleSessionStartedRef.current = true;
+                      setIsSimulating(false);
+                      linkHandlersRef.current.resetEngine();
+                      setHrmData({ bpm: 0, rrIntervals: [], timestamp: 0 });
+                  } else {
+                      setIsSimulating(false);
+                  }
                   if (/polar/i.test(status.deviceName)) setIsPolar(true);
               } else {
                   setIsPolar(false);
+                  if (status.state === 'idle') {
+                      bleSessionStartedRef.current = false;
+                      hasNativeRrRef.current = false;
+                  }
               }
               setError(status.message);
           }
@@ -545,8 +573,12 @@ export const App: React.FC = () => {
   const disconnectBluetooth = useCallback(() => {
       heartLinkRef.current?.disconnect();
       deviceRef.current = null;
+      bleSessionStartedRef.current = false;
+      hasNativeRrRef.current = false;
       setPmdStats(null);
       setIsConnected(false);
+      setBtState('idle');
+      setBtNeedsNewTab(false);
       setIsPolar(false);
       setError(null);
   }, []);
@@ -566,27 +598,84 @@ export const App: React.FC = () => {
       connectingRef.current = true;
       setIsConnecting(true);
       setError(null);
+      setBtNeedsNewTab(false);
       try {
+          if (typeof window !== 'undefined' && !window.isSecureContext) {
+              throw new Error("Web Bluetooth requires a secure HTTPS connection.");
+          }
           const nav = navigator as any;
-          if (!nav.bluetooth) throw new Error("Web Bluetooth not supported in this browser. Use Chrome or Edge on desktop or Android.");
+          if (!nav.bluetooth) {
+              throw new Error("Web Bluetooth is not supported in this browser. Open this app in Chrome or Edge on desktop or Android.");
+          }
+          if (typeof nav.bluetooth.getAvailability === 'function') {
+              try {
+                  const available = await nav.bluetooth.getAvailability();
+                  if (!available) {
+                      throw new Error("Bluetooth is turned off or unavailable on this device. Enable Bluetooth and try again.");
+                  }
+              } catch (availErr: any) {
+                  if (availErr?.message?.includes('Bluetooth is turned off')) throw availErr;
+                  // Ignore browsers where getAvailability itself rejects under policy; requestDevice will give exact cause.
+              }
+          }
 
-          const device = await nav.bluetooth.requestDevice({
-              filters: [{ services: [HR_SERVICE] }, { namePrefix: 'Polar' }],
-              optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE, 'device_information']
-          });
+          let device: any;
+          try {
+              device = await nav.bluetooth.requestDevice({
+                  filters: [
+                      { services: [HR_SERVICE] },
+                      { namePrefix: 'Polar' },
+                      { namePrefix: 'H10' },
+                      { namePrefix: 'H9' },
+                      { namePrefix: 'Wahoo' },
+                      { namePrefix: 'TICKR' },
+                      { namePrefix: 'Garmin' },
+                      { namePrefix: 'Coospo' }
+                  ],
+                  optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE, 'device_information']
+              });
+          } catch (pickErr: any) {
+              // Closing the device chooser throws NotFoundError (localized across browser languages).
+              if (pickErr?.name === 'NotFoundError') {
+                  console.info('[Bluetooth] Device chooser cancelled');
+                  return;
+              }
+              if (pickErr?.name === 'SecurityError' || /permissions policy|disallowed/i.test(pickErr?.message || '')) {
+                  setBtNeedsNewTab(true);
+                  throw new Error("Bluetooth is blocked inside this embedded preview. Open the app in its own Chrome or Edge tab to connect your strap.");
+              }
+              throw pickErr;
+          }
 
           deviceRef.current = device;
+          bleSessionStartedRef.current = false;
+          hasNativeRrRef.current = false;
           // Resolves once the strap is connected or the attempts are used up;
           // HeartLink reports the outcome through onStatus.
           await getHeartLink().connect(device);
       } catch (err: any) {
-          // Closing the chooser is not an error.
-          if (err?.name === 'NotFoundError' && /cancel/i.test(err?.message || '')) {
-              console.info('[Bluetooth] Device chooser cancelled');
-          } else {
-              console.error(err);
-              setError(err?.message || "Connection Failed");
-          }
+          console.error('[Bluetooth]', err);
+          setError(err?.message || "Bluetooth connection failed. Check the strap is worn and moist, then try again.");
+      } finally {
+          connectingRef.current = false;
+          setIsConnecting(false);
+      }
+  };
+
+  const retryLastBluetoothDevice = async () => {
+      const device = deviceRef.current || heartLinkRef.current?.getDevice();
+      if (!device || connectingRef.current) {
+          await connectBluetooth();
+          return;
+      }
+      connectingRef.current = true;
+      setIsConnecting(true);
+      setError(null);
+      try {
+          await getHeartLink().connect(device);
+      } catch (err: any) {
+          console.error('[Bluetooth] Retry failed:', err);
+          setError(err?.message || "Reconnect failed. Tap Connect Polar H10 to choose your strap again.");
       } finally {
           connectingRef.current = false;
           setIsConnecting(false);
@@ -1177,6 +1266,7 @@ export const App: React.FC = () => {
               }}
               isConnected={isConnected}
               isConnecting={isConnecting}
+              btState={btState}
               isSimulating={isSimulating}
               simPreset={simPreset}
               onSelectSimPreset={setSimPreset}
@@ -1373,23 +1463,59 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* ERROR NOTIFICATION */}
-                {error && (
-                  <div className="mb-5 bg-rose-950/30 border border-rose-500/35 px-4 py-3 rounded-xl text-rose-200 text-xs flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2.5">
-                      <ShieldAlert size={16} className="text-rose-400 shrink-0" />
-                      <span>{error}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setError(null)}
-                      className="text-rose-400 hover:text-rose-200"
-                      aria-label="Dismiss error"
+                {/* BLUETOOTH / SYSTEM NOTIFICATION */}
+                {error && (() => {
+                  const isNotice = isConnected || btState === 'reconnecting';
+                  return (
+                    <div
+                      className={`mb-5 px-4 py-3 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3 border ${
+                        isNotice
+                          ? 'bg-amber-950/30 border-amber-500/35 text-amber-200'
+                          : 'bg-rose-950/30 border-rose-500/35 text-rose-200'
+                      }`}
                     >
-                      <X size={14} />
-                    </button>
-                  </div>
-                )}
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <ShieldAlert
+                          size={16}
+                          className={`${isNotice ? 'text-amber-400' : 'text-rose-400'} shrink-0`}
+                        />
+                        <span>{error}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {btNeedsNewTab && typeof window !== 'undefined' && (
+                          <a
+                            href={window.location.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 font-medium transition-colors"
+                          >
+                            Open in New Tab
+                          </a>
+                        )}
+                        {btState === 'failed' && deviceRef.current && !isConnecting && (
+                          <button
+                            type="button"
+                            onClick={retryLastBluetoothDevice}
+                            className="px-2.5 py-1 rounded-md border border-rose-400/40 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25 font-medium transition-colors"
+                          >
+                            Retry Strap
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setError(null);
+                            setBtNeedsNewTab(false);
+                          }}
+                          className={isNotice ? 'text-amber-400 hover:text-amber-200' : 'text-rose-400 hover:text-rose-200'}
+                          aria-label="Dismiss notice"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* INSTRUMENT DECK (Full-Width Stack by default; optional 2-Column Bento toggle in header) */}
                 <main

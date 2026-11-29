@@ -26,6 +26,7 @@ import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { SimPreset } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
+import { HeartLinkState } from '../../services/heartLink';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 import { useMasterMute } from '../../hooks/useSettled';
@@ -42,6 +43,7 @@ interface WorkspaceHeaderProps {
   onSelectLayout: (id: string) => void;
   isConnected: boolean;
   isConnecting: boolean;
+  btState?: HeartLinkState;
   isSimulating: boolean;
   simPreset: SimPreset;
   onSelectSimPreset: (preset: SimPreset) => void;
@@ -84,6 +86,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onSelectLayout,
   isConnected,
   isConnecting,
+  btState = 'idle',
   isSimulating,
   simPreset,
   onSelectSimPreset,
@@ -246,6 +249,28 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 <span className="hidden sm:inline">Disconnect Sensor</span>
                 <span className="sm:hidden">Disconnect</span>
               </button>
+            ) : btState === 'reconnecting' ? (
+              <button
+                type="button"
+                onClick={onDisconnect}
+                title="Cancel automatic reconnection"
+                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Bluetooth size={13} />
+                <span className="hidden sm:inline">Reconnecting... (Cancel)</span>
+                <span className="sm:hidden">Reconnecting...</span>
+              </button>
+            ) : btState === 'connecting' ? (
+              <button
+                type="button"
+                onClick={onDisconnect}
+                title="Cancel connection attempt"
+                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Bluetooth size={13} />
+                <span className="hidden sm:inline">Connecting... (Cancel)</span>
+                <span className="sm:hidden">Connecting...</span>
+              </button>
             ) : (
               <button
                 type="button"
@@ -256,10 +281,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               >
                 <Bluetooth size={13} />
                 <span className="hidden sm:inline">
-                  {isConnecting ? 'Pairing Polar H10...' : 'Connect Polar H10'}
+                  {isConnecting ? 'Choosing Sensor...' : 'Connect Polar H10'}
                 </span>
                 <span className="sm:hidden">
-                  {isConnecting ? 'Pairing...' : 'Polar H10'}
+                  {isConnecting ? 'Choosing...' : 'Polar H10'}
                 </span>
               </button>
             )}

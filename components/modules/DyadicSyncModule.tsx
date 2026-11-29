@@ -325,10 +325,31 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     bleNotifyHandlerRef.current = null;
   };
 
-  const subscribeToDevice = async (device: any) => {
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService('heart_rate');
-    const char = await service.getCharacteristic('heart_rate_measurement');
+  const bleTokenRef = useRef(0);
+  const bleInFlightRef = useRef(false);
+
+  const subscribeToDevice = async (device: any, token: number) => {
+    const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const t = window.setTimeout(() => reject(new Error(`Partner strap timed out during ${label}.`)), ms);
+        p.then(
+          val => {
+            window.clearTimeout(t);
+            resolve(val);
+          },
+          err => {
+            window.clearTimeout(t);
+            reject(err);
+          }
+        );
+      });
+
+    const server = await withTimeout<any>(device.gatt.connect(), 15000, 'connect');
+    if (token !== bleTokenRef.current) return;
+    const service = await withTimeout<any>(server.getPrimaryService('heart_rate'), 10000, 'service discovery');
+    if (token !== bleTokenRef.current) return;
+    const char = await withTimeout<any>(service.getCharacteristic('heart_rate_measurement'), 10000, 'characteristic discovery');
+    if (token !== bleTokenRef.current) return;
     detachBleListeners();
     const onValue = (ev: any) => {
       const parsed = parseBleHeartRatePacket(ev.target.value);
@@ -342,31 +363,45 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     char.addEventListener('characteristicvaluechanged', onValue);
     bleCharRef.current = char;
     bleNotifyHandlerRef.current = onValue;
-    await char.startNotifications();
+    await withTimeout(char.startNotifications(), 10000, 'notifications');
   };
 
-  const attemptReconnect = (attempt: number) => {
+  const attemptReconnect = (attempt: number, token = bleTokenRef.current) => {
     const device = bleDeviceRef.current;
-    if (!device || userDisconnectRef.current) return;
+    if (!device || userDisconnectRef.current || token !== bleTokenRef.current) return;
     if (attempt >= RECONNECT_DELAYS_MS.length) {
+      bleInFlightRef.current = false;
       setBleStatus('LOST');
       return;
     }
+    bleInFlightRef.current = true;
     setBleStatus('RECONNECTING');
     setBleAttempt(attempt + 1);
+    window.clearTimeout(reconnectTimerRef.current);
     reconnectTimerRef.current = window.setTimeout(async () => {
+      if (token !== bleTokenRef.current || userDisconnectRef.current) {
+        bleInFlightRef.current = false;
+        return;
+      }
       try {
-        await subscribeToDevice(device);
+        await subscribeToDevice(device, token);
+        if (token !== bleTokenRef.current) return;
+        bleInFlightRef.current = false;
         setBleStatus('CONNECTED');
         setBleError(null);
       } catch {
-        attemptReconnect(attempt + 1);
+        if (token !== bleTokenRef.current) return;
+        attemptReconnect(attempt + 1, token);
       }
     }, RECONNECT_DELAYS_MS[attempt]);
   };
 
   const connectPartnerBle = async () => {
     setBleError(null);
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setBleError('Web Bluetooth requires a secure HTTPS connection.');
+      return;
+    }
     const nav = navigator as any;
     if (!nav.bluetooth) {
       setBleError(
@@ -378,20 +413,28 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     }
     try {
       setBleStatus('CONNECTING');
-      const device = await nav.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+      const device = await nav.bluetooth.requestDevice({
+        filters: [{ services: ['heart_rate'] }, { namePrefix: 'Polar' }],
+        optionalServices: ['heart_rate']
+      });
+      teardownBle();
+      const token = ++bleTokenRef.current;
       userDisconnectRef.current = false;
-      if (bleDeviceRef.current && bleDisconnectHandlerRef.current) {
-        bleDeviceRef.current.removeEventListener('gattserverdisconnected', bleDisconnectHandlerRef.current);
-      }
+      bleInFlightRef.current = true;
       bleDeviceRef.current = device;
       const onDisconnect = () => {
+        if (token !== bleTokenRef.current || device !== bleDeviceRef.current) return;
         detachBleListeners();
-        if (!userDisconnectRef.current) attemptReconnect(0);
+        if (!userDisconnectRef.current && !bleInFlightRef.current) {
+          attemptReconnect(0, token);
+        }
       };
       device.addEventListener('gattserverdisconnected', onDisconnect);
       bleDisconnectHandlerRef.current = onDisconnect;
 
-      await subscribeToDevice(device);
+      await subscribeToDevice(device, token);
+      if (token !== bleTokenRef.current) return;
+      bleInFlightRef.current = false;
       clearPartnerData();
       setPartnerDeviceName(device.name || 'Partner strap');
       setPartnerSource('BLE_HRM_B');
@@ -400,14 +443,20 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         sensoryCueEngine.playChime('lock', { freqHz: 440, gainScale: 0.6 });
       }
     } catch (err: any) {
+      bleInFlightRef.current = false;
       setBleStatus(bleDeviceRef.current?.gatt?.connected ? 'CONNECTED' : 'IDLE');
-      if (err?.name !== 'NotFoundError') {
+      if (err?.name === 'NotFoundError') return;
+      if (err?.name === 'SecurityError' || /permissions policy|disallowed/i.test(err?.message || '')) {
+        setBleError('Bluetooth is blocked in this embedded preview. Open the app in its own Chrome or Edge tab.');
+      } else {
         setBleError(err?.message || 'Could not pair the Partner B heart strap.');
       }
     }
   };
 
   const teardownBle = () => {
+    bleTokenRef.current++;
+    bleInFlightRef.current = false;
     userDisconnectRef.current = true;
     window.clearTimeout(reconnectTimerRef.current);
     detachBleListeners();

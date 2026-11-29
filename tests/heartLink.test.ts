@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { HeartLink } from '../services/heartLink.ts';
 import type { HeartLinkStatus } from '../services/heartLink.ts';
 import { GattQueue, LinkLostError, LinkSession } from '../services/gattLink.ts';
-import { POLAR_PMD_SERVICE, POLAR_PMD_CP, POLAR_PMD_DATA } from '../services/polarPmd.ts';
+import {
+  POLAR_PMD_SERVICE,
+  POLAR_PMD_CP,
+  POLAR_PMD_DATA,
+  buildStartCommandFromSettings
+} from '../services/polarPmd.ts';
 
 const tick = (ms = 0) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -31,8 +36,12 @@ interface StrapOptions {
   pmd?: boolean;
   /** The strap still holds an ECG stream from an earlier link: start answers "already in state" until stopped. */
   staleEcg?: boolean;
-  /** Raw data starts flowing this long after a start is accepted (slow host). */
-  dataDelayMs?: number;
+  /** Accept the first N ECG starts but send no data until the stream is stopped and started again. */
+  silentEcgStarts?: number;
+  /** Reject 200 Hz ACC with invalid sample rate (0x08) to verify 50 Hz fallback. */
+  rejectAcc200Hz?: boolean;
+  /** Battery characteristic only supports read (notify: false). */
+  batteryReadOnly?: boolean;
   opDelayMs?: number;
 }
 
@@ -118,6 +127,12 @@ class FakeStrap extends Emitter {
     const self = this;
     const hr = this.makeChar(epoch);
     const battery = this.makeChar(epoch);
+    if (this.opt.batteryReadOnly) {
+      battery.properties = { read: true, notify: false };
+      battery.startNotifications = () => {
+        throw new Error('NotSupportedError: battery notify not supported');
+      };
+    }
     const data = this.makeChar(epoch);
     const cp = this.makeChar(epoch, (bytes, cpChar) => {
       if (bytes[0] === 0x01) {
@@ -140,9 +155,15 @@ class FakeStrap extends Emitter {
       if (bytes[0] !== 0x02) return;
       const type = bytes[1];
       if (type === 0x00 && this.opt.staleEcg) return reply(0x02, 0x06);
-
+      if (type === 0x00 && (this.opt.silentEcgStarts || 0) > 0) {
+        this.opt.silentEcgStarts!--;
+        return reply(0x02, 0x00);
+      }
       if (type === 0x00 && connection <= (this.opt.dropOnEcgStart || 0)) return this.drop();
       if (type === 0x02 && connection <= (this.opt.dropOnAccStart || 0)) return this.drop();
+      if (type === 0x02 && this.opt.rejectAcc200Hz && bytes[4] === 0xc8 && bytes[5] === 0x00) {
+        return reply(0x02, 0x08); // invalid sample rate -> client should retry at 50 Hz
+      }
       setTimeout(() => {
         if (!self.connected || epoch !== self.epoch) return;
         const view = new DataView(new Uint8Array([0xf0, 0x02, type, 0x00]).buffer);
@@ -151,11 +172,8 @@ class FakeStrap extends Emitter {
         packet[0] = type;
         packet[9] = type === 0x00 ? 0x00 : 0x01;
         const send = () => data.emit('characteristicvaluechanged', { target: { value: new DataView(packet.buffer) } });
-        setTimeout(() => {
-          if (!self.connected || epoch !== self.epoch) return;
-          send();
-          self.streams.push(setInterval(send, 20));
-        }, self.opt.dataDelayMs || 0);
+        send();
+        self.streams.push(setInterval(send, 20));
       }, 2);
     });
     const services: Record<string, Record<string, any>> = {
@@ -203,7 +221,7 @@ function harness(strap: FakeStrap) {
       },
       onStatus: s => statuses.push(s)
     },
-    { backoffMs: [5, 5, 5, 5, 5], settleMs: 1, rawProbationMs: 200 }
+    { backoffMs: [5, 5, 5, 5, 5], settleMs: 1, disconnectSettleMs: 5, rawProbationMs: 200 }
   );
   return {
     link,
@@ -249,12 +267,12 @@ test('connects with heart rate, ECG and motion, with no overlapping GATT operati
   const strap = new FakeStrap();
   const h = harness(strap);
   await h.link.connect(strap);
-  await tick(50);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.last().message, null);
   assert.equal(h.stats().pmdStatus, 'ok');
   assert.equal(strap.overlaps, 0);
   assert.equal(strap.connections, 1);
+  await tick(50);
   assert.ok(h.ecg() > 0 && h.acc() > 0);
   h.link.disconnect();
   await tick(80);
@@ -308,7 +326,6 @@ test('drop at motion start: reconnects with ECG only', async () => {
   await h.link.connect(strap);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.last().rawMode, 'ecg-only');
-  await tick(40);
   assert.equal(h.stats().ecgActive, true);
   assert.equal(h.stats().accActive, false);
   assert.equal(strap.connections, 2);
@@ -333,7 +350,7 @@ test('unexpected drop while streaming reconnects once; user disconnect stops eve
   await h.link.connect(strap);
   await tick(250); // past raw probation: the drop is not blamed on raw streams
   strap.drop();
-  await tick(100);
+  await tick(900);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.last().rawMode, 'full');
   assert.equal(strap.connections, 2);
@@ -368,7 +385,6 @@ test('stream left running by an earlier link ("already in state") is stopped and
   const strap = new FakeStrap({ staleEcg: true });
   const h = harness(strap);
   await h.link.connect(strap);
-  await tick(40);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.stats().ecgActive, true);
   assert.equal(h.stats().pmdStatus, 'ok');
@@ -377,22 +393,13 @@ test('stream left running by an earlier link ("already in state") is stopped and
   h.link.disconnect();
 });
 
-test('raw data that arrives late is accepted: no stop, no restart, status flips on by itself', async () => {
-  const strap = new FakeStrap({ dataDelayMs: 500 });
+test('start accepted but no data: stop and start again gets the stream', async () => {
+  const strap = new FakeStrap({ silentEcgStarts: 1 });
   const h = harness(strap);
   await h.link.connect(strap);
-  assert.equal(h.last().state, 'connected');
-  assert.equal(h.last().message, null);
-  assert.equal(h.stats().pmdStatus, 'starting');
-  assert.equal(h.stats().ecgActive, false);
-  await tick(700);
-  assert.equal(h.stats().pmdStatus, 'ok');
   assert.equal(h.stats().ecgActive, true);
-  assert.equal(h.stats().accActive, true);
-  assert.ok(h.ecg() > 0 && h.acc() > 0, 'late packets reach the app');
-  assert.equal(strap.writes.filter(w => w[0] === 0x03).length, 0, 'never stopped a stream');
-  assert.equal(strap.writes.filter(w => w[0] === 0x02).length, 2, 'each stream started exactly once');
   assert.equal(strap.connections, 1);
+  assert.equal(strap.overlaps, 0);
   h.link.disconnect();
 });
 
@@ -409,3 +416,82 @@ test('user disconnect stops the raw streams before closing the link', async () =
   assert.equal(strap.overlaps, 0);
   assert.equal(strap.connections, 1, 'no reconnect after a user disconnect');
 });
+
+test('buildStartCommandFromSettings picks preferred strap-advertised values', () => {
+  // Response: [0xF0, 0x01, 0x02(ACC), 0x00(OK), 0x00(more),
+  //   type=0x00(rate), len=2, 50Hz(0x32,0x00), 200Hz(0xc8,0x00),
+  //   type=0x01(res), len=1, 16bit(0x10,0x00),
+  //   type=0x02(range), len=2, 2G(0x02,0x00), 8G(0x08,0x00)]
+  const resp = new Uint8Array([
+    0xf0, 0x01, 0x02, 0x00, 0x00,
+    0x00, 0x02, 0x32, 0x00, 0xc8, 0x00,
+    0x01, 0x01, 0x10, 0x00,
+    0x02, 0x02, 0x02, 0x00, 0x08, 0x00
+  ]);
+  const built = buildStartCommandFromSettings(0x02, resp, { 0x00: 200, 0x01: 16, 0x02: 8 });
+  assert.ok(built);
+  assert.deepEqual([...built.cmd], [
+    0x02, 0x02,
+    0x00, 0x01, 0xc8, 0x00,
+    0x01, 0x01, 0x10, 0x00,
+    0x02, 0x01, 0x08, 0x00
+  ]);
+  assert.equal(built.chosen[0x00], 200);
+});
+
+test('ACC falls back to 50 Hz when 200 Hz is rejected with invalid sample rate', async () => {
+  const strap = new FakeStrap({ rejectAcc200Hz: true });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.stats().ecgActive, true);
+  assert.equal(h.stats().accActive, true);
+  assert.ok(strap.writes.some(w => w[0] === 0x02 && w[1] === 0x02 && w[4] === 0x32), 'retried ACC at 50 Hz');
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
+test('read-only battery characteristic skips startNotifications without stalling', async () => {
+  const strap = new FakeStrap({ batteryReadOnly: true });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.stats().batteryLevel, 87);
+  assert.equal(h.stats().ecgActive, true);
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
+test('drop during combined ECG+ACC probation sheds ACC first so ECG survives', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap);
+  try {
+    await h.link.connect(strap);
+    assert.equal(h.last().rawMode, 'full');
+    // Drop immediately inside rawProbationMs (200 ms) while both ECG & ACC are running
+    strap.drop();
+    await tick(900);
+    assert.equal(h.last().state, 'connected');
+    assert.equal(h.last().rawMode, 'ecg-only');
+    assert.equal(h.stats().ecgActive, true);
+    assert.equal(h.stats().accActive, false);
+    assert.equal(strap.overlaps, 0);
+  } finally {
+    h.link.disconnect();
+  }
+});
+
+test('rapid disconnect followed by reconnect does not overlap GATT ops or break link', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap);
+  await h.link.connect(strap);
+  h.link.disconnect();
+  // Immediately reconnect before graceful stopStreams finishes
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.stats().ecgActive, true);
+  assert.equal(strap.connected, true);
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
