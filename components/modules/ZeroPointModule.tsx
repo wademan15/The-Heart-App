@@ -505,14 +505,16 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           ? intuitive
             ? `Chest Rest Pauses: ${restPoints.toFixed(1)}/s`
             : `Mech Rest: ${restPoints.toFixed(1)}/s (target 11–17/s)`
-          : 'Awaiting ACC stream',
+          : intuitive ? 'Needs a chest motion sensor' : 'Awaiting ACC stream',
         rx,
         topY + 110
       );
     } else {
       ctx.textAlign = 'right';
       ctx.fillText(
-        `TP ${tpMs > 0 ? `${tpMs}ms` : '--'} · REST ${restPoints.toFixed(1)}/s`,
+        intuitive
+          ? `Pause ${tpMs > 0 ? `${tpMs} ms` : '--'} · chest rests ${restPoints.toFixed(1)}/s`
+          : `TP ${tpMs > 0 ? `${tpMs}ms` : '--'} · REST ${restPoints.toFixed(1)}/s`,
         width - 10,
         15
       );
@@ -562,13 +564,15 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
           setChimeOnLock(next);
           if (next) {
             sensoryCueEngine.playChime('crystal', { freqHz: 528 });
-            sensoryCueEngine.speak('Zero point stillness lock chime active', { interrupt: true });
+            sensoryCueEngine.speak(isIntuitive ? 'Stillness chime on' : 'Zero point stillness lock chime active', { interrupt: true });
           }
         },
         onStop: () => setChimeOnLock(false),
         onPreempt: () => setChimeOnLock(false),
-        profileLabel: 'Zero-Point Stillness Lock Chime (528 Hz)',
-        tuningSummary: `Stillness ${Math.round(vacuumScore)}% · Trigger ≥ ${LOCK_THRESHOLD}%`
+        profileLabel: isIntuitive ? 'Stillness chime' : 'Zero-Point Stillness Lock Chime (528 Hz)',
+        tuningSummary: isIntuitive
+          ? `Stillness ${Math.round(vacuumScore)}% · chimes at ${LOCK_THRESHOLD}%`
+          : `Stillness ${Math.round(vacuumScore)}% · Trigger ≥ ${LOCK_THRESHOLD}%`
       }}
     >
       <div ref={containerRef} className="flex flex-col gap-3.5">
@@ -583,7 +587,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
             {manualRefraction !== null && (
               <span className="inline-flex items-center px-2 py-1 rounded-md border bg-cyan-500/15 border-cyan-500/35 text-cyan-300 text-[10px] font-mono">
-                Sandbox Preview
+                {isIntuitive ? 'Preview mode' : 'Sandbox Preview'}
               </span>
             )}
 
@@ -599,7 +603,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
               >
                 <Award size={11} />
                 <span>
-                  {streakSec > 0 ? `Locked ${streakSec}s` : `Best Lock ${bestStreakSec}s`}
+                  {streakSec > 0 ? `${isIntuitive ? 'Still for' : 'Locked'} ${streakSec}s` : `${isIntuitive ? 'Longest calm' : 'Best Lock'} ${bestStreakSec}s`}
                   {streakSec > 0 && bestStreakSec > streakSec ? ` · Best ${bestStreakSec}s` : ''}
                 </span>
               </span>
@@ -633,10 +637,12 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-col">
                 <span className="text-xs font-medium text-slate-200">
-                  528 Hz Stillness Lock Chime
+                  {isIntuitive ? 'Stillness chime' : '528 Hz Stillness Lock Chime'}
                 </span>
                 <span className="text-[10px] text-slate-400">
-                  Plays a soft crystal tone whenever stillness holds ≥ {LOCK_THRESHOLD}% (eyes-closed ready).
+                  {isIntuitive
+                    ? `Plays a soft tone when you stay ${LOCK_THRESHOLD}% still, so you can keep your eyes closed.`
+                    : `Plays a soft crystal tone whenever stillness holds ≥ ${LOCK_THRESHOLD}% (eyes-closed ready).`}
                 </span>
               </div>
               <button
@@ -657,7 +663,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
                 }`}
               >
                 {chimeOnLock ? <Bell size={12} /> : <BellOff size={12} />}
-                <span>{chimeOnLock ? 'Chime Active' : 'Enable Chime'}</span>
+                <span>{chimeOnLock ? (isIntuitive ? 'Chime on' : 'Chime Active') : isIntuitive ? 'Turn chime on' : 'Enable Chime'}</span>
               </button>
             </div>
 
@@ -665,7 +671,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
               <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
                 <span>
                   {isIntuitive ? 'Stillness Preview Slider' : 'Refraction Sandbox'}{' '}
-                  {manualRefraction !== null ? '(Manual Override)' : '(Live Sensor)'}
+                  {manualRefraction !== null ? (isIntuitive ? '(you are moving it)' : '(Manual Override)') : isIntuitive ? '(following you live)' : '(Live Sensor)'}
                 </span>
                 {manualRefraction !== null && (
                   <button
@@ -673,7 +679,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
                     onClick={() => setManualRefraction(null)}
                     className="flex items-center gap-1 text-cyan-400 hover:text-cyan-300"
                   >
-                    <RotateCcw size={11} /> Return to Live
+                    <RotateCcw size={11} /> {isIntuitive ? 'Back to live' : 'Return to Live'}
                   </button>
                 )}
               </div>
@@ -702,7 +708,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Superfluid diastolic zero-point stillness well and mechanical rest-point visualizer"
+            ariaLabel={isIntuitive ? 'A pond that goes calm as your body and heart get still' : 'Superfluid diastolic zero-point stillness well and mechanical rest-point visualizer'}
           />
         </div>
 
