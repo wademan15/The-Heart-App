@@ -81,13 +81,13 @@ type CategoryFilter =
   | 'biomechanics'
   | 'frontier';
 
-const CATEGORY_TABS: { id: CategoryFilter; label: string }[] = [
-  { id: 'all', label: 'All Metrics' },
-  { id: 'autonomic', label: 'Autonomic & HRV' },
-  { id: 'spectral', label: 'Spectral & Chaos' },
-  { id: 'electrophysiology', label: 'Electrophysiology' },
-  { id: 'biomechanics', label: 'Biomechanics & Audio' },
-  { id: 'frontier', label: 'Frontier Models' },
+const CATEGORY_TABS: { id: CategoryFilter; label: string; plain: string }[] = [
+  { id: 'all', label: 'All Metrics', plain: 'Everything' },
+  { id: 'autonomic', label: 'Autonomic & HRV', plain: 'Calm & stress' },
+  { id: 'spectral', label: 'Spectral & Chaos', plain: 'Rhythm patterns' },
+  { id: 'electrophysiology', label: 'Electrophysiology', plain: 'Heartbeat signal' },
+  { id: 'biomechanics', label: 'Biomechanics & Audio', plain: 'Body & voice' },
+  { id: 'frontier', label: 'Frontier Models', plain: 'Big ideas' },
 ];
 
 interface MetricRowSpec {
@@ -101,6 +101,8 @@ interface MetricRowSpec {
 }
 
 interface MetricSectionSpec {
+  /** Plain-language section title shown in the Intuitive lens. */
+  plainTitle?: string;
   id: string;
   category: Exclude<CategoryFilter, 'all'>;
   title: string;
@@ -228,6 +230,7 @@ function buildSections(
       id: 'signal_integrity',
       category: 'autonomic',
       title: 'Signal Integrity & Readiness',
+      plainTitle: 'Signal & readiness',
       accent: isDarkMode ? 'text-cyan-400' : 'text-cyan-700',
       rows: [
         {
@@ -294,6 +297,7 @@ function buildSections(
       id: 'time_domain',
       category: 'autonomic',
       title: 'Time-Domain & Geometric HRV',
+      plainTitle: 'Heartbeat variation',
       accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
       rows: [
         {
@@ -374,6 +378,7 @@ function buildSections(
       id: 'spectral_domain',
       category: 'spectral',
       title: 'Spectral Band Power & Cardiopulmonary Lock',
+      plainTitle: 'Rhythm waves & breathing',
       accent: isDarkMode ? 'text-amber-400' : 'text-amber-700',
       rows: [
         {
@@ -449,6 +454,7 @@ function buildSections(
       id: 'nonlinear_chaos',
       category: 'spectral',
       title: 'Nonlinear Dynamics, Fractals & Entropy',
+      plainTitle: 'Rhythm complexity',
       accent: isDarkMode ? 'text-violet-400' : 'text-violet-700',
       rows: [
         {
@@ -528,6 +534,7 @@ function buildSections(
       id: 'electrophysiology',
       category: 'electrophysiology',
       title: 'Single-Lead Electrophysiology (Research Indices)',
+      plainTitle: 'Heartbeat signal shape',
       accent: isDarkMode ? 'text-rose-400' : 'text-rose-700',
       rows: [
         {
@@ -592,6 +599,7 @@ function buildSections(
       id: 'biomechanics',
       category: 'biomechanics',
       title: 'Seismocardiography, Biomechanics & Voice',
+      plainTitle: 'Chest taps, posture & voice',
       accent: isDarkMode ? 'text-sky-400' : 'text-sky-700',
       rows: [
         {
@@ -661,6 +669,7 @@ function buildSections(
       id: 'frontier',
       category: 'frontier',
       title: 'Frontier Biophysics Models (Oschman 2015 / Fantappiè)',
+      plainTitle: 'Big-idea models',
       accent: isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700',
       rows: [
         {
@@ -761,6 +770,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
   const { globalLens } = useContext(GlobalLensContext);
   const isActiveView = props.isPowered && !props.isMinimized;
+  const plain = globalLens === 'INTUITIVE';
 
   // Latest live inputs, read by the settle timer and the recorder without re-subscribing.
   const latestRef = useRef({ metrics, hvmb, syntropy, heartDna });
@@ -1057,19 +1067,19 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
   return (
     <ModuleWrapper
-      title="Master System Diagnostics & Raw DSP"
-      subtitle="Biomarker Matrix, DSP Pipeline & Session Export"
+      title={plain ? 'Behind the Scenes' : 'Master System Diagnostics & Raw DSP'}
+      subtitle={plain ? 'Every number the app works out, plus saving your data' : 'Biomarker Matrix, DSP Pipeline & Session Export'}
       icon={<Database size={16} />}
       headerContent={
         <HeaderStatusReadout
-          label="SQI"
+          label={plain ? 'Signal' : 'SQI'}
           value={fmt(sqi, 0)}
           unit="%"
           accentColor={sqiAccent}
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix="Telemetry"
+      coachingPrefix={plain ? 'Signal check' : 'Telemetry'}
       coachingAccentColor={sqiAccent}
       haloAccentHex={sqiAccent}
       isDarkMode={isDarkMode}
@@ -1096,7 +1106,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
                     : 'text-amber-600'
                 }
               />
-              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>SQI</span>
+              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>{plain ? 'Signal' : 'SQI'}</span>
               <span
                 className={`font-mono font-bold tabular-nums ${
                   sqi >= 80
@@ -1115,7 +1125,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
             <div className={`h-3.5 w-px ${isDarkMode ? 'bg-slate-800' : 'bg-slate-300'}`} />
 
             <div className="flex items-center gap-1.5">
-              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Metrics</span>
+              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>{plain ? 'Readings' : 'Metrics'}</span>
               <span className={`font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {totalVisibleMetrics}
               </span>
@@ -1124,7 +1134,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
             <div className={`h-3.5 w-px ${isDarkMode ? 'bg-slate-800' : 'bg-slate-300'}`} />
 
             <div className="flex items-center gap-1.5">
-              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>RR Buffer</span>
+              <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>{plain ? 'Heartbeats stored' : 'RR Buffer'}</span>
               <span className={`font-mono font-bold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                 {rrCount}
               </span>
@@ -1148,7 +1158,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
               label={isHeld ? 'Held' : 'Hold'}
               accent="amber"
               isDarkMode={isDarkMode}
-              title={isHeld ? 'Resume settled updates' : `Freeze displayed values (they otherwise settle every ${SETTLE_MS / 1000} s)`}
+              title={plain ? (isHeld ? 'Start updating again' : 'Hold the numbers still') : isHeld ? 'Resume settled updates' : `Freeze displayed values (they otherwise settle every ${SETTLE_MS / 1000} s)`}
             />
             <ActionToggleButton
               active={chimeOn}
@@ -1157,24 +1167,24 @@ export const DiagnosticsModule: React.FC<Props> = ({
               label={chimeOn ? 'Chime on' : 'Chime off'}
               accent="violet"
               isDarkMode={isDarkMode}
-              title="Toggle the soft chime before Speak Summary (off by default)"
+              title={plain ? 'Soft chime before the spoken summary (off by default)' : 'Toggle the soft chime before Speak Summary (off by default)'}
             />
             <ActionToggleButton
               onClick={handleSpeakSummary}
               icon={<Volume2 className="w-3.5 h-3.5" />}
-              label="Speak Summary"
+              label={plain ? 'Read it to me' : 'Speak Summary'}
               accent="cyan"
               isDarkMode={isDarkMode}
-              title="Read a live eyes-closed voice summary of SQI, BPM, RMSSD, and readiness"
+              title={plain ? 'Hear a short spoken summary with your eyes closed' : 'Read a live eyes-closed voice summary of SQI, BPM, RMSSD, and readiness'}
             />
             <ActionToggleButton
               active={copiedJson}
               onClick={handleCopyJson}
               icon={copiedJson ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              label={copiedJson ? 'Copied' : 'Copy JSON'}
+              label={copiedJson ? 'Copied' : plain ? 'Copy data' : 'Copy JSON'}
               accent="emerald"
               isDarkMode={isDarkMode}
-              title="Copy full biomarker snapshot JSON to clipboard"
+              title={plain ? 'Copy all the numbers' : 'Copy full biomarker snapshot JSON to clipboard'}
             />
             <button
               type="button"
@@ -1184,10 +1194,10 @@ export const DiagnosticsModule: React.FC<Props> = ({
                   ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-cyan-500/60 hover:text-cyan-300'
                   : 'bg-white border-slate-300 text-slate-700 hover:border-cyan-600 hover:text-cyan-700'
               }`}
-              title="Export full classical & frontier snapshot as JSON"
+              title={plain ? 'Save all the numbers as a file' : 'Export full classical & frontier snapshot as JSON'}
             >
               <Download size={12} />
-              <span>Export JSON</span>
+              <span>{plain ? 'Save file' : 'Export JSON'}</span>
             </button>
             <button
               type="button"
@@ -1197,10 +1207,10 @@ export const DiagnosticsModule: React.FC<Props> = ({
                   ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500/60 hover:text-emerald-300'
                   : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-600 hover:text-emerald-700'
               }`}
-              title="Export biomarker table as CSV"
+              title={plain ? 'Save as a spreadsheet' : 'Export biomarker table as CSV'}
             >
               <FileSpreadsheet size={12} />
-              <span>Export CSV</span>
+              <span>{plain ? 'Save spreadsheet' : 'Export CSV'}</span>
             </button>
           </div>
         </div>
@@ -1219,7 +1229,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
               label={isRecording ? 'Stop recording' : 'Record session'}
               accent="rose"
               isDarkMode={isDarkMode}
-              title="Log every biomarker at a fixed interval for time-series export"
+              title={plain ? 'Keep saving the numbers every few seconds' : 'Log every biomarker at a fixed interval for time-series export'}
             />
             <ActionSegmentedControl
               options={[
@@ -1241,20 +1251,20 @@ export const DiagnosticsModule: React.FC<Props> = ({
             <ActionToggleButton
               onClick={() => exportRecording('csv')}
               icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-              label="Session CSV"
+              label={plain ? 'Recording as spreadsheet' : 'Session CSV'}
               accent="emerald"
               isDarkMode={isDarkMode}
               disabled={recordCount === 0}
-              title="Download the recorded time series as CSV (one row per sample)"
+              title={plain ? 'Download your recording as a spreadsheet' : 'Download the recorded time series as CSV (one row per sample)'}
             />
             <ActionToggleButton
               onClick={() => exportRecording('json')}
               icon={<Download className="w-3.5 h-3.5" />}
-              label="Session JSON"
+              label={plain ? 'Recording as file' : 'Session JSON'}
               accent="cyan"
               isDarkMode={isDarkMode}
               disabled={recordCount === 0}
-              title="Download the recorded time series as JSON"
+              title={plain ? 'Download your recording as a file' : 'Download the recorded time series as JSON'}
             />
             <ActionToggleButton
               onClick={clearRecording}
@@ -1263,7 +1273,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
               accent="rose"
               isDarkMode={isDarkMode}
               disabled={recordCount === 0 || isRecording}
-              title="Discard recorded samples (stop recording first)"
+              title={plain ? 'Delete the recording (stop recording first)' : 'Discard recorded samples (stop recording first)'}
             />
           </div>
         </div>
@@ -1282,7 +1292,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
           >
             <span className="flex items-center gap-1.5">
               <Cpu size={12} />
-              Raw DSP Pipeline
+              {plain ? 'How the signal is processed' : 'Raw DSP Pipeline'}
             </span>
             {dspOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
@@ -1317,7 +1327,9 @@ export const DiagnosticsModule: React.FC<Props> = ({
           >
             <ShieldAlert size={14} className="shrink-0" />
             <span>
-              Low signal quality detected ({fmt(sqi, 0)}%). Check chest-strap electrode moisture or switch to an ODE simulator preset for clean baseline testing.
+              {plain
+                ? `The signal is weak (${fmt(sqi, 0)}%). Wet the chest strap, or switch to demo mode to try things out.`
+                : `Low signal quality detected (${fmt(sqi, 0)}%). Check chest-strap electrode moisture or switch to an ODE simulator preset for clean baseline testing.`}
             </span>
           </div>
         )}
@@ -1355,7 +1367,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
                       : 'text-slate-600 hover:text-slate-900 border border-transparent'
                   }`}
                 >
-                  {tab.label}
+                  {plain ? tab.plain : tab.label}
                 </button>
               );
             })}
@@ -1372,7 +1384,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter biomarkers..."
+              placeholder={plain ? 'Search readings...' : 'Filter biomarkers...'}
               className={`w-full pl-8 pr-7 py-1.5 rounded-lg text-xs border outline-none transition-colors ${
                 isDarkMode
                   ? 'bg-slate-900 border-slate-800 text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/60'
@@ -1400,23 +1412,23 @@ export const DiagnosticsModule: React.FC<Props> = ({
             active={outOfRangeOnly}
             onClick={() => setOutOfRangeOnly((v) => !v)}
             icon={<ShieldAlert className="w-3.5 h-3.5" />}
-            label={`Out of range (${outOfRangeCount})`}
+            label={plain ? `Unusual (${outOfRangeCount})` : `Out of range (${outOfRangeCount})`}
             accent="amber"
             isDarkMode={isDarkMode}
-            title="Show only metrics outside typical healthy-adult resting ranges (non-diagnostic)"
+            title={plain ? 'Show only readings outside the usual range for a resting adult (not a diagnosis)' : 'Show only metrics outside typical healthy-adult resting ranges (non-diagnostic)'}
           />
           <ActionToggleButton
             active={showInactive}
             onClick={() => setShowInactive((v) => !v)}
             icon={<Radio className="w-3.5 h-3.5" />}
-            label={showInactive ? `Showing no-source (${inactiveCount})` : `Hidden: no source (${inactiveCount})`}
+            label={plain ? (showInactive ? `Showing unused (${inactiveCount})` : `Hidden: unused (${inactiveCount})`) : showInactive ? `Showing no-source (${inactiveCount})` : `Hidden: no source (${inactiveCount})`}
             accent="cyan"
             isDarkMode={isDarkMode}
-            title="Metrics whose sensor stream (ECG, accelerometer, voice, gait) is not active right now"
+            title={plain ? 'Readings whose sensor isn’t on right now' : 'Metrics whose sensor stream (ECG, accelerometer, voice, gait) is not active right now'}
           />
           {isHeld && (
             <span className={`text-[10px] font-mono uppercase tracking-wider ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
-              Values held
+              {plain ? "Numbers paused" : "Values held"}
             </span>
           )}
         </div>
@@ -1450,7 +1462,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
                     className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 ${section.accent}`}
                   >
                     {section.category === 'frontier' && <Sparkles size={11} />}
-                    {section.title}
+                    {plain ? section.plainTitle ?? section.title : section.title}
                   </span>
                   <span
                     className={`text-[10px] font-mono tabular-nums ${
@@ -1519,11 +1531,11 @@ export const DiagnosticsModule: React.FC<Props> = ({
                         )}
                         {row.noSource ? (
                           <span className={`ml-1 text-[9px] uppercase ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                            no source
+                            {plain ? 'not on' : 'no source'}
                           </span>
                         ) : row.status !== 'none' && row.range ? (
                           <span
-                            title={`Typical resting range ${row.range.low}–${row.range.high} (non-diagnostic)`}
+                            title={plain ? `Usual resting range ${row.range.low}–${row.range.high} (not a diagnosis)` : `Typical resting range ${row.range.low}–${row.range.high} (non-diagnostic)`}
                             className={`ml-1 px-1 rounded text-[9px] uppercase border ${
                               row.status === 'typical'
                                 ? isDarkMode
@@ -1534,7 +1546,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
                                 : 'border-amber-300 text-amber-800'
                             }`}
                           >
-                            {row.status}
+                            {plain ? (row.status === 'typical' ? 'usual' : 'unusual') : row.status}
                           </span>
                         ) : null}
                       </div>

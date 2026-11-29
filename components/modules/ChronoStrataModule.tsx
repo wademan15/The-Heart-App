@@ -66,13 +66,18 @@ const pct = (x: number) => `${(x * 100).toFixed(0)}`;
 const coachingFor = (q: SignalQuality, lens: ScienceLens, s: Shares | null, focus: Focus, labels: Record<StratumKey, string>): string => {
   if (q === 'NO_ECG') {
     return lens === 'INTUITIVE'
-      ? 'Waiting for a raw ECG stream. Connect a Polar H10 (or start the simulator); heart-rate-only straps do not send the waveform.'
+      ? 'Waiting for your heartbeat trace. Connect a Polar H10 chest strap or turn on demo mode. Basic heart-rate straps don’t send it.'
       : 'Awaiting raw ECG samples (Polar H10 PMD stream or simulator). HR-only BLE profiles carry no waveform to decompose.';
   }
-  if (q === 'FLAT') return 'ECG is flat. Check that the strap electrodes are moistened and in skin contact.';
+  if (q === 'FLAT')
+    return lens === 'INTUITIVE'
+      ? 'The line is flat. Wet the strap and make sure it touches your skin.'
+      : 'ECG is flat. Check that the strap electrodes are moistened and in skin contact.';
   if (!s) return '';
   if (focus !== 'ALL') {
-    return `Isolating ${labels[focus]} (${pct(s[focus])}% of signal energy). The scalogram overlay shows only this layer rebuilt from its own wavelet coefficients.`;
+    return lens === 'INTUITIVE'
+      ? `Showing only the ${labels[focus].toLowerCase()} layer (${pct(s[focus])}% of the signal).`
+      : `Isolating ${labels[focus]} (${pct(s[focus])}% of signal energy). The scalogram overlay shows only this layer rebuilt from its own wavelet coefficients.`;
   }
   if (q === 'MUSCLE') {
     return lens === 'INTUITIVE'
@@ -152,8 +157,9 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   const emg = emgIndex(shares, !!frame?.surfaceObservable);
   const hasData = !!frame && !!shares && quality !== 'NO_ECG' && quality !== 'FLAT';
 
-  const drawRef = useRef({ frame, shares, view, focus, isDarkMode, labels });
-  drawRef.current = { frame, shares, view, focus, isDarkMode, labels };
+  const plain = globalLens === 'INTUITIVE';
+  const drawRef = useRef({ frame, shares, view, focus, isDarkMode, labels, plain });
+  drawRef.current = { frame, shares, view, focus, isDarkMode, labels, plain };
 
   const drawStack = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
     const { focus: fc, isDarkMode: dark } = drawRef.current;
@@ -176,7 +182,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     }
     ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
     ctx.font = '9px monospace';
-    ctx.fillText('−60 s', padL, height - 4);
+    ctx.fillText(drawRef.current.plain ? '1 min ago' : '−60 s', padL, height - 4);
     ctx.textAlign = 'right';
     ctx.fillText('now', padL + w, height - 4);
     ctx.textAlign = 'left';
@@ -236,7 +242,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       }
       ctx.fillStyle = dark ? 'rgba(226,232,240,0.85)' : 'rgba(15,23,42,0.8)';
       ctx.font = '9px monospace';
-      ctx.fillText(`${lv.name} ${formatHz([lv.loHz, lv.hiHz])}`, 4, r * rowH + Math.min(rowH - 3, 11));
+      ctx.fillText(drawRef.current.plain ? `${drawRef.current.labels[lv.stratum]}` : `${lv.name} ${formatHz([lv.loHz, lv.hiHz])}`, 4, r * rowH + Math.min(rowH - 3, 11));
     });
 
     // Raw ECG window (faint) + isolated stratum reconstruction
@@ -262,11 +268,11 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       plot(reconstructStratum(f, fc), COLORS[fc].stroke, 1.6);
       ctx.fillStyle = COLORS[fc].stroke;
       ctx.font = '9px monospace';
-      ctx.fillText(`${lb[fc]} rebuilt`, 4, traceTop + 10);
+      ctx.fillText(drawRef.current.plain ? `${lb[fc]} on its own` : `${lb[fc]} rebuilt`, 4, traceTop + 10);
     } else {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '9px monospace';
-      ctx.fillText(`ECG window · ${f.windowSec.toFixed(1)} s`, 4, traceTop + 10);
+      ctx.fillText(drawRef.current.plain ? `Last ${f.windowSec.toFixed(0)} seconds of heartbeat` : `ECG window · ${f.windowSec.toFixed(1)} s`, 4, traceTop + 10);
     }
   };
 
@@ -288,8 +294,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Chrono-Strata (Wavelet Layers)"
-      subtitle={`Haar multiresolution ECG decomposition${frame ? ` · ${frame.fs.toFixed(0)} Hz` : ''}${frozen ? ' · Frozen' : ''}`}
+      title={plain ? 'Heartbeat Layers' : 'Chrono-Strata (Wavelet Layers)'}
+      subtitle={plain ? `Your heartbeat split into fast and slow layers${frozen ? ' · Paused' : ''}` : `Haar multiresolution ECG decomposition${frame ? ` · ${frame.fs.toFixed(0)} Hz` : ''}${frozen ? ' · Frozen' : ''}`}
       icon={<Layers className="w-4 h-4 text-sky-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -320,8 +326,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             <ActionSegmentedControl<ViewMode>
               ariaLabel="Strata view"
               options={[
-                { value: 'STACK', label: 'Strata Stack' },
-                { value: 'SCALOGRAM', label: 'Scalogram' }
+                { value: 'STACK', label: plain ? 'Layers over time' : 'Strata Stack' },
+                { value: 'SCALOGRAM', label: plain ? 'Heat map' : 'Scalogram' }
               ]}
               value={view}
               onChange={setView}
@@ -334,7 +340,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
               active={frozen}
               onClick={() => setFrozen(f => !f)}
               icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              label={frozen ? 'Resume' : 'Freeze'}
+              label={frozen ? 'Resume' : plain ? 'Pause' : 'Freeze'}
               accent="cyan"
               isDarkMode={isDarkMode}
             />
@@ -370,8 +376,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
           ) : (
             <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs font-mono text-slate-500">
               {quality === 'FLAT'
-                ? 'ECG flatline: check electrode contact.'
-                : 'Awaiting raw ECG (Polar H10 or simulator). Heart-rate-only straps send no waveform.'}
+                ? plain ? 'The line is flat. Check the strap touches your skin.' : 'ECG flatline: check electrode contact.'
+                : plain ? 'Waiting for the heartbeat trace from a Polar H10 chest strap (or demo mode).' : 'Awaiting raw ECG (Polar H10 or simulator). Heart-rate-only straps send no waveform.'}
             </div>
           )}
         </div>
@@ -396,7 +402,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
                 label={labels[k]}
                 value={!shares || unobservable ? '—' : pct(shares[k])}
                 unit={!shares || unobservable ? undefined : '%'}
-                sublabel={unobservable ? `Needs ≥ 55 Hz sampling` : formatHz(frame?.bandHz[k] ?? null)}
+                sublabel={plain ? (unobservable ? 'Not visible with this sensor' : 'share of the signal') : unobservable ? `Needs ≥ 55 Hz sampling` : formatHz(frame?.bandHz[k] ?? null)}
                 accentColor={COLORS[k].stroke}
                 isDarkMode={isDarkMode}
                 onClick={() => setFocus(prev => (prev === k ? 'ALL' : k))}
@@ -412,10 +418,10 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Window"
+            label={plain ? 'Looking at' : 'Window'}
             value={frame ? frame.windowSec.toFixed(1) : '—'}
             unit={frame ? 's' : undefined}
-            sublabel={frame ? `${frame.levels.length - 1} levels · ${frame.fs.toFixed(0)} Hz` : 'No stream'}
+            sublabel={plain ? (frame ? 'of your latest heartbeat' : 'No signal yet') : frame ? `${frame.levels.length - 1} levels · ${frame.fs.toFixed(0)} Hz` : 'No stream'}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />

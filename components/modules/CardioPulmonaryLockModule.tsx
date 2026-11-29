@@ -431,8 +431,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     }
   }, [rr, rrIntervals]);
 
-  const liveRef = useRef({ view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn });
-  liveRef.current = { view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn };
+  const plain = globalLens === 'INTUITIVE';
+  const liveRef = useRef({ view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn, plain });
+  liveRef.current = { view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn, plain };
 
   const engineRef = useRef({
     // breath ingestion
@@ -745,8 +746,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
       if (!hasOrbit) {
         drawMessage(ctx, width, height, dark, [
-          'No chest-motion breath signal',
-          'Wear the chest strap and sit still for ~30 s'
+          live.plain ? 'Can’t see your breathing yet' : 'No chest-motion breath signal',
+          live.plain ? 'Wear the chest strap and sit still for about 30 seconds' : 'Wear the chest strap and sit still for ~30 s'
         ]);
       } else {
         const breathPeriodS = e.spectral ? 1 / Math.max(0.05, e.spectral.breathHz) : 10;
@@ -788,7 +789,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       ctx.fillStyle = muted;
       ctx.font = '10px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Chest breath (X, filtered) ↔ RR period (Y, filtered)', cx, height - 8);
+      ctx.fillText(live.plain ? 'Breathing (side to side) ↔ heartbeat timing (up and down)' : 'Chest breath (X, filtered) ↔ RR period (Y, filtered)', cx, height - 8);
       ctx.textAlign = 'left';
     } else if (live.view === 'SPECTRUM') {
       const padL = 30;
@@ -836,7 +837,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         ctx.fillStyle = accent;
         ctx.font = '10px monospace';
         ctx.textAlign = bx > width - 90 ? 'right' : 'left';
-        ctx.fillText(`breath ${(spec.breathHz * 60).toFixed(1)}/min`, bx + (bx > width - 90 ? -4 : 4), padT + plotH - 6);
+        ctx.fillText(`${live.plain ? 'your breathing' : 'breath'} ${(spec.breathHz * 60).toFixed(1)}/min`, bx + (bx > width - 90 ? -4 : 4), padT + plotH - 6);
         ctx.textAlign = 'left';
       } else if (live.cpcSpectrum && live.cpcSpectrum.length > 2) {
         const bins = live.cpcSpectrum;
@@ -850,21 +851,21 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         ctx.fillStyle = muted;
         ctx.font = '10px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('Global analyzer coherence (source unverified)', width / 2, padT + 26);
+        ctx.fillText(live.plain ? 'Rough estimate (no chest breathing signal)' : 'Global analyzer coherence (source unverified)', width / 2, padT + 26);
         ctx.textAlign = 'left';
       } else {
-        drawMessage(ctx, width, height, dark, ['Collecting ≥ 32 s of breath + RR…', 'Needs 3 Welch segments before reporting']);
+        drawMessage(ctx, width, height, dark, live.plain ? ['Collecting about 30 seconds of breathing…', 'Keep breathing slowly and evenly'] : ['Collecting ≥ 32 s of breath + RR…', 'Needs 3 Welch segments before reporting']);
       }
 
       // Axis
       ctx.fillStyle = muted;
       ctx.font = '10px monospace';
-      ctx.fillText('LFC 0.01–0.1 Hz', padL + 4, padT - 6);
+      ctx.fillText(live.plain ? 'Slow drifts' : 'LFC 0.01–0.1 Hz', padL + 4, padT - 6);
       ctx.fillStyle = '#2dd4bf';
-      ctx.fillText('HFC 0.1–0.4 Hz', splitX + 6, padT - 6);
+      ctx.fillText(live.plain ? 'Breathing zone' : 'HFC 0.1–0.4 Hz', splitX + 6, padT - 6);
       ctx.fillStyle = muted;
       ctx.textAlign = 'center';
-      [0, 0.1, 0.2, 0.3, 0.4].forEach(f => ctx.fillText(f.toFixed(1), fx(f), height - 8));
+      [0, 0.1, 0.2, 0.3, 0.4].forEach(f => ctx.fillText(live.plain ? `${Math.round(f * 60)}/min` : f.toFixed(1), fx(f), height - 8));
       ctx.textAlign = 'left';
     } else {
       // GAUGE: phase dial (top) + 2-minute CPC trend (bottom)
@@ -924,11 +925,11 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         ctx.fill();
         ctx.fillStyle = muted;
         ctx.font = '10px monospace';
-        ctx.fillText(`RR–breath phase ${Math.round(spec.phaseDeg)}°  ±${Math.round(cSd)}°`, cx, cy - r * 0.35);
+        ctx.fillText(live.plain ? `Timing offset ${Math.round(spec.phaseDeg)}°` : `RR–breath phase ${Math.round(spec.phaseDeg)}°  ±${Math.round(cSd)}°`, cx, cy - r * 0.35);
       } else {
         ctx.fillStyle = muted;
         ctx.font = '10px monospace';
-        ctx.fillText('Phase appears after ~32 s of chest breath + RR', cx, cy - r * 0.35);
+        ctx.fillText(live.plain ? 'Appears after about 30 seconds of breathing' : 'Phase appears after ~32 s of chest breath + RR', cx, cy - r * 0.35);
       }
       ctx.textAlign = 'left';
 
@@ -970,7 +971,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       ctx.fillText('100', 4, tTop + 8);
       ctx.fillText('0', 14, tTop + tH);
       ctx.textAlign = 'center';
-      ctx.fillText('CPC · last 2 min', tL + tW / 2, height - 5);
+      ctx.fillText(live.plain ? 'Sync · last 2 minutes' : 'CPC · last 2 min', tL + tW / 2, height - 5);
       ctx.textAlign = 'left';
     }
   };
@@ -983,10 +984,10 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   const cpcText = ui.cpc === null ? '—' : ui.cpc;
   const sourceLabel =
     ui.source === 'CHEST_ACC'
-      ? 'Chest accelerometer'
+      ? plain ? 'Chest strap movement' : 'Chest accelerometer'
       : ui.source === 'GLOBAL'
-      ? 'Global analyzer (ECG-derived or RR proxy, unverified)'
-      : 'No breath source';
+      ? plain ? 'Estimated from heartbeat (rough)' : 'Global analyzer (ECG-derived or RR proxy, unverified)'
+      : plain ? 'No breathing signal' : 'No breath source';
   const confColor =
     ui.confidence === 'HIGH'
       ? 'text-emerald-400 border-emerald-500/40'
@@ -998,7 +999,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     ui.phaseDeg === null ? '—' : `${ui.phaseDeg > 0 ? '+' : ''}${ui.phaseDeg}`;
   const phaseSub =
     ui.phaseDeg === null
-      ? 'Needs chest breath signal'
+      ? plain ? 'Needs your breathing signal' : 'Needs chest breath signal'
       : globalLens === 'INTUITIVE'
       ? ui.phaseDeg > 0
         ? 'Heart rhythm runs ahead of breath'
@@ -1050,8 +1051,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     <ModuleWrapper
       id={id}
       index={index}
-      title="Cardio-Pulmonary Phase Lock"
-      subtitle={`Breath × RR Orbit · CPC · Phase Gauge · ${locked ? 'Locked' : 'Aligning'}`}
+      title={plain ? 'Breath & Heart Lock' : 'Cardio-Pulmonary Phase Lock'}
+      subtitle={plain ? `Does your heartbeat follow your breathing? · ${locked ? 'In sync' : 'Settling in'}` : `Breath × RR Orbit · CPC · Phase Gauge · ${locked ? 'Locked' : 'Aligning'}`}
       icon={<InfinityIcon className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1071,7 +1072,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           accentColor={accent}
         />
       }
-      coachingPrefix={locked ? (globalLens === 'INTUITIVE' ? 'In sync' : 'Phase locked') : 'Aligning'}
+      coachingPrefix={locked ? (plain ? 'In sync' : 'Phase locked') : plain ? 'Settling in' : 'Aligning'}
       coachingAccentColor={accent}
       coachingCue={coachingCue}
     >
@@ -1084,9 +1085,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           >
             {(
               [
-                { key: 'ORBIT', label: 'Orbit', icon: InfinityIcon },
-                { key: 'SPECTRUM', label: 'CPC Spectrum', icon: Activity },
-                { key: 'GAUGE', label: 'Phase Gauge', icon: Gauge }
+                { key: 'ORBIT', label: plain ? 'Loop' : 'Orbit', icon: InfinityIcon },
+                { key: 'SPECTRUM', label: plain ? 'Sync Chart' : 'CPC Spectrum', icon: Activity },
+                { key: 'GAUGE', label: plain ? 'Timing Dial' : 'Phase Gauge', icon: Gauge }
               ] as const
             ).map(tab => {
               const Icon = tab.icon;
@@ -1111,7 +1112,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <ActionRangeControl
-              label="Lock"
+              label={plain ? 'Sync goal' : 'Lock'}
               value={lockThreshold}
               min={45}
               max={85}
@@ -1126,7 +1127,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               onClick={toggleChime}
               icon={chimeOn ? <Bell size={11} /> : <BellOff size={11} />}
               label={chimeOn ? 'Chime on' : 'Chime off'}
-              title="Soft chime when lock is reached (off by default)"
+              title={plain ? 'Soft chime when you get in sync (off by default)' : 'Soft chime when lock is reached (off by default)'}
               accent="violet"
               isDarkMode={isDarkMode}
             />
@@ -1134,7 +1135,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               active={isFrozen}
               onClick={() => setIsFrozen(v => !v)}
               icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-              label={isFrozen ? 'Resume' : 'Freeze'}
+              label={isFrozen ? 'Resume' : plain ? 'Pause' : 'Freeze'}
               accent="cyan"
               isDarkMode={isDarkMode}
             />
@@ -1143,10 +1144,12 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
         <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
           <span className={`px-2 py-0.5 rounded border ${confColor}`}>
-            {ui.confidence === 'NONE' ? 'NO DATA' : `${ui.confidence} CONFIDENCE`}
-            {ui.segments > 0 ? ` · ${ui.segments} seg` : ''}
+            {plain
+              ? ui.confidence === 'NONE' ? 'No reading yet' : `Reading is ${ui.confidence === 'HIGH' ? 'solid' : ui.confidence === 'MEDIUM' ? 'fair' : 'rough'}`
+              : ui.confidence === 'NONE' ? 'NO DATA' : `${ui.confidence} CONFIDENCE`}
+            {!plain && ui.segments > 0 ? ` · ${ui.segments} seg` : ''}
           </span>
-          <span className="px-2 py-0.5 rounded border border-slate-600/50 text-slate-400">Source: {sourceLabel}</span>
+          <span className="px-2 py-0.5 rounded border border-slate-600/50 text-slate-400">{plain ? 'Breathing from' : 'Source'}: {sourceLabel}</span>
         </div>
 
         <div
@@ -1195,8 +1198,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             unit={ui.breathBpm === null ? '' : '/min'}
             sublabel={
               ui.hfcLfc === null
-                ? `RR ${ui.bpm ? Math.round(60000 / ui.bpm) : Math.round(rr)} ms`
-                : `HFC/LFC ${ui.hfcLfc}`
+                ? plain ? 'breaths a minute' : `RR ${ui.bpm ? Math.round(60000 / ui.bpm) : Math.round(rr)} ms`
+                : plain ? 'breaths a minute' : `HFC/LFC ${ui.hfcLfc}`
             }
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
@@ -1209,8 +1212,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             onClick={logToMemory}
             disabled={!canLog}
             icon={loggedAt !== null ? <Check size={11} /> : <BookmarkPlus size={11} />}
-            label={loggedAt !== null ? 'Logged · log again' : 'Log to Coherence Memory'}
-            title={canLog ? 'Save a 15 s settled snapshot' : 'Needs a chest-breath CPC with medium or high confidence'}
+            label={loggedAt !== null ? (plain ? 'Saved · save again' : 'Logged · log again') : plain ? 'Save to Calm Journal' : 'Log to Coherence Memory'}
+            title={plain ? (canLog ? 'Save your last 15 seconds' : 'Needs a steady breathing reading first') : canLog ? 'Save a 15 s settled snapshot' : 'Needs a chest-breath CPC with medium or high confidence'}
             accent="emerald"
             isDarkMode={isDarkMode}
           />
