@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Database,
   ShieldAlert,
@@ -12,7 +12,17 @@ import {
   Sparkles,
   Volume2,
   Copy,
-  Check
+  Check,
+  Lock,
+  Unlock,
+  Bell,
+  BellOff,
+  Circle,
+  Square,
+  Cpu,
+  ChevronDown,
+  ChevronUp,
+  Trash2
 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import {
@@ -27,8 +37,15 @@ import { PolarPmdStats } from '../../services/polarPmd';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { DiagnosticsSpectrogram, SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { definitions } from '../../data/glossary';
-import { DualLensPanel } from '../shared/DualLensCard';
-import { HeaderStatusReadout, ActionToggleButton } from '../shared/ModuleTemplatePrimitives';
+import { DualLensPanel, GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
+import { HeaderStatusReadout, ActionToggleButton, ActionSegmentedControl } from '../shared/ModuleTemplatePrimitives';
+import {
+  LOCAL_GLOSSARY,
+  REFERENCE_RANGES,
+  ZERO_MEANS_NO_SOURCE,
+  INTUITIVE_COPY,
+  FRONTIER_COPY,
+} from './diagnostics/diagnosticsCatalog';
 
 interface MetricDefinition {
   id: string;
@@ -48,6 +65,10 @@ const GLOSSARY_MAP: Map<string, MetricDefinition> = (() => {
     for (const m of cat.metrics) {
       map.set(m.id, { ...m, category: cat.category });
     }
+  }
+  // Fill gaps with diagnostics-local definitions so every info icon opens something.
+  for (const m of LOCAL_GLOSSARY) {
+    if (!map.has(m.id)) map.set(m.id, m);
   }
   return map;
 })();
@@ -115,6 +136,68 @@ interface Props {
   isDarkMode?: boolean;
 }
 
+type RangeStatus = 'low' | 'typical' | 'high' | 'none';
+
+interface DisplayRow extends MetricRowSpec {
+  num: number;
+  noSource: boolean;
+  status: RangeStatus;
+  range?: { low: number; high: number };
+}
+
+interface DisplaySection extends Omit<MetricSectionSpec, 'rows'> {
+  rows: DisplayRow[];
+}
+
+interface RecordedSample {
+  t: string;
+  bpm: number;
+  values: Record<string, string>;
+}
+
+const SETTLE_MS = 3000;
+const MAX_RECORDS = 5000;
+const CHIME_PREF_KEY = 'heart.diagnostics.chimeOn';
+
+function readPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v === '1';
+  } catch {
+    return fallback;
+  }
+}
+
+function writePref(key: string, value: boolean) {
+  try {
+    localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Attach numeric value, source presence, reference-range status and lens copy to a row. */
+function decorateRow(r: MetricRowSpec, lens: ScienceLens): DisplayRow {
+  const nums = (r.val.match(/-?\d+(\.\d+)?/g) || []).map(Number);
+  const num = nums.length ? nums[0] : NaN;
+  const noSource =
+    nums.length === 0 || (ZERO_MEANS_NO_SOURCE.has(r.key) && nums.every((n) => n === 0));
+  const range = REFERENCE_RANGES[r.key];
+  let status: RangeStatus = 'none';
+  if (range && !noSource && Number.isFinite(num)) {
+    status = num < range.low ? 'low' : num > range.high ? 'high' : 'typical';
+  }
+  let label = r.label;
+  let desc = r.desc;
+  if (lens === 'INTUITIVE' && INTUITIVE_COPY[r.key]) {
+    label = INTUITIVE_COPY[r.key].label;
+    desc = INTUITIVE_COPY[r.key].desc;
+  } else if (lens === 'FRONTIER' && FRONTIER_COPY[r.key]) {
+    desc = FRONTIER_COPY[r.key];
+  }
+  return { ...r, label, desc, num, noSource, status, range };
+}
+
 const fmt = (val: number | undefined | null, digits = 1): string =>
   typeof val === 'number' && Number.isFinite(val) ? val.toFixed(digits) : '--';
 
@@ -128,6 +211,523 @@ function triggerDownload(filename: string, content: string, mime: string) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+function buildSections(
+  metrics: DiagnosticsMetrics,
+  hvmb: HvmbMetrics | undefined,
+  syntropy: SyntropyMetrics | undefined,
+  heartDna: HeartDnaMetrics | undefined,
+  isDarkMode: boolean
+): MetricSectionSpec[] {
+  const sqi = metrics.signalQualityIndex ?? 100;
+  const artifact = metrics.readinessArtifacts ?? 0;
+
+  return [
+    {
+      id: 'signal_integrity',
+      category: 'autonomic',
+      title: 'Signal Integrity & Readiness',
+      accent: isDarkMode ? 'text-cyan-400' : 'text-cyan-700',
+      rows: [
+        {
+          key: 'sqi',
+          label: 'Signal Quality Index (SQI)',
+          val: fmt(sqi, 0),
+          unit: '%',
+          desc: 'Sensor Contact & Noise Ratio',
+          tone: sqi >= 80 ? 'emerald' : sqi >= 50 ? 'amber' : 'rose',
+        },
+        {
+          key: 'artifact_rate',
+          label: 'RR Artifact Ratio',
+          val: fmt(artifact, 1),
+          unit: '%',
+          desc: 'Ectopic / Movement Beat Filter',
+          tone: artifact < 5 ? 'emerald' : 'amber',
+          glossaryId: 'artifact',
+        },
+        {
+          key: 'readiness',
+          label: 'ANS Readiness Score',
+          val: fmt(metrics.readinessScore, 0),
+          unit: '/100',
+          desc: `Zone: ${metrics.readinessZone || 'CALIBRATING'}`,
+          tone: 'cyan',
+          glossaryId: 'readiness',
+        },
+        {
+          key: 'vagal_eff',
+          label: 'Vagal Efficiency',
+          val: fmt(metrics.vagalEfficiency, 2),
+          unit: 'ms/bpm',
+          desc: 'Dynamic RSA-to-Heart-Rate Slope',
+          tone: 'emerald',
+        },
+        {
+          key: 'hysteresis',
+          label: 'Vagal Hysteresis Area',
+          val: fmt(metrics.hysteresisArea, 1),
+          unit: 'ms·bpm',
+          desc: 'Autonomic Acceleration/Recovery Loop',
+          glossaryId: 'hysteresis',
+        },
+        {
+          key: 'elasticity',
+          label: 'Recovery Elasticity',
+          val: fmt(metrics.recoveryElasticity, 2),
+          unit: 'ratio',
+          desc: 'Post-Exertion Return Velocity',
+        },
+        {
+          key: 'cognitive_cap',
+          label: 'Neuro-Capacitance',
+          val: fmt(metrics.cognitive?.capacitance, 0),
+          unit: '%',
+          desc: `Prefrontal Reserve (${metrics.cognitive?.state || 'OK'})`,
+          tone: 'violet',
+          glossaryId: 'capacitance',
+        },
+      ],
+    },
+    {
+      id: 'time_domain',
+      category: 'autonomic',
+      title: 'Time-Domain & Geometric HRV',
+      accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
+      rows: [
+        {
+          key: 'rmssd',
+          label: 'RMSSD',
+          val: fmt(metrics.rmssd, 1),
+          unit: 'ms',
+          desc: `ln(RMSSD): ${fmt(metrics.vagalLogRmssd, 2)} · Bio-Age ${fmt(metrics.vagalPhysioAge, 0)}y`,
+          tone: 'emerald',
+          glossaryId: 'rmssd',
+        },
+        {
+          key: 'sdnn',
+          label: 'SDNN',
+          val: fmt(metrics.sdnn, 1),
+          unit: 'ms',
+          desc: 'Total Global HRV Variance',
+          tone: 'cyan',
+          glossaryId: 'sdnn',
+        },
+        {
+          key: 'pnn50',
+          label: 'pNN50 / NN50',
+          val: `${fmt(metrics.pnn50, 1)}%`,
+          desc: `${Math.round(metrics.nn50 || 0)} adjacent pairs > 50 ms`,
+          glossaryId: 'pnn50',
+        },
+        {
+          key: 'sdsd',
+          label: 'SDSD',
+          val: fmt(metrics.sdsd, 1),
+          unit: 'ms',
+          desc: 'Std Dev of Successive RR Diffs',
+          glossaryId: 'sdsd',
+        },
+        {
+          key: 'hti',
+          label: 'Triangular Index (HTI)',
+          val: fmt(metrics.hti, 1),
+          unit: 'idx',
+          desc: `TINN ${fmt(metrics.tinn, 0)} ms · Baevsky SI ${fmt(metrics.stressIndex, 0)}`,
+          glossaryId: 'hti',
+        },
+        {
+          key: 'dc',
+          label: 'Deceleration Capacity (DC)',
+          val: fmt(metrics.decelerationCapacity, 1),
+          unit: 'ms',
+          desc: 'PRSA Vagal Braking Gain',
+          tone: 'emerald',
+          glossaryId: 'dc',
+        },
+        {
+          key: 'ac',
+          label: 'Acceleration Capacity (AC)',
+          val: fmt(metrics.accelerationCapacity, 1),
+          unit: 'ms',
+          desc: 'PRSA Sympathetic Drive',
+          tone: 'amber',
+          glossaryId: 'ac',
+        },
+        {
+          key: 'cv_rr',
+          label: 'CV-RR / MAD',
+          val: `${fmt(metrics.cv, 2)}%`,
+          desc: `Median Abs Dev: ${fmt(metrics.mad, 1)} ms`,
+        },
+        {
+          key: 'skew_kurt',
+          label: 'Skewness / Kurtosis',
+          val: `${fmt(metrics.skewness, 2)} / ${fmt(metrics.kurtosis, 2)}`,
+          desc: 'RR Distribution Shape Moments',
+          glossaryId: 'skew',
+        },
+      ],
+    },
+    {
+      id: 'spectral_domain',
+      category: 'spectral',
+      title: 'Spectral Band Power & Cardiopulmonary Lock',
+      accent: isDarkMode ? 'text-amber-400' : 'text-amber-700',
+      rows: [
+        {
+          key: 'total_power',
+          label: 'Total Power',
+          val: fmt(metrics.totalPower, 0),
+          unit: 'ms²',
+          desc: 'Integrated Variance (0–0.40 Hz)',
+          tone: 'amber',
+          glossaryId: 'totpow',
+        },
+        {
+          key: 'vlf',
+          label: 'VLF Power (0.003–0.04 Hz)',
+          val: fmt(metrics.vlf, 0),
+          unit: 'ms²',
+          desc: 'Thermoregulatory & Intrinsic Cardiac Rhythm',
+          glossaryId: 'vlf',
+        },
+        {
+          key: 'lf',
+          label: 'LF Power (0.04–0.15 Hz)',
+          val: fmt(metrics.lf, 0),
+          unit: 'ms²',
+          desc: 'Baroreflex / Mayer Loop Energy',
+          tone: 'amber',
+          glossaryId: 'lf',
+        },
+        {
+          key: 'hf',
+          label: 'HF Power (0.15–0.40 Hz)',
+          val: fmt(metrics.hf, 0),
+          unit: 'ms²',
+          desc: 'Respiratory Sinus Arrhythmia (Vagal)',
+          tone: 'cyan',
+          glossaryId: 'hf',
+        },
+        {
+          key: 'lf_hf',
+          label: 'LF / HF Ratio',
+          val: fmt(metrics.lfHfRatio, 2),
+          unit: 'ratio',
+          desc: `Normalized: ${fmt(metrics.lfNu, 0)}% LF / ${fmt(metrics.hfNu, 0)}% HF`,
+          glossaryId: 'lfhf',
+        },
+        {
+          key: 'mayer_band',
+          label: 'Mayer Peak / Purity',
+          val: `${fmt(metrics.mayerPeak, 3)} Hz`,
+          desc: `Power ${fmt(metrics.mayerPower, 0)} ms² · Purity ${fmt(metrics.mayerPurity, 0)}%`,
+          tone: 'amber',
+        },
+        {
+          key: 'cpc',
+          label: 'Cardiopulmonary Coherence',
+          val: fmt((metrics.cpcCoherence || 0) * 100, 0),
+          unit: '%',
+          desc: 'Heart-Respiration Cross-Spectral Lock',
+          tone: 'cyan',
+          glossaryId: 'cpc',
+        },
+        {
+          key: 'wavelet_bands',
+          label: 'Haar Wavelet (D3 / D4 / A4)',
+          val: `${fmt(metrics.wavelet?.d3Energy, 0)} / ${fmt(metrics.wavelet?.d4Energy, 0)} / ${fmt(metrics.wavelet?.a4Energy, 0)}`,
+          unit: 'ms²',
+          desc: 'Fast Vagal / Baroreflex / Slow Drift',
+          glossaryId: 'd3',
+        },
+      ],
+    },
+    {
+      id: 'nonlinear_chaos',
+      category: 'spectral',
+      title: 'Nonlinear Dynamics, Fractals & Entropy',
+      accent: isDarkMode ? 'text-violet-400' : 'text-violet-700',
+      rows: [
+        {
+          key: 'dfa_a1',
+          label: 'DFA Alpha-1 (Short-Range)',
+          val: fmt(metrics.alpha1, 2),
+          unit: 'α₁',
+          desc: 'Fractal Self-Similarity (1.0 ≈ 1/f Pink)',
+          tone: 'violet',
+          glossaryId: 'alpha1',
+        },
+        {
+          key: 'dfa_a2',
+          label: 'DFA Alpha-2 (Long-Range)',
+          val: fmt(metrics.alpha2, 2),
+          unit: 'α₂',
+          desc: 'Macro-Scale Regulatory Memory',
+          glossaryId: 'alpha2',
+        },
+        {
+          key: 'samp_en',
+          label: 'Sample Entropy',
+          val: fmt(metrics.sampEn, 2),
+          unit: 'nats',
+          desc: `Spectral Entropy: ${fmt(metrics.spectralEntropy, 2)}`,
+          tone: 'cyan',
+          glossaryId: 'sampen',
+        },
+        {
+          key: 'lyapunov',
+          label: 'Largest Lyapunov Exponent',
+          val: fmt(metrics.lyapunovExponent, 3),
+          unit: 'LLE',
+          desc: `Correntropy: ${fmt(metrics.correntropy, 3)}`,
+        },
+        {
+          key: 'rqa_det',
+          label: 'RQA Determinism / Recurrence',
+          val: `${fmt(metrics.rqa?.det, 1)}%`,
+          desc: `REC ${fmt(metrics.rqa?.rec, 1)}% · Lmax ${fmt(metrics.rqa?.lmax, 0)} (${metrics.rqa?.state || 'CALIBRATING'})`,
+          tone: 'emerald',
+          glossaryId: 'det',
+        },
+        {
+          key: 'poincare_sd',
+          label: 'Poincaré SD1 / SD2',
+          val: `${fmt(metrics.sd1, 1)} / ${fmt(metrics.sd2, 1)}`,
+          unit: 'ms',
+          desc: `CVI ${fmt(metrics.cvi, 2)} · CSI ${fmt(metrics.csi, 2)}`,
+        },
+        {
+          key: 'porta_guzik',
+          label: 'Porta / Guzik Asymmetry',
+          val: `${fmt(metrics.portaIndex, 1)}% / ${fmt(metrics.guzikIndex, 1)}%`,
+          desc: `Time Irreversibility: ${fmt(metrics.timeIrreversibility, 2)}`,
+          glossaryId: 'porta',
+        },
+        {
+          key: 'frag_pas',
+          label: 'Fragmentation (PAS / TPR)',
+          val: `${fmt(metrics.pas, 1)}%`,
+          desc: `Turning Point Ratio: ${fmt(metrics.turningPointRatio, 2)}`,
+          tone: (metrics.pas || 0) > 65 ? 'amber' : 'default',
+          glossaryId: 'pas',
+        },
+        {
+          key: 'mse_ci',
+          label: 'Multiscale Entropy (CI)',
+          val: fmt(metrics.mse?.complexityIndex ?? metrics.multiscaleEntropy, 2),
+          unit: 'area',
+          desc: 'Cross-Scale Adaptive Complexity Integral',
+          glossaryId: 'mse_ci',
+        },
+      ],
+    },
+    {
+      id: 'electrophysiology',
+      category: 'electrophysiology',
+      title: 'Single-Lead Electrophysiology (Research Indices)',
+      accent: isDarkMode ? 'text-rose-400' : 'text-rose-700',
+      rows: [
+        {
+          key: 'qrs_width',
+          label: 'QRS Duration (Est.)',
+          val: fmt(metrics.qrsDuration, 0),
+          unit: 'ms',
+          desc: 'Single-Lead Ventricular Depolarization Width',
+          glossaryId: 'qrs',
+        },
+        {
+          key: 'qtc',
+          label: 'QTc Interval (Bazett Est.)',
+          val: fmt(metrics.qtc, 0),
+          unit: 'ms',
+          desc: 'Rate-Corrected Repolarization Proxy (Non-Diagnostic)',
+          glossaryId: 'qtc',
+        },
+        {
+          key: 'carrier_amp',
+          label: 'R-Wave Carrier Amplitude',
+          val: fmt(metrics.carrierAmp, 2),
+          unit: 'mV',
+          desc: `Carrier Integrity ${fmt(metrics.carrierIntegrity, 0)}% · Jitter ${fmt(metrics.carrierJitter, 1)}%`,
+          tone: 'cyan',
+        },
+        {
+          key: 'twa',
+          label: 'T-Wave Alternans Index',
+          val: fmt(metrics.twa?.alternansVolts, 1),
+          unit: 'µV',
+          desc: `Odd/Even Repolarization Delta (${metrics.twa?.beatParity || 'ODD'}) · Non-Diagnostic`,
+          glossaryId: 'twa',
+        },
+        {
+          key: 'edr',
+          label: 'Derived Respiration Rate',
+          val: fmt(metrics.respRate, 1),
+          unit: 'bpm',
+          desc: 'RSA & R-Wave Amplitude Modulation Rate',
+          tone: 'emerald',
+        },
+        {
+          key: 'pep',
+          label: 'Pre-Ejection Period (PEP)',
+          val: fmt(metrics.pepLatency, 0),
+          unit: 'ms',
+          desc: 'ECG Q-Peak to SCG Aortic Valve Opening',
+          tone: 'amber',
+          glossaryId: 'pep',
+        },
+        {
+          key: 'zp_noise',
+          label: 'Diastolic Quiet Floor',
+          val: fmt(metrics.noise_level_mv, 3),
+          unit: 'mV',
+          desc: `Zero-Point Score ${fmt(metrics.zpScore, 0)}% (${metrics.zpState || 'CALIBRATING'})`,
+        },
+      ],
+    },
+    {
+      id: 'biomechanics',
+      category: 'biomechanics',
+      title: 'Seismocardiography, Biomechanics & Voice',
+      accent: isDarkMode ? 'text-sky-400' : 'text-sky-700',
+      rows: [
+        {
+          key: 'valve_crisp',
+          label: 'Valve Closure Crispness',
+          val: fmt(metrics.seismic?.valveCrispness, 0),
+          unit: '%',
+          desc: 'SCG Z-Axis Acoustic Impulse Sharpness',
+          tone: 'cyan',
+          glossaryId: 'valve',
+        },
+        {
+          key: 'contractility',
+          label: 'Myocardial Impulse (SCG)',
+          val: fmt(metrics.contractility, 1),
+          unit: 'mG',
+          desc: 'Chest-Wall Mechanical Recoil Energy',
+        },
+        {
+          key: 'mech_resp',
+          label: 'Mechanical Breath Rate',
+          val: fmt(metrics.mechRespRate, 1),
+          unit: 'bpm',
+          desc: '3-Axis Accelerometer Thoracic Expansion',
+        },
+        {
+          key: 'posture',
+          label: 'Thoracic Tilt Angle',
+          val: fmt(metrics.postureAngle, 1),
+          unit: '°',
+          desc: 'Gravity-Vector Trunk Inclination',
+          glossaryId: 'posture',
+        },
+        {
+          key: 'sway',
+          label: 'Postural Sway Frequency',
+          val: fmt(metrics.swayFreq, 2),
+          unit: 'Hz',
+          desc: `Micro-Tremor: ${fmt(metrics.microTremor, 2)} mG`,
+        },
+        {
+          key: 'gait_sym',
+          label: 'Gait Harmonic Symmetry',
+          val: fmt(metrics.gait?.symmetryIndex, 0),
+          unit: '%',
+          desc: `Cadence ${fmt(metrics.gait?.cadence, 0)} spm`,
+          glossaryId: 'gait',
+        },
+        {
+          key: 'voice_hnr',
+          label: 'Vocal HNR / Formant',
+          val: `${fmt(metrics.voice?.hnr, 1)} dB`,
+          desc: `Formant Alignment ${fmt(metrics.voice?.formantTuning, 0)}%`,
+          tone: 'violet',
+          glossaryId: 'hnr',
+        },
+        {
+          key: 'voice_jitter',
+          label: 'Vocal Jitter / Shimmer',
+          val: `${fmt(metrics.voice?.jitter, 2)}% / ${fmt(metrics.voice?.shimmer, 2)}%`,
+          desc: 'Laryngeal Micro-Stability Indices',
+          glossaryId: 'jitter',
+        },
+      ],
+    },
+    {
+      id: 'frontier',
+      category: 'frontier',
+      title: 'Frontier Biophysics Models (Oschman 2015 / Fantappiè)',
+      accent: isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700',
+      rows: [
+        {
+          key: 'hvmb_scalar',
+          label: 'HVMB Scalar Cancellation',
+          val: fmt(hvmb?.scalarCancellationIndex, 1),
+          unit: '%',
+          desc: `Möbius State: ${hvmb?.mobiusState || 'CALIBRATING'}`,
+          tone: 'violet',
+        },
+        {
+          key: 'hvmb_torsion',
+          label: 'HVMB Apical Twist Torsion',
+          val: fmt(hvmb?.apicalTwistDeg, 1),
+          unit: '°',
+          desc: `Basal/Apical Coil Ratio ${fmt(hvmb?.basalCoilRatio, 2)}`,
+          tone: 'cyan',
+        },
+        {
+          key: 'hvmb_qtc',
+          label: 'HVMB QTc (Bazett / Frid.)',
+          val: `${fmt(hvmb?.qtcBazett, 0)} / ${fmt(hvmb?.qtcFridericia, 0)}`,
+          unit: 'ms',
+          desc: `Raw QT ${fmt(hvmb?.rawQtMs, 0)} ms · Non-Diagnostic`,
+        },
+        {
+          key: 'syntropy_idx',
+          label: 'Syntropy Index',
+          val: fmt(syntropy?.syntropyIndex, 1),
+          unit: '/100',
+          desc: `Regime: ${syntropy?.regime || 'CALIBRATING'}`,
+          tone: 'emerald',
+        },
+        {
+          key: 'syntropy_net',
+          label: 'Net Negentropy (S − E)',
+          val: fmt(syntropy?.netNegentropy, 1),
+          unit: 'Δ',
+          desc: `Converging ${fmt(syntropy?.convergingGain, 0)} vs. Retarded ${fmt(syntropy?.retardedDivergence, 0)}`,
+          tone: (syntropy?.netNegentropy || 0) >= 0 ? 'emerald' : 'amber',
+        },
+        {
+          key: 'syntropy_mi',
+          label: 'Predictive Mutual Info',
+          val: fmt(syntropy?.predictiveMutualInfo, 3),
+          unit: 'nats',
+          desc: `Time-Asymmetry Bias ${fmt(syntropy?.timeAsymmetryBias, 1)}%`,
+        },
+        {
+          key: 'dna_phi',
+          label: 'Heart–DNA Φ Cascade Lock',
+          val: fmt(heartDna?.phiCascadeLock, 1),
+          unit: '%',
+          desc: `Measured Φ Ratio ${fmt(heartDna?.measuredPhiRatio, 3)} (${heartDna?.dominantMode || 'CALIBRATING'})`,
+          tone: 'amber',
+        },
+        {
+          key: 'dna_coupling',
+          label: 'Conformational Coupling',
+          val: fmt(heartDna?.conformationalCouplingIndex, 1),
+          unit: '%',
+          desc: `Integer Lock ${fmt(heartDna?.integerHarmonicLock, 0)}% · Quefrency ${fmt(heartDna?.peakQuefrency, 2)} s`,
+          tone: 'violet',
+        },
+      ],
+    },
+  ];
 }
 
 export const DiagnosticsModule: React.FC<Props> = ({
@@ -149,6 +749,59 @@ export const DiagnosticsModule: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [isHeld, setIsHeld] = useState(false);
+  const [outOfRangeOnly, setOutOfRangeOnly] = useState(false);
+  const [showInactive, setShowInactive] = useState(false);
+  const [dspOpen, setDspOpen] = useState(true);
+  const [chimeOn, setChimeOn] = useState<boolean>(() => readPref(CHIME_PREF_KEY, false));
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordEverySec, setRecordEverySec] = useState<number>(15);
+  const [recordCount, setRecordCount] = useState(0);
+  const recordsRef = useRef<RecordedSample[]>([]);
+
+  const { globalLens } = useContext(GlobalLensContext);
+  const isActiveView = props.isPowered && !props.isMinimized;
+
+  // Latest live inputs, read by the settle timer and the recorder without re-subscribing.
+  const latestRef = useRef({ metrics, hvmb, syntropy, heartDna });
+  latestRef.current = { metrics, hvmb, syntropy, heartDna };
+
+  // Track how often the DSP worker publishes new metrics (for the Raw DSP panel).
+  const updateTimesRef = useRef<number[]>([]);
+  useEffect(() => {
+    const now = Date.now();
+    const arr = updateTimesRef.current;
+    arr.push(now);
+    while (arr.length && now - arr[0] > 60000) arr.shift();
+  }, [metrics]);
+
+  // Calm readouts: displayed values settle on a fixed cadence instead of re-rendering every beat.
+  const [snap, setSnap] = useState(() => ({ metrics, hvmb, syntropy, heartDna, at: Date.now() }));
+  useEffect(() => {
+    if (isHeld || !isActiveView) return;
+    setSnap({ ...latestRef.current, at: Date.now() });
+    const t = window.setInterval(() => setSnap({ ...latestRef.current, at: Date.now() }), SETTLE_MS);
+    return () => window.clearInterval(t);
+  }, [isHeld, isActiveView]);
+
+  // Session recorder: logs live (unsettled) values at the chosen interval.
+  useEffect(() => {
+    if (!isRecording) return;
+    const capture = () => {
+      const l = latestRef.current;
+      const rows = buildSections(l.metrics, l.hvmb, l.syntropy, l.heartDna, isDarkMode).flatMap((s) => s.rows);
+      const values: Record<string, string> = {};
+      for (const r of rows) values[r.key] = r.val;
+      recordsRef.current.push({ t: new Date().toISOString(), bpm: latestBpmRef.current, values });
+      if (recordsRef.current.length > MAX_RECORDS) recordsRef.current.shift();
+      setRecordCount(recordsRef.current.length);
+    };
+    capture();
+    const t = window.setInterval(capture, recordEverySec * 1000);
+    return () => window.clearInterval(t);
+  }, [isRecording, recordEverySec, isDarkMode]);
+  const latestBpmRef = useRef(bpm);
+  latestBpmRef.current = bpm;
 
   const selectedDef = selectedMetricId ? GLOSSARY_MAP.get(selectedMetricId) || null : null;
 
@@ -169,516 +822,26 @@ export const DiagnosticsModule: React.FC<Props> = ({
     }
   };
 
-  const sections: MetricSectionSpec[] = useMemo(() => {
-    const sqi = metrics.signalQualityIndex ?? 100;
-    const artifact = metrics.readinessArtifacts ?? 0;
+  const sections: DisplaySection[] = useMemo(() => {
+    const base = buildSections(snap.metrics, snap.hvmb, snap.syntropy, snap.heartDna, isDarkMode);
+    const ordered =
+      globalLens === 'FRONTIER'
+        ? [...base.filter((s) => s.category === 'frontier'), ...base.filter((s) => s.category !== 'frontier')]
+        : base;
+    return ordered.map((sec) => ({
+      ...sec,
+      rows: sec.rows.map((r) => decorateRow(r, globalLens)),
+    }));
+  }, [snap, isDarkMode, globalLens]);
 
-    return [
-      {
-        id: 'signal_integrity',
-        category: 'autonomic',
-        title: 'Signal Integrity & Readiness',
-        accent: isDarkMode ? 'text-cyan-400' : 'text-cyan-700',
-        rows: [
-          {
-            key: 'sqi',
-            label: 'Signal Quality Index (SQI)',
-            val: fmt(sqi, 0),
-            unit: '%',
-            desc: 'Sensor Contact & Noise Ratio',
-            tone: sqi >= 80 ? 'emerald' : sqi >= 50 ? 'amber' : 'rose',
-          },
-          {
-            key: 'artifact_rate',
-            label: 'RR Artifact Ratio',
-            val: fmt(artifact, 1),
-            unit: '%',
-            desc: 'Ectopic / Movement Beat Filter',
-            tone: artifact < 5 ? 'emerald' : 'amber',
-            glossaryId: 'artifact',
-          },
-          {
-            key: 'readiness',
-            label: 'ANS Readiness Score',
-            val: fmt(metrics.readinessScore, 0),
-            unit: '/100',
-            desc: `Zone: ${metrics.readinessZone || 'CALIBRATING'}`,
-            tone: 'cyan',
-            glossaryId: 'readiness',
-          },
-          {
-            key: 'vagal_eff',
-            label: 'Vagal Efficiency',
-            val: fmt(metrics.vagalEfficiency, 2),
-            unit: 'ms/bpm',
-            desc: 'Dynamic RSA-to-Heart-Rate Slope',
-            tone: 'emerald',
-          },
-          {
-            key: 'hysteresis',
-            label: 'Vagal Hysteresis Area',
-            val: fmt(metrics.hysteresisArea, 1),
-            unit: 'ms·bpm',
-            desc: 'Autonomic Acceleration/Recovery Loop',
-            glossaryId: 'hysteresis',
-          },
-          {
-            key: 'elasticity',
-            label: 'Recovery Elasticity',
-            val: fmt(metrics.recoveryElasticity, 2),
-            unit: 'ratio',
-            desc: 'Post-Exertion Return Velocity',
-          },
-          {
-            key: 'cognitive_cap',
-            label: 'Neuro-Capacitance',
-            val: fmt(metrics.cognitive?.capacitance, 0),
-            unit: '%',
-            desc: `Prefrontal Reserve (${metrics.cognitive?.state || 'OK'})`,
-            tone: 'violet',
-            glossaryId: 'capacitance',
-          },
-        ],
-      },
-      {
-        id: 'time_domain',
-        category: 'autonomic',
-        title: 'Time-Domain & Geometric HRV',
-        accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
-        rows: [
-          {
-            key: 'rmssd',
-            label: 'RMSSD',
-            val: fmt(metrics.rmssd, 1),
-            unit: 'ms',
-            desc: `ln(RMSSD): ${fmt(metrics.vagalLogRmssd, 2)} · Bio-Age ${fmt(metrics.vagalPhysioAge, 0)}y`,
-            tone: 'emerald',
-            glossaryId: 'rmssd',
-          },
-          {
-            key: 'sdnn',
-            label: 'SDNN',
-            val: fmt(metrics.sdnn, 1),
-            unit: 'ms',
-            desc: 'Total Global HRV Variance',
-            tone: 'cyan',
-            glossaryId: 'sdnn',
-          },
-          {
-            key: 'pnn50',
-            label: 'pNN50 / NN50',
-            val: `${fmt(metrics.pnn50, 1)}%`,
-            desc: `${Math.round(metrics.nn50 || 0)} adjacent pairs > 50 ms`,
-            glossaryId: 'pnn50',
-          },
-          {
-            key: 'sdsd',
-            label: 'SDSD',
-            val: fmt(metrics.sdsd, 1),
-            unit: 'ms',
-            desc: 'Std Dev of Successive RR Diffs',
-            glossaryId: 'sdsd',
-          },
-          {
-            key: 'hti',
-            label: 'Triangular Index (HTI)',
-            val: fmt(metrics.hti, 1),
-            unit: 'idx',
-            desc: `TINN ${fmt(metrics.tinn, 0)} ms · Baevsky SI ${fmt(metrics.stressIndex, 0)}`,
-            glossaryId: 'hti',
-          },
-          {
-            key: 'dc',
-            label: 'Deceleration Capacity (DC)',
-            val: fmt(metrics.decelerationCapacity, 1),
-            unit: 'ms',
-            desc: 'PRSA Vagal Braking Gain',
-            tone: 'emerald',
-            glossaryId: 'dc',
-          },
-          {
-            key: 'ac',
-            label: 'Acceleration Capacity (AC)',
-            val: fmt(metrics.accelerationCapacity, 1),
-            unit: 'ms',
-            desc: 'PRSA Sympathetic Drive',
-            tone: 'amber',
-            glossaryId: 'ac',
-          },
-          {
-            key: 'cv_rr',
-            label: 'CV-RR / MAD',
-            val: `${fmt(metrics.cv, 2)}%`,
-            desc: `Median Abs Dev: ${fmt(metrics.mad, 1)} ms`,
-          },
-          {
-            key: 'skew_kurt',
-            label: 'Skewness / Kurtosis',
-            val: `${fmt(metrics.skewness, 2)} / ${fmt(metrics.kurtosis, 2)}`,
-            desc: 'RR Distribution Shape Moments',
-            glossaryId: 'skew',
-          },
-        ],
-      },
-      {
-        id: 'spectral_domain',
-        category: 'spectral',
-        title: 'Spectral Band Power & Cardiopulmonary Lock',
-        accent: isDarkMode ? 'text-amber-400' : 'text-amber-700',
-        rows: [
-          {
-            key: 'total_power',
-            label: 'Total Power',
-            val: fmt(metrics.totalPower, 0),
-            unit: 'ms²',
-            desc: 'Integrated Variance (0–0.40 Hz)',
-            tone: 'amber',
-            glossaryId: 'totpow',
-          },
-          {
-            key: 'vlf',
-            label: 'VLF Power (0.003–0.04 Hz)',
-            val: fmt(metrics.vlf, 0),
-            unit: 'ms²',
-            desc: 'Thermoregulatory & Intrinsic Cardiac Rhythm',
-            glossaryId: 'vlf',
-          },
-          {
-            key: 'lf',
-            label: 'LF Power (0.04–0.15 Hz)',
-            val: fmt(metrics.lf, 0),
-            unit: 'ms²',
-            desc: 'Baroreflex / Mayer Loop Energy',
-            tone: 'amber',
-            glossaryId: 'lf',
-          },
-          {
-            key: 'hf',
-            label: 'HF Power (0.15–0.40 Hz)',
-            val: fmt(metrics.hf, 0),
-            unit: 'ms²',
-            desc: 'Respiratory Sinus Arrhythmia (Vagal)',
-            tone: 'cyan',
-            glossaryId: 'hf',
-          },
-          {
-            key: 'lf_hf',
-            label: 'LF / HF Ratio',
-            val: fmt(metrics.lfHfRatio, 2),
-            unit: 'ratio',
-            desc: `Normalized: ${fmt(metrics.lfNu, 0)}% LF / ${fmt(metrics.hfNu, 0)}% HF`,
-            glossaryId: 'lfhf',
-          },
-          {
-            key: 'mayer_band',
-            label: 'Mayer Peak / Purity',
-            val: `${fmt(metrics.mayerPeak, 3)} Hz`,
-            desc: `Power ${fmt(metrics.mayerPower, 0)} ms² · Purity ${fmt(metrics.mayerPurity, 0)}%`,
-            tone: 'amber',
-          },
-          {
-            key: 'cpc',
-            label: 'Cardiopulmonary Coherence',
-            val: fmt((metrics.cpcCoherence || 0) * 100, 0),
-            unit: '%',
-            desc: 'Heart-Respiration Cross-Spectral Lock',
-            tone: 'cyan',
-            glossaryId: 'cpc',
-          },
-          {
-            key: 'wavelet_bands',
-            label: 'Haar Wavelet (D3 / D4 / A4)',
-            val: `${fmt(metrics.wavelet?.d3Energy, 0)} / ${fmt(metrics.wavelet?.d4Energy, 0)} / ${fmt(metrics.wavelet?.a4Energy, 0)}`,
-            unit: 'ms²',
-            desc: 'Fast Vagal / Baroreflex / Slow Drift',
-            glossaryId: 'd3',
-          },
-        ],
-      },
-      {
-        id: 'nonlinear_chaos',
-        category: 'spectral',
-        title: 'Nonlinear Dynamics, Fractals & Entropy',
-        accent: isDarkMode ? 'text-violet-400' : 'text-violet-700',
-        rows: [
-          {
-            key: 'dfa_a1',
-            label: 'DFA Alpha-1 (Short-Range)',
-            val: fmt(metrics.alpha1, 2),
-            unit: 'α₁',
-            desc: 'Fractal Self-Similarity (1.0 ≈ 1/f Pink)',
-            tone: 'violet',
-            glossaryId: 'alpha1',
-          },
-          {
-            key: 'dfa_a2',
-            label: 'DFA Alpha-2 (Long-Range)',
-            val: fmt(metrics.alpha2, 2),
-            unit: 'α₂',
-            desc: 'Macro-Scale Regulatory Memory',
-            glossaryId: 'alpha2',
-          },
-          {
-            key: 'samp_en',
-            label: 'Sample Entropy',
-            val: fmt(metrics.sampEn, 2),
-            unit: 'nats',
-            desc: `Spectral Entropy: ${fmt(metrics.spectralEntropy, 2)}`,
-            tone: 'cyan',
-            glossaryId: 'sampen',
-          },
-          {
-            key: 'lyapunov',
-            label: 'Largest Lyapunov Exponent',
-            val: fmt(metrics.lyapunovExponent, 3),
-            unit: 'LLE',
-            desc: `Correntropy: ${fmt(metrics.correntropy, 3)}`,
-          },
-          {
-            key: 'rqa_det',
-            label: 'RQA Determinism / Recurrence',
-            val: `${fmt(metrics.rqa?.det, 1)}%`,
-            desc: `REC ${fmt(metrics.rqa?.rec, 1)}% · Lmax ${fmt(metrics.rqa?.lmax, 0)} (${metrics.rqa?.state || 'CALIBRATING'})`,
-            tone: 'emerald',
-            glossaryId: 'det',
-          },
-          {
-            key: 'poincare_sd',
-            label: 'Poincaré SD1 / SD2',
-            val: `${fmt(metrics.sd1, 1)} / ${fmt(metrics.sd2, 1)}`,
-            unit: 'ms',
-            desc: `CVI ${fmt(metrics.cvi, 2)} · CSI ${fmt(metrics.csi, 2)}`,
-          },
-          {
-            key: 'porta_guzik',
-            label: 'Porta / Guzik Asymmetry',
-            val: `${fmt(metrics.portaIndex, 1)}% / ${fmt(metrics.guzikIndex, 1)}%`,
-            desc: `Time Irreversibility: ${fmt(metrics.timeIrreversibility, 2)}`,
-            glossaryId: 'porta',
-          },
-          {
-            key: 'frag_pas',
-            label: 'Fragmentation (PAS / TPR)',
-            val: `${fmt(metrics.pas, 1)}%`,
-            desc: `Turning Point Ratio: ${fmt(metrics.turningPointRatio, 2)}`,
-            tone: (metrics.pas || 0) > 65 ? 'amber' : 'default',
-            glossaryId: 'pas',
-          },
-          {
-            key: 'mse_ci',
-            label: 'Multiscale Entropy (CI)',
-            val: fmt(metrics.mse?.complexityIndex ?? metrics.multiscaleEntropy, 2),
-            unit: 'area',
-            desc: 'Cross-Scale Adaptive Complexity Integral',
-            glossaryId: 'mse_ci',
-          },
-        ],
-      },
-      {
-        id: 'electrophysiology',
-        category: 'electrophysiology',
-        title: 'Single-Lead Electrophysiology (Research Indices)',
-        accent: isDarkMode ? 'text-rose-400' : 'text-rose-700',
-        rows: [
-          {
-            key: 'qrs_width',
-            label: 'QRS Duration (Est.)',
-            val: fmt(metrics.qrsDuration, 0),
-            unit: 'ms',
-            desc: 'Single-Lead Ventricular Depolarization Width',
-            glossaryId: 'qrs',
-          },
-          {
-            key: 'qtc',
-            label: 'QTc Interval (Bazett Est.)',
-            val: fmt(metrics.qtc, 0),
-            unit: 'ms',
-            desc: 'Rate-Corrected Repolarization Proxy (Non-Diagnostic)',
-            glossaryId: 'qtc',
-          },
-          {
-            key: 'carrier_amp',
-            label: 'R-Wave Carrier Amplitude',
-            val: fmt(metrics.carrierAmp, 2),
-            unit: 'mV',
-            desc: `Carrier Integrity ${fmt(metrics.carrierIntegrity, 0)}% · Jitter ${fmt(metrics.carrierJitter, 1)}%`,
-            tone: 'cyan',
-          },
-          {
-            key: 'twa',
-            label: 'T-Wave Alternans Index',
-            val: fmt(metrics.twa?.alternansVolts, 1),
-            unit: 'µV',
-            desc: `Odd/Even Repolarization Delta (${metrics.twa?.beatParity || 'ODD'}) · Non-Diagnostic`,
-            glossaryId: 'twa',
-          },
-          {
-            key: 'edr',
-            label: 'Derived Respiration Rate',
-            val: fmt(metrics.respRate, 1),
-            unit: 'bpm',
-            desc: 'RSA & R-Wave Amplitude Modulation Rate',
-            tone: 'emerald',
-          },
-          {
-            key: 'pep',
-            label: 'Pre-Ejection Period (PEP)',
-            val: fmt(metrics.pepLatency, 0),
-            unit: 'ms',
-            desc: 'ECG Q-Peak to SCG Aortic Valve Opening',
-            tone: 'amber',
-            glossaryId: 'pep',
-          },
-          {
-            key: 'zp_noise',
-            label: 'Diastolic Quiet Floor',
-            val: fmt(metrics.noise_level_mv, 3),
-            unit: 'mV',
-            desc: `Zero-Point Score ${fmt(metrics.zpScore, 0)}% (${metrics.zpState || 'CALIBRATING'})`,
-          },
-        ],
-      },
-      {
-        id: 'biomechanics',
-        category: 'biomechanics',
-        title: 'Seismocardiography, Biomechanics & Voice',
-        accent: isDarkMode ? 'text-sky-400' : 'text-sky-700',
-        rows: [
-          {
-            key: 'valve_crisp',
-            label: 'Valve Closure Crispness',
-            val: fmt(metrics.seismic?.valveCrispness, 0),
-            unit: '%',
-            desc: 'SCG Z-Axis Acoustic Impulse Sharpness',
-            tone: 'cyan',
-            glossaryId: 'valve',
-          },
-          {
-            key: 'contractility',
-            label: 'Myocardial Impulse (SCG)',
-            val: fmt(metrics.contractility, 1),
-            unit: 'mG',
-            desc: 'Chest-Wall Mechanical Recoil Energy',
-          },
-          {
-            key: 'mech_resp',
-            label: 'Mechanical Breath Rate',
-            val: fmt(metrics.mechRespRate, 1),
-            unit: 'bpm',
-            desc: '3-Axis Accelerometer Thoracic Expansion',
-          },
-          {
-            key: 'posture',
-            label: 'Thoracic Tilt Angle',
-            val: fmt(metrics.postureAngle, 1),
-            unit: '°',
-            desc: 'Gravity-Vector Trunk Inclination',
-            glossaryId: 'posture',
-          },
-          {
-            key: 'sway',
-            label: 'Postural Sway Frequency',
-            val: fmt(metrics.swayFreq, 2),
-            unit: 'Hz',
-            desc: `Micro-Tremor: ${fmt(metrics.microTremor, 2)} mG`,
-          },
-          {
-            key: 'gait_sym',
-            label: 'Gait Harmonic Symmetry',
-            val: fmt(metrics.gait?.symmetryIndex, 0),
-            unit: '%',
-            desc: `Cadence ${fmt(metrics.gait?.cadence, 0)} spm`,
-            glossaryId: 'gait',
-          },
-          {
-            key: 'voice_hnr',
-            label: 'Vocal HNR / Formant',
-            val: `${fmt(metrics.voice?.hnr, 1)} dB`,
-            desc: `Formant Alignment ${fmt(metrics.voice?.formantTuning, 0)}%`,
-            tone: 'violet',
-            glossaryId: 'hnr',
-          },
-          {
-            key: 'voice_jitter',
-            label: 'Vocal Jitter / Shimmer',
-            val: `${fmt(metrics.voice?.jitter, 2)}% / ${fmt(metrics.voice?.shimmer, 2)}%`,
-            desc: 'Laryngeal Micro-Stability Indices',
-            glossaryId: 'jitter',
-          },
-        ],
-      },
-      {
-        id: 'frontier',
-        category: 'frontier',
-        title: 'Frontier Biophysics Models (Oschman 2015 / Fantappiè)',
-        accent: isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700',
-        rows: [
-          {
-            key: 'hvmb_scalar',
-            label: 'HVMB Scalar Cancellation',
-            val: fmt(hvmb?.scalarCancellationIndex, 1),
-            unit: '%',
-            desc: `Möbius State: ${hvmb?.mobiusState || 'CALIBRATING'}`,
-            tone: 'violet',
-          },
-          {
-            key: 'hvmb_torsion',
-            label: 'HVMB Apical Twist Torsion',
-            val: fmt(hvmb?.apicalTwistDeg, 1),
-            unit: '°',
-            desc: `Basal/Apical Coil Ratio ${fmt(hvmb?.basalCoilRatio, 2)}`,
-            tone: 'cyan',
-          },
-          {
-            key: 'hvmb_qtc',
-            label: 'HVMB QTc (Bazett / Frid.)',
-            val: `${fmt(hvmb?.qtcBazett, 0)} / ${fmt(hvmb?.qtcFridericia, 0)}`,
-            unit: 'ms',
-            desc: `Raw QT ${fmt(hvmb?.rawQtMs, 0)} ms · Non-Diagnostic`,
-          },
-          {
-            key: 'syntropy_idx',
-            label: 'Syntropy Index',
-            val: fmt(syntropy?.syntropyIndex, 1),
-            unit: '/100',
-            desc: `Regime: ${syntropy?.regime || 'CALIBRATING'}`,
-            tone: 'emerald',
-          },
-          {
-            key: 'syntropy_net',
-            label: 'Net Negentropy (S − E)',
-            val: fmt(syntropy?.netNegentropy, 1),
-            unit: 'Δ',
-            desc: `Converging ${fmt(syntropy?.convergingGain, 0)} vs. Retarded ${fmt(syntropy?.retardedDivergence, 0)}`,
-            tone: (syntropy?.netNegentropy || 0) >= 0 ? 'emerald' : 'amber',
-          },
-          {
-            key: 'syntropy_mi',
-            label: 'Predictive Mutual Info',
-            val: fmt(syntropy?.predictiveMutualInfo, 3),
-            unit: 'nats',
-            desc: `Time-Asymmetry Bias ${fmt(syntropy?.timeAsymmetryBias, 1)}%`,
-          },
-          {
-            key: 'dna_phi',
-            label: 'Heart–DNA Φ Cascade Lock',
-            val: fmt(heartDna?.phiCascadeLock, 1),
-            unit: '%',
-            desc: `Measured Φ Ratio ${fmt(heartDna?.measuredPhiRatio, 3)} (${heartDna?.dominantMode || 'CALIBRATING'})`,
-            tone: 'amber',
-          },
-          {
-            key: 'dna_coupling',
-            label: 'Conformational Coupling',
-            val: fmt(heartDna?.conformationalCouplingIndex, 1),
-            unit: '%',
-            desc: `Integer Lock ${fmt(heartDna?.integerHarmonicLock, 0)}% · Quefrency ${fmt(heartDna?.peakQuefrency, 2)} s`,
-            tone: 'violet',
-          },
-        ],
-      },
-    ];
-  }, [metrics, hvmb, syntropy, heartDna, isDarkMode]);
+  const inactiveCount = useMemo(
+    () => sections.reduce((acc, s) => acc + s.rows.filter((r) => r.noSource).length, 0),
+    [sections]
+  );
+  const outOfRangeCount = useMemo(
+    () => sections.reduce((acc, s) => acc + s.rows.filter((r) => r.status === 'low' || r.status === 'high').length, 0),
+    [sections]
+  );
 
   const filteredSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -686,17 +849,19 @@ export const DiagnosticsModule: React.FC<Props> = ({
       .filter((sec) => activeCategory === 'all' || sec.category === activeCategory)
       .map((sec) => ({
         ...sec,
-        rows: q
-          ? sec.rows.filter(
-              (r) =>
-                r.label.toLowerCase().includes(q) ||
-                r.desc.toLowerCase().includes(q) ||
-                r.val.toLowerCase().includes(q)
-            )
-          : sec.rows,
+        rows: sec.rows.filter((r) => {
+          if (!showInactive && r.noSource) return false;
+          if (outOfRangeOnly && r.status !== 'low' && r.status !== 'high') return false;
+          if (!q) return true;
+          return (
+            r.label.toLowerCase().includes(q) ||
+            r.desc.toLowerCase().includes(q) ||
+            r.val.toLowerCase().includes(q)
+          );
+        }),
       }))
       .filter((sec) => sec.rows.length > 0);
-  }, [sections, activeCategory, searchQuery]);
+  }, [sections, activeCategory, searchQuery, showInactive, outOfRangeOnly]);
 
   const totalVisibleMetrics = useMemo(
     () => filteredSections.reduce((acc, s) => acc + s.rows.length, 0),
@@ -796,25 +961,104 @@ export const DiagnosticsModule: React.FC<Props> = ({
     const rmssdVal = Number.isFinite(metrics.rmssd) ? Math.round(metrics.rmssd) : 0;
     const readinessVal = Number.isFinite(metrics.readinessScore) ? Math.round(metrics.readinessScore) : 0;
     const cpcPct = Math.round((metrics.cpcCoherence || 0) * 100);
-    sensoryCueEngine.playChime('crystal', { freqHz: 528 });
+    if (chimeOn) sensoryCueEngine.playChime('crystal', { freqHz: 528, gainScale: 0.5, force: true });
     sensoryCueEngine.speak(
       `Signal quality ${sqiVal} percent. Heart rate ${Math.round(bpm)} beats per minute. R M S S D ${rmssdVal} milliseconds. Cardiopulmonary lock ${cpcPct} percent. Readiness ${readinessVal}.`,
       { interrupt: true }
     );
   };
 
-  const sqi = metrics.signalQualityIndex ?? 100;
+  const sqi = snap.metrics.signalQualityIndex ?? 100;
   const sqiAccent = sqi >= 80 ? '#34d399' : sqi >= 55 ? '#fbbf24' : '#f43f5e';
-  const artifactPct = metrics.readinessArtifacts ?? 0;
+  const artifactPct = snap.metrics.readinessArtifacts ?? 0;
   const coachingCue =
-    sqi >= 80
-      ? `Clean telemetry lock (SQI ${fmt(sqi, 0)}%, artifacts ${fmt(artifactPct, 1)}%) across ${rrCount} beats — tap any biomarker with an info icon to inspect its mechanism.`
-      : `Signal quality at ${fmt(sqi, 0)}% (${fmt(artifactPct, 1)}% artifacts) — check electrode moisture or press Speak Summary for an eyes-closed status readout.`;
+    globalLens === 'INTUITIVE'
+      ? sqi >= 80
+        ? `Your sensor signal is clean. ${outOfRangeCount === 0 ? 'Everything with a normal range looks typical.' : `${outOfRangeCount} reading${outOfRangeCount === 1 ? ' is' : 's are'} outside the usual range; tap one to learn what it means.`}`
+        : `The sensor signal is noisy (${fmt(sqi, 0)}% quality). Moisten the strap electrodes and sit still for a minute.`
+      : globalLens === 'FRONTIER'
+      ? sqi >= 80
+        ? `Clean carrier (SQI ${fmt(sqi, 0)}%). Frontier models are listed first; read them alongside the empirical invariants below, not instead of them.`
+        : `Carrier integrity low (SQI ${fmt(sqi, 0)}%). Frontier indices are unreliable until the signal is clean.`
+      : sqi >= 80
+      ? `Clean telemetry (SQI ${fmt(sqi, 0)}%, artifacts ${fmt(artifactPct, 1)}%, RR buffer ${rrCount}). ${outOfRangeCount} of the referenced metrics are outside typical resting ranges.`
+      : `Signal quality at ${fmt(sqi, 0)}% (${fmt(artifactPct, 1)}% artifacts). Check electrode moisture or press Speak Summary for an eyes-closed status readout.`;
+
+  const toggleChime = () => {
+    setChimeOn((prev) => {
+      writePref(CHIME_PREF_KEY, !prev);
+      return !prev;
+    });
+  };
+
+  const exportRecording = (kind: 'csv' | 'json') => {
+    const recs = recordsRef.current;
+    if (recs.length === 0) return;
+    const keys = sections.flatMap((s) => s.rows.map((r) => r.key));
+    const labels = Object.fromEntries(sections.flatMap((s) => s.rows.map((r) => [r.key, r.label])));
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    if (kind === 'json') {
+      triggerDownload(
+        `heart-diagnostics-session-${stamp}.json`,
+        JSON.stringify({ schemaVersion: '1.0.0', intervalSec: recordEverySec, labels, samples: recs }, null, 2),
+        'application/json'
+      );
+    } else {
+      const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
+      const lines = [['timestamp', 'bpm', ...keys].map(esc).join(',')];
+      for (const r of recs) {
+        lines.push([r.t, String(Math.round(r.bpm)), ...keys.map((k) => r.values[k] ?? '')].map(esc).join(','));
+      }
+      triggerDownload(`heart-diagnostics-session-${stamp}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
+    }
+    setExportFeedback(`${recs.length} samples saved`);
+    setTimeout(() => setExportFeedback(null), 2200);
+  };
+
+  const clearRecording = () => {
+    recordsRef.current = [];
+    setRecordCount(0);
+  };
+
+  // Raw DSP pipeline readouts (refreshed with the settled snapshot, never per beat).
+  const dsp = useMemo(() => {
+    const now = snap.at;
+    const times = updateTimesRef.current;
+    const last = times.length ? times[times.length - 1] : 0;
+    const perMin = times.filter((t) => now - t <= 60000).length;
+    const bins = visualizerData.length;
+    const df = bins > 1 ? Math.abs(visualizerData[1].f - visualizerData[0].f) : 0;
+    const source = isSimulating
+      ? `Simulator · ${simPreset || 'RESONANCE_FLOW'}`
+      : pmdStats?.deviceName || 'Standby (no device)';
+    return [
+      { label: 'Source', value: source },
+      {
+        label: 'ECG stream',
+        value: pmdStats?.ecgActive ? `${fmt(pmdStats.ecgSampleRate, 0)} Hz` : 'off',
+      },
+      {
+        label: 'ACC stream',
+        value: pmdStats?.accActive ? `${fmt(pmdStats.accSampleRate, 0)} Hz` : 'off',
+      },
+      { label: 'BLE packets', value: pmdStats ? `${fmt(pmdStats.packetsPerSec, 0)}/s` : '--' },
+      {
+        label: 'Battery',
+        value: pmdStats?.batteryLevel != null ? `${pmdStats.batteryLevel}%` : '--',
+      },
+      { label: 'RR buffer', value: `${rrCount}` },
+      { label: 'Artifact correction', value: `${fmt(snap.metrics.readinessArtifacts ?? 0, 1)}%` },
+      { label: 'Spectrum', value: bins ? `${bins} bins · Δf ${df.toFixed(4)} Hz` : 'waiting' },
+      { label: 'Metric updates', value: `${perMin}/min` },
+      { label: 'Last update', value: last ? `${Math.max(0, Math.round((now - last) / 1000))} s ago` : '--' },
+      { label: 'Display', value: isHeld ? 'Held' : `Settled every ${SETTLE_MS / 1000} s` },
+    ];
+  }, [snap, visualizerData, isSimulating, simPreset, pmdStats, rrCount, isHeld]);
 
   return (
     <ModuleWrapper
-      title="Telemetry & Biomarker Matrix"
-      subtitle="Full Autonomic, Spectral & Frontier Export"
+      title="Master System Diagnostics & Raw DSP"
+      subtitle="Biomarker Matrix, DSP Pipeline & Session Export"
       icon={<Database size={16} />}
       headerContent={
         <HeaderStatusReadout
@@ -898,6 +1142,24 @@ export const DiagnosticsModule: React.FC<Props> = ({
               </span>
             )}
             <ActionToggleButton
+              active={isHeld}
+              onClick={() => setIsHeld((h) => !h)}
+              icon={isHeld ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              label={isHeld ? 'Held' : 'Hold'}
+              accent="amber"
+              isDarkMode={isDarkMode}
+              title={isHeld ? 'Resume settled updates' : `Freeze displayed values (they otherwise settle every ${SETTLE_MS / 1000} s)`}
+            />
+            <ActionToggleButton
+              active={chimeOn}
+              onClick={toggleChime}
+              icon={chimeOn ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+              label={chimeOn ? 'Chime on' : 'Chime off'}
+              accent="violet"
+              isDarkMode={isDarkMode}
+              title="Toggle the soft chime before Speak Summary (off by default)"
+            />
+            <ActionToggleButton
               onClick={handleSpeakSummary}
               icon={<Volume2 className="w-3.5 h-3.5" />}
               label="Speak Summary"
@@ -943,6 +1205,107 @@ export const DiagnosticsModule: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Session Recorder */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-xl border ${
+            isDarkMode ? 'bg-slate-900/45 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionToggleButton
+              active={isRecording}
+              onClick={() => setIsRecording((r) => !r)}
+              icon={isRecording ? <Square className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
+              label={isRecording ? 'Stop recording' : 'Record session'}
+              accent="rose"
+              isDarkMode={isDarkMode}
+              title="Log every biomarker at a fixed interval for time-series export"
+            />
+            <ActionSegmentedControl
+              options={[
+                { value: 5, label: '5 s' },
+                { value: 15, label: '15 s' },
+                { value: 60, label: '60 s' },
+              ]}
+              value={recordEverySec}
+              onChange={(v) => setRecordEverySec(v)}
+              accent="rose"
+              isDarkMode={isDarkMode}
+              ariaLabel="Recording interval"
+            />
+            <span className={`text-[11px] font-mono tabular-nums ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+              {recordCount} sample{recordCount === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ActionToggleButton
+              onClick={() => exportRecording('csv')}
+              icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+              label="Session CSV"
+              accent="emerald"
+              isDarkMode={isDarkMode}
+              disabled={recordCount === 0}
+              title="Download the recorded time series as CSV (one row per sample)"
+            />
+            <ActionToggleButton
+              onClick={() => exportRecording('json')}
+              icon={<Download className="w-3.5 h-3.5" />}
+              label="Session JSON"
+              accent="cyan"
+              isDarkMode={isDarkMode}
+              disabled={recordCount === 0}
+              title="Download the recorded time series as JSON"
+            />
+            <ActionToggleButton
+              onClick={clearRecording}
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label="Clear"
+              accent="rose"
+              isDarkMode={isDarkMode}
+              disabled={recordCount === 0 || isRecording}
+              title="Discard recorded samples (stop recording first)"
+            />
+          </div>
+        </div>
+
+        {/* Raw DSP Pipeline */}
+        <div
+          className={`rounded-xl border ${isDarkMode ? 'bg-slate-900/45 border-slate-800' : 'bg-white border-slate-200'}`}
+        >
+          <button
+            type="button"
+            onClick={() => setDspOpen((o) => !o)}
+            aria-expanded={dspOpen}
+            className={`w-full flex items-center justify-between px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider ${
+              isDarkMode ? 'text-sky-400' : 'text-sky-700'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Cpu size={12} />
+              Raw DSP Pipeline
+            </span>
+            {dspOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+          {dspOpen && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-1.5 px-3.5 pb-3">
+              {dsp.map((d) => (
+                <div key={d.label} className="flex items-baseline justify-between gap-2 min-w-0">
+                  <span className={`text-[10px] truncate ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {d.label}
+                  </span>
+                  <span
+                    className={`text-[11px] font-mono tabular-nums truncate ${
+                      isDarkMode ? 'text-slate-100' : 'text-slate-900'
+                    }`}
+                  >
+                    {d.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Low-SQI Advisory */}
         {sqi < 55 && (
           <div
@@ -963,7 +1326,9 @@ export const DiagnosticsModule: React.FC<Props> = ({
         <DiagnosticsSpectrogram
           spectrum={visualizerData}
           isDarkMode={isDarkMode}
-          isActive={props.isPowered && !props.isMinimized}
+          isActive={isActiveView}
+          isMinimized={props.isMinimized}
+          isPowered={props.isPowered}
         />
 
         {/* Category Tabs + Search Input */}
@@ -1029,6 +1394,33 @@ export const DiagnosticsModule: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Range & source filters */}
+        <div className="flex flex-wrap items-center gap-1.5 -mt-1">
+          <ActionToggleButton
+            active={outOfRangeOnly}
+            onClick={() => setOutOfRangeOnly((v) => !v)}
+            icon={<ShieldAlert className="w-3.5 h-3.5" />}
+            label={`Out of range (${outOfRangeCount})`}
+            accent="amber"
+            isDarkMode={isDarkMode}
+            title="Show only metrics outside typical healthy-adult resting ranges (non-diagnostic)"
+          />
+          <ActionToggleButton
+            active={showInactive}
+            onClick={() => setShowInactive((v) => !v)}
+            icon={<Radio className="w-3.5 h-3.5" />}
+            label={showInactive ? `Showing no-source (${inactiveCount})` : `Hidden: no source (${inactiveCount})`}
+            accent="cyan"
+            isDarkMode={isDarkMode}
+            title="Metrics whose sensor stream (ECG, accelerometer, voice, gait) is not active right now"
+          />
+          {isHeld && (
+            <span className={`text-[10px] font-mono uppercase tracking-wider ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+              Values held
+            </span>
+          )}
+        </div>
+
         {/* Structured Biomarker Sections */}
         {filteredSections.length === 0 ? (
           <div
@@ -1038,7 +1430,11 @@ export const DiagnosticsModule: React.FC<Props> = ({
                 : 'bg-slate-50 border-slate-200 text-slate-600'
             }`}
           >
-            No biomarkers match "{searchQuery}".
+            {searchQuery
+              ? `No biomarkers match "${searchQuery}".`
+              : outOfRangeOnly
+              ? 'Every referenced metric is inside its typical range.'
+              : 'No biomarkers to show with the current filters.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1074,6 +1470,8 @@ export const DiagnosticsModule: React.FC<Props> = ({
                         if (hasGlossary && row.glossaryId) setSelectedMetricId(row.glossaryId);
                       }}
                       className={`flex items-baseline justify-between gap-3 py-1.5 px-1.5 rounded-md transition-colors border-b last:border-b-0 ${
+                        row.noSource ? 'opacity-45' : ''
+                      } ${
                         isDarkMode ? 'border-slate-800/60' : 'border-slate-100'
                       } ${
                         hasGlossary
@@ -1119,6 +1517,26 @@ export const DiagnosticsModule: React.FC<Props> = ({
                             {row.unit}
                           </span>
                         )}
+                        {row.noSource ? (
+                          <span className={`ml-1 text-[9px] uppercase ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                            no source
+                          </span>
+                        ) : row.status !== 'none' && row.range ? (
+                          <span
+                            title={`Typical resting range ${row.range.low}–${row.range.high} (non-diagnostic)`}
+                            className={`ml-1 px-1 rounded text-[9px] uppercase border ${
+                              row.status === 'typical'
+                                ? isDarkMode
+                                  ? 'border-emerald-500/30 text-emerald-400/90'
+                                  : 'border-emerald-300 text-emerald-700'
+                                : isDarkMode
+                                ? 'border-amber-500/40 text-amber-300'
+                                : 'border-amber-300 text-amber-800'
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -1131,6 +1549,9 @@ export const DiagnosticsModule: React.FC<Props> = ({
         {/* Dual-Lens Scientific Framing */}
         <DualLensPanel
           isDarkMode={isDarkMode}
+          laymanTitle="Your heart's full dashboard"
+          laymanBody="Every number the app measures about your heart, breathing and body, in one place. Values refresh calmly every few seconds. Chips tell you whether a reading sits in the usual range for a resting adult, and you can record a session to look back on later."
+          laymanTakeaway="Start with signal quality. If it's clean, the other numbers are worth reading."
           classicalTitle="Empirical Biomarker Matrix & Snapshot Export"
           classicalBody="Time-domain (RMSSD, SDNN, pNN50, DC/AC), frequency-domain (Welch PSD VLF/LF/HF), nonlinear dynamics (DFA α₁/α₂, Sample Entropy, RQA, MSE), and single-lead ECG/SCG research proxies computed live from the RR, ECG, and accelerometer buffers. Single-lead consumer chest straps are non-diagnostic."
           frontierTitle="Unified Classical + Oschman/Fantappiè Telemetry"

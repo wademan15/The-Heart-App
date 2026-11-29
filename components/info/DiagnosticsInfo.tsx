@@ -139,7 +139,7 @@ export const DiagnosticsInfo: React.FC<Props> = ({ mode, theme, onClose }) => {
                 <button 
                     onClick={() => setIsPhysicistMode(!isPhysicistMode)}
                     className={`px-4 rounded-xl border transition-all flex items-center justify-center ${isPhysicistMode ? 'bg-purple-500/20 border-purple-500/50 text-purple-400' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white hover:bg-slate-700'}`}
-                    title={isPhysicistMode ? "Physicist Mode (Advanced)" : "Layman Mode (Simple)"}
+                    title={isPhysicistMode ? "Physicist Mode (Advanced)" : "Intuitive Mode (Simple)"}
                 >
                     {isPhysicistMode ? <GraduationCap size={20} /> : <Zap size={20} />}
                 </button>
@@ -211,7 +211,7 @@ export const DiagnosticsInfo: React.FC<Props> = ({ mode, theme, onClose }) => {
                         This is the complete lexicon of the He'Art Protocol. 
                         {isPhysicistMode 
                             ? <span className="text-purple-300 block mt-2"> You are in <strong className="text-white">Physicist Mode</strong>. Equations, mechanisms, and raw physics are exposed.</span>
-                            : <span className="text-slate-400 block mt-2"> You are in <strong className="text-white">Layman Mode</strong>. Focusing on actionable insights and metaphors.</span>
+                            : <span className="text-slate-400 block mt-2"> You are in <strong className="text-white">Intuitive Mode</strong>. Focusing on actionable insights and metaphors.</span>
                         }
                     </p>
                 </div>
