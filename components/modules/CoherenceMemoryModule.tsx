@@ -434,7 +434,7 @@ export const CoherenceMemoryModule: React.FC<CoherenceMemoryModuleProps> = ({
             : [];
 
         const validBuckets = new Set<CircadianBucket>(CIRCADIAN_BUCKETS);
-        const validTags = new Set<SessionContextTag>([...SESSION_CONTEXT_TAGS, 'Auto']);
+        const validTags = new Set<SessionContextTag>([...SESSION_CONTEXT_TAGS, 'Auto', 'Dyadic']);
         const clampNum = (v: unknown, min: number, max: number, fb: number) => {
           const n = Number(v);
           return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fb;

@@ -13,7 +13,8 @@ export type SessionContextTag =
   | 'Morning Check-in'
   | 'Rest'
   | 'Post-Exercise'
-  | 'Auto';
+  | 'Auto'
+  | 'Dyadic';
 
 export type CaptureMode = 'settled' | 'instant' | 'auto';
 

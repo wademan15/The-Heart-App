@@ -1073,6 +1073,10 @@ export const App: React.FC = () => {
             subjectABpm={hrmData.bpm}
             subjectARr={hrmData.rrIntervals}
             lastBeatTimeA={hrmData.timestamp}
+            rmssd={vagalMetrics.rmssd}
+            coherenceScore={spectralMetrics.coherenceScore}
+            syntropyIndex={syntropyMetrics.syntropyIndex}
+            breathCadenceBpm={resonantFreq}
             {...commonProps}
           />
         );
