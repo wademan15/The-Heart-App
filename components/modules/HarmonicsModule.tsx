@@ -154,6 +154,8 @@ export const HarmonicsModule: React.FC<Props> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const copy = LENS_COPY[globalLens] || LENS_COPY.CLASSICAL;
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const p = (a: string, b: string) => (isIntuitive ? a : b);
   const tuning = metrics.tuningSystem;
 
   // ---------- Beat ingestion (module-local history; analyzer history is always empty) ----------
@@ -548,17 +550,17 @@ export const HarmonicsModule: React.FC<Props> = ({
       ctx.stroke();
       ctx.fillStyle = dark ? 'rgba(148,163,184,0.75)' : 'rgba(71,85,105,0.85)';
       ctx.textAlign = 'left';
-      ctx.fillText(`−${HIST_RANGE}¢ quicker`, padL, height - 6);
+      ctx.fillText(isIntuitive ? '← quicker' : `−${HIST_RANGE}¢ quicker`, padL, height - 6);
       ctx.textAlign = 'right';
-      ctx.fillText(`slower +${HIST_RANGE}¢`, padL + w, height - 6);
+      ctx.fillText(isIntuitive ? 'slower →' : `slower +${HIST_RANGE}¢`, padL + w, height - 6);
       ctx.textAlign = 'center';
-      ctx.fillText(`n=${stats.nValid}`, padL + w / 2, height - 6);
+      ctx.fillText(isIntuitive ? `${stats.nValid} beats` : `n=${stats.nValid}`, padL + w / 2, height - 6);
 
       if (!beats.length) {
         ctx.fillText('No beats yet', padL + w / 2, padT + h / 2);
       }
     },
-    [beats, tuning, isDarkMode, stats.nValid]
+    [beats, tuning, isDarkMode, stats.nValid, isIntuitive]
   );
 
   const last = stats.last;
@@ -572,7 +574,7 @@ export const HarmonicsModule: React.FC<Props> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Bio-Harmonics"
+      title={{ intuitive: 'Heartbeat Music', empirical: 'Bio-Harmonics' }}
       subtitle={copy.subtitle}
       icon={<Music style={{ color: accentColor }} size={18} />}
       isMinimized={isMinimized}
@@ -604,17 +606,19 @@ export const HarmonicsModule: React.FC<Props> = ({
         onToggle: toggleAudio,
         onStop: shutdownAudio,
         onPreempt: shutdownAudio,
-        profileLabel: `Bio-Harmonic Drone · ${tuningLabel}`,
+        profileLabel: isIntuitive ? `Heart drone · ${tuningLabel}` : `Bio-Harmonic Drone · ${tuningLabel}`,
         tuningSummary: isStandby
-          ? 'Awaiting heartbeats'
-          : `${rootInfo.note} ${rootInfo.hz.toFixed(1)} Hz + ${dominantName}`
+          ? p('Waiting for heartbeats', 'Awaiting heartbeats')
+          : isIntuitive
+            ? `Note ${rootInfo.note} + ${dominantName}`
+            : `${rootInfo.note} ${rootInfo.hz.toFixed(1)} Hz + ${dominantName}`
       }}
     >
       <div className="space-y-4">
         {/* Temperament + audio controls */}
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs text-slate-400 mr-1" htmlFor={`${id}-tuning`}>
-            Temperament
+            {p('Musical scale', 'Temperament')}
           </label>
           <select
             id={`${id}-tuning`}
@@ -642,10 +646,10 @@ export const HarmonicsModule: React.FC<Props> = ({
                   ? 'border-slate-700 bg-slate-900 text-slate-300'
                   : 'border-slate-300 bg-white text-slate-700'
             }`}
-            title={isAudioActive ? 'Mute drone' : 'Play drone'}
+            title={isAudioActive ? p('Turn the sound off', 'Mute drone') : p('Play a soft tone that follows your heart', 'Play drone')}
           >
             {isAudioActive ? <Volume2 size={13} /> : <VolumeX size={13} />}
-            {isAudioActive ? 'Drone On' : 'Drone Off'}
+            {isAudioActive ? p('Sound on', 'Drone On') : p('Sound off', 'Drone Off')}
           </button>
           {isAudioActive && (
             <>
@@ -656,12 +660,12 @@ export const HarmonicsModule: React.FC<Props> = ({
                 step={0.01}
                 value={volume}
                 onChange={(e) => setVolume(parseFloat(e.target.value))}
-                aria-label="Drone volume"
+                aria-label={p('Sound volume', 'Drone volume')}
                 className="w-20 accent-emerald-500"
               />
               <label className="flex items-center gap-1 text-[11px] font-mono text-slate-400 cursor-pointer">
                 <input type="checkbox" checked={pluckOn} onChange={(e) => setPluckOn(e.target.checked)} />
-                Beat pluck
+                {p('Pluck on each beat', 'Beat pluck')}
               </label>
             </>
           )}
@@ -678,11 +682,11 @@ export const HarmonicsModule: React.FC<Props> = ({
             isMinimized={isMinimized}
             isPowered={isPowered}
             maxFps={30}
-            ariaLabel="Lissajous orbit of the dominant heartbeat interval"
+            ariaLabel={p('Looping shape drawn by your main heartbeat step', 'Lissajous orbit of the dominant heartbeat interval')}
           />
           {isStandby && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <span className="text-xs font-mono text-slate-500">Waiting for consecutive heartbeats...</span>
+              <span className="text-xs font-mono text-slate-500">{p('Waiting for a few heartbeats in a row…', 'Waiting for consecutive heartbeats...')}</span>
             </div>
           )}
         </div>
@@ -691,11 +695,11 @@ export const HarmonicsModule: React.FC<Props> = ({
         <div className={`rounded-lg border p-3 ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
           <div className="flex items-center justify-between text-[11px] font-mono mb-2">
             <span className="text-slate-400">
-              Last beat vs {last && !last.isArtifact ? last.degree.name : 'nearest degree'}
+              {p('Last beat vs', 'Last beat vs')} {last && !last.isArtifact ? last.degree.name : p('nearest note', 'nearest degree')}
             </span>
             <span className="font-semibold tabular-nums text-slate-300">
-              {!last ? '--' : last.isArtifact ? 'Artifact' : `${dev >= 0 ? '+' : ''}${dev.toFixed(1)} ¢`}
-              {last && !last.isArtifact && Math.abs(dev) <= LOCK_CENTS ? ' · In Tune' : ''}
+              {!last ? '--' : last.isArtifact ? p('Skipped beat', 'Artifact') : isIntuitive ? (dev >= 0 ? 'a bit sharp' : 'a bit flat') : `${dev >= 0 ? '+' : ''}${dev.toFixed(1)} ¢`}
+              {last && !last.isArtifact && Math.abs(dev) <= LOCK_CENTS ? (isIntuitive ? ' · right in tune' : ' · In Tune') : ''}
             </span>
           </div>
           <div className={`relative h-2 rounded-full ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
@@ -713,9 +717,9 @@ export const HarmonicsModule: React.FC<Props> = ({
             )}
           </div>
           <div className="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
-            <span>-50 ¢</span>
-            <span>0 ¢ Pure</span>
-            <span>+50 ¢</span>
+            <span>{p('flat', '-50 ¢')}</span>
+            <span>{p('in tune', '0 ¢ Pure')}</span>
+            <span>{p('sharp', '+50 ¢')}</span>
           </div>
         </div>
 
@@ -724,7 +728,7 @@ export const HarmonicsModule: React.FC<Props> = ({
           <MetricReadout
             label={copy.dominant}
             value={stats.dominant ? stats.dominant.name : '--'}
-            sublabel={stats.dominant ? `${stats.dominant.cents.toFixed(0)} ¢ · ${pairRef.current[0]}:${pairRef.current[1]}` : 'Awaiting beats'}
+            sublabel={stats.dominant ? (isIntuitive ? 'the step you play most' : `${stats.dominant.cents.toFixed(0)} ¢ · ${pairRef.current[0]}:${pairRef.current[1]}`) : p('Waiting for beats', 'Awaiting beats')}
             accentColor={accentColor}
             isDarkMode={isDarkMode}
           />
@@ -732,7 +736,7 @@ export const HarmonicsModule: React.FC<Props> = ({
             label={copy.consonance}
             value={isStandby ? '--' : stats.consonance.toFixed(0)}
             unit="%"
-            sublabel={tier === 2 ? 'Pure Lock' : tier === 1 ? 'Consonant' : 'Open'}
+            sublabel={tier === 2 ? p('Very sweet', 'Pure Lock') : tier === 1 ? p('Sweet', 'Consonant') : p('Rough', 'Open')}
             accentColor={accentColor}
             isDarkMode={isDarkMode}
           />
@@ -747,20 +751,20 @@ export const HarmonicsModule: React.FC<Props> = ({
             label={copy.balance}
             value={isStandby ? '--' : `${stats.slowPct.toFixed(0)} / ${stats.speedPct.toFixed(0)}`}
             unit="%"
-            sublabel="lengthened / shortened"
+            sublabel={p('beats slowing / speeding', 'lengthened / shortened')}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.root}
-            value={isStandby ? '--' : rootInfo.hz.toFixed(1)}
-            unit="Hz"
-            sublabel={isStandby ? 'C = 256 Hz reference' : `${rootInfo.note} · raw ${rootInfo.raw.toFixed(1)} Hz`}
+            value={isStandby ? '--' : isIntuitive ? rootInfo.note : rootInfo.hz.toFixed(1)}
+            unit={isIntuitive ? undefined : 'Hz'}
+            sublabel={isIntuitive ? 'your heart rate, raised to a musical note' : isStandby ? 'C = 256 Hz reference' : `${rootInfo.note} · raw ${rootInfo.raw.toFixed(1)} Hz`}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.artifacts}
             value={String(stats.artifacts)}
-            sublabel={`ratio > 1.3 (${ARTIFACT_CENTS} ¢) excluded`}
+            sublabel={isIntuitive ? 'missed or extra beats left out' : `ratio > 1.3 (${ARTIFACT_CENTS} ¢) excluded`}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -773,7 +777,7 @@ export const HarmonicsModule: React.FC<Props> = ({
               type="button"
               onClick={resetSession}
               className="flex items-center gap-1 text-[11px] font-mono text-slate-400 hover:text-slate-200"
-              title="Clear session history"
+              title={p('Start the count over', 'Clear session history')}
             >
               <RotateCcw size={12} /> Reset
             </button>
@@ -782,10 +786,10 @@ export const HarmonicsModule: React.FC<Props> = ({
             <CanvasStage
               onDraw={drawHistogram}
               mode="ondemand"
-              redrawKey={`${beatVersion}|${tuning}|${isDarkMode}`}
+              redrawKey={`${beatVersion}|${tuning}|${isDarkMode}|${globalLens}`}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Distribution of beat-to-beat intervals in cents with temperament degrees"
+              ariaLabel={p('How big each heartbeat step was, with musical notes marked', 'Distribution of beat-to-beat intervals in cents with temperament degrees')}
             />
           </div>
           <div>
