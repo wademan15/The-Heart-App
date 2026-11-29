@@ -1,25 +1,43 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { BarChart3, Bookmark, Pause, Play, Triangle, X } from 'lucide-react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  Bookmark,
+  Download,
+  FileSpreadsheet,
+  Pause,
+  Play,
+  ShieldCheck,
+  Triangle,
+  X
+} from 'lucide-react';
 import { BaevskyMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
   ActionSegmentedControl,
   ActionToggleButton
 } from '../shared/ModuleTemplatePrimitives';
+import {
+  binsToCsv,
+  computeDistribution,
+  DistributionStats,
+  DistributionWindow,
+  GEOMETRIC_MIN_MINUTES
+} from '../../services/distributionTopology';
 
 interface DistributionTopologyModuleProps {
   id: string;
   index: number;
   rrIntervals: number[];
-  baevsky: BaevskyMetrics;
-  hti: number;
-  tinn: number;
-  skewness: number;
-  kurtosis: number;
+  /** Legacy worker metrics; the module now recomputes everything from one windowed series. */
+  baevsky?: BaevskyMetrics;
+  hti?: number;
+  tinn?: number;
+  skewness?: number;
+  kurtosis?: number;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -35,28 +53,94 @@ interface DistributionTopologyModuleProps {
 }
 
 type BinWidthMs = 20 | 35 | 50;
+type SiMode = 'classic' | 'robust';
 
-const ZONE_META: Record<BaevskyMetrics['zone'], { label: string; color: string }> = {
-  ATHLETE: { label: 'Deep Parasympathetic Reserve', color: '#38bdf8' },
-  READY: { label: 'Balanced Homeostasis', color: '#34d399' },
-  LOAD: { label: 'Sympathetic Activation', color: '#fbbf24' },
-  STRESS: { label: 'High Sympathetic Constriction', color: '#f43f5e' }
+interface BaselineSnapshot {
+  savedAt: number;
+  binWidth: number;
+  kde: { x: number; density: number }[];
+  moMs: number;
+  si: number;
+  robustSi: number;
+  widthMs: number;
+}
+
+const BASELINE_KEY = 'heart.distribution.baseline.v1';
+const TREND_MAX_POINTS = 900;
+const TREND_INTERVAL_MS = 1000;
+
+const ZONE_META: Record<
+  BaevskyMetrics['zone'],
+  { intuitive: string; empirical: string; frontier: string; color: string }
+> = {
+  ATHLETE: {
+    intuitive: 'Relaxed & Flexible',
+    empirical: 'Low SI (<50)',
+    frontier: 'Open Adaptive Manifold',
+    color: '#38bdf8'
+  },
+  READY: {
+    intuitive: 'Balanced',
+    empirical: 'Normal SI (50–100)',
+    frontier: 'Homeostatic Basin',
+    color: '#34d399'
+  },
+  LOAD: {
+    intuitive: 'Working Hard',
+    empirical: 'Elevated SI (100–150)',
+    frontier: 'Narrowing Attractor',
+    color: '#fbbf24'
+  },
+  STRESS: {
+    intuitive: 'Stressed & Tight',
+    empirical: 'High SI (>150)',
+    frontier: 'Rigid Sympathetic Lock',
+    color: '#f43f5e'
+  }
 };
 
+const loadBaseline = (): BaselineSnapshot | null => {
+  try {
+    const raw = window.localStorage.getItem(BASELINE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BaselineSnapshot;
+    return Array.isArray(parsed?.kde) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const saveBaseline = (b: BaselineSnapshot | null) => {
+  try {
+    if (b) window.localStorage.setItem(BASELINE_KEY, JSON.stringify(b));
+    else window.localStorage.removeItem(BASELINE_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+const downloadBlob = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const PAD = { l: 36, r: 14, t: 20, b: 28 };
+
 /**
- * Unified RR Distribution & Stress Topology Instrument.
- * Consolidates Baevsky Stress Index (SI, AMo, Mo, MxDM), HRV Triangular Index (HTI/TINN),
- * and true Empirical Skewness & Kurtosis KDE into one authoritative geometric analysis card.
+ * RR Distribution Topology & Baevsky Stress.
+ * One artifact-cleaned, windowed RR series drives the histogram, KDE, Task Force TINN
+ * triangle (true N–Mo–M fit), Baevsky SI (classic + robust), HTI and higher moments.
  */
 export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProps> = ({
   id,
   index,
   rrIntervals,
-  baevsky,
-  hti,
-  tinn,
-  skewness,
-  kurtosis,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -67,309 +151,415 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   onDrop,
   isDragOver,
   mode,
-  theme,
   isDarkMode = true
 }) => {
+  const { globalLens } = useContext(GlobalLensContext);
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const isFrontier = globalLens === 'FRONTIER';
+
   const [binSize, setBinSize] = useState<BinWidthMs>(50);
+  const [windowSel, setWindowSel] = useState<DistributionWindow>(2);
+  const [siMode, setSiMode] = useState<SiMode>('robust');
   const [showTinn, setShowTinn] = useState<boolean>(true);
-  const [baselineModeMs, setBaselineModeMs] = useState<number | null>(null);
-  const [frozen, setFrozen] = useState<{
-    rr: number[];
-    baevsky: BaevskyMetrics;
-    hti: number;
-    tinn: number;
-    skewness: number;
-    kurtosis: number;
-  } | null>(null);
+  const [baseline, setBaseline] = useState<BaselineSnapshot | null>(() => loadBaseline());
+  const [frozenRr, setFrozenRr] = useState<number[] | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [hoverX, setHoverX] = useState<number>(0);
 
-  const activeRr = frozen ? frozen.rr : rrIntervals;
-  const activeBaevsky = frozen ? frozen.baevsky : baevsky;
-  const activeHti = frozen ? frozen.hti : hti;
-  const activeTinn = frozen ? frozen.tinn : tinn;
-  const activeSkewness = frozen ? frozen.skewness : skewness;
-  const activeKurtosis = frozen ? frozen.kurtosis : kurtosis;
+  const sourceRr = frozenRr ?? rrIntervals;
+  const stats: DistributionStats = useMemo(
+    () => computeDistribution(sourceRr, windowSel, binSize),
+    [sourceRr, windowSel, binSize]
+  );
 
-  // Compute real configurable-width bins + empirical Gaussian Kernel Density Estimate
-  const dist = useMemo(() => {
-    const clean = activeRr.filter(r => r >= 350 && r <= 1800).slice(-240);
-    if (clean.length < 10) {
-      return {
-        bins: [] as { center: number; count: number; pct: number }[],
-        kde: [] as { x: number; y: number }[],
-        minX: 600,
-        maxX: 1100,
-        mean: 850,
-        maxDensity: 1,
-        sampleCount: clean.length
-      };
-    }
+  const hasData = stats.bins.length > 0;
+  const displaySi = siMode === 'robust' ? stats.robustSi : stats.baevsky.si;
+  const zoneKey: BaevskyMetrics['zone'] = !hasData
+    ? 'READY'
+    : displaySi > 150
+      ? 'STRESS'
+      : displaySi > 100
+        ? 'LOAD'
+        : displaySi < 50
+          ? 'ATHLETE'
+          : 'READY';
+  const zone = ZONE_META[zoneKey];
+  const zoneLabel = isIntuitive ? zone.intuitive : isFrontier ? zone.frontier : zone.empirical;
+  const zoneColor = hasData ? zone.color : '#64748b';
+  const moMs = stats.baevsky.mo * 1000;
 
-    const minVal = Math.min(...clean);
-    const maxVal = Math.max(...clean);
-    const mean = clean.reduce((a, b) => a + b, 0) / clean.length;
-    const variance = clean.reduce((a, b) => a + (b - mean) ** 2, 0) / clean.length;
-    const std = Math.max(12, Math.sqrt(variance));
+  // ---------- Slow SI trend (≤1 Hz, session only) ----------
+  const trendRef = useRef<{ t: number; si: number }[]>([]);
+  const lastTrendAt = useRef(0);
+  const [trendVersion, setTrendVersion] = useState(0);
+  useEffect(() => {
+    if (!hasData || frozenRr) return;
+    const now = Date.now();
+    if (now - lastTrendAt.current < TREND_INTERVAL_MS) return;
+    lastTrendAt.current = now;
+    trendRef.current.push({ t: now, si: displaySi });
+    if (trendRef.current.length > TREND_MAX_POINTS) trendRef.current.shift();
+    setTrendVersion(v => v + 1);
+  }, [stats, displaySi, hasData, frozenRr]);
 
-    const startBin = Math.floor((minVal - binSize) / binSize) * binSize;
-    const endBin = Math.ceil((maxVal + binSize) / binSize) * binSize;
-    const binCount = Math.max(5, Math.min(36, Math.round((endBin - startBin) / binSize)));
-
-    const counts = new Array<number>(binCount).fill(0);
-    for (let i = 0; i < clean.length; i++) {
-      const idx = Math.floor((clean[i] - startBin) / binSize);
-      if (idx >= 0 && idx < binCount) counts[idx]++;
-    }
-
-    const bins = counts.map((count, i) => ({
-      center: startBin + (i + 0.5) * binSize,
-      count,
-      pct: (count / clean.length) * 100
-    }));
-
-    // Silverman's rule of thumb bandwidth for true empirical KDE
-    const h = Math.max(14, 1.06 * std * Math.pow(clean.length, -0.2));
-    const minX = startBin;
-    const maxX = startBin + binCount * binSize;
-    const steps = 96;
-    const kde: { x: number; y: number }[] = [];
-    let maxDensity = 1e-6;
-
-    for (let s = 0; s <= steps; s++) {
-      const x = minX + (s / steps) * (maxX - minX);
-      let sum = 0;
-      for (let i = 0; i < clean.length; i++) {
-        const u = (x - clean[i]) / h;
-        sum += Math.exp(-0.5 * u * u);
-      }
-      // Scale KDE to percentage-per-bin-width so it overlays cleanly on histogram bars
-      const densityPct = (sum / (clean.length * h * Math.sqrt(2 * Math.PI))) * binSize * 100;
-      if (densityPct > maxDensity) maxDensity = densityPct;
-      kde.push({ x, y: densityPct });
-    }
-
-    const maxBinPct = Math.max(...bins.map(b => b.pct), maxDensity, 5);
-    return { bins, kde, minX, maxX, mean, maxDensity: maxBinPct, sampleCount: clean.length };
-  }, [activeRr, binSize]);
-
-  const zoneInfo = ZONE_META[activeBaevsky.zone] || ZONE_META.READY;
-
-  const drawRef = useRef({
-    dist,
-    baevsky: activeBaevsky,
-    tinn: activeTinn,
-    showTinn,
-    baselineModeMs,
-    binSize,
-    zoneInfo,
-    isDarkMode
-  });
-  drawRef.current = {
-    dist,
-    baevsky: activeBaevsky,
-    tinn: activeTinn,
-    showTinn,
-    baselineModeMs,
-    binSize,
-    zoneInfo,
-    isDarkMode
-  };
+  // ---------- Histogram draw ----------
+  const layoutRef = useRef({ minX: 0, spanX: 1, plotW: 1 });
+  const drawRef = useRef({ stats, binSize, showTinn, baseline, isDarkMode, zoneColor, hoverIdx, isIntuitive });
+  drawRef.current = { stats, binSize, showTinn, baseline, isDarkMode, zoneColor, hoverIdx, isIntuitive };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const {
-      dist: d,
-      baevsky: b,
-      tinn: tinnVal,
-      showTinn: drawTinn,
-      baselineModeMs: refMo,
-      binSize: bw,
-      zoneInfo: zi,
-      isDarkMode: dark
-    } = drawRef.current;
+    const { stats: s, binSize: bw, showTinn: drawTinn, baseline: base, isDarkMode: dark, zoneColor: zc, hoverIdx: hi, isIntuitive: intu } =
+      drawRef.current;
     ctx.clearRect(0, 0, width, height);
+    const plotW = width - PAD.l - PAD.r;
+    const plotH = height - PAD.t - PAD.b;
+    const muted = dark ? '#94a3b8' : '#475569';
 
-    const padL = 34;
-    const padR = 14;
-    const padT = 18;
-    const padB = 26;
-    const plotW = width - padL - padR;
-    const plotH = height - padT - padB;
-
-    // Subtle Y grid lines
-    ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.08)';
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 3; i++) {
-      const y = padT + (plotH * i) / 3;
+      const y = PAD.t + (plotH * i) / 3;
       ctx.beginPath();
-      ctx.moveTo(padL, y);
-      ctx.lineTo(width - padR, y);
+      ctx.moveTo(PAD.l, y);
+      ctx.lineTo(width - PAD.r, y);
       ctx.stroke();
     }
 
-    if (d.bins.length === 0) {
+    if (s.bins.length === 0) {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`Collecting RR intervals (${d.sampleCount}/10) for ${bw} ms geometric histogram...`, width / 2, height / 2);
+      ctx.fillText(
+        intu ? `Listening to your heartbeat… (${s.sampleCount}/20 beats)` : `Collecting clean RR intervals (${s.sampleCount}/20)…`,
+        width / 2,
+        height / 2
+      );
       ctx.textAlign = 'left';
       return;
     }
 
-    const spanX = Math.max(100, d.maxX - d.minX);
-    const mapX = (rr: number) => padL + ((rr - d.minX) / spanX) * plotW;
-    const mapY = (pct: number) => padT + plotH - (pct / (d.maxDensity * 1.12)) * plotH;
+    // Shared x-range covers live and baseline curves.
+    let minX = s.minX;
+    let maxX = s.maxX;
+    if (base) {
+      const bx = base.kde.filter(p => p.density * bw * 100 > 0.2).map(p => p.x);
+      if (bx.length) {
+        minX = Math.min(minX, Math.min(...bx));
+        maxX = Math.max(maxX, Math.max(...bx));
+      }
+    }
+    const spanX = Math.max(100, maxX - minX);
+    layoutRef.current = { minX, spanX, plotW };
+    const mapX = (rr: number) => PAD.l + ((rr - minX) / spanX) * plotW;
 
-    // 1. Empirical Histogram Bars
-    const barW = Math.max(3, plotW / d.bins.length - 2.5);
-    d.bins.forEach(bin => {
+    const kdePct = s.kde.map(p => p.density * bw * 100);
+    const basePct = base ? base.kde.map(p => p.density * bw * 100) : [];
+    const yMax = Math.max(5, ...s.bins.map(b => b.pct), ...kdePct, ...basePct) * 1.12;
+    const mapY = (pct: number) => PAD.t + plotH - (pct / yMax) * plotH;
+
+    // 1. Histogram bars
+    const barW = Math.max(2, (bw / spanX) * plotW - 2);
+    s.bins.forEach((bin, i) => {
       const cx = mapX(bin.center);
       const topY = mapY(bin.pct);
-      const barH = padT + plotH - topY;
-      ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(2, 132, 199, 0.22)';
-      ctx.strokeStyle = dark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.45)';
-      ctx.lineWidth = 1;
-      ctx.fillRect(cx - barW / 2, topY, barW, Math.max(0, barH));
-      ctx.strokeRect(cx - barW / 2, topY, barW, Math.max(0, barH));
+      const isHover = hi === i;
+      ctx.fillStyle = isHover
+        ? dark ? 'rgba(56,189,248,0.42)' : 'rgba(2,132,199,0.38)'
+        : dark ? 'rgba(56,189,248,0.2)' : 'rgba(2,132,199,0.2)';
+      ctx.strokeStyle = dark ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.45)';
+      ctx.fillRect(cx - barW / 2, topY, barW, PAD.t + plotH - topY);
+      ctx.strokeRect(cx - barW / 2, topY, barW, PAD.t + plotH - topY);
     });
 
-    // 2. Triangular TINN Approximation Overlay (dashed amber triangle from Mode)
-    const modeMs = b.mo > 0 ? b.mo * 1000 : d.mean;
-    const modePct = b.amo > 0 ? Math.min(d.maxDensity, b.amo * (bw / 50)) : d.maxDensity * 0.85;
-    if (drawTinn && tinnVal > 30) {
-      const halfBase = tinnVal / 2;
-      const xLeft = Math.max(padL, mapX(modeMs - halfBase));
-      const xPeak = Math.max(padL, Math.min(width - padR, mapX(modeMs)));
-      const xRight = Math.min(width - padR, mapX(modeMs + halfBase));
-      const yPeak = mapY(modePct);
-
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(xLeft, padT + plotH);
-      ctx.lineTo(xPeak, yPeak);
-      ctx.lineTo(xRight, padT + plotH);
-      ctx.stroke();
-      ctx.restore();
+    // 2. Robust range shading (2.5–97.5 percentile) + dim outlier rug
+    ctx.fillStyle = dark ? 'rgba(148,163,184,0.05)' : 'rgba(15,23,42,0.04)';
+    ctx.fillRect(mapX(s.p025), PAD.t, mapX(s.p975) - mapX(s.p025), plotH);
+    ctx.strokeStyle = 'rgba(244,63,94,0.45)';
+    ctx.lineWidth = 1;
+    for (const r of s.rr) {
+      if (r < s.p025 || r > s.p975) {
+        const x = mapX(r);
+        ctx.beginPath();
+        ctx.moveTo(x, PAD.t + plotH + 2);
+        ctx.lineTo(x, PAD.t + plotH + 7);
+        ctx.stroke();
+      }
     }
 
-    // 3. True Empirical KDE Density Curve (captures real skewness & kurtosis)
-    if (d.kde.length > 1) {
+    // 3. Baseline ghost curve
+    if (base && base.kde.length > 1) {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.38)' : 'rgba(30,41,59,0.35)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      d.kde.forEach((pt, idx) => {
-        const x = mapX(pt.x);
-        const y = mapY(pt.y);
-        if (idx === 0) ctx.moveTo(x, y);
+      base.kde.forEach((p, i) => {
+        const x = mapX(p.x);
+        const y = mapY(basePct[i]);
+        if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
-      ctx.strokeStyle = zi.color;
-      ctx.lineWidth = 2.25;
-      ctx.stroke();
-    }
-
-    // Optional Baseline Reference Mode Marker (amber dashed)
-    if (refMo !== null && refMo >= d.minX && refMo <= d.maxX) {
-      const rx = mapX(refMo);
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(rx, padT);
-      ctx.lineTo(rx, padT + plotH);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Live Mode Vertical Marker
-    const modeX = Math.max(padL, Math.min(width - padR, mapX(modeMs)));
-    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(15,23,42,0.45)';
-    ctx.lineWidth = 1;
+    // 4. True Task Force TINN triangle: N → modal peak → M
+    if (drawTinn && s.tinn > 0) {
+      const modal = s.bins[s.modalBinIdx];
+      const xN = mapX(s.tinnN);
+      const xM = mapX(s.tinnM);
+      const xPk = mapX(modal.center);
+      const yPk = mapY(modal.pct);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = s.geometricValid ? 'rgba(251,191,36,0.8)' : 'rgba(251,191,36,0.4)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(xN, PAD.t + plotH);
+      ctx.lineTo(xPk, yPk);
+      ctx.lineTo(xM, PAD.t + plotH);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(xPk, yPk, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5. Live KDE curve
     ctx.beginPath();
-    ctx.moveTo(modeX, padT);
-    ctx.lineTo(modeX, padT + plotH);
+    s.kde.forEach((p, i) => {
+      const x = mapX(p.x);
+      const y = mapY(kdePct[i]);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = zc;
+    ctx.lineWidth = 2.25;
     ctx.stroke();
 
-    // Axis Labels
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    // 6. Mo marker (Baevsky 50 ms modal bin centre)
+    const moX = mapX(s.baevsky.mo * 1000);
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(15,23,42,0.45)';
+    ctx.beginPath();
+    ctx.moveTo(moX, PAD.t);
+    ctx.lineTo(moX, PAD.t + plotH);
+    ctx.stroke();
+    if (base) {
+      const bx = mapX(base.moMs);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.35)' : 'rgba(30,41,59,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(bx, PAD.t);
+      ctx.lineTo(bx, PAD.t + plotH);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Axis labels
+    ctx.fillStyle = muted;
     ctx.font = '10px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`${Math.round(d.minX)} ms`, padL, height - 7);
+    ctx.fillText(`${Math.round(minX)} ms`, PAD.l, height - 6);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(minX + spanX)} ms`, width - PAD.r, height - 6);
     ctx.textAlign = 'center';
-    ctx.fillText(`Mo ${Math.round(modeMs)} ms`, modeX, padT - 5);
+    ctx.fillText(`${intu ? 'Typical beat' : 'Mo'} ${Math.round(s.baevsky.mo * 1000)} ms`, moX, PAD.t - 6);
     ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(d.maxX)} ms`, width - padR, height - 7);
-
-    // Y-axis AMo scale
-    ctx.textAlign = 'right';
-    ctx.fillText(`${Math.round(d.maxDensity)}%`, padL - 5, padT + 9);
-    ctx.fillText('0%', padL - 5, padT + plotH);
+    ctx.fillText(`${Math.round(yMax / 1.12)}%`, PAD.l - 5, PAD.t + 9);
+    ctx.fillText('0%', PAD.l - 5, PAD.t + plotH);
     ctx.textAlign = 'left';
   };
 
-  const skewLabel =
-    Math.abs(activeSkewness) < 0.35
-      ? 'Symmetric'
-      : activeSkewness > 0
-        ? 'Right-Tail (Vagal Slowing)'
-        : 'Left-Tail (Accel Pull)';
-
-  const kurtLabel =
-    activeKurtosis > 0.75
-      ? 'Leptokurtic (Narrow Lock)'
-      : activeKurtosis < -0.5
-        ? 'Platykurtic (Broad Reserve)'
-        : 'Mesokurtic (Balanced)';
-
-  const currentModeMs = activeBaevsky.mo > 0 ? activeBaevsky.mo * 1000 : dist.mean;
-  const toggleBaselineMode = () => {
-    setBaselineModeMs(prev => (prev !== null ? null : Math.round(currentModeMs)));
+  // ---------- Trend draw ----------
+  const handleTrendDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const pts = trendRef.current;
+    const dark = drawRef.current.isDarkMode;
+    ctx.clearRect(0, 0, width, height);
+    const pl = 30;
+    const pr = 8;
+    const pt = 6;
+    const pb = 14;
+    const w = width - pl - pr;
+    const h = height - pt - pb;
+    const yMax = Math.max(200, ...pts.map(p => p.si)) * 1.05;
+    const mapY = (v: number) => pt + h - (Math.min(v, yMax) / yMax) * h;
+    const bands: [number, number, string][] = [
+      [0, 50, 'rgba(56,189,248,0.07)'],
+      [50, 100, 'rgba(52,211,153,0.07)'],
+      [100, 150, 'rgba(251,191,36,0.07)'],
+      [150, yMax, 'rgba(244,63,94,0.07)']
+    ];
+    for (const [lo, hiV, col] of bands) {
+      ctx.fillStyle = col;
+      ctx.fillRect(pl, mapY(hiV), w, mapY(lo) - mapY(hiV));
+    }
+    ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'right';
+    [50, 100, 150].forEach(v => ctx.fillText(String(v), pl - 4, mapY(v) + 3));
+    if (pts.length < 2) {
+      ctx.textAlign = 'center';
+      ctx.fillText('SI trend builds once per second…', pl + w / 2, pt + h / 2 + 3);
+      ctx.textAlign = 'left';
+      return;
+    }
+    const t0 = pts[0].t;
+    const tSpan = Math.max(60000, pts[pts.length - 1].t - t0);
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = pl + ((p.t - t0) / tSpan) * w;
+      const y = mapY(p.si);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = dark ? '#e2e8f0' : '#334155';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.fillText(`${Math.round(tSpan / 60000)} min`, pl, height - 2);
+    ctx.textAlign = 'right';
+    ctx.fillText('now', width - pr, height - 2);
+    ctx.textAlign = 'left';
   };
 
-  const toggleFreeze = () => {
-    setFrozen(prev =>
-      prev
-        ? null
-        : {
-            rr: rrIntervals.slice(-240),
-            baevsky,
-            hti,
-            tinn,
-            skewness,
-            kurtosis
-          }
-    );
+  // ---------- Interactions ----------
+  const chartBoxRef = useRef<HTMLDivElement>(null);
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!hasData) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    const { minX, spanX, plotW } = layoutRef.current;
+    const rr = minX + ((px - PAD.l) / plotW) * spanX;
+    const idx = stats.bins.findIndex(b => rr >= b.start && rr < b.end);
+    setHoverIdx(idx >= 0 ? idx : null);
+    setHoverX(px);
   };
 
-  const modeDelta = baselineModeMs !== null ? Math.round(currentModeMs - baselineModeMs) : null;
-  const coachingCue =
-    modeDelta !== null
-      ? `Modal RR shifted ${modeDelta >= 0 ? '+' : ''}${modeDelta} ms from your ${baselineModeMs} ms anchor — ${modeDelta >= 20 ? 'rightward shift signals deeper parasympathetic slowing.' : modeDelta <= -20 ? 'leftward shift signals faster sympathetic drive.' : 'holding steady near baseline.'}`
-      : activeBaevsky.si < 100
-        ? `Wide, low-peak RR distribution (SI ${Math.round(activeBaevsky.si)}, HTI ${activeHti.toFixed(1)}) confirms abundant parasympathetic reserve.`
-        : activeBaevsky.si < 180
-          ? `Balanced autonomic distribution (SI ${Math.round(activeBaevsky.si)}) with ${skewLabel.toLowerCase()} shape across ${binSize} ms bins.`
-          : `Narrow leptokurtic peak (SI ${Math.round(activeBaevsky.si)}) indicates elevated sympathetic constriction — longer slow exhales broaden TINN base width.`;
+  const markBaseline = () => {
+    if (baseline) {
+      setBaseline(null);
+      saveBaseline(null);
+      return;
+    }
+    if (!hasData) return;
+    const snap: BaselineSnapshot = {
+      savedAt: Date.now(),
+      binWidth: binSize,
+      kde: stats.kde,
+      moMs,
+      si: stats.baevsky.si,
+      robustSi: stats.robustSi,
+      widthMs: stats.robustRangeMs
+    };
+    setBaseline(snap);
+    saveBaseline(snap);
+  };
+
+  const toggleFreeze = () => setFrozenRr(prev => (prev ? null : rrIntervals.slice()));
+
+  const exportPng = () => {
+    const canvas = chartBoxRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    canvas.toBlob(blob => {
+      if (blob) downloadBlob(blob, `rr-distribution-${Date.now()}.png`);
+    }, 'image/png');
+  };
+
+  const exportCsv = () => {
+    if (!hasData) return;
+    downloadBlob(new Blob([binsToCsv(stats, binSize)], { type: 'text/csv' }), `rr-distribution-${Date.now()}.csv`);
+  };
+
+  // ---------- Labels & coaching ----------
+  const skewLabel = !hasData
+    ? '—'
+    : Math.abs(stats.skewness) < 0.35
+      ? isIntuitive ? 'Even on both sides' : 'Symmetric'
+      : stats.skewness > 0
+        ? isIntuitive ? 'More slow beats' : 'Right-skewed (long-RR tail)'
+        : isIntuitive ? 'More quick beats' : 'Left-skewed (short-RR tail)';
+  const kurtLabel = !hasData
+    ? '—'
+    : stats.kurtosis > 0.75
+      ? isIntuitive ? 'Tightly bunched' : 'Leptokurtic (peaked)'
+      : stats.kurtosis < -0.5
+        ? isIntuitive ? 'Widely spread' : 'Platykurtic (flat)'
+        : isIntuitive ? 'Normal spread' : 'Mesokurtic';
+
+  const confMeta = {
+    NONE: { label: isIntuitive ? 'Warming up' : 'No data', color: '#64748b' },
+    LOW: { label: isIntuitive ? 'Early read' : 'Low confidence', color: '#f43f5e' },
+    FAIR: { label: isIntuitive ? 'Fair read' : 'Short-term', color: '#fbbf24' },
+    GOOD: { label: isIntuitive ? 'Solid read' : 'Task Force valid', color: '#34d399' }
+  }[stats.confidence];
+
+  const geoNote = stats.geometricValid
+    ? undefined
+    : `Needs ${GEOMETRIC_MIN_MINUTES} min (${stats.durationMin.toFixed(1)})`;
+
+  const baseDelta = baseline && hasData
+    ? {
+        mo: Math.round(moMs - baseline.moMs),
+        si: Math.round(displaySi - (siMode === 'robust' ? baseline.robustSi : baseline.si)),
+        width: Math.round(stats.robustRangeMs - baseline.widthMs)
+      }
+    : null;
+
+  const coachingCue = (() => {
+    if (!hasData) {
+      return isIntuitive
+        ? 'Sit still and breathe normally while a picture of your heartbeat spacing builds up.'
+        : 'Collecting artifact-cleaned RR intervals for the geometric histogram.';
+    }
+    if (baseDelta) {
+      const sign = (v: number) => (v >= 0 ? `+${v}` : `${v}`);
+      if (isIntuitive) {
+        return baseDelta.width >= 15
+          ? 'Your beat spacing is spreading out compared with your saved baseline. That usually means you are calmer.'
+          : baseDelta.width <= -15
+            ? 'Your beat spacing is tighter than your saved baseline. Long, slow exhales can help it widen.'
+            : 'You are holding close to your saved baseline.';
+      }
+      return `vs baseline: Mo ${sign(baseDelta.mo)} ms · SI ${sign(baseDelta.si)} · 95% width ${sign(baseDelta.width)} ms.`;
+    }
+    if (isIntuitive) {
+      return displaySi < 100
+        ? 'Your heartbeat spacing is nicely varied. That is a sign of a relaxed, flexible nervous system.'
+        : displaySi < 150
+          ? 'Your heartbeat spacing is getting a bit narrow. Try slower, longer breaths out.'
+          : 'Your heartbeat spacing is very tight, a common sign of stress. Slow exhales can loosen it.';
+    }
+    if (isFrontier) {
+      return displaySi < 100
+        ? `Broad distribution (95% width ${Math.round(stats.robustRangeMs)} ms) suggests a wide adaptive state space.`
+        : `Distribution contracting (SI ${displaySi}); dynamics are settling into a narrower attractor.`;
+    }
+    return `${siMode === 'robust' ? 'Robust' : 'Classic'} SI ${displaySi} over ${stats.durationMin.toFixed(1)} min (${stats.sampleCount} beats, ${stats.corrections} corrected).${stats.geometricValid ? '' : ` HTI/TINN provisional until ${GEOMETRIC_MIN_MINUTES} min.`}`;
+  })();
+
+  const hoverBin = hoverIdx !== null ? stats.bins[hoverIdx] : null;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="RR Distribution & Stress Topology"
-      subtitle={`Baevsky SI · HTI/TINN · ${binSize} ms Bins (${dist.sampleCount} beats)${frozen ? ' · Frozen' : ''}`}
+      subtitle={`${isIntuitive ? 'Heartbeat spacing shape' : 'Baevsky SI · HTI/TINN'} · ${windowSel === 'all' ? 'all' : `${windowSel} min`} · ${binSize} ms bins (${stats.sampleCount} beats)${frozenRr ? ' · Frozen' : ''}`}
       icon={<BarChart3 className="w-4 h-4 text-amber-400" />}
       headerContent={
         <HeaderStatusReadout
-          label="SI"
-          value={Math.round(activeBaevsky.si)}
-          unit="s⁻²"
-          accentColor={zoneInfo.color}
+          label={isIntuitive ? 'Stress' : siMode === 'robust' ? 'rSI' : 'SI'}
+          value={hasData ? displaySi : '—'}
+          unit={isIntuitive ? '' : 's⁻²'}
+          accentColor={zoneColor}
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix={activeBaevsky.zone}
-      coachingAccentColor={zoneInfo.color}
-      haloAccentHex={zoneInfo.color}
+      coachingPrefix={hasData ? zoneLabel.toUpperCase() : 'CALIBRATING'}
+      coachingAccentColor={zoneColor}
+      haloAccentHex={zoneColor}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -380,47 +570,71 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
     >
       <div className="flex flex-col gap-4">
         <ModuleActionStrip
           left={
-            <ActionSegmentedControl<BinWidthMs>
-              ariaLabel="Histogram bin width"
-              options={[
-                { value: 20, label: '20 ms' },
-                { value: 35, label: '35 ms' },
-                { value: 50, label: '50 ms' }
-              ]}
-              value={binSize}
-              onChange={setBinSize}
-              accent="amber"
-              isDarkMode={isDarkMode}
-            />
+            <>
+              <ActionSegmentedControl<DistributionWindow>
+                ariaLabel="Analysis window"
+                options={[
+                  { value: 1, label: '1m' },
+                  { value: 2, label: '2m' },
+                  { value: 5, label: '5m' },
+                  { value: 'all', label: 'All' }
+                ]}
+                value={windowSel}
+                onChange={setWindowSel}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+              <ActionSegmentedControl<BinWidthMs>
+                ariaLabel="Histogram bin width"
+                options={[
+                  { value: 20, label: '20' },
+                  { value: 35, label: '35' },
+                  { value: 50, label: '50 ms' }
+                ]}
+                value={binSize}
+                onChange={setBinSize}
+                accent="amber"
+                isDarkMode={isDarkMode}
+              />
+            </>
           }
           right={
             <>
               <ActionToggleButton
+                active={siMode === 'robust'}
+                onClick={() => setSiMode(m => (m === 'robust' ? 'classic' : 'robust'))}
+                icon={<ShieldCheck className="w-3.5 h-3.5" />}
+                label={siMode === 'robust' ? 'Robust SI' : 'Classic SI'}
+                title="Robust SI uses the 2.5–97.5 percentile range so one bad beat can't spike it"
+                accent="emerald"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
                 active={showTinn}
                 onClick={() => setShowTinn(v => !v)}
                 icon={<Triangle className="w-3.5 h-3.5" />}
-                label="TINN Fit"
+                label="TINN"
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
               <ActionToggleButton
-                active={baselineModeMs !== null}
-                onClick={toggleBaselineMode}
-                icon={baselineModeMs !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={baselineModeMs !== null ? `Ref ${baselineModeMs}ms` : 'Mark Mode'}
-                accent="amber"
+                active={!!baseline}
+                onClick={markBaseline}
+                icon={baseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+                label={baseline ? 'Clear Baseline' : 'Mark Baseline'}
+                accent="violet"
                 isDarkMode={isDarkMode}
+                disabled={!baseline && !hasData}
               />
               <ActionToggleButton
-                active={!!frozen}
+                active={!!frozenRr}
                 onClick={toggleFreeze}
-                icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozen ? 'Resume' : 'Freeze'}
+                icon={frozenRr ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                label={frozenRr ? 'Resume' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -428,83 +642,156 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           }
         />
 
-        {/* Status Header Row */}
+        {/* Status row */}
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
-            <span
-              className="text-3xl font-mono font-semibold tabular-nums"
-              style={{ color: zoneInfo.color }}
-            >
-              {Math.round(activeBaevsky.si)}
+            <span className="text-3xl font-mono font-semibold tabular-nums" style={{ color: zoneColor }}>
+              {hasData ? displaySi : '—'}
             </span>
-            <span className="text-xs font-mono text-slate-400">SI (s⁻²)</span>
-            <span className="text-xs font-medium text-slate-300 ml-1">
-              {zoneInfo.label}
+            <span className="text-xs font-mono text-slate-400">
+              {isIntuitive ? 'stress score' : `${siMode === 'robust' ? 'robust ' : ''}SI (s⁻²)`}
             </span>
+            {hasData && <span className="text-xs font-medium text-slate-300 ml-1">{zoneLabel}</span>}
           </div>
-          <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-            AMo {activeBaevsky.amo.toFixed(0)}% · Mo {(activeBaevsky.mo * 1000).toFixed(0)} ms · MxDM {(activeBaevsky.mxdm * 1000).toFixed(0)} ms
+          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+            <span
+              className="px-2 py-0.5 rounded-md border"
+              style={{ color: confMeta.color, borderColor: `${confMeta.color}55` }}
+              title={`${stats.sampleCount} beats · ${stats.durationMin.toFixed(1)} min · ${stats.corrections} artifact corrections`}
+            >
+              {confMeta.label} · {stats.durationMin.toFixed(1)} min
+            </span>
+            {hasData && !isIntuitive && (
+              <span>
+                AMo {stats.baevsky.amo}% · Mo {Math.round(moMs)} · MxDM {Math.round(stats.baevsky.mxdm * 1000)} ms
+              </span>
+            )}
           </div>
         </div>
 
-        {/* True Empirical Histogram + KDE + TINN Triangle */}
+        {/* Histogram + KDE + TINN + baseline ghost */}
         <div
-          className={`w-full h-48 rounded-xl border overflow-hidden ${
+          ref={chartBoxRef}
+          className={`relative w-full h-52 rounded-xl border overflow-hidden ${
+            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={() => setHoverIdx(null)}
+        >
+          <CanvasStage
+            mode="ondemand"
+            redrawKey={`${stats.sampleCount}-${stats.rr[stats.rr.length - 1] ?? 0}-${binSize}-${windowSel}-${showTinn}-${baseline?.savedAt ?? 0}-${hoverIdx}-${zoneColor}-${isDarkMode}-${globalLens}`}
+            onDraw={handleDraw}
+            isMinimized={isMinimized}
+            isPowered={isPowered}
+            ariaLabel="RR interval histogram with density curve, TINN triangle and baseline comparison"
+          />
+          {hoverBin && (
+            <div
+              className={`pointer-events-none absolute top-2 px-2 py-1 rounded-md text-[10px] font-mono tabular-nums border ${
+                isDarkMode ? 'bg-slate-900/90 border-slate-700 text-slate-200' : 'bg-white/95 border-slate-300 text-slate-700'
+              }`}
+              style={{ left: Math.max(4, Math.min(hoverX + 10, (chartBoxRef.current?.clientWidth ?? 300) - 140)) }}
+            >
+              {Math.round(hoverBin.start)}–{Math.round(hoverBin.end)} ms · {hoverBin.count} beats · {hoverBin.pct.toFixed(1)}%
+            </div>
+          )}
+          <div className="absolute bottom-1.5 right-2 flex gap-1">
+            <button
+              type="button"
+              onClick={exportPng}
+              title="Download chart as PNG"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={exportCsv}
+              title="Download bins as CSV"
+              disabled={!hasData}
+              className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition-colors disabled:opacity-40"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] font-mono text-slate-500">
+          <span><span style={{ color: zoneColor }}>━</span> {isIntuitive ? 'your shape now' : 'KDE (live)'}</span>
+          {showTinn && <span><span className="text-amber-400">┄</span> {isIntuitive ? 'triangle fit' : `TINN N–M${stats.geometricValid ? '' : ' (provisional)'}`}</span>}
+          {baseline && <span><span className="text-slate-300">┄</span> {isIntuitive ? 'your baseline' : `baseline ${new Date(baseline.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</span>}
+          <span><span className="text-rose-400">╷</span> {isIntuitive ? 'unusual beats' : 'outside 2.5–97.5%'}</span>
+        </div>
+
+        {/* SI trend strip */}
+        <div
+          className={`w-full h-16 rounded-lg border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${dist.sampleCount}-${binSize}-${showTinn}-${baselineModeMs ?? 'none'}-${Math.round(activeBaevsky.si)}-${Math.round(activeTinn)}-${isDarkMode}`}
-            onDraw={handleDraw}
+            redrawKey={`${trendVersion}-${isDarkMode}`}
+            onDraw={handleTrendDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Empirical RR interval histogram with Gaussian KDE and TINN overlay"
+            ariaLabel="Stress index trend over this session"
           />
         </div>
 
-        {/* 4 Geometric & Higher-Moment Readouts */}
+        {/* Readouts */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <MetricReadout
-            label="Triangular Index (HTI)"
-            value={activeHti.toFixed(1)}
-            sublabel={activeHti >= 15 ? 'High Reserve' : 'Narrow Peak'}
-            accentColor="#38bdf8"
+            label={isIntuitive ? 'Spread Score' : 'Triangular Index (HTI)'}
+            value={hasData ? stats.hti.toFixed(1) : '—'}
+            sublabel={geoNote ?? (stats.hti >= 15 ? (isIntuitive ? 'Wide spread' : 'High') : isIntuitive ? 'Narrow spread' : 'Low')}
+            tooltip="Total beats divided by the beats in the busiest 7.8 ms bin. Valid on 5+ minute recordings."
+            accentColor={stats.geometricValid ? '#38bdf8' : '#64748b'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="TINN Base Width"
-            value={Math.round(activeTinn)}
+            label={isIntuitive ? 'Base Width' : 'TINN'}
+            value={hasData ? Math.round(stats.tinn) : '—'}
             unit="ms"
-            sublabel="Triangular interpolation"
-            accentColor="#fbbf24"
+            sublabel={geoNote ?? `N ${Math.round(stats.tinnN)} → M ${Math.round(stats.tinnM)}`}
+            tooltip="Base of the least-squares triangle fitted to the histogram (Task Force 1996)."
+            accentColor={stats.geometricValid ? '#fbbf24' : '#64748b'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Skewness (γ₁)"
-            value={`${activeSkewness >= 0 ? '+' : ''}${activeSkewness.toFixed(2)}`}
+            label={isIntuitive ? 'Lean' : 'Skewness (γ₁)'}
+            value={hasData ? `${stats.skewness >= 0 ? '+' : ''}${stats.skewness.toFixed(2)}` : '—'}
             sublabel={skewLabel}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Excess Kurtosis (γ₂)"
-            value={`${activeKurtosis >= 0 ? '+' : ''}${activeKurtosis.toFixed(2)}`}
+            label={isIntuitive ? 'Peakiness' : 'Excess Kurtosis (γ₂)'}
+            value={hasData ? `${stats.kurtosis >= 0 ? '+' : ''}${stats.kurtosis.toFixed(2)}` : '—'}
             sublabel={kurtLabel}
             isDarkMode={isDarkMode}
           />
         </div>
 
+        {baseDelta && !isIntuitive && (
+          <div className="grid grid-cols-3 gap-2.5">
+            <MetricReadout label="Δ Mo vs baseline" value={`${baseDelta.mo >= 0 ? '+' : ''}${baseDelta.mo}`} unit="ms" isDarkMode={isDarkMode} />
+            <MetricReadout label="Δ SI vs baseline" value={`${baseDelta.si >= 0 ? '+' : ''}${baseDelta.si}`} isDarkMode={isDarkMode} />
+            <MetricReadout label="Δ 95% width" value={`${baseDelta.width >= 0 ? '+' : ''}${baseDelta.width}`} unit="ms" isDarkMode={isDarkMode} />
+          </div>
+        )}
+
         <DualLensPanel
           classicalTitle="Task Force Geometric HRV & Baevsky Index"
-          classicalBody="Constructs a configurable-width RR histogram (default 50 ms Task Force standard) overlaid with a true Silverman-bandwidth empirical density curve (reflecting actual skewness and kurtosis) and the TINN triangular fit. Sympathetic stress narrows MxDM and spikes AMo, driving Baevsky SI upward; parasympathetic vitality widens the base and lifts HTI."
-          classicalFormula="SI = AMo / (2 · Mo · MxDM)   |   HTI = N_total / N_modal_bin"
+          classicalBody="All values come from one artifact-cleaned RR window. Baevsky SI uses 50 ms bins (AMo, Mo) and MxDM; the robust variant swaps max−min for the 2.5–97.5 percentile range so single ectopic or missed beats cannot dominate. HTI and TINN use 1/128 s bins with a least-squares triangle (true N and M bases) and are only considered valid on recordings of 5 minutes or more."
+          classicalFormula="SI = AMo / (2 · Mo · MxDM)   |   HTI = N / N_modal   |   TINN = M − N"
           frontierTitle="Phase-Distribution Plasticity"
-          frontierBody="A broad, mildly right-skewed distribution indicates an open adaptive manifold capable of rapid vagal deceleration without becoming trapped in rigid, leptokurtic sympathetic attractors."
-          frontierCitation="Baevsky (2009) & Task Force ESC/NASPE (1996) Geometric Standards"
+          frontierBody="Treat the RR distribution as the footprint of the autonomic state space. A broad footprint suggests many accessible rhythms; a tall narrow one suggests the system is confined to a few. Comparing against your saved baseline shows whether a practice is widening or narrowing that footprint. This is an interpretive frame, not an established clinical measure."
+          frontierCitation="Baevsky & Chernikova (2017); Task Force ESC/NASPE (1996)"
           isDarkMode={isDarkMode}
         />
       </div>
     </ModuleWrapper>
   );
 };
-
