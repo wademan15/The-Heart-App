@@ -66,10 +66,10 @@ const LN_MAX = 4.8;
 const MS_TICKS = [10, 20, 40, 80];
 
 function statusFor(z: number) {
-  if (z >= 1.0) return { label: 'Above Age Cohort', short: 'Strong', color: '#2dd4bf' };
-  if (z >= -0.5) return { label: 'Within Healthy Norm', short: 'Typical', color: '#38bdf8' };
-  if (z >= -1.5) return { label: 'Below Cohort Median', short: 'Low-normal', color: '#fbbf24' };
-  return { label: 'Low Vagal Reserve', short: 'Low', color: '#f43f5e' };
+  if (z >= 1.0) return { label: 'Above Age Cohort', plain: 'Better than most your age', short: 'Strong', color: '#2dd4bf' };
+  if (z >= -0.5) return { label: 'Within Healthy Norm', plain: 'Normal for your age', short: 'Typical', color: '#38bdf8' };
+  if (z >= -1.5) return { label: 'Below Cohort Median', plain: 'A bit below average', short: 'Low-normal', color: '#fbbf24' };
+  return { label: 'Low Vagal Reserve', plain: 'Low today', short: 'Low', color: '#f43f5e' };
 }
 
 function median(arr: number[]): number {
@@ -279,7 +279,9 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   const settledZ = latest ? zScoreFor(latest.lnRmssd, userAge, sex) : 0;
   const settledPct = latest ? percentileFromZ(settledZ) : 0;
   const ageDelta = latest && isFinite(settledAge.age) ? Math.round(settledAge.age - userAge) : 0;
-  const status = latest ? statusFor(settledZ) : { label: 'No settled reading yet', short: '--', color: '#94a3b8' };
+  const status = latest ? statusFor(settledZ) : { label: 'No settled reading yet', plain: 'No calm reading yet', short: '--', color: '#94a3b8' };
+  const isIntuitive = lens === 'INTUITIVE';
+  const statusLabel = isIntuitive ? status.plain : status.label;
   const baseline = useMemo(() => personalBaseline(log), [log]);
   const ghostAge = ghostLn ? vagalAgeFromLn(ghostLn, sex) : null;
 
@@ -288,7 +290,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   const [hoverX, setHoverX] = useState<number | null>(null);
 
   const drawRef = useRef<any>(null);
-  drawRef.current = { userAge, sex, settledLn, ghostLn, status, isDarkMode, hoverX, view, log, baseline, settledAge };
+  drawRef.current = { userAge, sex, settledLn, ghostLn, status, isDarkMode, hoverX, view, log, baseline, settledAge, plain: isIntuitive };
 
   const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
     const d = drawRef.current;
@@ -355,7 +357,11 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       ctx.textAlign = 'center';
       [20, 30, 40, 50, 60, 70, 80].forEach(a => ctx.fillText(`${a}`, mapX(a), height - 6));
       ctx.textAlign = 'left';
-      ctx.fillText('Age cohort · median, 25–75th, 10–90th percentile', padL + 4, padT - 7);
+      ctx.fillText(
+        d.plain ? 'By age · line = typical person · shading = where most people land' : 'Age cohort · median, 25–75th, 10–90th percentile',
+        padL + 4,
+        padT - 7
+      );
 
       const age = Math.max(NORM_MIN_AGE, Math.min(NORM_MAX_AGE, d.userAge));
       const ux = mapX(age);
@@ -425,7 +431,9 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           const med = Math.exp(expectedLnRmssd(ha, d.sex));
           const p25 = Math.exp(lnRmssdAtPercentile(ha, 25, d.sex));
           const p75 = Math.exp(lnRmssdAtPercentile(ha, 75, d.sex));
-          const label = `${Math.round(ha)}y: median ${med.toFixed(0)}ms (IQR ${p25.toFixed(0)}–${p75.toFixed(0)})`;
+          const label = d.plain
+            ? `Age ${Math.round(ha)}: typical ${med.toFixed(0)} ms (most ${p25.toFixed(0)}–${p75.toFixed(0)})`
+            : `${Math.round(ha)}y: median ${med.toFixed(0)}ms (IQR ${p25.toFixed(0)}–${p75.toFixed(0)})`;
           ctx.font = '10px monospace';
           const tw = ctx.measureText(label).width + 10;
           const bx = Math.min(width - padR - tw, Math.max(padL, hx + 6));
@@ -445,14 +453,18 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     ctx.fillStyle = textCol;
     if (entries.length === 0) {
       ctx.textAlign = 'center';
-      ctx.fillText('No settled readings yet. Take one to start your trend.', padL + plotW / 2, padT + plotH / 2);
+      ctx.fillText(d.plain ? 'No calm readings yet. Take one to start your trend.' : 'No settled readings yet. Take one to start your trend.', padL + plotW / 2, padT + plotH / 2);
       return;
     }
     const tMax = Math.max(Date.now(), entries[entries.length - 1].timestamp);
     const tMin = Math.min(entries[0].timestamp, tMax - 7 * 86400000);
     const mapT = (t: number) => padL + ((t - tMin) / Math.max(1, tMax - tMin)) * plotW;
 
-    ctx.fillText('Settled readings · personal baseline ±1 SD · 7-day mean', padL + 4, padT - 7);
+    ctx.fillText(
+      d.plain ? 'Your calm readings · shading = your usual range · line = weekly average' : 'Settled readings · personal baseline ±1 SD · 7-day mean',
+      padL + 4,
+      padT - 7
+    );
 
     if (d.baseline) {
       const yTop = mapY(d.baseline.mean + d.baseline.sd);
@@ -473,7 +485,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     ctx.restore();
     ctx.fillStyle = textCol;
     ctx.textAlign = 'right';
-    ctx.fillText(`age-${d.userAge} median`, padL + plotW, cy - 4);
+    ctx.fillText(d.plain ? `typical at ${d.userAge}` : `age-${d.userAge} median`, padL + plotW, cy - 4);
 
     // 7-day rolling mean
     ctx.beginPath();
@@ -546,6 +558,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
   const redrawKey = [
     view,
+    isIntuitive,
     userAge,
     sex,
     settledLn.toFixed(3),
@@ -620,7 +633,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
   const subtitle =
     lens === 'INTUITIVE'
-      ? `How young your resting nervous system reads · ${status.label}`
+      ? `How young your resting nervous system reads · ${statusLabel}`
       : `Age & sex norm model · ${status.label}`;
 
   const inspectorText: Record<Exclude<InspectorKey, null>, string> = {
@@ -628,13 +641,23 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       ? lens === 'INTUITIVE'
         ? `Your last settled reading matches a typical ${ageStr}-year-old. ${ageDelta <= 0 ? `That is ${Math.abs(ageDelta)} years younger than your age.` : `That is ${ageDelta} years older than your age; a poor night or a stressful day can do this.`}`
         : `Vagal age = the age at which the cohort median ln(RMSSD) equals your settled ln(RMSSD) (${settledLn.toFixed(2)}). Δ vs chronological: ${ageDelta > 0 ? '+' : ''}${ageDelta}y. Reading quality ${Math.round(latest.quality)}/100, ${latest.durationSec}s window.`
-      : 'Take a settled reading to estimate vagal age.',
+      : isIntuitive
+        ? 'Take a calm reading to see your nervous-system age.'
+        : 'Take a settled reading to estimate vagal age.',
     ZSCORE: latest
-      ? `Z ${settledZ >= 0 ? '+' : ''}${settledZ.toFixed(2)}σ (percentile ${Math.round(settledPct)}) relative to the age-${userAge} ${sex === 'pooled' ? 'pooled' : sex} median, σ(ln RMSSD) = 0.50. Roughly 68% of healthy adults fall within ±1σ.`
-      : 'Take a settled reading to compute your cohort Z-score.',
+      ? isIntuitive
+        ? `You score higher than about ${Math.round(settledPct)} out of 100 people your age${sex === 'pooled' ? '' : ` and sex`}. Most healthy adults land somewhere in the middle.`
+        : `Z ${settledZ >= 0 ? '+' : ''}${settledZ.toFixed(2)}σ (percentile ${Math.round(settledPct)}) relative to the age-${userAge} ${sex === 'pooled' ? 'pooled' : sex} median, σ(ln RMSSD) = 0.50. Roughly 68% of healthy adults fall within ±1σ.`
+      : isIntuitive
+        ? 'Take a calm reading to see how you compare with people your age.'
+        : 'Take a settled reading to compute your cohort Z-score.',
     LN_RMSSD: latest
-      ? `Settled RMSSD ${latest.rmssd.toFixed(1)} ms (ln ${settledLn.toFixed(2)}), the median of rolling RMSSD across the capture. Live smoothed value: ${ghostLn ? `${Math.exp(ghostLn).toFixed(0)} ms` : '--'}. ${baseline ? `Your ${baseline.morningOnly ? 'morning ' : ''}baseline: ${Math.exp(baseline.mean).toFixed(0)} ms (n=${baseline.count}).` : 'Three or more readings build your personal baseline.'}`
-      : 'Log-transforming RMSSD makes day-to-day changes comparable across people and ages.'
+      ? isIntuitive
+        ? `Your calm reading was ${latest.rmssd.toFixed(0)} ms. Higher means your body is recovering and relaxing well. ${baseline ? `Your usual is about ${Math.exp(baseline.mean).toFixed(0)} ms.` : 'After three readings you will see your usual level.'}`
+        : `Settled RMSSD ${latest.rmssd.toFixed(1)} ms (ln ${settledLn.toFixed(2)}), the median of rolling RMSSD across the capture. Live smoothed value: ${ghostLn ? `${Math.exp(ghostLn).toFixed(0)} ms` : '--'}. ${baseline ? `Your ${baseline.morningOnly ? 'morning ' : ''}baseline: ${Math.exp(baseline.mean).toFixed(0)} ms (n=${baseline.count}).` : 'Three or more readings build your personal baseline.'}`
+      : isIntuitive
+        ? 'This shows how much your heartbeat naturally varies when you are calm. More variation usually means better recovery.'
+        : 'Log-transforming RMSSD makes day-to-day changes comparable across people and ages.'
   };
 
   const btn = isDarkMode
@@ -647,7 +670,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Autonomic Bio-Age & Norms"
+      title={{ intuitive: 'Nervous System Age', empirical: 'Autonomic Bio-Age & Norms' }}
       subtitle={subtitle}
       icon={<Sparkles className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
@@ -660,8 +683,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      headerContent={<HeaderStatusReadout label="Bio-Age" value={ageStr} unit="yr" accentColor={status.color} />}
-      coachingPrefix={status.label}
+      headerContent={<HeaderStatusReadout label={isIntuitive ? 'Body age' : 'Bio-Age'} value={ageStr} unit={isIntuitive ? 'years' : 'yr'} accentColor={status.color} />}
+      coachingPrefix={statusLabel}
       coachingAccentColor={status.color}
       coachingCue={coachingCue}
     >
@@ -691,13 +714,13 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
               className={`w-14 text-center text-sm font-mono tabular-nums rounded border py-0.5 ${
                 isDarkMode ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
               }`}
-              aria-label="Chronological age"
+              aria-label={isIntuitive ? 'Your age' : 'Chronological age'}
             />
             <button type="button" onClick={() => updateAge(userAge + 1)} className={`p-1.5 rounded border transition-colors ${btn}`} aria-label="Increase age">
               <Plus size={12} />
             </button>
           </div>
-          <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'}`} role="radiogroup" aria-label="Reference sex">
+          <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'}`} role="radiogroup" aria-label={isIntuitive ? 'Compare with' : 'Reference sex'}>
             {(['female', 'male', 'pooled'] as VagalSex[]).map(s => (
               <button
                 key={s}
@@ -707,7 +730,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                 onClick={() => updateSex(s)}
                 className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${sex === s ? segOn : segOff}`}
               >
-                {s === 'female' ? 'Female' : s === 'male' ? 'Male' : 'Pooled'}
+                {s === 'female' ? (isIntuitive ? 'Women' : 'Female') : s === 'male' ? (isIntuitive ? 'Men' : 'Male') : isIntuitive ? 'Everyone' : 'Pooled'}
               </button>
             ))}
           </div>
@@ -724,13 +747,13 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
               />
               <span className="text-xs text-slate-400 truncate">
                 {capture
-                  ? `Settled reading in progress · ${Math.floor(captureRemaining / 60)}:${String(captureRemaining % 60).padStart(2, '0')} left`
+                  ? `${isIntuitive ? 'Calm reading in progress' : 'Settled reading in progress'} · ${Math.floor(captureRemaining / 60)}:${String(captureRemaining % 60).padStart(2, '0')} left`
                   : readiness.reason}
               </span>
             </div>
             <div className="flex items-center gap-2">
               {!capture && (
-                <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200'}`} role="radiogroup" aria-label="Capture length">
+                <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200'}`} role="radiogroup" aria-label={isIntuitive ? 'How long' : 'Capture length'}>
                   {DURATIONS.map(dur => (
                     <button
                       key={dur}
@@ -740,7 +763,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                       onClick={() => setDurationSec(dur)}
                       className={`px-2 py-1 text-[11px] font-mono rounded-md transition-colors ${durationSec === dur ? segOn : segOff}`}
                     >
-                      {dur / 60}m
+                      {dur / 60}{isIntuitive ? ' min' : 'm'}
                     </button>
                   ))}
                 </div>
@@ -757,7 +780,11 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-xs disabled:opacity-40 ${
                     isDarkMode ? 'bg-cyan-950/50 border-cyan-700/60 text-cyan-200 hover:bg-cyan-900/50' : 'bg-cyan-50 border-cyan-300 text-cyan-800'
                   }`}
-                  title={readiness.ready ? 'Start settled reading' : 'You can start now; readiness improves accuracy'}
+                  title={
+                    readiness.ready
+                      ? isIntuitive ? 'Start a calm reading' : 'Start settled reading'
+                      : isIntuitive ? 'You can start now, but waiting until you are settled gives a better reading' : 'You can start now; readiness improves accuracy'
+                  }
                 >
                   <Play size={11} /> Start
                 </button>
@@ -771,15 +798,17 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           )}
           {!capture && lastResultId && latest?.id === lastResultId && (
             <div className="mt-2 text-[11px] text-slate-400">
-              Saved: {latest.rmssd.toFixed(0)} ms, vagal age ≈{ageStr}y, quality {Math.round(latest.quality)}/100.
-              {latest.quality < 50 ? ' Low quality; consider retaking while still.' : ''}
+              {isIntuitive
+                ? `Saved. Your nervous system reads about ${ageStr} years old this time (reading quality ${Math.round(latest.quality)} out of 100).`
+                : `Saved: ${latest.rmssd.toFixed(0)} ms, vagal age ≈${ageStr}y, quality ${Math.round(latest.quality)}/100.`}
+              {latest.quality < 50 ? (isIntuitive ? ' The signal was shaky; try again while sitting still.' : ' Low quality; consider retaking while still.') : ''}
             </div>
           )}
         </div>
 
         {/* Chart */}
         <div className="flex items-center justify-between gap-2">
-          <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'}`} role="tablist" aria-label="Chart view">
+          <div className={`inline-flex p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'}`} role="tablist" aria-label={isIntuitive ? 'Chart' : 'Chart view'}>
             {(['NORMS', 'TREND'] as ChartView[]).map(v => (
               <button
                 key={v}
@@ -789,12 +818,12 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                 onClick={() => setView(v)}
                 className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${view === v ? segOn : segOff}`}
               >
-                {v === 'NORMS' ? 'Age norms' : 'My trend'}
+                {v === 'NORMS' ? (isIntuitive ? 'Vs my age group' : 'Age norms') : 'My trend'}
               </button>
             ))}
           </div>
           <span className="text-[10px] font-mono text-slate-500 truncate">
-            {view === 'NORMS' ? '● settled  ○ live (smoothed)' : '● morning  ○ other'}
+            {view === 'NORMS' ? (isIntuitive ? '● saved reading  ○ right now' : '● settled  ○ live (smoothed)') : '● morning  ○ other'}
           </span>
         </div>
         <div
@@ -808,7 +837,11 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel={view === 'NORMS' ? 'Age and sex RMSSD norm percentile chart' : 'Personal settled vagal readings trend chart'}
+            ariaLabel={
+              isIntuitive
+                ? view === 'NORMS' ? 'How you compare with people your age' : 'Your calm readings over time'
+                : view === 'NORMS' ? 'Age and sex RMSSD norm percentile chart' : 'Personal settled vagal readings trend chart'
+            }
           />
         </div>
 
@@ -817,8 +850,16 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           <MetricReadout
             label={lens === 'INTUITIVE' ? 'Nervous-system age' : 'Vagal Age'}
             value={ageStr}
-            unit="yrs"
-            sublabel={latest ? `${ageDelta > 0 ? '+' : ''}${ageDelta}y vs ${userAge} · ${formatAgo(latest.timestamp)}` : 'Take a settled reading'}
+            unit={isIntuitive ? 'years' : 'yrs'}
+            sublabel={
+              latest
+                ? isIntuitive
+                  ? `${ageDelta <= 0 ? `${Math.abs(ageDelta)} younger` : `${ageDelta} older`} than you · ${formatAgo(latest.timestamp)}`
+                  : `${ageDelta > 0 ? '+' : ''}${ageDelta}y vs ${userAge} · ${formatAgo(latest.timestamp)}`
+                : isIntuitive
+                  ? 'Take a calm reading'
+                  : 'Take a settled reading'
+            }
             accentColor={status.color}
             isDarkMode={isDarkMode}
             onClick={() => setSelectedMetric(p => (p === 'AGE' ? null : 'AGE'))}
@@ -826,8 +867,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           <MetricReadout
             label={lens === 'INTUITIVE' ? 'Vs people your age' : 'Percentile'}
             value={latest ? Math.round(settledPct) : '--'}
-            unit={lens === 'INTUITIVE' ? '%ile' : 'P'}
-            sublabel={latest ? `Z ${settledZ >= 0 ? '+' : ''}${settledZ.toFixed(2)}σ` : '--'}
+            unit={lens === 'INTUITIVE' ? 'of 100' : 'P'}
+            sublabel={latest ? (isIntuitive ? 'higher is better' : `Z ${settledZ >= 0 ? '+' : ''}${settledZ.toFixed(2)}σ`) : '--'}
             accentColor={status.color}
             isDarkMode={isDarkMode}
             onClick={() => setSelectedMetric(p => (p === 'ZSCORE' ? null : 'ZSCORE'))}
@@ -836,15 +877,23 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
             label={lens === 'INTUITIVE' ? 'Recovery score' : 'Settled RMSSD'}
             value={latest ? latest.rmssd.toFixed(0) : '--'}
             unit="ms"
-            sublabel={latest ? `ln ${settledLn.toFixed(2)}` : '--'}
+            sublabel={latest ? (isIntuitive ? 'higher = better recovery' : `ln ${settledLn.toFixed(2)}`) : '--'}
             isDarkMode={isDarkMode}
             onClick={() => setSelectedMetric(p => (p === 'LN_RMSSD' ? null : 'LN_RMSSD'))}
           />
           <MetricReadout
-            label="Live (smoothed)"
+            label={isIntuitive ? 'Right now' : 'Live (smoothed)'}
             value={ghostLn ? Math.exp(ghostLn).toFixed(0) : '--'}
             unit="ms"
-            sublabel={ghostAge && isFinite(ghostAge.age) ? `≈${formatAge(ghostAge.age, ghostAge.bound)}y, not saved` : 'Awaiting beats'}
+            sublabel={
+              ghostAge && isFinite(ghostAge.age)
+                ? isIntuitive
+                  ? `about ${formatAge(ghostAge.age, ghostAge.bound)} years, not saved`
+                  : `≈${formatAge(ghostAge.age, ghostAge.bound)}y, not saved`
+                : isIntuitive
+                  ? 'Waiting for heartbeats'
+                  : 'Awaiting beats'
+            }
             isDarkMode={isDarkMode}
           />
         </div>
@@ -868,8 +917,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
             aria-expanded={logOpen}
           >
             <span>
-              Reading log · {log.length} {log.length === 1 ? 'entry' : 'entries'}
-              {baseline ? ` · baseline ${Math.exp(baseline.mean).toFixed(0)} ms` : ''}
+              {isIntuitive ? 'Your readings' : 'Reading log'} · {log.length} {isIntuitive ? (log.length === 1 ? 'reading' : 'readings') : log.length === 1 ? 'entry' : 'entries'}
+              {baseline ? (isIntuitive ? ` · usual ${Math.exp(baseline.mean).toFixed(0)} ms` : ` · baseline ${Math.exp(baseline.mean).toFixed(0)} ms`) : ''}
             </span>
             {logOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
@@ -877,7 +926,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
             <div className="px-3 pb-3 flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={exportCsv} disabled={!log.length} className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] disabled:opacity-40 ${btn}`}>
-                  <Download size={11} /> CSV
+                  <Download size={11} /> {isIntuitive ? 'Save as spreadsheet' : 'CSV'}
                 </button>
                 {confirmClear ? (
                   <>
@@ -889,7 +938,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                       }}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] border-rose-500/60 text-rose-300 bg-rose-950/40"
                     >
-                      <Trash2 size={11} /> Confirm clear all
+                      <Trash2 size={11} /> {isIntuitive ? 'Yes, delete all' : 'Confirm clear all'}
                     </button>
                     <button type="button" onClick={() => setConfirmClear(false)} className={`px-2 py-1 rounded border text-[11px] ${btn}`}>
                       Keep
@@ -897,12 +946,12 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                   </>
                 ) : (
                   <button type="button" onClick={() => setConfirmClear(true)} disabled={!log.length} className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] disabled:opacity-40 ${btn}`}>
-                    <Trash2 size={11} /> Clear…
+                    <Trash2 size={11} /> {isIntuitive ? 'Delete all…' : 'Clear…'}
                   </button>
                 )}
               </div>
               <div className="max-h-56 overflow-y-auto flex flex-col divide-y divide-slate-800/60">
-                {log.length === 0 && <div className="text-[11px] text-slate-500 py-2">No readings yet.</div>}
+                {log.length === 0 && <div className="text-[11px] text-slate-500 py-2">{isIntuitive ? 'Nothing saved yet.' : 'No readings yet.'}</div>}
                 {log.map(e => {
                   const dt = new Date(e.timestamp);
                   const va = vagalAgeFromLn(e.lnRmssd, sex);
@@ -916,7 +965,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
                       <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{e.rmssd.toFixed(0)}ms</span>
                       <span style={{ color: col }}>≈{formatAge(va.age, va.bound)}y</span>
                       <span className="text-slate-500 hidden sm:inline">{Math.round(e.meanHr)}bpm</span>
-                      <span className="text-slate-500 hidden sm:inline">Q{Math.round(e.quality)}</span>
+                      <span className="text-slate-500 hidden sm:inline">{isIntuitive ? `quality ${Math.round(e.quality)}` : `Q${Math.round(e.quality)}`}</span>
                       <button
                         type="button"
                         onClick={() => setLog(deleteVagalEntry(e.id))}
