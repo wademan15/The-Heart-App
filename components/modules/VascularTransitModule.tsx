@@ -346,9 +346,9 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       ctx.textAlign = 'center';
       ctx.fillText(
         camOn
-          ? 'Cover the rear camera and flash with a fingertip'
+          ? intuitive ? 'Cover the back camera and its light with one fingertip' : 'Cover the rear camera and flash with a fingertip'
           : intuitive
-            ? 'Start Camera PPG or run the simulator to see your pulse'
+            ? 'Turn on the camera or try the demo to see your pulse'
             : 'Start Camera PPG or run the simulator for optical PPG',
         cx,
         height - 8
@@ -474,7 +474,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       ctx.fillStyle = '#38bdf8';
       ctx.font = '9px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`PAT ${Math.round(lastBracket.ms)}`, (lastBracket.x0 + lastBracket.x1) / 2, y - 6);
+      ctx.fillText(intuitive ? `${Math.round(lastBracket.ms)} ms` : `PAT ${Math.round(lastBracket.ms)}`, (lastBracket.x0 + lastBracket.x1) / 2, y - 6);
       ctx.textAlign = 'left';
     }
     ctx.restore();
@@ -483,10 +483,12 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     ctx.font = '10px monospace';
     ctx.fillStyle = muted;
     ctx.fillText(intuitive ? 'Pulse wave at your fingertip' : 'Optical PPG volume pulse', padX + 2, 13);
-    const legend: [string, string][] = [['#2dd4bf', 'foot'], ['#fda4af', 'peak'], ['#fbbf24', 'notch'], ['#38bdf8', 'R']];
+    const legend: [string, string][] = intuitive
+      ? [['#2dd4bf', 'start'], ['#fda4af', 'top'], ['#fbbf24', 'bounce'], ['#38bdf8', 'beat']]
+      : [['#2dd4bf', 'foot'], ['#fda4af', 'peak'], ['#fbbf24', 'notch'], ['#38bdf8', 'R']];
     ctx.textAlign = 'right';
     let lx = width - padX;
-    const src = camOn ? `CAM · ${camState}` : 'SIM';
+    const src = camOn ? (intuitive ? 'camera' : `CAM · ${camState}`) : intuitive ? 'demo' : 'SIM';
     ctx.fillStyle = muted;
     ctx.fillText(src, lx, 13);
     lx -= ctx.measureText(src).width + 10;
@@ -505,7 +507,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   };
 
   // --- Beat-to-beat PTT trend (redrawn only when a beat lands) ---
-  const trendKey = `${pttBeats.length}:${pttBeats[pttBeats.length - 1] ?? 0}:${isDarkMode}:${anchor?.ptt ?? 0}`;
+  const trendKey = `${pttBeats.length}:${pttBeats[pttBeats.length - 1] ?? 0}:${isDarkMode}:${anchor?.ptt ?? 0}:${isIntuitive}`;
   const trendData = useMemo(() => ({ beats: pttBeats, ref: isCalibrated ? safe(metrics.calibrationPttMs) : 0 }), [trendKey, isCalibrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleTrendDraw = ({ ctx, width, height }: CanvasDrawContext) => {
@@ -521,7 +523,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     if (beats.length < 2) {
       ctx.fillStyle = muted;
       ctx.textAlign = 'center';
-      ctx.fillText('Beat-to-beat PTT trend appears after a few beats', width / 2, height / 2 + 3);
+      ctx.fillText(isIntuitive ? 'Your pulse travel time shows up here after a few beats' : 'Beat-to-beat PTT trend appears after a few beats', width / 2, height / 2 + 3);
       ctx.textAlign = 'left';
       return;
     }
@@ -548,7 +550,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(16, 185, 129, 0.85)';
-      ctx.fillText('cuff ref', padL + 4, yOf(ref) - 3);
+      ctx.fillText(isIntuitive ? 'your cuff reading' : 'cuff ref', padL + 4, yOf(ref) - 3);
     }
 
     const offset = 60 - beats.length;
@@ -582,10 +584,10 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     : 'bg-slate-100 border-slate-300 text-slate-800 hover:border-slate-400';
 
   const statusLine = metrics.thermalState === 'COOLING'
-    ? 'Torch thermal guard active'
+    ? isIntuitive ? 'Phone light is cooling down' : 'Torch thermal guard active'
     : isIntuitive
       ? signalOk
-        ? `Signal is clear${isCalibrated ? ' · cuff-anchored' : ''}`
+        ? `Signal is clear${isCalibrated ? ' · matched to your cuff' : ''}`
         : 'Waiting for a clear pulse signal'
       : `SQI ${Math.round(sqi)}% · PI ${perfusion.toFixed(1)}% · PEP ${Math.round(pep)} ms · Model ${Math.round(conf)}%${rejectedPct > 0 ? ` · ${Math.round(rejectedPct)}% beats rejected` : ''}`;
 
@@ -593,10 +595,10 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Vascular Transit & Optical PPG"
+      title={{ intuitive: 'Pulse Speed Check', empirical: 'Vascular Transit & Optical PPG' }}
       subtitle={
         isIntuitive
-          ? `How fast your pulse travels · ${isCalibrated ? 'Cuff-anchored' : 'Not calibrated'}`
+          ? `How fast your pulse travels · ${isCalibrated ? 'Matched to your cuff' : 'Not matched to a cuff yet'}`
           : isFrontier
             ? `Hydraulic arterial resonance · ${metrics.calibrationStatus}`
             : `Pulse Transit Time (PTT) · ${metrics.calibrationStatus}`
@@ -614,7 +616,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
       mode={mode}
       headerContent={
         <span className="text-[11px] font-mono tabular-nums" style={{ color: pttColor }}>
-          {isIdle ? 'Standby' : !signalOk ? 'Low signal' : `PTT ${Math.round(ptt)} ms`}
+          {isIdle ? (isIntuitive ? 'Off' : 'Standby') : !signalOk ? (isIntuitive ? 'Weak signal' : 'Low signal') : isIntuitive ? `${Math.round(ptt)} ms` : `PTT ${Math.round(ptt)} ms`}
         </span>
       }
     >
@@ -631,7 +633,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
                 aria-pressed={isCameraActive}
               >
                 {isCameraActive ? <CameraOff size={12} /> : <Camera size={12} />}
-                <span>{isCameraActive ? 'Stop Camera PPG' : 'Start Camera PPG'}</span>
+                <span>{isCameraActive ? (isIntuitive ? 'Stop camera' : 'Stop Camera PPG') : isIntuitive ? 'Use camera' : 'Start Camera PPG'}</span>
               </button>
             )}
             <button
@@ -639,10 +641,14 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
               onClick={toggleHaptics}
               className={`${btnBase} ${hapticsOn ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300' : btnIdle}`}
               aria-pressed={hapticsOn}
-              title={hapticsOn ? 'Beat haptics on (tap to mute)' : 'Beat haptics off (tap to enable)'}
+              title={
+                hapticsOn
+                  ? isIntuitive ? 'Buzz on each beat is on (tap to stop)' : 'Beat haptics on (tap to mute)'
+                  : isIntuitive ? 'Buzz on each beat is off (tap to turn on)' : 'Beat haptics off (tap to enable)'
+              }
             >
               {hapticsOn ? <Vibrate size={12} /> : <VibrateOff size={12} />}
-              <span>{hapticsOn ? 'Haptics On' : 'Haptics Off'}</span>
+              <span>{hapticsOn ? (isIntuitive ? 'Buzz on' : 'Haptics On') : isIntuitive ? 'Buzz off' : 'Haptics Off'}</span>
             </button>
             <button
               type="button"
@@ -650,7 +656,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
               className={`${btnBase} ${isCalibrated ? (anchorStale ? 'bg-amber-500/15 border-amber-500/50 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300') : btnIdle}`}
             >
               {isCalibrated ? <Lock size={11} /> : <Sliders size={11} />}
-              <span>{isCalibrated ? 'Recalibrate Cuff' : 'Calibrate Cuff'}</span>
+              <span>{isCalibrated ? (isIntuitive ? 'Redo cuff match' : 'Recalibrate Cuff') : isIntuitive ? 'Match to a cuff' : 'Calibrate Cuff'}</span>
             </button>
           </div>
         </div>
@@ -688,7 +694,11 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         {anchorStale && isCalibrated && (
           <div className="flex items-center gap-2 text-[11px] text-amber-300">
             <AlertTriangle size={12} />
-            <span>Cuff anchor is {Math.floor(anchorAgeDays)} days old. Recalibrate against a cuff reading.</span>
+            <span>
+              {isIntuitive
+                ? `Your cuff match is ${Math.floor(anchorAgeDays)} days old. Take a new cuff reading and match it again.`
+                : `Cuff anchor is ${Math.floor(anchorAgeDays)} days old. Recalibrate against a cuff reading.`}
+            </span>
           </div>
         )}
 
@@ -696,16 +706,18 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         {showCalibrate && (
           <div className={`rounded-lg border p-3.5 flex flex-col gap-3 ${isDarkMode ? 'bg-slate-900/90 border-amber-500/40' : 'bg-amber-50 border-amber-200'}`}>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-amber-400">Reference cuff calibration</span>
-              <button type="button" onClick={() => setShowCalibrate(false)} className="text-slate-400 hover:text-white" aria-label="Close calibration">
+              <span className="text-xs font-semibold text-amber-400">{isIntuitive ? 'Match to a blood pressure cuff' : 'Reference cuff calibration'}</span>
+              <button type="button" onClick={() => setShowCalibrate(false)} className="text-slate-400 hover:text-white" aria-label={isIntuitive ? 'Close' : 'Close calibration'}>
                 <X size={13} />
               </button>
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              Take a cuff reading, enter it, and lock it while the pulse signal is clear. The lock needs {CAL_SETTLE_SEC} s of good signal so the reference PTT is stable.
+              {isIntuitive
+                ? `Measure your blood pressure with a normal cuff, type in the two numbers, then press Save while your finger is on the camera. It needs ${CAL_SETTLE_SEC} seconds of clear signal first.`
+                : `Take a cuff reading, enter it, and lock it while the pulse signal is clear. The lock needs ${CAL_SETTLE_SEC} s of good signal so the reference PTT is stable.`}
             </p>
             <div className="grid grid-cols-2 gap-3">
-              {([['Systolic (mmHg)', calSys, setCalSys, 70, 220], ['Diastolic (mmHg)', calDia, setCalDia, 40, 140]] as const).map(([label, val, set, min, max]) => (
+              {([[isIntuitive ? 'Top number' : 'Systolic (mmHg)', calSys, setCalSys, 70, 220], [isIntuitive ? 'Bottom number' : 'Diastolic (mmHg)', calDia, setCalDia, 40, 140]] as const).map(([label, val, set, min, max]) => (
                 <label key={label} className="text-[11px] font-mono text-slate-400 flex flex-col gap-1">
                   {label}
                   <input
@@ -720,7 +732,9 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
               ))}
             </div>
             <div className="text-[11px] font-mono tabular-nums" style={{ color: goodSignalSec >= CAL_SETTLE_SEC ? '#34d399' : '#94a3b8' }}>
-              Good signal {Math.min(goodSignalSec, CAL_SETTLE_SEC)}/{CAL_SETTLE_SEC} s{ptt > 0 ? ` · reference PTT ${Math.round(ptt)} ms` : ''}
+              {isIntuitive
+                ? `Clear signal ${Math.min(goodSignalSec, CAL_SETTLE_SEC)} of ${CAL_SETTLE_SEC} seconds`
+                : `Good signal ${Math.min(goodSignalSec, CAL_SETTLE_SEC)}/${CAL_SETTLE_SEC} s${ptt > 0 ? ` · reference PTT ${Math.round(ptt)} ms` : ''}`}
             </div>
             <div className="flex gap-2">
               <button
@@ -729,18 +743,20 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
                 disabled={!canLock}
                 className="flex-1 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                Lock reference anchor
+                {isIntuitive ? 'Save cuff match' : 'Lock reference anchor'}
               </button>
               {(anchor || isCalibrated) && (
                 <button type="button" onClick={clearAnchor} className={`${btnBase} ${btnIdle}`}>
                   <Trash2 size={11} />
-                  <span>Clear</span>
+                  <span>{isIntuitive ? 'Remove' : 'Clear'}</span>
                 </button>
               )}
             </div>
             {anchor && (
               <div className="text-[11px] font-mono text-slate-500">
-                Saved anchor {anchor.sys}/{anchor.dia} mmHg at PTT {Math.round(anchor.ptt)} ms · {new Date(anchor.ts).toLocaleDateString()}
+                {isIntuitive
+                  ? `Saved cuff match ${anchor.sys}/${anchor.dia} · ${new Date(anchor.ts).toLocaleDateString()}`
+                  : `Saved anchor ${anchor.sys}/${anchor.dia} mmHg at PTT ${Math.round(anchor.ptt)} ms · ${new Date(anchor.ts).toLocaleDateString()}`}
               </div>
             )}
           </div>
@@ -754,7 +770,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             onDraw={handleScopeDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Live photoplethysmogram with foot, peak, notch and R-peak markers"
+            ariaLabel={isIntuitive ? 'Your live pulse wave' : 'Live photoplethysmogram with foot, peak, notch and R-peak markers'}
           />
         </div>
 
@@ -764,7 +780,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             label={isIntuitive ? 'Pulse travel time' : 'Pulse Transit (PTT)'}
             value={signalOk ? Math.round(ptt) : '--'}
             unit="ms"
-            sublabel={isIdle ? 'Awaiting PPG' : !signalOk ? 'Insufficient signal' : isIntuitive ? 'Heart to fingertip' : 'PAT − PEP'}
+            sublabel={isIdle ? (isIntuitive ? 'Waiting for your pulse' : 'Awaiting PPG') : !signalOk ? (isIntuitive ? 'Signal too weak' : 'Insufficient signal') : isIntuitive ? 'Heart to fingertip' : 'PAT − PEP'}
             accentColor={pttColor}
             isDarkMode={isDarkMode}
           />
@@ -778,18 +794,28 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           <MetricReadout
             label={isIntuitive ? 'Vessel flexibility' : 'Pulse Wave Velocity'}
             value={signalOk ? pwv.toFixed(1) : '--'}
-            unit="m/s"
-            sublabel={signalOk ? pwvBand(pwv, isIntuitive) : 'Insufficient signal'}
-            tooltip={`Assumes a ${ARTERIAL_PATH_M} m heart-to-fingertip path. Trend use only.`}
+            unit={isIntuitive ? 'm per sec' : 'm/s'}
+            sublabel={signalOk ? pwvBand(pwv, isIntuitive) : isIntuitive ? 'Signal too weak' : 'Insufficient signal'}
+            tooltip={
+              isIntuitive
+                ? 'How fast the pulse moves along your arm. Lower usually means softer, more flexible vessels. Best for watching your own trend.'
+                : `Assumes a ${ARTERIAL_PATH_M} m heart-to-fingertip path. Trend use only.`
+            }
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Pressure trend' : 'Cuffless BP Trend'}
             value={signalOk ? `${Math.round(sys)}/${Math.round(dia)}` : '-- / --'}
-            unit="mmHg"
-            sublabel={!signalOk ? 'Insufficient signal' : isCalibrated ? 'Cuff-anchored trend' : 'Uncalibrated proxy'}
-            tooltip="Experimental trend estimate, not a medical blood pressure reading."
+            unit={isIntuitive ? undefined : 'mmHg'}
+            sublabel={
+              !signalOk
+                ? isIntuitive ? 'Signal too weak' : 'Insufficient signal'
+                : isCalibrated
+                  ? isIntuitive ? 'Matched to your cuff' : 'Cuff-anchored trend'
+                  : isIntuitive ? 'Rough guess (no cuff match)' : 'Uncalibrated proxy'
+            }
+            tooltip={isIntuitive ? 'A rough guess for watching trends. This is not a real blood pressure reading.' : 'Experimental trend estimate, not a medical blood pressure reading.'}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />
@@ -831,7 +857,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
               onDraw={handleTrendDraw}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Beat-to-beat pulse transit time trend"
+              ariaLabel={isIntuitive ? 'Pulse travel time over the last 60 beats' : 'Beat-to-beat pulse transit time trend'}
             />
           </div>
         </div>
@@ -840,21 +866,21 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         {readings.length > 0 && (
           <div className={`rounded-lg border ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
             <div className="flex items-center justify-between px-3 py-2">
-              <span className="text-[11px] font-medium text-slate-400">Saved readings ({readings.length})</span>
+              <span className="text-[11px] font-medium text-slate-400">{isIntuitive ? 'Your saved readings' : 'Saved readings'} ({readings.length})</span>
               <button
                 type="button"
                 onClick={clearLog}
                 className={`text-[11px] ${confirmClearLog ? 'text-rose-400 font-semibold' : 'text-slate-500 hover:text-slate-300'}`}
               >
-                {confirmClearLog ? 'Tap again to clear all' : 'Clear all'}
+                {confirmClearLog ? (isIntuitive ? 'Tap again to delete all' : 'Tap again to clear all') : isIntuitive ? 'Delete all' : 'Clear all'}
               </button>
             </div>
             <div className="max-h-40 overflow-y-auto">
               {readings.slice(0, 20).map(r => (
                 <div key={r.ts} className={`flex items-center gap-3 px-3 py-1.5 text-[11px] font-mono tabular-nums border-t ${isDarkMode ? 'border-slate-800/70 text-slate-300' : 'border-slate-200 text-slate-700'}`}>
                   <span className="text-slate-500 w-28 shrink-0 truncate">{new Date(r.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
-                  <span>PTT {r.ptt}</span>
-                  <span className="hidden sm:inline">PWV {r.pwv}</span>
+                  <span>{isIntuitive ? `travel ${r.ptt} ms` : `PTT ${r.ptt}`}</span>
+                  <span className="hidden sm:inline">{isIntuitive ? `speed ${r.pwv}` : `PWV ${r.pwv}`}</span>
                   <span>{r.sys}/{r.dia}{r.calibrated ? '' : '*'}</span>
                   <button type="button" onClick={() => deleteReading(r.ts)} className="ml-auto text-slate-500 hover:text-rose-400" aria-label="Delete reading">
                     <Trash2 size={11} />
@@ -862,7 +888,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
                 </div>
               ))}
             </div>
-            <div className="px-3 py-1.5 text-[10px] text-slate-500">* uncalibrated proxy</div>
+            <div className="px-3 py-1.5 text-[10px] text-slate-500">{isIntuitive ? '* rough guess, not matched to a cuff' : '* uncalibrated proxy'}</div>
           </div>
         )}
 
