@@ -8,11 +8,11 @@ import { BioSimEngine } from './services/simulationEngine';
 import { OpticalGate } from './services/opticalGate';
 import { sanitizeHeartRate } from './services/dataSanitizer';
 import {
-  PolarPmdClient,
   PolarPmdStats,
   POLAR_PMD_SERVICE,
   BLE_BATTERY_SERVICE
 } from './services/polarPmd';
+import { HeartLink } from './services/heartLink';
 import {
   computeCircadianBaselines,
   computeOptimalResonance,
@@ -160,7 +160,6 @@ export const App: React.FC = () => {
   // Hardware & I/O State
   const [hrmData, setHrmData] = useState<HRMData>({ bpm: 0, rrIntervals: [], timestamp: 0 });
   const [pmdStats, setPmdStats] = useState<PolarPmdStats | null>(null);
-  const pmdClientRef = useRef<PolarPmdClient | null>(null);
   const [voiceMetrics, setVoiceMetrics] = useState<VoiceMetrics>({ formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 });
   const [isOpticalGateActive, setIsOpticalGateActive] = useState(false);
   const opticalGateRef = useRef<OpticalGate | null>(null);
@@ -466,8 +465,6 @@ export const App: React.FC = () => {
   }, [isSimulating, processOpticalSample, processEcgBatch, notifyBeat, rawEcgBufferRef, ecgBufferRef, accBufferRef, rrBufferRef]);
 
   // --- BLUETOOTH ---
-  const hrCharRef = useRef<any>(null);
-  const intentionalDisconnectRef = useRef<boolean>(false);
 
   const handleHrUpdate = useCallback((event: any) => {
       const value = event.target.value;
@@ -487,76 +484,21 @@ export const App: React.FC = () => {
       }
   }, [notifyBeat, rrBufferRef]);
 
-  // Stable HR listener: handleHrUpdate's identity changes when the bio engine
-  // switches worker -> main-thread mode. Routing through a ref keeps the GATT
-  // listener and disconnectBluetooth stable, so the unmount cleanup below no
-  // longer fires mid-session (which used to drop the strap and null the PMD
-  // control point while attach() was still writing to it).
-  const hrHandlerRef = useRef(handleHrUpdate);
-  hrHandlerRef.current = handleHrUpdate;
-  const hrListener = useCallback((event: any) => hrHandlerRef.current(event), []);
-  const reconnectTimerRef = useRef<number | null>(null);
+  // One HeartLink owns the strap for the life of the app. It runs a single
+  // connection loop, serializes every GATT operation and attaches the
+  // disconnect listener once, so retries can never overlap. Callbacks go
+  // through a ref because their identities change when the bio engine
+  // switches worker -> main-thread mode.
+  const linkHandlersRef = useRef({ handleHrUpdate, processEcgBatch });
+  linkHandlersRef.current = { handleHrUpdate, processEcgBatch };
+  const heartLinkRef = useRef<HeartLink | null>(null);
   const connectingRef = useRef(false);
 
-  const teardownGatt = useCallback(() => {
-      if (pmdClientRef.current) {
-          pmdClientRef.current.detach().catch(() => {});
-          pmdClientRef.current = null;
-      }
-      if (hrCharRef.current) {
-          try {
-              hrCharRef.current.removeEventListener('characteristicvaluechanged', hrListener);
-              hrCharRef.current.stopNotifications?.().catch(() => {});
-          } catch {
-              // Ignore: link may already be gone
-          }
-          hrCharRef.current = null;
-      }
-  }, [hrListener]);
-
-  const disconnectBluetooth = useCallback(() => {
-      intentionalDisconnectRef.current = true;
-      if (reconnectTimerRef.current !== null) {
-          window.clearTimeout(reconnectTimerRef.current);
-          reconnectTimerRef.current = null;
-      }
-      try {
-          teardownGatt();
-          if (deviceRef.current?.gatt?.connected) {
-              deviceRef.current.gatt.disconnect();
-          }
-          deviceRef.current = null;
-      } catch (e) {
-          console.warn('[Bluetooth] Disconnect error:', e);
-      }
-      setPmdStats(null);
-      setIsConnected(false);
-      setIsPolar(false);
-      setError(null);
-  }, [teardownGatt]);
-
-  // Unmount only (disconnectBluetooth is stable).
-  useEffect(() => {
-      return () => {
-          disconnectBluetooth();
-          if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
-              audioCtxRef.current.close().catch(() => {});
-          }
-      };
-  }, [disconnectBluetooth]);
-
-  /** Connect GATT, start HR notifications, then attach Polar PMD (ECG/ACC). HR works even if PMD fails. */
-  const setupGatt = async (device: any) => {
-      teardownGatt();
-      const server = await device.gatt.connect();
-      const service = await server.getPrimaryService(HR_SERVICE);
-      const char = await service.getCharacteristic('heart_rate_measurement');
-      hrCharRef.current = char;
-      char.addEventListener('characteristicvaluechanged', hrListener);
-      await char.startNotifications();
-
-      // Attach Polar H10 PMD Client (130 Hz Raw ECG + 200 Hz 3-Axis ACC + BLE Battery)
-      const pmdClient = new PolarPmdClient({
+  const getHeartLink = useCallback((): HeartLink => {
+      if (heartLinkRef.current) return heartLinkRef.current;
+      heartLinkRef.current = new HeartLink({
+          onHeartRate: event => linkHandlersRef.current.handleHrUpdate(event),
+          // Polar H10 PMD: 130 Hz raw ECG
           onEcgBatch: samples => {
               for (let i = 0; i < samples.length; i++) {
                   const s = samples[i];
@@ -569,8 +511,9 @@ export const App: React.FC = () => {
               if (ecgBufferRef.current.length > 650) {
                   ecgBufferRef.current.splice(0, ecgBufferRef.current.length - 650);
               }
-              processEcgBatch(samples);
+              linkHandlersRef.current.processEcgBatch(samples);
           },
+          // Polar H10 PMD: 200 Hz 3-axis ACC
           onAccBatch: samples => {
               for (let i = 0; i < samples.length; i++) {
                   accBufferRef.current.push(samples[i]);
@@ -580,51 +523,43 @@ export const App: React.FC = () => {
                   accBufferRef.current.splice(0, accBufferRef.current.length - 900);
               }
           },
-          onStatsUpdate: stats => {
+          onPmdStats: stats => {
               setPmdStats(stats);
+              if (stats?.ecgActive) setIsPolar(true);
+          },
+          onStatus: status => {
+              const connected = status.state === 'connected';
+              setIsConnected(connected);
+              if (connected) {
+                  setIsSimulating(false);
+                  if (/polar/i.test(status.deviceName)) setIsPolar(true);
+              } else {
+                  setIsPolar(false);
+              }
+              setError(status.message);
           }
       });
-      pmdClientRef.current = pmdClient;
-      let stats: PolarPmdStats | null = null;
-      try {
-          stats = await pmdClient.attach(server, device.name || 'BLE HRM');
-      } catch (e) {
-          // PMD is a bonus; never let it take down the HR connection.
-          console.warn('[PolarPMD] attach failed, continuing with HR only:', e);
-      }
-      if (!server.connected) throw new Error('Sensor disconnected during setup. Moisten the strap electrodes and try again.');
-      setIsSimulating(false);
-      setPmdStats(stats);
-      const isPolarName = device.name?.toLowerCase().includes('polar') || false;
-      setIsPolar(!!stats?.ecgActive || isPolarName);
-      setIsConnected(true);
-      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
-      if (stats?.pmdMessage && (isPolarName || stats.pmdStatus !== 'unavailable')) {
-          setError(stats.pmdMessage);
-      } else {
-          setError(null);
-      }
-  };
+      return heartLinkRef.current;
+  }, [rawEcgBufferRef, ecgBufferRef, accBufferRef]);
 
-  const scheduleReconnect = (device: any, attempt: number) => {
-      const MAX_ATTEMPTS = 4;
-      if (attempt > MAX_ATTEMPTS || intentionalDisconnectRef.current || deviceRef.current !== device) {
-          if (attempt > MAX_ATTEMPTS) setError('Sensor disconnected. Check the strap is worn and moist, then tap Connect.');
-          return;
-      }
-      setError(`Sensor connection lost. Reconnecting (${attempt}/${MAX_ATTEMPTS})...`);
-      reconnectTimerRef.current = window.setTimeout(async () => {
-          reconnectTimerRef.current = null;
-          if (intentionalDisconnectRef.current || deviceRef.current !== device) return;
-          try {
-              await setupGatt(device);
-              console.info('[Bluetooth] Reconnected');
-          } catch (e) {
-              console.warn(`[Bluetooth] Reconnect attempt ${attempt} failed:`, e);
-              if (!device.gatt?.connected) scheduleReconnect(device, attempt + 1);
+  const disconnectBluetooth = useCallback(() => {
+      heartLinkRef.current?.disconnect();
+      deviceRef.current = null;
+      setPmdStats(null);
+      setIsConnected(false);
+      setIsPolar(false);
+      setError(null);
+  }, []);
+
+  // Unmount only (disconnectBluetooth is stable).
+  useEffect(() => {
+      return () => {
+          disconnectBluetooth();
+          if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+              audioCtxRef.current.close().catch(() => {});
           }
-      }, 1000 * 2 ** (attempt - 1));
-  };
+      };
+  }, [disconnectBluetooth]);
 
   const connectBluetooth = async () => {
       if (connectingRef.current) return;
@@ -640,30 +575,10 @@ export const App: React.FC = () => {
               optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE]
           });
 
-          // Replace any previous device cleanly.
-          if (deviceRef.current && deviceRef.current !== device) {
-              disconnectBluetooth();
-          }
-          if (reconnectTimerRef.current !== null) {
-              window.clearTimeout(reconnectTimerRef.current);
-              reconnectTimerRef.current = null;
-          }
-          intentionalDisconnectRef.current = false;
-          if (deviceRef.current !== device) {
-              deviceRef.current = device;
-              device.addEventListener('gattserverdisconnected', () => {
-                  if (deviceRef.current !== device) return;
-                  teardownGatt();
-                  setPmdStats(null);
-                  setIsConnected(false);
-                  setIsPolar(false);
-                  if (!intentionalDisconnectRef.current) {
-                      scheduleReconnect(device, 1);
-                  }
-              });
-          }
-
-          await setupGatt(device);
+          deviceRef.current = device;
+          // Resolves once the strap is connected or the attempts are used up;
+          // HeartLink reports the outcome through onStatus.
+          await getHeartLink().connect(device);
       } catch (err: any) {
           // Closing the chooser is not an error.
           if (err?.name === 'NotFoundError' && /cancel/i.test(err?.message || '')) {

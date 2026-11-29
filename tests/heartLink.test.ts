@@ -1,0 +1,337 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HeartLink } from '../services/heartLink.ts';
+import type { HeartLinkStatus } from '../services/heartLink.ts';
+import { GattQueue, LinkLostError, LinkSession } from '../services/gattLink.ts';
+import { POLAR_PMD_SERVICE, POLAR_PMD_CP, POLAR_PMD_DATA } from '../services/polarPmd.ts';
+
+const tick = (ms = 0) => new Promise<void>(r => setTimeout(r, ms));
+
+class Emitter {
+  listeners: Record<string, Set<(ev: any) => void>> = {};
+  addEventListener(type: string, fn: (ev: any) => void) {
+    (this.listeners[type] ||= new Set()).add(fn);
+  }
+  removeEventListener(type: string, fn: (ev: any) => void) {
+    this.listeners[type]?.delete(fn);
+  }
+  emit(type: string, ev: any = {}) {
+    for (const fn of [...(this.listeners[type] || [])]) fn(ev);
+  }
+  count(type: string) {
+    return this.listeners[type]?.size || 0;
+  }
+}
+
+interface StrapOptions {
+  /** Drop the link when the ECG start command is written, for the first N connections. */
+  dropOnEcgStart?: number;
+  /** Drop the link when the ACC start command is written, for the first N connections. */
+  dropOnAccStart?: number;
+  pmd?: boolean;
+  opDelayMs?: number;
+}
+
+/**
+ * Fake H10. Like a real Web Bluetooth device it rejects any GATT operation
+ * started while another is pending ("GATT operation already in progress").
+ */
+class FakeStrap extends Emitter {
+  name = 'Polar H10 TEST';
+  connected = false;
+  connections = 0;
+  busy = false;
+  overlaps = 0;
+  writes: number[][] = [];
+  gatt: any;
+  opt: StrapOptions;
+  private epoch = 0;
+  private streams: ReturnType<typeof setInterval>[] = [];
+
+  constructor(opt: StrapOptions = {}) {
+    super();
+    this.opt = { pmd: true, opDelayMs: 2, ...opt };
+    this.gatt = {
+      connect: () => this.connect(),
+      disconnect: () => this.drop(),
+      get connected() {
+        return false;
+      }
+    };
+    Object.defineProperty(this.gatt, 'connected', { get: () => this.connected });
+  }
+
+  private async op<T>(epoch: number | null, fn: () => T): Promise<T> {
+    if (this.busy) {
+      this.overlaps++;
+      throw new Error('GATT operation already in progress.');
+    }
+    this.busy = true;
+    try {
+      await tick(this.opt.opDelayMs);
+      if (epoch !== null && (!this.connected || epoch !== this.epoch)) {
+        throw new Error('GATT Server is disconnected. Cannot perform GATT operations.');
+      }
+      return fn();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  drop() {
+    if (!this.connected) return;
+    this.connected = false;
+    this.streams.forEach(clearInterval);
+    this.streams = [];
+    setTimeout(() => this.emit('gattserverdisconnected'), 0);
+  }
+
+  private connect() {
+    return this.op(null, () => {
+      this.connected = true;
+      this.connections++;
+      const epoch = ++this.epoch;
+      const connection = this.connections;
+      return this.makeServer(epoch, connection);
+    });
+  }
+
+  private makeChar(epoch: number, onWrite?: (bytes: number[], self: Emitter) => void) {
+    const char: any = new Emitter();
+    char.startNotifications = () => this.op(epoch, () => char);
+    char.stopNotifications = () => this.op(epoch, () => char);
+    char.readValue = () => this.op(epoch, () => new DataView(new Uint8Array([87]).buffer));
+    char.writeValueWithResponse = (data: Uint8Array) =>
+      this.op(epoch, () => {
+        const bytes = [...data];
+        this.writes.push(bytes);
+        onWrite?.(bytes, char);
+      });
+    return char;
+  }
+
+  private makeServer(epoch: number, connection: number) {
+    const self = this;
+    const hr = this.makeChar(epoch);
+    const battery = this.makeChar(epoch);
+    const data = this.makeChar(epoch);
+    const cp = this.makeChar(epoch, (bytes, cpChar) => {
+      if (bytes[0] !== 0x02) return;
+      const type = bytes[1];
+      if (type === 0x00 && connection <= (this.opt.dropOnEcgStart || 0)) return this.drop();
+      if (type === 0x02 && connection <= (this.opt.dropOnAccStart || 0)) return this.drop();
+      setTimeout(() => {
+        if (!self.connected || epoch !== self.epoch) return;
+        const view = new DataView(new Uint8Array([0xf0, 0x02, type, 0x00]).buffer);
+        cpChar.emit('characteristicvaluechanged', { target: { value: view } });
+        const packet = new Uint8Array(type === 0x00 ? 10 + 6 : 10 + 12);
+        packet[0] = type;
+        packet[9] = type === 0x00 ? 0x00 : 0x01;
+        const send = () => data.emit('characteristicvaluechanged', { target: { value: new DataView(packet.buffer) } });
+        send();
+        self.streams.push(setInterval(send, 20));
+      }, 2);
+    });
+    const services: Record<string, Record<string, any>> = {
+      heart_rate: { heart_rate_measurement: hr },
+      battery_service: { battery_level: battery }
+    };
+    if (this.opt.pmd) services[POLAR_PMD_SERVICE] = { [POLAR_PMD_CP]: cp, [POLAR_PMD_DATA]: data };
+    const server: any = {
+      get connected() {
+        return self.connected && epoch === self.epoch;
+      },
+      getPrimaryService: (id: string) =>
+        this.op(epoch, () => {
+          const chars = services[id];
+          if (!chars) {
+            const e: any = new Error(`No Services matching UUID ${id} found in Device.`);
+            e.name = 'NotFoundError';
+            throw e;
+          }
+          return {
+            getCharacteristic: (cid: string) => this.op(epoch, () => chars[cid])
+          };
+        })
+    };
+    return server;
+  }
+}
+
+function harness(strap: FakeStrap) {
+  const statuses: HeartLinkStatus[] = [];
+  let ecgSamples = 0;
+  let accSamples = 0;
+  let lastStats: any = null;
+  const link = new HeartLink(
+    {
+      onHeartRate: () => {},
+      onEcgBatch: s => {
+        ecgSamples += s.length;
+      },
+      onAccBatch: s => {
+        accSamples += s.length;
+      },
+      onPmdStats: s => {
+        lastStats = s;
+      },
+      onStatus: s => statuses.push(s)
+    },
+    { backoffMs: [5, 5, 5, 5, 5], settleMs: 1, rawProbationMs: 200 }
+  );
+  return {
+    link,
+    statuses,
+    last: () => statuses[statuses.length - 1],
+    stats: () => lastStats,
+    ecg: () => ecgSamples,
+    acc: () => accSamples
+  };
+}
+
+test('GattQueue runs operations one at a time, in order', async () => {
+  const q = new GattQueue();
+  let active = 0;
+  let maxActive = 0;
+  const order: number[] = [];
+  const job = (n: number) => async () => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await tick(3);
+    order.push(n);
+    active--;
+    if (n === 2) throw new Error('boom');
+    return n;
+  };
+  const results = await Promise.allSettled([q.run(job(1)), q.run(job(2)), q.run(job(3))]);
+  assert.equal(maxActive, 1);
+  assert.deepEqual(order, [1, 2, 3]);
+  assert.equal(results[1].status, 'rejected');
+  assert.equal(results[2].status, 'fulfilled');
+});
+
+test('LinkSession fails fast once killed and times out stalled operations', async () => {
+  const s = new LinkSession(new GattQueue(), 20);
+  s.setPhase('hr-notify');
+  await assert.rejects(s.op(() => new Promise(() => {})), (e: any) => e instanceof LinkLostError && e.timedOut && e.phase === 'hr-notify');
+  assert.equal(s.alive(), false);
+  await assert.rejects(s.op(async () => 1), LinkLostError);
+  await assert.rejects(s.wait(1), LinkLostError);
+});
+
+test('connects with heart rate, ECG and motion, with no overlapping GATT operations', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().message, null);
+  assert.equal(h.stats().pmdStatus, 'ok');
+  assert.equal(strap.overlaps, 0);
+  assert.equal(strap.connections, 1);
+  await tick(50);
+  assert.ok(h.ecg() > 0 && h.acc() > 0);
+  h.link.disconnect();
+  assert.equal(strap.connected, false);
+});
+
+test('a second connect call while connecting does not start a second attempt', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap);
+  await Promise.all([h.link.connect(strap), h.link.connect(strap), h.link.connect(strap)]);
+  assert.equal(strap.connections, 1);
+  assert.equal(strap.overlaps, 0);
+  assert.equal(strap.count('gattserverdisconnected'), 1);
+  h.link.disconnect();
+});
+
+test('one drop at ECG start: a single retry chain reconnects and gets full streams', async () => {
+  const strap = new FakeStrap({ dropOnEcgStart: 1 });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().rawMode, 'full');
+  assert.equal(strap.connections, 2);
+  assert.equal(strap.overlaps, 0);
+  await tick(60);
+  assert.equal(strap.connections, 2, 'no stray reconnect chains keep running');
+  h.link.disconnect();
+});
+
+test('link keeps dropping at ECG start: falls back to heart rate only and stays connected', async () => {
+  const strap = new FakeStrap({ dropOnEcgStart: 99 });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().rawMode, 'hr-only');
+  assert.match(h.last().message || '', /Heart rate and RR are live/);
+  assert.equal(strap.connections, 3, 'two raw attempts, then heart rate only');
+  assert.equal(strap.overlaps, 0);
+  const ecgStarts = strap.writes.filter(w => w[0] === 0x02 && w[1] === 0x00).length;
+  assert.equal(ecgStarts, 2);
+  await tick(80);
+  assert.equal(strap.connected, true);
+  assert.equal(strap.connections, 3);
+  assert.equal(strap.count('gattserverdisconnected'), 1, 'disconnect listener attached once');
+  h.link.disconnect();
+});
+
+test('drop at motion start: reconnects with ECG only', async () => {
+  const strap = new FakeStrap({ dropOnAccStart: 99 });
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().rawMode, 'ecg-only');
+  assert.equal(h.stats().ecgActive, true);
+  assert.equal(h.stats().accActive, false);
+  assert.equal(strap.connections, 2);
+  assert.equal(strap.overlaps, 0);
+  h.link.disconnect();
+});
+
+test('plain heart-rate strap without PMD connects quietly', async () => {
+  const strap = new FakeStrap({ pmd: false });
+  strap.name = 'HRM-Dual';
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().message, null);
+  assert.equal(h.stats().pmdStatus, 'unavailable');
+  h.link.disconnect();
+});
+
+test('unexpected drop while streaming reconnects once; user disconnect stops everything', async () => {
+  const strap = new FakeStrap();
+  const h = harness(strap);
+  await h.link.connect(strap);
+  await tick(250); // past raw probation: the drop is not blamed on raw streams
+  strap.drop();
+  await tick(100);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().rawMode, 'full');
+  assert.equal(strap.connections, 2);
+  assert.equal(strap.overlaps, 0);
+  assert.ok(h.statuses.some(s => s.state === 'reconnecting'));
+
+  h.link.disconnect();
+  await tick(60);
+  assert.equal(h.last().state, 'idle');
+  assert.equal(strap.connected, false);
+  assert.equal(strap.connections, 2, 'no reconnect after a user disconnect');
+});
+
+test('strap that never stays up gives up cleanly instead of looping forever', async () => {
+  const strap = new FakeStrap();
+  const realMakeServer = (strap as any).makeServer.bind(strap);
+  (strap as any).makeServer = (epoch: number, connection: number) => {
+    const server = realMakeServer(epoch, connection);
+    setTimeout(() => strap.drop(), 1);
+    return server;
+  };
+  const h = harness(strap);
+  await h.link.connect(strap);
+  assert.equal(h.last().state, 'failed');
+  assert.equal(strap.connections, 6);
+  assert.equal(strap.overlaps, 0);
+  await tick(60);
+  assert.equal(strap.connections, 6);
+});
