@@ -404,13 +404,14 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   };
 
   // ---- Canvas ----
-  const liveRef = useRef({ snap, thresholds, baseline, isDarkMode, lensText });
-  liveRef.current = { snap, thresholds, baseline, isDarkMode, lensText };
+  const plain = globalLens === 'INTUITIVE';
+  const liveRef = useRef({ snap, thresholds, baseline, isDarkMode, lensText, plain });
+  liveRef.current = { snap, thresholds, baseline, isDarkMode, lensText, plain };
 
   const physicsRef = useRef({ x: 0.35, y: 0.4, init: false, trail: [] as { x: number; y: number }[] });
 
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { snap: s, thresholds: t, baseline: base, isDarkMode: dark, lensText: lt } = liveRef.current;
+    const { snap: s, thresholds: t, baseline: base, isDarkMode: dark, lensText: lt, plain: pl } = liveRef.current;
 
     ctx.clearRect(0, 0, width, height);
 
@@ -510,7 +511,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.fillStyle = dark ? '#cbd5e1' : '#334155';
       ctx.font = '9px monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('HOME', cx + Math.max(4, rx) + 3, cy + 3);
+      ctx.fillText(pl ? 'YOUR NORMAL' : 'HOME', cx + Math.max(4, rx) + 3, cy + 3);
     }
 
     const color = STATE_COLOR[s.state];
@@ -549,18 +550,18 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Waiting for HR + HRV…', padL + plotW / 2, padT + plotH / 2);
+      ctx.fillText(pl ? 'Waiting for your heartbeat…' : 'Waiting for HR + HRV…', padL + plotW / 2, padT + plotH / 2);
     }
 
     // Axis labels
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '10px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('Heart rate (BPM) →', padL + plotW / 2, height - 4);
+    ctx.fillText(pl ? 'Faster heart →' : 'Heart rate (BPM) →', padL + plotW / 2, height - 4);
     ctx.save();
     ctx.translate(10, padT + plotH / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillText('RMSSD (ms, log) →', 0, 0);
+    ctx.fillText(pl ? 'More calm reserve →' : 'RMSSD (ms, log) →', 0, 0);
     ctx.restore();
     ctx.textAlign = 'left';
   };
@@ -598,7 +599,9 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 
   const coachingCue =
     snap.captureProgress !== null
-      ? `Capturing your resting baseline… sit still and breathe normally (${Math.round(snap.captureProgress * CAPTURE_SECONDS)}/${CAPTURE_SECONDS}s).`
+      ? isIntuitive
+        ? `Learning your normal… sit still and breathe easy (${Math.round(snap.captureProgress * CAPTURE_SECONDS)} of ${CAPTURE_SECONDS} seconds).`
+        : `Capturing your resting baseline… sit still and breathe normally (${Math.round(snap.captureProgress * CAPTURE_SECONDS)}/${CAPTURE_SECONDS}s).`
       : st !== 'CALIBRATING' && snap.inExcursionSecs !== null
         ? `${meta.cue} (${fmtDuration(snap.inExcursionSecs)} away from ${lensText.VENTRAL.label})`
         : meta.cue;
@@ -607,8 +610,8 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Polyvagal Autonomic Compass"
-      subtitle={`HR × RMSSD State Space · ${meta.label}`}
+      title={{ intuitive: 'Stress & Calm Compass', empirical: 'Polyvagal Autonomic Compass' }}
+      subtitle={isIntuitive ? `Where your body is between calm and stressed · ${meta.label}` : `HR × RMSSD State Space · ${meta.label}`}
       icon={<Compass className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -635,7 +638,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             <div className="text-xs text-slate-400 mt-0.5">{meta.description}</div>
             {snap.pending && snap.pending !== st && st !== 'CALIBRATING' && (
               <div className="text-[10px] text-slate-500 mt-1 font-mono">
-                Drifting toward {lensText[snap.pending].label} · {snap.pendingSecs}/{DWELL_SECONDS}s
+                {isIntuitive ? 'Heading toward' : 'Drifting toward'} {lensText[snap.pending].label} · {snap.pendingSecs}/{DWELL_SECONDS}s
               </div>
             )}
           </div>
@@ -644,7 +647,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
               type="button"
               onClick={toggleAudio}
               className={btn}
-              title={audioActive ? 'Mute this module’s sound' : 'Play this module’s sound (off by default)'}
+              title={audioActive ? (isIntuitive ? 'Turn the sound off' : 'Mute this module’s sound') : isIntuitive ? 'Turn the sound on (off by default)' : 'Play this module’s sound (off by default)'}
               aria-pressed={audioActive}
             >
               <span className="inline-flex items-center gap-1">
@@ -654,7 +657,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             </button>
             {snap.captureProgress !== null ? (
               <button type="button" onClick={cancelCapture} className={btn}>
-                Cancel capture
+                {isIntuitive ? 'Cancel' : 'Cancel capture'}
               </button>
             ) : (
               <button
@@ -662,11 +665,11 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
                 disabled={!isPowered || bpm <= 0 || rmssd <= 0}
                 onClick={startCapture}
                 className={btn}
-                title="Average 60 s of resting HR and RMSSD to build your personal map"
+                title={isIntuitive ? 'Sit still for a minute so the compass learns your normal' : 'Average 60 s of resting HR and RMSSD to build your personal map'}
               >
                 <span className="inline-flex items-center gap-1">
                   <Crosshair size={12} />
-                  {baseline ? 'Recapture baseline' : 'Capture baseline (60s)'}
+                  {baseline ? (isIntuitive ? 'Relearn my normal' : 'Recapture baseline') : isIntuitive ? 'Learn my normal (1 min)' : 'Capture baseline (60s)'}
                 </span>
               </button>
             )}
@@ -675,7 +678,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
                 type="button"
                 onClick={clearBaseline}
                 className={`p-1.5 rounded-lg border ${isDarkMode ? 'border-slate-700 text-slate-400 hover:text-white' : 'border-slate-300 text-slate-500 hover:text-slate-900'}`}
-                title="Clear saved baseline"
+                title={isIntuitive ? 'Forget my saved normal' : 'Clear saved baseline'}
               >
                 <RotateCcw size={12} />
               </button>
@@ -708,13 +711,15 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
               disabled={!baseline}
               onClick={() => setThresholdMode('PERSONAL')}
               className={`px-2 py-0.5 rounded-md disabled:opacity-40 ${effectiveMode === 'PERSONAL' ? segOn : segOff}`}
-              title={baseline ? undefined : 'Capture a baseline first'}
+              title={baseline ? undefined : isIntuitive ? 'Do “Learn my normal” first' : 'Capture a baseline first'}
             >
               {isIntuitive ? 'My own normal' : 'Personal baseline'}
             </button>
           </div>
           <span className="text-slate-500 font-mono">
-            HR ≥ {Math.round(thresholds.hrSplit)} · RMSSD ≥ {Math.round(thresholds.rmssdSplit)} ms
+            {isIntuitive
+              ? `fast above ${Math.round(thresholds.hrSplit)} beats/min · calm reserve above ${Math.round(thresholds.rmssdSplit)} ms`
+              : `HR ≥ ${Math.round(thresholds.hrSplit)} · RMSSD ≥ ${Math.round(thresholds.rmssdSplit)} ms`}
           </span>
         </div>
 
@@ -730,7 +735,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel={`Polyvagal compass: heart rate versus RMSSD. Current state ${meta.label}.`}
+            ariaLabel={isIntuitive ? `Stress and calm compass. Right now: ${meta.label}.` : `Polyvagal compass: heart rate versus RMSSD. Current state ${meta.label}.`}
           />
         </div>
 
@@ -796,11 +801,13 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
           <MetricReadout
             label={isIntuitive ? 'Heart rate' : 'HR (smoothed)'}
             value={snap.smoothBpm > 0 ? Math.round(snap.smoothBpm) : '--'}
-            unit="BPM"
+            unit={isIntuitive ? 'beats/min' : 'BPM'}
             sublabel={
               globalLens === 'CLASSICAL' && zHr !== null
                 ? `z ${zHr >= 0 ? '+' : ''}${zHr.toFixed(1)} vs base`
-                : `live ${bpm > 0 ? Math.round(bpm) : '--'}`
+                : isIntuitive
+                  ? `this second ${bpm > 0 ? Math.round(bpm) : '--'}`
+                  : `live ${bpm > 0 ? Math.round(bpm) : '--'}`
             }
             isDarkMode={isDarkMode}
           />
@@ -811,7 +818,9 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             sublabel={
               globalLens === 'CLASSICAL' && zRv !== null
                 ? `z ${zRv >= 0 ? '+' : ''}${zRv.toFixed(1)} (ln) vs base`
-                : `age median ≈ ${Math.round(ageNorm)} ms`
+                : isIntuitive
+                  ? `typical for your age ≈ ${Math.round(ageNorm)} ms`
+                  : `age median ≈ ${Math.round(ageNorm)} ms`
             }
             accentColor={accent}
             isDarkMode={isDarkMode}
@@ -829,7 +838,9 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             value={lastRecovery !== null ? fmtDuration(lastRecovery) : '--'}
             sublabel={
               medianRecovery !== null
-                ? `median ${fmtDuration(medianRecovery)} · n=${snap.recoveries.length}`
+                ? isIntuitive
+                  ? `usually ${fmtDuration(medianRecovery)} · ${snap.recoveries.length} times`
+                  : `median ${fmtDuration(medianRecovery)} · n=${snap.recoveries.length}`
                 : isIntuitive
                   ? 'time to return to calm'
                   : 'excursion → ventral'
