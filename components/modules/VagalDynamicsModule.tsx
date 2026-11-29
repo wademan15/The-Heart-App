@@ -353,7 +353,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         padT - 6
       );
       ctx.textAlign = 'right';
-      ctx.fillText('last 60 s', width - padR, height - 6);
+      ctx.fillText(d.lens === 'INTUITIVE' ? 'last minute' : 'last 60 s', width - padR, height - 6);
       ctx.textAlign = 'left';
       return;
     }
@@ -361,7 +361,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     // ---- PRSA view: DC + AC curves ----
     const dcCurve = d.prsa?.dcCurve?.length ? d.prsa.dcCurve : d.prsaCurve;
     const acCurve = d.prsa?.acCurve ?? [];
-    if (!dcCurve || dcCurve.length < 5) return placeholder('Collecting deceleration anchors for PRSA…');
+    if (!dcCurve || dcCurve.length < 5) return placeholder(d.lens === 'INTUITIVE' ? 'Gathering slowing-down beats to draw your brake curve…' : 'Collecting deceleration anchors for PRSA…');
     const all = [...dcCurve, ...acCurve];
     const minC = Math.min(...all) - 4;
     const maxC = Math.max(...all) + 4;
@@ -405,21 +405,30 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     ctx.fillText(`${Math.round(maxC)}`, padL - 5, padT + 9);
     ctx.fillText(`${Math.round(minC)}`, padL - 5, padT + plotH);
     ctx.textAlign = 'left';
-    ctx.fillText('PRSA RR average around anchors (ms, mean-centred)', padL + 4, padT - 6);
+    const plainCurve = d.lens === 'INTUITIVE';
+    ctx.fillText(
+      plainCurve ? 'Average heartbeat gap around each slow-down and speed-up (ms)' : 'PRSA RR average around anchors (ms, mean-centred)',
+      padL + 4,
+      padT - 6
+    );
     ctx.fillStyle = '#6fb7d6';
-    ctx.fillText('— DC', padL + 4, height - 6);
+    ctx.fillText(plainCurve ? '— brake' : '— DC', padL + 4, height - 6);
     ctx.fillStyle = '#d9b26a';
-    ctx.fillText('- - AC', padL + 44, height - 6);
+    ctx.fillText(plainCurve ? '- - accelerator' : '- - AC', padL + 58, height - 6);
     ctx.fillStyle = text;
     ctx.textAlign = 'center';
-    ctx.fillText(`t = 0 · ±${PRSA_HALF_WINDOW} beats`, anchorX, height - 6);
+    ctx.fillText(plainCurve ? `centre = the moment · ±${PRSA_HALF_WINDOW} beats` : `t = 0 · ±${PRSA_HALF_WINDOW} beats`, anchorX, height - 18);
     ctx.textAlign = 'right';
-    ctx.fillText(`${d.anchors} anchors`, width - padR, height - 6);
+    ctx.fillText(plainCurve ? `${d.anchors} slow-downs` : `${d.anchors} anchors`, width - padR, height - 6);
     ctx.textAlign = 'left';
     if (d.prsaCalibrating) {
       ctx.fillStyle = muted;
       ctx.textAlign = 'center';
-      ctx.fillText(`Calibrating · need ${PRSA_MIN_ANCHORS}+ anchors for a reliable DC`, width / 2, padT + 14);
+      ctx.fillText(
+        plainCurve ? `Still learning · needs ${PRSA_MIN_ANCHORS}+ slow-downs for a solid reading` : `Calibrating · need ${PRSA_MIN_ANCHORS}+ anchors for a reliable DC`,
+        width / 2,
+        padT + 14
+      );
       ctx.textAlign = 'left';
     }
   };
@@ -483,8 +492,8 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Vagal Dynamics & PRSA Brake"
-      subtitle={`RSA · Bauer PRSA · ${statusLabel}`}
+      title={{ intuitive: 'Your Calming Brake', empirical: 'Vagal Dynamics & PRSA Brake' }}
+      subtitle={lens === 'INTUITIVE' ? `How well your body slows your heart on each out-breath · ${statusLabel}` : `RSA · Bauer PRSA · ${statusLabel}`}
       icon={<Activity className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -521,7 +530,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               type="button"
               onClick={() => moduleAudioEngine.toggle(id)}
               aria-pressed={isSoundOn}
-              title={isSoundOn ? 'Mute module sound' : 'Play soft exhale drone (off by default)'}
+              title={
+                isSoundOn
+                  ? lens === 'INTUITIVE' ? 'Turn the sound off' : 'Mute module sound'
+                  : lens === 'INTUITIVE' ? 'Play a soft hum on each out-breath (off by default)' : 'Play soft exhale drone (off by default)'
+              }
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
                 isSoundOn
                   ? 'bg-teal-500/15 border-teal-500/50 text-teal-200'
@@ -545,7 +558,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               }`}
             >
               {isRecording ? <Square size={11} fill="currentColor" /> : <Circle size={11} className="text-rose-300" />}
-              {isRecording ? `Stop · ${elapsedSec}s` : 'Record Block'}
+              {isRecording ? `Stop · ${elapsedSec}s` : lens === 'INTUITIVE' ? 'Record a session' : 'Record Block'}
             </button>
           </div>
         </div>
@@ -558,7 +571,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel={activeTab === 'RSA_WAVE' ? 'Beat-by-beat heart rate with breath cycles' : 'PRSA deceleration and acceleration curves'}
+            ariaLabel={
+              lens === 'INTUITIVE'
+                ? activeTab === 'RSA_WAVE' ? 'Your heart rate rising and falling with each breath' : 'Your brake and accelerator curves'
+                : activeTab === 'RSA_WAVE' ? 'Beat-by-beat heart rate with breath cycles' : 'PRSA deceleration and acceleration curves'
+            }
           />
         </div>
 
@@ -566,7 +583,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         <div className="flex flex-col gap-1">
           <div className="flex justify-between text-[10px] font-mono text-slate-400">
             <span>{lens === 'INTUITIVE' ? 'Brake strength' : 'DC risk bands (Bauer 2006)'}</span>
-            <span>{prsaCalibrating ? `${anchors}/${PRSA_MIN_ANCHORS} anchors` : `${dc.toFixed(1)} ms`}</span>
+            <span>{prsaCalibrating ? (lens === 'INTUITIVE' ? `learning ${anchors}/${PRSA_MIN_ANCHORS}` : `${anchors}/${PRSA_MIN_ANCHORS} anchors`) : `${dc.toFixed(1)} ms`}</span>
           </div>
           <div className="relative h-2.5 rounded-full overflow-hidden flex">
             <div style={{ width: '25%', background: 'rgba(224,122,138,0.35)' }} />
@@ -578,20 +595,28 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             />
           </div>
           <div className="flex text-[9px] font-mono text-slate-500">
-            <span style={{ width: '25%' }}>0</span>
-            <span style={{ width: '20%' }}>2.5</span>
-            <span style={{ width: '55%' }}>4.5 ms → 10</span>
+            <span style={{ width: '25%' }}>{lens === 'INTUITIVE' ? 'light' : '0'}</span>
+            <span style={{ width: '20%' }}>{lens === 'INTUITIVE' ? 'medium' : '2.5'}</span>
+            <span style={{ width: '55%' }}>{lens === 'INTUITIVE' ? 'strong →' : '4.5 ms → 10'}</span>
           </div>
         </div>
 
         {/* Readouts */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          <MetricReadout label={L.rmssd} value={liveRmssd.toFixed(1)} unit="ms" sublabel="beat-to-beat variability" accentColor="#5ec4b4" isDarkMode={isDarkMode} />
+          <MetricReadout label={L.rmssd} value={liveRmssd.toFixed(1)} unit="ms" sublabel={lens === 'INTUITIVE' ? 'how much your beats vary' : 'beat-to-beat variability'} accentColor="#5ec4b4" isDarkMode={isDarkMode} />
           <MetricReadout
             label={L.rsa}
             value={rsa.amplitudeMs > 0 ? rsa.amplitudeMs.toFixed(0) : '--'}
             unit="ms"
-            sublabel={rsa.breathRateBpm > 0 ? `${rsa.amplitudeBpm.toFixed(1)} bpm swing · ${rsa.breathRateBpm.toFixed(1)} br/min` : 'detecting breaths…'}
+            sublabel={
+              rsa.breathRateBpm > 0
+                ? lens === 'INTUITIVE'
+                  ? `heart rate swings ${rsa.amplitudeBpm.toFixed(1)} · ${rsa.breathRateBpm.toFixed(1)} breaths/min`
+                  : `${rsa.amplitudeBpm.toFixed(1)} bpm swing · ${rsa.breathRateBpm.toFixed(1)} br/min`
+                : lens === 'INTUITIVE'
+                  ? 'finding your breaths…'
+                  : 'detecting breaths…'
+            }
             accentColor="#6fb7d6"
             isDarkMode={isDarkMode}
           />
@@ -599,7 +624,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             label={L.dc}
             value={prsaCalibrating ? '--' : dc.toFixed(1)}
             unit="ms"
-            sublabel={prsaCalibrating ? `calibrating ${anchors}/${PRSA_MIN_ANCHORS}` : `${anchors} anchors`}
+            sublabel={
+              lens === 'INTUITIVE'
+                ? prsaCalibrating ? `still learning ${anchors}/${PRSA_MIN_ANCHORS}` : 'higher = stronger calming'
+                : prsaCalibrating ? `calibrating ${anchors}/${PRSA_MIN_ANCHORS}` : `${anchors} anchors`
+            }
             accentColor={statusColor}
             isDarkMode={isDarkMode}
           />
@@ -607,18 +636,20 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             label={L.ac}
             value={prsaCalibrating ? '--' : ac.toFixed(1)}
             unit="ms"
-            sublabel="sympathetic pull (normally negative)"
+            sublabel={lens === 'INTUITIVE' ? 'the speed-up side (usually below 0)' : 'sympathetic pull (normally negative)'}
             accentColor="#d9b26a"
             isDarkMode={isDarkMode}
           />
-          <MetricReadout label={L.vi} value={vagalEfficiency.toFixed(1)} unit="%" sublabel="RMSSD ÷ mean RR" accentColor="#8fa6d8" isDarkMode={isDarkMode} />
+          <MetricReadout label={L.vi} value={vagalEfficiency.toFixed(1)} unit="%" sublabel={lens === 'INTUITIVE' ? 'calm compared with heart pace' : 'RMSSD ÷ mean RR'} accentColor="#8fa6d8" isDarkMode={isDarkMode} />
           <MetricReadout
             label={L.slope}
             value={rsa.couplingSlope !== null ? rsa.couplingSlope.toFixed(2) : '--'}
-            unit="ms/ms"
+            unit={lens === 'INTUITIVE' ? undefined : 'ms/ms'}
             sublabel={
               rsa.couplingSlope !== null
-                ? `R² ${(rsa.couplingR2 ?? 0).toFixed(2)} · ${rsa.cycles.length} breaths`
+                ? lens === 'INTUITIVE'
+                  ? `from ${rsa.cycles.length} breaths · higher = tighter link`
+                  : `R² ${(rsa.couplingR2 ?? 0).toFixed(2)} · ${rsa.cycles.length} breaths`
                 : `needs ${RSA_MIN_CYCLES_FOR_SLOPE} breaths (${rsa.cycles.length})`
             }
             accentColor="#a78bcf"
@@ -633,44 +664,44 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-400">
                 <FileText size={13} />
                 <span>
-                  Block ({report.durationSec}s · ~{report.approxBeats} beats){prevReport ? ' vs previous' : ''}
+                  {lens === 'INTUITIVE' ? 'Session' : 'Block'} ({report.durationSec}s · ~{report.approxBeats} beats){prevReport ? (lens === 'INTUITIVE' ? ' vs last time' : ' vs previous') : ''}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={saveToMemory} disabled={savedToMemory} className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-[11px] text-slate-300 hover:text-white disabled:opacity-60">
-                  {savedToMemory ? <Check size={11} /> : <Save size={11} />} {savedToMemory ? 'Saved' : 'Save to Memory'}
+                  {savedToMemory ? <Check size={11} /> : <Save size={11} />} {savedToMemory ? 'Saved' : lens === 'INTUITIVE' ? 'Save' : 'Save to Memory'}
                 </button>
                 <button type="button" onClick={exportCsv} className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-[11px] text-slate-300 hover:text-white">
-                  <Download size={11} /> CSV
+                  <Download size={11} /> {lens === 'INTUITIVE' ? 'Spreadsheet' : 'CSV'}
                 </button>
                 <button type="button" onClick={exportJson} className="flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-[11px] text-slate-300 hover:text-white">
-                  <Download size={11} /> JSON
+                  <Download size={11} /> {lens === 'INTUITIVE' ? 'Data file' : 'JSON'}
                 </button>
-                <button type="button" onClick={() => setReport(null)} className="text-slate-400 hover:text-slate-200" aria-label="Dismiss block report">
+                <button type="button" onClick={() => setReport(null)} className="text-slate-400 hover:text-slate-200" aria-label={lens === 'INTUITIVE' ? 'Close' : 'Dismiss block report'}>
                   <X size={13} />
                 </button>
               </div>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
               <div>
-                <span className="text-slate-400 block">Mean RMSSD</span>
+                <span className="text-slate-400 block">{lens === 'INTUITIVE' ? 'Calm reserve' : 'Mean RMSSD'}</span>
                 <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>{report.meanRmssd.toFixed(1)} ms</span>
                 {delta(report.meanRmssd, prevReport?.meanRmssd)}
               </div>
               <div>
-                <span className="text-slate-400 block">Mean DC / AC</span>
+                <span className="text-slate-400 block">{lens === 'INTUITIVE' ? 'Brake / accelerator' : 'Mean DC / AC'}</span>
                 <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
                   {report.meanDc.toFixed(1)} / {report.meanAc.toFixed(1)}
                 </span>
                 {delta(report.meanDc, prevReport?.meanDc)}
               </div>
               <div>
-                <span className="text-slate-400 block">RSA amplitude</span>
+                <span className="text-slate-400 block">{lens === 'INTUITIVE' ? 'Breath wave size' : 'RSA amplitude'}</span>
                 <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>{report.meanRsaMs.toFixed(0)} ms</span>
                 {delta(report.meanRsaMs, prevReport?.meanRsaMs, 0)}
               </div>
               <div>
-                <span className="text-slate-400 block">Breath · Coherence</span>
+                <span className="text-slate-400 block">{lens === 'INTUITIVE' ? 'Breaths/min · calm' : 'Breath · Coherence'}</span>
                 <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
                   {report.meanBreathRate > 0 ? report.meanBreathRate.toFixed(1) : '--'} br/m · {report.meanCoherence.toFixed(0)}%
                 </span>
