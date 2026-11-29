@@ -87,8 +87,8 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const [snap, setSnap] = useState<ScgSnapshot>(emptySnapshot);
 
   const analyzerRef = useRef<ScgAnalyzer>(new ScgAnalyzer());
-  const cfgRef = useRef({ isDarkMode, gainZoom, highlightValveBand, isFrozen });
-  cfgRef.current = { isDarkMode, gainZoom, highlightValveBand, isFrozen };
+  const cfgRef = useRef({ isDarkMode, gainZoom, highlightValveBand, isFrozen, isIntuitive });
+  cfgRef.current = { isDarkMode, gainZoom, highlightValveBand, isFrozen, isIntuitive };
 
   // --- Processing loop: 5 Hz ingest/spectrogram, 1 Hz ensemble + React state ---
   useEffect(() => {
@@ -117,7 +117,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
   // --- Spectrogram canvas ---
   const drawSpectrogram = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { isDarkMode: dark, gainZoom: gain, highlightValveBand: showBand, isFrozen: frozen } = cfgRef.current;
+    const { isDarkMode: dark, gainZoom: gain, highlightValveBand: showBand, isFrozen: frozen, isIntuitive: intu } = cfgRef.current;
     const an = analyzerRef.current;
     const nyq = an.fs > 0 ? an.fs / 2 : 0;
 
@@ -138,7 +138,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     if (nyq <= 0) {
       ctx.fillStyle = '#64748b';
       ctx.textAlign = 'center';
-      ctx.fillText('Awaiting chest accelerometer stream…', width / 2, height / 2);
+      ctx.fillText(intu ? 'Waiting for the chest strap’s motion signal…' : 'Awaiting chest accelerometer stream…', width / 2, height / 2);
       return;
     }
 
@@ -191,7 +191,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ? `Valve band ${VALVE_LO_HZ}–${Math.min(VALVE_HI_HZ, Math.floor(nyq))} Hz`
       : `ACC ${Math.round(an.fs)} Hz: too slow for the ${VALVE_LO_HZ}–${VALVE_HI_HZ} Hz valve band`;
     ctx.fillText(
-      `${head} · ${Math.round(an.fs)} Hz ACC · ${winMs} ms window · ~${spanS}s · ${gain}×${frozen ? ' · FROZEN' : ''}`,
+      intu
+        ? `${bandOk ? 'Glow band = valve taps' : 'Sensor too slow to show valve taps'} · last ~${spanS}s · ${gain}× zoom${frozen ? ' · PAUSED' : ''}`
+        : `${head} · ${Math.round(an.fs)} Hz ACC · ${winMs} ms window · ~${spanS}s · ${gain}×${frozen ? ' · FROZEN' : ''}`,
       padL + 2,
       11
     );
@@ -216,7 +218,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       ctx.fillStyle = '#64748b';
       ctx.textAlign = 'center';
       ctx.fillText(
-        snap.hasData ? `Collecting beats… (${snap.beats}/4 aligned)` : 'Awaiting chest accelerometer stream…',
+        isIntuitive
+          ? snap.hasData ? `Gathering heartbeats… (${snap.beats} of 4)` : 'Waiting for the chest strap’s motion signal…'
+          : snap.hasData ? `Collecting beats… (${snap.beats}/4 aligned)` : 'Awaiting chest accelerometer stream…',
         width / 2,
         height / 2
       );
@@ -296,7 +300,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`${snap.beats} beats · ms from AO`, padL + 2, padT + plotH - 4);
+    ctx.fillText(isIntuitive ? `${snap.beats} beats averaged` : `${snap.beats} beats · ms from AO`, padL + 2, padT + plotH - 4);
   };
 
   // --- Derived readouts ---
@@ -383,8 +387,12 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Seismocardiogram (SCG) Valve Kinematics"
-      subtitle={`${snap.fs > 0 ? `Z-Axis STFT 0–${Math.round(snap.nyquist)} Hz` : 'Z-Axis STFT'} · ${status.label}${isFrozen ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Heart Valve Taps', empirical: 'Seismocardiogram (SCG) Valve Kinematics' }}
+      subtitle={
+        isIntuitive
+          ? `The tiny chest taps of your heart valves · ${status.label}${isFrozen ? ' · Paused' : ''}`
+          : `${snap.fs > 0 ? `Z-Axis STFT 0–${Math.round(snap.nyquist)} Hz` : 'Z-Axis STFT'} · ${status.label}${isFrozen ? ' · Frozen' : ''}`
+      }
       icon={<Activity className="w-4 h-4 text-orange-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -394,7 +402,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix="SCG"
+      coachingPrefix={isIntuitive ? 'Valves' : 'SCG'}
       coachingAccentColor={status.color}
       haloAccentHex="#fb923c"
       isMinimized={isMinimized}
@@ -413,11 +421,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         <ModuleActionStrip
           left={
             <ActionSegmentedControl<GainZoom>
-              ariaLabel="SCG spectrogram gain"
+              ariaLabel={isIntuitive ? 'Zoom' : 'SCG spectrogram gain'}
               options={[
-                { value: 1, label: '1× Gain' },
-                { value: 2, label: '2× Gain' },
-                { value: 4, label: '4× Gain' }
+                { value: 1, label: isIntuitive ? '1× zoom' : '1× Gain' },
+                { value: 2, label: isIntuitive ? '2× zoom' : '2× Gain' },
+                { value: 4, label: isIntuitive ? '4× zoom' : '4× Gain' }
               ]}
               value={gainZoom}
               onChange={setGainZoom}
@@ -431,33 +439,33 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
                 active={highlightValveBand}
                 onClick={() => setHighlightValveBand(v => !v)}
                 icon={<Sparkles className="w-3.5 h-3.5" />}
-                label="Valve Band"
+                label={isIntuitive ? 'Show valve band' : 'Valve Band'}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
               <ActionToggleButton
                 onClick={handleHear}
                 icon={<Volume2 className="w-3.5 h-3.5" />}
-                label="Hear S1/S2"
+                label={isIntuitive ? 'Hear lub-dub' : 'Hear S1/S2'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 disabled={muted}
-                title="Play two soft lub-dub pairs using your measured heart rate and lub→dub gap"
+                title={isIntuitive ? 'Play two soft lub-dubs at your own heart rate' : 'Play two soft lub-dub pairs using your measured heart rate and lub→dub gap'}
               />
               <ActionToggleButton
                 active={muted}
                 onClick={toggleMute}
                 icon={muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                label={muted ? 'Muted' : 'Sound On'}
+                label={muted ? (isIntuitive ? 'Sound off' : 'Muted') : isIntuitive ? 'Sound on' : 'Sound On'}
                 accent="rose"
                 isDarkMode={isDarkMode}
-                title="1-click mute for this module's sounds"
+                title={isIntuitive ? 'Turn this module’s sounds on or off' : "1-click mute for this module's sounds"}
               />
               <ActionToggleButton
                 active={isFrozen}
                 onClick={() => setIsFrozen(v => !v)}
                 icon={isFrozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={isFrozen ? 'Resume' : 'Freeze'}
+                label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -469,11 +477,11 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           <CanvasStage
             mode={isFrozen ? 'ondemand' : 'continuous'}
             maxFps={8}
-            redrawKey={`${gainZoom}-${highlightValveBand}-${isFrozen}-${isDarkMode}`}
+            redrawKey={`${gainZoom}-${highlightValveBand}-${isFrozen}-${isDarkMode}-${isIntuitive}`}
             onDraw={drawSpectrogram}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Z-axis seismocardiogram spectrogram with valve band"
+            ariaLabel={isIntuitive ? 'Heat map of your heart vibrations' : 'Z-axis seismocardiogram spectrogram with valve band'}
           />
         </div>
 
@@ -488,7 +496,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
               onDraw={drawEnsemble}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Beat-averaged seismocardiogram waveform with MC, AO and AC markers"
+              ariaLabel={isIntuitive ? 'Your average heartbeat shape with valve moments marked' : 'Beat-averaged seismocardiogram waveform with MC, AO and AC markers'}
             />
           </div>
         </div>
@@ -513,7 +521,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           <MetricReadout
             label={L.cons}
             value={snap.ensemble ? (isIntuitive ? `${snap.consistency}%` : (snap.consistency / 100).toFixed(2)) : '—'}
-            sublabel={`${L.consSub} · Q ${quality}`}
+            sublabel={isIntuitive ? `${L.consSub} · quality ${quality}` : `${L.consSub} · Q ${quality}`}
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
@@ -536,7 +544,7 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
           <MetricReadout
             label={L.bpm}
             value={snap.bpm ?? '—'}
-            unit={snap.bpm !== null ? 'bpm' : undefined}
+            unit={snap.bpm !== null ? (isIntuitive ? 'beats/min' : 'bpm') : undefined}
             sublabel={L.bpmSub}
             isDarkMode={isDarkMode}
           />

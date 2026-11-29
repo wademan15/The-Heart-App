@@ -88,14 +88,14 @@ const C = {
 };
 const rgba = (c: number[], a: number) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a.toFixed(2)})`;
 
-const elasticityState = (e: number | null) =>
+const elasticityState = (e: number | null, plain = false) =>
   e == null
-    ? { label: 'Steady state', color: '#94a3b8' }
+    ? { label: plain ? 'Resting steady' : 'Steady state', color: '#94a3b8' }
     : e >= 0.75
-      ? { label: 'Elastic rebound', color: '#2dd4bf' }
+      ? { label: plain ? 'Quick bounce-back' : 'Elastic rebound', color: '#2dd4bf' }
       : e >= 0.45
-        ? { label: 'Moderate lag', color: '#fbbf24' }
-        : { label: 'Slow recovery', color: '#fb7185' };
+        ? { label: plain ? 'Slowly settling' : 'Moderate lag', color: '#fbbf24' }
+        : { label: plain ? 'Still catching up' : 'Slow recovery', color: '#fb7185' };
 
 const fmt = (v: number | null | undefined, d = 0) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(d));
 
@@ -172,7 +172,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   };
   const shownMetrics = view.metrics ?? lastEpisode?.metrics ?? null;
   const hasEpisodeNow = view.metrics != null;
-  const elast = elasticityState(hasEpisodeNow ? view.metrics!.elasticity : null);
+  const elast = elasticityState(hasEpisodeNow ? view.metrics!.elasticity : null, isIntuitive);
 
   const drawRef = useRef({ view, ghost: ghostEpisode, showArrows, isDarkMode, isIntuitive });
   drawRef.current = { view, ghost: ghostEpisode, showArrows, isDarkMode, isIntuitive };
@@ -386,7 +386,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     phase === 'LOAD'
       ? { label: isIntuitive ? 'Start Cool-down' : 'Start Recovery', icon: <TrendingDown className="w-3.5 h-3.5" />, accent: 'emerald' as const }
       : phase === 'RECOVERY'
-        ? { label: 'End Episode', icon: <Square className="w-3.5 h-3.5" />, accent: 'cyan' as const }
+        ? { label: isIntuitive ? 'Done' : 'End Episode', icon: <Square className="w-3.5 h-3.5" />, accent: 'cyan' as const }
         : { label: isIntuitive ? 'Start Effort' : 'Start Load', icon: <Flag className="w-3.5 h-3.5" />, accent: 'amber' as const };
 
   const toggleFreeze = () => {
@@ -453,8 +453,12 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       : { CALIBRATING: 'Calibrating baseline', REST: 'Rest', LOAD: 'Load', RECOVERY: 'Recovery' };
 
   const subtitle = `${phaseText[view.phase]} · ${
-    hasEpisodeNow ? elast.label : view.phase === 'CALIBRATING' ? 'gathering baseline' : 'no load episode'
-  }${frozen ? ' · Frozen' : ''}`;
+    hasEpisodeNow
+      ? elast.label
+      : view.phase === 'CALIBRATING'
+        ? isIntuitive ? 'getting to know you' : 'gathering baseline'
+        : isIntuitive ? 'no effort yet' : 'no load episode'
+  }${frozen ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`;
 
   const m = view.metrics;
   const coachingCue = (() => {
@@ -491,11 +495,11 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
   const metricSrcLabel = hasEpisodeNow
     ? view.phase === 'LOAD' || view.phase === 'RECOVERY'
-      ? 'live episode'
+      ? isIntuitive ? 'happening now' : 'live episode'
       : 'just finished'
     : lastEpisode
       ? `last · ${timeLabel(lastEpisode.startedAt)}`
-      : 'no episode yet';
+      : isIntuitive ? 'no effort yet' : 'no episode yet';
 
   // Trend sparkline across stored episodes (oldest → newest)
   const trend = episodes.slice().reverse();
@@ -510,7 +514,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Autonomic Hysteresis Loop"
+      title={{ intuitive: 'Bounce-Back Loop', empirical: 'Autonomic Hysteresis Loop' }}
       subtitle={subtitle}
       icon={<RefreshCcw className="w-4 h-4 text-cyan-400" />}
       headerContent={
@@ -521,7 +525,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix="Hysteresis"
+      coachingPrefix={isIntuitive ? 'Bounce-back' : 'Hysteresis'}
       coachingAccentColor={elast.color}
       haloAccentHex={elast.color}
       isMinimized={isMinimized}
@@ -546,7 +550,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
               accent={phaseBtn.accent}
               isDarkMode={isDarkMode}
               disabled={!!frozen || eng.traj.length < 3}
-              title="Mark the episode phase by hand (auto-detection also runs)"
+              title={isIntuitive ? 'Tell it when you start and stop an effort (it also notices on its own)' : 'Mark the episode phase by hand (auto-detection also runs)'}
             />
           }
           right={
@@ -555,7 +559,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                 active={showArrows}
                 onClick={() => setShowArrows(v => !v)}
                 icon={<Navigation className="w-3.5 h-3.5" />}
-                label="Vectors"
+                label={isIntuitive ? 'Arrows' : 'Vectors'}
                 accent="emerald"
                 isDarkMode={isDarkMode}
               />
@@ -563,7 +567,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                 active={!!frozen}
                 onClick={toggleFreeze}
                 icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozen ? 'Resume' : 'Freeze'}
+                label={frozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -582,12 +586,12 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Heart rate versus RMSSD hysteresis loop with resting baseline zone and load and recovery paths"
+            ariaLabel={isIntuitive ? 'Loop showing your heart going up with effort and coming back down' : 'Heart rate versus RMSSD hysteresis loop with resting baseline zone and load and recovery paths'}
           />
         </div>
 
         <div className={`text-[11px] ${subtle} -mt-2`}>
-          Metrics: {metricSrcLabel}
+          {isIntuitive ? 'Numbers from' : 'Metrics'}: {metricSrcLabel}
           {eng.baseline && (
             <>
               {' '}
@@ -600,17 +604,21 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
           <MetricReadout
             label={L.el}
             value={fmt(shownMetrics?.elasticity, 2)}
-            sublabel={shownMetrics ? elasticityState(shownMetrics.elasticity).label : 'needs an episode'}
-            tooltip="0–1. Half from how far HR fell in 60 s vs. how far it rose, half from how much RMSSD has returned to baseline."
+            sublabel={shownMetrics ? elasticityState(shownMetrics.elasticity, isIntuitive).label : isIntuitive ? 'do an effort first' : 'needs an episode'}
+            tooltip={
+              isIntuitive
+                ? '0 to 1. How well your heart rate came back down and your calm signal came back after effort. Closer to 1 is better.'
+                : '0–1. Half from how far HR fell in 60 s vs. how far it rose, half from how much RMSSD has returned to baseline.'
+            }
             accentColor={shownMetrics ? elasticityState(shownMetrics.elasticity).color : undefined}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.hrr}
             value={fmt(shownMetrics?.hrr60)}
-            unit="bpm"
-            sublabel={`30 s: ${fmt(shownMetrics?.hrr30)} bpm`}
-            tooltip="Heart-rate recovery: drop from peak HR 60 s after the peak."
+            unit={isIntuitive ? 'beats/min' : 'bpm'}
+            sublabel={isIntuitive ? `after 30 s: ${fmt(shownMetrics?.hrr30)}` : `30 s: ${fmt(shownMetrics?.hrr30)} bpm`}
+            tooltip={isIntuitive ? 'How much your heart rate dropped in the minute after you stopped. Bigger is better.' : 'Heart-rate recovery: drop from peak HR 60 s after the peak.'}
             accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />
@@ -618,32 +626,32 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
             label={L.rec}
             value={shownMetrics ? fmt(shownMetrics.hrvRecovery * 100) : '—'}
             unit="%"
-            sublabel={`nadir ${fmt(shownMetrics?.nadirHrv)} ms`}
-            tooltip="Share of the RMSSD drop that has come back toward your resting baseline."
+            sublabel={isIntuitive ? `lowest ${fmt(shownMetrics?.nadirHrv)} ms` : `nadir ${fmt(shownMetrics?.nadirHrv)} ms`}
+            tooltip={isIntuitive ? 'How much of your calm signal has come back since the effort.' : 'Share of the RMSSD drop that has come back toward your resting baseline.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.tau}
             value={fmt(shownMetrics?.hrvTau)}
-            unit="s"
-            sublabel={`HR τ ${fmt(shownMetrics?.hrTau)} s`}
-            tooltip="Time to regain 63% of the RMSSD deficit (and of the HR rise)."
+            unit={isIntuitive ? 'sec' : 's'}
+            sublabel={isIntuitive ? `heart rate: ${fmt(shownMetrics?.hrTau)} sec` : `HR τ ${fmt(shownMetrics?.hrTau)} s`}
+            tooltip={isIntuitive ? 'About how long it takes to get most of the way back to calm. Shorter is better.' : 'Time to regain 63% of the RMSSD deficit (and of the HR rise).'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.lag}
             value={fmt(shownMetrics?.lagIndex)}
             unit="/100"
-            sublabel="normalised loop area"
-            tooltip="Area enclosed by the load and recovery paths, scaled to the episode's own size. Lower = tighter, more reversible."
+            sublabel={isIntuitive ? 'lower = cleaner return' : 'normalised loop area'}
+            tooltip={isIntuitive ? 'How far apart the way up and the way back are. A thin loop means you returned along the same path.' : "Area enclosed by the load and recovery paths, scaled to the episode's own size. Lower = tighter, more reversible."}
             accentColor="#fbbf24"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.rise}
             value={fmt(shownMetrics?.rise)}
-            unit="bpm"
-            sublabel={`peak ${fmt(shownMetrics?.peakHr)} bpm`}
+            unit={isIntuitive ? 'beats/min' : 'bpm'}
+            sublabel={isIntuitive ? `top ${fmt(shownMetrics?.peakHr)}` : `peak ${fmt(shownMetrics?.peakHr)} bpm`}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -662,7 +670,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
             </span>
             <span className="flex items-center gap-3">
               {trend.length >= 2 && (
-                <svg width="84" height="20" viewBox="0 0 84 20" aria-label="Elasticity trend across episodes">
+                <svg width="84" height="20" viewBox="0 0 84 20" aria-label={isIntuitive ? 'Bounce-back score over time' : 'Elasticity trend across episodes'}>
                   <polyline
                     fill="none"
                     stroke="#2dd4bf"
@@ -681,7 +689,9 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
             <div className="px-3 pb-3 flex flex-col gap-2">
               {episodes.length === 0 ? (
                 <div className={`text-[11px] ${subtle}`}>
-                  No episodes yet. Episodes are saved automatically when a load and recovery completes.
+                  {isIntuitive
+                    ? 'Nothing saved yet. Each effort and recovery is saved by itself when it finishes.'
+                    : 'No episodes yet. Episodes are saved automatically when a load and recovery completes.'}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -689,11 +699,11 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                     <thead className={subtle}>
                       <tr className="text-left">
                         <th className="py-1 pr-2 font-normal">When</th>
-                        <th className="py-1 pr-2 font-normal">Peak</th>
-                        <th className="py-1 pr-2 font-normal">HRR60</th>
-                        <th className="py-1 pr-2 font-normal">RMSSD</th>
-                        <th className="py-1 pr-2 font-normal">Elast</th>
-                        <th className="py-1 pr-2 font-normal">Lag</th>
+                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Top' : 'Peak'}</th>
+                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Drop' : 'HRR60'}</th>
+                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Calm back' : 'RMSSD'}</th>
+                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Score' : 'Elast'}</th>
+                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Loop' : 'Lag'}</th>
                         <th className="py-1 font-normal" />
                       </tr>
                     </thead>
@@ -702,7 +712,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                         <tr key={e.id} className={isDarkMode ? 'border-t border-slate-800' : 'border-t border-slate-200'}>
                           <td className="py-1 pr-2 whitespace-nowrap">
                             {timeLabel(e.startedAt)}
-                            {e.manual ? ' ·m' : ''}
+                            {e.manual ? (isIntuitive ? ' · by hand' : ' ·m') : ''}
                           </td>
                           <td className="py-1 pr-2">{fmt(e.metrics.peakHr)}</td>
                           <td className="py-1 pr-2">{fmt(e.metrics.hrr60)}</td>
@@ -715,7 +725,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => toggleGhost(e.id)}
-                              title="Overlay this episode as a ghost reference"
+                              title={isIntuitive ? 'Show this one faintly on the chart to compare' : 'Overlay this episode as a ghost reference'}
                               className={`p-1 rounded ${ghostId === e.id ? 'text-violet-400' : subtle}`}
                               aria-pressed={ghostId === e.id}
                             >
@@ -724,7 +734,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => deleteEpisode(e.id)}
-                              title="Delete this episode"
+                              title={isIntuitive ? 'Delete this one' : 'Delete this episode'}
                               className={`p-1 rounded ${subtle} hover:text-rose-400`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -738,10 +748,10 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
               )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={btn} onClick={exportCsv} disabled={!episodes.length}>
-                  <Download className="w-3.5 h-3.5" /> CSV
+                  <Download className="w-3.5 h-3.5" /> {isIntuitive ? 'Spreadsheet' : 'CSV'}
                 </button>
                 <button type="button" className={btn} onClick={exportJson} disabled={!episodes.length}>
-                  <Download className="w-3.5 h-3.5" /> JSON
+                  <Download className="w-3.5 h-3.5" /> {isIntuitive ? 'Data file' : 'JSON'}
                 </button>
                 <button
                   type="button"
@@ -749,7 +759,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
                   onClick={onClear}
                   disabled={!episodes.length}
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> {confirmClear ? 'Tap again to clear all' : 'Clear'}
+                  <Trash2 className="w-3.5 h-3.5" /> {confirmClear ? (isIntuitive ? 'Tap again to delete all' : 'Tap again to clear all') : isIntuitive ? 'Delete all' : 'Clear'}
                 </button>
               </div>
             </div>

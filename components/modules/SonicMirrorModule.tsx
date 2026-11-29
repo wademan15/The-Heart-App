@@ -591,14 +591,14 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
   // ------------------------------------------------------------------
   // Drawing
   // ------------------------------------------------------------------
-  const drawRef = useRef({ isMicActive, isDarkMode, targetHz, isHumPlaying });
-  drawRef.current = { isMicActive, isDarkMode, targetHz, isHumPlaying };
+  const drawRef = useRef({ isMicActive, isDarkMode, targetHz, isHumPlaying, isIntuitive });
+  drawRef.current = { isMicActive, isDarkMode, targetHz, isHumPlaying, isIntuitive };
 
   const xOfHz = (hz: number, padL: number, plotW: number) =>
     padL + (Math.log(hz / ENVELOPE_MIN_HZ) / Math.log(ENVELOPE_MAX_HZ / ENVELOPE_MIN_HZ)) * plotW;
 
   const drawSpectrum = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { isMicActive: active, isDarkMode: dark, targetHz: tgt, isHumPlaying: humOn } = drawRef.current;
+    const { isMicActive: active, isDarkMode: dark, targetHz: tgt, isHumPlaying: humOn, isIntuitive: intu } = drawRef.current;
     const live = liveRef.current;
     ctx.clearRect(0, 0, width, height);
     const padL = 8;
@@ -617,7 +617,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     ctx.fillRect(x100, padT, x150 - x100, plotH);
     ctx.font = '10px monospace';
     ctx.fillStyle = '#2dd4bf';
-    ctx.fillText('vagal hum band', x100 + 2, padT - 5);
+    ctx.fillText(intu ? 'calming hum zone' : 'vagal hum band', x100 + 2, padT - 5);
 
     // Gridlines
     ctx.strokeStyle = dark ? 'rgba(148,163,184,0.10)' : 'rgba(71,85,105,0.12)';
@@ -646,14 +646,14 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     ctx.restore();
     ctx.fillStyle = '#fbbf24';
     ctx.textAlign = 'right';
-    ctx.fillText(`target ${tgt} Hz`, width - padR, padT - 5);
+    ctx.fillText(intu ? `your note ${tgt} Hz` : `target ${tgt} Hz`, width - padR, padT - 5);
     ctx.textAlign = 'left';
 
     if (!active) {
       ctx.fillStyle = muted;
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Enable Mic, then hum on a slow exhale', width / 2, padT + plotH / 2);
+      ctx.fillText(intu ? 'Turn on the mic, then hum on a slow breath out' : 'Enable Mic, then hum on a slow exhale', width / 2, padT + plotH / 2);
       ctx.textAlign = 'left';
       return;
     }
@@ -690,7 +690,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         if (f > ENVELOPE_MIN_HZ && f < ENVELOPE_MAX_HZ) {
           const x = xOfHz(f, padL, plotW);
           ctx.fillRect(x - 0.5, padT + plotH - 8, 1, 8);
-          ctx.fillText(name, x + 2, padT + plotH - 2);
+          if (!intu) ctx.fillText(name, x + 2, padT + plotH - 2);
         }
       }
     }
@@ -711,7 +711,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
   };
 
   const drawTrace = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { isMicActive: active, isDarkMode: dark } = drawRef.current;
+    const { isMicActive: active, isDarkMode: dark, isIntuitive: intu } = drawRef.current;
     const live = liveRef.current;
     ctx.clearRect(0, 0, width, height);
     const padL = 34;
@@ -737,10 +737,10 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ctx.moveTo(padL, yOf(c));
       ctx.lineTo(padL + plotW, yOf(c));
       ctx.stroke();
-      ctx.fillText(c === 0 ? '0¢' : fmtCents(c), padL - 4, yOf(c) + 3);
+      ctx.fillText(intu ? (c === 0 ? 'on' : c > 0 ? 'high' : 'low') : c === 0 ? '0¢' : fmtCents(c), padL - 4, yOf(c) + 3);
     }
     ctx.textAlign = 'left';
-    ctx.fillText('−20 s', padL, height - 3);
+    ctx.fillText(intu ? '20 s ago' : '−20 s', padL, height - 3);
     ctx.textAlign = 'right';
     ctx.fillText('now', padL + plotW, height - 3);
     ctx.textAlign = 'left';
@@ -775,7 +775,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ctx.fillStyle = '#fbbf24';
       ctx.textAlign = 'center';
       ctx.font = '10px monospace';
-      ctx.fillText('listening to the reference… your turn when it fades', padL + plotW / 2, padT + 12);
+      ctx.fillText(intu ? 'listen to the note… your turn when it fades' : 'listening to the reference… your turn when it fades', padL + plotW / 2, padT + 12);
       ctx.textAlign = 'left';
     }
   };
@@ -824,21 +824,30 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ? 'Listening'
       : isHumPlaying
         ? `${targetHz} Hz`
-        : 'Mic Idle';
+        : isIntuitive
+          ? 'Mic off'
+          : 'Mic Idle';
   const headerAccent = d.locked ? '#10b981' : voiced ? '#2dd4bf' : isHumPlaying ? '#f59e0b' : '#94a3b8';
 
-  const humButtonLabel = isHumPlaying
-    ? 'Stop Ref Hum'
-    : headphones || !isMicActive
-      ? `Ref Hum ${targetHz} Hz`
-      : `Cue ${targetHz} Hz`;
+  const humButtonLabel = isIntuitive
+    ? isHumPlaying
+      ? 'Stop the note'
+      : `Play the note (${targetHz} Hz)`
+    : isHumPlaying
+      ? 'Stop Ref Hum'
+      : headphones || !isMicActive
+        ? `Ref Hum ${targetHz} Hz`
+        : `Cue ${targetHz} Hz`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Sonic Mirror (Vocal Vagal Spectrum)"
-      subtitle="Precision Hum Pitch Lock · Jitter, Shimmer, HNR & Formants"
+      title={{ intuitive: 'Calming Hum Coach', empirical: 'Sonic Mirror (Vocal Vagal Spectrum)' }}
+      subtitle={{
+        intuitive: 'Hum along to a note and see how steady and smooth your voice is',
+        empirical: 'Precision Hum Pitch Lock · Jitter, Shimmer, HNR & Formants'
+      }}
       icon={<Mic2 className="w-4 h-4 text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -861,7 +870,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       }}
       headerContent={
         <HeaderStatusReadout
-          label={d.locked ? 'Locked' : isHumPlaying ? 'Ref' : undefined}
+          label={d.locked ? (isIntuitive ? 'On note' : 'Locked') : isHumPlaying ? (isIntuitive ? 'Note' : 'Ref') : undefined}
           value={headerValue}
           accentColor={headerAccent}
         />
@@ -880,7 +889,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
                 isDarkMode={isDarkMode}
                 onClick={toggleMic}
                 icon={isMicActive ? <Mic2 size={12} /> : <MicOff size={12} />}
-                label={isMicActive ? 'Disable Mic' : 'Enable Mic'}
+                label={isMicActive ? (isIntuitive ? 'Mic off' : 'Disable Mic') : isIntuitive ? 'Turn on mic' : 'Enable Mic'}
               />
               <ActionToggleButton
                 active={isHumPlaying}
@@ -890,9 +899,13 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
                 icon={isHumPlaying ? <Volume2 size={12} /> : <VolumeX size={12} />}
                 label={humButtonLabel}
                 title={
-                  headphones
-                    ? 'Continuous reference drone (headphones: the mic will not hear it)'
-                    : 'Through speakers the reference plays as a short cue, then fades so the mic only hears you'
+                  isIntuitive
+                    ? headphones
+                      ? 'Plays the note the whole time so you can hum along'
+                      : 'Plays the note briefly, then fades so the mic only hears you'
+                    : headphones
+                      ? 'Continuous reference drone (headphones: the mic will not hear it)'
+                      : 'Through speakers the reference plays as a short cue, then fades so the mic only hears you'
                 }
               />
               <ActionToggleButton
@@ -902,7 +915,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
                 onClick={() => setHeadphones(h => !h)}
                 icon={headphones ? <Headphones size={12} /> : <Speaker size={12} />}
                 label={headphones ? 'Headphones' : 'Speakers'}
-                title="On headphones the reference can drone continuously while you hum along"
+                title={isIntuitive ? 'With headphones on, the note can keep playing while you hum' : 'On headphones the reference can drone continuously while you hum along'}
               />
             </>
           }
@@ -913,7 +926,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
               options={TARGET_HUM_OPTIONS}
               accent="amber"
               isDarkMode={isDarkMode}
-              ariaLabel="Target vocal hum frequency"
+              ariaLabel={isIntuitive ? 'Which note to hum' : 'Target vocal hum frequency'}
             />
           }
         />
@@ -931,12 +944,12 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         >
           <CanvasStage
             mode={isMicActive ? 'continuous' : 'ondemand'}
-            redrawKey={`${isMicActive}-${isHumPlaying}-${targetHz}-${isDarkMode}`}
+            redrawKey={`${isMicActive}-${isHumPlaying}-${targetHz}-${isDarkMode}-${isIntuitive}`}
             maxFps={24}
             onDraw={drawSpectrum}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Smoothed vocal spectrum with vocal-tract envelope, formant markers, vagal hum band and target pitch"
+            ariaLabel={isIntuitive ? 'Picture of your voice with the note to hum' : 'Smoothed vocal spectrum with vocal-tract envelope, formant markers, vagal hum band and target pitch'}
           />
         </div>
 
@@ -951,12 +964,12 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
           >
             <CanvasStage
               mode={isMicActive ? 'continuous' : 'ondemand'}
-              redrawKey={`${isMicActive}-${targetHz}-${isDarkMode}`}
+              redrawKey={`${isMicActive}-${targetHz}-${isDarkMode}-${isIntuitive}`}
               maxFps={24}
               onDraw={drawTrace}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Twenty-second pitch stability trace in cents relative to the target"
+              ariaLabel={isIntuitive ? 'How close your hum stayed to the note over 20 seconds' : 'Twenty-second pitch stability trace in cents relative to the target'}
             />
           </div>
         </div>
@@ -971,7 +984,9 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
                 ? isIntuitive
                   ? pitchWord(d.cents)
                   : `${fmtCents(d.cents)} vs ${targetHz} Hz`
-                : `Target ${targetHz} Hz`
+                : isIntuitive
+                  ? `Note: ${targetHz} Hz`
+                  : `Target ${targetHz} Hz`
             }
             accentColor={d.locked ? '#10b981' : '#2dd4bf'}
             isDarkMode={isDarkMode}
@@ -979,8 +994,14 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
           <MetricReadout
             label={isIntuitive ? 'Holding Steady' : isFrontier ? 'Entrainment Lock' : 'Lock Hold'}
             value={isMicActive ? d.holdSec.toFixed(0) : '--'}
-            unit="s"
-            sublabel={d.locked ? 'Locked' : `Within ±${LOCK_CENTS}¢ for ${LOCK_HOLD_MS / 1000} s to lock`}
+            unit={isIntuitive ? 'sec' : 's'}
+            sublabel={
+              d.locked
+                ? isIntuitive ? 'On the note' : 'Locked'
+                : isIntuitive
+                  ? `Stay on the note for ${LOCK_HOLD_MS / 1000} sec`
+                  : `Within ±${LOCK_CENTS}¢ for ${LOCK_HOLD_MS / 1000} s to lock`
+            }
             accentColor={d.locked ? '#10b981' : '#94a3b8'}
             isDarkMode={isDarkMode}
           />
@@ -988,30 +1009,34 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
             label={isIntuitive ? 'Steadiness' : 'Steadiness Score'}
             value={d.liveSteadiness !== null ? Math.round(d.liveSteadiness) : lastHum ? Math.round(lastHum.steadiness) : '--'}
             unit="/100"
-            sublabel={d.liveSteadiness !== null ? 'Live (last 2 s)' : lastHum ? 'Last hum' : 'Hum for 2 s'}
+            sublabel={d.liveSteadiness !== null ? (isIntuitive ? 'Right now' : 'Live (last 2 s)') : lastHum ? 'Last hum' : isIntuitive ? 'Hum for 2 seconds' : 'Hum for 2 s'}
             accentColor="#34d399"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Smoothness' : 'HNR'}
             value={voiced ? d.hnr.toFixed(1) : '--'}
-            unit="dB"
-            sublabel={voiced ? (isIntuitive ? smoothWord(d.hnr) : `Clarity ${(d.clarity * 100).toFixed(0)}%`) : 'Harmonics-to-noise'}
+            unit={isIntuitive ? undefined : 'dB'}
+            sublabel={voiced ? (isIntuitive ? smoothWord(d.hnr) : `Clarity ${(d.clarity * 100).toFixed(0)}%`) : isIntuitive ? 'clear tone vs breathiness' : 'Harmonics-to-noise'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Wobble' : 'Jitter / Shimmer'}
             value={voiced ? d.jitter.toFixed(2) : '--'}
             unit="%"
-            sublabel={voiced ? `Shimmer ${d.shimmer.toFixed(1)}%` : 'Cycle-to-cycle'}
-            tooltip="Local jitter: period-to-period variation. Local shimmer: amplitude-to-amplitude variation. Typical healthy sustained voice: jitter < 1%, shimmer < 4%."
+            sublabel={voiced ? (isIntuitive ? `loudness wobble ${d.shimmer.toFixed(1)}%` : `Shimmer ${d.shimmer.toFixed(1)}%`) : isIntuitive ? 'lower is steadier' : 'Cycle-to-cycle'}
+            tooltip={
+              isIntuitive
+                ? 'How much your pitch and loudness wobble from moment to moment. A relaxed, steady hum is usually under 1% pitch wobble.'
+                : 'Local jitter: period-to-period variation. Local shimmer: amplitude-to-amplitude variation. Typical healthy sustained voice: jitter < 1%, shimmer < 4%.'
+            }
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Mouth Shape' : 'Formants F1 / F2'}
             value={voiced && d.f1 > 0 ? (isIntuitive ? `"${vowel}"` : `${Math.round(d.f1)}/${Math.round(d.f2)}`) : '--'}
             unit={isIntuitive ? undefined : 'Hz'}
-            sublabel={voiced && d.f1 > 0 ? (isIntuitive ? 'Approximate' : `≈ "${vowel}" (LPC estimate)`) : 'Vocal-tract resonances'}
+            sublabel={voiced && d.f1 > 0 ? (isIntuitive ? 'Approximate' : `≈ "${vowel}" (LPC estimate)`) : isIntuitive ? 'the vowel your mouth is making' : 'Vocal-tract resonances'}
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
@@ -1024,7 +1049,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
               {isIntuitive ? 'Your Hums This Session' : 'Hum Session Log'}
               {hums.length > 0 && (
                 <span className="ml-2 normal-case tracking-normal text-slate-500">
-                  {hums.length} hum{hums.length === 1 ? '' : 's'} · best {Math.round(bestSteady)} · avg {Math.round(avgSteady)} · longest {longestHum.toFixed(1)} s
+                  {hums.length} hum{hums.length === 1 ? '' : 's'} · best {Math.round(bestSteady)} · {isIntuitive ? 'average' : 'avg'} {Math.round(avgSteady)} · longest {longestHum.toFixed(1)} s
                 </span>
               )}
             </div>
@@ -1033,8 +1058,8 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
                 type="button"
                 onClick={() => setHums([])}
                 className={`p-1 rounded ${isDarkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700'}`}
-                title="Clear this session's hums"
-                aria-label="Clear hum log"
+                title={isIntuitive ? 'Delete these hums' : "Clear this session's hums"}
+                aria-label={isIntuitive ? 'Delete these hums' : 'Clear hum log'}
               >
                 <Trash2 size={12} />
               </button>
@@ -1042,7 +1067,9 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
           </div>
           {hums.length === 0 ? (
             <div className={`px-3 pb-3 text-xs ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
-              Each hum longer than {HumTracker.MIN_HUM_SEC} s is logged automatically when you pause to breathe in.
+              {isIntuitive
+                ? `Each hum longer than ${HumTracker.MIN_HUM_SEC} seconds is saved by itself when you stop to breathe in.`
+                : `Each hum longer than ${HumTracker.MIN_HUM_SEC} s is logged automatically when you pause to breathe in.`}
             </div>
           ) : (
             <div className="overflow-x-auto px-3 pb-2">
@@ -1065,7 +1092,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
                       <td className="py-1 pr-2 text-slate-500">{h.id}</td>
                       <td className="py-1 pr-2">{h.durationSec.toFixed(1)} s</td>
                       <td className="py-1 pr-2">{h.meanF0.toFixed(1)} Hz</td>
-                      <td className="py-1 pr-2">{fmtCents(h.meanCentsVsTarget)}</td>
+                      <td className="py-1 pr-2">{isIntuitive ? (Math.abs(h.meanCentsVsTarget) < 10 ? 'on' : h.meanCentsVsTarget > 0 ? 'a bit high' : 'a bit low') : fmtCents(h.meanCentsVsTarget)}</td>
                       <td className="py-1 pr-2">{Math.round(h.lockFraction * 100)}%</td>
                       {!isIntuitive && <td className="py-1 pr-2">±{h.centsSd.toFixed(0)}¢</td>}
                       {!isIntuitive && <td className="py-1 pr-2">{h.hnr.toFixed(1)}</td>}

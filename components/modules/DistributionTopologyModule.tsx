@@ -376,6 +376,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   const handleTrendDraw = ({ ctx, width, height }: CanvasDrawContext) => {
     const pts = trendRef.current;
     const dark = drawRef.current.isDarkMode;
+    const intu = drawRef.current.isIntuitive;
     ctx.clearRect(0, 0, width, height);
     const pl = 30;
     const pr = 8;
@@ -401,7 +402,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     [50, 100, 150].forEach(v => ctx.fillText(String(v), pl - 4, mapY(v) + 3));
     if (pts.length < 2) {
       ctx.textAlign = 'center';
-      ctx.fillText('SI trend builds once per second…', pl + w / 2, pt + h / 2 + 3);
+      ctx.fillText(intu ? 'Your stress score over time shows up here…' : 'SI trend builds once per second…', pl + w / 2, pt + h / 2 + 3);
       ctx.textAlign = 'left';
       return;
     }
@@ -497,7 +498,9 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 
   const geoNote = stats.geometricValid
     ? undefined
-    : `Needs ${GEOMETRIC_MIN_MINUTES} min (${stats.durationMin.toFixed(1)})`;
+    : isIntuitive
+      ? `Needs ${GEOMETRIC_MIN_MINUTES} minutes (${stats.durationMin.toFixed(1)} so far)`
+      : `Needs ${GEOMETRIC_MIN_MINUTES} min (${stats.durationMin.toFixed(1)})`;
 
   const baseDelta = baseline && hasData
     ? {
@@ -545,8 +548,12 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     <ModuleWrapper
       id={id}
       index={index}
-      title="RR Distribution & Stress Topology"
-      subtitle={`${isIntuitive ? 'Heartbeat spacing shape' : 'Baevsky SI · HTI/TINN'} · ${windowSel === 'all' ? 'all' : `${windowSel} min`} · ${binSize} ms bins (${stats.sampleCount} beats)${frozenRr ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Heartbeat Spacing & Stress', empirical: 'RR Distribution & Stress Topology' }}
+      subtitle={
+        isIntuitive
+          ? `How evenly spaced your heartbeats are · ${windowSel === 'all' ? 'whole session' : `last ${windowSel} min`} · ${stats.sampleCount} beats${frozenRr ? ' · Paused' : ''}`
+          : `Baevsky SI · HTI/TINN · ${windowSel === 'all' ? 'all' : `${windowSel} min`} · ${binSize} ms bins (${stats.sampleCount} beats)${frozenRr ? ' · Frozen' : ''}`
+      }
       icon={<BarChart3 className="w-4 h-4 text-amber-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -557,7 +564,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix={hasData ? zoneLabel.toUpperCase() : 'CALIBRATING'}
+      coachingPrefix={hasData ? zoneLabel.toUpperCase() : isIntuitive ? 'WARMING UP' : 'CALIBRATING'}
       coachingAccentColor={zoneColor}
       haloAccentHex={zoneColor}
       isMinimized={isMinimized}
@@ -576,11 +583,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           left={
             <>
               <ActionSegmentedControl<DistributionWindow>
-                ariaLabel="Analysis window"
+                ariaLabel={isIntuitive ? 'How much time to look at' : 'Analysis window'}
                 options={[
-                  { value: 1, label: '1m' },
-                  { value: 2, label: '2m' },
-                  { value: 5, label: '5m' },
+                  { value: 1, label: isIntuitive ? '1 min' : '1m' },
+                  { value: 2, label: isIntuitive ? '2 min' : '2m' },
+                  { value: 5, label: isIntuitive ? '5 min' : '5m' },
                   { value: 'all', label: 'All' }
                 ]}
                 value={windowSel}
@@ -589,11 +596,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
                 isDarkMode={isDarkMode}
               />
               <ActionSegmentedControl<BinWidthMs>
-                ariaLabel="Histogram bin width"
+                ariaLabel={isIntuitive ? 'Bar width' : 'Histogram bin width'}
                 options={[
-                  { value: 20, label: '20' },
-                  { value: 35, label: '35' },
-                  { value: 50, label: '50 ms' }
+                  { value: 20, label: isIntuitive ? 'Fine' : '20' },
+                  { value: 35, label: isIntuitive ? 'Medium' : '35' },
+                  { value: 50, label: isIntuitive ? 'Coarse' : '50 ms' }
                 ]}
                 value={binSize}
                 onChange={setBinSize}
@@ -608,8 +615,8 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
                 active={siMode === 'robust'}
                 onClick={() => setSiMode(m => (m === 'robust' ? 'classic' : 'robust'))}
                 icon={<ShieldCheck className="w-3.5 h-3.5" />}
-                label={siMode === 'robust' ? 'Robust SI' : 'Classic SI'}
-                title="Robust SI uses the 2.5–97.5 percentile range so one bad beat can't spike it"
+                label={siMode === 'robust' ? (isIntuitive ? 'Ignore odd beats' : 'Robust SI') : isIntuitive ? 'Count every beat' : 'Classic SI'}
+                title={isIntuitive ? 'Ignore the odd beat so one glitch can’t throw off your stress score' : "Robust SI uses the 2.5–97.5 percentile range so one bad beat can't spike it"}
                 accent="emerald"
                 isDarkMode={isDarkMode}
               />
@@ -617,7 +624,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
                 active={showTinn}
                 onClick={() => setShowTinn(v => !v)}
                 icon={<Triangle className="w-3.5 h-3.5" />}
-                label="TINN"
+                label={isIntuitive ? 'Show triangle' : 'TINN'}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
@@ -625,7 +632,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
                 active={!!baseline}
                 onClick={markBaseline}
                 icon={baseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={baseline ? 'Clear Baseline' : 'Mark Baseline'}
+                label={baseline ? (isIntuitive ? 'Forget my normal' : 'Clear Baseline') : isIntuitive ? 'Mark as my normal' : 'Mark Baseline'}
                 accent="violet"
                 isDarkMode={isDarkMode}
                 disabled={!baseline && !hasData}
@@ -634,7 +641,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
                 active={!!frozenRr}
                 onClick={toggleFreeze}
                 icon={frozenRr ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenRr ? 'Resume' : 'Freeze'}
+                label={frozenRr ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -657,7 +664,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
             <span
               className="px-2 py-0.5 rounded-md border"
               style={{ color: confMeta.color, borderColor: `${confMeta.color}55` }}
-              title={`${stats.sampleCount} beats · ${stats.durationMin.toFixed(1)} min · ${stats.corrections} artifact corrections`}
+              title={`${stats.sampleCount} beats · ${stats.durationMin.toFixed(1)} min · ${stats.corrections} ${isIntuitive ? 'glitches cleaned up' : 'artifact corrections'}`}
             >
               {confMeta.label} · {stats.durationMin.toFixed(1)} min
             </span>
@@ -684,7 +691,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="RR interval histogram with density curve, TINN triangle and baseline comparison"
+            ariaLabel={isIntuitive ? 'Bar chart of how far apart your heartbeats are' : 'RR interval histogram with density curve, TINN triangle and baseline comparison'}
           />
           {hoverBin && (
             <div
@@ -693,14 +700,14 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
               }`}
               style={{ left: Math.max(4, Math.min(hoverX + 10, (chartBoxRef.current?.clientWidth ?? 300) - 140)) }}
             >
-              {Math.round(hoverBin.start)}–{Math.round(hoverBin.end)} ms · {hoverBin.count} beats · {hoverBin.pct.toFixed(1)}%
+              {Math.round(hoverBin.start)}–{Math.round(hoverBin.end)} ms {isIntuitive ? 'apart' : ''} · {hoverBin.count} beats · {hoverBin.pct.toFixed(1)}%
             </div>
           )}
           <div className="absolute bottom-1.5 right-2 flex gap-1">
             <button
               type="button"
               onClick={exportPng}
-              title="Download chart as PNG"
+              title={isIntuitive ? 'Save the chart as a picture' : 'Download chart as PNG'}
               className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
@@ -708,7 +715,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
             <button
               type="button"
               onClick={exportCsv}
-              title="Download bins as CSV"
+              title={isIntuitive ? 'Save the numbers as a spreadsheet' : 'Download bins as CSV'}
               disabled={!hasData}
               className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition-colors disabled:opacity-40"
             >
@@ -733,11 +740,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
         >
           <CanvasStage
             mode="ondemand"
-            redrawKey={`${trendVersion}-${isDarkMode}`}
+            redrawKey={`${trendVersion}-${isDarkMode}-${isIntuitive}`}
             onDraw={handleTrendDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Stress index trend over this session"
+            ariaLabel={isIntuitive ? 'Your stress score over this session' : 'Stress index trend over this session'}
           />
         </div>
 
@@ -747,7 +754,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
             label={isIntuitive ? 'Spread Score' : 'Triangular Index (HTI)'}
             value={hasData ? stats.hti.toFixed(1) : '—'}
             sublabel={geoNote ?? (stats.hti >= 15 ? (isIntuitive ? 'Wide spread' : 'High') : isIntuitive ? 'Narrow spread' : 'Low')}
-            tooltip="Total beats divided by the beats in the busiest 7.8 ms bin. Valid on 5+ minute recordings."
+            tooltip={isIntuitive ? 'How spread out your heartbeat spacing is. Higher is usually more relaxed. Needs about 5 minutes to be reliable.' : 'Total beats divided by the beats in the busiest 7.8 ms bin. Valid on 5+ minute recordings.'}
             accentColor={stats.geometricValid ? '#38bdf8' : '#64748b'}
             isDarkMode={isDarkMode}
           />
@@ -755,8 +762,8 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
             label={isIntuitive ? 'Base Width' : 'TINN'}
             value={hasData ? Math.round(stats.tinn) : '—'}
             unit="ms"
-            sublabel={geoNote ?? `N ${Math.round(stats.tinnN)} → M ${Math.round(stats.tinnM)}`}
-            tooltip="Base of the least-squares triangle fitted to the histogram (Task Force 1996)."
+            sublabel={geoNote ?? (isIntuitive ? 'wider = more relaxed' : `N ${Math.round(stats.tinnN)} → M ${Math.round(stats.tinnM)}`)}
+            tooltip={isIntuitive ? 'The width of a triangle drawn over the bars. Wider means your heartbeats vary more.' : 'Base of the least-squares triangle fitted to the histogram (Task Force 1996).'}
             accentColor={stats.geometricValid ? '#fbbf24' : '#64748b'}
             isDarkMode={isDarkMode}
           />

@@ -394,8 +394,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="ECG Envelope Carrier Wave"
-      subtitle={`${isIntuitive ? 'Heartbeat strength & breathing' : 'R-Peak AM Envelope · EDR'} · ${stateLabel}${frozenMetrics ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Heartbeat Strength & Breath', empirical: 'ECG Envelope Carrier Wave' }}
+      subtitle={`${isIntuitive ? 'How your breathing shows up in each heartbeat' : 'R-Peak AM Envelope · EDR'} · ${stateLabel}${frozenMetrics ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
       icon={<Waves className="w-4 h-4 text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -406,7 +406,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix="Carrier"
+      coachingPrefix={isIntuitive ? 'Signal' : 'Carrier'}
       coachingAccentColor={accent}
       haloAccentHex={accent}
       isMinimized={isMinimized}
@@ -429,7 +429,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 active={showCorridor}
                 onClick={() => setPrefs(p => ({ ...p, showCorridor: !p.showCorridor }))}
                 icon={<Layers className="w-3.5 h-3.5" />}
-                label="±10% Band"
+                label={isIntuitive ? 'Show normal range' : '±10% Band'}
                 accent="emerald"
                 isDarkMode={isDarkMode}
               />
@@ -451,7 +451,11 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                   setPrefs(p => ({ ...p, baselineMv: p.baselineMv !== null ? null : settledAmp }))
                 }
                 icon={baselineMv !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={baselineMv !== null ? `Ref ${baselineMv.toFixed(2)}mV` : 'Anchor mV'}
+                label={
+                  baselineMv !== null
+                    ? isIntuitive ? 'Forget my normal' : `Ref ${baselineMv.toFixed(2)}mV`
+                    : isIntuitive ? 'Mark as my normal' : 'Anchor mV'
+                }
                 accent="amber"
                 isDarkMode={isDarkMode}
                 disabled={baselineMv === null && settledAmp <= 0}
@@ -460,7 +464,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
                 active={!!frozenMetrics}
                 onClick={toggleFreeze}
                 icon={frozenMetrics ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenMetrics ? 'Resume' : 'Freeze'}
+                label={frozenMetrics ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -479,7 +483,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="R-wave amplitude envelope with ECG-derived respiration overlay"
+            ariaLabel={isIntuitive ? 'Heartbeat strength over time with your breathing wave' : 'R-wave amplitude envelope with ECG-derived respiration overlay'}
           />
         </div>
 
@@ -495,11 +499,15 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           <MetricReadout
             label={isIntuitive ? 'Beat Strength (60 s)' : 'R Amplitude (60 s)'}
             value={buffering ? '--' : settledAmp.toFixed(2)}
-            unit="mV"
+            unit={isIntuitive ? undefined : 'mV'}
             sublabel={
               deltaMv !== null
-                ? `Δ ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs ref`
-                : `${settledBeats} beats · baseline-corrected`
+                ? isIntuitive
+                  ? `${deltaMv >= 0 ? 'up' : 'down'} ${Math.abs(deltaMv).toFixed(2)} from your normal`
+                  : `Δ ${deltaMv >= 0 ? '+' : ''}${deltaMv.toFixed(2)} mV vs ref`
+                : isIntuitive
+                  ? `from ${settledBeats} beats`
+                  : `${settledBeats} beats · baseline-corrected`
             }
             isDarkMode={isDarkMode}
           />
@@ -507,15 +515,15 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             label={isIntuitive ? 'Shakiness' : 'Residual Jitter'}
             value={buffering ? '--' : jitter.toFixed(1)}
             unit="%"
-            sublabel={ectopics > 0 ? `${ectopics} ectopic excluded` : isIntuitive ? 'lower is better' : 'after EDR removal'}
+            sublabel={ectopics > 0 ? (isIntuitive ? `${ectopics} odd beats skipped` : `${ectopics} ectopic excluded`) : isIntuitive ? 'lower is better' : 'after EDR removal'}
             accentColor={jitter > 15 ? '#f43f5e' : jitter > 6 ? '#fbbf24' : '#2dd4bf'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Breathing (from ECG)' : 'EDR Rate'}
             value={edrBpm > 0 ? edrBpm.toFixed(1) : '--'}
-            unit="br/min"
-            sublabel={edrBpm > 0 ? (isIntuitive ? 'read from heartbeat swell' : 'AM demodulated') : 'needs 15 s steady'}
+            unit={isIntuitive ? 'per min' : 'br/min'}
+            sublabel={edrBpm > 0 ? (isIntuitive ? 'read from heartbeat swell' : 'AM demodulated') : isIntuitive ? 'needs 15 steady seconds' : 'needs 15 s steady'}
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
@@ -530,7 +538,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
             label={isIntuitive ? 'Breath–Heart Sync' : isFrontier ? 'Carrier–RSA Lock' : 'EDR–RSA Coherence'}
             value={edrBpm > 0 ? (coupling * 100).toFixed(0) : '--'}
             unit="%"
-            sublabel={edrBpm > 0 && !isIntuitive ? `phase ${phaseLag.toFixed(0)}°` : 'breath vs heart rhythm'}
+            sublabel={edrBpm > 0 && !isIntuitive ? `phase ${phaseLag.toFixed(0)}°` : isIntuitive ? 'breath and heart moving together' : 'breath vs heart rhythm'}
             accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />

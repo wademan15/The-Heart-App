@@ -146,6 +146,7 @@ interface DrawSpec {
   vlfDim: boolean;
   hoverF: number | null;
   pal: Palette;
+  plain?: boolean;
 }
 
 const trim = (v: number) => (v >= 100 || Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1));
@@ -216,9 +217,9 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(s.logY ? 'ms²/Hz (log)' : 'ms²/Hz', 4, 3);
+  ctx.fillText(s.plain ? (s.logY ? 'strength (log scale)' : 'strength') : s.logY ? 'ms²/Hz (log)' : 'ms²/Hz', 4, 3);
   ctx.textAlign = 'right';
-  ctx.fillText('Hz', MARGIN.l - 6, MARGIN.t + ph + 6);
+  ctx.fillText(s.plain ? 'waves/s' : 'Hz', MARGIN.l - 6, MARGIN.t + ph + 6);
 
   // Band labels
   ctx.textAlign = 'left';
@@ -227,9 +228,10 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
   const lbl = (f: number, t: string) => {
     if (f >= f0 && f <= f1) ctx.fillText(t, xOf(f) + 4, MARGIN.t + 3);
   };
-  lbl(Math.max(f0, 0), s.vlfDim ? (span > 0.3 ? 'VLF…' : 'VLF (needs 5 min)') : 'VLF');
-  lbl(BANDS.LF[0], 'LF');
-  lbl(BANDS.HF[0], 'HF');
+  const vName = s.plain ? 'Very slow' : 'VLF';
+  lbl(Math.max(f0, 0), s.vlfDim ? (span > 0.3 ? `${vName}…` : `${vName} (needs 5 min)`) : vName);
+  lbl(BANDS.LF[0], s.plain ? 'Slow' : 'LF');
+  lbl(BANDS.HF[0], s.plain ? 'Breathing' : 'HF');
 
   ctx.save();
   ctx.beginPath();
@@ -289,9 +291,9 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
   // Φ markers
   if (s.showPhi && sum && sum.phi.f0 !== null && sum.phi.f1 !== null && sum.phi.f2 !== null) {
     const marks: [number, string, string][] = [
-      [sum.phi.f0, 'f₀', s.phiColors[0] || '#d946ef'],
-      [sum.phi.f1, 'Φ·f₀', s.phiColors[1] || '#f59e0b'],
-      [sum.phi.f2, 'Φ²·f₀', s.phiColors[2] || '#0ea5e9']
+      [sum.phi.f0, s.plain ? 'main' : 'f₀', s.phiColors[0] || '#d946ef'],
+      [sum.phi.f1, s.plain ? 'golden 1' : 'Φ·f₀', s.phiColors[1] || '#f59e0b'],
+      [sum.phi.f2, s.plain ? 'golden 2' : 'Φ²·f₀', s.phiColors[2] || '#0ea5e9']
     ];
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1.25;
@@ -329,7 +331,9 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.beginPath();
     ctx.arc(x, yOf(p), 3, 0, Math.PI * 2);
     ctx.fill();
-    const label = `${f.toFixed(3)} Hz · ${(f * 60).toFixed(1)}/min · ${fmtPow(p)} ms²/Hz`;
+    const label = s.plain
+      ? `${(f * 60).toFixed(1)} waves/min · strength ${fmtPow(p)}`
+      : `${f.toFixed(3)} Hz · ${(f * 60).toFixed(1)}/min · ${fmtPow(p)} ms²/Hz`;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     const tw = ctx.measureText(label).width + 12;
     const bx = Math.min(Math.max(MARGIN.l, x - tw / 2), MARGIN.l + pw - tw);
@@ -372,7 +376,8 @@ function drawHistory(
   freqs: number[],
   rows: number[][],
   domain: [number, number],
-  pal: Palette
+  pal: Palette,
+  plain = false
 ) {
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, width, height);
@@ -386,7 +391,7 @@ function drawHistory(
     ctx.fillStyle = pal.axis;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('History builds one row every 5 s…', width / 2, height / 2);
+    ctx.fillText(plain ? 'A new line is added every 5 seconds…' : 'History builds one row every 5 s…', width / 2, height / 2);
     return;
   }
 
@@ -434,7 +439,7 @@ function drawHistory(
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillText('now', MARGIN.l - 6, MARGIN.t + rowH / 2 + 4);
-  ctx.fillText('−5m', MARGIN.l - 6, MARGIN.t + ph - 4);
+  ctx.fillText(plain ? '5 min ago' : '−5m', MARGIN.l - 6, MARGIN.t + ph - 4);
 }
 
 const downloadBlob = (blob: Blob, name: string) => {
@@ -581,19 +586,20 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         phiColors,
         vlfDim,
         hoverF: hoverRef.current,
-        pal
+        pal,
+        plain: isIntuitive
       });
     },
-    [shown, frozen, warmupSec, targetYMax, ghostPsd, domain, logY, sum, showPhi, phiColors, vlfDim, pal]
+    [shown, frozen, warmupSec, targetYMax, ghostPsd, domain, logY, sum, showPhi, phiColors, vlfDim, pal, isIntuitive]
   );
 
   const onDrawHistory = useCallback(
     ({ ctx, width, height }: CanvasDrawContext) => {
-      drawHistory(ctx, width, height, live?.freqs ?? [], historyRef.current, domain, pal);
+      drawHistory(ctx, width, height, live?.freqs ?? [], historyRef.current, domain, pal, isIntuitive);
     },
     // historyVersion drives redraws; the frequency grid is fixed
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [historyVersion, domain, pal, live?.freqs.length]
+    [historyVersion, domain, pal, live?.freqs.length, isIntuitive]
   );
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -629,7 +635,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     ctx.font = '600 22px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('Spectral Coherence · Welch PSD', 24, 18);
+    ctx.fillText(isIntuitive ? 'Heart Rhythm Smoothness' : 'Spectral Coherence · Welch PSD', 24, 18);
     ctx.font = '14px ui-monospace, SFMono-Regular, Menlo, monospace';
     const s = shown.summary;
     ctx.fillText(
@@ -652,7 +658,8 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
       phiColors,
       vlfDim,
       hoverF: null,
-      pal
+      pal,
+      plain: isIntuitive
     });
     ctx.restore();
     c.toBlob(b => b && downloadBlob(b, `spectral-psd-${shown.takenAt}.png`), 'image/png');
@@ -735,13 +742,15 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   const bandCell = (name: string, range: [number, number], p: number | null, ln: number | null, dim = false) => (
     <span className={dim ? mutedText : ''}>
-      {name} {range[0]}–{range[1]} Hz: {p === null ? '—' : `${fmtPow(p)} ms² · ln ${ln === null ? '—' : ln.toFixed(2)}`}
+      {isIntuitive
+        ? `${name}: ${p === null ? '—' : fmtPow(p)}`
+        : `${name} ${range[0]}–${range[1]} Hz: ${p === null ? '—' : `${fmtPow(p)} ms² · ln ${ln === null ? '—' : ln.toFixed(2)}`}`}
     </span>
   );
 
   return (
     <ModuleWrapper
-      title="Spectral Coherence & Φ Cascade"
+      title={{ intuitive: 'Heart Rhythm Smoothness', empirical: 'Spectral Coherence & Φ Cascade' }}
       subtitle={isIntuitive ? 'How smoothly your heart rhythm rises and falls' : 'Welch PSD · Power Bands · Golden-Ratio Harmonics'}
       icon={<Sparkles size={16} />}
       isDarkMode={isDarkMode}
@@ -765,28 +774,28 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
           left={
             <>
               <ActionSegmentedControl<BandFocus>
-                ariaLabel="Frequency band focus"
+                ariaLabel={isIntuitive ? 'Which speed of swings to show' : 'Frequency band focus'}
                 value={bandFocus}
                 onChange={v => setBandFocus(v)}
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
                   { value: 'ALL', label: 'All' },
-                  { value: 'VLF', label: 'VLF' },
-                  { value: 'LF', label: 'LF' },
-                  { value: 'HF', label: 'HF' }
+                  { value: 'VLF', label: isIntuitive ? 'Very slow' : 'VLF' },
+                  { value: 'LF', label: isIntuitive ? 'Slow' : 'LF' },
+                  { value: 'HF', label: isIntuitive ? 'Breathing' : 'HF' }
                 ]}
               />
               <ActionSegmentedControl<AnalysisWindow>
-                ariaLabel="Analysis window length"
+                ariaLabel={isIntuitive ? 'How much time to look at' : 'Analysis window length'}
                 value={windowSec}
                 onChange={v => setWindowSec(v)}
                 accent="violet"
                 isDarkMode={isDarkMode}
                 options={[
-                  { value: 64, label: '64 s' },
-                  { value: 150, label: '2.5 m' },
-                  { value: 300, label: '5 m' }
+                  { value: 64, label: isIntuitive ? '1 min' : '64 s' },
+                  { value: 150, label: isIntuitive ? '2½ min' : '2.5 m' },
+                  { value: 300, label: isIntuitive ? '5 min' : '5 m' }
                 ]}
               />
             </>
@@ -800,24 +809,24 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 label="History"
                 accent="violet"
                 isDarkMode={isDarkMode}
-                title="Slow spectral-history waterfall (one row every 5 s)"
+                title={isIntuitive ? 'See how your rhythm changed over the last few minutes' : 'Slow spectral-history waterfall (one row every 5 s)'}
               />
               <ActionToggleButton
                 active={logY}
                 onClick={() => setLogY(v => !v)}
-                label="Log Y"
+                label={isIntuitive ? 'Show small' : 'Log Y'}
                 accent="emerald"
                 isDarkMode={isDarkMode}
-                title="Logarithmic power axis so HF stays visible next to a tall LF peak"
+                title={isIntuitive ? 'Squash the tall hill so the smaller bumps stay visible' : 'Logarithmic power axis so HF stays visible next to a tall LF peak'}
               />
               <ActionToggleButton
                 active={showPhi}
                 onClick={() => setShowPhi(v => !v)}
                 icon={<Eye size={12} />}
-                label="Φ"
+                label={isIntuitive ? 'Golden' : 'Φ'}
                 accent="amber"
                 isDarkMode={isDarkMode}
-                title="Show or hide golden-ratio markers at f₀, Φ·f₀ and Φ²·f₀"
+                title={isIntuitive ? 'Show or hide the golden-ratio marks next to your main rhythm' : 'Show or hide golden-ratio markers at f₀, Φ·f₀ and Φ²·f₀'}
               />
               <ActionToggleButton
                 active={!!frozen}
@@ -826,17 +835,17 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 label={frozen ? 'Resume' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title="Freeze the spectrum and every readout together. On resume the frozen curve is kept as a ghost."
+                title={isIntuitive ? 'Pause the picture and numbers. When you resume, the paused curve stays as a faint outline.' : 'Freeze the spectrum and every readout together. On resume the frozen curve is kept as a ghost.'}
                 disabled={!live && !frozen}
               />
               <ActionToggleButton
                 active={showGhost}
                 onClick={() => setShowGhost(v => !v)}
                 icon={<Ghost size={12} />}
-                label="Ghost"
+                label={isIntuitive ? 'Outline' : 'Ghost'}
                 accent="rose"
                 isDarkMode={isDarkMode}
-                title="Overlay the last frozen spectrum on the live one"
+                title={isIntuitive ? 'Show the paused curve faintly behind the live one' : 'Overlay the last frozen spectrum on the live one'}
                 disabled={!ghost}
               />
             </>
@@ -855,7 +864,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   ? `${sharePct.toFixed(0)}% follows one wave`
                   : `peak holds ${sharePct.toFixed(0)}% of total`
             }
-            tooltip="Power within ±0.015 Hz of the tallest 0.04–0.26 Hz peak, divided by all other power from 0.0033 to 0.40 Hz (McCraty & Childre). 1 means the peak equals everything else. A perfectly steady rhythm reaches about 8 to 9 with 64 s segments."
+            tooltip={isIntuitive ? 'How much of your heart rhythm follows one steady, smooth wave. Higher means smoother and more even.' : "Power within ±0.015 Hz of the tallest 0.04–0.26 Hz peak, divided by all other power from 0.0033 to 0.40 Hz (McCraty & Childre). 1 means the peak equals everything else. A perfectly steady rhythm reaches about 8 to 9 with 64 s segments."}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
@@ -867,19 +876,19 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
               !sum
                 ? 'Warming up'
                 : peakF === null
-                  ? 'No clear peak'
+                  ? isIntuitive ? 'No main wave yet' : 'No clear peak'
                   : isIntuitive
                     ? 'waves per minute'
                     : `${perMin}/min · width ${fmtHz(sum.peakFwhm)} Hz`
             }
-            tooltip={`Tallest peak between 0.04 and 0.26 Hz. Width is the full width at half maximum; this estimator cannot show a peak narrower than ${RESOLUTION_HZ.toFixed(3)} Hz.`}
+            tooltip={isIntuitive ? 'How many times a minute your heart rate drifts up and back down in its strongest wave.' : `Tallest peak between 0.04 and 0.26 Hz. Width is the full width at half maximum; this estimator cannot show a peak narrower than ${RESOLUTION_HZ.toFixed(3)} Hz.`}
             accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={labels.bal}
             value={!sum || sum.lfHf === null ? '—' : sum.lfHf >= 100 ? '>100' : sum.lfHf.toFixed(2)}
-            unit={!sum || sum.lfHf === null ? undefined : 'ratio'}
+            unit={!sum || sum.lfHf === null || isIntuitive ? undefined : 'ratio'}
             sublabel={
               !sum
                 ? 'Warming up'
@@ -887,7 +896,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                   ? `slow ${Math.round(sum.lfNu)}% · fast ${Math.round(sum.hfNu)}%`
                   : `LF ${Math.round(sum.lfNu)} nu · HF ${Math.round(sum.hfNu)} nu`
             }
-            tooltip="LF/HF is shaped mostly by breathing rate: slow breathing moves breath-driven power into LF. Read it as context, not as a stress score."
+            tooltip={isIntuitive ? 'Compares slow swings with fast, breath-paced swings. Slow breathing shifts it toward slow. It is not a stress score.' : "LF/HF is shaped mostly by breathing rate: slow breathing moves breath-driven power into LF. Read it as context, not as a stress score."}
             accentColor={isDarkMode ? '#34d399' : '#047857'}
             isDarkMode={isDarkMode}
           />
@@ -899,10 +908,12 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
               !sum
                 ? 'Warming up'
                 : sum.phi.f0 === null
-                  ? 'f₀ undefined: no peak'
-                  : `vs ${phiChancePct === null ? '—' : phiChancePct.toFixed(0)}% if flat · f₀ ${sum.phi.f0.toFixed(3)}`
+                  ? isIntuitive ? 'No main wave yet' : 'f₀ undefined: no peak'
+                  : isIntuitive
+                    ? `chance alone gives ${phiChancePct === null ? '—' : phiChancePct.toFixed(0)}%`
+                    : `vs ${phiChancePct === null ? '—' : phiChancePct.toFixed(0)}% if flat · f₀ ${sum.phi.f0.toFixed(3)}`
             }
-            tooltip="Share of off-peak power lying within ±0.015 Hz of Φ·f₀ and Φ²·f₀, where f₀ is the peak measured from this spectrum. The flat-spectrum level is what random noise would give; only values clearly above it mean anything. Exploratory, not a validated measure."
+            tooltip={isIntuitive ? 'How much of the leftover rhythm sits at golden-ratio steps from your main wave. Only a number well above the chance level means anything. Experimental.' : "Share of off-peak power lying within ±0.015 Hz of Φ·f₀ and Φ²·f₀, where f₀ is the peak measured from this spectrum. The flat-spectrum level is what random noise would give; only values clearly above it mean anything. Exploratory, not a validated measure."}
             accentColor={isDarkMode ? '#e879f9' : '#a21caf'}
             isDarkMode={isDarkMode}
           />
@@ -917,17 +928,17 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 maxFps={20}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="Heart rate variability power spectral density with VLF, LF and HF bands"
+                ariaLabel={isIntuitive ? 'Picture of how strongly your heart rhythm swings at each speed' : 'Heart rate variability power spectral density with VLF, LF and HF bands'}
               />
             </div>
           ) : (
             <CanvasStage
               onDraw={onDrawHistory}
               mode="ondemand"
-              redrawKey={`${historyVersion}-${bandFocus}-${isDarkMode}`}
+              redrawKey={`${historyVersion}-${bandFocus}-${isDarkMode}-${globalLens}`}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Spectral history waterfall"
+              ariaLabel={isIntuitive ? 'How your rhythm changed over the last few minutes' : 'Spectral history waterfall'}
             />
           )}
           {frozen && (
@@ -936,7 +947,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 isDarkMode ? 'bg-slate-900/80 border-cyan-500/40 text-cyan-300' : 'bg-white/90 border-cyan-400 text-cyan-700'
               }`}
             >
-              FROZEN {new Date(frozen.takenAt).toLocaleTimeString()}
+              {isIntuitive ? 'Paused' : 'FROZEN'} {new Date(frozen.takenAt).toLocaleTimeString()}
             </span>
           )}
         </div>
@@ -947,34 +958,40 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             isDarkMode ? 'bg-slate-900/40 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
           }`}
         >
-          {bandCell('VLF', BANDS.VLF, sum ? sum.vlf : null, sum ? sum.lnVlf : null, vlfDim)}
-          {bandCell('LF', BANDS.LF, sum ? sum.lf : null, sum ? sum.lnLf : null)}
-          {bandCell('HF', BANDS.HF, sum ? sum.hf : null, sum ? sum.lnHf : null)}
+          {bandCell(isIntuitive ? 'Very slow' : 'VLF', BANDS.VLF, sum ? sum.vlf : null, sum ? sum.lnVlf : null, vlfDim)}
+          {bandCell(isIntuitive ? 'Slow' : 'LF', BANDS.LF, sum ? sum.lf : null, sum ? sum.lnLf : null)}
+          {bandCell(isIntuitive ? 'Breathing' : 'HF', BANDS.HF, sum ? sum.hf : null, sum ? sum.lnHf : null)}
           <span className="flex flex-wrap items-center gap-2 ml-auto">
             {shown && (
               <span
                 className={badge(shown.vlfValid ? 'ok' : 'warn')}
-                title="VLF cycles last 25 s to 5 min, so it is measured from a separate 5-minute spectrum and stays blank until 5 minutes of beats exist."
+                title={isIntuitive ? 'The very slow swings take minutes each, so this needs 5 minutes of heartbeats first.' : 'VLF cycles last 25 s to 5 min, so it is measured from a separate 5-minute spectrum and stays blank until 5 minutes of beats exist.'}
               >
-                {shown.vlfValid ? 'VLF from 5 min' : `VLF warming up ${Math.floor(shown.vlfDataSec)}/${VLF_SEC} s`}
+                {isIntuitive
+                  ? shown.vlfValid ? 'Very slow: ready' : `Very slow: ${Math.floor(shown.vlfDataSec)} of ${VLF_SEC} s`
+                  : shown.vlfValid ? 'VLF from 5 min' : `VLF warming up ${Math.floor(shown.vlfDataSec)}/${VLF_SEC} s`}
               </span>
             )}
             {noisy && shown && (
-              <span className={badge('warn')} title="More than 5% of beats needed correction; spectral values are less reliable.">
-                {shown.artifactPct.toFixed(0)}% beats corrected
+              <span className={badge('warn')} title={isIntuitive ? 'Some heartbeats were missed or noisy and had to be fixed, so these numbers are less reliable.' : 'More than 5% of beats needed correction; spectral values are less reliable.'}>
+                {shown.artifactPct.toFixed(0)}% {isIntuitive ? 'beats fixed' : 'beats corrected'}
               </span>
             )}
             <span className={mutedText}>
-              {shown
+              {shown && isIntuitive
+                ? `Looking at ${WINDOW_LABEL[shown.windowSec]}${shown.dataSec < shown.windowSec ? ` (filling, ${Math.floor(shown.dataSec)} s so far)` : ''}`
+                : shown
                 ? `${WINDOW_LABEL[shown.windowSec]} window${shown.dataSec < shown.windowSec ? ` (filling ${Math.floor(shown.dataSec)} s)` : ''} · ${shown.segments}×${SEGMENT_SEC} s Hann${shown.segments === 1 ? ' (single segment, noisier)' : ''}`
-                : `buffering ${Math.min(warmupSec, SEGMENT_SEC)}/${SEGMENT_SEC} s`}
+                : isIntuitive
+                  ? `gathering ${Math.min(warmupSec, SEGMENT_SEC)} of ${SEGMENT_SEC} s`
+                  : `buffering ${Math.min(warmupSec, SEGMENT_SEC)}/${SEGMENT_SEC} s`}
             </span>
           </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <ActionToggleButton onClick={exportPng} icon={<Download size={12} />} label="PNG" accent="cyan" isDarkMode={isDarkMode} title="Download the current spectrum as an image" disabled={!shown} />
-          <ActionToggleButton onClick={exportCsv} icon={<FileText size={12} />} label="CSV" accent="cyan" isDarkMode={isDarkMode} title="Download frequencies, PSD and band powers as CSV" disabled={!shown} />
+          <ActionToggleButton onClick={exportPng} icon={<Download size={12} />} label="PNG" accent="cyan" isDarkMode={isDarkMode} title={isIntuitive ? 'Save this picture' : 'Download the current spectrum as an image'} disabled={!shown} />
+          <ActionToggleButton onClick={exportCsv} icon={<FileText size={12} />} label="CSV" accent="cyan" isDarkMode={isDarkMode} title={isIntuitive ? 'Save the numbers as a spreadsheet file' : 'Download frequencies, PSD and band powers as CSV'} disabled={!shown} />
         </div>
 
         <DualLensPanel
