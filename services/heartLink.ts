@@ -133,11 +133,49 @@ export class HeartLink {
     return this.startLoop(device, false);
   }
 
-  /** User-initiated disconnect. Stops any retry and closes the link. */
+  /**
+   * User-initiated disconnect. Stops any retry, asks the strap to stop its raw
+   * streams (it would otherwise keep them, and itself, running), then closes
+   * the link.
+   */
   disconnect() {
     this.token++;
-    this.release();
-    this.device = null;
+    const session = this.session;
+    const pmd = this.pmd;
+    const device = this.device;
+    if (session?.alive() && pmd && device?.gatt?.connected && !this.loop) {
+      // Hand the live connection to a short goodbye; nothing else references it now.
+      this.session = null;
+      this.pmd = null;
+      this.device = null;
+      if (this.hrChar) {
+        try {
+          this.hrChar.removeEventListener('characteristicvaluechanged', this.hrListener);
+        } catch {
+          // Ignore
+        }
+        this.hrChar = null;
+      }
+      this.rawStartedAt = 0;
+      void pmd
+        .stopStreams(session)
+        .catch(() => {})
+        .then(() => {
+          session.kill();
+          pmd.detach();
+          // Skip the close if the user already reconnected to this strap.
+          if (this.device !== device) {
+            try {
+              if (device.gatt?.connected) device.gatt.disconnect();
+            } catch (e) {
+              console.warn('[Bluetooth] Disconnect error:', e);
+            }
+          }
+        });
+    } else {
+      this.release();
+      this.device = null;
+    }
     this.cb.onPmdStats(null);
     this.emit('idle', null);
   }
