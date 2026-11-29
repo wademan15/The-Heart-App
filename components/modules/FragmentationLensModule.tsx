@@ -309,11 +309,11 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   };
 
   // ---------- Canvas: slow trend ----------
-  const trendRef = useRef({ trend, alertGate, baselinePas, isDarkMode });
-  trendRef.current = { trend, alertGate, baselinePas, isDarkMode };
+  const trendRef = useRef({ trend, alertGate, baselinePas, isDarkMode, isIntuitive });
+  trendRef.current = { trend, alertGate, baselinePas, isDarkMode, isIntuitive };
 
   const drawTrend = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { trend: tr, alertGate: gate, baselinePas: base, isDarkMode: dark } = trendRef.current;
+    const { trend: tr, alertGate: gate, baselinePas: base, isDarkMode: dark, isIntuitive: intu } = trendRef.current;
     ctx.clearRect(0, 0, width, height);
     const padL = 28;
     const padR = 8;
@@ -353,7 +353,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     if (tr.length < 2) {
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.textAlign = 'center';
-      ctx.fillText('Trend fills in every 10 s once calibrated', padL + w / 2, padT + h / 2);
+      ctx.fillText(intu ? 'Your trend shows up here, adding a point every 10 seconds' : 'Trend fills in every 10 s once calibrated', padL + w / 2, padT + h / 2);
       ctx.textAlign = 'left';
       return;
     }
@@ -376,7 +376,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   };
 
   const ringKey = `${m.nBeats}-${m.classes.length}-${pasValue.toFixed(2)}-${calibrated}-${isDarkMode}-${status.color}-${globalLens}`;
-  const trendKey = `${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${alertGate}-${baselinePas}-${isDarkMode}`;
+  const trendKey = `${trend.length}-${trend[trend.length - 1]?.t ?? 0}-${alertGate}-${baselinePas}-${isDarkMode}-${isIntuitive}`;
 
   const labels = isIntuitive
     ? { pas: 'Choppiness', pip: 'Direction Flips', pss: 'Short Swings', ials: 'Swing Shortness' }
@@ -388,8 +388,12 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Heart Rate Fragmentation Lens"
-      subtitle={`Costa HRF · ${status.label}${frozen ? ' · Frozen' : ''}`}
+      title={{ intuitive: 'Choppy Heartbeat Check', empirical: 'Heart Rate Fragmentation Lens' }}
+      subtitle={
+        isIntuitive
+          ? `Smooth waves or flip-flopping beats? · ${status.label}${frozen ? ' · Paused' : ''}`
+          : `Costa HRF · ${status.label}${frozen ? ' · Frozen' : ''}`
+      }
       icon={<ScanEye className="w-4 h-4 text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -419,11 +423,11 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
         <ModuleActionStrip
           left={
             <ActionSegmentedControl<WindowMode>
-              ariaLabel="Fragmentation analysis window"
+              ariaLabel={isIntuitive ? 'How much time to look at' : 'Fragmentation analysis window'}
               options={[
                 { value: '2M', label: '2 min' },
                 { value: '5M', label: '5 min' },
-                { value: 'ALL', label: 'Full' }
+                { value: 'ALL', label: isIntuitive ? 'Everything' : 'Full' }
               ]}
               value={windowMode}
               onChange={setWindowMode}
@@ -434,7 +438,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
           right={
             <>
               <ActionRangeControl
-                label="Gate"
+                label={isIntuitive ? 'Alert at' : 'Gate'}
                 value={alertGate}
                 min={10}
                 max={50}
@@ -448,7 +452,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
                 active={baselinePas !== null}
                 onClick={() => setBaselinePas(prev => (prev !== null ? null : calibrated ? pasValue : null))}
                 icon={baselinePas !== null ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={baselinePas !== null ? 'Clear Ref' : 'Anchor'}
+                label={baselinePas !== null ? (isIntuitive ? 'Forget mark' : 'Clear Ref') : isIntuitive ? 'Mark this as my normal' : 'Anchor'}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
@@ -456,7 +460,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
                 active={frozen !== null}
                 onClick={() => setFrozen(prev => (prev !== null ? null : live))}
                 icon={frozen !== null ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozen !== null ? 'Resume' : 'Freeze'}
+                label={frozen !== null ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -476,7 +480,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
               onDraw={drawRing}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Ring of the most recent beats coloured by acceleration, deceleration or alternation"
+              ariaLabel={isIntuitive ? 'Your latest heartbeats, coloured by slowing, speeding or flip-flopping' : 'Ring of the most recent beats coloured by acceleration, deceleration or alternation'}
             />
             <div
               className={`absolute bottom-1.5 left-2 right-2 flex justify-center gap-3 text-[10px] font-mono ${
@@ -494,7 +498,9 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
             }`}
           >
             <div className={`px-2.5 pt-1.5 text-[10px] font-mono ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-              {isIntuitive ? 'Choppiness over time' : 'PAS (pink) · PIP (grey) · 30 min'} · gate dashed{baselinePas !== null ? ' · ref band' : ''}
+              {isIntuitive
+                ? `Choppiness over time (pink) · dashed = alert line${baselinePas !== null ? ' · band = your normal' : ''}`
+                : `PAS (pink) · PIP (grey) · 30 min · gate dashed${baselinePas !== null ? ' · ref band' : ''}`}
             </div>
             <div className="flex-1 min-h-0">
               <CanvasStage
@@ -503,7 +509,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
                 onDraw={drawTrend}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="Slow fragmentation trend"
+                ariaLabel={isIntuitive ? 'Choppiness over time' : 'Slow fragmentation trend'}
               />
             </div>
           </div>
@@ -514,7 +520,15 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
             label={labels.pas}
             value={show(pasValue)}
             unit={calibrated ? '%' : ''}
-            sublabel={deltaPas !== null ? `Δ ${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)} vs ref` : isIntuitive ? 'beats in flip-flop runs' : 'ΔNN in alt. runs ≥4'}
+            sublabel={
+              deltaPas !== null
+                ? isIntuitive
+                  ? `${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)} vs your normal`
+                  : `Δ ${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)} vs ref`
+                : isIntuitive
+                  ? 'beats in flip-flop runs'
+                  : 'ΔNN in alt. runs ≥4'
+            }
             accentColor={status.color}
             isDarkMode={isDarkMode}
           />
@@ -522,7 +536,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
             label={labels.pip}
             value={show(m.pip)}
             unit={calibrated ? '%' : ''}
-            sublabel={isIntuitive ? 'random ≈ 67%' : `inflections · random ${RANDOM_PIP}%`}
+            sublabel={isIntuitive ? 'pure chance would be about 67%' : `inflections · random ${RANDOM_PIP}%`}
             accentColor="#94a3b8"
             isDarkMode={isDarkMode}
           />
@@ -537,7 +551,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
           <MetricReadout
             label={labels.ials}
             value={show(m.ials, 2)}
-            sublabel={`${m.nBeats} beats · ${snapshot.artifactPct.toFixed(1)}% fixed`}
+            sublabel={isIntuitive ? `${m.nBeats} beats · ${snapshot.artifactPct.toFixed(1)}% cleaned up` : `${m.nBeats} beats · ${snapshot.artifactPct.toFixed(1)}% fixed`}
             accentColor={artifactHeavy ? '#a78bfa' : '#2dd4bf'}
             isDarkMode={isDarkMode}
           />
