@@ -3,6 +3,7 @@ import { Search, ArrowRight, Layers, Compass, Moon, Bluetooth, Play, ImageDown, 
 import { MODULE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 
 interface CommandItem {
   id: string;
@@ -194,15 +195,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     // All 44 Instruments
     for (const mod of MODULE_CATALOG) {
+      const plain = getModuleIntuitiveCopy(mod.id);
       if (
         !q ||
         mod.title.toLowerCase().includes(q) ||
+        (plain?.title.toLowerCase().includes(q) ?? false) ||
         mod.shortTitle.toLowerCase().includes(q) ||
         mod.keywords.some(k => k.includes(q))
       ) {
         list.push({
           id: `mod-${mod.id}`,
-          label: mod.title,
+          label: (globalLens === 'INTUITIVE' && plain?.title) || mod.title,
           sublabel: `${mod.chapter} · Jump to instrument (Shift+Enter for Focus Theater)`,
           category: 'Instrument',
           onSelect: () => {
