@@ -411,23 +411,23 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
   },
   prestimulus_lab: {
     title: "Pre-Stimulus Anticipation Lab & Oracle",
-    subtitle: "Blinded Cryptographic Trials · Micro-LSTM Predictor",
+    subtitle: "Blinded Coin-Flip Trials · Micro-LSTM Predictor",
     icon: Eye,
     color: "#f59e0b",
     concept: {
-      description: "A self-experimentation harness pairing a live Micro-LSTM next-beat RR predictor with a cryptographically blinded Calm vs. Arousing pre-stimulus anticipation protocol inspired by McCraty (2004) and Davis (2013).",
-      bullet: "Every trial sequence is sealed with crypto.getRandomValues until the exact reveal moment."
+      description: "A self-experimentation harness pairing a live Micro-LSTM next-beat RR predictor with a blinded Calm vs. Arousing pre-stimulus anticipation protocol inspired by McCraty (2004) and Mossbridge (2012).",
+      bullet: "Each stimulus is drawn by an independent crypto coin flip at the instant of reveal, and results stay sealed until the planned trial count is done."
     },
     system: {
-      description: "Measures 4s baseline, 5s blinded anticipation ΔHR/ΔRMSSD (and optional webcam pupillometry slope), 3s visual reveal, and 3s cooldown, updating a two-sample Welch Z-score live.",
+      description: "Measures a 6–10 s baseline, a 5 s blind anticipation window, a 3 s still-image reveal and a jittered 3–7 s cooldown, computing beat-accurate ΔHR with ectopic rejection.",
       mechanism: "Blinded Randomized Psychophysiology + Online RNN"
     },
     physics: {
-      description: "Two-sample Welch statistic comparing pre-stimulus autonomic divergence prior to arousing vs. calm stimuli.",
-      equation: "Z = (μ_arousing − μ_calm) / √(s²_a/n_a + s²_c/n_c)",
+      description: "Welch t-test, Cohen's d with 95% CI and a 10,000-shuffle permutation test comparing pre-stimulus ΔHR before arousing vs. calm stimuli.",
+      equation: "t = (μ_arousing − μ_calm) / √(s²_a/n_a + s²_c/n_c)",
       variables: [
         { label: "Pre-ΔHR", value: "5s Pre-Reveal HR Shift (bpm)" },
-        { label: "Z / p", value: "Cumulative Two-Sample Divergence" },
+        { label: "t / d / p", value: "Welch t, Effect Size, Permutation p" },
         { label: "Oracle", value: "Micro-LSTM Next-Beat RR Forecast (ms)" }
       ]
     },
