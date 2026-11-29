@@ -75,6 +75,8 @@ interface LatticeStackPanelProps {
   onBinauralChange: (type: string, val: number) => void;
   onToggleBinauralLock: (type: string) => void;
   isDarkMode: boolean;
+  /** Intuitive lens: plain-language labels. */
+  plain?: boolean;
 }
 
 export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
@@ -91,8 +93,10 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
   onMuteToggle,
   onBinauralChange,
   onToggleBinauralLock,
-  isDarkMode
+  isDarkMode,
+  plain = false
 }) => {
+  const p = (a: string, b: string) => (plain ? a : b);
   const latticeKeys: Exclude<LatticeType, 'HEART'>[] = ['EARTH', 'COSMIC', 'FLOW', 'INSIGHT'];
   const meta = LATTICE_META[selectedLattice];
   const channels = CHANNELS_BY_TYPE[selectedLattice];
@@ -150,7 +154,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
               {meta.label}
             </div>
             <div className="text-[11px] font-mono text-slate-500">
-              {meta.band} · Stereo Binaural Pair (L carrier / R carrier + Δf)
+              {plain ? `${meta.band} · a slightly different note in each ear` : `${meta.band} · Stereo Binaural Pair (L carrier / R carrier + Δf)`}
             </div>
           </div>
           <button
@@ -164,7 +168,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
                   : 'border-emerald-300 text-emerald-700 bg-emerald-50'
             }`}
           >
-            {isStackMuted ? 'Stack Muted' : 'Stack Active'}
+            {isStackMuted ? p('Group off', 'Stack Muted') : p('Group on', 'Stack Active')}
           </button>
         </div>
 
@@ -177,7 +181,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
               <Headphones size={12} />
-              Binaural Entrainment Offset
+              {p('Ear-to-ear beat', 'Binaural Entrainment Offset')}
             </span>
             <button
               type="button"
@@ -191,12 +195,12 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
               }`}
             >
               {isBinauralLocked ? <Lock size={10} /> : <Unlock size={10} />}
-              {isBinauralLocked ? 'Locked' : 'Unlock Tuning'}
+              {isBinauralLocked ? p('Locked', 'Locked') : p('Unlocked', 'Unlock Tuning')}
             </button>
           </div>
           <PrecisionSlider
-            label="Interaural Beat Δf"
-            valueLabel={`${beatHz.toFixed(2)} Hz`}
+            label={p('Beat speed', 'Interaural Beat Δf')}
+            valueLabel={plain ? `${beatHz.toFixed(1)} per sec` : `${beatHz.toFixed(2)} Hz`}
             value={beatHz}
             min={0.5}
             max={40}
@@ -237,13 +241,13 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
                         ? 'border-slate-700 text-slate-300 hover:text-white'
                         : 'border-slate-200 text-slate-600 hover:text-slate-900'
                   }`}
-                  title={muted ? 'Unmute mode' : 'Mute mode'}
+                  title={muted ? p('Turn this note on', 'Unmute mode') : p('Turn this note off', 'Mute mode')}
                 >
                   {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
                 </button>
                 <div className="flex-1 min-w-0">
                   <PrecisionSlider
-                    label={`${ch.name} (${ch.freq.toFixed(2)} Hz${isLocked ? ' · Locked' : ''})`}
+                    label={plain ? `${ch.name}${isLocked ? ' · in tune' : ''}` : `${ch.name} (${ch.freq.toFixed(2)} Hz${isLocked ? ' · Locked' : ''})`}
                     valueLabel={`${Math.round(vol * 100)}%`}
                     value={vol}
                     min={0}
@@ -278,6 +282,7 @@ interface KickDesignerPanelProps {
   onSavePreset: (name: string) => void;
   onDeletePreset: (id: string) => void;
   isDarkMode: boolean;
+  plain?: boolean;
 }
 
 export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
@@ -293,8 +298,10 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
   onSelectPreset,
   onSavePreset,
   onDeletePreset,
-  isDarkMode
+  isDarkMode,
+  plain = false
 }) => {
+  const p = (a: string, b: string) => (plain ? a : b);
   const [draftName, setDraftName] = useState('');
   const [showSave, setShowSave] = useState(false);
 
@@ -338,7 +345,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
                 ? 'border-slate-700 text-slate-300 hover:border-cyan-500/50'
                 : 'border-slate-300 text-slate-600 hover:border-slate-400'
             }`}
-            title="Save kick preset"
+            title={p('Save this heartbeat sound', 'Save kick preset')}
           >
             <Save size={13} />
           </button>
@@ -347,7 +354,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
               type="button"
               onClick={() => onDeletePreset(activePresetId)}
               className="p-1.5 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-              title="Delete custom preset"
+              title={p('Delete this saved sound', 'Delete custom preset')}
             >
               <Trash2 size={13} />
             </button>
@@ -366,7 +373,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
                   : 'border-slate-300 text-slate-700'
             }`}
           >
-            {isMuted ? 'Muted' : 'Active'}
+            {isMuted ? p('Off', 'Muted') : p('On', 'Active')}
           </button>
           <button
             type="button"
@@ -374,7 +381,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-medium transition-colors"
           >
             <Play size={11} />
-            Trigger
+            {p('Play once', 'Trigger')}
           </button>
         </div>
       </div>
@@ -385,7 +392,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
             type="text"
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
-            placeholder="Preset name..."
+            placeholder={p('Name this sound...', 'Preset name...')}
             className={`flex-1 rounded-md border px-2.5 py-1 text-xs ${
               isDarkMode
                 ? 'bg-slate-950 border-slate-700 text-slate-100'
@@ -409,7 +416,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <PrecisionSlider
-          label="Kick Master Level"
+          label={p('Heartbeat volume', 'Kick Master Level')}
           valueLabel={`${Math.round(volume * 100)}%`}
           value={volume}
           min={0}
@@ -421,7 +428,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           onChange={onVolumeChange}
         />
         <div className="flex items-end justify-between gap-2">
-          <span className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>Waveform</span>
+          <span className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>{p('Tone', 'Waveform')}</span>
           <div className="inline-flex rounded-md border border-slate-700/60 overflow-hidden">
             {(['sine', 'triangle'] as const).map((wf) => (
               <button
@@ -436,13 +443,13 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
                       : 'bg-white text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {wf}
+                {plain ? (wf === 'sine' ? 'smooth' : 'brighter') : wf}
               </button>
             ))}
           </div>
         </div>
         <PrecisionSlider
-          label="Fundamental Tune"
+          label={p('Pitch', 'Fundamental Tune')}
           valueLabel={`${config.baseFreq.toFixed(0)} Hz`}
           value={config.baseFreq}
           min={30}
@@ -453,7 +460,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           onChange={(v) => update('baseFreq', v)}
         />
         <PrecisionSlider
-          label="Pitch Sweep Decay"
+          label={p('Pitch drop', 'Pitch Sweep Decay')}
           valueLabel={`${Math.round(config.pitchDecay * 1000)} ms`}
           value={config.pitchDecay}
           min={0.01}
@@ -464,7 +471,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           onChange={(v) => update('pitchDecay', v)}
         />
         <PrecisionSlider
-          label="Body Decay"
+          label={p('Length', 'Body Decay')}
           valueLabel={`${Math.round(config.ampDecay * 1000)} ms`}
           value={config.ampDecay}
           min={0.1}
@@ -475,7 +482,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           onChange={(v) => update('ampDecay', v)}
         />
         <PrecisionSlider
-          label="Valve Transient Click"
+          label={p('Click', 'Valve Transient Click')}
           valueLabel={`${Math.round(config.clickLevel * 100)}%`}
           value={config.clickLevel}
           min={0}
@@ -486,7 +493,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           onChange={(v) => update('clickLevel', v)}
         />
         <PrecisionSlider
-          label="Lowpass Cutoff"
+          label={p('Brightness', 'Lowpass Cutoff')}
           valueLabel={`${config.lpfCutoff.toFixed(0)} Hz`}
           value={config.lpfCutoff}
           min={150}
@@ -497,7 +504,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           onChange={(v) => update('lpfCutoff', v)}
         />
         <PrecisionSlider
-          label="Harmonic Warmth"
+          label={p('Warmth', 'Harmonic Warmth')}
           valueLabel={`${config.saturation.toFixed(0)}%`}
           value={config.saturation}
           min={0}
@@ -528,6 +535,7 @@ interface ReverbDesignerPanelProps {
   onToggleAperture: () => void;
   coherence: number;
   isDarkMode: boolean;
+  plain?: boolean;
 }
 
 export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
@@ -545,8 +553,10 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
   isApertureActive,
   onToggleAperture,
   coherence,
-  isDarkMode
+  isDarkMode,
+  plain = false
 }) => {
+  const p = (a: string, b: string) => (plain ? a : b);
   const [draftName, setDraftName] = useState('');
   const [showSave, setShowSave] = useState(false);
 
@@ -568,10 +578,10 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className={`text-xs font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-              Coherence Aperture & Envelope
+              {p('Calm opens the sound', 'Coherence Aperture & Envelope')}
             </div>
             <div className="text-[11px] font-mono text-slate-500">
-              Lowpass gate opens smoothly from 300 Hz to 15 kHz as HRV coherence rises
+              {p('The calmer and steadier your heart, the clearer and brighter the sound gets', 'Lowpass gate opens smoothly from 300 Hz to 15 kHz as HRV coherence rises')}
             </div>
           </div>
           <button
@@ -585,7 +595,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
                   : 'border-slate-300 text-slate-600'
             }`}
           >
-            {isApertureActive ? `Auto Gate · ${aperturePct}%` : 'Bypassed (100%)'}
+            {isApertureActive ? `${p('Following your calm', 'Auto Gate')} · ${aperturePct}%` : p('Always fully open', 'Bypassed (100%)')}
           </button>
         </div>
 
@@ -598,7 +608,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
 
         <div className="grid grid-cols-2 gap-3">
           <PrecisionSlider
-            label="Voice Attack"
+            label={p('Fade in', 'Voice Attack')}
             valueLabel={`${attackTime.toFixed(2)} s`}
             value={attackTime}
             min={0.02}
@@ -609,7 +619,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onChange={onAttackChange}
           />
           <PrecisionSlider
-            label="Voice Release"
+            label={p('Fade out', 'Voice Release')}
             valueLabel={`${releaseTime.toFixed(2)} s`}
             value={releaseTime}
             min={0.1}
@@ -653,7 +663,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             className={`p-1.5 rounded-md border ${
               isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-600'
             }`}
-            title="Save space preset"
+            title={p('Save this room sound', 'Save space preset')}
           >
             <Save size={13} />
           </button>
@@ -662,7 +672,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
               type="button"
               onClick={() => onDeletePreset(activePresetId)}
               className="p-1.5 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-              title="Delete custom space"
+              title={p('Delete this saved room', 'Delete custom space')}
             >
               <Trash2 size={13} />
             </button>
@@ -675,7 +685,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
               type="text"
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
-              placeholder="Acoustic space name..."
+              placeholder={p('Name this room...', 'Acoustic space name...')}
               className={`flex-1 rounded-md border px-2.5 py-1 text-xs ${
                 isDarkMode
                   ? 'bg-slate-950 border-slate-700 text-slate-100'
@@ -699,7 +709,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <PrecisionSlider
-            label="Wet Mix"
+            label={p('Echo amount', 'Wet Mix')}
             valueLabel={`${Math.round(config.wetness * 100)}%`}
             value={config.wetness}
             min={0}
@@ -710,7 +720,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onChange={(v) => update('wetness', v)}
           />
           <PrecisionSlider
-            label="Decay Tail"
+            label={p('Echo length', 'Decay Tail')}
             valueLabel={`${config.decay.toFixed(1)} s`}
             value={config.decay}
             min={0.4}
@@ -721,7 +731,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onChange={(v) => update('decay', v)}
           />
           <PrecisionSlider
-            label="Pre-Delay"
+            label={p('Echo delay', 'Pre-Delay')}
             valueLabel={`${config.preDelay.toFixed(0)} ms`}
             value={config.preDelay}
             min={0}
@@ -732,7 +742,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onChange={(v) => update('preDelay', v)}
           />
           <PrecisionSlider
-            label="HF Damping"
+            label={p('Softness', 'HF Damping')}
             valueLabel={`${(config.damping / 1000).toFixed(1)} kHz`}
             value={config.damping}
             min={800}
@@ -743,7 +753,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onChange={(v) => update('damping', v)}
           />
           <PrecisionSlider
-            label="Diffusion"
+            label={p('Smoothness', 'Diffusion')}
             valueLabel={`${Math.round(config.diffusion * 100)}%`}
             value={config.diffusion}
             min={0.1}
@@ -754,7 +764,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onChange={(v) => update('diffusion', v)}
           />
           <PrecisionSlider
-            label="Chorus Modulation"
+            label={p('Shimmer', 'Chorus Modulation')}
             valueLabel={`${Math.round(config.modulation * 100)}%`}
             value={config.modulation}
             min={0}

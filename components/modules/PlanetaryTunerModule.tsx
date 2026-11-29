@@ -486,7 +486,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         ? lens === 'INTUITIVE'
           ? `A ${nearest.deltaBpm > 0 ? 'slightly faster' : 'slightly slower'} heart rate (${nearest.targetBpm.toFixed(1)} BPM) would tune you to ${nearest.channel.name}.`
           : `${nearest.deltaBpm >= 0 ? '+' : '−'}${Math.abs(nearest.deltaBpm).toFixed(1)} BPM to lock ${nearest.channel.name} (×${nearest.harmonic} → ${nearest.targetBpm.toFixed(1)} BPM).`
-        : 'All lattice modes muted.';
+        : lens === 'INTUITIVE'
+          ? 'All the notes are turned off.'
+          : 'All lattice modes muted.';
 
   const chip = (active: boolean, tone: 'ok' | 'off') =>
     `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
@@ -506,8 +508,11 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Planetary & Schumann Harmonic Tuner"
-      subtitle="Binaural Schumann lattice driven by your heartbeat"
+      title={{ intuitive: 'Earth Hum Tuner', empirical: 'Planetary & Schumann Harmonic Tuner' }}
+      subtitle={{
+        intuitive: 'Soft tones that follow your heartbeat and tune it to Earth’s natural hum',
+        empirical: 'Binaural Schumann lattice driven by your heartbeat'
+      }}
       icon={<Globe className="text-cyan-400" size={18} />}
       isMinimized={isMinimized}
       onToggleMinimize={onToggleMinimize}
@@ -524,7 +529,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             ? lens === 'INTUITIVE'
               ? `In tune · ${activeChannel.name}`
               : `${activeChannel.freq.toFixed(2)} Hz Lock`
-            : `${displayBpm.toFixed(1)} BPM${summary.rrDriven ? ' · RR' : ''}`}
+            : lens === 'INTUITIVE'
+              ? `${displayBpm.toFixed(0)} beats/min`
+              : `${displayBpm.toFixed(1)} BPM${summary.rrDriven ? ' · RR' : ''}`}
         </span>
       }
       audioOverride={{
@@ -546,7 +553,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             onClick={() => setAudioEnabled((v) => !v)}
             className={chip(audioEnabled, 'ok')}
             aria-pressed={audioEnabled}
-            title={audioEnabled ? 'Mute all tuner sound' : 'Turn tuner sound on'}
+            title={audioEnabled ? (lens === 'INTUITIVE' ? 'Turn all sound off' : 'Mute all tuner sound') : lens === 'INTUITIVE' ? 'Turn sound on' : 'Turn tuner sound on'}
           >
             {audioEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
             {audioEnabled ? 'Sound On' : 'Sound Off'}
@@ -556,20 +563,20 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             onClick={() => setDroneMuted((v) => !v)}
             className={chip(!droneMuted, droneMuted ? 'off' : 'ok')}
             aria-pressed={!droneMuted}
-            title="Toggle the binaural lattice drone"
+            title={lens === 'INTUITIVE' ? 'Turn the background hum on or off' : 'Toggle the binaural lattice drone'}
           >
             <Waves size={13} />
-            {droneMuted ? 'Drone Muted' : 'Drone'}
+            {droneMuted ? (lens === 'INTUITIVE' ? 'Hum off' : 'Drone Muted') : lens === 'INTUITIVE' ? 'Hum' : 'Drone'}
           </button>
           <button
             type="button"
             onClick={() => setKickMuted((v) => !v)}
             className={chip(!kickMuted, kickMuted ? 'off' : 'ok')}
             aria-pressed={!kickMuted}
-            title="Toggle the cardiac kick"
+            title={lens === 'INTUITIVE' ? 'Turn the heartbeat thump on or off' : 'Toggle the cardiac kick'}
           >
             <Drum size={13} />
-            {kickMuted ? 'Kick Muted' : 'Kick'}
+            {kickMuted ? (lens === 'INTUITIVE' ? 'Thump off' : 'Kick Muted') : lens === 'INTUITIVE' ? 'Thump' : 'Kick'}
           </button>
           <label className={`inline-flex items-center gap-1.5 text-xs ${subtle}`}>
             <Timer size={13} />
@@ -579,7 +586,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               className={`rounded-md border px-1.5 py-1 text-xs font-mono ${
                 isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-900'
               }`}
-              aria-label="Session fade-out timer"
+              aria-label={lens === 'INTUITIVE' ? 'Fade the sound out after' : 'Session fade-out timer'}
             >
               <option value={0}>No fade</option>
               <option value={5}>Fade 5 min</option>
@@ -590,7 +597,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           </label>
           <span className={`inline-flex items-center gap-1 text-[11px] ml-auto ${subtle}`}>
             <Headphones size={12} />
-            Headphones needed for binaural beats
+            {lens === 'INTUITIVE' ? 'Use headphones for the full effect' : 'Headphones needed for binaural beats'}
           </span>
         </div>
 
@@ -623,7 +630,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
                   ? 'border-slate-700 text-slate-300 hover:border-cyan-500/50'
                   : 'border-slate-300 text-slate-700 hover:border-slate-400'
               }`}
-              title="Save master profile"
+              title={lens === 'INTUITIVE' ? 'Save these settings' : 'Save master profile'}
             >
               <Save size={13} />
             </button>
@@ -632,7 +639,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
                 type="button"
                 onClick={() => deleteMasterPreset(activePresetId)}
                 className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-                title="Delete master profile"
+                title={lens === 'INTUITIVE' ? 'Delete these saved settings' : 'Delete master profile'}
               >
                 <Trash2 size={13} />
               </button>
@@ -650,15 +657,21 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
                     ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                     : 'border-emerald-300 bg-emerald-50 text-emerald-700'
               }`}
-              title={summary.rrDriven ? 'Kick replays your real beat-to-beat intervals' : 'Kick follows smoothed heart rate'}
+              title={
+                lens === 'INTUITIVE'
+                  ? isSimulatingBpm ? 'You set the heart rate by hand' : 'The thump follows your real heartbeat'
+                  : summary.rrDriven ? 'Kick replays your real beat-to-beat intervals' : 'Kick follows smoothed heart rate'
+              }
             >
               <Power size={12} />
-              {isSimulatingBpm ? 'Manual BPM' : summary.rrDriven ? 'Live RR Beats' : 'Live HR Feed'}
+              {lens === 'INTUITIVE'
+                ? isSimulatingBpm ? 'Set by hand' : 'Your live heartbeat'
+                : isSimulatingBpm ? 'Manual BPM' : summary.rrDriven ? 'Live RR Beats' : 'Live HR Feed'}
             </button>
             <div className="flex-1 min-w-0">
               <PrecisionSlider
-                label="Exciter"
-                valueLabel={`${displayBpm.toFixed(1)} BPM`}
+                label={lens === 'INTUITIVE' ? 'Heart rate' : 'Exciter'}
+                valueLabel={lens === 'INTUITIVE' ? `${displayBpm.toFixed(1)} beats/min` : `${displayBpm.toFixed(1)} BPM`}
                 value={isSimulatingBpm ? localBpm : Math.max(40, Math.min(100, displayBpm || 60))}
                 min={40}
                 max={100}
@@ -678,7 +691,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               type="text"
               value={presetDraftName}
               onChange={(e) => setPresetDraftName(e.target.value)}
-              placeholder="Profile name (e.g. Deep Schumann)..."
+              placeholder={lens === 'INTUITIVE' ? 'Name these settings (e.g. Evening calm)...' : 'Profile name (e.g. Deep Schumann)...'}
               className={`flex-1 rounded-lg border px-3 py-1.5 text-xs ${
                 isDarkMode
                   ? 'bg-slate-950 border-slate-700 text-slate-100'
@@ -690,7 +703,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               onClick={saveMasterPreset}
               className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold"
             >
-              Save Profile
+              {lens === 'INTUITIVE' ? 'Save' : 'Save Profile'}
             </button>
           </div>
         )}
@@ -707,7 +720,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             isMinimized={isMinimized}
             isPowered={isPowered}
             maxFps={30}
-            ariaLabel="Planetary harmonic lattice rings on a log-frequency scale"
+            ariaLabel={lens === 'INTUITIVE' ? 'Rings for each of Earth’s notes, with your heartbeat' : 'Planetary harmonic lattice rings on a log-frequency scale'}
           />
         </div>
 
@@ -740,8 +753,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
           )}
           {selectedRing && (
             <p className={`text-[11px] font-mono ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-              {selectedRing.name} · {selectedRing.freq.toFixed(2)} Hz · {LATTICE_META[selectedRing.type as Exclude<LatticeType, 'HEART'>].label}
-              {summary.hasSignal
+              {selectedRing.name}
+              {lens === 'INTUITIVE' ? '' : ` · ${selectedRing.freq.toFixed(2)} Hz`} · {LATTICE_META[selectedRing.type as Exclude<LatticeType, 'HEART'>].label}
+              {lens === 'INTUITIVE' && summary.hasSignal
+                ? ` · in tune at about ${((selectedRing.freq * 60) / Math.max(1, Math.round(selectedRing.freq / exciterHz))).toFixed(0)} beats/min`
+                : ''}
+              {lens !== 'INTUITIVE' && summary.hasSignal
                 ? ` · ratio ${(selectedRing.freq / exciterHz).toFixed(2)} · nearest lock at ${(
                     (selectedRing.freq * 60) /
                     Math.max(1, Math.round(selectedRing.freq / exciterHz))
@@ -750,7 +767,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             </p>
           )}
           <p className={`text-[10px] ${subtle}`}>
-            {lensLabel(lens)} lens · Schumann values are textbook mode frequencies, not a live geomagnetic feed.
+            {lens === 'INTUITIVE'
+              ? 'Earth’s notes here are standard textbook values, not a live reading.'
+              : `${lensLabel(lens)} lens · Schumann values are textbook mode frequencies, not a live geomagnetic feed.`}
           </p>
         </div>
 
@@ -763,9 +782,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         >
           {(
             [
-              { id: 'LATTICE', label: 'Harmonic Lattice' },
-              { id: 'KICK', label: 'Cardiac Kick' },
-              { id: 'SPACE', label: 'Aperture & Reverb' }
+              { id: 'LATTICE', label: lens === 'INTUITIVE' ? 'Notes' : 'Harmonic Lattice' },
+              { id: 'KICK', label: lens === 'INTUITIVE' ? 'Heartbeat thump' : 'Cardiac Kick' },
+              { id: 'SPACE', label: lens === 'INTUITIVE' ? 'Room & echo' : 'Aperture & Reverb' }
             ] as { id: ConsoleTab; label: string }[]
           ).map((tab) => (
             <button
@@ -806,6 +825,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             onBinauralChange={(t, val) => setBinauralFreqs((prev) => ({ ...prev, [t]: val }))}
             onToggleBinauralLock={(t) => setBinauralLocks((prev) => ({ ...prev, [t]: !prev[t] }))}
             isDarkMode={isDarkMode}
+            plain={lens === 'INTUITIVE'}
           />
         )}
 
@@ -847,6 +867,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
               setKickConfig(fallback.config);
             }}
             isDarkMode={isDarkMode}
+            plain={lens === 'INTUITIVE'}
           />
         )}
 
@@ -883,6 +904,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
             onToggleAperture={() => setIsApertureActive((v) => !v)}
             coherence={coherence}
             isDarkMode={isDarkMode}
+            plain={lens === 'INTUITIVE'}
           />
         )}
 
