@@ -31,8 +31,8 @@ interface StrapOptions {
   pmd?: boolean;
   /** The strap still holds an ECG stream from an earlier link: start answers "already in state" until stopped. */
   staleEcg?: boolean;
-  /** Accept the first N ECG starts but send no data until the stream is stopped and started again. */
-  silentEcgStarts?: number;
+  /** Raw data starts flowing this long after a start is accepted (slow host). */
+  dataDelayMs?: number;
   opDelayMs?: number;
 }
 
@@ -140,10 +140,7 @@ class FakeStrap extends Emitter {
       if (bytes[0] !== 0x02) return;
       const type = bytes[1];
       if (type === 0x00 && this.opt.staleEcg) return reply(0x02, 0x06);
-      if (type === 0x00 && (this.opt.silentEcgStarts || 0) > 0) {
-        this.opt.silentEcgStarts!--;
-        return reply(0x02, 0x00);
-      }
+
       if (type === 0x00 && connection <= (this.opt.dropOnEcgStart || 0)) return this.drop();
       if (type === 0x02 && connection <= (this.opt.dropOnAccStart || 0)) return this.drop();
       setTimeout(() => {
@@ -154,8 +151,11 @@ class FakeStrap extends Emitter {
         packet[0] = type;
         packet[9] = type === 0x00 ? 0x00 : 0x01;
         const send = () => data.emit('characteristicvaluechanged', { target: { value: new DataView(packet.buffer) } });
-        send();
-        self.streams.push(setInterval(send, 20));
+        setTimeout(() => {
+          if (!self.connected || epoch !== self.epoch) return;
+          send();
+          self.streams.push(setInterval(send, 20));
+        }, self.opt.dataDelayMs || 0);
       }, 2);
     });
     const services: Record<string, Record<string, any>> = {
@@ -249,12 +249,12 @@ test('connects with heart rate, ECG and motion, with no overlapping GATT operati
   const strap = new FakeStrap();
   const h = harness(strap);
   await h.link.connect(strap);
+  await tick(50);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.last().message, null);
   assert.equal(h.stats().pmdStatus, 'ok');
   assert.equal(strap.overlaps, 0);
   assert.equal(strap.connections, 1);
-  await tick(50);
   assert.ok(h.ecg() > 0 && h.acc() > 0);
   h.link.disconnect();
   await tick(80);
@@ -308,6 +308,7 @@ test('drop at motion start: reconnects with ECG only', async () => {
   await h.link.connect(strap);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.last().rawMode, 'ecg-only');
+  await tick(40);
   assert.equal(h.stats().ecgActive, true);
   assert.equal(h.stats().accActive, false);
   assert.equal(strap.connections, 2);
@@ -367,6 +368,7 @@ test('stream left running by an earlier link ("already in state") is stopped and
   const strap = new FakeStrap({ staleEcg: true });
   const h = harness(strap);
   await h.link.connect(strap);
+  await tick(40);
   assert.equal(h.last().state, 'connected');
   assert.equal(h.stats().ecgActive, true);
   assert.equal(h.stats().pmdStatus, 'ok');
@@ -375,13 +377,22 @@ test('stream left running by an earlier link ("already in state") is stopped and
   h.link.disconnect();
 });
 
-test('start accepted but no data: stop and start again gets the stream', async () => {
-  const strap = new FakeStrap({ silentEcgStarts: 1 });
+test('raw data that arrives late is accepted: no stop, no restart, status flips on by itself', async () => {
+  const strap = new FakeStrap({ dataDelayMs: 500 });
   const h = harness(strap);
   await h.link.connect(strap);
+  assert.equal(h.last().state, 'connected');
+  assert.equal(h.last().message, null);
+  assert.equal(h.stats().pmdStatus, 'starting');
+  assert.equal(h.stats().ecgActive, false);
+  await tick(700);
+  assert.equal(h.stats().pmdStatus, 'ok');
   assert.equal(h.stats().ecgActive, true);
+  assert.equal(h.stats().accActive, true);
+  assert.ok(h.ecg() > 0 && h.acc() > 0, 'late packets reach the app');
+  assert.equal(strap.writes.filter(w => w[0] === 0x03).length, 0, 'never stopped a stream');
+  assert.equal(strap.writes.filter(w => w[0] === 0x02).length, 2, 'each stream started exactly once');
   assert.equal(strap.connections, 1);
-  assert.equal(strap.overlaps, 0);
   h.link.disconnect();
 });
 

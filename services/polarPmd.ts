@@ -64,7 +64,8 @@ export interface PolarPmdStats {
   /** Strap firmware version, when the strap reports it. */
   firmware?: string;
   /** ok: ECG+ACC streaming; partial: one of them; failed: PMD present but would not start; unavailable: no PMD service. */
-  pmdStatus?: 'ok' | 'partial' | 'failed' | 'unavailable';
+  /** starting: the strap accepted a stream and its first data has not arrived yet. */
+  pmdStatus?: 'ok' | 'partial' | 'starting' | 'failed' | 'unavailable';
   /** Plain-language note when raw streams are degraded. */
   pmdMessage?: string;
 }
@@ -220,6 +221,11 @@ const PMD_ERROR_TEXT: Record<number, string> = {
   13: 'device is charging'
 };
 
+type StreamState = 'off' | 'refused' | 'waiting' | 'live';
+
+/** How long an accepted stream may stay silent before the user is told. Data is still accepted after this. */
+export const PMD_SLOW_NOTICE_MS = 30000;
+
 export interface PmdAttachOptions {
   /** Request the raw 130 Hz ECG stream. */
   ecg: boolean;
@@ -252,8 +258,15 @@ export class PolarPmdClient {
   private accSampleCounter = 0;
   private ecgPacketsTotal = 0;
   private accPacketsTotal = 0;
-  /** Every notification on the data characteristic, whatever its content. */
-  private dataEvents = 0;
+  /** Per-stream progress: accepted streams stay 'waiting' until their first packet arrives. */
+  private ecgState: StreamState = 'off';
+  private accState: StreamState = 'off';
+  private ecgReason = 'switched off';
+  private accReason = 'switched off';
+  private accRequested = false;
+  /** Set when accepted streams are still silent well after the start. */
+  private slow = false;
+  private slowTimer: ReturnType<typeof setTimeout> | null = null;
   private stats: PolarPmdStats = PolarPmdClient.emptyStats();
 
   private static emptyStats(): PolarPmdStats {
@@ -311,77 +324,80 @@ export class PolarPmdClient {
   }
 
   /**
-   * Start one stream and confirm it by real packets. The strap keeps a stream
-   * "started" across a dropped link (Polar: streams must be stopped by the
-   * app), so a start can be answered "already in state" or be accepted and
-   * still deliver nothing to this connection. In both cases the stream is
-   * stopped and started again. Throws LinkLostError if the link drops.
+   * Ask the strap to start one stream. An accepted start is final: the stream
+   * is never stopped or restarted because data is slow to appear (on Windows
+   * the first notification can take 15+ seconds). The only restart is for a
+   * strap that says the stream is already running from an earlier link.
+   * Throws LinkLostError if the link drops.
    */
   private async startStream(
     session: LinkSession,
     cp: any,
     startCmd: Uint8Array,
     stopCmd: Uint8Array,
-    label: string,
-    packets: () => number
-  ): Promise<{ ok: boolean; reason?: string }> {
-    let lastReason = 'no response';
+    label: string
+  ): Promise<{ accepted: boolean; reason: string }> {
+    let reason = 'no response';
     for (let attempt = 1; attempt <= 2; attempt++) {
       let code: number | null;
       try {
         code = await this.cpCommand(session, cp, startCmd);
       } catch (e: any) {
         if (e instanceof LinkLostError) throw e;
-        lastReason = e?.message || String(e);
-        console.warn(`[PolarPMD] ${label} start attempt ${attempt} failed: ${lastReason}`);
+        reason = e?.message || String(e);
+        console.warn(`[PolarPMD] ${label} start attempt ${attempt} failed: ${reason}`);
         await session.wait(400);
         continue;
       }
-      const answer = code === null ? 'no answer' : code === 0 ? 'accepted' : PMD_ERROR_TEXT[code] || (code === PMD_ERR_ALREADY_IN_STATE ? 'already running' : `error code ${code}`);
-      console.log(`[PolarPMD] ${label} start attempt ${attempt}: ${answer}`);
-
-      if (code !== null && code !== 0 && code !== PMD_ERR_ALREADY_IN_STATE && code !== PMD_ERR_INVALID_STATE) {
-        // Parameter errors will not fix themselves on retry.
-        return { ok: false, reason: answer };
-      }
-      if (code === null || code === 0) {
-        if (await this.waitForPackets(session, packets)) {
-          console.log(`[PolarPMD] ${label} data is flowing`);
-          return { ok: true };
-        }
-        lastReason = code === null ? 'strap did not answer and no data arrived' : 'start accepted but no data arrived';
-      } else {
-        lastReason = answer;
-      }
+      reason = code === null ? 'no answer' : code === 0 ? 'accepted' : PMD_ERROR_TEXT[code] || (code === PMD_ERR_ALREADY_IN_STATE ? 'already running' : `error code ${code}`);
+      console.log(`[PolarPMD] ${label} start attempt ${attempt}: ${reason}`);
+      // No answer still counts: the write itself succeeded, and data decides.
+      if (code === null || code === 0) return { accepted: true, reason };
+      if (code !== PMD_ERR_ALREADY_IN_STATE && code !== PMD_ERR_INVALID_STATE) return { accepted: false, reason };
       if (attempt === 2) break;
-      // Clear whatever state the strap is holding, then ask again.
-      console.warn(`[PolarPMD] ${label}: ${lastReason}. Stopping the stream and starting it again.`);
+      // Left running by an earlier link: stop it once, then start it for this one.
       try {
-        const stopCode = await this.cpCommand(session, cp, stopCmd, 1500);
-        console.log(`[PolarPMD] ${label} stop: ${stopCode === null ? 'no answer' : stopCode === 0 ? 'ok' : PMD_ERROR_TEXT[stopCode] || `code ${stopCode}`}`);
+        await this.cpCommand(session, cp, stopCmd, 1500);
       } catch (e: any) {
         if (e instanceof LinkLostError) throw e;
       }
-      if (code === 0 || code === null) {
-        // Accepted but silent: the subscription on the data channel may not have
-        // taken effect on this host. Switch it off and on again before the retry.
-        const data = this.dataChar;
-        if (data) {
-          try {
-            await session.op(() => data.stopNotifications());
-            await session.wait(200);
-            await session.op(() => data.startNotifications());
-            console.log('[PolarPMD] data channel re-subscribed');
-          } catch (e: any) {
-            if (e instanceof LinkLostError) throw e;
-            console.warn('[PolarPMD] data channel re-subscribe failed:', e?.message || e);
-          }
-        }
-      }
       await session.wait(500);
     }
-    console.warn(`[PolarPMD] ${label} gave up: ${lastReason}. Notifications seen on the data channel so far: ${this.dataEvents}`);
-    return { ok: false, reason: lastReason };
+    return { accepted: false, reason };
+  }
+
+  /** Derive the public status from the per-stream states. */
+  private refreshStatus() {
+    const { ecgState, accState } = this;
+    this.stats.ecgActive = ecgState === 'live';
+    this.stats.accActive = accState === 'live';
+    // A requested stream that has not been asked for yet is still on its way.
+    const waiting = ecgState === 'waiting' || accState === 'waiting' || (this.accRequested && accState === 'off');
+    const ecgDone = ecgState === 'live';
+    const accDone = accState === 'live' || !this.accRequested;
+    let message: string | undefined;
+    if (ecgState === 'refused' && accState !== 'live' && accState !== 'waiting') {
+      this.stats.pmdStatus = 'failed';
+      message = `Raw ECG/ACC did not start (${this.ecgReason}). Heart rate and RR only.`;
+    } else if (ecgDone && accDone) {
+      this.stats.pmdStatus = this.accRequested || accState === 'live' ? 'ok' : 'partial';
+    } else if (waiting) {
+      this.stats.pmdStatus = ecgState === 'live' || accState === 'live' ? 'partial' : 'starting';
+      if (this.slow) {
+        message =
+          'The strap accepted raw ECG but has not sent any yet. Heart rate and RR are live, and raw data switches on by itself when it arrives.';
+      }
+    } else if (ecgState === 'live') {
+      this.stats.pmdStatus = 'partial';
+      message = `Motion sensor did not start (${this.accReason}). ECG and heart rate are live.`;
+    } else if (accState === 'live') {
+      this.stats.pmdStatus = 'partial';
+      message = `Raw ECG did not start (${this.ecgReason}). Motion and heart rate are live.`;
+    } else {
+      this.stats.pmdStatus = 'failed';
+      message = `Raw ECG/ACC did not start (${this.ecgReason}). Heart rate and RR only.`;
+    }
+    this.stats.pmdMessage = message;
   }
 
   /**
@@ -481,7 +497,6 @@ export class PolarPmdClient {
 
     this.boundDataHandler = (ev: any) => {
       const view: DataView | undefined = ev?.target?.value;
-      this.dataEvents++;
       if (this.detached || !view || view.byteLength < 10) return;
       const now = Date.now();
       if (this.packetCounter === 0 && this.ecgPacketsTotal + this.accPacketsTotal === 0) {
@@ -491,14 +506,14 @@ export class PolarPmdClient {
 
       const type = view.getUint8(0);
       if (type === 0x00) {
-        this.ecgPacketsTotal++;
+        if (this.ecgPacketsTotal++ === 0) this.streamWentLive('ECG');
         const samples = parsePolarEcgPacket(view, now);
         if (samples.length > 0) {
           this.ecgSampleCounter += samples.length;
           this.callbacks.onEcgBatch(samples);
         }
       } else if (type === 0x02) {
-        this.accPacketsTotal++;
+        if (this.accPacketsTotal++ === 0) this.streamWentLive('ACC');
         const samples = parsePolarAccPacket(view, now);
         if (samples.length > 0) {
           this.accSampleCounter += samples.length;
@@ -541,8 +556,7 @@ export class PolarPmdClient {
     }
 
     // Start ECG (130 Hz), then ACC (200 Hz). One control-point op at a time.
-    let ecg: { ok: boolean; reason?: string } = { ok: false, reason: 'switched off' };
-    let acc: { ok: boolean; reason?: string } = { ok: false, reason: 'switched off' };
+    this.accRequested = options.acc;
     if (options.ecg) {
       session.setPhase('pmd-ecg-settings');
       try {
@@ -559,40 +573,45 @@ export class PolarPmdClient {
         console.warn('[PolarPMD] ECG settings query failed:', e?.message || e);
       }
       session.setPhase('pmd-ecg-start');
-      ecg = await this.startStream(session, cp, CMD_START_ECG, CMD_STOP_ECG, 'ECG', () => this.ecgPacketsTotal);
+      const ecg = await this.startStream(session, cp, CMD_START_ECG, CMD_STOP_ECG, 'ECG');
+      this.ecgReason = ecg.reason;
+      // A packet may already have arrived while the answer was being handled.
+      if (this.ecgState !== 'live') this.ecgState = ecg.accepted ? 'waiting' : 'refused';
     }
     if (options.acc) {
       session.setPhase('pmd-acc-start');
       await session.wait(150);
-      acc = await this.startStream(session, cp, CMD_START_ACC, CMD_STOP_ACC, 'ACC', () => this.accPacketsTotal);
+      const acc = await this.startStream(session, cp, CMD_START_ACC, CMD_STOP_ACC, 'ACC');
+      this.accReason = acc.reason;
+      if (this.accState !== 'live') this.accState = acc.accepted ? 'waiting' : 'refused';
     }
-    this.stats.ecgActive = ecg.ok;
-    this.stats.accActive = acc.ok;
-
-    if (ecg.ok && acc.ok) {
-      this.stats.pmdStatus = 'ok';
-    } else if (ecg.ok || acc.ok) {
-      this.stats.pmdStatus = 'partial';
-      this.stats.pmdMessage = ecg.ok
-        ? options.acc
-          ? `Motion sensor did not start (${acc.reason}). ECG and heart rate are live.`
-          : undefined
-        : `Raw ECG did not start (${ecg.reason}). Motion and heart rate are live.`;
-    } else {
-      this.stats.pmdStatus = 'failed';
-      this.stats.pmdMessage = `Raw ECG/ACC did not start (${ecg.reason}). Heart rate and RR only.`;
-    }
+    this.refreshStatus();
     if (this.stats.pmdMessage) console.warn('[PolarPMD]', this.stats.pmdMessage);
+    if (this.ecgState === 'waiting' || this.accState === 'waiting') {
+      console.log('[PolarPMD] waiting for the first raw data packets (this can take a while on Windows)');
+      this.slowTimer = setTimeout(() => {
+        this.slowTimer = null;
+        if (this.detached || (this.ecgState !== 'waiting' && this.accState !== 'waiting')) return;
+        this.slow = true;
+        this.refreshStatus();
+        console.warn('[PolarPMD]', this.stats.pmdMessage);
+        this.emitStats();
+      }, PMD_SLOW_NOTICE_MS);
+    }
     return this.finishAttach(session);
   }
 
-  /** True once at least one packet of a stream has arrived (waits up to ~3 s). */
-  private async waitForPackets(session: LinkSession, count: () => number): Promise<boolean> {
-    for (let i = 0; i < 30; i++) {
-      if (count() > 0) return true;
-      await session.wait(100);
+  /** First packet of a stream arrived, however late: switch that stream on. */
+  private streamWentLive(label: 'ECG' | 'ACC') {
+    if (label === 'ECG') this.ecgState = 'live';
+    else this.accState = 'live';
+    console.log(`[PolarPMD] ${label} data is flowing`);
+    if (this.slowTimer !== null && this.ecgState !== 'waiting' && this.accState !== 'waiting') {
+      clearTimeout(this.slowTimer);
+      this.slowTimer = null;
     }
-    return count() > 0;
+    this.refreshStatus();
+    this.emitStats();
   }
 
   private finishAttach(session: LinkSession): PolarPmdStats {
@@ -630,6 +649,10 @@ export class PolarPmdClient {
     if (this.statsTimer !== null) {
       clearInterval(this.statsTimer);
       this.statsTimer = null;
+    }
+    if (this.slowTimer !== null) {
+      clearTimeout(this.slowTimer);
+      this.slowTimer = null;
     }
     if (this.pendingCp) {
       const p = this.pendingCp;
