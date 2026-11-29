@@ -182,9 +182,9 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   // ── 04. NONLINEAR & PHASE DYNAMICS ────────────────────────────────────────
   lorenz: {
-    title: 'A 3D Ribbon Sculpture of Your Heart Rhythm',
-    body: 'By linking each heartbeat with the next two beats as X, Y, and Z coordinates, your pulse draws a floating 3D ribbon in space. Under stress the ribbon crunches into a tight knot; during calm coherent breathing it unfolds into a graceful, open ring.',
-    takeaway: 'Intuitive cue: Drag to spin the 3D shape—an open, looping ring shows smooth, rhythmic calm.'
+    title: 'A 3D Portrait of Your Heart Rhythm',
+    body: 'Each dot is three heartbeats in a row, used as left-right, up-down and front-back positions. When your breathing leads your heart in a slow, steady rhythm the dots line up into a loop. At ordinary rest they spread into a soft cloud, which is normal. The instrument also checks whether your rhythm is more predictable than scrambled look-alike copies of itself.',
+    takeaway: 'Intuitive cue: Breathe slow and even, and watch the cloud gather into a loop.'
   },
 
   distribution: {
