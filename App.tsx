@@ -1086,6 +1086,7 @@ export const App: React.FC = () => {
             hemo={hemoMetrics}
             bpm={hrmData.bpm}
             coherenceScore={spectralMetrics.coherenceScore}
+            lastBeatTime={hrmData.timestamp}
             {...commonProps}
           />
         );
