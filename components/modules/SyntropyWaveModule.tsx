@@ -197,6 +197,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
   const L = LABELS[globalLens] ?? LABELS.CLASSICAL;
+  const plain = globalLens === 'INTUITIVE';
   const regimeLabels = REGIME_LABELS[globalLens] ?? REGIME_LABELS.CLASSICAL;
 
   const [snapshots, setSnapshots] = useState<HorizonLogEntry[]>(() => loadSavedSnapshots());
@@ -465,7 +466,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.textAlign = 'left';
       if (calibrating) {
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText('Collecting beats…', 14, 18);
+        ctx.fillText(plain ? 'Collecting heartbeats…' : 'Collecting beats…', 14, 18);
       } else {
         ctx.fillStyle = '#22d3ee';
         ctx.fillText(`← ${L.conv}: ${s.conv.toFixed(0)}%`, 14, 18);
@@ -530,9 +531,9 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       ctx.textAlign = 'center';
       ctx.fillText(L.asym, rightCx, 18);
       ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(`P ${s.porta.toFixed(1)}% · G ${s.guzik.toFixed(1)}%`, rightCx, height - 14);
+      ctx.fillText(plain ? `speeding up vs slowing down: ${s.porta.toFixed(0)}%` : `P ${s.porta.toFixed(1)}% · G ${s.guzik.toFixed(1)}%`, rightCx, height - 14);
     },
-    [isDarkMode, isStill, L]
+    [isDarkMode, isStill, L, plain]
   );
 
   // ---- Session trend strip (on-demand redraw every 2 s sample) ----
@@ -563,7 +564,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
         ctx.textAlign = 'center';
         ctx.fillStyle = '#94a3b8';
         ctx.font = '10px monospace';
-        ctx.fillText('Session trend appears after a few seconds of data', width / 2, height / 2);
+        ctx.fillText(plain ? 'Your trend appears in a few seconds' : 'Session trend appears after a few seconds of data', width / 2, height / 2);
         return;
       }
 
@@ -632,8 +633,8 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Syntropy Dual-Wave & Complexity Engine"
-      subtitle="Fantappiè Converging vs. Entropic Waves · DFA α1/α2 · Time Irreversibility"
+      title={plain ? 'Order vs. Disorder in Your Heartbeat' : 'Syntropy Dual-Wave & Complexity Engine'}
+      subtitle={plain ? 'Is your rhythm healthily organized, too rigid or too random?' : 'Fantappiè Converging vs. Entropic Waves · DFA α1/α2 · Time Irreversibility'}
       icon={<Waves size={16} />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -649,8 +650,8 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       headerContent={
         <div className="flex items-center gap-3 text-[11px] font-mono">
           {warmingUp && (
-            <span className="text-slate-400" title="Long-range DFA α2 needs 150 beats">
-              Warming up {Math.min(beatCount, ALPHA2_MIN_BEATS)}/{ALPHA2_MIN_BEATS}
+            <span className="text-slate-400" title={plain ? 'Needs about 150 heartbeats for the full picture' : 'Long-range DFA α2 needs 150 beats'}>
+              {plain ? 'Getting ready' : 'Warming up'} {Math.min(beatCount, ALPHA2_MIN_BEATS)}/{ALPHA2_MIN_BEATS}
             </span>
           )}
           {display.regime !== 'CALIBRATING' && (
@@ -683,7 +684,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             type="button"
             onClick={() => setIsStill(v => !v)}
             className="absolute bottom-2 left-2 flex items-center gap-1 px-2 py-1 rounded-md bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white text-[10px] font-mono"
-            title={isStill ? 'Resume slow motion' : 'Freeze the field (updates every 2 s)'}
+            title={isStill ? 'Resume slow motion' : plain ? 'Hold the picture still (updates every 2 s)' : 'Freeze the field (updates every 2 s)'}
             aria-pressed={isStill}
           >
             {isStill ? <Play size={11} /> : <Pause size={11} />}
@@ -709,13 +710,13 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             unit="%"
             sublabel={L.synSub}
             accentColor={regimeColor}
-            tooltip="Smoothed over ~15 s"
+            tooltip={plain ? 'Averaged over about 15 seconds' : 'Smoothed over ~15 s'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.net}
             value={display.regime === 'CALIBRATING' ? '--' : fmtNet(display.net)}
-            unit="Δ"
+            unit={plain ? '' : 'Δ'}
             sublabel={L.netSub}
             isDarkMode={isDarkMode}
           />
@@ -731,14 +732,14 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             label={L.se}
             value={notReady(ready?.sampEn) || !(sampEn > 0) ? '--' : sampEn.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'nats'}
-            sublabel={notReady(ready?.sampEn) ? 'needs 30 beats' : `Dispersion ${syntropy.entropyDispersion.toFixed(0)}%`}
+            sublabel={notReady(ready?.sampEn) ? 'needs 30 beats' : plain ? 'lower = more predictable' : `Dispersion ${syntropy.entropyDispersion.toFixed(0)}%`}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.a1}
             value={notReady(ready?.alpha1) || !(alpha1 > 0) ? '--' : alpha1.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'slope'}
-            sublabel={notReady(ready?.alpha1) ? 'needs 64 beats' : `Readiness ${readiness.readinessScore.toFixed(0)}%`}
+            sublabel={notReady(ready?.alpha1) ? 'needs 64 beats' : plain ? 'about 1 is healthy' : `Readiness ${readiness.readinessScore.toFixed(0)}%`}
             accentColor="#34d399"
             isDarkMode={isDarkMode}
           />
@@ -746,7 +747,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             label={L.a2}
             value={notReady(ready?.alpha2) || !(alpha2 > 0) ? '--' : alpha2.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'slope'}
-            sublabel={notReady(ready?.alpha2) ? 'needs 150 beats' : `Asym ${syntropy.timeAsymmetryBias.toFixed(1)}%`}
+            sublabel={notReady(ready?.alpha2) ? 'needs 150 beats' : plain ? 'longer-term pattern' : `Asym ${syntropy.timeAsymmetryBias.toFixed(1)}%`}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -755,7 +756,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
         <div className="flex flex-col gap-2 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] font-mono text-slate-400">
-              Horizon Snapshots ({snapshots.length} stored locally)
+              {plain ? 'Saved moments' : 'Horizon Snapshots'} ({snapshots.length} {plain ? 'on this device' : 'stored locally'})
             </div>
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400 cursor-pointer select-none">
@@ -765,7 +766,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                   onChange={e => setSettledCapture(e.target.checked)}
                   className="accent-cyan-500"
                 />
-                15 s average
+                {plain ? 'Average the last 15 seconds' : '15 s average'}
               </label>
               <button
                 type="button"
@@ -774,7 +775,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-mono transition-colors"
               >
                 <BookmarkPlus size={12} />
-                <span>Record Snapshot</span>
+                <span>{plain ? 'Save this moment' : 'Record Snapshot'}</span>
               </button>
             </div>
           </div>
@@ -786,7 +787,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
               if (e.key === 'Enter') saveSnapshot();
             }}
             maxLength={120}
-            placeholder="Optional note for the next snapshot (e.g. after breathwork)"
+            placeholder={plain ? 'Add a note if you like (e.g. after breathing practice)' : 'Optional note for the next snapshot (e.g. after breathwork)'}
             className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-slate-200 placeholder:text-slate-600 text-[11px] font-mono focus:outline-none focus:border-cyan-500/50"
           />
         </div>
@@ -801,7 +802,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                 aria-expanded={ledgerOpen}
               >
                 {ledgerOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                {ledgerOpen ? 'Hide all snapshots' : `Show all ${snapshots.length} snapshots`}
+                {ledgerOpen ? (plain ? 'Show fewer' : 'Hide all snapshots') : plain ? `Show all ${snapshots.length} saved` : `Show all ${snapshots.length} snapshots`}
               </button>
               <div className="flex items-center gap-2">
                 <button
@@ -810,7 +811,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                   className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white text-[11px] font-mono transition-colors"
                 >
                   <Download size={12} />
-                  <span>CSV</span>
+                  <span>{plain ? 'Spreadsheet' : 'CSV'}</span>
                 </button>
                 <button
                   type="button"
@@ -818,7 +819,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                   className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white text-[11px] font-mono transition-colors"
                 >
                   <FileJson size={12} />
-                  <span>JSON</span>
+                  <span>{plain ? 'File' : 'JSON'}</span>
                 </button>
                 <button
                   type="button"
@@ -844,7 +845,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="text-slate-200 font-semibold tabular-nums">
-                      {L.syn} {s.syntropyIndex}% · α1 {s.alpha1} / α2 {s.alpha2} · SampEn {s.sampEn}
+                      {plain ? `${L.syn} ${s.syntropyIndex}%` : `${L.syn} ${s.syntropyIndex}% · α1 ${s.alpha1} / α2 ${s.alpha2} · SampEn ${s.sampEn}`}
                     </div>
                     <div className="text-slate-500 text-[10px] truncate">
                       {new Date(s.timestamp).toLocaleString()} ·{' '}
@@ -859,8 +860,8 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                       type="button"
                       onClick={() => deleteSnapshot(s.id)}
                       className="p-1 rounded text-slate-500 hover:text-rose-400"
-                      title="Delete this snapshot"
-                      aria-label="Delete this snapshot"
+                      title={plain ? 'Delete this moment' : 'Delete this snapshot'}
+                      aria-label={plain ? 'Delete this moment' : 'Delete this snapshot'}
                     >
                       <X size={12} />
                     </button>
