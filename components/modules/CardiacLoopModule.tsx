@@ -95,7 +95,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   const frozenSweepRef = useRef<EcgSample[] | null>(null);
   const procRef = useRef({ lastProc: 0, scale: 0, tauSteps: 4 });
 
-  const liveRef = useRef({ view, tauOption, isFrozen, isDarkMode });
+  const liveRef = useRef({ view, tauOption, isFrozen, isDarkMode, isIntuitive });
   liveRef.current = { view, tauOption, isFrozen, isDarkMode, isIntuitive };
 
   useEffect(() => {
