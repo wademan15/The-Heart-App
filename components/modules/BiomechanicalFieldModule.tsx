@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Move, Compass, Bell, BellOff, RotateCcw } from 'lucide-react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Move, Compass, Volume2, VolumeX, RotateCcw, Play, Square } from 'lucide-react';
 import { GaitMetrics, SomaticMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
@@ -12,6 +12,16 @@ import {
   ActionRangeControl
 } from '../shared/ModuleTemplatePrimitives';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import { audioArbiter } from '../../services/audioArbiter';
+import {
+  BiomechanicsTracker,
+  BiomechSnapshot,
+  RawAccSample,
+  StillnessSessionRecord,
+  appendStillnessSession,
+  baselineSwayArea,
+  loadStillnessSessions
+} from '../../services/biomechanicsTracker';
 
 interface AccSummary {
   total: number;
@@ -26,11 +36,13 @@ interface AccSummary {
 interface BiomechanicalFieldModuleProps {
   id: string;
   index: number;
-  gait: GaitMetrics;
+  /** Raw chest ACC stream (preferred). Without it the module falls back to the engine's posture angle. */
+  accBuffer?: React.MutableRefObject<RawAccSample[]>;
+  gait?: GaitMetrics;
   postureAngle: number;
-  microTremor: number;
+  microTremor?: number;
   somaticMetrics?: SomaticMetrics;
-  accData: AccSummary;
+  accData?: AccSummary;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -45,24 +57,69 @@ interface BiomechanicalFieldModuleProps {
   isDarkMode?: boolean;
 }
 
-type FieldView = 'KINEMATICS' | 'THORACIC' | 'SPINAL_TORUS';
+type FieldView = 'POSTURE' | 'BREATH' | 'SWAY';
 
-const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
+interface SessionAccumulator {
+  startedAt: number;
+  durationSec: number;
+  ticks: number;
+  still: number;
+  hold: number;
+  areas: number[];
+  rates: number[];
+  regs: number[];
+  tremors: number[];
+}
+
+const AUDIO_ID = 'biomechanical-cues';
+const CONF_SHOW = 0.6;
+
+const fmtSigned = (v: number, d = 1) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}`;
+const median = (a: number[]) => {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y);
+  return s[Math.floor(s.length / 2)];
+};
+
+const LENS_COPY = {
+  INTUITIVE: {
+    tilt: 'Posture',
+    breath: 'Breathing',
+    sway: 'Body Sway',
+    tremor: 'Micro-shake',
+    settling: 'Getting a read…',
+    moving: 'You moved, so readings are paused until you settle.'
+  },
+  CLASSICAL: {
+    tilt: 'Tilt Δ',
+    breath: 'Chest-Wall Resp',
+    sway: 'Sway Area (95%)',
+    tremor: 'Tremor 4–12 Hz',
+    settling: 'Settling (low confidence)',
+    moving: 'Gross motion > 40 mG: breath and sway estimates gated.'
+  },
+  FRONTIER: {
+    tilt: 'Axial Alignment',
+    breath: 'Thoracic Tide',
+    sway: 'Postural Field',
+    tremor: 'Myofascial Noise',
+    settling: 'Field settling…',
+    moving: 'Structural field disturbed: let the body come back to rest.'
+  }
+} as const;
 
 /**
- * Unified Somatic & Biomechanical Field Workstation.
- * Consolidates Kinematics (posture, tremor, gait symmetry), Thoracic Tide (mechanical chest
- * expansion), Kundalini Spinal Sway (0.10 Hz pendulum), and Somatic Core toroidal stillness
- * into one zero-leak Retina CanvasStage instrument.
+ * Thoracic Biomechanics, Posture & Sway.
+ * Module-local signal chain (BiomechanicsTracker) on the raw chest ACC stream: signed
+ * pitch/roll vs. calibrated neutral, chest-wall breathing trace, slow sway ellipse, and a
+ * heartbeat-robust tremor floor. Calm, slow-moving CanvasStage views; all sound cues
+ * off by default behind one mute toggle.
  */
 export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> = ({
   id,
   index,
-  gait,
+  accBuffer,
   postureAngle,
-  microTremor,
-  somaticMetrics,
-  accData,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -73,298 +130,414 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   onDrop,
   isDragOver,
   mode,
-  theme,
   isDarkMode = true
 }) => {
-  const [view, setView] = useState<FieldView>('KINEMATICS');
-  const [calibratedPitchDeg, setCalibratedPitchDeg] = useState<number | null>(null);
-  const [driftChimeEnabled, setDriftChimeEnabled] = useState<boolean>(false);
-  const [toleranceDeg, setToleranceDeg] = useState<number>(10);
+  const { globalLens } = useContext(GlobalLensContext);
+  const copy = LENS_COPY[globalLens] ?? LENS_COPY.CLASSICAL;
+  const isIntuitive = globalLens === 'INTUITIVE';
 
-  const angle = safe(postureAngle);
-  const relativeTiltDeg = calibratedPitchDeg !== null ? angle - calibratedPitchDeg : angle;
-  const isPostureDrifting = Math.abs(relativeTiltDeg) > toleranceDeg;
-  const tremor = safe(microTremor);
-  const symmetry = safe(gait.symmetryIndex, 100);
-  const respBpm = safe(accData.mechResp * 60);
-  const swayHz = safe(accData.swayFreq);
-  const somaticScore = Math.max(0, Math.min(100, safe(somaticMetrics?.score, 100)));
+  const [view, setView] = useState<FieldView>('POSTURE');
+  const [toleranceDeg, setToleranceDeg] = useState<number>(8);
+  const [cuesEnabled, setCuesEnabled] = useState<boolean>(false);
+  const [snap, setSnap] = useState<BiomechSnapshot | null>(null);
+  const [sessionLenMin, setSessionLenMin] = useState<number>(2);
+  const [sessionRemaining, setSessionRemaining] = useState<number | null>(null);
+  const [ledger, setLedger] = useState<StillnessSessionRecord[]>(() => loadStillnessSessions());
+  const [lastResult, setLastResult] = useState<StillnessSessionRecord | null>(null);
 
+  const trackerRef = useRef<BiomechanicsTracker>(new BiomechanicsTracker());
+  const sessionRef = useRef<SessionAccumulator | null>(null);
+  const cuesRef = useRef(cuesEnabled);
+  cuesRef.current = cuesEnabled;
+  const toleranceRef = useRef(toleranceDeg);
+  toleranceRef.current = toleranceDeg;
   const driftStartRef = useRef<number | null>(null);
-  const lastDriftChimeAtRef = useRef<number>(0);
+  const lastDriftCueRef = useRef<number>(0);
 
-  // Calm debounced posture-drift chime (fires only after >= 2s sustained tilt beyond tolerance, 10s cooldown)
+  const baseline = useMemo(() => baselineSwayArea(ledger), [ledger]);
+  const baselineRef = useRef(baseline);
+  baselineRef.current = baseline;
+
+  // Register with the audio arbiter so a global "stop all" also mutes these cues.
+  useEffect(() => audioArbiter.register(AUDIO_ID, 'SYNTH', () => setCuesEnabled(false)), []);
+
+  const cue = useCallback((kind: 'lock' | 'release' | 'crystal', freqHz: number, gainScale: number) => {
+    if (!cuesRef.current) return;
+    sensoryCueEngine.playChime(kind, { freqHz, gainScale });
+  }, []);
+
+  const finishSession = useCallback(
+    (acc: SessionAccumulator, completed: boolean) => {
+      sessionRef.current = null;
+      setSessionRemaining(null);
+      if (acc.ticks < 10) return;
+      const stillPct = (acc.still / acc.ticks) * 100;
+      const holdPct = (acc.hold / acc.ticks) * 100;
+      const area = median(acc.areas);
+      const ref = baselineRef.current ?? 0.5;
+      const swayScore = area === null ? 0.5 : Math.max(0, Math.min(1, 1.25 - (0.5 * area) / ref));
+      const score = Math.round(100 * (0.4 * (stillPct / 100) + 0.35 * (holdPct / 100) + 0.25 * swayScore));
+      const rec = {
+        durationSec: Math.round((Date.now() - acc.startedAt) / 1000),
+        score,
+        postureHoldPct: Math.round(holdPct),
+        stillPct: Math.round(stillPct),
+        swayAreaDeg2: area,
+        breathRateBpm: median(acc.rates),
+        breathRegularity: median(acc.regs),
+        tremorMg: median(acc.tremors)
+      };
+      const next = appendStillnessSession(rec);
+      setLedger(next);
+      setLastResult(next[0]);
+      if (completed) cue('crystal', 528, 0.4);
+    },
+    [cue]
+  );
+
+  // Ingest + analyze loop (independent of canvas so sessions keep running when scrolled away).
   useEffect(() => {
-    if (!isPowered || !driftChimeEnabled) {
-      driftStartRef.current = null;
-      return;
-    }
-    const now = Date.now();
-    if (isPostureDrifting) {
-      if (driftStartRef.current === null) {
-        driftStartRef.current = now;
-      } else if (now - driftStartRef.current >= 2000 && now - lastDriftChimeAtRef.current >= 10000) {
-        lastDriftChimeAtRef.current = now;
-        sensoryCueEngine.playChime('release', { freqHz: 396, gainScale: 0.72 });
-        sensoryCueEngine.speak('Gently stack your posture back toward neutral.', { interrupt: false });
-      }
-    } else {
-      driftStartRef.current = null;
-    }
-  }, [isPowered, driftChimeEnabled, isPostureDrifting, angle]);
+    if (!isPowered) return;
+    const tracker = trackerRef.current;
+    let ticks = 0;
+    const iv = window.setInterval(() => {
+      tracker.ingest(accBuffer?.current);
+      ticks++;
+      if (ticks % 5 !== 0) return; // analyze at 2 Hz
+      const s = tracker.analyze();
+      setSnap(s);
 
-  const swayTrailRef = useRef<{ x: number; y: number }[]>([]);
-  const liveRef = useRef({
-    view,
-    angle,
-    calibratedPitchDeg,
-    relativeTiltDeg,
-    toleranceDeg,
-    tremor,
-    symmetry,
-    accData,
-    somaticScore,
-    isDarkMode
-  });
-  liveRef.current = {
-    view,
-    angle,
-    calibratedPitchDeg,
-    relativeTiltDeg,
-    toleranceDeg,
-    tremor,
-    symmetry,
-    accData,
-    somaticScore,
-    isDarkMode
+      const now = Date.now();
+      const drifting = s.hasData && !s.moving && s.tiltDeg > toleranceRef.current;
+      if (drifting) {
+        if (driftStartRef.current === null) driftStartRef.current = now;
+        else if (now - driftStartRef.current >= 3000 && now - lastDriftCueRef.current >= 15000) {
+          lastDriftCueRef.current = now;
+          cue('release', 396, 0.5);
+        }
+      } else {
+        driftStartRef.current = null;
+      }
+
+      const acc = sessionRef.current;
+      if (acc) {
+        acc.ticks++;
+        if (!s.moving) acc.still++;
+        if (s.tiltDeg <= toleranceRef.current) acc.hold++;
+        if (s.sway.areaDeg2 !== null && s.sway.confidence >= CONF_SHOW) acc.areas.push(s.sway.areaDeg2);
+        if (s.breath.rateBpm !== null && s.breath.confidence >= CONF_SHOW) {
+          acc.rates.push(s.breath.rateBpm);
+          if (s.breath.regularity !== null) acc.regs.push(s.breath.regularity);
+        }
+        if (s.tremorMg !== null && !s.moving) acc.tremors.push(s.tremorMg);
+        const remaining = Math.max(0, acc.durationSec - (now - acc.startedAt) / 1000);
+        setSessionRemaining(Math.ceil(remaining));
+        if (remaining <= 0) finishSession(acc, true);
+      }
+    }, 100);
+    return () => window.clearInterval(iv);
+  }, [isPowered, accBuffer, cue, finishSession]);
+
+  const startSession = () => {
+    const tracker = trackerRef.current;
+    if (!tracker.analyze().referenced) tracker.calibrate();
+    sessionRef.current = {
+      startedAt: Date.now(),
+      durationSec: sessionLenMin * 60,
+      ticks: 0,
+      still: 0,
+      hold: 0,
+      areas: [],
+      rates: [],
+      regs: [],
+      tremors: []
+    };
+    setLastResult(null);
+    setSessionRemaining(sessionLenMin * 60);
+    cue('lock', 432, 0.35);
   };
 
-  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-    const {
-      view: modeView,
-      angle: tiltDeg,
-      calibratedPitchDeg: calRef,
-      relativeTiltDeg: relTilt,
-      toleranceDeg: tolDeg,
-      tremor: trem,
-      symmetry: sym,
-      accData: acc,
-      somaticScore: score,
-      isDarkMode: dark
-    } = liveRef.current;
+  const stopSession = () => {
+    const acc = sessionRef.current;
+    if (acc) finishSession(acc, false);
+  };
 
+  const hasStream = !!snap?.hasData;
+  const referenced = !!snap?.referenced;
+  const tilt = hasStream ? snap!.tiltDeg : Math.abs(postureAngle || 0);
+  const isDrifting = tilt > toleranceDeg;
+  const moving = !!snap?.moving;
+  const breath = snap?.breath;
+  const sway = snap?.sway;
+  const breathOk = !!breath && breath.rateBpm !== null && breath.confidence >= CONF_SHOW;
+  const swayOk = !!sway && sway.areaDeg2 !== null && sway.confidence >= CONF_SHOW;
+
+  // ------------------------------------------------------------------ canvas
+  const liveRef = useRef({ view, toleranceDeg, isDarkMode, baseline, referenced, snap });
+  liveRef.current = { view, toleranceDeg, isDarkMode, baseline, referenced, snap };
+  const breathScaleRef = useRef(0.002);
+  const swayScaleRef = useRef(1);
+
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    const L = liveRef.current;
+    const tr = trackerRef.current;
+    const dark = L.isDarkMode;
+    const muted = dark ? '#94a3b8' : '#475569';
+    const grid = dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.12)';
     ctx.clearRect(0, 0, width, height);
+    ctx.font = '10px monospace';
 
-    if (modeView === 'KINEMATICS') {
-      const splitX = width * 0.44;
-      const cx = splitX / 2;
-      const cy = height / 2;
-      const horizonR = Math.min(splitX, height) * 0.34;
+    const pose = tr.livePose;
+    const snapNow = L.snap;
 
-      // Left: Artificial Posture Horizon (Z-axis pitch)
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.16)';
+    if (!snapNow?.hasData) {
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      ctx.fillText(accBuffer ? 'Waiting for chest accelerometer stream…' : 'No raw ACC stream connected', width / 2, height / 2);
+      return;
+    }
+
+    if (L.view === 'POSTURE') {
+      const cx = width / 2;
+      const cy = height / 2 - 6;
+      const R = Math.min(width, height) * 0.4;
+      const fullDeg = Math.max(15, L.toleranceDeg * 1.6);
+      const k = R / fullDeg;
+
+      ctx.strokeStyle = grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(cx, cy, horizonR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.moveTo(cx - R, cy);
+      ctx.lineTo(cx + R, cy);
+      ctx.moveTo(cx, cy - R);
+      ctx.lineTo(cx, cy + R);
       ctx.stroke();
 
-      // Dashed neutral upright reference line when calibrated
-      if (calRef !== null) {
-        const calRad = (Math.max(-45, Math.min(45, calRef)) * Math.PI) / 180;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(calRad);
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
-        ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(245,158,11,0.6)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, L.toleranceDeg * k, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const n = tr.trailPitch.length;
+      for (let i = 1; i < n; i++) {
+        const a = i / n;
+        ctx.strokeStyle = `rgba(56,189,248,${(a * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(-horizonR * 0.94, 0);
-        ctx.lineTo(horizonR * 0.94, 0);
+        ctx.moveTo(cx + tr.trailRoll.get(i - 1) * k, cy + tr.trailPitch.get(i - 1) * k);
+        ctx.lineTo(cx + tr.trailRoll.get(i) * k, cy + tr.trailPitch.get(i) * k);
         ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
       }
 
-      const pitchRad = (Math.max(-45, Math.min(45, tiltDeg)) * Math.PI) / 180;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(pitchRad);
-      ctx.strokeStyle = Math.abs(relTilt) <= tolDeg ? '#2dd4bf' : '#fbbf24';
-      ctx.lineWidth = 2.5;
+      const clampR = (v: number) => Math.max(-R, Math.min(R, v));
+      const dx = clampR(pose.roll * k);
+      const dy = clampR(pose.pitch * k);
       ctx.beginPath();
-      ctx.moveTo(-horizonR * 0.82, 0);
-      ctx.lineTo(horizonR * 0.82, 0);
-      ctx.stroke();
+      ctx.arc(cx + dx, cy + dy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = pose.tilt <= L.toleranceDeg ? '#2dd4bf' : '#fbbf24';
+      ctx.fill();
 
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -horizonR * 0.45);
-      ctx.lineTo(0, horizonR * 0.45);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.font = '10px monospace';
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'left';
+      ctx.fillText('pitch ↕  roll ↔', 10, 16);
+      ctx.textAlign = 'right';
+      ctx.fillText(`±${fullDeg.toFixed(0)}° full scale`, width - 10, 16);
       ctx.textAlign = 'center';
       ctx.fillText(
-        calRef !== null
-          ? `ΔPITCH ${relTilt >= 0 ? '+' : ''}${relTilt.toFixed(1)}° (REF ${calRef.toFixed(0)}°)`
-          : `PITCH ${tiltDeg.toFixed(1)}°`,
+        `${L.referenced ? 'vs. your neutral' : 'vs. sensor vertical'} · pitch ${fmtSigned(pose.pitch)}° · roll ${fmtSigned(pose.roll)}°`,
         cx,
-        height - 10
+        height - 8
       );
-
-      // Divider
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+    } else if (L.view === 'BREATH') {
+      const n = tr.breathScalar.length;
+      const mid = height / 2 - 6;
+      const span = 30000;
+      const tEnd = tr.latestT;
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(splitX, 14);
-      ctx.lineTo(splitX, height - 14);
+      ctx.moveTo(10, mid);
+      ctx.lineTo(width - 10, mid);
+      for (let s = 0; s <= 30; s += 10) {
+        const x = width - 10 - (s / 30) * (width - 20);
+        ctx.moveTo(x, mid - 4);
+        ctx.lineTo(x, mid + 4);
+      }
       ctx.stroke();
 
-      // Right Top: Deterministic Micro-Tremor Spectral Ripple
-      const rx = splitX + 16;
-      const rw = width - rx - 14;
-      const tremMidY = height * 0.34;
-      const amp = Math.min(26, Math.max(2, trem * 1800));
+      let maxAbs = 0;
+      for (let i = 0; i < n; i++) maxAbs = Math.max(maxAbs, Math.abs(tr.breathScalar.get(i)));
+      // Slow auto-scale so the trace never jumps in size.
+      breathScaleRef.current += 0.02 * (Math.max(0.0004, maxAbs) - breathScaleRef.current);
+      const ky = (height * 0.34) / breathScaleRef.current;
 
       ctx.beginPath();
-      for (let i = 0; i <= 60; i++) {
-        const u = i / 60;
-        const x = rx + u * rw;
-        const wave =
-          Math.sin(u * 22 + elapsed * 7.5) * 0.55 +
-          Math.sin(u * 47 - elapsed * 11.2) * 0.3 +
-          Math.cos(u * 13 + elapsed * 4.1) * 0.15;
-        const y = tremMidY + wave * amp;
+      let started = false;
+      for (let i = 0; i < n; i++) {
+        const t = tr.breathTime.get(i);
+        const x = width - 10 - ((tEnd - t) / span) * (width - 20);
+        if (x < 10) continue;
+        const y = mid - tr.breathScalar.get(i) * ky;
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(167,139,250,0.7)';
+      for (const pt of tr.breathPeakTimes) {
+        const x = width - 10 - ((tEnd - pt) / span) * (width - 20);
+        if (x < 10) continue;
+        ctx.beginPath();
+        ctx.arc(x, mid - height * 0.4, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'left';
+      ctx.fillText('chest-wall motion · last 30 s', 10, 16);
+      ctx.textAlign = 'center';
+      const b = snapNow.breath;
+      ctx.fillText(
+        b.rateBpm !== null && b.confidence >= CONF_SHOW
+          ? `${b.rateBpm.toFixed(1)} br/min · depth ${b.depthMg!.toFixed(1)} mG · regularity ${Math.round(b.regularity! * 100)}%`
+          : 'settling: needs ~20 s of quiet breathing',
+        width / 2,
+        height - 8
+      );
+    } else {
+      const cx = width / 2;
+      const cy = height / 2 - 6;
+      const R = Math.min(width, height) * 0.4;
+      const e = snapNow.sway.ellipse;
+      const baseR = L.baseline ? Math.sqrt(L.baseline / Math.PI) : 0;
+      const want = Math.max(0.2, (e ? e.a : 0) * 1.3, baseR * 1.3);
+      swayScaleRef.current += 0.03 * (want - swayScaleRef.current);
+      const k = R / swayScaleRef.current;
+      const ox = e ? e.cx : 0;
+      const oy = e ? e.cy : 0;
+
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - R, cy);
+      ctx.lineTo(cx + R, cy);
+      ctx.moveTo(cx, cy - R);
+      ctx.lineTo(cx, cy + R);
+      ctx.stroke();
+
+      if (baseR > 0) {
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = 'rgba(245,158,11,0.55)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR * k, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const n = tr.swayPathPitch.length;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = cx + (tr.swayPathRoll.get(i) - ox) * k;
+        const y = cy + (tr.swayPathPitch.get(i) - oy) * k;
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = trem < 0.006 ? '#22d3ee' : '#fbbf24';
-      ctx.lineWidth = 1.75;
+      ctx.strokeStyle = 'rgba(168,85,247,0.75)';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      ctx.textAlign = 'left';
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.fillText(`MICRO-TREMOR ${(trem * 1000).toFixed(1)} mG`, rx, 16);
-
-      // Right Bottom: Gait L/R Symmetry Balance Bar
-      const barY = height * 0.74;
-      ctx.fillStyle = dark ? '#1e293b' : '#cbd5e1';
-      ctx.fillRect(rx, barY - 3, rw, 6);
-      ctx.fillStyle = sym >= 88 ? '#2dd4bf' : '#fbbf24';
-      const fillW = (Math.max(0, Math.min(100, sym)) / 100) * rw;
-      ctx.fillRect(rx, barY - 3, fillW, 6);
-
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.fillText(`GAIT SYMMETRY ${sym.toFixed(0)}%`, rx, barY - 10);
-      ctx.fillText(`ACC VECTOR ${acc.total.toFixed(3)} g`, rx, barY + 18);
-    } else if (modeView === 'THORACIC') {
-      // Mechanical Thoracic Ribcage Expansion (driven by Acc X tilt & mechResp)
-      const cx = width / 2;
-      const cy = height / 2;
-      const rateHz = acc.mechResp > 0.03 ? acc.mechResp : 0.1;
-      const breathWave = Math.sin(elapsed * Math.PI * 2 * rateHz) + acc.x * 0.25;
-      const expansion = Math.max(0.55, Math.min(1.45, 1 + breathWave * 0.22));
-
-      // Central sternum axis
-      ctx.strokeStyle = dark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.45)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 58);
-      ctx.lineTo(cx, cy + 58);
-      ctx.stroke();
-
-      // 7 articulated thoracic rib ellipses
-      for (let i = 0; i < 7; i++) {
-        const norm = (i - 3) / 3; // -1..+1
-        const yOff = norm * 48;
-        const ribW = (width * 0.24) * expansion * (1 - Math.abs(norm) * 0.26);
-        const ribH = 14 * expansion;
+      if (e && e.a > 0) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(e.angle);
         ctx.beginPath();
-        ctx.ellipse(cx, cy + yOff, Math.max(8, ribW), Math.max(4, ribH), 0, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.85 - Math.abs(norm) * 0.4).toFixed(2)})`;
-        ctx.lineWidth = 1.6;
+        ctx.ellipse(0, 0, Math.max(1, e.a * k), Math.max(1, e.b * k), 0, 0, Math.PI * 2);
+        ctx.strokeStyle = '#2dd4bf';
+        ctx.lineWidth = 1.5;
         ctx.stroke();
+        ctx.restore();
       }
 
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.font = '10px monospace';
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'left';
+      ctx.fillText('slow sway path · 30 s · 95% ellipse', 10, 16);
+      if (baseR > 0) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(245,158,11,0.8)';
+        ctx.fillText('- - your baseline', width - 10, 16);
+      }
+      ctx.fillStyle = muted;
       ctx.textAlign = 'center';
+      const sw = snapNow.sway;
       ctx.fillText(
-        `THORACIC EXPANSION · ${(rateHz * 60).toFixed(1)} BR/MIN · X-TILT ${acc.x.toFixed(2)}g`,
+        sw.areaDeg2 !== null && sw.confidence >= CONF_SHOW
+          ? `area ${sw.areaDeg2.toFixed(2)} deg² · path ${sw.pathDegPerSec!.toFixed(2)} °/s${sw.peakHz ? ` · peak ${sw.peakHz.toFixed(3)} Hz` : ''}`
+          : 'settling: needs ~30 s of stillness',
         cx,
-        height - 10
+        height - 8
       );
-      ctx.textAlign = 'left';
-    } else {
-      // SPINAL_TORUS: 0.10 Hz Spinal Sway Pendulum + Somatic Stillness Torus
-      const cx = width / 2;
-      const cy = height / 2;
-      const tension = Math.max(0, Math.min(1, 1 - score / 100));
-      const majorR = Math.min(width, height) * 0.25;
-      const minorR = majorR * 0.44;
-      const color = tension > 0.5 ? '#f43f5e' : '#22d3ee';
-
-      // Toroidal stillness rings
-      const coils = 36;
-      for (let i = 0; i < coils; i++) {
-        const theta = (i / coils) * Math.PI * 2 + elapsed * (0.25 + tension * 0.9);
-        const sx = cx + Math.cos(theta) * majorR;
-        const sy = cy + Math.sin(theta) * majorR;
-        const jitter = tension * Math.sin(i * 6 + elapsed * 6) * 7;
-        ctx.beginPath();
-        ctx.arc(sx, sy, Math.max(4, minorR + jitter), 0, Math.PI * 2);
-        ctx.strokeStyle = tension > 0.5 ? 'rgba(244, 63, 94, 0.16)' : 'rgba(34, 211, 238, 0.16)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      // Live Spinal Pendulum Lissajous cursor (subtracting ~1G gravity on Y if upright)
-      const centeredY = Math.abs(acc.y) > 0.5 ? acc.y - Math.sign(acc.y) * 0.98 : acc.y;
-      const freq = acc.swayFreq > 0.02 ? acc.swayFreq : 0.1;
-      const px = cx + Math.max(-width * 0.36, Math.min(width * 0.36, centeredY * 95 + Math.sin(elapsed * Math.PI * 2 * freq) * 28));
-      const py = cy + Math.cos(elapsed * Math.PI * 2 * freq * 0.5) * 22;
-
-      const trail = swayTrailRef.current;
-      trail.push({ x: px, y: py });
-      if (trail.length > 90) trail.shift();
-
-      if (trail.length > 2) {
-        ctx.beginPath();
-        trail.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
-        });
-        ctx.strokeStyle = '#a855f7';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-
-      ctx.beginPath();
-      ctx.arc(px, py, 4, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`SPINAL SWAY ${freq.toFixed(2)} Hz · STILLNESS ${Math.round(score)}%`, cx, height - 10);
-      ctx.textAlign = 'left';
     }
+
+    if (pose.moving) {
+      ctx.fillStyle = dark ? 'rgba(251,191,36,0.85)' : 'rgba(180,83,9,0.9)';
+      ctx.textAlign = 'center';
+      ctx.fillText('movement detected', width / 2, 30);
+    }
+    ctx.textAlign = 'left';
   };
 
-  const somaticColor = somaticScore >= 70 ? '#2dd4bf' : somaticScore >= 45 ? '#fbbf24' : '#f43f5e';
+  // ------------------------------------------------------------------ copy
+  const accent = moving ? '#f59e0b' : !isDrifting ? '#10b981' : '#f59e0b';
+  const tiltLabel = referenced ? copy.tilt : `${copy.tilt} (abs)`;
+
+  const coachingCue = (() => {
+    if (!hasStream) return 'Waiting for the chest strap accelerometer. Posture, breath and sway appear once data streams.';
+    if (moving) return copy.moving;
+    if (sessionRemaining !== null)
+      return isIntuitive
+        ? `Stillness hold: ${Math.floor(sessionRemaining / 60)}:${String(sessionRemaining % 60).padStart(2, '0')} left. Sit tall and soft, and let the breath move on its own.`
+        : `Stillness session running: ${sessionRemaining}s remaining · tilt ${tilt.toFixed(1)}° (gate ±${toleranceDeg}°).`;
+    if (!referenced)
+      return isIntuitive
+        ? 'Sit the way you want to hold yourself, then tap Calibrate so the app knows your neutral.'
+        : 'Tilt is shown against the sensor’s vertical axis. Calibrate to measure drift from your own neutral.';
+    if (isDrifting)
+      return isIntuitive
+        ? `You've drifted ${tilt.toFixed(0)}° from your neutral. Gently re-stack your spine.`
+        : `Drift ${tilt.toFixed(1)}° exceeds the ±${toleranceDeg}° gate.`;
+    if (globalLens === 'FRONTIER')
+      return sway?.mayerLocked
+        ? 'Sway is oscillating near 0.1 Hz, in the Mayer-wave band. Your posture and circulation may be riding the same slow rhythm.'
+        : 'Structure is quiet. Let the breath tide move the ribs while the spine stays still.';
+    return isIntuitive
+      ? 'Steady and upright. Nice. Let your breathing stay slow and smooth.'
+      : `Within gate · tilt ${tilt.toFixed(1)}°${breathOk ? ` · resp ${breath!.rateBpm!.toFixed(1)} br/min` : ''}${swayOk ? ` · sway ${sway!.areaDeg2!.toFixed(2)} deg²` : ''}.`;
+  })();
+
+  const swaySub = (() => {
+    if (!swayOk) return copy.settling;
+    if (baseline) {
+      const ratio = sway!.areaDeg2! / baseline;
+      return isIntuitive
+        ? ratio < 0.9 ? 'Calmer than usual' : ratio > 1.2 ? 'More sway than usual' : 'About your usual'
+        : `${Math.round(ratio * 100)}% of baseline`;
+    }
+    return sway!.mayerLocked ? '≈0.1 Hz rhythm' : `${sway!.pathDegPerSec!.toFixed(2)} °/s path`;
+  })();
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Somatic & Biomechanical Field"
-      subtitle="3-Axis Kinematics · Thoracic Tide · Spinal Resonance"
+      title="Thoracic Biomechanics, Posture & Sway"
+      subtitle="Posture level · Chest-wall breathing · Slow sway"
       icon={<Move className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -377,54 +550,51 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       isDragOver={isDragOver}
       mode={mode}
       headerContent={
-        <HeaderStatusReadout
-          label={calibratedPitchDeg !== null ? 'ΔTilt' : 'Tilt'}
-          value={`${relativeTiltDeg >= 0 ? '+' : ''}${relativeTiltDeg.toFixed(1)}°`}
-          accentColor={!isPostureDrifting ? '#10b981' : '#f59e0b'}
-        />
+        <HeaderStatusReadout label={referenced ? 'ΔTilt' : 'Tilt'} value={`${tilt.toFixed(1)}°`} accentColor={accent} />
       }
-      coachingPrefix="Thoracic Kinematics"
-      coachingAccentColor={!isPostureDrifting ? '#10b981' : '#f59e0b'}
-      coachingCue={
-        calibratedPitchDeg !== null
-          ? `Drift from calibrated upright neutral is ${relativeTiltDeg >= 0 ? '+' : ''}${relativeTiltDeg.toFixed(1)}° (gate ±${toleranceDeg}°); ${driftChimeEnabled ? 'gentle eyes-closed posture chime armed.' : 'enable Drift Chime for hands-free posture reminders.'}`
-          : `Thoracic tilt is ${angle.toFixed(1)}° with somatic steadiness at ${Math.round(somaticScore)}%; calibrate your neutral upright sternum to track eyes-closed posture drift.`
-      }
+      coachingPrefix={isIntuitive ? 'Posture' : globalLens === 'FRONTIER' ? 'Somatic Field' : 'Thoracic Kinematics'}
+      coachingAccentColor={accent}
+      coachingCue={coachingCue}
     >
       <div className="flex flex-col gap-4">
-        {/* Layer 2 Tactile Action Strip */}
         <ModuleActionStrip
           left={
             <>
               <ActionSegmentedControl
                 value={view}
-                onChange={setView}
+                onChange={v => setView(v as FieldView)}
                 options={[
-                  { value: 'KINEMATICS' as const, label: 'Kinematics' },
-                  { value: 'THORACIC' as const, label: 'Thoracic Tide' },
-                  { value: 'SPINAL_TORUS' as const, label: 'Spinal & Torus' }
+                  { value: 'POSTURE' as const, label: 'Posture' },
+                  { value: 'BREATH' as const, label: 'Breath Tide' },
+                  { value: 'SWAY' as const, label: 'Sway Map' }
                 ]}
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 ariaLabel="Biomechanical view"
               />
               <ActionToggleButton
-                active={calibratedPitchDeg !== null}
+                active={referenced}
                 accent="amber"
                 isDarkMode={isDarkMode}
+                disabled={!hasStream}
                 onClick={() => {
-                  setCalibratedPitchDeg(angle);
-                  sensoryCueEngine.playChime('lock', { freqHz: 432, gainScale: 0.5 });
+                  if (trackerRef.current.calibrate()) {
+                    setSnap(trackerRef.current.analyze());
+                    cue('lock', 432, 0.35);
+                  }
                 }}
                 icon={<Compass size={12} />}
-                label={calibratedPitchDeg !== null ? `Ref ${calibratedPitchDeg.toFixed(0)}°` : 'Calibrate Upright'}
-                title="Capture current upright pitch as neutral posture zero-reference"
+                label={referenced ? 'Recalibrate' : 'Calibrate Upright'}
+                title="Capture your current posture as neutral"
               />
-              {calibratedPitchDeg !== null && (
+              {referenced && (
                 <ActionToggleButton
                   accent="rose"
                   isDarkMode={isDarkMode}
-                  onClick={() => setCalibratedPitchDeg(null)}
+                  onClick={() => {
+                    trackerRef.current.clearReference();
+                    setSnap(trackerRef.current.analyze());
+                  }}
                   icon={<RotateCcw size={11} />}
                   label="Clear Ref"
                 />
@@ -434,34 +604,31 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           right={
             <>
               <ActionToggleButton
-                active={driftChimeEnabled}
+                active={cuesEnabled}
                 accent="emerald"
                 isDarkMode={isDarkMode}
-                onClick={() => setDriftChimeEnabled(v => !v)}
-                icon={driftChimeEnabled ? <Bell size={12} /> : <BellOff size={12} />}
-                label={driftChimeEnabled ? 'Drift Chime On' : 'Drift Chime'}
-                title="Play a calm chime if posture drifts beyond tolerance for 2+ seconds"
+                onClick={() => setCuesEnabled(v => !v)}
+                icon={cuesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                label={cuesEnabled ? 'Sound On' : 'Sound Off'}
+                title="Soft chimes for calibrate, posture drift (3 s+) and session end. Off by default."
               />
-              {(driftChimeEnabled || calibratedPitchDeg !== null) && (
-                <ActionRangeControl
-                  label="Gate"
-                  value={toleranceDeg}
-                  min={5}
-                  max={20}
-                  step={1}
-                  valueLabel={`±${toleranceDeg}°`}
-                  onChange={setToleranceDeg}
-                  accent="amber"
-                  isDarkMode={isDarkMode}
-                />
-              )}
+              <ActionRangeControl
+                label="Gate"
+                value={toleranceDeg}
+                min={3}
+                max={20}
+                step={1}
+                valueLabel={`±${toleranceDeg}°`}
+                onChange={setToleranceDeg}
+                accent="amber"
+                isDarkMode={isDarkMode}
+              />
             </>
           }
         />
 
-        {/* Unified Retina Canvas Stage */}
         <div
-          className={`w-full h-52 rounded-xl border overflow-hidden ${
+          className={`w-full h-56 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
@@ -471,53 +638,131 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Somatic and 3-axis biomechanical kinematics visualizer"
+            ariaLabel="Posture level, chest-wall breathing trace and slow sway map"
           />
         </div>
 
-        {/* 4 Unified Telemetry Tiles */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <MetricReadout
-            label="Somatic Stillness"
-            value={Math.round(somaticScore)}
-            unit="%"
-            sublabel={somaticMetrics?.state || 'TUNED'}
-            accentColor={somaticColor}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={calibratedPitchDeg !== null ? 'Relative Pitch' : 'Posture Pitch'}
-            value={`${relativeTiltDeg >= 0 ? '+' : ''}${relativeTiltDeg.toFixed(1)}`}
+            label={tiltLabel}
+            value={tilt.toFixed(1)}
             unit="°"
-            sublabel={!isPostureDrifting ? 'Within upright gate' : `Beyond ±${toleranceDeg}° gate`}
-            accentColor={!isPostureDrifting ? '#2dd4bf' : '#fbbf24'}
+            sublabel={moving ? 'Moving' : isDrifting ? `Beyond ±${toleranceDeg}°` : `Within ±${toleranceDeg}°`}
+            tooltip="Angle between your current chest orientation and your calibrated neutral (or the sensor's vertical axis)."
+            accentColor={isDrifting ? '#fbbf24' : '#2dd4bf'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Mech Breath"
-            value={respBpm > 0.5 ? respBpm.toFixed(1) : '--'}
+            label={copy.breath}
+            value={breathOk ? breath!.rateBpm!.toFixed(1) : '--'}
             unit="br/m"
-            sublabel="Thoracic tilt rate"
+            sublabel={
+              breathOk
+                ? isIntuitive
+                  ? breath!.regularity! > 0.8 ? 'Smooth and even' : 'A bit uneven'
+                  : `Reg ${Math.round(breath!.regularity! * 100)}% · ${breath!.depthMg!.toFixed(1)} mG`
+                : copy.settling
+            }
+            tooltip="Breathing rate from chest-wall motion (0.08–0.6 Hz band), using the median breath interval over the last 30 s."
             accentColor="#22d3ee"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Spinal Sway"
-            value={swayHz.toFixed(2)}
-            unit="Hz"
-            sublabel={Math.abs(swayHz - 0.1) < 0.025 ? '0.10 Hz Entrained' : `Sym ${Math.round(symmetry)}%`}
+            label={copy.sway}
+            value={swayOk ? sway!.areaDeg2!.toFixed(2) : '--'}
+            unit="deg²"
+            sublabel={swaySub}
+            tooltip="95% confidence-ellipse area of slow (<0.15 Hz) chest sway over 30 s. Smaller means stiller."
             accentColor="#a855f7"
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={copy.tremor}
+            value={snap?.tremorMg != null ? snap.tremorMg.toFixed(1) : '--'}
+            unit="mG"
+            sublabel={snap?.tremorMg != null ? (isIntuitive ? (snap.tremorMg < 3 ? 'Very still' : 'Some fidgeting') : 'P20 floor, 0.5 s RMS') : copy.settling}
+            tooltip="4–12 Hz acceleration floor (20th percentile of half-second windows), so heartbeat transients don't count as tremor."
+            accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />
         </div>
 
+        {/* Stillness session */}
+        <div
+          className={`rounded-xl border p-3 flex flex-col gap-2.5 ${
+            isDarkMode ? 'border-slate-800/80 bg-slate-900/40' : 'border-slate-200 bg-white'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-[11px] font-semibold uppercase tracking-wider ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+              {isIntuitive ? 'Eyes-closed stillness hold' : 'Stillness session'}
+            </span>
+            <div className="flex-1" />
+            <ActionSegmentedControl
+              value={sessionLenMin}
+              onChange={v => sessionRemaining === null && setSessionLenMin(v)}
+              options={[1, 2, 3, 5].map(m => ({ value: m, label: `${m}m` }))}
+              accent="violet"
+              isDarkMode={isDarkMode}
+              ariaLabel="Session length"
+            />
+            {sessionRemaining === null ? (
+              <ActionToggleButton
+                accent="violet"
+                isDarkMode={isDarkMode}
+                disabled={!hasStream}
+                onClick={startSession}
+                icon={<Play size={11} />}
+                label="Start"
+                title="Calibrates neutral if needed, then scores stillness, posture hold and sway"
+              />
+            ) : (
+              <ActionToggleButton
+                active
+                accent="rose"
+                isDarkMode={isDarkMode}
+                onClick={stopSession}
+                icon={<Square size={11} />}
+                label={`Stop · ${Math.floor(sessionRemaining / 60)}:${String(sessionRemaining % 60).padStart(2, '0')}`}
+              />
+            )}
+          </div>
+          {lastResult && (
+            <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+              <div>
+                <span className="opacity-60">Score </span>
+                <span className="font-mono">{lastResult.score}</span>
+              </div>
+              <div>
+                <span className="opacity-60">{isIntuitive ? 'Held posture ' : 'Posture hold '}</span>
+                <span className="font-mono">{lastResult.postureHoldPct}%</span>
+              </div>
+              <div>
+                <span className="opacity-60">{isIntuitive ? 'Stayed still ' : 'Still '}</span>
+                <span className="font-mono">{lastResult.stillPct}%</span>
+              </div>
+              <div>
+                <span className="opacity-60">Sway </span>
+                <span className="font-mono">
+                  {lastResult.swayAreaDeg2 !== null ? `${lastResult.swayAreaDeg2.toFixed(2)} deg²` : '--'}
+                </span>
+              </div>
+            </div>
+          )}
+          <div className={`text-[10px] ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
+            {ledger.length > 0
+              ? `${ledger.length} session${ledger.length === 1 ? '' : 's'} saved on this device${baseline ? ` · sway baseline ${baseline.toFixed(2)} deg²` : ' · baseline after 2 sessions'}`
+              : 'Sessions are saved on this device and build your personal sway baseline.'}
+          </div>
+        </div>
+
         <DualLensPanel
-          classicalTitle="3-Axis Thoracic Accelerometry & Posture Mechanics"
-          classicalBody="Decodes the Polar H10 200 Hz 3-axis accelerometer into postural pitch (Z-tilt), muscular micro-tremor floor, bilateral gait symmetry, mechanical chest-wall breathing rate (X-axis), and slow postural sway (Y-axis)."
-          classicalFormula="Pitch = atan2(a_x, √(a_y² + a_z²))   |   |a| = √(a_x² + a_y² + a_z²)"
-          frontierTitle="Somatic Tensegrity & Piezoelectric Stillness"
-          frontierBody="Quiet structural alignment reduces extraneous myofascial noise and synchronizes rhythmic diaphragmatic and spinal oscillation (~0.10 Hz) with the cardiovascular Mayer wave."
-          frontierCitation="Oschman (2015) — Connective Tissue Tensegrity & Mechanotransduction"
+          classicalTitle="Chest Accelerometry: Posture, Respiration & Sway"
+          classicalBody="The raw chest ACC stream is averaged to 25 Hz. Gravity, low-passed at 0.3 Hz, gives signed pitch and roll against your calibrated neutral. A 0.08–0.6 Hz band projected on its principal axis gives the chest-wall breathing trace, with rate taken from the median peak interval. Sway below 0.15 Hz is summarized as a 95% confidence-ellipse area. Tremor is the 20th-percentile 4–12 Hz RMS, which rejects heartbeat (SCG) transients. Breath and sway estimates are suppressed while gross motion exceeds 40 mG."
+          classicalFormula="tilt = acos(ĝ·ĝ_ref)   |   A95 = π·χ²₀.₉₅(2)·√det Σ"
+          frontierTitle="Somatic Tensegrity & Slow Postural Rhythms"
+          frontierBody="Quiet structural alignment lowers myofascial noise. Slow postural sway near 0.1 Hz may share timing with the cardiovascular Mayer wave and slow paced breathing. This is a hypothesis this instrument lets you observe, not something it establishes."
+          frontierCitation="Oschman (2015), Connective Tissue Tensegrity & Mechanotransduction"
           isDarkMode={isDarkMode}
         />
       </div>
