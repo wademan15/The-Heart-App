@@ -1831,6 +1831,12 @@ export class SignalQualityAnalyzer {
 export class HemodynamicAnalyzer {
   private ppgBuffer: { t: number; v: number }[] = [];
   private ppgPeakTimes: number[] = [];
+  private ppgFootTimes: number[] = [];
+  private beatPat: number[] = [];
+  private beatPtt: number[] = [];
+  private beatVerdicts: boolean[] = [];
+  private consecutiveRejects = 0;
+  private lastPep = 50;
   private ecgRPeakTimes: number[] = [];
   private patHistory: number[] = [];
   private pttHistory: number[] = [];
@@ -1839,9 +1845,17 @@ export class HemodynamicAnalyzer {
   private sqiBuffer: number[] = [];
   private calibration: { sys: number; dia: number; ptt: number } | null = null;
 
-  setCalibration(sys: number, dia: number) {
-    const avgPTT = MathCore.mean(this.pttHistory) || MathCore.mean(this.patHistory) || 200;
-    this.calibration = { sys, dia, ptt: avgPTT };
+  /** Locks a cuff anchor. Refuses (returns false) when no valid reference PTT is available. */
+  setCalibration(sys: number, dia: number, anchorPtt?: number): boolean {
+    const valid = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 40 && v <= 500;
+    const ref = valid(anchorPtt) ? anchorPtt : this.pttHistory.length > 0 ? MathCore.mean(this.pttHistory) : NaN;
+    if (!valid(ref) || !(sys > dia)) return false;
+    this.calibration = { sys, dia, ptt: ref };
+    return true;
+  }
+
+  clearCalibration() {
+    this.calibration = null;
   }
 
   getPttHistory(): number[] {
@@ -1853,26 +1867,32 @@ export class HemodynamicAnalyzer {
     if (this.ppgBuffer.length > 300) this.ppgBuffer.shift();
 
     let acAmplitude = 0;
+    let recentMin = 0;
+    let recentDc = 0;
     if (this.ppgBuffer.length > 30) {
       let min = Infinity;
       let max = -Infinity;
+      let sum = 0;
       const start = Math.max(0, this.ppgBuffer.length - 60);
       for (let i = start; i < this.ppgBuffer.length; i++) {
         const v = this.ppgBuffer[i].v;
         if (v < min) min = v;
         if (v > max) max = v;
+        sum += v;
       }
       acAmplitude = max - min;
+      recentMin = min;
+      recentDc = sum / (this.ppgBuffer.length - start);
     }
 
-    if (acAmplitude > 2) {
+    // Guided placement: lens not covered -> covered but no pulse yet (hold still) -> measuring
+    const dcLevel = this.ppgBuffer.length > 30 ? recentDc : val;
+    if (redness < 0.3 || dcLevel < 10) {
+      this.cameraState = 'COVER_LENS';
+    } else if (acAmplitude > 2) {
       this.cameraState = 'MEASURING';
-    } else if (val < 10) {
-      this.cameraState = 'SEARCHING';
-    } else if (redness < 0.3) {
-      this.cameraState = 'SEARCHING';
     } else {
-      this.cameraState = 'MEASURING';
+      this.cameraState = 'SEARCHING';
     }
 
     // Parabolic sub-frame peak interpolation using true inter-frame timestamp spacing
@@ -1884,7 +1904,9 @@ export class HemodynamicAnalyzer {
       const s1 = this.ppgBuffer[l - 2];
       const s2 = this.ppgBuffer[l - 1];
 
-      if (s0.v > s_1.v && s0.v > s_2.v && s0.v > s1.v && s0.v > s2.v) {
+      // Systolic peaks must clear the upper half of the recent pulse range (rejects diastolic noise ripples)
+      const isUpperHalf = acAmplitude > 0 && s0.v > recentMin + acAmplitude * 0.5;
+      if (isUpperHalf && s0.v > s_1.v && s0.v > s_2.v && s0.v > s1.v && s0.v > s2.v) {
         const y1 = s_1.v;
         const y2 = s0.v;
         const y3 = s1.v;
@@ -1899,7 +1921,12 @@ export class HemodynamicAnalyzer {
           if (preciseTime - lastPeak > 300) {
             this.ppgPeakTimes.push(preciseTime);
             if (this.ppgPeakTimes.length > 20) this.ppgPeakTimes.shift();
-            this.alignPatterns();
+            const foot = this.locateFoot(l - 3);
+            if (foot !== null) {
+              this.ppgFootTimes.push(foot);
+              if (this.ppgFootTimes.length > 20) this.ppgFootTimes.shift();
+              this.alignPatterns();
+            }
           }
         }
       }
@@ -1919,29 +1946,86 @@ export class HemodynamicAnalyzer {
     this.alignPatterns();
   }
 
-  private alignPatterns() {
-    if (this.ecgRPeakTimes.length < 1 || this.ppgPeakTimes.length < 1) return;
+  /**
+   * Intersecting-tangent foot: tangent at the steepest upstroke point crossed with the
+   * horizontal line through the preceding diastolic minimum (standard PAT/PTT fiducial).
+   */
+  private locateFoot(peakIdx: number): number | null {
+    const buf = this.ppgBuffer;
+    const peak = buf[peakIdx];
+    if (!peak) return null;
+    let minIdx = peakIdx;
+    for (let i = peakIdx - 1; i >= 0 && peak.t - buf[i].t <= 450; i--) {
+      if (buf[i].v < buf[minIdx].v) minIdx = i;
+    }
+    if (minIdx >= peakIdx - 1) return null;
+    let bestSlope = 0;
+    let bestIdx = -1;
+    for (let i = minIdx; i < peakIdx; i++) {
+      const dt = buf[i + 1].t - buf[i].t;
+      if (dt <= 0) continue;
+      const slope = (buf[i + 1].v - buf[i].v) / dt;
+      if (slope > bestSlope) {
+        bestSlope = slope;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0 || bestSlope <= 0) return null;
+    const mx = (buf[bestIdx].t + buf[bestIdx + 1].t) / 2;
+    const my = (buf[bestIdx].v + buf[bestIdx + 1].v) / 2;
+    const foot = mx - (my - buf[minIdx].v) / bestSlope;
+    return Math.max(buf[minIdx].t, Math.min(peak.t, foot));
+  }
 
-    // Match the newest PPG peak to the most recent preceding R-peak within [50, 600] ms
-    const latestPPG = this.ppgPeakTimes[this.ppgPeakTimes.length - 1];
+  private alignPatterns() {
+    if (this.ecgRPeakTimes.length < 1 || this.ppgFootTimes.length < 1) return;
+
+    // Match the newest PPG foot to the most recent preceding R-peak within [50, 600] ms
+    const latestFoot = this.ppgFootTimes[this.ppgFootTimes.length - 1];
     let matchedR = -1;
     for (let i = this.ecgRPeakTimes.length - 1; i >= 0; i--) {
       const rTime = this.ecgRPeakTimes[i];
-      const pat = latestPPG - rTime;
+      const pat = latestFoot - rTime;
       if (pat > 50 && pat < 600) {
         matchedR = rTime;
         break;
       }
-      if (rTime < latestPPG - 600) break;
+      if (rTime < latestFoot - 600) break;
     }
+    if (matchedR <= 0) return;
 
-    if (matchedR > 0) {
-      const pat = latestPPG - matchedR;
-      const lastRecorded = this.patHistory[this.patHistory.length - 1];
-      if (lastRecorded === undefined || Math.abs(pat - lastRecorded) > 0.01) {
-        this.patHistory.push(pat);
-        if (this.patHistory.length > 12) this.patHistory.shift();
+    const pat = latestFoot - matchedR;
+    const lastRecorded = this.patHistory[this.patHistory.length - 1];
+    if (lastRecorded !== undefined && Math.abs(pat - lastRecorded) <= 0.01) return;
+
+    // Median-based outlier rejection; three consecutive rejects mean a genuine shift, so re-seed.
+    let accept = true;
+    if (this.patHistory.length >= 4) {
+      const sorted = [...this.patHistory].sort((x, y) => x - y);
+      const med = sorted[Math.floor(sorted.length / 2)];
+      if (Math.abs(pat - med) > Math.max(40, med * 0.25)) accept = false;
+    }
+    if (!accept) {
+      this.consecutiveRejects++;
+      if (this.consecutiveRejects >= 3) {
+        this.patHistory = [];
+        this.consecutiveRejects = 0;
+        accept = true;
       }
+    } else {
+      this.consecutiveRejects = 0;
+    }
+    this.beatVerdicts.push(accept);
+    if (this.beatVerdicts.length > 30) this.beatVerdicts.shift();
+    if (!accept) return;
+
+    this.patHistory.push(pat);
+    if (this.patHistory.length > 12) this.patHistory.shift();
+    this.beatPat.push(pat);
+    this.beatPtt.push(Math.max(40, pat - this.lastPep));
+    if (this.beatPat.length > 60) {
+      this.beatPat.shift();
+      this.beatPtt.shift();
     }
   }
 
@@ -1992,6 +2076,7 @@ export class HemodynamicAnalyzer {
   compute(currentHr: number, pepMs: number = 50): HemodynamicMetrics {
     const pat = this.patHistory.length > 0 ? MathCore.mean(this.patHistory) : 0;
     const safePep = pepMs > 0 ? pepMs : 50;
+    this.lastPep = safePep;
     const ptt = pat > 0 ? Math.max(40, pat - safePep) : 0;
 
     if (ptt > 0) {
@@ -2033,8 +2118,31 @@ export class HemodynamicAnalyzer {
       calibrationStatus: this.calibration ? 'CALIBRATED' : 'UNCALIBRATED',
       ppgBuffer: this.ppgBuffer.map(p => p.v),
       thermalState: this.thermalState,
-      cameraState: this.cameraState
+      cameraState: this.cameraState,
+      perfusionIndex: this.computePerfusionIndex(),
+      pttBeats: [...this.beatPtt],
+      calibrationPttMs: this.calibration ? this.calibration.ptt : 0,
+      rejectedBeatPct: this.beatVerdicts.length > 0
+        ? (this.beatVerdicts.filter(v => !v).length / this.beatVerdicts.length) * 100
+        : 0
     };
+  }
+
+  private computePerfusionIndex(): number {
+    const n = this.ppgBuffer.length;
+    if (n < 30) return 0;
+    let min = Infinity;
+    let max = -Infinity;
+    let sum = 0;
+    for (let i = Math.max(0, n - 60); i < n; i++) {
+      const v = this.ppgBuffer[i].v;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+    }
+    const dc = sum / Math.min(60, n);
+    if (dc <= 1e-6) return 0;
+    return Math.max(0, Math.min(20, ((max - min) / dc) * 100));
   }
 }
 

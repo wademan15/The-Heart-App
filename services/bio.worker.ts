@@ -329,8 +329,9 @@ self.onmessage = (e: MessageEvent) => {
 
   // --- E. BP CALIBRATION ---
   if (type === 'SET_BP_CALIBRATION') {
-    const { sys, dia } = payload;
-    engines.hemo.setCalibration(sys, dia);
+    const { sys, dia, anchorPtt } = payload;
+    if (sys <= 0) engines.hemo.clearCalibration();
+    else engines.hemo.setCalibration(sys, dia, anchorPtt);
     return;
   }
 
