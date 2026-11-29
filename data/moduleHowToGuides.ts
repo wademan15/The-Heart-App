@@ -557,14 +557,14 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   strata: {
     summary:
-      'Decomposes your heartbeat time series into multi-resolution wavelet layers (D1–D4, A4) so you can watch fast vagal ripples separately from slow autonomic tides.',
-    target: 'Coherent Low-Frequency Tide + Crisp Vagal Layer',
-    sensorNote: 'Rolling RR Stream',
+      'Splits the last ~4 s of raw ECG into wavelet layers (Surface/EMG, QRS core, QRS–T slope, slow baseline) so you can see how cleanly your heartbeat stands out above muscle and motion noise.',
+    target: 'Strong QRS Core + Quiet Surface Layer',
+    sensorNote: 'Raw ECG (Polar H10 130 Hz or simulator)',
     accentColor: '#3b82f6',
     steps: [
-      'Observe the stacked wavelet strata from fastest beat-to-beat detail bands down to the slowest baseline drift.',
-      'Notice how resonant breathing lights up the middle respiratory bands cleanly without erratic spikes in the fastest noise layer.',
-      'Use the layer view to spot sudden autonomic shifts moments before they appear in average BPM.'
+      'Start in Strata Stack: the 60 s trend shows each layer’s share of signal energy, updated gently once per second.',
+      'If the grey Surface layer grows, relax your shoulders, jaw and chest; if the blue slow layer dominates, sit still and snug the strap.',
+      'Switch to Scalogram and tap a layer to isolate it and see that layer rebuilt on top of the ECG window.'
     ]
   },
 

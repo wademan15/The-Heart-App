@@ -1870,24 +1870,25 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     color: "#f97316", 
     concept: {
         description: "A geological survey of your heart's energy. Is the energy on the surface (Noise) or deep in the magma (Rhythm)?",
-        bullet: "We want calm surface (Grey) and powerful deep flow (Blue)."
+        bullet: "We want a quiet grey surface and a strong orange QRS core."
     },
     system: {
-        description: "Discrete Wavelet Transform (Db4) separates signal into frequency bands. D3 (Noise), D4 (QRS), A4 (Autonomic).",
+        description: "Orthonormal Haar Discrete Wavelet Transform on ~4 s of raw ECG. Octave bands follow the sample rate and are grouped into Surface (EMG), QRS core, QRS–T slope and slow baseline strata.",
         mechanism: "Multi-Resolution Analysis"
     },
     physics: {
-        description: "Energy distribution across Daubechies wavelet scales.",
+        description: "Energy distribution across Haar wavelet scales (Parseval energy shares).",
         equation: "E_j = Σ |d_j,k|²",
         variables: [
-            { label: "D3", value: "16-32Hz (Noise)" },
-            { label: "D4", value: "8-16Hz (Heart)" },
-            { label: "A4", value: "0-8Hz (Flow)" }
+            { label: "Surface (D1–D2)", value: "16–65 Hz @130 Hz (EMG)" },
+            { label: "QRS core (D3)", value: "8–16 Hz" },
+            { label: "Slope (D4–D5)", value: "2–8 Hz (QRS–T)" },
+            { label: "Slow (A5)", value: "0–2 Hz (baseline)" }
         ]
     },
     protocol: {
         target: "Deep Blue Core",
-        description: "Stillness reduces the top grey layer. Rhythmic breathing amplifies the bottom blue layer.",
+        description: "Relaxed muscles shrink the grey surface layer; stillness and a snug strap keep the blue baseline layer from dominating.",
         tips: [
             "Stop all physical movement.",
             "Breathe rhythmically.",

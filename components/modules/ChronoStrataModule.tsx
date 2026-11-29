@@ -1,21 +1,32 @@
-import React, { useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Layers, Pause, Play } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
   ActionSegmentedControl,
   ActionToggleButton
 } from '../shared/ModuleTemplatePrimitives';
+import {
+  STRATUM_ORDER,
+  StratumKey,
+  StrataFrame,
+  SignalQuality,
+  EcgPoint,
+  analyzeStrata,
+  assessQuality,
+  emgIndex,
+  formatHz,
+  reconstructStratum,
+  smoothShares
+} from '../../services/chronoStrata';
 
 interface ChronoStrataModuleProps {
   id: string;
   index: number;
-  d3: number; // 16-32 Hz (EMG / High-Freq)
-  d4: number; // 8-16 Hz (QRS Core)
-  a4: number; // 0-8 Hz (Slow Wave / Baseline)
+  ecgBuffer: React.MutableRefObject<EcgPoint[]>;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -30,16 +41,60 @@ interface ChronoStrataModuleProps {
   isDarkMode?: boolean;
 }
 
-type BandFocus = 'ALL' | 'D3' | 'D4' | 'A4';
+type ViewMode = 'STACK' | 'SCALOGRAM';
+type Focus = 'ALL' | StratumKey;
+type Shares = Record<StratumKey, number>;
 
-const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? Math.max(0, n) : fb);
+const TICK_MS = 1000; // calm 1 Hz update cadence
+const HISTORY_LEN = 60; // 60 s trend
+
+const COLORS: Record<StratumKey, { stroke: string; fillDark: string; fillLight: string; heat: [number, number, number] }> = {
+  SURFACE: { stroke: '#94a3b8', fillDark: 'rgba(148,163,184,0.55)', fillLight: 'rgba(100,116,139,0.45)', heat: [148, 163, 184] },
+  QRS: { stroke: '#fb923c', fillDark: 'rgba(251,146,60,0.55)', fillLight: 'rgba(234,88,12,0.45)', heat: [251, 146, 60] },
+  SLOPE: { stroke: '#a78bfa', fillDark: 'rgba(167,139,250,0.5)', fillLight: 'rgba(124,58,237,0.4)', heat: [167, 139, 250] },
+  SLOW: { stroke: '#38bdf8', fillDark: 'rgba(56,189,248,0.5)', fillLight: 'rgba(2,132,199,0.4)', heat: [56, 189, 248] }
+};
+
+const LABELS: Record<ScienceLens, Record<StratumKey, string>> = {
+  INTUITIVE: { SURFACE: 'Muscle buzz', QRS: 'Heartbeat spike', SLOPE: 'Beat shape', SLOW: 'Slow drift' },
+  CLASSICAL: { SURFACE: 'Surface / EMG', QRS: 'QRS core', SLOPE: 'QRS–T slope', SLOW: 'T/P + baseline' },
+  FRONTIER: { SURFACE: 'Surface stratum', QRS: 'Depolarization stratum', SLOPE: 'Repolarization stratum', SLOW: 'Deep tide stratum' }
+};
+
+const pct = (x: number) => `${(x * 100).toFixed(0)}`;
+
+const coachingFor = (q: SignalQuality, lens: ScienceLens, s: Shares | null, focus: Focus, labels: Record<StratumKey, string>): string => {
+  if (q === 'NO_ECG') {
+    return lens === 'INTUITIVE'
+      ? 'Waiting for a raw ECG stream. Connect a Polar H10 (or start the simulator); heart-rate-only straps do not send the waveform.'
+      : 'Awaiting raw ECG samples (Polar H10 PMD stream or simulator). HR-only BLE profiles carry no waveform to decompose.';
+  }
+  if (q === 'FLAT') return 'ECG is flat. Check that the strap electrodes are moistened and in skin contact.';
+  if (!s) return '';
+  if (focus !== 'ALL') {
+    return `Isolating ${labels[focus]} (${pct(s[focus])}% of signal energy). The scalogram overlay shows only this layer rebuilt from its own wavelet coefficients.`;
+  }
+  if (q === 'MUSCLE') {
+    return lens === 'INTUITIVE'
+      ? `Muscle buzz is high (${pct(s.SURFACE)}%). Drop your shoulders, unclench your jaw, and let your chest go soft.`
+      : `Surface band carries ${pct(s.SURFACE)}% of energy, consistent with pectoral EMG contamination. Relax the chest wall for a cleaner QRS core.`;
+  }
+  if (q === 'MOTION') {
+    return lens === 'INTUITIVE'
+      ? `Slow drift dominates (${pct(s.SLOW)}%). Sit still and check the strap is snug; movement or a loose strap rocks the baseline.`
+      : `Low-frequency stratum holds ${pct(s.SLOW)}% of energy, typical of baseline wander from motion or electrode shift.`;
+  }
+  return lens === 'INTUITIVE'
+    ? `Clean signal. Your heartbeat spike (${pct(s.QRS)}%) stands out clearly over quiet muscle buzz.`
+    : lens === 'FRONTIER'
+      ? `Coherent stratification: depolarization (${pct(s.QRS)}%) and repolarization (${pct(s.SLOPE)}%) layers sit cleanly above a quiet surface.`
+      : `Clean multiresolution profile: QRS core ${pct(s.QRS)}%, slope ${pct(s.SLOPE)}%, baseline ${pct(s.SLOW)}%, surface ${pct(s.SURFACE)}%.`;
+};
 
 export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   id,
   index,
-  d3,
-  d4,
-  a4,
+  ecgBuffer,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -53,136 +108,199 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   theme,
   isDarkMode = true
 }) => {
-  const [focusBand, setFocusBand] = useState<BandFocus>('ALL');
-  const [frozen, setFrozen] = useState<{ d3: number; d4: number; a4: number } | null>(null);
+  const { globalLens } = useContext(GlobalLensContext);
+  const labels = LABELS[globalLens] ?? LABELS.CLASSICAL;
 
-  const eD3 = safe(frozen ? frozen.d3 : d3);
-  const eD4 = safe(frozen ? frozen.d4 : d4);
-  const eA4 = safe(frozen ? frozen.a4 : a4);
-  const total = Math.max(1e-6, eD3 + eD4 + eA4);
-  const pctD3 = (eD3 / total) * 100;
-  const pctD4 = (eD4 / total) * 100;
-  const pctA4 = (eA4 / total) * 100;
+  const [view, setView] = useState<ViewMode>('STACK');
+  const [focus, setFocus] = useState<Focus>('ALL');
+  const [frozen, setFrozen] = useState(false);
+  const [frame, setFrame] = useState<StrataFrame | null>(null);
+  const [shares, setShares] = useState<Shares | null>(null);
+  const [tickId, setTickId] = useState(0);
 
-  const drawRef = useRef({ eD3, eD4, eA4, focusBand, isFrozen: !!frozen, isDarkMode });
-  drawRef.current = { eD3, eD4, eA4, focusBand, isFrozen: !!frozen, isDarkMode };
+  const historyRef = useRef<Shares[]>([]);
+  const sharesRef = useRef<Shares | null>(null);
+  const lastTickRef = useRef<number>(0);
+  const heatMaxRef = useRef<number[]>([]);
 
-  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
-    const { eD3: d3v, eD4: d4v, eA4: a4v, focusBand: fb, isFrozen: frz, isDarkMode: dark } = drawRef.current;
-    ctx.clearRect(0, 0, width, height);
-    const t = frz ? 0 : elapsed;
-
-    const drawStratum = (
-      bandKey: 'D3' | 'D4' | 'A4',
-      energy: number,
-      fillColor: string,
-      strokeColor: string,
-      yBase: number,
-      freq: number,
-      speed: number,
-      label: string
-    ) => {
-      const isFocused = fb === 'ALL' || fb === bandKey;
-      const ampScale = fb === bandKey ? 1.25 : 1.0;
-      const amp = Math.min(height * 0.2, (Math.log1p(energy) * 6.5 + 2.5) * ampScale);
-
-      ctx.save();
-      ctx.globalAlpha = isFocused ? 1 : 0.16;
-
-      ctx.beginPath();
-      ctx.moveTo(0, height);
-      for (let x = 0; x <= width; x += 4) {
-        const y =
-          yBase +
-          Math.sin(x * freq + t * speed) * amp +
-          Math.sin(x * freq * 1.9 - t * speed * 0.6) * (amp * 0.35);
-        ctx.lineTo(x, y);
+  useEffect(() => {
+    if (!isPowered || isMinimized || frozen) return;
+    const run = () => {
+      const f = analyzeStrata(ecgBuffer.current || []);
+      const now = performance.now();
+      const dt = lastTickRef.current ? (now - lastTickRef.current) / 1000 : TICK_MS / 1000;
+      lastTickRef.current = now;
+      if (!f || !(f.totalRms > 1e-6)) {
+        setFrame(f);
+        return;
       }
-      ctx.lineTo(width, height);
-      ctx.closePath();
-      ctx.fillStyle = fillColor;
-      ctx.fill();
+      const sm = smoothShares(sharesRef.current, f.share, dt, 4);
+      sharesRef.current = sm;
+      const h = historyRef.current;
+      h.push(sm);
+      if (h.length > HISTORY_LEN) h.splice(0, h.length - HISTORY_LEN);
+      setFrame(f);
+      setShares(sm);
+      setTickId(t => t + 1);
+    };
+    run();
+    const iv = setInterval(run, TICK_MS);
+    return () => clearInterval(iv);
+  }, [isPowered, isMinimized, frozen, ecgBuffer]);
 
+  const quality = assessQuality(frame, shares);
+  const emg = emgIndex(shares, !!frame?.surfaceObservable);
+  const hasData = !!frame && !!shares && quality !== 'NO_ECG' && quality !== 'FLAT';
+
+  const drawRef = useRef({ frame, shares, view, focus, isDarkMode, labels });
+  drawRef.current = { frame, shares, view, focus, isDarkMode, labels };
+
+  const drawStack = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+    const { focus: fc, isDarkMode: dark } = drawRef.current;
+    const hist = historyRef.current;
+    const padL = 6;
+    const padR = 6;
+    const padT = 8;
+    const padB = 16;
+    const w = width - padL - padR;
+    const h = height - padT - padB;
+
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(100,116,139,0.15)';
+    ctx.lineWidth = 1;
+    for (const g of [0.25, 0.5, 0.75]) {
+      const y = padT + h * g;
       ctx.beginPath();
-      for (let x = 0; x <= width; x += 4) {
-        const y =
-          yBase +
-          Math.sin(x * freq + t * speed) * amp +
-          Math.sin(x * freq * 1.9 - t * speed * 0.6) * (amp * 0.35);
-        if (x === 0) ctx.moveTo(x, y);
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + w, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+    ctx.font = '9px monospace';
+    ctx.fillText('−60 s', padL, height - 4);
+    ctx.textAlign = 'right';
+    ctx.fillText('now', padL + w, height - 4);
+    ctx.textAlign = 'left';
+
+    if (hist.length < 2) return;
+    const xAt = (k: number) => padL + (w * (k + HISTORY_LEN - hist.length)) / (HISTORY_LEN - 1);
+
+    // Stack bottom → top: SLOW, SLOPE, QRS, SURFACE
+    const order: StratumKey[] = ['SLOW', 'SLOPE', 'QRS', 'SURFACE'];
+    const base = new Array(hist.length).fill(0);
+    for (const key of order) {
+      const top = hist.map((s, k) => base[k] + s[key]);
+      ctx.beginPath();
+      for (let k = 0; k < hist.length; k++) {
+        const x = xAt(k);
+        const y = padT + h * (1 - top[k]);
+        if (k === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = fb === bandKey ? 2.4 : 1.6;
-      ctx.stroke();
-
-      ctx.fillStyle = strokeColor;
-      ctx.font = '10px monospace';
-      ctx.fillText(label, 10, Math.max(14, yBase - amp - 5));
-      ctx.restore();
-    };
-
-    // Ordered back-to-front: Top D3 (EMG/Noise), Middle D4 (QRS Core), Deep A4 (Baseline Flow)
-    drawStratum(
-      'D3',
-      d3v,
-      dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(100, 116, 139, 0.2)',
-      '#94a3b8',
-      height * 0.28,
-      0.045,
-      3.8,
-      `D3 · 16–32 Hz (Surface / EMG · ${pctD3.toFixed(0)}%)`
-    );
-    drawStratum(
-      'D4',
-      d4v,
-      dark ? 'rgba(251, 146, 60, 0.25)' : 'rgba(234, 88, 12, 0.22)',
-      '#fb923c',
-      height * 0.56,
-      0.026,
-      2.2,
-      `D4 · 8–16 Hz (QRS Depolarization · ${pctD4.toFixed(0)}%)`
-    );
-    drawStratum(
-      'A4',
-      a4v,
-      dark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 132, 199, 0.22)',
-      '#38bdf8',
-      height * 0.80,
-      0.014,
-      1.1,
-      `A4 · 0–8 Hz (Low-Freq Envelope · ${pctA4.toFixed(0)}%)`
-    );
+      for (let k = hist.length - 1; k >= 0; k--) ctx.lineTo(xAt(k), padT + h * (1 - base[k]));
+      ctx.closePath();
+      ctx.globalAlpha = fc === 'ALL' || fc === key ? 1 : 0.18;
+      ctx.fillStyle = dark ? COLORS[key].fillDark : COLORS[key].fillLight;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      for (let k = 0; k < hist.length; k++) base[k] = top[k];
+    }
   };
 
-  const coachingCue =
-    focusBand === 'D3'
-      ? `Isolating D3 (16–32 Hz, ${pctD3.toFixed(0)}% share) — keeping chest muscles relaxed minimizes high-frequency skeletal EMG interference.`
-      : focusBand === 'D4'
-        ? `Isolating D4 (8–16 Hz, ${pctD4.toFixed(0)}% share) — the primary ventricular QRS depolarization core driving R-peak detection accuracy.`
-        : focusBand === 'A4'
-          ? `Isolating A4 (0–8 Hz, ${pctA4.toFixed(0)}% share) — slow T/P morphology and smooth respiratory baseline sway.`
-          : pctD3 > 35
-            ? `Elevated surface D3 energy (${pctD3.toFixed(0)}%) suggests muscular tension or strap motion — soften shoulders for a cleaner QRS core.`
-            : `Clean wavelet hierarchy: QRS core D4 (${pctD4.toFixed(0)}%) and baseline A4 (${pctA4.toFixed(0)}%) ride cleanly beneath quiet surface EMG (${pctD3.toFixed(0)}%).`;
+  const drawScalogram = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+    const { frame: f, focus: fc, isDarkMode: dark, labels: lb } = drawRef.current;
+    if (!f) return;
+    const levels = f.levels;
+    const heatH = height * 0.58;
+    const traceTop = heatH + 8;
+    const traceH = height - traceTop - 4;
+    const rowH = heatH / levels.length;
+
+    if (heatMaxRef.current.length !== levels.length) heatMaxRef.current = levels.map(() => 0);
+
+    levels.forEach((lv, r) => {
+      const c = lv.coeffs;
+      let mx = 0;
+      for (let k = 0; k < c.length; k++) mx = Math.max(mx, Math.abs(c[k]));
+      // Smoothed per-row normalisation so brightness never jumps between updates.
+      const prev = heatMaxRef.current[r];
+      const ref = prev > 0 ? prev + 0.25 * (mx - prev) : mx;
+      heatMaxRef.current[r] = ref;
+      const norm = ref > 0 ? ref : 1;
+      const [cr, cg, cb] = COLORS[lv.stratum].heat;
+      const dim = fc === 'ALL' || fc === lv.stratum ? 1 : 0.2;
+      const cellW = width / c.length;
+      for (let k = 0; k < c.length; k++) {
+        const m = Math.min(1, Math.abs(c[k]) / norm);
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},${(0.06 + 0.84 * Math.sqrt(m)) * dim})`;
+        ctx.fillRect(k * cellW, r * rowH, Math.ceil(cellW) + 0.5, rowH - 1);
+      }
+      ctx.fillStyle = dark ? 'rgba(226,232,240,0.85)' : 'rgba(15,23,42,0.8)';
+      ctx.font = '9px monospace';
+      ctx.fillText(`${lv.name} ${formatHz([lv.loHz, lv.hiHz])}`, 4, r * rowH + Math.min(rowH - 3, 11));
+    });
+
+    // Raw ECG window (faint) + isolated stratum reconstruction
+    const sig = f.signal;
+    let amp = 0;
+    for (let k = 0; k < sig.length; k++) amp = Math.max(amp, Math.abs(sig[k]));
+    amp = amp || 1;
+    const mid = traceTop + traceH / 2;
+    const plot = (arr: Float32Array, color: string, lw: number) => {
+      ctx.beginPath();
+      for (let k = 0; k < arr.length; k++) {
+        const x = (k / (arr.length - 1)) * width;
+        const y = mid - (arr[k] / amp) * (traceH / 2) * 0.92;
+        if (k === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    };
+    plot(sig, dark ? 'rgba(148,163,184,0.35)' : 'rgba(100,116,139,0.4)', 1);
+    if (fc !== 'ALL') {
+      plot(reconstructStratum(f, fc), COLORS[fc].stroke, 1.6);
+      ctx.fillStyle = COLORS[fc].stroke;
+      ctx.font = '9px monospace';
+      ctx.fillText(`${lb[fc]} rebuilt`, 4, traceTop + 10);
+    } else {
+      ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+      ctx.font = '9px monospace';
+      ctx.fillText(`ECG window · ${f.windowSec.toFixed(1)} s`, 4, traceTop + 10);
+    }
+  };
+
+  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+    ctx.clearRect(0, 0, width, height);
+    if (drawRef.current.view === 'STACK') drawStack(ctx, width, height);
+    else drawScalogram(ctx, width, height);
+  };
+
+  const coachingCue = coachingFor(quality, globalLens, shares, focus, labels);
+  const headerValue = shares ? pct(shares.QRS) : '—';
+
+  const qualityLabel: Record<SignalQuality, string> =
+    globalLens === 'INTUITIVE'
+      ? { NO_ECG: 'Waiting', FLAT: 'No contact', CLEAN: 'Clean', MUSCLE: 'Tense', MOTION: 'Moving' }
+      : { NO_ECG: 'No ECG', FLAT: 'Flatline', CLEAN: 'Clean', MUSCLE: 'EMG noise', MOTION: 'Baseline wander' };
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title="Chrono-Strata (DWT Wavelet Bands)"
-      subtitle={`Multi-Resolution ECG Time-Scale Decomposition${frozen ? ' · Frozen' : ''}`}
+      title="Chrono-Strata (Wavelet Layers)"
+      subtitle={`Haar multiresolution ECG decomposition${frame ? ` · ${frame.fs.toFixed(0)} Hz` : ''}${frozen ? ' · Frozen' : ''}`}
       icon={<Layers className="w-4 h-4 text-sky-400" />}
       headerContent={
         <HeaderStatusReadout
-          label="D4 QRS"
-          value={pctD4.toFixed(0)}
+          label={globalLens === 'INTUITIVE' ? 'Beat spike' : 'QRS core'}
+          value={headerValue}
           unit="%"
           accentColor="#fb923c"
         />
       }
       coachingCue={coachingCue}
-      coachingPrefix="Wavelet"
+      coachingPrefix={qualityLabel[quality]}
       coachingAccentColor="#38bdf8"
       haloAccentHex="#38bdf8"
       isMinimized={isMinimized}
@@ -195,29 +313,26 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      theme={theme}
     >
       <div className="flex flex-col gap-4">
         <ModuleActionStrip
           left={
-            <ActionSegmentedControl<BandFocus>
-              ariaLabel="Wavelet band focus"
+            <ActionSegmentedControl<ViewMode>
+              ariaLabel="Strata view"
               options={[
-                { value: 'ALL', label: 'All Strata' },
-                { value: 'D3', label: 'D3 EMG' },
-                { value: 'D4', label: 'D4 QRS' },
-                { value: 'A4', label: 'A4 Base' }
+                { value: 'STACK', label: 'Strata Stack' },
+                { value: 'SCALOGRAM', label: 'Scalogram' }
               ]}
-              value={focusBand}
-              onChange={setFocusBand}
+              value={view}
+              onChange={setView}
               accent="cyan"
               isDarkMode={isDarkMode}
             />
           }
           right={
             <ActionToggleButton
-              active={!!frozen}
-              onClick={() => setFrozen(prev => (prev ? null : { d3, d4, a4 }))}
+              active={frozen}
+              onClick={() => setFrozen(f => !f)}
               icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
               label={frozen ? 'Resume' : 'Freeze'}
               accent="cyan"
@@ -226,64 +341,96 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
           }
         />
 
+        <ActionSegmentedControl<Focus>
+          ariaLabel="Isolate a stratum"
+          options={[
+            { value: 'ALL', label: 'All' },
+            ...STRATUM_ORDER.map(k => ({ value: k as Focus, label: labels[k] }))
+          ]}
+          value={focus}
+          onChange={setFocus}
+          accent="cyan"
+          isDarkMode={isDarkMode}
+        />
+
         <div
-          className={`w-full h-44 rounded-xl border overflow-hidden ${
+          className={`relative w-full h-48 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
-          <CanvasStage
-            mode={frozen ? 'ondemand' : 'continuous'}
-            maxFps={30}
-            redrawKey={`${eD3.toFixed(1)}-${eD4.toFixed(1)}-${eA4.toFixed(1)}-${focusBand}-${!!frozen}-${isDarkMode}`}
-            onDraw={handleDraw}
-            isMinimized={isMinimized}
-            isPowered={isPowered}
-            ariaLabel="3-band discrete wavelet transform energy strata"
-          />
+          {hasData ? (
+            <CanvasStage
+              mode="ondemand"
+              redrawKey={`${tickId}-${view}-${focus}-${isDarkMode}-${globalLens}`}
+              onDraw={handleDraw}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel={view === 'STACK' ? '60 second stacked wavelet stratum energy shares' : 'Wavelet scalogram of the current ECG window'}
+            />
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs font-mono text-slate-500">
+              {quality === 'FLAT'
+                ? 'ECG flatline: check electrode contact.'
+                : 'Awaiting raw ECG (Polar H10 or simulator). Heart-rate-only straps send no waveform.'}
+            </div>
+          )}
         </div>
 
-        {/* Relative Band Share Bar */}
-        <div className="w-full h-2 rounded-full overflow-hidden flex bg-slate-800">
-          <div style={{ width: `${pctD3}%` }} className="bg-slate-400 transition-all duration-300" />
-          <div style={{ width: `${pctD4}%` }} className="bg-orange-400 transition-all duration-300" />
-          <div style={{ width: `${pctA4}%` }} className="bg-sky-400 transition-all duration-300" />
+        {/* Relative band share bar (smoothed, slow transitions) */}
+        <div className={`w-full h-2 rounded-full overflow-hidden flex ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+          {STRATUM_ORDER.map(k => (
+            <div
+              key={k}
+              style={{ width: `${shares ? shares[k] * 100 : 0}%`, backgroundColor: COLORS[k].stroke }}
+              className="transition-all duration-700"
+            />
+          ))}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+          {STRATUM_ORDER.map(k => {
+            const unobservable = k === 'SURFACE' && frame && !frame.surfaceObservable;
+            return (
+              <MetricReadout
+                key={k}
+                label={labels[k]}
+                value={!shares || unobservable ? '—' : pct(shares[k])}
+                unit={!shares || unobservable ? undefined : '%'}
+                sublabel={unobservable ? `Needs ≥ 55 Hz sampling` : formatHz(frame?.bandHz[k] ?? null)}
+                accentColor={COLORS[k].stroke}
+                isDarkMode={isDarkMode}
+                onClick={() => setFocus(prev => (prev === k ? 'ALL' : k))}
+              />
+            );
+          })}
           <MetricReadout
-            label="D3 (16–32 Hz)"
-            value={eD3.toFixed(1)}
-            sublabel={`${pctD3.toFixed(0)}% · Muscle/EMG`}
+            label={globalLens === 'INTUITIVE' ? 'Muscle noise' : 'EMG index'}
+            value={emg === null ? '—' : emg.toFixed(0)}
+            unit={emg === null ? undefined : '/100'}
+            sublabel={globalLens === 'INTUITIVE' ? 'Lower is cleaner' : 'Surface ÷ (Surface + QRS)'}
             accentColor="#94a3b8"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="D4 (8–16 Hz)"
-            value={eD4.toFixed(1)}
-            sublabel={`${pctD4.toFixed(0)}% · QRS Core`}
-            accentColor="#fb923c"
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label="A4 (0–8 Hz)"
-            value={eA4.toFixed(1)}
-            sublabel={`${pctA4.toFixed(0)}% · Deep Baseline`}
+            label="Window"
+            value={frame ? frame.windowSec.toFixed(1) : '—'}
+            unit={frame ? 's' : undefined}
+            sublabel={frame ? `${frame.levels.length - 1} levels · ${frame.fs.toFixed(0)} Hz` : 'No stream'}
             accentColor="#38bdf8"
             isDarkMode={isDarkMode}
           />
         </div>
 
         <DualLensPanel
-          classicalTitle="Discrete Wavelet Transform (DWT) Multi-Scale Filter Bank"
-          classicalBody="Separates raw ECG biopotential into nested octave bands without losing time localization: D4 (8–16 Hz) isolates the primary QRS energy, A4 (0–8 Hz) captures T/P morphology and respiratory baseline sway, and D3 (16–32 Hz) exposes skeletal EMG or motion noise."
-          classicalFormula="E_j = Σ | c_j[k] |²   (Haar / Daubechies Sub-Band Energy)"
-          frontierTitle="Nested Temporal Harmonics"
-          frontierBody="Illustrates how fast ventricular transients ride smoothly atop slower respiratory and autonomic waves when muscular surface interference (D3) remains quiet."
-          frontierCitation="Mallat (1989) Multiresolution Signal Decomposition — Wavelet Filter Banks"
+          classicalTitle="Haar Discrete Wavelet Transform: Multiresolution Filter Bank"
+          classicalBody="The last ~4 s of mean-removed ECG is split by an orthonormal Haar DWT into octave bands whose edges follow the measured sample rate (D1 ≈ fs/4–fs/2, each level halving). Levels are grouped by centre frequency: Surface ≥ 20 Hz (skeletal EMG), QRS core 7–20 Hz, QRS–T slope 2.5–7 Hz, and the final approximation (T/P waves and baseline wander). Shares are energy fractions (Parseval), smoothed with a 4 s time constant and updated once per second."
+          classicalFormula="E_j = Σ_k d_j[k]²   ·   share_j = E_j / Σ E   ·   band_j ≈ [fs/2^(j+1), fs/2^j]"
+          frontierTitle="Nested Temporal Strata"
+          frontierBody="The ECG is one signal carrying several clocks at once: millisecond depolarization fronts, slower repolarization arcs, and breath-paced baseline tides. Seeing them as separate strata shows how a quiet body lets the fast cardiac layer stand out cleanly above the surface noise."
+          frontierCitation="Mallat (1989) A Theory for Multiresolution Signal Decomposition; Addison (2005) Wavelet transforms and the ECG"
           isDarkMode={isDarkMode}
         />
       </div>
     </ModuleWrapper>
   );
 };
-

@@ -342,31 +342,31 @@ export const definitions = [
       icon: Layers,
       metrics: [
           {
-              id: "d3_energy",
-              name: "D3 Energy (Noise)",
+              id: "strata_surface",
+              name: "Surface Stratum (EMG)",
               module: "Chrono-Strata",
-              b: "Surface Tension. High frequency noise (muscle/nerves).",
-              i: "Wavelet energy in the 16-32Hz band (Daubechies 4).",
-              a: "High D3 indicates physical tension or EMG artifact.",
+              b: "Muscle buzz. Fast electrical noise from tense chest muscles.",
+              i: "Haar DWT energy share of levels centred ≥ 20 Hz (D1–D2 at 130 Hz, ~16–65 Hz).",
+              a: "High share indicates pectoral EMG or electrode noise; relax the chest.",
+              eq: "Σ|d1|² + Σ|d2|²"
+          },
+          {
+              id: "strata_qrs",
+              name: "QRS Core Stratum",
+              module: "Chrono-Strata",
+              b: "The beat spike. Electrical power of the QRS complex.",
+              i: "Energy share of levels centred 7–20 Hz (D3 at 130 Hz, ~8–16 Hz).",
+              a: "A dominant, stable share means R-peaks are easy to detect.",
               eq: "Σ|d3|²"
           },
           {
-              id: "d4_energy",
-              name: "D4 Energy (Heart)",
+              id: "strata_slow",
+              name: "Slow Stratum (Baseline)",
               module: "Chrono-Strata",
-              b: "The Beat. Electrical power of the QRS complex.",
-              i: "Wavelet energy in the 8-16Hz band.",
-              a: "Should be stable. Dropouts indicate missed beats.",
-              eq: "Σ|d4|²"
-          },
-          {
-              id: "a4_energy",
-              name: "A4 Energy (Deep)",
-              module: "Chrono-Strata",
-              b: "The Swell. Deep autonomic modulation.",
-              i: "Approximation energy in the 0-8Hz band.",
-              a: "Represents the baseline sway of the system.",
-              eq: "Σ|a4|²"
+              b: "The drift. Breathing and motion sway of the baseline.",
+              i: "Energy share of the final approximation below ~2.5 Hz (A5 at 130 Hz, 0–2 Hz). The 2–8 Hz QRS–T slope layer (D4–D5) is shown separately.",
+              a: "Very high share points to baseline wander from motion or a loose strap.",
+              eq: "Σ|a5|²"
           }
       ]
   },
