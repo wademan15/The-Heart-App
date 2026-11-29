@@ -1,12 +1,16 @@
 /**
  * ECG DSP toolkit for the Live ECG module (#15).
  *
- * - Clock-locked ingestion of the shared ecgBuffer (Polar H10 packet timestamps jitter
- *   with BLE receive time, so samples are re-timed onto a regular grid).
+ * - Crystal-aware, clock-locked ingestion of the shared ecgBuffer (handles both
+ *   H10 hardware-timestamped packets and legacy host-jittered buffers without
+ *   smearing RR intervals across single-packet BLE dropouts).
  * - Display filter chain (Monitor 0.5–40 Hz, Diagnostic 0.05–40 Hz, Raw) + optional mains notch.
  * - Pan-Tompkins-style R-peak detector (5–15 Hz band, derivative², 150 ms integration,
- *   adaptive threshold, 250 ms refractory).
- * - Median-beat template with P / QRS / T fiducials and QT/QTc.
+ *   adaptive threshold, 250 ms refractory) with signed 3-point parabolic sub-sample
+ *   interpolation and analytical filter group-delay compensation (`trueT`).
+ * - Single-lead Slope-Range ECG-Derived Respiration (EDR) with live breathing rate and phase.
+ * - Median-beat template with P / QRS / T fiducials, QT/QTc, and exploratory beat-to-beat QTVI.
+ * - Predictive next-beat ec-Systole / ec-Diastole cardiac-phase gating windows.
  * - Signal-quality assessment (flat / lead-off, saturation, HF noise, dropouts, true rate).
  */
 
@@ -74,6 +78,29 @@ class Biquad {
     this.z2 = this.b2 * x - this.a2 * y;
     return y;
   }
+
+  /** Phase response (radians) at digital frequency w = 2*pi*f/fs. */
+  phaseAt(w: number): number {
+    const c1 = Math.cos(w);
+    const s1 = Math.sin(w);
+    const c2 = Math.cos(2 * w);
+    const s2 = Math.sin(2 * w);
+    const nr = this.b0 + this.b1 * c1 + this.b2 * c2;
+    const ni = -(this.b1 * s1 + this.b2 * s2);
+    const dr = 1 + this.a1 * c1 + this.a2 * c2;
+    const di = -(this.a1 * s1 + this.a2 * s2);
+    return Math.atan2(ni, nr) - Math.atan2(di, dr);
+  }
+
+  /** Analytical group delay (samples) at frequency fHz via central phase derivative. */
+  groupDelaySamples(fHz: number, fs: number): number {
+    const w = (2 * Math.PI * fHz) / fs;
+    const dw = 1e-4;
+    let dPhi = this.phaseAt(w + dw) - this.phaseAt(w - dw);
+    while (dPhi > Math.PI) dPhi -= 2 * Math.PI;
+    while (dPhi < -Math.PI) dPhi += 2 * Math.PI;
+    return -dPhi / (2 * dw);
+  }
 }
 
 class FilterChain {
@@ -85,6 +112,13 @@ class FilterChain {
     let y = x;
     for (let i = 0; i < this.stages.length; i++) y = this.stages[i].process(y);
     return y;
+  }
+  groupDelayMs(fHz: number, fs: number): number {
+    let samples = 0;
+    for (let i = 0; i < this.stages.length; i++) {
+      samples += this.stages[i].groupDelaySamples(fHz, fs);
+    }
+    return Math.max(0, (samples / Math.max(1, fs)) * 1000);
   }
 }
 
@@ -113,8 +147,51 @@ const buildDetectChain = (fs: number): FilterChain =>
 // ---------------------------------------------------------------------------
 
 export interface RPeak {
+  /** R-peak timestamp on the filtered analysis/display grid (ms). */
   t: number;
+  /** Signed R-peak amplitude on the analysis trace (mV). */
   amp: number;
+  /** Group-delay-compensated physical R-peak timestamp (ms) for PEP & phase gating. */
+  trueT?: number;
+  /** QRS slope range (max upstroke - min downstroke, mV/s) for single-lead EDR. */
+  slopeRange?: number;
+  /** R-wave amplitude relative to local pre-QRS baseline (mV). */
+  rAmp?: number;
+}
+
+export interface EdrSample {
+  t: number;
+  slopeRange: number;
+  rAmp: number;
+  /** Zero-centered, z-normalized respiratory proxy value. */
+  normalized: number;
+}
+
+export interface EdrState {
+  breathingRateBpm: number | null;
+  breathingHz: number | null;
+  /** Instantaneous respiratory phase in radians (-pi..pi; >0 rising/inhale, <0 falling/exhale). */
+  phaseRad: number | null;
+  /** True during the expiratory half-cycle (optimal baroreflex vagal gating window). */
+  isExhaling: boolean | null;
+  /** Autocorrelation periodicity confidence (0..1). */
+  confidence: number;
+  samples: EdrSample[];
+}
+
+export interface CardiacPhasePrediction {
+  /** Last confirmed physical R-peak timestamp (ms). */
+  lastRMs: number;
+  /** Predicted next R-peak timestamp (ms). */
+  predictedNextRMs: number;
+  /** Smoothed RR interval used for prediction (ms). */
+  expectedRrMs: number;
+  /** Baroreceptor-active systolic window [R+180 ms, R+320 ms] for the upcoming beat. */
+  systoleWindowMs: [number, number];
+  /** Baroreceptor-quiet diastolic window [R+450 ms, nextR-50 ms] for the upcoming beat. */
+  diastoleWindowMs: [number, number];
+  /** Prediction stability score (0..1) based on recent beat-to-beat jitter. */
+  confidence: number;
 }
 
 export interface EcgStripData {
@@ -123,6 +200,7 @@ export interface EcgStripData {
   disp: number[];
   ana: number[];
   peaks: RPeak[];
+  edr?: EdrSample[];
 }
 
 export interface BeatTemplate {
@@ -161,6 +239,14 @@ export interface EcgAnalysis {
   qtMs: number | null;
   qtcBazett: number | null;
   qtcFridericia: number | null;
+  /** Exploratory beat-to-beat QT Variability Index (note: H10 0.7 Hz hardware HP affects T-wave tails). */
+  qtvi?: number | null;
+  /** Single-lead slope-range ECG-Derived Respiration estimate. */
+  edr?: EdrState;
+  /** Predictive next-beat ec-Systole / ec-Diastole gating window. */
+  phasePrediction?: CardiacPhasePrediction | null;
+  /** Analytical group delay of the 0.5–40 Hz analysis filter at QRS center frequency (ms). */
+  filterGroupDelayMs?: number;
   template: BeatTemplate | null;
   quality: SignalQuality;
   fs: number;
@@ -204,6 +290,7 @@ const interpAt = (t: number[], v: number[], target: number): number | null => {
 
 const RING_MS = 30_000;
 const REFRACTORY_MS = 250;
+const QRS_CENTER_HZ = 15;
 
 export class EcgProcessor {
   readonly t: number[] = [];
@@ -211,6 +298,7 @@ export class EcgProcessor {
   readonly disp: number[] = [];
   readonly ana: number[] = [];
   readonly peaks: RPeak[] = [];
+  readonly edr: EdrSample[] = [];
 
   fs = 130;
   filterMode: EcgFilterMode = 'MONITOR';
@@ -219,6 +307,7 @@ export class EcgProcessor {
   private dispChain: FilterChain;
   private anaChain: FilterChain;
   private detChain: FilterChain;
+  private anaGroupDelayMs = 0;
   private dcOffset: number | null = null;
 
   // Clock lock
@@ -250,6 +339,7 @@ export class EcgProcessor {
     this.dispChain = buildDisplayChain(this.filterMode, this.notch, this.fs);
     this.anaChain = buildAnalysisChain(this.notch, this.fs);
     this.detChain = buildDetectChain(this.fs);
+    this.anaGroupDelayMs = this.anaChain.groupDelayMs(QRS_CENTER_HZ, this.fs);
   }
 
   reset(fsHint?: number) {
@@ -258,6 +348,7 @@ export class EcgProcessor {
     this.disp.length = 0;
     this.ana.length = 0;
     this.peaks.length = 0;
+    this.edr.length = 0;
     if (fsHint) this.fs = fsHint;
     this.lastRef = null;
     this.lastInT = 0;
@@ -270,6 +361,7 @@ export class EcgProcessor {
     this.dispChain = buildDisplayChain(this.filterMode, this.notch, this.fs);
     this.anaChain = buildAnalysisChain(this.notch, this.fs);
     this.detChain = buildDetectChain(this.fs);
+    this.anaGroupDelayMs = this.anaChain.groupDelayMs(QRS_CENTER_HZ, this.fs);
     this.dcOffset = null;
   }
 
@@ -304,6 +396,7 @@ export class EcgProcessor {
     for (let i = 0; i < this.raw.length; i++) this.disp[i] = this.dispChain.process(this.raw[i] - off);
     if (notchChanged) {
       this.anaChain = buildAnalysisChain(notch, this.fs);
+      this.anaGroupDelayMs = this.anaChain.groupDelayMs(QRS_CENTER_HZ, this.fs);
       for (let i = 0; i < this.raw.length; i++) this.ana[i] = this.anaChain.process(this.raw[i] - off);
     }
   }
@@ -323,20 +416,30 @@ export class EcgProcessor {
     if (start >= buffer.length) return;
 
     const dt = 1000 / this.fs;
+    const shortGapMs = Math.max(120, dt * 8);
     for (let k = start; k < buffer.length; k++) {
       const s = buffer[k];
       const tIn = s.i;
       let tOut: number;
-      if (this.lastOutT === 0 || Math.abs(tIn - (this.lastOutT + dt)) > 600) {
-        if (this.lastOutT !== 0) {
-          // Gap or clock jump: restart the strip.
-          this.reset();
-        }
+      if (this.lastOutT === 0) {
         tOut = tIn;
       } else {
-        // Clock-locked: nominal step with slow correction toward the reported time.
         const expected = this.lastOutT + dt;
-        tOut = expected + 0.02 * (tIn - expected);
+        const delta = tIn - expected;
+        if (delta < -shortGapMs || delta > 1500) {
+          // Backwards clock jump or long disconnect (> 1.5 s): restart the strip cleanly.
+          this.reset();
+          tOut = tIn;
+        } else if (delta > shortGapMs) {
+          // Short BLE dropout (e.g., 1 dropped ~560 ms H10 packet): jump cleanly to true
+          // hardware timestamp without wiping the 30 s ring or stretching RR intervals.
+          tOut = tIn;
+          this.inBlob = false;
+        } else {
+          // Clock-locked: nominal step with gentle pull toward hardware/reported time.
+          // For crystal-locked Polar H10 packets, delta ≈ 0.
+          tOut = expected + 0.02 * delta;
+        }
       }
       this.lastInT = tIn;
       this.lastOutT = tOut;
@@ -370,6 +473,9 @@ export class EcgProcessor {
     let p = 0;
     while (p < this.peaks.length && this.peaks[p].t < cutoff) p++;
     if (p) this.peaks.splice(0, p);
+    let e = 0;
+    while (e < this.edr.length && this.edr[e].t < cutoff) e++;
+    if (e) this.edr.splice(0, e);
   }
 
   private detect(t: number, x: number) {
@@ -443,22 +549,145 @@ export class EcgProcessor {
       return;
     }
     this.spki = 0.125 * this.blobMax + 0.875 * this.spki;
-    // Sub-sample refinement (parabolic fit on |signal|) so median templates stay sharp at 50–130 Hz.
+
+    // Signed 3-point parabolic sub-sample refinement: preserves true apex geometry
+    // even when adjacent Q/S deflections cross zero, eliminating 130 Hz quantization bias.
+    const sgn = Math.sign(this.ana[bestI]) || 1;
     if (bestI > 0 && bestI < this.t.length - 1) {
-      const ym = Math.abs(this.ana[bestI - 1]);
-      const y0 = Math.abs(this.ana[bestI]);
-      const yp = Math.abs(this.ana[bestI + 1]);
+      const ym = sgn * this.ana[bestI - 1];
+      const y0 = sgn * this.ana[bestI];
+      const yp = sgn * this.ana[bestI + 1];
       const den = ym - 2 * y0 + yp;
       if (den < 0) {
         const delta = Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den));
-        rt = this.t[bestI] + delta * (delta >= 0 ? this.t[bestI + 1] - this.t[bestI] : this.t[bestI] - this.t[bestI - 1]);
+        const step = delta >= 0 ? this.t[bestI + 1] - this.t[bestI] : this.t[bestI] - this.t[bestI - 1];
+        if (step > 0 && step < 40) {
+          rt = this.t[bestI] + delta * step;
+        }
       }
     }
+
+    // Single-lead Slope-Range EDR: max upward minus min downward QRS slope within ±50 ms.
+    const edrStart = lowerBound(this.t, rt - 50);
+    const edrEnd = Math.min(this.t.length - 2, lowerBound(this.t, rt + 50));
+    let maxUp = -Infinity;
+    let minDown = Infinity;
+    for (let i = Math.max(1, edrStart); i <= edrEnd; i++) {
+      const dtSec = (this.t[i + 1] - this.t[i - 1]) / 1000;
+      if (dtSec <= 0 || dtSec > 0.05) continue;
+      const slopeMvS = (this.ana[i + 1] - this.ana[i - 1]) / dtSec;
+      if (slopeMvS > maxUp) maxUp = slopeMvS;
+      if (slopeMvS < minDown) minDown = slopeMvS;
+    }
+    const slopeRange = Number.isFinite(maxUp) && Number.isFinite(minDown) ? maxUp - minDown : 0;
+
+    // Local pre-QRS baseline (-90..-50 ms) for R-wave amplitude proxy.
+    const baseStart = lowerBound(this.t, rt - 90);
+    const baseEnd = lowerBound(this.t, rt - 50);
+    let iso = 0;
+    if (baseEnd > baseStart) {
+      const seg = this.ana.slice(baseStart, baseEnd);
+      iso = median(seg);
+    }
+    const rAmp = Math.abs(this.ana[bestI] - iso);
+
+    const trueT = rt - this.anaGroupDelayMs;
     this.lastPeakT = rt;
     this.lastAnyBeatT = rt;
-    const peak = { t: rt, amp: this.ana[bestI] };
+    const peak: RPeak = {
+      t: rt,
+      amp: this.ana[bestI],
+      trueT,
+      slopeRange,
+      rAmp
+    };
     this.peaks.push(peak);
+
+    if (slopeRange > 0) {
+      this.pushEdrSample(trueT, slopeRange, rAmp);
+    }
+
     if (this.onBeat) this.onBeat(peak);
+  }
+
+  private pushEdrSample(t: number, slopeRange: number, rAmp: number) {
+    this.edr.push({ t, slopeRange, rAmp, normalized: 0 });
+    const recent = this.edr.slice(-20);
+    const med = median(recent.map(s => s.slopeRange));
+    const mad = median(recent.map(s => Math.abs(s.slopeRange - med))) * 1.4826;
+    const scale = mad > 1e-3 ? mad : Math.max(1, med * 0.1);
+    this.edr[this.edr.length - 1].normalized = Math.max(-4, Math.min(4, (slopeRange - med) / scale));
+  }
+
+  /**
+   * Export clean, sub-millisecond parabolic RR intervals directly from raw 130 Hz ECG
+   * (bypasses BLE Heart Rate Service buffering and 1/1024 s quantization).
+   */
+  getRecentRrIntervals(maxCount = 60): { t: number; rrMs: number }[] {
+    const out: { t: number; rrMs: number }[] = [];
+    const start = Math.max(1, this.peaks.length - maxCount);
+    for (let i = start; i < this.peaks.length; i++) {
+      const tPrev = this.peaks[i - 1].trueT ?? this.peaks[i - 1].t;
+      const tCurr = this.peaks[i].trueT ?? this.peaks[i].t;
+      const rr = tCurr - tPrev;
+      if (rr >= 270 && rr <= 2200) {
+        out.push({ t: tCurr, rrMs: rr });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Predict the upcoming beat's ec-Systole (R + 180..320 ms, baroreceptor-active)
+   * and ec-Diastole (R + 450 ms..nextR - 50 ms, baroreceptor-quiet) windows
+   * to compensate for BLE packet latency in cardiac-phase-gated labs.
+   */
+  getPhasePrediction(nowMs?: number): CardiacPhasePrediction | null {
+    if (this.peaks.length < 4) return null;
+    const recentPeaks = this.peaks.slice(-9);
+    const rrs: number[] = [];
+    for (let i = 1; i < recentPeaks.length; i++) {
+      const a = recentPeaks[i - 1].trueT ?? recentPeaks[i - 1].t;
+      const b = recentPeaks[i].trueT ?? recentPeaks[i].t;
+      const rr = b - a;
+      if (rr >= 300 && rr <= 2000) rrs.push(rr);
+    }
+    if (rrs.length < 3) return null;
+
+    // Median + recency blend resists single ectopic jumps while tracking respiratory sinus arrhythmia.
+    const medRr = median(rrs);
+    const lastRr = rrs[rrs.length - 1];
+    const expectedRrMs = 0.65 * medRr + 0.35 * lastRr;
+
+    const mad = median(rrs.map(v => Math.abs(v - medRr))) * 1.4826;
+    const relJitter = mad / Math.max(300, medRr);
+    const confidence = Math.max(0, Math.min(1, 1 - relJitter * 5));
+
+    const lastPeak = recentPeaks[recentPeaks.length - 1];
+    const lastRMs = lastPeak.trueT ?? lastPeak.t;
+    const refNow = nowMs ?? (this.t.length > 0 ? this.t[this.t.length - 1] : lastRMs);
+
+    // Roll forward by integer expected cycles if BLE transport latency pushed nowMs past lastRMs.
+    let predictedNextRMs = lastRMs + expectedRrMs;
+    let steps = 0;
+    while (predictedNextRMs < refNow + 40 && steps < 4) {
+      predictedNextRMs += expectedRrMs;
+      steps++;
+    }
+
+    const systoleStart = predictedNextRMs + 180;
+    const systoleEnd = predictedNextRMs + 320;
+    const diastoleStart = predictedNextRMs + 450;
+    const diastoleEnd = Math.max(diastoleStart + 40, predictedNextRMs + expectedRrMs - 50);
+
+    return {
+      lastRMs,
+      predictedNextRMs,
+      expectedRrMs,
+      systoleWindowMs: [systoleStart, systoleEnd],
+      diastoleWindowMs: [diastoleStart, diastoleEnd],
+      confidence
+    };
   }
 
   snapshot(): EcgStripData {
@@ -467,7 +696,8 @@ export class EcgProcessor {
       raw: this.raw.slice(),
       disp: this.disp.slice(),
       ana: this.ana.slice(),
-      peaks: this.peaks.slice()
+      peaks: this.peaks.slice(),
+      edr: this.edr.slice()
     };
   }
 
@@ -489,6 +719,8 @@ export class EcgProcessor {
     let qtMs: number | null = null;
     let qtcB: number | null = null;
     let qtcF: number | null = null;
+    let qtvi: number | null = null;
+
     if (template) {
       const f = template.fid;
       if (f.qrsOnset !== null && f.qrsOffset !== null) qrsMs = f.qrsOffset - f.qrsOnset;
@@ -500,8 +732,12 @@ export class EcgProcessor {
           qtcB = qtMs / Math.sqrt(rrS);
           qtcF = qtMs / Math.cbrt(rrS);
         }
+        qtvi = estimateQtvi(this.t, this.ana, this.peaks, template);
       }
     }
+
+    const edr = computeEdrState(this.edr);
+    const phasePrediction = stale ? null : this.getPhasePrediction();
 
     return {
       hrBpm: rrMs && !stale ? 60000 / rrMs : null,
@@ -511,11 +747,235 @@ export class EcgProcessor {
       qtMs,
       qtcBazett: qtcB,
       qtcFridericia: qtcF,
+      qtvi,
+      edr,
+      phasePrediction,
+      filterGroupDelayMs: this.anaGroupDelayMs,
       template,
       quality,
       fs: this.fs
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Single-Lead Slope-Range EDR Estimator
+// ---------------------------------------------------------------------------
+
+function computeEdrState(edr: EdrSample[]): EdrState {
+  const empty: EdrState = {
+    breathingRateBpm: null,
+    breathingHz: null,
+    phaseRad: null,
+    isExhaling: null,
+    confidence: 0,
+    samples: edr.slice(-60)
+  };
+  if (edr.length < 8) return empty;
+
+  const t0 = edr[0].t;
+  const tEnd = edr[edr.length - 1].t;
+  const spanSec = (tEnd - t0) / 1000;
+  if (spanSec < 8) return empty;
+
+  // Resample slope-range series onto a uniform 4 Hz grid via linear interpolation.
+  const fs = 4;
+  const dt = 1000 / fs;
+  const n = Math.min(120, Math.floor((tEnd - t0) / dt) + 1);
+  if (n < 32) return empty;
+  const startT = tEnd - (n - 1) * dt;
+
+  const ts = edr.map(s => s.t);
+  const vs = edr.map(s => s.slopeRange);
+  const grid: number[] = new Array(n);
+  let mean = 0;
+  for (let k = 0; k < n; k++) {
+    const val = interpAt(ts, vs, startT + k * dt) ?? vs[vs.length - 1];
+    grid[k] = val;
+    mean += val;
+  }
+  mean /= n;
+
+  // Bandpass 0.06 - 0.50 Hz (3.6 - 30 breaths/min) on the 4 Hz grid.
+  const bp = new FilterChain([Biquad.highpass(0.06, fs), Biquad.lowpass(0.5, fs)]);
+  const filt: number[] = new Array(n);
+  for (let k = 0; k < n; k++) filt[k] = bp.process(grid[k] - mean);
+
+  // Skip initial 2 s of filter settling when scoring periodicity.
+  const skip = Math.min(8, Math.floor(n / 4));
+  const seg = filt.slice(skip);
+  const m = seg.length;
+  let segMean = 0;
+  for (let i = 0; i < m; i++) segMean += seg[i];
+  segMean /= m;
+  let energy = 0;
+  for (let i = 0; i < m; i++) {
+    seg[i] -= segMean;
+    energy += seg[i] * seg[i];
+  }
+  if (energy <= 1e-9) return empty;
+
+  // Autocorrelation over respiratory periods 2.0 s (30 BPM) to 16.5 s (3.6 BPM).
+  const minLag = Math.round(2.0 * fs);
+  const maxLag = Math.min(Math.floor(m * 0.65), Math.round(16.5 * fs));
+  if (maxLag <= minLag + 2) return empty;
+
+  const acf: number[] = new Array(maxLag + 1).fill(0);
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let sum = 0;
+    let e1 = 0;
+    let e2 = 0;
+    const len = m - lag;
+    for (let i = 0; i < len; i++) {
+      const a = seg[i];
+      const b = seg[i + lag];
+      sum += a * b;
+      e1 += a * a;
+      e2 += b * b;
+    }
+    const denom = Math.sqrt(e1 * e2);
+    acf[lag] = denom > 1e-9 ? sum / denom : 0;
+  }
+
+  // Locate local autocorrelation peaks; pick the fundamental (shortest lag)
+  // within 90% of the global max to avoid 2x period (octave-halving) errors.
+  const acfPeaks: { lag: number; corr: number }[] = [];
+  let maxCorr = 0.2;
+  for (let lag = minLag + 1; lag < maxLag; lag++) {
+    if (acf[lag] > acf[lag - 1] && acf[lag] >= acf[lag + 1] && acf[lag] > 0.2) {
+      acfPeaks.push({ lag, corr: acf[lag] });
+      if (acf[lag] > maxCorr) maxCorr = acf[lag];
+    }
+  }
+  let bestLag = -1;
+  let bestCorr = 0;
+  if (acfPeaks.length > 0) {
+    const chosen = acfPeaks.find(p => p.corr >= maxCorr * 0.9) ?? acfPeaks[0];
+    bestLag = chosen.lag;
+    bestCorr = chosen.corr;
+  }
+
+  let breathingHz: number | null = null;
+  let breathingRateBpm: number | null = null;
+  let phaseRad: number | null = null;
+  let isExhaling: boolean | null = null;
+
+  if (bestLag > 0) {
+    // Sub-sample parabolic refinement on autocorrelation peak.
+    const ym = acf[bestLag - 1];
+    const y0 = acf[bestLag];
+    const yp = acf[bestLag + 1];
+    const den = ym - 2 * y0 + yp;
+    const frac = den < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den)) : 0;
+    const periodSec = (bestLag + frac) / fs;
+    if (periodSec >= 2.0 && periodSec <= 16.5) {
+      breathingHz = 1 / periodSec;
+      breathingRateBpm = 60 / periodSec;
+
+      // Instantaneous phase from filtered value and normalized time derivative.
+      const xNow = seg[m - 1];
+      const dxNow = (seg[m - 1] - seg[m - 2]) * fs;
+      const omega = 2 * Math.PI * breathingHz;
+      phaseRad = Math.atan2(dxNow / Math.max(1e-3, omega), xNow);
+      isExhaling = dxNow < 0;
+    }
+  }
+
+  return {
+    breathingRateBpm,
+    breathingHz,
+    phaseRad,
+    isExhaling,
+    confidence: bestLag > 0 ? Math.max(0, Math.min(1, bestCorr)) : 0,
+    samples: edr.slice(-60)
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Exploratory Beat-to-Beat QT Variability Index (QTVI)
+// ---------------------------------------------------------------------------
+
+function estimateQtvi(
+  t: number[],
+  v: number[],
+  peaks: RPeak[],
+  template: BeatTemplate
+): number | null {
+  const { qrsOnset, tPeak, tEnd } = template.fid;
+  if (qrsOnset === null || tPeak === null || tEnd === null) return null;
+  if (peaks.length < 8 || t.length < 20) return null;
+
+  const firstT = t[0];
+  const lastT = t[t.length - 1];
+  const usable = peaks.filter(p => p.t - 120 >= firstT && p.t + 560 <= lastT).slice(-20);
+  if (usable.length < 7) return null;
+
+  const sign = median(usable.map(p => p.amp)) >= 0 ? 1 : -1;
+  const qts: number[] = [];
+  const hrs: number[] = [];
+  const stepMs = 4;
+
+  for (let b = 1; b < usable.length; b++) {
+    const rr = usable[b].t - usable[b - 1].t;
+    if (rr < 300 || rr > 2000) continue;
+    const pT = usable[b].t;
+
+    const isoVal = interpAt(t, v, pT + qrsOnset);
+    if (isoVal === null) continue;
+    const iso = isoVal * sign;
+
+    // Locate beat T-peak near template tPeak (±40 ms) and tangent-intersect T-end.
+    let bestT = tPeak;
+    let bestAmp = 0;
+    for (let o = tPeak - 40; o <= tPeak + 40; o += stepMs) {
+      const val = interpAt(t, v, pT + o);
+      if (val === null) continue;
+      const a = Math.abs(val * sign - iso);
+      if (a > bestAmp) {
+        bestAmp = a;
+        bestT = o;
+      }
+    }
+    if (bestAmp < 0.03) continue;
+
+    const tVal = (interpAt(t, v, pT + bestT) ?? 0) * sign;
+    const tSgn = Math.sign(tVal - iso) || 1;
+    let bestSlope = 0;
+    let bestO = -1;
+    let bestY = 0;
+    for (let o = bestT; o <= Math.min(540, bestT + 180); o += stepMs) {
+      const vm = interpAt(t, v, pT + o - stepMs);
+      const v0 = interpAt(t, v, pT + o);
+      const vp = interpAt(t, v, pT + o + stepMs);
+      if (vm === null || v0 === null || vp === null) continue;
+      const slope = -(((vp - vm) * sign) / (2 * stepMs)) * tSgn;
+      if (slope > bestSlope) {
+        bestSlope = slope;
+        bestO = o;
+        bestY = v0 * sign - iso;
+      }
+    }
+    if (bestO < 0 || bestSlope <= 1e-4) continue;
+    const beatTEnd = bestO + Math.abs(bestY) / bestSlope;
+    const qt = beatTEnd - qrsOnset;
+    // Reject obvious outliers beyond ±80 ms from median template QT.
+    const tplQt = tEnd - qrsOnset;
+    if (qt >= 200 && qt <= 650 && Math.abs(qt - tplQt) <= 80) {
+      qts.push(qt);
+      hrs.push(60000 / rr);
+    }
+  }
+
+  if (qts.length < 6) return null;
+  const meanQt = qts.reduce((a, b) => a + b, 0) / qts.length;
+  const meanHr = hrs.reduce((a, b) => a + b, 0) / hrs.length;
+  const varQt = qts.reduce((a, b) => a + (b - meanQt) ** 2, 0) / (qts.length - 1);
+  const varHr = hrs.reduce((a, b) => a + (b - meanHr) ** 2, 0) / (hrs.length - 1);
+  if (varQt <= 1e-6 || varHr <= 1e-6 || meanQt <= 0 || meanHr <= 0) return null;
+
+  const num = varQt / (meanQt * meanQt);
+  const den = varHr / (meanHr * meanHr);
+  return Math.log10(num / den);
 }
 
 // ---------------------------------------------------------------------------

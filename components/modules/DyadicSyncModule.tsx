@@ -36,6 +36,8 @@ import {
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
+import { loadContextTags, saveContextTags } from '../../services/chronobiologyStore';
+import type { DyadicContextTag } from '../../types';
 import { useHysteresisLabel, useSettledNumber } from '../../hooks/useSettled';
 
 interface DyadicSyncModuleProps {
@@ -210,6 +212,12 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
   const [syncAlerts, setSyncAlerts] = useState<boolean>(false);
   const [sharedPace, setSharedPace] = useState<boolean>(false);
   const [pacerChime, setPacerChime] = useState<boolean>(false);
+  const [dyadicContext, setDyadicContext] = useState<DyadicContextTag>(() => loadContextTags().dyadicContext);
+
+  const handleSetDyadicContext = (ctxTag: DyadicContextTag) => {
+    setDyadicContext(ctxTag);
+    saveContextTags({ ...loadContextTags(), dyadicContext: ctxTag });
+  };
 
   const bleDeviceRef = useRef<any>(null);
   const bleCharRef = useRef<any>(null);
@@ -596,6 +604,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         ` (best streak ${fmtMmSs(s.bestDeepStreakSec)})` +
         (s.antiSec > 0 ? ` · anti-phase ${fmtMmSs(s.antiSec)}` : '') +
         ` · partner ~${Math.round(s.sumPartnerBpm / n)} BPM` +
+        ` · context ${dyadicContext}` +
         (sharedPace ? ` · shared pace ${breathCadenceBpm.toFixed(1)}/min` : '')
     });
     setSavedAt(Date.now());
@@ -1173,6 +1182,41 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
             unit={isIntuitive ? 'beats/min' : 'BPM'}
             sublabel={partnerSource === 'BLE_HRM_B' ? (isIntuitive ? 'two straps' : 'Dual BLE straps') : isIntuitive ? 'you + simulated' : 'A + Sim Partner'}
             isDarkMode={isDarkMode}
+          />
+        </div>
+
+        {/* Inline Interaction Context Tagging (Differentiating Vagal Co-Regulation vs Sympathetic Co-Arousal) */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+            isDarkMode ? 'bg-slate-950/50 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="space-y-0.5">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+              Interaction Context Tag
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {dyadicContext === 'CO_BREATHING'
+                ? 'Paced respiratory co-regulation — high PLV reflects shared vagal RSA entrainment.'
+                : dyadicContext === 'CONVERSATION'
+                  ? 'Turn-taking dialogue — anti-phase shifts often reflect alternating speech/listening breath cycles.'
+                  : dyadicContext === 'NOVEL_TASK'
+                    ? 'Joint problem-solving — moderate coupling tracks shared attentional orienting.'
+                    : 'High social load / tension — elevated synchrony can reflect mutual sympathetic co-arousal rather than calm rapport.'}
+            </div>
+          </div>
+          <ActionSegmentedControl<DyadicContextTag>
+            ariaLabel="Interaction context tag"
+            value={dyadicContext}
+            onChange={handleSetDyadicContext}
+            accent="cyan"
+            isDarkMode={isDarkMode}
+            options={[
+              { value: 'CO_BREATHING', label: 'Co-Breathing' },
+              { value: 'CONVERSATION', label: 'Conversation' },
+              { value: 'NOVEL_TASK', label: 'Novel Task' },
+              { value: 'HIGH_SOCIAL_LOAD', label: 'High Social Load' }
+            ]}
           />
         </div>
 

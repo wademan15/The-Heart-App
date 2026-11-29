@@ -83,6 +83,8 @@ interface Props {
   resonantFreq?: number;
   bpm?: number;
   coherenceScore?: number;
+  rrIntervals?: number[];
+  spectrum?: { f: number; p: number }[];
   isPacerRunning: boolean;
   togglePacer: () => void;
   audioEnabled: boolean;
@@ -260,6 +262,8 @@ export const BreathStudioModule: React.FC<Props> = ({
   resonantFreq = 6.0,
   bpm = 0,
   coherenceScore = 0,
+  rrIntervals = [],
+  spectrum = [],
   isPacerRunning,
   togglePacer,
   audioEnabled,
@@ -303,6 +307,199 @@ export const BreathStudioModule: React.FC<Props> = ({
     prevMeanCoh: 0,
     nudgeDir: 1 as 1 | -1
   });
+
+  // --- LEHRER & VASCHILLO RESONANT-FREQUENCY BIOFEEDBACK PANEL ---
+  const [lehrerOpen, setLehrerOpen] = useState<boolean>(true);
+  const [lehrerSpecSnap, setLehrerSpecSnap] = useState<{ f: number; p: number }[]>([]);
+  const lehrerSpecLatestRef = useRef<{ f: number; p: number }[]>(spectrum);
+  lehrerSpecLatestRef.current = spectrum;
+  useEffect(() => {
+    setLehrerSpecSnap(lehrerSpecLatestRef.current);
+    const idTimer = window.setInterval(() => {
+      setLehrerSpecSnap(lehrerSpecLatestRef.current);
+    }, 1000);
+    return () => window.clearInterval(idTimer);
+  }, []);
+
+  const lehrerRef = useRef({ rrIntervals, lehrerSpecSnap, pacerState, breathConfig, isDarkMode, isPacerRunning });
+  lehrerRef.current = { rrIntervals, lehrerSpecSnap, pacerState, breathConfig, isDarkMode, isPacerRunning };
+
+  const drawLehrerPanel = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+    const {
+      rrIntervals: rrs,
+      lehrerSpecSnap: spec,
+      pacerState: ps,
+      breathConfig: cfg,
+      isDarkMode: dark
+    } = lehrerRef.current;
+
+    ctx.clearRect(0, 0, width, height);
+    const padL = 34;
+    const padR = 12;
+    const padT = 16;
+    const gap = 18;
+    const padB = 18;
+    const plotW = Math.max(10, width - padL - padR);
+    const topH = Math.max(40, (height - padT - padB - gap) * 0.58);
+    const botTop = padT + topH + gap;
+    const botH = Math.max(30, height - botTop - padB);
+
+    const muted = dark ? '#64748b' : '#64748b';
+    const grid = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+
+    // --- TOP: Synchronized Cardiotachometer + Asymmetric Resp Phase + Early-Expiration Baroreflex Gate ---
+    ctx.strokeStyle = grid;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, plotW, topH);
+
+    const cycleSec = Math.max(4, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
+    const windowSec = 30;
+    const inhaleFrac = cfg.inhale / cycleSec;
+    const holdInFrac = cfg.holdIn / cycleSec;
+    const exhaleFrac = cfg.exhale / cycleSec;
+
+    // Shade early-expiration baroreflex gating windows (first 40% of each exhale phase)
+    const nowPhaseOffset = ps.totalProgress * cycleSec;
+    const numSteps = 120;
+    ctx.beginPath();
+    for (let i = 0; i <= numSteps; i++) {
+      const frac = i / numSteps;
+      const tAgo = (1 - frac) * windowSec;
+      let cyclePos = ((nowPhaseOffset - tAgo) % cycleSec + cycleSec) % cycleSec;
+      const phaseFrac = cyclePos / cycleSec;
+      let lung = 0;
+      if (phaseFrac < inhaleFrac) {
+        lung = 0.5 - 0.5 * Math.cos(Math.PI * (phaseFrac / Math.max(0.01, inhaleFrac)));
+      } else if (phaseFrac < inhaleFrac + holdInFrac) {
+        lung = 1;
+      } else if (phaseFrac < inhaleFrac + holdInFrac + exhaleFrac) {
+        const exP = (phaseFrac - inhaleFrac - holdInFrac) / Math.max(0.01, exhaleFrac);
+        lung = 0.5 + 0.5 * Math.cos(Math.PI * exP);
+        if (exP >= 0 && exP <= 0.42) {
+          const gx = padL + frac * plotW;
+          ctx.fillStyle = dark ? 'rgba(45,212,191,0.07)' : 'rgba(13,148,136,0.08)';
+          ctx.fillRect(gx, padT + 1, plotW / numSteps + 0.8, topH - 2);
+        }
+      } else {
+        lung = 0;
+      }
+      const x = padL + frac * plotW;
+      const y = padT + topH - (0.12 + lung * 0.76) * topH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = dark ? 'rgba(56,189,248,0.55)' : 'rgba(2,132,199,0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Cardiotachometer (beat-to-beat instantaneous HR)
+    const cleanRr = rrs.filter(r => r >= 320 && r <= 1800).slice(-60);
+    if (cleanRr.length >= 3) {
+      let acc = 0;
+      const pts: { t: number; hr: number }[] = [];
+      for (let i = cleanRr.length - 1; i >= 0; i--) {
+        const hr = 60000 / cleanRr[i];
+        pts.unshift({ t: -acc, hr });
+        acc += cleanRr[i] / 1000;
+        if (acc > windowSec) break;
+      }
+      const hrs = pts.map(p => p.hr);
+      const minHr = Math.min(...hrs) - 2;
+      const maxHr = Math.max(...hrs) + 2;
+      const span = Math.max(8, maxHr - minHr);
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const x = padL + ((windowSec + p.t) / windowSec) * plotW;
+        const y = padT + topH - ((p.hr - minHr) / span) * topH;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${Math.round(maxHr)}`, padL - 4, padT + 8);
+      ctx.fillText(`${Math.round(minHr)}`, padL - 4, padT + topH);
+    } else {
+      ctx.fillStyle = muted;
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Awaiting beat-to-beat cardiotachometer…', padL + plotW / 2, padT + topH / 2 + 3);
+    }
+
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('Cardiotachometer (teal) · Asymmetric breath phase (dashed) · Early-expiration baroreflex gate (shaded)', padL + 3, padT - 4);
+
+    // --- BOTTOM: 1-Second Updating 0.005–0.40 Hz Moving Spectrum ---
+    ctx.strokeStyle = grid;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, botTop, plotW, botH);
+
+    const fMin = 0.005;
+    const fMax = 0.4;
+    const mapFx = (f: number) => padL + ((Math.max(fMin, Math.min(fMax, f)) - fMin) / (fMax - fMin)) * plotW;
+
+    // 0.10 Hz Lehrer resonance target marker
+    const x010 = mapFx(0.1);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(251,191,36,0.7)';
+    ctx.beginPath();
+    ctx.moveTo(x010, botTop);
+    ctx.lineTo(x010, botTop + botH);
+    ctx.stroke();
+    ctx.restore();
+
+    const bandSpec = spec.filter(pt => pt.f >= fMin && pt.f <= fMax);
+    if (bandSpec.length >= 2) {
+      let maxP = 1e-6;
+      let peakF = 0.1;
+      for (const pt of bandSpec) {
+        if (pt.p > maxP) {
+          maxP = pt.p;
+          peakF = pt.f;
+        }
+      }
+      ctx.beginPath();
+      bandSpec.forEach((pt, idx) => {
+        const x = mapFx(pt.f);
+        const y = botTop + botH - (pt.p / maxP) * (botH - 6);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.lineTo(mapFx(bandSpec[bandSpec.length - 1].f), botTop + botH);
+      ctx.lineTo(mapFx(bandSpec[0].f), botTop + botH);
+      ctx.closePath();
+      ctx.fillStyle = dark ? 'rgba(56,189,248,0.16)' : 'rgba(2,132,199,0.14)';
+      ctx.fill();
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`Peak ${peakF.toFixed(3)} Hz (${(peakF * 60).toFixed(1)} br/m)`, width - padR - 4, botTop + 11);
+    }
+
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('1s Moving Spectrum (0.005–0.40 Hz) · Gold line = 0.10 Hz RF target', padL + 3, botTop - 4);
+    ctx.textAlign = 'center';
+    [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f => {
+      ctx.fillText(`${f.toFixed(2)}`, mapFx(f), height - 4);
+    });
+    ctx.textAlign = 'left';
+  }, []);
 
   // --- COMPOSER & NAMED ROUTINES STATE ---
   const [blocks, setBlocks] = useState<BreathBlock[]>(() => {
@@ -2779,19 +2976,19 @@ export const BreathStudioModule: React.FC<Props> = ({
                     isDarkMode={isDarkMode}
                   />
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono px-0.5">
+                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono px-0.5 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                     <span>
-                      Loop <strong className="text-slate-200">{loopDurationSeconds.toFixed(1)}s</strong>
+                      Loop <strong className={isDarkMode ? 'text-slate-200' : 'text-slate-900'}>{loopDurationSeconds.toFixed(1)}s</strong>
                       {composerStats.avgBpm > 0 && (
                         <>
                           {' · '}
-                          <strong className="text-cyan-400">{composerStats.avgBpm.toFixed(1)}/m</strong>
+                          <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>{composerStats.avgBpm.toFixed(1)}/m</strong>
                         </>
                       )}
                       {!isIntuitive && composerStats.inhaleCount > 0 && (
                         <>
                           {' · I:E '}
-                          <strong className="text-emerald-400">1:{composerStats.ie.toFixed(1)}</strong>
+                          <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>1:{composerStats.ie.toFixed(1)}</strong>
                         </>
                       )}
                     </span>
@@ -3010,7 +3207,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                             />
                             <span
                               className={`text-[9px] font-mono tabular-nums truncate ${
-                                isActive ? 'text-white font-semibold' : 'text-slate-500'
+                                isActive
+                                  ? isDarkMode ? 'text-white font-semibold' : 'text-slate-900 font-semibold'
+                                  : 'text-slate-500'
                               }`}
                             >
                               {step.kind === 'STILL'
@@ -3273,13 +3472,96 @@ export const BreathStudioModule: React.FC<Props> = ({
             </div>
           </div>
 
+          {/* Lehrer & Vaschillo Resonant-Frequency Biofeedback Deck */}
+          <div
+            className={`rounded-xl border p-3 flex flex-col gap-2.5 ${
+              isDarkMode ? 'bg-slate-950/60 border-slate-800/90' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-teal-400">
+                  {isIntuitive ? 'Live Heart–Breath Sync Scope' : 'Lehrer & Vaschillo Resonant-Frequency Biofeedback'}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {isIntuitive
+                    ? 'Watch your heartbeat rise on inhale and drop cleanly during early exhale'
+                    : 'Cardiotachometer + asymmetric respiratory phase (42/58) + 1s moving 0.005–0.40 Hz spectrum'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetPeriod = resonantFreq > 0 ? 60 / Math.max(4.5, Math.min(7.0, resonantFreq)) : 10.0;
+                    const inh = Math.round(targetPeriod * 0.42 * 10) / 10;
+                    const exh = Math.round(targetPeriod * 0.58 * 10) / 10;
+                    setBreathConfig({ inhale: inh, holdIn: 0, exhale: exh, holdOut: 0 });
+                    setStudioMode('STANDARD');
+                  }}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    isDarkMode
+                      ? 'bg-teal-500/15 border-teal-500/40 text-teal-200 hover:bg-teal-500/25'
+                      : 'bg-teal-50 border-teal-300 text-teal-800 hover:bg-teal-100'
+                  }`}
+                >
+                  Apply 42/58 RF ({(resonantFreq || 6.0).toFixed(1)} br/m)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLehrerOpen(v => !v)}
+                  className={`px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    isDarkMode
+                      ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                      : 'bg-white border-slate-300 text-slate-700 hover:text-slate-900'
+                  }`}
+                >
+                  {lehrerOpen ? 'Hide Scope' : 'Show Scope'}
+                </button>
+              </div>
+            </div>
+
+            {lehrerOpen && (
+              <div className="flex flex-col gap-2">
+                <div
+                  className={`w-full h-56 rounded-lg border overflow-hidden ${
+                    isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <CanvasStage
+                    mode="continuous"
+                    maxFps={24}
+                    onDraw={drawLehrerPanel}
+                    isMinimized={isMinimized}
+                    isPowered={isPowered}
+                    ariaLabel="Lehrer and Vaschillo resonant frequency biofeedback cardiotachometer and moving spectrum"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+                  <span>
+                    Phase: <strong className="text-slate-200">{pacerState.phase}</strong> · In/Ex{' '}
+                    <strong className="text-slate-200">
+                      {breathConfig.inhale.toFixed(1)}s / {breathConfig.exhale.toFixed(1)}s
+                    </strong>
+                  </span>
+                  <span>
+                    Baroreflex Gate:{' '}
+                    <strong className={pacerState.phase === 'Exhale' && pacerState.progress <= 0.42 ? 'text-teal-400' : 'text-slate-300'}>
+                      {pacerState.phase === 'Exhale' && pacerState.progress <= 0.42 ? 'Early-Expiration Peak' : 'Transition / Inhale'}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
           <DualLensPanel
-            classicalTitle="Baroreflex Respiratory Pacing & Retention"
-            classicalBody="Slow breathing near 4.5–6.5 breaths/min synchronizes thoracic pressure with the ~10-second arterial baroreflex loop (0.10 Hz), maximizing RSA amplitude and vagal tone. Optional HRV Biofeedback Auto-Pacing iteratively nudges cadence toward your live coherence peak; Charge-Retention protocols transiently lower PaCO2 before a calm empty-lung hold."
-            classicalFormula="f_resp = 1 / (T_in + T_hold1 + T_ex + T_hold2) · Optimal Resonance ≈ 0.08–0.11 Hz"
+            classicalTitle="Baroreflex Respiratory Pacing, Lehrer RF & Mechanical Stretch"
+            classicalBody="Slow asymmetric breathing (42% inhale / 58% exhale) near 4.5–6.5 breaths/min synchronizes thoracic pressure with the ~10-second arterial baroreflex loop (0.10 Hz), maximizing RSA amplitude and early-expiration vagal gating (Lehrer & Vaschillo). Alongside vagal outflow, mechanical sinoatrial node stretch from venous return adds a +90° phase-lead RSA component proportional to lung-volume rate of change (Saul & Bernardi)."
+            classicalFormula="f_resp = 1 / (T_in + T_hold1 + T_ex + T_hold2) · Optimal Resonance ≈ 0.08–0.11 Hz · 42/58 Inhale/Exhale"
             frontierTitle="Golden Ratio Caduceus Envelope"
             frontierBody="In the Hourglass Caduceus protocol, consecutive breath periods scale by Φ = 1.61803 into a central Still Point and mirror back out, modeling phase-conjugate wave compression without harmonic clashing."
-            frontierCitation="Oschman & Oschman (2015) · Phase-Conjugate Wave Compression & Φ Scaling"
+            frontierCitation="Lehrer & Vaschillo (2000) · Saul & Bernardi · Oschman & Oschman (2015)"
             isDarkMode={isDarkMode}
           />
         </div>

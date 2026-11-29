@@ -1,11 +1,13 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, Pause, Play, Eye, Layers, Download, FileText, Ghost } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
-import { SpectralMetrics, RecursionMetrics } from '../../types';
+import { DiagnosticsMetrics, SpectralMetrics, RecursionMetrics, MbdCplMetrics, TvArPoleMetrics } from '../../types';
 import { SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { DualLensPanel, MetricReadout, GlobalLensContext } from '../shared/DualLensCard';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { SpectrumFluid, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { CgsaSeparationPanel, HrCorrectionToggleStrip, IciPrecisionStrip } from './research/ResearchTelemetryStrips';
+import { computeIciPrecisionTfd } from '../../services/advancedNeurocardiologyDsp';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
@@ -27,7 +29,10 @@ interface Props {
   /** Raw beat-to-beat RR intervals (ms). Drives the module-local Welch PSD. */
   rrIntervals?: number[];
   metrics?: SpectralMetrics;
+  diagnostics?: DiagnosticsMetrics;
   recursion?: RecursionMetrics;
+  mbdCpl?: MbdCplMetrics;
+  tvArPoles?: TvArPoleMetrics;
   visualizerData?: SpectrumPoint[];
   phiColors: string[];
   id: string;
@@ -47,7 +52,7 @@ interface Props {
 }
 
 type BandFocus = 'ALL' | 'VLF' | 'LF' | 'HF';
-type ViewMode = 'SPECTRUM' | 'HISTORY';
+type ViewMode = 'MBD_CPL' | 'Z_POLES' | 'SPECTRUM' | 'HISTORY';
 
 /** Chart domains use the exact band limits from BANDS, so buttons, legend and math always agree. */
 const BAND_DOMAINS: Record<BandFocus, [number, number]> = {
@@ -442,6 +447,272 @@ function drawHistory(
   ctx.fillText(plain ? '5 min ago' : '−5m', MARGIN.l - 6, MARGIN.t + ph - 4);
 }
 
+/** Pillar 1: Modified B-Distribution (MBD) + 10-Connected CPL Ridge renderer (VLF < 0.04 Hz excluded). */
+function drawMbdCpl(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  mbd: MbdCplMetrics | undefined,
+  pal: Palette,
+  plain = false
+) {
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, width, height);
+  const pw = Math.max(10, width - MARGIN.l - MARGIN.r);
+  const ph = Math.max(10, height - MARGIN.t - MARGIN.b);
+  const fMin = 0.0;
+  const fMax = 0.45;
+  const yOf = (f: number) => MARGIN.t + ph - ((f - fMin) / (fMax - fMin)) * ph;
+
+  if (!mbd || !mbd.ready || mbd.surface.length === 0 || mbd.freqsHz.length < 2) {
+    ctx.fillStyle = pal.axis;
+    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      plain
+        ? 'Tracking non-stationary heart rhythms… needs ~24 heartbeats'
+        : 'Buffering beats for Modified B-Distribution (MBD β=0.015) + 10-connected CPL…',
+      width / 2,
+      height / 2
+    );
+    return;
+  }
+
+  const nT = mbd.surface.length;
+  const nF = mbd.freqsHz.length;
+  const colW = pw / Math.max(1, nT);
+
+  for (let t = 0; t < nT; t++) {
+    const slice = mbd.surface[t];
+    const x = MARGIN.l + t * colW;
+    for (let fi = 0; fi < nF; fi++) {
+      const f = mbd.freqsHz[fi];
+      const fNext = fi + 1 < nF ? mbd.freqsHz[fi + 1] : Math.min(fMax, f + 0.01);
+      const yTop = yOf(fNext);
+      const yBot = yOf(f);
+      const val = Math.pow(Math.max(0, Math.min(1, slice[fi] ?? 0)), 0.7);
+      ctx.fillStyle = colormap(val);
+      ctx.fillRect(x, yTop, colW + 0.6, Math.max(1, yBot - yTop + 0.6));
+    }
+  }
+
+  // VLF (< 0.04 Hz) excluded mask
+  const vlfY = yOf(0.04);
+  ctx.fillStyle = pal.bg === '#020617' ? 'rgba(2,6,23,0.84)' : 'rgba(226,232,240,0.88)';
+  ctx.fillRect(MARGIN.l, vlfY, pw, MARGIN.t + ph - vlfY);
+
+  // Horizontal reference lines
+  ctx.strokeStyle = 'rgba(148,163,184,0.28)';
+  ctx.setLineDash([3, 3]);
+  ctx.lineWidth = 1;
+  for (const f of [0.04, 0.1, 0.15, 0.3, 0.4]) {
+    const y = yOf(f);
+    ctx.beginPath();
+    ctx.moveTo(MARGIN.l, y);
+    ctx.lineTo(MARGIN.l + pw, y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  const tMin = mbd.timesSec.length > 0 ? mbd.timesSec[0] : 0;
+  const tSpan = Math.max(1e-3, (mbd.timesSec.length > 0 ? mbd.timesSec[mbd.timesSec.length - 1] : 1) - tMin);
+
+  // 10-Connected CPL Ridges
+  const drawRidge = (pts: { tSec: number; freqHz: number }[], stroke: string, label: string) => {
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const u = Math.max(0, Math.min(1, (pts[i].tSec - tMin) / tSpan));
+      const x = MARGIN.l + u * pw;
+      const y = yOf(pts[i].freqHz);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    const last = pts[pts.length - 1];
+    const lx = MARGIN.l + Math.max(0, Math.min(1, (last.tSec - tMin) / tSpan)) * pw;
+    const ly = yOf(last.freqHz);
+    ctx.fillStyle = stroke;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`${label} ${last.freqHz.toFixed(3)} Hz`, MARGIN.l + pw - 6, Math.max(MARGIN.t + 14, ly - 4));
+    ctx.restore();
+  };
+
+  drawRidge(mbd.lfRidge, '#fbbf24', plain ? 'Slow' : 'LF IF');
+  drawRidge(mbd.hfRidge, '#22d3ee', plain ? 'Breath' : 'HF IF');
+
+  // Axes
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = pal.axis;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f => {
+    ctx.fillText(f.toFixed(2), MARGIN.l - 6, yOf(f));
+  });
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(
+    plain
+      ? `VLF excluded (<0.04 Hz) · SNR ${mbd.snrDb.toFixed(1)} dB`
+      : `MBD β=${mbd.beta.toFixed(3)} · 10-Connected CPL · SNR ${mbd.snrDb.toFixed(1)} dB${mbd.tfpfApplied ? ' · TFPF active' : ''}`,
+    MARGIN.l + 4,
+    4
+  );
+  ctx.fillStyle = pal.axis;
+  ctx.textAlign = 'center';
+  ctx.fillText('Time → (non-stationary ridge evolution)', MARGIN.l + pw / 2, MARGIN.t + ph + 8);
+}
+
+/** Pillar 1: Cerutti-Bianchi-Mainardi Recursive TV-AR Complex z-Plane Pole Trajectory renderer. */
+function drawZPlanePoles(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  tvAr: TvArPoleMetrics | undefined,
+  pal: Palette,
+  plain = false
+) {
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const cx = width * 0.44;
+  const cy = height * 0.52;
+  const rUnit = Math.min(width * 0.34, height * 0.41);
+
+  // Damping concentric rings (|z| = 0.5, 0.75, 0.90, 1.00)
+  const rings = [
+    { r: 0.5, stroke: pal.grid, label: '0.50' },
+    { r: 0.75, stroke: pal.grid, label: '0.75' },
+    { r: 0.88, stroke: 'rgba(251,191,36,0.38)', label: '0.88' },
+    { r: 1.0, stroke: pal.axis, label: '|z|=1' }
+  ];
+  ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  for (const rg of rings) {
+    ctx.strokeStyle = rg.stroke;
+    ctx.lineWidth = rg.r === 1 ? 1.4 : 1;
+    ctx.setLineDash(rg.r === 0.88 ? [3, 3] : []);
+    ctx.beginPath();
+    ctx.arc(cx, cy, rUnit * rg.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Axes
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx - rUnit * 1.12, cy);
+  ctx.lineTo(cx + rUnit * 1.12, cy);
+  ctx.moveTo(cx, cy - rUnit * 1.12);
+  ctx.lineTo(cx, cy + rUnit * 1.12);
+  ctx.stroke();
+
+  // Radial frequency rays (assuming ~1.1 Hz mean beat rate for guide rays)
+  const guideFreqs = [0.1, 0.15, 0.25, 0.4];
+  ctx.fillStyle = pal.axis;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (const f of guideFreqs) {
+    const theta = Math.min(Math.PI * 0.92, (2 * Math.PI * f) / 1.1);
+    const gx = cx + Math.cos(theta) * rUnit;
+    const gy = cy - Math.sin(theta) * rUnit;
+    ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(gx, gy);
+    ctx.stroke();
+    ctx.fillText(`${f.toFixed(2)}Hz`, gx + 4, gy - 3);
+  }
+
+  if (!tvAr || !tvAr.ready) {
+    ctx.fillStyle = pal.axis;
+    ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Warming up recursive TV-AR pole tracker…', cx, cy);
+    return;
+  }
+
+  // Beat-to-beat radial migration trail of dominant pole (upper + conjugate lower)
+  if (tvAr.trail.length > 1) {
+    for (const sign of [1, -1]) {
+      ctx.beginPath();
+      tvAr.trail.forEach((pt, idx) => {
+        const px = cx + pt.re * rUnit;
+        const py = cy - sign * pt.im * rUnit;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.strokeStyle = sign === 1 ? 'rgba(34,211,238,0.55)' : 'rgba(34,211,238,0.22)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+  }
+
+  // Live conjugate poles
+  for (const pole of tvAr.poles) {
+    const color = pole.band === 'LF' ? '#fbbf24' : pole.band === 'HF' ? '#22d3ee' : '#94a3b8';
+    const isDom = tvAr.dominantPole && Math.abs(pole.freqHz - tvAr.dominantPole.freqHz) < 0.002;
+    for (const sign of [1, -1]) {
+      if (sign === -1 && pole.im < 0.01) continue;
+      const px = cx + pole.re * rUnit;
+      const py = cy - sign * pole.im * rUnit;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = isDom ? 2.2 : 1.4;
+      const s = isDom ? 5.5 : 4;
+      // Classical pole '×' marker
+      ctx.beginPath();
+      ctx.moveTo(px - s, py - s);
+      ctx.lineTo(px + s, py + s);
+      ctx.moveTo(px + s, py - s);
+      ctx.lineTo(px - s, py + s);
+      ctx.stroke();
+      if (isDom && sign === 1) {
+        ctx.beginPath();
+        ctx.arc(px, py, 9, 0, Math.PI * 2);
+        ctx.strokeStyle = tvAr.dampingLossFlag ? '#f43f5e' : color;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Right-side telemetry readout panel inside canvas
+  const rx = Math.max(cx + rUnit + 26, width * 0.68);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = pal.text;
+  ctx.fillText(plain ? 'LIVE RESONANCE POLES' : `TV-AR(${tvAr.order}) · w=${tvAr.forgettingFactor}`, rx, 18);
+
+  const dom = tvAr.dominantPole;
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = dom?.band === 'LF' ? '#fbbf24' : '#22d3ee';
+  ctx.fillText(`Dom: ${dom ? `${dom.freqHz.toFixed(3)} Hz` : '—'}`, rx, 38);
+  ctx.fillStyle = pal.text;
+  ctx.fillText(`|z| = ${dom ? dom.radius.toFixed(3) : '—'}`, rx, 56);
+  ctx.fillText(`Sharpness: ${Math.round(tvAr.resonanceSharpness)}%`, rx, 74);
+  ctx.fillStyle = tvAr.dampingLossFlag ? '#fb7185' : '#34d399';
+  ctx.fillText(tvAr.dampingLossFlag ? 'Damping Loss (|z|→1)' : 'Damped & Stable', rx, 94);
+
+  // Legend
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText('× LF Pole (0.04–0.15 Hz)', rx, height - 48);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillText('× HF Pole (0.15–0.45 Hz)', rx, height - 32);
+}
+
 const downloadBlob = (blob: Blob, name: string) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -460,7 +731,10 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
   phiColors,
   isDarkMode = true,
   metrics: _metrics,
+  diagnostics,
   recursion: _recursion,
+  mbdCpl,
+  tvArPoles,
   visualizerData: _visualizerData,
   ...props
 }) => {
@@ -471,7 +745,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   const [bandFocus, setBandFocus] = useState<BandFocus>('ALL');
   const [windowSec, setWindowSec] = useState<AnalysisWindow>(150);
-  const [view, setView] = useState<ViewMode>('SPECTRUM');
+  const [view, setView] = useState<ViewMode>('MBD_CPL');
   const [logY, setLogY] = useState(false);
   const [showPhi, setShowPhi] = useState(true);
   const [frozen, setFrozen] = useState<Snapshot | null>(null);
@@ -608,6 +882,20 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     [historyVersion, domain, pal, live?.freqs.length, isIntuitive]
   );
 
+  const onDrawMbd = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      drawMbdCpl(ctx, width, height, mbdCpl, pal, isIntuitive);
+    },
+    [mbdCpl, pal, isIntuitive]
+  );
+
+  const onDrawZPoles = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      drawZPlanePoles(ctx, width, height, tvArPoles, pal, isIntuitive);
+    },
+    [tvArPoles, pal, isIntuitive]
+  );
+
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const pw = rect.width - MARGIN.l - MARGIN.r;
@@ -676,11 +964,16 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     if (!shown) return;
     const s = shown.summary;
     const n = (v: number | null, d: number) => (v === null ? '' : v.toFixed(d));
+    const offlineIci =
+      rrIntervals && rrIntervals.length >= 20 ? computeIciPrecisionTfd(rrIntervals) : diagnostics?.iciPrecision;
     const lines = [
       `# Spectral Coherence export ${new Date(shown.takenAt).toISOString()}`,
       `# window_s=${shown.windowSec},data_s=${shown.dataSec.toFixed(0)},segments=${shown.segments},segment_s=${SEGMENT_SEC},overlap=50%+,window_fn=hann,resample_hz=4,artifacts_corrected=${shown.artifacts}`,
       `# vlf_ms2=${n(s.vlf, 2)},lf_ms2=${s.lf.toFixed(2)},hf_ms2=${s.hf.toFixed(2)},total_ms2=${s.total.toFixed(2)},lf_hf=${n(s.lfHf, 3)},lf_nu=${s.lfNu.toFixed(1)},hf_nu=${s.hfNu.toFixed(1)}`,
       `# peak_hz=${n(s.peakFreq, 4)},peak_power_ms2=${s.peakPower.toFixed(2)},coherence_ratio=${s.coherenceRatio.toFixed(3)},peak_share=${s.peakShare.toFixed(3)},fwhm_hz=${n(s.peakFwhm, 4)}`,
+      offlineIci?.ready
+        ? `# offline_ici_lf_hz=${offlineIci.lfFreqHz.toFixed(4)},offline_ici_hf_hz=${offlineIci.hfFreqHz.toFixed(4)},ici_lag_window_samp=${offlineIci.adaptiveLagWindow},ici_tfpf_engaged=${offlineIci.tfpfApplied},snr_db=${offlineIci.snrDb.toFixed(2)}`
+        : `# offline_ici=insufficient_beats`,
       ghostPsd ? 'freq_hz,psd_ms2_per_hz,ghost_psd_ms2_per_hz' : 'freq_hz,psd_ms2_per_hz'
     ];
     shown.freqs.forEach((f, i) => {
@@ -780,82 +1073,104 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         <ModuleActionStrip
           left={
             <>
-              <ActionSegmentedControl<BandFocus>
-                ariaLabel={isIntuitive ? 'Which speed of swings to show' : 'Frequency band focus'}
-                value={bandFocus}
-                onChange={v => setBandFocus(v)}
+              <ActionSegmentedControl<ViewMode>
+                ariaLabel="Spectral engine mode"
+                value={view}
+                onChange={v => setView(v)}
                 accent="cyan"
                 isDarkMode={isDarkMode}
                 options={[
-                  { value: 'ALL', label: 'All' },
-                  { value: 'VLF', label: isIntuitive ? 'Very slow' : 'VLF' },
-                  { value: 'LF', label: isIntuitive ? 'Slow' : 'LF' },
-                  { value: 'HF', label: isIntuitive ? 'Breathing' : 'HF' }
+                  { value: 'MBD_CPL', label: isIntuitive ? 'Live Ridges' : 'MBD + CPL' },
+                  { value: 'Z_POLES', label: isIntuitive ? 'Resonance Poles' : 'z-Plane Poles' },
+                  { value: 'SPECTRUM', label: isIntuitive ? 'Classic Curve' : 'Classic Welch' },
+                  { value: 'HISTORY', label: 'History' }
                 ]}
               />
-              <ActionSegmentedControl<AnalysisWindow>
-                ariaLabel={isIntuitive ? 'How much time to look at' : 'Analysis window length'}
-                value={windowSec}
-                onChange={v => setWindowSec(v)}
-                accent="violet"
-                isDarkMode={isDarkMode}
-                options={[
-                  { value: 64, label: isIntuitive ? '1 min' : '64 s' },
-                  { value: 150, label: isIntuitive ? '2½ min' : '2.5 m' },
-                  { value: 300, label: isIntuitive ? '5 min' : '5 m' }
-                ]}
-              />
+              {(view === 'SPECTRUM' || view === 'HISTORY') && (
+                <ActionSegmentedControl<BandFocus>
+                  ariaLabel={isIntuitive ? 'Which speed of swings to show' : 'Frequency band focus'}
+                  value={bandFocus}
+                  onChange={v => setBandFocus(v)}
+                  accent="violet"
+                  isDarkMode={isDarkMode}
+                  options={[
+                    { value: 'ALL', label: 'All' },
+                    { value: 'VLF', label: isIntuitive ? 'Very slow' : 'VLF' },
+                    { value: 'LF', label: isIntuitive ? 'Slow' : 'LF' },
+                    { value: 'HF', label: isIntuitive ? 'Breathing' : 'HF' }
+                  ]}
+                />
+              )}
+              {view === 'SPECTRUM' && (
+                <ActionSegmentedControl<AnalysisWindow>
+                  ariaLabel={isIntuitive ? 'How much time to look at' : 'Analysis window length'}
+                  value={windowSec}
+                  onChange={v => setWindowSec(v)}
+                  accent="amber"
+                  isDarkMode={isDarkMode}
+                  options={[
+                    { value: 64, label: isIntuitive ? '1 min' : '64 s' },
+                    { value: 150, label: isIntuitive ? '2½ min' : '2.5 m' },
+                    { value: 300, label: isIntuitive ? '5 min' : '5 m' }
+                  ]}
+                />
+              )}
             </>
           }
           right={
-            <>
-              <ActionToggleButton
-                active={view === 'HISTORY'}
-                onClick={() => setView(v => (v === 'HISTORY' ? 'SPECTRUM' : 'HISTORY'))}
-                icon={<Layers size={12} />}
-                label="History"
-                accent="violet"
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'See how your rhythm changed over the last few minutes' : 'Slow spectral-history waterfall (one row every 5 s)'}
-              />
-              <ActionToggleButton
-                active={logY}
-                onClick={() => setLogY(v => !v)}
-                label={isIntuitive ? 'Show small' : 'Log Y'}
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'Squash the tall hill so the smaller bumps stay visible' : 'Logarithmic power axis so HF stays visible next to a tall LF peak'}
-              />
-              <ActionToggleButton
-                active={showPhi}
-                onClick={() => setShowPhi(v => !v)}
-                icon={<Eye size={12} />}
-                label={isIntuitive ? 'Golden' : 'Φ'}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'Show or hide the golden-ratio marks next to your main rhythm' : 'Show or hide golden-ratio markers at f₀, Φ·f₀ and Φ²·f₀'}
-              />
-              <ActionToggleButton
-                active={!!frozen}
-                onClick={handleToggleFreeze}
-                icon={frozen ? <Play size={11} /> : <Pause size={11} />}
-                label={frozen ? 'Resume' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'Pause the picture and numbers. When you resume, the paused curve stays as a faint outline.' : 'Freeze the spectrum and every readout together. On resume the frozen curve is kept as a ghost.'}
-                disabled={!live && !frozen}
-              />
-              <ActionToggleButton
-                active={showGhost}
-                onClick={() => setShowGhost(v => !v)}
-                icon={<Ghost size={12} />}
-                label={isIntuitive ? 'Outline' : 'Ghost'}
-                accent="rose"
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'Show the paused curve faintly behind the live one' : 'Overlay the last frozen spectrum on the live one'}
-                disabled={!ghost}
-              />
-            </>
+            view === 'SPECTRUM' ? (
+              <>
+                <ActionToggleButton
+                  active={logY}
+                  onClick={() => setLogY(v => !v)}
+                  label={isIntuitive ? 'Show small' : 'Log Y'}
+                  accent="emerald"
+                  isDarkMode={isDarkMode}
+                  title={isIntuitive ? 'Squash the tall hill so the smaller bumps stay visible' : 'Logarithmic power axis so HF stays visible next to a tall LF peak'}
+                />
+                <ActionToggleButton
+                  active={showPhi}
+                  onClick={() => setShowPhi(v => !v)}
+                  icon={<Eye size={12} />}
+                  label={isIntuitive ? 'Golden' : 'Φ'}
+                  accent="amber"
+                  isDarkMode={isDarkMode}
+                  title={isIntuitive ? 'Show or hide the golden-ratio marks next to your main rhythm' : 'Show or hide golden-ratio markers at f₀, Φ·f₀ and Φ²·f₀'}
+                />
+                <ActionToggleButton
+                  active={!!frozen}
+                  onClick={handleToggleFreeze}
+                  icon={frozen ? <Play size={11} /> : <Pause size={11} />}
+                  label={frozen ? 'Resume' : 'Freeze'}
+                  accent="cyan"
+                  isDarkMode={isDarkMode}
+                  title={isIntuitive ? 'Pause the picture and numbers.' : 'Freeze the spectrum and every readout together.'}
+                  disabled={!live && !frozen}
+                />
+                <ActionToggleButton
+                  active={showGhost}
+                  onClick={() => setShowGhost(v => !v)}
+                  icon={<Ghost size={12} />}
+                  label={isIntuitive ? 'Outline' : 'Ghost'}
+                  accent="rose"
+                  isDarkMode={isDarkMode}
+                  title={isIntuitive ? 'Show the paused curve faintly behind the live one' : 'Overlay the last frozen spectrum on the live one'}
+                  disabled={!ghost}
+                />
+              </>
+            ) : (
+              <span className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                {view === 'MBD_CPL'
+                  ? mbdCpl?.ready
+                    ? `LF ${mbdCpl.currentLfHz.toFixed(3)} Hz · HF ${mbdCpl.currentHfHz.toFixed(3)} Hz · SNR ${mbdCpl.snrDb.toFixed(1)} dB`
+                    : 'MBD β=0.015 · VLF <0.04 Hz excluded'
+                  : view === 'Z_POLES'
+                    ? tvArPoles?.dominantPole
+                      ? `|z|=${tvArPoles.dominantPole.radius.toFixed(3)} · ${tvArPoles.dominantPole.freqHz.toFixed(3)} Hz · w=${tvArPoles.forgettingFactor}`
+                      : 'Recursive TV-AR Complex Plane'
+                    : '5-second Spectral Waterfall'}
+              </span>
+            )
           }
         />
 
@@ -927,7 +1242,25 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         </div>
 
         <div className={`relative w-full h-60 rounded-xl border overflow-hidden ${panelBorder}`}>
-          {view === 'SPECTRUM' ? (
+          {view === 'MBD_CPL' ? (
+            <CanvasStage
+              onDraw={onDrawMbd}
+              mode="ondemand"
+              redrawKey={`mbd-${mbdCpl?.currentLfHz ?? 0}-${mbdCpl?.currentHfHz ?? 0}-${mbdCpl?.lfRidge?.length ?? 0}-${isDarkMode}-${globalLens}`}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel="Modified B-Distribution time-frequency heatmap with 10-connected LF and HF component linking ridges"
+            />
+          ) : view === 'Z_POLES' ? (
+            <CanvasStage
+              onDraw={onDrawZPoles}
+              mode="ondemand"
+              redrawKey={`zpoles-${tvArPoles?.dominantPole?.radius ?? 0}-${tvArPoles?.dominantPole?.freqHz ?? 0}-${tvArPoles?.trail?.length ?? 0}-${isDarkMode}-${globalLens}`}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel="Recursive Time-Variant AR complex z-plane conjugate pole trajectory inside unit circle"
+            />
+          ) : view === 'SPECTRUM' ? (
             <div className="w-full h-full" onMouseMove={handleMove} onMouseLeave={() => (hoverRef.current = null)}>
               <CanvasStage
                 onDraw={onDraw}
@@ -948,7 +1281,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
               ariaLabel={isIntuitive ? 'How your rhythm changed over the last few minutes' : 'Spectral history waterfall'}
             />
           )}
-          {frozen && (
+          {frozen && view === 'SPECTRUM' && (
             <span
               className={`absolute top-2 right-2 text-[10px] font-mono px-1.5 py-0.5 rounded border ${
                 isDarkMode ? 'bg-slate-900/80 border-cyan-500/40 text-cyan-300' : 'bg-white/90 border-cyan-400 text-cyan-700'
@@ -998,20 +1331,29 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <ActionToggleButton onClick={exportPng} icon={<Download size={12} />} label="PNG" accent="cyan" isDarkMode={isDarkMode} title={isIntuitive ? 'Save this picture' : 'Download the current spectrum as an image'} disabled={!shown} />
-          <ActionToggleButton onClick={exportCsv} icon={<FileText size={12} />} label="CSV" accent="cyan" isDarkMode={isDarkMode} title={isIntuitive ? 'Save the numbers as a spreadsheet file' : 'Download frequencies, PSD and band powers as CSV'} disabled={!shown} />
+          <ActionToggleButton onClick={exportCsv} icon={<FileText size={12} />} label="CSV + ICI" accent="cyan" isDarkMode={isDarkMode} title={isIntuitive ? 'Save the numbers as a spreadsheet file' : 'Download frequencies, PSD, band powers, and automatic offline ICI precision analysis as CSV'} disabled={!shown} />
         </div>
+
+        {/* Track 1 & 4: ICI Precision + TFPF Strip, CGSA Fractal/Harmonic Separation, and HR-Corrected HRV Toggle */}
+        {diagnostics && (
+          <>
+            <IciPrecisionStrip metrics={diagnostics} rrIntervals={rrIntervals} />
+            <CgsaSeparationPanel metrics={diagnostics} />
+            <HrCorrectionToggleStrip metrics={diagnostics} compact />
+          </>
+        )}
 
         <DualLensPanel
           isDarkMode={isDarkMode}
-          laymanTitle="One smooth wave, or many small ripples?"
-          laymanBody="Your heartbeat speeds up and slows down all the time. This chart sorts those changes by how fast they repeat. A single tall hill means your rhythm is following one steady, smooth wave, which usually happens when breathing is slow and relaxed. Many small bumps mean the rhythm is scattered. The picture refreshes gently every few seconds."
-          laymanTakeaway="Breathe slowly and evenly, about 6 breaths a minute, and watch the hill grow taller and narrower."
-          classicalTitle="Welch Power Spectral Density & Coherence Ratio"
-          classicalBody={`Beat-to-beat RR intervals are artifact-corrected, cubic-spline resampled at 4 Hz and analyzed on a fixed window (64 s, 2.5 min or 5 min) with ${SEGMENT_SEC} s Hann segments at 50% or more overlap, per-segment linear detrend and segment averaging. Longer windows add segments, which steadies the estimate without changing its resolution (${RESOLUTION_HZ.toFixed(3)} Hz). Bands follow Task Force (1996): VLF 0.0033–0.04, LF 0.04–0.15, HF 0.15–0.40 Hz. VLF comes from a separate 5-minute spectrum and is blank until 5 minutes of data exist.`}
-          classicalFormula="Coherence ratio = P(f_peak ± 0.015 Hz) / [P_total(0.0033–0.40 Hz) − P_peak], f_peak = tallest peak in 0.04–0.26 Hz"
-          frontierTitle="Golden-Ratio (Φ) Harmonic Spacing"
-          frontierBody="Golden-mean multiples of the measured dominant frequency (f₀, Φ·f₀, Φ²·f₀) are overlaid on the spectrum. The readout gives the share of off-peak power lying in those two windows next to the share a flat, random spectrum would put there. The hypothesis is that Φ-spaced components nest without destructive interference; it is exploratory and not a validated physiological measure. If no dominant peak exists, f₀ is undefined and nothing is drawn."
-          frontierCitation="McCraty & Childre (2010) · Task Force of ESC/NASPE (1996) · Welch (1967)"
+          laymanTitle="Tracking drifting waves without blurring them"
+          laymanBody="Classic heart-rhythm charts blur rapid shifts when your breathing or stress changes mid-minute. The live ridge view tracks your slow baroreflex wave (gold) and faster breathing wave (cyan) moment by moment, while the Resonance Poles view shows how tightly your rhythm is ringing toward pure resonance."
+          laymanTakeaway="Breathe slowly and evenly, about 6 breaths a minute, and watch the gold ridge sharpen while the pole glides outward toward the unit circle."
+          classicalTitle="Modified B-Distribution (MBD) + 10-Connected CPL & Recursive TV-AR Poles"
+          classicalBody={`Detrended RR intervals are lifted into an analytic signal via the Hilbert transform and mapped through a lag-independent Modified B-Distribution (β = 0.015) that suppresses Wigner-Ville cross-terms between LF and HF. A 10-connected directional Component Linking (CPL) pass extracts continuous instantaneous frequency f_m(t) and amplitude a_m(t) ridges while excluding VLF (< 0.04 Hz). Concurrently, a recursive Time-Variant AR (TV-AR, forgetting factor w = 0.96) updates conjugate z-plane poles per beat; radial migration toward |z| → 1 visualizes resonance sharpening and damping loss.`}
+          classicalFormula="G_β(t) = cosh^(-2β)(t) / ∫ cosh^(-2β)(ζ) dζ  ·  Δz_i = Σ (∂z_i / ∂a_k) Δa_k"
+          frontierTitle="Non-Stationary Autonomic Wave & Φ Harmonic Nesting"
+          frontierBody="Tracking instantaneous frequency trajectories without predefined band fences reveals how baroreflex and respiratory oscillators drift, lock, and occasionally nest near golden-mean spacing (f₀, Φ·f₀, Φ²·f₀) during deep parasympathetic resonance."
+          frontierCitation="Dong et al. (2012) IEEE ISSPA · Cerutti, Bianchi & Mainardi (1995) · Task Force (1996)"
         />
       </div>
     </ModuleWrapper>

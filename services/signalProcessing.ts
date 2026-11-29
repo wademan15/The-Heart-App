@@ -1148,8 +1148,14 @@ export class CarrierWaveAnalyzer {
   ectopicCount: number = 0;
   private lastBeatEctopic = false;
   private recentRr: number[] = [];
+  private qtIntervalsMs: number[] = [];
+  private qtPairedRrMs: number[] = [];
 
   private lastRTime = 0;
+
+  getQtHistory(): { qt: number[]; rr: number[] } {
+    return { qt: [...this.qtIntervalsMs], rr: [...this.qtPairedRrMs] };
+  }
 
   processSample(mv: number, time: number): CarrierWaveMetrics | null {
     this.rawEcgBuffer.push({ t: time, v: mv });
@@ -1271,12 +1277,18 @@ export class CarrierWaveAnalyzer {
       }
     }
 
-    // Bazett QTc (ms)
+    // Bazett QTc (ms) & Beat-to-Beat QT History for Berger QTVI
     if (this.lastRTime > 0 && tPeakTime > this.lastRTime) {
       const rawQT = tPeakTime - this.lastRTime + 60;
       const rr = beatTime - this.lastRTime;
-      if (rr > 300 && rr < 2000) {
+      if (rr > 300 && rr < 2000 && rawQT >= 220 && rawQT <= 620) {
         this.qtc = rawQT / Math.sqrt(rr / 1000);
+        this.qtIntervalsMs.push(rawQT);
+        this.qtPairedRrMs.push(rr);
+        if (this.qtIntervalsMs.length > 64) {
+          this.qtIntervalsMs.shift();
+          this.qtPairedRrMs.shift();
+        }
       }
     }
     this.lastRTime = beatTime;
@@ -1828,6 +1840,7 @@ export class HemodynamicAnalyzer {
   private ppgBuffer: { t: number; v: number }[] = [];
   private ppgPeakTimes: number[] = [];
   private ppgFootTimes: number[] = [];
+  private footToPeakDeltas: number[] = [];
   private beatPat: number[] = [];
   private beatPtt: number[] = [];
   private beatVerdicts: boolean[] = [];
@@ -1856,6 +1869,11 @@ export class HemodynamicAnalyzer {
 
   getPttHistory(): number[] {
     return this.pttHistory;
+  }
+
+  getFootVsPeakDeltaMs(): number {
+    if (this.footToPeakDeltas.length === 0) return 0;
+    return MathCore.mean(this.footToPeakDeltas);
   }
 
   processPPG(val: number, time: number, redness: number) {
@@ -1921,6 +1939,11 @@ export class HemodynamicAnalyzer {
             if (foot !== null) {
               this.ppgFootTimes.push(foot);
               if (this.ppgFootTimes.length > 20) this.ppgFootTimes.shift();
+              const delta = Math.max(0, preciseTime - foot);
+              if (delta > 15 && delta < 380) {
+                this.footToPeakDeltas.push(delta);
+                if (this.footToPeakDeltas.length > 20) this.footToPeakDeltas.shift();
+              }
               this.alignPatterns();
             }
           }

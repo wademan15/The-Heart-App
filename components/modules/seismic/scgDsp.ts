@@ -53,6 +53,11 @@ export interface ScgSnapshot {
   ivctMs: number | null;
   /** AO→AC interval (systolic ejection / S1–S2 proxy), ms */
   lvetMs: number | null;
+  /** Pre-ejection period (Q/R→AO in ECG-gated mode or electromechanical delay + IVCT in template mode), ms */
+  pepMs: number | null;
+  /** PEP/LVET contractility & stroke-volume ratio (normal ~0.28–0.40; lower = stronger contractility) */
+  pepLvetRatio: number | null;
+  detectionMode: 'TEMPLATE' | 'ECG_GATED';
   bpm: number | null;
   ensemble: Float32Array | null;
   traces: Float32Array[];
@@ -73,6 +78,9 @@ export const emptySnapshot = (): ScgSnapshot => ({
   consistency: 0,
   ivctMs: null,
   lvetMs: null,
+  pepMs: null,
+  pepLvetRatio: null,
+  detectionMode: 'TEMPLATE',
   bpm: null,
   ensemble: null,
   traces: [],
@@ -278,8 +286,8 @@ export class ScgAnalyzer {
     for (let i = 0; i < this.colCount; i++) fn(this.cols[(start + i) % HISTORY_COLS], offset + i);
   }
 
-  /** Recompute stillness + beat ensemble (call ~1 Hz). */
-  updateEnsemble(): ScgSnapshot {
+  /** Recompute stillness + beat ensemble (call ~1 Hz). Supports ECG-gated or template-independent AO/MC mode. */
+  updateEnsemble(mode: 'TEMPLATE' | 'ECG_GATED' = 'TEMPLATE', externalPepMs?: number): ScgSnapshot {
     const prev = this.snapshot;
     const n = this.z.length;
     const fs = this.fs;
@@ -291,6 +299,7 @@ export class ScgAnalyzer {
       fftN: this.fftN,
       bandSupported: nyq >= VALVE_LO_HZ + 7,
       valveIndex: this.hasValveEma ? this.valveEma : 0,
+      detectionMode: mode,
       version: prev.version + 1
     };
     if (n < 40 || fs <= 0) {
@@ -475,6 +484,18 @@ export class ScgAnalyzer {
         if (ac.i >= 0 && ac.v > ao.v * 0.15) {
           snap.markers.ac = ac.i;
           snap.lvetMs = Math.round((ac.i - ao.i) * ENS_STEP_MS);
+        }
+        // Compute PEP and PEP/LVET systolic contractility ratio
+        const electromechanicalDelayMs = 34; // Q-to-MC delay when ECG-independent
+        const derivedPep =
+          mode === 'ECG_GATED' && typeof externalPepMs === 'number' && externalPepMs > 30 && externalPepMs < 200
+            ? Math.round(externalPepMs)
+            : snap.ivctMs !== null
+              ? Math.round(snap.ivctMs + electromechanicalDelayMs)
+              : null;
+        snap.pepMs = derivedPep;
+        if (derivedPep !== null && snap.lvetMs !== null && snap.lvetMs > 120) {
+          snap.pepLvetRatio = Number((derivedPep / snap.lvetMs).toFixed(3));
         }
       }
       snap.ensemble = mean;

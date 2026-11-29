@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Activity, Pause, Play } from 'lucide-react';
-import { TWAMetrics } from '../../types';
+import { DiagnosticsMetrics, TWAMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
@@ -9,11 +9,13 @@ import {
   ModuleActionStrip,
   ActionToggleButton
 } from '../shared/ModuleTemplatePrimitives';
+import { QtviReadoutStrip } from './research/ResearchTelemetryStrips';
 
 interface AlternansModuleProps {
   id: string;
   index: number;
   metrics: TWAMetrics;
+  diagnostics?: DiagnosticsMetrics;
   isSimulating?: boolean;
   isMinimized: boolean;
   isPowered: boolean;
@@ -42,6 +44,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   id,
   index,
   metrics,
+  diagnostics,
   isSimulating = false,
   isMinimized,
   isPowered,
@@ -536,6 +539,8 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
             />
           </div>
         )}
+
+        {diagnostics && <QtviReadoutStrip metrics={diagnostics} />}
 
         <DualLensPanel
           classicalTitle="Even vs Odd T-Wave Averaging with a Matched Noise Test"

@@ -28,7 +28,7 @@ import { createAudioContext } from './services/audioArbiter';
 // THE NEW ENGINE
 import { useBioEngine } from './hooks/useBioEngine';
 import { ModuleShield } from './components/system/ModuleShield';
-import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
+import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, DAY_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
 import { GlobalLensContext, ScienceLens } from './components/shared/DualLensCard';
 import { ModuleFocusContext } from './components/ModuleWrapper';
 import { MODULE_MAP, WORKSPACE_PRESETS } from './config/moduleCatalog';
@@ -140,6 +140,9 @@ export const App: React.FC = () => {
              const factory = FACTORY_PRESETS.find(p => p.id === defaultId);
              if (factory) return factory.config;
         }
+        const savedTheme = localStorage.getItem('heart_theme_mode');
+        if (savedTheme === 'day') return DAY_UI_CONFIG;
+        if (savedTheme === 'night') return DEFAULT_UI_CONFIG;
     } catch (e) {
         console.error("Failed to load UI Config", e);
     }
@@ -147,10 +150,58 @@ export const App: React.FC = () => {
   });
   // --- PERSISTENCE LOGIC END ---
 
-  // Dynamic Dark Mode Calculation
+  const lastDarkConfigRef = useRef<UIConfig>(
+    getLuminance(uiConfig.appBgColor) < 0.5 ? uiConfig : DEFAULT_UI_CONFIG
+  );
+  const lastLightConfigRef = useRef<UIConfig>(
+    getLuminance(uiConfig.appBgColor) >= 0.5 ? uiConfig : DAY_UI_CONFIG
+  );
+
+  // Day/Night Mode derived from active theme canvas luminance
   const isDarkMode = useMemo(() => {
       return getLuminance(uiConfig.appBgColor) < 0.5;
   }, [uiConfig.appBgColor]);
+
+  const themeMode: 'day' | 'night' = isDarkMode ? 'night' : 'day';
+
+  const handleSetThemeMode = useCallback((nextMode: 'day' | 'night') => {
+    try {
+      localStorage.setItem('heart_theme_mode', nextMode);
+    } catch { /* ignore */ }
+    setUiConfig(prev => {
+      const prevIsDark = getLuminance(prev.appBgColor) < 0.5;
+      if (prevIsDark) {
+        lastDarkConfigRef.current = prev;
+      } else {
+        lastLightConfigRef.current = prev;
+      }
+      const target = nextMode === 'day' ? lastLightConfigRef.current : lastDarkConfigRef.current;
+      return {
+        ...target,
+        borderRadius: prev.borderRadius,
+        padding: prev.padding,
+        gap: prev.gap,
+        fontTheme: prev.fontTheme,
+        zenMode: prev.zenMode,
+        texture: prev.texture,
+        textureOpacity: prev.textureOpacity,
+        animationSpeed: prev.animationSpeed
+      };
+    });
+  }, []);
+
+  const handleToggleDayNight = useCallback(() => {
+    handleSetThemeMode(themeMode === 'night' ? 'day' : 'night');
+  }, [handleSetThemeMode, themeMode]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.backgroundColor = uiConfig.appBgColor;
+    document.documentElement.style.color = uiConfig.textColor;
+    document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
+    document.body.style.backgroundColor = uiConfig.appBgColor;
+    document.body.style.color = uiConfig.textColor;
+  }, [isDarkMode, uiConfig.appBgColor, uiConfig.textColor]);
 
   const [showStyleEditor, setShowStyleEditor] = useState(false);
 
@@ -205,7 +256,6 @@ export const App: React.FC = () => {
   const [globalLens, setGlobalLensState] = useState<ScienceLens>('CLASSICAL');
   const [lensVersion, setLensVersion] = useState<number>(0);
   const [gridMode, setGridMode] = useState<'bento' | 'stack'>('stack');
-  const [dimMode, setDimMode] = useState<boolean>(false);
   const [railOpen, setRailOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
   );
@@ -272,7 +322,10 @@ export const App: React.FC = () => {
       processOpticalSample,
       processEcgBatch,
       notifyBeat,
-      calibrateBP
+      calibrateBP,
+      cimvaBaseline,
+      captureCimvaBaseline,
+      clearCimvaBaseline
   } = useBioEngine({
       hrmData,
       userAge,
@@ -296,15 +349,15 @@ export const App: React.FC = () => {
   }, [hrmData.bpm, spectralMetrics.coherenceScore, vagalMetrics.rmssd, syntropyMetrics.syntropyIndex]);
 
   const mode = useMemo(() => ({
-      card: isDarkMode ? 'bg-[#0b0e14]/80' : 'bg-white/80',
-      text: '', // INHERIT FROM ROOT
-      heading: '', // INHERIT FROM ROOT
+      card: isDarkMode ? 'bg-[#0b0e14]/80' : 'bg-white/95',
+      text: isDarkMode ? 'text-slate-100' : 'text-slate-900',
+      heading: isDarkMode ? 'text-slate-100' : 'text-slate-900',
       subtext: isDarkMode ? 'text-slate-400' : 'text-slate-600',
-      muted: isDarkMode ? 'text-slate-500' : 'text-slate-400',
+      muted: isDarkMode ? 'text-slate-500' : 'text-slate-500',
       iconBg: isDarkMode ? 'bg-white/5' : 'bg-slate-100',
       modalBg: isDarkMode ? 'bg-slate-950' : 'bg-white',
       modalBorder: isDarkMode ? 'border-white/10' : 'border-slate-200',
-      dockBar: isDarkMode ? 'bg-slate-900/90 border-t border-slate-800' : 'bg-white/90 border-t border-slate-200',
+      dockBar: isDarkMode ? 'bg-slate-900/90 border-t border-slate-800' : 'bg-white/95 border-t border-slate-200',
       bg: isDarkMode ? 'bg-[#020617]' : 'bg-slate-50'
   }), [isDarkMode]);
 
@@ -1009,6 +1062,7 @@ export const App: React.FC = () => {
             sampEn={safeDiagnostics.sampEn}
             portaIndex={safeDiagnostics.portaIndex}
             guzikIndex={safeDiagnostics.guzikIndex}
+            takensInfoFlow={safeDiagnostics.takensInfoFlow}
             {...commonProps}
           />
         );
@@ -1024,27 +1078,27 @@ export const App: React.FC = () => {
           />
         );
 
-      case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} onToggleCamera={toggleOpticalGate} {...commonProps} />;
-      case 'loop': return <CardiacLoopModule key={id} ecgBuffer={ecgBufferRef} {...commonProps} />; 
+      case 'vascular': return <VascularTransitModule key={id} metrics={hemoMetrics} diagnostics={safeDiagnostics} sanitizerReport={safeDiagnostics.sanitizerReport} isCameraActive={isOpticalGateActive} mlConfidence={mlConfidence} onCalibrate={calibrateBP} onToggleCamera={toggleOpticalGate} {...commonProps} />;
+      case 'loop': return <CardiacLoopModule key={id} ecgBuffer={ecgBufferRef} diagnostics={safeDiagnostics} {...commonProps} />; 
       case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} {...commonProps} />;
-      case 'lens': return <FragmentationLensModule key={id} rrIntervals={hrmData.rrIntervals} pas={safeDiagnostics.pas} {...commonProps} />;
-      case 'strata': return <ChronoStrataModule key={id} ecgBuffer={ecgBufferRef} {...commonProps} />;
+      case 'lens': return <FragmentationLensModule key={id} rrIntervals={hrmData.rrIntervals} pas={safeDiagnostics.pas} diagnostics={safeDiagnostics} {...commonProps} />;
+      case 'strata': return <ChronoStrataModule key={id} ecgBuffer={ecgBufferRef} metrics={safeDiagnostics} {...commonProps} />;
       case 'neuro': return <NeuroCapacitanceModule key={id} capacitance={safeDiagnostics.cognitive?.capacitance || 0} state={safeDiagnostics.cognitive?.state || 'OK'} rmssd={vagalMetrics.rmssd} hfNu={safeDiagnostics.hfNu} coherenceScore={spectralMetrics.coherenceScore} motion={safeDiagnostics.accTotalPower} {...commonProps} />;
-      case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} {...commonProps} />;
-      case 'seismic': return <SeismicModule key={id} metrics={safeDiagnostics.seismic || { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 }} accBuffer={accBufferRef} {...commonProps} />;
-      case 'cardiopulmonary': return <CardioPulmonaryLockModule key={id} accBuffer={accBufferRef} rr={hrmData.rrIntervals[hrmData.rrIntervals.length-1] || 800} rrIntervals={hrmData.rrIntervals} cpcCoherence={safeDiagnostics.cpcCoherence} cpcSpectrum={safeDiagnostics.cpcSpectrum || []} {...commonProps} />;
-      case 'alternans': return <AlternansModule key={id} metrics={safeDiagnostics.twa || { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' }} isSimulating={isSimulating} {...commonProps} />;
-      case 'hysteresis': return <HysteresisModule key={id} history={hysteresisHistory} area={safeDiagnostics.hysteresisArea} elasticity={safeDiagnostics.recoveryElasticity} {...commonProps} />;
+      case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} sanitizerReport={safeDiagnostics.sanitizerReport} {...commonProps} />;
+      case 'seismic': return <SeismicModule key={id} metrics={safeDiagnostics.seismic || { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 }} pepLatency={safeDiagnostics.pepLatency || 0} accBuffer={accBufferRef} {...commonProps} />;
+      case 'cardiopulmonary': return <CardioPulmonaryLockModule key={id} accBuffer={accBufferRef} rr={hrmData.rrIntervals[hrmData.rrIntervals.length-1] || 800} rrIntervals={hrmData.rrIntervals} cpcCoherence={safeDiagnostics.cpcCoherence} cpcSpectrum={safeDiagnostics.cpcSpectrum || []} arxRespSplit={safeDiagnostics.arxRespSplit} diagnostics={safeDiagnostics} {...commonProps} />;
+      case 'alternans': return <AlternansModule key={id} metrics={safeDiagnostics.twa || { alternansVolts: 0, riskScore: 0, beatParity: 'ODD' }} diagnostics={safeDiagnostics} isSimulating={isSimulating} {...commonProps} />;
+      case 'hysteresis': return <HysteresisModule key={id} history={hysteresisHistory} area={safeDiagnostics.hysteresisArea} elasticity={safeDiagnostics.recoveryElasticity} cimvaCsd={safeDiagnostics.cimvaCsd} diagnostics={safeDiagnostics} {...commonProps} />;
       case 'biomechanical': return <BiomechanicalFieldModule key={id} accBuffer={accBufferRef} gait={safeDiagnostics.gait || { symmetryIndex: 100, leftImpact: 0, rightImpact: 0, cadence: 0, harmonicRatio: 0 }} postureAngle={safeDiagnostics.postureAngle} microTremor={safeDiagnostics.microTremor} somaticMetrics={somaticMetrics} accData={{ total: safeDiagnostics.accTotalPower, x: safeDiagnostics.accX, y: safeDiagnostics.accY, z: safeDiagnostics.accZ, swayFreq: safeDiagnostics.swayFreq, mechResp: safeDiagnostics.mechRespRate, contractility: safeDiagnostics.contractility }} {...commonProps} />;
-      case 'telemetry': return <TelemetryModule key={id} metrics={safeDiagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }} pmdStats={pmdStats} isConnected={isConnected} isSimulating={isSimulating} simPreset={simPreset} sqi={safeDiagnostics.signalQualityIndex} artifactPct={safeDiagnostics.readinessArtifacts} rrCount={hrmData.rrIntervals.length} bpm={hrmData.bpm} isOpticalGateActive={isOpticalGateActive} {...commonProps} />;
-      case 'sonic': return <SonicMirrorModule key={id} onAnalysis={setVoiceMetrics} {...commonProps} />;
-      case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating} simPreset={simPreset} rrCount={hrmData.rrIntervals.length} bpm={hrmData.bpm} {...commonProps} />;
-      case 'spark': return <SparkThudModule key={id} pepLatency={safeDiagnostics.pepLatency || 0} ecgBuffer={ecgBufferRef} accBuffer={accBufferRef} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} {...commonProps} />;
-      case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating} bpm={hrmData.bpm} {...commonProps} />;
-      case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} {...commonProps} />;
-      case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} onSetTuningSystem={setTuningSystem} {...commonProps} />;
+      case 'telemetry': return <TelemetryModule key={id} metrics={safeDiagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }} pmdStats={pmdStats} isConnected={isConnected} isSimulating={isSimulating} simPreset={simPreset} sqi={safeDiagnostics.signalQualityIndex} artifactPct={safeDiagnostics.readinessArtifacts} rrCount={hrmData.rrIntervals.length} bpm={hrmData.bpm} isOpticalGateActive={isOpticalGateActive} sanitizerReport={safeDiagnostics.sanitizerReport} {...commonProps} />;
+      case 'sonic': return <SonicMirrorModule key={id} onAnalysis={setVoiceMetrics} diagnostics={safeDiagnostics} {...commonProps} />;
+      case 'diagnostics': return <DiagnosticsModule key={id} metrics={safeDiagnostics} visualizerData={visualizerSpectrum} onSetTuningSystem={setTuningSystem} hvmb={hvmbMetrics} syntropy={syntropyMetrics} heartDna={heartDnaMetrics} pmdStats={pmdStats} isSimulating={isSimulating} simPreset={simPreset} rrCount={hrmData.rrIntervals.length} rrIntervals={hrmData.rrIntervals} bpm={hrmData.bpm} {...commonProps} />;
+      case 'spark': return <SparkThudModule key={id} pepLatency={safeDiagnostics.pepLatency || 0} diagnostics={safeDiagnostics} ecgBuffer={ecgBufferRef} accBuffer={accBufferRef} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} {...commonProps} />;
+      case 'ecg': return <EcgModule key={id} ecgBuffer={ecgBufferRef} isPolar={isPolar} isSimulating={isSimulating} bpm={hrmData.bpm} diagnostics={safeDiagnostics} {...commonProps} />;
+      case 'lorenz': return <LorenzModule key={id} metrics={lorenzMetrics} takensInfoFlow={safeDiagnostics.takensInfoFlow} {...commonProps} />;
+      case 'harmonics': return <HarmonicsModule key={id} metrics={harmonicMetrics} diagnostics={safeDiagnostics} onSetTuningSystem={setTuningSystem} {...commonProps} />;
       case 'pulse': return <PulseModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} {...commonProps} />;
-      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} coherenceScore={spectralMetrics.coherenceScore} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />;
+      case 'pacer': return <BreathStudioModule key={id} pacerState={pacerState} breathConfig={breathConfig} setBreathConfig={setBreathConfig} audioConfig={audioConfig} setAudioConfig={setAudioConfig} resonantFreq={resonantFreq} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} spectrum={visualizerSpectrum} coherenceScore={spectralMetrics.coherenceScore} isPacerRunning={isPacerRunning} togglePacer={togglePacer} audioEnabled={audioEnabled} toggleAudio={toggleAudio} showAudioSettings={showAudioSettings} setShowAudioSettings={setShowAudioSettings} isPacerDocked={isPacerDocked} setIsPacerDocked={setIsPacerDocked} stopPacer={() => setIsPacerRunning(false)} {...commonProps} />;
       case 'bentov_wave':
         return (
           <BentovStandingWaveModule
@@ -1065,6 +1119,8 @@ export const App: React.FC = () => {
           <TimeDilationModule
             key={id}
             coherenceScore={spectralMetrics.coherenceScore}
+            bpm={hrmData.bpm}
+            lastBeatTime={hrmData.timestamp}
             accBuffer={accBufferRef}
             bentovMetrics={bentovMetrics}
             {...commonProps}
@@ -1105,6 +1161,7 @@ export const App: React.FC = () => {
             bpm={hrmData.bpm}
             lastBeatTime={hrmData.timestamp}
             coherenceScore={spectralMetrics.coherenceScore}
+            diagnostics={safeDiagnostics}
             {...commonProps}
           />
         );
@@ -1147,14 +1204,14 @@ export const App: React.FC = () => {
       case 'carrier': return <CarrierWaveModule key={id} metrics={carrierWaveMetrics} {...commonProps} />;
       case 'zeropoint': return <ZeroPointModule key={id} metrics={zeroPointMetrics} accBuffer={accBufferRef} bentovMetrics={bentovMetrics} {...commonProps} />;
       case 'tuner': return <PlanetaryTunerModule key={id} metrics={alphaMetrics} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} coherence={spectralMetrics.coherenceScore} {...commonProps} />;
-      case 'spectral': return <SpectralCoherenceModule key={id} rrIntervals={hrmData.rrIntervals} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
-      case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} {...commonProps} />;
-      case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} {...commonProps} />;
-      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={hrmData.rrIntervals} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} {...commonProps} />;
-      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} onLockFrequency={(freq, exhaleRatio = 0.5) => { setResonantFreq(freq); const cycle = 60 / Math.max(4, Math.min(8, freq)); const exhale = Math.round(cycle * exhaleRatio * 10) / 10; setBreathConfig({ inhale: Math.round((cycle - exhale) * 10) / 10, holdIn: 0, exhale, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
-      case 'poincare': return <PoincareModule key={id} rrIntervals={hrmData.rrIntervals} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} {...commonProps} />;
-      case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} userAge={userAge} onJumpToModule={handleJumpToModule} {...commonProps} />;
-      case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} {...commonProps} />;
+      case 'spectral': return <SpectralCoherenceModule key={id} rrIntervals={hrmData.rrIntervals} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} mbdCpl={safeDiagnostics.mbdCpl} tvArPoles={safeDiagnostics.tvArPoles} diagnostics={safeDiagnostics} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
+      case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} tvArPoles={safeDiagnostics.tvArPoles} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} {...commonProps} />;
+      case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} sdnn={safeDiagnostics.sdnn} alpha1={safeDiagnostics.alpha1} sampEn={safeDiagnostics.sampEn} {...commonProps} />;
+      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={hrmData.rrIntervals} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} {...commonProps} />;
+      case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} diagnostics={safeDiagnostics} onLockFrequency={(freq, exhaleRatio = 0.5) => { setResonantFreq(freq); const cycle = 60 / Math.max(4, Math.min(8, freq)); const exhale = Math.round(cycle * exhaleRatio * 10) / 10; setBreathConfig({ inhale: Math.round((cycle - exhale) * 10) / 10, holdIn: 0, exhale, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
+      case 'poincare': return <PoincareModule key={id} rrIntervals={hrmData.rrIntervals} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} poincareExtended={safeDiagnostics.poincareExtended} {...commonProps} />;
+      case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} userAge={userAge} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} onJumpToModule={handleJumpToModule} {...commonProps} />;
+      case 'resilience': return <ResilienceModule key={id} mse={safeDiagnostics.mse} advancedComplexity={safeDiagnostics.advancedComplexity} cimvaCsd={safeDiagnostics.cimvaCsd} cimvaBaseline={cimvaBaseline} onCaptureCimvaBaseline={captureCimvaBaseline} onClearCimvaBaseline={clearCimvaBaseline} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} breathCadenceBpm={resonantFreq} {...commonProps} />;
       
       default: return null;
     }
@@ -1166,8 +1223,8 @@ export const App: React.FC = () => {
   );
 
   const focusCtxValue = useMemo(
-    () => ({ focusedModuleId, setFocusedModuleId, dimMode, isDarkMode }),
-    [focusedModuleId, dimMode, isDarkMode]
+    () => ({ focusedModuleId, setFocusedModuleId, isDarkMode }),
+    [focusedModuleId, isDarkMode]
   );
 
   return (
@@ -1177,7 +1234,7 @@ export const App: React.FC = () => {
           <div
             className="min-h-screen flex flex-col transition-colors duration-300"
             style={{
-              backgroundColor: dimMode ? '#020306' : uiConfig.appBgColor,
+              backgroundColor: uiConfig.appBgColor,
               color: uiConfig.textColor
             }}
           >
@@ -1206,8 +1263,8 @@ export const App: React.FC = () => {
               }}
               onJumpToModule={handleJumpToModule}
               onFocusModule={handleFocusModule}
-              onToggleDimMode={() => setDimMode(d => !d)}
-              dimMode={dimMode}
+              themeMode={themeMode}
+              onToggleDayNight={handleToggleDayNight}
               globalLens={globalLens}
               onChangeGlobalLens={handleChangeGlobalLens}
               onConnectBluetooth={connectBluetooth}
@@ -1217,14 +1274,14 @@ export const App: React.FC = () => {
               isDarkMode={isDarkMode}
             />
 
-            {/* SINGLE-LAB FOCUS THEATER & EYES-CLOSED DIM CHAMBER */}
+            {/* SINGLE-LAB FOCUS THEATER */}
             <FocusTheaterOverlay
               moduleId={focusedModuleId}
               bpm={hrmData.bpm}
               coherenceScore={spectralMetrics.coherenceScore}
               rmssd={vagalMetrics.rmssd}
-              dimMode={dimMode}
-              onToggleDimMode={() => setDimMode(d => !d)}
+              themeMode={themeMode}
+              onToggleDayNight={handleToggleDayNight}
               onClose={() => setFocusedModuleId(null)}
               isDarkMode={isDarkMode}
             >
@@ -1237,7 +1294,10 @@ export const App: React.FC = () => {
                 config={uiConfig}
                 onChange={setUiConfig}
                 onClose={() => setShowStyleEditor(false)}
-                onReset={() => setUiConfig(DEFAULT_UI_CONFIG)}
+                onReset={() => setUiConfig(themeMode === 'day' ? DAY_UI_CONFIG : DEFAULT_UI_CONFIG)}
+                isDarkMode={isDarkMode}
+                themeMode={themeMode}
+                onSetThemeMode={handleSetThemeMode}
               />
             )}
 
@@ -1285,8 +1345,8 @@ export const App: React.FC = () => {
               onChangeGlobalLens={handleChangeGlobalLens}
               gridMode={gridMode}
               onToggleGridMode={() => setGridMode(m => (m === 'bento' ? 'stack' : 'bento'))}
-              dimMode={dimMode}
-              onToggleDimMode={() => setDimMode(d => !d)}
+              themeMode={themeMode}
+              onToggleDayNight={handleToggleDayNight}
               railOpen={railOpen}
               onToggleRail={() => setRailOpen(o => !o)}
               onOpenSearch={() => setSearchOpen(true)}
@@ -1323,18 +1383,18 @@ export const App: React.FC = () => {
                 onToggleSim={() => setIsSimulating(s => !s)}
                 globalLens={globalLens}
                 onChangeGlobalLens={handleChangeGlobalLens}
-                onToggleDimMode={() => setDimMode(d => !d)}
+                themeMode={themeMode}
+                onToggleDayNight={handleToggleDayNight}
                 onExportSessionPng={handleExportSessionPng}
                 onToggleStyleEditor={() => setShowStyleEditor(s => !s)}
                 onOpenGuide={() => setActiveModal('info')}
                 primaryColor={uiConfig.primaryColor}
                 isDarkMode={isDarkMode}
-                dimMode={dimMode}
               />
 
               <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3.5 sm:py-5 pb-24 sm:pb-28">
                 {/* RAZOR-CLEAN DISMISSIBLE ORIENTATION STRIP (Zero duplicate CTA, keeps instruments above the fold) */}
-                {showIntroBanner && !dimMode && !isConnected && (
+                {showIntroBanner && !isConnected && (
                   <div
                     className={`mb-3.5 sm:mb-4 rounded-lg border px-3 sm:px-4 py-2 flex items-center justify-between gap-2 text-xs transition-colors ${
                       isDarkMode
@@ -1345,7 +1405,7 @@ export const App: React.FC = () => {
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="truncate">
                         Streaming{' '}
-                        <span className="font-mono text-cyan-400">
+                        <span className={`font-mono ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700 font-medium'}`}>
                           {simPreset.replace(/_/g, ' ').toLowerCase()}
                         </span>{' '}
                         demo.
@@ -1356,7 +1416,9 @@ export const App: React.FC = () => {
                           setActiveLayoutId('eyes_closed_sanctuary');
                           setShowIntroBanner(false);
                         }}
-                        className="inline-flex items-center gap-1 text-amber-400 hover:text-amber-300 font-medium whitespace-nowrap shrink-0"
+                        className={`inline-flex items-center gap-1 font-medium whitespace-nowrap shrink-0 ${
+                          isDarkMode ? 'text-amber-400 hover:text-amber-300' : 'text-amber-700 hover:text-amber-800'
+                        }`}
                       >
                         <Headphones size={12} />
                         <span>Sanctuary</span>
@@ -1365,7 +1427,7 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowIntroBanner(false)}
-                      className="p-1 rounded text-slate-500 hover:text-slate-300 shrink-0"
+                      className={`p-1 rounded shrink-0 ${isDarkMode ? 'text-slate-500 hover:text-slate-300' : 'text-slate-400 hover:text-slate-700'}`}
                       title="Dismiss notice"
                       aria-label="Dismiss notice"
                     >
@@ -1374,7 +1436,7 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                {/* WORKSPACE CHAPTER SUB-HEADER (Compact & calm with 1-tap Voice / Audio Cues / Dim on mobile) */}
+                {/* WORKSPACE CHAPTER SUB-HEADER (Compact & calm with 1-tap Voice / Cues / Day-Night / Dim on mobile) */}
                 <div className="mb-3.5 sm:mb-5 space-y-2.5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -1386,7 +1448,7 @@ export const App: React.FC = () => {
                           {moduleOrder.length} instruments · {globalLens === 'INTUITIVE' ? 'Intuitive' : globalLens === 'CLASSICAL' ? 'Empirical' : 'Frontier'}
                         </span>
                       </div>
-                      <p className="hidden sm:block text-xs text-slate-400 mt-0.5">{activeLayout.description}</p>
+                      <p className={`hidden sm:block text-xs mt-0.5 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>{activeLayout.description}</p>
                     </div>
 
                     <button
@@ -1403,7 +1465,7 @@ export const App: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Mobile-Only Clean 1-Tap Sensory Bar: Voice On/Off · Audio Cues On/Off · Dim */}
+                  {/* Mobile-Only Clean 1-Tap Quick Bar: Voice · Cues · Day/Night */}
                   <div className="md:hidden grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
@@ -1415,7 +1477,9 @@ export const App: React.FC = () => {
                       aria-pressed={cueCfg.voiceEnabled}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         cueCfg.voiceEnabled
-                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                          ? isDarkMode
+                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                            : 'border-amber-500/60 bg-amber-50 text-amber-800'
                           : isDarkMode
                             ? 'border-slate-800 bg-slate-900/70 text-slate-400'
                             : 'border-slate-200 bg-white text-slate-600'
@@ -1435,7 +1499,9 @@ export const App: React.FC = () => {
                       aria-pressed={cueCfg.chimesEnabled}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         cueCfg.chimesEnabled
-                          ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                          ? isDarkMode
+                            ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                            : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
                           : isDarkMode
                             ? 'border-slate-800 bg-slate-900/70 text-slate-400'
                             : 'border-slate-200 bg-white text-slate-600'
@@ -1447,18 +1513,16 @@ export const App: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => setDimMode(d => !d)}
-                      aria-pressed={dimMode}
+                      onClick={handleToggleDayNight}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        dimMode
-                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                          : isDarkMode
-                            ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                            : 'border-slate-200 bg-white text-slate-600'
+                        isDarkMode
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                          : 'border-amber-400/70 bg-amber-50 text-amber-800'
                       }`}
+                      title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
                     >
-                      {dimMode ? <Sun size={12} /> : <Moon size={12} />}
-                      <span>{dimMode ? 'Dim On' : 'Dim'}</span>
+                      {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
+                      <span>{themeMode === 'night' ? 'Day Mode' : 'Night Mode'}</span>
                     </button>
                   </div>
                 </div>
@@ -1470,14 +1534,22 @@ export const App: React.FC = () => {
                     <div
                       className={`mb-5 px-4 py-3 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3 border ${
                         isNotice
-                          ? 'bg-amber-950/30 border-amber-500/35 text-amber-200'
-                          : 'bg-rose-950/30 border-rose-500/35 text-rose-200'
+                          ? isDarkMode
+                            ? 'bg-amber-950/30 border-amber-500/35 text-amber-200'
+                            : 'bg-amber-50 border-amber-300 text-amber-900'
+                          : isDarkMode
+                            ? 'bg-rose-950/30 border-rose-500/35 text-rose-200'
+                            : 'bg-rose-50 border-rose-300 text-rose-900'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <ShieldAlert
                           size={16}
-                          className={`${isNotice ? 'text-amber-400' : 'text-rose-400'} shrink-0`}
+                          className={`${
+                            isNotice
+                              ? isDarkMode ? 'text-amber-400' : 'text-amber-600'
+                              : isDarkMode ? 'text-rose-400' : 'text-rose-600'
+                          } shrink-0`}
                         />
                         <span>{error}</span>
                       </div>
@@ -1487,7 +1559,11 @@ export const App: React.FC = () => {
                             href={window.location.href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-2.5 py-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 font-medium transition-colors"
+                            className={`px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                              isDarkMode
+                                ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                                : 'border-cyan-600/40 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                            }`}
                           >
                             Open in New Tab
                           </a>
@@ -1496,7 +1572,11 @@ export const App: React.FC = () => {
                           <button
                             type="button"
                             onClick={retryLastBluetoothDevice}
-                            className="px-2.5 py-1 rounded-md border border-rose-400/40 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25 font-medium transition-colors"
+                            className={`px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                              isDarkMode
+                                ? 'border-rose-400/40 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25'
+                                : 'border-rose-400/60 bg-rose-100 text-rose-900 hover:bg-rose-200'
+                            }`}
                           >
                             Retry Strap
                           </button>
@@ -1507,7 +1587,11 @@ export const App: React.FC = () => {
                             setError(null);
                             setBtNeedsNewTab(false);
                           }}
-                          className={isNotice ? 'text-amber-400 hover:text-amber-200' : 'text-rose-400 hover:text-rose-200'}
+                          className={
+                            isNotice
+                              ? isDarkMode ? 'text-amber-400 hover:text-amber-200' : 'text-amber-700 hover:text-amber-900'
+                              : isDarkMode ? 'text-rose-400 hover:text-rose-200' : 'text-rose-700 hover:text-rose-900'
+                          }
                           aria-label="Dismiss notice"
                         >
                           <X size={14} />
@@ -1550,7 +1634,7 @@ export const App: React.FC = () => {
                 </main>
 
                 {/* CREDIBLE SCIENTIFIC DISCLOSURE FOOTER */}
-                <footer className="mt-16 pt-6 border-t border-slate-800/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+                <footer className={`mt-16 pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
                   <div className="font-mono">
                     The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage
                   </div>

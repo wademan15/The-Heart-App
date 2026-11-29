@@ -28,14 +28,12 @@ import { GlobalLensContext, LensText, pickLens } from './shared/lens';
 export interface ModuleFocusContextValue {
     focusedModuleId: string | null;
     setFocusedModuleId: (id: string | null) => void;
-    dimMode: boolean;
     isDarkMode: boolean;
 }
 
 export const ModuleFocusContext = createContext<ModuleFocusContextValue>({
     focusedModuleId: null,
     setFocusedModuleId: () => {},
-    dimMode: false,
     isDarkMode: true
 });
 
@@ -118,7 +116,6 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const {
         focusedModuleId,
         setFocusedModuleId,
-        dimMode,
         isDarkMode: ctxDarkMode
     } = useContext(ModuleFocusContext);
 
@@ -173,7 +170,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
         : isUniversalAudioPlaying;
 
     const haloActive =
-        isPowered && cueCfg.visualPulseEnabled && (isAudioPlaying || isFocused || dimMode);
+        isPowered && cueCfg.visualPulseEnabled && (isAudioPlaying || isFocused);
     const [liveHalo, setLiveHalo] = useState<number>(() => moduleAudioEngine.getHaloIntensity());
 
     useEffect(() => {
@@ -244,12 +241,10 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             ? 'rgba(245, 158, 11, 0.45)'
             : haloActive && isFocused
                 ? `${haloHex}55`
-                : dimMode
-                    ? 'rgba(148, 163, 184, 0.12)'
-                    : `rgba(${borderRgb}, ${uiConfig.borderOpacity})`;
+                : `rgba(${borderRgb}, ${uiConfig.borderOpacity})`;
 
-    const bgColor = dimMode ? '#04060a' : `rgba(${uiConfig.cardRgb}, ${uiConfig.bgOpacity})`;
-    const headerBgColor = dimMode ? '#05070c' : `rgba(${uiConfig.cardRgb}, ${uiConfig.headerOpacity})`;
+    const bgColor = `rgba(${uiConfig.cardRgb}, ${uiConfig.bgOpacity})`;
+    const headerBgColor = `rgba(${uiConfig.cardRgb}, ${uiConfig.headerOpacity})`;
 
     const haloAlphaHex = (a: number) =>
         Math.round(Math.max(0, Math.min(1, a)) * 255)
@@ -273,13 +268,13 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 : 'none';
 
     let textureStyle = {};
-    if (!dimMode && uiConfig.texture === 'GRID') {
+    if (uiConfig.texture === 'GRID') {
         textureStyle = { backgroundImage: `radial-gradient(${uiConfig.primaryColor}30 1px, transparent 1px)`, backgroundSize: '20px 20px', opacity: uiConfig.textureOpacity };
-    } else if (!dimMode && uiConfig.texture === 'DOTS') {
+    } else if (uiConfig.texture === 'DOTS') {
         textureStyle = { backgroundImage: `radial-gradient(${uiConfig.secondaryColor}40 1px, transparent 1px)`, backgroundSize: '10px 10px', opacity: uiConfig.textureOpacity };
-    } else if (!dimMode && uiConfig.texture === 'SCANLINE') {
+    } else if (uiConfig.texture === 'SCANLINE') {
         textureStyle = { backgroundImage: `linear-gradient(to bottom, transparent 50%, ${uiConfig.primaryColor}20 50%)`, backgroundSize: '100% 4px', opacity: uiConfig.textureOpacity };
-    } else if (!dimMode && uiConfig.texture === 'NOISE') {
+    } else if (uiConfig.texture === 'NOISE') {
         textureStyle = { backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.5'/%3E%3C/svg%3E")`, opacity: uiConfig.textureOpacity * 2 };
     }
 
@@ -295,7 +290,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
         borderStyle: 'solid',
         borderColor,
         backgroundColor: bgColor,
-        backdropFilter: !dimMode && uiConfig.backdropBlur > 0 ? `blur(${uiConfig.backdropBlur}px)` : undefined,
+        backdropFilter: uiConfig.backdropBlur > 0 ? `blur(${uiConfig.backdropBlur}px)` : undefined,
         borderRadius: `${uiConfig.borderRadius}px`,
         boxShadow: shadow,
         opacity: isPowered ? 1 : 0.58,
@@ -329,7 +324,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
             onDrop={(e) => onDrop && onDrop(e, index)}
         >
             {/* HOLO-TEXTURE LAYER */}
-            {!dimMode && uiConfig.texture !== 'NONE' && (
+            {uiConfig.texture !== 'NONE' && (
                 <div className="absolute inset-0 pointer-events-none z-0" style={textureStyle} />
             )}
 
@@ -398,7 +393,9 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             onClick={handleAudioToggle}
                             className={`h-8 sm:h-7 px-2 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                                 isAudioPlaying
-                                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                                    ? isDarkMode
+                                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                                        : 'border-amber-400 bg-amber-50 text-amber-800'
                                     : isDarkMode
                                         ? 'border-slate-800/90 bg-slate-900/70 text-slate-400 hover:text-slate-100 hover:border-slate-700'
                                         : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:border-slate-300'
@@ -500,14 +497,14 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     }`}
                 >
                     <div className="flex items-center gap-2 min-w-0 font-mono text-[11px]">
-                        <Headphones size={12} className="text-amber-400 shrink-0" />
-                        <span className="truncate font-medium text-amber-300">
+                        <Headphones size={12} className={isDarkMode ? 'text-amber-400 shrink-0' : 'text-amber-600 shrink-0'} />
+                        <span className={`truncate font-medium ${isDarkMode ? 'text-amber-300' : 'text-amber-800'}`}>
                             {audioProfileLabel}
                         </span>
                         {audioTuningSummary && (
                             <>
                                 <span className="hidden sm:inline text-slate-500" aria-hidden="true">·</span>
-                                <span className="hidden sm:inline text-slate-400 tabular-nums shrink-0">
+                                <span className={`hidden sm:inline tabular-nums shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                                     {audioTuningSummary}
                                 </span>
                             </>
@@ -525,10 +522,12 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 }}
                                 className={`h-7 px-2 inline-flex items-center gap-1 rounded-l-md border border-r-0 text-[11px] font-medium transition-colors whitespace-nowrap ${
                                     cueCfg.voiceEnabled
-                                        ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                                        ? isDarkMode
+                                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                                            : 'border-amber-400 bg-amber-100/80 text-amber-900'
                                         : isDarkMode
                                             ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                                            : 'border-slate-300 bg-white text-slate-500'
+                                            : 'border-slate-300 bg-white text-slate-600'
                                 }`}
                             >
                                 <MessageSquare size={11} />
@@ -542,10 +541,12 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 title="Customize Voice"
                                 className={`h-7 px-1.5 inline-flex items-center justify-center rounded-r-md border text-[11px] transition-colors ${
                                     showVoiceStudio || cueCfg.voiceEnabled
-                                        ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                                        ? isDarkMode
+                                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                                            : 'border-amber-400 bg-amber-100/80 text-amber-900 hover:bg-amber-200/70'
                                         : isDarkMode
                                             ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                                            : 'border-slate-300 bg-white text-slate-500 hover:text-slate-900'
+                                            : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
                                 }`}
                             >
                                 <ChevronDown
@@ -564,10 +565,12 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             }}
                             className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap ${
                                 cueCfg.chimesEnabled
-                                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                                    ? isDarkMode
+                                        ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                                        : 'border-cyan-400 bg-cyan-50 text-cyan-800'
                                     : isDarkMode
                                         ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                                        : 'border-slate-300 bg-white text-slate-500'
+                                        : 'border-slate-300 bg-white text-slate-600'
                             }`}
                         >
                             {cueCfg.chimesEnabled ? <Volume2 size={11} /> : <VolumeX size={11} />}
@@ -577,7 +580,11 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         <button
                             type="button"
                             onClick={handleAudioStop}
-                            className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 text-[11px] font-medium transition-colors whitespace-nowrap"
+                            className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                isDarkMode
+                                    ? 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                                    : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            }`}
                             title="Stop Audio Mode"
                         >
                             <Square size={9} fill="currentColor" />
@@ -607,7 +614,6 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     title={title}
                     guide={resolvedHowToGuide}
                     isDarkMode={isDarkMode}
-                    dimMode={dimMode}
                     accentColor={coachingAccentColor || resolvedHowToGuide.accentColor || uiConfig.primaryColor}
                     onClose={() => setShowHowTo(false)}
                     onOpenFullInfo={onOpenInfo}
@@ -631,8 +637,8 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                                 )}
                             </div>
                         ) : (
-                            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                                <span className="text-xs font-mono text-slate-400 flex items-center gap-2">
+                            <div className={`absolute inset-0 flex items-center justify-center ${isDarkMode ? 'bg-black/20' : 'bg-slate-100/75'}`}>
+                                <span className={`text-xs font-mono flex items-center gap-2 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                                     <Power size={13} /> Instrument Standby
                                 </span>
                             </div>

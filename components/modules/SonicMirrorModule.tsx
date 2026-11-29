@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Headphones, Mic2, MicOff, Speaker, Trash2, Volume2, VolumeX } from 'lucide-react';
-import { VoiceMetrics } from '../../types';
+import { DiagnosticsMetrics, VoiceMetrics } from '../../types';
+import { loadContextTags, saveContextTags } from '../../services/chronobiologyStore';
 import {
   ENVELOPE_FREQS,
   ENVELOPE_MAX_HZ,
@@ -88,6 +89,7 @@ const IDLE_DISPLAY: LiveDisplay = {
 interface SonicMirrorModuleProps {
   id: string;
   index: number;
+  diagnostics?: DiagnosticsMetrics;
   onAnalysis?: (metrics: VoiceMetrics) => void;
   isMinimized: boolean;
   isPowered: boolean;
@@ -116,6 +118,7 @@ const fmtCents = (c: number) => `${c >= 0 ? '+' : ''}${Math.round(c)}¢`;
 export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
   id,
   index,
+  diagnostics,
   onAnalysis,
   isMinimized,
   isPowered,
@@ -177,6 +180,16 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
   const [headphones, setHeadphones] = useState<boolean>(readHeadphonesPref);
   const [display, setDisplay] = useState<LiveDisplay>(IDLE_DISPLAY);
   const [hums, setHums] = useState<HumRecord[]>([]);
+  const [speechTagActive, setSpeechTagActive] = useState<boolean>(() => loadContextTags().speechActive);
+
+  const toggleSpeechGuard = () => {
+    setSpeechTagActive(prev => {
+      const next = !prev;
+      const current = loadContextTags();
+      saveContextTags({ ...current, speechActive: next });
+      return next;
+    });
+  };
 
   const targetRef = useRef(targetHz);
   targetRef.current = targetHz;
@@ -1063,6 +1076,43 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
+        </div>
+
+        {/* Track 4 & 3: Cysarz Rhythmic Vocalization Sync + Pagani Speech/Silent Rest Confound Tag */}
+        <div
+          className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+            isDarkMode ? 'bg-slate-900/45 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>
+                Cysarz Vocalization Sync:
+              </strong>{' '}
+              {diagnostics?.cardioPulmonary?.ready
+                ? `${Math.round(diagnostics.cardioPulmonary.vocalizationSyncScore)}% (${diagnostics.cardioPulmonary.lockingRatioLabel})`
+                : 'Buffering beats…'}
+            </span>
+            {speechTagActive && (
+              <span className="text-amber-400">
+                Pagani Guard: Active vocalization alters LF/HF — autonomic stress scoring suspended
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={toggleSpeechGuard}
+            aria-pressed={speechTagActive}
+            className={`px-2.5 py-1 rounded-md border text-[11px] font-mono transition-colors ${
+              speechTagActive
+                ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                : isDarkMode
+                  ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            {speechTagActive ? 'Mode: Speech / Humming (Tagged)' : 'Mode: Silent Rest'}
+          </button>
         </div>
 
         {/* Hum session log */}

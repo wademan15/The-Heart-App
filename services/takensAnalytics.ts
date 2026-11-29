@@ -22,6 +22,8 @@
  * noise"; it is not proof of deterministic chaos.
  */
 
+import type { TakensInfoFlowMetrics } from '../types';
+
 export const EMBED_DIM = 3;
 export const MIN_ANALYSIS_BEATS = 64;
 export const WINDOW_OPTIONS = [64, 128, 256] as const;
@@ -762,8 +764,13 @@ export class StateGate {
   private current: TakensState = 'CALIBRATING';
   private candidate: TakensState = 'CALIBRATING';
   private streak = 0;
+  private readonly dwell: number;
+  private readonly margin: number;
 
-  constructor(private readonly dwell = 3, private readonly margin = 0.12) {}
+  constructor(dwell = 3, margin = 0.12) {
+    this.dwell = dwell;
+    this.margin = margin;
+  }
 
   get state(): TakensState {
     return this.current;
@@ -805,10 +812,14 @@ export class StateGate {
 
 /** Generic "must repeat N times before it changes" gate, used for the auto delay. */
 export class DwellGate<T> {
+  private current: T;
   private candidate: T;
   private streak = 0;
-  constructor(private current: T, private readonly dwell = 3) {
+  private readonly dwell: number;
+  constructor(current: T, dwell = 3) {
+    this.current = current;
     this.candidate = current;
+    this.dwell = dwell;
   }
   get value(): T {
     return this.current;
@@ -867,3 +878,192 @@ export function updateViewFrame(prev: ViewFrame | null, rr: ArrayLike<number>): 
   if (Math.abs(m - centre) > 0.2 * scale) centre = m;
   return centre === prev.centre && scale === prev.scale ? prev : { centre, scale };
 }
+
+// ---------------------------------------------------------------------------
+// Pillar 3: Pointwise Scaling Index alpha_i (Schmidt & Morfill) &
+//           40 ms Coarse-Grained 3D Markov Net Information Flow Delta_i
+// ---------------------------------------------------------------------------
+
+/**
+ * Computes Schmidt & Morfill local Scaling Index (N_i(r) ~ r^(alpha_i)) and
+ * 40 ms coarse-grained 3D Markov Net Information Flow (Delta_i) in the
+ * 3D Takens embedding (RR_i, RR_{i+tau}, RR_{i+2*tau}).
+ *
+ * - alpha_i separates tight sinus-core attractor points from sparse ectopic/arrhythmic
+ *   clusters via Delta_alpha (90th - 10th percentile spread).
+ * - Delta_i measures local thermodynamic information creation (>0, active perturbation
+ *   leaving dense states into rarer states) vs dissipation (<0, return-to-attractor relaxation):
+ *     Delta_i = sum_j P_{i->j} * log2(P_i / P_j)  (in bits)
+ */
+export function computeTakensInfoFlow(
+  rr: ArrayLike<number>,
+  tau = 1,
+  cellSizeMs = 40
+): TakensInfoFlowMetrics {
+  const stepTau = Math.max(1, Math.floor(tau));
+  const nRaw = rr.length;
+  const maxUse = 256;
+  const start = Math.max(0, nRaw - maxUse);
+  const len = nRaw - start;
+  const M = len - 2 * stepTau;
+
+  if (M < 24) {
+    return {
+      ready: false,
+      pointAlphas: [],
+      meanAlpha: 0,
+      deltaAlpha: 0,
+      ectopicClusterCount: 0,
+      pointDeltaI: [],
+      netInfoFlow: 0,
+      creationFlow: 0,
+      dissipationFlow: 0,
+      occupiedCells: 0,
+      cellSizeMs
+    };
+  }
+
+  // Build 3D delay vectors (x_i, y_i, z_i) = (RR_i, RR_{i+tau}, RR_{i+2*tau})
+  const vx = new Float64Array(M);
+  const vy = new Float64Array(M);
+  const vz = new Float64Array(M);
+  for (let i = 0; i < M; i++) {
+    vx[i] = rr[start + i];
+    vy[i] = rr[start + i + stepTau];
+    vz[i] = rr[start + i + 2 * stepTau];
+  }
+
+  // 1. Pointwise Scaling Index alpha_i using smooth Gaussian kernel weighting
+  //    alpha_i(r) = sum_j [2 * (d_ij / r)^2 * exp(-(d_ij/r)^2)] / sum_j [exp(-(d_ij/r)^2)]
+  //    Choosing adaptive radius r from the 25th percentile of pairwise Euclidean distances
+  const sampleDists: number[] = [];
+  const stride = Math.max(1, Math.floor(M / 48));
+  for (let i = 0; i < M; i += stride) {
+    for (let j = i + 1; j < M; j += stride) {
+      const d = Math.hypot(vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]);
+      if (d > 0) sampleDists.push(d);
+    }
+  }
+  sampleDists.sort((a, b) => a - b);
+  const rScale = Math.max(
+    12,
+    sampleDists.length > 0 ? sampleDists[Math.floor(sampleDists.length * 0.28)] : 45
+  );
+  const invR2 = 1 / (rScale * rScale);
+
+  const pointAlphas = new Array<number>(M);
+  for (let i = 0; i < M; i++) {
+    let num = 0;
+    let den = 0;
+    for (let j = 0; j < M; j++) {
+      if (i === j) continue;
+      const dx = vx[i] - vx[j];
+      const dy = vy[i] - vy[j];
+      const dz = vz[i] - vz[j];
+      const q = (dx * dx + dy * dy + dz * dz) * invR2;
+      if (q > 14) continue;
+      const w = Math.exp(-q);
+      num += 2 * q * w;
+      den += w;
+    }
+    pointAlphas[i] = den > 1e-9 ? Math.min(3.5, Math.max(0.1, num / den)) : 3.0;
+  }
+
+  const sortedAlpha = pointAlphas.slice().sort((a, b) => a - b);
+  const meanAlpha = mean(pointAlphas);
+  const p10 = sortedAlpha[Math.floor(sortedAlpha.length * 0.1)];
+  const p90 = sortedAlpha[Math.min(sortedAlpha.length - 1, Math.floor(sortedAlpha.length * 0.9))];
+  const deltaAlpha = Math.max(0, p90 - p10);
+  // Sparse outlier points with alpha_i < 0.75 (isolated ectopic islands) or > mean + 2 SD
+  const sdAlpha = stdDev(pointAlphas);
+  let ectopicClusterCount = 0;
+  for (let i = 0; i < M; i++) {
+    if (pointAlphas[i] < 0.72 || pointAlphas[i] > meanAlpha + Math.max(0.65, 2.0 * sdAlpha)) {
+      ectopicClusterCount++;
+    }
+  }
+
+  // 2. 40 ms Coarse-Grained 3D Cube Markov Net Information Flow Delta_i
+  const invCell = 1 / Math.max(10, cellSizeMs);
+  const cellKeys = new Array<string>(M);
+  const cellCounts = new Map<string, number>();
+  const transitions = new Map<string, Map<string, number>>();
+
+  for (let i = 0; i < M; i++) {
+    const cx = Math.floor(vx[i] * invCell);
+    const cy = Math.floor(vy[i] * invCell);
+    const cz = Math.floor(vz[i] * invCell);
+    const key = `${cx},${cy},${cz}`;
+    cellKeys[i] = key;
+    cellCounts.set(key, (cellCounts.get(key) ?? 0) + 1);
+  }
+
+  for (let i = 0; i < M - 1; i++) {
+    const from = cellKeys[i];
+    const to = cellKeys[i + 1];
+    let row = transitions.get(from);
+    if (!row) {
+      row = new Map<string, number>();
+      transitions.set(from, row);
+    }
+    row.set(to, (row.get(to) ?? 0) + 1);
+  }
+
+  // Compute local net information flow per cell:
+  // Positive Delta_i: system leaves high-occupation attractor cell into rarer perturbed cell (creation)
+  // Negative Delta_i: system moves from perturbed rare cell back into dense attractor cell (dissipation)
+  const cellDelta = new Map<string, number>();
+  let creationFlow = 0;
+  let dissipationFlow = 0;
+
+  cellCounts.forEach((cntI, cellI) => {
+    const pI = cntI / M;
+    const row = transitions.get(cellI);
+    if (!row) {
+      cellDelta.set(cellI, 0);
+      return;
+    }
+    let outTotal = 0;
+    row.forEach(c => {
+      outTotal += c;
+    });
+    let deltaI = 0;
+    row.forEach((cIJ, cellJ) => {
+      const pIJ = cIJ / outTotal;
+      const pJ = (cellCounts.get(cellJ) ?? 1) / M;
+      // Information gain/loss along transition i -> j: log2(P_i / P_j)
+      deltaI += pIJ * Math.log2(pI / pJ);
+    });
+    cellDelta.set(cellI, deltaI);
+    if (deltaI > 0) creationFlow += deltaI * pI;
+    else dissipationFlow += Math.abs(deltaI) * pI;
+  });
+
+  const pointDeltaI = new Array<number>(M);
+  let sumDelta = 0;
+  for (let i = 0; i < M; i++) {
+    // Combine cell-level stationary Markov flow with instantaneous step change log2(P_i / P_{next})
+    const cellVal = cellDelta.get(cellKeys[i]) ?? 0;
+    const pCur = (cellCounts.get(cellKeys[i]) ?? 1) / M;
+    const pNext = i + 1 < M ? (cellCounts.get(cellKeys[i + 1]) ?? 1) / M : pCur;
+    const stepDelta = Math.log2(pCur / pNext);
+    const blended = 0.65 * cellVal + 0.35 * stepDelta;
+    pointDeltaI[i] = blended;
+    sumDelta += blended;
+  }
+
+  return {
+    ready: true,
+    pointAlphas,
+    meanAlpha,
+    deltaAlpha,
+    ectopicClusterCount,
+    pointDeltaI,
+    netInfoFlow: sumDelta / M,
+    creationFlow,
+    dissipationFlow,
+    occupiedCells: cellCounts.size,
+    cellSizeMs
+  };
+}
+

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { computePorgesBohrerRsa } from '../services/advancedNeurocardiologyDsp';
 
 /**
  * Polyvagal / autonomic-space classifier.
@@ -61,5 +62,18 @@ export const classifyAutonomic = (bpm: number, rmssd: number, t: AutonomicThresh
 };
 
 /** Instantaneous (un-debounced) classification. The module adds smoothing + dwell hysteresis on top. */
-export const usePolyvagalLogic = (bpm: number, rmssd: number, thresholds: AutonomicThresholds) =>
-  useMemo(() => ({ state: classifyAutonomic(bpm, rmssd, thresholds) }), [bpm, rmssd, thresholds]);
+export const usePolyvagalLogic = (
+  bpm: number,
+  rmssd: number,
+  thresholds: AutonomicThresholds,
+  rrBuffer?: number[]
+) =>
+  useMemo(() => {
+    const pb = rrBuffer && rrBuffer.length >= 24 ? computePorgesBohrerRsa(rrBuffer) : null;
+    return {
+      state: classifyAutonomic(bpm, rmssd, thresholds),
+      pbRsaLnMs2: pb?.ready ? pb.pbRsaLnMs2 : 0,
+      p2tRsaMs: pb?.ready ? pb.p2tRsaMs : 0,
+      driftRemovedPct: pb?.ready ? pb.driftRemovedPct : 0
+    };
+  }, [bpm, rmssd, thresholds, rrBuffer]);

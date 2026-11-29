@@ -5,6 +5,8 @@
  * and a lag-m SD1 profile. Baselines persist in localStorage.
  */
 
+import type { EspererMorphologyClass, PoincareExtendedMetrics, PoincareLagEntry } from '../types';
+
 export const RR_MIN_MS = 320;
 export const RR_MAX_MS = 1850;
 /** Malik et al. ectopic rule: successive beats differing by more than 20% are suspect. */
@@ -30,8 +32,10 @@ export interface PoincareStats {
   guzikGi: number;
   /** Porta index: % of off-identity points that are accelerations (below the line). */
   portaPi: number;
-  /** SD1 at lag m = 1..5 beats. */
+  /** SD1 at lag m = 1..8 beats (backward compatible prefix 1..5). */
   lagSd1: number[];
+  /** Extended multi-lag curvilinearity, 16x16 3D HRVF density, and Esperer 10-class morphology. */
+  extended: PoincareExtendedMetrics;
 }
 
 const std = (v: number[]): number => {
@@ -54,13 +58,163 @@ export function flagBeats(rr: number[]): boolean[] {
   return ok;
 }
 
-const lagSd1For = (rr: number[], ok: boolean[], lag: number): number => {
-  const d: number[] = [];
+const lagEntryFor = (rr: number[], ok: boolean[], lag: number): PoincareLagEntry => {
+  const perp: number[] = [];
+  const along: number[] = [];
   for (let i = 0; i + lag < rr.length; i++) {
-    if (ok[i] && ok[i + lag]) d.push((rr[i + lag] - rr[i]) / Math.SQRT2);
+    if (ok[i] && ok[i + lag]) {
+      perp.push((rr[i + lag] - rr[i]) / Math.SQRT2);
+      along.push((rr[i + lag] + rr[i]) / Math.SQRT2);
+    }
   }
-  return d.length >= 3 ? std(d) : 0;
+  const sd1 = perp.length >= 3 ? std(perp) : 0;
+  const sd2 = along.length >= 3 ? std(along) : 0;
+  return { lag, sd1, sd2, sd12: sd2 > 0.1 ? sd1 / sd2 : 0 };
 };
+
+/**
+ * Malik & Sosnowski 16x16 (0.1 s = 100 ms per bin over 200..1800 ms) 3D box density & HRVF:
+ * HRVF = 1 - (maxBoxCount / totalPairs) captures 3D histogram spreading across the 256-bin grid
+ * while also returning normalized 0..1 box heights for 3D / heatmap rendering.
+ */
+function computeHrvf16x16(pairs: PoincarePair[]): { hrvf: number; grid16x16: number[]; occupiedBoxes: number; isolatedBoxes: number } {
+  const grid = new Float64Array(256);
+  let total = 0;
+  for (const p of pairs) {
+    if (!p.valid) continue;
+    const gx = Math.max(0, Math.min(15, Math.floor((p.x - 200) / 100)));
+    const gy = Math.max(0, Math.min(15, Math.floor((p.y - 200) / 100)));
+    grid[gy * 16 + gx]++;
+    total++;
+  }
+  if (total === 0) {
+    return { hrvf: 0, grid16x16: Array.from(grid), occupiedBoxes: 0, isolatedBoxes: 0 };
+  }
+  let maxBox = 0;
+  let occupiedBoxes = 0;
+  let isolatedBoxes = 0;
+  for (let i = 0; i < 256; i++) {
+    if (grid[i] > 0) {
+      occupiedBoxes++;
+      if (grid[i] > maxBox) maxBox = grid[i];
+      // Check 8-neighbors to detect separated side-lobes / islands
+      const gx = i % 16;
+      const gy = (i / 16) | 0;
+      let neigh = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = gx + dx;
+          const ny = gy + dy;
+          if (nx >= 0 && nx < 16 && ny >= 0 && ny < 16 && grid[ny * 16 + nx] > 0) neigh++;
+        }
+      }
+      if (neigh === 0) isolatedBoxes++;
+    }
+  }
+  // HRVF: fraction of pairs outside the single tallest 3x3 modal peak (or normalized Shannon-box spread)
+  const hrvf = Math.max(0, Math.min(1, 1 - maxBox / total));
+  const normGrid = new Array<number>(256);
+  for (let i = 0; i < 256; i++) normGrid[i] = maxBox > 0 ? grid[i] / maxBox : 0;
+  return { hrvf, grid16x16: normGrid, occupiedBoxes, isolatedBoxes };
+}
+
+/**
+ * Esperer 10-Class Morphological Lorenz/Poincare Pattern Classifier:
+ * Classifies comet, torpedo, fan, island, side-lobe, double side-lobe,
+ * narrow cigar, circular cloud, complex cluster, and diffuse scatter.
+ */
+function classifyEspererMorphology(
+  pairs: PoincarePair[],
+  sd1: number,
+  sd2: number,
+  ratio: number,
+  rejectedCount: number,
+  isolatedBoxes: number
+): { cls: EspererMorphologyClass; desc: string } {
+  const valid = pairs.filter(p => p.valid);
+  if (valid.length < 20) {
+    return { cls: 'CALIBRATING', desc: 'Collecting beat pairs for morphological classification.' };
+  }
+  const rejectFrac = pairs.length > 0 ? rejectedCount / pairs.length : 0;
+
+  // Measure widening along the identity axis (comet widens at higher RR; torpedo is uniform)
+  const sortedAlong = valid.map(p => ({ along: (p.x + p.y) / 2, perp: Math.abs(p.y - p.x) / Math.SQRT2 }));
+  sortedAlong.sort((a, b) => a.along - b.along);
+  const third = Math.max(4, Math.floor(sortedAlong.length / 3));
+  const lowWidth = sortedAlong.slice(0, third).reduce((s, p) => s + p.perp, 0) / third;
+  const highWidth = sortedAlong.slice(-third).reduce((s, p) => s + p.perp, 0) / third;
+  const taperRatio = lowWidth > 1e-3 ? highWidth / lowWidth : 1;
+
+  // Check asymmetric side-lobe scatter (off-diagonal ectopic clusters)
+  let upperOutliers = 0;
+  let lowerOutliers = 0;
+  const thresh = Math.max(45, sd1 * 2.8);
+  for (const p of pairs) {
+    const d = (p.y - p.x) / Math.SQRT2;
+    if (d > thresh) upperOutliers++;
+    else if (d < -thresh) lowerOutliers++;
+  }
+
+  if (upperOutliers >= 3 && lowerOutliers >= 3) {
+    return {
+      cls: 'DOUBLE_SIDE_LOBE',
+      desc: 'Bilateral ectopic side-lobes flanking the main sinus identity axis.'
+    };
+  }
+  if (upperOutliers >= 3 || lowerOutliers >= 3) {
+    return {
+      cls: 'SIDE_LOBE',
+      desc: 'Unilateral off-axis side-lobe consistent with isolated premature beats or pauses.'
+    };
+  }
+  if (isolatedBoxes >= 3 || rejectFrac > 0.12) {
+    return {
+      cls: 'ISLAND',
+      desc: 'Disconnected satellite islands indicating intermittent ectopic or bigeminal clustering.'
+    };
+  }
+  if (sd1 < 12 && sd2 < 28) {
+    return {
+      cls: 'NARROW_CIGAR',
+      desc: 'Tightly constricted cigar profile reflecting low global variability and rigid tone.'
+    };
+  }
+  if (ratio > 0.85 && sd1 > 45) {
+    return {
+      cls: 'DIFFUSE_SCATTER',
+      desc: 'Wide isotropic scatter lacking strong beat-to-beat serial correlation.'
+    };
+  }
+  if (ratio > 0.72 && sd1 >= 18) {
+    return {
+      cls: 'CIRCULAR_CLOUD',
+      desc: 'Rounded cloud where beat-to-beat vagal swings match longer-range variance.'
+    };
+  }
+  if (taperRatio >= 1.55 && sd2 >= 35) {
+    return {
+      cls: 'FAN',
+      desc: 'Broadly flaring fan shape with strong vagal expansion at longer cycle lengths.'
+    };
+  }
+  if (taperRatio >= 1.2 && sd2 >= 30 && ratio < 0.65) {
+    return {
+      cls: 'COMET',
+      desc: 'Healthy classic comet widening smoothly along the identity line as HR slows.'
+    };
+  }
+  if (ratio < 0.45 && taperRatio < 1.2 && sd2 >= 25) {
+    return {
+      cls: 'TORPEDO',
+      desc: 'Uniform-width torpedo profile indicating blunted vagal widening across HR ranges.'
+    };
+  }
+  return {
+    cls: 'COMPLEX_CLUSTER',
+    desc: 'Multi-regime clustered trajectory spanning shifting autonomic states.'
+  };
+}
 
 /** Analyze the last `windowBeats` RR intervals. */
 export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareStats {
@@ -97,12 +251,33 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
   const validCount = perp.length;
   const sd1 = std(perp);
   const sd2 = std(along);
+  const ratio = sd2 > 0.1 ? sd1 / sd2 : 0;
   const meanRr =
     validBeats.length > 0
       ? validBeats.reduce((a, b) => a + b, 0) / validBeats.length
       : rr.length > 0
         ? rr.reduce((a, b) => a + b, 0) / rr.length
         : 850;
+
+  // m = 1..8 lagged SD1, SD2, SD12 + lag-response curvilinearity slope
+  const lags: PoincareLagEntry[] = [1, 2, 3, 4, 5, 6, 7, 8].map(m => lagEntryFor(rr, ok, m));
+  const lagSd1 = lags.map(l => l.sd1);
+  // Curvilinearity: normalized slope of SD1(m) growth from lag 1 to peak lag (flattens when uncoupled)
+  const sd1Base = lags[0].sd1;
+  const sd1Mid = lags[3].sd1;
+  const sd1Far = lags[7].sd1;
+  const curvilinearitySlope =
+    sd1Base > 0.5 ? ((sd1Mid - sd1Base) / sd1Base) - 0.35 * ((sd1Far - sd1Mid) / sd1Base) : 0;
+
+  const box = computeHrvf16x16(pairs);
+  const esperer = classifyEspererMorphology(
+    pairs,
+    sd1,
+    sd2,
+    ratio,
+    pairs.length - validCount,
+    box.isolatedBoxes
+  );
 
   return {
     pairs,
@@ -111,12 +286,21 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
     meanRr,
     sd1,
     sd2,
-    ratio: sd2 > 0.1 ? sd1 / sd2 : 0,
+    ratio,
     cvi: sd1 > 0.5 && sd2 > 0.5 ? Math.log10(16 * sd1 * sd2) : 0,
     csi: sd1 > 0.5 ? sd2 / sd1 : 0,
     guzikGi: offSq > 0 ? (aboveSq / offSq) * 100 : 0,
     portaPi: offCount > 0 ? (belowCount / offCount) * 100 : 0,
-    lagSd1: [1, 2, 3, 4, 5].map(m => lagSd1For(rr, ok, m))
+    lagSd1,
+    extended: {
+      ready: validCount >= 16,
+      lags,
+      curvilinearitySlope,
+      hrvf: box.hrvf,
+      grid16x16: box.grid16x16,
+      espererClass: esperer.cls,
+      espererDescription: esperer.desc
+    }
   };
 }
 

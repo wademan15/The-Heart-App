@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Orbit, Camera, Snowflake, Spline, Box, RotateCw } from 'lucide-react';
-import { LorenzMetrics } from '../../types';
+import { LorenzMetrics, TakensInfoFlowMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
@@ -32,6 +32,7 @@ interface LorenzModuleProps {
   id: string;
   index: number;
   metrics: LorenzMetrics;
+  takensInfoFlow?: TakensInfoFlowMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -47,7 +48,7 @@ interface LorenzModuleProps {
 }
 
 type ViewMode = '3d' | 'xy' | 'xz';
-type ColorMode = 'age' | 'accel';
+type ColorMode = 'infoFlow' | 'scalingAlpha' | 'age' | 'accel';
 type Verdict = 'PENDING' | 'DETECTED' | 'POSSIBLE' | 'NOT_DETECTED';
 
 interface GhostBaseline {
@@ -68,6 +69,7 @@ interface LiveView {
   showGrid: boolean;
   autoOrbit: boolean;
   ghost: GhostBaseline | null;
+  infoFlow?: TakensInfoFlowMetrics;
 }
 
 interface Summary {
@@ -199,11 +201,27 @@ function pointRgb(
   i: number,
   n: number,
   colorMode: ColorMode,
-  isOutlier: boolean
+  isOutlier: boolean,
+  infoFlow?: TakensInfoFlowMetrics
 ): [number, number, number] {
   if (isOutlier) return lerpHex(PALETTE.outlier, PALETTE.outlier, 0);
   const age = n > 1 ? i / (n - 1) : 1;
-  if (colorMode === 'age') {
+  if (colorMode === 'infoFlow' && infoFlow?.ready && infoFlow.pointDeltaI.length > 0) {
+    const idx = Math.min(infoFlow.pointDeltaI.length - 1, Math.round((i / Math.max(1, n - 1)) * (infoFlow.pointDeltaI.length - 1)));
+    const dI = infoFlow.pointDeltaI[idx] ?? 0;
+    const mag = Math.min(1, Math.abs(dI) / 1.5);
+    if (dI > 0.05) return lerpHex('#f59e0b', '#fb7185', mag); // Positive creation (perturbation)
+    if (dI < -0.05) return lerpHex('#22d3ee', '#2dd4bf', mag); // Negative dissipation (relaxation)
+    return lerpHex('#64748b', '#94a3b8', 0.5);
+  }
+  if (colorMode === 'scalingAlpha' && infoFlow?.ready && infoFlow.pointAlphas.length > 0) {
+    const idx = Math.min(infoFlow.pointAlphas.length - 1, Math.round((i / Math.max(1, n - 1)) * (infoFlow.pointAlphas.length - 1)));
+    const a = infoFlow.pointAlphas[idx] ?? 1.5;
+    if (a < 0.85) return lerpHex('#fb7185', '#f43f5e', 0.8); // Ectopic / isolated cluster
+    const norm = Math.max(0, Math.min(1, (a - 0.85) / 1.8));
+    return lerpHex('#a78bfa', '#22d3ee', norm); // Sinus core scaling index
+  }
+  if (colorMode === 'age' || colorMode === 'infoFlow' || colorMode === 'scalingAlpha') {
     return age < 0.65
       ? lerpHex(PALETTE.old, PALETTE.mid, age / 0.65)
       : lerpHex(PALETTE.mid, PALETTE.fresh, (age - 0.65) / 0.35);
@@ -255,6 +273,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   id,
   index,
   metrics,
+  takensInfoFlow,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -273,7 +292,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   const [view, setView] = useState<ViewMode>('3d');
   const [windowBeats, setWindowBeats] = useState<TakensWindow>(128);
   const [tauSetting, setTauSetting] = useState<TauSetting>('auto');
-  const [colorMode, setColorMode] = useState<ColorMode>('age');
+  const [colorMode, setColorMode] = useState<ColorMode>('infoFlow');
   const [showRibbon, setShowRibbon] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
   const [autoOrbit, setAutoOrbit] = useState(false);
@@ -429,7 +448,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rr, windowBeats, displayTau]);
 
-  const version = `${signature}|${windowBeats}|${displayTau}|${colorMode}|${ghost?.id ?? 0}`;
+  const version = `${signature}|${windowBeats}|${displayTau}|${colorMode}|${ghost?.id ?? 0}|${takensInfoFlow?.occupiedCells ?? 0}`;
   const liveRef = useRef<LiveView>(null as unknown as LiveView);
   liveRef.current = {
     version,
@@ -441,7 +460,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     showRibbon,
     showGrid,
     autoOrbit,
-    ghost
+    ghost,
+    infoFlow: takensInfoFlow
   };
 
   const stageWrapRef = useRef<HTMLDivElement>(null);
@@ -565,7 +585,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         cp.setXYZ(i, x, y, z);
         const out =
           Math.abs(a - cBuf) > sBuf || Math.abs(b - cBuf) > sBuf || Math.abs(c - cBuf) > sBuf;
-        const rgb = pointRgb(series, start, i, n, L.colorMode, out);
+        const rgb = pointRgb(series, start, i, n, L.colorMode, out, L.infoFlow);
         tmp.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
         tc.setXYZ(i, tmp.r, tmp.g, tmp.b);
         cc.setXYZ(i, tmp.r, tmp.g, tmp.b);
@@ -754,7 +774,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         const a = series[i];
         const b = series[i + lag];
         const out = Math.abs(a - centre) > scale || Math.abs(b - centre) > scale;
-        const rgb = pointRgb(series, 0, i, n, L.colorMode, out);
+        const rgb = pointRgb(series, 0, i, n, L.colorMode, out, L.infoFlow);
         ctx.fillStyle = `rgb(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0})`;
         ctx.beginPath();
         ctx.arc(px(a), py(b), 2.4, 0, Math.PI * 2);
@@ -929,8 +949,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
               />
               <ActionSegmentedControl<ColorMode>
                 options={[
-                  { value: 'age', label: isIntuitive ? 'Colour: how recent' : 'Colour: age' },
-                  { value: 'accel', label: 'speed-up / slow-down' }
+                  { value: 'infoFlow', label: isIntuitive ? 'Info Flow Δᵢ' : 'Markov Δᵢ' },
+                  { value: 'scalingAlpha', label: isIntuitive ? 'Density αᵢ' : 'Scaling αᵢ' },
+                  { value: 'age', label: isIntuitive ? 'Classic: age' : 'Age' },
+                  { value: 'accel', label: isIntuitive ? 'Classic: speed' : 'Accel' }
                 ]}
                 value={colorMode}
                 onChange={setColorMode}
@@ -1020,7 +1042,19 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
         </div>
 
         <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] ${legendMuted}`}>
-          {colorMode === 'age' ? (
+          {colorMode === 'infoFlow' ? (
+            <>
+              <span>{swatch('#fb7185')}creation (+Δᵢ perturbation)</span>
+              <span>{swatch('#2dd4bf')}dissipation (−Δᵢ relaxation)</span>
+              <span>{swatch('#94a3b8')}neutral</span>
+            </>
+          ) : colorMode === 'scalingAlpha' ? (
+            <>
+              <span>{swatch('#22d3ee')}sinus core (high αᵢ)</span>
+              <span>{swatch('#a78bfa')}edge manifold</span>
+              <span>{swatch('#fb7185')}ectopic / sparse cluster (αᵢ &lt; 0.85)</span>
+            </>
+          ) : colorMode === 'age' ? (
             <>
               <span>{swatch(PALETTE.old)}older</span>
               <span>{swatch(PALETTE.mid)}recent</span>
@@ -1111,13 +1145,47 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
           )}
         </div>
 
+        {takensInfoFlow?.ready && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+            <MetricReadout
+              label="Scaling Index αᵢ · Δα"
+              value={`${takensInfoFlow.meanAlpha.toFixed(2)}`}
+              sublabel={`Δα spread ${takensInfoFlow.deltaAlpha.toFixed(2)} · ${takensInfoFlow.ectopicClusterCount} sparse`}
+              accentColor="#a78bfa"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Net Info Flow Δᵢ"
+              value={`${takensInfoFlow.netInfoFlow >= 0 ? '+' : ''}${takensInfoFlow.netInfoFlow.toFixed(2)}`}
+              unit="bits"
+              sublabel={takensInfoFlow.netInfoFlow >= 0 ? 'net perturbation' : 'net attractor relaxation'}
+              accentColor={takensInfoFlow.netInfoFlow >= 0 ? '#fb7185' : '#2dd4bf'}
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Creation / Dissipation"
+              value={`+${takensInfoFlow.creationFlow.toFixed(1)} / −${takensInfoFlow.dissipationFlow.toFixed(1)}`}
+              unit="bits"
+              sublabel="3D Markov transitions"
+              accentColor="#22d3ee"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="40 ms State Cells"
+              value={takensInfoFlow.occupiedCells}
+              sublabel={`${takensInfoFlow.cellSizeMs} ms coarse-grained cube`}
+              isDarkMode={isDarkMode}
+            />
+          </div>
+        )}
+
         <DualLensPanel
-          classicalTitle="Delay-Coordinate Reconstruction and Its Invariants"
-          classicalBody="Each point is a delay vector (RRₙ, RRₙ₊τ, RRₙ₊₂τ) built from artifact-corrected beats. The delay τ is the first minimum of the average mutual information. D₂ is the Grassberger–Procaccia correlation dimension in max-norm with a Theiler window, fit between the 2 % and 25 % quantiles of pair distances. Nonlinearity is tested against 19 IAAFT surrogates by a one-sided rank test on nearest-neighbour prediction error (p = 0.05). These are finite-sample estimates from at most 256 beats: D₂ is capped at 3 by the embedding, noise reads about 2.6 to 2.7, and a passed surrogate test rules out linearly filtered noise, not periodic driving."
-          classicalFormula="X(n) = [RR(n), RR(n+τ), RR(n+2τ)]   |   C(r) ∝ r^D₂   |   p = (1 + #{εₛ ≤ ε}) / 20"
-          frontierTitle="Attractor Geometry of Autonomic Control"
-          frontierBody="Read as a dynamical system, the heartbeat series is the visible coordinate of a larger control loop of breath, baroreflex and vagal tone. Takens' theorem says delay coordinates recover the shape of that hidden system. Entrainment by slow breathing collapses the flow toward a limit cycle; ordinary rest leaves many loosely coupled degrees of freedom. Whether resting heart rhythm is low-dimensional chaos or richly modulated noise remains an open question, which is why this instrument reports a surrogate test instead of asserting a strange attractor."
-          frontierCitation="Takens (1981) · Grassberger & Procaccia (1983) · Fraser & Swinney (1986) · Rosenstein et al. (1993) · Schreiber & Schmitz (1996)"
+          classicalTitle="3D Takens Embedding, Schmidt–Morfill αᵢ & Markov Net Info Flow Δᵢ"
+          classicalBody="Delay vectors (RRₙ, RRₙ₊τ, RRₙ₊₂τ) reconstruct cardiac phase space. Pointwise Scaling Index αᵢ (Schmidt & Morfill) estimates local crowd density around every vector, using Δα to separate healthy sinus cores from isolated ectopic clusters. Coarse-graining the 3D space into 40 ms cells computes Markov Net Information Flow Δᵢ = Σ P(j|i) log₂(P(i|j)/P(j|i)): amber/coral (+Δᵢ) marks active perturbation (information creation), while cyan/teal (−Δᵢ) marks return-to-attractor relaxation (dissipation)."
+          classicalFormula="X(n)=[RRₙ, RRₙ₊τ, RRₙ₊₂τ] · αᵢ = d ln Nᵢ(r)/d ln r · 40 ms Markov Δᵢ (+ creation / − dissipation)"
+          frontierTitle="Attractor Geometry & Thermodynamic Information Flow"
+          frontierBody="Read as a dynamical system, the heartbeat traces an attractor shaped by breath, baroreflex, and vagal control. Visualizing positive creation versus negative dissipation on the 3D manifold shows in real time where perturbations inject entropy and where vagal feedback dissipates it back toward equilibrium."
+          frontierCitation="Takens (1981) · Schmidt & Morfill (1995) · Grassberger & Procaccia (1983) · Schreiber & Schmitz (1996)"
           isDarkMode={isDarkMode}
         />
       </div>

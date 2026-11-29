@@ -198,6 +198,78 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
     'Harmonic ratio of the accelerometer stride signal: even vs. odd harmonics of the stride frequency.',
     'Above 90% is symmetric. Only meaningful while walking.',
     'HR = Σ even harmonics / Σ odd harmonics'
+  ),
+  def(
+    'kamath_sanitizer',
+    'Kamath Type A / B Beat Reconstruction',
+    'Sanitization',
+    'Smart beat repair that distinguishes false double-triggers from missed beats.',
+    'Type A (false double-trigger) sums adjacent sub-threshold intervals; Type B (missed R-peak) splits ~2× gaps. Runs of ≤4 anomalous beats are cubic-spline interpolated; 5-minute epochs with <80% valid sinus beats are rejected.',
+    'Preserves spectral integrity without the oscillatory bias of blind 20% deletion filters.',
+    'Type A: RR_k + RR_{k+1} | Type B: RR_k / 2 | Epoch ≥ 80%'
+  ),
+  def(
+    'hrt_tots',
+    'Heart Rate Turbulence (TO & TS)',
+    'Endogenous Baroreflex',
+    'The natural quick speed-up and recovery bounce right after an ectopic beat.',
+    'Captured from a pre-sanitized PVC tap before artifact interpolation. Turbulence Onset (TO < 0%) quantifies early post-PVC acceleration; Turbulence Slope (TS > 2.5 ms/RR) quantifies subsequent vagal baroreflex deceleration.',
+    'Paired with Deceleration Capacity (DC), HRT is an endogenous baroreflex stress test.',
+    'TO = 100·[(RR1+RR2)−(RR−2+RR−1)]/(RR−2+RR−1) | TS = max 5-beat slope'
+  ),
+  def(
+    'pagani_fit',
+    'Pagani Parabolic R-Peak Interpolation',
+    'Timing Fidelity',
+    'Sub-sample curve fitting that sharpens R-peak timing on <250 Hz chest straps.',
+    'At 130 Hz (7.7 ms sample spacing), discrete peak picking adds quantization jitter to HF HRV. Fitting a 3-point parabola around each R-peak recovers sub-millisecond timing.',
+    'Automatically engaged whenever ECG sampling rate is below 250 Hz.',
+    'δ = 0.5·(y_{−1} − y_{+1}) / (y_{−1} − 2y_0 + y_{+1})'
+  ),
+  def(
+    'prv_divergence',
+    'Optical PRV vs. ECG HRV Divergence',
+    'Sensor Guardrail',
+    'Checks whether fingertip pulse-wave timing is diverging from true chest ECG HRV.',
+    'Schäfer & Vagedes showed optical Pulse Rate Variability (PRV) inflates HF/RMSSD under stress or motion due to beat-to-beat Pulse Transit Time (PTT) jitter.',
+    'When PRV diverges from chest ECG RR, prefer ECG-derived metrics for vagal assessment.',
+    'Ratio = RMSSD_PRV / RMSSD_HRV'
+  ),
+  def(
+    'mbd_cpl',
+    'Modified B-Distribution (MBD) + 10-Connected CPL',
+    'Non-Stationary DSP',
+    'Tracks shifting slow and breath rhythms beat by beat without fixed frequency boxes.',
+    'Applies the Hilbert analytic transform and lag-independent MBD kernel (β ∈ [0.01, 0.02]) to suppress Wigner-Ville cross-terms, then extracts continuous LF and HF instantaneous frequency ridges via 10-connected component linking while excluding VLF (<0.04 Hz).',
+    'Outperforms stationary Welch PSD during rapid breathing or autonomic transients (Dong et al. 2012).',
+    'G_β(t) = cosh^(−2β)(t) / ∫ cosh^(−2β)(ζ) dζ'
+  ),
+  def(
+    'tvar_poles',
+    'Recursive TV-AR Complex z-Plane Poles',
+    'Non-Stationary DSP',
+    'Tracks live resonant oscillators inside the complex unit circle on every beat.',
+    'Cerutti–Bianchi–Mainardi time-variant autoregressive pole tracking updates pole angles (oscillator frequency) and radii |z| (resonance sharpness / damping loss) recursively.',
+    'As |z| approaches 1.0, the autonomic oscillator locks into narrowband resonance.',
+    'a(k) = a(k−1) + K(k)[y(k) − ŷ(k)] | f = arg(z)·fs / (2π)'
+  ),
+  def(
+    'berntson_plane',
+    'Berntson 2D Bivariate Autonomic Plane',
+    'Autonomic Geometry',
+    'Separates sympathetic drive and vagal brake onto two independent axes.',
+    'Replaces one-dimensional LF/HF ratios with Berntson & Cacioppo’s four modes (Reciprocal Vagal, Reciprocal Sympathetic, Coinhibition, Coactivation) using Kiviniemi’s saturation-free V_index and PEP/pulse-interval drive, plus Tulppo α1 coactivation detection.',
+    'High vagal tone and high sympathetic drive can coexist (coactivation) under stress or cold dive.',
+    'V_index = RMSSD in 82%–92% max RR window'
+  ),
+  def(
+    'cimva_csd',
+    'CIMVA Rolling Baseline & Critical Slowing Down',
+    'Criticality',
+    'Watches for early-warning sluggishness before an autonomic state shift.',
+    'Ahmad & Seely’s Continuous Individualized Multiorgan Variability Analysis tracks 10-minute rolling windows (2-minute step) against your personal baseline for rising lag-1 autocorrelation, variance shifts, flickering, and Weber’s RMSSD 35.5 ms recovery split.',
+    'Rising lag-1 AC + variance signals approaching tipping-point dynamics.',
+    'CSD = f(AR1_lag1, ΔVar, Skew, RMSSD < 35.5 ms)'
   )
 ];
 
@@ -307,7 +379,19 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   syntropy_net: { label: 'Order minus disorder', desc: 'Net organizing tendency' },
   syntropy_mi: { label: 'Predictability', desc: 'How much the past predicts the next beat' },
   dna_phi: { label: 'Golden-ratio lock', desc: 'Rhythm ratios near 1.618' },
-  dna_coupling: { label: 'Harmonic coupling', desc: 'Whole-number rhythm relationships' }
+  dna_coupling: { label: 'Harmonic coupling', desc: 'Whole-number rhythm relationships' },
+  kamath_repairs: { label: 'Beat repairs (A / B)', desc: 'Double-triggers & missed beats fixed' },
+  epoch_validity: { label: '5-min window cleanliness', desc: 'Needs at least 80% normal beats' },
+  pagani_fit: { label: 'Sub-millisecond peak fit', desc: 'Sharpens beat timing under 250 Hz' },
+  prv_div: { label: 'Optical vs. chest agreement', desc: 'Checks if finger pulse exaggerates HRV' },
+  hrt_tots: { label: 'Post-PVC bounce (TO / TS)', desc: 'Natural rebound after an ectopic beat' },
+  mbd_if: { label: 'Live slow & breath waves', desc: 'Instant frequencies without fixed boxes' },
+  tvar_pole: { label: 'Resonance pole lock', desc: 'How sharp your dominant wave is' },
+  arx_resp: { label: 'Breath-driven share', desc: 'How much rhythm comes from breathing' },
+  berntson_mode: { label: '2D autonomic mode', desc: 'Brake and gas measured separately' },
+  fuzzy_pd2: { label: 'Multi-scale richness', desc: '20-scale FuzzyEn and PD2 dimension' },
+  hayano_beta: { label: 'Burstiness & 1/f slope', desc: 'Sudden spikes and fractal scaling' },
+  cimva_csd: { label: 'Tipping-point watch', desc: 'Early signs of recovery slowdown' }
 };
 
 /** Frontier-lens description overrides that connect classical rows to the frontier models. */

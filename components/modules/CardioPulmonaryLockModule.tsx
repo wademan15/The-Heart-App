@@ -21,6 +21,12 @@ import {
 } from '../shared/ModuleTemplatePrimitives';
 import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
+import { breathSessionBridge } from '../../services/breathSessionBridge';
+import {
+  buildPacedRespReference,
+  computeBaselliArxSplit
+} from '../../services/nonStationaryDsp';
+import type { ArxRespSplitMetrics, DiagnosticsMetrics } from '../../types';
 
 interface CardioPulmonaryLockModuleProps {
   id: string;
@@ -34,6 +40,9 @@ interface CardioPulmonaryLockModuleProps {
   cpcCoherence: number;
   /** Global analyzer coherence spectrum, 32 bins over 0–0.4 Hz. Fallback only. */
   cpcSpectrum: number[];
+  /** Worker-level Baselli ARX respiratory partial spectrum (optional fallback/seed). */
+  arxRespSplit?: ArxRespSplitMetrics;
+  diagnostics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -48,7 +57,7 @@ interface CardioPulmonaryLockModuleProps {
   isDarkMode?: boolean;
 }
 
-type LockView = 'ORBIT' | 'SPECTRUM' | 'GAUGE';
+type LockView = 'ARX' | 'ORBIT' | 'SPECTRUM' | 'GAUGE';
 type Confidence = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
 type CpcSource = 'CHEST_ACC' | 'GLOBAL' | 'NONE';
 
@@ -393,6 +402,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   rrIntervals,
   cpcCoherence,
   cpcSpectrum,
+  arxRespSplit,
+  diagnostics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -408,11 +419,13 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   const { globalLens } = useContext(GlobalLensContext);
   const copy = LENS_COPY[globalLens] ?? LENS_COPY.CLASSICAL;
 
-  const [view, setView] = useState<LockView>('ORBIT');
+  const [view, setView] = useState<LockView>('ARX');
   const [lockThreshold, setLockThreshold] = useState(60);
   const [isFrozen, setIsFrozen] = useState(false);
   const [chimeOn, setChimeOn] = useState(false);
   const [ui, setUi] = useState<UiSnapshot>(INITIAL_UI);
+  const [localArx, setArx] = useState<ArxRespSplitMetrics | null>(null);
+  const arx = localArx ?? arxRespSplit ?? null;
   const [loggedAt, setLoggedAt] = useState<number | null>(null);
 
   // ---- RR series anchoring: newest beat is assumed to have arrived when the array changed
@@ -453,6 +466,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     // analysis (1 Hz)
     lastAnalysis: 0,
     spectral: null as SpectralResult | null,
+    arxSplit: null as ArxRespSplitMetrics | null,
     trend: [] as number[],
     lockedFlag: false,
     enterCount: 0,
@@ -627,6 +641,46 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       : null;
     e.spectral = spec;
 
+    // Pillar 1: Baselli ARX / Cross-Spectral Squared-Coherence Respiratory Split S_{t/r}(f) vs S_{t/wt}(f)
+    const pacerSnap = breathSessionBridge.getSnapshot();
+    const pacerPhaseRad =
+      pacerSnap && pacerSnap.isRunning
+        ? (pacerSnap.phaseLabel.toLowerCase().includes('exhale')
+            ? Math.PI + pacerSnap.progress * Math.PI
+            : pacerSnap.progress * Math.PI)
+        : undefined;
+    let arxSplit: ArxRespSplitMetrics | null = null;
+    if (valid && win >= 64) {
+      arxSplit = computeBaselliArxSplit(
+        e.fRr.slice(-win),
+        e.fBreath.slice(-win),
+        FS,
+        'CHEST_ACC',
+        pacerPhaseRad
+      );
+    } else if (rrAnchorRef.current.arr.length >= 24) {
+      // Fall back to Breath Studio pacer cadence or nominal 0.25 Hz respiratory reference when chest ACC is absent
+      const rrArr = rrAnchorRef.current.arr.slice(-120);
+      const meanRrSec = rrArr.reduce((a, b) => a + b, 0) / Math.max(1, rrArr.length) / 1000;
+      const totalSec = Math.min(60, Math.max(20, rrArr.length * meanRrSec));
+      const nGrid = Math.max(64, Math.round(totalSec * FS));
+      const tEnd = rrAnchorRef.current.ts || nowWall;
+      const grid: number[] = new Array(nGrid);
+      for (let i = 0; i < nGrid; i++) grid[i] = tEnd - (nGrid - 1 - i) * DT_MS;
+      const rrGrid = rrOnGrid(grid);
+      const rateBpm = pacerSnap && pacerSnap.isRunning && pacerSnap.rateBpm ? pacerSnap.rateBpm : 12;
+      const refWave = buildPacedRespReference(rrGrid.length, FS, rateBpm, pacerPhaseRad ?? 0);
+      arxSplit = computeBaselliArxSplit(
+        bandpass(rrGrid),
+        refWave,
+        FS,
+        pacerSnap && pacerSnap.isRunning ? 'PACER' : 'CHEST_ACC',
+        pacerPhaseRad
+      );
+    }
+    e.arxSplit = arxSplit;
+    setArx(arxSplit);
+
     let cpc: number | null = null;
     let source: CpcSource = 'NONE';
     let confidence: Confidence = 'NONE';
@@ -742,7 +796,105 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     const fresh = Date.now() - e.lastAccWall < 2000;
     const hasOrbit = fresh && e.breathValid && e.fBreath.length >= 24;
 
-    if (live.view === 'ORBIT') {
+    if (live.view === 'ARX') {
+      const split = e.arxSplit;
+      const padL = 36;
+      const padR = 14;
+      const padT = 22;
+      const padB = 26;
+      const plotW = width - padL - padR;
+      const plotH = height - padT - padB;
+      const fx = (f: number) => padL + (f / F_MAX) * plotW;
+
+      // Subtle LF (0.04-0.15) & HF (0.15-0.40) background shading
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
+      ctx.fillRect(fx(0.04), padT, fx(0.15) - fx(0.04), plotH);
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.06)';
+      ctx.fillRect(fx(0.15), padT, fx(0.4) - fx(0.15), plotH);
+
+      if (!split || !split.ready || split.freqs.length < 4) {
+        drawMessage(ctx, width, height, dark, [
+          live.plain ? 'Separating breath waves from vascular control…' : 'Computing Baselli ARX partial spectra S_t/r(f) & S_t/wt(f)…',
+          live.plain ? 'Gathering ~30 s of heartbeats and breath' : 'Needs ≥ 64 uniform 4 Hz samples (chest ACC or Breath Studio pacer)'
+        ]);
+      } else {
+        const n = split.freqs.length;
+        let maxP = 1e-6;
+        for (let i = 0; i < n; i++) {
+          if (split.totalPsd[i] > maxP) maxP = split.totalPsd[i];
+        }
+        const yOf = (v: number) => padT + plotH - clamp(v / (maxP * 1.08), 0, 1) * plotH;
+
+        // 1. Non-coherent cardiovascular control partial spectrum S_{t/wt}(f) (amber filled area)
+        ctx.beginPath();
+        ctx.moveTo(fx(split.freqs[0]), padT + plotH);
+        for (let i = 0; i < n; i++) ctx.lineTo(fx(split.freqs[i]), yOf(split.nonCoherentPsd[i]));
+        ctx.lineTo(fx(split.freqs[n - 1]), padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.30)';
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = fx(split.freqs[i]);
+          const y = yOf(split.nonCoherentPsd[i]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // 2. Respiration-coherent partial spectrum S_{t/r}(f) (teal/cyan filled area)
+        ctx.beginPath();
+        ctx.moveTo(fx(split.freqs[0]), padT + plotH);
+        for (let i = 0; i < n; i++) ctx.lineTo(fx(split.freqs[i]), yOf(split.respCoherentPsd[i]));
+        ctx.lineTo(fx(split.freqs[n - 1]), padT + plotH);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.36)';
+        ctx.fill();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = fx(split.freqs[i]);
+          const y = yOf(split.respCoherentPsd[i]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // 3. Total RR spectrum envelope S_tt(f) (dashed slate/white outline)
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.65)' : 'rgba(15, 23, 42, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = fx(split.freqs[i]);
+          const y = yOf(split.totalPsd[i]);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Legend at top
+        ctx.font = '10px monospace';
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText(`■ S_t/r(f) Resp-Coherent ${Math.round(split.respSharePct)}%`, padL + 4, 13);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText(`■ S_t/wt(f) Non-Coherent ${Math.round(100 - split.respSharePct)}%`, padL + 190, 13);
+      }
+
+      // Frequency axis ticks
+      ctx.fillStyle = muted;
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f =>
+        ctx.fillText(live.plain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}`, fx(f), height - 8)
+      );
+      ctx.textAlign = 'left';
+    } else if (live.view === 'ORBIT') {
       const cx = width / 2;
       const cy = height / 2 - 6;
       const radius = Math.min(width, height) * 0.38;
@@ -1198,7 +1350,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           >
             {(
               [
-                { key: 'ORBIT', label: plain ? 'Loop' : 'Orbit', icon: InfinityIcon },
+                { key: 'ARX', label: plain ? 'Breath Split' : 'Baselli ARX Split', icon: Activity },
+                { key: 'ORBIT', label: plain ? 'Loop' : 'Classic Orbit', icon: InfinityIcon },
                 { key: 'SPECTRUM', label: plain ? 'Sync Chart' : 'CPC Spectrum', icon: Activity },
                 { key: 'GAUGE', label: plain ? 'Timing Dial' : 'Phase Gauge', icon: Gauge }
               ] as const
@@ -1255,14 +1408,35 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
-          <span className={`px-2 py-0.5 rounded border ${confColor}`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-slate-400">
+          <span className={confColor.split(' ')[0]}>
             {plain
               ? ui.confidence === 'NONE' ? 'No reading yet' : `Reading is ${ui.confidence === 'HIGH' ? 'solid' : ui.confidence === 'MEDIUM' ? 'fair' : 'rough'}`
               : ui.confidence === 'NONE' ? 'NO DATA' : `${ui.confidence} CONFIDENCE`}
             {!plain && ui.segments > 0 ? ` · ${ui.segments} seg` : ''}
           </span>
-          <span className="px-2 py-0.5 rounded border border-slate-600/50 text-slate-400">{plain ? 'Breathing from' : 'Source'}: {sourceLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span>{plain ? 'Breathing from' : 'Source'}: {sourceLabel}</span>
+          {arx?.ready && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-cyan-400">
+                Resp-Coherent {Math.round(arx.respSharePct)}% (LF {Math.round(arx.lfRespSharePct)}%)
+              </span>
+              {arx.slowBreathMasqueradeFlag && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber-300">Slow-Breath LF Entrainment (not sympathetic stress)</span>
+                </>
+              )}
+              {arx.gatingWindow === 'EARLY_EXPIRATION_PEAK' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-400">Early-Expiration Baroreflex Peak</span>
+                </>
+              )}
+            </>
+          )}
         </div>
 
         <div
@@ -1318,6 +1492,40 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             isDarkMode={isDarkMode}
           />
         </div>
+
+        {/* Track 4: Galletly & Larsen n:1 Integer Phase-Locking + Dornhorst Pulmonary Hydraulic Capacitance Lag */}
+        {diagnostics?.cardioPulmonary && (
+          <div
+            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+              isDarkMode ? 'bg-slate-900/45 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+          >
+            <span>
+              <strong className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
+                Galletly–Larsen {diagnostics.cardioPulmonary.lockingRatioLabel} Lock:
+              </strong>{' '}
+              {diagnostics.cardioPulmonary.ready
+                ? `${Math.round(diagnostics.cardioPulmonary.phaseLockIndex * 100)}% (n = ${diagnostics.cardioPulmonary.integerN}:1)`
+                : 'Warming up…'}
+            </span>
+            <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
+              Dornhorst Hydraulic Lag:{' '}
+              <strong
+                className={
+                  diagnostics.cardioPulmonary.dornhorstLagBeats >= 1.8 &&
+                  diagnostics.cardioPulmonary.dornhorstLagBeats <= 3.5
+                    ? 'text-emerald-400'
+                    : 'text-amber-400'
+                }
+              >
+                {diagnostics.cardioPulmonary.dornhorstLagBeats.toFixed(1)} beats ({diagnostics.cardioPulmonary.dornhorstLagSec.toFixed(1)} s)
+              </strong>{' '}
+              ({diagnostics.cardioPulmonary.dornhorstLagBeats >= 1.8 && diagnostics.cardioPulmonary.dornhorstLagBeats <= 3.5
+                ? '2–3 beat pulmonary capacitance normal'
+                : 'shifted transit lag'})
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center justify-end">
           <ActionToggleButton

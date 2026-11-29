@@ -8,25 +8,25 @@ interface FocusTheaterOverlayProps {
   bpm: number;
   coherenceScore: number;
   rmssd: number;
-  dimMode: boolean;
-  onToggleDimMode: () => void;
+  themeMode: 'day' | 'night';
+  onToggleDayNight: () => void;
   onClose: () => void;
   isDarkMode: boolean;
   children: React.ReactNode;
 }
 
 /**
- * Single-Lab Focus Theater & Eyes-Closed Dim Chamber.
- * Includes direct 1-tap Voice On/Off, Audio Cues On/Off, and Dim Mode toggles
- * so eyes-closed sessions stay effortless without leaving Focus Theater.
+ * Single-Lab Focus Theater.
+ * Includes direct 1-tap Voice On/Off, Audio Cues On/Off, and Day/Night toggles
+ * so focused sessions stay effortless without leaving Focus Theater.
  */
 export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
   moduleId,
   bpm,
   coherenceScore,
   rmssd,
-  dimMode,
-  onToggleDimMode,
+  themeMode,
+  onToggleDayNight,
   onClose,
   isDarkMode,
   children
@@ -63,21 +63,25 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
 
   if (!moduleId) return null;
 
+  const idleBtn = isDarkMode
+    ? 'border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-700'
+    : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300';
+
   return (
     <div
       className={`fixed inset-0 z-[90] overflow-y-auto transition-colors duration-300 ${
-        dimMode ? 'bg-[#020306]' : isDarkMode ? 'bg-[#05070c]/96' : 'bg-slate-100/96'
+        isDarkMode ? 'bg-[#05070c]/96' : 'bg-slate-50/98'
       }`}
     >
       <div className="max-w-5xl mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-5 flex flex-col gap-3 sm:gap-4 min-h-screen">
-        {/* Minimal Theater Bar with Direct Voice & Audio Cue Controls */}
+        {/* Minimal Theater Bar with Direct Voice, Audio Cue & Day/Night Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-slate-400 min-w-0">
-            <span className="text-slate-200 font-semibold">Focus Theater</span>
+          <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums min-w-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+            <span className={isDarkMode ? 'text-slate-200 font-semibold' : 'text-slate-900 font-semibold'}>Focus Theater</span>
             <span aria-hidden="true">·</span>
             <span>{bpm > 0 ? Math.round(bpm) : '--'} BPM</span>
             <span aria-hidden="true">·</span>
-            <span className={coherenceScore >= 70 ? 'text-emerald-400' : ''}>
+            <span className={coherenceScore >= 70 ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700 font-semibold') : ''}>
               {Math.round(coherenceScore)}% Coh
             </span>
             <span className="hidden sm:inline" aria-hidden="true">·</span>
@@ -96,8 +100,10 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
                 aria-pressed={cueCfg.voiceEnabled}
                 className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-l-lg border border-r-0 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   cueCfg.voiceEnabled
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                    : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                    ? isDarkMode
+                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                      : 'border-amber-400 bg-amber-50 text-amber-800'
+                    : idleBtn
                 }`}
               >
                 <MessageSquare size={12} />
@@ -111,8 +117,10 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
                 title="Customize Voice (Speaker, Speed, Pitch, Level)"
                 className={`h-9 sm:h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
                   voicePopoverOpen || cueCfg.voiceEnabled
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                    : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                    ? isDarkMode
+                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                      : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : idleBtn
                 }`}
               >
                 <ChevronDown
@@ -144,8 +152,10 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
               aria-pressed={cueCfg.chimesEnabled}
               className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 cueCfg.chimesEnabled
-                  ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                  : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                  ? isDarkMode
+                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                    : 'border-cyan-400 bg-cyan-50 text-cyan-800'
+                  : idleBtn
               }`}
             >
               {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
@@ -154,21 +164,22 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
 
             <button
               type="button"
-              onClick={onToggleDimMode}
+              onClick={onToggleDayNight}
               className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                dimMode
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white'
+                themeMode === 'day'
+                  ? 'border-amber-400 bg-amber-50 text-amber-800'
+                  : idleBtn
               }`}
+              title={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
             >
-              {dimMode ? <Sun size={13} /> : <Moon size={13} />}
-              <span>{dimMode ? 'Exit Dim' : 'Dim'}</span>
+              {themeMode === 'day' ? <Sun size={13} /> : <Moon size={13} />}
+              <span>{themeMode === 'day' ? 'Day' : 'Night'}</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+              className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${idleBtn}`}
             >
               <X size={13} />
               <span>Close</span>

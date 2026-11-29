@@ -38,7 +38,9 @@ const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
   { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge' },
   { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery' },
-  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' }
+  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' },
+  { id: 'DONG_CHIRP_BENCHMARK', label: 'Dong Chirp Benchmark' },
+  { id: 'PVC_ECTOPIC_STRESS', label: 'PVC & Ectopic Stress' }
 ];
 
 interface InstrumentRailProps {
@@ -58,13 +60,13 @@ interface InstrumentRailProps {
   onToggleSim: () => void;
   globalLens: ScienceLens;
   onChangeGlobalLens: (lens: ScienceLens) => void;
-  onToggleDimMode: () => void;
+  themeMode: 'day' | 'night';
+  onToggleDayNight: () => void;
   onExportSessionPng: () => void;
   onToggleStyleEditor: () => void;
   onOpenGuide: () => void;
   primaryColor: string;
   isDarkMode: boolean;
-  dimMode: boolean;
 }
 
 /**
@@ -89,13 +91,13 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   onToggleSim,
   globalLens,
   onChangeGlobalLens,
-  onToggleDimMode,
+  themeMode,
+  onToggleDayNight,
   onExportSessionPng,
   onToggleStyleEditor,
   onOpenGuide,
   primaryColor,
-  isDarkMode,
-  dimMode
+  isDarkMode
 }) => {
   const [query, setQuery] = useState('');
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
@@ -134,13 +136,15 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 
   if (!isOpen) return null;
 
-  const railBg = dimMode
-    ? 'bg-[#030408] border-slate-900'
-    : isDarkMode
-      ? 'bg-[#070a11] border-slate-800/80'
-      : 'bg-white border-slate-200';
+  const railBg = isDarkMode
+    ? 'bg-[#070a11] border-slate-800/80'
+    : 'bg-white border-slate-200';
 
   const borderCls = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
+  const sectionLabelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const idleBtnCls = isDarkMode
+    ? 'border-slate-800 bg-slate-900/60 text-slate-300 hover:text-white'
+    : 'border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-950 hover:border-slate-300';
 
   const content = (
     <div className={`flex flex-col h-full ${railBg}`}>
@@ -163,7 +167,11 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
         <button
           type="button"
           onClick={onCloseMobile}
-          className="lg:hidden h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-800 text-slate-300 hover:text-white shrink-0"
+          className={`lg:hidden h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+            isDarkMode
+              ? 'border-slate-800 text-slate-300 hover:text-white'
+              : 'border-slate-200 text-slate-600 hover:text-slate-900'
+          }`}
           aria-label="Close sidebar menu"
         >
           <X size={16} />
@@ -176,7 +184,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
         <div className={`md:hidden space-y-3 pb-4 border-b ${borderCls}`}>
           {/* Workspaces */}
           <div>
-            <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Workspaces</div>
+            <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Workspaces</div>
             <div className="grid grid-cols-2 gap-1.5">
               {WORKSPACE_PRESETS.map(ws => {
                 const active = activeLayoutId === ws.id;
@@ -190,10 +198,10 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     }}
                     className={`px-2.5 py-2 rounded-lg border text-left text-xs font-medium transition-colors truncate ${
                       active
-                        ? 'border-cyan-500/45 bg-cyan-500/12 text-cyan-300'
-                        : isDarkMode
-                          ? 'border-slate-800/90 bg-slate-900/60 text-slate-300 hover:text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700'
+                        ? isDarkMode
+                          ? 'border-cyan-500/45 bg-cyan-500/12 text-cyan-300'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                        : idleBtnCls
                     }`}
                   >
                     {ws.shortName}
@@ -206,15 +214,17 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
           {/* Demo Signal & Regime */}
           {!isConnected && (
             <div>
-              <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Signal Source</div>
+              <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Signal Source</div>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={onToggleSim}
                   className={`h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border text-xs font-mono shrink-0 ${
                     isSimulating
-                      ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
-                      : 'border-slate-800 bg-slate-900 text-slate-400'
+                      ? isDarkMode
+                        ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300'
+                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                      : idleBtnCls
                   }`}
                 >
                   {isSimulating ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
@@ -244,7 +254,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 
           {/* Global Science Lens */}
           <div>
-            <div className="text-[11px] font-semibold text-slate-400 mb-1.5 px-0.5">Analysis Lens</div>
+            <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Analysis Lens</div>
             <div
               className={`grid grid-cols-3 p-0.5 rounded-lg border ${
                 isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
@@ -258,7 +268,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     ? isDarkMode
                       ? 'bg-slate-800 text-emerald-300'
                       : 'bg-white text-emerald-700 shadow-sm'
-                    : 'text-slate-400'
+                    : isDarkMode ? 'text-slate-400' : 'text-slate-600'
                 }`}
               >
                 Intuitive
@@ -271,7 +281,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
                       : 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-400'
+                    : isDarkMode ? 'text-slate-400' : 'text-slate-600'
                 }`}
               >
                 Empirical
@@ -284,7 +294,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     ? isDarkMode
                       ? 'bg-slate-800 text-amber-300'
                       : 'bg-white text-amber-700 shadow-sm'
-                    : 'text-slate-400'
+                    : isDarkMode ? 'text-slate-400' : 'text-slate-600'
                 }`}
               >
                 Frontier
@@ -294,7 +304,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 
           {/* Direct 1-Tap Voice & Audio Cues Control Block (Zero hidden drawers) */}
           <div className="space-y-2">
-            <div className="text-[11px] font-semibold text-slate-400 px-0.5">Voice & Audio Cues</div>
+            <div className={`text-[11px] font-semibold px-0.5 ${sectionLabelCls}`}>Voice & Audio Cues</div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -306,8 +316,10 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 aria-pressed={cueCfg.voiceEnabled}
                 className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
                   cueCfg.voiceEnabled
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                    ? isDarkMode
+                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                      : 'border-amber-400 bg-amber-50 text-amber-800'
+                    : idleBtnCls
                 }`}
               >
                 <MessageSquare size={13} />
@@ -324,8 +336,10 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 aria-pressed={cueCfg.chimesEnabled}
                 className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
                   cueCfg.chimesEnabled
-                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-400'
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-400 bg-cyan-50 text-cyan-800'
+                    : idleBtnCls
                 }`}
               >
                 {cueCfg.chimesEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
@@ -333,14 +347,18 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg border border-slate-800/90 bg-slate-900/40">
+            <div className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg border ${
+              isDarkMode ? 'border-slate-800/90 bg-slate-900/40' : 'border-slate-200 bg-slate-50'
+            }`}>
               <button
                 type="button"
                 onClick={() =>
                   sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
                 }
                 className={`inline-flex items-center gap-1 text-[11px] font-medium shrink-0 ${
-                  cueCfg.visualPulseEnabled ? 'text-amber-300' : 'text-slate-500'
+                  cueCfg.visualPulseEnabled
+                    ? isDarkMode ? 'text-amber-300' : 'text-amber-700'
+                    : 'text-slate-500'
                 }`}
                 title="Toggle Peripheral Visual Halo"
               >
@@ -357,7 +375,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 aria-label="Master audio volume"
                 className="flex-1 min-w-0 accent-amber-400 cursor-pointer"
               />
-              <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0 w-7 text-right">
+              <span className={`text-[10px] font-mono tabular-nums shrink-0 w-7 text-right ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                 {Math.round(cueCfg.masterVolume * 100)}%
               </span>
             </div>
@@ -368,15 +386,17 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               aria-expanded={showVoiceCustomizer}
               className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-medium transition-colors ${
                 showVoiceCustomizer
-                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                  : 'border-slate-800 bg-slate-900/50 text-slate-300 hover:text-white'
+                  ? isDarkMode
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                    : 'border-amber-400 bg-amber-50 text-amber-800'
+                  : idleBtnCls
               }`}
             >
               <span className="inline-flex items-center gap-1.5">
                 <SlidersHorizontal size={12} />
                 <span>Customize Voice</span>
               </span>
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
+              <span className={`inline-flex items-center gap-1 font-mono text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                 {cueCfg.voiceRate.toFixed(2)}×
                 <ChevronDown
                   size={12}
@@ -386,24 +406,24 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
             </button>
 
             {showVoiceCustomizer && (
-              <div className="p-2.5 rounded-lg border border-slate-800/90 bg-slate-950/60">
+              <div className={`p-2.5 rounded-lg border ${isDarkMode ? 'border-slate-800/90 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
                 <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
               </div>
             )}
 
-            {/* Studio Tools */}
+            {/* Studio Tools: Day/Night, PNG, Style */}
             <div className="grid grid-cols-3 gap-1.5 pt-0.5">
               <button
                 type="button"
-                onClick={onToggleDimMode}
+                onClick={onToggleDayNight}
                 className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-medium ${
-                  dimMode
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-300'
+                  themeMode === 'day'
+                    ? 'border-amber-400 bg-amber-50 text-amber-800'
+                    : idleBtnCls
                 }`}
               >
-                {dimMode ? <Sun size={12} /> : <Moon size={12} />}
-                <span>Dim</span>
+                {themeMode === 'day' ? <Sun size={12} /> : <Moon size={12} />}
+                <span>{themeMode === 'day' ? 'Day' : 'Night'}</span>
               </button>
 
               <button
@@ -412,7 +432,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                   onExportSessionPng();
                   onCloseMobile();
                 }}
-                className="h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-300 text-[11px] font-medium"
+                className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-medium ${idleBtnCls}`}
               >
                 <ImageDown size={12} />
                 <span>PNG</span>
@@ -424,7 +444,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                   onToggleStyleEditor();
                   onCloseMobile();
                 }}
-                className="h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-300 text-[11px] font-medium"
+                className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-[11px] font-medium ${idleBtnCls}`}
               >
                 <Sliders size={12} />
                 <span>Style</span>
@@ -437,7 +457,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 onOpenGuide();
                 onCloseMobile();
               }}
-              className="w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/40 text-slate-300 text-xs font-medium"
+              className={`w-full h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${idleBtnCls}`}
             >
               <BookOpen size={13} />
               <span>Scientific User Guide</span>
@@ -458,7 +478,9 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 onClick={() =>
                   setCollapsedChapters(prev => ({ ...prev, [chapter.id]: !prev[chapter.id] }))
                 }
-                className="w-full flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold tracking-wide text-slate-400 hover:text-slate-200 transition-colors"
+                className={`w-full flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold tracking-wide transition-colors ${
+                  isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
                 <span>{chapter.label}</span>
                 <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
@@ -541,14 +563,14 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   return (
     <>
       {/* Desktop Sticky Rail */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-800/70 sticky top-[100px] h-[calc(100vh-100px)]">
+      <aside className={`hidden lg:block w-64 shrink-0 border-r sticky top-[100px] h-[calc(100vh-100px)] ${borderCls}`}>
         {content}
       </aside>
 
       {/* Mobile / Tablet Slide-Over Drawer */}
       <div className="lg:hidden fixed inset-0 z-50 flex">
         <div className="fixed inset-0 bg-black/70" onClick={onCloseMobile} />
-        <aside className="relative z-10 w-[300px] max-w-[86vw] h-full border-r border-slate-800 shadow-2xl">
+        <aside className={`relative z-10 w-[300px] max-w-[86vw] h-full border-r shadow-2xl ${borderCls}`}>
           {content}
         </aside>
       </div>

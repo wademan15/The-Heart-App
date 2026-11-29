@@ -1,4 +1,5 @@
 import { ArtifactSweeper } from './signalProcessing';
+import { computeGeometricExtras } from './beatReconstruction';
 import { BaevskyMetrics } from '../types';
 
 /**
@@ -44,6 +45,10 @@ export interface DistributionStats {
   kurtosis: number;
   confidence: 'NONE' | 'LOW' | 'FAIR' | 'GOOD';
   geometricValid: boolean;
+  /** Day/night or dual-state bimodality detected in RR histogram */
+  bimodalFlag: boolean;
+  /** Negative-exponential interpolation decay constant tau (ms) on |dRR| histogram */
+  negExpDecayTauMs: number;
 }
 
 export const GEOMETRIC_MIN_MINUTES = 5;
@@ -219,7 +224,9 @@ export function computeDistribution(
     skewness: 0,
     kurtosis: 0,
     confidence: 'NONE',
-    geometricValid: false
+    geometricValid: false,
+    bimodalFlag: false,
+    negExpDecayTauMs: 0
   };
   if (n < MIN_BEATS) return empty;
 
@@ -275,6 +282,8 @@ export function computeDistribution(
   const confidence: DistributionStats['confidence'] =
     durationMin >= GEOMETRIC_MIN_MINUTES ? 'GOOD' : durationMin >= 1 && n >= 60 ? 'FAIR' : 'LOW';
 
+  const geoExtras = computeGeometricExtras(rr);
+
   return {
     rr,
     sampleCount: n,
@@ -299,7 +308,9 @@ export function computeDistribution(
     skewness: skew,
     kurtosis: kurt,
     confidence,
-    geometricValid: durationMin >= GEOMETRIC_MIN_MINUTES
+    geometricValid: durationMin >= GEOMETRIC_MIN_MINUTES,
+    bimodalFlag: geoExtras.bimodalFlag,
+    negExpDecayTauMs: geoExtras.negExpDecayTauMs
   };
 }
 

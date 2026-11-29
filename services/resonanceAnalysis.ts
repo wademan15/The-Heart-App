@@ -18,8 +18,10 @@ export interface StepAnalysis {
   rsaAmplitude: number;
   /** Low-frequency (0.04–0.15 Hz) RR power, Lomb–Scargle (ms²). */
   lfPower: number;
-  /** Phase of HR relative to lung volume at the breathing frequency (degrees, −180..180). 0° = in phase. */
+  /** Phase of HR relative to lung volume at the breathing frequency (degrees, −180..180). */
   phaseDeg: number;
+  /** Sinusoidal waveform smoothness (R² goodness-of-fit 0..1 at the paced breath frequency). */
+  smoothness: number;
   /** RMSSD over accepted beats (ms). */
   rmssd: number;
   /** Mean heart rate (BPM). */
@@ -102,38 +104,48 @@ export function lombBandPower(beats: Beat[], fLo = 0.04, fHi = 0.15, df = 0.0025
 
 /**
  * Least-squares sinusoid fit of HR at the breathing frequency.
- * Lung volume is modeled as (1 − cos ωt)/2, peaking at end-inhale (ωt = π).
- * Returns HR phase relative to lung volume: 0° means HR peaks at end-inhale.
+ * Returns both individual HR–breath phase (degrees) and sinusoidal smoothness R² (0..1)
+ * so scoring never enforces a rigid 0° breath–HR phase lock (baroreflex lock occurs at 180° HR–BP).
  */
-function breathPhaseDeg(beats: Beat[], periodMs: number): number {
-  if (beats.length < 6) return 0;
+function breathPhaseAndSmoothness(beats: Beat[], periodMs: number): { phaseDeg: number; smoothness: number } {
+  if (beats.length < 6) return { phaseDeg: 0, smoothness: 0 };
   const w = (2 * Math.PI) / periodMs;
-  // Solve [cos sin 1] · [a b c]ᵀ ≈ hr via normal equations (3×3).
   const M = [
     [0, 0, 0],
     [0, 0, 0],
     [0, 0, 0]
   ];
   const v = [0, 0, 0];
+  const hrs: number[] = [];
   for (const b of beats) {
-    // An RR interval describes the span ending at b.t; centre it to avoid a half-beat phase lag.
     const tc = b.t - b.rr / 2;
     const x = [Math.cos(w * tc), Math.sin(w * tc), 1];
     const hr = 60000 / b.rr;
+    hrs.push(hr);
     for (let i = 0; i < 3; i++) {
       v[i] += x[i] * hr;
       for (let j = 0; j < 3; j++) M[i][j] += x[i] * x[j];
     }
   }
   const sol = solve3(M, v);
-  if (!sol) return 0;
-  const [a, bCoef] = sol;
-  // hr ≈ R cos(ωt − φ); lung volume ∝ −cos(ωt) = cos(ωt − π).
+  if (!sol) return { phaseDeg: 0, smoothness: 0 };
+  const [a, bCoef, c0] = sol;
   const phi = Math.atan2(bCoef, a);
   let lag = ((phi - Math.PI) * 180) / Math.PI;
   while (lag > 180) lag -= 360;
   while (lag < -180) lag += 360;
-  return lag;
+
+  const meanHr = hrs.reduce((s, h) => s + h, 0) / hrs.length;
+  let ssTot = 0;
+  let ssRes = 0;
+  for (let i = 0; i < beats.length; i++) {
+    const tc = beats[i].t - beats[i].rr / 2;
+    const pred = a * Math.cos(w * tc) + bCoef * Math.sin(w * tc) + c0;
+    ssTot += (hrs[i] - meanHr) * (hrs[i] - meanHr);
+    ssRes += (hrs[i] - pred) * (hrs[i] - pred);
+  }
+  const smoothness = ssTot > 1e-6 ? Math.max(0, Math.min(1, 1 - ssRes / ssTot)) : 0;
+  return { phaseDeg: lag, smoothness };
 }
 
 function solve3(M: number[][], v: number[]): number[] | null {
@@ -165,7 +177,6 @@ export function analyzeStep(beats: Beat[], breathBpm: number, windowMs: number):
   const quality = artifactFree * coverage;
 
   const periodMs = 60000 / breathBpm;
-  // Per-breath peak-to-trough HR.
   const swings: number[] = [];
   if (clean.length > 0) {
     const firstCycle = Math.ceil(clean[0].t / periodMs);
@@ -188,11 +199,13 @@ export function analyzeStep(beats: Beat[], breathBpm: number, windowMs: number):
   }
   const rsaAmplitude = swings.length ? swings.reduce((a, b) => a + b, 0) / swings.length : 0;
   const meanHr = clean.length ? clean.reduce((a, b) => a + 60000 / b.rr, 0) / clean.length : 0;
+  const { phaseDeg, smoothness } = breathPhaseAndSmoothness(clean, periodMs);
 
   return {
     rsaAmplitude,
     lfPower: lombBandPower(clean),
-    phaseDeg: breathPhaseDeg(clean, periodMs),
+    phaseDeg,
+    smoothness,
     rmssd: rmssdOf(clean),
     meanHr,
     quality,
@@ -207,8 +220,10 @@ export interface ScoredStep {
 }
 
 /**
- * Composite resonance score per step (0–1): 45 % RSA amplitude, 35 % LF power,
- * 20 % phase alignment, each normalized to the best valid step.
+ * Composite resonance score per step (0–1):
+ * 50 % LF spectral gain + 30 % RSA amplitude + 20 % sinusoidal smoothness (R²).
+ * Explicitly avoids forcing a rigid 0° breath–HR phase lock (since true baroreflex resonance
+ * locks HR–BP at 180° while individual HR–breath phase varies across physiology).
  */
 export function compositeScores<T extends { frequency: number; analysis: StepAnalysis; valid: boolean }>(
   steps: T[]
@@ -224,7 +239,7 @@ export function compositeScores<T extends { frequency: number; analysis: StepAna
     }
     const a = s.analysis;
     const score =
-      0.45 * (a.rsaAmplitude / maxAmp) + 0.35 * (a.lfPower / maxLf) + 0.2 * (1 - Math.abs(a.phaseDeg) / 180);
+      0.5 * (a.lfPower / maxLf) + 0.3 * (a.rsaAmplitude / maxAmp) + 0.2 * a.smoothness;
     out.set(s.frequency, score);
   }
   return out;

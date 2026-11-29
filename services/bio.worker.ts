@@ -22,6 +22,39 @@ import {
 } from './bentovDsp';
 
 import { TwaAnalyzer } from './twaAnalyzer';
+import { computeMbdCplFromRr, RecursiveTvArTracker } from './nonStationaryDsp';
+import { computeBerntsonAutonomic } from './bivariateAutonomic';
+import { computeTakensInfoFlow } from './takensAnalytics';
+import {
+  CimvaCsdEngine,
+  CimvaPersonalBaseline,
+  computeAdvancedComplexity
+} from './criticalityCimva';
+import { analyzePoincare } from './poincareAnalysis';
+import { buildSanitizerReport } from './beatReconstruction';
+import {
+  computeBaselliClosedLoop,
+  computeCardioPulmonaryCoupling,
+  computeCgsa,
+  computeHdigPointProcess,
+  computeHrCorrectedHrv,
+  computeIciPrecisionTfd,
+  computeKamathGatedHrf,
+  computeMaestriNonlinear,
+  computeMultiscaleHra,
+  computePorgesBohrerRsa,
+  computeQtvi,
+  computeShortTermPrsa,
+  detectStepFrequencyArtifact
+} from './advancedNeurocardiologyDsp';
+import type {
+  AdvancedComplexityMetrics,
+  CgsaMetrics,
+  IciPrecisionMetrics,
+  MaestriNonlinearMetrics,
+  MbdCplMetrics,
+  TakensInfoFlowMetrics
+} from '../types';
 
 const ctx: Worker = self as any;
 let bentovAccRing: AccSamplePoint[] = [];
@@ -34,8 +67,19 @@ const engines = {
   kinematic: new KinematicAnalyzer(),
   zeroPoint: new ZeroPointAnalyzer(),
   oracle: new MicroLSTM(),
+  tvAr: new RecursiveTvArTracker(8, 0.96),
+  cimva: new CimvaCsdEngine(),
   hysteresis: [] as { hr: number; hrv: number }[]
 };
+
+// Throttled caches for quadratic/multiscale solvers (~2.5-3.0 s)
+let lastHeavySolveAt = 0;
+let cachedMbdCpl: MbdCplMetrics | undefined;
+let cachedAdvComplexity: AdvancedComplexityMetrics | undefined;
+let cachedTakensInfo: TakensInfoFlowMetrics | undefined;
+let cachedIciPrecision: IciPrecisionMetrics | undefined;
+let cachedCgsa: CgsaMetrics | undefined;
+let cachedMaestri: MaestriNonlinearMetrics | undefined;
 
 // --- LIVING STONE STATE ---
 const PERM_TABLE = createPermutationTable(1337);
@@ -96,8 +140,26 @@ self.onmessage = (e: MessageEvent) => {
         accSnapshot,
         lastRmssd,
         poweredModules = {},
-        telemetryMeta = null
-      } = payload;
+        telemetryMeta = null,
+        cimvaBaseline = null,
+        contextTags = null
+      } = payload as {
+        rrBuffer: number[];
+        bpm: number;
+        userAge: number;
+        tuningSystem: any;
+        rawEcgBuffer: number[];
+        voiceMetrics: any;
+        accSnapshot: any[];
+        lastRmssd: number;
+        poweredModules?: Record<string, boolean>;
+        telemetryMeta?: any;
+        cimvaBaseline?: CimvaPersonalBaseline | null;
+        contextTags?: {
+          lastExercise?: { timestampMs: number; label: string } | null;
+          speechActive?: boolean;
+        } | null;
+      };
 
       const isPowered = (id: string) => poweredModules[id] !== false;
 
@@ -238,6 +300,150 @@ self.onmessage = (e: MessageEvent) => {
       results.diagnostics.hvmb = hvmb;
       results.diagnostics.heartDna = heartDna;
 
+      // --- PILLARS 1-4 UPGRADE PIPELINE ---
+      // Pillar 4: Kamath Type A/B Beat Reconstruction, Pre-Sanitized PVC HRT Tap & PRV Guardrail
+      const ecgFs = telemetryMeta?.ecgSampleRate ?? results.diagnostics.ecgSampleRate ?? 0;
+      const sanitized = buildSanitizerReport(rrBuffer, {
+        ecgSampleRateHz: ecgFs,
+        ecgRmssdMs: results.diagnostics.rmssd,
+        ppgPttBeatsMs: engines.hemo.getPttHistory(),
+        bpm,
+        stressIndex: results.diagnostics.stressIndex
+      });
+      const cleanNn = sanitized.nnIntervals.length >= 16 ? sanitized.nnIntervals : rrBuffer;
+      results.diagnostics.sanitizerReport = sanitized.report;
+      if (sanitized.report.hrtValid) {
+        results.diagnostics.turbulenceOnset = sanitized.report.turbulenceOnset;
+        results.diagnostics.turbulenceSlope = sanitized.report.turbulenceSlope;
+      }
+
+      // Pillar 1: Recursive TV-AR complex z-plane pole tracking (fast per-beat update)
+      if (
+        isPowered('spectral') ||
+        isPowered('mayer') ||
+        isPowered('diagnostics') ||
+        isPowered('breath_studio')
+      ) {
+        results.diagnostics.tvArPoles = engines.tvAr.analyzeRr(cleanNn);
+      }
+
+      // Pillar 2: Berntson & Cacioppo Bivariate Autonomic Plane + Kiviniemi V_index + Coumel + ATREC
+      results.diagnostics.bivariateAutonomic = computeBerntsonAutonomic({
+        rrMs: cleanNn,
+        hfPowerMs2: results.diagnostics.hf,
+        lfPeakHz: results.diagnostics.mayerPeak || results.spectral?.dominantFreq || 0.1,
+        rmssdMs: results.diagnostics.rmssd,
+        alpha1: results.diagnostics.alpha1,
+        pepMs: results.diagnostics.pepLatency || results.diagnostics.hemo?.pepMs || 0,
+        rpiMs: results.diagnostics.hemo?.patMs || 0,
+        stressIndex: results.diagnostics.stressIndex
+      });
+
+      // Pillar 3: Multi-Lag Poincare (m=1..8), 16x16 HRVF, Esperer 10-Class Morphology
+      if (isPowered('poincare') || isPowered('vagal') || isPowered('diagnostics')) {
+        const poincExt = analyzePoincare(cleanNn, 160).extended;
+        if (poincExt) results.diagnostics.poincareExtended = poincExt;
+      }
+
+      // Pillar 3: Rolling CIMVA (10m/2m) & Critical Slowing Down suite
+      if (
+        isPowered('resilience') ||
+        isPowered('hysteresis') ||
+        isPowered('readiness') ||
+        isPowered('diagnostics')
+      ) {
+        results.diagnostics.cimvaCsd = engines.cimva.evaluate(cleanNn, Date.now(), cimvaBaseline);
+      }
+
+      // --- 9-TRACK NEUROCARDIOLOGY & ADVANCED RESEARCH DSP ---
+      // Fast per-beat engines (Kamath-gated Costa HRF, Multiscale HRA, Short-Term PRSA, HDIG/BAND,
+      // HR-Corrected HRV, Porges-Bohrer RSA + Slope-Range EDR, Cardiopulmonary Lock, Baselli 4-Pole, QTVI, Step Artifact)
+      results.diagnostics.costaHrf = computeKamathGatedHrf(
+        cleanNn,
+        results.diagnostics.rmssd,
+        results.diagnostics.hf,
+        {
+          typeACount: sanitized.report.typeACount,
+          typeBCount: sanitized.report.typeBCount,
+          validEpochPct: sanitized.report.validEpochPct
+        }
+      );
+      results.diagnostics.multiscaleHra = computeMultiscaleHra(cleanNn);
+      results.diagnostics.shortTermPrsa = computeShortTermPrsa(cleanNn);
+      results.diagnostics.hdigPointProcess = computeHdigPointProcess(cleanNn, 6);
+      results.diagnostics.hrCorrectedHrv = computeHrCorrectedHrv(
+        results.diagnostics.rmssd,
+        results.diagnostics.sdnn,
+        results.diagnostics.meanRr
+      );
+      results.diagnostics.porgesBohrerRsa = computePorgesBohrerRsa(
+        cleanNn,
+        rawEcgBuffer,
+        ecgFs > 20 ? ecgFs : 130
+      );
+      results.diagnostics.cardioPulmonary = computeCardioPulmonaryCoupling(
+        cleanNn,
+        results.diagnostics.respRate || results.diagnostics.mechRespRate || 12,
+        {
+          speechActive: Boolean(contextTags?.speechActive),
+          voiceHnrDb: voiceMetrics?.hnr ?? 0,
+          voiceFormantAlignPct: voiceMetrics?.formantTuning ?? 0
+        }
+      );
+      results.diagnostics.stepArtifact = detectStepFrequencyArtifact(
+        cleanNn,
+        results.diagnostics.gait?.cadence ?? 0,
+        contextTags?.lastExercise?.timestampMs ?? null,
+        contextTags?.lastExercise?.label ?? 'None'
+      );
+      results.diagnostics.baselliClosedLoop = computeBaselliClosedLoop(
+        cleanNn,
+        engines.hemo.getPttHistory(),
+        results.diagnostics.tvArPoles?.poles ?? [],
+        results.diagnostics.respRate || 12,
+        engines.hemo.getFootVsPeakDeltaMs()
+      );
+      const qtHist = engines.carrier.getQtHistory();
+      results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);
+
+      // Throttled Heavy Solvers (MBD+CPL, ICI Precision, CGSA, Maestri Nonlinear+Surrogates, FuzzyEn/PD2, Takens)
+      const nowMs = Date.now();
+      const shouldRunHeavy = nowMs - lastHeavySolveAt >= 2600 || !cachedMbdCpl;
+      if (shouldRunHeavy && cleanNn.length >= 24) {
+        lastHeavySolveAt = nowMs;
+        if (isPowered('spectral') || isPowered('mayer') || isPowered('diagnostics')) {
+          cachedMbdCpl = computeMbdCplFromRr(cleanNn);
+          cachedIciPrecision = computeIciPrecisionTfd(cleanNn, { mode: 'CPL_LIVE' });
+        }
+        if (
+          isPowered('harmonics') ||
+          isPowered('spectral') ||
+          isPowered('mayer') ||
+          isPowered('diagnostics')
+        ) {
+          cachedCgsa = computeCgsa(cleanNn, 4);
+        }
+        if (
+          isPowered('resilience') ||
+          isPowered('fragmentation_lens') ||
+          isPowered('readiness') ||
+          isPowered('diagnostics') ||
+          isPowered('syntropy_wave')
+        ) {
+          cachedAdvComplexity = computeAdvancedComplexity(cleanNn, results.spectrum);
+          cachedMaestri = computeMaestriNonlinear(cleanNn, results.diagnostics.rqa?.lam ?? 0, 12);
+        }
+        if (isPowered('lorenz') || isPowered('syntropy_wave') || isPowered('diagnostics')) {
+          cachedTakensInfo = computeTakensInfoFlow(cleanNn, 1, 40);
+        }
+      }
+      if (cachedMbdCpl) results.diagnostics.mbdCpl = cachedMbdCpl;
+      if (cachedAdvComplexity) results.diagnostics.advancedComplexity = cachedAdvComplexity;
+      if (cachedTakensInfo) results.diagnostics.takensInfoFlow = cachedTakensInfo;
+      if (cachedIciPrecision) results.diagnostics.iciPrecision = cachedIciPrecision;
+      if (cachedCgsa) results.diagnostics.cgsa = cachedCgsa;
+      if (cachedMaestri) results.diagnostics.maestriNonlinear = cachedMaestri;
+
       // Apply authentic hardware / simulator telemetry metadata
       if (telemetryMeta) {
         results.diagnostics.ecgSource = telemetryMeta.ecgSource || results.diagnostics.ecgSource;
@@ -374,7 +580,16 @@ self.onmessage = (e: MessageEvent) => {
     engines.kinematic = new KinematicAnalyzer();
     engines.zeroPoint = new ZeroPointAnalyzer();
     engines.oracle.reset();
+    engines.tvAr.reset();
+    engines.cimva.reset();
     engines.hysteresis = [];
+    lastHeavySolveAt = 0;
+    cachedMbdCpl = undefined;
+    cachedAdvComplexity = undefined;
+    cachedTakensInfo = undefined;
+    cachedIciPrecision = undefined;
+    cachedCgsa = undefined;
+    cachedMaestri = undefined;
     resetResilienceMSE();
     bentovAccRing = [];
     ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS });

@@ -4,7 +4,8 @@ import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, MetricReadout, GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
 import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
-import { HarmonicMetrics, TuningSystem } from '../../types';
+import { DiagnosticsMetrics, HarmonicMetrics, TuningSystem } from '../../types';
+import { CgsaSeparationPanel } from './research/ResearchTelemetryStrips';
 import {
   ARTIFACT_CENTS,
   BeatClassification,
@@ -17,6 +18,7 @@ import { SpectrumFluid, traceMonotoneSpline } from '../../services/superfluidSpe
 
 interface Props {
   metrics: HarmonicMetrics;
+  diagnostics?: DiagnosticsMetrics;
   onSetTuningSystem: (system: TuningSystem) => void;
   mode: any;
   theme: any;
@@ -139,6 +141,7 @@ const createHallImpulse = (ctx: AudioContext, duration = 2.8, decay = 2.4): Audi
 
 export const HarmonicsModule: React.FC<Props> = ({
   metrics,
+  diagnostics,
   onSetTuningSystem,
   mode,
   isDarkMode,
@@ -902,6 +905,9 @@ export const HarmonicsModule: React.FC<Props> = ({
             )}
           </div>
         </div>
+
+        {/* Track 4: Coarse-Graining Spectral Analysis (CGSA) — separates 1/f^β fractal floor from true harmonic peaks */}
+        {diagnostics && <CgsaSeparationPanel metrics={diagnostics} />}
 
         <DualLensPanel
           laymanTitle="Is your heart stepping in tune?"

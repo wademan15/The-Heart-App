@@ -46,6 +46,10 @@ import {
   INTUITIVE_COPY,
   FRONTIER_COPY,
 } from './diagnostics/diagnosticsCatalog';
+import { ProvocativeReflexBattery } from './research/ProvocativeReflexBattery';
+import { HrCorrectionToggleStrip, IciPrecisionStrip, MaestriFrontierPanel } from './research/ResearchTelemetryStrips';
+import { computeIciPrecisionTfd } from '../../services/advancedNeurocardiologyDsp';
+import { loadContextTags, saveContextTags } from '../../services/chronobiologyStore';
 
 interface MetricDefinition {
   id: string;
@@ -121,6 +125,7 @@ interface Props {
   isSimulating?: boolean;
   simPreset?: SimPreset;
   rrCount?: number;
+  rrIntervals?: number[];
   bpm?: number;
   id: string;
   index: number;
@@ -736,6 +741,170 @@ function buildSections(
         },
       ],
     },
+    {
+      id: 'sanitization_hrt',
+      category: 'autonomic',
+      title: 'Signal Sanitization, Timing & Endogenous HRT (Pillar 4)',
+      plainTitle: 'Signal cleaning & beat rebound',
+      accent: isDarkMode ? 'text-emerald-400' : 'text-emerald-700',
+      rows: [
+        {
+          key: 'kamath_repairs',
+          label: 'Kamath Type A / B Repairs',
+          val: metrics.sanitizerReport
+            ? `${metrics.sanitizerReport.typeACount}A / ${metrics.sanitizerReport.typeBCount}B`
+            : '0A / 0B',
+          desc: metrics.sanitizerReport
+            ? `Spline ≤4: ${metrics.sanitizerReport.splineRepairedCount} · Max ectopic run: ${metrics.sanitizerReport.maxConsecutiveEctopic}`
+            : 'Hybrid double-trigger & missed-beat reconstruction',
+          tone: 'emerald',
+          glossaryId: 'kamath_sanitizer',
+        },
+        {
+          key: 'epoch_validity',
+          label: '5-Min Epoch Validity',
+          val: metrics.sanitizerReport ? fmt(metrics.sanitizerReport.validEpochPct, 1) : '100.0',
+          unit: '%',
+          desc: metrics.sanitizerReport?.epochRejected
+            ? 'REJECTED (<80% normal sinus beats)'
+            : 'Valid sinus epoch (≥80% threshold)',
+          tone: metrics.sanitizerReport?.epochRejected ? 'rose' : 'emerald',
+          glossaryId: 'kamath_sanitizer',
+        },
+        {
+          key: 'pagani_fit',
+          label: 'Pagani Parabolic R-Peak Fit',
+          val: metrics.sanitizerReport?.parabolicFitActive ? 'ACTIVE' : 'NATIVE',
+          desc: metrics.sanitizerReport
+            ? `${fmt(metrics.sanitizerReport.ecgSampleRateHz, 0)} Hz ECG · Sub-ms interpolation ${metrics.sanitizerReport.parabolicFitActive ? 'enabled (<250 Hz)' : 'not needed'}`
+            : 'Parabolic vertex refinement below 250 Hz',
+          tone: metrics.sanitizerReport?.parabolicFitActive ? 'cyan' : 'default',
+          glossaryId: 'pagani_fit',
+        },
+        {
+          key: 'prv_div',
+          label: 'Optical PRV vs. ECG HRV',
+          val: metrics.sanitizerReport ? fmt(metrics.sanitizerReport.prvDivergenceRatio, 2) : '1.00',
+          unit: '×',
+          desc: metrics.sanitizerReport?.prvDivergenceFlag
+            ? 'Divergence flagged (PTT jitter inflating optical PRV)'
+            : 'Optical PRV aligned with chest ECG RR',
+          tone: metrics.sanitizerReport?.prvDivergenceFlag ? 'amber' : 'emerald',
+          glossaryId: 'prv_divergence',
+        },
+        {
+          key: 'hrt_tots',
+          label: 'PVC Turbulence (TO / TS)',
+          val:
+            metrics.sanitizerReport && metrics.sanitizerReport.pvcCount > 0
+              ? `${fmt(metrics.sanitizerReport.turbulenceOnset, 2)}% / ${fmt(metrics.sanitizerReport.turbulenceSlope, 1)}`
+              : 'No PVC',
+          unit: metrics.sanitizerReport && metrics.sanitizerReport.pvcCount > 0 ? 'ms/RR' : '',
+          desc:
+            metrics.sanitizerReport && metrics.sanitizerReport.pvcCount > 0
+              ? `${metrics.sanitizerReport.pvcCount} PVC · ${metrics.sanitizerReport.hrtValid ? 'HRT valid' : 'provisional'} · DC ${fmt(metrics.decelerationCapacity, 1)} ms`
+              : `Pre-sanitized ectopic tap · DC ${fmt(metrics.decelerationCapacity, 1)} ms`,
+          tone:
+            metrics.sanitizerReport && metrics.sanitizerReport.pvcCount > 0 && (metrics.sanitizerReport.turbulenceOnset >= 0 || metrics.sanitizerReport.turbulenceSlope <= 2.5)
+              ? 'rose'
+              : metrics.sanitizerReport && metrics.sanitizerReport.pvcCount > 0
+              ? 'cyan'
+              : 'default',
+          glossaryId: 'hrt_tots',
+        },
+      ],
+    },
+    {
+      id: 'nonstationary_criticality',
+      category: 'frontier',
+      title: 'Non-Stationary Ridges, 2D Autonomic & Criticality (Pillars 1–3)',
+      plainTitle: 'Live wave ridges, 2D balance & early warnings',
+      accent: isDarkMode ? 'text-cyan-400' : 'text-cyan-700',
+      rows: [
+        {
+          key: 'mbd_if',
+          label: 'MBD + CPL LF / HF Ridge IF',
+          val: metrics.mbdCpl
+            ? `${fmt(metrics.mbdCpl.currentLfHz, 3)} / ${fmt(metrics.mbdCpl.currentHfHz, 3)}`
+            : '-- / --',
+          unit: 'Hz',
+          desc: metrics.mbdCpl
+            ? `SNR ${fmt(metrics.mbdCpl.snrDb, 1)} dB${metrics.mbdCpl.tfpfApplied ? ' · TFPF active' : ''} · VLF excluded (<0.04 Hz)`
+            : 'Hilbert analytic MBD + 10-connected CPL',
+          tone: 'cyan',
+          glossaryId: 'mbd_cpl',
+        },
+        {
+          key: 'tvar_pole',
+          label: 'TV-AR Dominant Pole |z|',
+          val: metrics.tvArPoles?.dominantPole ? fmt(metrics.tvArPoles.dominantPole.radius, 3) : '--',
+          desc: metrics.tvArPoles?.dominantPole
+            ? `f = ${fmt(metrics.tvArPoles.dominantPole.freqHz, 3)} Hz · Sharpness ${fmt(metrics.tvArPoles.resonanceSharpness, 0)}%`
+            : 'Cerutti–Bianchi–Mainardi z-plane pole radius',
+          tone: (metrics.tvArPoles?.dominantPole?.radius ?? 0) > 0.85 ? 'emerald' : 'cyan',
+          glossaryId: 'tvar_poles',
+        },
+        {
+          key: 'arx_resp',
+          label: 'Baselli ARX Resp. Share',
+          val: metrics.arxRespSplit ? fmt(metrics.arxRespSplit.respSharePct, 1) : '--',
+          unit: '%',
+          desc: metrics.arxRespSplit
+            ? `LF Resp Share ${fmt(metrics.arxRespSplit.lfRespSharePct, 0)}% · Non-resp ${fmt(100 - metrics.arxRespSplit.respSharePct, 1)}%`
+            : 'Cross-spectral respiratory partial spectrum S_{t/r}',
+          tone: 'violet',
+        },
+        {
+          key: 'berntson_mode',
+          label: 'Berntson 2D Mode & V_index',
+          val: metrics.bivariateAutonomic
+            ? `${metrics.bivariateAutonomic.quadrant.replace(/_/g, ' ')} · ${fmt(metrics.bivariateAutonomic.vIndex, 1)}`
+            : '--',
+          desc: metrics.bivariateAutonomic
+            ? `PLF ${fmt(metrics.bivariateAutonomic.plfHz, 3)} Hz · Coumel CV ${fmt(metrics.bivariateAutonomic.coumelCvPct, 1)}%${metrics.bivariateAutonomic.coactivationAlpha1Alert ? ' · Tulppo α1 alert' : ''}`
+            : '2D Sympathetic × Kiviniemi Vagal Plane',
+          tone: metrics.bivariateAutonomic?.coactivationAlpha1Alert ? 'amber' : 'emerald',
+          glossaryId: 'berntson_plane',
+        },
+        {
+          key: 'fuzzy_pd2',
+          label: 'FuzzyEn (1–5 / 6–20) · PD2',
+          val: metrics.advancedComplexity
+            ? `${fmt(metrics.advancedComplexity.fuzzyArea1to5, 1)} / ${fmt(metrics.advancedComplexity.fuzzyArea6to20, 1)} · ${fmt(metrics.advancedComplexity.pd2Median, 2)}`
+            : '--',
+          desc: metrics.poincareExtended
+            ? `HRVF ${fmt(metrics.poincareExtended.hrvf * 100, 1)}% · Esperer: ${metrics.poincareExtended.espererClass}`
+            : '20-scale FuzzyEn + Skinner PD2',
+          tone: 'violet',
+        },
+        {
+          key: 'hayano_beta',
+          label: 'Hayano λ_25s · 1/f Slope β',
+          val: metrics.advancedComplexity
+            ? `${fmt(metrics.advancedComplexity.nonGaussianityLambda25, 2)} · ${fmt(metrics.advancedComplexity.spectralSlopeBeta, 2)}`
+            : '--',
+          desc: metrics.takensInfoFlow
+            ? `3D Markov Δᵢ ${fmt(metrics.takensInfoFlow.netInfoFlow, 3)} · Scaling αᵢ ${fmt(metrics.takensInfoFlow.meanAlpha, 2)}`
+            : 'Non-Gaussian burstiness & 1/f fractal slope',
+          tone: (metrics.advancedComplexity?.nonGaussianityLambda25 ?? 0) > 0.65 ? 'amber' : 'cyan',
+        },
+        {
+          key: 'cimva_csd',
+          label: 'CIMVA Critical Slowing Down',
+          val: metrics.cimvaCsd ? metrics.cimvaCsd.csdRiskLevel.replace(/_/g, ' ') : '--',
+          desc: metrics.cimvaCsd
+            ? `AR(1) ${fmt(metrics.cimvaCsd.lag1Autocorr, 2)} · Weber split: ${metrics.cimvaCsd.weberFastRecovery ? 'FAST (≥35.5 ms)' : 'DELAYED (<35.5 ms)'}`
+            : '10m/2m rolling baseline & tipping-point index',
+          tone:
+            metrics.cimvaCsd?.csdRiskLevel === 'TIPPING_RISK'
+              ? 'rose'
+              : metrics.cimvaCsd?.csdRiskLevel === 'EARLY_WARNING'
+              ? 'amber'
+              : 'emerald',
+          glossaryId: 'cimva_csd',
+        },
+      ],
+    },
   ];
 }
 
@@ -749,6 +918,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
   isSimulating = false,
   simPreset,
   rrCount = 0,
+  rrIntervals = [],
   bpm = 0,
   isDarkMode = true,
   ...props
@@ -880,8 +1050,12 @@ export const DiagnosticsModule: React.FC<Props> = ({
 
   const handleExportJson = () => {
     const timestamp = new Date().toISOString();
+    const offlineIciPrecision =
+      rrIntervals && rrIntervals.length >= 20
+        ? computeIciPrecisionTfd(rrIntervals)
+        : metrics.iciPrecision || null;
     const payload = {
-      schemaVersion: '2.0.0',
+      schemaVersion: '2.1.0',
       exportedAt: timestamp,
       source: {
         mode: isSimulating ? `SIMULATOR:${simPreset || 'RESONANCE_FLOW'}` : pmdStats?.deviceName || 'STANDBY',
@@ -892,6 +1066,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
         rrBufferLength: rrCount,
       },
       classicalDiagnostics: metrics,
+      offlineIciPrecision,
       frontierModels: {
         hvmb: hvmb || null,
         syntropy: syntropy || null,
@@ -904,7 +1079,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
       JSON.stringify(payload, null, 2),
       'application/json'
     );
-    setExportFeedback('JSON saved');
+    setExportFeedback('JSON + Offline ICI saved');
     setTimeout(() => setExportFeedback(null), 2200);
   };
 
@@ -1007,22 +1182,40 @@ export const DiagnosticsModule: React.FC<Props> = ({
     const keys = sections.flatMap((s) => s.rows.map((r) => r.key));
     const labels = Object.fromEntries(sections.flatMap((s) => s.rows.map((r) => [r.key, r.label])));
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    // Automatic Dong Offline ICI + TFPF precision pass on post-session export
+    const rrSrc = rrIntervals;
+    const offlineIci =
+      rrSrc.length >= 28 ? computeIciPrecisionTfd(rrSrc, { mode: 'ICI_OFFLINE' }) : metrics.iciPrecision ?? null;
     if (kind === 'json') {
       triggerDownload(
         `heart-diagnostics-session-${stamp}.json`,
-        JSON.stringify({ schemaVersion: '1.0.0', intervalSec: recordEverySec, labels, samples: recs }, null, 2),
+        JSON.stringify(
+          {
+            schemaVersion: '2.1.0',
+            intervalSec: recordEverySec,
+            offlinePrecisionMode: 'DONG_ICI_AUTO_TFPF',
+            offlineIciPrecision: offlineIci,
+            labels,
+            samples: recs
+          },
+          null,
+          2
+        ),
         'application/json'
       );
     } else {
       const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
-      const lines = [['timestamp', 'bpm', ...keys].map(esc).join(',')];
+      const lines = [
+        `# Offline Precision Pass: Dong ICI (h*=${offlineIci?.adaptiveLagWindow ?? 'n/a'}, TFPF=${offlineIci?.tfpfApplied ? 'ON' : 'STANDBY'}, LF=${offlineIci?.lfFreqHz?.toFixed(3) ?? 'n/a'}Hz, HF=${offlineIci?.hfFreqHz?.toFixed(3) ?? 'n/a'}Hz)`,
+        ['timestamp', 'bpm', ...keys].map(esc).join(',')
+      ];
       for (const r of recs) {
         lines.push([r.t, String(Math.round(r.bpm)), ...keys.map((k) => r.values[k] ?? '')].map(esc).join(','));
       }
       triggerDownload(`heart-diagnostics-session-${stamp}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
     }
-    setExportFeedback(`${recs.length} samples saved`);
-    setTimeout(() => setExportFeedback(null), 2200);
+    setExportFeedback(`${recs.length} samples saved (Auto-ICI)`);
+    setTimeout(() => setExportFeedback(null), 2600);
   };
 
   const clearRecording = () => {
@@ -1065,10 +1258,27 @@ export const DiagnosticsModule: React.FC<Props> = ({
     ];
   }, [snap, visualizerData, isSimulating, simPreset, pmdStats, rrCount, isHeld]);
 
+  const [suiteMode, setSuiteMode] = useState<'LIVE' | 'REFLEX'>('LIVE');
+  const [exerciseTag, setExerciseTag] = useState(() => loadContextTags().lastExercise);
+
+  const tagExerciseLoad = (intensity: 'MODERATE' | 'HIGH' | 'MAXIMAL' | 'CLEAR') => {
+    const cur = loadContextTags();
+    const nextEx =
+      intensity === 'CLEAR'
+        ? null
+        : {
+            timestampMs: Date.now(),
+            intensity,
+            label: intensity === 'MAXIMAL' ? 'Maximal / HIIT (24–48h LF lag)' : intensity === 'HIGH' ? 'Hard Training (24–48h LF lag)' : 'Moderate Session'
+          };
+    saveContextTags({ ...cur, lastExercise: nextEx });
+    setExerciseTag(nextEx);
+  };
+
   return (
     <ModuleWrapper
       title={plain ? 'Behind the Scenes' : 'Master System Diagnostics & Raw DSP'}
-      subtitle={plain ? 'Every number the app works out, plus saving your data' : 'Biomarker Matrix, DSP Pipeline & Session Export'}
+      subtitle={plain ? 'Every number the app works out, plus saving your data' : 'Biomarker Matrix, DSP Pipeline, Reflex Battery & Auto-ICI Export'}
       icon={<Database size={16} />}
       headerContent={
         <HeaderStatusReadout
@@ -1086,6 +1296,142 @@ export const DiagnosticsModule: React.FC<Props> = ({
       {...props}
     >
       <div className="flex flex-col gap-4 relative">
+        {/* Top Segmented Mode Switcher: Live Suite vs Guided 5-Min Reflex Battery */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ActionSegmentedControl<'LIVE' | 'REFLEX'>
+            ariaLabel="Diagnostics suite mode"
+            options={[
+              { value: 'LIVE', label: 'Live Telemetry & DSP' },
+              { value: 'REFLEX', label: '5-Min Provocative Reflex Battery' }
+            ]}
+            value={suiteMode}
+            onChange={setSuiteMode}
+            accent="cyan"
+            isDarkMode={isDarkMode}
+          />
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+            <span className="text-slate-500">24–48h Training Load:</span>
+            {(['MODERATE', 'HIGH', 'MAXIMAL'] as const).map(lvl => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => tagExerciseLoad(lvl)}
+                className={`px-2 py-0.5 rounded border transition-colors ${
+                  exerciseTag?.intensity === lvl
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                    : 'border-slate-300 dark:border-slate-700 text-slate-500 hover:border-slate-400'
+                }`}
+              >
+                {lvl}
+              </button>
+            ))}
+            {exerciseTag && (
+              <button
+                type="button"
+                onClick={() => tagExerciseLoad('CLEAR')}
+                className="px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-slate-400 hover:text-rose-400"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {suiteMode === 'REFLEX' ? (
+          <ProvocativeReflexBattery
+            metrics={snap.metrics}
+            rrIntervals={rrIntervals}
+            bpm={bpm}
+          />
+        ) : (
+        <>
+        {/* 9-Track Research Telemetry Strips: HR-Corrected HRV, Live CPL vs Offline ICI, HDIG/BAND, Short-Term PRSA, Step-Freq Guard */}
+        <HrCorrectionToggleStrip metrics={snap.metrics} />
+        <IciPrecisionStrip metrics={snap.metrics} rrIntervals={rrIntervals} />
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono tabular-nums text-xs">
+          {/* Short-Term PRSA DC / AC */}
+          <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-1">
+            <div className="text-[10px] uppercase text-slate-500">Short-Term PRSA (2–5 min)</div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-slate-500">DC (Alert ≤ 7 ms)</span>
+              <span
+                className={`font-semibold ${
+                  snap.metrics.shortTermPrsa?.dcClinicalAlert
+                    ? 'text-rose-500'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {snap.metrics.shortTermPrsa?.ready ? `${snap.metrics.shortTermPrsa.dcMs.toFixed(2)} ms` : '—'}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-slate-500">AC (Alert ≥ −7 ms)</span>
+              <span
+                className={`font-semibold ${
+                  snap.metrics.shortTermPrsa?.acClinicalAlert
+                    ? 'text-amber-500'
+                    : 'text-cyan-600 dark:text-cyan-400'
+                }`}
+              >
+                {snap.metrics.shortTermPrsa?.ready ? `${snap.metrics.shortTermPrsa.acMs.toFixed(2)} ms` : '—'}
+              </span>
+            </div>
+          </div>
+
+          {/* HDIG Continuous-Time Point-Process + BAND */}
+          <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-1">
+            <div className="text-[10px] uppercase text-slate-500">HDIG Point-Process &amp; BAND</div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-slate-500">Inst μ_RR / KS Fit</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                {snap.metrics.hdigPointProcess?.ready
+                  ? `${snap.metrics.hdigPointProcess.instMeanRrMs.toFixed(0)} ms · ${(snap.metrics.hdigPointProcess.ksGoodnessFit * 100).toFixed(0)}%`
+                  : '—'}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-slate-500">BAND Symp / Vagal</span>
+              <span className="font-semibold text-cyan-600 dark:text-cyan-400">
+                {snap.metrics.hdigPointProcess?.ready
+                  ? `${snap.metrics.hdigPointProcess.bandSympathetic.toFixed(0)} / ${snap.metrics.hdigPointProcess.bandVagal.toFixed(0)}`
+                  : '—'}
+              </span>
+            </div>
+          </div>
+
+          {/* Step-Frequency Artifact & 24-48h Exercise Lag */}
+          <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-1">
+            <div className="text-[10px] uppercase text-slate-500">Motion &amp; Recovery Guard</div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-slate-500">Step-Freq Peak</span>
+              <span
+                className={`font-semibold ${
+                  snap.metrics.stepArtifact?.detected ? 'text-amber-500' : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {snap.metrics.stepArtifact?.detected
+                  ? `▲ ${snap.metrics.stepArtifact.stepFreqHz.toFixed(2)} Hz`
+                  : '● CLEAR'}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-slate-500">24–48h LF Lag</span>
+              <span
+                className={`font-semibold ${
+                  exerciseTag || snap.metrics.stepArtifact?.postExerciseLagActive
+                    ? 'text-amber-500'
+                    : 'text-slate-400'
+                }`}
+              >
+                {exerciseTag ? `▲ ${exerciseTag.intensity}` : 'NONE'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <MaestriFrontierPanel metrics={snap.metrics} />
+
         {/* Top Toolbar: Live Signal Summary + Export Controls */}
         <div
           className={`flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border ${
@@ -1334,9 +1680,10 @@ export const DiagnosticsModule: React.FC<Props> = ({
           </div>
         )}
 
-        {/* DPR-Safe Real-Time STFT Waterfall Spectrogram */}
+        {/* DPR-Safe Real-Time MBD+CPL / STFT Waterfall Spectrogram */}
         <DiagnosticsSpectrogram
           spectrum={visualizerData}
+          mbdCpl={snap.metrics.mbdCpl}
           isDarkMode={isDarkMode}
           isActive={isActiveView}
           isMinimized={props.isMinimized}
@@ -1643,6 +1990,8 @@ export const DiagnosticsModule: React.FC<Props> = ({
               </div>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </ModuleWrapper>

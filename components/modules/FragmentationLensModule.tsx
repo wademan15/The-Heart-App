@@ -10,7 +10,9 @@ import {
   ActionRangeControl,
   ActionToggleButton
 } from '../shared/ModuleTemplatePrimitives';
-import { ArtifactSweeper } from '../../services/signalProcessing';
+import { reconstructBeatsKamath } from '../../services/beatReconstruction';
+import type { DiagnosticsMetrics } from '../../types';
+import { HrCorrectionToggleStrip } from './research/ResearchTelemetryStrips';
 
 interface FragmentationLensModuleProps {
   id: string;
@@ -19,6 +21,7 @@ interface FragmentationLensModuleProps {
   rrIntervals?: number[];
   /** Legacy pipeline PAS, used only when no RR stream is supplied. */
   pas?: number;
+  diagnostics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -159,6 +162,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   index,
   rrIntervals,
   pas,
+  diagnostics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -179,19 +183,19 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   const [windowMode, setWindowMode] = useState<WindowMode>('5M');
   const [alertGate, setAlertGate] = useState<number>(25);
   const [baselinePas, setBaselinePas] = useState<number | null>(null);
-  const [frozen, setFrozen] = useState<{ metrics: HrfMetrics; artifactPct: number } | null>(null);
+  const [frozen, setFrozen] = useState<{ metrics: HrfMetrics; artifactPct: number; typeA: number; typeB: number } | null>(null);
   const [trend, setTrend] = useState<TrendPoint[]>([]);
   const lastTrendRef = useRef(0);
 
   const rr = rrIntervals ?? [];
 
-  // Recompute only when a new beat arrives or the window changes.
+  // Recompute strictly downstream of Kamath Type A/B beat reconstruction sanitizer
   const live = useMemo(() => {
     const windowed = sliceWindow(rr, WINDOW_MS[windowMode]);
-    const { clean, corrections } = ArtifactSweeper.sweep(windowed);
-    const metrics = computeHrf(clean);
-    const artifactPct = windowed.length > 0 ? (corrections / windowed.length) * 100 : 0;
-    return { metrics, artifactPct };
+    const kamath = reconstructBeatsKamath(windowed);
+    const metrics = computeHrf(kamath.nnIntervals);
+    const artifactPct = Math.max(0, 100 - kamath.validEpochPct);
+    return { metrics, artifactPct, typeA: kamath.typeACount, typeB: kamath.typeBCount };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rrIntervals, windowMode]);
 
@@ -201,6 +205,7 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
   const calibrated = usingLegacy ? true : m.nBeats >= MIN_BEATS;
   const pasValue = usingLegacy ? Math.max(0, Math.min(100, pas || 0)) : m.pas;
   const artifactHeavy = !usingLegacy && snapshot.artifactPct > ARTIFACT_WARN_PCT;
+  const costa = diagnostics?.costaHrf;
 
   // Slow trend sampling (every 10 s, only once calibrated, paused while frozen)
   useEffect(() => {
@@ -551,11 +556,23 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
           <MetricReadout
             label={labels.ials}
             value={show(m.ials, 2)}
-            sublabel={isIntuitive ? `${m.nBeats} beats · ${snapshot.artifactPct.toFixed(1)}% cleaned up` : `${m.nBeats} beats · ${snapshot.artifactPct.toFixed(1)}% fixed`}
+            sublabel={
+              isIntuitive
+                ? `${m.nBeats} beats · Kamath A:${snapshot.typeA} B:${snapshot.typeB}`
+                : `${m.nBeats} NN · Kamath Type A:${snapshot.typeA} B:${snapshot.typeB}`
+            }
             accentColor={artifactHeavy ? '#a78bfa' : '#2dd4bf'}
             isDarkMode={isDarkMode}
           />
         </div>
+
+        {/* HRF vs RMSSD Paradox Warning & HR-Corrected HRV Toggle */}
+        {costa?.paradoxFlag && (
+          <div className="p-2.5 rounded border border-rose-500/50 bg-rose-500/10 text-xs font-mono text-rose-400">
+            ⚠ {costa.paradoxReason}
+          </div>
+        )}
+        {diagnostics && <HrCorrectionToggleStrip metrics={diagnostics} compact />}
 
         <DualLensPanel
           laymanTitle="Smooth waves vs. flip-flopping"

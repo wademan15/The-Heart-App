@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Pause, Play } from 'lucide-react';
 import { CanvasStage, CanvasDrawContext } from './shared/CanvasStage';
+import type { MbdCplMetrics } from '../types';
 
 export interface SpectrumPoint {
   f: number;
@@ -10,11 +11,14 @@ export interface SpectrumPoint {
 
 interface Props {
   spectrum: SpectrumPoint[];
+  mbdCpl?: MbdCplMetrics;
   isDarkMode?: boolean;
   isActive?: boolean;
   isMinimized?: boolean;
   isPowered?: boolean;
 }
+
+type SpectrogramMode = 'MBD_CPL' | 'STFT';
 
 const MAX_FREQ = 0.5;
 const STEP_PX = 2;
@@ -71,15 +75,17 @@ function nearestBin(spectrum: SpectrumPoint[], f: number): number {
 }
 
 const bandName = (f: number) =>
-  f < 0.04 ? 'VLF' : f < 0.15 ? 'LF · baroreflex' : f <= 0.4 ? 'HF · breathing' : 'above HF';
+  f < 0.04 ? 'VLF (excluded in MBD)' : f < 0.15 ? 'LF · baroreflex' : f <= 0.4 ? 'HF · breathing' : 'above HF';
 
 /**
- * STFT waterfall rendered through the shared CanvasStage (rAF-deferred resize, visibility pause).
- * One new 2 px column is pushed per spectrum update; hover shows frequency, power and band;
- * Pause freezes the waterfall without stopping upstream DSP.
+ * Dual-mode Time-Frequency Spectrogram:
+ * - Primary: Modified B-Distribution (MBD, beta=0.015) + 10-Connected Component Linking (CPL)
+ *   continuous LF & HF ridges (Dong et al. 2012), excluding VLF < 0.04 Hz.
+ * - Fallback: Classic STFT Welch waterfall.
  */
 export const DiagnosticsSpectrogram: React.FC<Props> = ({
   spectrum,
+  mbdCpl,
   isDarkMode = true,
   isActive = true,
   isMinimized = false,
@@ -89,10 +95,10 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
   const bufDarkRef = useRef<boolean>(isDarkMode);
   const lastPushedRef = useRef<SpectrumPoint[] | null>(null);
   const binCacheRef = useRef<{ h: number; len: number; f0: number; f1: number; idx: Int32Array } | null>(null);
+  const [specMode, setSpecMode] = useState<SpectrogramMode>('MBD_CPL');
   const [paused, setPaused] = useState(false);
   const [hover, setHover] = useState<{ x: number; y: number; h: number } | null>(null);
 
-  // Bump a version counter whenever a new spectrum array arrives so CanvasStage redraws once.
   const specVersionRef = useRef(0);
   const lastSeenSpecRef = useRef<SpectrumPoint[] | null>(null);
   if (spectrum !== lastSeenSpecRef.current) {
@@ -133,54 +139,120 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
 
   const onDraw = useCallback(
     ({ ctx, width: w, height: h }: CanvasDrawContext) => {
-      const buf = ensureBuffer(w, h);
-      const bCtx = buf.getContext('2d');
-      if (!bCtx) return;
+      const yOf = (f: number) => h - (f / MAX_FREQ) * h;
 
-      const fresh = spectrum.length > 0 && spectrum !== lastPushedRef.current;
-      if (isActive && !paused && fresh) {
-        lastPushedRef.current = spectrum;
-        bCtx.drawImage(buf, STEP_PX, 0, w - STEP_PX, h, 0, 0, w - STEP_PX, h);
+      if (specMode === 'MBD_CPL' && mbdCpl && mbdCpl.ready && mbdCpl.surface.length > 0 && mbdCpl.freqsHz.length > 1) {
+        ctx.fillStyle = isDarkMode ? '#060a12' : '#f8fafc';
+        ctx.fillRect(0, 0, w, h);
 
-        let peak = 0.0001;
-        for (let i = 0; i < spectrum.length; i++) {
-          if (spectrum[i].f <= MAX_FREQ && spectrum[i].p > peak) peak = spectrum[i].p;
-        }
-        const logPeak = Math.log10(peak + 1e-6);
-        const logFloor = logPeak - 2.6;
-        const idx = getBinIndex(h);
-        const col = bCtx.createImageData(STEP_PX, h);
-        const data = col.data;
-        for (let y = 0; y < h; y++) {
-          const p = spectrum[idx[y]]?.p ?? 0;
-          const norm = (Math.log10(p + 1e-6) - logFloor) / (logPeak - logFloor);
-          const [r, g, b] = sampleSpectrogramColor(norm, isDarkMode);
-          for (let dx = 0; dx < STEP_PX; dx++) {
-            const o = (y * STEP_PX + dx) * 4;
-            data[o] = r;
-            data[o + 1] = g;
-            data[o + 2] = b;
-            data[o + 3] = 255;
+        const nT = mbdCpl.surface.length;
+        const nF = mbdCpl.freqsHz.length;
+        const colW = w / Math.max(1, nT);
+
+        for (let t = 0; t < nT; t++) {
+          const slice = mbdCpl.surface[t];
+          const x = t * colW;
+          for (let fi = 0; fi < nF; fi++) {
+            const f = mbdCpl.freqsHz[fi];
+            const fNext = fi + 1 < nF ? mbdCpl.freqsHz[fi + 1] : Math.min(MAX_FREQ, f + 0.01);
+            const yTop = yOf(fNext);
+            const yBot = yOf(f);
+            const val = slice[fi] ?? 0;
+            const [r, g, b] = sampleSpectrogramColor(Math.pow(Math.max(0, Math.min(1, val)), 0.72), isDarkMode);
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(x, yTop, colW + 0.8, Math.max(1, yBot - yTop + 0.6));
           }
         }
-        bCtx.putImageData(col, w - STEP_PX, 0);
+
+        // Shade VLF (<0.04 Hz) excluded region clearly
+        const vlfY = yOf(0.04);
+        ctx.fillStyle = isDarkMode ? 'rgba(2, 6, 23, 0.82)' : 'rgba(226, 232, 240, 0.85)';
+        ctx.fillRect(0, vlfY, w, h - vlfY);
+
+        const t0 = mbdCpl.timesSec[0] ?? 0;
+        const t1 = mbdCpl.timesSec[mbdCpl.timesSec.length - 1] ?? Math.max(1, nT - 1);
+        const tSpan = Math.max(1e-6, t1 - t0);
+
+        // Draw 10-Connected CPL Ridges (LF = amber, HF = cyan)
+        const drawRidge = (pts: { tSec: number; freqHz: number }[], stroke: string) => {
+          if (pts.length < 2) return;
+          ctx.save();
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 2.2;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i = 0; i < pts.length; i++) {
+            const x = ((pts[i].tSec - t0) / tSpan) * w;
+            const y = yOf(pts[i].freqHz);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          const last = pts[pts.length - 1];
+          ctx.fillStyle = stroke;
+          ctx.beginPath();
+          ctx.arc(((last.tSec - t0) / tSpan) * w, yOf(last.freqHz), 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        };
+
+        drawRidge(mbdCpl.lfRidge, '#fbbf24');
+        drawRidge(mbdCpl.hfRidge, '#22d3ee');
+      } else {
+        // Classic STFT Waterfall (or buffering fallback while MBD warms up)
+        const buf = ensureBuffer(w, h);
+        const bCtx = buf.getContext('2d');
+        if (!bCtx) return;
+
+        const fresh = spectrum.length > 0 && spectrum !== lastPushedRef.current;
+        if (isActive && !paused && fresh) {
+          lastPushedRef.current = spectrum;
+          bCtx.drawImage(buf, STEP_PX, 0, w - STEP_PX, h, 0, 0, w - STEP_PX, h);
+
+          let peak = 0.0001;
+          for (let i = 0; i < spectrum.length; i++) {
+            if (spectrum[i].f <= MAX_FREQ && spectrum[i].p > peak) peak = spectrum[i].p;
+          }
+          const logPeak = Math.log10(peak + 1e-6);
+          const logFloor = logPeak - 2.6;
+          const idx = getBinIndex(h);
+          const col = bCtx.createImageData(STEP_PX, h);
+          const data = col.data;
+          for (let y = 0; y < h; y++) {
+            const p = spectrum[idx[y]]?.p ?? 0;
+            const norm = (Math.log10(p + 1e-6) - logFloor) / (logPeak - logFloor);
+            const [r, g, b] = sampleSpectrogramColor(norm, isDarkMode);
+            for (let dx = 0; dx < STEP_PX; dx++) {
+              const o = (y * STEP_PX + dx) * 4;
+              data[o] = r;
+              data[o + 1] = g;
+              data[o + 2] = b;
+              data[o + 3] = 255;
+            }
+          }
+          bCtx.putImageData(col, w - STEP_PX, 0);
+        }
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(buf, 0, 0, w, h);
       }
 
-      ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(buf, 0, 0, w, h);
-
       // Faint LF / HF band shading on the left gutter
-      const yOf = (f: number) => h - (f / MAX_FREQ) * h;
-      ctx.fillStyle = isDarkMode ? 'rgba(251,191,36,0.10)' : 'rgba(217,119,6,0.10)';
+      ctx.fillStyle = isDarkMode ? 'rgba(251,191,36,0.12)' : 'rgba(217,119,6,0.12)';
       ctx.fillRect(0, yOf(0.15), 6, yOf(0.04) - yOf(0.15));
-      ctx.fillStyle = isDarkMode ? 'rgba(56,189,248,0.10)' : 'rgba(2,132,199,0.10)';
+      ctx.fillStyle = isDarkMode ? 'rgba(56,189,248,0.12)' : 'rgba(2,132,199,0.12)';
       ctx.fillRect(0, yOf(0.4), 6, yOf(0.15) - yOf(0.4));
 
       const markers = [
         { f: 0.4, label: '0.40 Hz HF', color: isDarkMode ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.55)' },
         { f: 0.15, label: '0.15 Hz LF/HF', color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)' },
         { f: 0.1, label: '0.10 Hz Mayer', color: isDarkMode ? 'rgba(251,191,36,0.7)' : 'rgba(217,119,6,0.75)' },
-        { f: 0.04, label: '0.04 Hz VLF', color: isDarkMode ? 'rgba(148,163,184,0.35)' : 'rgba(71,85,105,0.4)' }
+        {
+          f: 0.04,
+          label: specMode === 'MBD_CPL' ? '0.04 Hz VLF excl.' : '0.04 Hz VLF',
+          color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)'
+        }
       ];
       ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
       ctx.textBaseline = 'bottom';
@@ -207,7 +279,7 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
         ctx.stroke();
       }
     },
-    [spectrum, isDarkMode, isActive, paused, hover]
+    [spectrum, mbdCpl, specMode, isDarkMode, isActive, paused, hover]
   );
 
   const hoverInfo = (() => {
@@ -216,6 +288,8 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
     const p = spectrum[nearestBin(spectrum, f)]?.p ?? 0;
     return { f, p, band: bandName(f) };
   })();
+
+  const showingMbd = specMode === 'MBD_CPL' && Boolean(mbdCpl?.ready);
 
   return (
     <div
@@ -230,35 +304,69 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
     >
       <CanvasStage
         mode="ondemand"
-        redrawKey={`${specVersionRef.current}-${paused}-${hover?.y ?? -1}-${isDarkMode}`}
+        redrawKey={`${specVersionRef.current}-${specMode}-${mbdCpl?.currentLfHz ?? 0}-${mbdCpl?.currentHfHz ?? 0}-${paused}-${hover?.y ?? -1}-${isDarkMode}`}
         onDraw={onDraw}
         isMinimized={isMinimized}
         isPowered={isPowered}
-        ariaLabel="HRV spectrogram waterfall, 0 to 0.5 Hz"
+        ariaLabel="HRV Modified B-Distribution and STFT spectrogram, 0 to 0.5 Hz"
       />
       <div className="absolute top-2 right-2.5 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setPaused((p) => !p)}
-          aria-pressed={paused}
-          title={paused ? 'Resume waterfall' : 'Pause waterfall'}
-          className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[9px] font-mono uppercase border ${
-            isDarkMode
-              ? 'bg-slate-950/80 text-slate-300 border-slate-700/70 hover:text-white'
-              : 'bg-white/90 text-slate-700 border-slate-300 hover:text-slate-950'
+        <div
+          className={`inline-flex items-center p-0.5 rounded border text-[9px] font-mono ${
+            isDarkMode ? 'bg-slate-950/85 border-slate-700/70' : 'bg-white/90 border-slate-300'
           }`}
         >
-          {paused ? <Play size={9} /> : <Pause size={9} />}
-          {paused ? 'Paused' : 'Pause'}
-        </button>
+          <button
+            type="button"
+            onClick={() => setSpecMode('MBD_CPL')}
+            className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
+              specMode === 'MBD_CPL'
+                ? 'bg-cyan-500/20 text-cyan-300'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            MBD + CPL
+          </button>
+          <button
+            type="button"
+            onClick={() => setSpecMode('STFT')}
+            className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
+              specMode === 'STFT'
+                ? 'bg-amber-500/20 text-amber-300'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Classic STFT
+          </button>
+        </div>
+
+        {specMode === 'STFT' && (
+          <button
+            type="button"
+            onClick={() => setPaused((p) => !p)}
+            aria-pressed={paused}
+            title={paused ? 'Resume waterfall' : 'Pause waterfall'}
+            className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[9px] font-mono uppercase border whitespace-nowrap shrink-0 ${
+              isDarkMode
+                ? 'bg-slate-950/80 text-slate-300 border-slate-700/70 hover:text-white'
+                : 'bg-white/90 text-slate-700 border-slate-300 hover:text-slate-950'
+            }`}
+          >
+            {paused ? <Play size={9} /> : <Pause size={9} />}
+            {paused ? 'Paused' : 'Pause'}
+          </button>
+        )}
+
         <div
-          className={`px-2 py-0.5 rounded text-[9px] font-mono tabular-nums tracking-wider uppercase border ${
+          className={`hidden sm:block px-2 py-0.5 rounded text-[9px] font-mono tabular-nums tracking-wider uppercase border ${
             isDarkMode
               ? 'bg-slate-950/80 text-slate-300 border-slate-700/70'
               : 'bg-white/90 text-slate-700 border-slate-300'
           }`}
         >
-          STFT Waterfall · 0–0.50 Hz
+          {showingMbd
+            ? `LF ${mbdCpl!.currentLfHz.toFixed(3)} · HF ${mbdCpl!.currentHfHz.toFixed(3)} Hz${mbdCpl!.tfpfApplied ? ' · TFPF' : ''}`
+            : 'STFT Waterfall · 0–0.50 Hz'}
         </div>
       </div>
       {hoverInfo && hover && (

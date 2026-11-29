@@ -1,5 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Bookmark,
   Download,
@@ -10,7 +11,7 @@ import {
   Triangle,
   X
 } from 'lucide-react';
-import { BaevskyMetrics } from '../../types';
+import { BaevskyMetrics, SanitizerReport } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
@@ -39,6 +40,7 @@ interface DistributionTopologyModuleProps {
   tinn?: number;
   skewness?: number;
   kurtosis?: number;
+  sanitizerReport?: SanitizerReport;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -142,6 +144,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   id,
   index,
   rrIntervals,
+  sanitizerReport,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -832,6 +835,26 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           </div>
         </div>
 
+        {/* Bimodality & epoch warning strip (Malik & Camm geometric caveat) */}
+        {(stats.bimodalFlag || sanitizerReport?.epochRejected) && (
+          <div
+            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
+              isDarkMode
+                ? 'bg-amber-950/30 border-amber-500/40 text-amber-300'
+                : 'bg-amber-50 border-amber-300 text-amber-800'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              {stats.bimodalFlag
+                ? isIntuitive
+                  ? 'Two separate heartbeat clusters appeared (like a mix of rest and active states). Geometric scores work best on one steady state at a time.'
+                  : 'Bimodal RR distribution detected (multi-state / circadian shift). Single-triangle TINN/HTI assumes a unimodal epoch; interpret geometric indices with caution.'
+                : 'Current 5-minute epoch has <80% valid normal-to-normal beats; geometric indices are provisional.'}
+            </span>
+          </div>
+        )}
+
         {/* Histogram + KDE + TINN + baseline ghost */}
         <div
           ref={chartBoxRef}
@@ -906,7 +929,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
         </div>
 
         {/* Readouts */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <MetricReadout
             label={isIntuitive ? 'Spread Score' : 'Triangular Index (HTI)'}
             value={hasData ? stats.hti.toFixed(1) : '—'}
@@ -922,6 +945,15 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
             sublabel={geoNote ?? (isIntuitive ? 'wider = more relaxed' : `N ${Math.round(stats.tinnN)} → M ${Math.round(stats.tinnM)}`)}
             tooltip={isIntuitive ? 'The width of a triangle drawn over the bars. Wider means your heartbeats vary more.' : 'Base of the least-squares triangle fitted to the histogram (Task Force 1996).'}
             accentColor={stats.geometricValid ? '#fbbf24' : '#64748b'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={isIntuitive ? 'Tail Decay' : 'Neg-Exp Decay τ'}
+            value={hasData && stats.negExpDecayTauMs > 0 ? Math.round(stats.negExpDecayTauMs) : '—'}
+            unit="ms"
+            sublabel={stats.bimodalFlag ? (isIntuitive ? '2 peaks seen' : 'Bimodal flag') : isIntuitive ? 'Artifact-safe tail' : 'Log-linear flank fit'}
+            tooltip="Artifact-immune negative-exponential flank decay constant (τ) fitted to the histogram tails outside outlier spikes."
+            accentColor={stats.bimodalFlag ? '#f59e0b' : '#34d399'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout

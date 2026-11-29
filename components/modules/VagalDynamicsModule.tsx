@@ -17,12 +17,14 @@ import {
   RSA_MIN_CYCLES_FOR_SLOPE
 } from './vagalDynamicsAnalytics';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import type { BerntsonAutonomicMetrics } from '../../types';
 
 interface VagalDynamicsModuleProps {
   id: string;
   index: number;
   /** Beat-to-beat RR intervals (ms). */
   rrHistory: number[];
+  bivariateAutonomic?: BerntsonAutonomicMetrics;
   /** Optional explicit beat-to-beat RR intervals (ms); preferred over rrHistory when provided. */
   rrIntervals?: number[];
   resonantFreq?: number;
@@ -97,6 +99,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   id,
   index,
   rrHistory,
+  bivariateAutonomic,
   rrIntervals,
   resonantFreq = 6.0,
   rmssd,
@@ -791,6 +794,48 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
           />
         </div>
 
+        {/* Kiviniemi V_index (saturation-free), Coumel HR-HRV Harmony & ATREC Beat-Domain Oscillations */}
+        {bivariateAutonomic?.ready && (
+          <div className="flex flex-col gap-2">
+            {bivariateAutonomic.vagalSaturationRatio > 0.7 && (
+              <div
+                className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                  isDarkMode ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <strong>ACh Receptor Saturation Plateau ({Math.round(bivariateAutonomic.vagalSaturationRatio * 100)}%):</strong>{' '}
+                High resting vagal tone can cause raw HF/RMSSD to plateau or drop; rely on Kiviniemi V_index (82%–92% max RR window) below.
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <MetricReadout
+                label={lens === 'INTUITIVE' ? 'True Vagal Reserve (V_index)' : 'Kiviniemi V_index · PLF'}
+                value={bivariateAutonomic.vIndex.toFixed(2)}
+                unit="ln"
+                sublabel={`PLF ${bivariateAutonomic.plfHz.toFixed(3)} Hz · sat ${Math.round(bivariateAutonomic.vagalSaturationRatio * 100)}%`}
+                accentColor="#2dd4bf"
+                isDarkMode={isDarkMode}
+              />
+              <MetricReadout
+                label={lens === 'INTUITIVE' ? 'Heart Rate–Calm Harmony' : 'Coumel HR–HRV Harmony'}
+                value={bivariateAutonomic.coumelHarmonyR.toFixed(2)}
+                unit="r"
+                sublabel={`slope ${bivariateAutonomic.coumelHarmonySlope.toFixed(2)} · CV ${bivariateAutonomic.coumelCvPct.toFixed(1)}%`}
+                accentColor="#38bdf8"
+                isDarkMode={isDarkMode}
+              />
+              <MetricReadout
+                label={lens === 'INTUITIVE' ? 'Fast vs Slow Beat Waves' : 'ATREC Beat Oscillations'}
+                value={`${bivariateAutonomic.atrecSoMs.toFixed(0)} / ${bivariateAutonomic.atrecLoMs.toFixed(0)}`}
+                unit="ms"
+                sublabel={`SO (2–4b) / LO (8–15b) · ratio ${bivariateAutonomic.atrecRatio.toFixed(2)}`}
+                accentColor="#a78bcf"
+                isDarkMode={isDarkMode}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Block report with before/after comparison */}
         {report && (
           <div className={`rounded-lg border p-3 flex flex-col gap-2 ${isDarkMode ? 'bg-slate-900/90 border-teal-500/30' : 'bg-teal-50 border-teal-200'}`}>
@@ -845,12 +890,12 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         )}
 
         <DualLensPanel
-          classicalTitle="Bauer PRSA, RSA & Vagal Coupling"
-          classicalBody="Phase-Rectified Signal Averaging aligns the RR series on every lengthening beat (DC anchors) and every shortening beat (AC anchors), separating vagal deceleration from sympathetic acceleration even in non-stationary data. RSA amplitude is measured per detected breath (RR peak minus trough). The RSA–RR slope regresses mean RR on RSA amplitude across breaths, a Porges-style index of how tightly vagal rhythm translates into cardiac slowing. The Vagal Index is RMSSD as a percentage of mean RR."
-          classicalFormula="DC = [X(0) + X(1) − X(−1) − X(−2)] / 4  ·  DC < 2.5 ms high risk · 2.5–4.5 intermediate · > 4.5 low risk"
-          frontierTitle="Ventral Vagal Damping Gate"
-          frontierBody="A deep DC curve behaves like a rapid damping gate on cardiac timing. When per-breath RSA amplitude and RR move together (a steep, clean coupling slope), the breath acts as a phase carrier that the heart follows, letting breath-locked harmonics propagate across cardiorespiratory and baroreflex loops."
-          frontierCitation="Bauer et al. (2006) Lancet · Porges (2007) Biol Psychol · Dale et al. (2009) Dev Psychobiol"
+          classicalTitle="Bauer PRSA, Kiviniemi V_index, Coumel Harmony & ATREC"
+          classicalBody="PRSA separates vagal deceleration (DC) from sympathetic acceleration (AC). At very high vagal tone, sinoatrial ACh receptors saturate so raw HF/RMSSD paradoxically flattens — Kiviniemi's V_index evaluates vagal modulation inside the linear 82%–92% max RR window alongside Prevalent Low Frequency (PLF). Coumel Harmony evaluates RR-vs-HRV covariance in pulse-interval (ms) space, while ATREC isolates beat-domain Short (SO: 2–4 beats) vs Long (LO: 8–15 beats) oscillations."
+          classicalFormula="DC = [X(0)+X(1)−X(−1)−X(−2)]/4 · V_index = ln(HF_linear_window) · ATREC SO(2–4b) vs LO(8–15b)"
+          frontierTitle="Cholinergic Anti-Inflammatory Reflex & Ventral Damping Gate"
+          frontierBody="Efferent vagus fibers don't just slow the sinoatrial node: Tracey's Cholinergic Anti-Inflammatory Reflex releases acetylcholine onto splenic macrophage α7nAChR receptors, dampening TNF-α, IL-1β, IL-6, and HMGB1. Deep DC and un-saturated V_index mark an intact ventral damping gate."
+          frontierCitation="Bauer (2006) · Kiviniemi (2004) · Coumel (1995) · Tracey (2002) Nature"
           isDarkMode={isDarkMode}
         />
       </div>

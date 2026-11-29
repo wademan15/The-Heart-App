@@ -22,11 +22,14 @@ import {
   reconstructStratum,
   smoothShares
 } from '../../services/chronoStrata';
+import type { DiagnosticsMetrics } from '../../types';
+import { ChronobiologySuitePanel } from './research/ChronobiologySuitePanel';
 
 interface ChronoStrataModuleProps {
   id: string;
   index: number;
   ecgBuffer: React.MutableRefObject<EcgPoint[]>;
+  metrics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -100,6 +103,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   id,
   index,
   ecgBuffer,
+  metrics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -116,6 +120,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const labels = LABELS[globalLens] ?? LABELS.CLASSICAL;
 
+  const [suiteTab, setSuiteTab] = useState<'HAAR' | 'CHRONO_24H'>('HAAR');
   const [view, setView] = useState<ViewMode>('STACK');
   const [focus, setFocus] = useState<Focus>('ALL');
   const [frozen, setFrozen] = useState(false);
@@ -321,6 +326,24 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       mode={mode}
     >
       <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ActionSegmentedControl<'HAAR' | 'CHRONO_24H'>
+            ariaLabel="Chrono-Strata analysis mode"
+            options={[
+              { value: 'HAAR', label: 'ECG Haar Strata (4s)' },
+              { value: 'CHRONO_24H', label: '24h Chronobiology (Cosinor · CUSUM · CSA · CWT)' }
+            ]}
+            value={suiteTab}
+            onChange={setSuiteTab}
+            accent="cyan"
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        {suiteTab === 'CHRONO_24H' ? (
+          <ChronobiologySuitePanel metrics={metrics ?? ({} as DiagnosticsMetrics)} />
+        ) : (
+        <>
         <ModuleActionStrip
           left={
             <ActionSegmentedControl<ViewMode>
@@ -436,6 +459,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
           frontierCitation="Mallat (1989) A Theory for Multiresolution Signal Decomposition; Addison (2005) Wavelet transforms and the ECG"
           isDarkMode={isDarkMode}
         />
+        </>
+        )}
       </div>
     </ModuleWrapper>
   );

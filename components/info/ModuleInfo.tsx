@@ -317,33 +317,33 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   cardiopulmonary: {
-    title: "Cardiopulmonary Phase Lock",
-    subtitle: "Lissajous Phase Orbit · Cross-Spectral CPC · Phase-Lock Sonar",
+    title: "Cardiopulmonary Phase Lock & Baselli ARX Split",
+    subtitle: "Baselli ARX Partial Spectra · Lissajous Orbit · Cross-Spectral CPC",
     icon: Infinity,
     color: "#ec4899",
     concept: {
-      description: "Unifies the mechanical-cardiac Lissajous phase orbit with cross-spectral Cardiopulmonary Coupling (CPC) to measure how tightly heart rate oscillations lock to respiratory chest-wall motion.",
-      bullet: "Stable, open elliptical Lissajous orbits paired with high CPC coherence indicate deep vagal respiratory sinus arrhythmia."
+      description: "Separates HRV into respiration-coherent partial power S_{t/r}(f) and non-respiratory cardiovascular power S_{t/w_t}(f) using Baselli's bivariate ARX coherence model, alongside the mechanical-cardiac Lissajous phase orbit and cross-spectral CPC.",
+      bullet: "Saul & Bernardi note that even a small non-neural mechanical sinoatrial stretch RSA (+90° lung-volume derivative) contributes alongside neural vagal RSA."
     },
     system: {
-      description: "Plots real-time chest-wall X-axis acceleration against instantaneous heart-period deviation in a phase-plane Lissajous figure while computing cross-spectral coherence between RR and EDR/ACC envelopes.",
-      mechanism: "Phase-Plane Mechanics & Cross-Spectral Coupling (CPC)"
+      description: "Computes cross-spectral squared coherence K²_tr(f) between the RR series and respiratory drive (pacer or chest ACC/EDR) to decompose total RR PSD into breath-driven and intrinsic vasomotor spectra.",
+      mechanism: "Baselli Bivariate ARX Decomposition & Phase-Plane CPC"
     },
     physics: {
-      description: "Cross-spectral coherence magnitude squared between cardiac RR series and respiratory drive.",
-      equation: "C_xy(f) = |P_xy(f)|² / (P_xx(f) · P_yy(f))",
+      description: "Respiration-coherent and non-coherent cardiovascular partial spectra from squared cross-coherence.",
+      equation: "S_{t/r}(f) = K²_tr(f)·S_tt(f) · S_{t/w_t}(f) = (1 − K²_tr(f))·S_tt(f)",
       variables: [
-        { label: "CPC", value: "Cardiopulmonary Coupling Index (0–100%)" },
-        { label: "Orbit", value: "X(t) Mechanical Tide vs. Y(t) Instantaneous RR" },
-        { label: "Lock", value: "Phase-Synchronized Resonance Band (0.08–0.15 Hz)" }
+        { label: "S_{t/r}", value: "Respiration-Coherent Partial Spectrum" },
+        { label: "S_{t/w_t}", value: "Non-Coherent Vasomotor / Mayer Spectrum" },
+        { label: "CPC", value: "Cardiopulmonary Coupling Index (0–100%)" }
       ]
     },
     protocol: {
-      target: "CPC > 65% · Clean Elliptical Orbit",
-      description: "Match your inhalation and exhalation smoothly near 0.10 Hz (6 breaths/min) until the Lissajous loop stops tangling and stabilizes into a luminous ellipse.",
+      target: "CPC > 65% · High S_{t/r} Lock at ~0.10 Hz",
+      description: "Match your inhalation and exhalation smoothly near your resonance frequency (4.5–6.5 breaths/min) until S_{t/r}(f) dominates the 0.10 Hz peak and the Lissajous orbit forms a clean ellipse.",
       tips: [
-        "Switch to CPC Spectrum to distinguish high-frequency deep restorative coupling from low-frequency fragmented breathing.",
-        "Use Lock Sonar to visualize phase drift around the target coherence ring."
+        "Switch between Baselli ARX Split, Lissajous Orbit, CPC Spectrum, and Lock Sonar via the view selector.",
+        "Non-respiratory S_{t/w_t} peaks near 0.10 Hz reveal intrinsic sympathetic Mayer-wave oscillations."
       ]
     }
   },
@@ -504,34 +504,33 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   resilience: {
-    title: "Fractal Resilience",
-    subtitle: "Multi-Scale Entropy (MSE)",
+    title: "Fractal Resilience & CIMVA Criticality",
+    subtitle: "20-Scale FuzzyEn · Skinner PD2 · Hayano λ_25s · Critical Slowing Down",
     icon: Sprout,
     color: "#a855f7",
     concept: {
-      description: "Is your heart brittle (old) or lush (young)? A healthy heart has complexity at every time scale, like a fractal tree. Stress prunes the branches.",
-      bullet: "Grow a forest, not a telephone pole."
+      description: "Tracks multiscale complexity across 20 coarse-grained Fuzzy Entropy scales (Area 1–5 short, Area 6–20 long), Skinner PD2, Hayano non-Gaussian burstiness (λ_25s), 1/f slope β, and Ahmad & Seely's 10m/2m CIMVA Critical Slowing Down monitor.",
+      bullet: "Rising lag-1 autocorrelation + variance against your saved personal CIMVA baseline flags approaching autonomic tipping points."
     },
     system: {
-      description: "Calculates Sample Entropy (SampEn) across multiple coarse-grained time scales. Distinguishes 'Complex' variability (Healthy) from 'Random' variability (Fibrillation).",
-      mechanism: "Multi-Scale Complexity Analysis"
+      description: "Replaces hard-threshold SampEn with smooth exponential FuzzyEn across scales 1..20, detects heavy-tailed sympathetic bursts via λ_25s, and anchors post-stress recovery to Weber's RMSSD 35.5 ms split.",
+      mechanism: "Multiscale FuzzyEn, Non-Gaussianity & Rolling CIMVA Criticality"
     },
     physics: {
-      description: "Integration of entropy across scales. Area under the MSE curve.",
-      equation: "CI = Σ SampEn(τ)",
+      description: "Area under 20-scale FuzzyEn paired with 1/f spectral slope β and rolling AR(1) critical slowing down.",
+      equation: "Area_1–5 = Σ_{1..5} FuzzyEn(τ) · S(f) ∝ 1/f^β · CSD = f(AR1, ΔVar)",
       variables: [
-        { label: "τ", value: "Time Scale Factor" },
-        { label: "SampEn", value: "Predictability" },
-        { label: "CI", value: "Complexity Index" }
+        { label: "FuzzyEn", value: "Short (1–5) & Long (6–20) Multiscale Complexity" },
+        { label: "PD2 / λ_25s", value: "Pointwise Correlation Dim & Non-Gaussian Burst Index" },
+        { label: "CIMVA", value: "10-Min Rolling Window / 2-Min Step Personal Baseline" }
       ]
     },
     protocol: {
-      target: "CI > 5.0 (Lush)",
-      description: "Complexity is built through diverse movement and adaptability. Avoid rigid patterns.",
+      target: "Balanced 1/f β ≈ 1.0 · Stable CIMVA · Low λ_25s",
+      description: "Capture a resting personal CIMVA baseline when calm, then track lag-1 AC, variance, and Weber's 35.5 ms RMSSD recovery split across stress or breathwork.",
       tips: [
-        "Vary your breath rate slightly.",
-        "Engage in play or creative thought.",
-        "Allow the mind to wander (Default Mode Network)."
+        "Switch between FuzzyEn 20 & CSD and Classic RCMSE views anytime.",
+        "λ_25s > 0.65 flags intermittent sympathetic bursts even when average HRV looks normal."
       ]
     }
   },
@@ -666,65 +665,63 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   vagal_dynamics: {
-    title: "Vagal Dynamics",
-    subtitle: "Real-Time Physics",
+    title: "Vagal Dynamics & Kiviniemi V_index",
+    subtitle: "Saturation-Free V_index · Coumel Harmony · ATREC SO/LO · Tracey Reflex",
     icon: Activity,
     color: "#2dd4bf", 
     concept: {
-      description: "The engine room. Monitors the real-time physics of your autonomic nervous system: The Reservoir (Capacity), The Torque (Braking Power), and The Mileage (Efficiency).",
-      bullet: "Lifting line (Up) = Exhale = Recharging."
+      description: "Monitors real-time vagal braking torque (DC/AC), Kiviniemi's acetylcholine saturation-free V_index (82%–92% max RR linear window), Coumel HR–HRV Harmony, and beat-domain ATREC Short (2–4 beat) vs. Long (8–15 beat) Oscillations.",
+      bullet: "Tracey's Cholinergic Anti-Inflammatory Reflex links efferent vagal ACh release to α7nAChR suppression of TNF-α, IL-1β, IL-6, and HMGB1."
     },
     system: {
-      description: "Integrates Time-Domain (RMSSD), Frequency-Domain (RSA), and Non-Linear (Phase Space) analyses into a single coherent visual stream.",
-      mechanism: "Vagal Modulation of the SA Node"
+      description: "Combines PRSA Deceleration Capacity with Kiviniemi V_index and PLF ratio to detect vagal acetylcholine saturation at low resting heart rates.",
+      mechanism: "Vagal SA-Node Modulation & Cholinergic Anti-Inflammatory Pathway"
     },
     physics: {
-      description: "Unified calculation of Variance (Tone), Signal Slope (Brake), and Metabolic Efficiency.",
-      equation: "Vagal_Index = ∫(RMSSD, DC, VE)",
+      description: "Linear-window vagal estimation paired with beat-domain oscillation ratios.",
+      equation: "V_index = RMSSD(0.82–0.92·RR_max) · PLF = HF / LF_sat · SO(2–4) vs LO(8–15)",
       variables: [
-        { label: "Tone", value: "RMSSD (Capacity)" },
-        { label: "Torque", value: "Decel Capacity" },
-        { label: "Mileage", value: "Vagal Efficiency" }
+        { label: "V_index", value: "Saturation-Free Vagal Index (ms)" },
+        { label: "DC / AC", value: "PRSA Deceleration & Acceleration Capacity" },
+        { label: "SO / LO", value: "ATREC Short vs. Long Beat-Domain Oscillations" }
       ]
     },
     protocol: {
-      target: "All Green/Cyan",
-      description: "Focus on the visual trace. Make the line go UP and glow Cyan by extending your exhale. The higher it goes, the more you are recharging.",
+      target: "High DC & V_index · Balanced Coumel Harmony",
+      description: "Use smooth extended exhalations to engage the vagal brake while watching for saturation warnings when resting RR approaches your personal ceiling.",
       tips: [
-        "Exhale slowly to lift the line.",
-        "Watch the Aperture close (Focus).",
-        "Fill the Tank with blue plasma."
+        "If the ACh Saturation warning appears at very low resting HR, rely on V_index rather than raw RMSSD.",
+        "Observe ATREC SO (respiratory vagal) vs. LO (baroreflex) dynamics beat by beat."
       ]
     }
   },
   polyvagal: {
-    title: "Autonomic Compass",
-    subtitle: "Polyvagal State Map",
+    title: "Autonomic Compass & Berntson 2D Plane",
+    subtitle: "Berntson–Cacioppo Bivariate Geometry · Thayer Neurovisceral Integration",
     icon: Compass,
     color: "#10b981", 
     concept: {
-        description: "Your nervous system is not a simple 'Stress vs. Relax' switch. It is a hierarchy. This map plots where you are: calm and connected (Ventral), energized but safe (Play), mobilized (Sympathetic), or shut down (Dorsal).",
-        bullet: "The calm zone is the top-left: lower heart rate (left) with high HRV (top)."
+        description: "Plots sympathetic drive (PEP/RPI/pulse-interval) orthogonally against saturation-free vagal tone (Kiviniemi V_index) across Berntson & Cacioppo's four autonomic modes—Reciprocal Vagal, Reciprocal Sympathetic, Coinhibition, and Coactivation—with a classic HR × RMSSD fallback toggle.",
+        bullet: "Thayer's Neurovisceral Integration Network links high prefrontal (mPFC/ACC) inhibitory control over the amygdala directly to flexible vagal HRV."
     },
     system: {
-        description: "Maps Heart Rate (X-axis, left to right) against Vagal Tone as RMSSD (Y-axis, log scale, bottom to top). This distinguishes between 'Calm' (Low HR/High HRV) and 'Burnout' (Low HR/Low HRV).",
-        mechanism: "Polyvagal Hierarchy (Porges)"
+        description: "Replaces one-dimensional LF/HF ratios with bivariate autonomic space and flags Tulppo α1 coactivation whenever elevated sympathetic drive coincides with high vagal modulation.",
+        mechanism: "Berntson Bivariate Autonomic Space & Neurovisceral Integration"
     },
     physics: {
-        description: "Ventral Vagal = Low HR + High HRV. Play = High HR + High HRV. Sympathetic = High HR + Low HRV. Dorsal Vagal = Low HR + Low HRV. Thresholds come from your age norm or your own 60-second baseline; a state only changes after 8 seconds in a new zone.",
-        equation: "State = f( BPM, RMSSD )",
+        description: "Four orthogonal autonomic quadrants in pulse-interval (ms) space rather than nonlinear BPM space.",
+        equation: "Mode = f( Sympathetic_PEP/RPI, V_index ) · Alert: Coactivation + α1",
         variables: [
-            { label: "X-Axis", value: "Arousal (BPM)" },
-            { label: "Y-Axis", value: "Safety (RMSSD, log)" }
+            { label: "X-Axis", value: "Sympathetic Drive (PEP / Pulse-Interval)" },
+            { label: "Y-Axis", value: "Parasympathetic Tone (Kiviniemi V_index)" }
         ]
     },
     protocol: {
-        target: "Navigate to Ventral Vagal",
-        description: "If you are in Amber (Sympathetic), extend the exhale to slow the heart. If you are in Red (Dorsal), use gentle movement or rhythmic breathing to mobilize energy back to safety.",
+        target: "Reciprocal Vagal Mode · Prefrontal Flexibility",
+        description: "Notice whether arousal shifts are purely reciprocal or coactivated (both axes elevated). Smooth resonance breathing guides the system cleanly into Reciprocal Vagal safety.",
         tips: [
-            "Amber (Sympathetic): Use long exhalations (4s in, 8s out) to brake.",
-            "Red (Dorsal): Stand up, shake the limbs, or use a slightly faster breath (4s in, 4s out).",
-            "Teal (Ventral): Maintain flow with resonant breathing."
+            "Toggle between Berntson 2D Plane and Classic HR × RMSSD at any time.",
+            "Tulppo α1 coactivation alerts indicate simultaneous sympathetic surge and vagal braking."
         ]
     }
   },
@@ -760,35 +757,33 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   poincare: {
-    title: "The Geometry Lens",
-    subtitle: "Poincaré Plot Topology",
+    title: "Multi-Lag Poincaré, HRVF & Esperer Geometry",
+    subtitle: "Lags m=1…8 · Malik–Sosnowski 16×16 HRVF · Esperer 10-Class Morphology",
     icon: ScatterChart,
     color: "#8b5cf6", 
     concept: {
-        description: "Numbers can lie, but shapes tell the truth. By plotting every heartbeat against the next one, we reveal the hidden 'cloud' of your nervous system.",
-        bullet: "We want a 'Torpedo' or 'Fan'. We do not want a 'Stick' or a 'Point'."
+        description: "Extends classic lag-1 Poincaré clouds to multi-lag (m = 1…8) SD1/SD2 curvilinearity, Malik & Sosnowski's 16×16 (0.1 s) 3D Heart Rate Variability Fraction (HRVF) density grid, and Esperer's 10-class morphology taxonomy.",
+        bullet: "Comet and Fan morphologies indicate flexible vagal dynamics; Torpedo, Island, or Complex Cluster shapes reveal narrowed or ectopic regimes."
     },
     system: {
-        description: "The width of the cloud (SD1) measures pure Vagal Tone. The length (SD2) measures total variability. The shape instantly diagnoses burnout vs. flow.",
-        mechanism: "Non-Linear Autonomic Dynamics"
+        description: "Computes lag-m dispersion ellipses across 1 to 8 beats, quantifies HRVF spatial density across a 16×16 grid, and classifies cloud geometry alongside a Classic Lag-1 toggle.",
+        mechanism: "Multi-Lag Phase Geometry & 3D Density Topology"
     },
     physics: {
-        description: "SD1 represents dispersion perpendicular to the identity line (Parasympathetic). SD2 represents dispersion along the line (Sympathetic + Parasympathetic).",
-        equation: "SD1 = √[0.5 * Var(RR_{n+1} - RR_n)]",
+        description: "Lag-m perpendicular (SD1_m) and longitudinal (SD2_m) dispersion plus curvilinearity slope across lags.",
+        equation: "SD1_m = √[0.5 · Var(RR_{n+m} − RR_n)] · HRVF = f(16×16 density)",
         variables: [
-            { label: "SD1", value: "Width (Vagal)" },
-            { label: "SD2", value: "Length (Total)" },
-            { label: "Ratio", value: "Balance" }
+            { label: "m = 1…8", value: "Multi-Lag Curvilinearity Slope" },
+            { label: "HRVF", value: "Malik & Sosnowski 16×16 Density Fraction (%)" },
+            { label: "Esperer", value: "10-Class Geometric Morphology Taxonomy" }
         ]
     },
     protocol: {
-        target: "Shape: Torpedo / Fan",
-        description: "To expand the cloud (increase SD1), you must engage the Vagal Brake. Deep, slow exhalations push the points away from the center diagonal.",
+        target: "Comet / Fan Morphology · Broad Multi-Lag SD1",
+        description: "Compare the Multi-Lag & HRVF view with Classic Lag-1 to observe how resonance breathing expands both immediate vagal width (m=1) and multi-beat memory (m=4–8).",
         tips: [
-            "Target the 'Fan' shape: High Vagal Tone creates a wide spread.",
-            "Avoid the 'Point': A tight knot means the system is rigid/stressed.",
-            "The 'Comet' is the ideal balance of stability and adaptability.",
-            "Breathe at 6 BPM to maximize the width (SD1)."
+            "High HRVF density spread across multiple 0.1 s cells reflects resilient beat-to-beat state transitions.",
+            "Complex Cluster or Bi-Modal shapes alert you to ectopic beats or rapid state shifts."
         ]
     }
   },
@@ -2134,7 +2129,7 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
   // DIAGNOSTICS MATRIX (Special Case)
   if (moduleId === 'diagnostics') {
       return (
-          <div className="flex flex-col h-[92vh] relative bg-[#020617]">
+          <div className={`flex flex-col h-[92vh] relative ${mode.modalBg}`}>
               <div className="flex-1 overflow-hidden">
                   <DiagnosticsInfo mode={mode} theme={theme} onClose={onClose} />
               </div>
@@ -2278,8 +2273,8 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
 
                {activeTab === 'PHYSICS' && (
                    <div className="space-y-8">
-                       <div className={`p-8 rounded-2xl bg-black/20 border border-white/5 font-mono text-center`}>
-                           <span className={`text-xs text-slate-500 block mb-4 uppercase tracking-widest`}>Equation</span>
+                       <div className={`p-8 rounded-2xl ${mode.iconBg} border ${mode.modalBorder} font-mono text-center`}>
+                           <span className={`text-xs ${mode.muted} block mb-4 uppercase tracking-widest`}>Equation</span>
                            <code className={`text-lg md:text-xl ${mode.text}`}>{data.physics.equation}</code>
                        </div>
                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

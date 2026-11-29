@@ -39,6 +39,8 @@ interface TimeDilationModuleProps {
   id: string;
   index: number;
   coherenceScore: number;
+  bpm?: number;
+  lastBeatTime?: number;
   accBuffer: React.MutableRefObject<AccSamplePoint[]>;
   bentovMetrics?: BentovAnalysisResult;
   isMinimized: boolean;
@@ -136,6 +138,8 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
   id,
   index,
   coherenceScore,
+  bpm = 0,
+  lastBeatTime = 0,
   accBuffer,
   bentovMetrics,
   isMinimized,
@@ -160,6 +164,30 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
   const [binauralOn, setBinauralOn] = useState(false);
   const [showAudioDrawer, setShowAudioDrawer] = useState(false);
   const [analogDimAfter10s, setAnalogDimAfter10s] = useState(true);
+
+  // Intra-beat cardiac-phase timing state (ec-Systole R+180..320 ms vs ec-Diastole)
+  const [phaseTrialActive, setPhaseTrialActive] = useState(false);
+  const phaseStartRef = useRef<{ tPerf: number; phase: 'SYSTOLE' | 'DIASTOLE'; ibiMs: number } | null>(null);
+  const [phaseTrials, setPhaseTrials] = useState<
+    { id: number; phase: 'SYSTOLE' | 'DIASTOLE'; elapsedMs: number; ibiMs: number; ratio: number }[]
+  >([]);
+
+  const handleCardiacPhaseTap = () => {
+    const ibiMs = bpm > 25 ? Math.round(60000 / bpm) : 850;
+    if (!phaseTrialActive) {
+      const rOffset = lastBeatTime > 0 ? Math.max(0, (Date.now() - lastBeatTime) % ibiMs) : 0;
+      const phase: 'SYSTOLE' | 'DIASTOLE' = rOffset >= 180 && rOffset <= 320 ? 'SYSTOLE' : 'DIASTOLE';
+      phaseStartRef.current = { tPerf: performance.now(), phase, ibiMs };
+      setPhaseTrialActive(true);
+    } else if (phaseStartRef.current) {
+      const elapsedMs = Math.max(120, Math.round(performance.now() - phaseStartRef.current.tPerf));
+      const ratio = 1000 / elapsedMs; // >1 means 1.0s felt complete sooner (subjective expansion)
+      const { phase, ibiMs: trialIbi } = phaseStartRef.current;
+      setPhaseTrials(prev => [{ id: Date.now(), phase, elapsedMs, ibiMs: trialIbi, ratio }, ...prev].slice(0, 24));
+      phaseStartRef.current = null;
+      setPhaseTrialActive(false);
+    }
+  };
 
   const startTimeRef = useRef<number>(0);
   const lastAnalogMarkRef = useRef<number>(0);
@@ -1428,6 +1456,77 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
             </div>
           </div>
         )}
+
+        {/* Intra-Beat Cardiac-Phase Timing Mode (ec-Systole vs ec-Diastole + Live IBI) */}
+        {(() => {
+          const liveIbiMs = bpm > 25 ? Math.round(60000 / bpm) : 0;
+          const sys = phaseTrials.filter(t => t.phase === 'SYSTOLE');
+          const dia = phaseTrials.filter(t => t.phase === 'DIASTOLE');
+          const sysMean = sys.length ? sys.reduce((s, t) => s + t.ratio, 0) / sys.length : null;
+          const diaMean = dia.length ? dia.reduce((s, t) => s + t.ratio, 0) / dia.length : null;
+          return (
+            <div
+              className={`rounded-xl border p-3.5 space-y-2.5 ${
+                isDarkMode ? 'bg-slate-950/50 border-slate-800/80' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className={`text-xs font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                    Intra-Beat Cardiac-Phase Timing (ec-Systole R+180–320 ms vs. ec-Diastole)
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Tap once to start a 1.0 s estimate and tap again when 1 second feels complete. Onset is auto-tagged to live cardiac phase &amp; instantaneous IBI.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCardiacPhaseTap}
+                    className={`px-3 py-1.5 rounded-md text-xs font-mono font-semibold border transition-colors ${
+                      phaseTrialActive
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
+                        : 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/25'
+                    }`}
+                  >
+                    {phaseTrialActive ? 'Tap at 1.0 s' : 'Start 1.0 s Cardiac-Phase Trial'}
+                  </button>
+                  {phaseTrials.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPhaseTrials([])}
+                      className="text-[11px] font-mono text-slate-500 hover:text-slate-300"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-xs">
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">Instantaneous IBI</div>
+                  <div className="font-semibold text-slate-200">{liveIbiMs > 0 ? `${liveIbiMs} ms` : '—'}</div>
+                </div>
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">ec-Systole Ratio (n={sys.length})</div>
+                  <div className="font-semibold text-rose-400">{sysMean !== null ? `${sysMean.toFixed(2)}×` : '—'}</div>
+                </div>
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">ec-Diastole Ratio (n={dia.length})</div>
+                  <div className="font-semibold text-cyan-400">{diaMean !== null ? `${diaMean.toFixed(2)}×` : '—'}</div>
+                </div>
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">Systole − Diastole Δ</div>
+                  <div className="font-semibold text-amber-400">
+                    {sysMean !== null && diaMean !== null
+                      ? `${sysMean - diaMean >= 0 ? '+' : ''}${(sysMean - diaMean).toFixed(2)}×`
+                      : 'Need both'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <DualLensPanel
           classicalTitle="Internal Clock Psychophysics & Autonomic Time Perception"

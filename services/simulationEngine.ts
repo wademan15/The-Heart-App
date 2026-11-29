@@ -83,6 +83,30 @@ export const SIM_PRESET_PROFILES: Record<SimPreset, PresetProfile> = {
     emgNoise: 0.005,
     tremorGain: 0.003,
     swayGain: 0.018
+  },
+  DONG_CHIRP_BENCHMARK: {
+    baseHr: 68,
+    respHz: 0.25, // Modulated dynamically: f_hf(t) = 0.25 + 0.02*sin(0.008*pi*t)
+    rsaGain: 6.2,
+    mayerGain: 7.4, // Modulated dynamically: f_lf(t) = 0.09 + 0.02*sin(0.008*pi*t)
+    phiHarmonic: 0.0,
+    pepMs: 88,
+    scgGain: 0.55,
+    emgNoise: 0.008,
+    tremorGain: 0.005,
+    swayGain: 0.025
+  },
+  PVC_ECTOPIC_STRESS: {
+    baseHr: 78,
+    respHz: 0.22,
+    rsaGain: 4.5,
+    mayerGain: 3.2,
+    phiHarmonic: 0.2,
+    pepMs: 74, // Sympathetic contractility shortening PEP
+    scgGain: 0.78,
+    emgNoise: 0.022,
+    tremorGain: 0.018,
+    swayGain: 0.045
   }
 };
 
@@ -108,6 +132,11 @@ export class BioSimEngine {
   private mainsPhase = 0;
   private aorticWavePhase = 0;
   private pinkNoiseState = 0;
+  private elapsedSec = 0;
+  private vlfPhase = 0;
+  private pvcCycleBeat = 0;
+  private pvcPostReboundBeats = 0;
+  private prevTheta = 0;
   private pauseEnvelope = 0; // Smooth 0..1 Q-factor buildup during exhale-pause
   private static breathPauseMode: 'NONE' | 'EXHALE_PAUSE' | 'MEDITATIVE_SUSTAIN' = 'NONE';
 
@@ -182,8 +211,18 @@ export class BioSimEngine {
     this.swayGain += (target.swayGain - this.swayGain) * alpha;
 
     // 2. Advance autonomic oscillators
-    this.breathPhase += 2 * Math.PI * this.respHz * dt;
-    this.mayerPhase += 2 * Math.PI * 0.10 * dt;
+    this.elapsedSec += dt;
+    const isDongChirp = this.preset === 'DONG_CHIRP_BENCHMARK';
+    const isPvcStress = this.preset === 'PVC_ECTOPIC_STRESS';
+
+    // Exact Dong et al. (2012) sinusoidal non-stationary IF trajectories
+    const dongMod = Math.sin(0.008 * Math.PI * this.elapsedSec);
+    const activeLfHz = isDongChirp ? 0.09 + 0.02 * dongMod : 0.10;
+    const activeHfHz = isDongChirp ? 0.25 + 0.02 * dongMod : this.respHz;
+
+    this.breathPhase += 2 * Math.PI * activeHfHz * dt;
+    this.mayerPhase += 2 * Math.PI * activeLfHz * dt;
+    this.vlfPhase += 2 * Math.PI * 0.018 * dt;
     this.phiPhase += 2 * Math.PI * (0.10 * PHI) * dt;
     this.phi2Phase += 2 * Math.PI * (0.10 * PHI * PHI) * dt;
     this.swayPhase += 2 * Math.PI * 0.18 * dt;
@@ -218,14 +257,47 @@ export class BioSimEngine {
     // Instantaneous Heart Rate (BPM)
     const rsaMod = Math.sin(this.breathPhase) * this.rsaGain * respDamp;
     const mayerMod = Math.sin(this.mayerPhase) * this.mayerGain;
+    const vlfMod = isDongChirp ? Math.sin(this.vlfPhase) * 2.8 : 0;
     const phiMod =
       (Math.sin(this.phiPhase) * 0.65 + Math.sin(this.phi2Phase) * 0.35) * this.phiHarmonic;
-    const instHr = Math.max(42, Math.min(165, this.baseHr + rsaMod + mayerMod + phiMod + this.pinkNoiseState * 2.5));
+
+    // Synthetic PVC + compensatory pause + Heart Rate Turbulence rebound for PVC_ECTOPIC_STRESS
+    let pvcHrOffset = 0;
+    if (isPvcStress) {
+      if (this.pvcCycleBeat === 22) {
+        // Premature ventricular contraction (~32% shorter coupling interval => higher instantaneous rate)
+        pvcHrOffset = 34;
+      } else if (this.pvcCycleBeat === 23) {
+        // Compensatory pause (~32% longer RR => slower instantaneous rate)
+        pvcHrOffset = -24;
+      } else if (this.pvcPostReboundBeats > 0) {
+        // Normal physiological HRT: brief early acceleration (TO < 0%) followed by baroreflex deceleration (TS > 2.5)
+        const bIdx = 16 - this.pvcPostReboundBeats;
+        pvcHrOffset = bIdx <= 2 ? 5.5 - bIdx * 1.4 : -Math.min(5.5, (bIdx - 2) * 0.8);
+      }
+    }
+
+    const instHr = Math.max(
+      42,
+      Math.min(165, this.baseHr + rsaMod + mayerMod + vlfMod + phiMod + pvcHrOffset + this.pinkNoiseState * 2.5)
+    );
 
     // 3. Angular Velocity (rad/s) on cardiac limit cycle
     const angularVelocity = (2 * Math.PI * instHr) / 60;
+    this.prevTheta = this.theta;
     this.theta += angularVelocity * dt;
     if (this.theta > Math.PI) this.theta -= 2 * Math.PI;
+    // Detect R-peak crossing (theta crosses 0 upward) to advance PVC cycle counter
+    if (this.prevTheta < 0 && this.theta >= 0) {
+      if (isPvcStress) {
+        this.pvcCycleBeat = (this.pvcCycleBeat + 1) % 24;
+        if (this.pvcCycleBeat === 0) this.pvcPostReboundBeats = 15;
+        else if (this.pvcPostReboundBeats > 0) this.pvcPostReboundBeats--;
+      } else {
+        this.pvcCycleBeat = 0;
+        this.pvcPostReboundBeats = 0;
+      }
+    }
 
     // Rate-adapted T-wave angular position (models physiological QT shortening at higher HR)
     const hrRatio = Math.sqrt(60 / instHr);

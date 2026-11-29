@@ -16,7 +16,6 @@ interface ModuleHowToDrawerProps {
   title: string;
   guide: ModuleHowToGuide;
   isDarkMode: boolean;
-  dimMode?: boolean;
   accentColor?: string;
   onClose: () => void;
   onOpenFullInfo: () => void;
@@ -25,31 +24,26 @@ interface ModuleHowToDrawerProps {
 /**
  * Reusable collapsible "How to Use" quick-start drawer rendered inside ModuleWrapper
  * across all 44 instruments. Designed for scannability, zero backdrop-filter over WebGL,
- * and clean dark/light/dim-mode visual parity.
+ * and clean dark/light visual parity.
  */
 export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
   id,
   title,
   guide,
   isDarkMode,
-  dimMode = false,
   accentColor,
   onClose,
   onOpenFullInfo
 }) => {
   const accent = accentColor || guide.accentColor || '#06b6d4';
 
-  const containerCls = dimMode
-    ? 'bg-[#060911] border-slate-800/70 text-slate-300'
-    : isDarkMode
-      ? 'bg-[#080d18] border-slate-800/90 text-slate-200'
-      : 'bg-slate-50/95 border-slate-200 text-slate-800';
+  const containerCls = isDarkMode
+    ? 'bg-[#080d18] border-slate-800/90 text-slate-200'
+    : 'bg-slate-50/95 border-slate-200 text-slate-800';
 
-  const stepCardCls = dimMode
-    ? 'bg-slate-950/80 border-slate-800/60'
-    : isDarkMode
-      ? 'bg-slate-900/65 border-slate-800/80'
-      : 'bg-white border-slate-200/90';
+  const stepCardCls = isDarkMode
+    ? 'bg-slate-900/65 border-slate-800/80'
+    : 'bg-white border-slate-200/90';
 
   const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const bodyTextCls = isDarkMode ? 'text-slate-200' : 'text-slate-800';

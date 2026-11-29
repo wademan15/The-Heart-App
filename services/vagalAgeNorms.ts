@@ -245,3 +245,91 @@ export function personalBaseline(entries: VagalAgeEntry[], n = 14): { mean: numb
   const sd = Math.sqrt(pool.reduce((s, e) => s + (e.lnRmssd - mean) ** 2, 0) / (pool.length - 1));
   return { mean, sd, count: pool.length, morningOnly };
 }
+
+// ---------------------------------------------------------------------------
+// Bonnemeier (2003), Koskinen (2009) & Acharya (2004) Age/Sex Linear & Nonlinear Norms
+// ---------------------------------------------------------------------------
+
+export interface StratifiedNormReference {
+  cohort: 'Bonnemeier · Koskinen · Acharya';
+  age: number;
+  sex: VagalSex;
+  /** Expected short-term SDNN median (ms) */
+  expectedSdnnMs: number;
+  /** Expected short-term RMSSD median (ms) */
+  expectedRmssdMs: number;
+  /** Expected nonlinear DFA alpha1 (Acharya / Voss age-sex trajectory) */
+  expectedAlpha1: number;
+  /** Expected nonlinear Sample Entropy (Acharya aging decline curve) */
+  expectedSampEn: number;
+  /** Sex-specific vagal advantage note (women < 50y higher HF/RMSSD, converging post-50) */
+  sexSlopeNote: string;
+}
+
+function interpKnots(knots: Array<[number, number]>, age: number): number {
+  const a = Math.max(NORM_MIN_AGE, Math.min(NORM_MAX_AGE, age));
+  for (let i = 0; i < knots.length - 1; i++) {
+    const [a0, v0] = knots[i];
+    const [a1, v1] = knots[i + 1];
+    if (a <= a1) {
+      const t = (a - a0) / (a1 - a0 || 1);
+      return v0 + t * (v1 - v0);
+    }
+  }
+  return knots[knots.length - 1][1];
+}
+
+const SDNN_KNOTS: Record<'male' | 'female', Array<[number, number]>> = {
+  male: [[18, 66], [30, 56], [40, 47], [50, 40], [60, 35], [70, 31], [85, 28]],
+  female: [[18, 62], [30, 53], [40, 45], [50, 39], [60, 34], [70, 30], [85, 27]]
+};
+
+const ALPHA1_KNOTS: Record<'male' | 'female', Array<[number, number]>> = {
+  male: [[18, 1.02], [30, 1.07], [40, 1.12], [50, 1.16], [60, 1.19], [70, 1.21], [85, 1.22]],
+  female: [[18, 0.96], [30, 1.01], [40, 1.07], [50, 1.13], [60, 1.17], [70, 1.20], [85, 1.21]]
+};
+
+const SAMPEN_KNOTS: Record<'male' | 'female', Array<[number, number]>> = {
+  male: [[18, 1.72], [30, 1.58], [40, 1.46], [50, 1.35], [60, 1.26], [70, 1.18], [85, 1.10]],
+  female: [[18, 1.78], [30, 1.64], [40, 1.50], [50, 1.37], [60, 1.27], [70, 1.18], [85, 1.10]]
+};
+
+/**
+ * Returns Bonnemeier (2003), Koskinen (2009), and Acharya (2004) age- and sex-stratified
+ * linear (SDNN, RMSSD) and nonlinear (DFA alpha1, SampEn) reference values.
+ */
+export function getStratifiedAutonomicNorms(
+  age: number,
+  sex: VagalSex = 'pooled'
+): StratifiedNormReference {
+  const evalPair = (table: Record<'male' | 'female', Array<[number, number]>>) =>
+    sex === 'pooled'
+      ? 0.5 * (interpKnots(table.male, age) + interpKnots(table.female, age))
+      : interpKnots(table[sex], age);
+
+  const expectedRmssdMs = Math.exp(expectedLnRmssd(age, sex));
+  const expectedSdnnMs = evalPair(SDNN_KNOTS);
+  const expectedAlpha1 = evalPair(ALPHA1_KNOTS);
+  const expectedSampEn = evalPair(SAMPEN_KNOTS);
+
+  const sexSlopeNote =
+    sex === 'female'
+      ? age < 50
+        ? 'Female pre-50y curve: higher baseline vagal HF/RMSSD & SampEn, lower DFA α₁ (Bonnemeier/Koskinen).'
+        : 'Female 50+ curve: autonomic linear & nonlinear trajectories converge with male norms post-menopause.'
+      : sex === 'male'
+        ? 'Male curve: slightly higher SDNN & DFA α₁ across young adulthood with steeper RMSSD decline.'
+        : 'Sex-pooled reference curve; select Male or Female for Bonnemeier/Koskinen/Acharya stratification.';
+
+  return {
+    cohort: 'Bonnemeier · Koskinen · Acharya',
+    age,
+    sex,
+    expectedSdnnMs,
+    expectedRmssdMs,
+    expectedAlpha1,
+    expectedSampEn,
+    sexSlopeNote
+  };
+}
+

@@ -44,6 +44,9 @@ import {
   saveGhostId
 } from '../../services/hysteresisEngine';
 
+import type { CimvaCsdMetrics, DiagnosticsMetrics } from '../../types';
+import { HrCorrectionToggleStrip } from './research/ResearchTelemetryStrips';
+
 interface HysteresisPoint {
   hr: number;
   hrv: number;
@@ -55,6 +58,8 @@ interface HysteresisModuleProps {
   history: HysteresisPoint[];
   area: number;
   elasticity: number;
+  cimvaCsd?: CimvaCsdMetrics;
+  diagnostics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -106,6 +111,8 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   id,
   index,
   history,
+  cimvaCsd,
+  diagnostics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -655,6 +662,112 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
             isDarkMode={isDarkMode}
           />
         </div>
+
+        {/* Weber RMSSD 35.5 ms Recovery Split & Critical Slowing Down Status */}
+        {cimvaCsd?.ready && (
+          <div className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${panel}`}>
+            <span className={subtle}>
+              Weber Split (35.5 ms):{' '}
+              <strong className={cimvaCsd.weberFastRecovery ? 'text-teal-400' : 'text-amber-400'}>
+                {cimvaCsd.weberFastRecovery ? 'Fast Post-Stress Recovery' : 'Slow Recovery Cohort'}
+              </strong>
+            </span>
+            <span className={subtle}>
+              CSD State:{' '}
+              <strong
+                className={
+                  cimvaCsd.csdRiskLevel === 'TIPPING_RISK'
+                    ? 'text-rose-400'
+                    : cimvaCsd.csdRiskLevel === 'EARLY_WARNING'
+                      ? 'text-amber-400'
+                      : 'text-teal-400'
+                }
+              >
+                {cimvaCsd.csdRiskLevel.replace(/_/g, ' ')}
+              </strong>{' '}
+              · Lag-1 AC {cimvaCsd.lag1Autocorr.toFixed(2)} · Rec Rate {cimvaCsd.postPerturbationRecoveryRate.toFixed(2)}
+            </span>
+          </div>
+        )}
+
+        {/* Track 2: Multiscale Heart Rate Asymmetry (PI/GI/EI lags 1–4 & scales 1–4) + Baroreflex Pressor/Depressor Hysteresis */}
+        {diagnostics?.multiscaleHra && (
+          <div className={`rounded-xl border p-3 space-y-2.5 ${panel}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+              <span className={`uppercase tracking-wider font-semibold ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
+                {isIntuitive ? 'Slowing vs. Speeding Asymmetry' : 'Multiscale HRA (Porta PI · Guzik GI · Ehlers EI)'}
+              </span>
+              <span className={subtle}>
+                Baroreflex Pressor/Depressor Ratio:{' '}
+                <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>
+                  {diagnostics.multiscaleHra.ready ? diagnostics.multiscaleHra.baroreflexHysteresisRatio.toFixed(2) : '—'}
+                </strong>
+                {diagnostics.multiscaleHra.ready && (
+                  <>
+                    {' '}
+                    · Pressor {diagnostics.multiscaleHra.pressorGainSlope.toFixed(1)} / Depressor{' '}
+                    {diagnostics.multiscaleHra.depressorGainSlope.toFixed(1)} ms
+                  </>
+                )}
+              </span>
+            </div>
+            {diagnostics.multiscaleHra.ready ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] font-mono tabular-nums">
+                <div className="overflow-x-auto">
+                  <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>By Beat Lag (m = 1…4)</div>
+                  <table className="w-full">
+                    <thead className={subtle}>
+                      <tr className="text-left">
+                        <th className="py-0.5 pr-2 font-normal">Lag</th>
+                        <th className="py-0.5 pr-2 font-normal">PI%</th>
+                        <th className="py-0.5 pr-2 font-normal">GI%</th>
+                        <th className="py-0.5 font-normal">EI</th>
+                      </tr>
+                    </thead>
+                    <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-700'}>
+                      {diagnostics.multiscaleHra.byLag.map(row => (
+                        <tr key={`lag-${row.lagOrScale}`} className={isDarkMode ? 'border-t border-slate-800/70' : 'border-t border-slate-200'}>
+                          <td className="py-0.5 pr-2 text-slate-400">m={row.lagOrScale}</td>
+                          <td className="py-0.5 pr-2">{row.portaPi.toFixed(1)}%</td>
+                          <td className="py-0.5 pr-2 text-teal-400">{row.guzikGi.toFixed(1)}%</td>
+                          <td className="py-0.5 text-amber-400">{row.ehlersEi >= 0 ? '+' : ''}{row.ehlersEi.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="overflow-x-auto">
+                  <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>Coarse-Grained Scales (τ = 1…4)</div>
+                  <table className="w-full">
+                    <thead className={subtle}>
+                      <tr className="text-left">
+                        <th className="py-0.5 pr-2 font-normal">Scale</th>
+                        <th className="py-0.5 pr-2 font-normal">PI%</th>
+                        <th className="py-0.5 pr-2 font-normal">GI%</th>
+                        <th className="py-0.5 font-normal">EI</th>
+                      </tr>
+                    </thead>
+                    <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-700'}>
+                      {diagnostics.multiscaleHra.byScale.map(row => (
+                        <tr key={`scale-${row.lagOrScale}`} className={isDarkMode ? 'border-t border-slate-800/70' : 'border-t border-slate-200'}>
+                          <td className="py-0.5 pr-2 text-slate-400">τ={row.lagOrScale}</td>
+                          <td className="py-0.5 pr-2">{row.portaPi.toFixed(1)}%</td>
+                          <td className="py-0.5 pr-2 text-cyan-400">{row.guzikGi.toFixed(1)}%</td>
+                          <td className="py-0.5 text-amber-400">{row.ehlersEi >= 0 ? '+' : ''}{row.ehlersEi.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <div className={`text-[11px] font-mono ${subtle}`}>Gathering beats for multiscale HRA & pressor/depressor asymmetry…</div>
+            )}
+          </div>
+        )}
+
+        {/* Per-module Sacha/de Geus HR-Corrected HRV Toggle */}
+        {diagnostics && <HrCorrectionToggleStrip metrics={diagnostics} compact />}
 
         {/* Episode ledger */}
         <div className={`rounded-xl border ${panel}`}>

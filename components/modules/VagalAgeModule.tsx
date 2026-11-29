@@ -22,7 +22,8 @@ import {
   saveVagalProfile,
   vagalAgeFromLn,
   vagalLogToCsv,
-  zScoreFor
+  zScoreFor,
+  getStratifiedAutonomicNorms
 } from '../../services/vagalAgeNorms';
 
 interface VagalAgeModuleProps {
@@ -30,6 +31,9 @@ interface VagalAgeModuleProps {
   index: number;
   metrics: VagalMetrics;
   visuals?: VagalVisuals;
+  sdnn?: number;
+  alpha1?: number;
+  sampEn?: number;
   userAge: number;
   setUserAge: (age: number) => void;
   isMinimized: boolean;
@@ -107,6 +111,9 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
   id,
   index,
   metrics,
+  sdnn,
+  alpha1,
+  sampEn,
   userAge,
   setUserAge,
   isMinimized,
@@ -907,6 +914,78 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
             {inspectorText[selectedMetric]}
           </div>
         )}
+
+        {/* Bonnemeier, Koskinen & Acharya Stratified Linear + Nonlinear Norms */}
+        {(() => {
+          const norms = getStratifiedAutonomicNorms(userAge, sex);
+          const liveSdnn = sdnn ?? metrics.sdnn ?? 0;
+          const liveRmssd = metrics.rmssd ?? 0;
+          const sdnnLo = norms.expectedSdnnMs * 0.6;
+          const sdnnHi = norms.expectedSdnnMs * 1.5;
+          const rmssdLo = norms.expectedRmssdMs * 0.55;
+          const rmssdHi = norms.expectedRmssdMs * 1.65;
+          const a1Lo = Math.max(0.75, norms.expectedAlpha1 - 0.18);
+          const a1Hi = Math.min(1.4, norms.expectedAlpha1 + 0.18);
+          const seLo = Math.max(0.8, norms.expectedSampEn - 0.35);
+          const seHi = norms.expectedSampEn + 0.35;
+          const rows = [
+            {
+              name: 'SDNN',
+              live: liveSdnn > 0 ? `${liveSdnn.toFixed(0)} ms` : '--',
+              norm: `${norms.expectedSdnnMs.toFixed(0)} ms (${sdnnLo.toFixed(0)}–${sdnnHi.toFixed(0)})`,
+              inRange: liveSdnn >= sdnnLo && liveSdnn <= sdnnHi
+            },
+            {
+              name: 'RMSSD',
+              live: liveRmssd > 0 ? `${liveRmssd.toFixed(0)} ms` : '--',
+              norm: `${norms.expectedRmssdMs.toFixed(0)} ms (${rmssdLo.toFixed(0)}–${rmssdHi.toFixed(0)})`,
+              inRange: liveRmssd >= rmssdLo && liveRmssd <= rmssdHi
+            },
+            {
+              name: 'DFA α1',
+              live: alpha1 && alpha1 > 0 ? alpha1.toFixed(2) : '--',
+              norm: `${norms.expectedAlpha1.toFixed(2)} (${a1Lo.toFixed(2)}–${a1Hi.toFixed(2)})`,
+              inRange: Boolean(alpha1 && alpha1 >= a1Lo && alpha1 <= a1Hi)
+            },
+            {
+              name: 'SampEn',
+              live: sampEn && sampEn > 0 ? sampEn.toFixed(2) : '--',
+              norm: `${norms.expectedSampEn.toFixed(2)} (${seLo.toFixed(2)}–${seHi.toFixed(2)})`,
+              inRange: Boolean(sampEn && sampEn >= seLo && sampEn <= seHi)
+            }
+          ];
+          return (
+            <div className={`rounded-xl border px-3 py-2.5 flex flex-col gap-2 ${isDarkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-300">
+                  {isIntuitive ? 'Linear & Complexity Benchmarks' : `${norms.cohort} Stratified Norms`}
+                </span>
+                <span className="font-mono text-slate-500">
+                  Age {userAge} · {sex}
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-400">{norms.sexSlopeNote}</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+                {rows.map(r => (
+                  <div
+                    key={r.name}
+                    className={`rounded-lg border px-2.5 py-1.5 ${
+                      isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>{r.name}</span>
+                      <span className={r.inRange ? 'text-teal-400' : 'text-slate-500'}>{r.live}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5 truncate" title={r.norm}>
+                      Norm {r.norm}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Session log */}
         <div className={`rounded-xl border ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>

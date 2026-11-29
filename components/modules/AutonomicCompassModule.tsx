@@ -15,6 +15,7 @@ import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { moduleAudioEngine } from '../../services/moduleAudioEngine';
+import type { BerntsonAutonomicMetrics, BerntsonQuadrant } from '../../types';
 
 interface AutonomicCompassModuleProps {
   id: string;
@@ -22,6 +23,7 @@ interface AutonomicCompassModuleProps {
   bpm: number;
   rmssd: number;
   userAge?: number;
+  bivariateAutonomic?: BerntsonAutonomicMetrics;
   onJumpToModule?: (id: string) => void;
   isMinimized: boolean;
   isPowered: boolean;
@@ -39,6 +41,47 @@ interface AutonomicCompassModuleProps {
 
 type ActiveState = Exclude<AutonomicState, 'CALIBRATING'>;
 type ThresholdMode = 'POPULATION' | 'PERSONAL';
+type CompassViewMode = 'BERNTSON' | 'CLASSIC';
+
+const BERNTSON_META: Record<BerntsonQuadrant, { label: string; plain: string; color: string; desc: string }> = {
+  RECIPROCAL_VAGAL: {
+    label: 'Reciprocal Vagal',
+    plain: 'Calm & Restorative',
+    color: '#2dd4bf',
+    desc: 'High parasympathetic V_index with low orthogonal sympathetic drive.'
+  },
+  COACTIVATION: {
+    label: 'Coactivation',
+    plain: 'Dual Brake + Gas',
+    color: '#38bdf8',
+    desc: 'Simultaneous sympathetic and vagal activation (high-arousal vigilance or cold/dive reflex).'
+  },
+  COINHIBITION: {
+    label: 'Coinhibition',
+    plain: 'Low Autonomic Tone',
+    color: '#f43f5e',
+    desc: 'Both sympathetic and parasympathetic branches suppressed (autonomic fatigue or flat reserve).'
+  },
+  RECIPROCAL_SYMPATHETIC: {
+    label: 'Reciprocal Sympathetic',
+    plain: 'Sympathetic Drive',
+    color: '#fbbf24',
+    desc: 'Elevated sympathetic drive paired with parasympathetic withdrawal.'
+  },
+  CALIBRATING: {
+    label: 'Calibrating Plane',
+    plain: 'Learning Signal',
+    color: '#94a3b8',
+    desc: 'Collecting beats for bivariate sympathetic × vagal mapping.'
+  }
+};
+
+const SYMP_SOURCE_LABEL: Record<BerntsonAutonomicMetrics['sympatheticSource'], string> = {
+  PEP_RPI: 'PEP + RPI Fusion',
+  PEP: 'Acoustic PEP',
+  RPI: 'Optical RPI',
+  PULSE_INTERVAL: 'Pulse-Interval Proxy'
+};
 
 const BASELINE_KEY = 'heart.polyvagal.baseline.v1';
 const MODE_KEY = 'heart.polyvagal.thresholdMode.v1';
@@ -211,6 +254,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   bpm,
   rmssd,
   userAge = 30,
+  bivariateAutonomic,
   onJumpToModule,
   isMinimized,
   isPowered,
@@ -228,6 +272,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const lensText = STATE_TEXT[globalLens] || STATE_TEXT.CLASSICAL;
 
+  const [viewMode, setViewMode] = useState<CompassViewMode>('BERNTSON');
   const [baseline, setBaseline] = useState<PersonalBaseline | null>(() => loadBaseline());
   const [thresholdMode, setThresholdMode] = useState<ThresholdMode>(() => loadMode());
   const effectiveMode: ThresholdMode = thresholdMode === 'PERSONAL' && baseline ? 'PERSONAL' : 'POPULATION';
@@ -405,13 +450,31 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
 
   // ---- Canvas ----
   const plain = globalLens === 'INTUITIVE';
-  const liveRef = useRef({ snap, thresholds, baseline, isDarkMode, lensText, plain });
-  liveRef.current = { snap, thresholds, baseline, isDarkMode, lensText, plain };
+  const liveRef = useRef({ snap, thresholds, baseline, isDarkMode, lensText, plain, viewMode, bivariateAutonomic });
+  liveRef.current = { snap, thresholds, baseline, isDarkMode, lensText, plain, viewMode, bivariateAutonomic };
 
-  const physicsRef = useRef({ x: 0.35, y: 0.4, init: false, trail: [] as { x: number; y: number }[] });
+  const physicsRef = useRef({
+    x: 0.35,
+    y: 0.4,
+    init: false,
+    trail: [] as { x: number; y: number }[],
+    bx: 0.35,
+    by: 0.35,
+    bInit: false,
+    bTrail: [] as { x: number; y: number }[]
+  });
 
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { snap: s, thresholds: t, baseline: base, isDarkMode: dark, lensText: lt, plain: pl } = liveRef.current;
+    const {
+      snap: s,
+      thresholds: t,
+      baseline: base,
+      isDarkMode: dark,
+      lensText: lt,
+      plain: pl,
+      viewMode: vm,
+      bivariateAutonomic: biv
+    } = liveRef.current;
 
     ctx.clearRect(0, 0, width, height);
 
@@ -422,6 +485,128 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
     if (plotW <= 0 || plotH <= 0) return;
+
+    if (vm === 'BERNTSON') {
+      const phys = physicsRef.current;
+      const ready = Boolean(biv?.ready);
+      const px = (nx: number) => padL + nx * plotW;
+      const py = (ny: number) => padT + ny * plotH;
+      const midX = px(0.5);
+      const midY = py(0.5);
+      const right = padL + plotW;
+      const bottom = padT + plotH;
+
+      const activeQ: BerntsonQuadrant = biv?.ready ? biv.quadrant : 'CALIBRATING';
+      const zoneLabel = dark ? 'rgba(203, 213, 225, 0.55)' : 'rgba(51, 65, 85, 0.6)';
+      const drawBQuad = (x: number, y: number, w: number, h: number, q: BerntsonQuadrant, alignRight: boolean, top: boolean) => {
+        const active = activeQ === q;
+        const qMeta = BERNTSON_META[q];
+        ctx.fillStyle = `${qMeta.color}${active ? '22' : '0e'}`;
+        ctx.fillRect(x, y, w, h);
+        if (w < 60 || h < 18) return;
+        ctx.fillStyle = active ? qMeta.color : zoneLabel;
+        ctx.font = '10px monospace';
+        ctx.textAlign = alignRight ? 'right' : 'left';
+        ctx.fillText((pl ? qMeta.plain : qMeta.label).toUpperCase(), alignRight ? x + w - 8 : x + 8, top ? y + 14 : y + h - 8);
+      };
+
+      drawBQuad(padL, padT, midX - padL, midY - padT, 'RECIPROCAL_VAGAL', false, true);
+      drawBQuad(midX, padT, right - midX, midY - padT, 'COACTIVATION', true, true);
+      drawBQuad(padL, midY, midX - padL, bottom - midY, 'COINHIBITION', false, false);
+      drawBQuad(midX, midY, right - midX, bottom - midY, 'RECIPROCAL_SYMPATHETIC', true, false);
+
+      // Diagonal reciprocal & coactivity axes
+      ctx.save();
+      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.10)';
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, padT);
+      ctx.lineTo(right, bottom);
+      ctx.moveTo(padL, bottom);
+      ctx.lineTo(right, padT);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(15, 23, 42, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padL, padT, plotW, plotH);
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(midX, padT);
+      ctx.lineTo(midX, bottom);
+      ctx.moveTo(padL, midY);
+      ctx.lineTo(right, midY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#64748b';
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'center';
+      [0, 25, 50, 75, 100].forEach(v => ctx.fillText(String(v), px(v / 100), bottom + 11));
+      ctx.textAlign = 'right';
+      [0, 25, 50, 75, 100].forEach(v => ctx.fillText(String(v), padL - 4, py(1 - v / 100) + 3));
+
+      if (ready && biv) {
+        const tx = Math.max(0.02, Math.min(0.98, biv.sympatheticAxis / 100));
+        const ty = Math.max(0.02, Math.min(0.98, 1 - biv.parasympatheticAxis / 100));
+        if (!phys.bInit) {
+          phys.bx = tx;
+          phys.by = ty;
+          phys.bInit = true;
+        }
+        const a = Math.min(1, dt * 1.1);
+        phys.bx += (tx - phys.bx) * a;
+        phys.by += (ty - phys.by) * a;
+        const last = phys.bTrail[phys.bTrail.length - 1];
+        if (!last || Math.hypot(last.x - phys.bx, last.y - phys.by) > 0.006) {
+          phys.bTrail.push({ x: phys.bx, y: phys.by });
+          if (phys.bTrail.length > 90) phys.bTrail.shift();
+        }
+        const color = BERNTSON_META[activeQ].color;
+        for (let i = 1; i < phys.bTrail.length; i++) {
+          const p0 = phys.bTrail[i - 1];
+          const p1 = phys.bTrail[i];
+          const fade = i / phys.bTrail.length;
+          ctx.strokeStyle = `${color}${Math.round(fade * 150).toString(16).padStart(2, '0')}`;
+          ctx.lineWidth = 1 + fade * 1.4;
+          ctx.beginPath();
+          ctx.moveTo(px(p0.x), py(p0.y));
+          ctx.lineTo(px(p1.x), py(p1.y));
+          ctx.stroke();
+        }
+        const cx = px(phys.bx);
+        const cy = py(phys.by);
+        ctx.beginPath();
+        ctx.arc(cx, cy, 9.5, 0, Math.PI * 2);
+        ctx.fillStyle = `${color}33`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = dark ? '#ffffff' : '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('Collecting beats for Berntson 2D Autonomic Plane…', padL + plotW / 2, padT + plotH / 2);
+      }
+
+      const srcLabel = biv ? SYMP_SOURCE_LABEL[biv.sympatheticSource] : 'Pulse-Interval';
+      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(pl ? `Sympathetic drive (${srcLabel}) →` : `Sympathetic Axis (${srcLabel}) →`, padL + plotW / 2, height - 4);
+      ctx.save();
+      ctx.translate(10, padT + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(pl ? 'Parasympathetic V_index →' : 'Parasympathetic (Kiviniemi V_index) →', 0, 0);
+      ctx.restore();
+      ctx.textAlign = 'left';
+      return;
+    }
 
     const hasSignal = s.smoothBpm > 0;
     const phys = physicsRef.current;
@@ -606,12 +791,24 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         ? `${meta.cue} (${fmtDuration(snap.inExcursionSecs)} away from ${lensText.VENTRAL.label})`
         : meta.cue;
 
+  const bivQ: BerntsonQuadrant = bivariateAutonomic?.ready ? bivariateAutonomic.quadrant : 'CALIBRATING';
+  const bivMeta = BERNTSON_META[bivQ];
+  const primaryLabel = viewMode === 'BERNTSON' ? (isIntuitive ? bivMeta.plain : bivMeta.label) : meta.label;
+  const primaryAccent = viewMode === 'BERNTSON' ? bivMeta.color : accent;
+  const primaryDesc = viewMode === 'BERNTSON' ? bivMeta.desc : meta.description;
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={{ intuitive: 'Stress & Calm Compass', empirical: 'Polyvagal Autonomic Compass' }}
-      subtitle={isIntuitive ? `Where your body is between calm and stressed · ${meta.label}` : `HR × RMSSD State Space · ${meta.label}`}
+      title={{ intuitive: 'Stress & Calm Compass', empirical: 'Autonomic Space & Berntson Plane' }}
+      subtitle={
+        viewMode === 'BERNTSON'
+          ? `Berntson 2D Plane (${bivariateAutonomic ? SYMP_SOURCE_LABEL[bivariateAutonomic.sympatheticSource] : 'Pulse-Interval'}) · ${primaryLabel}`
+          : isIntuitive
+            ? `Where your body is between calm and stressed · ${meta.label}`
+            : `HR × RMSSD State Space · ${meta.label}`
+      }
       icon={<Compass className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -623,26 +820,52 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
-      headerContent={<HeaderStatusReadout value={meta.label} accentColor={accent} />}
+      headerContent={<HeaderStatusReadout value={primaryLabel} accentColor={primaryAccent} />}
       coachingPrefix={isIntuitive ? 'Right now' : 'Autonomic State'}
-      coachingAccentColor={accent}
+      coachingAccentColor={primaryAccent}
       coachingCue={coachingCue}
     >
       <div className="flex flex-col gap-4">
-        {/* State summary + controls */}
+        {/* State summary + view toggle + controls */}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-sm font-semibold transition-colors duration-700" style={{ color: accent }}>
-              {meta.label}
+            <div className="text-sm font-semibold transition-colors duration-700" style={{ color: primaryAccent }}>
+              {primaryLabel}
             </div>
-            <div className="text-xs text-slate-400 mt-0.5">{meta.description}</div>
-            {snap.pending && snap.pending !== st && st !== 'CALIBRATING' && (
+            <div className="text-xs text-slate-400 mt-0.5">{primaryDesc}</div>
+            {viewMode === 'CLASSIC' && snap.pending && snap.pending !== st && st !== 'CALIBRATING' && (
               <div className="text-[10px] text-slate-500 mt-1 font-mono">
                 {isIntuitive ? 'Heading toward' : 'Drifting toward'} {lensText[snap.pending].label} · {snap.pendingSecs}/{DWELL_SECONDS}s
               </div>
             )}
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
+            <div
+              className={`inline-flex rounded-lg p-0.5 border ${
+                isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+              }`}
+              role="tablist"
+              aria-label="Autonomic space view mode"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'BERNTSON'}
+                onClick={() => setViewMode('BERNTSON')}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap shrink-0 ${viewMode === 'BERNTSON' ? segOn : segOff}`}
+              >
+                Berntson 2D Plane
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'CLASSIC'}
+                onClick={() => setViewMode('CLASSIC')}
+                className={`px-2 py-1 text-[11px] font-medium rounded-md whitespace-nowrap shrink-0 ${viewMode === 'CLASSIC' ? segOn : segOff}`}
+              >
+                Classic HR × RMSSD
+              </button>
+            </div>
             <button
               type="button"
               onClick={toggleAudio}
@@ -723,6 +946,16 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
           </span>
         </div>
 
+        {bivariateAutonomic?.coactivationAlpha1Alert && (
+          <div
+            className={`rounded-xl border px-3 py-2 text-xs ${
+              isDarkMode ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <strong>Tulppo α1 Coactivation Alert:</strong> High sympathetic + vagal coactivation detected with depressed short-term fractal scaling (DFA α1 &lt; 0.75) — characteristic of cold/dive reflex or autonomic conflict.
+          </div>
+        )}
+
         {/* Compass */}
         <div
           className={`w-full h-64 rounded-xl border overflow-hidden ${
@@ -735,9 +968,52 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel={isIntuitive ? `Stress and calm compass. Right now: ${meta.label}.` : `Polyvagal compass: heart rate versus RMSSD. Current state ${meta.label}.`}
+            ariaLabel={
+              viewMode === 'BERNTSON'
+                ? `Berntson bivariate autonomic plane. Current quadrant ${primaryLabel}.`
+                : isIntuitive
+                  ? `Stress and calm compass. Right now: ${meta.label}.`
+                  : `Polyvagal compass: heart rate versus RMSSD. Current state ${meta.label}.`
+            }
           />
         </div>
+
+        {/* Berntson bivariate readouts */}
+        {viewMode === 'BERNTSON' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+            <MetricReadout
+              label="Sympathetic Axis"
+              value={bivariateAutonomic?.ready ? Math.round(bivariateAutonomic.sympatheticAxis) : '--'}
+              unit="/100"
+              sublabel={bivariateAutonomic ? SYMP_SOURCE_LABEL[bivariateAutonomic.sympatheticSource] : 'awaiting signal'}
+              accentColor="#fbbf24"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Parasympathetic Axis"
+              value={bivariateAutonomic?.ready ? Math.round(bivariateAutonomic.parasympatheticAxis) : '--'}
+              unit="/100"
+              sublabel={bivariateAutonomic?.ready ? `V_index ${bivariateAutonomic.vIndex.toFixed(2)}` : 'Kiviniemi V_index'}
+              accentColor="#2dd4bf"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Coumel Harmony"
+              value={bivariateAutonomic?.ready ? bivariateAutonomic.coumelHarmonyR.toFixed(2) : '--'}
+              unit="r"
+              sublabel={bivariateAutonomic?.ready ? `slope ${bivariateAutonomic.coumelHarmonySlope.toFixed(2)} · CV ${bivariateAutonomic.coumelCvPct.toFixed(1)}%` : 'pulse-interval space'}
+              accentColor="#38bdf8"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Mean Pulse Interval"
+              value={bivariateAutonomic?.ready ? Math.round(bivariateAutonomic.meanPulseIntervalMs) : '--'}
+              unit="ms"
+              sublabel={bivariateAutonomic?.ready ? `PLF ${bivariateAutonomic.plfHz.toFixed(2)} Hz` : 'ms-space (non-inverted)'}
+              isDarkMode={isDarkMode}
+            />
+          </div>
+        )}
 
         {/* Time in state (updates once per second, slow width transitions) */}
         <div>
@@ -850,12 +1126,12 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
         </div>
 
         <DualLensPanel
-          classicalTitle="Autonomic Space (Berntson & Porges)"
-          classicalBody={`Heart rate (X) reflects net sympathetic drive plus vagal withdrawal; RMSSD (Y, log scale) indexes cardiac vagal tone. The plot is split into four regimes by one shared threshold pair, used for both the drawn zones and the named state. Inputs are smoothed with a ${SMOOTH_TAU}s EMA, and a state only changes after ${DWELL_SECONDS}s in a new zone. Age-norm thresholds use 0.75× the Umetani (1998) age median RMSSD and HR 80 BPM; personal thresholds use your 60s baseline (HR + max(10, 1.5σ), RMSSD − max(30%, 1σ)).`}
-          classicalFormula="State = f(HR ≥ θ_HR, RMSSD ≥ θ_RMSSD)   |   z_RMSSD = (ln RMSSD − ln base) / CV"
+          classicalTitle="Berntson & Cacioppo 2D Bivariate Autonomic Plane"
+          classicalBody="Replacing one-dimensional LF/HF heuristics, Berntson & Cacioppo map orthogonal Sympathetic drive (PEP + optical RPI when paired, or pulse-interval ms-space proxy) against Parasympathetic outflow (Kiviniemi saturation-free V_index). This distinguishes Reciprocal Vagal, Reciprocal Sympathetic, Coinhibition, and Coactivation — flagging Tulppo α1 coactivation collapse when both branches fire simultaneously. Switch to Classic HR × RMSSD anytime for age-normed or personal 60s baseline zones."
+          classicalFormula="Plane = (Symp_PEP/RPI, Para_V_index)  ·  Pulse-interval space ΔRR = RR_i − RR_{i−1} (avoids hyperbolic HR distortion)"
           frontierTitle="Neuroception & Field Readiness"
-          frontierBody="Ventral vagal dominance holds an open, low-noise somatic baseline in which heart-brain afferent signalling supports intuitive perception and fast emotional recovery. The bounce-back time is a working proxy for regulatory flexibility: how quickly the system finds safety again after a threat response."
-          frontierCitation="Porges (2011) Polyvagal Theory · Berntson et al. (1991) Autonomic Space · Umetani et al. (1998) JACC"
+          frontierBody="Reciprocal ventral vagal dominance holds an open, low-noise somatic baseline in which heart-brain afferent signalling supports intuitive perception and fast emotional recovery. Tracking coactivation vs coinhibition reveals whether high arousal still retains the vagal brake."
+          frontierCitation="Berntson et al. (1991) · Kiviniemi et al. (2004) · Tulppo et al. (1998) · Porges (2011)"
           isDarkMode={isDarkMode}
         />
       </div>

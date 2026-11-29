@@ -14,13 +14,14 @@ import {
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
-import { SyntropyMetrics, ReadinessMetrics } from '../../types';
+import { SyntropyMetrics, ReadinessMetrics, TakensInfoFlowMetrics } from '../../types';
 
 interface SyntropyWaveModuleProps {
   id: string;
   index: number;
   syntropy: SyntropyMetrics;
   readiness: ReadinessMetrics;
+  takensInfoFlow?: TakensInfoFlowMetrics;
   alpha1: number;
   alpha2: number;
   sampEn: number;
@@ -178,6 +179,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   index,
   syntropy,
   readiness,
+  takensInfoFlow,
   alpha1,
   alpha2,
   sampEn,
@@ -751,6 +753,43 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             isDarkMode={isDarkMode}
           />
         </div>
+
+        {/* 3D Markov Net Information Flow (Creation vs Dissipation) */}
+        {takensInfoFlow?.ready && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <MetricReadout
+              label={plain ? 'Net Info Drift' : 'Markov Net Flow Δᵢ'}
+              value={`${takensInfoFlow.netInfoFlow >= 0 ? '+' : ''}${takensInfoFlow.netInfoFlow.toFixed(2)}`}
+              unit="bits"
+              sublabel={takensInfoFlow.netInfoFlow >= 0 ? 'perturbation dominant' : 'relaxation dominant'}
+              accentColor={takensInfoFlow.netInfoFlow >= 0 ? '#fb7185' : '#2dd4bf'}
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label={plain ? 'Perturbation (+Δᵢ)' : 'Info Creation (+Δᵢ)'}
+              value={`+${takensInfoFlow.creationFlow.toFixed(2)}`}
+              unit="bits"
+              sublabel="active divergence"
+              accentColor="#fb7185"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label={plain ? 'Settling (−Δᵢ)' : 'Info Dissipation (−Δᵢ)'}
+              value={`−${takensInfoFlow.dissipationFlow.toFixed(2)}`}
+              unit="bits"
+              sublabel="return-to-attractor"
+              accentColor="#22d3ee"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label={plain ? 'Manifold Spread' : 'Scaling Spread Δα'}
+              value={takensInfoFlow.deltaAlpha.toFixed(2)}
+              sublabel={`ᾱ ${takensInfoFlow.meanAlpha.toFixed(2)} · ${takensInfoFlow.occupiedCells} cells`}
+              accentColor="#a78bfa"
+              isDarkMode={isDarkMode}
+            />
+          </div>
+        )}
 
         {/* Snapshot capture */}
         <div className="flex flex-col gap-2 pt-1">

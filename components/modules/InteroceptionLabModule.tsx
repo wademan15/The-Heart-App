@@ -17,6 +17,7 @@ import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualL
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { SensoryCueControls, EyesClosedPulseFrame } from '../shared/SensoryCueControls';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import type { DiagnosticsMetrics } from '../../types';
 
 type InteroTab = 'SCHANDRY' | 'WHITEHEAD';
 type SchandryPhase = 'IDLE' | 'PREP' | 'COUNTING' | 'INPUT';
@@ -54,6 +55,7 @@ interface InteroceptionLabModuleProps {
   bpm: number;
   lastBeatTime: number;
   coherenceScore: number;
+  diagnostics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -195,6 +197,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
   bpm,
   lastBeatTime,
   coherenceScore,
+  diagnostics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -212,6 +215,36 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
 
   const [tab, setTab] = useState<InteroTab>('SCHANDRY');
   const [showAudioDrawer, setShowAudioDrawer] = useState(false);
+
+  // MAIA-lite interoceptive sensibility self-report (1-5 Likert, persisted)
+  const [maiaScores, setMaiaScores] = useState<{ noticing: number; attention: number; trusting: number }>(() => {
+    try {
+      const raw = window.localStorage.getItem('bio_maia_lite_v1');
+      if (raw) {
+        const p = JSON.parse(raw);
+        return {
+          noticing: Math.max(1, Math.min(5, Number(p.noticing) || 3)),
+          attention: Math.max(1, Math.min(5, Number(p.attention) || 3)),
+          trusting: Math.max(1, Math.min(5, Number(p.trusting) || 3))
+        };
+      }
+    } catch {
+      /* ignore */
+    }
+    return { noticing: 3, attention: 3, trusting: 3 };
+  });
+
+  const updateMaia = (field: 'noticing' | 'attention' | 'trusting', val: number) => {
+    setMaiaScores(prev => {
+      const next = { ...prev, [field]: val };
+      try {
+        window.localStorage.setItem('bio_maia_lite_v1', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
 
   // Persisted history
   const initialStored = useMemo(() => loadStoredIntero(), []);
@@ -1620,6 +1653,95 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
             </div>
           </div>
         )}
+
+        {/* Mid-Frequency Attentional Effort (0.08–0.15 Hz) & MAIA-Lite Interoceptive Sensibility */}
+        <div
+          className={`rounded-xl border p-3.5 space-y-3 ${
+            isDarkMode ? 'bg-slate-950/50 border-slate-800/80' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className={`text-xs font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                Mid-Frequency Attentional Effort (0.08–0.15 Hz) &amp; MAIA-Lite Sensibility
+              </div>
+              <div className="text-[11px] text-slate-500">
+                MF band power drops inversely with mental workload; compare subjective MAIA-lite sensibility against empirical Schandry IAcc.
+              </div>
+            </div>
+            <div className="font-mono tabular-nums text-xs flex items-center gap-3">
+              <span className="text-cyan-400">
+                MF Share:{' '}
+                {diagnostics?.porgesBohrerRsa?.ready
+                  ? `${diagnostics.porgesBohrerRsa.mfAttentionPower.toFixed(1)}%`
+                  : '—'}
+              </span>
+              <span
+                className={
+                  diagnostics?.porgesBohrerRsa?.mfWorkloadState === 'HIGH_COGNITIVE_LOAD'
+                    ? 'text-amber-400'
+                    : diagnostics?.porgesBohrerRsa?.mfWorkloadState === 'LOW_LOAD'
+                      ? 'text-emerald-400'
+                      : 'text-slate-400'
+                }
+              >
+                {diagnostics?.porgesBohrerRsa?.ready
+                  ? diagnostics.porgesBohrerRsa.mfWorkloadState.replace(/_/g, ' ')
+                  : 'CALIBRATING'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-center text-xs font-mono tabular-nums">
+            {(
+              [
+                ['noticing', 'MAIA Noticing'],
+                ['attention', 'Attention Reg.'],
+                ['trusting', 'Body Trusting']
+              ] as const
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                className={`p-2 rounded border flex flex-col gap-1 ${
+                  isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                }`}
+              >
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>{label}</span>
+                  <span className="text-cyan-400 font-semibold">{maiaScores[key]}/5</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={5}
+                  step={1}
+                  value={maiaScores[key]}
+                  onChange={e => updateMaia(key, Number(e.target.value))}
+                  className="w-full accent-cyan-400"
+                />
+              </label>
+            ))}
+            <div
+              className={`p-2 rounded border ${
+                isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+              }`}
+            >
+              <div className="text-[10px] text-slate-500">Sensibility vs. IAcc</div>
+              <div className="text-sm font-semibold text-slate-100 dark:text-slate-100">
+                {(((maiaScores.noticing + maiaScores.attention + maiaScores.trusting) / 15) * 100).toFixed(0)}%
+                <span className="text-[11px] text-slate-400 ml-1.5">
+                  vs{' '}
+                  {schandryTrials.length > 0
+                    ? `${Math.round(
+                        (schandryTrials.reduce((s, t) => s + t.accuracy, 0) / schandryTrials.length) * 100
+                      )}%`
+                    : '—'}
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-500">MAIA mean / Schandry IAcc</div>
+            </div>
+          </div>
+        </div>
 
         <DualLensPanel
           classicalTitle="Empirical Cardiac Interoception (Schandry & Whitehead Paradigms)"

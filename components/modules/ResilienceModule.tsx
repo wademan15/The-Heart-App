@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sprout, Bookmark, Pause, Play, X, Wind, NotebookPen, Trash2, Check } from 'lucide-react';
-import { MSEMetrics } from '../../types';
+import { MSEMetrics, AdvancedComplexityMetrics, CimvaCsdMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
@@ -18,10 +18,17 @@ import {
 } from '../../services/complexity';
 import { SpectrumFluid, monotoneTangents, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
+import type { CimvaPersonalBaseline } from '../../services/criticalityCimva';
+
 interface ResilienceModuleProps {
   id: string;
   index: number;
   mse?: MSEMetrics;
+  advancedComplexity?: AdvancedComplexityMetrics;
+  cimvaCsd?: CimvaCsdMetrics;
+  cimvaBaseline?: CimvaPersonalBaseline | null;
+  onCaptureCimvaBaseline?: () => void;
+  onClearCimvaBaseline?: () => void;
   bpm?: number;
   rmssd?: number;
   coherenceScore?: number;
@@ -41,7 +48,7 @@ interface ResilienceModuleProps {
   isDarkMode?: boolean;
 }
 
-type ViewMode = 'SPLIT' | 'CURVE' | 'CANOPY';
+type ViewMode = 'FUZZY_CSD' | 'SPLIT' | 'CURVE' | 'CANOPY';
 /** 0 collecting · 1 low · 2 mid · 3 high · 4 no temporal structure (indistinguishable from shuffled beats) */
 type StatusLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -189,6 +196,11 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   id,
   index,
   mse,
+  advancedComplexity,
+  cimvaCsd,
+  cimvaBaseline,
+  onCaptureCimvaBaseline,
+  onClearCimvaBaseline,
   bpm,
   rmssd,
   coherenceScore,
@@ -210,7 +222,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   const { globalLens } = useContext(GlobalLensContext);
   const copy = LENS_COPY[globalLens] || LENS_COPY.CLASSICAL;
 
-  const [viewMode, setViewMode] = useState<ViewMode>('SPLIT');
+  const [viewMode, setViewMode] = useState<ViewMode>('FUZZY_CSD');
   const [stored, setStored] = useState<StoredResilience>(() => loadStored());
   const [isFrozen, setIsFrozen] = useState(false);
   const [swayOn, setSwayOn] = useState(false);
@@ -407,8 +419,30 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   const logChrono = useMemo(() => stored.log.slice(0, TREND_POINTS).reverse(), [stored.log]);
   const canLogToMemory = coherenceScore !== undefined;
 
-  const drawRef = useRef({ display, anchor, viewMode, isFrozen, swayOn, isDarkMode, statusColor, copy });
-  drawRef.current = { display, anchor, viewMode, isFrozen, swayOn, isDarkMode, statusColor, copy };
+  const drawRef = useRef({
+    display,
+    anchor,
+    viewMode,
+    isFrozen,
+    swayOn,
+    isDarkMode,
+    statusColor,
+    copy,
+    advancedComplexity,
+    cimvaCsd
+  });
+  drawRef.current = {
+    display,
+    anchor,
+    viewMode,
+    isFrozen,
+    swayOn,
+    isDarkMode,
+    statusColor,
+    copy,
+    advancedComplexity,
+    cimvaCsd
+  };
 
   const handleDraw = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
     const {
@@ -419,10 +453,135 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       swayOn: sw,
       isDarkMode: dark,
       statusColor: color,
-      copy: cp
+      copy: cp,
+      advancedComplexity: adv,
+      cimvaCsd: csd
     } = drawRef.current;
     const fl = fluidRef.current;
     ctx.clearRect(0, 0, width, height);
+
+    if (vm === 'FUZZY_CSD') {
+      const padT = 20;
+      const padB = 24;
+      const splitX = Math.floor(width * 0.6);
+      const muted = dark ? '#94a3b8' : '#475569';
+      const grid = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
+
+      // --- LEFT: 20-Scale Multiscale Fuzzy Entropy (Area 1-5 vs Area 6-20) ---
+      const padL = 32;
+      const padR = 12;
+      const plotW = Math.max(50, splitX - padL - padR);
+      const plotH = Math.max(40, height - padT - padB);
+      const maxY = 2.6;
+      const mapFx = (scale: number) => padL + ((scale - 1) / 19) * plotW;
+      const mapFy = (val: number) => padT + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
+
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padL, padT, plotW, plotH);
+
+      // Shade Area 1-5 vs Area 6-20 split at scale 5
+      const x5 = mapFx(5);
+      ctx.fillStyle = dark ? 'rgba(45,212,191,0.06)' : 'rgba(13,148,136,0.06)';
+      ctx.fillRect(padL, padT, x5 - padL, plotH);
+      ctx.fillStyle = dark ? 'rgba(56,189,248,0.05)' : 'rgba(2,132,199,0.05)';
+      ctx.fillRect(x5, padT, padL + plotW - x5, plotH);
+
+      if (adv?.ready && adv.fuzzyEntropy.length > 0) {
+        ctx.beginPath();
+        adv.fuzzyEntropy.forEach((v, idx) => {
+          const x = mapFx(adv.fuzzyScales[idx] ?? idx + 1);
+          const y = mapFy(v);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = '#2dd4bf';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        adv.fuzzyEntropy.forEach((v, idx) => {
+          const x = mapFx(adv.fuzzyScales[idx] ?? idx + 1);
+          const y = mapFy(v);
+          ctx.beginPath();
+          ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+          ctx.fillStyle = idx < 5 ? '#2dd4bf' : '#38bdf8';
+          ctx.fill();
+        });
+      } else {
+        ctx.fillStyle = muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('Collecting beats for 20-scale FuzzyEn…', padL + plotW / 2, padT + plotH / 2);
+      }
+
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('2.6', padL - 4, mapFy(2.6) + 4);
+      ctx.fillText('1.3', padL - 4, mapFy(1.3) + 4);
+      ctx.fillText('0.0', padL - 4, padT + plotH);
+      ctx.textAlign = 'center';
+      [1, 5, 10, 15, 20].forEach(sc => ctx.fillText(`τ${sc}`, mapFx(sc), height - 6));
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        `FuzzyEn (τ1..20) · A1–5 ${adv?.ready ? adv.fuzzyArea1to5.toFixed(1) : '--'} · A6–20 ${adv?.ready ? adv.fuzzyArea6to20.toFixed(1) : '--'}`,
+        padL + 2,
+        padT - 6
+      );
+
+      // Divider
+      ctx.strokeStyle = grid;
+      ctx.beginPath();
+      ctx.moveTo(splitX, padT);
+      ctx.lineTo(splitX, padT + plotH);
+      ctx.stroke();
+
+      // --- RIGHT: Ahmad & Seely CIMVA Rolling Lag-1 AC & Critical Slowing Down ---
+      const rx0 = splitX + 14;
+      const rw = Math.max(40, width - rx0 - 12);
+      ctx.strokeStyle = grid;
+      ctx.strokeRect(rx0, padT, rw, plotH);
+
+      const hist = csd?.history ?? [];
+      if (hist.length >= 2) {
+        const mapCx = (i: number) => rx0 + (i / Math.max(1, hist.length - 1)) * rw;
+        const mapAcY = (ac: number) => padT + plotH - ((Math.max(-0.5, Math.min(1, ac)) + 0.5) / 1.5) * plotH;
+
+        // Critical Slowing Down warning threshold at lag-1 AC = 0.85
+        const yWarn = mapAcY(0.85);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(251,191,36,0.55)';
+        ctx.beginPath();
+        ctx.moveTo(rx0, yWarn);
+        ctx.lineTo(rx0 + rw, yWarn);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        hist.forEach((pt, idx) => {
+          const x = mapCx(idx);
+          const y = mapAcY(pt.lag1Ac);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = csd?.csdRiskLevel === 'TIPPING_RISK' ? '#fb7185' : csd?.csdRiskLevel === 'EARLY_WARNING' ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = muted;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('CIMVA rolling lag-1 AC…', rx0 + rw / 2, padT + plotH / 2);
+      }
+
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`CIMVA Lag-1 AC · ${csd?.ready ? csd.lag1Autocorr.toFixed(2) : '--'}`, rx0 + 2, padT - 6);
+      ctx.fillText(`${csd?.windowsCount ?? 0} windows (10m/2m)`, rx0 + 2, height - 6);
+      return;
+    }
 
     const hasAnyEnt = d.valid.some(Boolean);
     const hasAnySur = d.surValid.some(Boolean);
@@ -929,9 +1088,10 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             <ActionSegmentedControl<ViewMode>
               ariaLabel={isIntuitive ? 'What to show' : 'Resilience stage layout'}
               options={[
-                { value: 'SPLIT', label: isIntuitive ? 'Both' : 'Split View' },
-                { value: 'CURVE', label: isIntuitive ? 'Curve' : 'MSE Curve' },
-                { value: 'CANOPY', label: isIntuitive ? 'Tree' : 'Canopy' }
+                { value: 'FUZZY_CSD', label: 'FuzzyEn 20 & CSD' },
+                { value: 'SPLIT', label: isIntuitive ? 'Classic Split' : 'Classic RCMSE' },
+                { value: 'CURVE', label: 'Curve' },
+                { value: 'CANOPY', label: 'Canopy' }
               ]}
               value={viewMode}
               onChange={setViewMode}
@@ -980,11 +1140,11 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           <CanvasStage
             mode={continuous ? 'continuous' : 'ondemand'}
             maxFps={60}
-            redrawKey={`${viewMode}-${display.computedAt}-${anchor ? anchor.ts : 'none'}-${isFrozen}-${isDarkMode}-${globalLens}-${continuous}`}
+            redrawKey={`${viewMode}-${display.computedAt}-${anchor ? anchor.ts : 'none'}-${isFrozen}-${isDarkMode}-${globalLens}-${continuous}-${advancedComplexity?.fuzzyArea1to5 ?? 0}-${cimvaCsd?.windowsCount ?? 0}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel={isIntuitive ? 'Curve of how rich your rhythm is at each zoom level, and a tree that grows with it' : 'Refined composite multiscale entropy curve with shuffled surrogate band and resilience canopy'}
+            ariaLabel={isIntuitive ? 'Curve of how rich your rhythm is at each zoom level, and a tree that grows with it' : 'Multiscale Fuzzy Entropy, CIMVA Critical Slowing Down, and RCMSE resilience canopy'}
           />
         </div>
 
@@ -1061,6 +1221,148 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
           />
         </div>
 
+        {/* Pillar 3: Multiscale FuzzyEn, PD2, Hayano λ_25s, 1/f β & CIMVA Critical Slowing Down */}
+        {(advancedComplexity?.ready || cimvaCsd?.ready) && (
+          <div className="flex flex-col gap-2.5">
+            {advancedComplexity?.fatTailBurstFlag && (
+              <div
+                className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                  isDarkMode ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <strong>Hayano Fat-Tail Burst Detected (λ₂₅ₛ = {advancedComplexity.nonGaussianityLambda25.toFixed(2)}):</strong>{' '}
+                Leptokurtic intermittent heart-rate surges detected — non-Gaussian bursts increase sympathetic stress load.
+              </div>
+            )}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+              <MetricReadout
+                label="FuzzyEn Area 1–5 / 6–20"
+                value={
+                  advancedComplexity?.ready
+                    ? `${advancedComplexity.fuzzyArea1to5.toFixed(1)} / ${advancedComplexity.fuzzyArea6to20.toFixed(1)}`
+                    : '--'
+                }
+                sublabel="20-scale fuzzy entropy"
+                accentColor="#2dd4bf"
+                isDarkMode={isDarkMode}
+              />
+              <MetricReadout
+                label="Skinner–Vybiral PD2"
+                value={advancedComplexity?.ready ? advancedComplexity.pd2Median.toFixed(2) : '--'}
+                sublabel={
+                  advancedComplexity?.ready
+                    ? `range ${advancedComplexity.pd2Min.toFixed(1)}–${advancedComplexity.pd2Max.toFixed(1)}`
+                    : 'point correlation dim'
+                }
+                accentColor="#38bdf8"
+                isDarkMode={isDarkMode}
+              />
+              <MetricReadout
+                label="Hayano λ₂₅ₛ"
+                value={advancedComplexity?.ready ? advancedComplexity.nonGaussianityLambda25.toFixed(2) : '--'}
+                sublabel={advancedComplexity?.fatTailBurstFlag ? 'fat-tail bursts active' : 'Gaussian / smooth'}
+                accentColor={advancedComplexity?.fatTailBurstFlag ? '#fbbf24' : '#94a3b8'}
+                isDarkMode={isDarkMode}
+              />
+              <MetricReadout
+                label="1/f Slope β (Criticality)"
+                value={advancedComplexity?.ready ? advancedComplexity.spectralSlopeBeta.toFixed(2) : '--'}
+                sublabel={
+                  advancedComplexity?.criticalityRegime === 'PINK_CRITICAL'
+                    ? 'Pink Critical (≈ −1.0)'
+                    : advancedComplexity?.criticalityRegime === 'BROWN_RIGID'
+                      ? 'Brown Rigid (< −1.5)'
+                      : advancedComplexity?.criticalityRegime === 'WHITE_ERRATIC'
+                        ? 'White Erratic (> −0.5)'
+                        : 'calibrating'
+                }
+                accentColor={
+                  advancedComplexity?.criticalityRegime === 'PINK_CRITICAL'
+                    ? '#2dd4bf'
+                    : advancedComplexity?.criticalityRegime === 'BROWN_RIGID'
+                      ? '#fbbf24'
+                      : '#a78bfa'
+                }
+                isDarkMode={isDarkMode}
+              />
+            </div>
+
+            {cimvaCsd && (
+              <div
+                className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
+                  isDarkMode ? 'bg-slate-900/50 border-slate-800/90' : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-slate-300">
+                    CIMVA Rolling Engine (10m / 2m) &amp; Critical Slowing Down ·{' '}
+                    <span
+                      className={
+                        cimvaCsd.csdRiskLevel === 'TIPPING_RISK'
+                          ? 'text-rose-400'
+                          : cimvaCsd.csdRiskLevel === 'EARLY_WARNING'
+                            ? 'text-amber-400'
+                            : 'text-teal-400'
+                      }
+                    >
+                      {cimvaCsd.csdRiskLevel.replace(/_/g, ' ')}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {onCaptureCimvaBaseline && (
+                      <button
+                        type="button"
+                        onClick={onCaptureCimvaBaseline}
+                        className={`px-2 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          isDarkMode
+                            ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-teal-500/60'
+                            : 'bg-white border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        {cimvaBaseline ? 'Update CIMVA Baseline' : 'Capture CIMVA Baseline'}
+                      </button>
+                    )}
+                    {cimvaBaseline && onClearCimvaBaseline && (
+                      <button
+                        type="button"
+                        onClick={onClearCimvaBaseline}
+                        className="px-2 py-0.5 rounded border border-slate-700 text-[10px] text-slate-400 hover:text-rose-400 whitespace-nowrap shrink-0"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Lag-1 AC</span>
+                    <span className="text-slate-200">
+                      {cimvaCsd.ready ? cimvaCsd.lag1Autocorr.toFixed(2) : '--'}
+                      {cimvaCsd.personalAcDeltaPct !== null ? ` (${cimvaCsd.personalAcDeltaPct >= 0 ? '+' : ''}${cimvaCsd.personalAcDeltaPct.toFixed(0)}%)` : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Var / Skew Shift</span>
+                    <span className="text-slate-200">
+                      {cimvaCsd.ready ? `${cimvaCsd.varianceShiftPct >= 0 ? '+' : ''}${cimvaCsd.varianceShiftPct.toFixed(0)}% · ${cimvaCsd.skewnessShift.toFixed(2)}` : '--'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Flickering</span>
+                    <span className="text-slate-200">{cimvaCsd.ready ? cimvaCsd.flickeringIndex.toFixed(2) : '--'}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Weber RMSSD 35.5ms</span>
+                    <span className={cimvaCsd.weberFastRecovery ? 'text-teal-400' : 'text-amber-400'}>
+                      {cimvaCsd.ready ? (cimvaCsd.weberFastRecovery ? 'Fast Recovery' : 'Slow Recovery') : '--'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <div
           className={`rounded-xl border p-2.5 flex flex-col gap-2 ${
             isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-white border-slate-200'
@@ -1118,12 +1420,12 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         </div>
 
         <DualLensPanel
-          classicalTitle="Refined Composite Multi-Scale Entropy (RCMSE)"
-          classicalBody="Sample Entropy (m=2, r=0.15·σ of the original series) is evaluated on coarse-grained RR series for τ = 1 to 5 beats. RCMSE pools template matches over every coarse-graining offset before taking the log, which sharply reduces variance on short recordings. Ectopic and missed beats are removed first (>20% from the local median). A scale with fewer than 20 pooled matches is reported as undefined, never as zero, and the Complexity Index is withheld until all five scales are defined. Nineteen shuffled surrogates keep the same beat distribution but destroy temporal order: if τ1 entropy is not below all of them (rank test, p ≤ 0.05) the rhythm is treated as noise-like rather than complex, and the slope test asks whether entropy persists across scales better than shuffled beats do."
-          classicalFormula="RCMSE(τ) = −ln( Σ_k A_k(τ) / Σ_k B_k(τ) ),  CI = Σ_{τ=1..5} RCMSE(τ)"
-          frontierTitle="Multi-Scale Adaptive Branching"
-          frontierBody="Resilience behaves like a living fractal canopy: the more nested temporal scales keep exchanging information, the more gracefully the organism absorbs sudden perturbation. Shuffled beats lose entropy as you zoom out; a rhythm that holds its entropy across scales carries cross-scale memory that randomness alone cannot produce. The canopy only grows when that structure is statistically present."
-          frontierCitation="Costa, Goldberger & Peng (2002) Phys. Rev. Lett. 89:068102; Wu, Wu, Lin, Lee & Peng (2014) Phys. Lett. A 378:1369 (Refined Composite MSE)"
+          classicalTitle="Multiscale FuzzyEn (τ1–20), PD2, Hayano λ₂₅ₛ & CIMVA Critical Slowing Down"
+          classicalBody="Replacing rigid Heaviside cutoffs with continuous exponential fuzzy membership (FuzzyEn across 20 scales, Area 1–5 short vs Area 6–20 long) stabilizes complexity on short recordings. Skinner & Vybiral's PD2 tracks non-stationary dimensionality, Hayano's λ₂₅ₛ detects leptokurtic fat-tail bursts, and 1/f spectral slope β monitors healthy pink criticality (≈ −1). Inside Ahmad & Seely's rolling CIMVA engine (10m window, 2m step), rising lag-1 autocorrelation, variance/skewness shifts, flickering, and Weber's 35.5 ms RMSSD recovery split flag Critical Slowing Down before tipping points."
+          classicalFormula="FuzzyEn(τ1..20) · PD2 · λ₂₅ₛ (fat-tail) · 1/f β ≈ −1.0 · CIMVA CSD (Lag-1 AC, Var, Skew, Weber 35.5ms)"
+          frontierTitle="Edge-of-Chaos Pink Criticality & Adaptive Branching"
+          frontierBody="Healthy living systems operate near a 1/f pink critical boundary — neither frozen into brown rigidity nor dissolved into white noise. Critical Slowing Down captures the loss of elastic resilience before a physiological state transition occurs."
+          frontierCitation="Costa (2002) · Wu (2014) · Skinner & Vybiral · Hayano (2011) · Ahmad & Seely (2009) · Weber (2010)"
           isDarkMode={isDarkMode}
         />
       </div>

@@ -239,7 +239,7 @@ export const ActionRangeControl: React.FC<ActionRangeControlProps> = ({
           : 'bg-slate-50 border-slate-200 text-slate-700'
       }`}
     >
-      <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">{label}</span>
+      <span className={`text-[11px] whitespace-nowrap shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>{label}</span>
       <input
         type="range"
         min={min}
@@ -251,7 +251,7 @@ export const ActionRangeControl: React.FC<ActionRangeControlProps> = ({
         className="w-20 sm:w-24 h-1.5 cursor-pointer"
         style={{ accentColor: RANGE_ACCENT_HEX[accent] }}
       />
-      <span className="text-[11px] font-mono tabular-nums text-slate-200 whitespace-nowrap shrink-0">
+      <span className={`text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${isDarkMode ? 'text-slate-200' : 'text-slate-900'}`}>
         {valueLabel}
       </span>
     </div>

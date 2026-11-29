@@ -35,7 +35,9 @@ const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
   { id: 'SYMPATHETIC_SURGE', label: 'Sympathetic Surge' },
   { id: 'VAGAL_RECOVERY', label: 'Vagal Recovery' },
-  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' }
+  { id: 'DEEP_SYNTROPY', label: 'Deep Syntropy' },
+  { id: 'DONG_CHIRP_BENCHMARK', label: 'Dong Chirp Benchmark' },
+  { id: 'PVC_ECTOPIC_STRESS', label: 'PVC & Ectopic Stress' }
 ];
 
 interface WorkspaceHeaderProps {
@@ -58,8 +60,8 @@ interface WorkspaceHeaderProps {
   onChangeGlobalLens: (lens: ScienceLens) => void;
   gridMode: 'bento' | 'stack';
   onToggleGridMode: () => void;
-  dimMode: boolean;
-  onToggleDimMode: () => void;
+  themeMode: 'day' | 'night';
+  onToggleDayNight: () => void;
   railOpen: boolean;
   onToggleRail: () => void;
   onOpenSearch: () => void;
@@ -101,8 +103,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onChangeGlobalLens,
   gridMode,
   onToggleGridMode,
-  dimMode,
-  onToggleDimMode,
+  themeMode,
+  onToggleDayNight,
   railOpen,
   onToggleRail,
   onOpenSearch,
@@ -136,17 +138,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [audioPopoverOpen, voicePopoverOpen]);
 
-  const surfaceBg = dimMode
-    ? 'bg-[#030408]/95 border-slate-900'
-    : isDarkMode
-      ? 'bg-[#070a11]/95 border-slate-800/80'
-      : 'bg-white/95 border-slate-200';
+  const surfaceBg = isDarkMode
+    ? 'bg-[#070a11]/95 border-slate-800/80'
+    : 'bg-white/95 border-slate-200';
 
-  const toolbarBg = dimMode
-    ? 'bg-[#020306]/95 border-slate-900'
-    : isDarkMode
-      ? 'bg-[#05070c]/95 border-slate-800/70'
-      : 'bg-slate-50/95 border-slate-200';
+  const toolbarBg = isDarkMode
+    ? 'bg-[#05070c]/95 border-slate-800/70'
+    : 'bg-slate-50/95 border-slate-200';
 
   const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
     isDarkMode
@@ -231,8 +229,18 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {bpm > 0 ? Math.round(bpm) : '--'}
               <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
             </span>
-            <span className="text-slate-700" aria-hidden="true">·</span>
-            <span className={coherenceScore >= 70 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}>
+            <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
+            <span
+              className={
+                coherenceScore >= 70
+                  ? isDarkMode
+                    ? 'text-emerald-400 font-semibold'
+                    : 'text-emerald-700 font-semibold'
+                  : isDarkMode
+                    ? 'text-slate-300'
+                    : 'text-slate-700'
+              }
+            >
               {Math.round(coherenceScore)}%
             </span>
           </div>
@@ -243,7 +251,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={onDisconnect}
-                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 transition-colors whitespace-nowrap shrink-0"
+                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                  isDarkMode
+                    ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                    : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                }`}
               >
                 <Unplug size={13} />
                 <span className="hidden sm:inline">Disconnect Sensor</span>
@@ -254,7 +266,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={onDisconnect}
                 title="Cancel automatic reconnection"
-                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0"
+                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                  isDarkMode
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                }`}
               >
                 <Bluetooth size={13} />
                 <span className="hidden sm:inline">Reconnecting... (Cancel)</span>
@@ -265,7 +281,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={onDisconnect}
                 title="Cancel connection attempt"
-                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 transition-colors whitespace-nowrap shrink-0"
+                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                  isDarkMode
+                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                    : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                }`}
               >
                 <Bluetooth size={13} />
                 <span className="hidden sm:inline">Connecting... (Cancel)</span>
@@ -276,7 +296,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={onConnectBluetooth}
                 disabled={isConnecting}
-                className="h-9 inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 rounded-lg text-xs font-semibold text-slate-950 transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0"
+                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 ${
+                  isDarkMode ? 'text-slate-950' : 'text-white'
+                }`}
                 style={{ backgroundColor: primaryColor }}
               >
                 <Bluetooth size={13} />
@@ -301,27 +323,39 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
                 {bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
               </span>
-              <span className="text-slate-700" aria-hidden="true">·</span>
-              <span className={coherenceScore >= 70 ? 'text-emerald-400 font-semibold' : isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
+              <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
+              <span
+                className={
+                  coherenceScore >= 70
+                    ? isDarkMode
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-emerald-700 font-semibold'
+                    : isDarkMode
+                      ? 'text-slate-200'
+                      : 'text-slate-800'
+                }
+              >
                 {Math.round(coherenceScore)}% <span className="text-slate-500 font-normal">Coherence</span>
               </span>
-              <span className="text-slate-700 hidden xl:inline" aria-hidden="true">·</span>
+              <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden xl:inline`} aria-hidden="true">·</span>
               <span className={`hidden xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
                 {Math.round(rmssd)} <span className="text-slate-500">ms RMSSD</span>
               </span>
             </div>
 
             {!isConnected && (
-              <div className="flex items-center gap-1.5 border-l border-slate-800/80 pl-3">
+              <div className={`flex items-center gap-1.5 border-l pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                 <button
                   type="button"
                   onClick={onToggleSim}
                   className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
                     isSimulating
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                      ? isDarkMode
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
                       : isDarkMode
                         ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                        : 'border-slate-300 bg-white text-slate-600'
+                        : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
                   }`}
                   title={isSimulating ? 'Pause live ODE simulator' : 'Start live ODE simulator'}
                 >
@@ -351,7 +385,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             )}
 
             {isConnected && (
-              <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono text-cyan-400 border-l border-slate-800/80 pl-3">
+              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-3 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
                 <span>
                   {pmdStats?.ecgActive
                     ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
@@ -359,8 +393,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 </span>
                 {pmdStats?.batteryLevel !== null && pmdStats?.batteryLevel !== undefined && (
                   <>
-                    <span className="text-slate-600">·</span>
-                    <span className="text-slate-400">Batt {pmdStats.batteryLevel}%</span>
+                    <span className="text-slate-500">·</span>
+                    <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Batt {pmdStats.batteryLevel}%</span>
                   </>
                 )}
               </div>
@@ -455,7 +489,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 }}
                 aria-pressed={cueCfg.voiceEnabled}
                 className={`${iconBtn} rounded-r-none border-r-0 ${
-                  cueCfg.voiceEnabled ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300' : ''
+                  cueCfg.voiceEnabled
+                    ? isDarkMode
+                      ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300'
+                      : '!border-amber-400 !bg-amber-50 !text-amber-800'
+                    : ''
                 }`}
                 title={cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
               >
@@ -505,7 +543,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               type="button"
               onClick={() => setMasterMuted(!masterMuted)}
               aria-pressed={masterMuted}
-              className={`${iconBtn} ${masterMuted ? '!border-rose-500/50 !bg-rose-500/15 !text-rose-300' : ''}`}
+              className={`${iconBtn} ${
+                masterMuted
+                  ? isDarkMode
+                    ? '!border-rose-500/50 !bg-rose-500/15 !text-rose-300'
+                    : '!border-rose-400 !bg-rose-50 !text-rose-700'
+                  : ''
+              }`}
               title={masterMuted ? 'Unmute all sound' : 'Mute all sound (chimes, voice, tones)'}
             >
               {masterMuted ? <BellOff size={13} /> : <Bell size={13} />}
@@ -522,7 +566,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               }}
               aria-pressed={cueCfg.chimesEnabled}
               className={`${iconBtn} ${
-                cueCfg.chimesEnabled ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300' : '!text-slate-500'
+                cueCfg.chimesEnabled
+                  ? isDarkMode
+                    ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300'
+                    : '!border-cyan-400 !bg-cyan-50 !text-cyan-800'
+                  : '!text-slate-500'
               }`}
               title={cueCfg.chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On'}
             >
@@ -536,7 +584,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={() => setAudioPopoverOpen(o => !o)}
                 className={`${iconBtn} ${
-                  audioPopoverOpen ? '!border-amber-500/40 !text-amber-300' : ''
+                  audioPopoverOpen
+                    ? isDarkMode
+                      ? '!border-amber-500/40 !text-amber-300'
+                      : '!border-amber-400 !bg-amber-50 !text-amber-800'
+                    : ''
                 }`}
                 title="Audio Volume & Peripheral Halo Settings"
                 aria-label="Audio Volume & Peripheral Halo Settings"
@@ -559,7 +611,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       onClick={() => sensoryCueEngine.updateConfig({ voiceEnabled: !cueCfg.voiceEnabled })}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
                         cueCfg.voiceEnabled
-                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          ? isDarkMode
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-amber-50 border-amber-300 text-amber-800'
                           : isDarkMode
                             ? 'border-slate-800 text-slate-400'
                             : 'border-slate-200 text-slate-600'
@@ -574,7 +628,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       onClick={() => sensoryCueEngine.updateConfig({ chimesEnabled: !cueCfg.chimesEnabled })}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
                         cueCfg.chimesEnabled
-                          ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                          ? isDarkMode
+                            ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                            : 'bg-cyan-50 border-cyan-300 text-cyan-800'
                           : isDarkMode
                             ? 'border-slate-800 text-slate-400'
                             : 'border-slate-200 text-slate-600'
@@ -591,7 +647,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       }
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
                         cueCfg.visualPulseEnabled
-                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          ? isDarkMode
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                            : 'bg-amber-50 border-amber-300 text-amber-800'
                           : isDarkMode
                             ? 'border-slate-800 text-slate-400'
                             : 'border-slate-200 text-slate-600'
@@ -601,9 +659,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       <span className="font-mono text-[10px]">{cueCfg.visualPulseEnabled ? 'ON' : 'OFF'}</span>
                     </button>
 
-                    <div className="pt-2 mt-1 border-t border-slate-800/80 space-y-2.5">
+                    <div className={`pt-2 mt-1 border-t space-y-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                       <div>
-                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-1">
+                        <div className={`flex items-center justify-between text-[11px] font-mono mb-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                           <span>Master Volume</span>
                           <span>{Math.round(cueCfg.masterVolume * 100)}%</span>
                         </div>
@@ -645,17 +703,20 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               )}
             </div>
 
+            {/* Day / Night Mode Toggle */}
             <button
               type="button"
-              onClick={onToggleDimMode}
+              onClick={onToggleDayNight}
               className={`${iconBtn} ${
-                dimMode ? '!border-amber-500/40 !bg-amber-500/15 !text-amber-300' : ''
+                themeMode === 'day'
+                  ? '!border-amber-400 !bg-amber-50 !text-amber-800'
+                  : ''
               }`}
-              title="Toggle Eyes-Closed Low-Glare Dim Mode"
-              aria-label="Toggle Dim Mode"
+              title={themeMode === 'day' ? 'Switch to Night Mode (Dark)' : 'Switch to Day Mode (Light)'}
+              aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
             >
-              {dimMode ? <Sun size={13} /> : <Moon size={13} />}
-              <span className="hidden xl:inline">{dimMode ? 'Dim On' : 'Dim'}</span>
+              {themeMode === 'day' ? <Sun size={13} /> : <Moon size={13} />}
+              <span className="hidden lg:inline">{themeMode === 'day' ? 'Day' : 'Night'}</span>
             </button>
 
             <button
@@ -672,7 +733,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               type="button"
               onClick={onToggleStyleEditor}
               className={`${iconBtn} ${
-                showStyleEditor ? '!border-cyan-500/40 !text-cyan-300' : ''
+                showStyleEditor
+                  ? isDarkMode
+                    ? '!border-cyan-500/40 !text-cyan-300'
+                    : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
+                  : ''
               }`}
               title="Appearance & Style Console"
               aria-label="Appearance & Style Console"

@@ -23,6 +23,34 @@ import {
 } from '../services/bentovDsp';
 import { TwaAnalyzer } from '../services/twaAnalyzer';
 import { PolarPmdStats } from '../services/polarPmd';
+import { computeMbdCplFromRr, RecursiveTvArTracker } from '../services/nonStationaryDsp';
+import { computeBerntsonAutonomic } from '../services/bivariateAutonomic';
+import { computeTakensInfoFlow } from '../services/takensAnalytics';
+import {
+  CimvaCsdEngine,
+  CimvaPersonalBaseline,
+  computeAdvancedComplexity,
+  loadCimvaBaseline,
+  saveCimvaBaseline
+} from '../services/criticalityCimva';
+import { analyzePoincare } from '../services/poincareAnalysis';
+import { buildSanitizerReport } from '../services/beatReconstruction';
+import { loadContextTags } from '../services/chronobiologyStore';
+import {
+  computeBaselliClosedLoop,
+  computeCardioPulmonaryCoupling,
+  computeCgsa,
+  computeHdigPointProcess,
+  computeHrCorrectedHrv,
+  computeIciPrecisionTfd,
+  computeKamathGatedHrf,
+  computeMaestriNonlinear,
+  computeMultiscaleHra,
+  computePorgesBohrerRsa,
+  computeQtvi,
+  computeShortTermPrsa,
+  detectStepFrequencyArtifact
+} from '../services/advancedNeurocardiologyDsp';
 import {
   HRMData,
   DiagnosticsMetrics,
@@ -49,7 +77,10 @@ import {
   HvmbMetrics,
   HeartDnaMetrics,
   SimPreset,
-  SensorSource
+  SensorSource,
+  MbdCplMetrics,
+  AdvancedComplexityMetrics,
+  TakensInfoFlowMetrics
 } from '../types';
 
 interface BioEngineProps {
@@ -225,6 +256,11 @@ export const useBioEngine = ({
   const [mlConfidence, setMlConfidence] = useState(0);
   const [status, setStatus] = useState<'IDLE' | 'CALIBRATING' | 'ACTIVE' | 'ERROR'>('IDLE');
   const [mode, setMode] = useState<'WORKER' | 'FALLBACK'>('WORKER');
+  const [cimvaBaseline, setCimvaBaseline] = useState<CimvaPersonalBaseline | null>(() =>
+    loadCimvaBaseline()
+  );
+  const cimvaBaselineRef = useRef<CimvaPersonalBaseline | null>(cimvaBaseline);
+  cimvaBaselineRef.current = cimvaBaseline;
 
   // --- 2. BUFFERS & REFS ---
   const rrBufferRef = useRef<number[]>([]);
@@ -259,7 +295,13 @@ export const useBioEngine = ({
     kinematic: new KinematicAnalyzer(),
     zeroPoint: new ZeroPointAnalyzer(),
     oracle: new MicroLSTM(),
-    hysteresis: [] as { hr: number; hrv: number }[]
+    tvAr: new RecursiveTvArTracker(8, 0.96),
+    cimva: new CimvaCsdEngine(),
+    hysteresis: [] as { hr: number; hrv: number }[],
+    lastHeavySolveAt: 0,
+    cachedMbdCpl: undefined as MbdCplMetrics | undefined,
+    cachedAdvComplexity: undefined as AdvancedComplexityMetrics | undefined,
+    cachedTakensInfo: undefined as TakensInfoFlowMetrics | undefined
   });
 
   const buildTelemetryMeta = useCallback(() => {
@@ -513,6 +555,7 @@ export const useBioEngine = ({
       lastAccTimestampRef.current = newAcc[newAcc.length - 1].t;
     }
 
+    const contextTags = loadContextTags();
     const payload = {
       rrBuffer: hrmData.rrIntervals,
       bpm: hrmData.bpm,
@@ -523,7 +566,9 @@ export const useBioEngine = ({
       accSnapshot: newAcc,
       lastRmssd: lastRmssdRef.current,
       poweredModules,
-      telemetryMeta: buildTelemetryMeta()
+      telemetryMeta: buildTelemetryMeta(),
+      cimvaBaseline: cimvaBaselineRef.current,
+      contextTags
     };
 
     if (mode === 'WORKER' && workerRef.current) {
@@ -641,6 +686,102 @@ export const useBioEngine = ({
         results.diagnostics.hvmb = hvmb;
         results.diagnostics.heartDna = heartDna;
 
+        // Pillar 1-4 Fallback Parity
+        const ecgFs = payload.telemetryMeta?.ecgSampleRate ?? results.diagnostics.ecgSampleRate ?? 0;
+        const sanitized = buildSanitizerReport(payload.rrBuffer, {
+          ecgSampleRateHz: ecgFs,
+          ecgRmssdMs: results.diagnostics.rmssd,
+          ppgPttBeatsMs: eng.hemo.getPttHistory(),
+          bpm: payload.bpm,
+          stressIndex: results.diagnostics.stressIndex
+        });
+        const cleanNn = sanitized.nnIntervals.length >= 16 ? sanitized.nnIntervals : payload.rrBuffer;
+        results.diagnostics.sanitizerReport = sanitized.report;
+        if (sanitized.report.hrtValid) {
+          results.diagnostics.turbulenceOnset = sanitized.report.turbulenceOnset;
+          results.diagnostics.turbulenceSlope = sanitized.report.turbulenceSlope;
+        }
+        results.diagnostics.tvArPoles = eng.tvAr.analyzeRr(cleanNn);
+        results.diagnostics.bivariateAutonomic = computeBerntsonAutonomic({
+          rrMs: cleanNn,
+          hfPowerMs2: results.diagnostics.hf,
+          lfPeakHz: results.diagnostics.mayerPeak || results.spectral?.dominantFreq || 0.1,
+          rmssdMs: results.diagnostics.rmssd,
+          alpha1: results.diagnostics.alpha1,
+          pepMs: results.diagnostics.pepLatency || results.diagnostics.hemo?.pepMs || 0,
+          rpiMs: results.diagnostics.hemo?.patMs || 0,
+          stressIndex: results.diagnostics.stressIndex
+        });
+        const poincExt = analyzePoincare(cleanNn, 160).extended;
+        if (poincExt) results.diagnostics.poincareExtended = poincExt;
+        results.diagnostics.cimvaCsd = eng.cimva.evaluate(cleanNn, Date.now(), payload.cimvaBaseline);
+
+        // 9-Track Neurocardiology Fallback Parity
+        results.diagnostics.costaHrf = computeKamathGatedHrf(
+          cleanNn,
+          results.diagnostics.rmssd,
+          results.diagnostics.hf,
+          {
+            typeACount: sanitized.report.typeACount,
+            typeBCount: sanitized.report.typeBCount,
+            validEpochPct: sanitized.report.validEpochPct
+          }
+        );
+        results.diagnostics.multiscaleHra = computeMultiscaleHra(cleanNn);
+        results.diagnostics.shortTermPrsa = computeShortTermPrsa(cleanNn);
+        results.diagnostics.hdigPointProcess = computeHdigPointProcess(cleanNn, 6);
+        results.diagnostics.hrCorrectedHrv = computeHrCorrectedHrv(
+          results.diagnostics.rmssd,
+          results.diagnostics.sdnn,
+          results.diagnostics.meanRr
+        );
+        results.diagnostics.porgesBohrerRsa = computePorgesBohrerRsa(
+          cleanNn,
+          payload.rawEcgBuffer,
+          ecgFs > 20 ? ecgFs : 130
+        );
+        results.diagnostics.cardioPulmonary = computeCardioPulmonaryCoupling(
+          cleanNn,
+          results.diagnostics.respRate || results.diagnostics.mechRespRate || 12,
+          {
+            speechActive: Boolean(contextTags?.speechActive),
+            voiceHnrDb: payload.voiceMetrics?.hnr ?? 0,
+            voiceFormantAlignPct: payload.voiceMetrics?.formantTuning ?? 0
+          }
+        );
+        results.diagnostics.stepArtifact = detectStepFrequencyArtifact(
+          cleanNn,
+          results.diagnostics.gait?.cadence ?? 0,
+          contextTags?.lastExercise?.timestampMs ?? null,
+          contextTags?.lastExercise?.label ?? 'None'
+        );
+        results.diagnostics.baselliClosedLoop = computeBaselliClosedLoop(
+          cleanNn,
+          eng.hemo.getPttHistory(),
+          results.diagnostics.tvArPoles?.poles ?? [],
+          results.diagnostics.respRate || 12,
+          eng.hemo.getFootVsPeakDeltaMs()
+        );
+        const qtHist = eng.carrier.getQtHistory();
+        results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);
+
+        const nowMs = Date.now();
+        if (cleanNn.length >= 24 && (nowMs - eng.lastHeavySolveAt >= 2600 || !eng.cachedMbdCpl)) {
+          eng.lastHeavySolveAt = nowMs;
+          eng.cachedMbdCpl = computeMbdCplFromRr(cleanNn);
+          eng.cachedAdvComplexity = computeAdvancedComplexity(cleanNn, results.spectrum);
+          eng.cachedTakensInfo = computeTakensInfoFlow(cleanNn, 1, 40);
+          (eng as any).cachedIciPrecision = computeIciPrecisionTfd(cleanNn, { mode: 'CPL_LIVE' });
+          (eng as any).cachedCgsa = computeCgsa(cleanNn, 4);
+          (eng as any).cachedMaestri = computeMaestriNonlinear(cleanNn, results.diagnostics.rqa?.lam ?? 0, 12);
+        }
+        if (eng.cachedMbdCpl) results.diagnostics.mbdCpl = eng.cachedMbdCpl;
+        if (eng.cachedAdvComplexity) results.diagnostics.advancedComplexity = eng.cachedAdvComplexity;
+        if (eng.cachedTakensInfo) results.diagnostics.takensInfoFlow = eng.cachedTakensInfo;
+        if ((eng as any).cachedIciPrecision) results.diagnostics.iciPrecision = (eng as any).cachedIciPrecision;
+        if ((eng as any).cachedCgsa) results.diagnostics.cgsa = (eng as any).cachedCgsa;
+        if ((eng as any).cachedMaestri) results.diagnostics.maestriNonlinear = (eng as any).cachedMaestri;
+
         applyResults({
           ...results,
           syntropy,
@@ -673,11 +814,36 @@ export const useBioEngine = ({
       fallbackEngines.current.kinematic = new KinematicAnalyzer();
       fallbackEngines.current.zeroPoint = new ZeroPointAnalyzer();
       fallbackEngines.current.oracle.reset();
+      fallbackEngines.current.tvAr.reset();
+      fallbackEngines.current.cimva.reset();
       fallbackEngines.current.hysteresis = [];
+      fallbackEngines.current.lastHeavySolveAt = 0;
+      fallbackEngines.current.cachedMbdCpl = undefined;
+      fallbackEngines.current.cachedAdvComplexity = undefined;
+      fallbackEngines.current.cachedTakensInfo = undefined;
       resetResilienceMSE();
       setStatus('IDLE');
     }
   }, [clearBuffers, mode]);
+
+  const captureCimvaBaseline = useCallback(() => {
+    const csd = metrics.cimvaCsd;
+    const latest = csd?.history?.[csd.history.length - 1];
+    const snap: CimvaPersonalBaseline = {
+      rmssd: Math.max(5, latest?.rmssd ?? metrics.rmssd ?? 35),
+      lag1Ac: latest?.lag1Ac ?? csd?.lag1Autocorr ?? 0.5,
+      variance: Math.max(10, latest?.variance ?? Math.pow(Math.max(5, metrics.sdnn || 30), 2)),
+      skewness: latest?.skewness ?? 0,
+      capturedAt: Date.now()
+    };
+    saveCimvaBaseline(snap);
+    setCimvaBaseline(snap);
+  }, [metrics]);
+
+  const clearCimvaBaseline = useCallback(() => {
+    saveCimvaBaseline(null);
+    setCimvaBaseline(null);
+  }, []);
 
   const processOpticalSample = useCallback(
     (val: number, time: number, redness: number) => {
@@ -777,6 +943,9 @@ export const useBioEngine = ({
     processOpticalSample,
     processEcgBatch,
     notifyBeat,
-    calibrateBP
+    calibrateBP,
+    cimvaBaseline,
+    captureCimvaBaseline,
+    clearCimvaBaseline
   };
 };

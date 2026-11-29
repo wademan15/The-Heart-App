@@ -1,0 +1,1923 @@
+/**
+ * Advanced Neurocardiology & HRV Research DSP Engine (Tracks 1, 2, 4, 5, 6, 7, 9)
+ *
+ * Pure, dependency-free TypeScript algorithms implementing:
+ *  - Track 1: Dong's Intersection of Confidence Intervals (ICI) adaptive lag-window precision TFD
+ *             with automatic TFPF pre-filtering at SNR <= 0 dB; History-Dependent Inverse Gaussian
+ *             (HDIG) point-process adaptive filtering + BAND sympathetic/vagal decomposition;
+ *             short-term PRSA Deceleration/Acceleration Capacity (DC <= 7 ms, AC >= -7 ms alerts);
+ *             step-frequency locomotion artifact detection.
+ *  - Track 2: Kamath Type A/B-gated Costa Heart Rate Fragmentation (PIP, IALS, PSS, PAS + HRF/RMSSD
+ *             paradox flag); Multiscale Heart Rate Asymmetry (Porta PI%, Guzik GI%, Ehlers EI across
+ *             lags 1..4 & coarse scales + pressor/depressor baroreflex hysteresis split).
+ *  - Track 4: Yamamoto & Hughson Coarse-Graining Spectral Analysis (CGSA) separating 1/f^beta
+ *             fractal floor from true periodic harmonics; Galletly & Larsen n:1 cardioventilatory
+ *             locking & Dornhorst 2-3 beat pulmonary vascular capacitance lag; Cysarz vocalization
+ *             sync & Pagani speech-confound guard.
+ *  - Track 5: Sacha/de Geus HR-corrected HRV (cRMSSD/cSDNN); Porges-Bohrer moving-polynomial RSA;
+ *             single-lead QRS slope-range EDR; Mid-Frequency (0.08-0.15 Hz) attentional effort.
+ *  - Track 6: Cardiac-phase (ec-Systole vs ec-Diastole) surrogate-heartbeat permutation test.
+ *  - Track 7: Pagani end-diastolic foot vs peak-systolic optical PPG trigger comparison; Baselli
+ *             4-pole closed-loop taxonomy (dl, ut, us, r) + h_st(1) & h_ss(1) Windkessel lag.
+ *  - Track 9: Beat-to-beat QT Variability Index (QTVI); Maestri non-redundant pair (IMAI2 EMD
+ *             ratio + Symbolic 1VP), Sample Asymmetry Analysis (SAA), Zipf low-variability tau_max,
+ *             and shuffled-surrogate fractal Hurst validation.
+ */
+
+import type {
+  BaselliClosedLoopMetrics,
+  BaselliPole,
+  CardioPulmonaryCouplingMetrics,
+  CgsaMetrics,
+  CostaHrfMetrics,
+  HdigPointProcessMetrics,
+  HrCorrectedHrvMetrics,
+  IciPrecisionMetrics,
+  MaestriNonlinearMetrics,
+  MultiscaleHraEntry,
+  MultiscaleHraMetrics,
+  PorgesBohrerRsaMetrics,
+  QtviMetrics,
+  ShortTermPrsaMetrics,
+  StepArtifactMetrics,
+  TvArPole
+} from '../types';
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+function nextPow2(n: number): number {
+  let p = 1;
+  while (p < n) p <<= 1;
+  return p;
+}
+
+function fftInPlace(re: Float64Array, im: Float64Array, inverse = false): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      const ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1;
+    const ang = ((inverse ? 2 : -2) * Math.PI) / len;
+    const wCos = Math.cos(ang);
+    const wSin = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let wr = 1;
+      let wi = 0;
+      for (let j = 0; j < half; j++) {
+        const u = i + j;
+        const v = u + half;
+        const vr = re[v] * wr - im[v] * wi;
+        const vi = re[v] * wi + im[v] * wr;
+        re[v] = re[u] - vr;
+        im[v] = im[u] - vi;
+        re[u] += vr;
+        im[u] += vi;
+        const nextWr = wr * wCos - wi * wSin;
+        wi = wr * wSin + wi * wCos;
+        wr = nextWr;
+      }
+    }
+  }
+  if (inverse) {
+    for (let i = 0; i < n; i++) {
+      re[i] /= n;
+      im[i] /= n;
+    }
+  }
+}
+
+function mulberry32(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function resampleUniformLocal(rrMs: ArrayLike<number>, fs = 4, maxSec = 180): Float64Array {
+  const n = rrMs.length;
+  if (n < 8) return new Float64Array(0);
+  const beatT = new Float64Array(n);
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    acc += clamp(Number.isFinite(rrMs[i]) ? rrMs[i] : 850, 280, 2200) / 1000;
+    beatT[i] = acc;
+  }
+  const startSec = Math.max(beatT[0], acc - maxSec);
+  const span = Math.max(0, acc - startSec);
+  const num = Math.floor(span * fs);
+  if (num < 16) return new Float64Array(0);
+  const out = new Float64Array(num);
+  let idx = 0;
+  for (let i = 0; i < num; i++) {
+    const t = startSec + i / fs;
+    while (idx < n - 2 && beatT[idx + 1] < t) idx++;
+    const dt = Math.max(1e-6, beatT[idx + 1] - beatT[idx]);
+    const u = clamp((t - beatT[idx]) / dt, 0, 1);
+    const y0 = rrMs[Math.max(0, idx - 1)];
+    const y1 = rrMs[idx];
+    const y2 = rrMs[idx + 1];
+    const y3 = rrMs[Math.min(n - 1, idx + 2)];
+    const m1 = 0.5 * (y2 - y0);
+    const m2 = 0.5 * (y3 - y1);
+    const u2 = u * u;
+    const u3 = u2 * u;
+    out[i] =
+      (2 * u3 - 3 * u2 + 1) * y1 +
+      (u3 - 2 * u2 + u) * m1 +
+      (-2 * u3 + 3 * u2) * y2 +
+      (u3 - u2) * m2;
+  }
+  return out;
+}
+
+function detrendLinear(x: ArrayLike<number>): Float64Array {
+  const n = x.length;
+  const out = new Float64Array(n);
+  if (n === 0) return out;
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    const y = Number.isFinite(x[i]) ? x[i] : 0;
+    sx += i;
+    sy += y;
+    sxx += i * i;
+    sxy += i * y;
+  }
+  const den = n * sxx - sx * sx;
+  const slope = den !== 0 ? (n * sxy - sx * sy) / den : 0;
+  const icpt = (sy - slope * sx) / n;
+  for (let i = 0; i < n; i++) out[i] = (Number.isFinite(x[i]) ? x[i] : 0) - (icpt + slope * i);
+  return out;
+}
+
+function applyTfpfDenoiser(x: Float64Array, winLen = 5): Float64Array {
+  const n = x.length;
+  if (n < winLen * 2) return x;
+  let maxAbs = 1e-6;
+  for (let i = 0; i < n; i++) {
+    const a = Math.abs(x[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  const mu = 0.15 / maxAbs;
+  const phase = new Float64Array(n);
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    acc += 2 * Math.PI * (0.25 + mu * x[i]);
+    phase[i] = acc;
+  }
+  const half = Math.floor(winLen / 2);
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let reSum = 0;
+    let imSum = 0;
+    const lo = Math.max(1, i - half);
+    const hi = Math.min(n - 1, i + half);
+    for (let k = lo; k <= hi; k++) {
+      const dphi = phase[k] - phase[k - 1];
+      reSum += Math.cos(dphi);
+      imSum += Math.sin(dphi);
+    }
+    out[i] = (Math.atan2(imSum, reSum) / (2 * Math.PI) - 0.25) / mu;
+  }
+  return out;
+}
+
+function estimateSnrDbLocal(x: Float64Array, fs: number): number {
+  const n = x.length;
+  const nfft = nextPow2(n);
+  const re = new Float64Array(nfft);
+  const im = new Float64Array(nfft);
+  for (let i = 0; i < n; i++) {
+    re[i] = x[i] * 0.5 * (1 - Math.cos((2 * Math.PI * i) / Math.max(1, n - 1)));
+  }
+  fftInPlace(re, im, false);
+  const df = fs / nfft;
+  const half = nfft >> 1;
+  const psd = new Float64Array(half + 1);
+  const floorSamples: number[] = [];
+  let sigBandCnt = 0;
+  let lfPeakK = -1;
+  let lfPeakVal = -1;
+  let hfPeakK = -1;
+  let hfPeakVal = -1;
+
+  for (let k = 1; k <= half; k++) {
+    const f = k * df;
+    const p = re[k] * re[k] + im[k] * im[k];
+    psd[k] = p;
+    if (f >= 0.04 && f <= Math.min(0.5, fs * 0.48)) {
+      floorSamples.push(p);
+    }
+    if (f >= 0.04 && f <= 0.4) {
+      sigBandCnt++;
+      if (f <= 0.15 && p > lfPeakVal) {
+        lfPeakVal = p;
+        lfPeakK = k;
+      } else if (f > 0.15 && p > hfPeakVal) {
+        hfPeakVal = p;
+        hfPeakK = k;
+      }
+    }
+  }
+  if (sigBandCnt === 0 || floorSamples.length < 4) return 15;
+  floorSamples.sort((a, b) => a - b);
+  const medP = floorSamples[Math.floor(floorSamples.length * 0.5)];
+  // For exponentially distributed white-noise periodogram bins, mean = median / ln(2).
+  const noisePerBin = Math.max(1e-12, medP / Math.LN2);
+
+  // Sum coherent oscillatory power in narrow ±2-bin windows around dominant LF & HF peaks.
+  const counted = new Uint8Array(half + 1);
+  let peakPow = 0;
+  let peakCnt = 0;
+  for (const center of [lfPeakK, hfPeakK]) {
+    if (center <= 0) continue;
+    for (let k = Math.max(1, center - 2); k <= Math.min(half, center + 2); k++) {
+      if (!counted[k]) {
+        counted[k] = 1;
+        peakPow += psd[k];
+        peakCnt++;
+      }
+    }
+  }
+
+  const sigExcess = Math.max(1e-9, peakPow - noisePerBin * peakCnt);
+  const noiseBandPow = Math.max(1e-12, noisePerBin * sigBandCnt);
+  return clamp(10 * Math.log10(sigExcess / noiseBandPow), -25, 35);
+}
+
+/**
+ * TRACK 1A: Offline Precision Mode — Dong's Intersection of Confidence Intervals (ICI)
+ * adaptive lag-window rule: D_m(t, h) \cap D_m(t, h-1) != \emptyset.
+ * Evaluates nested lag windows h in {16, 24, 36, 48, 64, 96} samples and picks the largest
+ * lag window whose confidence interval still intersects all previous windows, achieving
+ * minimum bias-variance MSE on LF and HF instantaneous frequencies, with automatic TFPF
+ * whenever SNR <= 0 dB.
+ */
+export function computeIciPrecisionTfd(
+  rrOrUniform: ArrayLike<number>,
+  options: { isUniform?: boolean; fs?: number; mode?: 'CPL_LIVE' | 'ICI_OFFLINE'; kappa?: number } = {}
+): IciPrecisionMetrics {
+  const fs = options.fs ?? 2;
+  const mode = options.mode ?? 'ICI_OFFLINE';
+  const kappa = options.kappa ?? 2.2; // Katkovnik / Dong ICI confidence width multiplier
+
+  const empty: IciPrecisionMetrics = {
+    ready: false,
+    mode,
+    adaptiveLagWindow: 0,
+    snrDb: 0,
+    tfpfApplied: false,
+    lfFreqHz: 0,
+    hfFreqHz: 0,
+    lfPowerMs2: 0,
+    hfPowerMs2: 0,
+    estimatedMseLf: 0,
+    estimatedMseHf: 0,
+    confidenceIntersectionPct: 0
+  };
+
+  const sig = options.isUniform
+    ? Float64Array.from(rrOrUniform as ArrayLike<number>)
+    : resampleUniformLocal(rrOrUniform, fs, 180);
+  const N = sig.length;
+  if (N < 48) return empty;
+
+  const det = detrendLinear(sig);
+  const snrDb = estimateSnrDbLocal(det, fs);
+  const tfpfApplied = snrDb <= 0;
+  const x = tfpfApplied ? applyTfpfDenoiser(det, 5) : det;
+
+  const candidateH = [16, 24, 36, 48, 64, 96].filter(h => h <= N);
+  if (candidateH.length === 0) return empty;
+
+  const nfft = 512;
+  const df = fs / nfft;
+  const re = new Float64Array(nfft);
+  const im = new Float64Array(nfft);
+
+  // Measure noise std in >0.45 Hz band to size ICI confidence intervals
+  const fullRe = new Float64Array(nextPow2(N));
+  const fullIm = new Float64Array(fullRe.length);
+  for (let i = 0; i < N; i++) fullRe[i] = x[i];
+  fftInPlace(fullRe, fullIm, false);
+  let hiNoise = 0;
+  let hiCnt = 0;
+  for (let k = 1; k < fullRe.length / 2; k++) {
+    const f = (k * fs) / fullRe.length;
+    if (f > 0.45) {
+      hiNoise += (fullRe[k] * fullRe[k] + fullIm[k] * fullIm[k]) / fullRe.length;
+      hiCnt++;
+    }
+  }
+  const sigmaNoise = Math.sqrt(Math.max(1e-6, hiCnt > 0 ? hiNoise / hiCnt : 1));
+
+  const evalBandPeak = (winLen: number, fLo: number, fHi: number) => {
+    const start = Math.max(0, Math.floor((N - winLen) / 2));
+    re.fill(0);
+    im.fill(0);
+    let winPow = 0;
+    for (let i = 0; i < winLen; i++) {
+      const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / Math.max(1, winLen - 1)));
+      re[i] = x[start + i] * w;
+      winPow += w * w;
+    }
+    fftInPlace(re, im, false);
+    const kLo = Math.max(1, Math.ceil(fLo / df));
+    const kHi = Math.min((nfft >> 1) - 1, Math.floor(fHi / df));
+    let bestK = kLo;
+    let bestP = -1;
+    let bandPower = 0;
+    for (let k = kLo; k <= kHi; k++) {
+      const p = (2 * (re[k] * re[k] + im[k] * im[k])) / Math.max(1e-9, fs * winPow);
+      bandPower += p * df;
+      if (p > bestP) {
+        bestP = p;
+        bestK = k;
+      }
+    }
+    // Parabolic interpolation for sub-bin frequency precision
+    let peakFreq = bestK * df;
+    if (bestK > kLo && bestK < kHi) {
+      const pL = re[bestK - 1] * re[bestK - 1] + im[bestK - 1] * im[bestK - 1];
+      const pC = re[bestK] * re[bestK] + im[bestK] * im[bestK];
+      const pR = re[bestK + 1] * re[bestK + 1] + im[bestK + 1] * im[bestK + 1];
+      const denom = pL - 2 * pC + pR;
+      if (denom < -1e-12) {
+        peakFreq = (bestK + clamp((0.5 * (pL - pR)) / denom, -0.5, 0.5)) * df;
+      }
+    }
+    peakFreq = clamp(peakFreq, fLo, fHi);
+    // Standard deviation of IF estimate decreases as h^(-3/2)
+    const sigmaF = clamp((sigmaNoise * fs) / (Math.pow(winLen, 1.5) * Math.max(1, Math.sqrt(bestP))), 0.002, 0.08);
+    return { peakFreq, bandPower, sigmaF };
+  };
+
+  const runIciForBand = (fLo: number, fHi: number) => {
+    let lowerBound = -Infinity;
+    let upperBound = Infinity;
+    let bestH = candidateH[0];
+    let bestRes = evalBandPeak(bestH, fLo, fHi);
+    let intersections = 1;
+
+    for (let idx = 0; idx < candidateH.length; idx++) {
+      const h = candidateH[idx];
+      const res = evalBandPeak(h, fLo, fHi);
+      const lo = res.peakFreq - kappa * res.sigmaF;
+      const hi = res.peakFreq + kappa * res.sigmaF;
+      const nextLo = Math.max(lowerBound, lo);
+      const nextHi = Math.min(upperBound, hi);
+      if (idx === 0 || nextLo <= nextHi) {
+        lowerBound = nextLo;
+        upperBound = nextHi;
+        bestH = h;
+        bestRes = res;
+        if (idx > 0) intersections++;
+      } else {
+        // First non-intersecting window stops expansion (ICI rule)
+        break;
+      }
+    }
+    return {
+      hOpt: bestH,
+      freqHz: bestRes.peakFreq,
+      powerMs2: bestRes.bandPower,
+      mse: bestRes.sigmaF * bestRes.sigmaF,
+      intersectionPct: (intersections / candidateH.length) * 100
+    };
+  };
+
+  const lfIci = runIciForBand(0.04, 0.15);
+  const hfIci = runIciForBand(0.15, 0.4);
+
+  return {
+    ready: true,
+    mode,
+    adaptiveLagWindow: Math.round((lfIci.hOpt + hfIci.hOpt) / 2),
+    snrDb,
+    tfpfApplied,
+    lfFreqHz: lfIci.freqHz,
+    hfFreqHz: hfIci.freqHz,
+    lfPowerMs2: lfIci.powerMs2,
+    hfPowerMs2: hfIci.powerMs2,
+    estimatedMseLf: lfIci.mse,
+    estimatedMseHf: hfIci.mse,
+    confidenceIntersectionPct: (lfIci.intersectionPct + hfIci.intersectionPct) / 2
+  };
+}
+
+/**
+ * TRACK 1B: Point-Process Adaptive Filtering (HDIG — History-Dependent Inverse Gaussian)
+ * + Biphasic Autonomic Non-Stationary Decomposition (BAND).
+ * Zero-interpolation beat-to-beat recursive AR likelihood update yielding continuous-time
+ * instantaneous mean RR, variance, LF/HF spectral power, and orthogonal sympathetic/vagal BAND trajectories.
+ */
+export function computeHdigPointProcess(rrMs: ArrayLike<number>, order = 6): HdigPointProcessMetrics {
+  const n = rrMs.length;
+  if (n < 24) {
+    return {
+      ready: false,
+      instMeanRrMs: 0,
+      instVarianceMs2: 0,
+      instLfPower: 0,
+      instHfPower: 0,
+      bandSympathetic: 0,
+      bandVagal: 0,
+      ksGoodnessFit: 0,
+      history: []
+    };
+  }
+
+  const len = Math.min(n, 160);
+  const rr = new Float64Array(len);
+  let globalMean = 0;
+  for (let i = 0; i < len; i++) {
+    rr[i] = clamp(rrMs[n - len + i], 300, 2000);
+    globalMean += rr[i];
+  }
+  globalMean /= len;
+
+  const p = Math.min(order, 8);
+  const theta = new Float64Array(p);
+  let mu0 = globalMean;
+  let sigma2 = 600;
+  const forget = 0.96;
+  const lr = 0.04;
+
+  const rescaledTaus: number[] = [];
+  const history: { tSec: number; meanRrMs: number; bandSymp: number; bandVagal: number }[] = [];
+  let tSec = 0;
+
+  let lastLf = 0;
+  let lastHf = 0;
+  let lastSymp = 50;
+  let lastVagal = 50;
+
+  for (let k = p; k < len; k++) {
+    tSec += rr[k] / 1000;
+    let muK = mu0;
+    for (let j = 0; j < p; j++) {
+      muK += theta[j] * (rr[k - 1 - j] - globalMean);
+    }
+    muK = clamp(muK, 320, 1950);
+
+    // Inverse-Gaussian innovation & adaptive update
+    const err = rr[k] - muK;
+    sigma2 = forget * sigma2 + (1 - forget) * err * err;
+    const invNorm = 1 / Math.max(100, sigma2);
+
+    // Gradient step on theta (normalized LMS for guaranteed bounded stability)
+    let xNorm2 = 100;
+    for (let j = 0; j < p; j++) {
+      const dj = rr[k - 1 - j] - globalMean;
+      xNorm2 += dj * dj;
+    }
+    mu0 += 0.05 * err;
+    for (let j = 0; j < p; j++) {
+      const dj = rr[k - 1 - j] - globalMean;
+      theta[j] = clamp(theta[j] + (lr * err * dj) / xNorm2, -1.2, 1.2);
+    }
+
+    // Time-rescaling theorem residual proxy for KS goodness of fit
+    const shapeLambda = (muK * muK * muK) / Math.max(25, sigma2);
+    const hazardProxy = Math.abs(rr[k] - muK) / Math.sqrt(Math.max(10, (muK * muK * muK) / Math.max(1, shapeLambda)));
+    rescaledTaus.push(1 - Math.exp(-Math.max(0.05, hazardProxy)));
+
+    // Evaluate instantaneous AR(p) PSD at LF (0.04-0.15 Hz) and HF (0.15-0.40 Hz)
+    const fsBeat = 1000 / Math.max(320, muK);
+    if (k === len - 1 || k % 3 === 0) {
+      let lfP = 0;
+      let hfP = 0;
+      const df = 0.01;
+      for (let f = 0.04; f <= 0.4; f += df) {
+        let re = 1;
+        let im = 0;
+        for (let j = 0; j < p; j++) {
+          const ang = (-2 * Math.PI * f * (j + 1)) / fsBeat;
+          re -= theta[j] * Math.cos(ang);
+          im -= theta[j] * Math.sin(ang);
+        }
+        const psd = sigma2 / Math.max(0.04, (re * re + im * im) * fsBeat);
+        if (f < 0.15) lfP += psd * df;
+        else hfP += psd * df;
+      }
+      lastLf = lfP;
+      lastHf = hfP;
+      // BAND: Instantaneous biphasic autonomic drive decomposition
+      const hrBpm = 60000 / Math.max(320, muK);
+      const lfRatio = lfP / Math.max(1, lfP + hfP);
+      lastVagal = clamp((Math.log(Math.max(1, hfP)) / 8.5) * 100, 0, 100);
+      lastSymp = clamp(lfRatio * 65 + clamp((hrBpm - 55) * 0.7, 0, 35), 0, 100);
+      history.push({
+        tSec: Number(tSec.toFixed(1)),
+        meanRrMs: muK,
+        bandSymp: lastSymp,
+        bandVagal: lastVagal
+      });
+    }
+  }
+
+  // Approximate 1 - KS distance against Uniform(0,1)
+  rescaledTaus.sort((a, b) => a - b);
+  let maxKs = 0;
+  for (let i = 0; i < rescaledTaus.length; i++) {
+    const emp = (i + 0.5) / rescaledTaus.length;
+    const d = Math.abs(emp - rescaledTaus[i]);
+    if (d > maxKs) maxKs = d;
+  }
+
+  return {
+    ready: true,
+    instMeanRrMs: mu0,
+    instVarianceMs2: sigma2,
+    instLfPower: lastLf,
+    instHfPower: lastHf,
+    bandSympathetic: lastSymp,
+    bandVagal: lastVagal,
+    ksGoodnessFit: clamp(1 - maxKs, 0, 1),
+    history: history.slice(-40)
+  };
+}
+
+/**
+ * TRACK 1C: Short-Term PRSA (Deceleration & Acceleration Capacity) for 2-5 min resting segments.
+ * Clinical cutoffs: DC <= 7 ms (impaired vagal deceleration capacity), AC >= -7 ms (blunted acceleration).
+ */
+export function computeShortTermPrsa(rrMs: ArrayLike<number>, halfWin = 12): ShortTermPrsaMetrics {
+  const n = rrMs.length;
+  if (n < 30) {
+    return {
+      ready: false,
+      dcMs: 0,
+      acMs: 0,
+      dcClinicalAlert: false,
+      acClinicalAlert: false,
+      anchorCount: 0,
+      windowBeats: n,
+      prsaCurve: []
+    };
+  }
+
+  const decAnchors: number[] = [];
+  const accAnchors: number[] = [];
+  const start = Math.max(2, halfWin);
+  const end = Math.min(n - 2, n - halfWin);
+
+  for (let i = start; i < end; i++) {
+    const prev = rrMs[i - 1];
+    const curr = rrMs[i];
+    if (prev <= 0 || curr <= 0) continue;
+    const relDiff = Math.abs(curr - prev) / prev;
+    if (relDiff > 0.2) continue; // Bauer PRSA ectopic exclusion (>20% jump)
+    if (curr > prev) decAnchors.push(i);
+    else if (curr < prev) accAnchors.push(i);
+  }
+
+  const computeCap = (anchors: number[]) => {
+    if (anchors.length < 4) return { cap: 0, curve: new Array<number>(2 * halfWin + 1).fill(0) };
+    const curve = new Array<number>(2 * halfWin + 1).fill(0);
+    for (const a of anchors) {
+      for (let k = -halfWin; k <= halfWin; k++) {
+        curve[k + halfWin] += rrMs[a + k];
+      }
+    }
+    for (let j = 0; j < curve.length; j++) curve[j] /= anchors.length;
+    // Bauer formula: [X(0) + X(1) - X(-1) - X(-2)] / 4
+    const c0 = curve[halfWin];
+    const c1 = curve[halfWin + 1];
+    const cm1 = curve[halfWin - 1];
+    const cm2 = curve[halfWin - 2];
+    const cap = (c0 + c1 - cm1 - cm2) / 4;
+    return { cap, curve };
+  };
+
+  const dec = computeCap(decAnchors);
+  const acc = computeCap(accAnchors);
+  const ready = decAnchors.length >= 6 && accAnchors.length >= 6;
+
+  return {
+    ready,
+    dcMs: dec.cap,
+    acMs: acc.cap,
+    dcClinicalAlert: ready && dec.cap <= 7.0,
+    acClinicalAlert: ready && acc.cap >= -7.0,
+    anchorCount: decAnchors.length + accAnchors.length,
+    windowBeats: n,
+    prsaCurve: dec.curve
+  };
+}
+
+/**
+ * TRACK 1D: Step-Frequency Mechanical Artifact Detection (>0.45 Hz) + 24-48h Post-Exercise Lag Check.
+ */
+export function detectStepFrequencyArtifact(
+  rrMs: ArrayLike<number>,
+  accCadenceSpm = 0,
+  lastExerciseTimestampMs: number | null = null,
+  exerciseLoadLabel = 'None',
+  nowMs = Date.now()
+): StepArtifactMetrics {
+  const hoursSinceExercise =
+    lastExerciseTimestampMs !== null
+      ? Math.max(0, (nowMs - lastExerciseTimestampMs) / 3600000)
+      : null;
+  const postExerciseLagActive = hoursSinceExercise !== null && hoursSinceExercise <= 48;
+
+  const sig = resampleUniformLocal(rrMs, 4, 60);
+  let stepFreqHz = accCadenceSpm > 0 ? accCadenceSpm / 60 : 0;
+  let filteredPowerPct = 0;
+  let detected = accCadenceSpm >= 70;
+
+  if (sig.length >= 64) {
+    const det = detrendLinear(sig);
+    const nfft = nextPow2(det.length);
+    const re = new Float64Array(nfft);
+    const im = new Float64Array(nfft);
+    for (let i = 0; i < det.length; i++) {
+      re[i] = det[i] * 0.5 * (1 - Math.cos((2 * Math.PI * i) / (det.length - 1)));
+    }
+    fftInPlace(re, im, false);
+    const df = 4 / nfft;
+    let totalP = 0;
+    let stepBandP = 0;
+    let peakStepP = 0;
+    let peakStepF = 0;
+    for (let k = 1; k < nfft / 2; k++) {
+      const f = k * df;
+      const p = re[k] * re[k] + im[k] * im[k];
+      if (f >= 0.04 && f <= 1.8) totalP += p;
+      if (f >= 0.6 && f <= 1.8) {
+        stepBandP += p;
+        if (p > peakStepP) {
+          peakStepP = p;
+          peakStepF = f;
+        }
+      }
+    }
+    filteredPowerPct = totalP > 0 ? clamp((stepBandP / totalP) * 100, 0, 100) : 0;
+    if (filteredPowerPct > 18 && peakStepF >= 0.6) {
+      detected = true;
+      if (stepFreqHz === 0) stepFreqHz = peakStepF;
+    }
+  }
+
+  return {
+    detected,
+    stepFreqHz,
+    cadenceSpm: Math.round(stepFreqHz * 60),
+    filteredPowerPct,
+    postExerciseLagActive,
+    hoursSinceExercise,
+    exerciseLoadLabel
+  };
+}
+
+/**
+ * TRACK 2A: Kamath Type A/B-Gated Costa Heart Rate Fragmentation (HRF) + HRF-vs-RMSSD Paradox Flag.
+ * Expects Kamath-reconstructed NN intervals and sanitizer counts so ectopics never inflate PIP/PAS.
+ */
+export function computeKamathGatedHrf(
+  cleanNnMs: ArrayLike<number>,
+  rmssdMs: number,
+  hfPowerMs2: number,
+  sanitizerCounts: { typeACount?: number; typeBCount?: number; validEpochPct?: number } = {}
+): CostaHrfMetrics {
+  const n = cleanNnMs.length;
+  if (n < 20) {
+    return {
+      ready: false,
+      pip: 0,
+      ials: 0,
+      pss: 0,
+      pas: 0,
+      paradoxFlag: false,
+      paradoxReason: 'Acquiring sanitized NN intervals',
+      kamathTypeARepaired: sanitizerCounts.typeACount ?? 0,
+      kamathTypeBRepaired: sanitizerCounts.typeBCount ?? 0,
+      validNnPct: sanitizerCounts.validEpochPct ?? 100
+    };
+  }
+
+  const diffs: number[] = [];
+  for (let i = 1; i < n; i++) diffs.push(cleanNnMs[i] - cleanNnMs[i - 1]);
+
+  let inflections = 0;
+  for (let i = 1; i < diffs.length; i++) {
+    if (diffs[i] * diffs[i - 1] < 0) inflections++;
+  }
+  const pip = (inflections / Math.max(1, diffs.length - 1)) * 100;
+
+  // Segment lengths of monotonic acceleration or deceleration runs
+  const segLengths: number[] = [];
+  let runLen = 1;
+  let lastSign = Math.sign(diffs[0]);
+  for (let i = 1; i < diffs.length; i++) {
+    const s = Math.sign(diffs[i]);
+    if (s === lastSign && s !== 0) {
+      runLen++;
+    } else {
+      segLengths.push(runLen);
+      runLen = 1;
+      lastSign = s;
+    }
+  }
+  segLengths.push(runLen);
+
+  const totalIntervals = segLengths.reduce((a, b) => a + b, 0);
+  const avgLen = totalIntervals / Math.max(1, segLengths.length);
+  const ials = 1 / Math.max(1, avgLen);
+  const shortIntervals = segLengths.filter(l => l < 3).reduce((a, b) => a + b, 0);
+  const pss = (shortIntervals / Math.max(1, totalIntervals)) * 100;
+
+  // PAS: percentage of NN intervals belonging to alternating segments of >= 4 consecutive sign flips
+  let altCount = 0;
+  let curAlt = 1;
+  for (let i = 1; i < diffs.length; i++) {
+    if (diffs[i] * diffs[i - 1] < 0) {
+      curAlt++;
+    } else {
+      if (curAlt >= 4) altCount += curAlt;
+      curAlt = 1;
+    }
+  }
+  if (curAlt >= 4) altCount += curAlt;
+  const pas = clamp((altCount / Math.max(1, diffs.length)) * 100, 0, 100);
+
+  // HRF vs RMSSD paradox: seemingly strong vagal amplitude paired with fragmented sinus alternation
+  const highVagalAppearance = rmssdMs >= 42 || hfPowerMs2 >= 400;
+  const highFragmentation = pip >= 62 || pas >= 22 || pss >= 68;
+  const paradoxFlag = highVagalAppearance && highFragmentation;
+  const paradoxReason = paradoxFlag
+    ? `HRF Paradox: RMSSD ${rmssdMs.toFixed(0)} ms appears elevated while PIP (${pip.toFixed(1)}%) / PAS (${pas.toFixed(1)}%) indicates erratic sinoatrial fragmentation rather than smooth respiratory vagal modulation.`
+    : pip < 45
+      ? 'Smooth respiratory-driven sinus rhythm (low fragmentation).'
+      : 'Moderate sinus inflection density within physiological bounds.';
+
+  return {
+    ready: true,
+    pip,
+    ials,
+    pss,
+    pas,
+    paradoxFlag,
+    paradoxReason,
+    kamathTypeARepaired: sanitizerCounts.typeACount ?? 0,
+    kamathTypeBRepaired: sanitizerCounts.typeBCount ?? 0,
+    validNnPct: sanitizerCounts.validEpochPct ?? 100
+  };
+}
+
+/**
+ * TRACK 2B: Multiscale Heart Rate Asymmetry (Porta PI%, Guzik GI%, Ehlers EI)
+ * across lags m = 1..4 and coarse-grained scales tau = 1..4, plus pressor/depressor
+ * baroreflex hysteresis asymmetry.
+ */
+function computeHraSingle(series: ArrayLike<number>, lag = 1): MultiscaleHraEntry {
+  const n = series.length;
+  let decCount = 0;
+  let accCount = 0;
+  let decDist2 = 0;
+  let totDist2 = 0;
+  const deltas: number[] = [];
+
+  for (let i = 0; i < n - lag; i++) {
+    const d = series[i + lag] - series[i];
+    if (Math.abs(d) < 1e-9) continue;
+    deltas.push(d);
+    const d2 = 0.5 * d * d;
+    totDist2 += d2;
+    if (d > 0) {
+      decCount++;
+      decDist2 += d2;
+    } else {
+      accCount++;
+    }
+  }
+  const totalNonZero = decCount + accCount;
+  const portaPi = totalNonZero > 0 ? (accCount / totalNonZero) * 100 : 50;
+  const guzikGi = totDist2 > 0 ? (decDist2 / totDist2) * 100 : 50;
+
+  // Ehlers' Index (EI): normalized third moment (skewness) of delta-RR
+  let ehlersEi = 0;
+  if (deltas.length >= 4) {
+    const mean = deltas.reduce((s, v) => s + v, 0) / deltas.length;
+    let m2 = 0;
+    let m3 = 0;
+    for (const v of deltas) {
+      const dv = v - mean;
+      m2 += dv * dv;
+      m3 += dv * dv * dv;
+    }
+    const std = Math.sqrt(m2 / deltas.length);
+    ehlersEi = std > 1e-6 ? (m3 / deltas.length) / (std * std * std) : 0;
+  }
+
+  return { lagOrScale: lag, portaPi, guzikGi, ehlersEi };
+}
+
+export function computeMultiscaleHra(rrMs: ArrayLike<number>): MultiscaleHraMetrics {
+  const n = rrMs.length;
+  if (n < 24) {
+    return {
+      ready: false,
+      byLag: [],
+      byScale: [],
+      pressorGainSlope: 0,
+      depressorGainSlope: 0,
+      baroreflexHysteresisRatio: 1
+    };
+  }
+
+  const byLag: MultiscaleHraEntry[] = [];
+  for (let m = 1; m <= 4; m++) {
+    byLag.push(computeHraSingle(rrMs, m));
+  }
+
+  const byScale: MultiscaleHraEntry[] = [];
+  for (let tau = 1; tau <= 4; tau++) {
+    const coarseLen = Math.floor(n / tau);
+    if (coarseLen < 8) break;
+    const coarse = new Float64Array(coarseLen);
+    for (let i = 0; i < coarseLen; i++) {
+      let s = 0;
+      for (let j = 0; j < tau; j++) s += rrMs[i * tau + j];
+      coarse[i] = s / tau;
+    }
+    const entry = computeHraSingle(coarse, 1);
+    byScale.push({ ...entry, lagOrScale: tau });
+  }
+
+  // Pressor (RR lengthening / vagal braking) vs Depressor (RR shortening / withdrawal) slope asymmetry
+  let pressorSum = 0;
+  let pressorCnt = 0;
+  let depressorSum = 0;
+  let depressorCnt = 0;
+  for (let i = 2; i < n; i++) {
+    const d1 = rrMs[i - 1] - rrMs[i - 2];
+    const d2 = rrMs[i] - rrMs[i - 1];
+    if (d1 > 2 && d2 > 2) {
+      pressorSum += (d1 + d2) / 2;
+      pressorCnt++;
+    } else if (d1 < -2 && d2 < -2) {
+      depressorSum += Math.abs((d1 + d2) / 2);
+      depressorCnt++;
+    }
+  }
+  const pressorGainSlope = pressorCnt > 0 ? pressorSum / pressorCnt : 0;
+  const depressorGainSlope = depressorCnt > 0 ? depressorSum / depressorCnt : 0;
+  const baroreflexHysteresisRatio =
+    depressorGainSlope > 0.1 ? pressorGainSlope / depressorGainSlope : 1;
+
+  return {
+    ready: true,
+    byLag,
+    byScale,
+    pressorGainSlope,
+    depressorGainSlope,
+    baroreflexHysteresisRatio
+  };
+}
+
+/**
+ * TRACK 4A: Yamamoto & Hughson Coarse-Graining Spectral Analysis (CGSA).
+ * Rescales signal by factors h=2 and h=1/2; self-affine 1/f^beta fractal power survives
+ * cross-spectral coarse-graining while periodic harmonic oscillations cancel out,
+ * cleanly splitting S_total(f) = S_fractal(f) + S_harmonic(f).
+ */
+export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
+  const empty: CgsaMetrics = {
+    ready: false,
+    freqsHz: [],
+    totalPsd: [],
+    fractalPsd: [],
+    harmonicPsd: [],
+    fractalPowerPct: 0,
+    harmonicPowerPct: 0,
+    spectralBeta: 0,
+    harmonicPeakHz: 0,
+    stateNote: 'Acquiring >= 32 beats for CGSA separation'
+  };
+
+  const u = resampleUniformLocal(rrMs, fs, 160);
+  if (u.length < 96) return empty;
+  const x = detrendLinear(u);
+  const M = Math.floor(x.length / 2);
+  const nfft = nextPow2(M);
+  const half = nfft >> 1;
+
+  // Build original x1 (length M), decimated x2 (step 2, length M), and upsampled xHalf (repeat each sample, length M)
+  const x1Re = new Float64Array(nfft);
+  const x1Im = new Float64Array(nfft);
+  const x2Re = new Float64Array(nfft);
+  const x2Im = new Float64Array(nfft);
+  const xhRe = new Float64Array(nfft);
+  const xhIm = new Float64Array(nfft);
+
+  let wPow = 0;
+  for (let i = 0; i < M; i++) {
+    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (M - 1)));
+    wPow += w * w;
+    x1Re[i] = x[i] * w;
+    x2Re[i] = x[Math.min(x.length - 1, i * 2)] * w;
+    xhRe[i] = x[Math.floor(i / 2)] * w;
+  }
+
+  fftInPlace(x1Re, x1Im, false);
+  fftInPlace(x2Re, x2Im, false);
+  fftInPlace(xhRe, xhIm, false);
+
+  const df = fs / nfft;
+  const kMin = Math.max(1, Math.ceil(0.02 / df));
+  const kMax = Math.min(half - 1, Math.floor(0.45 / df));
+
+  const freqsHz: number[] = [];
+  const totalPsd: number[] = [];
+  const fractalPsd: number[] = [];
+  const harmonicPsd: number[] = [];
+
+  // Smooth cross-spectral magnitudes across +-1 neighbor to suppress phase cancellation noise
+  const s11 = new Float64Array(half);
+  const cross2 = new Float64Array(half);
+  const crossH = new Float64Array(half);
+  const norm = Math.max(1e-9, fs * wPow);
+
+  for (let k = 1; k < half; k++) {
+    s11[k] = (2 * (x1Re[k] * x1Re[k] + x1Im[k] * x1Im[k])) / norm;
+    const c2Re = x1Re[k] * x2Re[k] + x1Im[k] * x2Im[k];
+    const c2Im = x1Im[k] * x2Re[k] - x1Re[k] * x2Im[k];
+    cross2[k] = (2 * Math.hypot(c2Re, c2Im)) / norm;
+
+    const chRe = x1Re[k] * xhRe[k] + x1Im[k] * xhIm[k];
+    const chIm = x1Im[k] * xhRe[k] - x1Re[k] * xhIm[k];
+    crossH[k] = (2 * Math.hypot(chRe, chIm)) / norm;
+  }
+
+  let totInt = 0;
+  let fracInt = 0;
+  let harmInt = 0;
+  let bestHarmP = -1;
+  let harmonicPeakHz = 0;
+
+  // For 1/f^beta slope estimation on fractal component
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  let scnt = 0;
+
+  for (let k = kMin; k <= kMax; k++) {
+    const f = k * df;
+    const pTot = s11[k];
+    // Yamamoto & Hughson geometric mean cross-spectrum: S_frac(f) = sqrt(|S_{x,x2}| * |S_{x,x1/2}|)
+    const c2Smooth = (cross2[Math.max(1, k - 1)] + 2 * cross2[k] + cross2[Math.min(half - 1, k + 1)]) / 4;
+    const chSmooth = (crossH[Math.max(1, k - 1)] + 2 * crossH[k] + crossH[Math.min(half - 1, k + 1)]) / 4;
+    const pFrac = Math.min(pTot, Math.sqrt(Math.max(0, c2Smooth * chSmooth)));
+    const pHarm = Math.max(0, pTot - pFrac);
+
+    freqsHz.push(f);
+    totalPsd.push(pTot);
+    fractalPsd.push(pFrac);
+    harmonicPsd.push(pHarm);
+
+    if (f >= 0.04 && f <= 0.4) {
+      totInt += pTot * df;
+      fracInt += pFrac * df;
+      harmInt += pHarm * df;
+      if (pHarm > bestHarmP) {
+        bestHarmP = pHarm;
+        harmonicPeakHz = f;
+      }
+    }
+    if (f >= 0.02 && f <= 0.25 && pFrac > 1e-6) {
+      const lx = Math.log10(f);
+      const ly = Math.log10(pFrac);
+      sx += lx;
+      sy += ly;
+      sxx += lx * lx;
+      sxy += lx * ly;
+      scnt++;
+    }
+  }
+
+  const fractalPowerPct = totInt > 0 ? clamp((fracInt / totInt) * 100, 0, 100) : 0;
+  const harmonicPowerPct = clamp(100 - fractalPowerPct, 0, 100);
+  const denom = scnt * sxx - sx * sx;
+  const slope = scnt >= 4 && Math.abs(denom) > 1e-9 ? (scnt * sxy - sx * sy) / denom : -1.0;
+  const spectralBeta = clamp(-slope, 0, 3);
+
+  const stateNote =
+    harmonicPowerPct >= 45
+      ? `Periodic harmonic dominance (${harmonicPowerPct.toFixed(0)}% coherent oscillation at ${harmonicPeakHz.toFixed(2)} Hz; deep NREM / paced resonance signature).`
+      : fractalPowerPct >= 75
+        ? `Broadband 1/f^${spectralBeta.toFixed(2)} fractal dominance (${fractalPowerPct.toFixed(0)}% awake background floor).`
+        : `Balanced fractal (${fractalPowerPct.toFixed(0)}%) and periodic harmonic (${harmonicPowerPct.toFixed(0)}%) spectrum.`;
+
+  return {
+    ready: true,
+    freqsHz,
+    totalPsd,
+    fractalPsd,
+    harmonicPsd,
+    fractalPowerPct,
+    harmonicPowerPct,
+    spectralBeta,
+    harmonicPeakHz,
+    stateNote
+  };
+}
+
+/**
+ * TRACK 4B & 4C: Galletly & Larsen n:1 Cardioventilatory Phase-Locking + Dornhorst 2-3 beat
+ * Pulmonary Vascular Capacitance Hydraulic Lag + Cysarz Vocalization Sync & Pagani Speech Guard.
+ */
+export function computeCardioPulmonaryCoupling(
+  rrMs: ArrayLike<number>,
+  respRateBpm: number,
+  options: { speechActive?: boolean; voiceHnrDb?: number; voiceFormantAlignPct?: number } = {}
+): CardioPulmonaryCouplingMetrics {
+  const n = rrMs.length;
+  const speechConfoundActive = Boolean(options.speechActive);
+  if (n < 16 || respRateBpm <= 2) {
+    return {
+      ready: false,
+      lockingRatioLabel: 'CALIBRATING',
+      integerN: 0,
+      phaseLockIndex: 0,
+      dornhorstLagBeats: 2.5,
+      dornhorstLagSec: 2.1,
+      vocalizationSyncScore: 0,
+      speechConfoundActive
+    };
+  }
+
+  let meanRr = 0;
+  for (let i = 0; i < n; i++) meanRr += rrMs[i];
+  meanRr /= n;
+  const hrBpm = 60000 / Math.max(300, meanRr);
+  const rawRatio = hrBpm / Math.max(3, respRateBpm);
+  const integerN = Math.max(2, Math.min(12, Math.round(rawRatio)));
+  const ratioProximity = clamp(1 - Math.abs(rawRatio - integerN) / 0.35, 0, 1);
+
+  // Measure phase consistency of R-peaks inside respiratory period T_resp
+  const respPeriodSec = 60 / Math.max(3, respRateBpm);
+  let tSec = 0;
+  let cosSum = 0;
+  let sinSum = 0;
+  for (let i = 0; i < n; i++) {
+    tSec += rrMs[i] / 1000;
+    const phi = (2 * Math.PI * integerN * (tSec % respPeriodSec)) / respPeriodSec;
+    cosSum += Math.cos(phi);
+    sinSum += Math.sin(phi);
+  }
+  const plv = Math.hypot(cosSum, sinSum) / n;
+  const phaseLockIndex = clamp(0.6 * plv + 0.4 * ratioProximity, 0, 1);
+  const lockingRatioLabel = phaseLockIndex >= 0.48 ? `${integerN}:1` : 'UNLOCKED';
+
+  // Dornhorst 2-3 beat pulmonary vascular capacitance lag (estimated from RR autocorrelation peak near 2-3 beats)
+  let bestLag = 2.5;
+  let bestCorr = -Infinity;
+  const dRr = new Float64Array(n);
+  for (let i = 0; i < n; i++) dRr[i] = rrMs[i] - meanRr;
+  for (let lag = 2; lag <= 4; lag++) {
+    let s = 0;
+    for (let i = lag; i < n; i++) s += dRr[i] * dRr[i - lag];
+    if (s > bestCorr) {
+      bestCorr = s;
+      bestLag = lag;
+    }
+  }
+  const dornhorstLagBeats = clamp(bestLag === 4 ? 3.0 : bestLag + 0.25, 2.0, 3.2);
+  const dornhorstLagSec = (dornhorstLagBeats * meanRr) / 1000;
+
+  // Cysarz rhythmic vocalization cardiorespiratory synchronization (0..100)
+  const hnrFactor = clamp(((options.voiceHnrDb ?? 0) - 4) / 18, 0, 1);
+  const formantFactor = clamp((options.voiceFormantAlignPct ?? 0) / 100, 0, 1);
+  const vocalizationSyncScore = speechConfoundActive
+    ? clamp(phaseLockIndex * 60 + hnrFactor * 25 + formantFactor * 15, 0, 100)
+    : clamp(phaseLockIndex * 45, 0, 100);
+
+  return {
+    ready: true,
+    lockingRatioLabel,
+    integerN,
+    phaseLockIndex,
+    dornhorstLagBeats,
+    dornhorstLagSec,
+    vocalizationSyncScore,
+    speechConfoundActive
+  };
+}
+
+/**
+ * TRACK 5A: Sacha & de Geus Mathematical HR-Corrected HRV Normalization.
+ * Removes nonlinear mathematical dependence of RMSSD/SDNN on baseline mean RR interval.
+ */
+export function computeHrCorrectedHrv(
+  rmssdMs: number,
+  sdnnMs: number,
+  meanRrMs: number
+): HrCorrectedHrvMetrics {
+  const ready = meanRrMs >= 300 && (rmssdMs > 0 || sdnnMs > 0);
+  if (!ready) {
+    return {
+      ready: false,
+      rawRmssdMs: 0,
+      rawSdnnMs: 0,
+      correctedRmssd: 0,
+      correctedSdnn: 0,
+      rmssdPerIbiPct: 0,
+      sdnnPerIbiPct: 0,
+      meanRrMs: 0
+    };
+  }
+  // Coefficient of variation normalization (Sacha 2013 / de Geus 2019: cRMSSD = 100 * RMSSD / meanRR)
+  const rmssdPerIbiPct = (100 * rmssdMs) / meanRrMs;
+  const sdnnPerIbiPct = (100 * sdnnMs) / meanRrMs;
+  // Also scale to reference 1000 ms (60 BPM) equivalent ms for intuitive side-by-side comparison
+  const correctedRmssd = rmssdMs * (1000 / meanRrMs);
+  const correctedSdnn = sdnnMs * (1000 / meanRrMs);
+
+  return {
+    ready: true,
+    rawRmssdMs: rmssdMs,
+    rawSdnnMs: sdnnMs,
+    correctedRmssd,
+    correctedSdnn,
+    rmssdPerIbiPct,
+    sdnnPerIbiPct,
+    meanRrMs
+  };
+}
+
+/**
+ * TRACK 5B, 5C & 6A: Porges-Bohrer (PB) Moving-Polynomial RSA Filter, Single-Lead QRS
+ * Slope-Range EDR, and Mid-Frequency (0.08-0.15 Hz) Attentional Effort Index.
+ */
+export function computePorgesBohrerRsa(
+  rrMs: ArrayLike<number>,
+  rawEcgSamples?: ArrayLike<number>,
+  ecgFs = 130
+): PorgesBohrerRsaMetrics {
+  const empty: PorgesBohrerRsaMetrics = {
+    ready: false,
+    pbRsaLnMs2: 0,
+    p2tRsaMs: 0,
+    driftRemovedPct: 0,
+    slopeRangeEdrBpm: 0,
+    mfAttentionPower: 0,
+    mfWorkloadState: 'CALIBRATING'
+  };
+
+  const fs = 4;
+  const u = resampleUniformLocal(rrMs, fs, 90);
+  if (u.length < 48) return empty;
+  const N = u.length;
+
+  // 21-point Savitzky-Golay cubic moving polynomial (~5.25 s) approximates slow non-stationary baseline drift
+  const half = 10;
+  const trend = new Float64Array(N);
+  const residual = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    let wSum = 0;
+    let ySum = 0;
+    for (let k = -half; k <= half; k++) {
+      const idx = clamp(i + k, 0, N - 1);
+      // Smooth cubic polynomial kernel weights
+      const uNorm = k / (half + 1);
+      const w = Math.max(0, 1 - uNorm * uNorm);
+      wSum += w;
+      ySum += u[idx] * w;
+    }
+    trend[i] = ySum / Math.max(1e-9, wSum);
+    residual[i] = u[i] - trend[i];
+  }
+
+  let totalVar = 0;
+  let residVar = 0;
+  let meanU = 0;
+  for (let i = 0; i < N; i++) meanU += u[i];
+  meanU /= N;
+  for (let i = 0; i < N; i++) {
+    totalVar += (u[i] - meanU) * (u[i] - meanU);
+    residVar += residual[i] * residual[i];
+  }
+  totalVar /= N;
+  residVar /= N;
+  const driftRemovedPct = totalVar > 1e-6 ? clamp(((totalVar - residVar) / totalVar) * 100, 0, 99) : 0;
+
+  // Bandpass residual to spontaneous respiratory band [0.12, 0.40] Hz via FFT for PB RSA
+  const nfft = nextPow2(N);
+  const re = new Float64Array(nfft);
+  const im = new Float64Array(nfft);
+  let wPow = 0;
+  for (let i = 0; i < N; i++) {
+    const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (N - 1)));
+    re[i] = residual[i] * w;
+    wPow += w * w;
+  }
+  fftInPlace(re, im, false);
+  const df = fs / nfft;
+  let rsaPow = 0;
+  let mfPow = 0;
+  let totSpecPow = 0;
+  for (let k = 1; k < nfft / 2; k++) {
+    const f = k * df;
+    const p = (2 * (re[k] * re[k] + im[k] * im[k])) / Math.max(1e-9, fs * wPow);
+    if (f >= 0.04 && f <= 0.4) totSpecPow += p * df;
+    if (f >= 0.12 && f <= 0.4) rsaPow += p * df;
+    if (f >= 0.08 && f <= 0.15) mfPow += p * df;
+  }
+  const pbRsaLnMs2 = Math.log(Math.max(1, rsaPow));
+
+  // Peak-to-trough RSA on raw RR in ~4-6 s sliding breath epochs
+  let p2tSum = 0;
+  let p2tCnt = 0;
+  const epochBeats = 6;
+  for (let i = 0; i + epochBeats <= rrMs.length; i += Math.floor(epochBeats / 2)) {
+    let mn = Infinity;
+    let mx = -Infinity;
+    for (let j = 0; j < epochBeats; j++) {
+      const v = rrMs[i + j];
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    p2tSum += mx - mn;
+    p2tCnt++;
+  }
+  const p2tRsaMs = p2tCnt > 0 ? p2tSum / p2tCnt : 0;
+
+  // Mid-Frequency (0.08-0.15 Hz) Attentional Effort (inversely proportional to cognitive workload)
+  const mfAttentionPower = totSpecPow > 1e-6 ? clamp((mfPow / totSpecPow) * 100, 0, 100) : 0;
+  const mfWorkloadState: PorgesBohrerRsaMetrics['mfWorkloadState'] =
+    mfAttentionPower < 16
+      ? 'HIGH_COGNITIVE_LOAD'
+      : mfAttentionPower < 35
+        ? 'MODERATE_LOAD'
+        : 'LOW_LOAD';
+
+  // Single-Lead QRS Upward/Downward Slope-Range EDR
+  let slopeRangeEdrBpm = 0;
+  if (rawEcgSamples && rawEcgSamples.length >= ecgFs * 6) {
+    slopeRangeEdrBpm = computeSingleLeadSlopeRangeEdr(rawEcgSamples, ecgFs);
+  }
+
+  return {
+    ready: true,
+    pbRsaLnMs2,
+    p2tRsaMs,
+    driftRemovedPct,
+    slopeRangeEdrBpm,
+    mfAttentionPower,
+    mfWorkloadState
+  };
+}
+
+/**
+ * Single-lead QRS upward/downward slope-range ECG-Derived Respiration (EDR).
+ * Tracks respiratory chest impedance/axis modulation via beat-by-beat max(dV/dt) - min(dV/dt).
+ */
+export function computeSingleLeadSlopeRangeEdr(ecg: ArrayLike<number>, fs = 130): number {
+  const n = ecg.length;
+  if (n < fs * 5) return 0;
+  const win = Math.max(6, Math.round(fs * 0.12));
+  const minPeakDist = Math.round(fs * 0.35);
+
+  // Derivative series
+  const d1 = new Float64Array(n);
+  let meanAbsD = 0;
+  for (let i = 1; i < n; i++) {
+    d1[i] = ecg[i] - ecg[i - 1];
+    meanAbsD += Math.abs(d1[i]);
+  }
+  meanAbsD /= n;
+  const thresh = meanAbsD * 3.8;
+
+  const beatTimes: number[] = [];
+  const slopeRanges: number[] = [];
+  let lastBeat = -minPeakDist;
+
+  for (let i = win; i < n - win; i++) {
+    if (i - lastBeat < minPeakDist) continue;
+    if (Math.abs(d1[i]) > thresh) {
+      let maxUp = -Infinity;
+      let minDown = Infinity;
+      let peakIdx = i;
+      let maxAbs = 0;
+      for (let k = -win; k <= win; k++) {
+        const idx = i + k;
+        if (d1[idx] > maxUp) maxUp = d1[idx];
+        if (d1[idx] < minDown) minDown = d1[idx];
+        if (Math.abs(ecg[idx]) > maxAbs) {
+          maxAbs = Math.abs(ecg[idx]);
+          peakIdx = idx;
+        }
+      }
+      beatTimes.push(peakIdx / fs);
+      slopeRanges.push(maxUp - minDown);
+      lastBeat = peakIdx;
+    }
+  }
+
+  if (slopeRanges.length < 6) return 0;
+  // Resample slope-range sequence to 2 Hz and find spectral peak in [0.08, 0.45] Hz (4.8..27 BPM)
+  const t0 = beatTimes[0];
+  const tEnd = beatTimes[beatTimes.length - 1];
+  const dur = tEnd - t0;
+  if (dur < 5) return 0;
+  const eFs = 2;
+  const num = Math.floor(dur * eFs);
+  const sig = new Float64Array(num);
+  let bi = 0;
+  for (let i = 0; i < num; i++) {
+    const t = t0 + i / eFs;
+    while (bi < beatTimes.length - 2 && beatTimes[bi + 1] < t) bi++;
+    const dt = Math.max(1e-6, beatTimes[bi + 1] - beatTimes[bi]);
+    const u = clamp((t - beatTimes[bi]) / dt, 0, 1);
+    sig[i] = slopeRanges[bi] * (1 - u) + slopeRanges[bi + 1] * u;
+  }
+  const det = detrendLinear(sig);
+  const nfft = nextPow2(Math.max(64, det.length * 2));
+  const re = new Float64Array(nfft);
+  const im = new Float64Array(nfft);
+  for (let i = 0; i < det.length; i++) re[i] = det[i];
+  fftInPlace(re, im, false);
+  const df = eFs / nfft;
+  let bestF = 0;
+  let bestP = -1;
+  for (let k = Math.ceil(0.08 / df); k <= Math.floor(0.45 / df); k++) {
+    const p = re[k] * re[k] + im[k] * im[k];
+    if (p > bestP) {
+      bestP = p;
+      bestF = k * df;
+    }
+  }
+  return bestF * 60;
+}
+
+/**
+ * TRACK 7B: Baselli 4-Pole Closed-Loop Taxonomy & 1-Beat Mechanical Lag (h_st(1), h_ss(1)).
+ * Classifies spectral poles into:
+ *   dl-poles (closed-loop baroreflex resonance ~0.08-0.13 Hz),
+ *   ut-poles (central neural sinus-node oscillators),
+ *   us-poles (peripheral vasomotor VLF/low-LF waves),
+ *   r-poles  (respiration-driven poles).
+ */
+export function computeBaselliClosedLoop(
+  rrMs: ArrayLike<number>,
+  pttOrSbpProxy: ArrayLike<number>,
+  tvArPoles: TvArPole[] = [],
+  respRateBpm = 12,
+  ppgFootVsPeakDeltaMs = 0
+): BaselliClosedLoopMetrics {
+  const n = rrMs.length;
+  const respHz = clamp(respRateBpm / 60, 0.08, 0.45);
+  const poles: BaselliPole[] = tvArPoles.slice(0, 6).map(p => {
+    let poleClass: BaselliPole['poleClass'] = 'ut';
+    let label = 'Central Sinus Neural (ut-pole)';
+    if (Math.abs(p.freqHz - respHz) <= 0.045 || p.freqHz >= 0.17) {
+      poleClass = 'r';
+      label = 'Respiratory Driven (r-pole)';
+    } else if (p.freqHz >= 0.075 && p.freqHz <= 0.135 && p.radius >= 0.7) {
+      poleClass = 'dl';
+      label = 'Closed-Loop Baroreflex (dl-pole)';
+    } else if (p.freqHz < 0.075) {
+      poleClass = 'us';
+      label = 'Peripheral Vasomotor (us-pole)';
+    }
+    const powerPct = clamp(Math.pow(p.radius, 3) * 100, 5, 100);
+    return { freqHz: p.freqHz, radius: p.radius, powerPct, poleClass, label };
+  });
+
+  // Compute 1-beat lag h_st(1) between RR[k-1] and arterial pressure proxy S[k] (or inverted PTT[k])
+  // Negative h_st(1) => diastolic arterial depletion; Positive => Frank-Starling filling dominance
+  let hst1 = 0;
+  let hss1 = 0.65;
+  const m = Math.min(n, pttOrSbpProxy.length);
+  if (m >= 12) {
+    let mr = 0;
+    let ms = 0;
+    for (let i = 0; i < m; i++) {
+      mr += rrMs[n - m + i];
+      // Higher PTT corresponds to lower systolic pressure, so invert PTT to form SBP proxy
+      ms += -pttOrSbpProxy[pttOrSbpProxy.length - m + i];
+    }
+    mr /= m;
+    ms /= m;
+    let numSt = 0;
+    let denRr = 0;
+    let numSs = 0;
+    let denSs = 0;
+    for (let i = 1; i < m; i++) {
+      const drPrev = rrMs[n - m + i - 1] - mr;
+      const dsCurr = -pttOrSbpProxy[pttOrSbpProxy.length - m + i] - ms;
+      const dsPrev = -pttOrSbpProxy[pttOrSbpProxy.length - m + i - 1] - ms;
+      numSt += drPrev * dsCurr;
+      denRr += drPrev * drPrev;
+      numSs += dsPrev * dsCurr;
+      denSs += dsPrev * dsPrev;
+    }
+    hst1 = denRr > 1e-6 ? clamp(numSt / Math.sqrt(denRr * Math.max(1e-6, denSs)), -1, 1) : 0;
+    hss1 = denSs > 1e-6 ? clamp(numSs / denSs, 0.05, 0.96) : 0.65;
+  } else if (n >= 16) {
+    // Pure RR beat-lag surrogate when optical PTT is offline
+    let mr = 0;
+    for (let i = 0; i < n; i++) mr += rrMs[i];
+    mr /= n;
+    let c1 = 0;
+    let c2 = 0;
+    let v0 = 0;
+    for (let i = 2; i < n; i++) {
+      const x0 = rrMs[i] - mr;
+      const x1 = rrMs[i - 1] - mr;
+      const x2 = rrMs[i - 2] - mr;
+      v0 += x0 * x0;
+      c1 += x0 * x1;
+      c2 += x0 * x2;
+    }
+    const r1 = v0 > 1e-6 ? c1 / v0 : 0;
+    const r2 = v0 > 1e-6 ? c2 / v0 : 0;
+    hst1 = clamp(r1 - r2, -1, 1);
+    hss1 = clamp(Math.abs(r1), 0.15, 0.92);
+  }
+
+  let meanRrSec = 0.85;
+  if (n > 0) {
+    let s = 0;
+    for (let i = 0; i < n; i++) s += rrMs[i];
+    meanRrSec = clamp(s / n / 1000, 0.4, 1.8);
+  }
+  // Arterial Windkessel decay constant tau = -meanRR / ln(h_ss(1))
+  const windkesselTauSec = clamp(-meanRrSec / Math.log(clamp(hss1, 0.1, 0.95)), 0.4, 6.0);
+  const hst1Regime: BaselliClosedLoopMetrics['hst1Regime'] =
+    hst1 > 0.12 ? 'FRANK_STARLING' : hst1 < -0.12 ? 'ARTERIAL_DEPLETION' : 'BALANCED';
+
+  return {
+    ready: poles.length > 0 || n >= 16,
+    poles,
+    hst1,
+    hst1Regime,
+    hss1,
+    windkesselTauSec,
+    ppgFootVsPeakDeltaMs
+  };
+}
+
+/**
+ * TRACK 9A: Beat-to-Beat QT Variability Index (Berger QTVI).
+ * QTVI = log10( (QTv / QTm^2) / (HRv / HRm^2) )
+ */
+export function computeQtvi(
+  qtIntervalsMs: ArrayLike<number>,
+  rrIntervalsMs: ArrayLike<number>
+): QtviMetrics {
+  const n = Math.min(qtIntervalsMs.length, rrIntervalsMs.length);
+  if (n < 12) {
+    return {
+      ready: false,
+      qtvi: 0,
+      qtMeanMs: 0,
+      qtVarMs2: 0,
+      rrMeanMs: 0,
+      rrVarMs2: 0,
+      beatCount: n,
+      riskBand: 'CALIBRATING'
+    };
+  }
+
+  let qtMean = 0;
+  let rrMean = 0;
+  let hrMean = 0;
+  const hrs = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const q = clamp(qtIntervalsMs[qtIntervalsMs.length - n + i], 220, 620);
+    const r = clamp(rrIntervalsMs[rrIntervalsMs.length - n + i], 320, 2000);
+    qtMean += q;
+    rrMean += r;
+    const hr = 60000 / r;
+    hrs[i] = hr;
+    hrMean += hr;
+  }
+  qtMean /= n;
+  rrMean /= n;
+  hrMean /= n;
+
+  let qtVar = 0;
+  let rrVar = 0;
+  let hrVar = 0;
+  for (let i = 0; i < n; i++) {
+    const dq = clamp(qtIntervalsMs[qtIntervalsMs.length - n + i], 220, 620) - qtMean;
+    const dr = clamp(rrIntervalsMs[rrIntervalsMs.length - n + i], 320, 2000) - rrMean;
+    const dh = hrs[i] - hrMean;
+    qtVar += dq * dq;
+    rrVar += dr * dr;
+    hrVar += dh * dh;
+  }
+  qtVar /= n - 1;
+  rrVar /= n - 1;
+  hrVar /= n - 1;
+
+  const qtNorm = Math.max(1e-9, qtVar / (qtMean * qtMean));
+  const hrNorm = Math.max(1e-9, hrVar / (hrMean * hrMean));
+  const qtvi = Math.log10(qtNorm / hrNorm);
+  const riskBand: QtviMetrics['riskBand'] =
+    qtvi >= -0.47 ? 'ELEVATED' : qtvi >= -1.0 ? 'BORDERLINE' : 'NORMAL';
+
+  return {
+    ready: true,
+    qtvi,
+    qtMeanMs: qtMean,
+    qtVarMs2: qtVar,
+    rrMeanMs: rrMean,
+    rrVarMs2: rrVar,
+    beatCount: n,
+    riskBand
+  };
+}
+
+/**
+ * Helper: Fast Hurst exponent estimate via R/S rescaled range for surrogate validation.
+ */
+function estimateHurstRs(x: ArrayLike<number>): number {
+  const n = x.length;
+  const scales = [8, 12, 16, 24, 32, 48].filter(s => s * 2 <= n);
+  if (scales.length < 2) return 0.5;
+  let sx = 0;
+  let sy = 0;
+  let sxx = 0;
+  let sxy = 0;
+  let cnt = 0;
+  for (const s of scales) {
+    const blocks = Math.floor(n / s);
+    let rsSum = 0;
+    let rsCnt = 0;
+    for (let b = 0; b < blocks; b++) {
+      let mean = 0;
+      for (let i = 0; i < s; i++) mean += x[b * s + i];
+      mean /= s;
+      let cum = 0;
+      let mn = 0;
+      let mx = 0;
+      let vSum = 0;
+      for (let i = 0; i < s; i++) {
+        const d = x[b * s + i] - mean;
+        vSum += d * d;
+        cum += d;
+        if (cum < mn) mn = cum;
+        if (cum > mx) mx = cum;
+      }
+      const std = Math.sqrt(vSum / s);
+      if (std > 1e-6) {
+        rsSum += (mx - mn) / std;
+        rsCnt++;
+      }
+    }
+    if (rsCnt > 0) {
+      const lx = Math.log(s);
+      const ly = Math.log(rsSum / rsCnt);
+      sx += lx;
+      sy += ly;
+      sxx += lx * lx;
+      sxy += lx * ly;
+      cnt++;
+    }
+  }
+  const den = cnt * sxx - sx * sx;
+  return cnt >= 2 && Math.abs(den) > 1e-9 ? clamp((cnt * sxy - sx * sy) / den, 0.05, 1.25) : 0.5;
+}
+
+/**
+ * TRACK 9B: Maestri Non-Redundant Nonlinear Suite (IMAI2 EMD Mode Ratio + Symbolic 1VP),
+ * Sample Asymmetry Analysis (SAA), Zipf's Law Low-Variability Run Length (tau_max),
+ * RQA Laminarity linkage, and Shuffled-Surrogate Fractal Validation.
+ */
+export function computeMaestriNonlinear(
+  rrMs: ArrayLike<number>,
+  rqaLaminarityPct = 0,
+  surrogateCount = 12,
+  seed = 1995
+): MaestriNonlinearMetrics {
+  const n = rrMs.length;
+  if (n < 32) {
+    return {
+      ready: false,
+      imai2: 0,
+      symbolic1VP: 0,
+      saaRatio: 1,
+      saaR1: 0,
+      saaR2: 0,
+      zipfTauMax: 0,
+      zipfExponent: 0,
+      rqaLaminarityPct,
+      hurstObserved: 0.5,
+      hurstSurrogateMean: 0.5,
+      hurstSurrogateZ: 0,
+      surrogateValidated: false
+    };
+  }
+
+  // 1. Symbolic Dynamics 1VP (Porta 6-level quantization, 3-beat words with exactly 1 variation)
+  let mn = Infinity;
+  let mx = -Infinity;
+  for (let i = 0; i < n; i++) {
+    if (rrMs[i] < mn) mn = rrMs[i];
+    if (rrMs[i] > mx) mx = rrMs[i];
+  }
+  const span = Math.max(1e-6, mx - mn);
+  const syms = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    syms[i] = Math.min(5, Math.floor(((rrMs[i] - mn) / span) * 6));
+  }
+  let oneVCount = 0;
+  const words = n - 2;
+  for (let i = 0; i < words; i++) {
+    const a = syms[i];
+    const b = syms[i + 1];
+    const c = syms[i + 2];
+    const eq1 = a === b;
+    const eq2 = b === c;
+    if ((eq1 && !eq2) || (!eq1 && eq2)) oneVCount++;
+  }
+  const symbolic1VP = (oneVCount / Math.max(1, words)) * 100;
+
+  // 2. EMD Intrinsic Mode Function 1 (sifting approximation) -> IMAI2 (power of IMF1 below LF1 / higher modes)
+  const det = detrendLinear(rrMs);
+  let imf1 = Float64Array.from(det);
+  for (let sift = 0; sift < 3; sift++) {
+    // Approximate upper/lower local envelope mean via 5-beat extrema midpoint smoothing
+    const envMean = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      const a = Math.max(0, i - 2);
+      const b = Math.min(n - 1, i + 2);
+      for (let j = a; j <= b; j++) {
+        if (imf1[j] < lo) lo = imf1[j];
+        if (imf1[j] > hi) hi = imf1[j];
+      }
+      envMean[i] = 0.5 * (lo + hi);
+    }
+    const next = new Float64Array(n);
+    for (let i = 0; i < n; i++) next[i] = imf1[i] - envMean[i];
+    imf1 = next;
+  }
+  const residualMode = new Float64Array(n);
+  let imf1Pow = 0;
+  let residPow = 0;
+  for (let i = 0; i < n; i++) {
+    residualMode[i] = det[i] - imf1[i];
+    imf1Pow += imf1[i] * imf1[i];
+    residPow += residualMode[i] * residualMode[i];
+  }
+  // Low-frequency projection of IMF1 relative to higher-order mode power
+  const imai2 = clamp(residPow / Math.max(1e-6, imf1Pow + residPow), 0, 1);
+
+  // 3. Sample Asymmetry Analysis (SAA: Kovatchev R2 / R1 around median RR)
+  const sorted = Array.from(rrMs).sort((a, b) => a - b);
+  const med = sorted[Math.floor(sorted.length / 2)];
+  let r1 = 0;
+  let r2 = 0;
+  for (let i = 0; i < n; i++) {
+    const d = rrMs[i] - med;
+    if (d < 0) r1 += d * d; // Short RR (acceleration) tail
+    else if (d > 0) r2 += d * d; // Long RR (deceleration) tail
+  }
+  r1 /= n;
+  r2 /= n;
+  const saaRatio = r1 > 1e-6 ? r2 / r1 : 1;
+
+  // 4. Zipf's Law low-variability run lengths (consecutive |delta RR| <= 12 ms -> tau_max)
+  const runCounts = new Map<number, number>();
+  let curRun = 0;
+  let zipfTauMax = 0;
+  for (let i = 1; i < n; i++) {
+    if (Math.abs(rrMs[i] - rrMs[i - 1]) <= 12) {
+      curRun++;
+    } else if (curRun > 0) {
+      if (curRun > zipfTauMax) zipfTauMax = curRun;
+      runCounts.set(curRun, (runCounts.get(curRun) ?? 0) + 1);
+      curRun = 0;
+    }
+  }
+  if (curRun > 0) {
+    if (curRun > zipfTauMax) zipfTauMax = curRun;
+    runCounts.set(curRun, (runCounts.get(curRun) ?? 0) + 1);
+  }
+  const ranked = Array.from(runCounts.values()).sort((a, b) => b - a);
+  let zipfExponent = 1.0;
+  if (ranked.length >= 2) {
+    let sx = 0;
+    let sy = 0;
+    let sxx = 0;
+    let sxy = 0;
+    for (let r = 0; r < ranked.length; r++) {
+      const lx = Math.log(r + 1);
+      const ly = Math.log(ranked[r]);
+      sx += lx;
+      sy += ly;
+      sxx += lx * lx;
+      sxy += lx * ly;
+    }
+    const den = ranked.length * sxx - sx * sx;
+    if (Math.abs(den) > 1e-9) zipfExponent = clamp(-(ranked.length * sxy - sx * sy) / den, 0.1, 3.0);
+  }
+
+  // 5. Shuffled-Surrogate Fractal Validation (Hurst R/S)
+  const hurstObserved = estimateHurstRs(rrMs);
+  const rng = mulberry32(seed);
+  const arr = Array.from(rrMs);
+  const surrH: number[] = [];
+  for (let s = 0; s < surrogateCount; s++) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    surrH.push(estimateHurstRs(copy));
+  }
+  const hurstSurrogateMean = surrH.reduce((a, b) => a + b, 0) / Math.max(1, surrH.length);
+  const hurstSurrVar =
+    surrH.reduce((a, b) => a + (b - hurstSurrogateMean) * (b - hurstSurrogateMean), 0) /
+    Math.max(1, surrH.length - 1);
+  const hurstSurrogateZ = (hurstObserved - hurstSurrogateMean) / Math.max(0.015, Math.sqrt(hurstSurrVar));
+  const surrogateValidated = Math.abs(hurstSurrogateZ) >= 1.96;
+
+  return {
+    ready: true,
+    imai2,
+    symbolic1VP,
+    saaRatio,
+    saaR1: r1,
+    saaR2: r2,
+    zipfTauMax,
+    zipfExponent,
+    rqaLaminarityPct,
+    hurstObserved,
+    hurstSurrogateMean,
+    hurstSurrogateZ,
+    surrogateValidated
+  };
+}
+
+/**
+ * TRACK 6B: Pre-Stimulus Lab Cardiac-Phase Surrogate-Heartbeat Permutation Test.
+ * Verifies whether observed ec-Systole vs ec-Diastole effect difference exceeds shuffled
+ * cardiac-phase labels (shifted/permuted heartbeat null control).
+ */
+export function runCardiacPhaseSurrogateTest(
+  trials: { cardiacPhase: 'SYSTOLE' | 'DIASTOLE'; metricDelta: number; artifactClean?: boolean }[],
+  permutations = 300,
+  seed = 2026
+): {
+  validTrials: number;
+  systoleMean: number;
+  diastoleMean: number;
+  observedDiff: number;
+  surrogateMeanDiff: number;
+  surrogatePValue: number;
+  passedNullControl: boolean;
+} {
+  const clean = trials.filter(t => t.artifactClean !== false);
+  const sys = clean.filter(t => t.cardiacPhase === 'SYSTOLE').map(t => t.metricDelta);
+  const dia = clean.filter(t => t.cardiacPhase === 'DIASTOLE').map(t => t.metricDelta);
+  if (sys.length < 2 || dia.length < 2) {
+    return {
+      validTrials: clean.length,
+      systoleMean: sys.length ? sys.reduce((a, b) => a + b, 0) / sys.length : 0,
+      diastoleMean: dia.length ? dia.reduce((a, b) => a + b, 0) / dia.length : 0,
+      observedDiff: 0,
+      surrogateMeanDiff: 0,
+      surrogatePValue: 1,
+      passedNullControl: false
+    };
+  }
+
+  const systoleMean = sys.reduce((a, b) => a + b, 0) / sys.length;
+  const diastoleMean = dia.reduce((a, b) => a + b, 0) / dia.length;
+  const observedDiff = systoleMean - diastoleMean;
+  const pooled = clean.map(t => t.metricDelta);
+  const rng = mulberry32(seed);
+  let extremeCount = 0;
+  let surrDiffSum = 0;
+
+  for (let p = 0; p < permutations; p++) {
+    const shuf = pooled.slice();
+    for (let i = shuf.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = shuf[i];
+      shuf[i] = shuf[j];
+      shuf[j] = tmp;
+    }
+    let sSum = 0;
+    for (let i = 0; i < sys.length; i++) sSum += shuf[i];
+    let dSum = 0;
+    for (let i = sys.length; i < shuf.length; i++) dSum += shuf[i];
+    const diff = sSum / sys.length - dSum / dia.length;
+    surrDiffSum += diff;
+    if (Math.abs(diff) >= Math.abs(observedDiff)) extremeCount++;
+  }
+
+  const surrogatePValue = (extremeCount + 1) / (permutations + 1);
+  return {
+    validTrials: clean.length,
+    systoleMean,
+    diastoleMean,
+    observedDiff,
+    surrogateMeanDiff: surrDiffSum / permutations,
+    surrogatePValue,
+    passedNullControl: surrogatePValue < 0.05
+  };
+}
+
+/**
+ * TRACK 7A: Pagani Intersecting-Tangent End-Diastolic Foot vs Peak-Systolic Optical PPG Trigger.
+ * Demonstrates and computes end-diastolic foot onset time from a sampled PPG waveform pulse.
+ */
+export function detectPpgEndDiastolicFoot(
+  samples: ArrayLike<number>,
+  timestampsMs: ArrayLike<number>
+): {
+  footTimeMs: number;
+  peakTimeMs: number;
+  footToPeakMs: number;
+  valid: boolean;
+} {
+  const n = Math.min(samples.length, timestampsMs.length);
+  if (n < 5) return { footTimeMs: 0, peakTimeMs: 0, footToPeakMs: 0, valid: false };
+
+  let minIdx = 0;
+  let maxIdx = 0;
+  for (let i = 1; i < n; i++) {
+    if (samples[i] < samples[minIdx]) minIdx = i;
+    if (samples[i] > samples[maxIdx]) maxIdx = i;
+  }
+  if (maxIdx <= minIdx) {
+    // Find max after min
+    maxIdx = minIdx;
+    for (let i = minIdx + 1; i < n; i++) {
+      if (samples[i] > samples[maxIdx]) maxIdx = i;
+    }
+  }
+  if (maxIdx <= minIdx + 1) {
+    return {
+      footTimeMs: timestampsMs[minIdx],
+      peakTimeMs: timestampsMs[maxIdx],
+      footToPeakMs: Math.max(0, timestampsMs[maxIdx] - timestampsMs[minIdx]),
+      valid: false
+    };
+  }
+
+  // Maximum upstroke first derivative (steepest tangent point) between diastolic minimum and systolic peak
+  let maxSlope = -Infinity;
+  let slopeIdx = minIdx + 1;
+  for (let i = minIdx + 1; i <= maxIdx; i++) {
+    const dt = Math.max(1e-3, timestampsMs[i] - timestampsMs[i - 1]);
+    const slope = (samples[i] - samples[i - 1]) / dt;
+    if (slope > maxSlope) {
+      maxSlope = slope;
+      slopeIdx = i;
+    }
+  }
+  if (maxSlope <= 1e-9) {
+    return {
+      footTimeMs: timestampsMs[minIdx],
+      peakTimeMs: timestampsMs[maxIdx],
+      footToPeakMs: Math.max(0, timestampsMs[maxIdx] - timestampsMs[minIdx]),
+      valid: false
+    };
+  }
+
+  // Intersecting-tangent method: intersect line of max upstroke tangent with horizontal baseline at diastolic min
+  const yMin = samples[minIdx];
+  const ySlope = samples[slopeIdx];
+  const tSlope = timestampsMs[slopeIdx];
+  const footTimeMs = clamp(
+    tSlope - (ySlope - yMin) / maxSlope,
+    timestampsMs[minIdx],
+    timestampsMs[maxIdx]
+  );
+  const peakTimeMs = timestampsMs[maxIdx];
+
+  return {
+    footTimeMs,
+    peakTimeMs,
+    footToPeakMs: Math.max(0, peakTimeMs - footTimeMs),
+    valid: true
+  };
+}

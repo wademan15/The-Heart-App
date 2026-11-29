@@ -15,7 +15,7 @@ import {
   Hand
 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
-import { TelemetryMetrics, SimPreset } from '../../types';
+import { TelemetryMetrics, SimPreset, SanitizerReport } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { DualLensPanel, MetricReadout, GlobalLensContext } from '../shared/DualLensCard';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
@@ -38,6 +38,7 @@ interface Props {
   rrCount?: number;
   bpm?: number;
   isOpticalGateActive?: boolean;
+  sanitizerReport?: SanitizerReport;
   id: string;
   index: number;
   isMinimized: boolean;
@@ -58,7 +59,9 @@ const PRESET_LABELS: Record<SimPreset, string> = {
   RESONANCE_FLOW: 'Resonance Flow (0.10 Hz)',
   SYMPATHETIC_SURGE: 'Sympathetic Surge',
   VAGAL_RECOVERY: 'Vagal Recovery',
-  DEEP_SYNTROPY: 'Deep Syntropy (Φ)'
+  DEEP_SYNTROPY: 'Deep Syntropy (Φ)',
+  DONG_CHIRP_BENCHMARK: 'Dong Chirp Benchmark',
+  PVC_ECTOPIC_STRESS: 'PVC & Ectopic Stress'
 };
 
 /** 60 s history, sampled once per second (slow, calm updates). */
@@ -126,6 +129,7 @@ export const TelemetryModule: React.FC<Props> = ({
   rrCount = 0,
   bpm = 0,
   isOpticalGateActive = false,
+  sanitizerReport,
   isDarkMode = true,
   ...props
 }) => {
@@ -684,6 +688,60 @@ export const TelemetryModule: React.FC<Props> = ({
             isDarkMode={isDarkMode}
           />
         </div>
+
+        {/* Kamath Beat Sanitization & Pagani Timing Fidelity */}
+        {sanitizerReport && (
+          <div className={`p-3 rounded-xl border flex flex-col gap-2 ${surfaceClass}`}>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className={`text-[11px] font-semibold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                {isIntuitive ? 'Automatic Beat Cleaning & Timing' : 'Kamath Type A/B Sanitization & Pagani Timing Fidelity'}
+              </span>
+              <span
+                className={`text-[10px] font-mono tabular-nums ${
+                  sanitizerReport.epochRejected
+                    ? isDarkMode ? 'text-rose-400' : 'text-rose-700'
+                    : isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
+                }`}
+              >
+                {sanitizerReport.epochRejected
+                  ? `5m Epoch Rejected (${sanitizerReport.validEpochPct.toFixed(1)}% < 80%)`
+                  : `5m Epoch Valid (${sanitizerReport.validEpochPct.toFixed(1)}%)`}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
+              <div className={mutedText}>
+                Type A/B:{' '}
+                <strong className={strongText}>
+                  {sanitizerReport.typeACount}A / {sanitizerReport.typeBCount}B
+                </strong>
+              </div>
+              <div className={mutedText}>
+                Spline ≤4:{' '}
+                <strong className={strongText}>
+                  {sanitizerReport.splineRepairedCount}
+                </strong>
+                {sanitizerReport.maxConsecutiveEctopic > 4 && (
+                  <span className="text-amber-400"> (run {sanitizerReport.maxConsecutiveEctopic})</span>
+                )}
+              </div>
+              <div className={mutedText}>
+                Pagani Fit:{' '}
+                <strong className={sanitizerReport.parabolicFitActive ? 'text-cyan-400' : strongText}>
+                  {sanitizerReport.parabolicFitActive ? 'SUB-MS ON' : 'NATIVE'}
+                </strong>
+              </div>
+              <div className={mutedText}>
+                PVC Tap:{' '}
+                <strong className={sanitizerReport.pvcCount > 0 ? 'text-amber-400' : strongText}>
+                  {sanitizerReport.pvcCount}
+                </strong>
+                {sanitizerReport.pvcCount > 0 && (
+                  <span> · TO {sanitizerReport.turbulenceOnset.toFixed(1)}%</span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Stream health strip */}
         <div className={`p-3 rounded-xl border flex flex-col gap-2 ${surfaceClass}`}>

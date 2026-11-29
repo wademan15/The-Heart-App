@@ -174,7 +174,7 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
           <button
             type="button"
             onClick={() => setNoiseMenuOpen(false)}
-            className="p-1 text-slate-400 hover:text-slate-200"
+            className={isDarkMode ? 'p-1 text-slate-400 hover:text-slate-200' : 'p-1 text-slate-500 hover:text-slate-900'}
             aria-label="Close noise menu"
           >
             <X size={12} />
@@ -219,14 +219,14 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
                 {phaseLabel}
               </span>
               <span className="text-slate-500">·</span>
-              <span className="text-slate-400 tabular-nums">{metaText}</span>
+              <span className={isDarkMode ? 'text-slate-400 tabular-nums' : 'text-slate-600 tabular-nums'}>{metaText}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-mono font-semibold tabular-nums whitespace-nowrap">
                 {timeText}
               </span>
               {isRunning && (
-                <div className="hidden sm:block w-14 h-1 rounded-full bg-slate-800 overflow-hidden">
+                <div className={`hidden sm:block w-14 h-1 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
                   <div
                     className="h-full rounded-full transition-all duration-75"
                     style={{
@@ -237,7 +237,7 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
                 </div>
               )}
               {sessionRemainingSec !== null && isRunning && (
-                <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-amber-300 tabular-nums">
+                <span className={`hidden md:inline-flex items-center gap-1 text-[10px] font-mono tabular-nums ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
                   <Timer size={10} />
                   {formatCountdown(sessionRemainingSec)}
                 </span>
@@ -266,7 +266,9 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
           onClick={() => setNoiseMenuOpen(v => !v)}
           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
             noiseMenuOpen
-              ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300'
+              ? isDarkMode
+                ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-300'
+                : 'border-cyan-500 bg-cyan-50 text-cyan-800'
               : isDarkMode
                 ? 'border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700'
                 : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
@@ -283,10 +285,12 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
           onClick={toggleTone}
           className={`w-8 h-8 flex items-center justify-center rounded-full border transition-colors shrink-0 ${
             isToneOn
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              ? isDarkMode
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-emerald-50 border-emerald-400 text-emerald-800'
               : isDarkMode
                 ? 'border-slate-800 bg-slate-900 text-slate-500 hover:text-slate-200'
-                : 'border-slate-200 bg-slate-50 text-slate-400 hover:text-slate-900'
+                : 'border-slate-200 bg-slate-50 text-slate-500 hover:text-slate-900'
           }`}
           title={isToneOn ? 'Mute gliding tone' : 'Enable gliding tone (off)'}
         >
@@ -299,7 +303,9 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
           onClick={toggleAudio}
           className={`w-8 h-8 flex items-center justify-center rounded-full border transition-colors shrink-0 ${
             audioEnabled
-              ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+              ? isDarkMode
+                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                : 'bg-cyan-50 border-cyan-400 text-cyan-800'
               : isDarkMode
                 ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
                 : 'border-slate-200 bg-slate-50 text-slate-500 hover:text-slate-900'

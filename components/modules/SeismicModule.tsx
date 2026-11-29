@@ -29,6 +29,7 @@ interface SeismicModuleProps {
   index: number;
   /** Legacy worker metrics (kept for API compatibility; module computes its own valve-band metrics). */
   metrics: SeismicMetrics;
+  pepLatency?: number;
   accBuffer: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
   isMinimized: boolean;
   isPowered: boolean;
@@ -62,6 +63,7 @@ const niceStep = (max: number) => (max > 80 ? 25 : max > 40 ? 10 : max > 20 ? 5 
 export const SeismicModule: React.FC<SeismicModuleProps> = ({
   id,
   index,
+  pepLatency = 0,
   accBuffer,
   isMinimized,
   isPowered,
@@ -81,14 +83,15 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
   const isFrontier = globalLens === 'FRONTIER';
 
   const [gainZoom, setGainZoom] = useState<GainZoom>(1);
+  const [scgMode, setScgMode] = useState<'TEMPLATE' | 'ECG_GATED'>('TEMPLATE');
   const [highlightValveBand, setHighlightValveBand] = useState<boolean>(true);
   const [isFrozen, setIsFrozen] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(readMuted);
   const [snap, setSnap] = useState<ScgSnapshot>(emptySnapshot);
 
   const analyzerRef = useRef<ScgAnalyzer>(new ScgAnalyzer());
-  const cfgRef = useRef({ isDarkMode, gainZoom, highlightValveBand, isFrozen, isIntuitive });
-  cfgRef.current = { isDarkMode, gainZoom, highlightValveBand, isFrozen, isIntuitive };
+  const cfgRef = useRef({ isDarkMode, gainZoom, scgMode, pepLatency, highlightValveBand, isFrozen, isIntuitive });
+  cfgRef.current = { isDarkMode, gainZoom, scgMode, pepLatency, highlightValveBand, isFrozen, isIntuitive };
 
   // --- Processing loop: 5 Hz ingest/spectrogram, 1 Hz ensemble + React state ---
   useEffect(() => {
@@ -98,7 +101,9 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
     const iv = window.setInterval(() => {
       an.ingest(accBuffer.current);
       an.updateSpectrogram(cfgRef.current.gainZoom);
-      if (tick++ % 5 === 0) setSnap(an.updateEnsemble());
+      if (tick++ % 5 === 0) {
+        setSnap(an.updateEnsemble(cfgRef.current.scgMode, cfgRef.current.pepLatency));
+      }
     }, 200);
     return () => window.clearInterval(iv);
   }, [isPowered, isMinimized, isFrozen, accBuffer]);
@@ -420,18 +425,31 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
       <div className="flex flex-col gap-4">
         <ModuleActionStrip
           left={
-            <ActionSegmentedControl<GainZoom>
-              ariaLabel={isIntuitive ? 'Zoom' : 'SCG spectrogram gain'}
-              options={[
-                { value: 1, label: isIntuitive ? '1× zoom' : '1× Gain' },
-                { value: 2, label: isIntuitive ? '2× zoom' : '2× Gain' },
-                { value: 4, label: isIntuitive ? '4× zoom' : '4× Gain' }
-              ]}
-              value={gainZoom}
-              onChange={setGainZoom}
-              accent="amber"
-              isDarkMode={isDarkMode}
-            />
+            <>
+              <ActionSegmentedControl<GainZoom>
+                ariaLabel={isIntuitive ? 'Zoom' : 'SCG spectrogram gain'}
+                options={[
+                  { value: 1, label: isIntuitive ? '1× zoom' : '1× Gain' },
+                  { value: 2, label: isIntuitive ? '2× zoom' : '2× Gain' },
+                  { value: 4, label: isIntuitive ? '4× zoom' : '4× Gain' }
+                ]}
+                value={gainZoom}
+                onChange={setGainZoom}
+                accent="amber"
+                isDarkMode={isDarkMode}
+              />
+              <ActionSegmentedControl<'TEMPLATE' | 'ECG_GATED'>
+                ariaLabel="SCG gating mode"
+                options={[
+                  { value: 'TEMPLATE', label: isIntuitive ? 'ECG-Free' : 'Template (ECG-Free)' },
+                  { value: 'ECG_GATED', label: 'ECG-Gated' }
+                ]}
+                value={scgMode}
+                onChange={setScgMode}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </>
           }
           right={
             <>
@@ -548,6 +566,38 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
             sublabel={L.bpmSub}
             isDarkMode={isDarkMode}
           />
+        </div>
+
+        {/* PEP / LVET Contractility & Stroke-Volume Ratio Strip */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-mono tabular-nums ${
+            isDarkMode ? 'bg-slate-950/50 border-slate-800/80 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div>
+            <span className="text-[10px] uppercase text-slate-500 mr-2">
+              {snap.detectionMode === 'ECG_GATED' ? 'ECG-Gated SCG' : 'Template ECG-Free SCG'}
+            </span>
+            <span className="text-slate-400">
+              PEP {snap.pepMs !== null ? `${Math.round(snap.pepMs)} ms` : '—'} · LVET{' '}
+              {snap.lvetMs !== null ? `${Math.round(snap.lvetMs)} ms` : '—'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] uppercase text-slate-500">PEP/LVET Ratio</span>
+            <span
+              className={`font-semibold ${
+                snap.pepLvetRatio === null
+                  ? 'text-slate-500'
+                  : snap.pepLvetRatio <= 0.42
+                    ? 'text-emerald-400'
+                    : 'text-amber-400'
+              }`}
+            >
+              {snap.pepLvetRatio !== null ? snap.pepLvetRatio.toFixed(2) : '—'}
+            </span>
+            <span className="text-[10px] text-slate-500">(norm 0.28–0.40)</span>
+          </div>
         </div>
 
         <DualLensPanel

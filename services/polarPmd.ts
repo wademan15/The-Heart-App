@@ -1,7 +1,8 @@
 // Polar H10 Measurement Data (PMD) GATT Protocol Decoder
 // Supports 130 Hz 24-bit signed little-endian raw ECG (0x00)
-// and 200 Hz (or negotiated rate) 16-bit raw + delta-compressed 3-axis Accelerometer (0x02)
-// plus standard BLE Battery Service readout.
+// and 200 Hz (or negotiated rate) 8/16/24-bit raw + delta-compressed 3-axis Accelerometer (0x02)
+// with shared onboard crystal clock alignment, dynamic ±2G/±4G/±8G SCG range control,
+// BLE transport latency telemetry, and standard BLE Battery Service readout.
 
 export const POLAR_PMD_SERVICE = 'fb005c80-02e7-f387-1cad-8acd2d8df0c8';
 export const POLAR_PMD_CP = 'fb005c81-02e7-f387-1cad-8acd2d8df0c8';
@@ -32,32 +33,43 @@ const hex = (view: DataView | Uint8Array): string => {
   return Array.from(bytes.subarray(0, 64), b => b.toString(16).padStart(2, '0')).join(' ');
 };
 
-// ACC: type=0x02, sampleRate=200Hz (0x00C8), resolution=16bit (0x0010), range=8G (0x0008)
-const CMD_START_ACC = new Uint8Array([
-  0x02, 0x02,
-  0x00, 0x01, 0xc8, 0x00,
-  0x01, 0x01, 0x10, 0x00,
-  0x02, 0x01, 0x08, 0x00
-]);
+export type PolarAccRangeG = 2 | 4 | 8;
 
-// Safer lower-bandwidth ACC fallback: 50Hz (0x0032), 16bit (0x0010), 8G (0x0008)
-const CMD_START_ACC_50HZ = new Uint8Array([
-  0x02, 0x02,
-  0x00, 0x01, 0x32, 0x00,
-  0x01, 0x01, 0x10, 0x00,
-  0x02, 0x01, 0x08, 0x00
-]);
+function buildAccStartCommand(sampleRateHz: number, rangeG: PolarAccRangeG, resolutionBits = 16): Uint8Array {
+  return new Uint8Array([
+    0x02, 0x02,
+    0x00, 0x01, sampleRateHz & 0xff, (sampleRateHz >> 8) & 0xff,
+    0x01, 0x01, resolutionBits & 0xff, (resolutionBits >> 8) & 0xff,
+    0x02, 0x01, rangeG & 0xff, (rangeG >> 8) & 0xff
+  ]);
+}
+
+// ACC default: 200Hz (0x00C8), 16bit (0x0010), ±2G for resting SCG valve-vibration resolution
+const CMD_START_ACC = buildAccStartCommand(200, 2, 16);
+
+// Safer lower-bandwidth ACC fallback: 50Hz (0x0032), 16bit (0x0010), ±8G
+const CMD_START_ACC_50HZ = buildAccStartCommand(50, 8, 16);
 
 export interface PolarEcgSample {
   v: number; // mV
-  t: number; // ms epoch
+  t: number; // clock-aligned host ms epoch
+  hwT?: number; // onboard H10 crystal elapsed ms (shared with ACC)
 }
 
 export interface PolarAccSample {
-  t: number; // ms epoch
+  t: number; // clock-aligned host ms epoch
   x: number; // G
   y: number; // G
   z: number; // G
+  hwT?: number; // onboard H10 crystal elapsed ms (shared with ECG)
+}
+
+export interface PolarClockSnapshot {
+  locked: boolean;
+  clockOffsetMs: number;
+  bleLatencyMs: number;
+  bleJitterMs: number;
+  lastPacketHwMs: number;
 }
 
 export interface PolarPmdStats {
@@ -70,6 +82,20 @@ export interface PolarPmdStats {
   deviceName: string;
   /** Strap firmware version, when the strap reports it. */
   firmware?: string;
+  /** Active accelerometer G-range (2, 4, or 8G). */
+  accRangeG?: number;
+  /** Count of ACC samples in the last second hitting >= 97% of active G-range. */
+  accClippedSamples?: number;
+  /** True once ECG & ACC are locked to the H10's shared onboard crystal timestamp. */
+  hwClockLocked?: boolean;
+  /** Host epoch offset such that hostMs ≈ hwMs + clockOffsetMs. */
+  clockOffsetMs?: number;
+  /** Estimated BLE packet queueing/transport delay above minimum transit (ms). */
+  bleLatencyMs?: number;
+  /** Running EWMA of BLE arrival jitter (ms). */
+  bleJitterMs?: number;
+  /** Most recent onboard H10 crystal timestamp (ms since stream anchor). */
+  lastPacketHwMs?: number;
   /** ok: ECG+ACC streaming; partial: one of them; failed: PMD present but would not start; unavailable: no PMD service. */
   pmdStatus?: 'ok' | 'partial' | 'failed' | 'unavailable';
   /** Plain-language note when raw streams are degraded. */
@@ -80,6 +106,106 @@ export interface PolarPmdCallbacks {
   onEcgBatch: (samples: PolarEcgSample[]) => void;
   onAccBatch: (samples: PolarAccSample[]) => void;
   onStatsUpdate?: (stats: PolarPmdStats) => void;
+}
+
+/**
+ * Read 64-bit unsigned little-endian Polar PMD hardware timestamp (bytes 1..8) in nanoseconds.
+ * Uses two 32-bit reads into BigInt for universal browser support and zero precision loss.
+ */
+export function readPolarTimestampNs(view: DataView): bigint {
+  if (view.byteLength < 9) return 0n;
+  const lo = BigInt(view.getUint32(1, true));
+  const hi = BigInt(view.getUint32(5, true));
+  return (hi << 32n) | lo;
+}
+
+/**
+ * Shared Hardware-to-Host Clock Synchronizer.
+ *
+ * Polar H10 stamps both ECG (0x00) and ACC (0x02) packets with the same onboard
+ * nanosecond crystal clock (timestamp of the final sample in each packet).
+ * Tracking the lower envelope of (hostArrivalMs - hwElapsedMs) strips BLE
+ * transport jitter while preserving sub-millisecond relative alignment between
+ * ECG R-peaks and ACC sternum SCG vibrations.
+ */
+export class PolarClockSync {
+  private originHwNs: bigint | null = null;
+  private clockOffsetMs = 0;
+  private bleLatencyMs = 0;
+  private bleJitterMs = 0;
+  private lastPacketHwMs = 0;
+  private locked = false;
+
+  reset(): void {
+    this.originHwNs = null;
+    this.clockOffsetMs = 0;
+    this.bleLatencyMs = 0;
+    this.bleJitterMs = 0;
+    this.lastPacketHwMs = 0;
+    this.locked = false;
+  }
+
+  /**
+   * Align a packet's hardware timestamp (ns) to the host epoch (ms).
+   * Returns both the aligned host timestamp for the packet's final sample and
+   * the exact onboard crystal elapsed time in ms.
+   */
+  align(hwNs: bigint, receiveTimeMs: number): { hostEndMs: number; hwEndMs: number } | null {
+    if (hwNs <= 0n) return null;
+
+    if (this.originHwNs === null) {
+      this.originHwNs = hwNs;
+      this.clockOffsetMs = receiveTimeMs;
+      this.lastPacketHwMs = 0;
+      this.bleLatencyMs = 0;
+      this.bleJitterMs = 0;
+      this.locked = true;
+      return { hostEndMs: receiveTimeMs, hwEndMs: 0 };
+    }
+
+    const hwElapsedMs = Number(hwNs - this.originHwNs) / 1e6;
+    const rawOffsetMs = receiveTimeMs - hwElapsedMs;
+
+    // Detect device reset, backwards wrap, or major host clock jump (> 5 s).
+    if (!Number.isFinite(hwElapsedMs) || hwElapsedMs < -5000 || Math.abs(rawOffsetMs - this.clockOffsetMs) > 5000) {
+      this.originHwNs = hwNs;
+      this.clockOffsetMs = receiveTimeMs;
+      this.lastPacketHwMs = 0;
+      this.bleLatencyMs = 0;
+      this.bleJitterMs = 0;
+      this.locked = true;
+      return { hostEndMs: receiveTimeMs, hwEndMs: 0 };
+    }
+
+    // Lower-envelope tracking: packets can arrive late due to BLE queueing/retries,
+    // never early. Fast downward slew captures minimum link latency; very slow upward
+    // slew compensates for quartz drift (~20-50 ppm) without reacting to jitter spikes.
+    const err = rawOffsetMs - this.clockOffsetMs;
+    if (err < 0) {
+      this.clockOffsetMs += 0.25 * err;
+    } else {
+      this.clockOffsetMs += 0.002 * err;
+    }
+
+    const hostEndMs = this.clockOffsetMs + hwElapsedMs;
+    const instantDelay = Math.max(0, receiveTimeMs - hostEndMs);
+    const jitterDelta = Math.abs(instantDelay - this.bleLatencyMs);
+    this.bleLatencyMs = this.bleLatencyMs * 0.9 + instantDelay * 0.1;
+    this.bleJitterMs = this.bleJitterMs * 0.9 + jitterDelta * 0.1;
+    this.lastPacketHwMs = hwElapsedMs;
+
+    return { hostEndMs, hwEndMs: hwElapsedMs };
+  }
+
+  snapshot(): PolarClockSnapshot {
+    return {
+      locked: this.locked,
+      clockOffsetMs: this.clockOffsetMs,
+      bleLatencyMs: this.bleLatencyMs,
+      bleJitterMs: this.bleJitterMs,
+      lastPacketHwMs: this.lastPacketHwMs
+    };
+  }
 }
 
 /**
@@ -121,58 +247,102 @@ function readSignedBits(bytes: Uint8Array, bitOffset: number, bitWidth: number):
 export function parsePolarEcgPacket(
   view: DataView,
   receiveTimeMs: number,
-  sampleRateHz = 130
+  sampleRateHz = 130,
+  clock?: PolarClockSync
 ): PolarEcgSample[] {
   if (view.byteLength < 13) return [];
+  const frameType = view.getUint8(9);
+  if ((frameType & 0x80) !== 0) {
+    // Polar H10 sends uncompressed 0x00 ECG; guard against unknown compressed ECG frame types.
+    return [];
+  }
+
   const payloadBytes = view.byteLength - 10;
   const sampleCount = Math.floor(payloadBytes / 3);
   if (sampleCount <= 0) return [];
 
   const dtMs = 1000 / Math.max(1, sampleRateHz);
-  const startTimeMs = receiveTimeMs - (sampleCount - 1) * dtMs;
+  const hwNs = clock ? readPolarTimestampNs(view) : 0n;
+  const aligned = clock ? clock.align(hwNs, receiveTimeMs) : null;
+  const endHostMs = aligned ? aligned.hostEndMs : receiveTimeMs;
+  const startHostMs = endHostMs - (sampleCount - 1) * dtMs;
+  const startHwMs = aligned ? aligned.hwEndMs - (sampleCount - 1) * dtMs : undefined;
+
   const samples: PolarEcgSample[] = new Array(sampleCount);
 
   for (let i = 0; i < sampleCount; i++) {
     const uV = readInt24LE(view, 10 + i * 3);
-    samples[i] = {
+    const sample: PolarEcgSample = {
       v: uV / 1000, // Convert µV -> mV
-      t: startTimeMs + i * dtMs
+      t: startHostMs + i * dtMs
     };
+    if (startHwMs !== undefined) sample.hwT = startHwMs + i * dtMs;
+    samples[i] = sample;
   }
   return samples;
 }
 
+function readAccAxisValue(view: DataView, offset: number, baseType: number): number {
+  if (baseType === 0x00) return view.getInt8(offset);
+  if (baseType === 0x02) return readInt24LE(view, offset);
+  return view.getInt16(offset, true); // 0x01 (default 16-bit LE)
+}
+
+function accBytesPerAxis(baseType: number): number {
+  if (baseType === 0x00) return 1;
+  if (baseType === 0x02) return 3;
+  return 2;
+}
+
 /**
  * Decode Polar PMD Accelerometer Packet (Type 0x02).
- * Supports both raw uncompressed frames (frameType 0x01: 16-bit LE per axis)
- * and delta-compressed frames (frameType 0x80 / bit7 set).
+ * Supports raw uncompressed frames (frameType 0x00: 8-bit, 0x01: 16-bit, 0x02: 24-bit LE per axis)
+ * and delta-compressed frames (frameType bit7 set, including deltaSize === 0 zero-change runs).
  */
 export function parsePolarAccPacket(
   view: DataView,
   receiveTimeMs: number,
-  sampleRateHz = 200
+  sampleRateHz = 200,
+  clock?: PolarClockSync
 ): PolarAccSample[] {
-  if (view.byteLength < 16) return [];
+  if (view.byteLength < 13) return [];
   const frameType = view.getUint8(9);
+  const isCompressed = (frameType & 0x80) !== 0;
+  const baseType = frameType & 0x7f;
+  const axisBytes = accBytesPerAxis(baseType);
+  const sampleBytes = axisBytes * 3;
+  if (view.byteLength < 10 + sampleBytes) return [];
+
   const dtMs = 1000 / Math.max(1, sampleRateHz);
   const rawSamples: { x: number; y: number; z: number }[] = [];
 
-  if ((frameType & 0x80) !== 0) {
-    // Delta-compressed frame: 6-byte reference (Int16LE x, y, z in mG)
+  if (isCompressed) {
+    // Delta-compressed frame: reference sample (3 axes in mG)
     // followed by delta chunks: [deltaSizeBits (1B), sampleCount (1B), packed bits...]
-    let refX = view.getInt16(10, true);
-    let refY = view.getInt16(12, true);
-    let refZ = view.getInt16(14, true);
+    let refX = readAccAxisValue(view, 10, baseType);
+    let refY = readAccAxisValue(view, 10 + axisBytes, baseType);
+    let refZ = readAccAxisValue(view, 10 + axisBytes * 2, baseType);
     rawSamples.push({ x: refX / 1000, y: refY / 1000, z: refZ / 1000 });
 
     const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-    let offset = 16;
+    let offset = 10 + sampleBytes;
 
     while (offset + 2 <= bytes.length) {
       const deltaSize = bytes[offset];
       const sampleCount = bytes[offset + 1];
       offset += 2;
-      if (deltaSize === 0 || deltaSize > 24 || sampleCount === 0) break;
+      if (deltaSize > 24 || sampleCount === 0) break;
+
+      if (deltaSize === 0) {
+        // Zero-bit delta chunk: repeat current reference sampleCount times (0 payload bytes).
+        const gx = refX / 1000;
+        const gy = refY / 1000;
+        const gz = refZ / 1000;
+        for (let i = 0; i < sampleCount; i++) {
+          rawSamples.push({ x: gx, y: gy, z: gz });
+        }
+        continue;
+      }
 
       const totalBits = deltaSize * 3 * sampleCount;
       const totalBytes = Math.ceil(totalBits / 8);
@@ -195,25 +365,34 @@ export function parsePolarAccPacket(
       offset += totalBytes;
     }
   } else {
-    // Uncompressed 16-bit signed LE (6 bytes per sample, in mG)
-    const sampleCount = Math.floor((view.byteLength - 10) / 6);
+    // Uncompressed signed LE (in mG)
+    const sampleCount = Math.floor((view.byteLength - 10) / sampleBytes);
     for (let i = 0; i < sampleCount; i++) {
-      const base = 10 + i * 6;
-      const x = view.getInt16(base, true) / 1000;
-      const y = view.getInt16(base + 2, true) / 1000;
-      const z = view.getInt16(base + 4, true) / 1000;
+      const base = 10 + i * sampleBytes;
+      const x = readAccAxisValue(view, base, baseType) / 1000;
+      const y = readAccAxisValue(view, base + axisBytes, baseType) / 1000;
+      const z = readAccAxisValue(view, base + axisBytes * 2, baseType) / 1000;
       rawSamples.push({ x, y, z });
     }
   }
 
   if (rawSamples.length === 0) return [];
-  const startTimeMs = receiveTimeMs - (rawSamples.length - 1) * dtMs;
-  return rawSamples.map((s, idx) => ({
-    t: startTimeMs + idx * dtMs,
-    x: s.x,
-    y: s.y,
-    z: s.z
-  }));
+  const hwNs = clock ? readPolarTimestampNs(view) : 0n;
+  const aligned = clock ? clock.align(hwNs, receiveTimeMs) : null;
+  const endHostMs = aligned ? aligned.hostEndMs : receiveTimeMs;
+  const startHostMs = endHostMs - (rawSamples.length - 1) * dtMs;
+  const startHwMs = aligned ? aligned.hwEndMs - (rawSamples.length - 1) * dtMs : undefined;
+
+  return rawSamples.map((s, idx) => {
+    const out: PolarAccSample = {
+      t: startHostMs + idx * dtMs,
+      x: s.x,
+      y: s.y,
+      z: s.z
+    };
+    if (startHwMs !== undefined) out.hwT = startHwMs + idx * dtMs;
+    return out;
+  });
 }
 
 /**
@@ -305,6 +484,8 @@ export interface PmdAttachOptions {
   ecg: boolean;
   /** Request the 200 Hz accelerometer stream. */
   acc: boolean;
+  /** Preferred ACC G-range (2 = highest SCG sensitivity at rest, 8 = exercise/rebounding). Defaults to 2. */
+  accRangeG?: PolarAccRangeG;
 }
 
 /**
@@ -331,11 +512,16 @@ export class PolarPmdClient {
   /** Strap firmware version (Device Information service), once read. */
   public firmware: string | null = null;
 
+  private clockSync = new PolarClockSync();
+  private lastAccSettingsReply: Uint8Array | null = null;
+
   private ecgNominalHz = 130;
   private accNominalHz = 200;
+  private accRangeG: PolarAccRangeG = 2;
   private packetCounter = 0;
   private ecgSampleCounter = 0;
   private accSampleCounter = 0;
+  private accClippedCounter = 0;
   private ecgPacketsTotal = 0;
   private accPacketsTotal = 0;
   /** Every notification on the data characteristic, whatever its content. */
@@ -351,12 +537,24 @@ export class PolarPmdClient {
       accSampleRate: 0,
       packetsPerSec: 0,
       deviceName: '',
+      accRangeG: 2,
+      accClippedSamples: 0,
+      hwClockLocked: false,
+      clockOffsetMs: 0,
+      bleLatencyMs: 0,
+      bleJitterMs: 0,
+      lastPacketHwMs: 0,
       pmdStatus: 'unavailable'
     };
   }
 
   constructor(callbacks: PolarPmdCallbacks) {
     this.callbacks = callbacks;
+  }
+
+  /** Expose shared H10 hardware-to-host clock state for predictive cardiac-phase gating. */
+  public getClockSnapshot(): PolarClockSnapshot {
+    return this.clockSync.snapshot();
   }
 
   /**
@@ -436,6 +634,7 @@ export class PolarPmdClient {
     let lastCode: number | null = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       let code: number | null;
+      const beforeCount = packets();
       try {
         const reply = await this.cpCommand(session, cp, startCmd);
         code = reply.code;
@@ -460,9 +659,10 @@ export class PolarPmdClient {
         // Parameter errors will not fix themselves on retry with the same command.
         return { ok: false, reason: answer, code };
       }
+      const newPackets = () => packets() - beforeCount;
       if (code === null || code === 0) {
         if (attempt === 1) {
-          if (await this.waitForPackets(session, packets, 3000)) {
+          if (await this.waitForPackets(session, newPackets, 3000)) {
             console.log(`[PolarPMD] ${label} data is flowing`);
             return { ok: true, code };
           }
@@ -470,13 +670,13 @@ export class PolarPmdClient {
           // On retry, wait 1.5s; if still silent while accepted, toggle data
           // notifications while the stream is actively running on the strap so
           // a fresh CCCD write binds the active stream to this host.
-          if (await this.waitForPackets(session, packets, 1500)) {
+          if (await this.waitForPackets(session, newPackets, 1500)) {
             console.log(`[PolarPMD] ${label} data is flowing`);
             return { ok: true, code };
           }
           if (this.dataEvents === 0) {
             await this.resubscribeDataChannel(session, false);
-            if (await this.waitForPackets(session, packets, 1500)) {
+            if (await this.waitForPackets(session, newPackets, 1500)) {
               console.log(`[PolarPMD] ${label} data is flowing after live CCCD refresh`);
               return { ok: true, code };
             }
@@ -550,6 +750,61 @@ export class PolarPmdClient {
   }
 
   /**
+   * Dynamically switch ACC range (e.g., ±2G for resting SCG/PEP vs. ±8G for movement/rebounding)
+   * without dropping the ECG stream or BLE link.
+   */
+  public async reconfigureAcc(
+    session: LinkSession,
+    rangeG: PolarAccRangeG,
+    sampleRateHz = this.accNominalHz
+  ): Promise<boolean> {
+    const cp = this.cpChar;
+    if (this.detached || !cp) return false;
+    try {
+      await this.cpCommand(session, cp, CMD_STOP_ACC, 1200);
+    } catch (e) {
+      if (e instanceof LinkLostError) throw e;
+    }
+    await session.wait(150);
+
+    let cmd = buildAccStartCommand(sampleRateHz, rangeG, 16);
+    let chosenHz = sampleRateHz;
+    let chosenRange: PolarAccRangeG = rangeG;
+    if (this.lastAccSettingsReply) {
+      const built = buildStartCommandFromSettings(0x02, this.lastAccSettingsReply, {
+        0x00: sampleRateHz,
+        0x01: 16,
+        0x02: rangeG
+      });
+      if (built) {
+        cmd = built.cmd;
+        if (built.chosen[0x00]) chosenHz = built.chosen[0x00];
+        if (built.chosen[0x02] === 2 || built.chosen[0x02] === 4 || built.chosen[0x02] === 8) {
+          chosenRange = built.chosen[0x02];
+        }
+      }
+    }
+
+    const res = await this.startStream(
+      session,
+      cp,
+      cmd,
+      CMD_STOP_ACC,
+      `ACC-${chosenHz}Hz-${chosenRange}G`,
+      () => this.accPacketsTotal
+    );
+    if (res.ok) {
+      this.accNominalHz = chosenHz;
+      this.accRangeG = chosenRange;
+      this.stats.accActive = true;
+      this.stats.accRangeG = chosenRange;
+      this.emitStats();
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Tell the strap to stop its raw streams. Best effort, called before a
    * deliberate disconnect: Polar documents that the H10 keeps a stream (and
    * itself) running until the app stops it.
@@ -579,10 +834,14 @@ export class PolarPmdClient {
     server: any,
     deviceName: string,
     session: LinkSession,
-    options: PmdAttachOptions = { ecg: true, acc: true }
+    options: PmdAttachOptions = { ecg: true, acc: true, accRangeG: 2 }
   ): Promise<PolarPmdStats> {
+    this.clockSync.reset();
+    this.lastAccSettingsReply = null;
     this.stats = PolarPmdClient.emptyStats();
     this.stats.deviceName = deviceName || 'Polar Sensor';
+    this.accRangeG = options.accRangeG ?? 2;
+    this.stats.accRangeG = this.accRangeG;
     this.serverRef = server;
 
     // 1. Optional Battery Service (read once; avoid consuming an extra Android BLE notify slot)
@@ -658,16 +917,23 @@ export class PolarPmdClient {
       const type = view.getUint8(0);
       if (type === 0x00) {
         this.ecgPacketsTotal++;
-        const samples = parsePolarEcgPacket(view, now, this.ecgNominalHz);
+        const samples = parsePolarEcgPacket(view, now, this.ecgNominalHz, this.clockSync);
         if (samples.length > 0) {
           this.ecgSampleCounter += samples.length;
           this.callbacks.onEcgBatch(samples);
         }
       } else if (type === 0x02) {
         this.accPacketsTotal++;
-        const samples = parsePolarAccPacket(view, now, this.accNominalHz);
+        const samples = parsePolarAccPacket(view, now, this.accNominalHz, this.clockSync);
         if (samples.length > 0) {
           this.accSampleCounter += samples.length;
+          const clipLimit = this.accRangeG * 0.97;
+          for (let i = 0; i < samples.length; i++) {
+            const s = samples[i];
+            if (Math.abs(s.x) >= clipLimit || Math.abs(s.y) >= clipLimit || Math.abs(s.z) >= clipLimit) {
+              this.accClippedCounter++;
+            }
+          }
           this.callbacks.onAccBatch(samples);
         }
       }
@@ -735,7 +1001,7 @@ export class PolarPmdClient {
     }
     await session.wait(150);
 
-    // Start ECG (130 Hz), then ACC (200 Hz, with 50 Hz fallback). One CP op at a time.
+    // Start ECG (130 Hz), then ACC (200 Hz at requested G-range, with 50 Hz fallback). One CP op at a time.
     let ecg: { ok: boolean; reason?: string; code?: number | null } = {
       ok: false,
       reason: options.ecg ? 'not supported by sensor' : 'switched off'
@@ -774,14 +1040,24 @@ export class PolarPmdClient {
     if (options.acc && accSupported) {
       session.setPhase('pmd-acc-start');
       await session.wait(150);
-      let accCmd = CMD_START_ACC;
+      const preferredRange = this.accRangeG;
+      let accCmd = preferredRange === 2 ? CMD_START_ACC : buildAccStartCommand(200, preferredRange, 16);
       try {
         const reply = await this.cpCommand(session, cp, CMD_GET_ACC_SETTINGS, 2000);
         if (reply.code === 0 && reply.bytes) {
-          const built = buildStartCommandFromSettings(0x02, reply.bytes, { 0x00: 200, 0x01: 16, 0x02: 8 });
+          this.lastAccSettingsReply = reply.bytes;
+          const built = buildStartCommandFromSettings(0x02, reply.bytes, {
+            0x00: 200,
+            0x01: 16,
+            0x02: preferredRange
+          });
           if (built) {
             accCmd = built.cmd;
             if (built.chosen[0x00]) this.accNominalHz = built.chosen[0x00];
+            if (built.chosen[0x02] === 2 || built.chosen[0x02] === 4 || built.chosen[0x02] === 8) {
+              this.accRangeG = built.chosen[0x02];
+              this.stats.accRangeG = this.accRangeG;
+            }
           }
         }
       } catch (e: any) {
@@ -798,6 +1074,8 @@ export class PolarPmdClient {
       ) {
         console.warn(`[PolarPMD] ACC rejected (${acc.reason}); retrying at 50 Hz`);
         this.accNominalHz = 50;
+        this.accRangeG = 8;
+        this.stats.accRangeG = 8;
         acc = await this.startStream(
           session,
           cp,
@@ -851,15 +1129,24 @@ export class PolarPmdClient {
   private finishAttach(session: LinkSession): PolarPmdStats {
     session.check();
     if (this.detached) return { ...this.stats };
-    // Start 1 Hz throughput telemetry reporter
+    // Start 1 Hz throughput & clock-alignment telemetry reporter
     if (this.statsTimer !== null) clearInterval(this.statsTimer);
     this.statsTimer = setInterval(() => {
+      const clk = this.clockSync.snapshot();
       this.stats.packetsPerSec = this.packetCounter;
       this.stats.ecgSampleRate = this.ecgSampleCounter;
       this.stats.accSampleRate = this.accSampleCounter;
+      this.stats.accRangeG = this.accRangeG;
+      this.stats.accClippedSamples = this.accClippedCounter;
+      this.stats.hwClockLocked = clk.locked;
+      this.stats.clockOffsetMs = clk.clockOffsetMs;
+      this.stats.bleLatencyMs = clk.bleLatencyMs;
+      this.stats.bleJitterMs = clk.bleJitterMs;
+      this.stats.lastPacketHwMs = clk.lastPacketHwMs;
       this.packetCounter = 0;
       this.ecgSampleCounter = 0;
       this.accSampleCounter = 0;
+      this.accClippedCounter = 0;
       this.emitStats();
     }, 1000);
 
@@ -902,6 +1189,8 @@ export class PolarPmdClient {
         // Ignore: the characteristic may already be invalid
       }
     }
+    this.clockSync.reset();
+    this.lastAccSettingsReply = null;
     this.serverRef = null;
     this.pmdServiceRef = null;
     this.cpChar = null;

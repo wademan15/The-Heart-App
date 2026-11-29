@@ -12,16 +12,19 @@ import {
   Trash2,
   AlertTriangle
 } from 'lucide-react';
-import { HemodynamicMetrics } from '../../types';
+import { DiagnosticsMetrics, HemodynamicMetrics, SanitizerReport } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import { readPpgWindow } from '../../services/ppgBus';
+import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
 
 interface VascularTransitModuleProps {
   id: string;
   index: number;
   metrics: HemodynamicMetrics;
+  diagnostics?: DiagnosticsMetrics;
+  sanitizerReport?: SanitizerReport;
   isCameraActive?: boolean;
   mlConfidence?: number;
   /** sys <= 0 clears the anchor; anchorPtt pins the reference PTT. */
@@ -164,6 +167,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
   id,
   index,
   metrics,
+  diagnostics,
+  sanitizerReport,
   isCameraActive = false,
   mlConfidence = 0,
   onCalibrate,
@@ -702,6 +707,24 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
           </div>
         )}
 
+        {/* Schäfer & Vagedes Optical PRV vs. ECG HRV Divergence Guardrail */}
+        {sanitizerReport?.prvDivergenceFlag && (
+          <div
+            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
+              isDarkMode
+                ? 'bg-amber-950/30 border-amber-500/40 text-amber-300'
+                : 'bg-amber-50 border-amber-300 text-amber-800'
+            }`}
+          >
+            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+            <span>
+              {isIntuitive
+                ? `Fingertip pulse timing is drifting from chest ECG (${sanitizerReport.prvDivergenceRatio.toFixed(2)}×). Stress or motion changes artery travel time, so rely on the chest strap for HRV.`
+                : `Schäfer–Vagedes PRV/HRV Divergence Guardrail (${sanitizerReport.prvDivergenceRatio.toFixed(2)}×): peripheral PTT jitter is inflating optical pulse-rate variability relative to chest ECG RR. Prefer chest ECG for HF/RMSSD under stress or movement.`}
+            </span>
+          </div>
+        )}
+
         {/* Calibration panel */}
         {showCalibrate && (
           <div className={`rounded-lg border p-3.5 flex flex-col gap-3 ${isDarkMode ? 'bg-slate-900/90 border-amber-500/40' : 'bg-amber-50 border-amber-200'}`}>
@@ -891,6 +914,8 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             <div className="px-3 py-1.5 text-[10px] text-slate-500">{isIntuitive ? '* rough guess, not matched to a cuff' : '* uncalibrated proxy'}</div>
           </div>
         )}
+
+        {diagnostics && <BaselliClosedLoopPanel metrics={diagnostics} />}
 
         <DualLensPanel
           laymanTitle="How fast your pulse travels"

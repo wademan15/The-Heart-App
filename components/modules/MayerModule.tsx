@@ -19,7 +19,7 @@ import {
   Wind
 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
-import { MayerWaveMetrics } from '../../types';
+import { MayerWaveMetrics, TvArPoleMetrics } from '../../types';
 import { SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
@@ -59,6 +59,7 @@ interface Props {
   rmssd?: number;
   coherenceScore?: number;
   syntropyIndex?: number;
+  tvArPoles?: TvArPoleMetrics;
   id: string;
   index: number;
   isMinimized: boolean;
@@ -433,6 +434,7 @@ export const MayerModule: React.FC<Props> = ({
   rmssd,
   coherenceScore,
   syntropyIndex,
+  tvArPoles,
   isDarkMode = true,
   ...props
 }) => {
@@ -2908,6 +2910,26 @@ export const MayerModule: React.FC<Props> = ({
                 />
               </div>
             )}
+
+            {/* DeBoer-Karemaker-Saul Closed-Loop Delay & Early-Expiration Baroreflex Gating + TV-AR Pole Strip */}
+            <div className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${panelClass}`}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className={`font-semibold ${heading}`}>DeBoer Closed-Loop Model</span>
+                <span className="text-cyan-400">Vagal delay &lt;0.5 s</span>
+                <span className={subtle} aria-hidden="true">·</span>
+                <span className="text-amber-400">Vascular delay ~3.0 s → 10 s Mayer resonance</span>
+                <span className={subtle} aria-hidden="true">·</span>
+                <span className="text-emerald-400">Peak baroreflex gating: Early Expiration</span>
+              </div>
+              {tvArPoles?.dominantPole && (
+                <div className="flex items-center gap-2">
+                  <span className={subtle}>TV-AR Pole</span>
+                  <span className={tvArPoles.dampingLossFlag ? 'text-rose-400 font-semibold' : 'text-cyan-300 font-semibold'}>
+                    |z|={tvArPoles.dominantPole.radius.toFixed(3)} · {tvArPoles.dominantPole.freqHz.toFixed(3)} Hz
+                  </span>
+                </div>
+              )}
+            </div>
 
             {/* Welch Mayer Spectrum */}
             <div className={`rounded-xl border p-2.5 flex flex-col gap-1.5 ${panelClass}`}>

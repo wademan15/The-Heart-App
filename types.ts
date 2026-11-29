@@ -180,7 +180,9 @@ export type SimPreset =
   | 'RESONANCE_FLOW'
   | 'SYMPATHETIC_SURGE'
   | 'VAGAL_RECOVERY'
-  | 'DEEP_SYNTROPY';
+  | 'DEEP_SYNTROPY'
+  | 'DONG_CHIRP_BENCHMARK'
+  | 'PVC_ECTOPIC_STRESS';
 
 export interface TelemetryMetrics {
   batteryLevel: number;
@@ -628,6 +630,417 @@ export interface DiagnosticsMetrics {
   syntropy?: SyntropyMetrics;
   hvmb?: HvmbMetrics;
   heartDna?: HeartDnaMetrics;
+
+  // === FOUR-PILLAR ADVANCED PHYSIOLOGICAL FRAMEWORKS ===
+  mbdCpl?: MbdCplMetrics;
+  tvArPoles?: TvArPoleMetrics;
+  arxRespSplit?: ArxRespSplitMetrics;
+  bivariateAutonomic?: BerntsonAutonomicMetrics;
+  takensInfoFlow?: TakensInfoFlowMetrics;
+  advancedComplexity?: AdvancedComplexityMetrics;
+  poincareExtended?: PoincareExtendedMetrics;
+  cimvaCsd?: CimvaCsdMetrics;
+  sanitizerReport?: SanitizerReport;
+
+  // === 9-TRACK NEUROCARDIOLOGY & RESEARCH DSP SUITE ===
+  iciPrecision?: IciPrecisionMetrics;
+  hdigPointProcess?: HdigPointProcessMetrics;
+  shortTermPrsa?: ShortTermPrsaMetrics;
+  stepArtifact?: StepArtifactMetrics;
+  costaHrf?: CostaHrfMetrics;
+  multiscaleHra?: MultiscaleHraMetrics;
+  cgsa?: CgsaMetrics;
+  cardioPulmonary?: CardioPulmonaryCouplingMetrics;
+  hrCorrectedHrv?: HrCorrectedHrvMetrics;
+  porgesBohrerRsa?: PorgesBohrerRsaMetrics;
+  baselliClosedLoop?: BaselliClosedLoopMetrics;
+  qtvi?: QtviMetrics;
+  maestriNonlinear?: MaestriNonlinearMetrics;
+}
+
+// --- 9-TRACK NEUROCARDIOLOGY & ADVANCED DSP INTERFACES ---
+export interface IciPrecisionMetrics {
+  ready: boolean;
+  mode: 'CPL_LIVE' | 'ICI_OFFLINE';
+  adaptiveLagWindow: number;
+  snrDb: number;
+  tfpfApplied: boolean;
+  lfFreqHz: number;
+  hfFreqHz: number;
+  lfPowerMs2: number;
+  hfPowerMs2: number;
+  estimatedMseLf: number;
+  estimatedMseHf: number;
+  confidenceIntersectionPct: number;
+}
+
+export interface HdigPointProcessMetrics {
+  ready: boolean;
+  instMeanRrMs: number;
+  instVarianceMs2: number;
+  instLfPower: number;
+  instHfPower: number;
+  bandSympathetic: number; // 0..100 BAND instantaneous sympathetic drive
+  bandVagal: number;       // 0..100 BAND instantaneous vagal drive
+  ksGoodnessFit: number;   // 0..1 time-rescaling fit quality
+  history: { tSec: number; meanRrMs: number; bandSymp: number; bandVagal: number }[];
+}
+
+export interface ShortTermPrsaMetrics {
+  ready: boolean;
+  dcMs: number;
+  acMs: number;
+  dcClinicalAlert: boolean; // DC <= 7 ms
+  acClinicalAlert: boolean; // AC >= -7 ms
+  anchorCount: number;
+  windowBeats: number;
+  prsaCurve: number[];
+}
+
+export interface StepArtifactMetrics {
+  detected: boolean;
+  stepFreqHz: number;
+  cadenceSpm: number;
+  filteredPowerPct: number;
+  postExerciseLagActive: boolean;
+  hoursSinceExercise: number | null;
+  exerciseLoadLabel: string;
+}
+
+export interface CostaHrfMetrics {
+  ready: boolean;
+  pip: number;  // % inflection points
+  ials: number; // inverse average length of acceleration/deceleration segments
+  pss: number;  // % short segments (< 3 beats)
+  pas: number;  // % alternating segments
+  paradoxFlag: boolean; // High RMSSD/HF yet fragmented sinoatrial dynamics
+  paradoxReason: string;
+  kamathTypeARepaired: number;
+  kamathTypeBRepaired: number;
+  validNnPct: number;
+}
+
+export interface MultiscaleHraEntry {
+  lagOrScale: number;
+  portaPi: number;  // %
+  guzikGi: number;  // %
+  ehlersEi: number; // Skewness of delta-RR (asymmetry)
+}
+
+export interface MultiscaleHraMetrics {
+  ready: boolean;
+  byLag: MultiscaleHraEntry[];   // lags m = 1..4
+  byScale: MultiscaleHraEntry[]; // coarse-grained scales tau = 1..4
+  pressorGainSlope: number;      // Upward RR deceleration response
+  depressorGainSlope: number;    // Downward RR acceleration response
+  baroreflexHysteresisRatio: number; // pressor / depressor asymmetry
+}
+
+export interface CgsaMetrics {
+  ready: boolean;
+  freqsHz: number[];
+  totalPsd: number[];
+  fractalPsd: number[];
+  harmonicPsd: number[];
+  fractalPowerPct: number;   // ~85% awake, ~40% deep NREM
+  harmonicPowerPct: number;  // True periodic oscillatory share
+  spectralBeta: number;      // 1/f^beta exponent
+  harmonicPeakHz: number;
+  stateNote: string;
+}
+
+export interface CardioPulmonaryCouplingMetrics {
+  ready: boolean;
+  lockingRatioLabel: string; // e.g. '4:1', '5:1', 'UNLOCKED'
+  integerN: number;
+  phaseLockIndex: number;    // 0..1 Galletly & Larsen locking strength
+  dornhorstLagBeats: number; // ~2-3 beat pulmonary vascular capacitance lag
+  dornhorstLagSec: number;
+  vocalizationSyncScore: number; // Cysarz vocalization cardiorespiratory sync 0..100
+  speechConfoundActive: boolean;
+}
+
+export interface HrCorrectedHrvMetrics {
+  ready: boolean;
+  rawRmssdMs: number;
+  rawSdnnMs: number;
+  correctedRmssd: number; // Sacha / de Geus CV-normalized RMSSD (cRMSSD %)
+  correctedSdnn: number;  // Sacha / de Geus CV-normalized SDNN (cSDNN %)
+  rmssdPerIbiPct: number; // 100 * RMSSD / meanRR
+  sdnnPerIbiPct: number;  // 100 * SDNN / meanRR
+  meanRrMs: number;
+}
+
+export interface PorgesBohrerRsaMetrics {
+  ready: boolean;
+  pbRsaLnMs2: number;      // Porges-Bohrer moving-polynomial filtered RSA ln(ms^2)
+  p2tRsaMs: number;        // Peak-to-Trough RSA (ms)
+  driftRemovedPct: number; // Share of slow baseline variance stripped by PB filter
+  slopeRangeEdrBpm: number; // Single-lead QRS upward/downward slope-range EDR
+  mfAttentionPower: number; // Mid-frequency (0.08-0.15 Hz) normalized power
+  mfWorkloadState: 'LOW_LOAD' | 'MODERATE_LOAD' | 'HIGH_COGNITIVE_LOAD' | 'CALIBRATING';
+}
+
+export interface BaselliPole {
+  freqHz: number;
+  radius: number;
+  powerPct: number;
+  poleClass: 'dl' | 'ut' | 'us' | 'r'; // baroreflex, central sinus, peripheral vasomotor, respiratory
+  label: string;
+}
+
+export interface BaselliClosedLoopMetrics {
+  ready: boolean;
+  poles: BaselliPole[];
+  hst1: number; // 1-beat mechanical lag (<0 diastolic arterial depletion, >0 Frank-Starling filling)
+  hst1Regime: 'FRANK_STARLING' | 'ARTERIAL_DEPLETION' | 'BALANCED';
+  hss1: number; // Arterial Windkessel time constant proxy (0..1 persistence)
+  windkesselTauSec: number;
+  ppgFootVsPeakDeltaMs: number;
+}
+
+export interface QtviMetrics {
+  ready: boolean;
+  qtvi: number;       // log10((QTv / QTm^2) / (HRv / HRm^2))
+  qtMeanMs: number;
+  qtVarMs2: number;
+  rrMeanMs: number;
+  rrVarMs2: number;
+  beatCount: number;
+  riskBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' | 'CALIBRATING';
+}
+
+export interface MaestriNonlinearMetrics {
+  ready: boolean;
+  imai2: number;            // EMD mode-1 below LF1 power ratio (independent non-collinear)
+  symbolic1VP: number;      // % 1-variation symbolic dynamics (independent non-collinear)
+  saaRatio: number;         // Sample Asymmetry Analysis (R2 / R1 deceleration vs acceleration tail)
+  saaR1: number;
+  saaR2: number;
+  zipfTauMax: number;       // Longest low-variability run length (beats)
+  zipfExponent: number;
+  rqaLaminarityPct: number;
+  hurstObserved: number;
+  hurstSurrogateMean: number;
+  hurstSurrogateZ: number;
+  surrogateValidated: boolean;
+}
+
+export type DyadicContextTag = 'CO_BREATHING' | 'CONVERSATION' | 'NOVEL_TASK' | 'HIGH_SOCIAL_LOAD';
+export type ThermalContextTag = 'NEUTRAL' | 'SAUNA_HEAT' | 'COLD_EXPOSURE' | 'CONTRAST_CYCLE';
+
+
+// --- PILLAR 1: NON-STATIONARY WAVE MECHANICS & RIDGE TRACKING ---
+export interface MbdRidgePoint {
+  tSec: number;
+  freqHz: number;
+  ampMs: number;
+}
+
+export interface MbdCplMetrics {
+  ready: boolean;
+  beta: number;
+  lagWindow: number;
+  timesSec: number[];
+  freqsHz: number[];
+  /** Downsampled [timeIdx][freqIdx] normalized energy matrix (0..1), excluding VLF < 0.04 Hz */
+  surface: number[][];
+  lfRidge: MbdRidgePoint[];
+  hfRidge: MbdRidgePoint[];
+  currentLfHz: number;
+  currentLfAmpMs: number;
+  currentHfHz: number;
+  currentHfAmpMs: number;
+  snrDb: number;
+  tfpfApplied: boolean;
+  vlfExcluded: boolean;
+}
+
+export interface TvArPole {
+  re: number;
+  im: number;
+  radius: number;
+  freqHz: number;
+  deltaRadius: number;
+  band: 'VLF' | 'LF' | 'HF';
+}
+
+export interface TvArPoleMetrics {
+  ready: boolean;
+  order: number;
+  forgettingFactor: number;
+  poles: TvArPole[];
+  dominantPole: TvArPole | null;
+  /** Trail of dominant LF/HF pole positions in complex z-plane */
+  trail: { re: number; im: number; radius: number; freqHz: number }[];
+  resonanceSharpness: number; // 0..100 mapped from |z_i| -> 1
+  dampingLossFlag: boolean;
+}
+
+export interface ArxRespSplitMetrics {
+  ready: boolean;
+  source: 'PACER' | 'AUDIO' | 'CHEST_ACC' | 'NONE';
+  freqs: number[];
+  totalPsd: number[];        // S_tt(f)
+  respCoherentPsd: number[]; // S_{t/r}(f) = K^2_tr(f) * S_tt(f)
+  nonCoherentPsd: number[];  // S_{t/wt}(f) = [1 - K^2_tr(f)] * S_tt(f)
+  coherenceSq: number[];     // K^2_tr(f)
+  respSharePct: number;      // % of LF+HF power driven by respiration
+  lfRespSharePct: number;    // % of LF band power actually respiration-driven
+  baroreflexEntrained: boolean;
+  slowBreathMasqueradeFlag: boolean;
+  deBoerVagalDelaySec: number;
+  deBoerVascularDelaySec: number;
+  gatingWindow: 'EARLY_EXPIRATION_PEAK' | 'INSPIRATION_GATED' | 'TRANSITION';
+}
+
+// --- PILLAR 2: BIVARIATE AUTONOMIC GEOMETRY & MULTI-SENSOR FUSION ---
+export type BerntsonQuadrant =
+  | 'RECIPROCAL_VAGAL'
+  | 'RECIPROCAL_SYMPATHETIC'
+  | 'COINHIBITION'
+  | 'COACTIVATION'
+  | 'CALIBRATING';
+
+export interface BerntsonAutonomicMetrics {
+  ready: boolean;
+  sympatheticAxis: number;     // 0..100 orthogonal sympathetic drive
+  parasympatheticAxis: number; // 0..100 orthogonal vagal drive
+  sympatheticSource: 'PEP_RPI' | 'PEP' | 'RPI' | 'PULSE_INTERVAL';
+  quadrant: BerntsonQuadrant;
+  coactivationAlpha1Alert: boolean;
+  /** Kiviniemi saturation-free V_index (ms^2 / ln-scaled in 82%-92% max RR window) */
+  vIndex: number;
+  vIndexRawHf: number;
+  vagalSaturationRatio: number; // 0..1 (>0.7 indicates ACh receptor saturation plateau)
+  plfHz: number;                // Prevalent Low Frequency (Hz)
+  /** Pulse-interval (ms) space deltas & Coumel HR-HRV Harmony */
+  meanPulseIntervalMs: number;
+  coumelHarmonyR: number;       // Correlation between RR cycle length and HRV amplitude
+  coumelHarmonySlope: number;   // Linear ms-HRV per ms-RR slope
+  coumelCvPct: number;
+  /** ATREC beat-domain Short (2-4 beats) vs Long (8-15 beats) Oscillations */
+  atrecSoMs: number;
+  atrecLoMs: number;
+  atrecRatio: number;
+}
+
+// --- PILLAR 3: PHASE-SPACE INFORMATION FLOW, MULTISCALE COMPLEXITY & CRITICALITY ---
+export interface TakensInfoFlowMetrics {
+  ready: boolean;
+  /** Pointwise scaling index alpha_i per delay vector (Schmidt & Morfill) */
+  pointAlphas: number[];
+  meanAlpha: number;
+  deltaAlpha: number; // Spread separating sinus core from ectopic/arrhythmic clusters
+  ectopicClusterCount: number;
+  /** Per-point Markov Net Information Flow Delta_i in 40 ms coarse-grained 3D cube */
+  pointDeltaI: number[];
+  netInfoFlow: number;       // Overall mean Delta_i (bits)
+  creationFlow: number;      // Sum of positive Delta_i (active perturbation)
+  dissipationFlow: number;   // Magnitude of negative Delta_i (return-to-attractor relaxation)
+  occupiedCells: number;
+  cellSizeMs: number;
+}
+
+export interface AdvancedComplexityMetrics {
+  ready: boolean;
+  /** Multiscale Fuzzy Entropy (scales 1..20) */
+  fuzzyScales: number[];
+  fuzzyEntropy: number[];
+  fuzzyArea1to5: number;
+  fuzzyArea6to20: number;
+  /** Skinner & Vybiral non-stationary Point Correlation Dimension (PD2) */
+  pd2Median: number;
+  pd2Min: number;
+  pd2Max: number;
+  /** Hayano Non-Gaussianity Index lambda_25s (leptokurtic fat-tail bursts) */
+  nonGaussianityLambda25: number;
+  fatTailBurstFlag: boolean;
+  /** 1/f spectral scaling slope beta (~ -1 pink, -2 brown, 0 white) */
+  spectralSlopeBeta: number;
+  criticalityRegime: 'PINK_CRITICAL' | 'BROWN_RIGID' | 'WHITE_ERRATIC' | 'CALIBRATING';
+}
+
+export type EspererMorphologyClass =
+  | 'COMET'
+  | 'TORPEDO'
+  | 'FAN'
+  | 'ISLAND'
+  | 'SIDE_LOBE'
+  | 'COMPLEX_CLUSTER'
+  | 'DOUBLE_SIDE_LOBE'
+  | 'NARROW_CIGAR'
+  | 'CIRCULAR_CLOUD'
+  | 'DIFFUSE_SCATTER'
+  | 'CALIBRATING';
+
+export interface PoincareLagEntry {
+  lag: number; // m = 1..8
+  sd1: number;
+  sd2: number;
+  sd12: number;
+}
+
+export interface PoincareExtendedMetrics {
+  ready: boolean;
+  lags: PoincareLagEntry[]; // m = 1..8
+  curvilinearitySlope: number; // Curvature of lag-response (flattens when uncoupled)
+  hrvf: number;                // Malik & Sosnowski 3D box density HRV Fraction (0..1)
+  grid16x16: number[];         // Flattened 256-bin (0.1 s) normalized histogram heights
+  espererClass: EspererMorphologyClass;
+  espererDescription: string;
+}
+
+export interface CimvaWindowPoint {
+  ts: number;
+  meanRr: number;
+  rmssd: number;
+  lag1Ac: number;
+  variance: number;
+  skewness: number;
+  flickering: number;
+}
+
+export interface CimvaCsdMetrics {
+  ready: boolean;
+  windowMinutes: number;
+  stepMinutes: number;
+  lag1Autocorr: number;
+  varianceShiftPct: number;
+  skewnessShift: number;
+  flickeringIndex: number;
+  postPerturbationRecoveryRate: number;
+  weberFastRecovery: boolean; // RMSSD >= 35.5 ms split
+  csdRiskLevel: 'STABLE' | 'EARLY_WARNING' | 'TIPPING_RISK' | 'CALIBRATING';
+  baselineCapturedAt: number | null;
+  personalRmssdDeltaPct: number | null;
+  personalAcDeltaPct: number | null;
+  windowsCount: number;
+  history: CimvaWindowPoint[];
+}
+
+// --- PILLAR 4: SIGNAL SANITIZATION, TURBULENCE & ARTIFACT-IMMUNE GEOMETRY ---
+export interface SanitizerReport {
+  totalRawBeats: number;
+  validNnBeats: number;
+  validEpochPct: number;
+  epochRejected: boolean; // true if 5-min window < 80% valid NN
+  typeACount: number;     // False T-wave double-triggers summed
+  typeBCount: number;     // Missed-trigger 2x modal intervals subdivided
+  splineRepairedCount: number;
+  maxConsecutiveEctopic: number;
+  parabolicFitActive: boolean; // Active when ECG sample rate < 200-250 Hz
+  ecgSampleRateHz: number;
+  prvDivergenceFlag: boolean;  // Schafer & Vagedes optical stress inflation flag
+  prvDivergenceRatio: number;
+  /** Pre-sanitized PVC Heart Rate Turbulence */
+  pvcCount: number;
+  turbulenceOnset: number; // TO (%) — normal < 0%
+  turbulenceSlope: number; // TS (ms/RR over 15 beats) — normal > 2.5 ms/RR
+  hrtValid: boolean;
+  /** Artifact-immune geometry extras */
+  bimodalFlag: boolean;
+  negExpDecayTauMs: number;
 }
 
 export interface VagalVisuals {

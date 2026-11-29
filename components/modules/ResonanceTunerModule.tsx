@@ -41,12 +41,13 @@ import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import { audioArbiter } from '../../services/audioArbiter';
-import { BellType, NoiseColor } from '../../types';
+import { BellType, DiagnosticsMetrics, NoiseColor } from '../../types';
 import { SpectrumFluid, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 interface Props {
   bpm: number;
   rrIntervals: number[];
+  diagnostics?: DiagnosticsMetrics;
   /** exhaleRatio: fraction of the cycle spent exhaling (0.5 = even, 0.6 = longer exhale). */
   onLockFrequency: (freq: number, exhaleRatio?: number) => void;
   audioConfig: {
@@ -106,6 +107,7 @@ const fmtMin = (sec: number) => {
 export const ResonanceTunerModule: React.FC<Props> = ({
   bpm,
   rrIntervals,
+  diagnostics,
   onLockFrequency,
   audioConfig,
   setAudioConfig,
@@ -975,7 +977,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             label={intuitive ? 'In Sync' : frontier ? 'Phase Lock' : 'HR–Breath Phase'}
             value={shown ? (intuitive ? `${Math.round(100 - (Math.abs(shown.phaseDeg) / 180) * 100)}` : shown.phaseDeg.toFixed(0)) : '--'}
             unit={intuitive ? '%' : '°'}
-            sublabel={intuitive ? 'heart follows breath' : '0° = resonance'}
+            sublabel={intuitive ? 'heart follows breath' : 'individual (180° is HR–BP)'}
             accentColor="#a855f7"
             isDarkMode={isDarkMode}
           />
@@ -995,6 +997,40 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             accentColor="#10b981"
             isDarkMode={isDarkMode}
           />
+        </div>
+
+        {/* Track 5: Sinusoidal Smoothness R², 180° HR–BP vs HR–Breath Phase Callout, Porges-Bohrer RSA & Single-Lead Slope-Range EDR */}
+        <div
+          className={`rounded-lg border px-3 py-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono tabular-nums ${
+            isDarkMode ? 'bg-slate-900/45 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div>
+            <span className="text-slate-400">Sinusoidal Smoothness R²: </span>
+            <strong className="text-emerald-400">
+              {shown ? `${Math.round((shown.smoothness ?? 0) * 100)}%` : '—'}
+            </strong>
+            <div className="text-[10px] text-slate-500">50% LF · 30% RSA · 20% R² (no forced 0° penalty)</div>
+          </div>
+          <div>
+            <span className="text-slate-400">Porges–Bohrer RSA: </span>
+            <strong className="text-cyan-400">
+              {diagnostics?.porgesBohrerRsa?.ready ? `${diagnostics.porgesBohrerRsa.pbRsaLnMs2.toFixed(2)} ln(ms²)` : '—'}
+            </strong>
+            <div className="text-[10px] text-slate-500">
+              vs P2T {diagnostics?.porgesBohrerRsa?.ready ? `${diagnostics.porgesBohrerRsa.p2tRsaMs.toFixed(1)} ms` : '—'} · drift removed{' '}
+              {diagnostics?.porgesBohrerRsa?.ready ? `${Math.round(diagnostics.porgesBohrerRsa.driftRemovedPct)}%` : '—'}
+            </div>
+          </div>
+          <div>
+            <span className="text-slate-400">Single-Lead QRS EDR: </span>
+            <strong className="text-violet-400">
+              {diagnostics?.porgesBohrerRsa?.slopeRangeEdrBpm ? `${diagnostics.porgesBohrerRsa.slopeRangeEdrBpm.toFixed(1)} BPM` : '—'}
+            </strong>
+            <div className="text-[10px] text-slate-500">
+              HR–BP baroreflex ≈180° · HR–breath phase varies individually
+            </div>
+          </div>
         </div>
 
         {/* Apply */}
@@ -1125,12 +1161,12 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         </div>
 
         <DualLensPanel
-          classicalTitle="Lehrer–Vaschillo Resonance Protocol"
-          classicalBody="Paced breathing at 7.0 → 4.5 breaths/min (1–3 min each, 20 s settle discarded). Each step is scored from mean per-breath peak-to-trough heart rate (RSA), Lomb–Scargle LF power (0.04–0.15 Hz) and the HR-to-breath phase angle. Steps below the signal-quality gate are re-measured. An optional ±0.25 BPM refine pass and parabolic interpolation estimate the peak between steps."
-          classicalFormula="Score = 0.45·RSA/RSAmax + 0.35·LF/LFmax + 0.20·(1 − |φ|/180°) · f* = argmax Score"
+          classicalTitle="Lehrer–Vaschillo & Vaschillo-Modified Resonance Protocol"
+          classicalBody="Paced breathing at 7.0 → 4.5 breaths/min (1–3 min each, 20 s settle discarded). Each step is scored from Lomb–Scargle LF power (50%), mean per-breath peak-to-trough RSA (30%), and sinusoidal smoothness R² (20%) — without penalizing individual HR–breath phase angle, since resonance produces a 180° HR-to-BP baroreflex phase while HR-to-breath phase varies individually."
+          classicalFormula="Score = 0.50·LF/LFmax + 0.30·RSA/RSAmax + 0.20·R²_sin · PB-RSA = ln(Var(bandpass(RR − poly_trend)))"
           frontierTitle="0.1 Hz Cardiorespiratory Standing Wave"
-          frontierBody="At resonance the ~5 s baroreflex delay lines up with breathing so heart-rate oscillation and breath come into phase (φ ≈ 0°) and amplitude is maximal — a high-Q resonance of the cardiovascular control loop."
-          frontierCitation="Vaschillo et al. (2006) · Lehrer et al. (2000, 2020) · Shaffer & Meehan (2020)"
+          frontierBody="At resonance the ~5 s arterial baroreflex delay aligns with breathing to drive HR and blood pressure ~180° out of phase while maximizing oscillatory smoothness and amplitude."
+          frontierCitation="Vaschillo et al. (2006) · Lehrer et al. (2000, 2020) · Porges & Bohrer (1990) · Shaffer & Meehan (2020)"
           laymanTitle="A Personal Speed Test for Your Best Breathing Pace"
           laymanBody="Your heart naturally speeds up a little when you breathe in and slows when you breathe out. At one special slow pace, those waves get as big and smooth as they can. This sweep tries several slow paces, measures how strongly your heart rides each one, and picks the winner."
           laymanTakeaway="Intuitive cue: Run a Standard sweep once a week or so, then apply the result to Breath Studio."

@@ -28,6 +28,8 @@ import {
   lowerBound
 } from '../../services/ecgDsp';
 import { Caliper, GainMmPerMv, drawEcgStrip, drawOverview, drawTemplate } from './ecg/ecgRender';
+import type { DiagnosticsMetrics } from '../../types';
+import { QtviReadoutStrip } from './research/ResearchTelemetryStrips';
 
 interface EcgSample {
   i: number;
@@ -41,6 +43,7 @@ interface EcgModuleProps {
   isPolar: boolean;
   isSimulating: boolean;
   bpm: number;
+  diagnostics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -157,6 +160,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   isPolar,
   isSimulating,
   bpm,
+  diagnostics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -843,6 +847,26 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             </div>
           </div>
         </div>
+
+        {diagnostics && (
+          <div className="space-y-2">
+            <QtviReadoutStrip metrics={diagnostics} />
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded border text-xs font-mono tabular-nums ${
+                isDarkMode ? 'bg-slate-950/50 border-slate-800/80 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              <span className="text-[10px] uppercase text-slate-500">
+                Single-Lead QRS Upward/Downward Slope-Range EDR
+              </span>
+              <span className="font-semibold text-cyan-400">
+                {diagnostics.porgesBohrerRsa?.slopeRangeEdrBpm && diagnostics.porgesBohrerRsa.slopeRangeEdrBpm > 0
+                  ? `${diagnostics.porgesBohrerRsa.slopeRangeEdrBpm.toFixed(1)} breaths/min`
+                  : 'Buffering QRS slope envelope…'}
+              </span>
+            </div>
+          </div>
+        )}
 
         <DualLensPanel
           laymanTitle="A Live Picture of Each Heartbeat's Electrical Spark"

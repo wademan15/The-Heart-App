@@ -24,11 +24,14 @@ import {
   recentMonotonic,
   saveTemplate
 } from '../../services/cardiacLoop';
+import type { DiagnosticsMetrics } from '../../types';
+import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
 
 interface CardiacLoopModuleProps {
   id: string;
   index: number;
   ecgBuffer: React.MutableRefObject<{ i: number; v: number }[]>;
+  diagnostics?: DiagnosticsMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -64,6 +67,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   id,
   index,
   ecgBuffer,
+  diagnostics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -508,6 +512,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             isDarkMode={isDarkMode}
           />
         </div>
+
+        {diagnostics && <BaselliClosedLoopPanel metrics={diagnostics} />}
 
         <DualLensPanel
           laymanTitle="The Electrical Loop Shape of Every Single Heartbeat"

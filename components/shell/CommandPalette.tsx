@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, ArrowRight, Layers, Compass, Moon, Bluetooth, Play, ImageDown, MessageSquare, Volume2 } from 'lucide-react';
+import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2 } from 'lucide-react';
 import { MODULE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
@@ -19,8 +19,8 @@ interface CommandPaletteProps {
   onSelectWorkspace: (id: string) => void;
   onJumpToModule: (id: string) => void;
   onFocusModule: (id: string) => void;
-  onToggleDimMode: () => void;
-  dimMode: boolean;
+  themeMode: 'day' | 'night';
+  onToggleDayNight: () => void;
   globalLens: ScienceLens;
   onChangeGlobalLens: (lens: ScienceLens) => void;
   onConnectBluetooth: () => void;
@@ -36,8 +36,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectWorkspace,
   onJumpToModule,
   onFocusModule,
-  onToggleDimMode,
-  dimMode,
+  themeMode,
+  onToggleDayNight,
   globalLens,
   onChangeGlobalLens,
   onConnectBluetooth,
@@ -81,12 +81,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // Quick Actions
     const actions: CommandItem[] = [
       {
-        id: 'act-dim',
-        label: dimMode ? 'Exit Eyes-Closed Dim Mode' : 'Enter Eyes-Closed Dim Mode',
-        sublabel: 'Low-glare obsidian lighting for closed-eyelid practice',
+        id: 'act-theme',
+        label: themeMode === 'day' ? 'Switch to Night Mode (Dark)' : 'Switch to Day Mode (Light)',
+        sublabel: themeMode === 'day' ? 'Obsidian dark-room theme for low ambient light' : 'Crisp clinical daylight palette for bright environments',
         category: 'Action',
         onSelect: () => {
-          onToggleDimMode();
+          onToggleDayNight();
           onClose();
         }
       },
@@ -219,12 +219,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return list.slice(0, 18);
   }, [
     query,
-    dimMode,
+    themeMode,
     globalLens,
     isSimulating,
     onSelectWorkspace,
     onJumpToModule,
-    onToggleDimMode,
+    onToggleDayNight,
     onChangeGlobalLens,
     onConnectBluetooth,
     onToggleSim,
@@ -298,19 +298,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               const Icon =
                 item.category === 'Workspace'
                   ? Layers
-                  : item.id === 'act-dim'
-                    ? Moon
+                  : item.id === 'act-theme'
+                    ? themeMode === 'day' ? Moon : Sun
                     : item.id === 'act-ble'
-                      ? Bluetooth
-                      : item.id === 'act-sim'
-                        ? Play
-                        : item.id === 'act-voice'
-                          ? MessageSquare
-                          : item.id === 'act-cues'
-                            ? Volume2
-                            : item.id === 'act-png'
-                              ? ImageDown
-                              : Compass;
+                        ? Bluetooth
+                        : item.id === 'act-sim'
+                          ? Play
+                          : item.id === 'act-voice'
+                            ? MessageSquare
+                            : item.id === 'act-cues'
+                              ? Volume2
+                              : item.id === 'act-png'
+                                ? ImageDown
+                                : Compass;
 
               return (
                 <button

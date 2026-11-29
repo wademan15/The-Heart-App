@@ -38,6 +38,7 @@ import {
   windowHr
 } from '../../services/prestimulusStats';
 import { OracleMetrics } from '../../types';
+import { runCardiacPhaseSurrogateTest } from '../../services/advancedNeurocardiologyDsp';
 
 interface PreStimulusLabModuleProps {
   id: string;
@@ -95,6 +96,8 @@ interface LabTrial {
   epoch: (number | null)[];
   pupilSlope?: number;
   cooldownSec: number;
+  cardiacPhase?: 'SYSTOLE' | 'DIASTOLE';
+  rOffsetMs?: number;
   timestamp: number;
 }
 
@@ -114,6 +117,7 @@ interface LabSettings {
   sealed: boolean;
   audioOn: boolean;
   volume: number;
+  cardiacPhaseGating: boolean;
 }
 
 const SESSIONS_KEY = 'prestimulus_lab_sessions_v1';
@@ -124,7 +128,8 @@ const DEFAULT_SETTINGS: LabSettings = {
   baselineSec: 8,
   sealed: true,
   audioOn: false,
-  volume: 0.5
+  volume: 0.5,
+  cardiacPhaseGating: false
 };
 
 function loadSessions(): LabSession[] {
@@ -511,6 +516,17 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     });
 
     const pupils = pupilSamplesRef.current;
+    // Tag cardiac-cycle phase relative to the latest clean R-peak before stimulus reveal
+    let rOffsetMs = 0;
+    for (let i = beats.length - 1; i >= 0; i--) {
+      if (beats[i].t <= revealAt) {
+        rOffsetMs = Math.max(0, Math.round(revealAt - beats[i].t));
+        break;
+      }
+    }
+    const cardiacPhase: 'SYSTOLE' | 'DIASTOLE' =
+      rOffsetMs >= 180 && rOffsetMs <= 320 ? 'SYSTOLE' : 'DIASTOLE';
+
     const trial: LabTrial = {
       trialIndex: trialIdxRef.current + 1,
       stimulusType: type,
@@ -524,6 +540,8 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
       epoch,
       pupilSlope: pupils.length >= 4 ? round(pupils[pupils.length - 1] - pupils[0]) : undefined,
       cooldownSec: round(cooldownSecRef.current, 1),
+      cardiacPhase,
+      rOffsetMs,
       timestamp: Date.now()
     };
     commitSessions(prev =>
@@ -1143,6 +1161,16 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
               />
 
               <ActionToggleButton
+                active={settings.cardiacPhaseGating}
+                accent="violet"
+                isDarkMode={isDarkMode}
+                onClick={() => updateSettings({ cardiacPhaseGating: !settings.cardiacPhaseGating })}
+                icon={<FlaskConical size={12} />}
+                label={settings.cardiacPhaseGating ? 'ec-Systole/Diastole On' : 'Cardiac-Phase Gate'}
+                title="Tag reveal onset by cardiac phase (ec-Systole R+180–320 ms vs ec-Diastole) and run surrogate-heartbeat null permutations"
+              />
+
+              <ActionToggleButton
                 active={settings.audioOn}
                 accent="emerald"
                 isDarkMode={isDarkMode}
@@ -1470,6 +1498,79 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
             </table>
           </div>
         )}
+
+        {/* Cardiac-Cycle Phase Gating (ec-Systole vs ec-Diastole) & Surrogate-Heartbeat Null Control */}
+        {(() => {
+          const tagged = scopeTrials.filter(t => t.cardiacPhase);
+          const surr = runCardiacPhaseSurrogateTest(
+            tagged.map(t => ({
+              cardiacPhase: t.cardiacPhase!,
+              metricDelta: t.preHrDelta,
+              artifactClean: !t.excluded
+            })),
+            500,
+            42
+          );
+          const cleanRate =
+            scopeTrials.length > 0
+              ? Math.round((scopeTrials.filter(t => !t.excluded).length / scopeTrials.length) * 100)
+              : 100;
+          return (
+            <div
+              className={`rounded-lg border p-3 space-y-2 ${
+                isDarkMode ? 'bg-slate-950/50 border-slate-800/80' : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className={`text-xs font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                    Cardiac-Cycle Phase Gating (ec-Systole R+180–320 ms vs. ec-Diastole) &amp; Surrogate Null Control
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Tests baroreceptor afferent gating against 500 shuffled-heartbeat surrogate permutations (ECG coverage gate ≥ 60%).
+                  </div>
+                </div>
+                <span
+                  className={`font-mono text-xs ${
+                    surr.validTrials < 4
+                      ? 'text-slate-500'
+                      : surr.passedNullControl
+                        ? 'text-emerald-400'
+                        : 'text-amber-400'
+                  }`}
+                >
+                  {surr.validTrials < 4
+                    ? `NEED ≥4 PHASE-TAGGED TRIALS (${surr.validTrials})`
+                    : surr.passedNullControl
+                      ? `◆ PHASE EFFECT p=${surr.surrogatePValue.toFixed(3)}`
+                      : `● NULL CONSISTENT p=${surr.surrogatePValue.toFixed(3)}`}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-xs">
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">ec-Systole ΔHR</div>
+                  <div className="font-semibold text-rose-400">{surr.validTrials >= 2 ? `${signed(surr.systoleMean)} bpm` : '—'}</div>
+                </div>
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">ec-Diastole ΔHR</div>
+                  <div className="font-semibold text-cyan-400">{surr.validTrials >= 2 ? `${signed(surr.diastoleMean)} bpm` : '—'}</div>
+                </div>
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">Observed vs Surrogate</div>
+                  <div className="font-semibold text-slate-200">
+                    {surr.validTrials >= 4
+                      ? `${signed(surr.observedDiff)} / ${signed(surr.surrogateMeanDiff)}`
+                      : '—'}
+                  </div>
+                </div>
+                <div className={`p-2 rounded border ${isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+                  <div className="text-[10px] text-slate-500">ECG Artifact Pass</div>
+                  <div className="font-semibold text-emerald-400">{cleanRate}% clean</div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <DualLensPanel
           classicalTitle="Empirical Design: Blinded Coin-Flip Trials & Online RNN Prediction"

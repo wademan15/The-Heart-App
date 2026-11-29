@@ -1080,5 +1080,112 @@ export const definitions = [
               eq: "%"
           }
       ]
+  },
+
+  // 28. NON-STATIONARY DSP, BIVARIATE AUTONOMIC & CRITICALITY PHYSIOLOGY
+  {
+      category: "Non-Stationary, Bivariate & Criticality Physics",
+      icon: Waves,
+      metrics: [
+          {
+              id: "tracey_antiinflammatory",
+              name: "Cholinergic Anti-Inflammatory Reflex (Tracey)",
+              module: "Vagal Dynamics",
+              b: "The Vagus Immune Brake. How vagal tone calms systemic inflammation.",
+              i: "Efferent vagus nerve acetylcholine binds macrophage α7 nicotinic acetylcholine receptors (α7nAChR), suppressing pro-inflammatory cytokines TNF-α, IL-1β, IL-6, and HMGB1.",
+              a: "Sustained resting vagal tone (RMSSD / V_index) provides a physiological index of cholinergic anti-inflammatory signaling.",
+              eq: "ACh → α7nAChR ⊣ (TNF-α, IL-1β, IL-6, HMGB1)"
+          },
+          {
+              id: "thayer_neurovisceral",
+              name: "Neurovisceral Integration Network (Thayer)",
+              module: "Autonomic Compass",
+              b: "Brain-Heart Executive Loop. Prefrontal control over threat reactivity.",
+              i: "Links medial prefrontal cortex (mPFC) and anterior cingulate cortex (ACC) inhibitory tone over the amygdala through the nucleus tractus solitarius (NTS) and vagal efferents.",
+              a: "Higher tonic HRV reflects flexible top-down cognitive and emotional regulation rather than rigid amygdala-driven vigilance.",
+              eq: "mPFC/ACC ⊣ Amygdala → NTS → Vagus → HRV"
+          },
+          {
+              id: "saul_stretch_rsa",
+              name: "Mechanical Sinoatrial Stretch RSA (Saul & Bernardi)",
+              module: "Breath Studio",
+              b: "Non-Neural Stretch Wave. Direct mechanical pull on the pacemaker.",
+              i: "Even after cardiac denervation, intrathoracic pressure swings stretch the right atrium and sinoatrial node, generating a small residual RSA component leading lung volume by +90° (derivative of volume).",
+              a: "Distinguishes neural vagal RSA from purely mechanical atrial stretch during deep paced breathing.",
+              eq: "ΔHR_mech ∝ dV_lung / dt (+90° phase lead)"
+          },
+          {
+              id: "mbd_cpl_glossary",
+              name: "Modified B-Distribution (MBD) + 10-Connected CPL",
+              module: "Spectral Coherence",
+              b: "Adaptive Wave Tracker. Follows drifting LF and HF waves beat by beat.",
+              i: "Applies the Hilbert analytic signal and lag-independent MBD smoothing kernel (β ∈ [0.01, 0.02]) to eliminate cross-terms, then links spectral ridges via 10-connected directional component linking while excluding VLF (<0.04 Hz).",
+              a: "Tracks non-stationary breathing and Mayer-wave drifts without stationary Welch smearing (Dong et al. 2012).",
+              eq: "G_β(t) = cosh^(−2β)(t) / ∫ cosh^(−2β)(ζ) dζ"
+          },
+          {
+              id: "tvar_poles_glossary",
+              name: "Recursive TV-AR Complex z-Plane Poles",
+              module: "Spectral Coherence",
+              b: "Resonance Radar. Watches autonomic oscillators sharpen inside the unit circle.",
+              i: "Cerutti–Bianchi–Mainardi time-variant autoregressive pole tracking updates conjugate poles z_i on every beat; angle = frequency, radius |z_i| → 1 = resonance sharpening and damping loss.",
+              a: "Radial migration toward |z| = 1 directly visualizes baroreflex resonance lock.",
+              eq: "a(k) = a(k−1) + K(k)[y(k) − ŷ(k)]"
+          },
+          {
+              id: "baselli_arx_glossary",
+              name: "Baselli ARX Respiratory Partial Spectra",
+              module: "Cardiopulmonary Phase Lock",
+              b: "Breath vs. Vessel Split. Separates respiratory drive from non-respiratory HRV.",
+              i: "Uses bivariate cross-spectral squared coherence K²_tr(f) to split RR power into respiration-coherent S_{t/r}(f) and non-coherent cardiovascular Mayer/vasomotor power S_{t/w_t}(f).",
+              a: "Reveals whether LF power is driven by slow breathing or intrinsic 0.10 Hz vasomotor waves.",
+              eq: "S_{t/r}(f) = K²_tr(f)·S_tt(f) | S_{t/w_t}(f) = (1 − K²_tr(f))·S_tt(f)"
+          },
+          {
+              id: "berntson_kiviniemi_glossary",
+              name: "Berntson 2D Plane & Kiviniemi V_index",
+              module: "Autonomic Compass",
+              b: "Two-Axis Autonomic Map. Brake and accelerator measured independently.",
+              i: "Plots sympathetic drive (PEP/RPI/pulse-interval) orthogonally against saturation-free Kiviniemi V_index (RMSSD inside 82%–92% max RR linear window), distinguishing reciprocal modes, coinhibition, and Tulppo α1 coactivation.",
+              a: "Overcomes the acetylcholine saturation plateau that flattens resting RMSSD at very low heart rates.",
+              eq: "V_index = RMSSD(RR ∈ [0.82, 0.92]·RR_max)"
+          },
+          {
+              id: "markov_scaling_glossary",
+              name: "Schmidt–Morfill Scaling α_i & 3D Markov Δ_i",
+              module: "Strange Attractor",
+              b: "Information Flow in 3D Phase Space. Creation vs. dissipation per beat.",
+              i: "Computes pointwise local Scaling Index α_i in 3D Takens space (RR_i, RR_{i+1}, RR_{i+2}) and 40 ms 3D Markov Net Information Flow Δ_i (positive = information creation, negative = dissipation).",
+              a: "Quantifies nonlinear dynamical structure and thermodynamic information exchange beat by beat.",
+              eq: "Δ_i = I_out(40ms) − I_in(40ms)"
+          },
+          {
+              id: "fuzzy_pd2_hayano_glossary",
+              name: "Multiscale FuzzyEn, Skinner PD2 & Hayano λ_25s",
+              module: "Fractal Resilience",
+              b: "Deep Complexity & Burstiness Suite.",
+              i: "Combines 20-scale Fuzzy Entropy (Area 1–5 short, Area 6–20 long), Pointwise Correlation Dimension (PD2), Hayano Non-Gaussianity index λ_25s (sympathetic burst heavy tails), and 1/f spectral slope β.",
+              a: "Elevated λ_25s > 0.65 detects intermittent sympathetic bursts invisible to mean RMSSD.",
+              eq: "Area_1–5 = Σ_{τ=1..5} FuzzyEn(τ) | S(f) ∝ 1/f^β"
+          },
+          {
+              id: "cimva_csd_glossary",
+              name: "CIMVA & Critical Slowing Down (CSD)",
+              module: "Fractal Resilience",
+              b: "Early-Warning Tipping Point Watch.",
+              i: "Ahmad & Seely's 10-minute rolling window (2-minute step) tracks personal baseline deviations in lag-1 autocorrelation, variance, skewness, flickering, and Weber's RMSSD 35.5 ms post-stress recovery split.",
+              a: "Rising AR(1) and variance signal slowing recovery before an autonomic regime shift.",
+              eq: "CSD = f(AR1_lag1, ΔVar, Flickering, RMSSD ≷ 35.5 ms)"
+          },
+          {
+              id: "kamath_hrt_glossary",
+              name: "Kamath Type A/B Reconstruction & PVC HRT (TO/TS)",
+              module: "Telemetry & Diagnostics",
+              b: "Physiological Beat Repair & Endogenous Baroreflex Bounce.",
+              i: "Repairs Type A double-triggers (sum) and Type B missed beats (split), spline-interpolates ≤4-beat runs, rejects 5-min epochs <80% valid, applies Pagani parabolic R-peak fit (<250 Hz), and taps pre-sanitized PVCs for Heart Rate Turbulence (TO < 0%, TS > 2.5 ms/RR).",
+              a: "Preserves endogenous turbulence and eliminates oscillatory bias from naive 20% deletion filters.",
+              eq: "TO = 100·[(RR1+RR2)−(RR−2+RR−1)]/(RR−2+RR−1)"
+          }
+      ]
   }
 ];

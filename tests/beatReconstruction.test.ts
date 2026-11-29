@@ -1,0 +1,115 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildSanitizerReport,
+  computeGeometricExtras,
+  computeHeartRateTurbulence,
+  detectPrvHrvDivergence,
+  parabolicRPeakFit,
+  reconstructBeatsKamath,
+} from '../services/beatReconstruction.ts';
+
+test('Kamath Type A (double-trigger sum) and Type B (missed-beat 2x split) reconstruct clean sinus intervals', () => {
+  const raw: number[] = [];
+  for (let i = 0; i < 80; i++) raw.push(850 + 12 * Math.sin(i * 0.3));
+
+  // Inject Type A false double-trigger: split beat 20 into 410 + 440 = 850
+  raw.splice(20, 1, 410, 440);
+  // Inject Type B missed beat: replace beat 50 with ~2x = 1700
+  raw[50] = 1700;
+
+  const res = reconstructBeatsKamath(raw);
+  assert.ok(res.typeACount >= 1, `expected Type A >= 1, got ${res.typeACount}`);
+  assert.ok(res.typeBCount >= 1, `expected Type B >= 1, got ${res.typeBCount}`);
+  assert.equal(res.epochRejected, false);
+  assert.ok(res.validEpochPct >= 80, `expected validEpochPct >= 80, got ${res.validEpochPct}`);
+
+  for (const r of res.nnIntervals) {
+    assert.ok(r > 650 && r < 1050, `unexpected cleaned NN: ${r}`);
+  }
+});
+
+test('Kamath spline-repairs <=4 consecutive anomalies and rejects epochs with <80% valid beats', () => {
+  const raw: number[] = [];
+  for (let i = 0; i < 60; i++) raw.push(860);
+  // Inject a 3-beat run of glitches (<=4 -> spline interpolated)
+  raw[20] = 1280;
+  raw[21] = 1290;
+  raw[22] = 1270;
+
+  const splineRes = reconstructBeatsKamath(raw);
+  assert.ok(splineRes.splineRepairedCount >= 1, `expected spline repair >= 1, got ${splineRes.splineRepairedCount}`);
+
+  // Heavily corrupted epoch (>35% corrupted -> <80% valid -> rejected)
+  const badEpoch = Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? 850 : 1450));
+  const badRes = reconstructBeatsKamath(badEpoch);
+  assert.equal(badRes.epochRejected, true);
+  assert.ok(badRes.validEpochPct < 80, `expected validEpochPct < 80, got ${badRes.validEpochPct}`);
+});
+
+test('Pagani parabolic R-peak vertex fit recovers exact sub-sample peak timing below 250 Hz', () => {
+  const fs = 130;
+  const trueOffset = 0.3;
+  const y = (k: number) => 1.2 - 0.5 * (k - trueOffset) ** 2;
+
+  const fit = parabolicRPeakFit(y(-1), y(0), y(1), 1000, fs);
+  assert.equal(fit.applied, true);
+  assert.ok(Math.abs(fit.deltaSamples - trueOffset) < 1e-4, `deltaSamples=${fit.deltaSamples}`);
+  const expectedTimeMs = 1000 + (trueOffset / fs) * 1000;
+  assert.ok(Math.abs(fit.refinedTimeMs - expectedTimeMs) < 0.01, `refinedTimeMs=${fit.refinedTimeMs}`);
+
+  // Disabled when sampleRateHz >= 250
+  const nativeFit = parabolicRPeakFit(y(-1), y(0), y(1), 1000, 250);
+  assert.equal(nativeFit.applied, false);
+});
+
+test('Schäfer & Vagedes optical PRV-vs-HRV guardrail flags PTT-jitter inflation', () => {
+  const steadyPtt = Array.from({ length: 24 }, () => 180);
+  const jitteryPtt = Array.from({ length: 24 }, (_, i) => 180 + (i % 2 === 0 ? 18 : -18));
+
+  const ok = detectPrvHrvDivergence(45, steadyPtt, 64, 60);
+  assert.equal(ok.prvDivergenceFlag, false);
+
+  const diverged = detectPrvHrvDivergence(35, jitteryPtt, 88, 135);
+  assert.equal(diverged.prvDivergenceFlag, true);
+  assert.ok(diverged.prvDivergenceRatio > 1.15, `expected ratio > 1.15, got ${diverged.prvDivergenceRatio}`);
+});
+
+test('Pre-sanitized PVC tap computes normal Heart Rate Turbulence (TO < 0%, TS > 2.5 ms/RR)', () => {
+  const raw: number[] = [];
+  for (let i = 0; i < 20; i++) raw.push(880);
+  // Premature Ventricular Contraction (<= 80% coupling) + compensatory pause (>= 120%)
+  const pvcIdx = raw.length;
+  raw.push(620); // PVC coupling interval
+  raw.push(1180); // compensatory pause
+  // Early post-PVC acceleration (shorter than 880 -> TO < 0%) followed by baroreflex deceleration (TS > 2.5 ms/RR)
+  const postPvc = [
+    810, 825, 845, 870, 895, 920, 945, 960, 950, 935,
+    920, 905, 895, 890, 885, 882, 880, 880, 880, 880,
+  ];
+  raw.push(...postPvc);
+
+  const hrt = computeHeartRateTurbulence(raw, [pvcIdx]);
+  assert.equal(hrt.pvcCount, 1);
+  assert.equal(hrt.hrtValid, true);
+  assert.ok(hrt.turbulenceOnset < 0, `expected normal negative TO, got ${hrt.turbulenceOnset}`);
+  assert.ok(hrt.turbulenceSlope > 2.5, `expected normal TS > 2.5, got ${hrt.turbulenceSlope}`);
+
+  const { report } = buildSanitizerReport(raw, { ecgSampleRateHz: 130 });
+  assert.equal(report.parabolicFitActive, true);
+  assert.ok(report.pvcCount >= 1);
+});
+
+test('Artifact-immune geometric extras detect bimodal distributions and positive neg-exp decay τ', () => {
+  const unimodal = Array.from({ length: 160 }, (_, i) => 860 + 35 * Math.sin(i * 0.4));
+  const uniExtras = computeGeometricExtras(unimodal);
+  assert.equal(uniExtras.bimodalFlag, false);
+  assert.ok(uniExtras.negExpDecayTauMs > 0);
+
+  const bimodal = [
+    ...Array.from({ length: 80 }, (_, i) => 700 + 15 * Math.sin(i)),
+    ...Array.from({ length: 80 }, (_, i) => 1050 + 15 * Math.cos(i)),
+  ];
+  const biExtras = computeGeometricExtras(bimodal);
+  assert.equal(biExtras.bimodalFlag, true);
+});

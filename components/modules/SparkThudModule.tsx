@@ -28,11 +28,14 @@ import {
   computeBaseline
 } from './spark/sparkPepEngine';
 
+import type { DiagnosticsMetrics } from '../../types';
+
 interface SparkThudModuleProps {
   id: string;
   index: number;
   /** Legacy worker estimate (BLE-clock referenced); used only as a fallback when raw ECG is absent. */
   pepLatency: number; // ms
+  diagnostics?: DiagnosticsMetrics;
   ecgBuffer: React.MutableRefObject<{ i: number; v: number }[]>;
   accBuffer: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
   bpm?: number;
@@ -77,6 +80,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
   id,
   index,
   pepLatency,
+  diagnostics,
   ecgBuffer,
   accBuffer,
   bpm,
@@ -846,6 +850,43 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
             />
           </div>
         </div>
+
+        {/* Weissler PEP/LVET Contractility & Stroke-Volume Ratio */}
+        {(() => {
+          const hr = meanRr > 0 ? 60000 / meanRr : safe(bpm, diagnostics?.meanHr || 0);
+          const lvetEstMs = hr > 30 ? Math.max(180, Math.min(380, 413 - 1.7 * hr)) : 0;
+          const pepLvet = hasReading && lvetEstMs > 0 ? pep / lvetEstMs : null;
+          return (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-mono tabular-nums ${
+                isDarkMode ? 'bg-slate-950/50 border-slate-800/80 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              <div>
+                <span className="text-[10px] uppercase text-slate-500 mr-2">Systolic Contractility Index</span>
+                <span className="text-slate-400">
+                  PEP {hasReading ? `${Math.round(pep)} ms` : '—'} · Weissler LVET{' '}
+                  {lvetEstMs > 0 ? `${Math.round(lvetEstMs)} ms` : '—'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] uppercase text-slate-500">PEP/LVET</span>
+                <span
+                  className={`font-semibold ${
+                    pepLvet === null
+                      ? 'text-slate-500'
+                      : pepLvet <= 0.42
+                        ? 'text-emerald-400'
+                        : 'text-amber-400'
+                  }`}
+                >
+                  {pepLvet !== null ? pepLvet.toFixed(2) : '—'}
+                </span>
+                <span className="text-[10px] text-slate-500">(ref 0.28–0.40)</span>
+              </div>
+            </div>
+          );
+        })()}
 
         <DualLensPanel
           laymanTitle="The split-second gap between spark and thud"

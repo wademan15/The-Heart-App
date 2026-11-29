@@ -17,6 +17,7 @@ import {
   PoincareBaseline,
   PoincareStats
 } from '../../services/poincareAnalysis';
+import type { PoincareExtendedMetrics } from '../../types';
 
 interface PoincareModuleProps {
   id: string;
@@ -26,6 +27,7 @@ interface PoincareModuleProps {
   /** Engine SD1/SD2, used only as a fallback before enough clean pairs exist. */
   sd1: number;
   sd2: number;
+  poincareExtended?: PoincareExtendedMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -42,6 +44,7 @@ interface PoincareModuleProps {
 
 type TrailWindow = 30 | 60 | 120;
 type CompareMode = 'off' | 'rest' | 'last';
+type PoincareViewMode = 'MULTILAG_HRVF' | 'CLASSIC';
 
 interface TrendPoint {
   t: number;
@@ -92,6 +95,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   rrIntervals,
   sd1: engineSd1,
   sd2: engineSd2,
+  poincareExtended,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -109,6 +113,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   const lens: ScienceLens = globalLens;
   const L = LABELS[lens];
 
+  const [viewMode, setViewMode] = useState<PoincareViewMode>('MULTILAG_HRVF');
   const [trailWindow, setTrailWindow] = useState<TrailWindow>(120);
   const [frozenRr, setFrozenRr] = useState<number[] | null>(null);
   const [showArtifacts, setShowArtifacts] = useState(true);
@@ -122,6 +127,7 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   const activeRr = frozenRr ?? rrIntervals;
   // +1 beat so the window yields `trailWindow` pairs.
   const stats: PoincareStats = useMemo(() => analyzePoincare(activeRr, trailWindow + 1), [activeRr, trailWindow]);
+  const ext: PoincareExtendedMetrics = poincareExtended?.ready ? poincareExtended : stats.extended;
 
   const hasLocal = stats.validCount >= MIN_PAIRS;
   const sd1 = hasLocal ? stats.sd1 : engineSd1;
@@ -193,14 +199,157 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   const hoverRef = useRef<{ x: number; y: number } | null>(null);
   const viewRef = useRef({ center: 0, half: 0, haloX: 0, haloY: 0, init: false });
   const plain = lens === 'INTUITIVE';
-  const drawRef = useRef({ stats, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal, plain });
-  drawRef.current = { stats, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal, plain };
+  const drawRef = useRef({ stats, ext, viewMode, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal, plain });
+  drawRef.current = { stats, ext, viewMode, sd1, sd2, reference, isDarkMode, showArtifacts, hasLocal, plain };
 
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const { stats: g, sd1: s1, sd2: s2, reference: base, isDarkMode: dark, showArtifacts: showArt, hasLocal: local } =
-      drawRef.current;
+    const {
+      stats: g,
+      ext: ex,
+      viewMode: vm,
+      sd1: s1,
+      sd2: s2,
+      reference: base,
+      isDarkMode: dark,
+      showArtifacts: showArt,
+      hasLocal: local
+    } = drawRef.current;
     const view = viewRef.current;
     ctx.clearRect(0, 0, width, height);
+
+    if (vm === 'MULTILAG_HRVF') {
+      const splitX = Math.floor(width * 0.5);
+      const pad = 16;
+      const labelColor = dark ? '#94a3b8' : '#475569';
+      const gridStroke = dark ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.1)';
+
+      // --- LEFT: Malik & Sosnowski 16x16 (0.1s) 3D HRVF Density Grid ---
+      const gridSize = Math.max(80, Math.min(splitX - pad * 2 - 16, height - 46));
+      const gx0 = Math.floor((splitX - gridSize) / 2);
+      const gy0 = 24;
+      const cell = gridSize / 16;
+
+      ctx.fillStyle = labelColor;
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`16×16 HRVF Density (0.1s bins) · HRVF ${(ex.hrvf * 100).toFixed(0)}%`, gx0, 14);
+
+      if (ex.ready && ex.grid16x16.length === 256) {
+        for (let r = 0; r < 16; r++) {
+          for (let c = 0; c < 16; c++) {
+            const val = ex.grid16x16[r * 16 + c];
+            const px = gx0 + c * cell;
+            const py = gy0 + (15 - r) * cell;
+            if (val > 0.005) {
+              const alpha = Math.min(1, 0.14 + Math.pow(val, 0.65) * 0.86);
+              const hue = 192 - val * 150; // cyan -> amber peak
+              ctx.fillStyle = `hsla(${hue.toFixed(0)}, 85%, ${dark ? 56 : 45}%, ${alpha.toFixed(2)})`;
+              ctx.fillRect(px + 0.5, py + 0.5, Math.max(1, cell - 1), Math.max(1, cell - 1));
+              // Subtle 3D elevation highlight on high-density peaks
+              if (val > 0.35) {
+                ctx.fillStyle = `rgba(255,255,255,${(val * 0.35).toFixed(2)})`;
+                ctx.fillRect(px + 1, py + 1, Math.max(1, cell - 2), 1.5);
+              }
+            }
+          }
+        }
+      } else {
+        ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+        ctx.textAlign = 'center';
+        ctx.fillText('Collecting beats for 16×16 HRVF…', gx0 + gridSize / 2, gy0 + gridSize / 2);
+        ctx.textAlign = 'left';
+      }
+
+      // Identity diagonal & border
+      ctx.strokeStyle = gridStroke;
+      ctx.strokeRect(gx0, gy0, gridSize, gridSize);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.35)' : 'rgba(71,85,105,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(gx0, gy0 + gridSize);
+      ctx.lineTo(gx0 + gridSize, gy0);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = labelColor;
+      ctx.font = '9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('0.3s → RRₙ → 1.9s', gx0 + gridSize / 2, gy0 + gridSize + 13);
+
+      // Divider
+      ctx.strokeStyle = gridStroke;
+      ctx.beginPath();
+      ctx.moveTo(splitX, 14);
+      ctx.lineTo(splitX, height - 14);
+      ctx.stroke();
+
+      // --- RIGHT: Multi-Lag (m = 1..8) SD1 / SD2 / SD12 Curvilinearity Plot ---
+      const rx0 = splitX + 34;
+      const rw = Math.max(60, width - rx0 - 14);
+      const ry0 = 26;
+      const rh = Math.max(60, height - 56);
+
+      ctx.fillStyle = labelColor;
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`Multi-Lag SD1/SD2 (m=1..8) · curve ${ex.curvilinearitySlope.toFixed(2)}`, rx0, 14);
+      ctx.strokeStyle = gridStroke;
+      ctx.strokeRect(rx0, ry0, rw, rh);
+
+      if (ex.ready && ex.lags.length >= 2) {
+        const maxMs = Math.max(30, ...ex.lags.map(l => Math.max(l.sd1, l.sd2))) * 1.12;
+        const mapLx = (m: number) => rx0 + ((m - 1) / Math.max(1, ex.lags.length - 1)) * rw;
+        const mapLy = (v: number) => ry0 + rh - (Math.min(maxMs, v) / maxMs) * rh;
+
+        const plotSeries = (vals: number[], color: string, dashed = false) => {
+          ctx.save();
+          if (dashed) ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          vals.forEach((v, idx) => {
+            const x = mapLx(ex.lags[idx].lag);
+            const y = mapLy(v);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          ctx.restore();
+          vals.forEach((v, idx) => {
+            ctx.beginPath();
+            ctx.arc(mapLx(ex.lags[idx].lag), mapLy(v), 2.8, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+          });
+        };
+
+        plotSeries(ex.lags.map(l => l.sd2), '#fbbf24', true);
+        plotSeries(ex.lags.map(l => l.sd1), '#2dd4bf', false);
+
+        ctx.fillStyle = labelColor;
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${Math.round(maxMs)}ms`, rx0 - 4, ry0 + 8);
+        ctx.fillText('0', rx0 - 4, ry0 + rh);
+        ctx.textAlign = 'center';
+        ex.lags.forEach(l => {
+          ctx.fillText(`m${l.lag}`, mapLx(l.lag), ry0 + rh + 12);
+        });
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#2dd4bf';
+        ctx.fillText('— SD1', rx0 + 4, ry0 + 12);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText('- - SD2', rx0 + 52, ry0 + 12);
+      } else {
+        ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('Awaiting m=1..8 lag series…', rx0 + rw / 2, ry0 + rh / 2);
+      }
+      ctx.textAlign = 'left';
+      return;
+    }
 
     const padL = 40;
     const padB = 26;
@@ -562,18 +711,31 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       <div className="flex flex-col gap-4">
         <ModuleActionStrip
           left={
-            <ActionSegmentedControl<TrailWindow>
-              ariaLabel="Poincaré beat window"
-              options={[
-                { value: 30, label: '30 beats' },
-                { value: 60, label: '60 beats' },
-                { value: 120, label: '120 beats' }
-              ]}
-              value={trailWindow}
-              onChange={setTrailWindow}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionSegmentedControl<PoincareViewMode>
+                ariaLabel="Poincaré display mode"
+                options={[
+                  { value: 'MULTILAG_HRVF', label: 'Multi-Lag & HRVF' },
+                  { value: 'CLASSIC', label: 'Classic Lag-1' }
+                ]}
+                value={viewMode}
+                onChange={setViewMode}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+              <ActionSegmentedControl<TrailWindow>
+                ariaLabel="Poincaré beat window"
+                options={[
+                  { value: 30, label: '30 beats' },
+                  { value: 60, label: '60 beats' },
+                  { value: 120, label: '120 beats' }
+                ]}
+                value={trailWindow}
+                onChange={setTrailWindow}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </div>
           }
           right={
             <>
@@ -695,6 +857,44 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           />
         </div>
 
+        {/* Multi-Lag Curvilinearity, 3D HRVF & Esperer 10-Class Morphology */}
+        {ext.ready && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <MetricReadout
+              label="Esperer Morphology"
+              value={ext.espererClass.replace(/_/g, ' ')}
+              sublabel={ext.espererDescription}
+              accentColor="#38bdf8"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Malik–Sosnowski HRVF"
+              value={(ext.hrvf * 100).toFixed(1)}
+              unit="%"
+              sublabel="16×16 (0.1s) 3D density"
+              accentColor="#2dd4bf"
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="Lag Curvilinearity"
+              value={ext.curvilinearitySlope.toFixed(2)}
+              sublabel={ext.curvilinearitySlope < 0.08 ? 'flattened (uncoupled)' : 'healthy curved memory'}
+              accentColor={ext.curvilinearitySlope < 0.08 ? '#fbbf24' : '#22d3ee'}
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label="SD12 (m=1 → m=8)"
+              value={
+                ext.lags.length >= 8
+                  ? `${ext.lags[0].sd12.toFixed(2)} → ${ext.lags[7].sd12.toFixed(2)}`
+                  : '--'
+              }
+              sublabel="multi-lag aspect ratio"
+              isDarkMode={isDarkMode}
+            />
+          </div>
+        )}
+
         {lens === 'FRONTIER' && (
           <div className={`rounded-lg border p-3 ${panelBg}`}>
             <div className="grid grid-cols-2 gap-2.5 mb-3">
@@ -732,12 +932,12 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
         )}
 
         <DualLensPanel
-          classicalTitle="Brennan Poincaré Ellipse & Toichi Indices"
-          classicalBody="Plots each inter-beat interval against its successor. Transverse dispersion (SD1) quantifies rapid beat-to-beat parasympathetic modulation, while longitudinal dispersion (SD2) captures slower baroreflex and sympathetic variability. SD1/SD2 here are computed from the clean pairs on screen; pairs whose beats change by more than 20% (Malik rule) or fall outside 320–1850 ms are rejected as likely ectopics or artifacts."
-          classicalFormula="SD1 = SD((RRₙ₊₁ − RRₙ)/√2)   |   SD2 = SD((RRₙ₊₁ + RRₙ)/√2)   |   CVI = log₁₀(16 · SD1 · SD2)"
+          classicalTitle="Multi-Lag Poincaré (m=1..8), 3D HRVF & Esperer Morphology"
+          classicalBody="Extending lag-1 Brennan ellipses across lags m = 1..8 reveals autonomic curvilinearity — healthy vagal-baroreflex coupling curves SD1/SD2 across lags, whereas uncoupled rhythms flatten. The 16×16 (0.1 s) 3D density grid computes Malik & Sosnowski's HRV Fraction (HRVF), and Esperer's 10-class taxonomy classifies scatter geometry (Comet, Torpedo, Fan, Island, Side-Lobe, etc.) to distinguish healthy respiratory modulation from ectopy."
+          classicalFormula="SD1(m) = SD((RR_{n+m}−RR_n)/√2) · HRVF = peak 3D box fraction · Esperer 10-Class Taxonomy"
           frontierTitle="Phase-Space Elasticity & Heart-Rate Asymmetry"
-          frontierBody="Accelerations and decelerations are not mirror images: Guzik's index measures how much of the off-diagonal spread comes from lengthening beats, and Porta's index counts shortening beats. Rising SD1 across lags shows how quickly beat-to-beat memory fades into slower orbital motion."
-          frontierCitation="Brennan et al. (2001) IEEE TBME · Toichi et al. (1997) JANS · Guzik et al. (2006) Biomed Tech · Porta et al. (2008) Am J Physiol"
+          frontierBody="Accelerations and decelerations are not mirror images: Guzik's index measures how much of the off-diagonal spread comes from lengthening beats, and Porta's index counts shortening beats. Multi-lag curvilinearity maps how beat-to-beat memory unfolds into slower orbital motion."
+          frontierCitation="Brennan (2001) · Malik & Sosnowski · Esperer (2008) · Guzik (2006) · Porta (2008)"
           isDarkMode={isDarkMode}
         />
       </div>

@@ -1,6 +1,6 @@
-
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
+import { loadContextTags } from '../services/chronobiologyStore';
 
 interface ReadinessOrbProps {
   alphaValue: number;
@@ -9,6 +9,11 @@ interface ReadinessOrbProps {
 }
 
 export const ReadinessOrb: React.FC<ReadinessOrbProps> = ({ alphaValue, size = 180, showLabel = true }) => {
+  const postExerciseActive = useMemo(() => {
+    const ex = loadContextTags().lastExercise;
+    return ex !== null && (Date.now() - ex.timestampMs) / 3600000 <= 48;
+  }, [alphaValue]);
+
   const state = useMemo(() => {
     // Clamp alpha for safety
     const val = Math.max(0.2, Math.min(1.6, alphaValue));
@@ -137,12 +142,17 @@ export const ReadinessOrb: React.FC<ReadinessOrbProps> = ({ alphaValue, size = 1
 
         {showLabel && (
             <div className="text-center space-y-1">
-                <div className="text-4xl font-bold tracking-tighter transition-colors duration-500" style={{ color: state.color }}>
+                <div className="text-4xl font-bold font-mono tabular-nums tracking-tighter transition-colors duration-500" style={{ color: state.color }}>
                     {alphaValue.toFixed(2)}
                 </div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.3em] opacity-70 transition-colors duration-500" style={{ color: state.color }}>
                     {state.label}
                 </div>
+                {postExerciseActive && (
+                    <div className="mt-1.5 px-2.5 py-1 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-mono text-amber-400 max-w-[220px] mx-auto leading-tight">
+                        ▲ 24–48h POST-EXERCISE LF LAG · Elevated sympathetic spectrum reflects recovery, not dysfunction
+                    </div>
+                )}
             </div>
         )}
     </div>
