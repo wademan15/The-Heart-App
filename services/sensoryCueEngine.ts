@@ -379,6 +379,7 @@ class SensoryCueEngineService {
    * Cancels stale queued speech when interrupt=true so phase transitions stay crisp.
    */
   public speak(text: string, options?: { interrupt?: boolean; force?: boolean }): void {
+    if (audioArbiter.isMuted()) return; // Master mute is absolute, even for forced cues
     if (!this.config.voiceEnabled && !options?.force) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
@@ -459,6 +460,7 @@ class SensoryCueEngineService {
     kind: ChimeVoice = 'crystal',
     options?: { freqHz?: number; pan?: number; gainScale?: number; force?: boolean }
   ): void {
+    if (audioArbiter.isMuted()) return; // Master mute is absolute, even for forced cues
     if (!this.config.chimesEnabled && !options?.force) return;
     const ctx = this.ensureContext();
     if (!ctx) return;

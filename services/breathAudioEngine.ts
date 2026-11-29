@@ -1,4 +1,4 @@
-import { audioArbiter, createAudioContext } from './audioArbiter';
+import { audioArbiter, createAudioContext, isMasterMuted } from './audioArbiter';
 import { BreathAudioConfig, NoiseColor } from '../types';
 
 export interface NoiseProfileMeta {
@@ -264,7 +264,7 @@ class BreathAudioEngine {
       }
     }
 
-    if (cfg.voiceCues && spoken && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (cfg.voiceCues && spoken && !isMasterMuted() && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(spoken);
