@@ -17,7 +17,7 @@ const PHI = 1.61803398875;
  * Fantappiè / Szent-Györgyi Dual-Wave Syntropy Analyzer.
  * Classical DSP grounding:
  *  - Time-asymmetry (Porta & Guzik deviation from 50%) measures temporal irreversibility
- *  - Lag-1 mutual predictability (|r_1| of RR increments) measures anticipatory order
+ *  - Lag-1 mutual predictability (r_1 of the RR series) measures anticipatory order
  *  - DFA alpha1 proximity to 1.0 (1/f fractal criticality) + coherence measure negentropic organization
  *  - Sample Entropy measures stochastic dispersion (retarded/entropic spreading)
  */
@@ -39,11 +39,24 @@ export function computeSyntropyMetrics(
       timeAsymmetryBias: 0,
       predictiveMutualInfo: 0,
       netNegentropy: 0,
-      regime: 'CALIBRATING'
+      regime: 'CALIBRATING',
+      beatCount: rr ? rr.length : 0,
+      inputsReady: { alpha1: false, alpha2: false, sampEn: false }
     };
   }
 
-  // 1. Lag-1 linear predictability (autocorrelation of recent RR series) -> mutual info proxy (nats)
+  const beatCount = rr.length;
+  // Minimum beats each estimator needs (matches ComplexityAnalyzer in signalProcessing.ts).
+  // Estimators without enough data are EXCLUDED and the remaining weights renormalized,
+  // instead of being filled with optimistic defaults (alpha = 1.0 used to score as perfect order).
+  const inputsReady = {
+    alpha1: beatCount >= 64 && Number.isFinite(alpha1) && alpha1 > 0,
+    alpha2: beatCount >= 150 && Number.isFinite(alpha2) && alpha2 > 0,
+    sampEn: beatCount >= 30 && Number.isFinite(sampEn) && sampEn > 0
+  };
+
+  // 1. Lag-1 linear predictability of the recent RR series -> Gaussian mutual information (nats).
+  // Computed on RR values X_t (not increments), matching the displayed formula I(X_t; X_{t+1}).
   const slice = rr.slice(-64);
   const n = slice.length;
   let mean = 0;
@@ -52,11 +65,10 @@ export function computeSyntropyMetrics(
 
   let num = 0;
   let den = 0;
-  for (let i = 0; i < n - 1; i++) {
+  for (let i = 0; i < n; i++) {
     const a = slice[i] - mean;
-    const b = slice[i + 1] - mean;
-    num += a * b;
     den += a * a;
+    if (i < n - 1) num += a * (slice[i + 1] - mean);
   }
   const r1 = den > 1e-6 ? clamp(num / den, -0.99, 0.99) : 0;
   // Gaussian mutual information I(X_t; X_{t+1}) = -0.5 * ln(1 - r^2)
@@ -67,31 +79,33 @@ export function computeSyntropyMetrics(
   const guzikDev = Math.abs((guzikIndex || 50) - 50) / 50; // 0..1
   const timeAsymmetryBias = clamp(((portaDev + guzikDev) * 0.5) * 100, 0, 100);
 
-  // 3. Fractal Criticality (1/f pink noise around alpha1 = 1.0 maximizes adaptive order)
-  const safeA1 = Number.isFinite(alpha1) && alpha1 > 0 ? alpha1 : 1.0;
-  const safeA2 = Number.isFinite(alpha2) && alpha2 > 0 ? alpha2 : 1.0;
-  const fractalOrder = clamp(1 - Math.abs(safeA1 - 1.0) * 1.4, 0, 1);
-  const longRangeMemory = clamp(1 - Math.abs(safeA2 - 1.0) * 1.1, 0, 1);
+  // 3. Fractal Criticality (1/f pink noise around alpha = 1.0 maximizes adaptive order)
+  const fractalOrder = inputsReady.alpha1 ? clamp(1 - Math.abs(alpha1 - 1.0) * 1.4, 0, 1) : 0;
+  const longRangeMemory = inputsReady.alpha2 ? clamp(1 - Math.abs(alpha2 - 1.0) * 1.1, 0, 1) : 0;
 
   // 4. Retarded Entropic Dispersion (normalized Sample Entropy 0..100)
-  const safeSampEn = Number.isFinite(sampEn) ? sampEn : 1.0;
-  const entropyDispersion = clamp((safeSampEn / 2.2) * 100, 0, 100);
+  const entropyDispersion = inputsReady.sampEn ? clamp((sampEn / 2.2) * 100, 0, 100) : 0;
 
-  // 5. Converging (Advanced / Syntropic) Wave Gain (0..100)
+  // 5. Converging (Advanced / Syntropic) Wave Gain (0..100), weights renormalized over ready inputs
   const cohNorm = clamp((coherenceScore || 0) / 100, 0, 1);
   const miNorm = clamp(predictiveMutualInfo / 1.5, 0, 1);
+  const convTerms: Array<[number, number]> = [
+    [0.42, cohNorm],
+    [0.23, miNorm]
+  ];
+  if (inputsReady.alpha1) convTerms.push([0.25, fractalOrder]);
+  if (inputsReady.alpha2) convTerms.push([0.1, longRangeMemory]);
+  const convW = convTerms.reduce((acc, [w]) => acc + w, 0);
   const convergingGain = clamp(
-    (cohNorm * 0.42 + fractalOrder * 0.25 + miNorm * 0.23 + longRangeMemory * 0.1) * 100,
+    (convTerms.reduce((acc, [w, v]) => acc + w * v, 0) / convW) * 100,
     0,
     100
   );
 
   // 6. Retarded (Diverging / Entropic) Wave Intensity (0..100)
-  const retardedDivergence = clamp(
-    entropyDispersion * 0.65 + (1 - cohNorm) * 35,
-    0,
-    100
-  );
+  const retardedDivergence = inputsReady.sampEn
+    ? clamp(entropyDispersion * 0.65 + (1 - cohNorm) * 35, 0, 100)
+    : clamp((1 - cohNorm) * 100, 0, 100);
 
   // 7. Composite Syntropy Index & Net Negentropy
   const syntropyIndex = clamp(
@@ -104,7 +118,9 @@ export function computeSyntropyMetrics(
   let regime: SyntropyMetrics['regime'] = 'BALANCED';
   if (syntropyIndex >= 68 && netNegentropy >= 10) regime = 'SYNTROPIC_ATTRACTOR';
   else if (retardedDivergence >= 65 && netNegentropy <= -15) regime = 'ENTROPIC_DISPERSION';
-  else if (safeA1 > 1.25 && entropyDispersion < 25) regime = 'RIGID_LOCK';
+  else if (inputsReady.alpha1 && inputsReady.sampEn && alpha1 > 1.25 && entropyDispersion < 25) {
+    regime = 'RIGID_LOCK';
+  }
 
   return {
     syntropyIndex: Number(syntropyIndex.toFixed(1)),
@@ -114,7 +130,9 @@ export function computeSyntropyMetrics(
     timeAsymmetryBias: Number(timeAsymmetryBias.toFixed(1)),
     predictiveMutualInfo: Number(predictiveMutualInfo.toFixed(3)),
     netNegentropy: Number(netNegentropy.toFixed(1)),
-    regime
+    regime,
+    beatCount,
+    inputsReady
   };
 }
 
