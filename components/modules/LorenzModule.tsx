@@ -715,12 +715,13 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       ctx.fillStyle = '#94a3b8';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText('RRₙ (ms)', x0 + size / 2, height - 2);
+      const plain = lens === 'INTUITIVE';
+      ctx.fillText(plain ? 'this beat gap (ms)' : 'RRₙ (ms)', x0 + size / 2, height - 2);
       ctx.save();
       ctx.translate(11, y0 + size / 2);
       ctx.rotate(-Math.PI / 2);
       ctx.textBaseline = 'middle';
-      ctx.fillText(`RRₙ₊${lagMul === 2 ? '₂' : ''}τ (ms)`, 0, 0);
+      ctx.fillText(plain ? `${lagMul === 2 ? 'two gaps' : 'one gap'} later (ms)` : `RRₙ₊${lagMul === 2 ? '₂' : ''}τ (ms)`, 0, 0);
       ctx.restore();
 
       const g = L.ghost;
@@ -765,7 +766,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       ctx.arc(px(series[n - 1]), py(series[n - 1 + lag]), 5.5, 0, Math.PI * 2);
       ctx.stroke();
     },
-    [view]
+    [view, lens]
   );
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -779,7 +780,12 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   };
 
   const handleSnapshot = () => {
-    const lines = [
+    const lines = lens === 'INTUITIVE' ? [
+      `Heart Rhythm Shape · ${viewData.n} points`,
+      summary.ready
+        ? `Shape complexity ${summary.d2 !== null ? summary.d2.toFixed(1) : 'n/a'} · predictability ${Math.round(summary.predictability * 100)}% · ${new Date().toLocaleString()}`
+        : `Gathering heartbeats (${summary.beatsAvailable}/${MIN_ANALYSIS_BEATS}) · ${new Date().toLocaleString()}`
+    ] : [
       `Takens Phase-Space Attractor · m = 3 · τ = ${displayTau} · ${viewData.n} vectors`,
       summary.ready
         ? `D₂ ${summary.d2 !== null ? summary.d2.toFixed(2) : 'n/a'} · prediction error ${summary.npe.toFixed(2)} · ${
@@ -844,7 +850,11 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
               : 'running'
       }`;
 
-  const specLabel = summary.ready
+  const specLabel = isIntuitive
+    ? summary.ready
+      ? `${summary.beatsUsed} heartbeats`
+      : `Gathering heartbeats · ${Math.min(summary.beatsAvailable, MIN_ANALYSIS_BEATS)}/${MIN_ANALYSIS_BEATS}`
+    : summary.ready
     ? `m = 3 · τ = ${displayTau} · ${summary.beatsUsed} beats analysed`
     : `Calibrating · ${Math.min(summary.beatsAvailable, MIN_ANALYSIS_BEATS)}/${MIN_ANALYSIS_BEATS} beats`;
 
@@ -861,7 +871,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title="Takens Phase-Space Attractor"
+      title={{ intuitive: 'Heart Rhythm Shape', empirical: 'Takens Phase-Space Attractor' }}
       subtitle={subtitle}
       icon={<Orbit className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
@@ -886,28 +896,28 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
               <ActionSegmentedControl<ViewMode>
                 options={[
                   { value: '3d', label: '3D' },
-                  { value: 'xy', label: 'RRₙ × RRₙ₊τ' },
-                  { value: 'xz', label: 'RRₙ × RRₙ₊₂τ' }
+                  { value: 'xy', label: isIntuitive ? 'Flat: next' : 'RRₙ × RRₙ₊τ' },
+                  { value: 'xz', label: isIntuitive ? 'Flat: two on' : 'RRₙ × RRₙ₊₂τ' }
                 ]}
                 value={view}
                 onChange={setView}
                 isDarkMode={isDarkMode}
-                ariaLabel="View"
+                ariaLabel={isIntuitive ? 'How to view the shape' : 'View'}
               />
               <ActionSegmentedControl<TakensWindow>
                 options={[
                   { value: 64, label: '64' },
                   { value: 128, label: '128' },
-                  { value: 256, label: '256 beats' }
+                  { value: 256, label: isIntuitive ? '256 heartbeats' : '256 beats' }
                 ]}
                 value={windowBeats}
                 onChange={setWindowBeats}
                 isDarkMode={isDarkMode}
-                ariaLabel="Window length in beats"
+                ariaLabel={isIntuitive ? 'How many heartbeats to show' : 'Window length in beats'}
               />
               <ActionSegmentedControl<TauSetting>
                 options={[
-                  { value: 'auto', label: 'τ auto' },
+                  { value: 'auto', label: isIntuitive ? 'Gap: auto' : 'τ auto' },
                   { value: 1, label: '1' },
                   { value: 2, label: '2' },
                   { value: 3, label: '3' }
@@ -915,17 +925,17 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
                 value={tauSetting}
                 onChange={setTauSetting}
                 isDarkMode={isDarkMode}
-                ariaLabel="Embedding delay in beats"
+                ariaLabel={isIntuitive ? 'How many beats apart each corner of a dot is' : 'Embedding delay in beats'}
               />
               <ActionSegmentedControl<ColorMode>
                 options={[
-                  { value: 'age', label: 'Colour: age' },
+                  { value: 'age', label: isIntuitive ? 'Colour: how recent' : 'Colour: age' },
                   { value: 'accel', label: 'speed-up / slow-down' }
                 ]}
                 value={colorMode}
                 onChange={setColorMode}
                 isDarkMode={isDarkMode}
-                ariaLabel="Point colouring"
+                ariaLabel={isIntuitive ? 'How dots are coloured' : 'Point colouring'}
               />
             </>
           }
@@ -943,8 +953,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
                 active={showGrid}
                 onClick={() => setShowGrid(v => !v)}
                 icon={<Box size={12} />}
-                label="Frame"
-                title="Reference frame and identity line"
+                label={isIntuitive ? 'Guide' : 'Frame'}
+                title={isIntuitive ? 'Show a box and a line where neighbouring beats are equal' : 'Reference frame and identity line'}
                 isDarkMode={isDarkMode}
               />
               {view === '3d' && (
@@ -962,9 +972,9 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
                 active={!!ghost}
                 onClick={handleFreeze}
                 icon={<Snowflake size={12} />}
-                label={ghost ? 'Clear baseline' : 'Freeze baseline'}
+                label={ghost ? (isIntuitive ? 'Clear outline' : 'Clear baseline') : isIntuitive ? 'Keep outline' : 'Freeze baseline'}
                 accent="violet"
-                title="Keep the current shape as a faint ghost to compare against"
+                title={isIntuitive ? 'Keep the current shape as a faint outline to compare against' : 'Keep the current shape as a faint ghost to compare against'}
                 disabled={!ghost && viewData.n < 8}
                 isDarkMode={isDarkMode}
               />
@@ -972,7 +982,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
                 onClick={handleSnapshot}
                 icon={<Camera size={12} />}
                 label="PNG"
-                title="Save a snapshot of the current view"
+                title={isIntuitive ? 'Save a picture of this view' : 'Save a snapshot of the current view'}
                 isDarkMode={isDarkMode}
               />
             </>
@@ -997,10 +1007,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
               <CanvasStage
                 onDraw={draw2D}
                 mode="ondemand"
-                redrawKey={`${version}|${view}|${showRibbon}|${showGrid}`}
+                redrawKey={`${version}|${view}|${showRibbon}|${showGrid}|${lens}`}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="Two-dimensional slice of the delay embedding"
+                ariaLabel={isIntuitive ? 'Flat view of the heart rhythm shape' : 'Two-dimensional slice of the delay embedding'}
               />
               <div className="absolute top-3 right-3 pointer-events-none px-2.5 py-1 rounded bg-[#0b0e17]/85 border border-slate-700/60">
                 <span className="text-[11px] font-mono text-slate-300 tracking-wide">{specLabel}</span>
@@ -1025,7 +1035,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
           )}
           {ghost && (
             <span>
-              {swatch(PALETTE.ghost)}frozen baseline
+              {swatch(PALETTE.ghost)}{isIntuitive ? 'kept outline' : 'frozen baseline'}
               {ghost.d2 !== null && !isIntuitive ? ` (D₂ ${ghost.d2.toFixed(2)})` : ''}
             </span>
           )}
@@ -1048,7 +1058,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
                   ? `G–P fit R² ${summary.d2R2.toFixed(2)} · N = ${summary.beatsUsed}`
                   : 'Grassberger–Procaccia'
             }
-            tooltip="Correlation dimension of the 3-dimensional delay embedding, a finite-sample estimate. It cannot exceed 3, and pure noise reads about 2.6 to 2.7."
+            tooltip={isIntuitive ? 'How tangled the shape is. A clean loop is near 1; a fuzzy cloud is near 3. Random noise sits around 2.6.' : 'Correlation dimension of the 3-dimensional delay embedding, a finite-sample estimate. It cannot exceed 3, and pure noise reads about 2.6 to 2.7.'}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
@@ -1057,7 +1067,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
             value={displayTau}
             unit={displayTau === 1 ? 'beat' : 'beats'}
             sublabel={isIntuitive ? 'spacing that best unfolds the shape' : tauMethodLabel}
-            tooltip="How many beats apart the three coordinates of each point are. Auto picks the first minimum of the average mutual information."
+            tooltip={isIntuitive ? 'Each dot uses three heartbeats. This is how many beats apart they are. Auto picks the spacing that spreads the shape out best.' : 'How many beats apart the three coordinates of each point are. Auto picks the first minimum of the average mutual information.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -1065,14 +1075,14 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
             value={summary.ready ? (isIntuitive ? Math.round(summary.predictability * 100) : summary.npe.toFixed(2)) : '--'}
             unit={isIntuitive ? '%' : '÷ SD'}
             sublabel={isIntuitive ? 'how well three beats foretell the next' : 'k-NN · 1 beat ahead'}
-            tooltip="The next interval is predicted from what followed the most similar moments earlier in the window. 0 is perfect; 1 is no better than guessing the average."
+            tooltip={isIntuitive ? 'We guess your next beat from what happened after similar moments earlier. Higher means your rhythm is easier to foresee.' : 'The next interval is predicted from what followed the most similar moments earlier in the window. 0 is perfect; 1 is no better than guessing the average.'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={isIntuitive ? 'Hidden order' : lens === 'CLASSICAL' ? 'Surrogate test' : 'Nonlinear structure'}
             value={verdictValue}
             sublabel={verdictSub}
-            tooltip={VERDICT_TOOLTIP}
+            tooltip={isIntuitive ? 'Checks whether your rhythm has real order beyond random wobble, by comparing it with 19 scrambled copies. Steady slow breathing can pass too.' : VERDICT_TOOLTIP}
             accentColor={verdictAccent}
             isDarkMode={isDarkMode}
           />
