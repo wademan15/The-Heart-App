@@ -4,6 +4,7 @@ import { Dna, Waves, Pause, Play, Camera, Download, Trash2 } from 'lucide-react'
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import { HeartDnaMetrics, CepstrumMetrics, ChakraData } from '../../types';
 
@@ -367,240 +368,381 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     [isDarkMode]
   );
 
-  const drawPlaceholder = (ctx: CanvasRenderingContext2D, width: number, height: number, text: string) => {
-    ctx.fillStyle = palette.axis;
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(text, width * 0.5, height * 0.5);
+  const spectralDataRef = useRef({
+    palette,
+    spectrum,
+    cepstrum,
+    chakras,
+    fundamentalHz: heartDna.fundamentalHz,
+    viewMode,
+    logScale,
+    noiseFloor,
+    plain
+  });
+  spectralDataRef.current = {
+    palette,
+    spectrum,
+    cepstrum,
+    chakras,
+    fundamentalHz: heartDna.fundamentalHz,
+    viewMode,
+    logScale,
+    noiseFloor,
+    plain
   };
 
-  // Spectrum / Cepstrum / 7-Band plot
-  const drawSpectralPlot = useCallback(
-    ({ ctx, width, height }: CanvasDrawContext) => {
-      ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = palette.bg;
-      ctx.fillRect(0, 0, width, height);
+  const spectralFluidRef = useRef({
+    psdLin: new SpectrumFluid({ omega: 4.8, floor: 0 }),
+    psdLog: new SpectrumFluid({ omega: 4.8 }),
+    cep: new SpectrumFluid({ omega: 4.8, floor: 0 }),
+    bands: new SpectrumFluid({ omega: 5.5, floor: 0 }),
+    f0: 0,
+    domQ: 0,
+    xs: new Float32Array(0),
+    ys: new Float32Array(0),
+    tmpF: new Float32Array(0),
+    tmpV: new Float32Array(0)
+  });
 
-      const padL = 40;
-      const padR = 14;
-      const padT = 22;
-      const padB = 24;
-      const plotW = width - padL - padR;
-      const plotH = height - padT - padB;
+  // Spectrum / Cepstrum / 7-Band plot (superfluid 60 FPS)
+  const drawSpectralPlot = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const {
+      palette: pal,
+      spectrum: spec,
+      cepstrum: cep,
+      chakras: bands,
+      fundamentalHz,
+      viewMode: vm,
+      logScale: isLog,
+      noiseFloor: nf,
+      plain: isPlain
+    } = spectralDataRef.current;
+    const fl = spectralFluidRef.current;
 
-      if (viewMode === 'BANDS') {
-        if (chakras.length === 0) return drawPlaceholder(ctx, width, height, plain ? 'Waiting for your rhythm…' : 'Awaiting spectral bands...');
-        const barStep = plotW / chakras.length;
-        const barW = Math.max(14, barStep * 0.55);
-        chakras.forEach((b, i) => {
-          const x = padL + i * barStep + (barStep - barW) * 0.5;
-          const h = Math.max(3, Math.min(1, b.score) * plotH);
-          ctx.fillStyle = b.color || '#22d3ee';
-          ctx.fillRect(x, padT + plotH - h, barW, h);
-          ctx.fillStyle = palette.text;
-          ctx.font = '9px monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText(b.type.slice(0, 5), x + barW * 0.5, height - 8);
-          ctx.fillStyle = palette.muted;
-          ctx.fillText(`${Math.round(b.score * 100)}%`, x + barW * 0.5, padT + plotH - h - 5);
-        });
-        return;
+    const ensureScratch = (n: number) => {
+      if (fl.xs.length < n) {
+        fl.xs = new Float32Array(n);
+        fl.ys = new Float32Array(n);
       }
+      if (fl.tmpF.length < n) {
+        fl.tmpF = new Float32Array(n);
+        fl.tmpV = new Float32Array(n);
+      }
+    };
 
-      if (viewMode === 'CEPSTRUM') {
-        const pts = cepstrum.graphData || [];
-        if (pts.length < 3) return drawPlaceholder(ctx, width, height, plain ? 'Looking for repeating echoes…' : 'Buffering cepstral quefrency...');
-        const maxA = Math.max(1e-4, ...pts.map(p => p.a));
-        const maxQ = Math.max(1, pts[pts.length - 1].q);
-        const qToX = (q: number) => padL + (q / maxQ) * plotW;
+    const drawEmpty = (text: string) => {
+      ctx.fillStyle = pal.axis;
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, width * 0.5, height * 0.5);
+      ctx.textAlign = 'left';
+    };
 
-        ctx.strokeStyle = palette.grid;
-        ctx.lineWidth = 1;
-        for (let g = 0; g <= 4; g++) {
-          const y = padT + (plotH * g) / 4;
-          ctx.beginPath();
-          ctx.moveTo(padL, y);
-          ctx.lineTo(padL + plotW, y);
-          ctx.stroke();
-        }
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, width, height);
 
-        ctx.beginPath();
-        pts.forEach((p, i) => {
-          const x = qToX(p.q);
-          const y = padT + plotH - (p.a / maxA) * plotH;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.strokeStyle = '#a78bfa';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
+    const padL = 40;
+    const padR = 14;
+    const padT = 22;
+    const padB = 24;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
 
-        if (cepstrum.dominantQuefrency > 0) {
-          const x = qToX(cepstrum.dominantQuefrency);
-          ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = '#c4b5fd';
-          ctx.beginPath();
-          ctx.moveTo(x, padT);
-          ctx.lineTo(x, padT + plotH);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
+    if (vm === 'BANDS') {
+      if (bands.length === 0) {
+        fl.bands.reset();
+        return drawEmpty(isPlain ? 'Waiting for your rhythm…' : 'Awaiting spectral bands...');
+      }
+      ensureScratch(bands.length);
+      for (let i = 0; i < bands.length; i++) {
+        fl.tmpF[i] = i;
+        fl.tmpV[i] = Math.max(0, Math.min(1, bands[i].score));
+      }
+      fl.bands.step(fl.tmpF.subarray(0, bands.length), fl.tmpV.subarray(0, bands.length), dt);
 
-        ctx.fillStyle = palette.axis;
+      const barStep = plotW / bands.length;
+      const barW = Math.max(14, barStep * 0.55);
+      bands.forEach((b, i) => {
+        const val = Math.max(0, Math.min(1, fl.bands.values[i] ?? b.score));
+        const x = padL + i * barStep + (barStep - barW) * 0.5;
+        const h = Math.max(3, val * plotH);
+        const y = padT + plotH - h;
+        const col = b.color || '#22d3ee';
+        const g = ctx.createLinearGradient(0, y, 0, padT + plotH);
+        g.addColorStop(0, col);
+        g.addColorStop(1, col + '33');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, barW, h);
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, barW, 2);
+
+        ctx.fillStyle = pal.text;
         ctx.font = '9px monospace';
         ctx.textAlign = 'center';
-        const tickStep = maxQ > 20 ? 5 : maxQ > 8 ? 2 : 1;
-        for (let q = 0; q <= maxQ + 1e-6; q += tickStep) {
-          ctx.fillText(`${q}s`, qToX(q), height - 7);
-        }
-        ctx.textAlign = 'right';
-        ctx.fillText(plain ? 'strength' : 'amp', padL - 6, padT + 8);
+        ctx.fillText(b.type.slice(0, 5), x + barW * 0.5, height - 8);
+        ctx.fillStyle = pal.muted;
+        ctx.fillText(`${Math.round(b.score * 100)}%`, x + barW * 0.5, y - 5);
+      });
+      ctx.textAlign = 'left';
+      return;
+    }
 
-        ctx.fillStyle = '#a78bfa';
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(
-          plain
-            ? `Repeating echo every ${cepstrum.dominantQuefrency.toFixed(1)} s`
-            : `QUEFRENCY (s) · PEAK ${cepstrum.dominantQuefrency.toFixed(2)}s · GAMITUDE ${cepstrum.gamitude.toFixed(2)}`,
-          padL,
-          14
-        );
-        return;
+    if (vm === 'CEPSTRUM') {
+      const pts = cep.graphData || [];
+      if (pts.length < 3) {
+        fl.cep.reset();
+        fl.domQ = 0;
+        return drawEmpty(isPlain ? 'Looking for repeating echoes…' : 'Buffering cepstral quefrency...');
       }
+      ensureScratch(pts.length);
+      for (let i = 0; i < pts.length; i++) {
+        fl.tmpF[i] = pts[i].q;
+        fl.tmpV[i] = Math.max(0, pts[i].a);
+      }
+      fl.cep.step(fl.tmpF.subarray(0, pts.length), fl.tmpV.subarray(0, pts.length), dt);
+      const maxQ = Math.max(1, pts[pts.length - 1].q);
+      const rawMaxA = Math.max(1e-4, fl.cep.maxIn(0, maxQ));
+      const maxA = fl.cep.stepCeiling(rawMaxA * 1.08, dt, 5.5, 1.4);
+      const qToX = (q: number) => padL + (q / maxQ) * plotW;
+      const aToY = (a: number) => padT + plotH - Math.min(1, Math.max(0, a / maxA)) * plotH;
 
-      // PSD 0.01–0.50 Hz: integer (2f, 3f) vs Φ (Φf, Φ²f) vs control ratios
-      const filtered = spectrum.filter(p => p.f >= 0.01 && p.f <= 0.5);
-      if (filtered.length < 4) return drawPlaceholder(ctx, width, height, plain ? 'Collecting about a minute of heartbeats…' : 'Buffering HRV FFT spectrum (0.01–0.50 Hz)...');
-
-      const floor = Math.max(1e-9, noiseFloor);
-      // Log mode: dB above noise floor, −5 … +25 dB. Linear: normalized to peak.
-      const DB_MIN = -5;
-      const DB_MAX = 25;
-      const maxP = Math.max(1e-9, ...filtered.map(p => p.p));
-      const yFor = (p: number) => {
-        if (logScale) {
-          const db = 10 * Math.log10(Math.max(p, 1e-12) / floor);
-          const n = (Math.max(DB_MIN, Math.min(DB_MAX, db)) - DB_MIN) / (DB_MAX - DB_MIN);
-          return padT + plotH - n * plotH;
-        }
-        return padT + plotH - (p / maxP) * plotH;
-      };
-      const freqToX = (f: number) => padL + (Math.min(0.5, Math.max(0, f)) / 0.5) * plotW;
-
-      // Grid + Y ticks
-      ctx.strokeStyle = palette.grid;
+      ctx.strokeStyle = pal.grid;
       ctx.lineWidth = 1;
-      ctx.fillStyle = palette.axis;
-      ctx.font = '9px monospace';
-      ctx.textAlign = 'right';
-      const yTicks = logScale ? [0, 10, 20] : [0, 0.5, 1];
-      yTicks.forEach(v => {
-        const y = logScale
-          ? padT + plotH - ((v - DB_MIN) / (DB_MAX - DB_MIN)) * plotH
-          : padT + plotH - v * plotH;
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (plotH * g) / 4;
         ctx.beginPath();
         ctx.moveTo(padL, y);
         ctx.lineTo(padL + plotW, y);
         ctx.stroke();
-        ctx.fillText(logScale ? `${v}dB` : v.toFixed(1), padL - 4, y + 3);
-      });
-
-      // 0.10 Hz Mayer reference band
-      ctx.fillStyle = 'rgba(52, 211, 153, 0.09)';
-      ctx.fillRect(freqToX(0.085), padT, freqToX(0.115) - freqToX(0.085), plotH);
-
-      // Noise floor (log mode only, at 0 dB)
-      if (logScale) {
-        const y0 = yFor(floor);
-        ctx.setLineDash([2, 4]);
-        ctx.strokeStyle = palette.muted;
-        ctx.beginPath();
-        ctx.moveTo(padL, y0);
-        ctx.lineTo(padL + plotW, y0);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = palette.muted;
-        ctx.textAlign = 'right';
-        ctx.fillText(plain ? 'background' : 'noise floor', padL + plotW, y0 - 3);
       }
 
-      // Filled PSD curve
+      const n = fl.cep.freqs.length;
+      ensureScratch(n);
+      for (let i = 0; i < n; i++) {
+        fl.xs[i] = qToX(fl.cep.freqs[i]);
+        fl.ys[i] = aToY(fl.cep.values[i]);
+      }
+
+      // Superfluid filled monotone spline
       ctx.beginPath();
-      filtered.forEach((pt, idx) => {
-        const x = freqToX(pt.f);
-        if (idx === 0) ctx.moveTo(x, padT + plotH);
-        ctx.lineTo(x, yFor(pt.p));
-      });
-      ctx.lineTo(freqToX(filtered[filtered.length - 1].f), padT + plotH);
+      ctx.moveTo(fl.xs[0], padT + plotH);
+      traceMonotoneSpline(ctx, fl.xs, fl.ys, n, true);
+      ctx.lineTo(fl.xs[n - 1], padT + plotH);
       ctx.closePath();
-      const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-      fillGrad.addColorStop(0, 'rgba(34, 211, 238, 0.35)');
-      fillGrad.addColorStop(1, 'rgba(34, 211, 238, 0.02)');
-      ctx.fillStyle = fillGrad;
+      const cepGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      cepGrad.addColorStop(0, 'rgba(167, 139, 250, 0.34)');
+      cepGrad.addColorStop(1, 'rgba(167, 139, 250, 0.02)');
+      ctx.fillStyle = cepGrad;
       ctx.fill();
 
+      ctx.save();
       ctx.beginPath();
-      filtered.forEach((pt, idx) => {
-        const x = freqToX(pt.f);
-        const y = yFor(pt.p);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.6;
+      traceMonotoneSpline(ctx, fl.xs, fl.ys, n);
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.25)';
+      ctx.lineWidth = 4.5;
+      ctx.lineJoin = 'round';
       ctx.stroke();
+      ctx.strokeStyle = '#a78bfa';
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+      ctx.restore();
 
-      const f0 = heartDna.fundamentalHz;
-      if (f0 > 0.03) {
-        const markers: { f: number; label: string; color: string; dash: number[] }[] = [
-          { f: f0, label: plain ? 'main' : 'f₀', color: '#34d399', dash: [] },
-          { f: f0 * 2, label: plain ? '2×' : '2f₀', color: '#38bdf8', dash: [3, 3] },
-          { f: f0 * 3, label: plain ? '3×' : '3f₀', color: '#38bdf8', dash: [3, 3] },
-          { f: f0 * PHI, label: plain ? 'gold' : 'Φf₀', color: '#f59e0b', dash: [3, 3] },
-          { f: f0 * PHI * PHI, label: plain ? 'gold²' : 'Φ²f₀', color: '#f59e0b', dash: [3, 3] },
-          ...CONTROL_RATIOS.map(r => ({ f: f0 * r, label: '', color: palette.muted, dash: [1, 4] }))
-        ];
-        markers.forEach(m => {
-          if (m.f > 0.49) return;
-          const x = freqToX(m.f);
-          ctx.beginPath();
-          ctx.setLineDash(m.dash);
-          ctx.moveTo(x, padT);
-          ctx.lineTo(x, padT + plotH);
-          ctx.strokeStyle = m.color;
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-          ctx.setLineDash([]);
-          if (m.label) {
-            ctx.fillStyle = m.color;
-            ctx.font = '9px monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText(m.label, x, padT - 6);
-          }
-        });
+      if (cep.dominantQuefrency > 0) {
+        fl.domQ = fl.domQ > 0 ? glide(fl.domQ, cep.dominantQuefrency, 5.5, dt) : cep.dominantQuefrency;
+        const x = qToX(fl.domQ);
+        const yPeak = aToY(fl.cep.sampleAt(fl.domQ));
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = '#c4b5fd';
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#c4b5fd';
+        ctx.beginPath();
+        ctx.arc(x, yPeak, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
-      ctx.fillStyle = palette.axis;
+      ctx.fillStyle = pal.axis;
       ctx.font = '9px monospace';
       ctx.textAlign = 'center';
-      [0.05, 0.1, 0.2, 0.3, 0.4, 0.5].forEach(f => {
-        ctx.fillText(plain ? `${Math.round(f * 60)}/min` : `${f.toFixed(2)}Hz`, freqToX(f), height - 7);
-      });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [palette, spectrum, cepstrum, chakras, heartDna.fundamentalHz, viewMode, logScale, noiseFloor, plain]
-  );
+      const tickStep = maxQ > 20 ? 5 : maxQ > 8 ? 2 : 1;
+      for (let q = 0; q <= maxQ + 1e-6; q += tickStep) {
+        ctx.fillText(`${q}s`, qToX(q), height - 7);
+      }
+      ctx.textAlign = 'right';
+      ctx.fillText(isPlain ? 'strength' : 'amp', padL - 6, padT + 8);
 
-  // Cheap content signature so the on-demand canvas redraws whenever the data actually changes
-  const spectralSignature = useMemo(() => {
-    let h = 0;
-    for (let i = 0; i < spectrum.length; i++) h = (h * 31 + Math.round(spectrum[i].p * 1e6)) | 0;
-    let c = 0;
-    for (const b of chakras) c = (c * 31 + Math.round(b.score * 1000)) | 0;
-    const cep = cepstrum.graphData?.length ?? 0;
-    return `${h}|${c}|${cep}|${cepstrum.gamitude}|${cepstrum.dominantQuefrency}`;
-  }, [spectrum, chakras, cepstrum]);
+      ctx.fillStyle = '#a78bfa';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        isPlain
+          ? `Repeating echo every ${cep.dominantQuefrency.toFixed(1)} s`
+          : `QUEFRENCY (s) · PEAK ${cep.dominantQuefrency.toFixed(2)}s · GAMITUDE ${cep.gamitude.toFixed(2)}`,
+        padL,
+        14
+      );
+      return;
+    }
+
+    // PSD 0.01–0.50 Hz: integer (2f, 3f) vs Φ (Φf, Φ²f) vs control ratios
+    let cnt = 0;
+    for (let i = 0; i < spec.length; i++) {
+      const f = spec[i].f;
+      if (f >= 0.01 && f <= 0.5) cnt++;
+    }
+    if (cnt < 4) {
+      fl.psdLin.reset();
+      fl.psdLog.reset();
+      fl.f0 = 0;
+      return drawEmpty(isPlain ? 'Collecting about a minute of heartbeats…' : 'Buffering HRV FFT spectrum (0.01–0.50 Hz)...');
+    }
+
+    const floor = Math.max(1e-9, nf);
+    const DB_MIN = -5;
+    const DB_MAX = 25;
+    ensureScratch(cnt);
+    let k = 0;
+    for (let i = 0; i < spec.length; i++) {
+      const pt = spec[i];
+      if (pt.f < 0.01 || pt.f > 0.5) continue;
+      fl.tmpF[k] = pt.f;
+      if (isLog) {
+        const db = 10 * Math.log10(Math.max(pt.p, 1e-12) / floor);
+        fl.tmpV[k] = Math.max(DB_MIN, Math.min(DB_MAX, db));
+      } else {
+        fl.tmpV[k] = Math.max(0, pt.p);
+      }
+      k++;
+    }
+
+    const activeFluid = isLog ? fl.psdLog : fl.psdLin;
+    activeFluid.step(fl.tmpF.subarray(0, cnt), fl.tmpV.subarray(0, cnt), dt);
+    const maxP = isLog ? 1 : activeFluid.stepCeiling(Math.max(1e-9, activeFluid.maxIn(0.01, 0.5)) * 1.08, dt, 5.5, 1.4);
+
+    const yFor = (v: number) => {
+      if (isLog) {
+        const norm = (Math.max(DB_MIN, Math.min(DB_MAX, v)) - DB_MIN) / (DB_MAX - DB_MIN);
+        return padT + plotH - norm * plotH;
+      }
+      return padT + plotH - Math.min(1, Math.max(0, v / maxP)) * plotH;
+    };
+    const freqToX = (f: number) => padL + (Math.min(0.5, Math.max(0, f)) / 0.5) * plotW;
+
+    // Grid + Y ticks
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    ctx.fillStyle = pal.axis;
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'right';
+    const yTicks = isLog ? [0, 10, 20] : [0, 0.5, 1];
+    yTicks.forEach(v => {
+      const y = isLog
+        ? padT + plotH - ((v - DB_MIN) / (DB_MAX - DB_MIN)) * plotH
+        : padT + plotH - v * plotH;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.fillText(isLog ? `${v}dB` : v.toFixed(1), padL - 4, y + 3);
+    });
+
+    // 0.10 Hz Mayer reference band
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.09)';
+    ctx.fillRect(freqToX(0.085), padT, freqToX(0.115) - freqToX(0.085), plotH);
+
+    // Noise floor (log mode only, at 0 dB)
+    if (isLog) {
+      const y0 = yFor(0);
+      ctx.setLineDash([2, 4]);
+      ctx.strokeStyle = pal.muted;
+      ctx.beginPath();
+      ctx.moveTo(padL, y0);
+      ctx.lineTo(padL + plotW, y0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = pal.muted;
+      ctx.textAlign = 'right';
+      ctx.fillText(isPlain ? 'background' : 'noise floor', padL + plotW, y0 - 3);
+    }
+
+    // Superfluid: bins spring toward the latest FFT; monotone spline passes through every bin.
+    const n = activeFluid.freqs.length;
+    ensureScratch(n);
+    for (let i = 0; i < n; i++) {
+      fl.xs[i] = freqToX(activeFluid.freqs[i]);
+      fl.ys[i] = yFor(activeFluid.values[i]);
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(fl.xs[0], padT + plotH);
+    traceMonotoneSpline(ctx, fl.xs, fl.ys, n, true);
+    ctx.lineTo(fl.xs[n - 1], padT + plotH);
+    ctx.closePath();
+    const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    fillGrad.addColorStop(0, 'rgba(34, 211, 238, 0.38)');
+    fillGrad.addColorStop(1, 'rgba(34, 211, 238, 0.02)');
+    ctx.fillStyle = fillGrad;
+    ctx.fill();
+
+    ctx.save();
+    ctx.beginPath();
+    traceMonotoneSpline(ctx, fl.xs, fl.ys, n);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.lineWidth = 4.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.75;
+    ctx.stroke();
+    ctx.restore();
+
+    if (fundamentalHz > 0.03) {
+      fl.f0 = fl.f0 > 0.03 ? glide(fl.f0, fundamentalHz, 5.5, dt) : fundamentalHz;
+      const f0 = fl.f0;
+      const markers: { f: number; label: string; color: string; dash: number[] }[] = [
+        { f: f0, label: isPlain ? 'main' : 'f₀', color: '#34d399', dash: [] },
+        { f: f0 * 2, label: isPlain ? '2×' : '2f₀', color: '#38bdf8', dash: [3, 3] },
+        { f: f0 * 3, label: isPlain ? '3×' : '3f₀', color: '#38bdf8', dash: [3, 3] },
+        { f: f0 * PHI, label: isPlain ? 'gold' : 'Φf₀', color: '#f59e0b', dash: [3, 3] },
+        { f: f0 * PHI * PHI, label: isPlain ? 'gold²' : 'Φ²f₀', color: '#f59e0b', dash: [3, 3] },
+        ...CONTROL_RATIOS.map(r => ({ f: f0 * r, label: '', color: pal.muted, dash: [1, 4] }))
+      ];
+      markers.forEach(m => {
+        if (m.f > 0.49) return;
+        const x = freqToX(m.f);
+        ctx.beginPath();
+        ctx.setLineDash(m.dash);
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+        ctx.strokeStyle = m.color;
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (m.label) {
+          ctx.fillStyle = m.color;
+          ctx.font = '9px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(m.label, x, padT - 6);
+        }
+      });
+    } else {
+      fl.f0 = 0;
+    }
+
+    ctx.fillStyle = pal.axis;
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'center';
+    [0.05, 0.1, 0.2, 0.3, 0.4, 0.5].forEach(f => {
+      ctx.fillText(isPlain ? `${Math.round(f * 60)}/min` : `${f.toFixed(2)}Hz`, freqToX(f), height - 7);
+    });
+    ctx.textAlign = 'left';
+  }, []);
 
   // Trend strip: Integer vs Φ vs Control (0–100) over the last 5 minutes
   const drawTrend = useCallback(
@@ -901,8 +1043,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         <div className={`w-full h-48 rounded-xl overflow-hidden border ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
           <CanvasStage
             onDraw={drawSpectralPlot}
-            mode="ondemand"
-            redrawKey={`${viewMode}-${logScale}-${isDarkMode}-${heartDna.fundamentalHz}-${spectralSignature}-${lens}`}
+            mode="continuous"
+            maxFps={60}
             isMinimized={isMinimized}
             isPowered={isPowered}
             ariaLabel="Live HRV FFT harmonic spectrum comparing integer overtones, golden ratio cascade and control ratios"

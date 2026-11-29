@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sprout, Bookmark, Pause, Play, X, Wind, NotebookPen, Trash2, Check } from 'lucide-react';
 import { MSEMetrics } from '../../types';
 import { ModuleWrapper } from '../ModuleWrapper';
@@ -16,6 +16,7 @@ import {
   RESILIENCE_MIN_MATCHES,
   RESILIENCE_SURROGATES
 } from '../../services/complexity';
+import { SpectrumFluid, monotoneTangents, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 interface ResilienceModuleProps {
   id: string;
@@ -70,7 +71,8 @@ const TREND_POINTS = 40;
 const AUTO_LOG_MS = 10 * 60 * 1000;
 const MIN_BAND_N = 5;
 const EMA_ALPHA = 0.4;
-const TWEEN_MS = 1200;
+const TWEEN_MS = 1800;
+const SCALE_GRID = [0, 1, 2, 3, 4];
 const LEVEL_THRESHOLDS = [0.6, 1.1]; // mean SampEn per defined scale
 const HYSTERESIS = 0.06;
 const STATUS_COLORS = ['#94a3b8', '#fbbf24', '#38bdf8', '#2dd4bf', '#a78bfa'];
@@ -177,7 +179,6 @@ const LENS_COPY: Record<
 };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
 /**
  * Multi-Scale Entropy & Resilience.
@@ -256,10 +257,15 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     computedAt: 0
   });
 
-  const tweenRef = useRef<{ from: number[]; to: number[]; start: number }>({
-    from: [0, 0, 0, 0, 0],
-    to: [0, 0, 0, 0, 0],
-    start: 0
+  const fluidRef = useRef({
+    ent: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    sur: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    surLo: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    surHi: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    xs: new Float32Array(5),
+    ys: new Float32Array(5),
+    hiYs: new Float32Array(5),
+    loYs: new Float32Array(5)
   });
   // Verdict flips (structured / significant) need two consecutive agreeing updates.
   const flipRef = useRef({ structured: 0, persistence: 0 });
@@ -326,8 +332,6 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         prev.persistenceSig,
         mse.persistenceP !== undefined ? mse.persistenceP <= P_SIG : null
       );
-
-      tweenRef.current = { from: prev.entropy.slice(), to: smoothed, start: performance.now() };
 
       return {
         entropy: smoothed,
@@ -406,7 +410,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   const drawRef = useRef({ display, anchor, viewMode, isFrozen, swayOn, isDarkMode, statusColor, copy });
   drawRef.current = { display, anchor, viewMode, isFrozen, swayOn, isDarkMode, statusColor, copy };
 
-  const handleDraw = ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
+  const handleDraw = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
     const {
       display: d,
       anchor: base,
@@ -417,12 +421,37 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       statusColor: color,
       copy: cp
     } = drawRef.current;
+    const fl = fluidRef.current;
     ctx.clearRect(0, 0, width, height);
 
-    const tw = tweenRef.current;
-    const tRaw = frz ? 1 : Math.min(1, (performance.now() - tw.start) / TWEEN_MS);
-    const t = easeInOut(tRaw);
-    const ent = d.entropy.map((v, i) => lerp(tw.from[i] ?? v, tw.to[i] ?? v, t));
+    const hasAnyEnt = d.valid.some(Boolean);
+    const hasAnySur = d.surValid.some(Boolean);
+    if (!hasAnyEnt) {
+      fl.ent.reset();
+    } else if (frz) {
+      fl.ent.snap(SCALE_GRID, d.entropy);
+    } else {
+      fl.ent.step(SCALE_GRID, d.entropy, dt);
+    }
+
+    if (!hasAnySur) {
+      fl.sur.reset();
+      fl.surLo.reset();
+      fl.surHi.reset();
+    } else if (frz) {
+      fl.sur.snap(SCALE_GRID, d.surrogate);
+      fl.surLo.snap(SCALE_GRID, d.surLo);
+      fl.surHi.snap(SCALE_GRID, d.surHi);
+    } else {
+      fl.sur.step(SCALE_GRID, d.surrogate, dt);
+      fl.surLo.step(SCALE_GRID, d.surLo, dt);
+      fl.surHi.step(SCALE_GRID, d.surHi, dt);
+    }
+
+    const ent: ArrayLike<number> = fl.ent.ready ? fl.ent.values : d.entropy;
+    const surVals: ArrayLike<number> = fl.sur.ready ? fl.sur.values : d.surrogate;
+    const surLoVals: ArrayLike<number> = fl.surLo.ready ? fl.surLo.values : d.surLo;
+    const surHiVals: ArrayLike<number> = fl.surHi.ready ? fl.surHi.values : d.surHi;
     const muted = dark ? '#94a3b8' : '#475569';
 
     const padT = 20;
@@ -435,7 +464,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       const plotW = Math.max(60, splitX - padL - padR);
       const plotH = height - padT - padB;
       const maxY = 3.0;
-      const n = ent.length;
+      const n = SCALE_GRID.length;
       const mapX = (idx: number) => padL + (idx / Math.max(1, n - 1)) * plotW;
       const mapY = (val: number) => padT + plotH - (Math.min(maxY, Math.max(0, val)) / maxY) * plotH;
 
@@ -449,78 +478,126 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         ctx.stroke();
       });
 
-      // Draws a polyline through the defined scales only; undefined scales break the line.
-      const strokeDefined = (vals: number[], ok: boolean[]) => {
-        ctx.beginPath();
-        let pen = false;
-        vals.forEach((v, i) => {
+      // Strokes contiguous defined scale runs as zero-overshoot monotone cubic splines.
+      const strokeDefinedSpline = (vals: ArrayLike<number>, ok: boolean[]) => {
+        let i = 0;
+        while (i < n) {
           if (!ok[i]) {
-            pen = false;
-            return;
+            i++;
+            continue;
           }
-          if (pen) ctx.lineTo(mapX(i), mapY(v));
-          else ctx.moveTo(mapX(i), mapY(v));
-          pen = true;
-        });
-        ctx.stroke();
+          let count = 0;
+          while (i < n && ok[i]) {
+            fl.xs[count] = mapX(i);
+            fl.ys[count] = mapY(vals[i]);
+            count++;
+            i++;
+          }
+          if (count >= 2) {
+            ctx.beginPath();
+            traceMonotoneSpline(ctx, fl.xs, fl.ys, count);
+            ctx.stroke();
+          }
+        }
       };
 
       const validIdx = d.valid.map((ok, i) => (ok ? i : -1)).filter(i => i >= 0);
       const hasData = validIdx.length > 0;
       const surIdx = d.surValid.map((ok, i) => (ok ? i : -1)).filter(i => i >= 0);
 
-      // Shuffled-surrogate ensemble: min–max envelope plus dashed mean (slate)
+      // Shuffled-surrogate ensemble: monotone-spline min–max envelope plus dashed mean (slate)
       if (hasData && surIdx.length > 0) {
-        if (surIdx.length > 1) {
-          ctx.beginPath();
-          surIdx.forEach((i, k) => (k === 0 ? ctx.moveTo(mapX(i), mapY(d.surHi[i])) : ctx.lineTo(mapX(i), mapY(d.surHi[i]))));
-          for (let k = surIdx.length - 1; k >= 0; k--) ctx.lineTo(mapX(surIdx[k]), mapY(d.surLo[surIdx[k]]));
-          ctx.closePath();
-          ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(71, 85, 105, 0.10)';
-          ctx.fill();
+        let idx = 0;
+        while (idx < n) {
+          if (!d.surValid[idx]) {
+            idx++;
+            continue;
+          }
+          let count = 0;
+          while (idx < n && d.surValid[idx]) {
+            fl.xs[count] = mapX(idx);
+            fl.hiYs[count] = mapY(surHiVals[idx]);
+            fl.loYs[count] = mapY(surLoVals[idx]);
+            count++;
+            idx++;
+          }
+          if (count >= 2) {
+            ctx.beginPath();
+            traceMonotoneSpline(ctx, fl.xs, fl.hiYs, count);
+            ctx.lineTo(fl.xs[count - 1], fl.loYs[count - 1]);
+            const mLo = monotoneTangents(fl.xs, fl.loYs, count);
+            for (let k = count - 2; k >= 0; k--) {
+              const h = (fl.xs[k + 1] - fl.xs[k]) / 3;
+              ctx.bezierCurveTo(
+                fl.xs[k + 1] - h,
+                fl.loYs[k + 1] - mLo[k + 1] * h,
+                fl.xs[k] + h,
+                fl.loYs[k] + mLo[k] * h,
+                fl.xs[k],
+                fl.loYs[k]
+              );
+            }
+            ctx.closePath();
+            ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(71, 85, 105, 0.10)';
+            ctx.fill();
+          }
         }
         ctx.save();
         ctx.setLineDash([2, 4]);
-        ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.6)' : 'rgba(71, 85, 105, 0.6)';
+        ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.62)' : 'rgba(71, 85, 105, 0.62)';
         ctx.lineWidth = 1.4;
-        strokeDefined(d.surrogate, d.surValid);
+        strokeDefinedSpline(surVals, d.surValid);
         ctx.restore();
       }
 
-      // Anchor curve — amber dashed
+      // Anchor curve — amber dashed monotone spline
       if (base && base.entropy.length === n) {
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
         ctx.lineWidth = 1.6;
-        strokeDefined(base.entropy, base.entropy.map(() => true));
+        strokeDefinedSpline(base.entropy, base.entropy.map(() => true));
         ctx.restore();
       }
 
       if (hasData) {
         // Area under the curve is only shaded when every scale is defined (that area is the CI).
         if (validIdx.length === n) {
+          for (let i = 0; i < n; i++) {
+            fl.xs[i] = mapX(i);
+            fl.ys[i] = mapY(ent[i]);
+          }
           const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          grad.addColorStop(0, `${color}40`);
-          grad.addColorStop(1, `${color}05`);
+          grad.addColorStop(0, `${color}${dark ? '3d' : '2c'}`);
+          grad.addColorStop(0.75, `${color}${dark ? '12' : '0c'}`);
+          grad.addColorStop(1, `${color}03`);
           ctx.beginPath();
-          ent.forEach((v, i) => (i === 0 ? ctx.moveTo(mapX(i), mapY(v)) : ctx.lineTo(mapX(i), mapY(v))));
-          ctx.lineTo(mapX(n - 1), padT + plotH);
-          ctx.lineTo(padL, padT + plotH);
+          ctx.moveTo(fl.xs[0], padT + plotH);
+          traceMonotoneSpline(ctx, fl.xs, fl.ys, n, true);
+          ctx.lineTo(fl.xs[n - 1], padT + plotH);
           ctx.closePath();
           ctx.fillStyle = grad;
           ctx.fill();
         }
 
+        // Soft outer luminous glow + crisp inner crest
+        ctx.save();
         ctx.strokeStyle = color;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = dark ? 0.18 : 0.11;
+        ctx.lineWidth = 6;
+        strokeDefinedSpline(ent, d.valid);
+        ctx.globalAlpha = 1;
         ctx.lineWidth = 2.25;
-        strokeDefined(ent, d.valid);
+        strokeDefinedSpline(ent, d.valid);
+        ctx.restore();
 
-        ent.forEach((v, i) => {
+        for (let i = 0; i < n; i++) {
           const x = mapX(i);
           if (d.valid[i]) {
             ctx.beginPath();
-            ctx.arc(x, mapY(v), 3.5, 0, Math.PI * 2);
+            ctx.arc(x, mapY(ent[i]), 3.5, 0, Math.PI * 2);
             ctx.fillStyle = color;
             ctx.fill();
             ctx.strokeStyle = dark ? '#0f172a' : '#ffffff';
@@ -539,7 +616,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
             ctx.textAlign = 'center';
             ctx.fillText(cp === LENS_COPY.INTUITIVE ? 'not yet' : 'n/a', x, y - 8);
           }
-        });
+        }
       } else {
         ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
         ctx.font = '10px monospace';
@@ -580,7 +657,9 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       const baseY = height - 18;
       const defined = d.ci !== null;
       // Noise-like rhythms have high entropy but no structure, so they do not grow the canopy.
-      const meanSe = defined && d.level !== 4 ? ent.reduce((a, v) => a + v, 0) / ent.length : 0;
+      let entSum = 0;
+      for (let i = 0; i < ent.length; i++) entSum += ent[i];
+      const meanSe = defined && d.level !== 4 ? entSum / ent.length : 0;
       const normCi = Math.max(0.18, Math.min(1, meanSe / 1.8));
       const depthF = 2 + normCi * 4; // continuous depth so growth is gradual
       const fullDepth = Math.floor(depthF);
@@ -621,7 +700,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       );
       ctx.textAlign = 'left';
     }
-  };
+  }, []);
 
   const trendDrawRef = useRef({ log: logChrono, live: display.ci, band: personalBand, anchor, isDarkMode, statusColor });
   trendDrawRef.current = { log: logChrono, live: display.ci, band: personalBand, anchor, isDarkMode, statusColor };
@@ -900,7 +979,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
         >
           <CanvasStage
             mode={continuous ? 'continuous' : 'ondemand'}
-            maxFps={24}
+            maxFps={60}
             redrawKey={`${viewMode}-${display.computedAt}-${anchor ? anchor.ts : 'none'}-${isFrozen}-${isDarkMode}-${globalLens}-${continuous}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Bookmark,
@@ -27,6 +27,7 @@ import {
   DistributionWindow,
   GEOMETRIC_MIN_MINUTES
 } from '../../services/distributionTopology';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 interface DistributionTopologyModuleProps {
   id: string;
@@ -204,12 +205,58 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 
   // ---------- Histogram draw ----------
   const layoutRef = useRef({ minX: 0, spanX: 1, plotW: 1 });
-  const drawRef = useRef({ stats, binSize, showTinn, baseline, isDarkMode, zoneColor, hoverIdx, isIntuitive });
-  drawRef.current = { stats, binSize, showTinn, baseline, isDarkMode, zoneColor, hoverIdx, isIntuitive };
+  const drawRef = useRef({
+    stats,
+    binSize,
+    showTinn,
+    baseline,
+    isDarkMode,
+    zoneColor,
+    hoverIdx,
+    isIntuitive,
+    isFrozen: !!frozenRr
+  });
+  drawRef.current = {
+    stats,
+    binSize,
+    showTinn,
+    baseline,
+    isDarkMode,
+    zoneColor,
+    hoverIdx,
+    isIntuitive,
+    isFrozen: !!frozenRr
+  };
 
-  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const { stats: s, binSize: bw, showTinn: drawTinn, baseline: base, isDarkMode: dark, zoneColor: zc, hoverIdx: hi, isIntuitive: intu } =
-      drawRef.current;
+  const fluidRef = useRef({
+    kde: new SpectrumFluid({ omega: 5.2, floor: 0 }),
+    bins: new SpectrumFluid({ omega: 6.2, floor: 0 }),
+    minX: NaN,
+    maxX: NaN,
+    moMs: NaN,
+    xs: new Float32Array(0),
+    ys: new Float32Array(0),
+    tmpF: new Float32Array(0),
+    tmpV: new Float32Array(0),
+    binF: new Float32Array(0),
+    binV: new Float32Array(0),
+    baseXs: new Float32Array(0),
+    baseYs: new Float32Array(0)
+  });
+
+  const handleDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const {
+      stats: s,
+      binSize: bw,
+      showTinn: drawTinn,
+      baseline: base,
+      isDarkMode: dark,
+      zoneColor: zc,
+      hoverIdx: hi,
+      isIntuitive: intu,
+      isFrozen
+    } = drawRef.current;
+    const fl = fluidRef.current;
     ctx.clearRect(0, 0, width, height);
     const plotW = width - PAD.l - PAD.r;
     const plotH = height - PAD.t - PAD.b;
@@ -226,6 +273,11 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     }
 
     if (s.bins.length === 0) {
+      fl.kde.reset();
+      fl.bins.reset();
+      fl.minX = NaN;
+      fl.maxX = NaN;
+      fl.moMs = NaN;
       ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
       ctx.font = '11px monospace';
       ctx.textAlign = 'center';
@@ -239,36 +291,95 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     }
 
     // Shared x-range covers live and baseline curves.
-    let minX = s.minX;
-    let maxX = s.maxX;
+    let targetMinX = s.minX;
+    let targetMaxX = s.maxX;
     if (base) {
       const bx = base.kde.filter(p => p.density * bw * 100 > 0.2).map(p => p.x);
       if (bx.length) {
-        minX = Math.min(minX, Math.min(...bx));
-        maxX = Math.max(maxX, Math.max(...bx));
+        targetMinX = Math.min(targetMinX, Math.min(...bx));
+        targetMaxX = Math.max(targetMaxX, Math.max(...bx));
       }
     }
+
+    const nKde = s.kde.length;
+    if (fl.tmpF.length < nKde) {
+      fl.tmpF = new Float32Array(nKde);
+      fl.tmpV = new Float32Array(nKde);
+      fl.xs = new Float32Array(nKde);
+      fl.ys = new Float32Array(nKde);
+    }
+    let peakVal = 5;
+    for (let i = 0; i < nKde; i++) {
+      fl.tmpF[i] = s.kde[i].x;
+      const pct = s.kde[i].density * bw * 100;
+      fl.tmpV[i] = pct;
+      if (pct > peakVal) peakVal = pct;
+    }
+
+    const nBins = s.bins.length;
+    if (fl.binF.length < nBins) {
+      fl.binF = new Float32Array(nBins);
+      fl.binV = new Float32Array(nBins);
+    }
+    for (let i = 0; i < nBins; i++) {
+      fl.binF[i] = s.bins[i].center;
+      fl.binV[i] = s.bins[i].pct;
+      if (s.bins[i].pct > peakVal) peakVal = s.bins[i].pct;
+    }
+
+    const basePct = base ? base.kde.map(p => p.density * bw * 100) : [];
+    for (let i = 0; i < basePct.length; i++) {
+      if (basePct[i] > peakVal) peakVal = basePct[i];
+    }
+
+    const targetMo = s.baevsky.mo * 1000;
+    const kdeFView = fl.tmpF.subarray(0, nKde);
+    const kdeVView = fl.tmpV.subarray(0, nKde);
+    const binFView = fl.binF.subarray(0, nBins);
+    const binVView = fl.binV.subarray(0, nBins);
+
+    if (isFrozen) {
+      fl.kde.snap(kdeFView, kdeVView);
+      if (nBins >= 2) fl.bins.snap(binFView, binVView);
+      fl.minX = targetMinX;
+      fl.maxX = targetMaxX;
+      fl.moMs = targetMo;
+      fl.kde.ceiling = peakVal * 1.12;
+    } else {
+      fl.kde.step(kdeFView, kdeVView, dt);
+      if (nBins >= 2) fl.bins.step(binFView, binVView, dt);
+      fl.minX = glide(fl.minX, targetMinX, 4.5, dt);
+      fl.maxX = glide(fl.maxX, targetMaxX, 4.5, dt);
+      fl.moMs = glide(fl.moMs, targetMo, 5.5, dt);
+      const drawnPeak = Math.max(peakVal, fl.kde.maxIn(-Infinity, Infinity), fl.bins.maxIn(-Infinity, Infinity));
+      fl.kde.stepCeiling(drawnPeak * 1.12, dt, 5.5, 1.4);
+    }
+
+    const minX = Number.isFinite(fl.minX) ? fl.minX : targetMinX;
+    const maxX = Number.isFinite(fl.maxX) ? fl.maxX : targetMaxX;
     const spanX = Math.max(100, maxX - minX);
     layoutRef.current = { minX, spanX, plotW };
     const mapX = (rr: number) => PAD.l + ((rr - minX) / spanX) * plotW;
 
-    const kdePct = s.kde.map(p => p.density * bw * 100);
-    const basePct = base ? base.kde.map(p => p.density * bw * 100) : [];
-    const yMax = Math.max(5, ...s.bins.map(b => b.pct), ...kdePct, ...basePct) * 1.12;
-    const mapY = (pct: number) => PAD.t + plotH - (pct / yMax) * plotH;
+    const yMax = Math.max(5.6, fl.kde.ceiling || peakVal * 1.12);
+    const baseY = PAD.t + plotH;
+    const mapY = (pct: number) => baseY - (Math.max(0, pct) / yMax) * plotH;
 
-    // 1. Histogram bars
+    // 1. Smoothed histogram bars
     const barW = Math.max(2, (bw / spanX) * plotW - 2);
+    const useFluidBins = fl.bins.values.length === nBins;
     s.bins.forEach((bin, i) => {
       const cx = mapX(bin.center);
-      const topY = mapY(bin.pct);
+      const pct = useFluidBins ? fl.bins.values[i] : bin.pct;
+      const topY = mapY(pct);
       const isHover = hi === i;
       ctx.fillStyle = isHover
-        ? dark ? 'rgba(56,189,248,0.42)' : 'rgba(2,132,199,0.38)'
-        : dark ? 'rgba(56,189,248,0.2)' : 'rgba(2,132,199,0.2)';
-      ctx.strokeStyle = dark ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.45)';
-      ctx.fillRect(cx - barW / 2, topY, barW, PAD.t + plotH - topY);
-      ctx.strokeRect(cx - barW / 2, topY, barW, PAD.t + plotH - topY);
+        ? dark ? 'rgba(56,189,248,0.40)' : 'rgba(2,132,199,0.34)'
+        : dark ? 'rgba(56,189,248,0.16)' : 'rgba(2,132,199,0.16)';
+      ctx.strokeStyle = dark ? 'rgba(56,189,248,0.36)' : 'rgba(2,132,199,0.38)';
+      ctx.lineWidth = 1;
+      ctx.fillRect(cx - barW / 2, topY, barW, baseY - topY);
+      ctx.strokeRect(cx - barW / 2, topY, barW, baseY - topY);
     });
 
     // 2. Robust range shading (2.5–97.5 percentile) + dim outlier rug
@@ -280,25 +391,29 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       if (r < s.p025 || r > s.p975) {
         const x = mapX(r);
         ctx.beginPath();
-        ctx.moveTo(x, PAD.t + plotH + 2);
-        ctx.lineTo(x, PAD.t + plotH + 7);
+        ctx.moveTo(x, baseY + 2);
+        ctx.lineTo(x, baseY + 7);
         ctx.stroke();
       }
     }
 
-    // 3. Baseline ghost curve
+    // 3. Baseline ghost curve (monotone spline)
     if (base && base.kde.length > 1) {
+      const nb = base.kde.length;
+      if (fl.baseXs.length < nb) {
+        fl.baseXs = new Float32Array(nb);
+        fl.baseYs = new Float32Array(nb);
+      }
+      for (let i = 0; i < nb; i++) {
+        fl.baseXs[i] = mapX(base.kde[i].x);
+        fl.baseYs[i] = mapY(basePct[i]);
+      }
       ctx.save();
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.38)' : 'rgba(30,41,59,0.35)';
+      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.40)' : 'rgba(30,41,59,0.36)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      base.kde.forEach((p, i) => {
-        const x = mapX(p.x);
-        const y = mapY(basePct[i]);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
+      traceMonotoneSpline(ctx, fl.baseXs, fl.baseYs, nb);
       ctx.stroke();
       ctx.restore();
     }
@@ -306,18 +421,19 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     // 4. True Task Force TINN triangle: N → modal peak → M
     if (drawTinn && s.tinn > 0) {
       const modal = s.bins[s.modalBinIdx];
+      const modalPct = useFluidBins ? fl.bins.values[s.modalBinIdx] : modal.pct;
       const xN = mapX(s.tinnN);
       const xM = mapX(s.tinnM);
       const xPk = mapX(modal.center);
-      const yPk = mapY(modal.pct);
+      const yPk = mapY(modalPct);
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = s.geometricValid ? 'rgba(251,191,36,0.8)' : 'rgba(251,191,36,0.4)';
+      ctx.strokeStyle = s.geometricValid ? 'rgba(251,191,36,0.82)' : 'rgba(251,191,36,0.42)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.moveTo(xN, PAD.t + plotH);
+      ctx.moveTo(xN, baseY);
       ctx.lineTo(xPk, yPk);
-      ctx.lineTo(xM, PAD.t + plotH);
+      ctx.lineTo(xM, baseY);
       ctx.stroke();
       ctx.restore();
       ctx.fillStyle = '#fbbf24';
@@ -326,25 +442,65 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       ctx.fill();
     }
 
-    // 5. Live KDE curve
-    ctx.beginPath();
-    s.kde.forEach((p, i) => {
-      const x = mapX(p.x);
-      const y = mapY(kdePct[i]);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = zc;
-    ctx.lineWidth = 2.25;
-    ctx.stroke();
+    // 5. Superfluid KDE curve (monotone spline + translucent under-fill + luminous crest)
+    const drawnN = fl.kde.values.length;
+    if (drawnN >= 2) {
+      if (fl.xs.length < drawnN) {
+        fl.xs = new Float32Array(drawnN);
+        fl.ys = new Float32Array(drawnN);
+      }
+      for (let i = 0; i < drawnN; i++) {
+        fl.xs[i] = mapX(fl.kde.freqs[i]);
+        fl.ys[i] = mapY(fl.kde.values[i]);
+      }
 
-    // 6. Mo marker (Baevsky 50 ms modal bin centre)
-    const moX = mapX(s.baevsky.mo * 1000);
+      const grad = ctx.createLinearGradient(0, PAD.t, 0, baseY);
+      grad.addColorStop(0, `${zc}${dark ? '38' : '2b'}`);
+      grad.addColorStop(0.75, `${zc}${dark ? '12' : '0c'}`);
+      grad.addColorStop(1, `${zc}02`);
+      ctx.beginPath();
+      ctx.moveTo(fl.xs[0], baseY);
+      traceMonotoneSpline(ctx, fl.xs, fl.ys, drawnN, true);
+      ctx.lineTo(fl.xs[drawnN - 1], baseY);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.save();
+      ctx.beginPath();
+      traceMonotoneSpline(ctx, fl.xs, fl.ys, drawnN);
+      ctx.strokeStyle = zc;
+      ctx.globalAlpha = dark ? 0.18 : 0.11;
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.25;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 6. Gliding Mo marker (Baevsky 50 ms modal bin centre)
+    const moDraw = Number.isFinite(fl.moMs) ? fl.moMs : targetMo;
+    const moX = mapX(moDraw);
     ctx.strokeStyle = dark ? 'rgba(255,255,255,0.45)' : 'rgba(15,23,42,0.45)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(moX, PAD.t);
-    ctx.lineTo(moX, PAD.t + plotH);
+    ctx.lineTo(moX, baseY);
     ctx.stroke();
+    if (fl.kde.ready) {
+      const moY = mapY(fl.kde.sampleAt(moDraw));
+      ctx.beginPath();
+      ctx.arc(moX, moY, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = zc;
+      ctx.fill();
+      ctx.strokeStyle = dark ? '#070a11' : '#f8fafc';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
     if (base) {
       const bx = mapX(base.moMs);
       ctx.save();
@@ -352,7 +508,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       ctx.strokeStyle = dark ? 'rgba(226,232,240,0.35)' : 'rgba(30,41,59,0.35)';
       ctx.beginPath();
       ctx.moveTo(bx, PAD.t);
-      ctx.lineTo(bx, PAD.t + plotH);
+      ctx.lineTo(bx, baseY);
       ctx.stroke();
       ctx.restore();
     }
@@ -365,12 +521,12 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(minX + spanX)} ms`, width - PAD.r, height - 6);
     ctx.textAlign = 'center';
-    ctx.fillText(`${intu ? 'Typical beat' : 'Mo'} ${Math.round(s.baevsky.mo * 1000)} ms`, moX, PAD.t - 6);
+    ctx.fillText(`${intu ? 'Typical beat' : 'Mo'} ${Math.round(moDraw)} ms`, moX, PAD.t - 6);
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(yMax / 1.12)}%`, PAD.l - 5, PAD.t + 9);
-    ctx.fillText('0%', PAD.l - 5, PAD.t + plotH);
+    ctx.fillText('0%', PAD.l - 5, baseY);
     ctx.textAlign = 'left';
-  };
+  }, []);
 
   // ---------- Trend draw ----------
   const handleTrendDraw = ({ ctx, width, height }: CanvasDrawContext) => {
@@ -686,8 +842,9 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           onPointerLeave={() => setHoverIdx(null)}
         >
           <CanvasStage
-            mode="ondemand"
-            redrawKey={`${stats.sampleCount}-${stats.rr[stats.rr.length - 1] ?? 0}-${binSize}-${windowSel}-${showTinn}-${baseline?.savedAt ?? 0}-${hoverIdx}-${zoneColor}-${isDarkMode}-${globalLens}`}
+            mode={frozenRr ? 'ondemand' : 'continuous'}
+            maxFps={60}
+            redrawKey={`${stats.sampleCount}-${stats.rr[stats.rr.length - 1] ?? 0}-${binSize}-${windowSel}-${showTinn}-${baseline?.savedAt ?? 0}-${hoverIdx}-${zoneColor}-${isDarkMode}-${globalLens}-${!!frozenRr}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}

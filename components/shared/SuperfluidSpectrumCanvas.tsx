@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { CanvasStage, CanvasDrawContext } from './CanvasStage';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 export interface SpectrumPoint {
   f: number;
@@ -88,28 +89,15 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
     };
 
     // Persistent 60fps fluid simulation state (zero allocations in rAF)
-    const fluidRef = useRef<{
-      freqs: Float32Array;
-      values: Float32Array;
-      velocities: Float32Array;
-      xs: Float32Array;
-      ys: Float32Array;
-      initialized: boolean;
-      yCeiling: number;
-      smoothPeakHz: number;
-      smoothZoneGlow: number;
-      hoverNormX: number | null;
-    }>({
-      freqs: new Float32Array(0),
-      values: new Float32Array(0),
-      velocities: new Float32Array(0),
+    const fluidRef = useRef({
+      spec: new SpectrumFluid({ omega: 6.2, floor: 0 }),
+      tmpF: new Float32Array(0),
+      tmpV: new Float32Array(0),
       xs: new Float32Array(0),
       ys: new Float32Array(0),
-      initialized: false,
-      yCeiling: minYCeiling,
       smoothPeakHz: peakFreqHz || (domainMin + domainMax) / 2,
       smoothZoneGlow: 0,
-      hoverNormX: null
+      hoverNormX: null as number | null
     });
 
     const [hoverReadout, setHoverReadout] = useState<{
@@ -152,55 +140,27 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       // Sync & advance critically-damped fluid spring per frequency bin
       const n = spec ? spec.length : 0;
       if (n >= 2) {
-        if (fluid.values.length !== n) {
-          fluid.freqs = new Float32Array(n);
-          fluid.values = new Float32Array(n);
-          fluid.velocities = new Float32Array(n);
+        if (fluid.tmpF.length < n) {
+          fluid.tmpF = new Float32Array(n);
+          fluid.tmpV = new Float32Array(n);
           fluid.xs = new Float32Array(n);
           fluid.ys = new Float32Array(n);
-          for (let i = 0; i < n; i++) {
-            fluid.freqs[i] = spec[i].f;
-            fluid.values[i] = spec[i].p;
-            fluid.velocities[i] = 0;
-          }
-          fluid.initialized = true;
-        } else {
-          // Critically damped spring: omega = 6.2 rad/s, zeta = 1.0 (zero overshoot, silky liquid motion)
-          const omega = 6.2;
-          const k = omega * omega;
-          const c = 2 * omega;
-
-          let frameMax = 0;
-          for (let i = 0; i < n; i++) {
-            fluid.freqs[i] = spec[i].f;
-            const target = Math.max(0, spec[i].p);
-            const cur = fluid.values[i];
-            const vel = fluid.velocities[i];
-            const acc = k * (target - cur) - c * vel;
-            const nextVel = vel + acc * safeDt;
-            const nextVal = Math.max(0, cur + nextVel * safeDt);
-            fluid.velocities[i] = nextVel;
-            fluid.values[i] = nextVal;
-            if (nextVal > frameMax) frameMax = nextVal;
-          }
-
-          // Smoothly breathe Y-axis ceiling (faster rise than gentle fall so crests never clip)
-          const desiredCeiling = Math.max(floorY, frameMax * 1.18);
-          const yRate = desiredCeiling > fluid.yCeiling ? 5.5 : 2.1;
-          const yAlpha = 1 - Math.exp(-yRate * safeDt);
-          fluid.yCeiling += (desiredCeiling - fluid.yCeiling) * yAlpha;
         }
+        for (let i = 0; i < n; i++) {
+          fluid.tmpF[i] = spec[i].f;
+          fluid.tmpV[i] = Math.max(0, spec[i].p);
+        }
+        fluid.spec.step(fluid.tmpF.subarray(0, n), fluid.tmpV.subarray(0, n), safeDt);
+        const frameMax = fluid.spec.maxIn(minF, maxF);
+        fluid.spec.stepCeiling(Math.max(floorY, frameMax * 1.18), safeDt, 5.5, 2.1);
       }
 
       // Smoothly glide peak frequency & zone luminance
       const clampedPeak = Math.max(minF, Math.min(maxF, targetPeakHz || (minF + maxF) / 2));
-      const peakAlpha = 1 - Math.exp(-7.5 * safeDt);
-      fluid.smoothPeakHz += (clampedPeak - fluid.smoothPeakHz) * peakAlpha;
+      fluid.smoothPeakHz = glide(fluid.smoothPeakHz, clampedPeak, 7.5, safeDt);
+      fluid.smoothZoneGlow = glide(fluid.smoothZoneGlow, inZone ? 1 : 0, 4.5, safeDt);
 
-      const glowTarget = inZone ? 1 : 0;
-      fluid.smoothZoneGlow += (glowTarget - fluid.smoothZoneGlow) * (1 - Math.exp(-4.5 * safeDt));
-
-      const yCeiling = Math.max(0.5, fluid.yCeiling);
+      const yCeiling = Math.max(0.5, fluid.spec.ceiling || floorY);
       const yForVal = (val: number) => padT + plotH - Math.min(1, Math.max(0, val / yCeiling)) * plotH;
 
       // 1. Subtle horizontal gridlines & Y-axis ticks
@@ -272,33 +232,24 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       }
 
       // 4. Smooth Fluid Spline Area & Luminous Water-Surface Crest
-      if (n >= 2 && fluid.initialized) {
+      const m = fluid.spec.freqs.length;
+      if (m >= 2 && fluid.spec.ready) {
+        if (fluid.xs.length < m) {
+          fluid.xs = new Float32Array(m);
+          fluid.ys = new Float32Array(m);
+        }
         const xs = fluid.xs;
         const ys = fluid.ys;
-        for (let i = 0; i < n; i++) {
-          xs[i] = xForHz(fluid.freqs[i]);
-          ys[i] = yForVal(fluid.values[i]);
+        for (let i = 0; i < m; i++) {
+          xs[i] = xForHz(fluid.spec.freqs[i]);
+          ys[i] = yForVal(fluid.spec.values[i]);
         }
 
-        const traceSmoothCurve = () => {
-          ctx.moveTo(xs[0], ys[0]);
-          if (n === 2) {
-            ctx.lineTo(xs[1], ys[1]);
-            return;
-          }
-          for (let i = 0; i < n - 1; i++) {
-            const mx = (xs[i] + xs[i + 1]) * 0.5;
-            const my = (ys[i] + ys[i + 1]) * 0.5;
-            ctx.quadraticCurveTo(xs[i], ys[i], mx, my);
-          }
-          ctx.lineTo(xs[n - 1], ys[n - 1]);
-        };
-
-        // Layered liquid fill gradient
+        // Layered liquid fill gradient (monotone spline passes through every peak bin)
         ctx.beginPath();
-        traceSmoothCurve();
-        ctx.lineTo(xs[n - 1], padT + plotH);
-        ctx.lineTo(xs[0], padT + plotH);
+        ctx.moveTo(xs[0], padT + plotH);
+        traceMonotoneSpline(ctx, xs, ys, m, true);
+        ctx.lineTo(xs[m - 1], padT + plotH);
         ctx.closePath();
 
         const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
@@ -311,7 +262,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         // Outer soft water-glow stroke
         ctx.save();
         ctx.beginPath();
-        traceSmoothCurve();
+        traceMonotoneSpline(ctx, xs, ys, m);
         ctx.strokeStyle = accent;
         ctx.globalAlpha = 0.28 + fluid.smoothZoneGlow * 0.2;
         ctx.lineWidth = 6;
@@ -321,7 +272,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
 
         // Crisp luminous top crest
         ctx.beginPath();
-        traceSmoothCurve();
+        traceMonotoneSpline(ctx, xs, ys, m);
         ctx.strokeStyle = fluid.smoothZoneGlow > 0.5 ? '#fbbf24' : accent;
         ctx.globalAlpha = 0.96;
         ctx.lineWidth = 2.15;
@@ -330,16 +281,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
 
         // 5. Gliding Peak Frequency Marker & Luminous Crest Dot
         const px = xForHz(fluid.smoothPeakHz);
-        // Sample interpolated height at smoothPeakHz
-        let peakVal = 0;
-        for (let i = 0; i < n - 1; i++) {
-          if (fluid.freqs[i] <= fluid.smoothPeakHz && fluid.freqs[i + 1] >= fluid.smoothPeakHz) {
-            const denom = Math.max(1e-5, fluid.freqs[i + 1] - fluid.freqs[i]);
-            const t = (fluid.smoothPeakHz - fluid.freqs[i]) / denom;
-            peakVal = fluid.values[i] + (fluid.values[i + 1] - fluid.values[i]) * t;
-            break;
-          }
-        }
+        const peakVal = fluid.spec.sampleAt(fluid.smoothPeakHz);
         const py = yForVal(peakVal);
 
         ctx.save();
@@ -373,15 +315,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         if (fluid.hoverNormX !== null) {
           const hx = padL + fluid.hoverNormX * plotW;
           const hoverHz = minF + fluid.hoverNormX * spanF;
-          let hoverVal = 0;
-          for (let i = 0; i < n - 1; i++) {
-            if (fluid.freqs[i] <= hoverHz && fluid.freqs[i + 1] >= hoverHz) {
-              const denom = Math.max(1e-5, fluid.freqs[i + 1] - fluid.freqs[i]);
-              const t = (hoverHz - fluid.freqs[i]) / denom;
-              hoverVal = fluid.values[i] + (fluid.values[i + 1] - fluid.values[i]) * t;
-              break;
-            }
-          }
+          const hoverVal = fluid.spec.sampleAt(hoverHz);
           const hy = yForVal(hoverVal);
 
           ctx.save();
@@ -436,17 +370,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
 
       const { domainMin: minF, domainMax: maxF } = latestPropsRef.current;
       const hz = minF + normX * (maxF - minF);
-      const { freqs, values, initialized } = fluidRef.current;
-      let val = 0;
-      if (initialized && freqs.length >= 2) {
-        for (let i = 0; i < freqs.length - 1; i++) {
-          if (freqs[i] <= hz && freqs[i + 1] >= hz) {
-            const t = (hz - freqs[i]) / Math.max(1e-5, freqs[i + 1] - freqs[i]);
-            val = values[i] + (values[i + 1] - values[i]) * t;
-            break;
-          }
-        }
-      }
+      const val = fluidRef.current.spec.ready ? fluidRef.current.spec.sampleAt(hz) : 0;
       setHoverReadout({ xPct: normX * 100, hz, val });
     }, []);
 

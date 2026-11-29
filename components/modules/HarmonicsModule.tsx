@@ -13,6 +13,7 @@ import {
   lissajousPair,
   snapToTemperament
 } from '../../services/harmonicTemperaments';
+import { SpectrumFluid, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 interface Props {
   metrics: HarmonicMetrics;
@@ -492,76 +493,162 @@ export const HarmonicsModule: React.FC<Props> = ({
     ctx.fillText(`${a.to[0]}:${a.to[1]}`, 10, height - 10);
   }, []);
 
-  // ---------- Session histogram (on-demand redraw per beat) ----------
-  const drawHistogram = useCallback(
-    ({ ctx, width, height }: CanvasDrawContext) => {
-      const dark = isDarkMode;
-      ctx.fillStyle = dark ? '#050811' : '#f8fafc';
-      ctx.fillRect(0, 0, width, height);
-      const padL = 8;
-      const padR = 8;
-      const padT = 14;
-      const padB = 20;
-      const w = width - padL - padR;
-      const h = height - padT - padB;
-      const xOf = (c: number) => padL + ((c + HIST_RANGE) / (2 * HIST_RANGE)) * w;
+  // ---------- Session interval distribution (superfluid 60 fps) ----------
+  const histDataRef = useRef({ beats, tuning, isDarkMode, nValid: stats.nValid, isIntuitive });
+  histDataRef.current = { beats, tuning, isDarkMode, nValid: stats.nValid, isIntuitive };
+  const histFluidRef = useRef({
+    bins: new SpectrumFluid({ omega: 5.6, floor: 0 }),
+    grid: new Float32Array(0),
+    target: new Float32Array(0),
+    xs: new Float32Array(0),
+    ys: new Float32Array(0)
+  });
 
-      // Scale degree guides (mirrored for slowing/speeding)
-      const degrees = getScaleDegrees(tuning).filter((d) => d.cents <= HIST_RANGE);
-      ctx.font = '9px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      for (const d of degrees) {
-        for (const sign of d.cents === 0 ? [1] : [-1, 1]) {
-          const x = xOf(sign * d.cents);
-          ctx.strokeStyle = dark ? 'rgba(245,158,11,0.28)' : 'rgba(217,119,6,0.35)';
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath();
-          ctx.moveTo(x, padT);
-          ctx.lineTo(x, padT + h);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = dark ? 'rgba(245,158,11,0.75)' : 'rgba(180,83,9,0.85)';
-          ctx.fillText(d.short, x, padT - 4);
-        }
+  const drawHistogram = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const { beats: curBeats, tuning: curTuning, isDarkMode: dark, nValid, isIntuitive: intu } = histDataRef.current;
+    const fl = histFluidRef.current;
+    ctx.fillStyle = dark ? '#050811' : '#f8fafc';
+    ctx.fillRect(0, 0, width, height);
+    const padL = 8;
+    const padR = 8;
+    const padT = 14;
+    const padB = 20;
+    const w = width - padL - padR;
+    const h = height - padT - padB;
+    const baseY = padT + h;
+    const xOf = (c: number) => padL + ((c + HIST_RANGE) / (2 * HIST_RANGE)) * w;
+
+    // Scale degree guides (mirrored for slowing/speeding)
+    const degrees = getScaleDegrees(curTuning).filter((d) => d.cents <= HIST_RANGE);
+    ctx.font = '9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    for (const d of degrees) {
+      for (const sign of d.cents === 0 ? [1] : [-1, 1]) {
+        const x = xOf(sign * d.cents);
+        ctx.strokeStyle = dark ? 'rgba(245,158,11,0.28)' : 'rgba(217,119,6,0.35)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, baseY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = dark ? 'rgba(245,158,11,0.75)' : 'rgba(180,83,9,0.85)';
+        ctx.fillText(d.short, x, padT - 4);
       }
+    }
 
-      const nBins = Math.round((2 * HIST_RANGE) / HIST_BIN);
-      const bins = new Array(nBins).fill(0);
-      for (const bt of beats) {
+    const nBins = Math.round((2 * HIST_RANGE) / HIST_BIN);
+    if (!curBeats.length) {
+      fl.bins.reset();
+    } else {
+      if (fl.grid.length < nBins) {
+        fl.grid = new Float32Array(nBins);
+        fl.target = new Float32Array(nBins);
+        fl.xs = new Float32Array(nBins);
+        fl.ys = new Float32Array(nBins);
+      }
+      fl.target.fill(0, 0, nBins);
+      for (let i = 0; i < nBins; i++) fl.grid[i] = -HIST_RANGE + (i + 0.5) * HIST_BIN;
+      for (const bt of curBeats) {
         if (bt.isArtifact) continue;
         const c = Math.max(-HIST_RANGE, Math.min(HIST_RANGE - 0.001, bt.signedCents));
-        bins[Math.floor((c + HIST_RANGE) / HIST_BIN)]++;
+        fl.target[Math.floor((c + HIST_RANGE) / HIST_BIN)] += 1;
       }
-      const max = Math.max(1, ...bins);
-      const bw = w / nBins;
+      let maxBin = 1;
       for (let i = 0; i < nBins; i++) {
-        if (!bins[i]) continue;
-        const bh = (bins[i] / max) * h;
-        const center = -HIST_RANGE + (i + 0.5) * HIST_BIN;
-        ctx.fillStyle = center >= 0 ? 'rgba(16,185,129,0.7)' : 'rgba(6,182,212,0.7)';
-        ctx.fillRect(padL + i * bw + 0.5, padT + h - bh, Math.max(1, bw - 1), bh);
+        if (fl.target[i] > maxBin) maxBin = fl.target[i];
+      }
+      fl.bins.step(fl.grid.subarray(0, nBins), fl.target.subarray(0, nBins), dt);
+      const drawnMax = Math.max(maxBin, fl.bins.maxIn(-Infinity, Infinity));
+      const ceil = Math.max(1, fl.bins.stepCeiling(drawnMax * 1.08, dt, 5.5, 1.3));
+      const bw = w / nBins;
+
+      // Subtle translucent smoothed bars underneath
+      for (let i = 0; i < nBins; i++) {
+        const v = fl.bins.values[i] ?? 0;
+        if (v <= 0.01) continue;
+        const bh = (v / ceil) * h;
+        const center = fl.grid[i];
+        ctx.fillStyle = center >= 0
+          ? dark ? 'rgba(16,185,129,0.22)' : 'rgba(5,150,105,0.20)'
+          : dark ? 'rgba(6,182,212,0.22)' : 'rgba(8,145,178,0.20)';
+        ctx.fillRect(padL + i * bw + 0.5, baseY - bh, Math.max(1, bw - 1), bh);
       }
 
-      // Axis
-      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.3)' : 'rgba(71,85,105,0.3)';
-      ctx.beginPath();
-      ctx.moveTo(padL, padT + h + 0.5);
-      ctx.lineTo(padL + w, padT + h + 0.5);
-      ctx.stroke();
-      ctx.fillStyle = dark ? 'rgba(148,163,184,0.75)' : 'rgba(71,85,105,0.85)';
-      ctx.textAlign = 'left';
-      ctx.fillText(isIntuitive ? '← quicker' : `−${HIST_RANGE}¢ quicker`, padL, height - 6);
-      ctx.textAlign = 'right';
-      ctx.fillText(isIntuitive ? 'slower →' : `slower +${HIST_RANGE}¢`, padL + w, height - 6);
-      ctx.textAlign = 'center';
-      ctx.fillText(isIntuitive ? `${stats.nValid} beats` : `n=${stats.nValid}`, padL + w / 2, height - 6);
-
-      if (!beats.length) {
-        ctx.fillText('No beats yet', padL + w / 2, padT + h / 2);
+      // Superfluid monotone spline envelope clipped cleanly at 0¢ (cyan left / emerald right)
+      for (let i = 0; i < nBins; i++) {
+        fl.xs[i] = xOf(fl.grid[i]);
+        fl.ys[i] = baseY - (Math.max(0, fl.bins.values[i] ?? 0) / ceil) * h;
       }
-    },
-    [beats, tuning, isDarkMode, stats.nValid, isIntuitive]
-  );
+      const xZero = xOf(0);
+      const drawHalf = (clipX: number, clipW: number, strokeHex: string, fillTop: string, fillMid: string) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipX, padT - 2, clipW, h + 4);
+        ctx.clip();
+
+        const grad = ctx.createLinearGradient(0, padT, 0, baseY);
+        grad.addColorStop(0, fillTop);
+        grad.addColorStop(0.75, fillMid);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.beginPath();
+        ctx.moveTo(fl.xs[0], baseY);
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, nBins, true);
+        ctx.lineTo(fl.xs[nBins - 1], baseY);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, nBins);
+        ctx.strokeStyle = strokeHex;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = dark ? 0.2 : 0.12;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 1.9;
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawHalf(
+        padL,
+        Math.max(0, xZero - padL),
+        dark ? '#22d3ee' : '#0891b2',
+        dark ? 'rgba(34,211,238,0.30)' : 'rgba(8,145,178,0.22)',
+        dark ? 'rgba(34,211,238,0.08)' : 'rgba(8,145,178,0.06)'
+      );
+      drawHalf(
+        xZero,
+        Math.max(0, padL + w - xZero),
+        dark ? '#34d399' : '#059669',
+        dark ? 'rgba(52,211,153,0.30)' : 'rgba(5,150,105,0.22)',
+        dark ? 'rgba(52,211,153,0.08)' : 'rgba(5,150,105,0.06)'
+      );
+    }
+
+    // Axis
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.3)' : 'rgba(71,85,105,0.3)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, baseY + 0.5);
+    ctx.lineTo(padL + w, baseY + 0.5);
+    ctx.stroke();
+    ctx.fillStyle = dark ? 'rgba(148,163,184,0.75)' : 'rgba(71,85,105,0.85)';
+    ctx.textAlign = 'left';
+    ctx.fillText(intu ? '← quicker' : `−${HIST_RANGE}¢ quicker`, padL, height - 6);
+    ctx.textAlign = 'right';
+    ctx.fillText(intu ? 'slower →' : `slower +${HIST_RANGE}¢`, padL + w, height - 6);
+    ctx.textAlign = 'center';
+    ctx.fillText(intu ? `${nValid} beats` : `n=${nValid}`, padL + w / 2, height - 6);
+
+    if (!curBeats.length) {
+      ctx.fillText('No beats yet', padL + w / 2, padT + h / 2);
+    }
+  }, []);
 
   const last = stats.last;
   const dev = last && !last.isArtifact ? last.deviation : 0;
@@ -785,7 +872,8 @@ export const HarmonicsModule: React.FC<Props> = ({
           <div className={`h-32 w-full rounded border overflow-hidden ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
             <CanvasStage
               onDraw={drawHistogram}
-              mode="ondemand"
+              mode="continuous"
+              maxFps={60}
               redrawKey={`${beatVersion}|${tuning}|${isDarkMode}|${globalLens}`}
               isMinimized={isMinimized}
               isPowered={isPowered}

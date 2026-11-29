@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
@@ -706,6 +707,17 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     ctx.textAlign = 'left';
   };
 
+  const specFluidRef = useRef({
+    coupling: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    coherence: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    fallback: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    breathHz: 0,
+    xs: new Float32Array(0),
+    ys: new Float32Array(0),
+    tmpF: new Float32Array(0),
+    tmpV: new Float32Array(0)
+  });
+
   const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
     const live = liveRef.current;
     const e = engineRef.current;
@@ -807,25 +819,92 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       ctx.fillRect(splitX, padT, padL + plotW - splitX, plotH);
 
       const spec = e.spectral;
+      const sf = specFluidRef.current;
+      const ensureBuf = (n: number) => {
+        if (sf.xs.length < n) {
+          sf.xs = new Float32Array(n);
+          sf.ys = new Float32Array(n);
+        }
+        if (sf.tmpF.length < n) {
+          sf.tmpF = new Float32Array(n);
+          sf.tmpV = new Float32Array(n);
+        }
+      };
+
       if (spec) {
-        const barW = Math.max(1.5, plotW / spec.freqs.length - 1);
-        spec.freqs.forEach((f, i) => {
-          const bh = spec.coupling[i] * plotH * 0.92;
-          ctx.fillStyle = f < F_SPLIT ? 'rgba(251, 191, 36, 0.75)' : 'rgba(45, 212, 191, 0.75)';
-          ctx.fillRect(fx(f) - barW / 2, padT + plotH - bh, barW, bh);
-        });
-        // Coherence line
-        ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.8)' : 'rgba(15, 23, 42, 0.7)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        spec.freqs.forEach((f, i) => {
-          const y = padT + plotH - spec.coherence[i] * plotH;
-          if (i === 0) ctx.moveTo(fx(f), y);
-          else ctx.lineTo(fx(f), y);
-        });
-        ctx.stroke();
-        // Breath peak marker
-        const bx = fx(spec.breathHz);
+        // Superfluid: bins spring toward the latest Welch CPC estimate; freeze snaps exactly.
+        if (live.isFrozen) {
+          sf.coupling.snap(spec.freqs, spec.coupling);
+          sf.coherence.snap(spec.freqs, spec.coherence);
+          sf.breathHz = spec.breathHz;
+        } else {
+          sf.coupling.step(spec.freqs, spec.coupling, dt);
+          sf.coherence.step(spec.freqs, spec.coherence, dt);
+          sf.breathHz = sf.breathHz > 0 ? glide(sf.breathHz, spec.breathHz, 5, dt) : spec.breathHz;
+        }
+
+        const n = sf.coupling.freqs.length;
+        ensureBuf(n);
+        const yCoupling = (v: number) => padT + plotH - Math.min(1, Math.max(0, v)) * plotH * 0.92;
+        for (let i = 0; i < n; i++) {
+          sf.xs[i] = fx(sf.coupling.freqs[i]);
+          sf.ys[i] = yCoupling(sf.coupling.values[i]);
+        }
+
+        // Split superfluid liquid fill + luminous crest at F_SPLIT (LFC amber / HFC teal)
+        const drawBandSlice = (clipX: number, clipW: number, strokeHex: string, fillTop: string, fillBot: string) => {
+          if (clipW <= 0 || n < 2) return;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(clipX, padT, clipW, plotH + 1);
+          ctx.clip();
+
+          ctx.beginPath();
+          ctx.moveTo(sf.xs[0], padT + plotH);
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
+          ctx.lineTo(sf.xs[n - 1], padT + plotH);
+          ctx.closePath();
+          const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+          grad.addColorStop(0, fillTop);
+          grad.addColorStop(1, fillBot);
+          ctx.fillStyle = grad;
+          ctx.fill();
+
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+          ctx.strokeStyle = strokeHex;
+          ctx.globalAlpha = 0.28;
+          ctx.lineWidth = 4.5;
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = 1.85;
+          ctx.stroke();
+          ctx.restore();
+        };
+
+        drawBandSlice(padL, splitX - padL, '#fbbf24', 'rgba(251, 191, 36, 0.44)', 'rgba(251, 191, 36, 0.04)');
+        drawBandSlice(splitX, padL + plotW - splitX, '#2dd4bf', 'rgba(45, 212, 191, 0.44)', 'rgba(45, 212, 191, 0.04)');
+
+        // Coherence curve overlay (monotone spline)
+        if (n >= 2) {
+          for (let i = 0; i < n; i++) {
+            sf.xs[i] = fx(sf.coherence.freqs[i]);
+            sf.ys[i] = padT + plotH - Math.min(1, Math.max(0, sf.coherence.values[i])) * plotH;
+          }
+          ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.85)' : 'rgba(15, 23, 42, 0.72)';
+          ctx.lineWidth = 1.5;
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+          ctx.stroke();
+        }
+
+        // Gliding breath peak marker + crest dot
+        const bHz = sf.breathHz || spec.breathHz;
+        const bx = fx(bHz);
+        const by = yCoupling(sf.coupling.sampleAt(bHz));
         ctx.save();
         ctx.setLineDash([3, 4]);
         ctx.strokeStyle = accent;
@@ -833,7 +912,13 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         ctx.moveTo(bx, padT);
         ctx.lineTo(bx, padT + plotH);
         ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
+
         ctx.fillStyle = accent;
         ctx.font = '10px monospace';
         ctx.textAlign = bx > width - 90 ? 'right' : 'left';
@@ -841,19 +926,47 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         ctx.textAlign = 'left';
       } else if (live.cpcSpectrum && live.cpcSpectrum.length > 2) {
         const bins = live.cpcSpectrum;
-        const barW = Math.max(1.5, plotW / bins.length - 1);
-        bins.forEach((v, i) => {
-          const f = ((i + 0.5) / bins.length) * F_MAX;
-          const bh = clamp(v, 0, 1) * plotH * 0.92;
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
-          ctx.fillRect(fx(f) - barW / 2, padT + plotH - bh, barW, bh);
-        });
+        ensureBuf(bins.length);
+        for (let i = 0; i < bins.length; i++) {
+          sf.tmpF[i] = ((i + 0.5) / bins.length) * F_MAX;
+          sf.tmpV[i] = clamp(bins[i], 0, 1);
+        }
+        if (live.isFrozen) {
+          sf.fallback.snap(sf.tmpF.subarray(0, bins.length), sf.tmpV.subarray(0, bins.length));
+        } else {
+          sf.fallback.step(sf.tmpF.subarray(0, bins.length), sf.tmpV.subarray(0, bins.length), dt);
+        }
+        const n = sf.fallback.freqs.length;
+        for (let i = 0; i < n; i++) {
+          sf.xs[i] = fx(sf.fallback.freqs[i]);
+          sf.ys[i] = padT + plotH - Math.min(1, Math.max(0, sf.fallback.values[i])) * plotH * 0.92;
+        }
+        ctx.beginPath();
+        ctx.moveTo(sf.xs[0], padT + plotH);
+        traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
+        ctx.lineTo(sf.xs[n - 1], padT + plotH);
+        ctx.closePath();
+        const fg = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+        fg.addColorStop(0, 'rgba(148, 163, 184, 0.38)');
+        fg.addColorStop(1, 'rgba(148, 163, 184, 0.04)');
+        ctx.fillStyle = fg;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+        ctx.stroke();
+
         ctx.fillStyle = muted;
         ctx.font = '10px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(live.plain ? 'Rough estimate (no chest breathing signal)' : 'Global analyzer coherence (source unverified)', width / 2, padT + 26);
         ctx.textAlign = 'left';
       } else {
+        sf.coupling.reset();
+        sf.coherence.reset();
+        sf.fallback.reset();
+        sf.breathHz = 0;
         drawMessage(ctx, width, height, dark, live.plain ? ['Collecting about 30 seconds of breathing…', 'Keep breathing slowly and evenly'] : ['Collecting ≥ 32 s of breath + RR…', 'Needs 3 Welch segments before reporting']);
       }
 
@@ -1159,7 +1272,7 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         >
           <CanvasStage
             mode="continuous"
-            maxFps={30}
+            maxFps={60}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}

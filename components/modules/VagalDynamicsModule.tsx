@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Circle, Square, FileText, X, Download, Volume2, VolumeX, Save, Check } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
@@ -16,6 +16,7 @@ import {
   PRSA_MIN_ANCHORS,
   RSA_MIN_CYCLES_FOR_SLOPE
 } from './vagalDynamicsAnalytics';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 interface VagalDynamicsModuleProps {
   id: string;
@@ -255,8 +256,21 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const drawRef = useRef({ activeTab, beats, rsa, prsa, prsaCurve, statusColor, isDarkMode, prsaCalibrating, anchors, lens });
   drawRef.current = { activeTab, beats, rsa, prsa, prsaCurve, statusColor, isDarkMode, prsaCalibrating, anchors, lens };
 
-  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
+  const fluidRef = useRef({
+    dc: new SpectrumFluid({ omega: 4.8 }),
+    ac: new SpectrumFluid({ omega: 4.8 }),
+    prsaMin: NaN,
+    prsaMax: NaN,
+    rsaMin: NaN,
+    rsaMax: NaN,
+    xs: new Float32Array(0),
+    ys: new Float32Array(0),
+    grid: new Float32Array(0)
+  });
+
+  const handleDraw = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const d = drawRef.current;
+    const fl = fluidRef.current;
     const dark = d.isDarkMode;
     const muted = dark ? '#7b8798' : '#64748b';
     const text = dark ? '#a3adbb' : '#475569';
@@ -267,6 +281,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     const padB = 24;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
+    const baseY = padT + plotH;
 
     ctx.strokeStyle = dark ? 'rgba(148,163,184,0.10)' : 'rgba(15,23,42,0.07)';
     ctx.lineWidth = 1;
@@ -289,7 +304,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     if (d.activeTab === 'RSA_WAVE') {
       // Last ~60 s of beat-by-beat HR on a true time axis
       const rr = d.beats;
-      if (rr.length < 6) return placeholder('Waiting for heartbeats to draw your breathing wave…');
+      if (rr.length < 6) {
+        fl.rsaMin = NaN;
+        fl.rsaMax = NaN;
+        return placeholder('Waiting for heartbeats to draw your breathing wave…');
+      }
       const t: number[] = [];
       let acc = 0;
       for (const r of rr) {
@@ -302,11 +321,15 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       const startIdx = Math.max(0, t.findIndex(v => v >= tStart));
       const hr = rr.map(r => 60000 / r);
       const vis = hr.slice(startIdx);
-      const minV = Math.min(...vis) - 2;
-      const maxV = Math.max(...vis) + 2;
+      const targetMinV = Math.min(...vis) - 2;
+      const targetMaxV = Math.max(...vis) + 2;
+      fl.rsaMin = glide(fl.rsaMin, targetMinV, 3.6, dt);
+      fl.rsaMax = glide(fl.rsaMax, targetMaxV, 3.6, dt);
+      const minV = Number.isFinite(fl.rsaMin) ? fl.rsaMin : targetMinV;
+      const maxV = Number.isFinite(fl.rsaMax) ? fl.rsaMax : targetMaxV;
       const span = Math.max(8, maxV - minV);
       const mapX = (ti: number) => padL + ((ti - tStart) / windowSec) * plotW;
-      const mapY = (v: number) => padT + plotH - ((v - minV) / span) * plotH;
+      const mapY = (v: number) => baseY - ((v - minV) / span) * plotH;
 
       // Shade breath cycles alternately (very soft, static)
       d.rsa.cycles.forEach((c, k) => {
@@ -329,23 +352,49 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      ctx.beginPath();
-      for (let i = startIdx; i < hr.length; i++) {
-        const x = mapX(t[i]);
-        const y = mapY(hr[i]);
-        if (i === startIdx) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      const nVis = hr.length - startIdx;
+      if (nVis >= 2) {
+        if (fl.xs.length < nVis) {
+          fl.xs = new Float32Array(nVis);
+          fl.ys = new Float32Array(nVis);
+        }
+        for (let i = 0; i < nVis; i++) {
+          fl.xs[i] = mapX(t[startIdx + i]);
+          fl.ys[i] = mapY(hr[startIdx + i]);
+        }
+
+        const grad = ctx.createLinearGradient(0, padT, 0, baseY);
+        grad.addColorStop(0, `${d.statusColor}${dark ? '30' : '22'}`);
+        grad.addColorStop(0.75, `${d.statusColor}${dark ? '0d' : '08'}`);
+        grad.addColorStop(1, `${d.statusColor}02`);
+        ctx.beginPath();
+        ctx.moveTo(fl.xs[0], baseY);
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, nVis, true);
+        ctx.lineTo(fl.xs[nVis - 1], baseY);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.save();
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, nVis);
+        ctx.strokeStyle = d.statusColor;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = dark ? 0.17 : 0.10;
+        ctx.lineWidth = 5.5;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.strokeStyle = d.statusColor;
-      ctx.lineWidth = 2;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
 
       ctx.fillStyle = text;
       ctx.font = '10px monospace';
       ctx.textAlign = 'right';
       ctx.fillText(`${Math.round(maxV)}`, padL - 5, padT + 9);
-      ctx.fillText(`${Math.round(minV)}`, padL - 5, padT + plotH);
+      ctx.fillText(`${Math.round(minV)}`, padL - 5, baseY);
       ctx.textAlign = 'left';
       ctx.fillText(
         d.lens === 'INTUITIVE' ? 'Heart rate rising on inhale, falling on exhale (BPM)' : 'Beat-by-beat HR · shaded = detected breath cycles (BPM)',
@@ -358,17 +407,55 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       return;
     }
 
-    // ---- PRSA view: DC + AC curves ----
+    // ---- PRSA view: superfluid DC + AC curves ----
     const dcCurve = d.prsa?.dcCurve?.length ? d.prsa.dcCurve : d.prsaCurve;
     const acCurve = d.prsa?.acCurve ?? [];
-    if (!dcCurve || dcCurve.length < 5) return placeholder(d.lens === 'INTUITIVE' ? 'Gathering slowing-down beats to draw your brake curve…' : 'Collecting deceleration anchors for PRSA…');
-    const all = [...dcCurve, ...acCurve];
-    const minC = Math.min(...all) - 4;
-    const maxC = Math.max(...all) + 4;
+    if (!dcCurve || dcCurve.length < 5) {
+      fl.dc.reset();
+      fl.ac.reset();
+      fl.prsaMin = NaN;
+      fl.prsaMax = NaN;
+      return placeholder(d.lens === 'INTUITIVE' ? 'Gathering slowing-down beats to draw your brake curve…' : 'Collecting deceleration anchors for PRSA…');
+    }
+
+    const nDc = dcCurve.length;
+    const maxLen = Math.max(nDc, acCurve.length);
+    if (fl.grid.length < maxLen) fl.grid = new Float32Array(maxLen);
+    for (let i = 0; i < maxLen; i++) fl.grid[i] = i;
+
+    fl.dc.step(fl.grid.subarray(0, nDc), dcCurve, dt);
+    if (acCurve.length >= 5) {
+      fl.ac.step(fl.grid.subarray(0, acCurve.length), acCurve, dt);
+    } else {
+      fl.ac.reset();
+    }
+
+    let rawMin = Infinity;
+    let rawMax = -Infinity;
+    for (let i = 0; i < fl.dc.values.length; i++) {
+      const v = fl.dc.values[i];
+      if (v < rawMin) rawMin = v;
+      if (v > rawMax) rawMax = v;
+    }
+    for (let i = 0; i < fl.ac.values.length; i++) {
+      const v = fl.ac.values[i];
+      if (v < rawMin) rawMin = v;
+      if (v > rawMax) rawMax = v;
+    }
+    if (!Number.isFinite(rawMin)) {
+      rawMin = -6;
+      rawMax = 6;
+    }
+    const targetMinC = rawMin - 4;
+    const targetMaxC = rawMax + 4;
+    fl.prsaMin = glide(fl.prsaMin, targetMinC, 3.8, dt);
+    fl.prsaMax = glide(fl.prsaMax, targetMaxC, 3.8, dt);
+    const minC = Number.isFinite(fl.prsaMin) ? fl.prsaMin : targetMinC;
+    const maxC = Number.isFinite(fl.prsaMax) ? fl.prsaMax : targetMaxC;
     const span = Math.max(12, maxC - minC);
-    const L = Math.floor(dcCurve.length / 2);
-    const mapX = (i: number) => padL + (i / (dcCurve.length - 1)) * plotW;
-    const mapY = (v: number) => padT + plotH - ((v - minC) / span) * plotH;
+    const L = Math.floor(nDc / 2);
+    const mapX = (i: number) => padL + (i / (nDc - 1)) * plotW;
+    const mapY = (v: number) => baseY - ((v - minC) / span) * plotH;
 
     const anchorX = mapX(L);
     ctx.save();
@@ -376,34 +463,80 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     ctx.strokeStyle = 'rgba(217,178,106,0.6)';
     ctx.beginPath();
     ctx.moveTo(anchorX, padT);
-    ctx.lineTo(anchorX, padT + plotH);
+    ctx.lineTo(anchorX, baseY);
     ctx.stroke();
     ctx.restore();
 
-    const drawCurve = (c: number[], color: string, dashed = false) => {
-      if (c.length < 5) return;
+    const drawCurve = (vals: ArrayLike<number>, color: string, dashed = false, withFill = false) => {
+      const n = vals.length;
+      if (n < 5) return;
+      if (fl.xs.length < n) {
+        fl.xs = new Float32Array(n);
+        fl.ys = new Float32Array(n);
+      }
+      for (let i = 0; i < n; i++) {
+        fl.xs[i] = mapX(i);
+        fl.ys[i] = mapY(vals[i]);
+      }
       ctx.save();
-      if (dashed) ctx.setLineDash([5, 4]);
       ctx.globalAlpha = d.prsaCalibrating ? 0.45 : 1;
-      ctx.beginPath();
-      c.forEach((v, i) => (i === 0 ? ctx.moveTo(mapX(i), mapY(v)) : ctx.lineTo(mapX(i), mapY(v))));
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(mapX(L), mapY(c[L]), 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
+
+      if (withFill) {
+        const grad = ctx.createLinearGradient(0, padT, 0, baseY);
+        grad.addColorStop(0, `${color}${dark ? '34' : '24'}`);
+        grad.addColorStop(0.75, `${color}${dark ? '10' : '0a'}`);
+        grad.addColorStop(1, `${color}02`);
+        ctx.beginPath();
+        ctx.moveTo(fl.xs[0], baseY);
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, n, true);
+        ctx.lineTo(fl.xs[n - 1], baseY);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      if (!dashed) {
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, n);
+        ctx.strokeStyle = color;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.save();
+        ctx.globalAlpha *= dark ? 0.2 : 0.12;
+        ctx.lineWidth = 6;
+        ctx.stroke();
+        ctx.restore();
+        ctx.lineWidth = 2.15;
+        ctx.stroke();
+      } else {
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, fl.xs, fl.ys, n);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.9;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (L < n) {
+        ctx.beginPath();
+        ctx.arc(mapX(L), mapY(vals[L]), 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = dark ? '#070a11' : '#f8fafc';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      }
       ctx.restore();
     };
-    drawCurve(acCurve, '#d9b26a', true);
-    drawCurve(dcCurve, '#6fb7d6');
+    if (fl.ac.values.length >= 5) drawCurve(fl.ac.values, '#d9b26a', true, false);
+    drawCurve(fl.dc.values, '#6fb7d6', false, true);
 
     ctx.font = '10px monospace';
     ctx.fillStyle = text;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(maxC)}`, padL - 5, padT + 9);
-    ctx.fillText(`${Math.round(minC)}`, padL - 5, padT + plotH);
+    ctx.fillText(`${Math.round(minC)}`, padL - 5, baseY);
     ctx.textAlign = 'left';
     const plainCurve = d.lens === 'INTUITIVE';
     ctx.fillText(
@@ -431,7 +564,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       );
       ctx.textAlign = 'left';
     }
-  };
+  }, []);
 
   // ---- Lens-aware copy ----
   const L = {
@@ -566,7 +699,8 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         {/* Canvas */}
         <div className={`w-full h-52 rounded-xl border overflow-hidden ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'}`}>
           <CanvasStage
-            mode="ondemand"
+            mode="continuous"
+            maxFps={60}
             redrawKey={`${activeTab}-${beats.length}-${beats[beats.length - 1] ?? 0}-${anchors}-${bandIdx}-${isDarkMode}-${lens}`}
             onDraw={handleDraw}
             isMinimized={isMinimized}

@@ -1259,10 +1259,27 @@ export const BreathStudioModule: React.FC<Props> = ({
           progress: lv.progress,
           timeText: lv.countdownText,
           metaText: `${rate.toFixed(1)}/m`,
+          rateBpm: rate,
           accentHex: lv.accentHex,
           sessionRemainingSec,
           fadeFactor: 1,
           onToggleRun: togglePacer,
+          onSetRateBpm: (nextRate: number, startIfStopped?: boolean) => {
+            const clamped = Math.max(3.5, Math.min(12, nextRate));
+            const cycle = 60 / clamped;
+            const inh = Math.round(cycle * 0.42 * 10) / 10;
+            const exh = Math.round((cycle - inh) * 10) / 10;
+            setBreathConfig(prev => ({
+              ...prev,
+              inhale: Math.max(1.5, inh),
+              holdIn: 0,
+              exhale: Math.max(1.5, exh),
+              holdOut: 0
+            }));
+            if (startIfStopped && !isPacerRunningRef.current) {
+              togglePacer();
+            }
+          },
           secondaryAction: null
         });
         return;

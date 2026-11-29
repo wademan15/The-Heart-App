@@ -11,10 +11,14 @@ export interface DockedBreathSnapshot {
   progress: number; // 0..1
   timeText: string;
   metaText: string;
+  /** Exact numeric breath cadence (breaths/min) when in a periodic paced mode */
+  rateBpm?: number;
   accentHex: string;
   sessionRemainingSec: number | null;
   fadeFactor: number; // 0..1 session fade-out multiplier
   onToggleRun: (() => void) | null;
+  /** Optional bridge hook allowing other modules (e.g. Mayer RF Finder) to tune and optionally start the pacer */
+  onSetRateBpm?: ((rateBpm: number, startIfStopped?: boolean) => void) | null;
   secondaryAction?: {
     label: string;
     onClick: () => void;

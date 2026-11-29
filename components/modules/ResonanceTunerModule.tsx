@@ -42,6 +42,7 @@ import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
 import { audioArbiter } from '../../services/audioArbiter';
 import { BellType, NoiseColor } from '../../types';
+import { SpectrumFluid, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 
 interface Props {
   bpm: number;
@@ -183,6 +184,27 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   stepSecRef.current = stepSec;
   const isDarkModeRef = useRef(isDarkMode);
   isDarkModeRef.current = isDarkMode;
+
+  const [curveGliding, setCurveGliding] = useState(false);
+  const curveGlidingRef = useRef(false);
+  curveGlidingRef.current = curveGliding;
+  useEffect(() => {
+    if (results.length === 0 && status === 'IDLE') {
+      setCurveGliding(false);
+      return;
+    }
+    setCurveGliding(true);
+    const t = window.setTimeout(() => setCurveGliding(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [results.length, status]);
+
+  const curveFluidRef = useRef({
+    scores: new SpectrumFluid({ omega: 5.5, floor: 0 }),
+    grid: new Float32Array(0),
+    target: new Float32Array(0),
+    xs: new Float32Array(0),
+    ys: new Float32Array(0)
+  });
 
   // ---- Audio arbitration ----------------------------------------------------
   useEffect(() => {
@@ -451,9 +473,10 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     [beatsRef, stepStartRef]
   );
 
-  // ---- Canvas: resonance curve --------------------------------------------
-  const drawCurve = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+  // ---- Canvas: resonance curve (superfluid monotone spline) ---------------
+  const drawCurve = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const dark = isDarkModeRef.current;
+    const fl = curveFluidRef.current;
     ctx.clearRect(0, 0, width, height);
     const padL = 30;
     const padR = 12;
@@ -461,10 +484,11 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     const padB = 24;
     const plotW = Math.max(20, width - padL - padR);
     const plotH = Math.max(20, height - padT - padB);
+    const baseY = padT + plotH;
     const fMin = 4.25;
     const fMax = 7.25;
     const xOf = (f: number) => padL + ((fMax - f) / (fMax - fMin)) * plotW; // high → low, left → right
-    const yOf = (s: number) => padT + plotH - s * plotH;
+    const yOf = (s: number) => baseY - Math.min(1, Math.max(0, s)) * plotH;
 
     // Grid
     ctx.strokeStyle = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.1)';
@@ -492,6 +516,31 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     const st = statusRef.current;
     const out = outcomeRef.current;
 
+    // Step fluid scores on an ascending grid (fMax - f matches left→right x-order)
+    const nFreqs = freqs.length;
+    if (recorded.length === 0) {
+      fl.scores.reset();
+    } else if (nFreqs >= 2) {
+      if (fl.grid.length < nFreqs) {
+        fl.grid = new Float32Array(nFreqs);
+        fl.target = new Float32Array(nFreqs);
+        fl.xs = new Float32Array(nFreqs);
+        fl.ys = new Float32Array(nFreqs);
+      }
+      for (let i = 0; i < nFreqs; i++) {
+        fl.grid[i] = fMax - freqs[i];
+        const r = best.get(freqs[i]);
+        fl.target[i] = r && r.valid ? r.score : 0;
+      }
+      const gridView = fl.grid.subarray(0, nFreqs);
+      const targetView = fl.target.subarray(0, nFreqs);
+      if (st === 'SCANNING' || curveGlidingRef.current) {
+        fl.scores.step(gridView, targetView, dt);
+      } else {
+        fl.scores.snap(gridView, targetView);
+      }
+    }
+
     // Confidence band around the refined peak
     if (st === 'COMPLETE' && out) {
       const half = 0.15 + (1 - out.confidence) * 0.5;
@@ -503,71 +552,92 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(xOf(out.refined), padT);
-      ctx.lineTo(xOf(out.refined), padT + plotH);
+      ctx.lineTo(xOf(out.refined), baseY);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
     const barW = Math.min(18, plotW / 16);
-    const pts: { x: number; y: number }[] = [];
-    freqs.forEach((f) => {
+    const useFluid = fl.scores.values.length === nFreqs;
+    let ptCount = 0;
+    freqs.forEach((f, idx) => {
       const x = xOf(f);
       const r = best.get(f);
       const isLive = st === 'SCANNING' && freqRef.current === f;
       const isBest = st === 'COMPLETE' && out?.best === f;
       if (r) {
         if (r.valid) {
-          const y = yOf(r.score);
-          ctx.fillStyle = isBest ? 'rgba(16,185,129,0.32)' : r.pass === 'refine' ? 'rgba(168,85,247,0.22)' : 'rgba(6,182,212,0.22)';
-          ctx.fillRect(x - barW / 2, y, barW, padT + plotH - y);
+          const score = useFluid ? fl.scores.values[idx] : r.score;
+          const y = yOf(score);
+          ctx.fillStyle = isBest ? 'rgba(16,185,129,0.28)' : r.pass === 'refine' ? 'rgba(168,85,247,0.20)' : 'rgba(6,182,212,0.18)';
+          ctx.fillRect(x - barW / 2, y, barW, baseY - y);
           ctx.strokeStyle = isBest ? '#10b981' : r.pass === 'refine' ? '#a855f7' : '#06b6d4';
           ctx.lineWidth = 1.25;
-          ctx.strokeRect(x - barW / 2, y, barW, padT + plotH - y);
-          pts.push({ x, y });
+          ctx.strokeRect(x - barW / 2, y, barW, baseY - y);
+          fl.xs[ptCount] = x;
+          fl.ys[ptCount] = y;
+          ptCount++;
         } else {
           ctx.strokeStyle = '#f59e0b';
           ctx.setLineDash([2, 2]);
-          ctx.strokeRect(x - barW / 2, padT + plotH - 10, barW, 10);
+          ctx.strokeRect(x - barW / 2, baseY - 10, barW, 10);
           ctx.setLineDash([]);
         }
       } else if (isLive) {
         ctx.strokeStyle = '#ec4899';
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(x - barW / 2, padT + plotH - 6, barW, 6);
+        ctx.strokeRect(x - barW / 2, baseY - 6, barW, 6);
       } else {
         ctx.fillStyle = dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.06)';
-        ctx.fillRect(x - barW / 2, padT + plotH - 3, barW, 3);
+        ctx.fillRect(x - barW / 2, baseY - 3, barW, 3);
       }
       if (RESONANCE_STEPS.includes(f) || r) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillStyle = isBest ? '#10b981' : isLive ? '#ec4899' : dark ? '#94a3b8' : '#475569';
         ctx.font = `${isBest || isLive ? '700' : '500'} 9px "IBM Plex Mono", ui-monospace, monospace`;
-        if (RESONANCE_STEPS.includes(f)) ctx.fillText(f.toFixed(1), x, padT + plotH + 6);
+        if (RESONANCE_STEPS.includes(f)) ctx.fillText(f.toFixed(1), x, baseY + 6);
       }
     });
 
-    // Smooth curve through valid points (Catmull-Rom → Bézier)
-    if (pts.length >= 2) {
+    // Zero-overshoot monotone cubic spline through valid steps with translucent fill & crest glow
+    if (ptCount >= 2) {
+      const crestColor = st === 'COMPLETE' ? '#10b981' : dark ? '#38bdf8' : '#0284c7';
+      const grad = ctx.createLinearGradient(0, padT, 0, baseY);
+      grad.addColorStop(0, `${crestColor}${dark ? '34' : '24'}`);
+      grad.addColorStop(0.75, `${crestColor}${dark ? '10' : '0a'}`);
+      grad.addColorStop(1, `${crestColor}02`);
       ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 0; i < pts.length - 1; i++) {
-        const p0 = pts[i - 1] || pts[i];
-        const p1 = pts[i];
-        const p2 = pts[i + 1];
-        const p3 = pts[i + 2] || p2;
-        ctx.bezierCurveTo(
-          p1.x + (p2.x - p0.x) / 6,
-          p1.y + (p2.y - p0.y) / 6,
-          p2.x - (p3.x - p1.x) / 6,
-          p2.y - (p3.y - p1.y) / 6,
-          p2.x,
-          p2.y
-        );
-      }
-      ctx.strokeStyle = dark ? '#38bdf8' : '#0284c7';
-      ctx.lineWidth = 2;
+      ctx.moveTo(fl.xs[0], baseY);
+      traceMonotoneSpline(ctx, fl.xs, fl.ys, ptCount, true);
+      ctx.lineTo(fl.xs[ptCount - 1], baseY);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.save();
+      ctx.beginPath();
+      traceMonotoneSpline(ctx, fl.xs, fl.ys, ptCount);
+      ctx.strokeStyle = crestColor;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha = dark ? 0.18 : 0.11;
+      ctx.lineWidth = 6;
       ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.15;
+      ctx.stroke();
+      ctx.restore();
+
+      for (let i = 0; i < ptCount; i++) {
+        ctx.beginPath();
+        ctx.arc(fl.xs[i], fl.ys[i], 3, 0, Math.PI * 2);
+        ctx.fillStyle = crestColor;
+        ctx.fill();
+        ctx.strokeStyle = dark ? '#020617' : '#f8fafc';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
     }
   }, []);
 
@@ -856,8 +926,9 @@ export const ResonanceTunerModule: React.FC<Props> = ({
             <div className="flex-1 min-h-[170px]">
               <CanvasStage
                 onDraw={drawCurve}
-                mode="ondemand"
-                redrawKey={`${status}_${results.length}_${currentFreq}_${outcome?.refined ?? 0}_${isDarkMode}_${intuitive}`}
+                mode={status === 'SCANNING' || curveGliding ? 'continuous' : 'ondemand'}
+                maxFps={60}
+                redrawKey={`${status}_${results.length}_${currentFreq}_${outcome?.refined ?? 0}_${isDarkMode}_${intuitive}_${curveGliding}`}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
                 ariaLabel={intuitive ? 'How well each breathing pace worked' : 'Resonance score across breathing frequencies'}
