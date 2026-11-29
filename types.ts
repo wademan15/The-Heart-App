@@ -127,10 +127,39 @@ export interface SeismicMetrics {
   murmurIndex: number; // Mid-band noise
 }
 
+export interface TWATemplates {
+  startMs: number; // first grid point, ms after the R peak
+  stepMs: number;
+  even: number[]; // µV relative to the PR isoelectric line (NaN where not covered)
+  odd: number[];
+  winStartMs: number; // ST-T analysis window
+  winEndMs: number;
+  nEven: number;
+  nOdd: number;
+}
+
 export interface TWAMetrics {
-  alternansVolts: number; // uV diff
-  riskScore: number; // 0-100
+  alternansVolts: number; // µV; noise-corrected ΔV, 0 unless alternans clears the noise floor
+  riskScore: number; // legacy, always 0 (no validated single-lead risk score)
   beatParity: 'ODD' | 'EVEN';
+  /** NO_ECG = no raw ECG stream; ACQUIRING = collecting beats; TRACKING = estimates valid */
+  status?: 'NO_ECG' | 'ACQUIRING' | 'TRACKING';
+  verdict?: 'NONE' | 'BELOW_NOISE' | 'BORDERLINE' | 'DETECTED';
+  confidence?: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
+  deltaUv?: number; // max |median even − median odd| in the ST-T window
+  deltaAtMs?: number; // where that maximum sits, ms after R
+  noiseUv?: number; // what the same estimator reads from noise alone
+  kScore?: number; // (ΔV − surrogate mean) / surrogate SD
+  mmaUv?: number; // Nearing–Verrier modified moving average ΔV
+  tAmpUv?: number; // T-wave amplitude of the mean template
+  validBeats?: number; // accepted beats in the 64-beat window
+  rejectRate?: number; // 0..1 over the last 64 beats
+  rejectCounts?: Record<string, number>;
+  progress?: number; // 0..1 toward the minimum beats per parity
+  sampleRate?: number;
+  heartRate?: number;
+  templates?: TWATemplates;
+  trend?: { d: number; n: number }[]; // ΔV and noise floor, one point per 5 s
 }
 
 export interface GaitMetrics {
