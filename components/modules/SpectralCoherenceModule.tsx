@@ -5,6 +5,7 @@ import { SpectralMetrics, RecursionMetrics } from '../../types';
 import { SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { DualLensPanel, MetricReadout, GlobalLensContext } from '../shared/DualLensCard';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { SpectrumFluid, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
@@ -58,8 +59,8 @@ const BAND_DOMAINS: Record<BandFocus, [number, number]> = {
 
 /** The spectrum and every readout are recomputed together on this slow cadence. */
 const UPDATE_MS = 5000;
-/** Between updates the drawn curve glides to the new shape with this time constant (s). */
-const DRAW_TAU = 1.5;
+/** Between updates every bin glides to the new shape on a critically damped spring (rad/s). */
+const DRAW_OMEGA = 2.2;
 const HISTORY_MAX = 60; // 5 min at one row per update
 
 /** Round up to a 1-2-5 step so the Y-axis labels stay put between updates. */
@@ -68,13 +69,6 @@ const niceCeil = (v: number) => {
   const e = Math.pow(10, Math.floor(Math.log10(v)));
   const m = v / e;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e;
-};
-
-const ease = (prev: number[] | null, next: number[], a: number): number[] => {
-  if (!prev || prev.length !== next.length) return next.slice();
-  const out = new Array<number>(next.length);
-  for (let i = 0; i < next.length; i++) out[i] = prev[i] + (next[i] - prev[i]) * a;
-  return out;
 };
 
 interface Snapshot {
@@ -134,8 +128,11 @@ const paletteFor = (dark: boolean): Palette =>
 const MARGIN = { l: 46, r: 12, t: 20, b: 30 };
 
 interface DrawSpec {
-  freqs: number[];
-  psd: number[];
+  freqs: ArrayLike<number>;
+  /** Drawn (spring-smoothed) curve. */
+  psd: ArrayLike<number>;
+  /** Latest measured spectrum, used for hover numbers. */
+  measured: ArrayLike<number>;
   ghost?: number[] | null;
   domain: [number, number];
   logY: boolean;
@@ -248,20 +245,22 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
   }
 
   const { freqs } = s;
-  const path = (arr: number[]) => {
-    ctx.beginPath();
-    let started = false;
+  const xs = new Float32Array(freqs.length);
+  const ys = new Float32Array(freqs.length);
+  // Monotone spline through the bins: smooth, but never overshoots the data
+  const path = (arr: ArrayLike<number>) => {
+    let n = 0;
     for (let i = 0; i < freqs.length; i++) {
       const f = freqs[i];
       if (f < f0 - 0.005 || f > f1 + 0.005) continue;
-      const x = xOf(f);
-      const y = yOf(arr[i]);
-      if (!started) {
-        ctx.moveTo(x, y);
-        started = true;
-      } else ctx.lineTo(x, y);
+      xs[n] = xOf(f);
+      ys[n] = yOf(arr[i]);
+      n++;
     }
-    return started;
+    ctx.beginPath();
+    if (n === 0) return false;
+    traceMonotoneSpline(ctx, xs, ys, n);
+    return true;
   };
 
   // Ghost overlay
@@ -320,6 +319,7 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(s.hoverF / df)));
     const f = freqs[idx];
     const p = s.psd[idx] ?? 0;
+    const pm = s.measured[idx] ?? p;
     const x = xOf(f);
     ctx.strokeStyle = pal.axis;
     ctx.lineWidth = 1;
@@ -332,8 +332,8 @@ function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: numb
     ctx.arc(x, yOf(p), 3, 0, Math.PI * 2);
     ctx.fill();
     const label = s.plain
-      ? `${(f * 60).toFixed(1)} waves/min · strength ${fmtPow(p)}`
-      : `${f.toFixed(3)} Hz · ${(f * 60).toFixed(1)}/min · ${fmtPow(p)} ms²/Hz`;
+      ? `${(f * 60).toFixed(1)} waves/min · strength ${fmtPow(pm)}`
+      : `${f.toFixed(3)} Hz · ${(f * 60).toFixed(1)}/min · ${fmtPow(pm)} ms²/Hz`;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     const tw = ctx.measureText(label).width + 12;
     const bx = Math.min(Math.max(MARGIN.l, x - tw / 2), MARGIN.l + pw - tw);
@@ -533,7 +533,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
   const pal = useMemo(() => paletteFor(isDarkMode), [isDarkMode]);
 
   // --- Canvas drawing: the curve glides between updates, it never snaps -----
-  const drawStateRef = useRef<{ psd: number[] | null; yMax: number }>({ psd: null, yMax: 0 });
+  const fluidRef = useRef(new SpectrumFluid({ omega: DRAW_OMEGA, floor: 0 }));
   const hoverRef = useRef<number | null>(null);
 
   const targetYMax = useMemo(() => {
@@ -552,10 +552,9 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   const onDraw = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
-      const ds = drawStateRef.current;
+      const fluid = fluidRef.current;
       if (!shown) {
-        ds.psd = null;
-        ds.yMax = 0;
+        fluid.reset();
         ctx.fillStyle = pal.bg;
         ctx.fillRect(0, 0, width, height);
         ctx.fillStyle = pal.axis;
@@ -571,16 +570,23 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         );
         return;
       }
-      const a = frozen ? 1 : 1 - Math.exp(-dt / DRAW_TAU);
-      ds.psd = ease(ds.psd, shown.psd, a);
-      ds.yMax = ds.yMax > 0 ? ds.yMax + (targetYMax - ds.yMax) * a : targetYMax;
+      // Superfluid: bins spring toward the latest spectrum; the 1-2-5 ceiling
+      // rises quickly (no clipping) and eases down slowly. Freeze holds exactly.
+      if (frozen) {
+        fluid.snap(shown.freqs, shown.psd);
+        fluid.ceiling = targetYMax;
+      } else {
+        fluid.step(shown.freqs, shown.psd, dt);
+        fluid.stepCeiling(targetYMax, dt, 4, 0.9);
+      }
       drawSpectrum(ctx, width, height, {
-        freqs: shown.freqs,
-        psd: ds.psd,
+        freqs: fluid.freqs,
+        psd: fluid.values,
+        measured: shown.psd,
         ghost: ghostPsd,
         domain,
         logY,
-        yMax: ds.yMax,
+        yMax: fluid.ceiling,
         summary: sum,
         showPhi,
         phiColors,
@@ -649,6 +655,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
     drawSpectrum(ctx, W, H - head, {
       freqs: shown.freqs,
       psd: shown.psd,
+      measured: shown.psd,
       ghost: ghostPsd,
       domain,
       logY,
@@ -925,7 +932,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
               <CanvasStage
                 onDraw={onDraw}
                 mode="continuous"
-                maxFps={20}
+                maxFps={60}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
                 ariaLabel={isIntuitive ? 'Picture of how strongly your heart rhythm swings at each speed' : 'Heart rate variability power spectral density with VLF, LF and HF bands'}

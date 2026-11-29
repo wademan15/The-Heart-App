@@ -16,6 +16,7 @@ import { ModuleWrapper } from '../ModuleWrapper';
 import { MayerWaveMetrics } from '../../types';
 import { SpectrumPoint } from '../DiagnosticsSpectrogram';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
@@ -370,7 +371,12 @@ export const MayerModule: React.FC<Props> = ({
   const lockStateRef = useRef({ locked: false, pending: 0 });
   const sessionRef = useRef({ ticks: 0, lockedTicks: 0, streak: 0, longest: 0, swingSum: 0, swingN: 0 });
   const tickRef = useRef(0);
-  const psdScaleRef = useRef(0);
+  const psdFluidRef = useRef(new SpectrumFluid({ floor: 0 }));
+  const psdXsRef = useRef(new Float32Array(0));
+  const psdYsRef = useRef(new Float32Array(0));
+  const peakGlideRef = useRef(0);
+  const breathGlideRef = useRef(0);
+  const shortPsdRef = useRef<{ tick: number; freqs: number[]; psd: number[] } | null>(null);
   const traceScaleRef = useRef(0);
 
   const runTick = useCallback(() => {
@@ -779,7 +785,7 @@ export const MayerModule: React.FC<Props> = ({
   );
 
   const drawPsd = useCallback(
-    ({ ctx, width, height }: CanvasDrawContext) => {
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
       ctx.clearRect(0, 0, width, height);
       const padL = 8;
       const padR = 8;
@@ -817,9 +823,14 @@ export const MayerModule: React.FC<Props> = ({
       let freqs = specFreqRef.current;
       let psd = specPsdRef.current;
       if (freqs.length < 8 && waveRef.current.length >= 128) {
-        const sp = shortWindowPsd(waveRef.current.slice(-SHORT_PSD_SEC * FS), FS);
-        freqs = sp.freqs;
-        psd = sp.psd;
+        // Early short-window estimate, recomputed once per analysis tick (not per frame)
+        const cache = shortPsdRef.current;
+        if (!cache || cache.tick !== uiRef.current.tick) {
+          const sp = shortWindowPsd(waveRef.current.slice(-SHORT_PSD_SEC * FS), FS);
+          shortPsdRef.current = { tick: uiRef.current.tick, freqs: sp.freqs, psd: sp.psd };
+        }
+        freqs = shortPsdRef.current!.freqs;
+        psd = shortPsdRef.current!.psd;
       }
       if (freqs.length < 8) {
         ctx.fillStyle = pal.text;
@@ -827,50 +838,47 @@ export const MayerModule: React.FC<Props> = ({
         return;
       }
 
-      let mx = 1e-6;
-      for (let i = 0; i < freqs.length; i++) if (freqs[i] >= fMin && freqs[i] <= fMax) mx = Math.max(mx, psd[i]);
-      const prev = psdScaleRef.current;
-      const scale = prev <= 0 ? mx * 1.1 : mx * 1.1 > prev ? mx * 1.1 : prev + (mx * 1.1 - prev) * 0.08;
-      psdScaleRef.current = scale;
-      const yOf = (p: number) => padT + h - (p / scale) * h;
+      // Superfluid: each bin springs toward the latest spectrum, the ceiling breathes,
+      // and the curve is a monotone spline through the bins (no invented peaks).
+      const fluid = psdFluidRef.current;
+      fluid.step(freqs, psd, dt);
+      const mx = Math.max(1e-6, fluid.maxIn(fMin, fMax));
+      const scale = fluid.stepCeiling(mx * 1.1, dt);
+      const yOf = (p: number) => padT + h - Math.min(1, Math.max(0, p / scale)) * h;
 
-      ctx.beginPath();
-      let started = false;
-      let lastX = xOf(fMin);
-      for (let i = 0; i < freqs.length; i++) {
-        const f = freqs[i];
-        if (f < fMin || f > fMax) continue;
-        const px = xOf(f);
-        if (!started) {
-          ctx.moveTo(px, padT + h);
-          ctx.lineTo(px, yOf(psd[i]));
-          started = true;
-        } else ctx.lineTo(px, yOf(psd[i]));
-        lastX = px;
+      const fv = fluid.values;
+      const ff = fluid.freqs;
+      const xs = psdXsRef.current.length >= ff.length ? psdXsRef.current : (psdXsRef.current = new Float32Array(ff.length));
+      const ys = psdYsRef.current.length >= ff.length ? psdYsRef.current : (psdYsRef.current = new Float32Array(ff.length));
+      let cnt = 0;
+      for (let i = 0; i < ff.length; i++) {
+        if (ff[i] < fMin || ff[i] > fMax) continue;
+        xs[cnt] = xOf(ff[i]);
+        ys[cnt] = yOf(fv[i]);
+        cnt++;
       }
-      ctx.lineTo(lastX, padT + h);
-      ctx.closePath();
-      ctx.fillStyle = pal.psdFill;
-      ctx.fill();
+      if (cnt >= 2) {
+        ctx.beginPath();
+        ctx.moveTo(xs[0], padT + h);
+        traceMonotoneSpline(ctx, xs, ys, cnt, true);
+        ctx.lineTo(xs[cnt - 1], padT + h);
+        ctx.closePath();
+        ctx.fillStyle = pal.psdFill;
+        ctx.fill();
 
-      ctx.strokeStyle = pal.psd;
-      ctx.lineWidth = 1.75;
-      ctx.beginPath();
-      started = false;
-      for (let i = 0; i < freqs.length; i++) {
-        const f = freqs[i];
-        if (f < fMin || f > fMax) continue;
-        if (!started) {
-          ctx.moveTo(xOf(f), yOf(psd[i]));
-          started = true;
-        } else ctx.lineTo(xOf(f), yOf(psd[i]));
+        ctx.strokeStyle = pal.psd;
+        ctx.lineWidth = 1.75;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, xs, ys, cnt);
+        ctx.stroke();
       }
-      ctx.stroke();
 
       // breath frequency marker
       const bBpm = uiRef.current.breathBpm;
       if (bBpm > 0) {
-        const bf = bBpm / 60;
+        breathGlideRef.current = breathGlideRef.current > 0 ? glide(breathGlideRef.current, bBpm / 60, 5, dt) : bBpm / 60;
+        const bf = breathGlideRef.current;
         if (bf >= fMin && bf <= fMax) {
           ctx.strokeStyle = pal.breath;
           ctx.lineWidth = 1.25;
@@ -884,17 +892,12 @@ export const MayerModule: React.FC<Props> = ({
         }
       }
 
-      // smoothed peak marker
-      const pk = uiRef.current.peakHz;
-      if (pk >= fMin && pk <= fMax) {
-        let pd = 0;
-        for (let i = 0; i < freqs.length - 1; i++) {
-          if (freqs[i] <= pk && freqs[i + 1] >= pk) {
-            const t = (pk - freqs[i]) / (freqs[i + 1] - freqs[i]);
-            pd = psd[i] + (psd[i + 1] - psd[i]) * t;
-            break;
-          }
-        }
+      // smoothed peak marker (glides between ticks)
+      const pkTarget = uiRef.current.peakHz;
+      if (pkTarget >= fMin && pkTarget <= fMax) {
+        peakGlideRef.current = peakGlideRef.current > 0 ? glide(peakGlideRef.current, pkTarget, 5, dt) : pkTarget;
+        const pk = peakGlideRef.current;
+        const pd = fluid.sampleAt(pk);
         const px = xOf(pk);
         const py = yOf(pd);
         ctx.fillStyle = uiRef.current.locked ? pal.lock : pal.psd;
@@ -902,7 +905,7 @@ export const MayerModule: React.FC<Props> = ({
         ctx.arc(px, py, 3.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.textAlign = px > padL + w - 50 ? 'right' : 'left';
-        ctx.fillText(plainRef.current ? `every ${(1 / Math.max(0.01, pk)).toFixed(1)} s` : `${pk.toFixed(3)} Hz`, px + (ctx.textAlign === 'right' ? -6 : 6), Math.max(padT + 8, py - 4));
+        ctx.fillText(plainRef.current ? `every ${(1 / Math.max(0.01, pkTarget)).toFixed(1)} s` : `${pkTarget.toFixed(3)} Hz`, px + (ctx.textAlign === 'right' ? -6 : 6), Math.max(padT + 8, py - 4));
       }
     },
     [pal]
@@ -1139,8 +1142,8 @@ export const MayerModule: React.FC<Props> = ({
           </div>
           <div className="h-40 w-full">
             <CanvasStage
-              mode="ondemand"
-              redrawKey={`${ui.tick}-${bandMode}-${isDarkMode}-${plain}`}
+              mode="continuous"
+              maxFps={60}
               onDraw={drawPsd}
               isMinimized={props.isMinimized}
               isPowered={props.isPowered}
