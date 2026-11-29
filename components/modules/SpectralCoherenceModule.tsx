@@ -1,29 +1,33 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Sparkles, Pause, Play, Eye } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ReferenceLine,
-} from 'recharts';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Sparkles, Pause, Play, Eye, Layers, Download, FileText, Ghost } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { SpectralMetrics, RecursionMetrics } from '../../types';
 import { SpectrumPoint } from '../DiagnosticsSpectrogram';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, MetricReadout, GlobalLensContext } from '../shared/DualLensCard';
+import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
   ActionSegmentedControl,
   ActionToggleButton
 } from '../shared/ModuleTemplatePrimitives';
+import {
+  AnalysisWindow,
+  BANDS,
+  PEAK_HALF_WIDTH,
+  RESOLUTION_HZ,
+  SEGMENT_SEC,
+  VLF_SEC,
+  SpectralSummary,
+  analyzeRr
+} from '../../services/spectralWelch';
 
 interface Props {
-  metrics: SpectralMetrics;
-  recursion: RecursionMetrics;
-  visualizerData: SpectrumPoint[];
+  /** Raw beat-to-beat RR intervals (ms). Drives the module-local Welch PSD. */
+  rrIntervals?: number[];
+  metrics?: SpectralMetrics;
+  recursion?: RecursionMetrics;
+  visualizerData?: SpectrumPoint[];
   phiColors: string[];
   id: string;
   index: number;
@@ -41,271 +45,949 @@ interface Props {
   isDarkMode?: boolean;
 }
 
-type SpectralBandFocus = 'ALL' | 'VLF' | 'LF' | 'HF';
+type BandFocus = 'ALL' | 'VLF' | 'LF' | 'HF';
+type ViewMode = 'SPECTRUM' | 'HISTORY';
 
-const BAND_DOMAINS: Record<SpectralBandFocus, [number, number]> = {
-  ALL: [0.01, 0.45],
-  VLF: [0.005, 0.05],
-  LF: [0.04, 0.16],
-  HF: [0.15, 0.45]
+/** Chart domains use the exact band limits from BANDS, so buttons, legend and math always agree. */
+const BAND_DOMAINS: Record<BandFocus, [number, number]> = {
+  ALL: [0, BANDS.HF[1]],
+  VLF: [0, BANDS.VLF[1]],
+  LF: BANDS.LF,
+  HF: BANDS.HF
 };
 
-export const SpectralCoherenceModule: React.FC<Props> = ({
-  metrics,
-  recursion,
-  visualizerData,
-  phiColors,
-  isDarkMode = true,
-  ...props
-}) => {
-  const [bandFocus, setBandFocus] = useState<SpectralBandFocus>('ALL');
-  const [isFrozen, setIsFrozen] = useState(false);
-  const [showPhiLines, setShowPhiLines] = useState(true);
-  const frozenDataRef = useRef<SpectrumPoint[]>([]);
+/** The spectrum and every readout are recomputed together on this slow cadence. */
+const UPDATE_MS = 5000;
+/** Between updates the drawn curve glides to the new shape with this time constant (s). */
+const DRAW_TAU = 1.5;
+const HISTORY_MAX = 60; // 5 min at one row per update
 
-  const sourceData = isFrozen && frozenDataRef.current.length > 0 ? frozenDataRef.current : visualizerData;
+/** Round up to a 1-2-5 step so the Y-axis labels stay put between updates. */
+const niceCeil = (v: number) => {
+  if (!(v > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(v)));
+  const m = v / e;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e;
+};
 
-  const handleToggleFreeze = () => {
-    if (!isFrozen) {
-      frozenDataRef.current = visualizerData ? [...visualizerData] : [];
+const ease = (prev: number[] | null, next: number[], a: number): number[] => {
+  if (!prev || prev.length !== next.length) return next.slice();
+  const out = new Array<number>(next.length);
+  for (let i = 0; i < next.length; i++) out[i] = prev[i] + (next[i] - prev[i]) * a;
+  return out;
+};
+
+interface Snapshot {
+  freqs: number[];
+  psd: number[];
+  summary: SpectralSummary;
+  dataSec: number;
+  segments: number;
+  artifacts: number;
+  artifactPct: number;
+  vlfValid: boolean;
+  vlfDataSec: number;
+  windowSec: AnalysisWindow;
+  takenAt: number;
+}
+
+interface Palette {
+  bg: string;
+  grid: string;
+  axis: string;
+  text: string;
+  line: string;
+  ghost: string;
+  vlf: string;
+  lf: string;
+  hf: string;
+  peak: string;
+}
+
+const paletteFor = (dark: boolean): Palette =>
+  dark
+    ? {
+        bg: '#020617',
+        grid: 'rgba(148,163,184,0.10)',
+        axis: '#94a3b8',
+        text: '#cbd5e1',
+        line: '#22d3ee',
+        ghost: 'rgba(226,232,240,0.55)',
+        vlf: 'rgba(245,158,11,0.10)',
+        lf: 'rgba(34,211,238,0.08)',
+        hf: 'rgba(52,211,153,0.08)',
+        peak: 'rgba(34,211,238,0.22)'
+      }
+    : {
+        bg: '#f8fafc',
+        grid: 'rgba(71,85,105,0.12)',
+        axis: '#475569',
+        text: '#334155',
+        line: '#0284c7',
+        ghost: 'rgba(15,23,42,0.45)',
+        vlf: 'rgba(217,119,6,0.10)',
+        lf: 'rgba(2,132,199,0.08)',
+        hf: 'rgba(5,150,105,0.08)',
+        peak: 'rgba(2,132,199,0.20)'
+      };
+
+const MARGIN = { l: 46, r: 12, t: 20, b: 30 };
+
+interface DrawSpec {
+  freqs: number[];
+  psd: number[];
+  ghost?: number[] | null;
+  domain: [number, number];
+  logY: boolean;
+  yMax: number;
+  summary: SpectralSummary | null;
+  showPhi: boolean;
+  phiColors: string[];
+  vlfDim: boolean;
+  hoverF: number | null;
+  pal: Palette;
+}
+
+const trim = (v: number) => (v >= 100 || Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1));
+const fmtPow = (v: number) =>
+  v >= 1e6 ? `${trim(v / 1e6)}M` : v >= 1000 ? `${trim(v / 1000)}k` : v >= 10 ? v.toFixed(0) : v > 0 && v < 0.1 ? v.toFixed(2) : v.toFixed(1);
+
+function drawSpectrum(ctx: CanvasRenderingContext2D, width: number, height: number, s: DrawSpec) {
+  const { pal, domain } = s;
+  const [f0, f1] = domain;
+  const pw = Math.max(10, width - MARGIN.l - MARGIN.r);
+  const ph = Math.max(10, height - MARGIN.t - MARGIN.b);
+  const xOf = (f: number) => MARGIN.l + ((f - f0) / (f1 - f0)) * pw;
+
+  const yTop = Math.max(1e-6, s.yMax);
+  const yFloor = s.logY ? yTop * 1e-3 : 0;
+  const yOf = (p: number) => {
+    if (s.logY) {
+      const v = Math.log10(Math.max(yFloor, p));
+      const lo = Math.log10(yFloor);
+      const hi = Math.log10(yTop);
+      return MARGIN.t + ph - ((v - lo) / (hi - lo)) * ph;
     }
-    setIsFrozen(v => !v);
+    return MARGIN.t + ph - (Math.min(p, yTop) / yTop) * ph;
   };
 
-  const [domainMin, domainMax] = BAND_DOMAINS[bandFocus];
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, width, height);
 
-  const chartData = useMemo(() => {
-    if (!sourceData || sourceData.length === 0) return [];
-    return sourceData
-      .filter((pt) => pt.f >= domainMin && pt.f <= domainMax)
-      .map((pt) => ({
-        f: Number(pt.f.toFixed(3)),
-        p: Math.max(0, pt.p),
-      }));
-  }, [sourceData, domainMin, domainMax]);
+  // Band fills
+  const band = (lo: number, hi: number, color: string) => {
+    const a = Math.max(f0, lo);
+    const b = Math.min(f1, hi);
+    if (b <= a) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(xOf(a), MARGIN.t, xOf(b) - xOf(a), ph);
+  };
+  band(BANDS.VLF[0], BANDS.VLF[1], s.vlfDim ? 'rgba(100,116,139,0.10)' : pal.vlf);
+  band(BANDS.LF[0], BANDS.LF[1], pal.lf);
+  band(BANDS.HF[0], BANDS.HF[1], pal.hf);
 
-  const coherenceScore = Number.isFinite(metrics.coherenceScore) ? metrics.coherenceScore : 0;
-  const peakFreq = Number.isFinite(metrics.dominantFreq) ? metrics.dominantFreq : 0;
-  const lfHfRatio = Number.isFinite(metrics.lfHfRatio) ? metrics.lfHfRatio : 0;
-  const phiIndex = Number.isFinite(recursion?.recursionScore) ? recursion.recursionScore * 100 : 0;
-  const fundamental = Number.isFinite(recursion?.fundamentalFreq) ? recursion.fundamentalFreq : 0;
+  // Grid + axes
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = pal.axis;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const span = f1 - f0;
+  const tickStep = span > 0.3 ? 0.05 : span > 0.1 ? 0.02 : 0.01;
+  for (let f = Math.ceil(f0 / tickStep - 1e-9) * tickStep; f <= f1 + 1e-9; f += tickStep) {
+    const x = xOf(f);
+    ctx.beginPath();
+    ctx.moveTo(x, MARGIN.t);
+    ctx.lineTo(x, MARGIN.t + ph);
+    ctx.stroke();
+    ctx.fillText(f.toFixed(2), x, MARGIN.t + ph + 6);
+  }
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  const yTicks = s.logY ? [yTop * 1e-3, yTop * 1e-2, yTop * 1e-1, yTop] : [0, yTop * 0.25, yTop * 0.5, yTop * 0.75, yTop];
+  for (const v of yTicks) {
+    const y = yOf(v);
+    ctx.beginPath();
+    ctx.moveTo(MARGIN.l, y);
+    ctx.lineTo(MARGIN.l + pw, y);
+    ctx.stroke();
+    ctx.fillText(fmtPow(v), MARGIN.l - 6, y);
+  }
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(s.logY ? 'ms²/Hz (log)' : 'ms²/Hz', 4, 3);
+  ctx.textAlign = 'right';
+  ctx.fillText('Hz', MARGIN.l - 6, MARGIN.t + ph + 6);
 
-  const phiMarkers = useMemo(() => {
-    const base = fundamental > 0.03 ? fundamental : 0.1;
-    const f1 = base;
-    const f2 = base * 1.618;
-    const f3 = base * 2.618;
-    return [
-      { f: f1, label: 'f₀', color: phiColors[0] || '#d946ef' },
-      { f: f2, label: 'Φ·f₀', color: phiColors[1] || '#f59e0b' },
-      { f: f3, label: 'Φ²·f₀', color: phiColors[2] || '#0ea5e9' },
-    ].filter((m) => m.f >= domainMin && m.f <= domainMax);
-  }, [fundamental, phiColors, domainMin, domainMax]);
+  // Band labels
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = pal.axis;
+  const lbl = (f: number, t: string) => {
+    if (f >= f0 && f <= f1) ctx.fillText(t, xOf(f) + 4, MARGIN.t + 3);
+  };
+  lbl(Math.max(f0, 0), s.vlfDim ? (span > 0.3 ? 'VLF…' : 'VLF (needs 5 min)') : 'VLF');
+  lbl(BANDS.LF[0], 'LF');
+  lbl(BANDS.HF[0], 'HF');
 
-  const strokeMain = isDarkMode ? '#22d3ee' : '#0284c7';
-  const axisTick = isDarkMode ? '#94a3b8' : '#475569';
-  const gridBorder = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(MARGIN.l, MARGIN.t, pw, ph);
+  ctx.clip();
+
+  // Peak window
+  const sum = s.summary;
+  if (sum && sum.peakFreq !== null) {
+    const a = xOf(sum.peakFreq - PEAK_HALF_WIDTH);
+    const b = xOf(sum.peakFreq + PEAK_HALF_WIDTH);
+    ctx.fillStyle = pal.peak;
+    ctx.fillRect(a, MARGIN.t, b - a, ph);
+  }
+
+  const { freqs } = s;
+  const path = (arr: number[]) => {
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < freqs.length; i++) {
+      const f = freqs[i];
+      if (f < f0 - 0.005 || f > f1 + 0.005) continue;
+      const x = xOf(f);
+      const y = yOf(arr[i]);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else ctx.lineTo(x, y);
+    }
+    return started;
+  };
+
+  // Ghost overlay
+  if (s.ghost && s.ghost.length === freqs.length) {
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = pal.ghost;
+    ctx.lineWidth = 1.25;
+    if (path(s.ghost)) ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Live curve fill + line
+  if (path(s.psd)) {
+    ctx.strokeStyle = pal.line;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.lineTo(xOf(Math.min(f1, freqs[freqs.length - 1])), MARGIN.t + ph);
+    ctx.lineTo(xOf(f0), MARGIN.t + ph);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, MARGIN.t, 0, MARGIN.t + ph);
+    g.addColorStop(0, pal.line + '55');
+    g.addColorStop(1, pal.line + '05');
+    ctx.fillStyle = g;
+    ctx.fill();
+  }
+
+  // Φ markers
+  if (s.showPhi && sum && sum.phi.f0 !== null && sum.phi.f1 !== null && sum.phi.f2 !== null) {
+    const marks: [number, string, string][] = [
+      [sum.phi.f0, 'f₀', s.phiColors[0] || '#d946ef'],
+      [sum.phi.f1, 'Φ·f₀', s.phiColors[1] || '#f59e0b'],
+      [sum.phi.f2, 'Φ²·f₀', s.phiColors[2] || '#0ea5e9']
+    ];
+    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1.25;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (const [f, t, c] of marks) {
+      if (f < f0 || f > f1) continue;
+      const x = xOf(f);
+      ctx.strokeStyle = c;
+      ctx.beginPath();
+      ctx.moveTo(x, MARGIN.t + 14);
+      ctx.lineTo(x, MARGIN.t + ph);
+      ctx.stroke();
+      ctx.fillStyle = c;
+      ctx.fillText(t, x, MARGIN.t + 16);
+    }
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+
+  // Hover scrub
+  if (s.hoverF !== null && s.hoverF >= f0 && s.hoverF <= f1 && freqs.length > 1) {
+    const df = freqs[1] - freqs[0];
+    const idx = Math.max(0, Math.min(freqs.length - 1, Math.round(s.hoverF / df)));
+    const f = freqs[idx];
+    const p = s.psd[idx] ?? 0;
+    const x = xOf(f);
+    ctx.strokeStyle = pal.axis;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, MARGIN.t);
+    ctx.lineTo(x, MARGIN.t + ph);
+    ctx.stroke();
+    ctx.fillStyle = pal.line;
+    ctx.beginPath();
+    ctx.arc(x, yOf(p), 3, 0, Math.PI * 2);
+    ctx.fill();
+    const label = `${f.toFixed(3)} Hz · ${(f * 60).toFixed(1)}/min · ${fmtPow(p)} ms²/Hz`;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const tw = ctx.measureText(label).width + 12;
+    const bx = Math.min(Math.max(MARGIN.l, x - tw / 2), MARGIN.l + pw - tw);
+    ctx.fillStyle = pal.bg === '#020617' ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
+    ctx.fillRect(bx, MARGIN.t + ph - 24, tw, 18);
+    ctx.fillStyle = pal.text;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + 6, MARGIN.t + ph - 15);
+  }
+}
+
+/** Static, low-contrast colormap for the spectral-history waterfall. */
+const WATERFALL_STOPS: [number, [number, number, number]][] = [
+  [0, [2, 6, 23]],
+  [0.35, [12, 74, 110]],
+  [0.65, [34, 211, 238]],
+  [0.85, [250, 204, 21]],
+  [1, [254, 243, 199]]
+];
+const colormap = (t: number) => {
+  const v = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < WATERFALL_STOPS.length; i++) {
+    const [p1, c1] = WATERFALL_STOPS[i];
+    const [p0, c0] = WATERFALL_STOPS[i - 1];
+    if (v <= p1) {
+      const k = (v - p0) / (p1 - p0);
+      return `rgb(${Math.round(c0[0] + (c1[0] - c0[0]) * k)},${Math.round(c0[1] + (c1[1] - c0[1]) * k)},${Math.round(
+        c0[2] + (c1[2] - c0[2]) * k
+      )})`;
+    }
+  }
+  return 'rgb(254,243,199)';
+};
+
+function drawHistory(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  freqs: number[],
+  rows: number[][],
+  domain: [number, number],
+  pal: Palette
+) {
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, width, height);
+  const pw = Math.max(10, width - MARGIN.l - MARGIN.r);
+  const ph = Math.max(10, height - MARGIN.t - MARGIN.b);
+  const [f0, f1] = domain;
+  const xOf = (f: number) => MARGIN.l + ((f - f0) / (f1 - f0)) * pw;
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+
+  if (rows.length === 0 || freqs.length < 2) {
+    ctx.fillStyle = pal.axis;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('History builds one row every 5 s…', width / 2, height / 2);
+    return;
+  }
+
+  let max = 0;
+  for (const r of rows)
+    for (let i = 0; i < r.length; i++) if (freqs[i] >= f0 && freqs[i] <= f1 && r[i] > max) max = r[i];
+  const lo = Math.log10(Math.max(1e-6, max * 1e-3));
+  const hi = Math.log10(Math.max(1e-6, max));
+  const rowH = ph / HISTORY_MAX;
+  const df = freqs[1] - freqs[0];
+  const colW = Math.max(1, (df / (f1 - f0)) * pw + 0.5);
+
+  // Newest row at the top, older rows below
+  for (let ri = 0; ri < rows.length; ri++) {
+    const r = rows[rows.length - 1 - ri];
+    const y = MARGIN.t + ri * rowH;
+    for (let i = 0; i < r.length; i++) {
+      const f = freqs[i];
+      if (f < f0 || f > f1) continue;
+      const t = (Math.log10(Math.max(1e-6, r[i])) - lo) / (hi - lo || 1);
+      ctx.fillStyle = colormap(t);
+      ctx.fillRect(xOf(f) - colW / 2, y, colW, rowH + 0.5);
+    }
+  }
+
+  // Band dividers & axes
+  ctx.strokeStyle = 'rgba(226,232,240,0.35)';
+  ctx.setLineDash([3, 3]);
+  for (const f of [BANDS.LF[0], BANDS.HF[0]]) {
+    if (f <= f0 || f >= f1) continue;
+    ctx.beginPath();
+    ctx.moveTo(xOf(f), MARGIN.t);
+    ctx.lineTo(xOf(f), MARGIN.t + ph);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = pal.axis;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const span = f1 - f0;
+  const tickStep = span > 0.3 ? 0.05 : span > 0.1 ? 0.02 : 0.01;
+  for (let f = Math.ceil(f0 / tickStep - 1e-9) * tickStep; f <= f1 + 1e-9; f += tickStep) {
+    ctx.fillText(f.toFixed(2), xOf(f), MARGIN.t + ph + 6);
+  }
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('now', MARGIN.l - 6, MARGIN.t + rowH / 2 + 4);
+  ctx.fillText('−5m', MARGIN.l - 6, MARGIN.t + ph - 4);
+}
+
+const downloadBlob = (blob: Blob, name: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const WINDOW_LABEL: Record<AnalysisWindow, string> = { 64: '64 s', 150: '2.5 min', 300: '5 min' };
+
+export const SpectralCoherenceModule: React.FC<Props> = ({
+  rrIntervals,
+  phiColors,
+  isDarkMode = true,
+  metrics: _metrics,
+  recursion: _recursion,
+  visualizerData: _visualizerData,
+  ...props
+}) => {
+  const { globalLens } = useContext(GlobalLensContext);
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const isFrontier = globalLens === 'FRONTIER';
+  const { isPowered, isMinimized } = props;
+
+  const [bandFocus, setBandFocus] = useState<BandFocus>('ALL');
+  const [windowSec, setWindowSec] = useState<AnalysisWindow>(150);
+  const [view, setView] = useState<ViewMode>('SPECTRUM');
+  const [logY, setLogY] = useState(false);
+  const [showPhi, setShowPhi] = useState(true);
+  const [frozen, setFrozen] = useState<Snapshot | null>(null);
+  const [ghost, setGhost] = useState<Snapshot | null>(null);
+  const [showGhost, setShowGhost] = useState(false);
+  const [live, setLive] = useState<Snapshot | null>(null);
+  const [warmupSec, setWarmupSec] = useState(0);
+  const [historyVersion, setHistoryVersion] = useState(0);
+
+  const rrRef = useRef<number[]>(rrIntervals ?? []);
+  rrRef.current = rrIntervals ?? [];
+  const historyRef = useRef<number[][]>([]);
+  const hasBeats = (rrIntervals?.length ?? 0) >= 8;
+
+  // --- Welch PSD on the fixed analysis window, recomputed every UPDATE_MS ----
+  // Curve and readouts come from the same analysis, so they can never disagree,
+  // and nothing on screen changes faster than once per update.
+  useEffect(() => {
+    historyRef.current = [];
+    setHistoryVersion(v => v + 1);
+    if (!isPowered) return;
+    const run = () => {
+      const a = analyzeRr(rrRef.current, windowSec);
+      setWarmupSec(Math.floor(a.dataSec));
+      if (!a.ready || !a.summary) {
+        setLive(null);
+        return;
+      }
+      setLive({
+        freqs: a.freqs,
+        psd: a.psd,
+        summary: a.summary,
+        dataSec: a.dataSec,
+        segments: a.segments,
+        artifacts: a.artifacts,
+        artifactPct: a.artifactPct,
+        vlfValid: a.vlfValid,
+        vlfDataSec: a.vlfDataSec,
+        windowSec,
+        takenAt: Date.now()
+      });
+      const rows = historyRef.current;
+      rows.push(a.psd);
+      if (rows.length > HISTORY_MAX) rows.shift();
+      setHistoryVersion(v => v + 1);
+    };
+    run();
+    const id = window.setInterval(run, UPDATE_MS);
+    return () => window.clearInterval(id);
+    // hasBeats restarts the timer the moment a sensor starts delivering beats
+  }, [windowSec, isPowered, hasBeats]);
+
+  // Freeze holds the curve AND every readout: everything below reads from `shown`.
+  const shown = frozen ?? live;
+  const sum = shown?.summary ?? null;
+  const ghostPsd = showGhost && ghost && !frozen && live && ghost.freqs.length === live.freqs.length ? ghost.psd : null;
+  const domain = BAND_DOMAINS[bandFocus];
+  const vlfDim = !shown || !shown.vlfValid;
+  const pal = useMemo(() => paletteFor(isDarkMode), [isDarkMode]);
+
+  // --- Canvas drawing: the curve glides between updates, it never snaps -----
+  const drawStateRef = useRef<{ psd: number[] | null; yMax: number }>({ psd: null, yMax: 0 });
+  const hoverRef = useRef<number | null>(null);
+
+  const targetYMax = useMemo(() => {
+    if (!shown) return 1;
+    let m = 0;
+    const scan = (arr: number[]) => {
+      for (let i = 0; i < arr.length; i++) {
+        const f = shown.freqs[i];
+        if (f >= domain[0] && f <= domain[1] && arr[i] > m) m = arr[i];
+      }
+    };
+    scan(shown.psd);
+    if (ghostPsd) scan(ghostPsd);
+    return niceCeil(Math.max(1, m * 1.05));
+  }, [shown, ghostPsd, domain]);
+
+  const onDraw = useCallback(
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const ds = drawStateRef.current;
+      if (!shown) {
+        ds.psd = null;
+        ds.yMax = 0;
+        ctx.fillStyle = pal.bg;
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = pal.axis;
+        ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          warmupSec > 0
+            ? `Gathering heartbeats: ${Math.min(warmupSec, SEGMENT_SEC)} of ${SEGMENT_SEC} s needed for the first spectrum`
+            : 'Waiting for heartbeats…',
+          width / 2,
+          height / 2
+        );
+        return;
+      }
+      const a = frozen ? 1 : 1 - Math.exp(-dt / DRAW_TAU);
+      ds.psd = ease(ds.psd, shown.psd, a);
+      ds.yMax = ds.yMax > 0 ? ds.yMax + (targetYMax - ds.yMax) * a : targetYMax;
+      drawSpectrum(ctx, width, height, {
+        freqs: shown.freqs,
+        psd: ds.psd,
+        ghost: ghostPsd,
+        domain,
+        logY,
+        yMax: ds.yMax,
+        summary: sum,
+        showPhi,
+        phiColors,
+        vlfDim,
+        hoverF: hoverRef.current,
+        pal
+      });
+    },
+    [shown, frozen, warmupSec, targetYMax, ghostPsd, domain, logY, sum, showPhi, phiColors, vlfDim, pal]
+  );
+
+  const onDrawHistory = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      drawHistory(ctx, width, height, live?.freqs ?? [], historyRef.current, domain, pal);
+    },
+    // historyVersion drives redraws; the frequency grid is fixed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [historyVersion, domain, pal, live?.freqs.length]
+  );
+
+  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pw = rect.width - MARGIN.l - MARGIN.r;
+    const x = e.clientX - rect.left - MARGIN.l;
+    hoverRef.current = x < 0 || x > pw ? null : domain[0] + (x / pw) * (domain[1] - domain[0]);
+  };
+
+  // --- Freeze / ghost / export ---------------------------------------------
+  const handleToggleFreeze = () => {
+    if (frozen) {
+      setGhost(frozen);
+      setFrozen(null);
+    } else if (live) {
+      setFrozen(live);
+    }
+  };
+
+  const fmtHz = (v: number | null, digits = 3) => (v === null ? '—' : v.toFixed(digits));
+
+  const exportPng = () => {
+    if (!shown) return;
+    const W = 1200, H = 640, head = 70;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = pal.text;
+    ctx.font = '600 22px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('Spectral Coherence · Welch PSD', 24, 18);
+    ctx.font = '14px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const s = shown.summary;
+    ctx.fillText(
+      `${new Date(shown.takenAt).toLocaleString()} · ${Math.round(shown.dataSec)} s window (${shown.segments}×${SEGMENT_SEC} s) · ` +
+        `coherence ratio ${s.coherenceRatio.toFixed(2)} · peak ${fmtHz(s.peakFreq)} Hz · LF/HF ${s.lfHf === null ? '—' : s.lfHf.toFixed(2)}`,
+      24,
+      46
+    );
+    ctx.save();
+    ctx.translate(0, head);
+    drawSpectrum(ctx, W, H - head, {
+      freqs: shown.freqs,
+      psd: shown.psd,
+      ghost: ghostPsd,
+      domain,
+      logY,
+      yMax: targetYMax,
+      summary: s,
+      showPhi,
+      phiColors,
+      vlfDim,
+      hoverF: null,
+      pal
+    });
+    ctx.restore();
+    c.toBlob(b => b && downloadBlob(b, `spectral-psd-${shown.takenAt}.png`), 'image/png');
+  };
+
+  const exportCsv = () => {
+    if (!shown) return;
+    const s = shown.summary;
+    const n = (v: number | null, d: number) => (v === null ? '' : v.toFixed(d));
+    const lines = [
+      `# Spectral Coherence export ${new Date(shown.takenAt).toISOString()}`,
+      `# window_s=${shown.windowSec},data_s=${shown.dataSec.toFixed(0)},segments=${shown.segments},segment_s=${SEGMENT_SEC},overlap=50%+,window_fn=hann,resample_hz=4,artifacts_corrected=${shown.artifacts}`,
+      `# vlf_ms2=${n(s.vlf, 2)},lf_ms2=${s.lf.toFixed(2)},hf_ms2=${s.hf.toFixed(2)},total_ms2=${s.total.toFixed(2)},lf_hf=${n(s.lfHf, 3)},lf_nu=${s.lfNu.toFixed(1)},hf_nu=${s.hfNu.toFixed(1)}`,
+      `# peak_hz=${n(s.peakFreq, 4)},peak_power_ms2=${s.peakPower.toFixed(2)},coherence_ratio=${s.coherenceRatio.toFixed(3)},peak_share=${s.peakShare.toFixed(3)},fwhm_hz=${n(s.peakFwhm, 4)}`,
+      ghostPsd ? 'freq_hz,psd_ms2_per_hz,ghost_psd_ms2_per_hz' : 'freq_hz,psd_ms2_per_hz'
+    ];
+    shown.freqs.forEach((f, i) => {
+      lines.push(
+        ghostPsd
+          ? `${f.toFixed(5)},${shown.psd[i].toFixed(4)},${ghostPsd[i].toFixed(4)}`
+          : `${f.toFixed(5)},${shown.psd[i].toFixed(4)}`
+      );
+    });
+    downloadBlob(new Blob([lines.join('\n')], { type: 'text/csv' }), `spectral-psd-${shown.takenAt}.csv`);
+  };
+
+  // --- Derived display values (all from `shown`, so Freeze holds them too) ---
+  const cohRatio = sum?.coherenceRatio ?? 0;
+  const sharePct = (sum?.peakShare ?? 0) * 100;
+  const peakF = sum?.peakFreq ?? null;
+  const locked = cohRatio >= 1;
+  const accent = !sum
+    ? isDarkMode ? '#94a3b8' : '#64748b'
+    : locked
+      ? isDarkMode ? '#22d3ee' : '#0e7490'
+      : isDarkMode ? '#f59e0b' : '#b45309';
+
+  const cohWord = !sum ? '—' : cohRatio >= 3 ? 'Very smooth' : cohRatio >= 1 ? 'Smooth' : cohRatio >= 0.5 ? 'Settling' : 'Scattered';
+  const perMin = peakF !== null ? (peakF * 60).toFixed(1) : null;
+  const phiSharePct = sum && sum.phi.share !== null ? sum.phi.share * 100 : null;
+  const phiChancePct = sum && sum.phi.chance !== null ? sum.phi.chance * 100 : null;
+  const noisy = !!shown && shown.artifactPct > 5;
+
+  const coachingCue = !sum
+    ? isIntuitive
+      ? 'Sit comfortably and breathe normally. The first picture of your rhythm appears after about a minute.'
+      : `Buffering beats: the first Welch estimate needs one full ${SEGMENT_SEC} s segment.`
+    : isIntuitive
+      ? peakF === null
+        ? 'No single rhythm stands out yet. Slow, even breathing near 6 breaths a minute gathers it into one tall hill.'
+        : locked
+          ? `Your heart rhythm is ${cohWord.toLowerCase()}: most of its rise and fall follows one steady wave, about ${perMin} per minute.`
+          : `Your rhythm is ${cohWord.toLowerCase()}. Slow, even breathing near 6 breaths a minute gathers it into one tall hill.`
+      : isFrontier
+        ? sum.phi.f0 === null
+          ? 'No dominant peak, so f₀ is undefined and no Φ cascade is drawn.'
+          : `f₀ = ${sum.phi.f0.toFixed(3)} Hz measured from this spectrum. Φ-window share ${phiSharePct?.toFixed(0) ?? '—'}% against ${phiChancePct?.toFixed(0) ?? '—'}% expected from a flat spectrum.`
+        : peakF === null
+          ? 'No peak in 0.04–0.26 Hz holds 5% of total power. Paced breathing near 0.10 Hz typically consolidates power into one LF peak.'
+          : locked
+            ? `Peak ${peakF.toFixed(3)} Hz holds ${sharePct.toFixed(0)}% of total power (ratio ${cohRatio.toFixed(2)}), consistent with respiratory–baroreflex coupling.`
+            : `Peak ${peakF.toFixed(3)} Hz, ratio ${cohRatio.toFixed(2)}. Paced breathing near 0.10 Hz typically consolidates power into one LF peak.`;
+
+  const labels = isIntuitive
+    ? { coh: 'Rhythm Smoothness', peak: 'Main Rhythm', bal: 'Slow vs. Fast Swings', phi: 'Golden Spacing' }
+    : isFrontier
+      ? { coh: 'Coherence Ratio', peak: 'Fundamental f₀', bal: 'LF / HF Ratio', phi: 'Φ Window Share' }
+      : { coh: 'Coherence Ratio', peak: 'Peak Frequency', bal: 'LF / HF Ratio', phi: 'Φ Window Share' };
+
+  const panelBorder = isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50';
+  const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-500';
+  const badge = (tone: 'ok' | 'warn' | 'muted') =>
+    `px-1.5 py-0.5 rounded border ${
+      tone === 'ok'
+        ? isDarkMode ? 'text-emerald-300 border-emerald-500/40' : 'text-emerald-700 border-emerald-400'
+        : tone === 'warn'
+          ? isDarkMode ? 'text-amber-300 border-amber-500/40' : 'text-amber-700 border-amber-400'
+          : isDarkMode ? 'text-slate-400 border-slate-700' : 'text-slate-500 border-slate-300'
+    }`;
+
+  const bandCell = (name: string, range: [number, number], p: number | null, ln: number | null, dim = false) => (
+    <span className={dim ? mutedText : ''}>
+      {name} {range[0]}–{range[1]} Hz: {p === null ? '—' : `${fmtPow(p)} ms² · ln ${ln === null ? '—' : ln.toFixed(2)}`}
+    </span>
+  );
 
   return (
     <ModuleWrapper
       title="Spectral Coherence & Φ Cascade"
-      subtitle="Welch PSD & Golden-Ratio Harmonics"
+      subtitle={isIntuitive ? 'How smoothly your heart rhythm rises and falls' : 'Welch PSD · Power Bands · Golden-Ratio Harmonics'}
       icon={<Sparkles size={16} />}
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout
-          label="Coh"
-          value={coherenceScore.toFixed(0)}
-          unit="%"
-          accentColor={coherenceScore >= 70 ? '#22d3ee' : '#f59e0b'}
+          label={isIntuitive ? 'Rhythm' : 'Coh'}
+          value={!sum ? '—' : isIntuitive ? cohWord : cohRatio.toFixed(2)}
+          unit={isIntuitive || !sum ? undefined : 'ratio'}
+          accentColor={accent}
         />
       }
-      coachingPrefix={coherenceScore >= 70 ? 'Narrowband Lock' : 'Spectral Balance'}
-      coachingAccentColor={coherenceScore >= 70 ? '#22d3ee' : '#f59e0b'}
-      coachingCue={
-        coherenceScore >= 70
-          ? `Dominant HRV energy is concentrated near ${peakFreq.toFixed(3)} Hz (${coherenceScore.toFixed(0)}% coherence), indicating tight baroreflex–respiratory phase coupling.`
-          : `Peak spectral energy sits at ${peakFreq.toFixed(3)} Hz; slow rhythmic breathing near 0.10 Hz (~6 breaths/min) consolidates scattered power into a single tall peak.`
+      coachingPrefix={
+        !sum ? 'Warming Up' : isIntuitive ? (locked ? 'In Rhythm' : 'Settling') : locked ? 'Narrowband Lock' : 'Spectral Balance'
       }
+      coachingAccentColor={accent}
+      coachingCue={coachingCue}
       {...props}
     >
       <div className="flex flex-col gap-3.5">
-        {/* Layer 2: Tactile Action Strip */}
         <ModuleActionStrip
           left={
-            <ActionSegmentedControl
-              ariaLabel="Spectral frequency band focus"
-              value={bandFocus}
-              onChange={setBandFocus}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-              options={[
-                { value: 'ALL', label: 'All Bands' },
-                { value: 'VLF', label: 'VLF' },
-                { value: 'LF', label: 'LF 0.1Hz' },
-                { value: 'HF', label: 'HF RSA' }
-              ]}
-            />
+            <>
+              <ActionSegmentedControl<BandFocus>
+                ariaLabel="Frequency band focus"
+                value={bandFocus}
+                onChange={v => setBandFocus(v)}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                options={[
+                  { value: 'ALL', label: 'All' },
+                  { value: 'VLF', label: 'VLF' },
+                  { value: 'LF', label: 'LF' },
+                  { value: 'HF', label: 'HF' }
+                ]}
+              />
+              <ActionSegmentedControl<AnalysisWindow>
+                ariaLabel="Analysis window length"
+                value={windowSec}
+                onChange={v => setWindowSec(v)}
+                accent="violet"
+                isDarkMode={isDarkMode}
+                options={[
+                  { value: 64, label: '64 s' },
+                  { value: 150, label: '2.5 m' },
+                  { value: 300, label: '5 m' }
+                ]}
+              />
+            </>
           }
           right={
             <>
               <ActionToggleButton
-                active={showPhiLines}
-                onClick={() => setShowPhiLines(v => !v)}
-                icon={<Eye size={12} />}
-                label="Φ Lines"
-                accent="amber"
+                active={view === 'HISTORY'}
+                onClick={() => setView(v => (v === 'HISTORY' ? 'SPECTRUM' : 'HISTORY'))}
+                icon={<Layers size={12} />}
+                label="History"
+                accent="violet"
                 isDarkMode={isDarkMode}
-                title="Show or hide golden-ratio harmonic markers"
+                title="Slow spectral-history waterfall (one row every 5 s)"
               />
               <ActionToggleButton
-                active={isFrozen}
+                active={logY}
+                onClick={() => setLogY(v => !v)}
+                label="Log Y"
+                accent="emerald"
+                isDarkMode={isDarkMode}
+                title="Logarithmic power axis so HF stays visible next to a tall LF peak"
+              />
+              <ActionToggleButton
+                active={showPhi}
+                onClick={() => setShowPhi(v => !v)}
+                icon={<Eye size={12} />}
+                label="Φ"
+                accent="amber"
+                isDarkMode={isDarkMode}
+                title="Show or hide golden-ratio markers at f₀, Φ·f₀ and Φ²·f₀"
+              />
+              <ActionToggleButton
+                active={!!frozen}
                 onClick={handleToggleFreeze}
-                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                label={isFrozen ? 'Resume' : 'Freeze'}
+                icon={frozen ? <Play size={11} /> : <Pause size={11} />}
+                label={frozen ? 'Resume' : 'Freeze'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title="Freeze PSD snapshot for inspection"
+                title="Freeze the spectrum and every readout together. On resume the frozen curve is kept as a ghost."
+                disabled={!live && !frozen}
+              />
+              <ActionToggleButton
+                active={showGhost}
+                onClick={() => setShowGhost(v => !v)}
+                icon={<Ghost size={12} />}
+                label="Ghost"
+                accent="rose"
+                isDarkMode={isDarkMode}
+                title="Overlay the last frozen spectrum on the live one"
+                disabled={!ghost}
               />
             </>
           }
         />
 
-        {/* Top Scientific Metric Readouts */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <MetricReadout
-            label="Coherence Score"
-            value={coherenceScore.toFixed(0)}
-            unit="%"
-            sublabel={metrics.spectralState || 'Narrowband Peak Ratio'}
-            accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
+            label={labels.coh}
+            value={!sum ? '—' : isIntuitive ? cohWord : cohRatio.toFixed(2)}
+            unit={isIntuitive || !sum ? undefined : 'ratio'}
+            sublabel={
+              !sum
+                ? 'Warming up'
+                : isIntuitive
+                  ? `${sharePct.toFixed(0)}% follows one wave`
+                  : `peak holds ${sharePct.toFixed(0)}% of total`
+            }
+            tooltip="Power within ±0.015 Hz of the tallest 0.04–0.26 Hz peak, divided by all other power from 0.0033 to 0.40 Hz (McCraty & Childre). 1 means the peak equals everything else. A perfectly steady rhythm reaches about 8 to 9 with 64 s segments."
+            accentColor={accent}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Peak Frequency"
-            value={peakFreq.toFixed(3)}
-            unit="Hz"
-            sublabel={peakFreq > 0 ? `${(peakFreq * 60).toFixed(1)} cycles/min` : 'Calibrating'}
+            label={labels.peak}
+            value={peakF === null ? '—' : isIntuitive ? perMin ?? '—' : peakF.toFixed(3)}
+            unit={peakF === null ? undefined : isIntuitive ? '/min' : 'Hz'}
+            sublabel={
+              !sum
+                ? 'Warming up'
+                : peakF === null
+                  ? 'No clear peak'
+                  : isIntuitive
+                    ? 'waves per minute'
+                    : `${perMin}/min · width ${fmtHz(sum.peakFwhm)} Hz`
+            }
+            tooltip={`Tallest peak between 0.04 and 0.26 Hz. Width is the full width at half maximum; this estimator cannot show a peak narrower than ${RESOLUTION_HZ.toFixed(3)} Hz.`}
             accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="LF / HF Balance"
-            value={lfHfRatio.toFixed(2)}
-            unit="ratio"
-            sublabel={`LF ${Math.round(metrics.lfNu || 0)}% · HF ${Math.round(metrics.hfNu || 0)}%`}
+            label={labels.bal}
+            value={!sum || sum.lfHf === null ? '—' : sum.lfHf >= 100 ? '>100' : sum.lfHf.toFixed(2)}
+            unit={!sum || sum.lfHf === null ? undefined : 'ratio'}
+            sublabel={
+              !sum
+                ? 'Warming up'
+                : isIntuitive
+                  ? `slow ${Math.round(sum.lfNu)}% · fast ${Math.round(sum.hfNu)}%`
+                  : `LF ${Math.round(sum.lfNu)} nu · HF ${Math.round(sum.hfNu)} nu`
+            }
+            tooltip="LF/HF is shaped mostly by breathing rate: slow breathing moves breath-driven power into LF. Read it as context, not as a stress score."
             accentColor={isDarkMode ? '#34d399' : '#047857'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Φ Cascade Lock"
-            value={phiIndex.toFixed(0)}
-            unit="%"
-            sublabel={`f₀ = ${fundamental.toFixed(3)} Hz`}
+            label={labels.phi}
+            value={phiSharePct === null ? '—' : phiSharePct.toFixed(0)}
+            unit={phiSharePct === null ? undefined : '%'}
+            sublabel={
+              !sum
+                ? 'Warming up'
+                : sum.phi.f0 === null
+                  ? 'f₀ undefined: no peak'
+                  : `vs ${phiChancePct === null ? '—' : phiChancePct.toFixed(0)}% if flat · f₀ ${sum.phi.f0.toFixed(3)}`
+            }
+            tooltip="Share of off-peak power lying within ±0.015 Hz of Φ·f₀ and Φ²·f₀, where f₀ is the peak measured from this spectrum. The flat-spectrum level is what random noise would give; only values clearly above it mean anything. Exploratory, not a validated measure."
             accentColor={isDarkMode ? '#e879f9' : '#a21caf'}
             isDarkMode={isDarkMode}
           />
         </div>
 
-        {/* PSD Chart with Band & Golden-Ratio Harmonic Markers */}
-        <div className={`w-full h-52 rounded-xl border p-2.5 ${gridBorder}`}>
-          {chartData.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 14, right: 12, left: -16, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="spectralCohGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={strokeMain} stopOpacity={isDarkMode ? 0.45 : 0.35} />
-                    <stop offset="95%" stopColor={strokeMain} stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <XAxis
-                  dataKey="f"
-                  type="number"
-                  domain={[domainMin, domainMax]}
-                  tickCount={6}
-                  tickFormatter={(v) => `${Number(v).toFixed(2)}`}
-                  stroke={axisTick}
-                  fontSize={10}
-                  tickLine={false}
-                />
-                <YAxis stroke={axisTick} fontSize={10} tickLine={false} width={44} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: isDarkMode ? '#0f172a' : '#ffffff',
-                    borderColor: isDarkMode ? '#334155' : '#cbd5e1',
-                    borderRadius: '0.5rem',
-                    fontSize: '11px',
-                    color: isDarkMode ? '#f8fafc' : '#0f172a',
-                  }}
-                  formatter={(v: number) => [`${v.toFixed(1)} ms²/Hz`, 'PSD']}
-                  labelFormatter={(f) => `Frequency: ${Number(f).toFixed(3)} Hz`}
-                />
-                {domainMin <= 0.04 && domainMax >= 0.04 && (
-                  <ReferenceLine
-                    x={0.04}
-                    stroke={isDarkMode ? '#475569' : '#94a3b8'}
-                    strokeDasharray="3 3"
-                    label={{ value: 'VLF', position: 'insideTopLeft', fill: axisTick, fontSize: 9 }}
-                  />
-                )}
-                {domainMin <= 0.15 && domainMax >= 0.15 && (
-                  <ReferenceLine
-                    x={0.15}
-                    stroke={isDarkMode ? '#475569' : '#94a3b8'}
-                    strokeDasharray="3 3"
-                    label={{ value: 'LF|HF', position: 'insideTopRight', fill: axisTick, fontSize: 9 }}
-                  />
-                )}
-                {showPhiLines &&
-                  phiMarkers.map((m) => (
-                    <ReferenceLine
-                      key={m.label}
-                      x={m.f}
-                      stroke={m.color}
-                      strokeWidth={1.5}
-                      strokeDasharray="2 2"
-                      label={{ value: m.label, position: 'top', fill: m.color, fontSize: 9 }}
-                    />
-                  ))}
-                <Area
-                  type="monotone"
-                  dataKey="p"
-                  stroke={strokeMain}
-                  strokeWidth={2}
-                  fill="url(#spectralCohGrad)"
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className={`w-full h-full flex items-center justify-center text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-              Collecting RR series for Welch spectral density...
+        <div className={`relative w-full h-60 rounded-xl border overflow-hidden ${panelBorder}`}>
+          {view === 'SPECTRUM' ? (
+            <div className="w-full h-full" onMouseMove={handleMove} onMouseLeave={() => (hoverRef.current = null)}>
+              <CanvasStage
+                onDraw={onDraw}
+                mode="continuous"
+                maxFps={20}
+                isMinimized={isMinimized}
+                isPowered={isPowered}
+                ariaLabel="Heart rate variability power spectral density with VLF, LF and HF bands"
+              />
             </div>
+          ) : (
+            <CanvasStage
+              onDraw={onDrawHistory}
+              mode="ondemand"
+              redrawKey={`${historyVersion}-${bandFocus}-${isDarkMode}`}
+              isMinimized={isMinimized}
+              isPowered={isPowered}
+              ariaLabel="Spectral history waterfall"
+            />
+          )}
+          {frozen && (
+            <span
+              className={`absolute top-2 right-2 text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                isDarkMode ? 'bg-slate-900/80 border-cyan-500/40 text-cyan-300' : 'bg-white/90 border-cyan-400 text-cyan-700'
+              }`}
+            >
+              FROZEN {new Date(frozen.takenAt).toLocaleTimeString()}
+            </span>
           )}
         </div>
 
-        {/* Band Legend Strip */}
+        {/* Absolute band powers + data quality */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] font-mono tabular-nums ${
+          className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2 rounded-lg border text-[11px] font-mono tabular-nums ${
             isDarkMode ? 'bg-slate-900/40 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
           }`}
         >
-          <span>VLF: 0.003–0.04 Hz</span>
-          <span>LF (Baroreflex): 0.04–0.15 Hz</span>
-          <span>HF (Vagal RSA): 0.15–0.40 Hz</span>
-          <span className={isDarkMode ? 'text-fuchsia-400' : 'text-fuchsia-700'}>
-            Φ Series: f₀ · 1.618f₀ · 2.618f₀
+          {bandCell('VLF', BANDS.VLF, sum ? sum.vlf : null, sum ? sum.lnVlf : null, vlfDim)}
+          {bandCell('LF', BANDS.LF, sum ? sum.lf : null, sum ? sum.lnLf : null)}
+          {bandCell('HF', BANDS.HF, sum ? sum.hf : null, sum ? sum.lnHf : null)}
+          <span className="flex flex-wrap items-center gap-2 ml-auto">
+            {shown && (
+              <span
+                className={badge(shown.vlfValid ? 'ok' : 'warn')}
+                title="VLF cycles last 25 s to 5 min, so it is measured from a separate 5-minute spectrum and stays blank until 5 minutes of beats exist."
+              >
+                {shown.vlfValid ? 'VLF from 5 min' : `VLF warming up ${Math.floor(shown.vlfDataSec)}/${VLF_SEC} s`}
+              </span>
+            )}
+            {noisy && shown && (
+              <span className={badge('warn')} title="More than 5% of beats needed correction; spectral values are less reliable.">
+                {shown.artifactPct.toFixed(0)}% beats corrected
+              </span>
+            )}
+            <span className={mutedText}>
+              {shown
+                ? `${WINDOW_LABEL[shown.windowSec]} window${shown.dataSec < shown.windowSec ? ` (filling ${Math.floor(shown.dataSec)} s)` : ''} · ${shown.segments}×${SEGMENT_SEC} s Hann${shown.segments === 1 ? ' (single segment, noisier)' : ''}`
+                : `buffering ${Math.min(warmupSec, SEGMENT_SEC)}/${SEGMENT_SEC} s`}
+            </span>
           </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <ActionToggleButton onClick={exportPng} icon={<Download size={12} />} label="PNG" accent="cyan" isDarkMode={isDarkMode} title="Download the current spectrum as an image" disabled={!shown} />
+          <ActionToggleButton onClick={exportCsv} icon={<FileText size={12} />} label="CSV" accent="cyan" isDarkMode={isDarkMode} title="Download frequencies, PSD and band powers as CSV" disabled={!shown} />
         </div>
 
         <DualLensPanel
           isDarkMode={isDarkMode}
+          laymanTitle="One smooth wave, or many small ripples?"
+          laymanBody="Your heartbeat speeds up and slows down all the time. This chart sorts those changes by how fast they repeat. A single tall hill means your rhythm is following one steady, smooth wave, which usually happens when breathing is slow and relaxed. Many small bumps mean the rhythm is scattered. The picture refreshes gently every few seconds."
+          laymanTakeaway="Breathe slowly and evenly, about 6 breaths a minute, and watch the hill grow taller and narrower."
           classicalTitle="Welch Power Spectral Density & Coherence Ratio"
-          classicalBody="Computes the integrated power within a ±0.015 Hz window around the dominant spectral peak divided by total remaining HRV power (0.04–0.40 Hz). High coherence reflects synchronized respiration and arterial baroreflex oscillation near 0.10 Hz."
-          classicalFormula="Coherence = P(f_peak ± 0.015 Hz) / P_total(0.04–0.40 Hz)"
-          frontierTitle="Golden-Ratio (Φ) Harmonic Phase Conjugation"
-          frontierBody="Maps golden-mean frequency multiples (f₀, Φ·f₀, Φ²·f₀) onto the HRV spectrum to explore non-destructive wave compression and fractal phase-conjugate coherence."
-          frontierCitation="McCraty & Shaffer (2015) · Spectral Coherence & Harmonic Ratios"
+          classicalBody={`Beat-to-beat RR intervals are artifact-corrected, cubic-spline resampled at 4 Hz and analyzed on a fixed window (64 s, 2.5 min or 5 min) with ${SEGMENT_SEC} s Hann segments at 50% or more overlap, per-segment linear detrend and segment averaging. Longer windows add segments, which steadies the estimate without changing its resolution (${RESOLUTION_HZ.toFixed(3)} Hz). Bands follow Task Force (1996): VLF 0.0033–0.04, LF 0.04–0.15, HF 0.15–0.40 Hz. VLF comes from a separate 5-minute spectrum and is blank until 5 minutes of data exist.`}
+          classicalFormula="Coherence ratio = P(f_peak ± 0.015 Hz) / [P_total(0.0033–0.40 Hz) − P_peak], f_peak = tallest peak in 0.04–0.26 Hz"
+          frontierTitle="Golden-Ratio (Φ) Harmonic Spacing"
+          frontierBody="Golden-mean multiples of the measured dominant frequency (f₀, Φ·f₀, Φ²·f₀) are overlaid on the spectrum. The readout gives the share of off-peak power lying in those two windows next to the share a flat, random spectrum would put there. The hypothesis is that Φ-spaced components nest without destructive interference; it is exploratory and not a validated physiological measure. If no dominant peak exists, f₀ is undefined and nothing is drawn."
+          frontierCitation="McCraty & Childre (2010) · Task Force of ESC/NASPE (1996) · Welch (1967)"
         />
       </div>
     </ModuleWrapper>
