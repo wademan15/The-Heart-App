@@ -22,6 +22,8 @@ import { CoachingCueBar } from './shared/ModuleTemplatePrimitives';
 import { VoiceCustomizerPanel } from './shared/VoiceCustomizerPanel';
 import { ModuleHowToDrawer } from './shared/ModuleHowToDrawer';
 import { getModuleHowToGuide, ModuleHowToGuide } from '../data/moduleHowToGuides';
+import { getModuleIntuitiveCopy } from '../data/moduleIntuitiveCopy';
+import { GlobalLensContext, LensText, pickLens } from './shared/lens';
 
 export interface ModuleFocusContextValue {
     focusedModuleId: string | null;
@@ -65,8 +67,9 @@ export interface ModuleAudioOverride {
 
 interface ModuleWrapperProps extends ThemeProps {
     id: string;
-    title: string;
-    subtitle?: string;
+    /** Plain string, or one string per lens. In Intuitive the plain title from data/moduleIntuitiveCopy wins. */
+    title: string | LensText;
+    subtitle?: string | LensText;
     icon?: ReactNode;
     children?: ReactNode;
     isMinimized: boolean;
@@ -86,8 +89,8 @@ interface ModuleWrapperProps extends ThemeProps {
     /** Accepted for call-site compatibility; modules spread `theme` in, but the wrapper styles itself from `mode`. */
     theme?: unknown;
     /** Optional 1-line mechanistic coaching cue rendered cleanly at the base of the instrument. */
-    coachingCue?: string;
-    coachingPrefix?: string;
+    coachingCue?: string | LensText;
+    coachingPrefix?: string | LensText;
     coachingAccentColor?: string;
     /** Optional custom accent hex or normalized 0..1 intensity for the automatic Eyes-Closed peripheral halo. */
     haloAccentHex?: string;
@@ -97,14 +100,14 @@ interface ModuleWrapperProps extends ThemeProps {
 }
 
 export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
-    id, title, subtitle, icon, children, isMinimized, isPowered,
+    id, title: titleProp, subtitle: subtitleProp, icon, children, isMinimized, isPowered,
     onToggleMinimize, onTogglePower, onOpenInfo,
     index, isDragOver,
     onDragStart, onDragOver: onDragOverProp, onDrop,
     headerContent, customControls,
     audioOverride,
-    coachingCue,
-    coachingPrefix,
+    coachingCue: coachingCueProp,
+    coachingPrefix: coachingPrefixProp,
     coachingAccentColor,
     haloAccentHex,
     haloIntensity: haloIntensityProp,
@@ -120,6 +123,17 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     } = useContext(ModuleFocusContext);
 
     const isDarkMode = isDarkModeProp ?? ctxDarkMode;
+
+    // ── Lens-aware frame copy ──────────────────────────────────────────────
+    const { globalLens } = useContext(GlobalLensContext);
+    const isIntuitive = globalLens === 'INTUITIVE';
+    const intuitiveCopy = getModuleIntuitiveCopy(id);
+    const resolveText = (v: string | LensText | undefined): string | undefined =>
+        v === undefined ? undefined : typeof v === 'string' ? v : pickLens(globalLens, v);
+    const title = (isIntuitive && intuitiveCopy?.title) || resolveText(titleProp) || '';
+    const subtitle = resolveText(subtitleProp);
+    const coachingCue = resolveText(coachingCueProp);
+    const coachingPrefix = resolveText(coachingPrefixProp);
     const isFocused = focusedModuleId === id;
 
     const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
@@ -127,10 +141,18 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const [showVoiceStudio, setShowVoiceStudio] = useState<boolean>(false);
     const [showHowTo, setShowHowTo] = useState<boolean>(false);
 
-    const resolvedHowToGuide = React.useMemo(
-        () => getModuleHowToGuide(id, howToUse),
-        [id, howToUse]
-    );
+    const resolvedHowToGuide = React.useMemo(() => {
+        const base = getModuleHowToGuide(id, howToUse);
+        if (!isIntuitive || !intuitiveCopy) return base;
+        // Intuitive: plain guide replaces the technical one (keeps colour and eyes-closed badge).
+        return {
+            ...base,
+            ...intuitiveCopy.howTo,
+            sensorNote: intuitiveCopy.howTo.sensorNote ?? 'Heart strap or demo mode',
+            tips: intuitiveCopy.howTo.tips,
+            shortcuts: undefined
+        };
+    }, [id, howToUse, isIntuitive, intuitiveCopy]);
 
     const handleToggleHowTo = () => {
         if (isMinimized && !isFocused) {
@@ -346,7 +368,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         </h2>
                         {subtitle && (
                             <span
-                                className={`text-[10px] sm:text-[11px] font-mono truncate ${
+                                className={`text-[10px] sm:text-[11px] ${isIntuitive ? "" : "font-mono"} truncate ${
                                     isDarkMode ? 'text-slate-400' : 'text-slate-500'
                                 }`}
                             >

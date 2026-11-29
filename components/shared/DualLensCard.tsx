@@ -1,21 +1,11 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
 import { ModuleFocusContext, ModuleIdContext } from '../ModuleWrapper';
 import { getModuleLaymanExplanation } from '../../data/moduleLaymanExplanations';
 
-export type ScienceLens = 'INTUITIVE' | 'CLASSICAL' | 'FRONTIER';
-
-export interface GlobalLensContextValue {
-  globalLens: ScienceLens;
-  lensVersion: number;
-  setGlobalLens: (lens: ScienceLens) => void;
-}
-
-export const GlobalLensContext = createContext<GlobalLensContextValue>({
-  globalLens: 'CLASSICAL',
-  lensVersion: 0,
-  setGlobalLens: () => {}
-});
+export type { ScienceLens, GlobalLensContextValue, LensText } from './lens';
+export { GlobalLensContext, pickLens, useLens } from './lens';
+import { GlobalLensContext, ScienceLens } from './lens';
 
 interface DualLensSwitchProps {
   lens: ScienceLens;
@@ -27,7 +17,7 @@ interface DualLensSwitchProps {
 }
 
 /**
- * Clean 3-way segmented control toggling between Layman's plain-English,
+ * Clean 3-way segmented control toggling between Intuitive plain-English,
  * Empirical DSP/Physiology, and Frontier Biophysics theoretical lenses.
  */
 export const DualLensSwitch: React.FC<DualLensSwitchProps> = ({
@@ -202,7 +192,7 @@ interface DualLensPanelProps {
 }
 
 /**
- * Collapsible Tri-Lens scientific accordion (Layman's / Empirical / Frontier)
+ * Collapsible Tri-Lens scientific accordion (Intuitive / Empirical / Frontier)
  * synced to GlobalLensContext. Starts collapsed on multi-card decks to keep
  * instrument viewports airy, and auto-expands inside Focus Theater for deep reading.
  */

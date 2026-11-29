@@ -1,5 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
+import { GlobalLensContext } from '../shared/lens';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { getModuleLaymanExplanation } from '../../data/moduleLaymanExplanations';
 import { X, BookOpen, Activity, Cpu, Sigma, Zap, Layers, Radio, Brain, Gauge, Infinity, Move, Orbit, Music, Globe, Waves, Database, Heart, Wind, Target, PlayCircle, CheckCircle2, Compass, AlertOctagon, RotateCw, AlertTriangle, Footprints, Mic2, Battery, Scale, Triangle, Atom, Shield, Clock, Fuel, Disc, History, Grid, FlaskConical, ShieldCheck, Radar, MousePointer2, Layout, Power, Minimize2, GripVertical, Info, Search, Maximize2, ScatterChart, Scan, ArrowLeft, Camera, Droplet, Sprout, Eye, Dna, Users, Magnet, HeartPulse } from 'lucide-react';
 import { DiagnosticsInfo } from './DiagnosticsInfo';
 
@@ -2090,10 +2093,33 @@ export function getModuleInfoRecord(moduleId: string): MetricInfoData | undefine
   return MODULE_DATA[moduleId];
 }
 
+/** Plain-language summary shown first in the docs window when the global lens is Intuitive. */
+const IntuitiveInfoSummary: React.FC<{ moduleId: string; color: string; mode: any }> = ({ moduleId, color, mode }) => {
+  const plain = getModuleLaymanExplanation(moduleId);
+  const copy = getModuleIntuitiveCopy(moduleId);
+  return (
+    <div className="rounded-2xl border p-5 space-y-4" style={{ borderColor: `${color}55`, backgroundColor: `${color}0d` }}>
+      <span className={`text-[10px] font-bold uppercase tracking-[0.2em] ${mode.muted}`}>In plain words</span>
+      <p className={`text-base leading-relaxed ${mode.text}`}>{plain.body}</p>
+      {copy && (
+        <ol className={`list-decimal pl-5 space-y-1 text-sm ${mode.text}`}>
+          {copy.howTo.steps.map((s, i) => (
+            <li key={i}>{s}</li>
+          ))}
+        </ol>
+      )}
+      <p className={`text-sm ${mode.muted}`}>{plain.takeaway.replace(/^Intuitive cue:\s*/, '')}</p>
+      <p className={`text-[11px] ${mode.muted}`}>The tabs below go into the science behind it.</p>
+    </div>
+  );
+};
+
 export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) => {
   // If opening a specific module, default to that. If 'info', we start in MENU mode (currentId = null).
   const [currentId, setCurrentId] = useState<string | null>(moduleId === 'info' ? null : moduleId);
   const [activeTab, setActiveTab] = useState<InfoLevel>('CONCEPT');
+  const { globalLens } = useContext(GlobalLensContext);
+  const isIntuitive = globalLens === 'INTUITIVE';
 
   // Sync if prop changes externally while open
   useEffect(() => {
@@ -2177,8 +2203,8 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
                       <data.icon size={32} style={{ color: data.color }} />
                   </div>
                   <div>
-                      <h2 className={`text-2xl font-black uppercase tracking-tight ${mode.text}`}>{data.title}</h2>
-                      <span className={`text-xs font-bold uppercase tracking-widest ${mode.muted}`}>{data.subtitle}</span>
+                      <h2 className={`text-2xl font-black uppercase tracking-tight ${mode.text}`}>{(isIntuitive && getModuleIntuitiveCopy(currentId)?.title) || data.title}</h2>
+                      <span className={`text-xs font-bold uppercase tracking-widest ${mode.muted}`}>{isIntuitive ? getModuleLaymanExplanation(currentId).title : data.subtitle}</span>
                   </div>
               </div>
               <button onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted} hover:${mode.text} transition-colors`}>
@@ -2208,7 +2234,9 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
        {/* Content */}
        <div className="flex-1 overflow-y-auto p-8">
            <div className={`max-w-3xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500`}>
-               
+
+               {isIntuitive && <IntuitiveInfoSummary moduleId={currentId} color={data.color} mode={mode} />}
+
                {activeTab === 'CONCEPT' && (
                    <div className="space-y-6">
                        <p className={`text-lg md:text-xl font-medium leading-relaxed ${mode.text}`}>

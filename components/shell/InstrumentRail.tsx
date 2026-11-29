@@ -32,6 +32,7 @@ import { SimPreset } from '../../types';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { moduleAudioEngine, ModuleAudioState } from '../../services/moduleAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
@@ -121,6 +122,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
         q &&
         !m.title.toLowerCase().includes(q) &&
         !m.shortTitle.toLowerCase().includes(q) &&
+        !(getModuleIntuitiveCopy(m.id)?.title.toLowerCase().includes(q) ?? false) &&
         !m.keywords.some(k => k.includes(q))
       ) {
         continue;
@@ -491,7 +493,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                         >
                           <span className="truncate inline-flex items-center gap-1.5 min-w-0">
                             {isAudioHere && <Headphones size={11} className="text-amber-400 shrink-0" />}
-                            <span className="truncate">{item.shortTitle}</span>
+                            <span className="truncate">{(globalLens === 'INTUITIVE' && getModuleIntuitiveCopy(item.id)?.shortTitle) || item.shortTitle}</span>
                           </span>
                           <span className="text-[10px] font-mono shrink-0 text-slate-500">
                             {isAudioHere ? (
