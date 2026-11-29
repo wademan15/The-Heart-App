@@ -1,0 +1,324 @@
+// HeartLink: the single owner of the Bluetooth connection to a chest strap.
+//
+// Rules this controller enforces (each one fixes a failure seen in the field):
+//  1. ONE connection loop at a time. A disconnect that happens while a setup is
+//     in flight is handled by that loop; it never spawns a second retry chain.
+//  2. ONE GATT operation at a time, through one queue (see gattLink.ts).
+//  3. The gattserverdisconnected listener is attached once per device.
+//  4. Heart rate + RR come first and survive anything raw ECG does. If the link
+//     keeps dropping while raw ECG/ACC is being started, the strap is
+//     reconnected with those streams switched off instead of looping forever.
+//  5. Teardown never writes to the strap; the link is simply closed.
+
+import { GattQueue, LinkLostError, LinkSession } from './gattLink.ts';
+import { PolarPmdClient } from './polarPmd.ts';
+import type { PolarAccSample, PolarEcgSample, PolarPmdStats } from './polarPmd.ts';
+
+export const HR_SERVICE_UUID = 'heart_rate';
+export const HR_MEASUREMENT_CHAR = 'heart_rate_measurement';
+
+export type HeartLinkState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
+
+export interface HeartLinkStatus {
+  state: HeartLinkState;
+  /** Plain-language note for the user, or null when all is well. */
+  message: string | null;
+  deviceName: string;
+  /** What the raw streams are allowed to do on this connection. */
+  rawMode: 'full' | 'ecg-only' | 'hr-only';
+}
+
+export interface HeartLinkCallbacks {
+  onHeartRate: (event: any) => void;
+  onEcgBatch: (samples: PolarEcgSample[]) => void;
+  onAccBatch: (samples: PolarAccSample[]) => void;
+  onPmdStats: (stats: PolarPmdStats | null) => void;
+  onStatus: (status: HeartLinkStatus) => void;
+}
+
+export interface HeartLinkOptions {
+  /** Delay before each retry, by retry index. */
+  backoffMs?: number[];
+  /** Pause between heart rate going live and raw-stream setup. */
+  settleMs?: number;
+  /** A drop this soon after raw streams start counts against the raw streams. */
+  rawProbationMs?: number;
+  connectTimeoutMs?: number;
+  opTimeoutMs?: number;
+  /** Give up when the link drops this many times inside `flapWindowMs`. */
+  maxFlaps?: number;
+  flapWindowMs?: number;
+}
+
+const DEFAULTS: Required<HeartLinkOptions> = {
+  backoffMs: [1000, 2000, 4000, 8000, 8000],
+  settleMs: 400,
+  rawProbationMs: 10000,
+  connectTimeoutMs: 20000,
+  opTimeoutMs: 12000,
+  maxFlaps: 8,
+  flapWindowMs: 120000
+};
+
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+export class HeartLink {
+  private cb: HeartLinkCallbacks;
+  private opt: Required<HeartLinkOptions>;
+  private queue = new GattQueue();
+  private listening = new WeakSet<object>();
+
+  private device: any = null;
+  /** Bumped on every user connect/disconnect; stale loops see it and stop. */
+  private token = 0;
+  private loop: Promise<void> | null = null;
+  private session: LinkSession | null = null;
+  private hrChar: any = null;
+  private pmd: PolarPmdClient | null = null;
+
+  private state: HeartLinkState = 'idle';
+  /** Link drops blamed on raw-stream setup (ECG side / ACC side). */
+  private rawStrikes = 0;
+  private accStrikes = 0;
+  private rawStartedAt = 0;
+  private rawPhaseAtStart = '';
+  private dropTimes: number[] = [];
+
+  constructor(callbacks: HeartLinkCallbacks, options: HeartLinkOptions = {}) {
+    this.cb = callbacks;
+    this.opt = { ...DEFAULTS, ...options };
+  }
+
+  private readonly hrListener = (event: any) => this.cb.onHeartRate(event);
+
+  getState(): HeartLinkState {
+    return this.state;
+  }
+
+  private rawMode(): HeartLinkStatus['rawMode'] {
+    if (this.rawStrikes >= 2) return 'hr-only';
+    if (this.accStrikes >= 1) return 'ecg-only';
+    return 'full';
+  }
+
+  private emit(state: HeartLinkState, message: string | null) {
+    this.state = state;
+    this.cb.onStatus({
+      state,
+      message,
+      deviceName: this.device?.name || 'BLE HRM',
+      rawMode: this.rawMode()
+    });
+  }
+
+  /**
+   * User-initiated connect. Resolves when the strap is connected or the
+   * attempts are exhausted (status callbacks carry the outcome). Calling it
+   * again while it is already working on the same device is a no-op.
+   */
+  connect(device: any): Promise<void> {
+    if (this.loop && this.device === device) return this.loop;
+    this.release();
+    this.token++;
+    this.device = device;
+    this.rawStrikes = 0;
+    this.accStrikes = 0;
+    this.dropTimes = [];
+    if (!this.listening.has(device)) {
+      this.listening.add(device);
+      device.addEventListener('gattserverdisconnected', () => this.onDisconnected(device));
+    }
+    return this.startLoop(device, false);
+  }
+
+  /** User-initiated disconnect. Stops any retry and closes the link. */
+  disconnect() {
+    this.token++;
+    this.release();
+    this.device = null;
+    this.cb.onPmdStats(null);
+    this.emit('idle', null);
+  }
+
+  /** Drop every reference to the current connection and close the link. No GATT writes. */
+  private release() {
+    this.session?.kill();
+    this.session = null;
+    if (this.pmd) {
+      this.pmd.detach();
+      this.pmd = null;
+    }
+    if (this.hrChar) {
+      try {
+        this.hrChar.removeEventListener('characteristicvaluechanged', this.hrListener);
+      } catch {
+        // Ignore: characteristic may already be invalid
+      }
+      this.hrChar = null;
+    }
+    this.rawStartedAt = 0;
+    try {
+      if (this.device?.gatt?.connected) this.device.gatt.disconnect();
+    } catch (e) {
+      console.warn('[Bluetooth] Disconnect error:', e);
+    }
+  }
+
+  private onDisconnected(device: any) {
+    if (device !== this.device) return;
+    // A late event for a link we already replaced: the device is connected again.
+    if (device.gatt?.connected) return;
+    const session = this.session;
+    session?.kill();
+    // A setup is in flight: its own loop notices the dead session and retries.
+    if (this.loop) return;
+    if (!session) return; // we closed the link ourselves
+
+    // Unexpected drop of an established connection.
+    console.warn('[Bluetooth] Link dropped while streaming');
+    if (this.rawStartedAt && Date.now() - this.rawStartedAt < this.opt.rawProbationMs) {
+      this.blameRaw(this.rawPhaseAtStart || 'pmd-streaming');
+    }
+    this.release();
+    this.cb.onPmdStats(null);
+    if (!this.noteDrop()) return;
+    void this.startLoop(device, true);
+  }
+
+  /** Record a drop; returns false (and reports failure) if the link is flapping. */
+  private noteDrop(): boolean {
+    const now = Date.now();
+    this.dropTimes = this.dropTimes.filter(t => now - t < this.opt.flapWindowMs);
+    this.dropTimes.push(now);
+    if (this.dropTimes.length >= this.opt.maxFlaps) {
+      this.emit('failed', 'The sensor keeps disconnecting. Check the strap is snug and moist, then tap Connect.');
+      return false;
+    }
+    return true;
+  }
+
+  private blameRaw(phase: string) {
+    if (phase === 'pmd-acc-start') this.accStrikes++;
+    else this.rawStrikes++;
+    console.warn(
+      `[Bluetooth] Link dropped during ${phase}; raw mode is now ${this.rawMode()} ` +
+        `(raw strikes ${this.rawStrikes}, motion strikes ${this.accStrikes})`
+    );
+  }
+
+  private startLoop(device: any, isReconnect: boolean): Promise<void> {
+    const token = this.token;
+    const loop = this.runLoop(device, token, isReconnect).finally(() => {
+      if (this.loop === loop) this.loop = null;
+    });
+    this.loop = loop;
+    return loop;
+  }
+
+  private async runLoop(device: any, token: number, isReconnect: boolean): Promise<void> {
+    const delays = this.opt.backoffMs;
+    const maxAttempts = delays.length + 1;
+    let reconnecting = isReconnect;
+    let retries = 0;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (reconnecting) {
+        this.emit('reconnecting', `Sensor connection lost. Reconnecting (${attempt}/${maxAttempts})...`);
+        await sleep(delays[Math.min(retries++, delays.length - 1)]);
+      } else {
+        this.emit('connecting', null);
+      }
+      if (token !== this.token) return;
+
+      const session = new LinkSession(this.queue, this.opt.opTimeoutMs);
+      this.session = session;
+      try {
+        await this.setup(device, session);
+        if (token !== this.token) return;
+        return; // connected; later drops start a fresh loop via onDisconnected
+      } catch (e: any) {
+        if (token !== this.token) return;
+        const phase = session.phase;
+        const lost = e instanceof LinkLostError || !device.gatt?.connected;
+        console.warn(`[Bluetooth] Attempt ${attempt}/${maxAttempts} failed during ${phase}:`, e?.message || e);
+        if (lost && phase.startsWith('pmd-')) this.blameRaw(phase);
+        this.release();
+        this.cb.onPmdStats(null);
+
+        // The strap has no heart-rate service or the browser blocked it: retrying cannot help.
+        if (!lost && (e?.name === 'NotFoundError' || e?.name === 'SecurityError')) {
+          this.emit('failed', e?.message || 'This sensor does not offer heart rate over Bluetooth.');
+          return;
+        }
+        if (!this.noteDrop()) return;
+        reconnecting = true;
+      }
+    }
+    this.emit('failed', 'Sensor disconnected. Check the strap is worn and moist, then tap Connect.');
+  }
+
+  /** One connection attempt: link, heart rate, then (optionally) raw streams. */
+  private async setup(device: any, session: LinkSession): Promise<void> {
+    session.setPhase('gatt-connect');
+    const server: any = await session.op(() => device.gatt.connect(), this.opt.connectTimeoutMs);
+
+    session.setPhase('hr-service');
+    const service: any = await session.op(() => server.getPrimaryService(HR_SERVICE_UUID));
+    const char: any = await session.op(() => service.getCharacteristic(HR_MEASUREMENT_CHAR));
+
+    session.setPhase('hr-notify');
+    this.hrChar = char;
+    char.addEventListener('characteristicvaluechanged', this.hrListener);
+    await session.op(() => char.startNotifications());
+
+    // Heart rate + RR are live from here on.
+    const mode = this.rawMode();
+    const hrOnlyNote =
+      'Raw ECG kept dropping the Bluetooth link, so it is switched off. Heart rate and RR are live. ' +
+      'To get raw ECG back, remove the Polar from your device\'s Bluetooth settings, then tap Connect.';
+    this.emit('connected', mode === 'hr-only' ? hrOnlyNote : null);
+
+    session.setPhase('settle');
+    await session.wait(this.opt.settleMs);
+
+    const pmd = new PolarPmdClient({
+      onEcgBatch: this.cb.onEcgBatch,
+      onAccBatch: this.cb.onAccBatch,
+      onStatsUpdate: stats => {
+        if (this.pmd === pmd) this.cb.onPmdStats(stats);
+      }
+    });
+    this.pmd = pmd;
+    let stats: PolarPmdStats | null = null;
+    try {
+      stats = await pmd.attach(server, device.name || 'BLE HRM', session, {
+        ecg: mode !== 'hr-only',
+        acc: mode === 'full'
+      });
+    } catch (e) {
+      if (e instanceof LinkLostError || !session.alive()) throw e;
+      // Raw streams are a bonus; a non-fatal error here must not take down heart rate.
+      console.warn('[PolarPMD] attach failed, continuing with heart rate only:', e);
+    }
+    session.check();
+    session.setPhase('streaming');
+    if (stats?.ecgActive || stats?.accActive) {
+      this.rawStartedAt = Date.now();
+      this.rawPhaseAtStart = stats.accActive ? 'pmd-acc-start' : 'pmd-ecg-start';
+      // ECG is the stream that matters most; if both run, blame ECG first.
+      if (stats.ecgActive) this.rawPhaseAtStart = 'pmd-ecg-start';
+    }
+
+    const isPolar = /polar/i.test(device.name || '');
+    let message: string | null = null;
+    if (mode === 'hr-only') {
+      message = hrOnlyNote;
+    } else if (mode === 'ecg-only' && stats?.ecgActive) {
+      message = 'Motion sensor kept dropping the link, so it is switched off. ECG and heart rate are live.';
+    } else if (stats?.pmdMessage && (isPolar || stats.pmdStatus !== 'unavailable')) {
+      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
+      message = stats.pmdMessage;
+    }
+    this.emit('connected', message);
+  }
+}
