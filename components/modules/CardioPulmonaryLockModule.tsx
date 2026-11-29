@@ -1,20 +1,37 @@
-import React, { useRef, useState } from 'react';
-import { Infinity as InfinityIcon, Radar, Activity, Pause, Play } from 'lucide-react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import {
+  Infinity as InfinityIcon,
+  Gauge,
+  Activity,
+  Pause,
+  Play,
+  Bell,
+  BellOff,
+  BookmarkPlus,
+  Check
+} from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout } from '../shared/DualLensCard';
+import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
   ActionToggleButton,
   ActionRangeControl
 } from '../shared/ModuleTemplatePrimitives';
+import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
+import { appendCoherenceSession } from '../../services/coherenceMemory';
 
 interface CardioPulmonaryLockModuleProps {
   id: string;
   index: number;
   accBuffer: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
+  /** Latest beat RR (ms). Used only when the full RR series is unavailable. */
   rr: number;
+  /** Beat-to-beat RR series (ms), oldest first. */
+  rrIntervals?: number[];
+  /** Global analyzer CPC (ECG-derived respiration or RR-only proxy). Fallback only. */
   cpcCoherence: number;
+  /** Global analyzer coherence spectrum, 32 bins over 0–0.4 Hz. Fallback only. */
   cpcSpectrum: number[];
   isMinimized: boolean;
   isPowered: boolean;
@@ -30,20 +47,349 @@ interface CardioPulmonaryLockModuleProps {
   isDarkMode?: boolean;
 }
 
-type LockView = 'LISSAJOUS' | 'CPC_SPECTRUM' | 'SONAR';
+type LockView = 'ORBIT' | 'SPECTRUM' | 'GAUGE';
+type Confidence = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
+type CpcSource = 'CHEST_ACC' | 'GLOBAL' | 'NONE';
 
-const safe = (n: number, fb = 0) => (Number.isFinite(n) && !Number.isNaN(n) ? n : fb);
+// ---------------------------------------------------------------------------
+// DSP constants
+// ---------------------------------------------------------------------------
+const FS = 4; // Hz, common grid for breath + RR
+const DT_MS = 1000 / FS;
+const MAX_SAMPLES = FS * 90; // 90 s history
+const WINDOW_SAMPLES = FS * 60; // 60 s analysis window
+const MIN_SAMPLES = FS * 32; // ≥ 3 Welch segments
+const SEG_LEN = 64; // 16 s segments
+const SEG_STEP = 32; // 50 % overlap
+const NFFT = 256; // zero-pad for smooth 0–0.4 Hz display
+const F_MAX = 0.4;
+const F_SPLIT = 0.1; // Thomas LFC / HFC boundary
+const TREND_LEN = 120; // 2 min of 1 Hz CPC
+const LOCK_HOLD_S = 5; // hysteresis dwell
+const LOCK_EXIT_MARGIN = 8;
+
+const safe = (n: number, fb = 0) => (Number.isFinite(n) ? n : fb);
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+interface Biquad {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+const makeBiquad = (type: 'lp' | 'hp', fc: number, fs: number): Biquad => {
+  const w0 = (2 * Math.PI * fc) / fs;
+  const cos = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+  const a0 = 1 + alpha;
+  const b0 = type === 'lp' ? (1 - cos) / 2 : (1 + cos) / 2;
+  const b1 = type === 'lp' ? 1 - cos : -(1 + cos);
+  return { b0: b0 / a0, b1: b1 / a0, b2: b0 / a0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0 };
+};
+
+const HP = makeBiquad('hp', 0.05, FS);
+const LP = makeBiquad('lp', 0.5, FS);
+
+const runBiquad = (x: number[], c: Biquad): number[] => {
+  const y = new Array<number>(x.length);
+  let x1 = x[0] ?? 0;
+  let x2 = x1;
+  let y1 = c === HP ? 0 : x1;
+  let y2 = y1;
+  for (let i = 0; i < x.length; i++) {
+    const v = c.b0 * x[i] + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+    x2 = x1;
+    x1 = x[i];
+    y2 = y1;
+    y1 = v;
+    y[i] = v;
+  }
+  return y;
+};
+
+/** Zero-phase 0.05–0.5 Hz bandpass (filtfilt with reflected padding). */
+const bandpass = (src: number[]): number[] => {
+  const n = src.length;
+  if (n < 8) return src.map(() => 0);
+  let mean = 0;
+  for (const v of src) mean += v;
+  mean /= n;
+  const pad = Math.min(n - 1, 40);
+  const ext: number[] = [];
+  for (let i = pad; i >= 1; i--) ext.push(2 * src[0] - src[i] - mean);
+  for (let i = 0; i < n; i++) ext.push(src[i] - mean);
+  for (let i = n - 2; i >= n - 1 - pad; i--) ext.push(2 * src[n - 1] - src[i] - mean);
+  let y = runBiquad(runBiquad(ext, HP), LP);
+  y.reverse();
+  y = runBiquad(runBiquad(y, HP), LP);
+  y.reverse();
+  return y.slice(pad, pad + n);
+};
+
+const stdOf = (a: number[]) => {
+  if (a.length < 2) return 0;
+  let m = 0;
+  for (const v of a) m += v;
+  m /= a.length;
+  let s = 0;
+  for (const v of a) s += (v - m) * (v - m);
+  return Math.sqrt(s / (a.length - 1));
+};
+
+/** Breath frequency from mean interval between upward zero crossings (more precise than 16 s spectral bins). */
+const zeroCrossHz = (x: number[]): number | null => {
+  const sd = stdOf(x);
+  if (sd <= 0) return null;
+  const hyst = sd * 0.3;
+  const ups: number[] = [];
+  let armed = false;
+  for (let i = 1; i < x.length; i++) {
+    if (x[i] < -hyst) armed = true;
+    if (armed && x[i - 1] < 0 && x[i] >= 0) {
+      const frac = x[i - 1] / (x[i - 1] - x[i]);
+      ups.push(i - 1 + frac);
+      armed = false;
+    }
+  }
+  if (ups.length < 3) return null;
+  const hz = ((ups.length - 1) * FS) / (ups[ups.length - 1] - ups[0]);
+  return hz >= 0.04 && hz <= 0.6 ? hz : null;
+};
+
+interface SpectralResult {
+  freqs: number[];
+  coherence: number[];
+  coupling: number[]; // Thomas-style |Pxy| · MSC, normalised 0–1
+  segments: number;
+  breathHz: number;
+  breathProminence: number;
+  cpcAtBreath: number; // 0–100
+  phaseDeg: number; // RR relative to breath at breath frequency
+  phaseStability: number; // mean resultant length 0–100
+  hfcLfcRatio: number;
+}
+
+/** Welch magnitude-squared coherence + per-segment phase at the breath peak. */
+const analyzeCoupling = (rr: number[], br: number[]): SpectralResult | null => {
+  const n = Math.min(rr.length, br.length);
+  if (n < MIN_SAMPLES) return null;
+  const kMax = Math.floor((F_MAX * NFFT) / FS);
+  const kMin = 1;
+  const nb = kMax - kMin + 1;
+  const pxx = new Float64Array(nb);
+  const pyy = new Float64Array(nb);
+  const pxyRe = new Float64Array(nb);
+  const pxyIm = new Float64Array(nb);
+  const segRe: Float64Array[] = [];
+  const segIm: Float64Array[] = [];
+
+  const hann = new Float64Array(SEG_LEN);
+  for (let i = 0; i < SEG_LEN; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (SEG_LEN - 1)));
+
+  let segments = 0;
+  for (let start = 0; start + SEG_LEN <= n; start += SEG_STEP) {
+    let mx = 0;
+    let my = 0;
+    for (let i = 0; i < SEG_LEN; i++) {
+      mx += rr[start + i];
+      my += br[start + i];
+    }
+    mx /= SEG_LEN;
+    my /= SEG_LEN;
+    const cRe = new Float64Array(nb);
+    const cIm = new Float64Array(nb);
+    for (let b = 0; b < nb; b++) {
+      const k = b + kMin;
+      let xr = 0;
+      let xi = 0;
+      let yr = 0;
+      let yi = 0;
+      for (let i = 0; i < SEG_LEN; i++) {
+        const ang = (-2 * Math.PI * k * i) / NFFT;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+        const xv = (rr[start + i] - mx) * hann[i];
+        const yv = (br[start + i] - my) * hann[i];
+        xr += xv * c;
+        xi += xv * s;
+        yr += yv * c;
+        yi += yv * s;
+      }
+      pxx[b] += xr * xr + xi * xi;
+      pyy[b] += yr * yr + yi * yi;
+      // X · conj(Y)
+      const re = xr * yr + xi * yi;
+      const im = xi * yr - xr * yi;
+      pxyRe[b] += re;
+      pxyIm[b] += im;
+      cRe[b] = re;
+      cIm[b] = im;
+    }
+    segRe.push(cRe);
+    segIm.push(cIm);
+    segments++;
+  }
+  if (segments < 3) return null;
+
+  const freqs: number[] = [];
+  const coherence: number[] = [];
+  const crossMag: number[] = [];
+  for (let b = 0; b < nb; b++) {
+    freqs.push(((b + kMin) * FS) / NFFT);
+    const den = pxx[b] * pyy[b];
+    const cm = Math.hypot(pxyRe[b], pxyIm[b]);
+    coherence.push(den > 1e-18 ? clamp((cm * cm) / den, 0, 1) : 0);
+    crossMag.push(cm);
+  }
+
+  // Breath peak from respiration auto-spectrum (0.05–0.4 Hz)
+  let peakB = -1;
+  let peakV = 0;
+  let sumV = 0;
+  let cnt = 0;
+  for (let b = 0; b < nb; b++) {
+    if (freqs[b] < 0.05) continue;
+    sumV += pyy[b];
+    cnt++;
+    if (pyy[b] > peakV) {
+      peakV = pyy[b];
+      peakB = b;
+    }
+  }
+  if (peakB < 0) return null;
+  const breathProminence = cnt > 0 && sumV > 0 ? peakV / (sumV / cnt) : 0;
+
+  let cohSum = 0;
+  let cohN = 0;
+  for (let b = Math.max(0, peakB - 1); b <= Math.min(nb - 1, peakB + 1); b++) {
+    cohSum += coherence[b];
+    cohN++;
+  }
+
+  // Circular statistics of RR–breath phase across segments at the breath bin
+  let sRe = 0;
+  let sIm = 0;
+  for (let s = 0; s < segments; s++) {
+    const m = Math.hypot(segRe[s][peakB], segIm[s][peakB]);
+    if (m < 1e-18) continue;
+    sRe += segRe[s][peakB] / m;
+    sIm += segIm[s][peakB] / m;
+  }
+  const R = Math.hypot(sRe, sIm) / segments;
+  const phaseDeg = (Math.atan2(sIm, sRe) * 180) / Math.PI;
+
+  // Parabolic peak interpolation (bins are 0.94 /min apart)
+  let refinedHz = freqs[peakB];
+  if (peakB > 0 && peakB < nb - 1) {
+    const a = pyy[peakB - 1];
+    const c = pyy[peakB + 1];
+    const den = a - 2 * peakV + c;
+    if (Math.abs(den) > 1e-18) refinedHz += clamp((0.5 * (a - c)) / den, -0.5, 0.5) * (FS / NFFT);
+  }
+
+  const couplingRaw = crossMag.map((cm, b) => cm * coherence[b]);
+  const maxC = Math.max(1e-18, ...couplingRaw);
+  let lfc = 0;
+  let hfc = 0;
+  couplingRaw.forEach((v, b) => {
+    if (freqs[b] < F_SPLIT) lfc += v;
+    else hfc += v;
+  });
+
+  return {
+    freqs,
+    coherence,
+    coupling: couplingRaw.map(v => v / maxC),
+    segments,
+    breathHz: zeroCrossHz(br.slice(-n)) ?? refinedHz,
+    breathProminence,
+    cpcAtBreath: (cohSum / Math.max(1, cohN)) * 100,
+    phaseDeg,
+    phaseStability: R * 100,
+    hfcLfcRatio: lfc > 1e-18 ? hfc / lfc : 0
+  };
+};
+
+/** Lens-specific copy so labels and coaching follow the global Intuitive / Empirical / Frontier lens. */
+const LENS_COPY: Record<
+  ScienceLens,
+  { cpc: string; cpcSub: string; stability: string; stabilitySub: string; phase: string; rate: string }
+> = {
+  INTUITIVE: {
+    cpc: 'Heart–Breath Sync',
+    cpcSub: 'How closely your heart follows your breath',
+    stability: 'Rhythm Steadiness',
+    stabilitySub: 'Same timing breath after breath',
+    phase: 'Timing Offset',
+    rate: 'Breathing Pace'
+  },
+  CLASSICAL: {
+    cpc: 'CPC @ f_resp',
+    cpcSub: 'Welch MSC, RR × chest resp',
+    stability: 'Phase Consistency',
+    stabilitySub: 'Mean resultant length R',
+    phase: 'RR–Resp Phase',
+    rate: 'Resp Rate'
+  },
+  FRONTIER: {
+    cpc: 'Phase-Lock Index',
+    cpcSub: 'Cardiorespiratory entrainment',
+    stability: 'Entrainment Stability',
+    stabilitySub: 'Phase-attractor persistence',
+    phase: 'Phase Offset φ',
+    rate: 'Driving Frequency'
+  }
+};
+
+interface UiSnapshot {
+  cpc: number | null;
+  source: CpcSource;
+  confidence: Confidence;
+  segments: number;
+  breathBpm: number | null;
+  phaseDeg: number | null;
+  stability: number | null;
+  hfcLfc: number | null;
+  locked: boolean;
+  bpm: number;
+  rmssd: number;
+}
+
+const INITIAL_UI: UiSnapshot = {
+  cpc: null,
+  source: 'NONE',
+  confidence: 'NONE',
+  segments: 0,
+  breathBpm: null,
+  phaseDeg: null,
+  stability: null,
+  hfcLfc: null,
+  locked: false,
+  bpm: 0,
+  rmssd: 0
+};
+
+const mixHex = (a: [number, number, number], b: [number, number, number], t: number) =>
+  `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)}, ${Math.round(a[1] + (b[1] - a[1]) * t)}, ${Math.round(
+    a[2] + (b[2] - a[2]) * t
+  )})`;
+const CYAN: [number, number, number] = [34, 211, 238];
+const AMBER: [number, number, number] = [251, 191, 36];
 
 /**
- * Unified Cardio-Pulmonary Phase Lock Workstation.
- * Consolidates the Lissajous Breath(X) × Heart(Y) phase orbit and the Thomas CPC
- * cross-spectral coupling & sonar biofeedback engine into one ref-stabilized Retina stage.
+ * Cardio-Pulmonary Phase Lock.
+ * Chest-wall respiration and beat-to-beat RR are resampled onto a shared 4 Hz grid,
+ * zero-phase bandpassed (0.05–0.5 Hz), and compared over a 60 s Welch window to give
+ * an honest CPC, breath rate, RR–breath phase angle and phase consistency.
  */
 export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps> = ({
   id,
   index,
   accBuffer,
   rr,
+  rrIntervals,
   cpcCoherence,
   cpcSpectrum,
   isMinimized,
@@ -56,114 +402,340 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   onDrop,
   isDragOver,
   mode,
-  theme,
   isDarkMode = true
 }) => {
-  const [view, setView] = useState<LockView>('LISSAJOUS');
-  const [lissajousLock, setLissajousLock] = useState(0);
+  const { globalLens } = useContext(GlobalLensContext);
+  const copy = LENS_COPY[globalLens] ?? LENS_COPY.CLASSICAL;
+
+  const [view, setView] = useState<LockView>('ORBIT');
   const [lockThreshold, setLockThreshold] = useState(60);
   const [isFrozen, setIsFrozen] = useState(false);
+  const [chimeOn, setChimeOn] = useState(false);
+  const [ui, setUi] = useState<UiSnapshot>(INITIAL_UI);
+  const [loggedAt, setLoggedAt] = useState<number | null>(null);
 
-  const coh = Math.max(0, Math.min(100, safe(cpcCoherence)));
+  // ---- RR series anchoring: newest beat is assumed to have arrived when the array changed
+  const rrAnchorRef = useRef<{ arr: number[]; ts: number }>({ arr: [], ts: 0 });
+  const rrFallbackRef = useRef<number[]>([]);
+  useEffect(() => {
+    if (rrIntervals && rrIntervals.length > 0) {
+      rrAnchorRef.current = { arr: rrIntervals, ts: Date.now() };
+    }
+  }, [rrIntervals]);
+  useEffect(() => {
+    if (rrIntervals && rrIntervals.length > 0) return;
+    if (rr > 300 && rr < 2000) {
+      const next = [...rrFallbackRef.current, rr].slice(-200);
+      rrFallbackRef.current = next;
+      rrAnchorRef.current = { arr: next, ts: Date.now() };
+    }
+  }, [rr, rrIntervals]);
 
-  // Ref-stabilized physics so heartbeat prop updates NEVER tear down or restart rAF!
-  const liveRef = useRef({ rr, coh, cpcSpectrum, view, lockThreshold, isFrozen, isDarkMode });
-  liveRef.current = { rr, coh, cpcSpectrum, view, lockThreshold, isFrozen, isDarkMode };
+  const liveRef = useRef({ view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn });
+  liveRef.current = { view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn };
 
-  const physRef = useRef({
-    smoothBreath: 0,
-    smoothRr: 850,
-    breathHist: [] as number[],
-    rrHist: [] as number[],
-    trail: [] as { x: number; y: number }[],
-    lockScore: 0,
-    lastUiSync: 0,
-    radarBlips: Array.from({ length: 32 }, (_, i) => ({
-      angle: ((i * 137.508) % 360) * (Math.PI / 180),
-      r: 0.22 + ((i * 29) % 72) / 100
-    }))
+  const engineRef = useRef({
+    // breath ingestion
+    lastAccT: 0,
+    binStart: 0,
+    binSum: [0, 0, 0],
+    binN: 0,
+    t: [] as number[],
+    raw: [[], [], []] as number[][],
+    axis: 0,
+    // filtered (recomputed at 4 Hz)
+    fBreath: [] as number[],
+    fRr: [] as number[],
+    breathValid: false,
+    lastAccWall: 0,
+    // analysis (1 Hz)
+    lastAnalysis: 0,
+    spectral: null as SpectralResult | null,
+    trend: [] as number[],
+    lockedFlag: false,
+    enterCount: 0,
+    exitCount: 0,
+    // render easing
+    lockBlend: 0,
+    needleDeg: 0,
+    headX: 0,
+    headY: 0
   });
 
-  const handleDraw = ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
-    const { rr: liveRr, coh: liveCoh, cpcSpectrum: spec, view: curView, lockThreshold: thresh, isFrozen: frozen, isDarkMode: dark } = liveRef.current;
-    const phys = physRef.current;
+  // ---- Opt-in lock chime (off by default), registered with the audio arbiter
+  const audioRef = useRef<AudioContext | null>(null);
+  useEffect(() => {
+    const unregister = audioArbiter.register('cardiopulmonary-chime', 'SYNTH', () => {
+      audioRef.current?.suspend().catch(() => {});
+    });
+    return () => {
+      unregister();
+      audioRef.current?.close().catch(() => {});
+      audioRef.current = null;
+    };
+  }, []);
 
-    if (!frozen) {
-      // Continuously integrate breath × RR phase orbit in background even when viewing Spectrum/Sonar
-      const buf = accBuffer.current;
-      const rawBreath = buf && buf.length > 0 ? buf[buf.length - 1].x : Math.sin(elapsed * 0.628) * 0.08;
-      const targetRr = liveRr > 300 && liveRr < 1900 ? liveRr : 850;
-
-      const alphaB = Math.min(1, dt * 4.5);
-      const alphaR = Math.min(1, dt * 3.0);
-      phys.smoothBreath += (rawBreath - phys.smoothBreath) * alphaB;
-      phys.smoothRr += (targetRr - phys.smoothRr) * alphaR;
-
-      phys.breathHist.push(phys.smoothBreath);
-      phys.rrHist.push(phys.smoothRr);
-      if (phys.breathHist.length > 260) phys.breathHist.shift();
-      if (phys.rrHist.length > 260) phys.rrHist.shift();
-
-      let minB = Infinity;
-      let maxB = -Infinity;
-      for (let i = 0; i < phys.breathHist.length; i++) {
-        const v = phys.breathHist[i];
-        if (v < minB) minB = v;
-        if (v > maxB) maxB = v;
+  const toggleChime = () => {
+    setChimeOn(prev => {
+      const next = !prev;
+      if (next) {
+        if (!audioRef.current) audioRef.current = createAudioContext();
+        audioRef.current?.resume().catch(() => {});
+      } else {
+        audioArbiter.release('cardiopulmonary-chime');
+        audioRef.current?.suspend().catch(() => {});
       }
-      let minR = Infinity;
-      let maxR = -Infinity;
-      for (let i = 0; i < phys.rrHist.length; i++) {
-        const v = phys.rrHist[i];
-        if (v < minR) minR = v;
-        if (v > maxR) maxR = v;
+      return next;
+    });
+  };
+
+  const playLockChime = () => {
+    const ctx = audioRef.current;
+    if (!ctx) return;
+    audioArbiter.claim('cardiopulmonary-chime');
+    ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(432, now);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.05, now + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 1.9);
+    osc.onended = () => audioArbiter.release('cardiopulmonary-chime');
+  };
+  const chimeRef = useRef(playLockChime);
+  chimeRef.current = playLockChime;
+
+  // -------------------------------------------------------------------------
+  // Signal engine (runs inside the CanvasStage frame loop, pauses with it)
+  // -------------------------------------------------------------------------
+  const rrOnGrid = (grid: number[]): number[] => {
+    const { arr, ts } = rrAnchorRef.current;
+    if (arr.length < 4 || grid.length === 0) return [];
+    const n = arr.length;
+    const times = new Array<number>(n);
+    times[n - 1] = ts;
+    for (let i = n - 2; i >= 0; i--) times[i] = times[i + 1] - arr[i + 1];
+    const out = new Array<number>(grid.length);
+    let j = 0;
+    for (let g = 0; g < grid.length; g++) {
+      const tg = grid[g];
+      if (tg <= times[0]) {
+        out[g] = arr[0];
+        continue;
       }
-
-      if (maxB - minB < 0.02) {
-        maxB += 0.05;
-        minB -= 0.05;
+      while (j < n - 2 && times[j + 1] < tg) j++;
+      if (tg >= times[n - 1]) {
+        out[g] = arr[n - 1];
+        continue;
       }
-      if (maxR - minR < 40) {
-        maxR += 40;
-        minR -= 40;
+      const span = Math.max(1, times[j + 1] - times[j]);
+      const f = clamp((tg - times[j]) / span, 0, 1);
+      out[g] = arr[j] + (arr[j + 1] - arr[j]) * f;
+    }
+    return out;
+  };
+
+  const ingest = () => {
+    const e = engineRef.current;
+    const buf = accBuffer.current;
+    const nowWall = Date.now();
+    if (buf && buf.length > 0) {
+      for (let i = 0; i < buf.length; i++) {
+        const s = buf[i];
+        if (s.t <= e.lastAccT) continue;
+        e.lastAccT = s.t;
+        e.lastAccWall = nowWall;
+        if (e.binStart === 0) e.binStart = s.t;
+        // Gap (module was paused) → restart history so filters never see a discontinuity
+        if (s.t - e.binStart > 2000) {
+          e.t = [];
+          e.raw = [[], [], []];
+          e.binStart = s.t;
+          e.binSum = [0, 0, 0];
+          e.binN = 0;
+        }
+        while (s.t - e.binStart >= DT_MS) {
+          if (e.binN > 0) {
+            e.t.push(e.binStart + DT_MS / 2);
+            for (let a = 0; a < 3; a++) e.raw[a].push(e.binSum[a] / e.binN);
+          } else if (e.t.length > 0) {
+            e.t.push(e.binStart + DT_MS / 2);
+            for (let a = 0; a < 3; a++) e.raw[a].push(e.raw[a][e.raw[a].length - 1]);
+          }
+          e.binStart += DT_MS;
+          e.binSum = [0, 0, 0];
+          e.binN = 0;
+          if (e.t.length > MAX_SAMPLES) {
+            e.t.shift();
+            for (let a = 0; a < 3; a++) e.raw[a].shift();
+          }
+          e.fBreath = []; // mark dirty
+        }
+        e.binSum[0] += s.x;
+        e.binSum[1] += s.y;
+        e.binSum[2] += s.z;
+        e.binN++;
       }
+    }
+    return nowWall;
+  };
 
-      const normX = (phys.smoothBreath - minB) / (maxB - minB);
-      const normY = (phys.smoothRr - minR) / (maxR - minR);
-      phys.trail.push({ x: normX, y: normY });
-      if (phys.trail.length > 130) phys.trail.shift();
+  const refilter = () => {
+    const e = engineRef.current;
+    if (e.fBreath.length === e.t.length && e.t.length > 0) return;
+    const win = Math.min(e.t.length, WINDOW_SAMPLES);
+    if (win < 24) {
+      e.fBreath = [];
+      e.fRr = [];
+      return;
+    }
+    const start = e.t.length - win;
+    const grid = e.t.slice(start);
+    // Pick the accelerometer axis with the strongest respiratory-band motion (sticky by 25 %)
+    const fAxes = e.raw.map(axis => bandpass(axis.slice(start)));
+    const sds = fAxes.map(stdOf);
+    let best = e.axis;
+    for (let a = 0; a < 3; a++) if (sds[a] > sds[best] * 1.25) best = a;
+    e.axis = best;
+    e.fBreath = fAxes[best];
+    const rrg = rrOnGrid(grid);
+    e.fRr = rrg.length === grid.length ? bandpass(rrg) : [];
+    e.breathValid = sds[best] > 0.0015 && e.fRr.length === e.fBreath.length;
+    // keep dirty-check length aligned with e.t
+    if (e.fBreath.length < e.t.length) {
+      const padN = e.t.length - e.fBreath.length;
+      e.fBreath = new Array(padN).fill(0).concat(e.fBreath);
+      e.fRr = e.fRr.length ? new Array(padN).fill(0).concat(e.fRr) : [];
+    }
+  };
 
-      const dist = Math.hypot(normX - 0.5, normY - 0.5);
-      const dev = Math.abs(dist - 0.36);
-      phys.lockScore = Math.max(0, Math.min(100, phys.lockScore + (dev < 0.14 ? 0.65 : -0.45)));
+  const analyze = (nowWall: number) => {
+    const e = engineRef.current;
+    const live = liveRef.current;
+    const fresh = nowWall - e.lastAccWall < 2000;
+    const valid = fresh && e.breathValid && e.fRr.length === e.fBreath.length;
+    const win = Math.min(e.fBreath.length, WINDOW_SAMPLES);
+    const spec = valid
+      ? analyzeCoupling(e.fRr.slice(-win), e.fBreath.slice(-win))
+      : null;
+    e.spectral = spec;
 
-      const now = performance.now();
-      if (now - phys.lastUiSync > 250) {
-        phys.lastUiSync = now;
-        setLissajousLock(Math.round(phys.lockScore));
+    let cpc: number | null = null;
+    let source: CpcSource = 'NONE';
+    let confidence: Confidence = 'NONE';
+    if (spec) {
+      cpc = spec.cpcAtBreath;
+      source = 'CHEST_ACC';
+      confidence =
+        spec.segments >= 5 && spec.breathProminence > 3 ? 'HIGH' : spec.segments >= 4 ? 'MEDIUM' : 'LOW';
+    } else if (live.cpcCoherence > 0) {
+      cpc = clamp(safe(live.cpcCoherence), 0, 100);
+      source = 'GLOBAL';
+      confidence = 'LOW';
+    } else if (valid) {
+      confidence = 'NONE';
+    }
+
+    e.trend.push(cpc ?? NaN);
+    if (e.trend.length > TREND_LEN) e.trend.shift();
+
+    // Lock with hysteresis (needs own measurement, ≥ MEDIUM confidence and stable phase)
+    const thr = live.lockThreshold;
+    const canEnter =
+      cpc !== null && spec !== null && confidence !== 'LOW' && cpc >= thr && spec.phaseStability >= 50;
+    const mustExit = cpc === null || spec === null || cpc < thr - LOCK_EXIT_MARGIN;
+    if (!e.lockedFlag) {
+      e.enterCount = canEnter ? e.enterCount + 1 : 0;
+      if (e.enterCount >= LOCK_HOLD_S) {
+        e.lockedFlag = true;
+        e.exitCount = 0;
+        if (live.chimeOn) chimeRef.current();
+      }
+    } else {
+      e.exitCount = mustExit ? e.exitCount + 1 : 0;
+      if (e.exitCount >= LOCK_HOLD_S) {
+        e.lockedFlag = false;
+        e.enterCount = 0;
       }
     }
 
+    // RR summary (last 60 s of beats)
+    const arr = rrAnchorRef.current.arr;
+    let acc = 0;
+    let k = arr.length - 1;
+    while (k > 0 && acc < 60000) acc += arr[k--];
+    const recent = arr.slice(k + 1);
+    let bpm = 0;
+    let rmssd = 0;
+    if (recent.length >= 3) {
+      bpm = 60000 / (recent.reduce((s, v) => s + v, 0) / recent.length);
+      let sq = 0;
+      for (let i = 1; i < recent.length; i++) sq += (recent[i] - recent[i - 1]) ** 2;
+      rmssd = Math.sqrt(sq / (recent.length - 1));
+    }
+
+    setUi({
+      cpc: cpc === null ? null : Math.round(cpc),
+      source,
+      confidence,
+      segments: spec?.segments ?? 0,
+      breathBpm: spec ? Math.round(spec.breathHz * 60 * 10) / 10 : null,
+      phaseDeg: spec ? Math.round(spec.phaseDeg) : null,
+      stability: spec ? Math.round(spec.phaseStability) : null,
+      hfcLfc: spec ? Math.round(spec.hfcLfcRatio * 100) / 100 : null,
+      locked: e.lockedFlag,
+      bpm: Math.round(bpm),
+      rmssd: Math.round(rmssd)
+    });
+  };
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+  const drawMessage = (ctx: CanvasRenderingContext2D, w: number, h: number, dark: boolean, lines: string[]) => {
+    ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'center';
+    lines.forEach((l, i) => ctx.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * 16));
+    ctx.textAlign = 'left';
+  };
+
+  const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const live = liveRef.current;
+    const e = engineRef.current;
+    const dark = live.isDarkMode;
+
+    if (!live.isFrozen) {
+      const nowWall = ingest();
+      refilter();
+      if (nowWall - e.lastAnalysis >= 1000) {
+        e.lastAnalysis = nowWall;
+        analyze(nowWall);
+      }
+    }
+
+    // Slow colour easing (~3 s) so the lock state never flashes
+    e.lockBlend += ((e.lockedFlag ? 1 : 0) - e.lockBlend) * Math.min(1, dt * 0.7);
+    const accent = mixHex(CYAN, AMBER, e.lockBlend);
+    const muted = dark ? '#94a3b8' : '#475569';
+    const grid = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+
     ctx.clearRect(0, 0, width, height);
+    const fresh = Date.now() - e.lastAccWall < 2000;
+    const hasOrbit = fresh && e.breathValid && e.fBreath.length >= 24;
 
-    if (curView === 'LISSAJOUS') {
+    if (live.view === 'ORBIT') {
       const cx = width / 2;
-      const cy = height / 2;
-      const radius = Math.min(width, height) * 0.36;
-      const isLocked = phys.lockScore >= thresh;
+      const cy = height / 2 - 6;
+      const radius = Math.min(width, height) * 0.38;
 
-      // Ideal circular 90° phase-lock target ring
-      ctx.save();
-      ctx.setLineDash([4, 5]);
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(15, 23, 42, 0.18)';
+      ctx.strokeStyle = grid;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-
-      // Axis crosshairs
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
       ctx.beginPath();
       ctx.moveTo(cx - radius * 1.15, cy);
       ctx.lineTo(cx + radius * 1.15, cy);
@@ -171,150 +743,315 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       ctx.lineTo(cx, cy + radius * 1.15);
       ctx.stroke();
 
-      // Recency-faded Lissajous orbit
-      const tr = phys.trail;
-      for (let i = 1; i < tr.length; i++) {
-        const p1 = tr[i - 1];
-        const p2 = tr[i];
-        const x1 = cx + (p1.x - 0.5) * 2.1 * radius;
-        const y1 = cy - (p1.y - 0.5) * 2.1 * radius;
-        const x2 = cx + (p2.x - 0.5) * 2.1 * radius;
-        const y2 = cy - (p2.y - 0.5) * 2.1 * radius;
-        const prog = i / tr.length;
-        ctx.strokeStyle = isLocked
-          ? `rgba(251, 191, 36, ${(0.12 + prog * 0.85).toFixed(2)})`
-          : `rgba(34, 211, 238, ${(0.12 + prog * 0.85).toFixed(2)})`;
-        ctx.lineWidth = 1.4 + prog * 2.2;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-      }
+      if (!hasOrbit) {
+        drawMessage(ctx, width, height, dark, [
+          'No chest-motion breath signal',
+          'Wear the chest strap and sit still for ~30 s'
+        ]);
+      } else {
+        const breathPeriodS = e.spectral ? 1 / Math.max(0.05, e.spectral.breathHz) : 10;
+        const span = Math.round(clamp(breathPeriodS * 1.6, 15, 30) * FS);
+        const fb = e.fBreath.slice(-span);
+        const fr = e.fRr.slice(-span);
+        const sb = Math.max(1e-6, stdOf(e.fBreath.slice(-WINDOW_SAMPLES))) * 2.4;
+        const sr = Math.max(1e-6, stdOf(e.fRr.slice(-WINDOW_SAMPLES))) * 2.4;
+        const px = (v: number) => cx + clamp(v / sb, -1.15, 1.15) * radius;
+        const py = (v: number) => cy - clamp(v / sr, -1.15, 1.15) * radius;
 
-      if (tr.length > 0) {
-        const last = tr[tr.length - 1];
-        const hx = cx + (last.x - 0.5) * 2.1 * radius;
-        const hy = cy - (last.y - 0.5) * 2.1 * radius;
+        ctx.lineCap = 'round';
+        for (let i = 1; i < fb.length; i++) {
+          const prog = i / fb.length;
+          ctx.globalAlpha = 0.1 + prog * 0.8;
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.2 + prog * 1.8;
+          ctx.beginPath();
+          ctx.moveTo(px(fb[i - 1]), py(fr[i - 1]));
+          ctx.lineTo(px(fb[i]), py(fr[i]));
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        const tx = px(fb[fb.length - 1]);
+        const ty = py(fr[fr.length - 1]);
+        if (e.headX === 0 && e.headY === 0) {
+          e.headX = tx;
+          e.headY = ty;
+        }
+        const k = Math.min(1, dt * 3);
+        e.headX += (tx - e.headX) * k;
+        e.headY += (ty - e.headY) * k;
         ctx.beginPath();
-        ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = isLocked ? '#fbbf24' : '#22d3ee';
+        ctx.arc(e.headX, e.headY, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
         ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
       }
 
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      ctx.fillStyle = muted;
       ctx.font = '10px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Thoracic Breath (X) ↔ RR Period (Y)', cx, height - 8);
+      ctx.fillText('Chest breath (X, filtered) ↔ RR period (Y, filtered)', cx, height - 8);
       ctx.textAlign = 'left';
-    } else if (curView === 'CPC_SPECTRUM') {
-      const padL = 32;
+    } else if (live.view === 'SPECTRUM') {
+      const padL = 30;
       const padR = 14;
-      const padT = 18;
-      const padB = 24;
+      const padT = 20;
+      const padB = 26;
       const plotW = width - padL - padR;
       const plotH = height - padT - padB;
+      const fx = (f: number) => padL + (f / F_MAX) * plotW;
+      const splitX = fx(F_SPLIT);
 
-      // Band shading: LFC (0.01–0.10 Hz amber) vs HFC (0.10–0.40 Hz teal)
-      const splitX = padL + plotW * 0.25;
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.08)';
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.07)';
       ctx.fillRect(padL, padT, splitX - padL, plotH);
-      ctx.fillStyle = 'rgba(45, 212, 191, 0.08)';
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.07)';
       ctx.fillRect(splitX, padT, padL + plotW - splitX, plotH);
 
-      const bins = spec && spec.length > 2 ? spec : [];
-      if (bins.length > 2) {
-        const maxVal = Math.max(0.1, ...bins);
-        const barW = Math.max(2, plotW / bins.length - 1.5);
-        bins.forEach((v, i) => {
-          const x = padL + (i / bins.length) * plotW;
-          const bh = (Math.max(0, v) / maxVal) * plotH * 0.92;
-          const isHfc = x >= splitX;
-          ctx.fillStyle = isHfc ? '#2dd4bf' : '#fbbf24';
-          ctx.fillRect(x, padT + plotH - bh, barW, bh);
+      const spec = e.spectral;
+      if (spec) {
+        const barW = Math.max(1.5, plotW / spec.freqs.length - 1);
+        spec.freqs.forEach((f, i) => {
+          const bh = spec.coupling[i] * plotH * 0.92;
+          ctx.fillStyle = f < F_SPLIT ? 'rgba(251, 191, 36, 0.75)' : 'rgba(45, 212, 191, 0.75)';
+          ctx.fillRect(fx(f) - barW / 2, padT + plotH - bh, barW, bh);
         });
-      } else {
-        ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
-        ctx.font = '11px monospace';
+        // Coherence line
+        ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.8)' : 'rgba(15, 23, 42, 0.7)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        spec.freqs.forEach((f, i) => {
+          const y = padT + plotH - spec.coherence[i] * plotH;
+          if (i === 0) ctx.moveTo(fx(f), y);
+          else ctx.lineTo(fx(f), y);
+        });
+        ctx.stroke();
+        // Breath peak marker
+        const bx = fx(spec.breathHz);
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = accent;
+        ctx.beginPath();
+        ctx.moveTo(bx, padT);
+        ctx.lineTo(bx, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = accent;
+        ctx.font = '10px monospace';
+        ctx.textAlign = bx > width - 90 ? 'right' : 'left';
+        ctx.fillText(`breath ${(spec.breathHz * 60).toFixed(1)}/min`, bx + (bx > width - 90 ? -4 : 4), padT + plotH - 6);
+        ctx.textAlign = 'left';
+      } else if (live.cpcSpectrum && live.cpcSpectrum.length > 2) {
+        const bins = live.cpcSpectrum;
+        const barW = Math.max(1.5, plotW / bins.length - 1);
+        bins.forEach((v, i) => {
+          const f = ((i + 0.5) / bins.length) * F_MAX;
+          const bh = clamp(v, 0, 1) * plotH * 0.92;
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.fillRect(fx(f) - barW / 2, padT + plotH - bh, barW, bh);
+        });
+        ctx.fillStyle = muted;
+        ctx.font = '10px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('Accumulating cross-spectral RR × EDR coupling bins...', width / 2, height / 2);
+        ctx.fillText('Global analyzer coherence (source unverified)', width / 2, padT + 26);
+        ctx.textAlign = 'left';
+      } else {
+        drawMessage(ctx, width, height, dark, ['Collecting ≥ 32 s of breath + RR…', 'Needs 3 Welch segments before reporting']);
       }
 
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      // Axis
+      ctx.fillStyle = muted;
       ctx.font = '10px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('LFC (0.01–0.1 Hz)', padL + 4, padT + 12);
+      ctx.fillText('LFC 0.01–0.1 Hz', padL + 4, padT - 6);
       ctx.fillStyle = '#2dd4bf';
-      ctx.fillText('HFC (0.1–0.4 Hz Restorative)', splitX + 6, padT + 12);
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.fillText('0.01 Hz', padL, height - 6);
-      ctx.textAlign = 'right';
-      ctx.fillText('0.40 Hz', width - padR, height - 6);
+      ctx.fillText('HFC 0.1–0.4 Hz', splitX + 6, padT - 6);
+      ctx.fillStyle = muted;
+      ctx.textAlign = 'center';
+      [0, 0.1, 0.2, 0.3, 0.4].forEach(f => ctx.fillText(f.toFixed(1), fx(f), height - 8));
       ctx.textAlign = 'left';
     } else {
-      // SONAR biofeedback lock radar
+      // GAUGE: phase dial (top) + 2-minute CPC trend (bottom)
+      const dialH = height * 0.58;
       const cx = width / 2;
-      const cy = height / 2;
-      const maxR = Math.min(width, height) * 0.4;
-      const isStrong = liveCoh >= thresh;
+      const cy = dialH - 4;
+      const r = Math.min(width * 0.32, dialH - 22);
+      const angOf = (deg: number) => Math.PI + ((deg + 180) / 360) * Math.PI;
 
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.14)';
-      [0.33, 0.66, 1.0].forEach(s => {
-        ctx.beginPath();
-        ctx.arc(cx, cy, maxR * s, 0, Math.PI * 2);
-        ctx.stroke();
-      });
-
-      const sweep = elapsed * 1.6;
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR);
-      grad.addColorStop(0, 'rgba(45, 212, 191, 0)');
-      grad.addColorStop(1, isStrong ? 'rgba(45, 212, 191, 0.25)' : 'rgba(251, 191, 36, 0.2)');
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'butt';
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, maxR, sweep - 0.55, sweep);
-      ctx.closePath();
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      // Clutter shrinks as coherence rises
-      const clutterCount = Math.round(((100 - liveCoh) / 100) * phys.radarBlips.length);
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.7)';
-      for (let i = 0; i < clutterCount; i++) {
-        const b = phys.radarBlips[i];
-        const bx = cx + Math.cos(b.angle) * b.r * maxR;
-        const by = cy + Math.sin(b.angle) * b.r * maxR;
-        ctx.beginPath();
-        ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Central lock reticle
-      const lockR = 10 + (1 - liveCoh / 100) * 18;
-      ctx.strokeStyle = isStrong ? '#2dd4bf' : '#fbbf24';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, lockR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r, Math.PI, Math.PI * 2);
       ctx.stroke();
 
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.font = '10px monospace';
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(isStrong ? 'CARDIO-PULMONARY LOCK ACQUIRED' : 'SMOOTH BREATH TO CLEAR CLUTTER', cx, height - 8);
+      [-180, -90, 0, 90, 180].forEach(d => {
+        const a = angOf(d);
+        ctx.fillText(`${d}°`, cx + Math.cos(a) * (r + 14), cy + Math.sin(a) * (r + 14) + 3);
+      });
+
+      const spec = e.spectral;
+      if (spec) {
+        // Ease needle along the shortest arc (slow, never snaps)
+        let diff = spec.phaseDeg - e.needleDeg;
+        while (diff > 180) diff -= 360;
+        while (diff < -180) diff += 360;
+        e.needleDeg += diff * Math.min(1, dt * 0.8);
+        if (e.needleDeg > 180) e.needleDeg -= 360;
+        if (e.needleDeg < -180) e.needleDeg += 360;
+
+        // Spread arc = circular SD
+        const R = clamp(spec.phaseStability / 100, 0.01, 0.999);
+        const cSd = clamp((Math.sqrt(-2 * Math.log(R)) * 180) / Math.PI, 4, 90);
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, angOf(clamp(e.needleDeg - cSd, -180, 180)), angOf(clamp(e.needleDeg + cSd, -180, 180)));
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        const a = angOf(e.needleDeg);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.fillStyle = muted;
+        ctx.font = '10px monospace';
+        ctx.fillText(`RR–breath phase ${Math.round(spec.phaseDeg)}°  ±${Math.round(cSd)}°`, cx, cy - r * 0.35);
+      } else {
+        ctx.fillStyle = muted;
+        ctx.font = '10px monospace';
+        ctx.fillText('Phase appears after ~32 s of chest breath + RR', cx, cy - r * 0.35);
+      }
+      ctx.textAlign = 'left';
+
+      // Trend
+      const tTop = dialH + 14;
+      const tH = height - tTop - 18;
+      const tL = 30;
+      const tW = width - tL - 14;
+      ctx.strokeStyle = grid;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tL, tTop, tW, tH);
+      const thrY = tTop + tH - (live.lockThreshold / 100) * tH;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.5)';
+      ctx.beginPath();
+      ctx.moveTo(tL, thrY);
+      ctx.lineTo(tL + tW, thrY);
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      let pen = false;
+      e.trend.forEach((v, i) => {
+        const x = tL + tW - (e.trend.length - 1 - i) * (tW / (TREND_LEN - 1));
+        if (!Number.isFinite(v)) {
+          pen = false;
+          return;
+        }
+        const y = tTop + tH - (v / 100) * tH;
+        if (!pen) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        pen = true;
+      });
+      ctx.stroke();
+      ctx.fillStyle = muted;
+      ctx.font = '9px monospace';
+      ctx.fillText('100', 4, tTop + 8);
+      ctx.fillText('0', 14, tTop + tH);
+      ctx.textAlign = 'center';
+      ctx.fillText('CPC · last 2 min', tL + tW / 2, height - 5);
       ctx.textAlign = 'left';
     }
   };
 
-  const locked = coh >= lockThreshold || lissajousLock >= lockThreshold;
+  // -------------------------------------------------------------------------
+  // Derived UI
+  // -------------------------------------------------------------------------
+  const locked = ui.locked;
   const accent = locked ? '#fbbf24' : '#22d3ee';
+  const cpcText = ui.cpc === null ? '—' : ui.cpc;
+  const sourceLabel =
+    ui.source === 'CHEST_ACC'
+      ? 'Chest accelerometer'
+      : ui.source === 'GLOBAL'
+      ? 'Global analyzer (ECG-derived or RR proxy, unverified)'
+      : 'No breath source';
+  const confColor =
+    ui.confidence === 'HIGH'
+      ? 'text-emerald-400 border-emerald-500/40'
+      : ui.confidence === 'MEDIUM'
+      ? 'text-amber-300 border-amber-500/40'
+      : 'text-slate-400 border-slate-600/50';
+
+  const phaseText =
+    ui.phaseDeg === null ? '—' : `${ui.phaseDeg > 0 ? '+' : ''}${ui.phaseDeg}`;
+  const phaseSub =
+    ui.phaseDeg === null
+      ? 'Needs chest breath signal'
+      : globalLens === 'INTUITIVE'
+      ? ui.phaseDeg > 0
+        ? 'Heart rhythm runs ahead of breath'
+        : 'Heart rhythm follows breath'
+      : ui.phaseDeg > 0
+      ? 'RR leads respiration'
+      : 'RR lags respiration';
+
+  let coachingCue: string;
+  if (ui.source !== 'CHEST_ACC') {
+    coachingCue =
+      globalLens === 'INTUITIVE'
+        ? 'Wear the chest strap and sit still. The sync score appears after about 30 seconds of calm breathing.'
+        : 'No chest-wall respiration found. CPC needs ≥ 32 s of accelerometer breath plus RR before a value is reported.';
+  } else if (locked) {
+    coachingCue =
+      globalLens === 'INTUITIVE'
+        ? 'Your heart and breath are moving together. Keep the same easy pace.'
+        : globalLens === 'FRONTIER'
+        ? `Entrainment held above ${lockThreshold}% with a stable phase attractor. Sustain the driving frequency.`
+        : `CPC ≥ ${lockThreshold}% with phase consistency ≥ 50% for 5 s. Hold the current respiratory rate.`;
+  } else {
+    coachingCue =
+      globalLens === 'INTUITIVE'
+        ? `Breathe slowly and evenly, around 6 breaths a minute, until the loop repeats in the same place (target ${lockThreshold}%).`
+        : `Slow, regular breathing near 0.1 Hz raises coherence at the respiratory peak (target ≥ ${lockThreshold}%). A repeating, stable loop matters more than its shape.`;
+  }
+
+  const canLog = ui.source === 'CHEST_ACC' && ui.cpc !== null && ui.confidence !== 'LOW';
+  const logToMemory = () => {
+    const tr = engineRef.current.trend.slice(-15).filter(Number.isFinite);
+    if (!canLog || tr.length === 0) return;
+    const settled = tr.reduce((s, v) => s + v, 0) / tr.length;
+    appendCoherenceSession({
+      bpm: ui.bpm || 0,
+      rmssd: ui.rmssd || 0,
+      coherenceScore: Math.round(settled),
+      syntropyIndex: ui.stability ?? 0,
+      breathCadenceBpm: ui.breathBpm ?? 0,
+      captureMode: 'settled',
+      note: `Cardiopulmonary · CPC ${Math.round(settled)}% (15 s avg) · phase ${ui.phaseDeg ?? '—'}° · consistency ${
+        ui.stability ?? '—'
+      }% · ${ui.confidence.toLowerCase()} confidence`
+    });
+    setLoggedAt(Date.now());
+  };
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title="Cardio-Pulmonary Phase Lock"
-      subtitle={`Lissajous Orbit & Thomas CPC · ${locked ? 'Phase Locked' : 'Aligning'}`}
+      subtitle={`Breath × RR Orbit · CPC · Phase Gauge · ${locked ? 'Locked' : 'Aligning'}`}
       icon={<InfinityIcon className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -328,22 +1065,17 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       mode={mode}
       headerContent={
         <HeaderStatusReadout
-          label="CPC"
-          value={Math.round(coh)}
-          unit="%"
+          label={globalLens === 'INTUITIVE' ? 'Sync' : 'CPC'}
+          value={cpcText}
+          unit={ui.cpc === null ? '' : '%'}
           accentColor={accent}
         />
       }
-      coachingPrefix={locked ? '90° Quadrature Lock' : 'Seeking Quadrature'}
+      coachingPrefix={locked ? (globalLens === 'INTUITIVE' ? 'In sync' : 'Phase locked') : 'Aligning'}
       coachingAccentColor={accent}
-      coachingCue={
-        locked
-          ? `Breath and RR period are phase-locked above your ${lockThreshold}% target; an open circular orbit marks maximal gas-exchange efficiency.`
-          : `Aim for an open circular Lissajous loop (target ≥ ${lockThreshold}%); collapsed diagonal lines mean breath and heart-rate acceleration are still drifting out of quadrature.`
-      }
+      coachingCue={coachingCue}
     >
       <div className="flex flex-col gap-4">
-        {/* View Switcher + Lock Threshold & Freeze */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             className={`inline-flex items-center p-0.5 rounded-lg border ${
@@ -352,9 +1084,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           >
             {(
               [
-                { key: 'LISSAJOUS', label: 'Lissajous Orbit', icon: InfinityIcon },
-                { key: 'CPC_SPECTRUM', label: 'CPC Spectrum', icon: Activity },
-                { key: 'SONAR', label: 'Lock Sonar', icon: Radar }
+                { key: 'ORBIT', label: 'Orbit', icon: InfinityIcon },
+                { key: 'SPECTRUM', label: 'CPC Spectrum', icon: Activity },
+                { key: 'GAUGE', label: 'Phase Gauge', icon: Gauge }
               ] as const
             ).map(tab => {
               const Icon = tab.icon;
@@ -390,6 +1122,15 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
               isDarkMode={isDarkMode}
             />
             <ActionToggleButton
+              active={chimeOn}
+              onClick={toggleChime}
+              icon={chimeOn ? <Bell size={11} /> : <BellOff size={11} />}
+              label={chimeOn ? 'Chime on' : 'Chime off'}
+              title="Soft chime when lock is reached (off by default)"
+              accent="violet"
+              isDarkMode={isDarkMode}
+            />
+            <ActionToggleButton
               active={isFrozen}
               onClick={() => setIsFrozen(v => !v)}
               icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
@@ -400,55 +1141,91 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           </div>
         </div>
 
-        {/* Retina Canvas Stage */}
+        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+          <span className={`px-2 py-0.5 rounded border ${confColor}`}>
+            {ui.confidence === 'NONE' ? 'NO DATA' : `${ui.confidence} CONFIDENCE`}
+            {ui.segments > 0 ? ` · ${ui.segments} seg` : ''}
+          </span>
+          <span className="px-2 py-0.5 rounded border border-slate-600/50 text-slate-400">Source: {sourceLabel}</span>
+        </div>
+
         <div
-          className={`w-full h-56 rounded-xl border overflow-hidden ${
+          className={`w-full h-60 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <CanvasStage
             mode="continuous"
-            maxFps={35}
+            maxFps={30}
             onDraw={handleDraw}
             isMinimized={isMinimized}
             isPowered={isPowered}
-            ariaLabel="Cardio-pulmonary Lissajous phase orbit and CPC coherence spectrum"
+            ariaLabel="Cardio-pulmonary breath and RR phase orbit, coupling spectrum and phase gauge"
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
           <MetricReadout
-            label="CPC Coherence"
-            value={Math.round(coh)}
-            unit="%"
-            sublabel="Cross-spectral coupling"
+            label={copy.cpc}
+            value={cpcText}
+            unit={ui.cpc === null ? '' : '%'}
+            sublabel={copy.cpcSub}
             accentColor="#2dd4bf"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Orbit Circularity"
-            value={lissajousLock}
-            unit="%"
-            sublabel="90° Breath-HR quadrature"
+            label={copy.stability}
+            value={ui.stability === null ? '—' : ui.stability}
+            unit={ui.stability === null ? '' : '%'}
+            sublabel={copy.stabilitySub}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label="Coupling State"
-            value={locked ? 'LOCKED' : 'ALIGNING'}
-            sublabel={`RR ${Math.round(rr)} ms`}
+            label={copy.phase}
+            value={phaseText}
+            unit={ui.phaseDeg === null ? '' : '°'}
+            sublabel={phaseSub}
             accentColor={accent}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={copy.rate}
+            value={ui.breathBpm === null ? '—' : ui.breathBpm}
+            unit={ui.breathBpm === null ? '' : '/min'}
+            sublabel={
+              ui.hfcLfc === null
+                ? `RR ${ui.bpm ? Math.round(60000 / ui.bpm) : Math.round(rr)} ms`
+                : `HFC/LFC ${ui.hfcLfc}`
+            }
+            accentColor="#a78bfa"
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        <div className="flex items-center justify-end">
+          <ActionToggleButton
+            active={loggedAt !== null}
+            onClick={logToMemory}
+            disabled={!canLog}
+            icon={loggedAt !== null ? <Check size={11} /> : <BookmarkPlus size={11} />}
+            label={loggedAt !== null ? 'Logged · log again' : 'Log to Coherence Memory'}
+            title={canLog ? 'Save a 15 s settled snapshot' : 'Needs a chest-breath CPC with medium or high confidence'}
+            accent="emerald"
             isDarkMode={isDarkMode}
           />
         </div>
 
         <DualLensPanel
-          classicalTitle="Thomas Cardiopulmonary Coupling (CPC) & Lissajous Phase"
-          classicalBody="Plots chest-wall respiration (X) directly against beat-to-beat RR period (Y) alongside their cross-spectral coherence (CPC). At physiological resonance (~6 breaths/min), breath and heart rate oscillate in smooth 90° phase quadrature, tracing a clean open circle and lifting High-Frequency Coupling (HFC)."
-          classicalFormula="CPC(f) = | S_RR,EDR(f) |² / ( S_RR(f) · S_EDR(f) )"
+          laymanTitle="Do your heart and breath move together?"
+          laymanBody="Each breath in gently speeds your heart up, and each breath out slows it down. This module watches your chest rise and fall and checks how closely your heartbeat follows. Slow, even breathing (about 6 a minute) usually brings them into step."
+          laymanTakeaway="Look for a loop that keeps repeating in the same place and a sync score that stays steady."
+          classicalTitle="Cardiopulmonary Coupling (Welch MSC, RR × chest respiration)"
+          classicalBody="Chest accelerometer respiration and beat-to-beat RR are resampled to a common 4 Hz grid, zero-phase bandpassed (0.05–0.5 Hz) and compared over a 60 s window using 16 s Hann segments with 50% overlap. CPC is the magnitude-squared coherence at the respiratory peak; nothing is reported with fewer than 3 segments, because MSC is biased toward 1 with few averages. Phase consistency is the mean resultant length of the RR–respiration cross-spectral phase across segments."
+          classicalFormula="C_xy(f) = |S_xy(f)|² / (S_xx(f) · S_yy(f)),  R = |⟨e^{iφ_k}⟩|"
           frontierTitle="Cardiorespiratory Phase Entrainment"
-          frontierBody="Circular phase locking minimizes metabolic phase friction between pulmonary gas exchange and cardiac stroke timing, maximizing baroreflex harmonic gain."
-          frontierCitation="Thomas et al. (2005) Sleep — Cardiopulmonary Coupling Spectrogram"
+          frontierBody="A persistent phase relationship between respiratory drive and cardiac timing is read here as entrainment onto a shared attractor. Stability of the phase offset, rather than any specific angle, marks a well-coupled state."
+          frontierCitation="Thomas et al. (2005) Sleep — ECG-based Cardiopulmonary Coupling Spectrogram"
           isDarkMode={isDarkMode}
         />
       </div>
