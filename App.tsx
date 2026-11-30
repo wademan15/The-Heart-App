@@ -21,6 +21,7 @@ import {
 } from './services/coherenceMemory';
 import { exportSessionSummaryPng } from './services/sessionCardExporter';
 import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
+import { heartbeatAudioEngine } from './services/heartbeatAudioEngine';
 import { moduleAudioEngine } from './services/moduleAudioEngine';
 import { breathAudioEngine } from './services/breathAudioEngine';
 import { createAudioContext } from './services/audioArbiter';
@@ -499,13 +500,15 @@ export const App: React.FC = () => {
               const rrMs = lastBeatMs > 0 ? Math.max(300, Math.min(2000, now - lastBeatMs)) : 60000 / packet.bpm;
               lastBeatMs = now;
 
+              const liveBpm = Math.round(60000 / rrMs);
               notifyBeat(now, packet.voltage);
+              heartbeatAudioEngine.triggerLiveBeats([rrMs], liveBpm);
 
               setHrmData(prev => {
                   const nextRRs = [...prev.rrIntervals, rrMs].slice(-500);
                   rrBufferRef.current = nextRRs;
                   return {
-                      bpm: Math.round(60000 / rrMs),
+                      bpm: liveBpm,
                       rrIntervals: nextRRs,
                       timestamp: now
                   };
@@ -536,6 +539,9 @@ export const App: React.FC = () => {
                     ? [Math.round(60000 / cleanData.bpm)]
                     : [];
           notifyBeat(cleanData.timestamp, 1.0);
+          if (addedRRs.length > 0) {
+              heartbeatAudioEngine.triggerLiveBeats(addedRRs, cleanData.bpm);
+          }
           setHrmData(prev => {
               const newRRs = addedRRs.length > 0
                   ? [...prev.rrIntervals, ...addedRRs].slice(-500)
@@ -1036,6 +1042,7 @@ export const App: React.FC = () => {
             bpm={hrmData.bpm}
             lastBeatTime={hrmData.timestamp}
             coherenceScore={spectralMetrics.coherenceScore}
+            accBuffer={accBufferRef}
             {...commonProps}
           />
         );
@@ -1074,6 +1081,7 @@ export const App: React.FC = () => {
             spectrum={spectrum}
             cepstrum={cepstrumMetrics}
             chakras={chakras}
+            voiceMetrics={voiceMetrics}
             {...commonProps}
           />
         );
@@ -1083,7 +1091,7 @@ export const App: React.FC = () => {
       case 'recurrence': return <RecurrenceModule key={id} metrics={safeDiagnostics.rqa!} {...commonProps} />;
       case 'lens': return <FragmentationLensModule key={id} rrIntervals={hrmData.rrIntervals} pas={safeDiagnostics.pas} diagnostics={safeDiagnostics} {...commonProps} />;
       case 'strata': return <ChronoStrataModule key={id} ecgBuffer={ecgBufferRef} metrics={safeDiagnostics} {...commonProps} />;
-      case 'neuro': return <NeuroCapacitanceModule key={id} capacitance={safeDiagnostics.cognitive?.capacitance || 0} state={safeDiagnostics.cognitive?.state || 'OK'} rmssd={vagalMetrics.rmssd} hfNu={safeDiagnostics.hfNu} coherenceScore={spectralMetrics.coherenceScore} motion={safeDiagnostics.accTotalPower} {...commonProps} />;
+      case 'neuro': return <NeuroCapacitanceModule key={id} capacitance={safeDiagnostics.cognitive?.capacitance || 0} state={safeDiagnostics.cognitive?.state || 'OK'} rmssd={vagalMetrics.rmssd} hfNu={safeDiagnostics.hfNu} coherenceScore={spectralMetrics.coherenceScore} motion={safeDiagnostics.accTotalPower} respRate={safeDiagnostics.respRate || safeDiagnostics.mechRespRate} postureAngle={safeDiagnostics.postureAngle} {...commonProps} />;
       case 'distribution': return <DistributionTopologyModule key={id} rrIntervals={hrmData.rrIntervals} baevsky={baevskyMetrics} hti={safeDiagnostics.hti} tinn={safeDiagnostics.tinn} skewness={safeDiagnostics.skewness} kurtosis={safeDiagnostics.kurtosis} sanitizerReport={safeDiagnostics.sanitizerReport} {...commonProps} />;
       case 'seismic': return <SeismicModule key={id} metrics={safeDiagnostics.seismic || { zAxisBuffer: [], valveCrispness: 0, murmurIndex: 0 }} pepLatency={safeDiagnostics.pepLatency || 0} accBuffer={accBufferRef} {...commonProps} />;
       case 'cardiopulmonary': return <CardioPulmonaryLockModule key={id} accBuffer={accBufferRef} rr={hrmData.rrIntervals[hrmData.rrIntervals.length-1] || 800} rrIntervals={hrmData.rrIntervals} cpcCoherence={safeDiagnostics.cpcCoherence} cpcSpectrum={safeDiagnostics.cpcSpectrum || []} arxRespSplit={safeDiagnostics.arxRespSplit} diagnostics={safeDiagnostics} {...commonProps} />;
@@ -1182,6 +1190,9 @@ export const App: React.FC = () => {
             bpm={hrmData.bpm}
             carrierAmpMv={safeDiagnostics.carrierAmp || carrierWaveMetrics.amplitude_mv || 1.15}
             coherenceScore={spectralMetrics.coherenceScore}
+            ecgBuffer={ecgBufferRef}
+            accBuffer={accBufferRef}
+            respRate={safeDiagnostics.respRate || safeDiagnostics.mechRespRate}
             {...commonProps}
           />
         );
@@ -1207,7 +1218,7 @@ export const App: React.FC = () => {
       case 'spectral': return <SpectralCoherenceModule key={id} rrIntervals={hrmData.rrIntervals} metrics={spectralMetrics} recursion={recursionMetrics} visualizerData={visualizerSpectrum} mbdCpl={safeDiagnostics.mbdCpl} tvArPoles={safeDiagnostics.tvArPoles} diagnostics={safeDiagnostics} phiColors={['#ff00ff', '#ffae00', '#0077ff']} {...commonProps} />;
       case 'mayer': return <MayerModule key={id} metrics={mayerMetrics} spectrum={spectrum} waveform={waveform} tvArPoles={safeDiagnostics.tvArPoles} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} {...commonProps} />;
       case 'vagal_age': return <VagalAgeModule key={id} metrics={vagalMetrics} visuals={vagalVisuals} userAge={userAge} setUserAge={setUserAge} sdnn={safeDiagnostics.sdnn} alpha1={safeDiagnostics.alpha1} sampEn={safeDiagnostics.sampEn} {...commonProps} />;
-      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={hrmData.rrIntervals} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} {...commonProps} />;
+      case 'vagal_dynamics': return <VagalDynamicsModule key={id} rrHistory={hrmData.rrIntervals} lastBeatTime={hrmData.timestamp} resonantFreq={resonantFreq} rmssd={vagalMetrics.rmssd} brake={{ dc: safeDiagnostics.decelerationCapacity, ac: safeDiagnostics.accelerationCapacity }} prsaCurve={safeDiagnostics.prsaCurve || []} vagalEfficiency={safeDiagnostics.vagalEfficiency} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} coherenceScore={spectralMetrics.coherenceScore} syntropyIndex={syntropyMetrics.syntropyIndex} {...commonProps} />;
       case 'resonance': return <ResonanceTunerModule key={id} bpm={hrmData.bpm} rrIntervals={hrmData.rrIntervals} diagnostics={safeDiagnostics} onLockFrequency={(freq, exhaleRatio = 0.5) => { setResonantFreq(freq); const cycle = 60 / Math.max(4, Math.min(8, freq)); const exhale = Math.round(cycle * exhaleRatio * 10) / 10; setBreathConfig({ inhale: Math.round((cycle - exhale) * 10) / 10, holdIn: 0, exhale, holdOut: 0 }); }} audioConfig={audioConfig} setAudioConfig={setAudioConfig} audioEnabled={audioEnabled} toggleAudio={toggleAudio} playChime={playChime} playOceanWave={playOceanWave} {...commonProps} />;
       case 'poincare': return <PoincareModule key={id} rrIntervals={hrmData.rrIntervals} sd1={vagalMetrics.sd1} sd2={vagalMetrics.sd2} poincareExtended={safeDiagnostics.poincareExtended} {...commonProps} />;
       case 'polyvagal': return <AutonomicCompassModule key={id} bpm={hrmData.bpm} rmssd={vagalMetrics.rmssd} userAge={userAge} bivariateAutonomic={safeDiagnostics.bivariateAutonomic} onJumpToModule={handleJumpToModule} {...commonProps} />;

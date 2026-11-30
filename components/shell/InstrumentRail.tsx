@@ -19,7 +19,8 @@ import {
   Volume2,
   VolumeX,
   Headphones,
-  SlidersHorizontal
+  SlidersHorizontal,
+  HeartPulse
 } from 'lucide-react';
 import {
   CHAPTER_META,
@@ -30,8 +31,14 @@ import {
 import { ScienceLens } from '../shared/DualLensCard';
 import { SimPreset } from '../../types';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+import {
+  heartbeatAudioEngine,
+  HeartbeatSoundConfig,
+  HEARTBEAT_PRESETS
+} from '../../services/heartbeatAudioEngine';
 import { moduleAudioEngine, ModuleAudioState } from '../../services/moduleAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
+import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
@@ -102,10 +109,13 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const [query, setQuery] = useState('');
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [hbCfg, setHbCfg] = useState<HeartbeatSoundConfig>(() => heartbeatAudioEngine.getConfig());
   const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
   const [showVoiceCustomizer, setShowVoiceCustomizer] = useState(false);
+  const [showHeartbeatEditor, setShowHeartbeatEditor] = useState(false);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+  useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
   useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
 
   const activeSet = useMemo(() => new Set(activeModuleIds), [activeModuleIds]);
@@ -379,6 +389,60 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 {Math.round(cueCfg.masterVolume * 100)}%
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !hbCfg.enabled;
+                heartbeatAudioEngine.updateConfig({ enabled: next });
+                if (next) heartbeatAudioEngine.previewBeat();
+              }}
+              aria-pressed={hbCfg.enabled}
+              className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-medium transition-colors ${
+                hbCfg.enabled
+                  ? isDarkMode
+                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                    : 'border-rose-400 bg-rose-50 text-rose-800'
+                  : idleBtnCls
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <HeartPulse size={13} />
+                <span>Audible Heartbeat</span>
+              </span>
+              <span className="font-mono text-[10px]">{hbCfg.enabled ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowHeartbeatEditor(v => !v)}
+              aria-expanded={showHeartbeatEditor}
+              className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-medium transition-colors ${
+                showHeartbeatEditor
+                  ? isDarkMode
+                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                    : 'border-rose-400 bg-rose-50 text-rose-800'
+                  : idleBtnCls
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal size={12} />
+                <span>Heartbeat Sound Editor</span>
+              </span>
+              <span className={`inline-flex items-center gap-1 font-mono text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                {HEARTBEAT_PRESETS.find(p => p.id === hbCfg.preset)?.label ?? 'Custom'}
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${showHeartbeatEditor ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
+
+            {showHeartbeatEditor && (
+              <div className={`p-2.5 rounded-lg border ${isDarkMode ? 'border-slate-800/90 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
+                <HeartbeatSoundEditor isDarkMode={isDarkMode} compact />
+              </div>
+            )}
 
             <button
               type="button"

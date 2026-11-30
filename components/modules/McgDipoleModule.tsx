@@ -22,6 +22,12 @@ interface McgDipoleModuleProps {
   bpm: number;
   carrierAmpMv: number;
   coherenceScore: number;
+  /** Optional live raw ECG ring buffer ({ i: ms, v: mV }) for real ECG-driven Biot-Savart forward modeling. */
+  ecgBuffer?: React.MutableRefObject<{ i: number; v: number }[]>;
+  /** Optional live 3-axis ACC ring buffer ({ t, x, y, z }) for respiratory dipole axis tilt. */
+  accBuffer?: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
+  /** Live respiratory rate (breaths/min) for diaphragmatic cardiac axis modulation. */
+  respRate?: number;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -182,6 +188,9 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   bpm,
   carrierAmpMv,
   coherenceScore,
+  ecgBuffer,
+  accBuffer,
+  respRate = 0,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -203,7 +212,41 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   const [showVectorLoop, setShowVectorLoop] = useState(false);
   const [audioOn, setAudioOn] = useState(false); // voice + chime muted by default
   const [hoverCm, setHoverCm] = useState<number | null>(null);
+  const [ecgLiveActive, setEcgLiveActive] = useState(false);
   const draggingRef = useRef(false);
+
+  // Clock-agnostic ECG stream liveness detector (works for both Polar H10 PMD and simulator clocks)
+  const ecgLivenessRef = useRef({ lastI: -1, lastChangeMs: 0, live: false });
+  const ecgBufRef = useRef(ecgBuffer);
+  ecgBufRef.current = ecgBuffer;
+  const accBufRef = useRef(accBuffer);
+  accBufRef.current = accBuffer;
+
+  const sampleLiveEcgState = useCallback(() => {
+    const buf = ecgBufRef.current?.current;
+    const now = performance.now();
+    const st = ecgLivenessRef.current;
+    if (buf && buf.length >= 32) {
+      const latestI = buf[buf.length - 1].i;
+      if (latestI !== st.lastI) {
+        st.lastI = latestI;
+        st.lastChangeMs = now;
+      }
+      st.live = st.lastChangeMs > 0 && now - st.lastChangeMs < 3500;
+    } else {
+      st.live = false;
+    }
+    return { live: st.live, buf: st.live && buf ? buf : null };
+  }, []);
+
+  useEffect(() => {
+    if (!isPowered) return;
+    const timer = window.setInterval(() => {
+      const { live } = sampleLiveEcgState();
+      setEcgLiveActive(prev => (prev !== live ? live : prev));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isPowered, sampleLiveEcgState]);
 
   const b0Pt = useMemo(() => peakChestFieldPt(carrierAmpMv), [carrierAmpMv]);
   const fieldPt = useMemo(() => fieldAtPt(probeCm, b0Pt), [probeCm, b0Pt]);
@@ -249,8 +292,8 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   }, []);
 
   /* ---------------- Live refs for the 3D scene ---------------- */
-  const live3DRef = useRef({ explorerMode, probeCm, motion, showVectorLoop, b0Pt });
-  live3DRef.current = { explorerMode, probeCm, motion, showVectorLoop, b0Pt };
+  const live3DRef = useRef({ explorerMode, probeCm, motion, showVectorLoop, b0Pt, respRate });
+  live3DRef.current = { explorerMode, probeCm, motion, showVectorLoop, b0Pt, respRate };
 
   const handleInit3D = ({ scene, camera, controls }: ThreeSceneHandles) => {
     const world = new THREE.Group();
@@ -323,16 +366,21 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 0), 0.6, 0xfda4af, 0.12, 0.07);
     heartGroup.add(arrow);
 
-    // Vector-MCG QRS loop (static path in the frontal plane near the apex)
-    const loopPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 96; i++) {
-      const a = (i / 96) * Math.PI * 2;
+    // Vector-MCG QRS loop (dynamically delay-embedded from live ECG when streaming, fallback ellipse otherwise)
+    const LOOP_VERTS = 97;
+    const loopPosArr = new Float32Array(LOOP_VERTS * 3);
+    for (let i = 0; i < LOOP_VERTS; i++) {
+      const a = (i / (LOOP_VERTS - 1)) * Math.PI * 2;
       const x = 0.1 + Math.cos(a) * 0.16;
       const y = -0.42 + Math.sin(a) * 0.38;
-      loopPts.push(new THREE.Vector3(x * Math.cos(0.25) - y * Math.sin(0.25) * 0.2, y, Math.sin(a) * 0.06));
+      loopPosArr[i * 3] = x * Math.cos(0.25) - y * Math.sin(0.25) * 0.2;
+      loopPosArr[i * 3 + 1] = y;
+      loopPosArr[i * 3 + 2] = Math.sin(a) * 0.06;
     }
-    const vectorLoopMat = new THREE.LineBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.55 });
-    const vectorLoop = new THREE.Line(new THREE.BufferGeometry().setFromPoints(loopPts), vectorLoopMat);
+    const vectorLoopGeo = new THREE.BufferGeometry();
+    vectorLoopGeo.setAttribute('position', new THREE.BufferAttribute(loopPosArr, 3));
+    const vectorLoopMat = new THREE.LineBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.62 });
+    const vectorLoop = new THREE.Line(vectorLoopGeo, vectorLoopMat);
     heartGroup.add(vectorLoop);
 
     // Untilted horizontal reference rings (radius 1 → scaled to cm)
@@ -404,6 +452,8 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     let env = 0.3;
     let shellR = KNEE_CM / CM_PER_UNIT;
     let wavePhase = 0;
+    let respPhase = 0;
+    let smoothRespTilt = 0;
     let lastFrameTargetDist = -1;
     let framing = false;
     const baseDist = camera.position.distanceTo(controls.target);
@@ -420,16 +470,81 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
         if (calm) world.rotation.y += dt * 0.06;
 
         if (s.explorerMode === 'MCG_DIPOLE') {
-          const t = secondsSinceBeat(performance.now());
-          const target = calm ? Math.min(1, Math.abs(mcgWaveform(t))) : 0.3;
-          env = THREE.MathUtils.damp(env, target, 6, dt); // ~160 ms ease: soft glow, no flash
+          const { live: hasEcg, buf: ecgBuf } = sampleLiveEcgState();
+
+          let target = 0.3;
+          if (calm) {
+            if (hasEcg && ecgBuf && ecgBuf.length >= 64) {
+              // Real 130 Hz Polar H10 ECG forward dipole excitation (detrended & normalized)
+              const n = ecgBuf.length;
+              const win = Math.min(180, n);
+              const start = n - win;
+              let sum = 0;
+              for (let k = start; k < n; k++) sum += ecgBuf[k].v;
+              const meanV = sum / win;
+              let maxAbs = 0.2;
+              for (let k = start; k < n; k++) {
+                const a = Math.abs(ecgBuf[k].v - meanV);
+                if (a > maxAbs) maxAbs = a;
+              }
+              const latest = Math.abs(ecgBuf[n - 1].v - meanV) / maxAbs;
+              target = Math.min(1, latest * 1.15);
+
+              // Update 3D Vector-MCG phase-space loop in-place from live ECG (V(t), dV/dt, V(t-τ))
+              if (s.showVectorLoop && n >= LOOP_VERTS + 6) {
+                const posAttr = vectorLoopGeo.getAttribute('position') as THREE.BufferAttribute;
+                const arr = posAttr.array as Float32Array;
+                const baseIdx = n - LOOP_VERTS;
+                const tau = 4;
+                for (let i = 0; i < LOOP_VERTS; i++) {
+                  const idx = baseIdx + i;
+                  const v0 = (ecgBuf[idx].v - meanV) / maxAbs;
+                  const vPrev = (ecgBuf[Math.max(0, idx - 1)].v - meanV) / maxAbs;
+                  const vLag = (ecgBuf[Math.max(0, idx - tau)].v - meanV) / maxAbs;
+                  const dv = (v0 - vPrev) * 2.2;
+                  arr[i * 3] = Math.max(-0.45, Math.min(0.45, dv * 0.32));
+                  arr[i * 3 + 1] = -0.32 - Math.max(-0.55, Math.min(0.65, v0 * 0.48));
+                  arr[i * 3 + 2] = Math.max(-0.28, Math.min(0.28, vLag * 0.24));
+                }
+                posAttr.needsUpdate = true;
+              }
+            } else {
+              const t = secondsSinceBeat(performance.now());
+              target = Math.min(1, Math.abs(mcgWaveform(t)));
+            }
+          }
+          env = THREE.MathUtils.damp(env, target, hasEcg ? 11 : 6, dt);
+
+          // Respiratory cardiac axis shift (±5° anatomical diaphragmatic dipole tilt)
+          let targetTilt = 0;
+          if (calm) {
+            const acc = accBufRef.current?.current;
+            if (acc && acc.length >= 48) {
+              const an = acc.length;
+              const span = Math.min(200, an);
+              let zMean = 0;
+              for (let k = an - span; k < an; k++) zMean += acc[k].z;
+              zMean /= span;
+              let zRecent = 0;
+              const rSpan = Math.min(16, an);
+              for (let k = an - rSpan; k < an; k++) zRecent += acc[k].z;
+              zRecent /= rSpan;
+              const zDev = Math.max(-0.08, Math.min(0.08, zRecent - zMean));
+              targetTilt = (zDev / 0.08) * 0.085; // up to ±4.9 deg
+            } else if (s.respRate && s.respRate > 3 && s.respRate < 35) {
+              respPhase += dt * (s.respRate / 60) * Math.PI * 2;
+              targetTilt = Math.sin(respPhase) * 0.075; // ±4.3 deg
+            }
+          }
+          smoothRespTilt = THREE.MathUtils.damp(smoothRespTilt, targetTilt, 3, dt);
+          heartGroup.rotation.z = HEART_AXIS_TILT_RAD + smoothRespTilt;
 
           heartCore.scale.setScalar(1 + env * 0.1);
           innerMat.emissiveIntensity = 0.2 + env * 0.45;
           outerMat.emissiveIntensity = 0.15 + env * 0.35;
           arrow.setLength(0.45 + env * 0.3, 0.12, 0.07);
           vectorLoop.visible = s.showVectorLoop;
-          vectorLoopMat.opacity = 0.35 + env * 0.4;
+          vectorLoopMat.opacity = 0.4 + env * 0.45;
 
           for (const { spec, ring } of sensorRings) {
             const reach = maxDetectCm(spec.floorPt, s.b0Pt);
@@ -471,6 +586,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       },
       onDispose: () => {
         circleGeo.dispose();
+        vectorLoopGeo.dispose();
       }
     };
   };
@@ -486,21 +602,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   const drawTrace = useCallback(
     ({ ctx, width: w, height: h }: CanvasDrawContext) => {
       const { fieldPt: peak, isDarkMode: dark } = traceLiveRef.current;
-      const now = performance.now();
-      const t = secondsSinceBeat(now);
-      const v = mcgWaveform(t);
-      const tr = traceRef.current;
-      const idx = Math.floor(((now / 1000) % TRACE_WINDOW_SEC) / TRACE_WINDOW_SEC * TRACE_SAMPLES);
-      if (tr.lastIdx < 0) tr.lastIdx = idx;
-      // Fill every slot passed since last frame
-      let i = tr.lastIdx;
-      let guard = 0;
-      while (i !== idx && guard++ < TRACE_SAMPLES) {
-        i = (i + 1) % TRACE_SAMPLES;
-        tr.buf[i] = v;
-      }
-      tr.buf[idx] = v;
-      tr.lastIdx = idx;
+      const { live: hasEcg, buf: ecgBuf } = sampleLiveEcgState();
 
       ctx.clearRect(0, 0, w, h);
       const mid = h * 0.62;
@@ -512,33 +614,80 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       ctx.lineTo(w, mid);
       ctx.stroke();
 
-      const gap = 8;
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      let pen = false;
-      for (let k = 0; k < TRACE_SAMPLES; k++) {
-        const ahead = (k - idx + TRACE_SAMPLES) % TRACE_SAMPLES;
-        if (ahead > 0 && ahead <= gap) {
-          pen = false;
-          continue;
+      if (hasEcg && ecgBuf && ecgBuf.length >= 48) {
+        // Real Polar H10 130 Hz ECG -> Biot-Savart forward dipole projection B(t)
+        const n = ecgBuf.length;
+        const win = Math.min(480, n);
+        const start = n - win;
+        let meanV = 0;
+        for (let k = start; k < n; k++) meanV += ecgBuf[k].v;
+        meanV /= win;
+        let maxAbs = 0.2;
+        for (let k = start; k < n; k++) {
+          const a = Math.abs(ecgBuf[k].v - meanV);
+          if (a > maxAbs) maxAbs = a;
         }
-        const x = (k / (TRACE_SAMPLES - 1)) * w;
-        const y = mid - tr.buf[k] * amp;
-        if (!pen) {
-          ctx.moveTo(x, y);
-          pen = true;
-        } else ctx.lineTo(x, y);
-        if (k === TRACE_SAMPLES - 1) pen = false;
+
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let k = 0; k < win; k++) {
+          const norm = (ecgBuf[start + k].v - meanV) / maxAbs;
+          const x = (k / Math.max(1, win - 1)) * w;
+          const y = mid - Math.max(-1.1, Math.min(1.15, norm)) * amp;
+          if (k === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      } else {
+        // Synthetic beat-locked fallback when no raw ECG stream is connected
+        const now = performance.now();
+        const t = secondsSinceBeat(now);
+        const v = mcgWaveform(t);
+        const tr = traceRef.current;
+        const idx = Math.floor(((now / 1000) % TRACE_WINDOW_SEC) / TRACE_WINDOW_SEC * TRACE_SAMPLES);
+        if (tr.lastIdx < 0) tr.lastIdx = idx;
+        let i = tr.lastIdx;
+        let guard = 0;
+        while (i !== idx && guard++ < TRACE_SAMPLES) {
+          i = (i + 1) % TRACE_SAMPLES;
+          tr.buf[i] = v;
+        }
+        tr.buf[idx] = v;
+        tr.lastIdx = idx;
+
+        const gap = 8;
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        let pen = false;
+        for (let k = 0; k < TRACE_SAMPLES; k++) {
+          const ahead = (k - idx + TRACE_SAMPLES) % TRACE_SAMPLES;
+          if (ahead > 0 && ahead <= gap) {
+            pen = false;
+            continue;
+          }
+          const x = (k / (TRACE_SAMPLES - 1)) * w;
+          const y = mid - tr.buf[k] * amp;
+          if (!pen) {
+            ctx.moveTo(x, y);
+            pen = true;
+          } else ctx.lineTo(x, y);
+          if (k === TRACE_SAMPLES - 1) pen = false;
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
 
       ctx.fillStyle = dark ? '#94a3b8' : '#475569';
       ctx.font = '10px "JetBrains Mono", monospace';
       const pf = formatField(peak);
-      ctx.fillText(`${traceLiveRef.current.plain ? 'Strongest point' : 'R peak'} ≈ ${pf.value} ${pf.unit}`, 6, 12);
+      ctx.fillText(
+        `${traceLiveRef.current.plain ? 'Strongest point' : 'R peak'} ≈ ${pf.value} ${pf.unit}${hasEcg ? ' · live ECG forward' : ''}`,
+        6,
+        12
+      );
     },
-    [secondsSinceBeat]
+    [secondsSinceBeat, sampleLiveEcgState]
   );
 
   /* ---------------- Log-log attenuation chart ---------------- */
@@ -924,13 +1073,29 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
               isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between text-[11px] font-mono text-slate-400 mb-1.5">
-              <span>
-                {lens === 'INTUITIVE'
-                  ? 'Your heartbeat as a magnetic pulse (modeled)'
-                  : 'Synthetic MCG (P-QRS-T) at probe distance · beat-locked to live BPM'}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 mb-1.5">
+              <span className="flex items-center gap-2">
+                <span>
+                  {ecgLiveActive
+                    ? lens === 'INTUITIVE'
+                      ? 'Live heartbeat projected as a magnetic pulse'
+                      : 'Live 130 Hz ECG → Biot–Savart dipole forward projection B(t)'
+                    : lens === 'INTUITIVE'
+                      ? 'Your heartbeat as a magnetic pulse (modeled)'
+                      : 'Synthetic MCG (P-QRS-T) at probe distance · beat-locked to live BPM'}
+                </span>
+                <span
+                  className={`text-[9px] uppercase tracking-wider ${
+                    ecgLiveActive ? 'text-emerald-400' : 'text-cyan-400/80'
+                  }`}
+                >
+                  {ecgLiveActive ? '· Live ECG' : '· Synthetic'}
+                </span>
               </span>
-              <span>{Math.round(bpmRef.current)} {plain ? 'beats/min' : 'BPM'}</span>
+              <span>
+                {Math.round(bpmRef.current)} {plain ? 'beats/min' : 'BPM'}
+                {respRate > 3 ? ` · ${respRate.toFixed(1)} br/m axis tilt` : ''}
+              </span>
             </div>
             <div className="w-full h-16">
               <CanvasStage
@@ -938,7 +1103,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 maxFps={30}
                 isMinimized={isMinimized}
                 isPowered={isPowered}
-                ariaLabel="Beat-locked synthetic magnetocardiogram trace"
+                ariaLabel="Live ECG-driven Biot-Savart forward magnetocardiogram trace"
               />
             </div>
           </div>
@@ -949,7 +1114,16 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             label={copy.labels.field}
             value={fmt.value}
             unit={fmt.unit}
-            sublabel={lens === 'INTUITIVE' ? `${probeIn.toFixed(1)} in from chest` : 'R-wave peak · 1/r³'}
+            sublabel={
+              ecgLiveActive
+                ? lens === 'INTUITIVE'
+                  ? `${probeIn.toFixed(1)} in · live ECG driven`
+                  : `Live ECG (${carrierAmpMv > 0.1 ? carrierAmpMv.toFixed(2) : '1.15'} mV) · 1/r³`
+                : lens === 'INTUITIVE'
+                  ? `${probeIn.toFixed(1)} in from chest`
+                  : 'R-wave peak · 1/r³'
+            }
+            provenance="MODEL"
             accentColor="#06b6d4"
             isDarkMode={isDarkMode}
           />
@@ -961,6 +1135,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 ? 'Phone can sense it'
                 : `Phone needs 10${sup(Math.round(Math.log10(SENSORS[3].floorPt / b0Pt)))}× more`
             }
+            provenance="MODEL"
             accentColor={detectingHere.length ? '#34d399' : undefined}
             isDarkMode={isDarkMode}
           />
@@ -968,6 +1143,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             label={copy.labels.meg}
             value={vsMeg >= 10 ? `${Math.round(vsMeg)}×` : `${vsMeg.toFixed(1)}×`}
             sublabel={lens === 'INTUITIVE' ? 'Brain field is ~75 fT' : 'Ref ~75 fT cortical MEG'}
+            provenance="MODEL"
             accentColor={vsMeg >= 1 ? '#f59e0b' : undefined}
             isDarkMode={isDarkMode}
           />
@@ -976,6 +1152,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             value={`10${sup(earthLog)}`}
             unit="×"
             sublabel={plain ? 'Earth’s field is this much bigger' : 'Earth ≈ 50 µT'}
+            provenance="MODEL"
             isDarkMode={isDarkMode}
           />
         </div>

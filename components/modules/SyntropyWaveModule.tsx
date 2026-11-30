@@ -711,6 +711,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             value={display.regime === 'CALIBRATING' ? '--' : display.syn}
             unit="%"
             sublabel={L.synSub}
+            provenance="EXPLORATORY"
             accentColor={regimeColor}
             tooltip={plain ? 'Averaged over about 15 seconds' : 'Smoothed over ~15 s'}
             isDarkMode={isDarkMode}
@@ -720,13 +721,19 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             value={display.regime === 'CALIBRATING' ? '--' : fmtNet(display.net)}
             unit={plain ? '' : 'Δ'}
             sublabel={L.netSub}
+            provenance="EXPLORATORY"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={L.mi}
             value={display.regime === 'CALIBRATING' ? '--' : display.mi.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'nats'}
-            sublabel={L.miSub}
+            sublabel={
+              syntropy.surrogateCount && syntropy.surrogateCount > 0
+                ? `${L.miSub} · z ${syntropy.miZScore !== undefined && syntropy.miZScore >= 0 ? '+' : ''}${(syntropy.miZScore ?? 0).toFixed(1)}`
+                : L.miSub
+            }
+            provenance="MEASURED"
             accentColor="#22d3ee"
             isDarkMode={isDarkMode}
           />
@@ -735,6 +742,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             value={notReady(ready?.sampEn) || !(sampEn > 0) ? '--' : sampEn.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'nats'}
             sublabel={notReady(ready?.sampEn) ? 'needs 30 beats' : plain ? 'lower = more predictable' : `Dispersion ${syntropy.entropyDispersion.toFixed(0)}%`}
+            provenance="MEASURED"
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -742,6 +750,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             value={notReady(ready?.alpha1) || !(alpha1 > 0) ? '--' : alpha1.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'slope'}
             sublabel={notReady(ready?.alpha1) ? 'needs 64 beats' : plain ? 'about 1 is healthy' : `Readiness ${readiness.readinessScore.toFixed(0)}%`}
+            provenance="MEASURED"
             accentColor="#34d399"
             isDarkMode={isDarkMode}
           />
@@ -750,6 +759,82 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             value={notReady(ready?.alpha2) || !(alpha2 > 0) ? '--' : alpha2.toFixed(2)}
             unit={globalLens === 'INTUITIVE' ? '' : 'slope'}
             sublabel={notReady(ready?.alpha2) ? 'needs 150 beats' : plain ? 'longer-term pattern' : `Asym ${syntropy.timeAsymmetryBias.toFixed(1)}%`}
+            provenance="MEASURED"
+            isDarkMode={isDarkMode}
+          />
+        </div>
+
+        {/* Surrogate Nonlinear Irreversibility Test + Directional Breath <-> Heart Coupling */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <MetricReadout
+            label={plain ? 'Real Direction in Time?' : 'Surrogate Irreversibility'}
+            value={
+              !syntropy.surrogateCount
+                ? '--'
+                : plain
+                  ? syntropy.asymSignificant
+                    ? 'Yes (p<0.05)'
+                    : 'Not clear'
+                  : `${(syntropy.asymZScore ?? 0) >= 0 ? '+' : ''}${(syntropy.asymZScore ?? 0).toFixed(2)}σ`
+            }
+            sublabel={
+              !syntropy.surrogateCount
+                ? 'needs 32 beats (32× FT null)'
+                : `p = ${(syntropy.asymPValue ?? 1).toFixed(3)} · ${
+                    syntropy.asymSignificant ? 'nonlinear asymmetry confirmed' : 'within linear FT null'
+                  }`
+            }
+            tooltip="Compares live Porta/Guzik time-asymmetry against 32 Theiler phase-randomized (FT) surrogates that preserve your exact linear power spectrum."
+            provenance="MODEL"
+            accentColor={syntropy.asymSignificant ? '#34d399' : '#94a3b8'}
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={plain ? 'Who Leads: Breath or Heart?' : 'Breath ↔ Heart Direction'}
+            value={
+              syntropy.breathHeartDirection === 'BREATH_TO_HEART'
+                ? plain ? 'Breath → Heart' : 'BREATH → HEART'
+                : syntropy.breathHeartDirection === 'HEART_TO_BREATH'
+                  ? plain ? 'Heart → Breath' : 'HEART → BREATH'
+                  : syntropy.breathHeartDirection === 'BALANCED'
+                    ? plain ? 'Two-way balance' : 'BALANCED'
+                    : '--'
+            }
+            sublabel={
+              syntropy.breathHeartDirection && syntropy.breathHeartDirection !== 'CALIBRATING'
+                ? plain
+                  ? `Coupling strength ${syntropy.breathHeartStrength ?? 0}%`
+                  : `Phase-slope strength ${syntropy.breathHeartStrength ?? 0}% (ACC/EDR × RR)`
+                : 'needs 32 beats + respiration'
+            }
+            tooltip="Directional phase-slope coupling between Polar H10 respiratory wave (ACC/EDR) and beat-to-beat RR intervals."
+            provenance="MEASURED"
+            accentColor={
+              syntropy.breathHeartDirection === 'BREATH_TO_HEART'
+                ? '#22d3ee'
+                : syntropy.breathHeartDirection === 'HEART_TO_BREATH'
+                  ? '#f59e0b'
+                  : '#34d399'
+            }
+            isDarkMode={isDarkMode}
+          />
+          <MetricReadout
+            label={plain ? 'Order Above Random' : 'Lag-1 MI vs Shuffles'}
+            value={
+              !syntropy.surrogateCount
+                ? '--'
+                : `${(syntropy.miZScore ?? 0) >= 0 ? '+' : ''}${(syntropy.miZScore ?? 0).toFixed(1)}σ`
+            }
+            sublabel={
+              !syntropy.surrogateCount
+                ? 'needs 32 beats (32× shuffled)'
+                : (syntropy.miZScore ?? 0) >= 2
+                  ? 'temporal order clears white-noise null'
+                  : 'weak beat-to-beat temporal memory'
+            }
+            tooltip="Compares live lag-1 Gaussian mutual information against 32 Fisher-Yates shuffled RR surrogates."
+            provenance="MODEL"
+            accentColor={(syntropy.miZScore ?? 0) >= 2 ? '#22d3ee' : '#94a3b8'}
             isDarkMode={isDarkMode}
           />
         </div>
@@ -762,6 +847,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
               value={`${takensInfoFlow.netInfoFlow >= 0 ? '+' : ''}${takensInfoFlow.netInfoFlow.toFixed(2)}`}
               unit="bits"
               sublabel={takensInfoFlow.netInfoFlow >= 0 ? 'perturbation dominant' : 'relaxation dominant'}
+              provenance="MODEL"
               accentColor={takensInfoFlow.netInfoFlow >= 0 ? '#fb7185' : '#2dd4bf'}
               isDarkMode={isDarkMode}
             />
@@ -770,6 +856,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
               value={`+${takensInfoFlow.creationFlow.toFixed(2)}`}
               unit="bits"
               sublabel="active divergence"
+              provenance="MODEL"
               accentColor="#fb7185"
               isDarkMode={isDarkMode}
             />
@@ -778,6 +865,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
               value={`−${takensInfoFlow.dissipationFlow.toFixed(2)}`}
               unit="bits"
               sublabel="return-to-attractor"
+              provenance="MODEL"
               accentColor="#22d3ee"
               isDarkMode={isDarkMode}
             />
@@ -785,6 +873,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
               label={plain ? 'Manifold Spread' : 'Scaling Spread Δα'}
               value={takensInfoFlow.deltaAlpha.toFixed(2)}
               sublabel={`ᾱ ${takensInfoFlow.meanAlpha.toFixed(2)} · ${takensInfoFlow.occupiedCells} cells`}
+              provenance="MODEL"
               accentColor="#a78bfa"
               isDarkMode={isDarkMode}
             />

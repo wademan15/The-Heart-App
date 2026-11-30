@@ -7,7 +7,8 @@ import {
   HeaderStatusReadout,
   ModuleActionStrip,
   ActionRangeControl,
-  ActionToggleButton
+  ActionToggleButton,
+  ActionSegmentedControl
 } from '../shared/ModuleTemplatePrimitives';
 
 interface NeuroCapacitanceModuleProps {
@@ -24,6 +25,10 @@ interface NeuroCapacitanceModuleProps {
   coherenceScore?: number;
   /** Accelerometer kinetic energy (g, per-sample delta magnitude). */
   motion?: number;
+  /** Live respiratory rate (breaths/min) to guard against slow-breathing RSA inflation. */
+  respRate?: number;
+  /** Live torso tilt angle (deg) from Polar H10 ACC for orthostatic posture compensation. */
+  postureAngle?: number;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -51,6 +56,7 @@ const TREND_THRESHOLD = 3; // %/min
 const STORAGE_KEY = 'heart.neuro.v2';
 
 type TestPhase = 'idle' | 'rest' | 'task' | 'recovery';
+type TaskMode = 'STROOP' | 'MATH';
 const PHASE_DURATIONS: Record<Exclude<TestPhase, 'idle'>, number> = { rest: 60, task: 90, recovery: 90 };
 
 interface LoadTestResult {
@@ -59,6 +65,63 @@ interface LoadTestResult {
   taskMin: number;
   drop: number;
   halfRecoverySec: number | null;
+  taskMode?: TaskMode;
+  accuracyPct?: number;
+  meanRtMs?: number;
+  trials?: number;
+}
+
+const STROOP_COLORS = [
+  { id: 'RED', label: 'RED', hex: '#f43f5e' },
+  { id: 'BLUE', label: 'BLUE', hex: '#38bdf8' },
+  { id: 'GREEN', label: 'GREEN', hex: '#34d399' },
+  { id: 'AMBER', label: 'AMBER', hex: '#fbbf24' }
+] as const;
+
+interface DrillPrompt {
+  mode: TaskMode;
+  text: string;
+  inkHex?: string;
+  answer: string;
+  options: { id: string; label: string; hex?: string }[];
+  issuedAt: number;
+}
+
+function makeStroopPrompt(): DrillPrompt {
+  const wordIdx = Math.floor(Math.random() * STROOP_COLORS.length);
+  let inkIdx = Math.floor(Math.random() * (STROOP_COLORS.length - 1));
+  if (inkIdx >= wordIdx) inkIdx += 1; // always incongruent
+  return {
+    mode: 'STROOP',
+    text: STROOP_COLORS[wordIdx].label,
+    inkHex: STROOP_COLORS[inkIdx].hex,
+    answer: STROOP_COLORS[inkIdx].id,
+    options: STROOP_COLORS.map(c => ({ id: c.id, label: c.label, hex: c.hex })),
+    issuedAt: performance.now()
+  };
+}
+
+function makeMathPrompt(): DrillPrompt {
+  const a = 32 + Math.floor(Math.random() * 64);
+  const b = 7 + Math.floor(Math.random() * 19);
+  const ans = a - b;
+  const set = new Set<number>([ans]);
+  const offsets = [-10, -3, -2, -1, 1, 2, 3, 10];
+  while (set.size < 4) {
+    const off = offsets[Math.floor(Math.random() * offsets.length)];
+    const cand = ans + off;
+    if (cand > 0) set.add(cand);
+  }
+  const opts = Array.from(set)
+    .sort(() => Math.random() - 0.5)
+    .map(n => ({ id: String(n), label: String(n) }));
+  return {
+    mode: 'MATH',
+    text: `${a} − ${b} = ?`,
+    answer: String(ans),
+    options: opts,
+    issuedAt: performance.now()
+  };
 }
 
 interface PersistedState {
@@ -131,6 +194,8 @@ const slope = (a: number[]) => {
  *  · 20% HFnu (respiratory vagal share)
  *  · 10% spectral coherence
  *  × motion factor: median kinetic energy over 10 s; still = 1.0, heavy movement floors at 0.6
+ *  × respiration adjustment: guards against slow-paced breathing (< 8.5 br/min) masking cognitive load
+ *  × posture adjustment: mild orthostatic tilt compensation when leaning/standing (> 22° tilt)
  */
 const computeRawIndex = (
   lnR: number,
@@ -138,7 +203,9 @@ const computeRawIndex = (
   baseSd: number | null,
   hfNu: number,
   coherence: number,
-  motionMedian: number
+  motionMedian: number,
+  respRate: number,
+  postureAngle: number
 ) => {
   const absVagal = clamp(((lnR - 2.3) / (4.5 - 2.3)) * 100, 0, 100);
   const z = baseMean !== null && baseSd !== null && baseSd > 0.02 ? clamp((lnR - baseMean) / baseSd, -2, 2) : 0;
@@ -146,7 +213,26 @@ const computeRawIndex = (
   const hf = clamp(hfNu, 0, 100);
   const coh = clamp(coherence, 0, 100);
   const motionFactor = clamp(1 - Math.max(0, motionMedian - 0.02) * 4, 0.6, 1);
-  return { value: clamp((0.45 * absVagal + 0.25 * relVagal + 0.2 * hf + 0.1 * coh) * motionFactor, 0, 100), z, motionFactor };
+  // Slow breathing (< 8.5 br/min) elevates RSA mechanically; temper up to −14% so cognitive load isn't hidden
+  const respFactor =
+    respRate > 2 && respRate < 8.5
+      ? clamp(1 - ((8.5 - respRate) / 5.5) * 0.14, 0.86, 1.0)
+      : 1.0;
+  // Upright / leaning orthostatic tilt (> 22 deg) slightly lowers resting vagal amplitude; apply mild compensation
+  const tiltDeg = Math.abs(postureAngle || 0);
+  const postureFactor = tiltDeg > 22 ? clamp(1 + Math.min(0.08, (tiltDeg - 22) / 300), 1.0, 1.08) : 1.0;
+
+  return {
+    value: clamp(
+      (0.45 * absVagal + 0.25 * relVagal + 0.2 * hf + 0.1 * coh) * motionFactor * respFactor * postureFactor,
+      0,
+      100
+    ),
+    z,
+    motionFactor,
+    respFactor,
+    postureFactor
+  };
 };
 
 export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
@@ -157,6 +243,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   hfNu,
   coherenceScore,
   motion,
+  respRate = 0,
+  postureAngle = 0,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -185,8 +273,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   const baselineAnchor = persisted.anchor;
 
   // Latest inputs, read by the 1 Hz sampler without re-subscribing.
-  const inputsRef = useRef({ rmssd, hfNu, coherenceScore, motion, capacitance });
-  inputsRef.current = { rmssd, hfNu, coherenceScore, motion, capacitance };
+  const inputsRef = useRef({ rmssd, hfNu, coherenceScore, motion, capacitance, respRate, postureAngle });
+  inputsRef.current = { rmssd, hfNu, coherenceScore, motion, capacitance, respRate, postureAngle };
 
   // Rolling buffers (refs so the sampler doesn't trigger re-renders on every push).
   const lnBufRef = useRef<number[]>([]);
@@ -200,17 +288,51 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   const [index01, setIndex01] = useState<number | null>(null);
   const [zScore, setZScore] = useState(0);
   const [motionFactor, setMotionFactor] = useState(1);
+  const [respFactor, setRespFactor] = useState(1);
+  const [postureFactor, setPostureFactor] = useState(1);
   const [trendPerMin, setTrendPerMin] = useState(0);
   const [baselineBand, setBaselineBand] = useState<{ mean: number; sd: number } | null>(null);
 
-  // Cognitive Load Test state
+  // Cognitive Load Test + Interactive Drill state
   const [testPhase, setTestPhase] = useState<TestPhase>('idle');
+  const [taskMode, setTaskMode] = useState<TaskMode>('STROOP');
   const [phaseElapsed, setPhaseElapsed] = useState(0);
-  const [serialStart] = useState(() => 700 + Math.floor(Math.random() * 290));
+  const [drillPrompt, setDrillPrompt] = useState<DrillPrompt>(() => makeStroopPrompt());
+  const [drillStats, setDrillStats] = useState({ correct: 0, total: 0, streak: 0, rtSumMs: 0, lastOk: null as boolean | null });
+  const drillStatsRef = useRef(drillStats);
+  drillStatsRef.current = drillStats;
+  const taskModeRef = useRef<TaskMode>(taskMode);
+  taskModeRef.current = taskMode;
+
   const testRef = useRef<{ rest: number[]; task: number[]; recovery: number[] }>({ rest: [], task: [], recovery: [] });
   const testPhaseRef = useRef<TestPhase>('idle');
   const phaseElapsedRef = useRef(0);
   testPhaseRef.current = testPhase;
+
+  const nextDrillPrompt = useCallback((m: TaskMode) => {
+    setDrillPrompt(m === 'STROOP' ? makeStroopPrompt() : makeMathPrompt());
+  }, []);
+
+  useEffect(() => {
+    if (testPhase === 'task') {
+      setDrillStats({ correct: 0, total: 0, streak: 0, rtSumMs: 0, lastOk: null });
+      nextDrillPrompt(taskModeRef.current);
+    }
+  }, [testPhase, nextDrillPrompt]);
+
+  const answerDrill = (choiceId: string) => {
+    if (testPhase !== 'task') return;
+    const rt = Math.max(120, Math.min(8000, performance.now() - drillPrompt.issuedAt));
+    const ok = choiceId === drillPrompt.answer;
+    setDrillStats(prev => ({
+      correct: prev.correct + (ok ? 1 : 0),
+      total: prev.total + 1,
+      streak: ok ? prev.streak + 1 : 0,
+      rtSumMs: prev.rtSumMs + rt,
+      lastOk: ok
+    }));
+    nextDrillPrompt(taskMode);
+  };
 
   const finishTest = useCallback(() => {
     const { rest, task, recovery } = testRef.current;
@@ -225,12 +347,17 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     } else {
       halfRecoverySec = 0;
     }
+    const ds = drillStatsRef.current;
     const result: LoadTestResult = {
       ts: Date.now(),
       restMean: Math.round(restMean),
       taskMin: Math.round(taskMin),
       drop: Math.round(drop),
-      halfRecoverySec
+      halfRecoverySec,
+      taskMode: taskModeRef.current,
+      trials: ds.total,
+      accuracyPct: ds.total > 0 ? Math.round((ds.correct / ds.total) * 100) : undefined,
+      meanRtMs: ds.total > 0 ? Math.round(ds.rtSumMs / ds.total) : undefined
     };
     updatePersisted({ tests: [...persistedRef.current.tests, result].slice(-20) });
     setTestPhase('idle');
@@ -266,7 +393,16 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
           baseSd = baseSd === null ? Math.max(0.1, sessSd) : 0.7 * baseSd + 0.3 * Math.max(0.1, sessSd);
         }
 
-        const raw = computeRawIndex(lnR, baseMean, baseSd, safe(inp.hfNu), safe(inp.coherenceScore), median(motionBufRef.current));
+        const raw = computeRawIndex(
+          lnR,
+          baseMean,
+          baseSd,
+          safe(inp.hfNu),
+          safe(inp.coherenceScore),
+          median(motionBufRef.current),
+          safe(inp.respRate),
+          safe(inp.postureAngle)
+        );
         smoothRef.current = smoothRef.current === null ? raw.value : smoothRef.current + alpha * (raw.value - smoothRef.current);
         const v = smoothRef.current;
 
@@ -276,6 +412,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
           setIndex01(v);
           setZScore(raw.z);
           setMotionFactor(raw.motionFactor);
+          setRespFactor(raw.respFactor);
+          setPostureFactor(raw.postureFactor);
           const recent = historyRef.current.slice(-TREND_WINDOW);
           setTrendPerMin(recent.length >= 30 ? slope(recent) * 60 : 0);
           if (historyRef.current.length >= BASELINE_MIN) {
@@ -466,9 +604,12 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   if (testPhase === 'rest') {
     coachingCue = 'Load test, part 1: sit still and breathe normally. Measuring your resting reserve.';
   } else if (testPhase === 'task') {
-    coachingCue = `Load test, part 2: count backward by 7s from ${serialStart} in your head. Keep going if you lose your place.`;
+    coachingCue =
+      taskMode === 'STROOP'
+        ? 'Load test, part 2 (Stroop): tap the INK COLOR of each word as fast and accurately as you can — ignore the written word.'
+        : 'Load test, part 2 (Mental Math): solve each subtraction prompt as quickly and accurately as you can.';
   } else if (testPhase === 'recovery') {
-    coachingCue = 'Load test, part 3: stop counting. Slow, easy exhales. Measuring how fast your reserve comes back.';
+    coachingCue = 'Load test, part 3: stop the drill. Slow, easy exhales. Measuring how fast your reserve rebounds.';
   } else if (calibrating) {
     coachingCue = lens === 'INTUITIVE' ? 'Getting ready. Sit still for about 15 seconds.' : 'Calibrating. Sit still for about 15 seconds while beat-to-beat data builds up.';
   } else if (deltaCap !== null) {
@@ -493,6 +634,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     testRef.current = { rest: [], task: [], recovery: [] };
     phaseElapsedRef.current = 0;
     setPhaseElapsed(0);
+    setDrillStats({ correct: 0, total: 0, streak: 0, rtSumMs: 0, lastOk: null });
     setTestPhase('rest');
   };
   const cancelTest = () => {
@@ -501,7 +643,12 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
     setPhaseElapsed(0);
   };
 
-  const phaseLabel = { idle: '', rest: 'Rest', task: 'Mental arithmetic', recovery: 'Recovery' }[testPhase];
+  const phaseLabel = {
+    idle: '',
+    rest: 'Rest',
+    task: taskMode === 'STROOP' ? 'Stroop Color-Word' : 'Mental Math',
+    recovery: 'Recovery'
+  }[testPhase];
   const phaseDur = testPhase === 'idle' ? 1 : PHASE_DURATIONS[testPhase];
   const phaseRemaining = Math.max(0, phaseDur - phaseElapsed);
 
@@ -564,7 +711,20 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
             />
           }
           right={
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {testPhase === 'idle' && (
+                <ActionSegmentedControl<TaskMode>
+                  options={[
+                    { value: 'STROOP', label: 'Stroop' },
+                    { value: 'MATH', label: 'Math' }
+                  ]}
+                  value={taskMode}
+                  onChange={setTaskMode}
+                  accent="violet"
+                  isDarkMode={isDarkMode}
+                  ariaLabel="Select cognitive stressor drill"
+                />
+              )}
               <ActionToggleButton
                 active={baselineAnchor !== null}
                 disabled={calibrating && baselineAnchor === null}
@@ -581,7 +741,7 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
                 onClick={testPhase === 'idle' ? startTest : cancelTest}
                 icon={testPhase === 'idle' ? <Play className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
                 label={testPhase === 'idle' ? (lens === 'INTUITIVE' ? 'Brain Test' : 'Load Test') : 'Stop Test'}
-                title={lens === 'INTUITIVE' ? '4-minute test: rest for 1 minute, do mental math for 1½ minutes, then rest again. Silent.' : '4-minute cognitive load test: 60 s rest, 90 s mental arithmetic, 90 s recovery. Silent.'}
+                title={lens === 'INTUITIVE' ? '4-minute test: rest 1 min, interactive focus drill 1½ min, then recover 1½ min.' : '4-minute cognitive load test: 60 s rest, 90 s interactive Stroop or Mental Math drill, 90 s recovery.'}
                 accent="violet"
                 isDarkMode={isDarkMode}
               />
@@ -601,22 +761,64 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
         </div>
 
         {testPhase !== 'idle' && (
-          <div className={`rounded-xl border px-3 py-2.5 ${panelBg}`}>
+          <div className={`rounded-xl border px-3.5 py-3 flex flex-col gap-2.5 ${panelBg}`}>
             <div className="flex items-center justify-between text-[11px] font-mono">
               <span className={strongText}>
                 {lens === 'INTUITIVE' ? 'Brain test' : 'Load test'} · {phaseLabel}
-                {testPhase === 'task' && <span className={dimText}> · count back by 7 from {serialStart}</span>}
               </span>
               <span className={dimText}>
                 {Math.floor(phaseRemaining / 60)}:{String(phaseRemaining % 60).padStart(2, '0')}
               </span>
             </div>
-            <div className={`mt-2 h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+            <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
               <div
                 className="h-full rounded-full bg-violet-400/80 transition-[width] duration-1000 ease-linear"
                 style={{ width: `${(phaseElapsed / phaseDur) * 100}%` }}
               />
             </div>
+
+            {testPhase === 'task' && (
+              <div
+                className={`mt-1 pt-2.5 border-t flex flex-col items-center gap-3 ${
+                  isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
+                }`}
+              >
+                <div className="w-full flex items-center justify-between text-[10px] font-mono text-slate-400">
+                  <span>
+                    {taskMode === 'STROOP' ? 'Tap the INK COLOR (ignore the word)' : 'Select the exact answer'}
+                  </span>
+                  <span className="tabular-nums">
+                    {drillStats.total > 0
+                      ? `${Math.round((drillStats.correct / drillStats.total) * 100)}% · ${Math.round(
+                          drillStats.rtSumMs / drillStats.total
+                        )} ms · ${drillStats.total} trials`
+                      : 'Ready'}
+                  </span>
+                </div>
+                <div
+                  className="text-2xl sm:text-3xl font-mono font-bold tracking-wider select-none py-1"
+                  style={{ color: drillPrompt.inkHex ?? (isDarkMode ? '#f8fafc' : '#0f172a') }}
+                >
+                  {drillPrompt.text}
+                </div>
+                <div className="grid grid-cols-4 gap-2 w-full">
+                  {drillPrompt.options.map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => answerDrill(opt.id)}
+                      className={`py-2 px-2 rounded-lg border font-mono text-xs font-semibold transition-colors cursor-pointer ${
+                        isDarkMode
+                          ? 'bg-slate-900 border-slate-700 text-slate-100 hover:bg-slate-800 hover:border-slate-500'
+                          : 'bg-white border-slate-300 text-slate-900 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -625,15 +827,27 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
             label={labels.kpi1}
             value={calibrating ? '…' : Math.round(cap)}
             unit={calibrating ? '' : '/100'}
-            sublabel={deltaCap !== null ? (lens === 'INTUITIVE' ? `${deltaCap >= 0 ? '+' : ''}${deltaCap} vs your mark` : `Δ ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs anchor`) : loadLabel}
-            tooltip={lens === 'INTUITIVE' ? 'Mostly from how relaxed your heart rhythm is, compared with your own usual. Moving around lowers it.' : '45% ln(RMSSD), 25% vs your personal baseline, 20% HFnu, 10% coherence, scaled down by sustained movement. Smoothed over ~10 s.'}
+            sublabel={
+              deltaCap !== null
+                ? lens === 'INTUITIVE'
+                  ? `${deltaCap >= 0 ? '+' : ''}${deltaCap} vs your mark`
+                  : `Δ ${deltaCap >= 0 ? '+' : ''}${deltaCap} vs anchor`
+                : respFactor < 0.98
+                  ? `Resp corr −${Math.round((1 - respFactor) * 100)}%${postureFactor > 1.01 ? ` · Tilt +${Math.round((postureFactor - 1) * 100)}%` : ''}`
+                  : postureFactor > 1.01
+                    ? `Posture tilt +${Math.round((postureFactor - 1) * 100)}%`
+                    : loadLabel
+            }
+            tooltip={lens === 'INTUITIVE' ? 'Mostly from how relaxed your heart rhythm is, adjusted for breathing pace, posture tilt, and movement.' : '45% ln(RMSSD), 25% personal z-score, 20% HFnu, 10% coherence, adjusted for movement, slow-breathing RSA inflation (<8.5 br/min), and orthostatic tilt.'}
+            provenance="MODEL"
             accentColor={color}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={labels.kpi2}
             value={lens === 'INTUITIVE' ? loadLabel : stateWord}
-            sublabel={lens === 'INTUITIVE' ? `Low line ${reserveGate}${motionFactor < 0.95 ? ' · moving lowers it' : ''}` : `Gate ${reserveGate}${motionFactor < 0.95 ? ` · movement −${Math.round((1 - motionFactor) * 100)}%` : ''}`}
+            sublabel={lens === 'INTUITIVE' ? `Low line ${reserveGate}${motionFactor < 0.95 ? ' · moving lowers it' : ''}` : `Gate ${reserveGate}${motionFactor < 0.95 ? ` · movement −${Math.round((1 - motionFactor) * 100)}%` : respRate > 2 ? ` · ${respRate.toFixed(1)} br/m` : ''}`}
+            provenance="MODEL"
             accentColor={color}
             isDarkMode={isDarkMode}
           />
@@ -651,8 +865,17 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
             label={labels.kpi4}
             value={lastTest ? (lastTest.halfRecoverySec === null ? '>90' : lastTest.halfRecoverySec) : '—'}
             unit={lastTest ? 's' : ''}
-            sublabel={lastTest ? `${lens === 'INTUITIVE' ? 'Dropped' : 'Drop'} ${lastTest.drop} (${lastTest.restMean}→${lastTest.taskMin})` : lens === 'INTUITIVE' ? 'Run a Brain Test' : 'Run a Load Test'}
-            tooltip={lens === 'INTUITIVE' ? 'How many seconds it takes after the mental math to win back half the battery you used. Shorter is better.' : 'Seconds after the arithmetic stops until your reserve regains half of what it lost. Shorter means faster prefrontal-vagal recovery.'}
+            sublabel={
+              lastTest
+                ? `${lens === 'INTUITIVE' ? 'Drop' : 'Drop'} ${lastTest.drop}${
+                    lastTest.accuracyPct !== undefined ? ` · ${lastTest.accuracyPct}% · ${lastTest.meanRtMs}ms` : ` (${lastTest.restMean}→${lastTest.taskMin})`
+                  }`
+                : lens === 'INTUITIVE'
+                  ? 'Run a Brain Test'
+                  : 'Run a Load Test'
+            }
+            tooltip={lens === 'INTUITIVE' ? 'How many seconds it takes after the focus drill to win back half the battery you used. Shorter is better.' : 'Measured seconds after the Stroop/Math drill until vagal reserve regains half of its task drop.'}
+            provenance="MEASURED"
             accentColor="#a78bfa"
             isDarkMode={isDarkMode}
           />
@@ -669,9 +892,13 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
                 .reverse()
                 .map(t => (
                   <div key={t.ts} className={`flex justify-between text-[11px] font-mono ${strongText}`}>
-                    <span className={dimText}>{new Date(t.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                    <span className={dimText}>
+                      {new Date(t.ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                      {t.taskMode ? ` · ${t.taskMode === 'STROOP' ? 'Stroop' : 'Math'}` : ''}
+                    </span>
                     <span>
-                      {lens === 'INTUITIVE' ? 'dropped' : 'drop'} {t.drop} · {lens === 'INTUITIVE' ? 'half back in' : 'T½'} {t.halfRecoverySec === null ? '>90' : t.halfRecoverySec}s
+                      {lens === 'INTUITIVE' ? 'drop' : 'drop'} {t.drop} · T½ {t.halfRecoverySec === null ? '>90' : t.halfRecoverySec}s
+                      {t.accuracyPct !== undefined ? ` · ${t.accuracyPct}% (${t.meanRtMs}ms)` : ''}
                     </span>
                   </div>
                 ))}

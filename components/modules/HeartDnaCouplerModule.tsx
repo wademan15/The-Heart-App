@@ -1,12 +1,18 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Dna, Waves, Pause, Play, Camera, Download, Trash2 } from 'lucide-react';
+import { Dna, Waves, Pause, Play, Camera, Download, Trash2, Mic } from 'lucide-react';
 import { ModuleWrapper } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
-import { HeartDnaMetrics, CepstrumMetrics, ChakraData } from '../../types';
+import {
+  DualLensPanel,
+  GlobalLensContext,
+  MetricProvenance,
+  MetricReadout,
+  ScienceLens
+} from '../shared/DualLensCard';
+import { HeartDnaMetrics, CepstrumMetrics, ChakraData, VoiceMetrics } from '../../types';
 
 interface HeartDnaCouplerModuleProps {
   id: string;
@@ -15,6 +21,8 @@ interface HeartDnaCouplerModuleProps {
   spectrum: { f: number; p: number }[];
   cepstrum: CepstrumMetrics;
   chakras: ChakraData[];
+  /** Optional live microphone voice metrics (from Sonic Mirror) for vocal sub-harmonic overlay. */
+  voiceMetrics?: VoiceMetrics;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -54,6 +62,8 @@ interface DnaSnapshot {
   phiLock: number;
   controlLock: number;
   phiAdvantage: number;
+  phiZScore: number;
+  phiPValue: number;
   couplingIndex: number;
   fundamentalSnr: number;
   peakPowerFraction: number;
@@ -62,6 +72,27 @@ interface DnaSnapshot {
   coherence: number;
   dominantMode: string;
   confidence: string;
+}
+
+/** Octave-fold a vocal fundamental (Hz) into the HRV band (~0.075–0.15 Hz) and compute alignment with heart f0. */
+function foldVoiceIntoHrvBand(voiceF0Hz: number, heartF0Hz: number) {
+  if (!voiceF0Hz || voiceF0Hz < 60) return null;
+  let subHz = voiceF0Hz;
+  let octaves = 0;
+  while (subHz > 0.16 && octaves < 16) {
+    subHz *= 0.5;
+    octaves++;
+  }
+  const sub2Hz = subHz * 2;
+  let centsOff: number | null = null;
+  let matchPct: number | null = null;
+  if (heartF0Hz > 0.03) {
+    const rawCents = 1200 * Math.log2(subHz / heartF0Hz);
+    const wrapped = ((((rawCents + 600) % 1200) + 1200) % 1200) - 600;
+    centsOff = Math.round(wrapped);
+    matchPct = Math.round(Math.max(0, 100 - Math.abs(wrapped) / 3));
+  }
+  return { voiceF0Hz, subHz, sub2Hz, octaves, centsOff, matchPct };
 }
 
 const MODE_LABELS: Record<ScienceLens, Record<HeartDnaMetrics['dominantMode'], string>> = {
@@ -137,6 +168,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
   spectrum,
   cepstrum,
   chakras,
+  voiceMetrics,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -156,8 +188,14 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
   const [motionOn, setMotionOn] = useState(true);
   const [viewMode, setViewMode] = useState<SpectrumViewMode>('SPECTRUM');
   const [logScale, setLogScale] = useState(true);
+  const [showVoiceOverlay, setShowVoiceOverlay] = useState(true);
   const [snapshots, setSnapshots] = useState<DnaSnapshot[]>([]);
   const [trend, setTrend] = useState<TrendSample[]>([]);
+
+  const voiceFold = useMemo(
+    () => foldVoiceIntoHrvBand(voiceMetrics?.f0Hz ?? 0, heartDna.fundamentalHz),
+    [voiceMetrics?.f0Hz, heartDna.fundamentalHz]
+  );
 
   const noiseFloor = useMemo(() => {
     if (heartDna.noiseFloor && heartDna.noiseFloor > 0) return heartDna.noiseFloor;
@@ -377,7 +415,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     viewMode,
     logScale,
     noiseFloor,
-    plain
+    plain,
+    voiceFold: showVoiceOverlay ? voiceFold : null
   });
   spectralDataRef.current = {
     palette,
@@ -388,7 +427,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     viewMode,
     logScale,
     noiseFloor,
-    plain
+    plain,
+    voiceFold: showVoiceOverlay ? voiceFold : null
   };
 
   const spectralFluidRef = useRef({
@@ -415,7 +455,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       viewMode: vm,
       logScale: isLog,
       noiseFloor: nf,
-      plain: isPlain
+      plain: isPlain,
+      voiceFold: vFold
     } = spectralDataRef.current;
     const fl = spectralFluidRef.current;
 
@@ -735,6 +776,29 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
       fl.f0 = 0;
     }
 
+    // Live microphone vocal octave-folded sub-harmonic overlay (when Sonic Mirror mic is active)
+    if (vFold && vFold.subHz >= 0.03 && vFold.subHz <= 0.49) {
+      const voiceMarks = [
+        { f: vFold.subHz, label: isPlain ? 'voice' : `V/2^${vFold.octaves}` },
+        ...(vFold.sub2Hz <= 0.49 ? [{ f: vFold.sub2Hz, label: isPlain ? 'voice×2' : `2·V/2^${vFold.octaves}` }] : [])
+      ];
+      voiceMarks.forEach((vmItem, idx) => {
+        const vx = freqToX(vmItem.f);
+        ctx.beginPath();
+        ctx.setLineDash([4, 2]);
+        ctx.moveTo(vx, padT);
+        ctx.lineTo(vx, padT + plotH);
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = idx === 0 ? 1.5 : 1.0;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#e879f9';
+        ctx.font = '9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(vmItem.label, vx, padT + 11);
+      });
+    }
+
     ctx.fillStyle = pal.axis;
     ctx.font = '9px monospace';
     ctx.textAlign = 'center';
@@ -811,6 +875,8 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         phiLock: hd.phiCascadeLock,
         controlLock: hd.controlLock ?? 0,
         phiAdvantage: hd.phiAdvantage ?? 0,
+        phiZScore: hd.phiZScore ?? 0,
+        phiPValue: hd.phiPValue ?? 1,
         couplingIndex: hd.conformationalCouplingIndex,
         fundamentalSnr: hd.fundamentalSnr ?? 0,
         peakPowerFraction: hd.peakPowerFraction ?? 0,
@@ -841,47 +907,56 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
 
   const phiAdv = heartDna.phiAdvantage ?? 0;
   const control = heartDna.controlLock ?? 0;
+  const phiZ = heartDna.phiZScore ?? 0;
+  const phiP = heartDna.phiPValue ?? 1;
+  const surrSig = Boolean(heartDna.surrogateSignificant);
 
-  const tiles = useMemo(() => {
+  const tiles = useMemo<
+    { label: string; value: string; unit: string; sub: string; color: string; prov: MetricProvenance }[]
+  >(() => {
     const coupling = fmt(heartDna.conformationalCouplingIndex);
     const f0 = heartDna.fundamentalHz > 0 ? heartDna.fundamentalHz.toFixed(3) : '--';
     const bpmEquivalent = heartDna.fundamentalHz > 0 ? (heartDna.fundamentalHz * 60).toFixed(1) : '--';
     const advStr = `${phiAdv >= 0 ? '+' : ''}${phiAdv.toFixed(0)}`;
+    const zStr = `${phiZ >= 0 ? '+' : ''}${phiZ.toFixed(1)}σ`;
+    const pStr = phiP < 0.05 ? `p=${phiP.toFixed(3)} · sig` : `p=${phiP.toFixed(2)} · chance`;
+
     if (lens === 'INTUITIVE') {
       return [
-        { label: 'Harmony', value: coupling, unit: '%', sub: modeLabel, color: modeColor },
-        { label: 'Rhythm pace', value: bpmEquivalent, unit: '/min', sub: 'Aim for about 6', color: '#34d399' },
-        { label: 'Even overtones', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2× and 3× echoes', color: '#38bdf8' },
-        { label: 'Golden overtones', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: '1.618× echoes', color: '#f59e0b' },
+        { label: 'Harmony', value: coupling, unit: '%', sub: modeLabel, color: modeColor, prov: 'EXPLORATORY' },
+        { label: 'Rhythm pace', value: bpmEquivalent, unit: '/min', sub: 'Aim for about 6', color: '#34d399', prov: 'MEASURED' },
+        { label: 'Even overtones', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2× and 3× echoes', color: '#38bdf8', prov: 'MEASURED' },
+        { label: 'Golden overtones', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: '1.618× echoes', color: '#f59e0b', prov: 'MEASURED' },
         {
-          label: 'Beats random?',
-          value: phiAdv >= 15 ? 'Yes' : phiAdv >= 5 ? 'Maybe' : 'No',
+          label: 'Clears chance?',
+          value: surrSig ? 'Yes' : phiAdv >= 10 ? 'Borderline' : 'No',
           unit: '',
-          sub: `Golden vs random ratios ${advStr}`,
-          color: phiAdv >= 15 ? '#34d399' : '#94a3b8'
+          sub: `Null test ${zStr} (${phiP < 0.05 ? 'unlikely random' : 'within random'})`,
+          color: surrSig ? '#34d399' : '#94a3b8',
+          prov: 'MODEL'
         },
-        { label: 'Signal clarity', value: confidence === 'HIGH' ? 'Clear' : confidence === 'MODERATE' ? 'Fair' : 'Faint', unit: '', sub: 'How strong your main rhythm is', color: confidenceColor }
+        { label: 'Signal clarity', value: confidence === 'HIGH' ? 'Clear' : confidence === 'MODERATE' ? 'Fair' : 'Faint', unit: '', sub: 'How strong your main rhythm is', color: confidenceColor, prov: 'MEASURED' }
       ];
     }
     if (lens === 'FRONTIER') {
       return [
-        { label: 'Conformational Coupling', value: coupling, unit: '%', sub: modeLabel, color: modeColor },
-        { label: 'Mayer Carrier f₀', value: f0, unit: 'Hz', sub: 'Rein–McCraty band 0.10', color: '#34d399' },
-        { label: 'Fourier Braid', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2f₀ + 3f₀ SNR', color: '#38bdf8' },
-        { label: 'Φ Cascade', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: `Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`, color: '#f59e0b' },
-        { label: 'Φ Excess', value: advStr, unit: 'pts', sub: `vs control ${control.toFixed(0)}%`, color: phiAdv >= 15 ? '#34d399' : '#94a3b8' },
-        { label: 'Cepstral Echo', value: heartDna.peakQuefrency > 0 ? heartDna.peakQuefrency.toFixed(2) : '--', unit: 's', sub: `Gamitude ${cepstrum.gamitude.toFixed(2)}`, color: '#a78bfa' }
+        { label: 'Conformational Coupling', value: coupling, unit: '%', sub: modeLabel, color: modeColor, prov: 'EXPLORATORY' },
+        { label: 'Mayer Carrier f₀', value: f0, unit: 'Hz', sub: 'Rein–McCraty band 0.10', color: '#34d399', prov: 'MEASURED' },
+        { label: 'Fourier Braid', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2f₀ + 3f₀ SNR', color: '#38bdf8', prov: 'MEASURED' },
+        { label: 'Φ Cascade', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: `Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`, color: '#f59e0b', prov: 'MEASURED' },
+        { label: 'Φ Surrogate Null', value: zStr, unit: '', sub: `${pStr} · Δ ${advStr} pts`, color: surrSig ? '#34d399' : '#94a3b8', prov: 'MODEL' },
+        { label: 'Cepstral Echo', value: heartDna.peakQuefrency > 0 ? heartDna.peakQuefrency.toFixed(2) : '--', unit: 's', sub: `Gamitude ${cepstrum.gamitude.toFixed(2)}`, color: '#a78bfa', prov: 'MEASURED' }
       ];
     }
     return [
-      { label: 'Coupling Index', value: coupling, unit: '%', sub: modeLabel, color: modeColor },
-      { label: 'Fundamental f₀', value: f0, unit: 'Hz', sub: `SNR ${fmt(heartDna.fundamentalSnr, 1)}× · ${confidence}`, color: confidenceColor },
-      { label: 'Integer Lock', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: '2f₀/3f₀ SNR score', color: '#38bdf8' },
-      { label: 'Φ Lock', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: `Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`, color: '#f59e0b' },
-      { label: 'Φ − Control', value: advStr, unit: 'pts', sub: `Control ${control.toFixed(0)}% (1.30/1.85/2.30)`, color: phiAdv >= 15 ? '#34d399' : '#94a3b8' },
-      { label: 'Peak Power', value: fmt(heartDna.peakPowerFraction), unit: '%', sub: '±0.015 Hz of f₀ / 0.04–0.40 Hz', color: '#22d3ee' }
+      { label: 'Coupling Index', value: coupling, unit: '%', sub: modeLabel, color: modeColor, prov: 'EXPLORATORY' },
+      { label: 'Fundamental f₀', value: f0, unit: 'Hz', sub: `SNR ${fmt(heartDna.fundamentalSnr, 1)}× · ${confidence}`, color: confidenceColor, prov: 'MEASURED' },
+      { label: 'Integer Lock', value: fmt(heartDna.integerHarmonicLock), unit: '%', sub: `2f₀/3f₀ · z ${fmt(heartDna.integerZScore, 1)}`, color: '#38bdf8', prov: 'MEASURED' },
+      { label: 'Φ Lock', value: fmt(heartDna.phiCascadeLock), unit: '%', sub: `Ratio ${heartDna.measuredPhiRatio > 0 ? heartDna.measuredPhiRatio.toFixed(3) : '--'}`, color: '#f59e0b', prov: 'MEASURED' },
+      { label: 'Φ vs Null (40×)', value: zStr, unit: '', sub: `${pStr} · ctrl ${control.toFixed(0)}%`, color: surrSig ? '#34d399' : '#94a3b8', prov: 'MODEL' },
+      { label: 'Peak Power', value: fmt(heartDna.peakPowerFraction), unit: '%', sub: '±0.015 Hz of f₀ / 0.04–0.40 Hz', color: '#22d3ee', prov: 'MEASURED' }
     ];
-  }, [lens, heartDna, modeLabel, modeColor, phiAdv, control, confidence, confidenceColor, cepstrum.gamitude]);
+  }, [lens, heartDna, modeLabel, modeColor, phiAdv, phiZ, phiP, surrSig, control, confidence, confidenceColor, cepstrum.gamitude]);
 
   const coaching = useMemo(() => {
     const f0 = heartDna.fundamentalHz;
@@ -893,16 +968,16 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
     if (lens === 'INTUITIVE') {
       if (f0 > 0.12) return 'Slow your breathing a little: try 5 seconds in, 5 seconds out.';
       if (f0 > 0 && f0 < 0.08) return 'Your rhythm is slower than the sweet spot. Breathe a touch quicker.';
-      if (phiAdv >= 15) return 'Your golden-ratio echoes stand out clearly above random. Keep the same easy pace.';
+      if (surrSig) return 'Your golden-ratio echoes clear the random null test (p < 0.05). Keep this easy pace.';
       return 'Good pace. Keep it smooth and even and watch the colored rungs brighten.';
     }
     if (lens === 'FRONTIER') {
-      return phiAdv >= 15
-        ? 'Φ cascade exceeds the control baseline: candidate non-integer braid. Log a snapshot for longitudinal review.'
-        : 'Φ cascade within chance of control ratios. Integer/Fourier coupling dominates the conformational read.';
+      return surrSig
+        ? `Φ cascade clears the 40-draw spectral null test (z = ${phiZ.toFixed(1)}, p = ${phiP.toFixed(3)}): candidate non-integer braid. Log a snapshot for longitudinal review.`
+        : `Φ cascade within spectral null (z = ${phiZ.toFixed(1)}, p = ${phiP.toFixed(2)}). Integer/Fourier coupling dominates the conformational read.`;
     }
-    return `f₀ ${f0.toFixed(3)} Hz · Integer ${heartDna.integerHarmonicLock.toFixed(0)}% · Φ ${heartDna.phiCascadeLock.toFixed(0)}% · Control ${control.toFixed(0)}% · Φ claims need Φ − Control ≥ 15 pts and ${confidence === 'HIGH' ? 'confidence is HIGH' : `confidence is ${confidence} (want HIGH)`}.`;
-  }, [lens, heartDna, phiAdv, control, confidence]);
+    return `f₀ ${f0.toFixed(3)} Hz · Integer ${heartDna.integerHarmonicLock.toFixed(0)}% · Φ ${heartDna.phiCascadeLock.toFixed(0)}% (z = ${phiZ.toFixed(1)}, p = ${phiP.toFixed(3)} vs 40-draw null ${fmt(heartDna.surrogateNullMean)}%) · ${surrSig ? 'clears p < 0.05 threshold' : 'within random spectral null'}.`;
+  }, [lens, heartDna, phiZ, phiP, surrSig]);
 
   const btnBase = 'flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-mono border transition-colors';
   const btnIdle = isDarkMode
@@ -1005,9 +1080,32 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
         {/* Spectrum / Cepstrum / 7-Band switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-mono text-slate-400">
-            {plain ? 'Blue: even echoes · Gold: golden echoes · Grey: random check' : 'Cyan: integer 2f₀/3f₀ · Amber: Φ cascade · Grey dotted: control ratios'}
+            {plain
+              ? 'Blue: even echoes · Gold: golden echoes · Grey: random check'
+              : 'Cyan: integer 2f₀/3f₀ · Amber: Φ cascade · Grey dotted: control ratios'}
+            {voiceFold && showVoiceOverlay && (
+              <span className="text-fuchsia-400 ml-2">
+                · {plain ? `Voice ${voiceFold.voiceF0Hz.toFixed(0)} Hz` : `Voice ${voiceFold.voiceF0Hz.toFixed(1)} Hz → ${voiceFold.subHz.toFixed(3)} Hz`}
+                {voiceFold.matchPct !== null ? ` (${voiceFold.matchPct}% match)` : ''}
+              </span>
+            )}
           </span>
           <div className="flex items-center gap-2">
+            {viewMode === 'SPECTRUM' && voiceFold && (
+              <button
+                type="button"
+                onClick={() => setShowVoiceOverlay(v => !v)}
+                className={`${btnBase} ${
+                  showVoiceOverlay
+                    ? 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-300'
+                    : btnIdle
+                }`}
+                title="Overlay live microphone vocal pitch folded by octaves onto the HRV spectrum"
+              >
+                <Mic size={11} />
+                <span>{plain ? 'Voice' : 'Voice Overlay'}</span>
+              </button>
+            )}
             {viewMode === 'SPECTRUM' && (
               <button type="button" onClick={() => setLogScale(v => !v)} className={`${btnBase} ${btnIdle}`}>
                 {plain ? (logScale ? 'Show small peaks' : 'Show big peaks') : logScale ? 'Log (dB)' : 'Linear'}
@@ -1075,7 +1173,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           </div>
         </div>
 
-        {/* Telemetry readouts (lens-aware) */}
+        {/* Telemetry readouts (lens-aware + provenance) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {tiles.map(t => (
             <MetricReadout
@@ -1084,6 +1182,7 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
               value={t.value}
               unit={t.unit}
               sublabel={t.sub}
+              provenance={t.prov}
               accentColor={t.color}
               isDarkMode={isDarkMode}
             />

@@ -102,6 +102,35 @@ export const DualLensSwitch: React.FC<DualLensSwitchProps> = ({
   );
 };
 
+export type MetricProvenance = 'MEASURED' | 'MODEL' | 'EXPLORATORY';
+
+const PROVENANCE_META: Record<
+  MetricProvenance,
+  { label: string; title: string; dark: string; light: string; dot: string }
+> = {
+  MEASURED: {
+    label: 'Measured',
+    title: 'Computed directly from live Polar H10 ECG / RR / ACC or microphone measurements.',
+    dark: 'text-emerald-400/85',
+    light: 'text-emerald-700',
+    dot: 'bg-emerald-400'
+  },
+  MODEL: {
+    label: 'Model',
+    title: 'Forward biophysical or statistical model driven by live sensor inputs.',
+    dark: 'text-cyan-400/85',
+    light: 'text-cyan-700',
+    dot: 'bg-cyan-400'
+  },
+  EXPLORATORY: {
+    label: 'Exploratory',
+    title: 'Theoretical / frontier biophysical index with no clinical reference standard.',
+    dark: 'text-amber-400/85',
+    light: 'text-amber-700',
+    dot: 'bg-amber-400'
+  }
+};
+
 interface MetricReadoutProps {
   label: string;
   value: string | number;
@@ -109,6 +138,8 @@ interface MetricReadoutProps {
   sublabel?: string;
   /** Optional plain-language micro-explanation surfaced on hover/focus. */
   tooltip?: string;
+  /** Optional transparent provenance tag distinguishing measured telemetry from models/exploratory indices. */
+  provenance?: MetricProvenance;
   accentColor?: string;
   isDarkMode?: boolean;
   onClick?: () => void;
@@ -124,11 +155,13 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
   unit,
   sublabel,
   tooltip,
+  provenance,
   accentColor,
   isDarkMode = true,
   onClick
 }) => {
   const Tag = onClick ? 'button' : 'div';
+  const prov = provenance ? PROVENANCE_META[provenance] : null;
   return (
     <Tag
       type={onClick ? 'button' : undefined}
@@ -140,15 +173,28 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
           : 'bg-slate-50 border-slate-200'
       } ${onClick ? 'hover:border-cyan-500/50 cursor-pointer' : ''}`}
     >
-      <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-slate-400 tracking-wide">
+      <div className="flex items-center justify-between gap-1.5 text-[11px] font-medium text-slate-400 tracking-wide">
         <span className="truncate">{label}</span>
-        {tooltip && (
-          <HelpCircle
-            size={11}
-            className="shrink-0 opacity-60 hover:opacity-100 transition-opacity"
-            aria-label={tooltip}
-          />
-        )}
+        <span className="flex items-center gap-1.5 shrink-0">
+          {prov && (
+            <span
+              title={prov.title}
+              className={`inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider ${
+                isDarkMode ? prov.dark : prov.light
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${prov.dot} opacity-80`} aria-hidden="true" />
+              {prov.label}
+            </span>
+          )}
+          {tooltip && (
+            <HelpCircle
+              size={11}
+              className="shrink-0 opacity-60 hover:opacity-100 transition-opacity"
+              aria-label={tooltip}
+            />
+          )}
+        </span>
       </div>
       <div className="mt-1 flex items-baseline min-w-0 flex-wrap gap-x-1">
         <span

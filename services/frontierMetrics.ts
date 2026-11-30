@@ -5,7 +5,8 @@
 import {
   SyntropyMetrics,
   HvmbMetrics,
-  HeartDnaMetrics
+  HeartDnaMetrics,
+  CausalityMetrics
 } from '../types';
 
 const clamp = (v: number, lo: number, hi: number) =>
@@ -13,11 +14,121 @@ const clamp = (v: number, lo: number, hi: number) =>
 
 const PHI = 1.61803398875;
 
+/** Fast deterministic PRNG (Mulberry32) so surrogate ensembles never flicker on identical data. */
+function makeRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Compute Porta & Guzik time-asymmetry deviation (0..100) and lag-1 Gaussian MI (nats)
+ * directly on an RR segment so live and surrogate series use identical estimators.
+ */
+function evalRrAsymAndMi(arr: number[]): { asymBias: number; mi: number } {
+  const n = arr.length;
+  if (n < 8) return { asymBias: 0, mi: 0 };
+
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += arr[i];
+  mean /= n;
+
+  let num = 0;
+  let den = 0;
+  let decCount = 0;
+  let nonZeroDiff = 0;
+  let posSq = 0;
+  let totalSq = 0;
+
+  for (let i = 0; i < n; i++) {
+    const a = arr[i] - mean;
+    den += a * a;
+    if (i < n - 1) {
+      const next = arr[i + 1];
+      num += a * (next - mean);
+      const d = next - arr[i];
+      if (d !== 0) {
+        nonZeroDiff++;
+        if (d < 0) decCount++;
+        const sq = d * d;
+        totalSq += sq;
+        if (d > 0) posSq += sq;
+      }
+    }
+  }
+
+  const r1 = den > 1e-6 ? clamp(num / den, -0.99, 0.99) : 0;
+  const mi = clamp(-0.5 * Math.log(Math.max(0.01, 1 - r1 * r1)), 0, 2.5);
+  const porta = nonZeroDiff > 0 ? (decCount / nonZeroDiff) * 100 : 50;
+  const guzik = totalSq > 1e-9 ? (posSq / totalSq) * 100 : 50;
+  const asymBias = clamp(((Math.abs(porta - 50) + Math.abs(guzik - 50)) / 100) * 100, 0, 100);
+
+  return { asymBias, mi };
+}
+
+/**
+ * In-place radix-2 Cooley-Tukey FFT (power-of-2 length) for fast Theiler phase-randomized surrogates.
+ */
+function fftRadix2(re: Float64Array, im: Float64Array, inverse: boolean): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i]; re[i] = re[j]; re[j] = tr;
+      const ti = im[i]; im[i] = im[j]; im[j] = ti;
+    }
+  }
+  const sign = inverse ? 1 : -1;
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (sign * 2 * Math.PI) / len;
+    const wRe = Math.cos(ang);
+    const wIm = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let curRe = 1;
+      let curIm = 0;
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j];
+        const uIm = im[i + j];
+        const vRe = re[i + j + half] * curRe - im[i + j + half] * curIm;
+        const vIm = re[i + j + half] * curIm + im[i + j + half] * curRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe;
+        im[i + j + half] = uIm - vIm;
+        const nextRe = curRe * wRe - curIm * wIm;
+        curIm = curRe * wIm + curIm * wRe;
+        curRe = nextRe;
+      }
+    }
+  }
+  if (inverse) {
+    const invN = 1 / n;
+    for (let i = 0; i < n; i++) {
+      re[i] *= invN;
+      im[i] *= invN;
+    }
+  }
+}
+
+export interface SyntropyOptions {
+  causality?: CausalityMetrics;
+  respRate?: number;
+  cpcCoherence?: number;
+}
+
 /**
  * Fantappiè / Szent-Györgyi Dual-Wave Syntropy Analyzer.
  * Classical DSP grounding:
- *  - Time-asymmetry (Porta & Guzik deviation from 50%) measures temporal irreversibility
- *  - Lag-1 mutual predictability (r_1 of the RR series) measures anticipatory order
+ *  - Time-asymmetry (Porta & Guzik deviation from 50%) tested against Theiler FT phase-randomized surrogates
+ *  - Lag-1 mutual predictability (r_1 of the RR series) tested against shuffled surrogates
+ *  - Directional breath <-> heart coupling from Polar H10 ACC/EDR & RR phase-slope causality
  *  - DFA alpha1 proximity to 1.0 (1/f fractal criticality) + coherence measure negentropic organization
  *  - Sample Entropy measures stochastic dispersion (retarded/entropic spreading)
  */
@@ -28,7 +139,8 @@ export function computeSyntropyMetrics(
   sampEn: number,
   portaIndex: number,
   guzikIndex: number,
-  coherenceScore: number
+  coherenceScore: number,
+  options?: SyntropyOptions
 ): SyntropyMetrics {
   if (!rr || rr.length < 16) {
     return {
@@ -41,7 +153,14 @@ export function computeSyntropyMetrics(
       netNegentropy: 0,
       regime: 'CALIBRATING',
       beatCount: rr ? rr.length : 0,
-      inputsReady: { alpha1: false, alpha2: false, sampEn: false }
+      inputsReady: { alpha1: false, alpha2: false, sampEn: false },
+      asymZScore: 0,
+      asymPValue: 1,
+      asymSignificant: false,
+      miZScore: 0,
+      surrogateCount: 0,
+      breathHeartDirection: 'CALIBRATING',
+      breathHeartStrength: 0
     };
   }
 
@@ -58,26 +177,126 @@ export function computeSyntropyMetrics(
   // 1. Lag-1 linear predictability of the recent RR series -> Gaussian mutual information (nats).
   // Computed on RR values X_t (not increments), matching the displayed formula I(X_t; X_{t+1}).
   const slice = rr.slice(-64);
-  const n = slice.length;
-  let mean = 0;
-  for (let i = 0; i < n; i++) mean += slice[i];
-  mean /= n;
-
-  let num = 0;
-  let den = 0;
-  for (let i = 0; i < n; i++) {
-    const a = slice[i] - mean;
-    den += a * a;
-    if (i < n - 1) num += a * (slice[i + 1] - mean);
-  }
-  const r1 = den > 1e-6 ? clamp(num / den, -0.99, 0.99) : 0;
-  // Gaussian mutual information I(X_t; X_{t+1}) = -0.5 * ln(1 - r^2)
-  const predictiveMutualInfo = clamp(-0.5 * Math.log(Math.max(0.01, 1 - r1 * r1)), 0, 2.5);
+  const liveStats = evalRrAsymAndMi(slice);
+  const predictiveMutualInfo = liveStats.mi;
 
   // 2. Time-Irreversibility / Asymmetry Bias (distance from symmetric 50%)
   const portaDev = Math.abs((portaIndex || 50) - 50) / 50; // 0..1
   const guzikDev = Math.abs((guzikIndex || 50) - 50) / 50; // 0..1
   const timeAsymmetryBias = clamp(((portaDev + guzikDev) * 0.5) * 100, 0, 100);
+
+  // 2b. Fast Surrogate Null Test (when >= 32 beats available)
+  // - Theiler FT phase-randomized surrogates preserve the linear power spectrum / autocorrelation
+  //   while destroying nonlinear phase coupling & time-irreversibility.
+  // - Shuffled surrogates preserve amplitude distribution while destroying lag-1 predictability.
+  let asymZScore = 0;
+  let asymPValue = 1;
+  let asymSignificant = false;
+  let miZScore = 0;
+  let surrogateCount = 0;
+
+  if (slice.length >= 32) {
+    const N_SURR = 32;
+    surrogateCount = N_SURR;
+    const pow2 = slice.length >= 64 ? 64 : 32;
+    const seg = slice.slice(-pow2);
+    const obsSeg = evalRrAsymAndMi(seg);
+
+    // Deterministic seed from series length & endpoint beats
+    const seed =
+      (beatCount * 2654435761) ^
+      (Math.round(seg[0] * 10) * 2246822519) ^
+      (Math.round(seg[pow2 - 1] * 10) * 3266489917);
+    const rng = makeRng(seed);
+
+    let segMean = 0;
+    for (let i = 0; i < pow2; i++) segMean += seg[i];
+    segMean /= pow2;
+
+    const baseRe = new Float64Array(pow2);
+    const baseIm = new Float64Array(pow2);
+    for (let i = 0; i < pow2; i++) baseRe[i] = seg[i] - segMean;
+    fftRadix2(baseRe, baseIm, false);
+
+    const mags = new Float64Array(pow2);
+    for (let k = 0; k < pow2; k++) mags[k] = Math.hypot(baseRe[k], baseIm[k]);
+
+    const sRe = new Float64Array(pow2);
+    const sIm = new Float64Array(pow2);
+    const surrArr = new Array<number>(pow2);
+    const shufArr = seg.slice();
+
+    let asymSum = 0;
+    let asymSqSum = 0;
+    let asymExceed = 0;
+    let miSum = 0;
+    let miSqSum = 0;
+    const half = pow2 >> 1;
+
+    for (let s = 0; s < N_SURR; s++) {
+      // FT Phase-randomized surrogate (preserves exact linear power spectrum)
+      sRe[0] = baseRe[0];
+      sIm[0] = 0;
+      sRe[half] = baseRe[half];
+      sIm[half] = 0;
+      for (let k = 1; k < half; k++) {
+        const phi = rng() * 2 * Math.PI;
+        const c = Math.cos(phi) * mags[k];
+        const sn = Math.sin(phi) * mags[k];
+        sRe[k] = c;
+        sIm[k] = sn;
+        sRe[pow2 - k] = c;
+        sIm[pow2 - k] = -sn;
+      }
+      fftRadix2(sRe, sIm, true);
+      for (let i = 0; i < pow2; i++) surrArr[i] = sRe[i] + segMean;
+      const ftEval = evalRrAsymAndMi(surrArr);
+      asymSum += ftEval.asymBias;
+      asymSqSum += ftEval.asymBias * ftEval.asymBias;
+      if (ftEval.asymBias >= obsSeg.asymBias) asymExceed++;
+
+      // Fisher-Yates shuffle surrogate (tests lag-1 MI above white noise)
+      for (let i = pow2 - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = shufArr[i];
+        shufArr[i] = shufArr[j];
+        shufArr[j] = tmp;
+      }
+      const shufEval = evalRrAsymAndMi(shufArr);
+      miSum += shufEval.mi;
+      miSqSum += shufEval.mi * shufEval.mi;
+    }
+
+    const asymMean = asymSum / N_SURR;
+    const asymVar = Math.max(0, asymSqSum / N_SURR - asymMean * asymMean);
+    const asymSd = Math.max(1.5, Math.sqrt(asymVar));
+    asymZScore = clamp((obsSeg.asymBias - asymMean) / asymSd, -6, 12);
+    asymPValue = (asymExceed + 1) / (N_SURR + 1);
+    asymSignificant = asymPValue < 0.05 && asymZScore >= 1.96;
+
+    const miMean = miSum / N_SURR;
+    const miVar = Math.max(0, miSqSum / N_SURR - miMean * miMean);
+    const miSd = Math.max(0.015, Math.sqrt(miVar));
+    miZScore = clamp((obsSeg.mi - miMean) / miSd, -4, 20);
+  }
+
+  // 2c. Directional Breath <-> Heart Coupling (from Polar H10 ACC/EDR causality)
+  let breathHeartDirection: NonNullable<SyntropyMetrics['breathHeartDirection']> = 'CALIBRATING';
+  let breathHeartStrength = 0;
+  const caus = options?.causality;
+  if (caus && caus.direction !== 'CALIBRATING') {
+    if (caus.direction === 'TOP_DOWN') breathHeartDirection = 'BREATH_TO_HEART';
+    else if (caus.direction === 'BOTTOM_UP') breathHeartDirection = 'HEART_TO_BREATH';
+    else breathHeartDirection = 'BALANCED';
+    breathHeartStrength = clamp(
+      Math.round(Math.abs(caus.phaseSlopeIndex || caus.transferEntropy || 0) * 200),
+      0,
+      100
+    );
+  } else if (beatCount >= 32 && options?.respRate && options.respRate > 3) {
+    breathHeartDirection = 'BALANCED';
+    breathHeartStrength = clamp(Math.round((options.cpcCoherence ?? coherenceScore ?? 0) * 0.5), 0, 100);
+  }
 
   // 3. Fractal Criticality (1/f pink noise around alpha = 1.0 maximizes adaptive order)
   const fractalOrder = inputsReady.alpha1 ? clamp(1 - Math.abs(alpha1 - 1.0) * 1.4, 0, 1) : 0;
@@ -132,13 +351,30 @@ export function computeSyntropyMetrics(
     netNegentropy: Number(netNegentropy.toFixed(1)),
     regime,
     beatCount,
-    inputsReady
+    inputsReady,
+    asymZScore: Number(asymZScore.toFixed(2)),
+    asymPValue: Number(asymPValue.toFixed(3)),
+    asymSignificant,
+    miZScore: Number(miZScore.toFixed(2)),
+    surrogateCount,
+    breathHeartDirection,
+    breathHeartStrength
   };
+}
+
+export interface HvmbMechanicalInput {
+  pepMs?: number;
+  valveCrispness?: number;
+  accX?: number;
+  accY?: number;
+  accZ?: number;
+  bpm?: number;
 }
 
 /**
  * Torrent-Guasp Helical Ventricular Myocardial Band (HVMB) & Scalar Cancellation Model.
- * Grounded in real ECG QTc (Bazett & Fridericia), QRS duration, RR period, and SCG contractility.
+ * Grounded in real ECG QTc (Bazett & Fridericia), QRS duration, RR period, and
+ * Polar H10 200 Hz 3-axis SCG mechanical phases (PEP, LVET, lateral shear vs. Z-axis thrust).
  */
 export function computeHvmbMetrics(
   qtcBazett: number,
@@ -146,21 +382,55 @@ export function computeHvmbMetrics(
   meanRrMs: number,
   coherenceScore: number,
   contractility: number,
-  carrierIntegrity: number
+  carrierIntegrity: number,
+  mech?: HvmbMechanicalInput
 ): HvmbMetrics {
   const safeRrSec = meanRrMs > 300 && meanRrMs < 2000 ? meanRrMs / 1000 : 0.85;
+  const safeRrMs = safeRrSec * 1000;
+  const bpm = mech?.bpm && mech.bpm > 30 && mech.bpm < 220 ? mech.bpm : 60 / safeRrSec;
   const safeQtcB = Number.isFinite(qtcBazett) && qtcBazett > 0 ? qtcBazett : 0;
 
   // Recover raw QT from Bazett (QT = QTcB * sqrt(RR)) then compute Fridericia (QTcF = QT / RR^(1/3))
   const rawQtMs = safeQtcB > 0 ? safeQtcB * Math.sqrt(safeRrSec) : 0;
   const qtcFridericia = rawQtMs > 0 ? rawQtMs / Math.cbrt(safeRrSec) : 0;
 
-  // Physiological left-ventricular apical twist during systole is ~12-18 deg, scaled by contractility & rate
-  const safeContract = clamp(contractility || 0.5, 0.1, 2.5);
-  const apicalTwistDeg = clamp(10 + safeContract * 6.5, 8, 24);
+  // Detect live Polar H10 SCG mechanical stream
+  const hasLivePep = Boolean(mech?.pepMs && mech.pepMs >= 45 && mech.pepMs <= 180);
+  const hasLiveAcc = Boolean(
+    mech &&
+      Math.hypot(mech.accX ?? 0, mech.accY ?? 0, mech.accZ ?? 0) > 0.015
+  );
+  const hasLiveScg = hasLivePep || Boolean(mech?.valveCrispness && mech.valveCrispness > 0.05) || hasLiveAcc;
 
-  // Basal-to-Apical loop ratio (RS+LS vs DS+AS balance)
-  const basalCoilRatio = clamp(0.85 + (coherenceScore || 0) * 0.003, 0.75, 1.25);
+  // Measured PEP (when SCG live) or Weissler rate regression fallback
+  const pepMs = hasLivePep
+    ? clamp(mech!.pepMs!, 45, 175)
+    : clamp(131 - 0.4 * bpm, 65, 130);
+
+  // Left Ventricular Ejection Time (Weissler 413 - 1.7*HR adjusted by live SCG contractility)
+  const safeContract = clamp(contractility || 0.5, 0.1, 2.5);
+  const crispBonus = mech?.valveCrispness ? clamp((mech.valveCrispness - 0.5) * 14, -12, 16) : 0;
+  const rawLvet = 413 - 1.7 * bpm + (safeContract - 0.7) * 18 + crispBonus;
+  const lvetMs = clamp(rawLvet, 175, Math.min(370, safeRrMs * 0.62 - pepMs));
+
+  // 3-axis lateral torsional shear (X/Y) vs. anterior-posterior recoil thrust (Z)
+  let shearThrustRatio = 0.65;
+  if (hasLiveAcc && mech) {
+    const shear = Math.hypot(mech.accX ?? 0, mech.accY ?? 0);
+    const thrust = Math.abs(mech.accZ ?? 0);
+    shearThrustRatio = clamp(shear / Math.max(0.08, thrust), 0.15, 2.5);
+  }
+
+  // Physiological left-ventricular apical twist during systole (~12-18 deg),
+  // scaled by live SCG contractility and 3-axis lateral torsional recoil
+  const shearTerm = hasLiveAcc ? clamp((shearThrustRatio - 0.65) * 3.2, -2.0, 3.5) : 0;
+  const apicalTwistDeg = clamp(9.8 + safeContract * 6.0 + shearTerm, 8, 25);
+
+  // Basal-to-Apical loop ratio (systolic PEP/LVET mechanical coupling + autonomic coherence)
+  const pepLvetEff = clamp(1 - Math.abs(pepMs / Math.max(150, lvetMs) - 0.34) * 1.4, 0.5, 1.15);
+  const basalCoilRatio = hasLiveScg
+    ? clamp(0.72 + pepLvetEff * 0.25 + (coherenceScore || 0) * 0.0022, 0.75, 1.25)
+    : clamp(0.85 + (coherenceScore || 0) * 0.003, 0.75, 1.25);
 
   // Aharonov-Bohm Self-Cancelling Möbius Scalar Potential Index (0..100)
   // Higher when electrical carrier integrity is crisp, coherence is elevated, and QTc is balanced
@@ -187,6 +457,10 @@ export function computeHvmbMetrics(
     apicalTwistDeg: Number(apicalTwistDeg.toFixed(1)),
     basalCoilRatio: Number(basalCoilRatio.toFixed(2)),
     scalarCancellationIndex: Number(scalarCancellationIndex.toFixed(1)),
+    pepMs: Number(pepMs.toFixed(0)),
+    lvetMs: Number(lvetMs.toFixed(0)),
+    shearThrustRatio: Number(shearThrustRatio.toFixed(2)),
+    mechanicalSource: hasLiveScg ? 'SCG_LIVE' : 'ECG_MODEL',
     mobiusState
   };
 }
@@ -197,7 +471,8 @@ export function computeHvmbMetrics(
  * (Φf₀, Φ²f₀) on equal footing, directly from the live FFT spectrum:
  *  - Every target uses a non-overlapping search window (no double counting).
  *  - Each target is scored by SNR above the median spectral noise floor.
- *  - A control set of arbitrary ratios gives the chance baseline Φ must beat.
+ *  - A control set of arbitrary ratios + a 40-draw spectral null surrogate ensemble
+ *    compute empirical z-scores and p-values so the user can see whether Φ clears chance.
  */
 const HEART_DNA_CONTROL_RATIOS = [1.3, 1.85, 2.3];
 
@@ -223,7 +498,13 @@ export function computeHeartDnaMetrics(
       fundamentalSnr: 0,
       peakPowerFraction: 0,
       noiseFloor: 0,
-      confidence: 'LOW'
+      confidence: 'LOW',
+      phiZScore: 0,
+      phiPValue: 1,
+      integerZScore: 0,
+      integerPValue: 1,
+      surrogateNullMean: 0,
+      surrogateSignificant: false
     };
   }
 
@@ -266,19 +547,20 @@ export function computeHeartDnaMetrics(
     return Math.max(df * 0.5, Math.min(baseHalfWidth, minGap * 0.5));
   };
 
-  const peakNear = (t: Target) => {
-    const hw = halfWidthFor(t);
+  const peakNearFreq = (freq: number, hw: number) => {
     let maxP = 0;
     let atF = 0;
     for (let i = 0; i < spectrum.length; i++) {
       const pt = spectrum[i];
-      if (Math.abs(pt.f - t.f) <= hw && pt.p > maxP) {
+      if (Math.abs(pt.f - freq) <= hw && pt.p > maxP) {
         maxP = pt.p;
         atF = pt.f;
       }
     }
     return { p: maxP, f: atF };
   };
+
+  const peakNear = (t: Target) => peakNearFreq(t.f, halfWidthFor(t));
 
   // SNR → 0..1 score (1× floor = 0, 10× floor = 1, log-scaled)
   const snrScore = (p: number) => clamp(Math.log10(Math.max(p, 1e-12) / noiseFloor), 0, 1);
@@ -302,6 +584,52 @@ export function computeHeartDnaMetrics(
     100
   );
   const phiAdvantage = phiCascadeLock - controlLock;
+
+  // Spectral Null Surrogate Test (40 deterministic random non-f0 ratio pairs in 0.03..0.48 Hz)
+  // Tests whether Φ or Integer overtone lock genuinely clears random spectral placements.
+  const N_SURR = 40;
+  const maxRatio = Math.max(1.5, Math.min(3.4, (F_MAX - 0.015) / f0));
+  const minRatio = 1.18;
+  const surrSeed =
+    (spectrum.length * 2654435761) ^
+    (Math.round(f0 * 10000) * 2246822519) ^
+    (Math.round(f0Peak.p * 1000) * 3266489917);
+  const rng = makeRng(surrSeed);
+  const phiInBandCount = targets.filter(t => (t.key === 'phi1' || t.key === 'phi2') && inBand(t)).length;
+  const drawK = Math.max(1, phiInBandCount);
+  const surrHw = Math.min(baseHalfWidth, Math.max(df * 0.5, f0 * 0.14));
+
+  let surrSum = 0;
+  let surrSqSum = 0;
+  let phiExceed = 0;
+  let intExceed = 0;
+
+  for (let s = 0; s < N_SURR; s++) {
+    let scoreAcc = 0;
+    const r1 = minRatio + rng() * Math.max(0.2, maxRatio - minRatio);
+    scoreAcc += snrScore(peakNearFreq(f0 * r1, surrHw).p);
+    if (drawK >= 2) {
+      let r2 = minRatio + rng() * Math.max(0.2, maxRatio - minRatio);
+      if (Math.abs(r2 - r1) < 0.28) {
+        r2 = r1 + 0.45 <= maxRatio ? r1 + 0.45 : Math.max(minRatio, r1 - 0.45);
+      }
+      scoreAcc += snrScore(peakNearFreq(f0 * r2, surrHw).p);
+    }
+    const drawScore = (scoreAcc / drawK) * 100;
+    surrSum += drawScore;
+    surrSqSum += drawScore * drawScore;
+    if (drawScore >= phiCascadeLock) phiExceed++;
+    if (drawScore >= integerHarmonicLock) intExceed++;
+  }
+
+  const surrogateNullMean = surrSum / N_SURR;
+  const surrVar = Math.max(0, surrSqSum / N_SURR - surrogateNullMean * surrogateNullMean);
+  const surrSd = Math.max(4.0, Math.sqrt(surrVar));
+  const phiZScore = clamp((phiCascadeLock - surrogateNullMean) / surrSd, -5, 12);
+  const phiPValue = (phiExceed + 1) / (N_SURR + 1);
+  const integerZScore = clamp((integerHarmonicLock - surrogateNullMean) / surrSd, -5, 12);
+  const integerPValue = (intExceed + 1) / (N_SURR + 1);
+  const surrogateSignificant = phiPValue < 0.05 && phiZScore >= 1.65 && phiAdvantage >= 10;
 
   // Measured Φ ratio straight from this spectrum (only when the Φf₀ peak clears 2× floor)
   const phiPeak = peakNear(byKey('phi1'));
@@ -362,6 +690,12 @@ export function computeHeartDnaMetrics(
     fundamentalSnr: Number(fundamentalSnr.toFixed(2)),
     peakPowerFraction: Number(peakPowerFraction.toFixed(1)),
     noiseFloor,
-    confidence
+    confidence,
+    phiZScore: Number(phiZScore.toFixed(2)),
+    phiPValue: Number(phiPValue.toFixed(3)),
+    integerZScore: Number(integerZScore.toFixed(2)),
+    integerPValue: Number(integerPValue.toFixed(3)),
+    surrogateNullMean: Number(surrogateNullMean.toFixed(1)),
+    surrogateSignificant
   };
 }

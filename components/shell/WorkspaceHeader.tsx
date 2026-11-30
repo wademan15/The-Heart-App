@@ -20,7 +20,8 @@ import {
   ImageDown,
   ChevronDown,
   SlidersHorizontal,
-  BellOff
+  BellOff,
+  HeartPulse
 } from 'lucide-react';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
@@ -28,7 +29,13 @@ import { SimPreset } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+import {
+  heartbeatAudioEngine,
+  HeartbeatSoundConfig,
+  HEARTBEAT_PRESETS
+} from '../../services/heartbeatAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
+import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
 import { useMasterMute } from '../../hooks/useSettled';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
@@ -117,15 +124,32 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 }) => {
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [heartbeatPopoverOpen, setHeartbeatPopoverOpen] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [hbCfg, setHbCfg] = useState<HeartbeatSoundConfig>(() => heartbeatAudioEngine.getConfig());
+  const [hbPulseFlash, setHbPulseFlash] = useState(false);
   const [masterMuted, setMasterMuted] = useMasterMute();
   const popoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
+  const heartbeatPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+  useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsub = heartbeatAudioEngine.subscribePulse(() => {
+      setHbPulseFlash(true);
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => setHbPulseFlash(false), 160);
+    });
+    return () => {
+      unsub();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
-    if (!audioPopoverOpen && !voicePopoverOpen) return;
+    if (!audioPopoverOpen && !voicePopoverOpen && !heartbeatPopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (audioPopoverOpen && popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setAudioPopoverOpen(false);
@@ -133,10 +157,28 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
         setVoicePopoverOpen(false);
       }
+      if (
+        heartbeatPopoverOpen &&
+        heartbeatPopoverRef.current &&
+        !heartbeatPopoverRef.current.contains(e.target as Node)
+      ) {
+        setHeartbeatPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAudioPopoverOpen(false);
+        setVoicePopoverOpen(false);
+        setHeartbeatPopoverOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [audioPopoverOpen, voicePopoverOpen]);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [audioPopoverOpen, voicePopoverOpen, heartbeatPopoverOpen]);
 
   const surfaceBg = isDarkMode
     ? 'bg-[#070a11]/95 border-slate-800/80'
@@ -478,6 +520,78 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {gridMode === 'bento' ? <LayoutGrid size={13} /> : <Rows3 size={13} />}
             </button>
 
+            {/* Direct 1-Tap Audible Heartbeat Toggle + Heartbeat Sound Editor Popover */}
+            <div className="relative inline-flex items-center" ref={heartbeatPopoverRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !hbCfg.enabled;
+                  heartbeatAudioEngine.updateConfig({ enabled: next });
+                  if (next && !masterMuted) {
+                    heartbeatAudioEngine.previewBeat(bpm > 35 ? bpm : 68);
+                  }
+                }}
+                aria-pressed={hbCfg.enabled}
+                className={`${iconBtn} rounded-r-none border-r-0 ${
+                  hbCfg.enabled
+                    ? isDarkMode
+                      ? '!border-rose-500/45 !bg-rose-500/15 !text-rose-300'
+                      : '!border-rose-400 !bg-rose-50 !text-rose-700'
+                    : ''
+                }`}
+                title={hbCfg.enabled ? 'Turn Audible Heartbeat Off' : 'Make Heartbeat Audible'}
+              >
+                <HeartPulse
+                  size={13}
+                  className={`transition-transform duration-150 motion-reduce:transition-none ${
+                    hbCfg.enabled && hbPulseFlash ? 'scale-115' : 'scale-100'
+                  }`}
+                />
+                <span>Beat {hbCfg.enabled ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAudioPopoverOpen(false);
+                  setVoicePopoverOpen(false);
+                  setHeartbeatPopoverOpen(o => !o);
+                }}
+                aria-expanded={heartbeatPopoverOpen}
+                aria-label="Customize heartbeat sound"
+                title="Customize Heartbeat Sound (Preset, Pitch, Timbre, Lub-Dub)"
+                className={`h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                  heartbeatPopoverOpen || hbCfg.enabled
+                    ? isDarkMode
+                      ? 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                      : 'border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
+                }`}
+              >
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${heartbeatPopoverOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {heartbeatPopoverOpen && (
+                <div
+                  className={`absolute right-0 top-full mt-2 w-[340px] max-w-[92vw] max-h-[82vh] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
+                    isDarkMode
+                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <HeartbeatSoundEditor
+                    isDarkMode={isDarkMode}
+                    showEnableToggle
+                    liveBpm={bpm}
+                  />
+                </div>
+              )}
+            </div>
+
             {/* Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover */}
             <div className="relative inline-flex items-center" ref={voicePopoverRef}>
               <button
@@ -504,6 +618,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={() => {
                   setAudioPopoverOpen(false);
+                  setHeartbeatPopoverOpen(false);
                   setVoicePopoverOpen(o => !o);
                 }}
                 aria-expanded={voicePopoverOpen}
@@ -582,7 +697,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             <div className="relative" ref={popoverRef}>
               <button
                 type="button"
-                onClick={() => setAudioPopoverOpen(o => !o)}
+                onClick={() => {
+                  setVoicePopoverOpen(false);
+                  setHeartbeatPopoverOpen(false);
+                  setAudioPopoverOpen(o => !o);
+                }}
                 className={`${iconBtn} ${
                   audioPopoverOpen
                     ? isDarkMode
@@ -606,6 +725,29 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 >
                   <div className="text-xs font-semibold mb-2.5">Audio & Eyes-Closed Mixer</div>
                   <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !hbCfg.enabled;
+                        heartbeatAudioEngine.updateConfig({ enabled: next });
+                        if (next && !masterMuted) {
+                          heartbeatAudioEngine.previewBeat(bpm > 35 ? bpm : 68);
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
+                        hbCfg.enabled
+                          ? isDarkMode
+                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                            : 'bg-rose-50 border-rose-300 text-rose-800'
+                          : isDarkMode
+                            ? 'border-slate-800 text-slate-400'
+                            : 'border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2"><HeartPulse size={13} /> Audible Heartbeat</span>
+                      <span className="font-mono text-[10px]">{hbCfg.enabled ? 'ON' : 'OFF'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => sensoryCueEngine.updateConfig({ voiceEnabled: !cueCfg.voiceEnabled })}
@@ -659,7 +801,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       <span className="font-mono text-[10px]">{cueCfg.visualPulseEnabled ? 'ON' : 'OFF'}</span>
                     </button>
 
-                    <div className={`pt-2 mt-1 border-t space-y-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+                    <div className={`pt-2 mt-1 border-t space-y-2 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                       <div>
                         <div className={`flex items-center justify-between text-[11px] font-mono mb-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
                           <span>Master Volume</span>
@@ -677,6 +819,26 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                           className="w-full accent-amber-400 cursor-pointer"
                         />
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAudioPopoverOpen(false);
+                          setHeartbeatPopoverOpen(true);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                          isDarkMode
+                            ? 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                            : 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                          <HeartPulse size={12} /> Heartbeat Sound
+                        </span>
+                        <span className="font-mono text-[10px] tabular-nums">
+                          {(HEARTBEAT_PRESETS.find(p => p.id === hbCfg.preset)?.label ?? 'Custom')}
+                        </span>
+                      </button>
 
                       <button
                         type="button"

@@ -52,7 +52,7 @@ const CUE_TAIL_MS = 450;
 const HUM_LEVEL = 0.13;
 const HEADPHONES_KEY = 'sonicMirror.headphones';
 
-const ZERO_VOICE: VoiceMetrics = { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 };
+const ZERO_VOICE: VoiceMetrics = { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0, f0Hz: 0 };
 
 interface LiveDisplay {
   f0: number;
@@ -520,7 +520,8 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
             formantTuning: Math.round(live.clarity * 100),
             jitter: +live.jitter.toFixed(2),
             shimmer: +live.shimmer.toFixed(1),
-            hnr: +live.hnr.toFixed(1)
+            hnr: +live.hnr.toFixed(1),
+            f0Hz: +live.f0.toFixed(1)
           }
         : ZERO_VOICE;
       const prev = live.lastEmitted;
@@ -528,7 +529,8 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         Math.abs(next.formantTuning - prev.formantTuning) >= 2 ||
         Math.abs(next.hnr - prev.hnr) >= 0.5 ||
         Math.abs(next.jitter - prev.jitter) >= 0.1 ||
-        Math.abs(next.shimmer - prev.shimmer) >= 0.5;
+        Math.abs(next.shimmer - prev.shimmer) >= 0.5 ||
+        Math.abs((next.f0Hz ?? 0) - (prev.f0Hz ?? 0)) >= 1.5;
       if (changed) emit(next);
     }
   }, []);

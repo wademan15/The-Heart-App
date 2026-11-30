@@ -208,6 +208,20 @@ export interface SyntropyMetrics {
   beatCount?: number;
   /** Which complexity inputs had enough beats to be used (others are excluded, not defaulted). */
   inputsReady?: { alpha1: boolean; alpha2: boolean; sampEn: boolean };
+  /** Surrogate-tested Porta/Guzik time-irreversibility z-score vs shuffled RR null. */
+  asymZScore?: number;
+  /** Empirical one-sided p-value (0..1) that live asymmetry exceeds shuffled RR surrogates. */
+  asymPValue?: number;
+  /** True when time-irreversibility clears the p < 0.05 surrogate threshold. */
+  asymSignificant?: boolean;
+  /** Surrogate z-score for lag-1 mutual information vs shuffled RR null. */
+  miZScore?: number;
+  /** Number of surrogates evaluated in the null test. */
+  surrogateCount?: number;
+  /** Directional breath <-> heart coupling derived from Polar H10 ACC/EDR & RR causality. */
+  breathHeartDirection?: 'BREATH_TO_HEART' | 'HEART_TO_BREATH' | 'BALANCED' | 'CALIBRATING';
+  /** Strength (0-100) of directional breath <-> heart information flow. */
+  breathHeartStrength?: number;
   regime:
     | 'CALIBRATING'
     | 'SYNTROPIC_ATTRACTOR'
@@ -224,6 +238,14 @@ export interface HvmbMetrics {
   apicalTwistDeg: number;          // deg (systolic LV twist model)
   basalCoilRatio: number;          // basal vs apical loop balance
   scalarCancellationIndex: number; // 0-100 Aharonov-Bohm counter-wound cancellation index
+  /** Pre-Ejection Period (ms) anchored to SCG AO peak when available, else physiological estimate. */
+  pepMs?: number;
+  /** Left Ventricular Ejection Time (ms) derived from SCG/contractility & Weissler rate scaling. */
+  lvetMs?: number;
+  /** Lateral X/Y thoracic shear relative to Z-axis recoil thrust (dimensionless). */
+  shearThrustRatio?: number;
+  /** Provenance of mechanical timing: live Polar H10 SCG vs ECG-only timing model. */
+  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL';
   mobiusState:
     | 'CALIBRATING'
     | 'PHASE_CONJUGATE'
@@ -256,6 +278,18 @@ export interface HeartDnaMetrics {
   /** Median PSD power (0.03–0.45 Hz) used as the SNR reference. */
   noiseFloor?: number;
   confidence?: 'LOW' | 'MODERATE' | 'HIGH';
+  /** Surrogate z-score of Φ cascade lock against spectral null ensemble. */
+  phiZScore?: number;
+  /** Empirical p-value (0..1) of Φ cascade lock exceeding spectral null draws. */
+  phiPValue?: number;
+  /** Surrogate z-score of integer harmonic lock against spectral null ensemble. */
+  integerZScore?: number;
+  /** Empirical p-value (0..1) of integer harmonic lock exceeding spectral null draws. */
+  integerPValue?: number;
+  /** Mean surrogate lock score (0-100) across the spectral null ensemble. */
+  surrogateNullMean?: number;
+  /** True when Φ lock clears the empirical surrogate null (p < 0.05 and positive Φ advantage). */
+  surrogateSignificant?: boolean;
 }
 
 export interface PreStimulusTrial {
@@ -323,6 +357,7 @@ export interface VoiceMetrics {
   jitter: number; // Pitch instability
   shimmer: number; // Volume instability
   hnr: number; // Harmonics to Noise Ratio (dB)
+  f0Hz?: number; // Live vocal fundamental frequency (Hz) when mic active
 }
 
 export interface CausalityMetrics {

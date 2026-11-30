@@ -65,6 +65,7 @@ interface BeatRecord {
   at: number;          // performance.now() when the beat arrived (drives the scope)
   rr: number | null;   // ms since previous beat (source clock)
   pep: number | null;  // R → aortic valve opening, from SCG
+  lvet: number | null; // Left ventricular ejection time (SCG/Weissler model)
   pat: number | null;  // R → PPG foot
   qt: number | null;   // R → T end
   qrs: number | null;
@@ -89,7 +90,9 @@ const lagOf = (ch: ChannelId, b: BeatRecord): number | null => {
     case 'ecg': return 0;
     case 'scg': return b.pep;
     case 'ppg': return b.pat;
-    case 'torsion': return b.qt != null ? b.qt * 0.9 : null; // peak twist ≈ late systole (model)
+    case 'torsion':
+      if (b.pep != null && b.lvet != null) return b.pep + b.lvet * 0.78; // SCG-anchored late-systolic twist
+      return b.qt != null ? b.qt * 0.9 : null; // ECG QT fallback model
   }
 };
 
@@ -150,7 +153,8 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     const rec: BeatRecord = {
       at: performance.now(),
       rr: rawRr != null && rawRr > 250 && rawRr < 2500 ? rawRr : null,
-      pep: sOk && hm.pepMs > 0 ? hm.pepMs : null,
+      pep: sOk && hm.pepMs > 0 ? hm.pepMs : (h.mechanicalSource === 'SCG_LIVE' && h.pepMs ? h.pepMs : null),
+      lvet: sOk && h.lvetMs ? h.lvetMs : null,
       pat: pOk && hm.patMs > 0 ? hm.patMs : null,
       qt: h.rawQtMs > 0 ? h.rawQtMs : null,
       qrs: h.qrsDuration > 0 ? h.qrsDuration : null,
@@ -428,9 +432,12 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             } else {
               const qt = clamp(beat.qt ?? 380, 250, 520);
               const pep = beat.pep ?? 90;
-              const peak = qt * 0.9;
+              const peak =
+                beat.pep != null && beat.lvet != null
+                  ? clamp(beat.pep + beat.lvet * 0.78, pep + 120, 480)
+                  : qt * 0.9;
               const tw = clamp(beat.twist / 22, 0.25, 1);
-              if (dt > pep && dt <= peak) y = tw * Math.sin(((dt - pep) / (peak - pep)) * Math.PI / 2);
+              if (dt > pep && dt <= peak) y = tw * Math.sin(((dt - pep) / Math.max(40, peak - pep)) * Math.PI / 2);
               else if (dt > peak) y = tw * Math.exp(-(dt - peak) / 110);
             }
           }
@@ -668,6 +675,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
               unit={liveCount ? '%' : ''}
               sublabel={isIntuitive ? `${liveCount} of 4 signals live` : `${liveCount}/4 live · torsion excluded (model)`}
               tooltip={isIntuitive ? 'How clean the real signals are on average. The heart twist is simulated, so it isn’t counted.' : 'Average signal quality of the enabled, measured channels. The torsion lane is a model and is not counted.'}
+              provenance="MEASURED"
               accentColor={compositeQuality >= 70 ? '#10b981' : '#06b6d4'}
               isDarkMode={isDarkMode}
             />
@@ -678,6 +686,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
                 unit={liveCount ? 'dB' : ''}
                 sublabel="Frontier framing · not a measured SNR"
                 tooltip="10·log10(C² / (1 − 0.94·C)²) applied to composite quality C. A hypothesis-framing index, not a measured signal-to-noise ratio."
+                provenance="EXPLORATORY"
                 isDarkMode={isDarkMode}
               />
             ) : (
@@ -686,6 +695,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
                 value={timing.pep && timing.pat ? Math.round(timing.pat.m - timing.pep.m) : '—'}
                 unit={timing.pep && timing.pat ? 'ms' : ''}
                 sublabel={timing.pep && timing.pat ? (isIntuitive ? 'travel time of your pulse' : 'pulse transit time') : isIntuitive ? 'needs chest and fingertip signals' : 'needs SCG + PPG'}
+                provenance="MEASURED"
                 isDarkMode={isDarkMode}
               />
             )}
@@ -750,8 +760,8 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             </div>
             <div className="mt-2 text-[10px] font-mono text-slate-500">
               {isIntuitive
-                ? '* includes the modelled heart twist. Dashes mean a signal is missing or still warming up.'
-                : `* torsion lag is modelled (0.9·QT). Lag = column event − row event. Needs ≥${MIN_BEATS_FOR_STATS} beats with both channels.`}
+                ? '* includes the modelled heart twist (synced to chest-motion timing when active). Dashes mean a signal is missing or warming up.'
+                : `* torsion lag is ${scgLive ? 'SCG-anchored (PEP + 0.78·LVET)' : 'QT-modelled (0.9·QT)'}. Lag = column event − row event. Needs ≥${MIN_BEATS_FOR_STATS} beats with both channels.`}
             </div>
           </div>
         </div>

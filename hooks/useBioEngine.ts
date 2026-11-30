@@ -665,7 +665,12 @@ export const useBioEngine = ({
           results.diagnostics.sampEn,
           results.diagnostics.portaIndex,
           results.diagnostics.guzikIndex,
-          results.diagnostics.coherenceScore
+          results.diagnostics.coherenceScore,
+          {
+            causality: results.diagnostics.causality,
+            respRate: results.diagnostics.respRate || results.diagnostics.mechRespRate,
+            cpcCoherence: results.diagnostics.cpcCoherence
+          }
         );
         const hvmb = computeHvmbMetrics(
           results.diagnostics.qtc,
@@ -673,7 +678,15 @@ export const useBioEngine = ({
           results.diagnostics.meanRr,
           results.diagnostics.coherenceScore,
           results.diagnostics.contractility,
-          results.diagnostics.carrierIntegrity
+          results.diagnostics.carrierIntegrity,
+          {
+            pepMs: results.diagnostics.pepLatency || results.diagnostics.hemo?.pepMs,
+            valveCrispness: results.diagnostics.seismic?.valveCrispness,
+            accX: results.diagnostics.accX,
+            accY: results.diagnostics.accY,
+            accZ: results.diagnostics.accZ,
+            bpm: payload.bpm
+          }
         );
         const heartDna = computeHeartDnaMetrics(
           results.spectrum,

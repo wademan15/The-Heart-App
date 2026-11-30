@@ -13,8 +13,10 @@ export const cleanBeats = (rr: number[], maxBeats = 300): number[] => {
 };
 
 // ---------------------------------------------------------------------------
-// PRSA (Bauer et al. 2006) with both DC and AC curves + anchor counts
+// PRSA (Bauer et al. 2006) with 2-tier calibration (provisional ≥20, settled ≥60)
 // ---------------------------------------------------------------------------
+export type PrsaCalibrationStage = 'CALIBRATING' | 'PROVISIONAL' | 'SETTLED';
+
 export interface PrsaResult {
   dc: number;
   ac: number; // keeps its natural sign (normally negative)
@@ -22,10 +24,14 @@ export interface PrsaResult {
   acCurve: number[]; // centered on its own mean (ms)
   dcAnchors: number;
   acAnchors: number;
+  stage: PrsaCalibrationStage;
 }
 
 export const PRSA_HALF_WINDOW = 10;
-export const PRSA_MIN_ANCHORS = 100;
+export const PRSA_PROVISIONAL_ANCHORS = 20;
+export const PRSA_SETTLED_ANCHORS = 60;
+/** Backwards-compatible settled threshold alias. */
+export const PRSA_MIN_ANCHORS = PRSA_SETTLED_ANCHORS;
 
 export const computePrsa = (rr: number[]): PrsaResult | null => {
   const L = PRSA_HALF_WINDOW;
@@ -56,13 +62,22 @@ export const computePrsa = (rr: number[]): PrsaResult | null => {
   const acCurve = toCurve(acAcc, acN);
   const capacity = (c: number[]) =>
     c.length ? (c[L] + c[L + 1] - c[L - 1] - c[L - 2]) / 4 : 0;
+
+  const stage: PrsaCalibrationStage =
+    dcN >= PRSA_SETTLED_ANCHORS
+      ? 'SETTLED'
+      : dcN >= PRSA_PROVISIONAL_ANCHORS
+        ? 'PROVISIONAL'
+        : 'CALIBRATING';
+
   return {
     dc: capacity(dcCurve),
     ac: capacity(acCurve),
     dcCurve,
     acCurve,
     dcAnchors: dcN,
-    acAnchors: acN
+    acAnchors: acN,
+    stage
   };
 };
 
@@ -73,6 +88,7 @@ export interface RsaCycle {
   startIdx: number;
   endIdx: number;
   amplitudeMs: number; // max RR − min RR within the breath
+  amplitudeBpm: number; // peak HR − trough HR within the breath
   meanRrMs: number;
   durationSec: number;
 }
@@ -123,7 +139,6 @@ export const computeRsa = (rr: number[]): RsaSummary => {
     if (s[i] <= s[i - 1] && s[i] < s[i + 1]) {
       const prevMin = minima.length ? s[minima[minima.length - 1]] : Infinity;
       if (minima.length && lastMaxSinceMin - Math.max(prevMin, s[i]) < 8) {
-        // Swing too small: keep the deeper trough instead of starting a new cycle
         if (s[i] < prevMin) minima[minima.length - 1] = i;
         continue;
       }
@@ -148,11 +163,15 @@ export const computeRsa = (rr: number[]): RsaSummary => {
     }
     const durationSec = durMs / 1000;
     if (durationSec < 2.5 || durationSec > 15) continue; // 4–24 breaths/min
+    const ampMs = maxRr - minRr;
+    const meanRrMs = sum / (b - a + 1);
+    const ampBpm = minRr > 0 && maxRr > 0 ? 60000 / minRr - 60000 / maxRr : 0;
     cycles.push({
       startIdx: a,
       endIdx: b,
-      amplitudeMs: maxRr - minRr,
-      meanRrMs: sum / (b - a + 1),
+      amplitudeMs: ampMs,
+      amplitudeBpm: ampBpm,
+      meanRrMs,
       durationSec
     });
   }
@@ -161,7 +180,10 @@ export const computeRsa = (rr: number[]): RsaSummary => {
   const recent = cycles.slice(-6);
   const amplitudeMs = median(recent.map(c => c.amplitudeMs));
   const meanRr = median(recent.map(c => c.meanRrMs));
-  const amplitudeBpm = meanRr > 0 ? 60000 / (meanRr - amplitudeMs / 2) - 60000 / (meanRr + amplitudeMs / 2) : 0;
+  const amplitudeBpm =
+    meanRr > 0
+      ? 60000 / Math.max(250, meanRr - amplitudeMs / 2) - 60000 / (meanRr + amplitudeMs / 2)
+      : 0;
   const breathRateBpm = 60 / Math.max(0.1, median(recent.map(c => c.durationSec)));
 
   let couplingSlope: number | null = null;
@@ -187,6 +209,252 @@ export const computeRsa = (rr: number[]): RsaSummary => {
   }
 
   return { cycles, amplitudeMs, amplitudeBpm, breathRateBpm, couplingSlope, couplingR2 };
+};
+
+// ---------------------------------------------------------------------------
+// Real-time beat-to-beat Vagal Brake detector (powers Wave Surfer gameplay)
+// ---------------------------------------------------------------------------
+export type BrakeQualityTier = 'STRONG' | 'CATCHING' | 'WARMING' | 'LIGHT';
+export type RmssdTrend = 'RISING' | 'STEADY' | 'DIPPING';
+
+export interface ExhaleTroughEvent {
+  /** Index within the cleaned beats slice where the HR trough (RR local peak) occurred. */
+  troughIdx: number;
+  /** Peak HR at the start of this exhale (bpm). */
+  peakHr: number;
+  /** Lowest HR reached at the bottom of this exhale (bpm). */
+  troughHr: number;
+  /** Exhale HR drop (peakHr - troughHr, bpm). */
+  dropBpm: number;
+  /** Duration of the exhale drop phase (s). */
+  exhaleDurationSec: number;
+  /** Mean RR during the exhale drop (ms). */
+  meanRrMs: number;
+  /** Stable signature so React fires each newly completed exhale trough once. */
+  signature: string;
+}
+
+export interface LiveBrakeState {
+  /** True right now while heart rate is actively decelerating (exhale brake engaged). */
+  isBraking: boolean;
+  /** Instantaneous HR velocity (bpm/beat); negative = slowing down (braking). */
+  hrSlopeBpm: number;
+  /** Active HR drop from the most recent local crest (bpm). */
+  activeDropBpm: number;
+  /** Representative exhale brake drop (bpm) from recent completed breaths (or active drop). */
+  brakeDropBpm: number;
+  /** Normalized real-time braking intensity (0..1). */
+  brakeIntensity: number;
+  /** Wave smoothness (0..100): high when HR rises/falls in clean arcs with low beat-to-beat jitter. */
+  smoothnessPct: number;
+  /** Cadence alignment (0..100) vs target drill breath rate. */
+  cadenceLockPct: number;
+  /** Current HR (bpm). */
+  currentHr: number;
+  /** Plain-language tier (never hue-only). */
+  tier: BrakeQualityTier;
+  /** Human-readable status label. */
+  tierLabel: string;
+  /** Latest completed breath cycle metadata (peak-to-peak). */
+  latestCycle: RsaCycle | null;
+  /** Latest completed exhale trough (fires within 1-2 beats of the exhale bottom for instant feedback). */
+  latestExhaleTrough: ExhaleTroughEvent | null;
+  /** Short-term RMSSD trend comparing recent 20 beats vs prior 35 beats. */
+  rmssdTrend: RmssdTrend;
+  /** Relative percent change for RMSSD trend (null while warming up). */
+  rmssdDeltaPct: number | null;
+}
+
+/**
+ * Detects the most recent completed exhale trough (local maximum of RR = local minimum of HR)
+ * within 1-2 beats of turnaround, eliminating the 3-5 second peak-to-peak scoring delay.
+ */
+export const detectLatestExhaleTrough = (rr: number[]): ExhaleTroughEvent | null => {
+  const n = rr.length;
+  if (n < 8) return null;
+
+  // 3-beat centered moving average to suppress single-beat ectopic/quantization jitter
+  const s = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = rr[Math.max(0, i - 1)];
+    const b = rr[i];
+    const c = rr[Math.min(n - 1, i + 1)];
+    s[i] = (a + b + c) / 3;
+  }
+
+  // Scan backwards from n - 2 (requires 1 beat confirming upward HR turnaround after the trough)
+  let troughIdx = -1;
+  const minScanIdx = Math.max(3, n - 22);
+  for (let i = n - 2; i >= minScanIdx; i--) {
+    if (s[i] >= s[i - 1] && s[i] > s[i + 1]) {
+      troughIdx = i;
+      break;
+    }
+  }
+  if (troughIdx < 2) return null;
+
+  // Walk back up to 16 beats before troughIdx to find the preceding inhale crest (RR minimum = HR peak)
+  const searchStart = Math.max(0, troughIdx - 16);
+  let crestIdx = troughIdx - 1;
+  let minRr = rr[crestIdx];
+  for (let i = troughIdx - 1; i >= searchStart; i--) {
+    if (rr[i] <= minRr) {
+      minRr = rr[i];
+      crestIdx = i;
+    }
+    // Stop once we pass a clear prior RR trough and climb back toward an earlier exhale peak
+    if (i < troughIdx - 3 && s[i] > s[crestIdx] + 22 && s[i] > s[i + 1]) {
+      break;
+    }
+  }
+
+  let maxRr = rr[troughIdx];
+  let durMs = 0;
+  let rrSum = 0;
+  for (let i = crestIdx; i <= troughIdx; i++) {
+    if (rr[i] > maxRr) maxRr = rr[i];
+    if (i > crestIdx) durMs += rr[i];
+    rrSum += rr[i];
+  }
+
+  const exhaleDurationSec = durMs / 1000;
+  if (exhaleDurationSec < 1.4 || exhaleDurationSec > 12) return null;
+
+  const peakHr = minRr > 0 ? 60000 / minRr : 0;
+  const troughHr = maxRr > 0 ? 60000 / maxRr : 0;
+  const dropBpm = Math.max(0, peakHr - troughHr);
+  if (dropBpm < 1.8) return null;
+
+  const meanRrMs = rrSum / Math.max(1, troughIdx - crestIdx + 1);
+  const signature = `${Math.round(minRr)}-${Math.round(maxRr)}-${Math.round(durMs / 50)}`;
+
+  return {
+    troughIdx,
+    peakHr,
+    troughHr,
+    dropBpm,
+    exhaleDurationSec,
+    meanRrMs,
+    signature
+  };
+};
+
+export const computeLiveBrakeState = (
+  rr: number[],
+  rsa: RsaSummary,
+  targetBreathBpm = 6.0
+): LiveBrakeState => {
+  if (rr.length < 5) {
+    return {
+      isBraking: false,
+      hrSlopeBpm: 0,
+      activeDropBpm: 0,
+      brakeDropBpm: 0,
+      brakeIntensity: 0,
+      smoothnessPct: 0,
+      cadenceLockPct: 0,
+      currentHr: rr.length ? 60000 / rr[rr.length - 1] : 0,
+      tier: 'WARMING',
+      tierLabel: 'Waiting for rhythm',
+      latestCycle: null,
+      latestExhaleTrough: null,
+      rmssdTrend: 'STEADY',
+      rmssdDeltaPct: null
+    };
+  }
+
+  const tail = rr.slice(-24);
+  const hr = tail.map(r => 60000 / r);
+  const n = hr.length;
+  const currentHr = hr[n - 1];
+
+  // Smoothed 2-beat slope at the leading edge
+  const recentAvg = (hr[n - 1] + hr[n - 2]) * 0.5;
+  const prevAvg = (hr[n - 3] + hr[Math.max(0, n - 4)]) * 0.5;
+  const hrSlopeBpm = recentAvg - prevAvg; // negative = slowing down = vagal brake engaged
+
+  // Local peak HR over last ~10 beats to measure active exhale drop immediately
+  const peakLookback = hr.slice(-10);
+  const localPeakHr = Math.max(...peakLookback);
+  const activeDropBpm = Math.max(0, localPeakHr - currentHr);
+
+  // Active braking = HR currently decelerating or holding deep near a trough after a drop
+  const isBraking = hrSlopeBpm < -0.35 || (activeDropBpm >= 3.5 && hrSlopeBpm <= 0.25);
+
+  // Wave smoothness (ratio of net swing to jagged second-difference reversals)
+  let turningJitter = 0;
+  let totalStep = 0;
+  for (let i = 1; i < n; i++) {
+    const d1 = hr[i] - hr[i - 1];
+    totalStep += Math.abs(d1);
+    if (i >= 2) {
+      const d0 = hr[i - 1] - hr[i - 2];
+      // Opposite-sign tiny zigzags indicate jitter rather than smooth respiratory waves
+      if (d0 * d1 < 0) turningJitter += Math.min(Math.abs(d0), Math.abs(d1));
+    }
+  }
+  const jitterRatio = totalStep > 1e-3 ? turningJitter / totalStep : 1;
+  const smoothnessPct = Math.round(Math.max(0, Math.min(100, (1 - jitterRatio * 1.45) * 100)));
+
+  // Cadence lock against target breath rate
+  const br = rsa.breathRateBpm;
+  const cadenceLockPct =
+    br > 0
+      ? Math.round(Math.max(0, Math.min(100, 100 - Math.abs(br - targetBreathBpm) * 26)))
+      : 0;
+
+  const latestCycle = rsa.cycles.length ? rsa.cycles[rsa.cycles.length - 1] : null;
+  const latestExhaleTrough = detectLatestExhaleTrough(rr);
+  const brakeDropBpm = rsa.amplitudeBpm > 0 ? rsa.amplitudeBpm : latestExhaleTrough?.dropBpm ?? activeDropBpm;
+
+  // Short-term RMSSD trend (recent 20 beats vs prior 35 beats)
+  let rmssdTrend: RmssdTrend = 'STEADY';
+  let rmssdDeltaPct: number | null = null;
+  if (rr.length >= 42) {
+    const recentRm = computeRmssd(rr.slice(-20));
+    const priorRm = computeRmssd(rr.slice(-55, -20));
+    if (priorRm > 2) {
+      const pct = Math.round(((recentRm - priorRm) / priorRm) * 100);
+      rmssdDeltaPct = pct;
+      if (pct >= 8) rmssdTrend = 'RISING';
+      else if (pct <= -8) rmssdTrend = 'DIPPING';
+    }
+  }
+
+  // Normalized real-time braking intensity (0..1): 12+ bpm smooth drop approaches full torque
+  const dropNorm = Math.min(1, Math.max(activeDropBpm, brakeDropBpm * 0.75) / 14);
+  const slopeBoost = hrSlopeBpm < 0 ? Math.min(1, Math.abs(hrSlopeBpm) / 3.5) : 0;
+  const brakeIntensity = Math.max(0, Math.min(1, isBraking ? dropNorm * 0.65 + slopeBoost * 0.35 : dropNorm * 0.3));
+
+  let tier: BrakeQualityTier = 'LIGHT';
+  let tierLabel = 'Light Brake';
+  if (brakeDropBpm >= 11 && smoothnessPct >= 62) {
+    tier = 'STRONG';
+    tierLabel = 'Strong Brake';
+  } else if (brakeDropBpm >= 6.5 || (isBraking && activeDropBpm >= 5)) {
+    tier = 'CATCHING';
+    tierLabel = 'Catching Wave';
+  } else if (rr.length < 18) {
+    tier = 'WARMING';
+    tierLabel = 'Warming Up';
+  }
+
+  return {
+    isBraking,
+    hrSlopeBpm,
+    activeDropBpm,
+    brakeDropBpm,
+    brakeIntensity,
+    smoothnessPct,
+    cadenceLockPct,
+    currentHr,
+    tier,
+    tierLabel,
+    latestCycle,
+    latestExhaleTrough,
+    rmssdTrend,
+    rmssdDeltaPct
+  };
 };
 
 // ---------------------------------------------------------------------------
