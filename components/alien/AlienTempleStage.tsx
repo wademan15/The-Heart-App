@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALIEN_CHAMBERS,
   type AlienChamberId,
@@ -23,6 +23,8 @@ import { renderChamber3Vessel } from './renderers/renderChamber3Vessel';
 import { renderChamber4Mind } from './renderers/renderChamber4Mind';
 import { renderChamber5Peace } from './renderers/renderChamber5Peace';
 import { OpticalBloomPass } from './renderers/alienBloom';
+
+const AlienGlassHeart3D = React.lazy(() => import('./AlienGlassHeart3D'));
 import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
@@ -104,6 +106,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [whisperVisible, setWhisperVisible] = useState(false);
   const [fadeVeil, setFadeVeil] = useState(0);
   const [starAnchoredPulse, setStarAnchoredPulse] = useState(false);
+  const [unfoldHelix, setUnfoldHelix] = useState(false);
+  const [emphasizeFibers, setEmphasizeFibers] = useState(false);
+  const latestFrameRef = useRef<AlienRenderFrame | null>(null);
 
   // Persistent Peace Constellation & Space Weather (Chamber V)
   const [peaceRecords, setPeaceRecords] = useState<CoherenceSessionRecord[]>(() => loadCoherenceSessions());
@@ -804,6 +809,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         syntropy: clamp((p.syntropy.syntropyIndex ?? 70) / 100, 0, 1)
       };
 
+      latestFrameRef.current = frame;
+
+      const is3DGlassHeartActive = chamber === 'vessel' && (look === 0 || look === 4);
+
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -815,7 +824,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           renderChamber2Cymatic(ctx, look, frame);
           break;
         case 'vessel':
-          renderChamber3Vessel(ctx, look, frame);
+          renderChamber3Vessel(ctx, look, frame, is3DGlassHeartActive);
           break;
         case 'mind':
           renderChamber4Mind(ctx, look, frame);
@@ -825,14 +834,16 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           break;
       }
 
-      // Apply authentic HDR optical glow bloom pass (lightweight quarter-res screen composite)
-      const bloomStrength =
-        chamber === 'vessel' && look === 1
-          ? 0.28 // keep obsidian water mirror crisp
-          : chamber === 'mind' && look === 0
-            ? 0.42 // preserve liquid-glass porcelain sphere detail
-            : 0.56;
-      bloomPass.apply(canvas, ctx, W, H, bloomStrength, 11);
+      // Apply authentic HDR optical glow bloom pass on 2D chambers (3D glass WebGL has native HDR tone-mapping)
+      if (!is3DGlassHeartActive) {
+        const bloomStrength =
+          chamber === 'vessel' && look === 1
+            ? 0.28 // keep obsidian water mirror crisp
+            : chamber === 'mind' && look === 0
+              ? 0.42 // preserve liquid-glass porcelain sphere detail
+              : 0.56;
+        bloomPass.apply(canvas, ctx, W, H, bloomStrength, 11);
+      }
 
       ctx.restore();
     };
@@ -845,6 +856,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   }, []);
 
   const displayBpm = props.bpm > 25 ? Math.round(props.bpm) : 62;
+  const show3DGlassHeart = activeChamber === 'vessel' && (activeLook === 0 || activeLook === 4);
 
   return (
     <div className="relative w-full h-[100dvh] bg-[#02040a] select-none overflow-hidden touch-none">
@@ -859,9 +871,22 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         }`}
       />
 
+      {/* Full-3D Interactive Optical Glassmorphic Buckberg/Torrent-Guasp Helical Heart (III-A & III-E) */}
+      {show3DGlassHeart && (
+        <Suspense fallback={null}>
+          <AlienGlassHeart3D
+            mode={activeLook === 0 ? 'torus' : 'aorta'}
+            frameRef={latestFrameRef}
+            unfoldHelix={unfoldHelix}
+            emphasizeFibers={emphasizeFibers}
+            onUserInteract={() => setHudDimmed(false)}
+          />
+        </Suspense>
+      )}
+
       {/* Liquid transition fade veil */}
       <div
-        className="pointer-events-none absolute inset-0 bg-[#02040a] transition-opacity duration-200"
+        className="pointer-events-none absolute inset-0 z-[15] bg-[#02040a] transition-opacity duration-200"
         style={{ opacity: fadeVeil }}
       />
 
@@ -953,14 +978,65 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
       </div>
 
-      {/* Contextual Chamber Action cleanly below Top-Right (zero overlap with top bar or whisper) */}
-      {!zenMode && ((activeChamber === 'mind' && activeLook === 0) || activeChamber === 'peace') && (
+      {/* Contextual Chamber Actions cleanly below Top-Right (zero overlap with top bar or whisper) */}
+      {!zenMode &&
+        (show3DGlassHeart || (activeChamber === 'mind' && activeLook === 0) || activeChamber === 'peace') && (
         <div
-          className={`absolute right-3 sm:right-5 z-20 transition-opacity duration-700 ${
+          className={`absolute right-3 sm:right-5 z-20 flex items-center gap-1.5 transition-opacity duration-700 ${
             hudDimmed && !showIrisDrawer ? 'opacity-45 hover:opacity-100' : 'opacity-95'
           }`}
           style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)' }}
         >
+          {show3DGlassHeart && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setUnfoldHelix((u) => {
+                    const next = !u;
+                    flashWhisper(
+                      next
+                        ? 'Buckberg HVMB Band Unfolded · Drag to orbit 3D'
+                        : 'Double-Helix Heart Folded · Drag to orbit 3D'
+                    );
+                    return next;
+                  });
+                }}
+                className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                  unfoldHelix
+                    ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
+                    : 'border-slate-500/35 bg-[#040814]/80 text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
+                }`}
+                title="Smoothly unfold Torrent-Guasp / Buckberg continuous myocardial band (drag 3D to inspect)"
+              >
+                {unfoldHelix ? 'Fold Heart' : 'Unfold Helix'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEmphasizeFibers((x) => {
+                    const next = !x;
+                    flashWhisper(
+                      next
+                        ? '±60° Helical Fibers & Purkinje Conduction Highlighted'
+                        : 'Blown-Glass Optical Shell Restored'
+                    );
+                    return next;
+                  });
+                }}
+                className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                  emphasizeFibers
+                    ? 'border-cyan-300/65 bg-cyan-400/20 text-cyan-100'
+                    : 'border-slate-500/35 bg-[#040814]/80 text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
+                }`}
+                title="Highlight internal ±60° Buckberg transmural fiber weave & His-Purkinje lightning"
+              >
+                ±60° Fibers
+              </button>
+            </>
+          )}
+
           {activeChamber === 'mind' && activeLook === 0 && (
             <button
               type="button"
@@ -1001,12 +1077,16 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
       )}
 
-      {/* Auto-fading whisper caption cleanly below top bar so it never collides with any buttons */}
+      {/* Auto-fading whisper caption cleanly spaced below contextual bar so zero elements ever overlap */}
       <div
-        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 max-w-[70vw] transition-opacity duration-700 ${
+        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 max-w-[82vw] sm:max-w-[56vw] transition-opacity duration-700 ${
           whisperVisible && !zenMode ? 'opacity-85' : 'opacity-0'
         }`}
-        style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)' }}
+        style={{
+          top: show3DGlassHeart
+            ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.35rem)'
+            : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)'
+        }}
       >
         <div className="px-3.5 py-1 rounded-full bg-[#040814]/75 backdrop-blur-md border border-slate-500/25 text-[10px] sm:text-[11px] font-extralight tracking-[0.18em] sm:tracking-[0.22em] uppercase text-amber-100/95 truncate">
           {whisperText}
@@ -1017,7 +1097,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       {showIrisDrawer && (
         <div
           className="absolute right-3 sm:right-5 w-[min(18rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-10.5rem)] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/92 backdrop-blur-xl p-4 shadow-2xl z-30"
-          style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.9rem)' }}
+          style={{
+            top: show3DGlassHeart
+              ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.4rem)'
+              : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.9rem)'
+          }}
         >
           <div className="flex items-center justify-between mb-3">
             <div>

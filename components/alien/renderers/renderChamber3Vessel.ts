@@ -582,11 +582,21 @@ function drawHeartAortaVessel(ctx: CanvasRenderingContext2D, f: AlienRenderFrame
 export function renderChamber3Vessel(
   ctx: CanvasRenderingContext2D,
   look: AlienLookIndex,
-  frame: AlienRenderFrame
+  frame: AlienRenderFrame,
+  webgl3dActive = false
 ) {
   switch (look) {
     case 0:
-      drawCrystalTorus(ctx, frame);
+      if (webgl3dActive) {
+        drawVoid(
+          ctx,
+          frame.width,
+          frame.height,
+          `rgba(12, 42, 58, ${(0.14 + clamp(frame.stillness, 0.1, 1) * 0.08).toFixed(3)})`
+        );
+      } else {
+        drawCrystalTorus(ctx, frame);
+      }
       break;
     case 1:
       drawLiquidMirrorPool(ctx, frame);
@@ -598,7 +608,16 @@ export function renderChamber3Vessel(
       drawSomaticGyroscope(ctx, frame);
       break;
     case 4:
-      drawHeartAortaVessel(ctx, frame);
+      if (webgl3dActive) {
+        drawVoid(
+          ctx,
+          frame.width,
+          frame.height,
+          `rgba(12, 42, 62, ${(0.14 + frame.beatPulse * 0.08).toFixed(3)})`
+        );
+      } else {
+        drawHeartAortaVessel(ctx, frame);
+      }
       break;
   }
 }
