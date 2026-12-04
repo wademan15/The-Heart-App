@@ -847,7 +847,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const displayBpm = props.bpm > 25 ? Math.round(props.bpm) : 62;
 
   return (
-    <div className="relative w-full h-screen bg-[#02040a] select-none overflow-hidden">
+    <div className="relative w-full h-[100dvh] bg-[#02040a] select-none overflow-hidden touch-none">
       {/* Full-bleed 60 fps live physics canvas */}
       <canvas
         ref={canvasRef}
@@ -865,149 +865,160 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         style={{ opacity: fadeVeil }}
       />
 
-      {/* Auto-fading whisper caption cleanly below top bar so it never collides with corner pills */}
+      {/* Single Unified Non-Overlapping Top Bar (Flexbox guarantees zero button collision at any viewport width) */}
       <div
-        className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 transition-opacity duration-700 ${
-          whisperVisible && !zenMode ? 'opacity-85' : 'opacity-0'
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-700 ${
+          zenMode
+            ? 'opacity-0 hover:opacity-85'
+            : hudDimmed && !showIrisDrawer
+              ? 'opacity-45 hover:opacity-100'
+              : 'opacity-95 hover:opacity-100'
         }`}
       >
-        <div className="px-4 py-1 rounded-full bg-[#040814]/70 backdrop-blur-md border border-slate-500/25 text-[11px] font-extralight tracking-[0.22em] uppercase text-amber-100/95 whitespace-nowrap">
+        {/* Left: Easy 1-tap return to Main Setup + truncating Chamber badge */}
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={props.onSwitchToLabWorkspace}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/80 backdrop-blur-md text-[10px] font-medium tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
+            title="Return to Main Setup (Holistic Biofeedback Console)"
+          >
+            <span aria-hidden="true">&#8592;</span>
+            <span>Main</span>
+          </button>
+
+          <div
+            className="min-w-0 truncate px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-500/25 bg-[#040814]/75 backdrop-blur-md text-[10px] font-light tracking-[0.16em] sm:tracking-[0.2em] uppercase text-slate-200/90"
+            title={`Chamber ${chamberSpec.roman}: ${chamberSpec.name} — ${chamberSpec.goal}`}
+          >
+            {chamberSpec.roman} · {chamberSpec.name}
+          </div>
+        </div>
+
+        {/* Right: Sensor, Demo, Constellation Iris, Desktop Zen */}
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={props.isConnected ? undefined : props.onConnectBluetooth}
+            className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+              props.isConnected
+                ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
+                : 'border-cyan-400/35 bg-[#040814]/80 text-cyan-200/90 hover:bg-cyan-500/15 hover:border-cyan-300/60'
+            }`}
+            title={props.isConnected ? 'Polar H10 connected live' : 'Connect Polar H10 Bluetooth sensor'}
+          >
+            {props.isConnected ? 'H10 Live' : 'H10'}
+          </button>
+
+          {!props.isConnected && (
+            <button
+              type="button"
+              onClick={props.onToggleSim}
+              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                props.isSimulating
+                  ? 'border-amber-300/40 bg-amber-500/15 text-amber-100/95 hover:bg-amber-500/25'
+                  : 'border-slate-500/30 bg-[#040814]/80 text-slate-300/80 hover:text-amber-200'
+              }`}
+              title={props.isSimulating ? 'Pause live demo signal' : 'Start live physiological demo signal'}
+            >
+              {props.isSimulating ? 'Demo On' : 'Demo'}
+            </button>
+          )}
+
+          {/* Constellation Iris Drawer Trigger */}
+          <button
+            type="button"
+            onClick={() => setShowIrisDrawer((v) => !v)}
+            className={`shrink-0 p-1.5 sm:p-2 rounded-full border backdrop-blur-md transition-colors ${
+              showIrisDrawer
+                ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
+                : 'border-slate-500/30 bg-[#040814]/80 text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
+            }`}
+            title={`Looks & Instruments for ${chamberSpec.name}`}
+            aria-label="Open Chamber Looks and Instruments"
+          >
+            <ConstellationIrisGlyph />
+          </button>
+
+          {/* Zen Pure Void Toggle (Desktop; on mobile available cleanly inside Iris Drawer) */}
+          <button
+            type="button"
+            onClick={() => setZenMode((z) => !z)}
+            className="hidden sm:inline-flex shrink-0 p-2 rounded-full border border-slate-500/30 bg-[#040814]/80 backdrop-blur-md text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
+            title={zenMode ? 'Exit Zen Void (Esc)' : 'Pure Zen Void (F)'}
+            aria-label="Toggle Pure Zen Void"
+          >
+            <ZenFullscreenGlyph active={zenMode} />
+          </button>
+        </div>
+      </div>
+
+      {/* Contextual Chamber Action cleanly below Top-Right (zero overlap with top bar or whisper) */}
+      {!zenMode && ((activeChamber === 'mind' && activeLook === 0) || activeChamber === 'peace') && (
+        <div
+          className={`absolute right-3 sm:right-5 z-20 transition-opacity duration-700 ${
+            hudDimmed && !showIrisDrawer ? 'opacity-45 hover:opacity-100' : 'opacity-95'
+          }`}
+          style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)' }}
+        >
+          {activeChamber === 'mind' && activeLook === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setBlindFeelMode((b) => {
+                  const next = !b;
+                  flashWhisper(next ? 'Blind-Feel Mode · Tap sphere on felt beat' : 'Visual Beat Ripples Restored');
+                  return next;
+                });
+              }}
+              className={`p-2 rounded-full border backdrop-blur-md transition-all ${
+                blindFeelMode
+                  ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
+                  : 'border-slate-500/30 bg-[#040814]/75 text-slate-200/85 hover:text-cyan-200 hover:border-cyan-300/50'
+              }`}
+              title="Toggle Blind-Feel Interoception (B) — tap Space or sphere on your heartbeat"
+              aria-label="Toggle Blind-Feel Interoception"
+            >
+              <BlindFeelEyeGlyph blind={blindFeelMode} />
+            </button>
+          )}
+
+          {activeChamber === 'peace' && (
+            <button
+              type="button"
+              onClick={handleAnchorPeaceStar}
+              className={`p-2 rounded-full border backdrop-blur-md transition-all ${
+                starAnchoredPulse
+                  ? 'border-amber-300 bg-amber-400/25 text-amber-100 scale-110'
+                  : 'border-amber-300/40 bg-[#040814]/75 text-amber-200/90 hover:border-amber-300/70 hover:text-amber-100'
+              }`}
+              title="Anchor current calm state as a permanent star in your Peace Constellation"
+              aria-label="Anchor Peace Star"
+            >
+              <StarBirthGlyph />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Auto-fading whisper caption cleanly below top bar so it never collides with any buttons */}
+      <div
+        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 max-w-[70vw] transition-opacity duration-700 ${
+          whisperVisible && !zenMode ? 'opacity-85' : 'opacity-0'
+        }`}
+        style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)' }}
+      >
+        <div className="px-3.5 py-1 rounded-full bg-[#040814]/75 backdrop-blur-md border border-slate-500/25 text-[10px] sm:text-[11px] font-extralight tracking-[0.18em] sm:tracking-[0.22em] uppercase text-amber-100/95 truncate">
           {whisperText}
         </div>
       </div>
 
-      {/* Minimal Floating Top-Left Corner Controls (auto-dims gracefully, crisp on hover, hidden in Zen) */}
-      <div
-        className={`absolute top-4 left-5 flex items-center gap-2 transition-opacity duration-700 ${
-          zenMode
-            ? 'opacity-0 hover:opacity-80'
-            : hudDimmed && !showIrisDrawer
-              ? 'opacity-40 hover:opacity-100'
-              : 'opacity-90 hover:opacity-100'
-        }`}
-      >
-        <div
-          className="px-3 py-1 rounded-full border border-slate-500/30 bg-[#040814]/70 backdrop-blur-md text-[10px] font-light tracking-[0.2em] uppercase text-slate-200/90"
-          title={`Alien Mode Plan I · Chamber ${chamberSpec.roman}: ${chamberSpec.name}`}
-        >
-          {chamberSpec.roman} · {chamberSpec.name}
-        </div>
-
-        <button
-          type="button"
-          onClick={props.isConnected ? undefined : props.onConnectBluetooth}
-          className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.16em] uppercase transition-colors ${
-            props.isConnected
-              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-              : 'border-cyan-400/30 bg-[#040814]/70 text-cyan-200/85 hover:bg-cyan-500/15 hover:border-cyan-300/60'
-          }`}
-          title={props.isConnected ? 'Polar H10 connected live' : 'Connect Polar H10 Bluetooth sensor'}
-        >
-          {props.isConnected ? 'H10 Live' : 'Polar H10'}
-        </button>
-
-        {!props.isConnected && (
-          <button
-            type="button"
-            onClick={props.onToggleSim}
-            className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.16em] uppercase transition-colors ${
-              props.isSimulating
-                ? 'border-amber-300/35 bg-amber-500/12 text-amber-100/90 hover:bg-amber-500/20'
-                : 'border-slate-500/30 bg-[#040814]/70 text-slate-300/80 hover:text-amber-200'
-            }`}
-            title={props.isSimulating ? 'Pause live demo signal' : 'Start live physiological demo signal'}
-          >
-            {props.isSimulating ? 'Demo On' : 'Demo'}
-          </button>
-        )}
-      </div>
-
-      {/* Minimal Floating Top-Right Corner Controls (Context gestures + Constellation Iris + Zen + Studio) */}
-      <div
-        className={`absolute top-4 right-5 flex items-center gap-2 transition-opacity duration-700 ${
-          zenMode
-            ? 'opacity-0 hover:opacity-85'
-            : hudDimmed && !showIrisDrawer
-              ? 'opacity-40 hover:opacity-100'
-              : 'opacity-90 hover:opacity-100'
-        }`}
-      >
-        {/* Chamber IV Blind-Feel Interoception Eye Toggle */}
-        {activeChamber === 'mind' && activeLook === 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              setBlindFeelMode((b) => {
-                const next = !b;
-                flashWhisper(next ? 'Blind-Feel Mode · Tap Space on felt beat' : 'Visual Beat Ripples Restored');
-                return next;
-              });
-            }}
-            className={`p-2 rounded-full border backdrop-blur-md transition-all ${
-              blindFeelMode
-                ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
-                : 'border-slate-500/30 bg-[#040814]/70 text-slate-200/85 hover:text-cyan-200 hover:border-cyan-300/50'
-            }`}
-            title="Toggle Blind-Feel Interoception (B) — tap Space or click sphere on your heartbeat"
-          >
-            <BlindFeelEyeGlyph blind={blindFeelMode} />
-          </button>
-        )}
-
-        {/* Chamber V Anchor Peace Star Button */}
-        {activeChamber === 'peace' && (
-          <button
-            type="button"
-            onClick={handleAnchorPeaceStar}
-            className={`p-2 rounded-full border backdrop-blur-md transition-all ${
-              starAnchoredPulse
-                ? 'border-amber-300 bg-amber-400/25 text-amber-100 scale-110'
-                : 'border-amber-300/40 bg-[#040814]/70 text-amber-200/90 hover:border-amber-300/70 hover:text-amber-100'
-            }`}
-            title="Anchor current calm state as a permanent star in your Peace Constellation"
-          >
-            <StarBirthGlyph />
-          </button>
-        )}
-
-        {/* Constellation Iris Drawer Trigger — opens any underlying module in Focus Theater */}
-        <button
-          type="button"
-          onClick={() => setShowIrisDrawer((v) => !v)}
-          className={`p-2 rounded-full border backdrop-blur-md transition-colors ${
-            showIrisDrawer
-              ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-              : 'border-slate-500/30 bg-[#040814]/70 text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
-          }`}
-          title={`Underlying instruments for ${chamberSpec.name} (${chamberSpec.underlyingModules.length})`}
-        >
-          <ConstellationIrisGlyph />
-        </button>
-
-        {/* Zen Pure Void Toggle */}
-        <button
-          type="button"
-          onClick={() => setZenMode((z) => !z)}
-          className="p-2 rounded-full border border-slate-500/30 bg-[#040814]/70 backdrop-blur-md text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
-          title={zenMode ? 'Exit Zen Void (Esc)' : 'Pure Zen Void (F)'}
-        >
-          <ZenFullscreenGlyph active={zenMode} />
-        </button>
-
-        {/* Switch cleanly to 11 Suites / 44 Labs Studio */}
-        <button
-          type="button"
-          onClick={props.onSwitchToLabWorkspace}
-          className="px-3 py-1 rounded-full border border-slate-500/30 bg-[#040814]/70 backdrop-blur-md text-[10px] font-light tracking-[0.18em] uppercase text-slate-200/85 hover:border-cyan-300/55 hover:text-cyan-100 transition-colors"
-          title="Open 11 Consolidated Suites & 44 Science Labs"
-        >
-          Studio
-        </button>
-      </div>
-
       {/* Subtle Slide-Over Constellation Iris Drawer (All Underlying Modules Wired In) */}
       {showIrisDrawer && (
-        <div className="absolute top-16 right-4 w-72 max-h-[65vh] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/88 backdrop-blur-xl p-4 shadow-2xl z-30">
+        <div
+          className="absolute right-3 sm:right-5 w-[min(18rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-10.5rem)] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/92 backdrop-blur-xl p-4 shadow-2xl z-30"
+          style={{ top: 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.9rem)' }}
+        >
           <div className="flex items-center justify-between mb-3">
             <div>
               <div className="text-[10px] uppercase tracking-[0.22em] text-amber-200/80 font-light">
@@ -1082,19 +1093,46 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </div>
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-slate-700/40 text-[9px] font-mono tracking-wider text-slate-500 text-center">
+          {/* Quick View Actions inside Iris Drawer (handy on mobile too) */}
+          <div className="mt-3 pt-2.5 border-t border-slate-700/40 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShowIrisDrawer(false);
+                setZenMode((z) => !z);
+              }}
+              className="flex-1 py-1.5 rounded-lg border border-slate-600/40 bg-slate-800/50 text-[10px] uppercase tracking-[0.16em] text-slate-200 hover:border-cyan-400/40 transition-colors"
+            >
+              {zenMode ? 'Exit Zen' : 'Pure Zen Void'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowIrisDrawer(false);
+                props.onSwitchToLabWorkspace();
+              }}
+              className="flex-1 py-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-[10px] uppercase tracking-[0.16em] text-cyan-200 hover:bg-cyan-500/20 transition-colors"
+            >
+              Main Setup
+            </button>
+          </div>
+
+          <div className="mt-2.5 pt-2 border-t border-slate-700/30 text-[9px] font-mono tracking-wider text-slate-500 text-center">
             Build · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
           </div>
         </div>
       )}
 
-      {/* Exact Mockup Sweeping Bottom Hairline Orbital Arc & Minimalist Glyph Dock */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 flex flex-col items-center justify-end pb-4">
+      {/* Exact Mockup Sweeping Bottom Hairline Orbital Arc & Minimalist Glyph Dock (Locked to 100dvh, zero scroll) */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center justify-end pt-2"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
         {/* Sweeping hairline orbital arc SVG */}
         <svg
           viewBox="0 0 1200 110"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-24 opacity-60"
+          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-20 sm:h-24 opacity-60"
           aria-hidden="true"
         >
           <defs>
@@ -1115,7 +1153,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </svg>
 
         {/* 5 Look Selector Micro-Pips (A · B · C · D · E) right above the orbital glyph dock */}
-        <div className="pointer-events-auto relative z-10 flex items-center gap-2.5 mb-2.5">
+        <div className="pointer-events-auto relative z-10 flex items-center gap-2 sm:gap-2.5 mb-1.5 sm:mb-2.5">
           {chamberSpec.looks.map((lk, idx) => {
             const isSel = idx === activeLook;
             return (
@@ -1137,7 +1175,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                       : 'w-1.5 h-1.5 border border-slate-400/50 bg-transparent group-hover:border-cyan-300/90 group-hover:scale-125'
                   }`}
                 />
-                <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity px-2 py-0.5 rounded bg-[#040814]/90 border border-slate-600/30 text-[9px] tracking-[0.15em] text-slate-200 whitespace-nowrap">
+                <span className="pointer-events-none hidden sm:block absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity px-2 py-0.5 rounded bg-[#040814]/90 border border-slate-600/30 text-[9px] tracking-[0.15em] text-slate-200 whitespace-nowrap">
                   {LOOK_CODES[idx]} · {lk.name}
                 </span>
               </button>
@@ -1146,9 +1184,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
 
         {/* Main Orbital Dock Row: 5 Chamber Glyphs + Breath Aperture + Audio Soundwave + Whisper BPM */}
-        <div className="pointer-events-auto relative z-10 flex items-center gap-4 sm:gap-6 px-4">
+        <div className="pointer-events-auto relative z-10 flex items-center gap-2 sm:gap-5 px-2.5 sm:px-4 max-w-full">
           {/* 5 Chambers */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-4">
             {ALIEN_CHAMBERS.map((ch) => {
               const isAct = ch.id === activeChamber;
               return (
@@ -1164,13 +1202,13 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                       : 'text-slate-400/60 hover:text-cyan-200/90 hover:scale-105'
                   }`}
                 >
-                  <ChamberGlyph id={ch.id} active={isAct} className="w-6 h-6" />
+                  <ChamberGlyph id={ch.id} active={isAct} className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
               );
             })}
           </div>
 
-          <span className="h-3.5 w-px bg-slate-500/25" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-slate-500/25 shrink-0" aria-hidden="true" />
 
           {/* Breath Aperture Glyph + Floating Pace Selector */}
           <div
@@ -1191,7 +1229,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             >
               <BreathApertureGlyph
                 active={props.isPacerRunning}
-                className="w-6 h-6"
+                className="w-5 h-5 sm:w-6 sm:h-6"
                 bladesRef={irisBladesRef}
                 ringRef={irisRingRef}
               />
@@ -1248,11 +1286,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   : 'text-slate-400/65 hover:text-amber-200/90'
               }`}
             >
-              <SoundwaveGlyph active={audioOn} className="w-7 h-5" />
+              <SoundwaveGlyph active={audioOn} className="w-6 h-4 sm:w-7 sm:h-5" />
             </button>
 
             {showAudioPopover && (
-              <div className="absolute bottom-11 left-1/2 -translate-x-1/2 pb-2">
+              <div className="absolute bottom-11 right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-2">
                 <div className="flex items-center gap-2.5 px-3 py-2 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
                   <span className="text-[9px] uppercase tracking-[0.18em] text-amber-200/80 font-light">
                     {audioOn ? 'Audio On' : 'Eyes-Closed Audio'}
@@ -1283,7 +1321,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           {/* Single whisper-thin futuristic BPM numeral (direct DOM update -> zero React re-renders!) */}
           <div
             ref={bpmTextRef}
-            className="pl-1 text-[13px] font-extralight tracking-[0.18em] text-slate-300/75 tabular-nums min-w-[2.2rem] text-right"
+            className="pl-0.5 sm:pl-1 text-[12px] sm:text-[13px] font-extralight tracking-[0.14em] sm:tracking-[0.18em] text-slate-300/75 tabular-nums min-w-[1.8rem] sm:min-w-[2.2rem] text-right shrink-0"
             title={`Live heart rate (${displayBpm} BPM) · ${lookSpec.code} ${lookSpec.name}`}
           >
             {displayBpm}

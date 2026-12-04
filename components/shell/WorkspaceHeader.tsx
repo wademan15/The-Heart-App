@@ -258,23 +258,34 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           >
             {WORKSPACE_PRESETS.map(preset => {
               const active = activeLayoutId === preset.id;
+              const isAlien = preset.id === 'alien_temple';
               return (
                 <button
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectLayout(preset.id)}
-                  className={`relative py-2.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                    active
-                      ? isDarkMode
-                        ? 'text-white'
-                        : 'text-slate-950'
-                      : isDarkMode
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={
+                    isAlien
+                      ? `px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all ${
+                          active
+                            ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
+                            : isDarkMode
+                              ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
+                              : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        }`
+                      : `relative py-2.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          active
+                            ? isDarkMode
+                              ? 'text-white'
+                              : 'text-slate-950'
+                            : isDarkMode
+                              ? 'text-slate-400 hover:text-slate-200'
+                              : 'text-slate-600 hover:text-slate-900'
+                        }`
+                  }
                 >
                   {preset.shortName}
-                  {active && (
+                  {active && !isAlien && (
                     <span
                       className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
                       style={{ backgroundColor: primaryColor }}

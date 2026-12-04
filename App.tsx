@@ -1741,9 +1741,13 @@ export const App: React.FC = () => {
       <GlobalLensContext.Provider value={globalLensCtxValue}>
         <ModuleFocusContext.Provider value={focusCtxValue}>
           <div
-            className="min-h-screen flex flex-col transition-colors duration-300"
+            className={
+              activeLayoutId === 'alien_temple'
+                ? 'h-[100dvh] w-full overflow-hidden flex flex-col bg-[#02040a]'
+                : 'min-h-screen flex flex-col transition-colors duration-300'
+            }
             style={{
-              backgroundColor: uiConfig.appBgColor,
+              backgroundColor: activeLayoutId === 'alien_temple' ? '#02040a' : uiConfig.appBgColor,
               color: uiConfig.textColor
             }}
           >
@@ -1875,7 +1879,7 @@ export const App: React.FC = () => {
             )}
 
             {/* SPLIT WORKSPACE SHELL: FULL-BLEED ALIEN TEMPLE OR 5-CHAPTER LAB SHELL */}
-            <div className={activeLayoutId === 'alien_temple' ? 'w-full h-screen overflow-hidden flex' : 'w-full max-w-[1600px] mx-auto flex flex-1 min-h-0'}>
+            <div className={activeLayoutId === 'alien_temple' ? 'fixed inset-0 z-30 w-full h-[100dvh] overflow-hidden flex bg-[#02040a]' : 'w-full max-w-[1600px] mx-auto flex flex-1 min-h-0'}>
               {activeLayoutId !== 'alien_temple' && (
               <InstrumentRail
                 isOpen={railOpen}
@@ -1911,10 +1915,10 @@ export const App: React.FC = () => {
               )}
 
               {activeLayoutId === 'alien_temple' ? (
-                <div className="flex-1 min-w-0 h-screen overflow-hidden bg-[#02040a]">
+                <div className="flex-1 min-w-0 h-[100dvh] overflow-hidden bg-[#02040a]">
                   <Suspense
                     fallback={
-                      <div className="w-full h-screen bg-[#02040a] flex items-center justify-center">
+                      <div className="w-full h-[100dvh] bg-[#02040a] flex items-center justify-center">
                         <div className="w-8 h-8 rounded-full border border-amber-300/35 border-t-amber-300 animate-spin" />
                       </div>
                     }
@@ -1942,8 +1946,8 @@ export const App: React.FC = () => {
                       onStopPacer={stopGlobalPacer}
                       onOpenModuleInTheater={handleFocusModule}
                       onSwitchToLabWorkspace={() => {
-                        setActiveLayoutId('consolidated_observatory');
-                        setRailOpen(typeof window !== 'undefined' ? window.innerWidth >= 1280 : true);
+                        setActiveLayoutId('holistic_biofeedback');
+                        setFocusedModuleId(null);
                       }}
                       chestRespBpm={diagnosticsMetrics.mechRespRate || diagnosticsMetrics.respRate}
                       isConnected={isConnected}
@@ -2027,8 +2031,25 @@ export const App: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Mobile-Only Clean 1-Tap Quick Bar: Voice · Cues · Day/Night */}
-                  <div className="md:hidden grid grid-cols-3 gap-1.5">
+                  {/* Mobile-Only Clean 1-Tap Quick Bar: Alien · Voice · Cues · Theme */}
+                  <div className="md:hidden grid grid-cols-4 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveLayoutId('alien_temple');
+                        setFocusedModuleId(null);
+                      }}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isDarkMode
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      }`}
+                      title="Open Alien Mode (5-Chamber Harmonic Temple)"
+                    >
+                      <Headphones size={12} />
+                      <span>Alien</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -2037,7 +2058,7 @@ export const App: React.FC = () => {
                         if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
                       }}
                       aria-pressed={cueCfg.voiceEnabled}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         cueCfg.voiceEnabled
                           ? isDarkMode
                             ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
@@ -2048,7 +2069,7 @@ export const App: React.FC = () => {
                       }`}
                     >
                       <MessageSquare size={12} />
-                      <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                      <span>Voice</span>
                     </button>
 
                     <button
@@ -2059,7 +2080,7 @@ export const App: React.FC = () => {
                         if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
                       }}
                       aria-pressed={cueCfg.chimesEnabled}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         cueCfg.chimesEnabled
                           ? isDarkMode
                             ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
@@ -2070,13 +2091,13 @@ export const App: React.FC = () => {
                       }`}
                     >
                       {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                      <span>Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
+                      <span>Cues</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={handleToggleDayNight}
-                      className={`h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
                         isDarkMode
                           ? 'border-slate-800 bg-slate-900/70 text-slate-300'
                           : 'border-amber-400/70 bg-amber-50 text-amber-800'
@@ -2084,7 +2105,7 @@ export const App: React.FC = () => {
                       title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
                     >
                       {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
-                      <span>{themeMode === 'night' ? 'Day Mode' : 'Night Mode'}</span>
+                      <span>{themeMode === 'night' ? 'Day' : 'Night'}</span>
                     </button>
                   </div>
                 </div>
