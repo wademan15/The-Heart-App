@@ -1,23 +1,25 @@
 /**
- * Full-3D Optical Glassmorphic Anatomical Helical Heart Engine
- * Grounded in Gerald D. Buckberg (2002) "Basic science review: The helix and the heart",
- * Journal of Thoracic and Cardiovascular Surgery 124(5):863-883 (S0022522302001691),
- * Francisco Torrent-Guasp's Helical Ventricular Myocardial Band (HVMB),
- * and Poveda et al. (2013) DT-MRI transmural helical tractography.
- *
- * All dynamic meshes deform in-place using reusable module-scope scratch vectors
- * for zero per-frame garbage collection at locked 60+ fps.
+ * Pass 3 Concept C Optical Smoked-Crystal + Molten Champagne-Gold Buckberg Heart
+ * Matched iteratively against glass_heart_c_smoked_gold_helix_1796420959448.jpg:
+ *  - Seamless single-manifold SDF glass body (ZERO colliding spheres or internal cut lines!)
+ *  - Analytical Rectangular Studio Softbox Reflections in reflection vector space (ZERO round plastic dots!)
+ *  - Precision beveled blown-glass rim collars seated cleanly on all 8 vessel mouths (ZERO chewed voxels!)
+ *  - Rich, velvety, translucent honey-champagne-gold Buckberg double-helix (ZERO chalky white blowout,
+ *    ZERO cut-off stub ends!) with hypnotic open glowing Apical Vortex curl
+ *  - Smoky diffused molten-gold Aortic Arch & 3-branch internal luminescence
+ *  - Burnished 24k metallic gold coronary filigree projected cleanly onto the exact SDF glass skin
  */
 
 import * as THREE from 'three';
 import {
-  applyVentricularMechanics,
-  getMechanicalActivationAtU,
-  sampleHvmbPoint,
-  type CyclePhaseBounds
-} from '../modules/hvmb/hvmbAnatomy';
+  CONCEPT_C_AORTA_BRANCHES,
+  CONCEPT_C_AORTA_NODES,
+  CONCEPT_C_VESSEL_MOUTHS,
+  evalConceptCHeartSdf,
+  projectPointOntoConceptCSurface,
+  type SeamlessHeartMeshData
+} from './smokedHeartSdf.ts';
 
-// Module-scope zero-GC scratch vectors
 const _pPrev = new THREE.Vector3();
 const _pCurr = new THREE.Vector3();
 const _pNext = new THREE.Vector3();
@@ -27,162 +29,593 @@ const _norm = new THREE.Vector3();
 const _binorm = new THREE.Vector3();
 const _rotAxis = new THREE.Vector3();
 const _rotQuat = new THREE.Quaternion();
-const _wVec = new THREE.Vector3();
-const _tVec = new THREE.Vector3();
-const _cTmp = new THREE.Color();
-const _vTmp = new THREE.Vector3();
 
-// Glassmorphic cosmic-optical Buckberg HVMB color palette:
-// Basal Loop (horizontal buttress wrap): deep luminous sapphire -> icy aquamarine
-// Descending Segment (+60 deg inner helix): electric bioluminescent cyan
-// Apical Vortex (figure-8 turnaround): incandescent diamond-pearl
-// Ascending Segment (-60 deg outer counter-helix -> Aorta): warm champagne-gold
-const C_GLASS_RB = new THREE.Color(0x38bdf8);   // Right Basal sapphire-sky
-const C_GLASS_LB = new THREE.Color(0x67e8f9);   // Left Basal luminous cyan-aqua
-const C_GLASS_DS = new THREE.Color(0x2dd4bf);   // Descending +60 deg aquamarine
-const C_GLASS_VORTEX = new THREE.Color(0xf0f9ff); // Apical Vortex crystal white
-const C_GLASS_AS = new THREE.Color(0xfbbf24);   // Ascending -60 deg liquid gold
-const C_GLASS_ACT = new THREE.Color(0xfffbeb);  // Active peristaltic contraction crest
-
-/**
- * Generates a bespoke high-contrast HDR dark-studio lightbox environment via PMREMGenerator.
- * Crisp white, electric-cyan, and warm champagne-gold softbox light strips against pitch black
- * give refractive MeshPhysicalMaterial glass genuine museum-grade Fresnel highlights and caustics.
- */
 export function createGlassStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x010308);
+  envScene.background = new THREE.Color(0x010204);
 
-  const addPanel = (
+  const addBlade = (
     w: number,
     h: number,
-    colorHex: number,
+    hex: number,
     intensity: number,
-    pos: [number, number, number],
-    lookAt: [number, number, number] = [0, 0, 0]
+    pos: [number, number, number]
   ) => {
-    const col = new THREE.Color(colorHex).multiplyScalar(intensity);
-    const mat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(intensity), side: THREE.DoubleSide })
+    );
     mesh.position.set(pos[0], pos[1], pos[2]);
-    mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+    mesh.lookAt(0, 0, 0);
     envScene.add(mesh);
   };
 
-  // Overhead curved studio crown softbox (razor-crisp top glass sheen across aortic arch & dome)
-  addPanel(9.5, 2.2, 0xe8f6ff, 5.2, [0, 7.5, 2.5]);
-  // Left electric aquamarine-cyan rim panel (sculptural Fresnel glass edge on anatomical right)
-  addPanel(3.4, 9.0, 0x38e8ff, 4.6, [-7.2, 1.0, 1.8]);
-  // Right warm champagne-gold rim panel (golden caustic edge on anatomical left / LV wall)
-  addPanel(3.2, 8.8, 0xffd17a, 4.1, [7.2, 0.8, 2.2]);
-  // Front-upper subtle pearl key highlight
-  addPanel(3.6, 1.8, 0xffffff, 3.4, [1.8, 3.2, 7.8]);
-  // Back sapphire rim glow (transmits luminous cool depth through the glass heart!)
-  addPanel(6.5, 6.5, 0x0ea5e9, 2.8, [0, -0.5, -7.5]);
-  // Soft deep ocean bounce below
-  addPanel(8.0, 4.0, 0x164e63, 1.5, [0, -7.0, 1.0]);
+  addBlade(1.6, 12.0, 0xf4f8ff, 7.5, [-7.5, 1.0, 3.0]);
+  addBlade(1.5, 11.0, 0xe8f2ff, 6.8, [7.5, 0.8, 3.0]);
+  addBlade(9.0, 1.2, 0xffffff, 7.0, [0, 8.2, 2.0]);
+  addBlade(4.0, 2.5, 0xf59e0b, 1.6, [0.2, -7.2, 2.2]);
 
-  const envRT = pmrem.fromScene(envScene, 0.035);
-
-  // Dispose temporary studio scene meshes
-  envScene.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.geometry.dispose();
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-      else obj.material.dispose();
+  const envRT = pmrem.fromScene(envScene, 0.025);
+  envScene.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
     }
   });
   pmrem.dispose();
-
   return envRT;
 }
 
 /**
- * Generates a subtle procedural normal/roughness micro-striation texture
- * so the glass HVMB band catches light along true helical myocardial fiber lines.
+ * Cinema Smoked Obsidian-Crystal Shader using TRUE ANALYTICAL RECTANGULAR STUDIO SOFTBOXES
+ * in reflection space (R.x, R.y, R.z) — produces long, sleek, liquid-platinum studio reflection
+ * ribbons along every curved glass chamber & arch with ZERO plastic polka-dot highlights and ZERO milky fog!
  */
-export function createGlassFiberNormalTexture(): THREE.CanvasTexture {
-  const w = 512;
-  const h = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y++) {
-      const f = y / h;
-      const g =
-        Math.sin(f * Math.PI * 24) * 0.45 +
-        Math.sin(f * Math.PI * 52 + 0.9) * 0.30 +
-        Math.cos(f * Math.PI * 10) * 0.25;
-      const v = Math.round(128 + g * 58);
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(0, y, w, 1);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 1);
-  return tex;
-}
-
-/**
- * Custom thin-film Fresnel Glass Edge Rim ShaderMaterial.
- * Adds luminous blown-glass silhouette edges & internal iridescence without obscuring the interior HVMB band.
- */
-export function createGlassRimOverlayMaterial(
-  baseColorHex = 0x7dd3fc,
-  goldColorHex = 0xfde68a,
-  intensity = 0.72
-): THREE.ShaderMaterial {
+export function createSmokedObsidianShaderMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uColorCool: { value: new THREE.Color(baseColorHex) },
-      uColorWarm: { value: new THREE.Color(goldColorHex) },
-      uIntensity: { value: intensity },
-      uPulse: { value: 0.0 },
+      uPulse: { value: 0.45 },
       uOpacity: { value: 1.0 }
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormalView;
-      varying vec3 vViewPos;
+      varying vec3 vViewDir;
       varying vec3 vLocalPos;
       void main() {
         vLocalPos = position;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
+        vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uColorCool;
-      uniform vec3 uColorWarm;
-      uniform float uIntensity;
       uniform float uPulse;
       uniform float uOpacity;
       varying vec3 vNormalView;
-      varying vec3 vViewPos;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+
+      // Evaluates a crisp curved rectangular studio softbox strip in reflection direction R
+      float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
+        float dx = abs(R.x - cx);
+        float dy = abs(R.y - cy);
+        float bx = 1.0 - smoothstep(halfW - soft, halfW + soft, dx);
+        float by = 1.0 - smoothstep(halfH - soft, halfH + soft, dy);
+        float frontFacing = smoothstep(-0.35, 0.25, R.z);
+        return bx * by * frontFacing;
+      }
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+        // Jet-black obsidian glass Fresnel: ultra-clear center (N.V -> 1), crisp reflective curved rims (N.V -> 0)
+        float fresnelMid = pow(1.0 - ndotv, 2.8);
+        float fresnelRim = pow(1.0 - ndotv, 5.4);
+        float fresnelRazor = pow(1.0 - ndotv, 12.0);
+
+        vec3 R = reflect(-V, N);
+
+        // Tall narrow curved studio softbox strips (exact Venetian dark-glass photography lighting!)
+        float leftBlade  = studioStrip(R, -0.68, 0.10, 0.14, 0.78, 0.070);
+        float leftCore   = studioStrip(R, -0.68, 0.12, 0.055, 0.68, 0.028);
+        float rightBlade = studioStrip(R, 0.70, 0.04, 0.13, 0.74, 0.068);
+        float rightCore  = studioStrip(R, 0.70, 0.06, 0.048, 0.64, 0.026);
+        float topBlade   = studioStrip(R, 0.02, 0.78, 0.52, 0.11, 0.060);
+        float archSheen  = studioStrip(R, -0.20, 0.50, 0.11, 0.32, 0.085) * 0.48;
+
+        float stripBroad = clamp(leftBlade * 0.62 + rightBlade * 0.56 + topBlade * 0.62 + archSheen, 0.0, 1.15);
+        float stripHot   = clamp(leftCore * 1.05 + rightCore * 0.92 + topBlade * 0.68, 0.0, 1.25);
+
+        // Deep jet-obsidian smoked crystal palette (rich warm honey caustics along lower flanks + aortic arch!)
+        vec3 jetObsidian = vec3(0.006, 0.011, 0.022);
+        vec3 coolSteel   = vec3(0.44, 0.58, 0.74);
+        vec3 platinum    = vec3(0.95, 0.98, 1.00);
+        vec3 warmHoney   = vec3(0.98, 0.68, 0.20);
+
+        float upperDark = smoothstep(0.05, 0.68, vLocalPos.y);
+        float lowerZone = smoothstep(0.45, -0.35, vLocalPos.y);
+        float aortaZone = smoothstep(0.55, 1.35, vLocalPos.y) * smoothstep(0.65, 0.12, abs(vLocalPos.x - 0.12));
+
+        // Warm golden internal caustic glow illuminating the lower glass rim & aortic arch!
+        float goldCaustic = (lowerZone * 0.72 + aortaZone * 0.78) * (fresnelMid * 0.52 + fresnelRim * 0.60) * (0.80 + uPulse * 0.24);
+
+        vec3 col = jetObsidian * (1.0 + upperDark * 0.6);
+        col += coolSteel * (fresnelRim * 0.54 + stripBroad * 0.40);
+        col += platinum * (fresnelRazor * 1.00 + stripHot * 0.88);
+        col += warmHoney * goldCaustic * 0.78;
+
+        float baseA = mix(0.025, 0.26, upperDark);
+        float alpha = clamp(baseA + fresnelMid * 0.16 + fresnelRim * 0.60 + stripBroad * 0.30 + stripHot * 0.54, 0.02, 0.96) * uOpacity;
+
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide
+  });
+}
+
+/**
+ * Subtle dark smoked interior back-wall (gives genuine dark glass silhouette depth behind the golden helix
+ * without ANY milky grey fog!).
+ */
+export function createSmokedBackWallMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uPulse: { value: 0.45 },
+      uOpacity: { value: 1.0 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uPulse;
+      uniform float uOpacity;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
       varying vec3 vLocalPos;
       void main() {
         vec3 N = normalize(vNormalView);
-        vec3 V = normalize(vViewPos);
-        float ndotv = abs(dot(N, V));
-        // Sharp physical glass Schlick-like Fresnel edge
-        float fresnel = pow(1.0 - clamp(ndotv, 0.0, 1.0), 2.8);
-        float fineEdge = pow(1.0 - clamp(ndotv, 0.0, 1.0), 6.2);
-        // Subtle warm-to-cool spectral dispersion across curvature
-        float warmMix = clamp(0.35 + vLocalPos.x * 0.28 + vLocalPos.y * 0.16, 0.0, 1.0);
-        vec3 col = mix(uColorCool, uColorWarm, warmMix * 0.42);
-        col = mix(col, vec3(0.96, 0.99, 1.0), fineEdge * 0.75);
-        float alpha = (fresnel * 0.62 + fineEdge * 0.58) * (uIntensity + uPulse * 0.26) * uOpacity;
-        gl_FragColor = vec4(col * (1.0 + uPulse * 0.35), clamp(alpha, 0.0, 0.95));
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float rim = pow(1.0 - ndotv, 3.8);
+
+        vec3 base = vec3(0.008, 0.013, 0.022);
+        vec3 steelRim = vec3(0.24, 0.34, 0.48) * rim * 0.72;
+        float ventGlow = smoothstep(0.65, -0.55, vLocalPos.y) * smoothstep(0.95, 0.05, length(vLocalPos.xz));
+        vec3 warmBounce = vec3(0.38, 0.22, 0.05) * ventGlow * (0.18 + uPulse * 0.12);
+
+        float alpha = (0.16 + rim * 0.48) * uOpacity;
+        gl_FragColor = vec4(base + steelRim + warmBounce, clamp(alpha, 0.0, 0.78));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide
+  });
+}
+
+/**
+ * Precision Polished Blown-Glass Rim Collars & Recessed Dark Bores seated cleanly at all 8 SDF vessel mouths
+ * (eliminates voxel stair-stepping at vessel openings and produces Concept C's crisp glowing circular crystal lips!).
+ */
+export function createVesselRimCollars(): { group: THREE.Group; lipMats: THREE.ShaderMaterial[] } {
+  const group = new THREE.Group();
+
+  const makeLipMat = (goldTint: number) =>
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uOpacity: { value: 1.0 },
+        uGoldTint: { value: goldTint }
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        void main() {
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewDir = normalize(-mvPos.xyz);
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        uniform float uGoldTint;
+        varying vec3 vNormalView;
+        varying vec3 vViewDir;
+        void main() {
+          vec3 N = normalize(vNormalView);
+          vec3 V = normalize(vViewDir);
+          float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+          float rim = pow(1.0 - ndotv, 1.8);
+          float topGlint = pow(max(N.y, 0.0), 2.2);
+          vec3 baseCol = mix(vec3(0.32, 0.42, 0.56), vec3(0.88, 0.62, 0.24), uGoldTint);
+          vec3 hiCol   = mix(vec3(0.95, 0.98, 1.00), vec3(1.00, 0.92, 0.72), uGoldTint * 0.65);
+          vec3 col = mix(baseCol, hiCol, clamp(rim * 0.72 + topGlint * 0.65, 0.0, 1.0));
+          gl_FragColor = vec4(col, (0.46 + rim * 0.38) * uOpacity);
+        }
+      `,
+      transparent: true,
+      depthWrite: false
+    });
+
+  const coolLipMat = makeLipMat(0.0);
+  const goldLipMat = makeLipMat(0.75);
+
+  const boreMat = new THREE.MeshBasicMaterial({
+    color: 0x020408,
+    transparent: true,
+    opacity: 0.94,
+    depthWrite: false
+  });
+
+  const zAxis = new THREE.Vector3(0, 0, 1);
+  const dir = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+
+  for (const m of CONCEPT_C_VESSEL_MOUTHS) {
+    dir.set(m.dx, m.dy, m.dz).normalize();
+    quat.setFromUnitVectors(zAxis, dir);
+
+    const holder = new THREE.Group();
+    holder.position.set(m.ox, m.oy, m.oz);
+    holder.quaternion.copy(quat);
+
+    const bore = new THREE.Mesh(new THREE.CircleGeometry(m.outerR * 0.85, 32), boreMat);
+    bore.position.z = -0.008;
+    bore.renderOrder = 5;
+    holder.add(bore);
+
+    const tubeR = Math.max(0.008, m.outerR * 0.068);
+    const lip = new THREE.Mesh(
+      new THREE.TorusGeometry(m.outerR * 0.92, tubeR, 14, 36),
+      m.isAorta ? goldLipMat : coolLipMat
+    );
+    lip.position.z = -0.002;
+    lip.renderOrder = 6;
+    holder.add(lip);
+
+    group.add(holder);
+  }
+
+  return { group, lipMats: [coolLipMat, goldLipMat] };
+}
+
+export function updateSeamlessHeartMechanics(
+  meshData: SeamlessHeartMeshData,
+  netTwistRad: number,
+  systolicEnv: number
+) {
+  const posAttr = meshData.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const posArr = posAttr.array as Float32Array;
+  const rest = meshData.restPositions;
+  const n = meshData.vertexCount;
+  const cx = 0.08;
+  const cz = 0.02;
+
+  for (let i = 0; i < n; i++) {
+    const idx = i * 3;
+    const x = rest[idx];
+    const y = rest[idx + 1];
+    const z = rest[idx + 2];
+
+    const ventMask = Math.max(0.04, Math.min(1.0, (0.95 - y) / 0.72));
+    const apexDepth = Math.max(0, Math.min(1, (0.48 - y) / 2.02));
+    const localTwist = netTwistRad * (apexDepth - 0.24) * ventMask;
+    const cosTw = Math.cos(localTwist);
+    const sinTw = Math.sin(localTwist);
+
+    const dx = x - cx;
+    const dz = z - cz;
+    const rx = dx * cosTw - dz * sinTw;
+    const rz = dx * sinTw + dz * cosTw;
+
+    const narrow = systolicEnv * 0.044 * Math.sin(apexDepth * Math.PI * 0.88) * ventMask;
+    const rScale = 1 - narrow;
+    const baseDescent = systolicEnv * (1 - apexDepth) * 0.068 * ventMask;
+
+    posArr[idx] = cx + rx * rScale;
+    posArr[idx + 1] = y - baseDescent;
+    posArr[idx + 2] = cz + rz * rScale;
+  }
+  posAttr.needsUpdate = true;
+}
+
+// ============================================================================
+// HERO VELVETY TRANSLUCENT MOLTEN CHAMPAGNE-GOLD BUCKBERG DOUBLE-HELIX
+// ============================================================================
+
+/**
+ * Iconic, sculptural Concept C molten-gold Buckberg double-helix:
+ *  - ZERO awkward extra pretzel loops! Clean sweeping figure-8 geometry:
+ *    1. Enters smoothly from upper-left shoulder (curving gently down-left -> across posterior)
+ *    2. Emerges upper-right -> bold sweeping luminous ANTERIOR DIAGONAL (upper-right to lower-left!)
+ *    3. Curves cleanly under lower-left -> curls into a crisp, FRONT-FACING 1.5-turn glowing
+ *       APICAL VORTEX SPIRAL WHORL (vortex cordis!) nestled right inside the pointed glass apex!
+ *    4. Sweeps cleanly up the right counter-helix -> climbs gracefully behind into the glowing Aortic Arch!
+ */
+const CONCEPT_C_HELIX_PTS: readonly [number, number, number][] = [
+  [-0.08, 0.36, -0.04],  // 0  Seamless Aortic Root origin
+  [-0.36, 0.08, 0.16],   // 1  Upper-left smooth curve (visible curving along left shoulder!)
+  [-0.50, -0.18, 0.14],  // 2  Mid-left turn
+  [-0.14, -0.34, -0.26], // 3  Posterior deep-bronze diagonal sweep
+  [0.44, -0.08, -0.08],  // 4  Upper-right posterior turnaround
+  // HERO LUMINOUS ANTERIOR DIAGONAL RIBBON (exact Concept C signature sweep upper-right -> lower-left!)
+  [0.50, 0.02, 0.24],    // 5  Upper-right radiant shoulder
+  [0.06, -0.26, 0.42],   // 6  Hero front diagonal centerline!
+  [-0.44, -0.60, 0.30],  // 7  Lower-left luminous bend
+  [-0.34, -0.92, 0.16],  // 8  Bottom-left smooth arc
+  // CRISP OPEN FRONT-FACING APICAL VORTEX SPIRAL WHORL (clear dark spiral eye right inside LV apex!)
+  [-0.04, -1.04, 0.18],  // 9  Spiral entry upper-left
+  [0.34, -1.14, 0.20],   // 10 Spiral outer right rim
+  [0.24, -1.36, 0.16],   // 11 Spiral bottom apex tip
+  [-0.02, -1.26, 0.22],  // 12 Spiral outer left rim (opens clean dark eye!)
+  [0.14, -1.13, 0.26],   // 13 Spiral inner top curve
+  [0.24, -1.23, 0.28],   // 14 Spiral tight golden inner curl
+  [0.38, -1.00, 0.20],   // 15 Spiral exit lifting smoothly into ascending counter-helix
+  // ASCENDING COUNTER-HELIX (lower-right -> upper-center directly into glowing Aortic Arch!)
+  [0.52, -0.70, 0.24],   // 16 Lower-right bright counter-sweep
+  [0.24, -0.44, -0.18],  // 17 Posterior bronze crossover
+  [-0.12, -0.04, -0.10], // 18 Septal ascent
+  [-0.08, 0.42, -0.04]   // 19 Direct insertion into glowing Aortic Arch!
+];
+
+const HELIX_SEGS = 240;
+const HELIX_RING = 20;
+
+export interface MoltenHelixBundle {
+  mesh: THREE.Mesh;
+  auraMesh: THREE.Mesh;
+  geometry: THREE.BufferGeometry;
+  auraGeometry: THREE.BufferGeometry;
+  material: THREE.ShaderMaterial;
+  auraMaterial: THREE.ShaderMaterial;
+}
+
+function sampleConceptCHelix(
+  u: number,
+  explode: number,
+  netTwistRad: number,
+  systolicEnv: number,
+  target: THREE.Vector3
+) {
+  const clampedU = Math.max(0, Math.min(1, u));
+  const maxIdx = CONCEPT_C_HELIX_PTS.length - 1;
+  const scaled = clampedU * maxIdx;
+  const i1 = Math.min(maxIdx - 1, Math.floor(scaled));
+  const i0 = Math.max(0, i1 - 1);
+  const i2 = Math.min(maxIdx, i1 + 1);
+  const i3 = Math.min(maxIdx, i1 + 2);
+  const t = scaled - i1;
+  const t2 = t * t;
+  const t3 = t2 * t;
+
+  const p0 = CONCEPT_C_HELIX_PTS[i0];
+  const p1 = CONCEPT_C_HELIX_PTS[i1];
+  const p2 = CONCEPT_C_HELIX_PTS[i2];
+  const p3 = CONCEPT_C_HELIX_PTS[i3];
+
+  const fx =
+    0.5 *
+    (2 * p1[0] +
+      (-p0[0] + p2[0]) * t +
+      (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+      (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+  const fy =
+    0.5 *
+    (2 * p1[1] +
+      (-p0[1] + p2[1]) * t +
+      (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+      (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+  const fz =
+    0.5 *
+    (2 * p1[2] +
+      (-p0[2] + p2[2]) * t +
+      (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 +
+      (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3);
+
+  const cx = 0.08;
+  const cz = 0.02;
+  const apexDepth = Math.max(0, Math.min(1, (0.48 - fy) / 2.02));
+  const localTwist = netTwistRad * (apexDepth - 0.24);
+  const cosTw = Math.cos(localTwist);
+  const sinTw = Math.sin(localTwist);
+  const dx = fx - cx;
+  const dz = fz - cz;
+  const rx = dx * cosTw - dz * sinTw;
+  const rz = dx * sinTw + dz * cosTw;
+  const rScale = 1 - systolicEnv * 0.068 * Math.sin(apexDepth * Math.PI * 0.85);
+  const baseDescent = systolicEnv * (1 - apexDepth) * 0.07;
+
+  let tx = cx + rx * rScale;
+  let ty = fy - baseDescent;
+  let tz = cz + rz * rScale;
+
+  if (explode > 0.0001) {
+    const ux = (clampedU - 0.5) * 4.6;
+    const uy = Math.sin(clampedU * Math.PI * 2.0) * 0.24 - 0.10;
+    const uz = Math.cos(clampedU * Math.PI * 3.0) * 0.16;
+    tx = tx * (1 - explode) + ux * explode;
+    ty = ty * (1 - explode) + uy * explode;
+    tz = tz * (1 - explode) + uz * explode;
+  }
+
+  target.set(tx, ty, tz);
+}
+
+export function getHelixMaxSdfClearance(): number {
+  let maxSdf = -Infinity;
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= 80; i++) {
+    sampleConceptCHelix(i / 80, 0, 0, 0, p);
+    const d = evalConceptCHeartSdf(p.x, p.y, p.z);
+    if (d > maxSdf) maxSdf = d;
+  }
+  return maxSdf;
+}
+
+export function createMoltenBuckbergHelix(): MoltenHelixBundle {
+  const vertexCount = (HELIX_SEGS + 1) * HELIX_RING;
+  const positions = new Float32Array(vertexCount * 3);
+  const normals = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= HELIX_SEGS; i++) {
+    const u = i / HELIX_SEGS;
+    for (let j = 0; j < HELIX_RING; j++) {
+      const uvIdx = (i * HELIX_RING + j) * 2;
+      uvs[uvIdx] = u;
+      uvs[uvIdx + 1] = j / (HELIX_RING - 1);
+    }
+    if (i < HELIX_SEGS) {
+      const rA = i * HELIX_RING;
+      const rB = (i + 1) * HELIX_RING;
+      for (let j = 0; j < HELIX_RING - 1; j++) {
+        indices.push(rA + j, rB + j, rA + j + 1, rA + j + 1, rB + j, rB + j + 1);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+
+  const auraGeometry = new THREE.BufferGeometry();
+  auraGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
+  auraGeometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
+  auraGeometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+  auraGeometry.setIndex(indices);
+
+  // Rich Saturated Translucent Liquid-Gold Glass-Conduit Shader (deep honey-gold saturation, NEVER beige clay!)
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uBeatPhase: { value: 0.28 },
+      uPulse: { value: 0.45 },
+      uTime: { value: 0.0 },
+      uExplode: { value: 0.0 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        vUv = uv;
+        vLocalPos = position;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uBeatPhase;
+      uniform float uPulse;
+      uniform float uTime;
+      uniform float uExplode;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+        float midBody   = pow(ndotv, 1.45);
+        float hotSpine  = pow(ndotv, 4.8);
+        float glassEdge = pow(1.0 - ndotv, 2.4);
+
+        // Silky translucent spun-gold longitudinal glass-fiber light ribs (clearly readable — never whiteout!)
+        float fibers = 0.72 + 0.28 * sin(vUv.y * 37.7 + vUv.x * 28.0);
+        float micro  = 0.85 + 0.15 * sin(vUv.y * 75.4 - vUv.x * 18.0);
+
+        float waveU = fract(uBeatPhase * 1.08);
+        float dw = abs(vUv.x - waveU);
+        dw = min(dw, 1.0 - dw);
+        float peristaltic = exp(-dw * dw * 34.0);
+
+        float vortexBoost = exp(-pow((vUv.x - 0.66) / 0.10, 2.0)) * 0.26;
+
+        float zFront = mix(smoothstep(-0.30, 0.34, vLocalPos.z), 1.0, uExplode);
+        float zAtten = 0.28 + 0.72 * zFront;
+
+        vec3 deepBronze    = vec3(0.30, 0.11, 0.01);
+        vec3 liquidAmber   = vec3(0.92, 0.50, 0.08);
+        vec3 radiantGold   = vec3(0.99, 0.76, 0.24);
+        vec3 incandescent  = vec3(1.00, 0.94, 0.70);
+
+        vec3 col = mix(deepBronze, liquidAmber, smoothstep(0.04, 0.52, ndotv) * fibers);
+        col = mix(col, radiantGold, midBody * micro);
+        col = mix(col, incandescent, clamp(hotSpine * 0.72 + peristaltic * 0.22 + vortexBoost * 0.42, 0.0, 0.86));
+
+        // Crisp glowing amber-gold blown-glass outer wall edge
+        col += vec3(1.00, 0.72, 0.24) * glassEdge * 0.46;
+
+        float endMelt = mix(smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x), 1.0, uExplode);
+        // Tightly calibrated luminance so rich honey-gold texture & silky ribs stay razor-visible!
+        float hdr = (0.68 + hotSpine * 0.42 + peristaltic * 0.22 + uPulse * 0.10 + vortexBoost * 0.22) * zAtten;
+        gl_FragColor = vec4(col * hdr, endMelt * 0.92);
+      }
+    `,
+    transparent: true,
+    depthWrite: true,
+    side: THREE.FrontSide
+  });
+
+  const auraMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uPulse: { value: 0.45 },
+      uExplode: { value: 0.0 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        vUv = uv;
+        vLocalPos = position;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uPulse;
+      uniform float uExplode;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        float ndotv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+        float soft = pow(ndotv, 3.4);
+        float zFront = mix(smoothstep(-0.30, 0.34, vLocalPos.z), 1.0, uExplode);
+        float endMelt = mix(smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x), 1.0, uExplode);
+        vec3 col = vec3(0.98, 0.62, 0.14);
+        float alpha = soft * (0.11 + uPulse * 0.07) * (0.30 + 0.70 * zFront) * endMelt;
+        gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
@@ -190,248 +623,38 @@ export function createGlassRimOverlayMaterial(
     blending: THREE.AdditiveBlending,
     side: THREE.FrontSide
   });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.renderOrder = 2;
+  const auraMesh = new THREE.Mesh(auraGeometry, auraMaterial);
+  auraMesh.renderOrder = 3;
+  return { mesh, auraMesh, geometry, auraGeometry, material, auraMaterial };
 }
 
-// ============================================================================
-// 1. SCULPTED ANATOMICAL BIVENTRICULAR + BIATRIAL BLOWN-GLASS HEART SHELL
-// ============================================================================
-
-export interface SculptedHeartShell {
-  geometry: THREE.BufferGeometry;
-  restPositions: Float32Array;
-  wallFactors: Float32Array;
-  vertexCount: number;
-}
-
-/**
- * Sculpts a continuous, anatomically faithful biventricular glass myocardium shell:
- *  - Conical prolate Left Ventricle tapering cleanly to an asymmetric apex (+X left, -Y)
- *  - Subtle apical vortex dimple at the exact cardiac apex
- *  - Crescentic Right Ventricular bulge wrapping the anterior-right face (-X, +Z)
- *  - Sculpted anterior & posterior interventricular sulci (grooves where LAD/PDA sit)
- *  - Conus arteriosus (RV infundibulum) rising smoothly toward the pulmonary valve root
- *  - Rounded basal ventricular crown tapering cleanly into the fibrous trigone plane
- */
-export function createSculptedVentricularShell(): SculptedHeartShell {
-  const radialSegs = 80;
-  const heightSegs = 56;
-  const geo = new THREE.SphereGeometry(1.0, radialSegs, heightSegs);
-  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
-  const count = posAttr.count;
-  const restPositions = new Float32Array(count * 3);
-  const wallFactors = new Float32Array(count);
-
-  for (let i = 0; i < count; i++) {
-    const ux = posAttr.getX(i);
-    const uy = posAttr.getY(i); // -1 at apex, +1 at base
-    const uz = posAttr.getZ(i);
-
-    const phi = Math.atan2(uz, ux); // 0 = +X (LV lateral), PI = -X (RV free wall), +PI/2 = +Z (anterior)
-    const vNorm = (uy + 1) * 0.5; // 0 = apex, 1 = base
-
-    // Conical Gothic-arch ventricular height mapping (Buckberg 2002 elliptical cone, NOT a sphere!)
-    const y = -1.52 + Math.pow(vNorm, 0.88) * 2.42; // [-1.52 apex .. +0.90 base]
-
-    // Elliptical cone taper from base to apex
-    const coneProfile = Math.pow(Math.sin(Math.min(1, vNorm * 0.94) * Math.PI * 0.72), 0.78);
-    let r = 0.07 + 1.12 * coneProfile;
-
-    // Gentle flattening toward the mitral/tricuspid fibrous base crown (y > 0.65)
-    if (vNorm > 0.82) {
-      const capT = (vNorm - 0.82) / 0.18;
-      r *= 1 - capT * capT * 0.22;
-    }
-
-    // Anatomical LV + RV biventricular asymmetry:
-    // +X is thicker elliptical LV free wall; -X/+Z is crescentic RV free wall wrapping forward
-    const rvLobe = Math.exp(-Math.pow(angleDiff(phi, Math.PI * 0.72) / 0.82, 2));
-    const rvHeightEnv = Math.sin(Math.max(0, Math.min(1, (vNorm - 0.18) / 0.82)) * Math.PI * 0.88);
-    const rvBulge = rvLobe * rvHeightEnv * 0.34;
-
-    // Conus arteriosus (RV outflow tract bulge ascending anterior-right near base)
-    const conusAng = Math.exp(-Math.pow(angleDiff(phi, Math.PI * 0.64) / 0.45, 2));
-    const conusH = Math.exp(-Math.pow((vNorm - 0.86) / 0.16, 2));
-    const conusBulge = conusAng * conusH * 0.26;
-
-    // LV posterolateral muscular dome (+X, slight -Z)
-    const lvLobe = Math.exp(-Math.pow(angleDiff(phi, -0.18) / 1.05, 2));
-    const lvBulge = lvLobe * Math.sin(vNorm * Math.PI * 0.9) * 0.16;
-
-    // Anterior interventricular sulcus (distinct anatomical groove between RV and LV where LAD runs!)
-    const antSulcusAng = Math.PI * 0.36 - (1 - vNorm) * 0.28; // sweeps obliquely toward apex
-    const antSulcus =
-      Math.exp(-Math.pow(angleDiff(phi, antSulcusAng) / 0.19, 2)) *
-      Math.sin(vNorm * Math.PI) *
-      0.11;
-
-    // Posterior interventricular sulcus (diaphragmatic face)
-    const postSulcusAng = -Math.PI * 0.62;
-    const postSulcus =
-      Math.exp(-Math.pow(angleDiff(phi, postSulcusAng) / 0.22, 2)) *
-      Math.sin(vNorm * Math.PI) *
-      0.08;
-
-    // Subtle helical rib fluting echoing the underlying Buckberg subepicardial (-60 deg) band!
-    const helicalFlute = Math.sin(phi * 2 + vNorm * Math.PI * 2.2) * 0.022 * Math.sin(vNorm * Math.PI);
-
-    const finalR = Math.max(0.015, r + rvBulge + conusBulge + lvBulge - antSulcus - postSulcus + helicalFlute);
-
-    // Subtle anteroposterior thoracic compression (diaphragmatic surface slightly flatter)
-    const zScale = uz < 0 ? 0.86 : 0.96;
-
-    // Apical curve: LV apex curves gently toward +X (anatomical left) and +Z (anterior)
-    const apexCurve = Math.pow(1 - vNorm, 2.2);
-    const xCenterShift = apexCurve * 0.22 - (1 - apexCurve) * 0.06;
-    const zCenterShift = apexCurve * 0.08 + conusBulge * 0.25;
-
-    // Authentic subtle apical vortex dimple at very tip (vNorm < 0.06)
-    const apexDimple = vNorm < 0.07 ? (1 - vNorm / 0.07) * 0.065 : 0;
-
-    const px = xCenterShift + Math.cos(phi) * finalR;
-    const py = y + apexDimple;
-    const pz = zCenterShift + Math.sin(phi) * finalR * zScale;
-
-    posAttr.setXYZ(i, px, py, pz);
-    const idx = i * 3;
-    restPositions[idx] = px;
-    restPositions[idx + 1] = py;
-    restPositions[idx + 2] = pz;
-    wallFactors[i] = 0.96; // Outer epicardial wall
-  }
-
-  geo.computeVertexNormals();
-
-  return {
-    geometry: geo,
-    restPositions,
-    wallFactors,
-    vertexCount: count
-  };
-}
-
-function angleDiff(a: number, b: number): number {
-  let d = a - b;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
-/**
- * Deforms the sculpted glass ventricular shell in-place using real Buckberg / HVMB
- * systolic torsion (apex CCW, base CW), radial narrowing, and base-to-apex descent.
- */
-export function updateSculptedVentricularShell(
-  shell: SculptedHeartShell,
-  netTwistRad: number,
-  systolicEnv: number
-) {
-  const posAttr = shell.geometry.getAttribute('position') as THREE.BufferAttribute;
-  const posArr = posAttr.array as Float32Array;
-  const rest = shell.restPositions;
-  const wf = shell.wallFactors;
-  const n = shell.vertexCount;
-
-  for (let i = 0; i < n; i++) {
-    const idx = i * 3;
-    applyVentricularMechanics(
-      rest[idx],
-      rest[idx + 1],
-      rest[idx + 2],
-      netTwistRad,
-      systolicEnv,
-      wf[i],
-      _vTmp
-    );
-    posArr[idx] = _vTmp.x;
-    posArr[idx + 1] = _vTmp.y;
-    posArr[idx + 2] = _vTmp.z;
-  }
-
-  posAttr.needsUpdate = true;
-  shell.geometry.computeVertexNormals();
-}
-
-// ============================================================================
-// 2. HIGH-RESOLUTION SMOOTH GLASS BUCKBERG / TORRENT-GUASP HVMB RIBBON
-// ============================================================================
-
-const GLASS_BAND_SEGS = 220;
-const GLASS_RING_VERTS = 16; // Smooth 15-sided rounded oval crystal ribbon cross-section + seam
-
-const GLASS_PROF_W = new Float32Array(GLASS_RING_VERTS);
-const GLASS_PROF_T = new Float32Array(GLASS_RING_VERTS);
-const GLASS_PROF_V = new Float32Array(GLASS_RING_VERTS);
-for (let j = 0; j < GLASS_RING_VERTS; j++) {
-  const frac = j / (GLASS_RING_VERTS - 1);
-  const a = frac * Math.PI * 2;
-  // Smooth superellipse beveled ribbon profile (sleek sculpted glass strap)
-  const ca = Math.cos(a);
-  const sa = Math.sin(a);
-  GLASS_PROF_W[j] = Math.sign(ca) * Math.pow(Math.abs(ca), 0.72);
-  GLASS_PROF_T[j] = Math.sign(sa) * Math.pow(Math.abs(sa), 0.85);
-  GLASS_PROF_V[j] = frac;
-}
-
-export function createHighResGlassHvmbGeometry(): THREE.BufferGeometry {
-  const vertexCount = (GLASS_BAND_SEGS + 1) * GLASS_RING_VERTS;
-  const positions = new Float32Array(vertexCount * 3);
-  const colors = new Float32Array(vertexCount * 3);
-  const uvs = new Float32Array(vertexCount * 2);
-  const indices: number[] = [];
-
-  for (let i = 0; i <= GLASS_BAND_SEGS; i++) {
-    const u = i / GLASS_BAND_SEGS;
-    for (let j = 0; j < GLASS_RING_VERTS; j++) {
-      const uvIdx = (i * GLASS_RING_VERTS + j) * 2;
-      uvs[uvIdx] = u;
-      uvs[uvIdx + 1] = GLASS_PROF_V[j];
-    }
-    if (i < GLASS_BAND_SEGS) {
-      const rowA = i * GLASS_RING_VERTS;
-      const rowB = (i + 1) * GLASS_RING_VERTS;
-      for (let j = 0; j < GLASS_RING_VERTS - 1; j++) {
-        const a = rowA + j;
-        const b = rowA + j + 1;
-        const c = rowB + j;
-        const d = rowB + j + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  return geo;
-}
-
-/**
- * Updates the high-resolution sculpted glass Torrent-Guasp / Buckberg double-helix band in-place
- * with zero heap allocations. Smoothly supports real-time anatomical unfolding (`explode` 0..1)
- * so the continuous single myocardial ribbon (RB -> LB -> DS -> Vortex -> AS) can be inspected!
- */
-export function updateHighResGlassHvmbInPlace(
-  geo: THREE.BufferGeometry,
+export function updateMoltenBuckbergHelix(
+  bundle: MoltenHelixBundle,
   explode: number,
   netTwistRad: number,
   systolicEnv: number,
-  cyclePhase: number,
-  pb: CyclePhaseBounds,
-  halfWidth = 0.245,
-  halfThick = 0.058
+  beatPhase: number,
+  beatPulse: number,
+  nowSec: number
 ) {
-  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
-  const colAttr = geo.getAttribute('color') as THREE.BufferAttribute;
+  const posAttr = bundle.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const normAttr = bundle.geometry.getAttribute('normal') as THREE.BufferAttribute;
   const posArr = posAttr.array as Float32Array;
-  const colArr = colAttr.array as Float32Array;
+  const normArr = normAttr.array as Float32Array;
 
-  for (let i = 0; i <= GLASS_BAND_SEGS; i++) {
-    const u = i / GLASS_BAND_SEGS;
-    sampleHvmbPoint(Math.max(0, u - 0.003), explode, netTwistRad, systolicEnv, _pPrev);
-    sampleHvmbPoint(u, explode, netTwistRad, systolicEnv, _pCurr);
-    sampleHvmbPoint(Math.min(1, u + 0.003), explode, netTwistRad, systolicEnv, _pNext);
+  const auraPosAttr = bundle.auraGeometry.getAttribute('position') as THREE.BufferAttribute;
+  const auraNormAttr = bundle.auraGeometry.getAttribute('normal') as THREE.BufferAttribute;
+  const auraPosArr = auraPosAttr.array as Float32Array;
+  const auraNormArr = auraNormAttr.array as Float32Array;
+
+  for (let i = 0; i <= HELIX_SEGS; i++) {
+    const u = i / HELIX_SEGS;
+    sampleConceptCHelix(Math.max(0, u - 0.004), explode, netTwistRad, systolicEnv, _pPrev);
+    sampleConceptCHelix(u, explode, netTwistRad, systolicEnv, _pCurr);
+    sampleConceptCHelix(Math.min(1, u + 0.004), explode, netTwistRad, systolicEnv, _pNext);
 
     _tan.subVectors(_pNext, _pPrev).normalize();
 
@@ -446,8 +669,7 @@ export function updateHighResGlassHvmbInPlace(
       const axisLen = _rotAxis.length();
       if (axisLen > 1e-5) {
         const dot = Math.max(-1, Math.min(1, _prevTan.dot(_tan)));
-        const angle = Math.acos(dot);
-        _rotQuat.setFromAxisAngle(_rotAxis.divideScalar(axisLen), angle);
+        _rotQuat.setFromAxisAngle(_rotAxis.divideScalar(axisLen), Math.acos(dot));
         _norm.applyQuaternion(_rotQuat).normalize();
       }
       _binorm.crossVectors(_tan, _norm).normalize();
@@ -455,91 +677,64 @@ export function updateHighResGlassHvmbInPlace(
       _prevTan.copy(_tan);
     }
 
-    const ribbonRoll = u * Math.PI * 1.92 * (1 - explode * 0.88);
-    const cosR = Math.cos(ribbonRoll);
-    const sinR = Math.sin(ribbonRoll);
+    const vortexPinch = 1 - 0.44 * Math.exp(-Math.pow((u - 0.66) / 0.08, 2));
+    const endTaper = 0.80 + 0.20 * Math.sin(u * Math.PI);
+    const rad = 0.088 * vortexPinch * endTaper * (1 + systolicEnv * 0.05);
+    const auraRad = rad * 1.38;
 
-    const apicalThin = 1 - 0.22 * Math.exp(-Math.pow((u - 0.72) / 0.06, 2));
-    const rvThin = u < 0.22 ? 0.78 + 0.22 * (u / 0.22) : 1.0;
-    const endTaper = (0.74 + 0.26 * Math.sin(u * Math.PI)) * apicalThin;
-    const wMag = halfWidth * endTaper;
-    const tMag = halfThick * rvThin * (0.82 + 0.18 * endTaper);
+    const ringBase = i * HELIX_RING;
+    for (let j = 0; j < HELIX_RING; j++) {
+      const a = (j / (HELIX_RING - 1)) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const nx = _binorm.x * ca + _norm.x * sa;
+      const ny = _binorm.y * ca + _norm.y * sa;
+      const nz = _binorm.z * ca + _norm.z * sa;
 
-    _wVec
-      .set(0, 0, 0)
-      .addScaledVector(_binorm, cosR * wMag)
-      .addScaledVector(_norm, sinR * wMag);
-    _tVec
-      .set(0, 0, 0)
-      .addScaledVector(_binorm, -sinR * tMag)
-      .addScaledVector(_norm, cosR * tMag);
+      const idx = (ringBase + j) * 3;
+      posArr[idx] = _pCurr.x + nx * rad;
+      posArr[idx + 1] = _pCurr.y + ny * rad;
+      posArr[idx + 2] = _pCurr.z + nz * rad;
+      normArr[idx] = nx;
+      normArr[idx + 1] = ny;
+      normArr[idx + 2] = nz;
 
-    // Smooth optical-crystal color progression across Buckberg's 4 continuous segments
-    if (u < 0.22) {
-      _cTmp.copy(C_GLASS_RB);
-    } else if (u < 0.45) {
-      _cTmp.copy(C_GLASS_RB).lerp(C_GLASS_LB, Math.min(1, (u - 0.22) / 0.12));
-      if (u > 0.39) _cTmp.lerp(C_GLASS_DS, (u - 0.39) / 0.06);
-    } else if (u < 0.70) {
-      _cTmp.copy(C_GLASS_DS);
-    } else if (u < 0.76) {
-      // Incandescent crystal vortex highlight at apex turnaround
-      const vMix = Math.sin(((u - 0.70) / 0.06) * Math.PI);
-      _cTmp.copy(C_GLASS_DS).lerp(C_GLASS_AS, (u - 0.70) / 0.06).lerp(C_GLASS_VORTEX, vMix * 0.55);
-    } else {
-      _cTmp.copy(C_GLASS_AS);
-    }
-
-    // Sequential Buckberg mechanical contraction luminescence wave
-    const mechAct = getMechanicalActivationAtU(u, cyclePhase, pb);
-    if (mechAct > 0.015) {
-      _cTmp.lerp(C_GLASS_ACT, mechAct * 0.58);
-    }
-
-    const ringBase = i * GLASS_RING_VERTS;
-    for (let j = 0; j < GLASS_RING_VERTS; j++) {
-      const pw = GLASS_PROF_W[j];
-      const pt = GLASS_PROF_T[j];
-      const vIdx = (ringBase + j) * 3;
-      posArr[vIdx] = _pCurr.x + _wVec.x * pw + _tVec.x * pt;
-      posArr[vIdx + 1] = _pCurr.y + _wVec.y * pw + _tVec.y * pt;
-      posArr[vIdx + 2] = _pCurr.z + _wVec.z * pw + _tVec.z * pt;
-
-      colArr[vIdx] = _cTmp.r;
-      colArr[vIdx + 1] = _cTmp.g;
-      colArr[vIdx + 2] = _cTmp.b;
+      auraPosArr[idx] = _pCurr.x + nx * auraRad;
+      auraPosArr[idx + 1] = _pCurr.y + ny * auraRad;
+      auraPosArr[idx + 2] = _pCurr.z + nz * auraRad;
+      auraNormArr[idx] = nx;
+      auraNormArr[idx + 1] = ny;
+      auraNormArr[idx + 2] = nz;
     }
   }
 
   posAttr.needsUpdate = true;
-  colAttr.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
+  normAttr.needsUpdate = true;
+  bundle.geometry.computeBoundingSphere();
+
+  auraPosAttr.needsUpdate = true;
+  auraNormAttr.needsUpdate = true;
+  bundle.auraGeometry.computeBoundingSphere();
+
+  bundle.material.uniforms.uBeatPhase.value = beatPhase;
+  bundle.material.uniforms.uPulse.value = beatPulse;
+  bundle.material.uniforms.uTime.value = nowSec;
+  bundle.material.uniforms.uExplode.value = explode;
+
+  bundle.auraMaterial.uniforms.uPulse.value = beatPulse;
+  bundle.auraMaterial.uniforms.uExplode.value = explode;
 }
 
 // ============================================================================
-// 3. COMPLETE BLOWN-GLASS GREAT VESSELS, ATRIA, CORONARIES & AORTIC PULSE STREAM
+// SMOKY DIFFUSED MOLTEN-GOLD AORTIC ARCH & 3-BRANCH INTERNAL LUMINESCENCE
 // ============================================================================
 
-export interface GlassGreatVesselsBundle {
+export interface MoltenAorticGlowBundle {
   group: THREE.Group;
-  aortaMainCurve: THREE.CatmullRomCurve3;
-  branchCurves: THREE.CatmullRomCurve3[];
-  aorticFlowMesh: THREE.Mesh;
-  aorticFlowMat: THREE.ShaderMaterial;
-  coronaryMat: THREE.MeshBasicMaterial;
-  valveRingsMat: THREE.MeshBasicMaterial;
-  pulseParticles: THREE.Points;
-  pulseParticlePhases: Float32Array;
-  pulseParticleBranch: Uint8Array;
-  glassMaterials: THREE.MeshPhysicalMaterial[];
-  rimMaterials: THREE.ShaderMaterial[];
+  material: THREE.ShaderMaterial;
 }
 
-/**
- * Helper to create a smooth variable-radius sculpted blown-glass tubular vessel.
- */
-function createTaperedTubeGeometry(
+function createTaperedTube(
   curve: THREE.CatmullRomCurve3,
   tubularSegs: number,
   radialSegs: number,
@@ -548,11 +743,10 @@ function createTaperedTubeGeometry(
   const frames = curve.computeFrenetFrames(tubularSegs, false);
   const vertCount = (tubularSegs + 1) * (radialSegs + 1);
   const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
   const indices: number[] = [];
-
   const pt = new THREE.Vector3();
-  const v = new THREE.Vector3();
 
   for (let i = 0; i <= tubularSegs; i++) {
     const t = i / tubularSegs;
@@ -564,23 +758,24 @@ function createTaperedTubeGeometry(
     for (let j = 0; j <= radialSegs; j++) {
       const frac = j / radialSegs;
       const theta = frac * Math.PI * 2;
-      const sinT = Math.sin(theta);
-      const cosT = Math.cos(theta);
-      v.set(
-        pt.x + r * (cosT * N.x + sinT * B.x),
-        pt.y + r * (cosT * N.y + sinT * B.y),
-        pt.z + r * (cosT * N.z + sinT * B.z)
-      );
+      const ca = Math.cos(theta);
+      const sa = Math.sin(theta);
+      const nx = ca * N.x + sa * B.x;
+      const ny = ca * N.y + sa * B.y;
+      const nz = ca * N.z + sa * B.z;
+
       const idx = (i * (radialSegs + 1) + j) * 3;
-      positions[idx] = v.x;
-      positions[idx + 1] = v.y;
-      positions[idx + 2] = v.z;
+      positions[idx] = pt.x + r * nx;
+      positions[idx + 1] = pt.y + r * ny;
+      positions[idx + 2] = pt.z + r * nz;
+      normals[idx] = nx;
+      normals[idx + 1] = ny;
+      normals[idx + 2] = nz;
 
       const uvIdx = (i * (radialSegs + 1) + j) * 2;
       uvs[uvIdx] = t;
       uvs[uvIdx + 1] = frac;
     }
-
     if (i < tubularSegs) {
       for (let j = 0; j < radialSegs; j++) {
         const a = i * (radialSegs + 1) + j;
@@ -594,289 +789,30 @@ function createTaperedTubeGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
 }
 
-/**
- * Builds anatomically faithful blown-glass Great Vessels + Atria + Epicardial Coronaries
- * + internal golden systolic aortic flow shader + flowing blood-light vortex particles.
- */
-export function createGlassGreatVessels(isSoftwareGl: boolean): GlassGreatVesselsBundle {
+export function createMoltenAorticGlow(): MoltenAorticGlowBundle {
   const group = new THREE.Group();
-  const glassMaterials: THREE.MeshPhysicalMaterial[] = [];
-  const rimMaterials: THREE.ShaderMaterial[] = [];
 
-  const makeGlassVesselMat = (tintHex: number, attenHex: number, op = 0.34) => {
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: tintHex,
-      roughness: 0.045,
-      metalness: 0.02,
-      transmission: isSoftwareGl ? 0 : 0.92,
-      ior: 1.50,
-      thickness: 0.95,
-      attenuationColor: new THREE.Color(attenHex),
-      attenuationDistance: 2.6,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.025,
-      iridescence: 0.88,
-      iridescenceIOR: 1.38,
-      iridescenceThicknessRange: [150, 500],
-      transparent: isSoftwareGl,
-      opacity: isSoftwareGl ? op : 1.0,
-      depthWrite: !isSoftwareGl,
-      side: THREE.FrontSide
-    });
-    glassMaterials.push(mat);
-    return mat;
-  };
-
-  const aortaGlassMat = makeGlassVesselMat(0xdbeafe, 0x7dd3fc, 0.32);
-  const aortaRimMat = createGlassRimOverlayMaterial(0x7dd3fc, 0xfde68a, 0.78);
-  rimMaterials.push(aortaRimMat);
-
-  const pulmGlassMat = makeGlassVesselMat(0xcffafe, 0x22d3ee, 0.30);
-  const pulmRimMat = createGlassRimOverlayMaterial(0x38bdf8, 0xa5f3fc, 0.68);
-  rimMaterials.push(pulmRimMat);
-
-  const venaGlassMat = makeGlassVesselMat(0xbae6fd, 0x38bdf8, 0.28);
-  const venaRimMat = createGlassRimOverlayMaterial(0x60a5fa, 0xbae6fd, 0.56);
-  rimMaterials.push(venaRimMat);
-
-  const addGlassVessel = (
-    geo: THREE.BufferGeometry,
-    glassMat: THREE.MeshPhysicalMaterial,
-    rimMat: THREE.ShaderMaterial
-  ) => {
-    const outer = new THREE.Mesh(geo, glassMat);
-    outer.renderOrder = 5;
-    group.add(outer);
-
-    const rim = new THREE.Mesh(geo, rimMat);
-    rim.scale.setScalar(1.006);
-    rim.renderOrder = 6;
-    group.add(rim);
-  };
-
-  // 1. Aortic Root (with Sinuses of Valsalva bulge!) -> Ascending Aorta -> Aortic Arch -> Descending Aorta
-  const aortaMainCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.14, 0.62, 0.06),   // Aortic valve root (AS termination)
-    new THREE.Vector3(0.06, 0.98, 0.14),   // Sinuses of Valsalva / ascending root
-    new THREE.Vector3(-0.08, 1.44, 0.16),  // Ascending aorta sweeping slightly right-anterior
-    new THREE.Vector3(0.04, 1.88, 0.02),   // Crest of aortic arch (anterior-to-posterior sweep)
-    new THREE.Vector3(0.40, 1.94, -0.26),  // Mid aortic arch over left pulmonary artery
-    new THREE.Vector3(0.62, 1.62, -0.56),  // Isthmus curving posteriorly
-    new THREE.Vector3(0.56, 0.94, -0.78),  // Descending thoracic aorta behind left atrium
-    new THREE.Vector3(0.42, -0.15, -0.82)  // Lower descending thoracic aorta
-  ]);
-  const aortaGeo = createTaperedTubeGeometry(aortaMainCurve, 64, 24, (t) => {
-    // Bulge at Sinuses of Valsalva (t ~ 0.10), graceful taper into descending arch
-    const sinusBulge = 0.055 * Math.exp(-Math.pow((t - 0.11) / 0.08, 2));
-    return 0.245 - t * 0.065 + sinusBulge;
-  });
-  addGlassVessel(aortaGeo, aortaGlassMat, aortaRimMat);
-
-  // 2. Three Superior Aortic Arch Branches (Brachiocephalic, Left Common Carotid, Left Subclavian)
-  const branch1Curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.01, 1.80, 0.06),
-    new THREE.Vector3(-0.18, 2.22, 0.05),
-    new THREE.Vector3(-0.34, 2.54, 0.02)
-  ]);
-  const branch2Curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.18, 1.92, -0.08),
-    new THREE.Vector3(0.18, 2.34, -0.11),
-    new THREE.Vector3(0.16, 2.66, -0.14)
-  ]);
-  const branch3Curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.42, 1.90, -0.28),
-    new THREE.Vector3(0.52, 2.30, -0.34),
-    new THREE.Vector3(0.62, 2.58, -0.38)
-  ]);
-  const branchCurves = [branch1Curve, branch2Curve, branch3Curve];
-  const branchBaseRadii = [0.095, 0.072, 0.082];
-  branchCurves.forEach((curve, idx) => {
-    const r0 = branchBaseRadii[idx];
-    const bGeo = createTaperedTubeGeometry(curve, 24, 16, (t) => r0 * (1 - t * 0.22));
-    addGlassVessel(bGeo, aortaGlassMat, aortaRimMat);
-  });
-
-  // 3. Pulmonary Trunk (emerging anteriorly from RV conus arteriosus, wrapping left under aortic arch)
-  const pulmMainCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.32, 0.56, 0.62),  // RV infundibulum / pulmonary valve
-    new THREE.Vector3(-0.16, 1.00, 0.56),  // Pulmonary trunk rising anterior to aorta
-    new THREE.Vector3(0.14, 1.38, 0.34),   // Curving leftward beneath aortic arch
-    new THREE.Vector3(0.46, 1.48, 0.04)    // Bifurcation hub
-  ]);
-  const pulmMainGeo = createTaperedTubeGeometry(pulmMainCurve, 34, 20, (t) => 0.215 - t * 0.03);
-  addGlassVessel(pulmMainGeo, pulmGlassMat, pulmRimMat);
-
-  // Left Pulmonary Artery (continuing leftward & posterior)
-  const lpaCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.42, 1.46, 0.06),
-    new THREE.Vector3(0.84, 1.44, -0.18),
-    new THREE.Vector3(1.18, 1.38, -0.34)
-  ]);
-  addGlassVessel(
-    createTaperedTubeGeometry(lpaCurve, 20, 16, (t) => 0.145 * (1 - t * 0.16)),
-    pulmGlassMat,
-    pulmRimMat
-  );
-
-  // Right Pulmonary Artery (tucking cleanly right behind the ascending aorta!)
-  const rpaCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.36, 1.44, 0.08),
-    new THREE.Vector3(-0.18, 1.38, -0.22),
-    new THREE.Vector3(-0.92, 1.30, -0.32)
-  ]);
-  addGlassVessel(
-    createTaperedTubeGeometry(rpaCurve, 24, 16, (t) => 0.145 * (1 - t * 0.16)),
-    pulmGlassMat,
-    pulmRimMat
-  );
-
-  // 4. Superior & Inferior Vena Cava + Sculpted Translucent Right & Left Atria
-  const svcCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.74, 0.78, -0.08),
-    new THREE.Vector3(-0.76, 1.48, -0.12),
-    new THREE.Vector3(-0.72, 2.26, -0.14)
-  ]);
-  addGlassVessel(
-    createTaperedTubeGeometry(svcCurve, 22, 16, (t) => 0.185 - t * 0.015),
-    venaGlassMat,
-    venaRimMat
-  );
-
-  const ivcCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.62, 0.24, -0.46),
-    new THREE.Vector3(-0.64, -0.38, -0.58),
-    new THREE.Vector3(-0.62, -0.96, -0.62)
-  ]);
-  addGlassVessel(
-    createTaperedTubeGeometry(ivcCurve, 18, 14, (t) => 0.175 - t * 0.01),
-    venaGlassMat,
-    venaRimMat
-  );
-
-  // Sculpted Right Atrium & Auricle (organic glass dome on right superior border)
-  const raGeo = new THREE.SphereGeometry(0.50, 28, 22);
-  raGeo.scale(0.95, 1.05, 0.88);
-  const raGlass = new THREE.Mesh(raGeo, venaGlassMat);
-  raGlass.position.set(-0.78, 0.56, -0.02);
-  raGlass.renderOrder = 4;
-  group.add(raGlass);
-  const raRim = new THREE.Mesh(raGeo, venaRimMat);
-  raRim.position.copy(raGlass.position);
-  raRim.scale.setScalar(1.01);
-  raRim.renderOrder = 5;
-  group.add(raRim);
-
-  // Sculpted Left Atrium (posterior superior dome beneath pulmonary bifurcation)
-  const laGeo = new THREE.SphereGeometry(0.48, 28, 22);
-  laGeo.scale(1.12, 0.86, 0.84);
-  const laGlass = new THREE.Mesh(laGeo, venaGlassMat);
-  laGlass.position.set(0.18, 0.72, -0.52);
-  laGlass.renderOrder = 4;
-  group.add(laGlass);
-  const laRim = new THREE.Mesh(laGeo, venaRimMat);
-  laRim.position.copy(laGlass.position);
-  laRim.scale.setScalar(1.01);
-  laRim.renderOrder = 5;
-  group.add(laRim);
-
-  // 5. Glowing Fibrous Valve Annulus Rings (Aortic & Pulmonary roots)
-  const valveRingsMat = new THREE.MeshBasicMaterial({
-    color: 0xfde68a,
-    transparent: true,
-    opacity: 0.78,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const aorticAnnulus = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.018, 10, 36), valveRingsMat);
-  aorticAnnulus.position.set(0.12, 0.76, 0.09);
-  aorticAnnulus.rotation.set(Math.PI / 2 - 0.16, 0.14, 0);
-  group.add(aorticAnnulus);
-
-  const pulmAnnulus = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.016, 10, 36), valveRingsMat);
-  pulmAnnulus.position.set(-0.27, 0.72, 0.60);
-  pulmAnnulus.rotation.set(Math.PI / 2 + 0.18, -0.22, -0.18);
-  group.add(pulmAnnulus);
-
-  // 6. Luminous Epicardial Coronary Artery Tree (LAD + Diagonal + Circumflex + RCA)
-  const coronaryMat = new THREE.MeshBasicMaterial({
-    color: 0xfef08a,
-    transparent: true,
-    opacity: 0.44,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const coronaryCurves: [THREE.Vector3[], number][] = [
-    // Left Anterior Descending (LAD) sweeping cleanly down the anterior interventricular sulcus!
-    [
-      [
-        new THREE.Vector3(0.18, 0.82, 0.34),
-        new THREE.Vector3(0.24, 0.44, 0.78),
-        new THREE.Vector3(0.16, -0.08, 0.94),
-        new THREE.Vector3(0.20, -0.68, 0.76),
-        new THREE.Vector3(0.26, -1.24, 0.36)
-      ],
-      0.017
-    ],
-    // First Diagonal branch off LAD across LV anterolateral wall
-    [
-      [
-        new THREE.Vector3(0.22, 0.24, 0.88),
-        new THREE.Vector3(0.62, -0.06, 0.74),
-        new THREE.Vector3(0.92, -0.44, 0.42)
-      ],
-      0.011
-    ],
-    // Left Circumflex (LCx) wrapping around the left AV sulcus
-    [
-      [
-        new THREE.Vector3(0.22, 0.72, 0.42),
-        new THREE.Vector3(0.76, 0.56, 0.52),
-        new THREE.Vector3(1.08, 0.34, 0.02),
-        new THREE.Vector3(0.92, 0.18, -0.62)
-      ],
-      0.014
-    ],
-    // Right Coronary Artery (RCA) wrapping around right AV groove
-    [
-      [
-        new THREE.Vector3(-0.08, 0.82, 0.34),
-        new THREE.Vector3(-0.68, 0.52, 0.68),
-        new THREE.Vector3(-1.14, 0.14, 0.32),
-        new THREE.Vector3(-1.02, -0.26, -0.46)
-      ],
-      0.014
-    ]
-  ];
-  for (const [pts, rad] of coronaryCurves) {
-    const cCurve = new THREE.CatmullRomCurve3(pts);
-    const cGeo = createTaperedTubeGeometry(cCurve, 28, 8, (t) => rad * (1 - t * 0.58));
-    const cMesh = new THREE.Mesh(cGeo, coronaryMat);
-    cMesh.renderOrder = 7;
-    group.add(cMesh);
-  }
-
-  // 7. Internal Golden Systolic Ejection Pulse Wave inside the Aortic Arch!
-  const aorticFlowGeo = createTaperedTubeGeometry(aortaMainCurve, 64, 16, (t) => (0.145 - t * 0.035));
-  const aorticFlowMat = new THREE.ShaderMaterial({
+  // Soft volumetric Gaussian-falloff smoky gold plasma (zero hard solid sausage edges!)
+  const material = new THREE.ShaderMaterial({
     uniforms: {
-      uWaveFront: { value: 0.0 },
-      uPulse: { value: 0.5 },
-      uTime: { value: 0.0 }
+      uWaveFront: { value: 0.35 },
+      uPulse: { value: 0.45 },
+      uOpacity: { value: 1.0 }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       varying vec3 vNormalView;
-      varying vec3 vViewPos;
+      varying vec3 vViewDir;
       void main() {
         vUv = uv;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
+        vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mvPos;
       }
@@ -884,116 +820,223 @@ export function createGlassGreatVessels(isSoftwareGl: boolean): GlassGreatVessel
     fragmentShader: /* glsl */ `
       uniform float uWaveFront;
       uniform float uPulse;
-      uniform float uTime;
+      uniform float uOpacity;
       varying vec2 vUv;
       varying vec3 vNormalView;
-      varying vec3 vViewPos;
+      varying vec3 vViewDir;
       void main() {
-        // Travelling systolic bolus from aortic valve (vUv.x = 0) through arch (0.5) to descending (1.0)
+        float ndotv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+        // Steep soft volumetric falloff so golden light feathers smokily into the dark glass arch!
+        float cloud = pow(ndotv, 2.2);
+        float core  = pow(ndotv, 4.4);
+        float endFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.66, vUv.x);
+
         float d = vUv.x - uWaveFront;
-        float crest = exp(-d * d * 36.0);
-        float trail = smoothstep(-0.35, 0.0, d) * smoothstep(0.08, -0.02, d) * 0.45;
-        float flow = crest + trail;
-        // Core luminance higher at center of stream
-        float core = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 0.8);
-        vec3 col = mix(vec3(0.98, 0.72, 0.18), vec3(1.0, 0.98, 0.88), crest * 0.85);
-        float alpha = (0.08 + flow * (0.68 + uPulse * 0.25)) * (0.45 + 0.55 * core);
-        gl_FragColor = vec4(col * (1.1 + crest * 0.7), clamp(alpha, 0.0, 0.95));
+        float bolus = exp(-d * d * 20.0);
+
+        vec3 richHoney = vec3(0.95, 0.50, 0.08);
+        vec3 champagne = vec3(1.00, 0.76, 0.24);
+        vec3 cream     = vec3(1.00, 0.94, 0.70);
+
+        vec3 col = mix(richHoney, champagne, cloud);
+        col = mix(col, cream, clamp(core * 0.62 + bolus * 0.35, 0.0, 0.85));
+
+        float hdr = 0.82 + bolus * 0.34 + uPulse * 0.16;
+        float alpha = cloud * endFade * (0.72 + bolus * 0.22) * uOpacity;
+        gl_FragColor = vec4(col * hdr, clamp(alpha, 0.0, 0.88));
       }
     `,
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending
   });
-  const aorticFlowMesh = new THREE.Mesh(aorticFlowGeo, aorticFlowMat);
-  aorticFlowMesh.renderOrder = 3;
-  group.add(aorticFlowMesh);
 
-  // 8. Swirling Luminous Golden Blood-Light Micro-Particles surging through Aorta & 3 Arch Branches
-  const pCount = 96;
-  const pPos = new Float32Array(pCount * 3);
-  const pPhases = new Float32Array(pCount);
-  const pBranches = new Uint8Array(pCount);
-  for (let i = 0; i < pCount; i++) {
-    pPhases[i] = i / pCount;
-    pBranches[i] = i % 4 === 0 ? 1 : i % 4 === 1 ? 2 : i % 4 === 2 ? 3 : 0; // 0 = main arch, 1..3 = branches
-  }
-  const pGeo = new THREE.BufferGeometry();
-  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-  const pMat = new THREE.PointsMaterial({
-    color: 0xfef08a,
-    size: 0.055,
-    transparent: true,
-    opacity: 0.82,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    sizeAttenuation: true
+  const mainCurve = new THREE.CatmullRomCurve3(
+    CONCEPT_C_AORTA_NODES.slice(0, 6).map((n) => new THREE.Vector3(n[0], n[1], n[2]))
+  );
+  const mainGeo = createTaperedTube(mainCurve, 48, 20, (t) => 0.172 - t * 0.028);
+  const mainMesh = new THREE.Mesh(mainGeo, material);
+  mainMesh.renderOrder = 2;
+  group.add(mainMesh);
+
+  CONCEPT_C_AORTA_BRANCHES.forEach((nodes, idx) => {
+    // End golden luminance cleanly inside each branch neck (84% height) so zero gold pokes above the crystal rim!
+    const p0 = new THREE.Vector3(nodes[0][0], nodes[0][1], nodes[0][2]);
+    const p1 = new THREE.Vector3(nodes[1][0], nodes[1][1], nodes[1][2]);
+    const p2 = new THREE.Vector3(nodes[2][0], nodes[2][1], nodes[2][2]).lerp(p1, 0.28);
+    const bCurve = new THREE.CatmullRomCurve3([p0, p1, p2]);
+    const baseR = idx === 0 ? 0.072 : idx === 1 ? 0.062 : 0.068;
+    const bGeo = createTaperedTube(bCurve, 18, 14, (t) => baseR * (1 - t * 0.35));
+    const bMesh = new THREE.Mesh(bGeo, material);
+    bMesh.renderOrder = 2;
+    group.add(bMesh);
   });
-  const pulseParticles = new THREE.Points(pGeo, pMat);
-  pulseParticles.renderOrder = 4;
-  group.add(pulseParticles);
 
-  return {
-    group,
-    aortaMainCurve,
-    branchCurves,
-    aorticFlowMesh,
-    aorticFlowMat,
-    coronaryMat,
-    valveRingsMat,
-    pulseParticles,
-    pulseParticlePhases: pPhases,
-    pulseParticleBranch: pBranches,
-    glassMaterials,
-    rimMaterials
-  };
+  return { group, material };
 }
 
-/**
- * Advances the golden systolic pulse bolus and streaming light particles along the Aortic Arch
- * and its 3 superior arterial trunks in-place (zero allocations).
- */
-export function updateGlassAorticFlow(
-  bundle: GlassGreatVesselsBundle,
+export function updateMoltenAorticGlow(
+  bundle: MoltenAorticGlowBundle,
   beatPhase: number,
   beatPulse: number,
-  nowSec: number
+  opacity: number
 ) {
-  // Systolic ejection bolus launches at beatPhase ~ 0.08 and sweeps through arch by 0.65
-  const waveFront = ((beatPhase - 0.06 + 1) % 1) * 1.45 - 0.12;
-  bundle.aorticFlowMat.uniforms.uWaveFront.value = waveFront;
-  bundle.aorticFlowMat.uniforms.uPulse.value = beatPulse;
-  bundle.aorticFlowMat.uniforms.uTime.value = nowSec;
-
-  bundle.coronaryMat.opacity = 0.28 + beatPulse * 0.42;
-  bundle.valveRingsMat.opacity = 0.50 + beatPulse * 0.48;
-
-  const posAttr = bundle.pulseParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-  const arr = posAttr.array as Float32Array;
-  const n = bundle.pulseParticlePhases.length;
-
-  for (let i = 0; i < n; i++) {
-    const speed = 0.34 + (i % 7) * 0.025 + beatPulse * 0.14;
-    const t = (bundle.pulseParticlePhases[i] + nowSec * speed) % 1;
-    const branchId = bundle.pulseParticleBranch[i];
-    if (branchId === 0 || t < 0.46) {
-      bundle.aortaMainCurve.getPointAt(Math.min(0.99, t), _vTmp);
-    } else {
-      const bt = (t - 0.46) / 0.54;
-      bundle.branchCurves[branchId - 1].getPointAt(Math.min(0.99, bt), _vTmp);
-    }
-    const swirl = nowSec * 4.5 + i * 1.7;
-    const rJit = 0.032 + (i % 5) * 0.011;
-    const idx = i * 3;
-    arr[idx] = _vTmp.x + Math.cos(swirl) * rJit;
-    arr[idx + 1] = _vTmp.y + Math.sin(swirl * 0.8) * rJit;
-    arr[idx + 2] = _vTmp.z + Math.sin(swirl) * rJit;
-  }
-  posAttr.needsUpdate = true;
+  bundle.material.uniforms.uWaveFront.value = ((beatPhase - 0.08 + 1) % 1) * 1.35 - 0.15;
+  bundle.material.uniforms.uPulse.value = beatPulse;
+  bundle.material.uniforms.uOpacity.value = opacity;
 }
 
 // ============================================================================
-// 4. REAL 3D VOLUMETRIC DOUBLE-TORUS FIELD (FOR LOOK III-A) & ACOUSTIC SHELLS (FOR III-E)
+// BURNISHED 24K GOLD CORONARY FILIGREE (PROJECTED CLEANLY ONTO EXACT SDF SKIN!)
+// ============================================================================
+
+export interface CoronaryFiligreeBundle {
+  group: THREE.Group;
+  material: THREE.ShaderMaterial;
+}
+
+export function createCoronaryFiligree(): CoronaryFiligreeBundle {
+  const group = new THREE.Group();
+
+  // Bespoke 24k Sunlit Liquid-Gold Filigree Shader (gleaming antique gold spine + crisp dark bronze contour!)
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uOpacity: { value: 0.96 },
+      uPulse: { value: 0.45 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform float uPulse;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float spec = pow(max(dot(reflect(-V, N), normalize(vec3(-0.35, 0.72, 0.60))), 0.0), 18.0);
+        vec3 darkContour = vec3(0.30, 0.16, 0.03);
+        vec3 goldBody    = vec3(0.92, 0.68, 0.24);
+        vec3 brightGlint = vec3(1.00, 0.94, 0.72);
+        vec3 col = mix(darkContour, goldBody, smoothstep(0.10, 0.68, ndotv));
+        col = mix(col, brightGlint, clamp(pow(ndotv, 3.0) * 0.48 + spec * 0.65, 0.0, 0.92));
+        col *= (0.90 + uPulse * 0.22);
+        gl_FragColor = vec4(col, uOpacity);
+      }
+    `,
+    transparent: true,
+    depthWrite: true
+  });
+
+  // Seamless organically-rooted branching arteries (taper smoothly at root AND tip — zero blunt cuts!)
+  const rawBranches: [THREE.Vector3[], number, number][] = [
+    // Right-anterior main LAD emerging cleanly from beneath the Pulmonary/LA crease and sweeping down-center
+    [
+      [
+        new THREE.Vector3(0.30, 0.44, 0.36),
+        new THREE.Vector3(0.42, 0.16, 0.62),
+        new THREE.Vector3(0.36, -0.18, 0.68),
+        new THREE.Vector3(0.26, -0.52, 0.64),
+        new THREE.Vector3(0.20, -0.84, 0.50),
+        new THREE.Vector3(0.24, -1.10, 0.36)
+      ],
+      0.020,
+      0.0028
+    ],
+    // First diagonal branch arcing smoothly right across LV shoulder
+    [
+      [
+        new THREE.Vector3(0.42, 0.14, 0.62),
+        new THREE.Vector3(0.62, -0.04, 0.50),
+        new THREE.Vector3(0.76, -0.30, 0.30),
+        new THREE.Vector3(0.78, -0.56, 0.16)
+      ],
+      0.014,
+      0.0024
+    ],
+    // Delicate leftward sinuous septal twig crossing gently over the glowing front helix!
+    [
+      [
+        new THREE.Vector3(0.36, -0.18, 0.68),
+        new THREE.Vector3(0.14, -0.28, 0.72),
+        new THREE.Vector3(-0.08, -0.44, 0.66)
+      ],
+      0.011,
+      0.0020
+    ],
+    // Lower delicate diagonal fork
+    [
+      [
+        new THREE.Vector3(0.26, -0.52, 0.64),
+        new THREE.Vector3(0.44, -0.68, 0.52),
+        new THREE.Vector3(0.50, -0.90, 0.34)
+      ],
+      0.010,
+      0.0018
+    ],
+    // Lower fine leftward micro-twig
+    [
+      [
+        new THREE.Vector3(0.25, -0.56, 0.62),
+        new THREE.Vector3(0.06, -0.70, 0.62),
+        new THREE.Vector3(-0.08, -0.82, 0.52)
+      ],
+      0.009,
+      0.0016
+    ],
+    // Graceful left-shoulder RCA filigree emerging from beneath RA/Pulmonary crease along left contour
+    [
+      [
+        new THREE.Vector3(-0.34, 0.36, 0.34),
+        new THREE.Vector3(-0.56, 0.08, 0.52),
+        new THREE.Vector3(-0.68, -0.24, 0.38),
+        new THREE.Vector3(-0.60, -0.58, 0.26)
+      ],
+      0.016,
+      0.0026
+    ],
+    // Fine rightward marginal twig off RCA
+    [
+      [
+        new THREE.Vector3(-0.56, 0.08, 0.52),
+        new THREE.Vector3(-0.34, -0.12, 0.62),
+        new THREE.Vector3(-0.16, -0.30, 0.64)
+      ],
+      0.010,
+      0.0018
+    ]
+  ];
+
+  for (const [pts, rStart, rEnd] of rawBranches) {
+    const rough = new THREE.CatmullRomCurve3(pts);
+    const snapped: THREE.Vector3[] = [];
+    for (let k = 0; k <= 16; k++) {
+      snapped.push(projectPointOntoConceptCSurface(rough.getPoint(k / 16), 0.006, 7));
+    }
+    const exact = new THREE.CatmullRomCurve3(snapped);
+    const geo = createTaperedTube(exact, 28, 8, (t) => {
+      const rootEase = Math.min(1, t * 7.5);
+      return (rStart + (rEnd - rStart) * Math.pow(t, 0.65)) * (0.35 + 0.65 * rootEase);
+    });
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.renderOrder = 7;
+    group.add(mesh);
+  }
+
+  return { group, material };
+}
+
+// ============================================================================
+// REFINED 3D VOLUMETRIC DOUBLE-TORUS FIELD (FOR LOOK III-A)
 // ============================================================================
 
 export interface TorusFieldBundle {
@@ -1024,20 +1067,15 @@ function createSoftGlowSpriteTexture(coreRgba: string, midRgba: string): THREE.C
   return tex;
 }
 
-/**
- * Builds a genuine 3D optical-fiber double-torus plasma field wrapping around the 3D glass heart.
- * Because it lives in the same Three.js scene, the glass heart optically refracts the glowing torus behind it!
- */
 export function create3DDoubleTorusField(): TorusFieldBundle {
   const group = new THREE.Group();
   const nStrands = 128;
   const steps = 48;
-  const R = 2.45;
-  const rTube = 1.48;
+  const R = 2.55;
+  const rTube = 1.52;
 
   const positions: number[] = [];
   const colors: number[] = [];
-
   const cAqua = new THREE.Color(0x4ce0d4);
   const cPearl = new THREE.Color(0xe8f8ff);
   const cGold = new THREE.Color(0xfee094);
@@ -1046,16 +1084,13 @@ export function create3DDoubleTorusField(): TorusFieldBundle {
     const phi0 = (s / nStrands) * Math.PI * 2;
     const rVar = rTube * (0.78 + ((s * 37) % 100) / 280);
     const col = s % 4 === 0 || s % 7 === 0 ? cGold : s % 3 === 1 ? cPearl : cAqua;
-
     for (let k = 0; k < steps; k++) {
       const u0 = (k / steps) * Math.PI * 2;
       const u1 = ((k + 1) / steps) * Math.PI * 2;
       const v0 = phi0 + u0 * 1.5;
       const v1 = phi0 + u1 * 1.5;
-
       const rad0 = R + rVar * Math.cos(u0);
       const rad1 = R + rVar * Math.cos(u1);
-
       positions.push(
         rad0 * Math.cos(v0),
         rVar * Math.sin(u0) * 0.88,
@@ -1071,91 +1106,61 @@ export function create3DDoubleTorusField(): TorusFieldBundle {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
   geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
-  const mat = new THREE.LineBasicMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.24,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const lines = new THREE.LineSegments(geo, mat);
+  const lines = new THREE.LineSegments(
+    geo,
+    new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
   group.add(lines);
 
-  // Electric-sapphire equatorial breath horizon ring encircling the torus
-  const eqGeo = new THREE.TorusGeometry(4.25, 0.022, 12, 128);
-  const eqMat = new THREE.MeshBasicMaterial({
-    color: 0x60a5fa,
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const equatorialRing = new THREE.Mesh(eqGeo, eqMat);
+  const equatorialRing = new THREE.Mesh(
+    new THREE.TorusGeometry(4.35, 0.02, 12, 128),
+    new THREE.MeshBasicMaterial({
+      color: 0x60a5fa,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
   equatorialRing.rotation.x = Math.PI / 2;
   group.add(equatorialRing);
 
-  const haloGeo = new THREE.TorusGeometry(4.25, 0.085, 12, 128);
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0x3b82f6,
-    transparent: true,
-    opacity: 0.24,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const equatorialHalo = new THREE.Mesh(haloGeo, haloMat);
+  const equatorialHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(4.35, 0.08, 12, 128),
+    new THREE.MeshBasicMaterial({
+      color: 0x3b82f6,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    })
+  );
   equatorialHalo.rotation.x = Math.PI / 2;
   group.add(equatorialHalo);
 
-  // Twin soft luminous vortex foci on left & right torus axis
-  const flareTex = createSoftGlowSpriteTexture('rgba(255,255,255,0.95)', 'rgba(125,232,246,0.45)');
+  const flareTex = createSoftGlowSpriteTexture('rgba(255,255,255,0.92)', 'rgba(125,232,246,0.42)');
   const sprMat = new THREE.SpriteMaterial({
     map: flareTex,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.82,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
   const polarLeft = new THREE.Sprite(sprMat);
-  polarLeft.position.set(-2.35, 0, 0);
-  polarLeft.scale.set(1.25, 1.25, 1);
+  polarLeft.position.set(-2.45, 0, 0);
+  polarLeft.scale.set(1.2, 1.2, 1);
   group.add(polarLeft);
 
   const polarRight = new THREE.Sprite(sprMat);
-  polarRight.position.set(2.35, 0, 0);
-  polarRight.scale.set(1.25, 1.25, 1);
+  polarRight.position.set(2.45, 0, 0);
+  polarRight.scale.set(1.2, 1.2, 1);
   group.add(polarRight);
 
   return { group, lines, equatorialRing, equatorialHalo, polarLeft, polarRight };
-}
-
-export interface AcousticWavefrontsBundle {
-  group: THREE.Group;
-  arcs: THREE.Mesh[];
-}
-
-/**
- * Builds 5 pairs of soft volumetric 3D aquamarine acoustic wavefront arcs radiating left & right
- * around the Glassmorphic Heart-Aorta sculpture (Look III-E).
- */
-export function create3DAcousticWavefronts(): AcousticWavefrontsBundle {
-  const group = new THREE.Group();
-  const arcs: THREE.Mesh[] = [];
-  for (let i = 0; i < 5; i++) {
-    for (const side of [-1, 1] as const) {
-      const geo = new THREE.TorusGeometry(2.2, 0.022, 10, 48, Math.PI * 0.44);
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0x67e8f9,
-        transparent: true,
-        opacity: 0.28,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.z = side === 1 ? -Math.PI * 0.22 : Math.PI - Math.PI * 0.22;
-      mesh.userData = { index: i, side };
-      group.add(mesh);
-      arcs.push(mesh);
-    }
-  }
-  return { group, arcs };
 }
