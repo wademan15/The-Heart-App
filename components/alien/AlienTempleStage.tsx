@@ -23,6 +23,7 @@ import { renderChamber3Vessel } from './renderers/renderChamber3Vessel';
 import { renderChamber4Mind } from './renderers/renderChamber4Mind';
 import { renderChamber5Peace } from './renderers/renderChamber5Peace';
 import { OpticalBloomPass } from './renderers/alienBloom';
+import { AlienCodexModal } from './AlienCodexModal';
 
 const AlienGlassHeart3D = React.lazy(() => import('./AlienGlassHeart3D'));
 import { alienAudioEngine } from '../../services/alienAudioEngine';
@@ -99,6 +100,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [showAudioPopover, setShowAudioPopover] = useState(false);
   const [showBreathPopover, setShowBreathPopover] = useState(false);
   const [showIrisDrawer, setShowIrisDrawer] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
   const [zenMode, setZenMode] = useState(false);
   const [blindFeelMode, setBlindFeelMode] = useState(false);
   const [hudDimmed, setHudDimmed] = useState(false);
@@ -469,6 +471,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         setZenMode((z) => !z);
       } else if ((e.key === 'b' || e.key === 'B') && activeChamber === 'mind') {
         setBlindFeelMode((b) => !b);
+      } else if (e.key === 'i' || e.key === 'I' || e.key === '?') {
+        setShowCodex((c) => !c);
       }
     };
 
@@ -950,6 +954,24 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
           )}
 
+          {/* Alien Biofeedback 5x5 Codex Info Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowIrisDrawer(false);
+              setShowCodex((v) => !v);
+            }}
+            className={`shrink-0 w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full border backdrop-blur-md text-[11px] font-serif italic transition-colors ${
+              showCodex
+                ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
+                : 'border-slate-500/30 bg-[#040814]/80 text-slate-200/85 hover:border-amber-300/55 hover:text-amber-100'
+            }`}
+            title="Alien Biofeedback Codex — How all 5x5 visual & audio modes work (I)"
+            aria-label="Open 5x5 Alien Biofeedback Info Guide"
+          >
+            i
+          </button>
+
           {/* Constellation Iris Drawer Trigger */}
           <button
             type="button"
@@ -1412,6 +1434,20 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           </div>
         </div>
       </div>
+      {/* 5x5 Poetic Alien Biofeedback Codex Modal (Visual & Eyes-Closed Audio Guide) */}
+      <AlienCodexModal
+        isOpen={showCodex}
+        activeChamber={activeChamber}
+        activeLook={activeLook}
+        onClose={() => setShowCodex(false)}
+        onJumpToLook={(ch, lk) => {
+          if (ch !== activeChamber) selectChamber(ch);
+          setLookByChamber((prev) => ({ ...prev, [ch]: lk }));
+          const spec = ALIEN_CHAMBERS.find((c) => c.id === ch);
+          const lookObj = spec?.looks[lk];
+          if (lookObj) flashWhisper(`${lookObj.code} · ${lookObj.name}`);
+        }}
+      />
     </div>
   );
 });
