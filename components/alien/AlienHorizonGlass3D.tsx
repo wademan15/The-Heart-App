@@ -1,0 +1,184 @@
+/**
+ * Chamber I (The Horizon Harp) — Live 60fps Smoked Blown-Glass & Molten-Gold 3D Stage
+ * Renders all 5 Concept 1 visualizers (I-A through I-E) inside a single persistent Three.js
+ * WebGL context with ACES Filmic tone-mapping + HDR UnrealBloomPass for zero-lag look switching.
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { detectSoftwareWebGL } from '../shared/ThreeStage';
+import { HorizonGlassController } from './horizonGlassScenes';
+import type { AlienLookIndex, AlienRenderFrame } from './alienTypes';
+
+export interface AlienHorizonGlass3DProps {
+  look: AlienLookIndex;
+  frameRef: React.MutableRefObject<AlienRenderFrame | null>;
+  onFallbackChange?: (usingFallback: boolean) => void;
+}
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.memo(
+  ({ look, frameRef, onFallbackChange }) => {
+    const mountRef = useRef<HTMLDivElement>(null);
+    const [contextLost, setContextLost] = useState(false);
+
+    const lookRef = useRef<AlienLookIndex>(look);
+    lookRef.current = look;
+    const fallbackCbRef = useRef(onFallbackChange);
+    fallbackCbRef.current = onFallbackChange;
+
+    useEffect(() => {
+      const container = mountRef.current;
+      if (!container) return;
+
+      setContextLost(false);
+      fallbackCbRef.current?.(false);
+      const isSoftwareGl = detectSoftwareWebGL();
+
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: !isSoftwareGl,
+          powerPreference: 'high-performance',
+          alpha: false
+        });
+      } catch {
+        setContextLost(true);
+        fallbackCbRef.current?.(true);
+        return;
+      }
+
+      const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      renderer.setPixelRatio(dpr);
+      renderer.setClearColor(0x010205, 1);
+
+      const initW = Math.max(1, container.clientWidth);
+      const initH = Math.max(1, container.clientHeight);
+      renderer.setSize(initW, initH);
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+
+      const controller = new HorizonGlassController(initW / initH);
+      controller.setLook(lookRef.current, initW / initH);
+
+      // Post-processing HDR Bloom Composer (velvety halation on molten gold + crisp star-lenses)
+      let composer: EffectComposer | null = null;
+      let bloomPass: UnrealBloomPass | null = null;
+      let composerRT: THREE.WebGLRenderTarget | null = null;
+      if (!isSoftwareGl) {
+        composerRT = new THREE.WebGLRenderTarget(initW * dpr, initH * dpr, {
+          type: THREE.HalfFloatType,
+          samples: 4
+        });
+        composer = new EffectComposer(renderer, composerRT);
+        composer.setPixelRatio(dpr);
+        composer.setSize(initW, initH);
+        composer.addPass(new RenderPass(controller.scene, controller.camera));
+        bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.24, 0.38, 0.86);
+        composer.addPass(bloomPass);
+        composer.addPass(new OutputPass());
+      }
+
+      // Gentle subtle parallax tilt so studio glass softbox reflections shimmer organically
+      let targetPtrX = 0;
+      let targetPtrY = 0;
+      let smoothPtrX = 0;
+      let smoothPtrY = 0;
+      const onPointerMove = (e: PointerEvent) => {
+        const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+        targetPtrX = clamp(nx, -1, 1);
+        targetPtrY = clamp(-ny, -1, 1);
+      };
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+
+      const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const w = Math.max(1, Math.floor(entry.contentRect.width));
+          const h = Math.max(1, Math.floor(entry.contentRect.height));
+          renderer.setSize(w, h, false);
+          controller.applyCameraForLook(lookRef.current, w / h, smoothPtrX, smoothPtrY);
+          if (composer && bloomPass) {
+            composer.setSize(w, h);
+            bloomPass.setSize(w, h);
+          }
+        }
+      });
+      ro.observe(container);
+
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+        setContextLost(true);
+        fallbackCbRef.current?.(true);
+      };
+      renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
+      let rafId = 0;
+      let prevMs = performance.now();
+
+      const animate = (nowMs: number) => {
+        rafId = requestAnimationFrame(animate);
+        const dt = clamp((nowMs - prevMs) / 1000, 0.001, 0.05);
+        prevMs = nowMs;
+
+        const smoothK = 1 - Math.exp(-dt * 3.0);
+        smoothPtrX += (targetPtrX - smoothPtrX) * smoothK;
+        smoothPtrY += (targetPtrY - smoothPtrY) * smoothK;
+
+        const f = frameRef.current;
+        if (!f) return;
+
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        controller.update(lookRef.current, f, w / h, smoothPtrX, smoothPtrY);
+
+        if (composer) {
+          composer.render();
+        } else {
+          renderer.render(controller.scene, controller.camera);
+        }
+      };
+
+      rafId = requestAnimationFrame(animate);
+
+      return () => {
+        cancelAnimationFrame(rafId);
+        window.removeEventListener('pointermove', onPointerMove);
+        ro.disconnect();
+        renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+        composerRT?.dispose();
+        composer?.dispose();
+        controller.dispose();
+        renderer.dispose();
+        if (renderer.domElement.parentNode === container) {
+          container.removeChild(renderer.domElement);
+        }
+      };
+    }, []);
+
+    if (contextLost) {
+      return null;
+    }
+
+    return (
+      <div
+        ref={mountRef}
+        className="pointer-events-none absolute inset-0 z-10 w-full h-full"
+        aria-label="Chamber I Smoked Blown-Glass and Molten-Gold 3D Biofeedback Visualizer"
+      />
+    );
+  }
+);
+
+export default AlienHorizonGlass3D;

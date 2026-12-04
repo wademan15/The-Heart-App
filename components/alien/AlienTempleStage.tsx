@@ -26,6 +26,7 @@ import { OpticalBloomPass } from './renderers/alienBloom';
 import { AlienCodexModal } from './AlienCodexModal';
 
 const AlienGlassHeart3D = React.lazy(() => import('./AlienGlassHeart3D'));
+const AlienHorizonGlass3D = React.lazy(() => import('./AlienHorizonGlass3D'));
 import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
@@ -110,6 +111,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [starAnchoredPulse, setStarAnchoredPulse] = useState(false);
   const [unfoldHelix, setUnfoldHelix] = useState(false);
   const [emphasizeFibers, setEmphasizeFibers] = useState(false);
+  const [horizon3DFallback, setHorizon3DFallback] = useState(false);
+  const horizon3DFallbackRef = useRef(false);
+  horizon3DFallbackRef.current = horizon3DFallback;
   const latestFrameRef = useRef<AlienRenderFrame | null>(null);
 
   // Persistent Peace Constellation & Space Weather (Chamber V)
@@ -816,13 +820,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       latestFrameRef.current = frame;
 
       const is3DGlassHeartActive = chamber === 'vessel' && (look === 0 || look === 4);
+      const is3DHorizonActive = chamber === 'horizon' && !horizon3DFallbackRef.current;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       switch (chamber) {
         case 'horizon':
-          renderChamber1Horizon(ctx, look, frame);
+          if (is3DHorizonActive) {
+            ctx.fillStyle = '#010205';
+            ctx.fillRect(0, 0, W, H);
+          } else {
+            renderChamber1Horizon(ctx, look, frame);
+          }
           break;
         case 'cymatic':
           renderChamber2Cymatic(ctx, look, frame);
@@ -839,7 +849,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       // Apply authentic HDR optical glow bloom pass on 2D chambers (3D glass WebGL has native HDR tone-mapping)
-      if (!is3DGlassHeartActive) {
+      if (!is3DGlassHeartActive && !is3DHorizonActive) {
         const bloomStrength =
           chamber === 'vessel' && look === 1
             ? 0.28 // keep obsidian water mirror crisp
@@ -861,6 +871,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
   const displayBpm = props.bpm > 25 ? Math.round(props.bpm) : 62;
   const show3DGlassHeart = activeChamber === 'vessel' && (activeLook === 0 || activeLook === 4);
+  const show3DHorizon = activeChamber === 'horizon';
 
   return (
     <div className="relative w-full h-[100dvh] bg-[#02040a] select-none overflow-hidden touch-none">
@@ -874,6 +885,17 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           activeChamber === 'mind' || activeChamber === 'peace' ? 'cursor-pointer' : 'cursor-default'
         }`}
       />
+
+      {/* Full-3D Smoked Blown-Glass & Molten-Gold Chamber I Stage (I-A through I-E) */}
+      {show3DHorizon && (
+        <Suspense fallback={null}>
+          <AlienHorizonGlass3D
+            look={activeLook}
+            frameRef={latestFrameRef}
+            onFallbackChange={setHorizon3DFallback}
+          />
+        </Suspense>
+      )}
 
       {/* Full-3D Interactive Optical Glassmorphic Buckberg/Torrent-Guasp Helical Heart (III-A & III-E) */}
       {show3DGlassHeart && (

@@ -1,0 +1,957 @@
+/**
+ * Shared Museum-Grade Smoked Blown-Glass & Molten-Gold 3D Shader Kit (Pass 4)
+ * Precision-matched against all 5 approved Chamber I Concept 1 mockups:
+ *  - Razor-smooth anti-aliased Venetian double-wall blown glass (zero grazing stippling)
+ *  - High-contrast liquid-metal internal veins (sculpted dark bronze/cobalt troughs + blazing 24k gold/ice crests)
+ *  - Seamless C-infinity periodic comet wakes
+ *  - Infinite-resolution ultra-fine layered blown-glass wave strata for Look I-D Canyon
+ *  - Dedicated incandescent fiber-optic river stream shader for Look I-D
+ */
+
+import * as THREE from 'three';
+
+/**
+ * Museum-Grade Double-Wall Smoked Blown-Glass Outer Shell (FrontSide).
+ */
+export function createSmokedGlassTubeMaterial(opts?: {
+  causticTint?: THREE.Color;
+  causticStrength?: number;
+  baseAlpha?: number;
+  rimBoost?: number;
+  stripBoost?: number;
+}): THREE.ShaderMaterial {
+  const causticTint = opts?.causticTint ?? new THREE.Color(0x0a5ea8);
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uCausticTint: { value: causticTint },
+      uCausticStrength: { value: opts?.causticStrength ?? 0.34 },
+      uBaseAlpha: { value: opts?.baseAlpha ?? 0.03 },
+      uRimBoost: { value: opts?.rimBoost ?? 1.0 },
+      uStripBoost: { value: opts?.stripBoost ?? 1.0 },
+      uGoldMix: { value: 0.0 },
+      uPulse: { value: 0.4 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vWorldPos = worldPos.xyz;
+        vec4 mvPos = viewMatrix * worldPos;
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uCausticTint;
+      uniform float uCausticStrength;
+      uniform float uBaseAlpha;
+      uniform float uRimBoost;
+      uniform float uStripBoost;
+      uniform float uGoldMix;
+      uniform float uPulse;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+
+      float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
+        float dx = abs(R.x - cx);
+        float dy = abs(R.y - cy);
+        float bx = 1.0 - smoothstep(halfW - soft, halfW + soft, dx);
+        float by = 1.0 - smoothstep(halfH - soft, halfH + soft, dy);
+        float frontFacing = smoothstep(-0.20, 0.25, R.z);
+        return bx * by * frontFacing;
+      }
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+        // Silky anti-aliased silhouette rolloff -> ZERO dotted grazing pixel stippling!
+        float aaEdge = smoothstep(0.085, 0.28, ndotv);
+        float fresnelMid   = pow(1.0 - ndotv, 3.0) * smoothstep(0.05, 0.20, ndotv);
+        float fresnelRim   = pow(1.0 - ndotv, 4.6) * aaEdge;
+        float fresnelRazor = pow(1.0 - ndotv, 8.0) * aaEdge;
+
+        // Thick blown-crystal secondary inner-wall refraction ribbon
+        float innerWallBand = exp(-pow((ndotv - 0.52) / 0.068, 2.0)) * 0.48;
+
+        vec3 R = reflect(-V, N);
+
+        // Crisp Venetian studio softbox highlight arcs
+        float topArc    = studioStrip(R, 0.00, 0.74, 0.78, 0.070, 0.035);
+        float topHot    = studioStrip(R, 0.00, 0.75, 0.68, 0.026, 0.015);
+        float botArc    = studioStrip(R, 0.00, -0.76, 0.72, 0.060, 0.032);
+        float leftArc   = studioStrip(R, -0.75, 0.10, 0.068, 0.74, 0.032);
+        float leftHot   = studioStrip(R, -0.76, 0.12, 0.026, 0.64, 0.015);
+        float rightArc  = studioStrip(R, 0.75, 0.06, 0.064, 0.70, 0.030);
+        float rightHot  = studioStrip(R, 0.76, 0.08, 0.024, 0.60, 0.015);
+        float diagArc1  = studioStrip(R, -0.54, 0.54, 0.18, 0.052, 0.030) * 0.68;
+        float diagArc2  = studioStrip(R, 0.54, -0.52, 0.18, 0.052, 0.030) * 0.55;
+
+        float stripBroad = clamp((topArc * 0.70 + botArc * 0.42 + leftArc * 0.65 + rightArc * 0.60 + diagArc1 + diagArc2) * uStripBoost, 0.0, 1.25);
+        float stripHot   = clamp((topHot * 1.15 + leftHot * 1.00 + rightHot * 0.92 + diagArc1 * 0.55) * uStripBoost, 0.0, 1.45);
+
+        vec3 jetObsidian = vec3(0.0005, 0.0010, 0.0022);
+        vec3 coolSteel   = vec3(0.085, 0.175, 0.30);
+        vec3 platinum    = vec3(0.82, 0.91, 1.02);
+        vec3 warmGold    = vec3(0.92, 0.34, 0.012);
+
+        vec3 causticCol = mix(uCausticTint, warmGold, clamp(uGoldMix, 0.0, 1.0));
+
+        vec3 col = jetObsidian;
+        col += coolSteel * (fresnelRim * 0.85 * uRimBoost + innerWallBand * 0.72 + stripBroad * 0.55);
+        col += platinum * (fresnelRazor * 1.20 * uRimBoost + stripHot * 1.05 + innerWallBand * stripBroad * 0.68);
+        col += causticCol * (fresnelMid * 0.36 + fresnelRim * 0.64 + innerWallBand * 0.50) * uCausticStrength * (0.86 + uPulse * 0.20);
+
+        float alpha = clamp(
+          uBaseAlpha + fresnelMid * 0.14 + fresnelRim * 0.58 * uRimBoost + innerWallBand * 0.26 + stripBroad * 0.28 + stripHot * 0.54,
+          0.02,
+          0.94
+        );
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide
+  });
+}
+
+/**
+ * Smoked-obsidian blown-glass back wall (BackSide) — deep dark crystal depth.
+ */
+export function createSmokedGlassBackMaterial(opts?: {
+  tintHex?: number;
+  opacity?: number;
+}): THREE.ShaderMaterial {
+  const tint = new THREE.Color(opts?.tintHex ?? 0x0b2545);
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTint: { value: tint },
+      uOpacity: { value: opts?.opacity ?? 0.50 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTint;
+      uniform float uOpacity;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float aa = smoothstep(0.06, 0.22, ndotv);
+        float rim = pow(1.0 - ndotv, 3.6) * aa;
+        vec3 base = vec3(0.0006, 0.0012, 0.0024);
+        vec3 col = base + uTint * rim * 0.48;
+        gl_FragColor = vec4(col, clamp((0.10 + rim * 0.46) * uOpacity, 0.0, 0.68));
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide
+  });
+}
+
+/**
+ * Dark Smoked-Crystal Sphere Bead Shader (Look I-C harp anchor beads).
+ */
+export function createCrystalBeadMaterial(accentHex: number, accentStrength = 0.25): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uAccent: { value: new THREE.Color(accentHex) },
+      uAccentStr: { value: accentStrength }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uAccent;
+      uniform float uAccentStr;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float rim = pow(1.0 - ndotv, 3.0) * smoothstep(0.04, 0.18, ndotv);
+
+        vec3 L1 = normalize(vec3(-0.42, 0.68, 0.60));
+        vec3 H1 = normalize(L1 + V);
+        float glint = pow(clamp(dot(N, H1), 0.0, 1.0), 48.0);
+        float topArc = pow(clamp(dot(N, L1), 0.0, 1.0), 2.4) * rim;
+        float botBounce = pow(clamp(-N.y, 0.0, 1.0), 2.5) * rim;
+
+        vec3 col = vec3(0.001, 0.002, 0.004);
+        col += vec3(0.08, 0.14, 0.22) * (rim * 0.72 + topArc * 0.95);
+        col += uAccent * (rim * 0.65 + botBounce * 1.6) * uAccentStr;
+        col += vec3(0.85, 0.93, 1.05) * glint * 1.05;
+        gl_FragColor = vec4(col, 0.82);
+      }
+    `,
+    transparent: true,
+    depthWrite: true
+  });
+}
+
+/**
+ * High-Contrast Sculpted Liquid-Gold / Ice-Sapphire Internal Conduit Shader (Pass 4).
+ * Uses sharp refractive obsidian striations between blazing liquid-gold/sapphire filaments
+ * + optional linear U-range masking (`uMaskMin`, `uMaskMax`) for crisp color separation along open ribbons
+ * + C-infinity seamless periodic comet wakes on closed rings & knots!
+ */
+export function createLiquidCoreMaterial(opts?: {
+  palette?: 'gold' | 'sapphire' | 'dual';
+  hdrScale?: number;
+  fadeEnds?: boolean;
+  cometMode?: boolean;
+  cometSharpness?: number;
+  cometBaseFloor?: number;
+  ringBands?: boolean;
+}): THREE.ShaderMaterial {
+  const palMode = opts?.palette === 'sapphire' ? 1.0 : opts?.palette === 'dual' ? 2.0 : 0.0;
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uPaletteMode: { value: palMode },
+      uTime: { value: 0.0 },
+      uPulse: { value: 0.45 },
+      uHdrScale: { value: opts?.hdrScale ?? 1.0 },
+      uFadeEnds: { value: opts?.fadeEnds ? 1.0 : 0.0 },
+      uCometMode: { value: opts?.cometMode ? 1.0 : 0.0 },
+      uCometSharpness: { value: opts?.cometSharpness ?? 2.6 },
+      uCometFloor: { value: opts?.cometBaseFloor ?? 0.04 },
+      uHeadU: { value: 0.0 },
+      uMaskStart: { value: 0.0 },
+      uMaskEnd: { value: 1.0 },
+      uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uPaletteMode;
+      uniform float uTime;
+      uniform float uPulse;
+      uniform float uHdrScale;
+      uniform float uFadeEnds;
+      uniform float uCometMode;
+      uniform float uCometSharpness;
+      uniform float uCometFloor;
+      uniform float uHeadU;
+      uniform float uMaskStart;
+      uniform float uMaskEnd;
+      uniform float uRingBands;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+        float midBody  = pow(ndotv, 1.50);
+        float hotSpine = pow(ndotv, 5.2);
+        float rimEdge  = pow(1.0 - ndotv, 3.0) * smoothstep(0.04, 0.18, ndotv);
+
+        // High-contrast molten-glass concentric & twisted filament veins (sculptural dark valleys -> bright liquid crests!)
+        float wPhase = vUv.y * 18.8495 + sin(vUv.x * 12.5663 - uTime * 0.8) * 1.1;
+        float veinA  = pow(0.5 + 0.5 * sin(wPhase), 3.6);
+        float veinB  = pow(0.5 + 0.5 * sin(wPhase * 2.0 + vUv.x * 25.1327 + uTime * 1.1), 4.2);
+        // Optional crisp concentric dark-glass refraction bands (gives I-B tori true blown-crystal depth!)
+        float bandCut = uRingBands > 0.5
+          ? (0.08 + 0.92 * pow(0.5 + 0.5 * cos((ndotv * 3.14159) * 3.2), 2.8))
+          : 1.0;
+        float liquidMix = clamp((0.10 + 0.92 * veinA + 0.42 * veinB) * bandCut, 0.03, 1.35);
+
+        // TRUE LINEAR-sRGB 24k Molten Gold (rich obsidian-bronze troughs -> blazing saturated 24k gold -> champagne glint)
+        vec3 gDeep = vec3(0.008, 0.0012, 0.0001);
+        vec3 gMid  = vec3(0.56, 0.125, 0.0012);
+        vec3 gHi   = vec3(1.18, 0.44, 0.010);
+        vec3 gHot  = vec3(1.78, 1.08, 0.22);
+        vec3 goldCol = mix(gDeep, gMid, smoothstep(0.06, 0.50, ndotv) * liquidMix);
+        goldCol = mix(goldCol, gHi, clamp(midBody * liquidMix, 0.0, 1.0));
+        goldCol = mix(goldCol, gHot, clamp(hotSpine * (0.42 + 0.58 * veinA), 0.0, 0.86));
+        goldCol += vec3(0.65, 0.18, 0.003) * rimEdge * 0.42;
+
+        // TRUE LINEAR-sRGB Electric Ice-Sapphire Crystal (deep midnight navy -> vivid electric sapphire -> icy white-blue)
+        vec3 sDeep = vec3(0.0004, 0.004, 0.020);
+        vec3 sMid  = vec3(0.008, 0.15, 0.54);
+        vec3 sHi   = vec3(0.14, 0.56, 1.12);
+        vec3 sHot  = vec3(0.84, 1.02, 1.48);
+        vec3 sapCol = mix(sDeep, sMid, smoothstep(0.06, 0.50, ndotv) * liquidMix);
+        sapCol = mix(sapCol, sHi, clamp(midBody * liquidMix, 0.0, 1.0));
+        sapCol = mix(sapCol, sHot, clamp(hotSpine * (0.42 + 0.58 * veinA), 0.0, 0.86));
+        sapCol += vec3(0.06, 0.34, 0.82) * rimEdge * 0.42;
+
+        vec3 col = uPaletteMode > 0.5 ? sapCol : goldCol;
+
+        // SEAMLESS C-infinity periodic comet wake (zero wrap cut seam!)
+        float wakeMul = 1.0;
+        if (uCometMode > 0.5) {
+          float behind = fract(uHeadU - vUv.x);
+          float frontSoft = smoothstep(0.0, 0.11, behind);
+          float tailDecay = exp(-behind * uCometSharpness);
+          float symDist = min(behind, 1.0 - behind);
+          float headGlow = exp(-symDist * symDist * 95.0);
+          // Secondary quiet harmonic reflection arc opposite the main wake on glass tori!
+          float oppDist = abs(behind - 0.56);
+          float oppArc = uRingBands > 0.5 ? exp(-oppDist * oppDist * 38.0) * 0.55 : 0.0;
+          wakeMul = uCometFloor + 1.05 * tailDecay * frontSoft + 0.62 * headGlow + oppArc;
+        }
+
+        // Optional smooth U-range mask (for crisp sapphire-left -> molten-gold-right color choreography on I-A!)
+        float rangeMask = 1.0;
+        if (uMaskStart > 0.001) rangeMask *= smoothstep(uMaskStart - 0.10, uMaskStart + 0.10, vUv.x);
+        if (uMaskEnd < 0.999)   rangeMask *= 1.0 - smoothstep(uMaskEnd - 0.10, uMaskEnd + 0.10, vUv.x);
+
+        float endFade = uFadeEnds > 0.5
+          ? smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.975, vUv.x)
+          : 1.0;
+
+        float hdr = (0.80 + hotSpine * 0.45 + uPulse * 0.12) * uHdrScale * wakeMul * rangeMask;
+        float alpha = clamp((0.58 + midBody * 0.36) * endFade * rangeMask * clamp(wakeMul * 1.45, 0.03, 0.96), 0.0, 0.96);
+        gl_FragColor = vec4(col * hdr, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide
+  });
+}
+
+/**
+ * Dedicated Additive Incandescent Fiber-Optic Canyon River Stream Shader (Look I-D Pass 6).
+ * Blazing luminous molten-gold & electric-cyan fiber-optic light threads with white-hot inner cores!
+ */
+export function createCanyonRiverMaterial(isGold: boolean, hdrBoost = 2.65): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uIsGold: { value: isGold ? 1.0 : 0.0 },
+      uTime: { value: 0.0 },
+      uHdr: { value: hdrBoost }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIsGold;
+      uniform float uTime;
+      uniform float uHdr;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float ndotv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+        float softFalloff = pow(ndotv, 1.25);
+        float hotCore     = pow(ndotv, 3.2);
+        float flowPulse   = 0.84 + 0.16 * sin(vUv.x * 54.0 - uTime * 4.2);
+
+        vec3 auraC = uIsGold > 0.5 ? vec3(0.95, 0.40, 0.018) : vec3(0.03, 0.56, 1.15);
+        vec3 coreC = uIsGold > 0.5 ? vec3(2.45, 1.95, 1.05)  : vec3(1.55, 2.05, 2.45);
+        vec3 col = mix(auraC, coreC, hotCore);
+
+        float farFade = 1.0 - smoothstep(0.84, 1.0, vUv.x);
+        gl_FragColor = vec4(col * uHdr * flowPulse * softFalloff * farFade, 1.0);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide
+  });
+}
+
+/**
+ * Sculptural 3D Fluted Blown-Glass Standing-Wave Ribbon Shader (Look I-C — Pass 4).
+ */
+export function createHarpRibbonMaterial(isGold: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uIsGold: { value: isGold ? 1.0 : 0.0 },
+      uTime: { value: 0.0 },
+      uPulse: { value: 0.45 },
+      uEnergy: { value: 0.85 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+      void main() {
+        vUv = uv;
+        vLocalPos = position;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIsGold;
+      uniform float uTime;
+      uniform float uPulse;
+      uniform float uEnergy;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 2.0);
+
+        float fPhase = vUv.y * 18.849 + vUv.x * 14.0 - uTime * 0.9;
+        float ridgeA = pow(0.5 + 0.5 * sin(fPhase), 2.8);
+        float ridgeB = pow(0.5 + 0.5 * sin(fPhase * 2.1 - vUv.x * 22.0), 3.4);
+
+        vec3 L1 = normalize(vec3(-0.68, 0.48, 0.56));
+        vec3 L2 = normalize(vec3(0.68, -0.25, 0.62));
+        vec3 H1 = normalize(L1 + V);
+        vec3 H2 = normalize(L2 + V);
+        float spec1 = pow(clamp(abs(dot(N, H1)), 0.0, 1.0), 36.0);
+        float spec2 = pow(clamp(abs(dot(N, H2)), 0.0, 1.0), 22.0);
+        float diff  = clamp(abs(dot(N, L1)) * 0.58 + abs(dot(N, L2)) * 0.42, 0.0, 1.0);
+
+        float widthEdge = pow(abs(vUv.y * 2.0 - 1.0), 3.4);
+
+        vec3 col;
+        float alpha;
+        float endTaper = smoothstep(0.0, 0.02, vUv.x) * smoothstep(1.0, 0.98, vUv.x);
+
+        if (uIsGold > 0.5) {
+          vec3 gDeep = vec3(0.012, 0.002, 0.0001);
+          vec3 gMid  = vec3(0.45, 0.12, 0.003);
+          vec3 gHi   = vec3(1.12, 0.52, 0.024);
+          vec3 gSpec = vec3(1.70, 1.28, 0.48);
+          float tone = clamp(diff * 0.48 + ridgeA * 0.58 + ridgeB * 0.25, 0.0, 1.15);
+          col = mix(gDeep, gMid, smoothstep(0.08, 0.52, tone));
+          col = mix(col, gHi, smoothstep(0.48, 1.02, tone));
+          col += gSpec * (spec1 * 1.00 + spec2 * 0.48 + fresnel * 0.52 + widthEdge * 0.65);
+          alpha = clamp((0.68 + fresnel * 0.28 + widthEdge * 0.24) * endTaper, 0.0, 0.98);
+        } else {
+          vec3 sDeep = vec3(0.002, 0.012, 0.044);
+          vec3 sMid  = vec3(0.032, 0.155, 0.46);
+          vec3 sHi   = vec3(0.32, 0.66, 1.12);
+          vec3 sSpec = vec3(1.05, 1.18, 1.48);
+          float tone = clamp(diff * 0.36 + ridgeA * 0.46 + ridgeB * 0.22, 0.0, 1.10);
+          col = mix(sDeep, sMid, smoothstep(0.08, 0.55, tone));
+          col = mix(col, sHi, smoothstep(0.52, 1.02, tone));
+          col += sSpec * (spec1 * 1.10 + spec2 * 0.52 + fresnel * 0.90 + widthEdge * 0.92);
+          alpha = clamp((0.34 + fresnel * 0.56 + widthEdge * 0.48 + ridgeA * 0.20) * endTaper, 0.0, 0.96);
+        }
+
+        // Warm champagne kiss illumination on inner center belly facing the vertical light blade!
+        float midWarm = exp(-vLocalPos.y * vLocalPos.y * 2.2) * (0.28 + uPulse * 0.16);
+        col += vec3(1.05, 0.72, 0.24) * midWarm * (uIsGold > 0.5 ? 0.28 : 0.18);
+
+        gl_FragColor = vec4(col * (0.76 + uEnergy * 0.14), alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: true,
+    side: THREE.DoubleSide
+  });
+}
+
+/**
+ * 16-Layer Sculpted 3D Smoked Blown-Glass Wave Strata Sheet Shader (Look I-D Pass 6).
+ * Each stratum is a real overlapping undulating blown-glass wave wall flowing toward the camera:
+ *  - Translucent glossy dark-obsidian crystal body (`alpha` rich dark obsidian -> crisp translucent silhouette)
+ *  - Razor-crisp bright silver-sapphire blown-glass top lip (`uv.y -> 1`) + curved studio reflection bands
+ *  - Subtle warm 24k golden reflection bounce along the lowest inner canyon glass waves facing the river!
+ */
+export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uFlowZ: { value: 0.0 },
+      uPulse: { value: 0.45 },
+      uCoherence: { value: 0.85 }
+    },
+    vertexShader: /* glsl */ `
+      uniform float uFlowZ;
+      attribute float aLayerIdx; // 0 (innermost low) .. 1 (outermost tall)
+      attribute float aSide;     // -1 left, +1 right
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying float vLayerIdx;
+      varying float vCrestH;
+
+      float riverCenterX(float z) {
+        float t = clamp((-z - 2.0) / 34.0, 0.0, 1.0);
+        float env = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.78, 1.0, t));
+        return sin(z * 0.52 + uFlowZ * 0.85) * 1.45 * (0.28 + 0.72 * (1.0 - t)) * (0.45 + 0.55 * env)
+             + sin(z * 0.22 + uFlowZ * 0.32) * 0.55 * (1.0 - t);
+      }
+
+      float waveCrestY(float z, float layerIdx, float side) {
+        float zScroll = z + uFlowZ * 2.2;
+        float farAtten = 1.0 - smoothstep(-23.0, -34.5, z);
+        float nearEase = 0.56 + 0.44 * smoothstep(2.8, -5.0, z);
+        float baseH = (0.28 + pow(layerIdx, 1.22) * 3.95) * nearEase;
+        // Coherent gentle phase progression across neighboring layers -> rolling blown-glass wave strata (ZERO jagged shark fins!)
+        float ph = layerIdx * 1.15 + side * 0.65;
+        float swell = sin(zScroll * 0.30 + ph) * (0.22 + layerIdx * 0.68)
+                    + cos(zScroll * 0.60 - ph * 0.85) * (0.10 + layerIdx * 0.26);
+        return max(0.05, (baseH + swell * nearEase) * farAtten);
+      }
+
+      float waveLatX(float z, float layerIdx, float side) {
+        float rcx = riverCenterX(z);
+        float zNorm = clamp((-z) / 34.0, 0.0, 1.0);
+        float gapHalf = mix(1.92, 0.80, zNorm);
+        float zScroll = z + uFlowZ * 2.2;
+        float sway = sin(zScroll * 0.26 + layerIdx * 0.95 + side) * (0.14 + layerIdx * 0.16);
+        return rcx + side * (gapHalf + pow(layerIdx, 1.14) * 7.2 + sway);
+      }
+
+      void main() {
+        vUv = uv;
+        vLayerIdx = aLayerIdx;
+
+        float z = mix(3.2, -34.5, uv.x);
+        float h = waveCrestY(z, aLayerIdx, aSide);
+        float xBase = waveLatX(z, aLayerIdx, aSide);
+
+        // Smooth rounded glass-ridge arch profile (graceful rolling obsidian wave crest!)
+        float archOut = sin(uv.y * 2.1) * (0.24 + aLayerIdx * 0.18) * aSide;
+        float x = xBase + archOut;
+        float lipRoll = sin(uv.y * 1.5708);
+        float y = h * lipRoll;
+        vCrestH = h;
+
+        float eps = 0.25;
+        float hNext = waveCrestY(z - eps, aLayerIdx, aSide);
+        float xNext = waveLatX(z - eps, aLayerIdx, aSide) + archOut;
+        vec3 tanZ = normalize(vec3(xNext - x, (hNext - h) * lipRoll, -eps));
+        vec3 tanY = normalize(vec3(aSide * 0.28 * cos(uv.y * 2.1), max(0.08, h * cos(uv.y * 1.5708) * 1.5708), 0.0));
+        vec3 nWorld = normalize(cross(tanY, tanZ)) * aSide;
+        if (nWorld.y < 0.0) nWorld = -nWorld;
+
+        vec4 wp = modelMatrix * vec4(x, y, z, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalWorld = normalize(mat3(modelMatrix) * nWorld);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uPulse;
+      uniform float uCoherence;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalWorld;
+      varying float vLayerIdx;
+      varying float vCrestH;
+
+      void main() {
+        vec3 N = normalize(vNormalWorld);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+        float fresnel = pow(1.0 - ndotv, 3.6);
+        vec3 R = reflect(-V, N);
+
+        // Refined smooth blown-glass top rim lip (anti-aliased at top edge so it glows like sleek dark crystal!)
+        float topLip   = smoothstep(0.84, 0.985, vUv.y) * (1.0 - smoothstep(0.988, 1.0, vUv.y) * 0.25);
+        float topRazor = smoothstep(0.94, 0.992, vUv.y);
+        float subRib   = exp(-pow((vUv.y - 0.72) / 0.055, 2.0)) * 0.36;
+        float lowerRib = exp(-pow((vUv.y - 0.44) / 0.065, 2.0)) * 0.16;
+
+        float skySheen = pow(clamp(R.y, 0.0, 1.0), 4.8);
+        vec3 toEclipse = normalize(vec3(0.0, 2.0, -31.5) - vWorldPos);
+        float eclipseCatch = pow(clamp(abs(dot(N, normalize(toEclipse + V))), 0.0, 1.0), 48.0);
+
+        // Warm 24k molten-gold reflection gleaming along the innermost lowest canyon glass ribs!
+        float innerGoldZone = (1.0 - smoothstep(0.0, 0.40, vLayerIdx)) * smoothstep(-30.0, -2.0, vWorldPos.z);
+        float goldEdge = innerGoldZone * (topLip * 0.95 + subRib * 0.85 + lowerRib * 0.50) * (0.75 + uPulse * 0.22);
+
+        // TRUE LINEAR-sRGB VENETIAN DARK OBSIDIAN GLASS (deep smoky crystal with refined silver/sapphire lips!)
+        vec3 jetGlass    = vec3(0.0007, 0.0014, 0.0030);
+        vec3 steelSlate  = vec3(0.020, 0.044, 0.082);
+        vec3 silverIce   = vec3(0.14, 0.24, 0.38);
+        vec3 hotPlatinum = vec3(0.56, 0.68, 0.84);
+        vec3 moltenGold  = vec3(0.94, 0.38, 0.015);
+
+        vec3 col = jetGlass;
+        col += steelSlate  * (fresnel * 0.58 + skySheen * 0.42 + lowerRib * 0.45);
+        col += silverIce   * (topLip * 0.65 + subRib * 0.55 + eclipseCatch * 0.55);
+        col += hotPlatinum * (topRazor * 0.78 + topLip * eclipseCatch * 0.85);
+        col += moltenGold  * goldEdge * 0.62;
+
+        float distFog = smoothstep(-20.0, -34.2, vWorldPos.z);
+        vec3 mistCol = vec3(0.028, 0.054, 0.092);
+        col = mix(col, mistCol, distFog * 0.88);
+
+        float farFade = 1.0 - smoothstep(0.90, 1.0, vUv.x);
+        float alpha = clamp((0.86 + topLip * 0.12) * farFade, 0.0, 0.98);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: true,
+    side: THREE.DoubleSide
+  });
+}
+
+/**
+ * Pure Pitch-Black Mirror Obsidian Valley Floor Shader (Look I-D Pass 6).
+ * Reflects the distant golden eclipse light pool + faint twin-river mirror sheen cleanly!
+ */
+export function createCanyonMirrorFloorMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uFlowZ: { value: 0.0 },
+      uCoherence: { value: 0.85 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uFlowZ;
+      uniform float uCoherence;
+      varying vec3 vWorldPos;
+
+      float riverCenterX(float z) {
+        float t = clamp((-z - 2.0) / 34.0, 0.0, 1.0);
+        float env = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.78, 1.0, t));
+        return sin(z * 0.52 + uFlowZ * 0.85) * 1.45 * (0.28 + 0.72 * (1.0 - t)) * (0.45 + 0.55 * env)
+             + sin(z * 0.22 + uFlowZ * 0.32) * 0.55 * (1.0 - t);
+      }
+
+      void main() {
+        float rcx = riverCenterX(vWorldPos.z);
+        float dx = abs(vWorldPos.x - rcx);
+
+        // Sleek vertical golden-white reflection column of the eclipse ring on obsidian water
+        float eclipseRefl = exp(-vWorldPos.x * vWorldPos.x * 0.36) * smoothstep(-3.0, -29.0, vWorldPos.z);
+        // Subtle twin gold/cyan water-mirror sheen right underneath the winding laser river
+        float riverGlow = exp(-dx * dx * 4.5);
+
+        vec3 jetBlack = vec3(0.0005, 0.0010, 0.0022);
+        vec3 col = jetBlack;
+        col += vec3(0.32, 0.24, 0.13) * eclipseRefl * (0.62 + uCoherence * 0.24);
+        col += mix(vec3(0.85, 0.34, 0.015), vec3(0.03, 0.42, 0.88), smoothstep(-0.3, 0.3, vWorldPos.x - rcx)) * riverGlow * 0.18;
+
+        // Melt far floor into soft blue-silver eclipse mist basin
+        float distFog = smoothstep(-22.0, -35.0, vWorldPos.z);
+        vec3 basinMist = mix(vec3(0.0006, 0.0014, 0.0036), vec3(0.068, 0.125, 0.205), exp(-vWorldPos.x * vWorldPos.x * 0.10));
+        col = mix(col, basinMist, distFog * 0.92);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+}
+
+function createFallbackDataTexture(): THREE.Texture {
+  const data = new Uint8Array([255, 245, 220, 255]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a razor-crisp 4-point anamorphic diamond star-lens sprite texture.
+ */
+export function createStarLensTexture(
+  coreHex = '#fffef6',
+  rayHex = '#f59e0b',
+  size = 512,
+  aspectStretch = 1.0
+): THREE.Texture {
+  if (typeof document === 'undefined') return createFallbackDataTexture();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return createFallbackDataTexture();
+  canvas.width = size;
+  canvas.height = size;
+  const c = size * 0.5;
+  ctx.clearRect(0, 0, size, size);
+
+  ctx.globalCompositeOperation = 'lighter';
+
+  const halo = ctx.createRadialGradient(c, c, 0, c, c, c * 0.22);
+  halo.addColorStop(0, 'rgba(255, 253, 240, 0.86)');
+  halo.addColorStop(0.24, 'rgba(251, 191, 36, 0.26)');
+  halo.addColorStop(0.68, 'rgba(180, 83, 9, 0.03)');
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, size, size);
+
+  const drawRay = (angle: number, len: number, width: number, alpha: number) => {
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(angle);
+    const g = ctx.createLinearGradient(-len, 0, len, 0);
+    g.addColorStop(0, 'rgba(251,191,36,0)');
+    g.addColorStop(0.22, `${rayHex}42`);
+    g.addColorStop(0.45, `${coreHex}f8`);
+    g.addColorStop(0.50, '#ffffff');
+    g.addColorStop(0.55, `${coreHex}f8`);
+    g.addColorStop(0.78, `${rayHex}42`);
+    g.addColorStop(1, 'rgba(251,191,36,0)');
+    ctx.fillStyle = g;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.quadraticCurveTo(0, -width, len, 0);
+    ctx.quadraticCurveTo(0, width, -len, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawRay(0, c * 0.99, size * 0.0075, 1.0);
+  drawRay(Math.PI * 0.5, c * 0.99 * aspectStretch, size * 0.0075, 1.0);
+  drawRay(0, c * 0.54, size * 0.016, 0.42);
+  drawRay(Math.PI * 0.5, c * 0.54 * aspectStretch, size * 0.016, 0.42);
+
+  const core = ctx.createRadialGradient(c, c, 0, c, c, size * 0.044);
+  core.addColorStop(0, '#ffffff');
+  core.addColorStop(0.45, coreHex);
+  core.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a dedicated razor-sharp vertical white-gold harmonic kiss blade texture (Look I-C).
+ */
+export function createVerticalLightBladeTexture(size = 512): THREE.Texture {
+  if (typeof document === 'undefined') return createFallbackDataTexture();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return createFallbackDataTexture();
+  canvas.width = size;
+  canvas.height = size;
+  const c = size * 0.5;
+  ctx.clearRect(0, 0, size, size);
+
+  ctx.globalCompositeOperation = 'lighter';
+
+  // Soft warm champagne center aura (NEVER dark orange!)
+  const aura = ctx.createRadialGradient(c, c, 0, c, c, c * 0.48);
+  aura.addColorStop(0, 'rgba(255, 252, 236, 0.92)');
+  aura.addColorStop(0.28, 'rgba(254, 240, 178, 0.36)');
+  aura.addColorStop(0.65, 'rgba(245, 198, 92, 0.08)');
+  aura.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = aura;
+  ctx.fillRect(0, 0, size, size);
+
+  // Razor-sharp vertical luminous light-sword needle
+  const g = ctx.createLinearGradient(c, 0, c, size);
+  g.addColorStop(0, 'rgba(254,243,199,0)');
+  g.addColorStop(0.22, 'rgba(254,240,168,0.42)');
+  g.addColorStop(0.46, 'rgba(255,253,245,0.96)');
+  g.addColorStop(0.50, '#ffffff');
+  g.addColorStop(0.54, 'rgba(255,253,245,0.96)');
+  g.addColorStop(0.78, 'rgba(254,240,168,0.42)');
+  g.addColorStop(1, 'rgba(254,243,199,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(c, 0);
+  ctx.quadraticCurveTo(c + size * 0.022, c, c, size);
+  ctx.quadraticCurveTo(c - size * 0.022, c, c, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a soft optical mist/corona radial glow texture.
+ */
+export function createSoftGlowTexture(innerRgba: string, midRgba: string, size = 256): THREE.Texture {
+  if (typeof document === 'undefined') return createFallbackDataTexture();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return createFallbackDataTexture();
+  canvas.width = size;
+  canvas.height = size;
+  const c = size * 0.5;
+  const g = ctx.createRadialGradient(c, c, 0, c, c, c);
+  g.addColorStop(0, innerRgba);
+  g.addColorStop(0.30, midRgba);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Creates crisp hairline concentric rings in the XY plane with optional vertical vignette fade.
+ */
+export function createConcentricHairlineRings(
+  radii: number[],
+  colorHex: number,
+  opacities: number[],
+  segments = 128,
+  verticalFadeSpan = 0
+): THREE.Group {
+  const group = new THREE.Group();
+  const baseCol = new THREE.Color(colorHex);
+
+  for (let rIdx = 0; rIdx < radii.length; rIdx++) {
+    const r = radii[rIdx];
+    const op = opacities[rIdx] ?? 0.25;
+    const pts = new Float32Array((segments + 1) * 3);
+    const cols = new Float32Array((segments + 1) * 3);
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      pts[i * 3] = x;
+      pts[i * 3 + 1] = y;
+      pts[i * 3 + 2] = 0;
+
+      let vig = 1.0;
+      if (verticalFadeSpan > 0) {
+        const yNorm = Math.abs(y) / verticalFadeSpan;
+        vig = Math.max(0, 1 - Math.pow(yNorm, 1.8));
+      }
+      cols[i * 3] = baseCol.r * vig;
+      cols[i * 3 + 1] = baseCol.g * vig;
+      cols[i * 3 + 2] = baseCol.b * vig;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const mat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: op,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    group.add(new THREE.Line(geo, mat));
+  }
+  return group;
+}
+
+/**
+ * Jewel-Like Translucent Blown-Glass Phase Pearl Shader (Pass 4).
+ * High-contrast dark amber/cobalt crystal rim + glowing internal jewel core + sharp specular crescent!
+ */
+export function createPhasePearlMaterial(isGold: boolean, incandescent = false): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uIsGold: { value: isGold ? 1.0 : 0.0 },
+      uIncandescent: { value: incandescent ? 1.0 : 0.0 },
+      uPulse: { value: 0.45 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIsGold;
+      uniform float uIncandescent;
+      uniform float uPulse;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float core = pow(ndotv, 2.2);
+        float rim  = pow(1.0 - ndotv, 2.6) * smoothstep(0.04, 0.18, ndotv);
+
+        if (uIncandescent > 0.5) {
+          vec3 edgeGold = vec3(1.25, 0.44, 0.015);
+          vec3 hotWhite = vec3(2.55, 2.15, 1.25);
+          vec3 col = mix(edgeGold, hotWhite, smoothstep(0.10, 0.68, ndotv));
+          gl_FragColor = vec4(col * (1.05 + uPulse * 0.20), smoothstep(0.0, 0.24, ndotv) * 0.98);
+          return;
+        }
+
+        // High-contrast translucent glass jewel orb (deep rich amber-gold vs deep opalescent sapphire!)
+        vec3 darkRim  = uIsGold > 0.5 ? vec3(0.08, 0.015, 0.0005) : vec3(0.008, 0.04, 0.16);
+        vec3 midCol   = uIsGold > 0.5 ? vec3(0.82, 0.28, 0.008)   : vec3(0.12, 0.36, 0.78);
+        vec3 hotCol   = uIsGold > 0.5 ? vec3(1.85, 1.25, 0.38)    : vec3(1.10, 1.28, 1.55);
+
+        // Offset internal jewel core slightly toward lower-right where the plasma beam enters!
+        float offCore = pow(clamp(dot(N, normalize(vec3(0.22, -0.22, 0.95))), 0.0, 1.0), 3.6);
+        vec3 col = mix(darkRim, midCol, smoothstep(0.08, 0.62, ndotv));
+        col = mix(col, hotCol, clamp(core * 0.45 + offCore * 0.65, 0.0, 0.92));
+        col += midCol * rim * 1.15;
+
+        // Crisp upper-left glass studio crescent highlight
+        vec3 L = normalize(vec3(-0.46, 0.66, 0.58));
+        float glint = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 56.0);
+        col += vec3(1.55, 1.50, 1.45) * glint * 1.25;
+
+        float alpha = clamp(0.56 + rim * 0.42 + glint * 0.40 + offCore * 0.32, 0.0, 0.96);
+        gl_FragColor = vec4(col * (0.98 + uPulse * 0.16), alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false
+  });
+}
