@@ -38,9 +38,9 @@ export const sanitizeHeartRate = (
         }
 
         // 4. Physiological Reality Check (The "Air Gap")
-        // No human has a HR of 0 or > 250 while sitting down.
-        // Sensors often glitch and send 0 or 255.
+        // Always report BLE transport/contact flags BEFORE rejecting bpm === 0 so skin-contact loss is tracked.
         if (bpm < 30 || bpm > 250) {
+            telemetryHealth.notePacket(flags, 0, 0, currentTimestamp);
             console.warn(`[SANITIZER] Rejected Physiological Impossibility: BPM ${bpm}`);
             return null;
         }
@@ -63,19 +63,17 @@ export const sanitizeHeartRate = (
                 // Convert 1024-tick units to Milliseconds
                 const rrMs = (rrRaw / 1024.0) * 1000.0;
 
-                // RR Validation:
-                // An RR interval of 100ms = 600 BPM. Impossible.
-                // An RR interval of 4000ms = 15 BPM. Unlikely for this use case.
-                if (rrMs > 250 && rrMs < 3000) {
+                // Preserve 150-3500 ms so downstream Kamath Type A (double-trigger) & Type B (missed-beat)
+                // reconstruction can repair split/merged intervals instead of dropping half of a double trigger.
+                if (rrMs > 150 && rrMs < 3500) {
                     rrs.push(rrMs);
                 } else {
                     rejectedRr++;
-                    // console.warn(`[SANITIZER] Rejected Artifact RR: ${rrMs.toFixed(1)}ms`);
                 }
             }
         }
 
-        // 7. Feed transport/contact health (flags bits 1–2 = skin-contact status)
+        // 7. Feed transport/contact health (flags bits 1-2 = skin-contact status)
         telemetryHealth.notePacket(flags, rrs.length, rejectedRr, currentTimestamp);
 
         // 8. Final Payload Construction

@@ -40,9 +40,9 @@ const REFLEX_STEPS: ReflexStepDef[] = [
     id: 'cold_face',
     title: '4. Cold Face Diving Reflex',
     durationSec: 45,
-    targetArm: 'Trigeminal–Vagal',
-    normalRule: 'HR Drop ≥ 6 bpm',
-    instruction: 'Apply cool compress to forehead/cheeks without breath-holding strain for 30s, then remove for 15s recovery.'
+    targetArm: 'Trigeminal-Vagal',
+    normalRule: 'HR Drop >= 6 bpm',
+    instruction: 'Rest 10s (Baseline) -> Apply cool compress to forehead/cheeks without breath-holding strain for 25s (Stressor) -> Remove for 10s recovery.'
   },
   {
     id: 'bellavere_sl',
@@ -53,6 +53,12 @@ const REFLEX_STEPS: ReflexStepDef[] = [
     instruction: 'Stand quietly 15s, then lie flat smoothly at t=15s. Ratio of longest RR in beats 20–25 to shortest RR in beats 1–5 isolates sympathetic withdrawal.'
   }
 ];
+
+interface TimestampedBeat {
+  rrMs: number;
+  hrBpm: number;
+  tSec: number;
+}
 
 export interface ReflexStepOutcome {
   id: ReflexStepDef['id'];
@@ -75,57 +81,103 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
   const [running, setRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [outcomes, setOutcomes] = useState<Record<string, ReflexStepOutcome>>({});
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  const capturedRrRef = useRef<number[]>([]);
-  const capturedHrRef = useRef<number[]>([]);
-  const prevRrTailRef = useRef<number | null>(null);
+  const capturedBeatsRef = useRef<TimestampedBeat[]>([]);
+  const prevRrArrayRef = useRef<number[] | null>(null);
+  const stepStartMsRef = useRef<number>(0);
+  const lastIngestMsRef = useRef<number>(0);
+  const scoringLockRef = useRef<boolean>(false);
 
   const step = REFLEX_STEPS[activeIdx];
+  const hasLiveSignal = bpm > 0 && rrIntervals.length > 0;
 
-  // Record beats while running
+  // Record real beats monotonically using array length / ring-buffer shift (never dropping identical consecutive RR values)
   useEffect(() => {
-    if (!running || rrIntervals.length === 0) return;
-    const latest = rrIntervals[rrIntervals.length - 1];
-    if (latest > 300 && latest < 2000 && latest !== prevRrTailRef.current) {
-      prevRrTailRef.current = latest;
-      capturedRrRef.current.push(latest);
-      capturedHrRef.current.push(60000 / latest);
+    if (!running) {
+      prevRrArrayRef.current = rrIntervals;
+      return;
+    }
+    if (rrIntervals.length === 0) return;
+    const prev = prevRrArrayRef.current;
+    if (rrIntervals === prev) return;
+    prevRrArrayRef.current = rrIntervals;
+
+    const nowMs = performance.now();
+    const tSec = Math.max(0, (nowMs - stepStartMsRef.current) / 1000);
+    let fresh: number[] = [];
+
+    if (!prev || prev.length === 0) {
+      fresh = [rrIntervals[rrIntervals.length - 1]];
+    } else if (rrIntervals.length > prev.length) {
+      fresh = rrIntervals.slice(prev.length);
+    } else if (rrIntervals.length === prev.length) {
+      // Rolling capped buffer: detect shift k in 1..5
+      const len = rrIntervals.length;
+      let shiftK = 0;
+      for (let k = 1; k <= Math.min(5, len - 1); k++) {
+        let match = true;
+        for (let j = 0; j < len - k; j++) {
+          if (prev[j + k] !== rrIntervals[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) {
+          shiftK = k;
+          break;
+        }
+      }
+      if (shiftK > 0) {
+        // Distinguish true beat shift from spurious array clone with identical content
+        let exactSame = true;
+        for (let j = 0; j < len; j++) {
+          if (prev[j] !== rrIntervals[j]) {
+            exactSame = false;
+            break;
+          }
+        }
+        const latest = rrIntervals[len - 1];
+        if (!exactSame || nowMs - lastIngestMsRef.current >= Math.max(250, 0.85 * latest)) {
+          fresh = rrIntervals.slice(len - shiftK);
+        }
+      } else {
+        fresh = [rrIntervals[len - 1]];
+      }
+    } else {
+      // Buffer reset / shortened
+      fresh = [rrIntervals[rrIntervals.length - 1]];
+    }
+
+    for (const rr of fresh) {
+      if (Number.isFinite(rr) && rr > 300 && rr < 2000) {
+        capturedBeatsRef.current.push({ rrMs: rr, hrBpm: 60000 / rr, tSec });
+        lastIngestMsRef.current = nowMs;
+      }
     }
   }, [running, rrIntervals]);
 
-  // Also sample BPM at 2 Hz in case simulator updates identically
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      setElapsedSec(prev => {
-        const next = prev + 0.5;
-        if (bpm > 30 && bpm < 220 && capturedHrRef.current.length < Math.floor(next * 1.2)) {
-          capturedHrRef.current.push(bpm);
-          capturedRrRef.current.push(60000 / bpm);
-        }
-        if (next >= step.durationSec) {
-          scoreCurrentStep();
-          return step.durationSec;
-        }
-        return next;
-      });
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [running, step, bpm]);
-
   const scoreCurrentStep = () => {
+    if (scoringLockRef.current) return;
+    scoringLockRef.current = true;
     setRunning(false);
-    const rrs = capturedRrRef.current.length >= 6 ? capturedRrRef.current : rrIntervals.slice(-45);
-    const hrs =
-      capturedHrRef.current.length >= 6
-        ? capturedHrRef.current
-        : rrs.map(r => (r > 250 ? 60000 / r : bpm || 70));
+
+    const beats = capturedBeatsRef.current;
+    if (beats.length < 6) {
+      setStatusNotice(`Insufficient live beats captured (${beats.length}/6 minimum). Keep sensor connected and retry.`);
+      scoringLockRef.current = false;
+      return;
+    }
+    setStatusNotice(null);
+
+    const rrs = beats.map(b => b.rrMs);
+    const hrs = beats.map(b => b.hrBpm);
 
     let outcome: ReflexStepOutcome;
     if (step.id === 'deep_breath') {
       const sorted = [...hrs].sort((a, b) => a - b);
-      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 75;
-      const p05 = sorted[Math.floor(sorted.length * 0.05)] ?? 65;
+      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+      const p05 = sorted[Math.floor(sorted.length * 0.05)];
       const deltaHr = Math.max(0, p95 - p05);
       const status = deltaHr > 15 ? 'NORMAL' : deltaHr >= 10 ? 'BORDERLINE' : 'IMPAIRED';
       outcome = {
@@ -135,12 +187,19 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         unit: 'bpm',
         normalRule: step.normalRule,
         status,
-        detail: `Max ${p95.toFixed(0)} / Min ${p05.toFixed(0)} bpm across ${rrs.length} beats`
+        detail: `Max ${p95.toFixed(0)} / Min ${p05.toFixed(0)} bpm across ${beats.length} real beats`
       };
     } else if (step.id === 'valsalva') {
-      const mid = Math.max(4, Math.floor(rrs.length * 0.45));
-      const strainMinRr = Math.min(...rrs.slice(0, mid));
-      const releaseMaxRr = Math.max(...rrs.slice(mid));
+      // Wall-clock phases: Baseline 0-10s, Strain (Phases I-II) 10-25s, Release (Phases III-IV) >=25s
+      const strainBeats = beats.filter(b => b.tSec >= 10 && b.tSec < 25);
+      const releaseBeats = beats.filter(b => b.tSec >= 25);
+      if (strainBeats.length < 2 || releaseBeats.length < 2) {
+        setStatusNotice('Valsalva requires beats across both Strain (10-25s) and Release (>=25s) phases.');
+        scoringLockRef.current = false;
+        return;
+      }
+      const strainMinRr = Math.min(...strainBeats.map(b => b.rrMs));
+      const releaseMaxRr = Math.max(...releaseBeats.map(b => b.rrMs));
       const ratio = strainMinRr > 0 ? releaseMaxRr / strainMinRr : 1.0;
       const status = ratio > 1.2 ? 'NORMAL' : ratio >= 1.11 ? 'BORDERLINE' : 'IMPAIRED';
       outcome = {
@@ -150,15 +209,20 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         unit: 'ratio',
         normalRule: step.normalRule,
         status,
-        detail: `Phase II min RR ${strainMinRr.toFixed(0)} ms → Phase IV max RR ${releaseMaxRr.toFixed(0)} ms`
+        detail: `Strain (10-25s) min RR ${strainMinRr.toFixed(0)} ms -> Release (>=25s) max RR ${releaseMaxRr.toFixed(0)} ms`
       };
     } else if (step.id === 'stand_30_15') {
-      const offset = Math.max(0, Math.floor(rrs.length * 0.25));
-      const postStand = rrs.slice(offset);
+      // Wall-clock phases: Supine 0-15s, Standing >=15s
+      const postStand = beats.filter(b => b.tSec >= 15).map(b => b.rrMs);
+      if (postStand.length < 15) {
+        setStatusNotice(`Lying-to-Standing requires >=15 post-stand beats after t=15s (captured ${postStand.length}).`);
+        scoringLockRef.current = false;
+        return;
+      }
       const around15 = postStand.slice(Math.min(postStand.length - 1, 10), Math.min(postStand.length, 20));
       const around30 = postStand.slice(Math.min(postStand.length - 1, 24), Math.min(postStand.length, 36));
-      const rr15 = around15.length ? Math.min(...around15) : Math.min(...rrs);
-      const rr30 = around30.length ? Math.max(...around30) : Math.max(...rrs);
+      const rr15 = around15.length ? Math.min(...around15) : Math.min(...postStand);
+      const rr30 = around30.length ? Math.max(...around30) : Math.max(...postStand);
       const ratio = rr15 > 0 ? rr30 / rr15 : 1.0;
       const status = ratio > 1.04 ? 'NORMAL' : ratio >= 1.01 ? 'BORDERLINE' : 'IMPAIRED';
       outcome = {
@@ -168,11 +232,21 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         unit: '30:15',
         normalRule: step.normalRule,
         status,
-        detail: `Beat ~15 nadir ${rr15.toFixed(0)} ms → Beat ~30 rebound ${rr30.toFixed(0)} ms`
+        detail: `Post-stand beat ~15 nadir ${rr15.toFixed(0)} ms -> beat ~30 rebound ${rr30.toFixed(0)} ms (${postStand.length} post-stand beats)`
       };
     } else if (step.id === 'cold_face') {
-      const baseHr = hrs.slice(0, Math.max(3, Math.floor(hrs.length * 0.25))).reduce((a, b) => a + b, 0) / Math.max(1, Math.floor(hrs.length * 0.25));
-      const minHr = Math.min(...hrs);
+      // Wall-clock phases: Baseline 0-10s, Cold Compress Stressor 10-35s, Recovery 35-45s
+      const baseBeats = beats.filter(b => b.tSec < 10);
+      const stressorBeats = beats.filter(b => b.tSec >= 10 && b.tSec < 35);
+      const baseSlice = baseBeats.length >= 2 ? baseBeats : beats.slice(0, Math.min(3, beats.length));
+      const stressSlice = stressorBeats.length >= 2 ? stressorBeats : beats.slice(baseSlice.length);
+      if (baseSlice.length === 0 || stressSlice.length === 0) {
+        setStatusNotice('Cold Face requires beats in both Baseline (0-10s) and Stressor (10-35s) phases.');
+        scoringLockRef.current = false;
+        return;
+      }
+      const baseHr = baseSlice.reduce((sum, b) => sum + b.hrBpm, 0) / baseSlice.length;
+      const minHr = Math.min(...stressSlice.map(b => b.hrBpm));
       const drop = Math.max(0, baseHr - minHr);
       const status = drop >= 6 ? 'NORMAL' : drop >= 3 ? 'BORDERLINE' : 'IMPAIRED';
       outcome = {
@@ -182,20 +256,24 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         unit: 'bpm drop',
         normalRule: step.normalRule,
         status,
-        detail: `Baseline ${baseHr.toFixed(0)} → Nadir ${minHr.toFixed(0)} bpm`
+        detail: `Baseline (0-10s, n=${baseSlice.length}) ${baseHr.toFixed(0)} -> Stressor nadir ${minHr.toFixed(0)} bpm`
       };
     } else {
       // Bellavere's Standing-to-Lying (S/L) Reverse Maneuver:
-      // Longest RR in beats 20-25 / Shortest RR in beats 1-5 after lying down
-      const lieStart = Math.max(0, Math.floor(rrs.length * 0.25));
-      const postLie = rrs.slice(lieStart);
+      // Wall-clock phases: Standing 0-15s, Lying >=15s -> Longest RR in beats 20-25 / Shortest RR in beats 1-5
+      const postLie = beats.filter(b => b.tSec >= 15).map(b => b.rrMs);
+      if (postLie.length < 10) {
+        setStatusNotice(`Bellavere S/L requires >=10 post-lying beats after t=15s (captured ${postLie.length}).`);
+        scoringLockRef.current = false;
+        return;
+      }
       const early1to5 = postLie.slice(0, Math.min(5, postLie.length));
       const late20to25 =
         postLie.length >= 20
           ? postLie.slice(19, Math.min(25, postLie.length))
           : postLie.slice(Math.max(0, postLie.length - 6));
-      const shortest1to5 = early1to5.length ? Math.min(...early1to5) : Math.min(...rrs);
-      const longest20to25 = late20to25.length ? Math.max(...late20to25) : Math.max(...rrs);
+      const shortest1to5 = Math.min(...early1to5);
+      const longest20to25 = Math.max(...late20to25);
       const slRatio = shortest1to5 > 0 ? longest20to25 / shortest1to5 : 1.0;
       const status = slRatio > 1.1 ? 'NORMAL' : slRatio >= 1.04 ? 'BORDERLINE' : 'IMPAIRED';
       outcome = {
@@ -205,17 +283,44 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         unit: 'S/L',
         normalRule: step.normalRule,
         status,
-        detail: `Beats 1–5 min ${shortest1to5.toFixed(0)} ms → Beats 20–25 max ${longest20to25.toFixed(0)} ms (Sympathetic withdrawal)`
+        detail: `Post-lie beats 1-5 min ${shortest1to5.toFixed(0)} ms -> beats 20-25 max ${longest20to25.toFixed(0)} ms (${rrs.length} total beats)`
       };
     }
 
     setOutcomes(prev => ({ ...prev, [step.id]: outcome }));
+    scoringLockRef.current = false;
   };
 
+  // Wall-clock timer: cleanly outside state updaters, never injects synthetic beats
+  const scoreRef = useRef(scoreCurrentStep);
+  scoreRef.current = scoreCurrentStep;
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => {
+      const elapsed = (performance.now() - stepStartMsRef.current) / 1000;
+      if (elapsed >= step.durationSec) {
+        window.clearInterval(id);
+        setElapsedSec(step.durationSec);
+        scoreRef.current();
+      } else {
+        setElapsedSec(elapsed);
+      }
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [running, step]);
+
   const startStep = (idx = activeIdx) => {
+    if (!hasLiveSignal) {
+      setStatusNotice('Live heart-rate and RR stream required before starting a provocative reflex maneuver.');
+      return;
+    }
     setActiveIdx(idx);
-    capturedRrRef.current = [];
-    capturedHrRef.current = [];
+    setStatusNotice(null);
+    capturedBeatsRef.current = [];
+    prevRrArrayRef.current = rrIntervals;
+    stepStartMsRef.current = performance.now();
+    lastIngestMsRef.current = 0;
+    scoringLockRef.current = false;
     setElapsedSec(0);
     setRunning(true);
   };
@@ -255,9 +360,9 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         : `STAND UPRIGHT — TRACKING 30:15 (${(60 - elapsedSec).toFixed(0)}s)`;
     }
     if (step.id === 'cold_face') {
-      return elapsedSec < 30
-        ? `COLD COMPRESS ON FOREHEAD (${(30 - elapsedSec).toFixed(0)}s)`
-        : `REMOVE COMPRESS — RECOVERY (${(45 - elapsedSec).toFixed(0)}s)`;
+      if (elapsedSec < 10) return `BASELINE REST (${(10 - elapsedSec).toFixed(0)}s)`;
+      if (elapsedSec < 35) return `COLD COMPRESS ON FOREHEAD (${(35 - elapsedSec).toFixed(0)}s)`;
+      return `REMOVE COMPRESS — RECOVERY (${(45 - elapsedSec).toFixed(0)}s)`;
     }
     return elapsedSec < 15
       ? `STAY STANDING (${(15 - elapsedSec).toFixed(0)}s)`
@@ -365,10 +470,11 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
               <button
                 type="button"
                 onClick={() => startStep(activeIdx)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-semibold rounded bg-cyan-600 hover:bg-cyan-500 text-white"
+                disabled={!hasLiveSignal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-semibold rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white"
               >
                 <Play className="w-3.5 h-3.5" />
-                Start Maneuver
+                {hasLiveSignal ? 'Start Maneuver' : 'No Live Signal'}
               </button>
             ) : (
               <button
@@ -382,6 +488,18 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
             )}
           </div>
         </div>
+
+        {!hasLiveSignal && (
+          <div className="px-2.5 py-1.5 rounded border border-amber-500/40 bg-amber-950/20 text-[11px] font-mono text-amber-400">
+            NO SIGNAL — Connect a live chest strap (Polar H10 / BLE HRM) or enable the simulator before running reflex challenges.
+          </div>
+        )}
+
+        {statusNotice && (
+          <div className="px-2.5 py-1.5 rounded border border-rose-500/40 bg-rose-950/20 text-[11px] font-mono text-rose-400">
+            {statusNotice}
+          </div>
+        )}
 
         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{step.instruction}</p>
 

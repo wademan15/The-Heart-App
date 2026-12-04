@@ -312,7 +312,7 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
       />
       <div className="absolute top-2 right-2.5 flex items-center gap-1.5">
         <div
-          className={`inline-flex items-center p-0.5 rounded border text-[9px] font-mono ${
+          className={`inline-flex flex-wrap items-center p-0.5 rounded border max-w-full text-[9px] font-mono ${
             isDarkMode ? 'bg-slate-950/85 border-slate-700/70' : 'bg-white/90 border-slate-300'
           }`}
         >

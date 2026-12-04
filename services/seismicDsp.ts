@@ -1,0 +1,1616 @@
+/**
+ * Pure Seismocardiogram (SCG) DSP, Provenance, SQI Gating, Warmup & Persistence
+ * Engine for the `seismic` module (`components/modules/SeismicModule.tsx`).
+ *
+ * Strictly pure TypeScript (no DOM / React / Web Audio dependencies) so every
+ * filter, STFT valve-band ratio, zero-phase ensemble, Weissler HR-adaptive
+ * fiducial detector, ECG-gated R->AO latency estimator, provenance guard,
+ * warmup state machine, and hardware-only persistence rule is deterministically
+ * unit-testable under Node.
+ */
+
+import { fftRadix2 } from './signalProcessing.ts';
+import { sampleMonotoneCubic } from './superfluidSpectrum.ts';
+
+export interface AccSample {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  hwT?: number;
+}
+
+export type ScgDetectionMode = 'TEMPLATE' | 'ECG_GATED';
+export type SeismicDataProvenance = 'MEASURED' | 'MODEL' | 'EXPLORATORY';
+
+export type SeismicSourceMode =
+  | 'LIVE_POLAR_H10_ACC'
+  | 'DEMO_SIMULATOR'
+  | 'UNVERIFIED_ACC'
+  | 'DISCONNECTED';
+
+export type SeismicOperationalState =
+  | 'DISCONNECTED'
+  | 'STALE'
+  | 'LOW_RATE'
+  | 'SQI_GATED'
+  | 'MOTION_ARTIFACT'
+  | 'WARMUP'
+  | 'CRISP_VALVES'
+  | 'TRACKING';
+
+export const SEISMIC_VALVE_LO_HZ = 15;
+export const SEISMIC_VALVE_HI_HZ = 45;
+export const SEISMIC_FLOOR_LO_HZ = 1;
+export const SEISMIC_FLOOR_HI_HZ = 8;
+export const SEISMIC_MIN_ACC_FS_HZ = 100;
+export const SEISMIC_STILLNESS_GATE = 35;
+export const SEISMIC_ARTIFACT_GATE = 0.2;
+export const SEISMIC_MIN_WARMUP_BEATS = 4;
+export const SEISMIC_SIGNAL_STALE_MS = 5000;
+export const SEISMIC_MODEL_EMD_MS = 34;
+
+export const SEISMIC_HISTORY_COLS = 180;
+export const SEISMIC_MAX_BINS = 64;
+export const SEISMIC_LIVE_WINDOW_SEC = 4.5;
+export const SEISMIC_LIVE_TRACE_COLS = 451; // 10 ms step -> 100 Hz effective grid (Nyquist 50 Hz > 45 Hz valve band)
+
+export const SEISMIC_ENS_PRE_MS = 150;
+export const SEISMIC_ENS_POST_MS = 650;
+export const SEISMIC_ENS_STEP_MS = 5;
+export const SEISMIC_ENS_POINTS = Math.round((SEISMIC_ENS_PRE_MS + SEISMIC_ENS_POST_MS) / SEISMIC_ENS_STEP_MS) + 1;
+
+export const SEISMIC_RECORDS_STORAGE_KEY = 'heart.seismic.records.v1';
+
+const MAX_ENSEMBLE_BEATS = 24;
+const KEEP_MS = 32_000;
+const STREAM_GAP_RESET_MS = 2000;
+
+export interface SeismicProvenanceInput {
+  hasAccData: boolean;
+  isConnected?: boolean;
+  isSimulating?: boolean;
+  isAccActive?: boolean;
+  epochRejected?: boolean;
+  artifactRate?: number;
+  lastSampleWallMs: number;
+  nowWallMs: number;
+  staleMs?: number;
+}
+
+export interface SeismicProvenance {
+  sourceMode: SeismicSourceMode;
+  isSqiGated: boolean;
+  isStale: boolean;
+  artifactPct: number;
+  /** Strictly true ONLY for verified live, connected, non-simulated, clean, fresh Polar H10 ACC sessions. */
+  canPersistRecords: boolean;
+  /** Strictly 'MEASURED' ONLY on verified live Polar H10 hardware; 'MODEL' in Demo/unverified/standby. */
+  accProvenance: SeismicDataProvenance;
+  /** True R->AO latency in ECG-Gated mode on verified H10 hardware is MEASURED; otherwise MODEL. */
+  ecgGatedPepProvenance: SeismicDataProvenance;
+  /** Template-mode PEP adds +34 ms modeled EMD, so it is ALWAYS MODEL. */
+  templatePepProvenance: SeismicDataProvenance;
+  /** Single-axis chest-strap MC/AC fiducial intervals are biophysical proxies (MODEL) when live or demo. */
+  fiducialProvenance: SeismicDataProvenance;
+}
+
+export interface SeismicMarkers {
+  mc: number | null;
+  ao: number | null;
+  ac: number | null;
+}
+
+export interface SeismicRawSnapshot {
+  hasData: boolean;
+  fs: number;
+  nyquist: number;
+  winN: number;
+  fftN: number;
+  bandSupported: boolean;
+  valveReady: boolean;
+  /** 0..1 share of valve-band (15-45 Hz) power vs (15-45 Hz + 1-8 Hz floor) */
+  valveIndex: number;
+  /** 0..100 chest stillness score (higher = stiller) */
+  stillness: number;
+  motionRmsMg: number;
+  beats: number;
+  /** 0..100 mean Pearson r of individual beats vs beat-averaged ensemble */
+  consistency: number;
+  /** MC->AO isovolumic contraction proxy (ms) */
+  ivctMs: number | null;
+  /** AO->AC left ventricular ejection proxy (ms) */
+  lvetMs: number | null;
+  /** Pre-ejection period (ms): measured R->AO in ECG-Gated mode, or IVCT + 34 ms modeled EMD in Template mode */
+  pepMs: number | null;
+  /** PEP/LVET systolic contractility ratio */
+  pepLvetRatio: number | null;
+  detectionMode: ScgDetectionMode;
+  ecgGatedReady: boolean;
+  bpm: number | null;
+  ensemble: Float32Array | null;
+  traces: Float32Array[];
+  markers: SeismicMarkers;
+  livePsdFreqs: Float32Array;
+  livePsdNorm: Float32Array;
+  latestSampleMs: number;
+  spanSec: number;
+  /** Timestamp of latest newly detected AO beat (ms, stream clock) for opt-in beat auscultation */
+  latestAoMs: number | null;
+  version: number;
+}
+
+export interface SeismicEvaluation {
+  snapshot: SeismicRawSnapshot;
+  provenance: SeismicProvenance;
+  opState: SeismicOperationalState;
+  quality: number;
+  warmupProgress: number; // 0..1
+  fiducialsValid: boolean;
+  streakEligible: boolean;
+  canPersistNow: boolean;
+}
+
+export interface SeismicHistoryPoint {
+  tMs: number;
+  valvePct: number;
+  stillness: number;
+  consistency: number;
+  ivctMs: number | null;
+  lvetMs: number | null;
+  pepMs: number | null;
+  pepLvetRatio: number | null;
+  bpm: number | null;
+}
+
+export interface SeismicBaseline {
+  ivctMs: number | null;
+  lvetMs: number | null;
+  pepMs: number | null;
+  pepLvetRatio: number | null;
+  valvePct: number;
+  consistency: number;
+  bpm: number | null;
+  detectionMode: ScgDetectionMode;
+  capturedAt: number;
+}
+
+export interface SeismicPersonalRecords {
+  bestValvePct: number;
+  bestConsistency: number;
+  longestStillStreakSec: number;
+  totalCleanSec: number;
+  baseline: SeismicBaseline | null;
+}
+
+export const EMPTY_SEISMIC_RECORDS: SeismicPersonalRecords = {
+  bestValvePct: 0,
+  bestConsistency: 0,
+  longestStillStreakSec: 0,
+  totalCleanSec: 0,
+  baseline: null
+};
+
+export const emptySeismicSnapshot = (): SeismicRawSnapshot => ({
+  hasData: false,
+  fs: 0,
+  nyquist: 0,
+  winN: 64,
+  fftN: 128,
+  bandSupported: false,
+  valveReady: false,
+  valveIndex: 0,
+  stillness: 0,
+  motionRmsMg: 0,
+  beats: 0,
+  consistency: 0,
+  ivctMs: null,
+  lvetMs: null,
+  pepMs: null,
+  pepLvetRatio: null,
+  detectionMode: 'TEMPLATE',
+  ecgGatedReady: false,
+  bpm: null,
+  ensemble: null,
+  traces: [],
+  markers: { mc: null, ao: null, ac: null },
+  livePsdFreqs: new Float32Array(0),
+  livePsdNorm: new Float32Array(0),
+  latestSampleMs: 0,
+  spanSec: 0,
+  latestAoMs: null,
+  version: 0
+});
+
+const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+const clamp01 = (v: number): number => clamp(v, 0, 1);
+
+// ---------------------------------------------------------------------------
+// 2nd-order Butterworth Biquad & Zero-Phase Bandpass
+// ---------------------------------------------------------------------------
+
+interface BiquadCoeffs {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+function designHighpass(fcHz: number, fsHz: number, q = Math.SQRT1_2): BiquadCoeffs {
+  const safeFc = clamp(fcHz, 0.05, fsHz * 0.45);
+  const w0 = (2 * Math.PI * safeFc) / fsHz;
+  const c = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: (1 + c) / 2 / a0,
+    b1: -(1 + c) / a0,
+    b2: (1 + c) / 2 / a0,
+    a1: (-2 * c) / a0,
+    a2: (1 - alpha) / a0
+  };
+}
+
+function designLowpass(fcHz: number, fsHz: number, q = Math.SQRT1_2): BiquadCoeffs {
+  const safeFc = clamp(fcHz, 0.1, fsHz * 0.46);
+  const w0 = (2 * Math.PI * safeFc) / fsHz;
+  const c = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+  return {
+    b0: (1 - c) / 2 / a0,
+    b1: (1 - c) / a0,
+    b2: (1 - c) / 2 / a0,
+    a1: (-2 * c) / a0,
+    a2: (1 - alpha) / a0
+  };
+}
+
+class CausalBiquad {
+  private c: BiquadCoeffs;
+  private z1 = 0;
+  private z2 = 0;
+
+  constructor(coeffs: BiquadCoeffs) {
+    this.c = coeffs;
+  }
+
+  reset(): void {
+    this.z1 = 0;
+    this.z2 = 0;
+  }
+
+  process(x: number): number {
+    const { b0, b1, b2, a1, a2 } = this.c;
+    const y = b0 * x + this.z1;
+    this.z1 = b1 * x - a1 * y + this.z2;
+    this.z2 = b2 * x - a2 * y;
+    return y;
+  }
+}
+
+function runBiquadForward(src: ArrayLike<number>, c: BiquadCoeffs): Float64Array {
+  const n = src.length;
+  const out = new Float64Array(n);
+  if (n === 0) return out;
+  // Seed DC steady-state to avoid edge step transients
+  let z1 = 0;
+  let z2 = 0;
+  const { b0, b1, b2, a1, a2 } = c;
+  for (let i = 0; i < n; i++) {
+    const x = src[i];
+    const y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    out[i] = y;
+  }
+  return out;
+}
+
+function filtfiltBiquad(src: ArrayLike<number>, c: BiquadCoeffs): Float64Array {
+  const n = src.length;
+  if (n < 6) {
+    const copy = new Float64Array(n);
+    for (let i = 0; i < n; i++) copy[i] = src[i];
+    return copy;
+  }
+  // Odd-symmetric reflection padding (Gustafsson-style boundary reflection) removes edge ringing
+  const pad = Math.min(n - 1, 24);
+  const extLen = n + 2 * pad;
+  const ext = new Float64Array(extLen);
+  const first = src[0];
+  const last = src[n - 1];
+  for (let i = 0; i < pad; i++) {
+    ext[pad - 1 - i] = 2 * first - src[i + 1];
+    ext[pad + n + i] = 2 * last - src[n - 2 - i];
+  }
+  for (let i = 0; i < n; i++) ext[pad + i] = src[i];
+
+  const fwd = runBiquadForward(ext, c);
+  const rev = new Float64Array(extLen);
+  for (let i = 0; i < extLen; i++) rev[i] = fwd[extLen - 1 - i];
+  const bwd = runBiquadForward(rev, c);
+
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) out[i] = bwd[extLen - 1 - (pad + i)];
+  return out;
+}
+
+/**
+ * Zero-phase forward-backward 2nd-order Butterworth bandpass filter.
+ * Preserves exact MC / AO / AC timing with zero filter group delay while
+ * rejecting DC gravity tilt, respiratory baseline drift, and HF sensor noise.
+ */
+export function zeroPhaseBandpass(
+  src: ArrayLike<number>,
+  fsHz: number,
+  loHz = 5,
+  hiHz = 45
+): Float32Array {
+  const n = src.length;
+  const out = new Float32Array(n);
+  if (n === 0 || !(fsHz > 4)) return out;
+
+  // Remove sample mean first for clean numerical conditioning
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += src[i];
+  mean /= n;
+  const centered = new Float64Array(n);
+  for (let i = 0; i < n; i++) centered[i] = src[i] - mean;
+
+  if (n < 12) {
+    for (let i = 0; i < n; i++) out[i] = centered[i];
+    return out;
+  }
+
+  const effLo = clamp(loHz, 0.5, fsHz * 0.35);
+  const effHi = clamp(hiHz, effLo + 2, fsHz * 0.45);
+
+  const hp = filtfiltBiquad(centered, designHighpass(effLo, fsHz));
+  const bp = effHi < fsHz * 0.44 ? filtfiltBiquad(hp, designLowpass(effHi, fsHz)) : hp;
+  for (let i = 0; i < n; i++) out[i] = bp[i];
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Physiological Fiducial Detection & Ensemble Consistency
+// ---------------------------------------------------------------------------
+
+/**
+ * Computes physiological Weissler-centered HR-adaptive search window [loMs, hiMs]
+ * for Aortic Closure (AC) relative to Aortic Opening (AO = 0 ms).
+ * Weissler regression: LVET ≈ 413 - 1.7 * HR (ms).
+ */
+export function computeWeisslerLvetWindow(
+  bpm: number | null,
+  rrMs?: number | null
+): { loMs: number; hiMs: number; expectedMs: number } {
+  const effBpm =
+    bpm !== null && Number.isFinite(bpm) && bpm >= 35 && bpm <= 200
+      ? bpm
+      : rrMs && Number.isFinite(rrMs) && rrMs > 300 && rrMs < 2000
+        ? 60000 / rrMs
+        : 70;
+  const effRr = rrMs && Number.isFinite(rrMs) && rrMs > 300 ? rrMs : 60000 / effBpm;
+  const expectedMs = clamp(413 - 1.7 * effBpm, 155, 385);
+  const loMs = Math.round(clamp(expectedMs - 95, 130, 290));
+  const rawHi = Math.min(440, effRr * 0.72, expectedMs + 105);
+  const hiMs = Math.round(Math.max(loMs + 70, rawHi));
+  return { loMs, hiMs, expectedMs: Math.round(expectedMs) };
+}
+
+/**
+ * Computes mean beat-to-ensemble Pearson correlation consistency (0..100).
+ * Used identically for both Template self-gated and ECG-Gated ensembles.
+ */
+export function computeEnsembleConsistency(
+  traces: readonly Float32Array[],
+  mean: Float32Array
+): number {
+  const n = mean.length;
+  if (traces.length < 2 || n < 4) return 0;
+  let mm = 0;
+  for (let k = 0; k < n; k++) mm += mean[k];
+  mm /= n;
+  let sumR = 0;
+  for (let t = 0; t < traces.length; t++) {
+    const tr = traces[t];
+    if (tr.length !== n) continue;
+    let tm = 0;
+    for (let k = 0; k < n; k++) tm += tr[k];
+    tm /= n;
+    let num = 0;
+    let da = 0;
+    let db = 0;
+    for (let k = 0; k < n; k++) {
+      const a = tr[k] - tm;
+      const b = mean[k] - mm;
+      num += a * b;
+      da += a * a;
+      db += b * b;
+    }
+    sumR += da > 1e-18 && db > 1e-18 ? num / Math.sqrt(da * db) : 0;
+  }
+  return Math.round(100 * clamp01(sumR / traces.length));
+}
+
+export interface FiducialResult {
+  markers: SeismicMarkers;
+  ivctMs: number | null;
+  lvetMs: number | null;
+  pepMs: number | null;
+  pepLvetRatio: number | null;
+}
+
+/**
+ * Pure HR-adaptive MC / AO / AC fiducial extractor on an AO-aligned SCG ensemble.
+ */
+export function detectScgFiducials(
+  ensemble: Float32Array,
+  bpm: number | null,
+  mode: ScgDetectionMode,
+  ecgMeasuredPepMs: number | null
+): FiducialResult {
+  const empty: FiducialResult = {
+    markers: { mc: null, ao: null, ac: null },
+    ivctMs: null,
+    lvetMs: null,
+    pepMs: null,
+    pepLvetRatio: null
+  };
+  if (ensemble.length !== SEISMIC_ENS_POINTS) return empty;
+
+  const idx = (ms: number) => Math.round((ms + SEISMIC_ENS_PRE_MS) / SEISMIC_ENS_STEP_MS);
+  const argAbs = (a: number, b: number) => {
+    let bi = -1;
+    let bv = 0;
+    const lo = Math.max(0, a);
+    const hi = Math.min(SEISMIC_ENS_POINTS - 1, b);
+    for (let k = lo; k <= hi; k++) {
+      const v = Math.abs(ensemble[k]);
+      if (v > bv) {
+        bv = v;
+        bi = k;
+      }
+    }
+    return { i: bi, v: bv };
+  };
+
+  const ao = argAbs(idx(-35), idx(35));
+  if (ao.i < 0 || ao.v <= 1e-9) return empty;
+
+  const aoMs = ao.i * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
+  const mcLo = aoMs - 85;
+  const mcHi = aoMs - 20;
+  const lvetWin = computeWeisslerLvetWindow(bpm);
+  const acLo = aoMs + lvetWin.loMs;
+  const acHi = aoMs + lvetWin.hiMs;
+
+  const mc = argAbs(idx(mcLo), idx(mcHi));
+  const ac = argAbs(idx(acLo), idx(acHi));
+
+  const markers: SeismicMarkers = {
+    ao: ao.i,
+    mc: mc.i >= 0 && mc.v > ao.v * 0.14 ? mc.i : null,
+    ac: ac.i >= 0 && ac.v > ao.v * 0.12 ? ac.i : null
+  };
+
+  const ivctMs = markers.mc !== null ? Math.round((ao.i - markers.mc) * SEISMIC_ENS_STEP_MS) : null;
+  const lvetMs = markers.ac !== null ? Math.round((markers.ac - ao.i) * SEISMIC_ENS_STEP_MS) : null;
+
+  let pepMs: number | null = null;
+  if (mode === 'ECG_GATED') {
+    pepMs =
+      ecgMeasuredPepMs !== null && Number.isFinite(ecgMeasuredPepMs) && ecgMeasuredPepMs >= 30 && ecgMeasuredPepMs <= 210
+        ? Math.round(ecgMeasuredPepMs)
+        : null;
+  } else {
+    pepMs = ivctMs !== null ? Math.round(ivctMs + SEISMIC_MODEL_EMD_MS) : null;
+  }
+
+  const pepLvetRatio =
+    pepMs !== null && lvetMs !== null && lvetMs > 120
+      ? Number((pepMs / lvetMs).toFixed(3))
+      : null;
+
+  return { markers, ivctMs, lvetMs, pepMs, pepLvetRatio };
+}
+
+// ---------------------------------------------------------------------------
+// Provenance, Operational State & Hardware-Only Persistence Guards
+// ---------------------------------------------------------------------------
+
+export function resolveSeismicProvenance(input: SeismicProvenanceInput): SeismicProvenance {
+  const staleMs = input.staleMs ?? SEISMIC_SIGNAL_STALE_MS;
+  const artRate =
+    typeof input.artifactRate === 'number' && Number.isFinite(input.artifactRate)
+      ? clamp01(input.artifactRate)
+      : 0;
+  const isSqiGated = Boolean(input.epochRejected) || artRate > SEISMIC_ARTIFACT_GATE;
+  const isStale =
+    input.hasAccData &&
+    input.lastSampleWallMs > 0 &&
+    input.nowWallMs - input.lastSampleWallMs > staleMs;
+
+  let sourceMode: SeismicSourceMode;
+  if (input.isSimulating === true) {
+    sourceMode = 'DEMO_SIMULATOR';
+  } else if (input.isConnected === true && input.isSimulating === false) {
+    sourceMode = input.hasAccData || input.isAccActive ? 'LIVE_POLAR_H10_ACC' : 'DISCONNECTED';
+  } else if (input.isConnected === false) {
+    sourceMode = 'DISCONNECTED';
+  } else {
+    sourceMode = input.hasAccData ? 'UNVERIFIED_ACC' : 'DISCONNECTED';
+  }
+
+  const isVerifiedHardware =
+    sourceMode === 'LIVE_POLAR_H10_ACC' &&
+    input.isConnected === true &&
+    input.isSimulating === false;
+
+  const canPersistRecords =
+    isVerifiedHardware && input.hasAccData && !isStale && !isSqiGated;
+
+  return {
+    sourceMode,
+    isSqiGated,
+    isStale,
+    artifactPct: Math.round(artRate * 100),
+    canPersistRecords,
+    accProvenance: isVerifiedHardware ? 'MEASURED' : 'MODEL',
+    ecgGatedPepProvenance: isVerifiedHardware ? 'MEASURED' : 'MODEL',
+    templatePepProvenance: 'MODEL',
+    fiducialProvenance: 'MODEL'
+  };
+}
+
+export function evaluateSeismicState(
+  raw: SeismicRawSnapshot,
+  provenance: SeismicProvenance
+): SeismicEvaluation {
+  const baseQuality = raw.hasData ? Math.round(raw.stillness * 0.5 + raw.consistency * 0.5) : 0;
+  const warmupProgress = raw.hasData
+    ? clamp01(Math.min(raw.beats / SEISMIC_MIN_WARMUP_BEATS, raw.spanSec / 3.5))
+    : 0;
+
+  if (!raw.hasData || provenance.sourceMode === 'DISCONNECTED') {
+    return {
+      snapshot: raw,
+      provenance,
+      opState: 'DISCONNECTED',
+      quality: 0,
+      warmupProgress: 0,
+      fiducialsValid: false,
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  if (provenance.isStale) {
+    return {
+      snapshot: raw,
+      provenance,
+      opState: 'STALE',
+      quality: 0,
+      warmupProgress,
+      fiducialsValid: false,
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  if (provenance.isSqiGated) {
+    const gatedSnap: SeismicRawSnapshot = {
+      ...raw,
+      markers: { mc: null, ao: null, ac: null },
+      ivctMs: null,
+      lvetMs: null,
+      pepMs: null,
+      pepLvetRatio: null
+    };
+    return {
+      snapshot: gatedSnap,
+      provenance,
+      opState: 'SQI_GATED',
+      quality: Math.min(baseQuality, 35),
+      warmupProgress,
+      fiducialsValid: false,
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  if (raw.stillness < SEISMIC_STILLNESS_GATE) {
+    const motionSnap: SeismicRawSnapshot = {
+      ...raw,
+      markers: { mc: null, ao: null, ac: null },
+      ivctMs: null,
+      lvetMs: null,
+      pepMs: null,
+      pepLvetRatio: null
+    };
+    return {
+      snapshot: motionSnap,
+      provenance,
+      opState: 'MOTION_ARTIFACT',
+      quality: baseQuality,
+      warmupProgress,
+      fiducialsValid: false,
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  if (!raw.bandSupported) {
+    return {
+      snapshot: raw,
+      provenance,
+      opState: 'LOW_RATE',
+      quality: baseQuality,
+      warmupProgress,
+      fiducialsValid: Boolean(raw.ensemble && raw.beats >= SEISMIC_MIN_WARMUP_BEATS),
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  if (!raw.ensemble || raw.beats < SEISMIC_MIN_WARMUP_BEATS || !raw.valveReady) {
+    return {
+      snapshot: raw,
+      provenance,
+      opState: 'WARMUP',
+      quality: baseQuality,
+      warmupProgress,
+      fiducialsValid: false,
+      streakEligible: false,
+      canPersistNow: false
+    };
+  }
+
+  const isCrisp = raw.valveIndex >= 0.45 && raw.consistency >= 60;
+  const opState: SeismicOperationalState = isCrisp ? 'CRISP_VALVES' : 'TRACKING';
+  const streakEligible = raw.stillness >= SEISMIC_STILLNESS_GATE && raw.consistency >= 50 && raw.bandSupported;
+  const canPersistNow = provenance.canPersistRecords && streakEligible;
+
+  return {
+    snapshot: raw,
+    provenance,
+    opState,
+    quality: baseQuality,
+    warmupProgress: 1,
+    fiducialsValid: true,
+    streakEligible,
+    canPersistNow
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Stateful SeismicAnalyzer (Real-Time Live Trace + STFT + Ensemble Engine)
+// ---------------------------------------------------------------------------
+
+export class SeismicAnalyzer {
+  private t: number[] = [];
+  private z: number[] = [];
+  /** Real-time causal bandpassed Z-axis in mG (for 60 fps live SCG trace) */
+  private liveHpMg: number[] = [];
+  /** Real-time 15-45 Hz valve-band amplitude envelope in mG */
+  private liveValveEnvMg: number[] = [];
+  /** Recent detected AO beat timestamps in stream ms */
+  private aoTimesMs: number[] = [];
+  /** Absolute sample index of z[0] */
+  private base = 0;
+  private lastT = -Infinity;
+
+  fs = 0;
+  winN = 64;
+  fftN = 128;
+  private nextWinStart = 0;
+
+  // Causal filters for live 60 fps trace
+  private filterFs = 0;
+  private dcEstimate = 0;
+  private dcPrimed = false;
+  private liveHpFilter: CausalBiquad | null = null;
+  private liveLpFilter: CausalBiquad | null = null;
+  private valveHpFilter: CausalBiquad | null = null;
+  private valveLpFilter: CausalBiquad | null = null;
+  private valveEnvState = 0;
+
+  // Spectrogram column ring (oldest -> newest)
+  readonly cols: Float32Array[] = Array.from(
+    { length: SEISMIC_HISTORY_COLS },
+    () => new Float32Array(SEISMIC_MAX_BINS)
+  );
+  colCount = 0;
+  colHead = 0;
+  colBins = 64;
+  colSeq = 0;
+  lastColumnStreamMs = 0;
+
+  private re = new Float64Array(128);
+  private im = new Float64Array(128);
+  private hann = new Float64Array(64);
+  private prevCol = new Float32Array(SEISMIC_MAX_BINS);
+  private topLog = -Infinity;
+  private floorLog = Infinity;
+
+  private valvePowerEma = 0;
+  private lowPowerEma = 0;
+  private valveCols = 0;
+  private latestPsdFreqs = new Float32Array(0);
+  private latestPsdNorm = new Float32Array(0);
+
+  snapshot: SeismicRawSnapshot = emptySeismicSnapshot();
+
+  reset(): void {
+    this.t = [];
+    this.z = [];
+    this.liveHpMg = [];
+    this.liveValveEnvMg = [];
+    this.aoTimesMs = [];
+    this.base = 0;
+    this.lastT = -Infinity;
+    this.fs = 0;
+    this.winN = 64;
+    this.fftN = 128;
+    this.nextWinStart = 0;
+    this.filterFs = 0;
+    this.dcEstimate = 0;
+    this.dcPrimed = false;
+    this.liveHpFilter = null;
+    this.liveLpFilter = null;
+    this.valveHpFilter = null;
+    this.valveLpFilter = null;
+    this.valveEnvState = 0;
+    this.colCount = 0;
+    this.colHead = 0;
+    this.colBins = 64;
+    this.colSeq += 1;
+    this.lastColumnStreamMs = 0;
+    this.topLog = -Infinity;
+    this.floorLog = Infinity;
+    this.prevCol.fill(0);
+    for (let i = 0; i < SEISMIC_HISTORY_COLS; i++) this.cols[i].fill(0);
+    this.valvePowerEma = 0;
+    this.lowPowerEma = 0;
+    this.valveCols = 0;
+    this.latestPsdFreqs = new Float32Array(0);
+    this.latestPsdNorm = new Float32Array(0);
+    this.snapshot = emptySeismicSnapshot();
+  }
+
+  private ensureLiveFilters(fsHz: number): void {
+    const safeFs = fsHz > 15 ? fsHz : 200;
+    if (this.filterFs > 0 && Math.abs(safeFs - this.filterFs) / this.filterFs < 0.12 && this.liveHpFilter) {
+      return;
+    }
+    this.filterFs = safeFs;
+    const hpCut = safeFs >= 80 ? 5 : 2.5;
+    const lpCut = Math.min(45, safeFs * 0.43);
+    this.liveHpFilter = new CausalBiquad(designHighpass(hpCut, safeFs));
+    this.liveLpFilter = new CausalBiquad(designLowpass(lpCut, safeFs));
+
+    const vLo = Math.min(SEISMIC_VALVE_LO_HZ, safeFs * 0.32);
+    const vHi = Math.min(SEISMIC_VALVE_HI_HZ, safeFs * 0.44);
+    this.valveHpFilter = new CausalBiquad(designHighpass(vLo, safeFs));
+    this.valveLpFilter = new CausalBiquad(designLowpass(Math.max(vLo + 2, vHi), safeFs));
+    this.valveEnvState = 0;
+  }
+
+  private pushLiveSample(tMs: number, zG: number): void {
+    this.ensureLiveFilters(this.fs > 15 ? this.fs : 200);
+    if (!this.dcPrimed) {
+      this.dcEstimate = zG;
+      this.dcPrimed = true;
+    } else {
+      this.dcEstimate += (zG - this.dcEstimate) * 0.015;
+    }
+    const zCentered = zG - this.dcEstimate;
+    const bp = this.liveLpFilter!.process(this.liveHpFilter!.process(zCentered));
+    const vBp = this.valveLpFilter!.process(this.valveHpFilter!.process(zCentered));
+    const absV = Math.abs(vBp) * 1000; // mG
+    // Fast attack, smooth ~55 ms decay envelope for valve bursts
+    const attack = 0.35;
+    const release = 0.06;
+    this.valveEnvState += (absV - this.valveEnvState) * (absV > this.valveEnvState ? attack : release);
+
+    this.t.push(tMs);
+    this.z.push(zG);
+    this.liveHpMg.push(bp * 1000);
+    this.liveValveEnvMg.push(this.valveEnvState);
+    this.lastT = tMs;
+  }
+
+  /**
+   * Pull new samples from the shared ACC buffer.
+   * Handles empty-buffer resets, backward clock jumps (source/preset switches),
+   * >2 s stream gaps, and both G and mG units cleanly.
+   */
+  ingest(buf: readonly AccSample[] | null | undefined): { added: number; wasReset: boolean } {
+    if (!buf || buf.length === 0) {
+      if (this.t.length > 0 || this.snapshot.hasData) {
+        this.reset();
+        return { added: 0, wasReset: true };
+      }
+      return { added: 0, wasReset: false };
+    }
+
+    const newest = buf[buf.length - 1];
+    let wasReset = false;
+
+    // Detect backward timestamp jump (stream restart / simulator switch) -> clean reset
+    if (Number.isFinite(newest.t) && this.lastT > -Infinity && newest.t < this.lastT - 50) {
+      this.reset();
+      wasReset = true;
+    }
+
+    let first = buf.length;
+    while (first > 0 && buf[first - 1].t > this.lastT) first--;
+
+    // Check for large forward gap between last ingested sample and incoming batch
+    if (first < buf.length && this.t.length > 0) {
+      const incomingFirstT = buf[first].t;
+      if (Number.isFinite(incomingFirstT) && incomingFirstT - this.lastT > STREAM_GAP_RESET_MS) {
+        this.reset();
+        wasReset = true;
+      }
+    }
+
+    // Limit cold-start catchup to last KEEP_MS so huge pre-existing buffers stay fast
+    const tailCutoff = Number.isFinite(newest.t) ? newest.t - KEEP_MS : -Infinity;
+    if (this.t.length === 0 && first === 0) {
+      while (first < buf.length - 1 && buf[first].t < tailCutoff) first++;
+    }
+
+    // Pre-estimate sample rate on cold start so causal filters initialize at exact fs
+    if (this.fs <= 0 && buf.length - first >= 20) {
+      const m = Math.min(buf.length - first, 200);
+      const dt = (buf[buf.length - 1].t - buf[buf.length - m].t) / 1000;
+      if (dt > 0) {
+        const est = (m - 1) / dt;
+        if (est >= 10 && est <= 1000) this.fs = est;
+      }
+    }
+
+    let added = 0;
+    for (let i = first; i < buf.length; i++) {
+      const s = buf[i];
+      if (!Number.isFinite(s.t) || !Number.isFinite(s.z) || s.t <= this.lastT) continue;
+      const sx = Number.isFinite(s.x) ? s.x : 0;
+      const sy = Number.isFinite(s.y) ? s.y : 0;
+      const mag = Math.sqrt(sx * sx + sy * sy + s.z * s.z);
+      const scale = mag > 16 ? 1 / 1000 : 1; // Polar legacy mG vs normalized G
+      this.pushLiveSample(s.t, s.z * scale);
+      added++;
+    }
+
+    this.trim();
+    this.updateRate();
+    return { added, wasReset };
+  }
+
+  private trim(): void {
+    const n = this.t.length;
+    if (n < 2) return;
+    const cutoff = this.t[n - 1] - KEEP_MS;
+    let k = 0;
+    while (k < n && this.t[k] < cutoff) k++;
+    if (k > 256) {
+      this.t.splice(0, k);
+      this.z.splice(0, k);
+      this.liveHpMg.splice(0, k);
+      this.liveValveEnvMg.splice(0, k);
+      this.base += k;
+    }
+    if (this.aoTimesMs.length > 0) {
+      let a = 0;
+      while (a < this.aoTimesMs.length && this.aoTimesMs[a] < cutoff) a++;
+      if (a > 0) this.aoTimesMs.splice(0, a);
+    }
+  }
+
+  private updateRate(): void {
+    const n = this.t.length;
+    if (n < 20) return;
+    const m = Math.min(n, 400);
+    const dt = (this.t[n - 1] - this.t[n - m]) / 1000;
+    if (dt <= 0) return;
+    const est = (m - 1) / dt;
+    if (!(est >= 10 && est <= 1000)) return;
+    this.fs = this.fs > 0 ? this.fs * 0.9 + est * 0.1 : est;
+
+    const wantWin = this.fs >= 120 ? 64 : 32;
+    const wantFft = wantWin * 2; // 2x zero-padding for crisp frequency contours
+    if (wantWin !== this.winN || wantFft !== this.fftN) {
+      this.winN = wantWin;
+      this.fftN = wantFft;
+      this.colCount = 0;
+      this.colHead = 0;
+      this.prevCol.fill(0);
+      this.colSeq += 1;
+    }
+    if (this.hann.length !== this.winN || (this.winN > 2 && this.hann[1] === 0)) {
+      this.re = new Float64Array(this.fftN);
+      this.im = new Float64Array(this.fftN);
+      this.hann = Float64Array.from(
+        { length: this.winN },
+        (_, i) => 0.5 * (1 - Math.cos((2 * Math.PI * i) / (this.winN - 1)))
+      );
+    }
+  }
+
+  /**
+   * Advances 75%-overlapping zero-padded Hann STFT columns.
+   * Returns number of new spectrogram columns produced.
+   */
+  updateSpectrogram(gain: number): number {
+    const W = this.winN;
+    const N = this.fftN;
+    const hop = Math.max(4, W >> 2); // 75% overlap -> 80 ms hop at 200 Hz
+    const end = this.base + this.z.length;
+    if (this.fs <= 0 || this.z.length < W) return 0;
+    if (this.nextWinStart < this.base) {
+      this.nextWinStart = Math.max(this.base, end - W * 4);
+    }
+    const bins = N >> 1;
+    this.colBins = bins;
+    const nyq = this.fs / 2;
+    const hzPerBin = nyq / bins;
+    const { re, im, hann } = this;
+
+    let addedCols = 0;
+    let guard = 0;
+    while (this.nextWinStart + W <= end && guard++ < 96) {
+      const off = this.nextWinStart - this.base;
+      let mean = 0;
+      for (let i = 0; i < W; i++) mean += this.z[off + i];
+      mean /= W;
+
+      for (let i = 0; i < W; i++) {
+        re[i] = (this.z[off + i] - mean) * hann[i];
+        im[i] = 0;
+      }
+      for (let i = W; i < N; i++) {
+        re[i] = 0;
+        im[i] = 0;
+      }
+
+      fftRadix2(re, im);
+
+      const col = this.cols[this.colHead];
+      let valveP = 0;
+      let lowP = 0;
+      let colMax = -Infinity;
+      let colMin = Infinity;
+
+      for (let k = 0; k < bins; k++) {
+        const p = (re[k] * re[k] + im[k] * im[k]) / (W * W);
+        const f = k * hzPerBin;
+        if (f >= SEISMIC_VALVE_LO_HZ && f <= SEISMIC_VALVE_HI_HZ) valveP += p;
+        else if (f >= SEISMIC_FLOOR_LO_HZ && f <= SEISMIC_FLOOR_HI_HZ) lowP += p;
+        const lp = Math.log10(p + 1e-14);
+        col[k] = lp;
+        if (k > 0) {
+          if (lp > colMax) colMax = lp;
+          if (lp < colMin) colMin = lp;
+        }
+      }
+
+      if (!Number.isFinite(this.topLog)) {
+        this.topLog = colMax;
+        this.floorLog = colMin;
+      } else {
+        this.topLog += (colMax - this.topLog) * (colMax > this.topLog ? 0.08 : 0.012);
+        this.floorLog += (colMin - this.floorLog) * 0.02;
+      }
+
+      const span = Math.max(1.5, this.topLog - this.floorLog);
+      const gainLift = Math.log10(Math.max(1, gain)) * 0.95;
+
+      for (let k = 0; k < bins; k++) {
+        const v = clamp01((col[k] - this.floorLog + gainLift) / span);
+        const sm = this.prevCol[k] * 0.42 + v * 0.58;
+        col[k] = sm;
+        this.prevCol[k] = sm;
+      }
+      for (let k = bins; k < SEISMIC_MAX_BINS; k++) col[k] = 0;
+
+      if (this.fs >= SEISMIC_MIN_ACC_FS_HZ) {
+        // Integrate band powers via EMA across cardiac cycles before dividing
+        // so quiet diastolic frames do not distort the systolic valve-band share.
+        if (this.valveCols === 0) {
+          this.valvePowerEma = valveP;
+          this.lowPowerEma = lowP;
+        } else {
+          const alpha = 0.08; // ~1.0 s tau at 12.5 cols/s -> smooth across full cardiac cycle
+          this.valvePowerEma = this.valvePowerEma * (1 - alpha) + valveP * alpha;
+          this.lowPowerEma = this.lowPowerEma * (1 - alpha) + lowP * alpha;
+        }
+        this.valveCols++;
+      }
+
+      this.colHead = (this.colHead + 1) % SEISMIC_HISTORY_COLS;
+      if (this.colCount < SEISMIC_HISTORY_COLS) this.colCount++;
+      this.lastColumnStreamMs = this.t[Math.min(this.t.length - 1, off + W - 1)] ?? this.lastT;
+      this.nextWinStart += hop;
+      this.colSeq += 1;
+      addedCols++;
+    }
+
+    if (addedCols > 0 && this.colCount > 0) {
+      const freqs = new Float32Array(bins);
+      const norm = new Float32Array(bins);
+      const lastCol = this.cols[(this.colHead - 1 + SEISMIC_HISTORY_COLS) % SEISMIC_HISTORY_COLS];
+      for (let k = 0; k < bins; k++) {
+        freqs[k] = k * hzPerBin;
+        norm[k] = lastCol[k];
+      }
+      this.latestPsdFreqs = freqs;
+      this.latestPsdNorm = norm;
+    }
+
+    return addedCols;
+  }
+
+  /** Iterate spectrogram columns oldest -> newest. */
+  forEachColumn(fn: (col: Float32Array, slot: number) => void): void {
+    const start = (this.colHead - this.colCount + SEISMIC_HISTORY_COLS) % SEISMIC_HISTORY_COLS;
+    const offset = SEISMIC_HISTORY_COLS - this.colCount;
+    for (let i = 0; i < this.colCount; i++) {
+      fn(this.cols[(start + i) % SEISMIC_HISTORY_COLS], offset + i);
+    }
+  }
+
+  /** Latest ACC sample timestamp in stream ms (0 when empty). */
+  getLatestStreamMs(): number {
+    return this.t.length > 0 ? this.t[this.t.length - 1] : 0;
+  }
+
+  /** Earliest ACC sample timestamp in stream ms (0 when empty). */
+  getEarliestStreamMs(): number {
+    return this.t.length > 0 ? this.t[0] : 0;
+  }
+
+  /** Returns recent detected AO timestamps within [tStartMs, tEndMs] for live trace markers. */
+  getAoMarkersInRange(tStartMs: number, tEndMs: number): number[] {
+    if (this.aoTimesMs.length === 0) return [];
+    const out: number[] = [];
+    for (let i = 0; i < this.aoTimesMs.length; i++) {
+      const at = this.aoTimesMs[i];
+      if (at >= tStartMs && at <= tEndMs) out.push(at);
+    }
+    return out;
+  }
+
+  /**
+   * Fills pre-allocated screen-space arrays for the 60 fps live SCG waveform &
+   * valve-band envelope conveyor ending at `rightEdgeStreamMs` over `windowSec`.
+   * Zero allocations; uses monotone cubic interpolation for smooth real-data scrolling.
+   */
+  fillLiveWindow(
+    rightEdgeStreamMs: number,
+    windowSec: number,
+    outScgMg: Float32Array,
+    outEnvMg: Float32Array
+  ): { validStart: number; maxAbsMg: number; maxEnvMg: number } {
+    const cols = outScgMg.length;
+    const n = this.t.length;
+    if (n < 4 || cols < 2) {
+      return { validStart: cols, maxAbsMg: 0, maxEnvMg: 0 };
+    }
+
+    const tArr = this.t;
+    const hpArr = this.liveHpMg;
+    const envArr = this.liveValveEnvMg;
+    const tFirst = tArr[0];
+    const tLast = tArr[n - 1];
+    const leftEdgeMs = rightEdgeStreamMs - windowSec * 1000;
+    const stepMs = (windowSec * 1000) / (cols - 1);
+
+    // Binary search for initial cursor near max(leftEdgeMs, tFirst)
+    const startSearch = Math.max(leftEdgeMs, tFirst);
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tArr[mid] < startSearch) lo = mid + 1;
+      else hi = mid;
+    }
+    let j = Math.max(0, lo - 1);
+
+    let validStart = cols;
+    let maxAbsMg = 0;
+    let maxEnvMg = 0;
+
+    for (let k = 0; k < cols; k++) {
+      const tk = leftEdgeMs + k * stepMs;
+      if (tk < tFirst || tk > tLast) {
+        outScgMg[k] = 0;
+        outEnvMg[k] = 0;
+        continue;
+      }
+      if (validStart === cols) validStart = k;
+      while (j < n - 2 && tArr[j + 1] < tk) j++;
+      const ta = tArr[j];
+      const tb = tArr[j + 1];
+      const frac = tb > ta ? clamp01((tk - ta) / (tb - ta)) : 0;
+      const pos = j + frac;
+      const scgVal = sampleMonotoneCubic(hpArr, pos);
+      const envVal = sampleMonotoneCubic(envArr, pos);
+      outScgMg[k] = scgVal;
+      outEnvMg[k] = Math.max(0, envVal);
+      const av = Math.abs(scgVal);
+      if (av > maxAbsMg) maxAbsMg = av;
+      if (envVal > maxEnvMg) maxEnvMg = envVal;
+    }
+
+    return { validStart, maxAbsMg, maxEnvMg };
+  }
+
+  /**
+   * Recompute stillness, zero-phase ensemble, fiducials, and optional ECG R-peak
+   * gating in one unified pass (~1 Hz).
+   */
+  updateEnsemble(
+    mode: ScgDetectionMode = 'TEMPLATE',
+    ecgRPeaksMs: readonly number[] | null = null
+  ): SeismicRawSnapshot {
+    const prev = this.snapshot;
+    const n = this.z.length;
+    const fs = this.fs;
+    const nyq = fs / 2;
+    const bandSupported = fs >= SEISMIC_MIN_ACC_FS_HZ;
+    const spanSec = n >= 2 ? Math.max(0, (this.t[n - 1] - this.t[0]) / 1000) : 0;
+
+    const totalBandPower = this.valvePowerEma + this.lowPowerEma;
+    const valveIndex =
+      bandSupported && this.valveCols >= 3 && totalBandPower > 1e-18
+        ? clamp01(this.valvePowerEma / totalBandPower)
+        : 0;
+
+    const snap: SeismicRawSnapshot = {
+      ...emptySeismicSnapshot(),
+      fs,
+      nyquist: nyq,
+      winN: this.winN,
+      fftN: this.fftN,
+      bandSupported,
+      valveReady: bandSupported && this.valveCols >= 3,
+      valveIndex,
+      detectionMode: mode,
+      livePsdFreqs: this.latestPsdFreqs,
+      livePsdNorm: this.latestPsdNorm,
+      latestSampleMs: n > 0 ? this.t[n - 1] : 0,
+      spanSec,
+      version: prev.version + 1
+    };
+
+    if (n < 40 || fs <= 10) {
+      this.snapshot = snap;
+      return snap;
+    }
+    snap.hasData = true;
+
+    const t = this.t;
+    const z = this.z;
+
+    // 1. Chest stillness from trailing ~1.0 s motion RMS (high-passed > 0.5 Hz via mean removal)
+    const m = Math.min(n, Math.max(10, Math.round(fs)));
+    let mu = 0;
+    for (let i = n - m; i < n; i++) mu += z[i];
+    mu /= m;
+    let ss = 0;
+    for (let i = n - m; i < n; i++) {
+      const d = z[i] - mu;
+      ss += d * d;
+    }
+    const rms = Math.sqrt(ss / m);
+    snap.motionRmsMg = rms * 1000;
+    const loLog = Math.log10(0.012);
+    const hiLog = Math.log10(0.15);
+    snap.stillness = Math.round(
+      100 * clamp01(1 - (Math.log10(Math.max(rms, 1e-5)) - loLog) / (hiLog - loLog))
+    );
+
+    // 2. Zero-phase bandpass over rolling window (5-45 Hz at >=100 Hz; scaled below Nyquist otherwise)
+    const hpLo = fs >= 80 ? 5 : 2.5;
+    const hpHi = Math.min(45, fs * 0.43);
+    const bp = zeroPhaseBandpass(z, fs, hpLo, hpHi);
+
+    // 3. Self-gated AO detection via 40 ms jerk-energy envelope (always computed for live AO markers)
+    const env = new Float32Array(n);
+    const w = Math.max(2, Math.round(fs * 0.04));
+    let es = 0;
+    for (let i = 1; i < n; i++) {
+      const d = bp[i] - bp[i - 1];
+      es += d * d;
+      if (i - w >= 1) {
+        const d0 = bp[i - w] - bp[i - w - 1];
+        es -= d0 * d0;
+      }
+      env[i] = es / w;
+    }
+
+    const sorted = Array.from(env).sort((a, b) => a - b);
+    const p98 = sorted[Math.floor(sorted.length * 0.98)] || 0;
+    const thr = p98 * 0.28;
+    const refrMs = 420;
+
+    const peaks: number[] = [];
+    if (thr > 1e-12) {
+      for (let i = 1; i < n - 1; i++) {
+        const v = env[i];
+        if (v < thr || v < env[i - 1] || v < env[i + 1]) continue;
+        const last = peaks.length ? peaks[peaks.length - 1] : -1;
+        if (last >= 0 && t[i] - t[last] < refrMs) {
+          if (v > env[last]) peaks[peaks.length - 1] = i;
+        } else {
+          peaks.push(i);
+        }
+      }
+    }
+
+    const aoIndices: number[] = [];
+    for (let pi = 0; pi < peaks.length; pi++) {
+      const p = peaks[pi];
+      let best = p;
+      let bv = 0;
+      for (let j = p; j >= 0 && t[p] - t[j] <= 30; j--) {
+        const av = Math.abs(bp[j]);
+        if (av > bv) {
+          bv = av;
+          best = j;
+        }
+      }
+      for (let j = p; j < n && t[j] - t[p] <= 30; j++) {
+        const av = Math.abs(bp[j]);
+        if (av > bv) {
+          bv = av;
+          best = j;
+        }
+      }
+      aoIndices.push(best);
+    }
+
+    this.aoTimesMs = aoIndices.map(idx => t[idx]);
+    snap.latestAoMs = this.aoTimesMs.length > 0 ? this.aoTimesMs[this.aoTimesMs.length - 1] : null;
+
+    // 4. Build ensemble: ECG-Gated R-locked if requested & available, else self-gated Template
+    const tStart = t[0];
+    const tEnd = t[n - 1];
+    let ecgMeasuredPepMs: number | null = null;
+    let builtEcgGated = false;
+
+    if (mode === 'ECG_GATED' && ecgRPeaksMs && ecgRPeaksMs.length >= SEISMIC_MIN_WARMUP_BEATS) {
+      const rPre = 50;
+      const rPost = 750;
+      const rLen = Math.round((rPre + rPost) / SEISMIC_ENS_STEP_MS) + 1;
+      const usableR = ecgRPeaksMs
+        .filter(rt => Number.isFinite(rt) && rt - rPre >= tStart && rt + rPost <= tEnd)
+        .slice(-MAX_ENSEMBLE_BEATS);
+
+      if (usableR.length >= SEISMIC_MIN_WARMUP_BEATS) {
+        const rTraces: Float32Array[] = [];
+        for (let ri = 0; ri < usableR.length; ri++) {
+          const rt = usableR[ri];
+          const tr = new Float32Array(rLen);
+          const t0 = rt - rPre;
+          let lo = 0;
+          let hi = n - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (t[mid] < t0) lo = mid + 1;
+            else hi = mid;
+          }
+          let j = Math.max(0, lo - 1);
+          for (let k = 0; k < rLen; k++) {
+            const tk = t0 + k * SEISMIC_ENS_STEP_MS;
+            while (j < n - 2 && t[j + 1] < tk) j++;
+            const ta = t[j];
+            const tb = t[j + 1];
+            const a = tb > ta ? clamp01((tk - ta) / (tb - ta)) : 0;
+            tr[k] = bp[j] * (1 - a) + bp[j + 1] * a;
+          }
+          rTraces.push(tr);
+        }
+
+        const rMean = new Float32Array(rLen);
+        for (const tr of rTraces) {
+          for (let k = 0; k < rLen; k++) rMean[k] += tr[k];
+        }
+        for (let k = 0; k < rLen; k++) rMean[k] /= rTraces.length;
+
+        // Locate AO extremum in physiological [R+35 .. R+200 ms]
+        const aoFrom = Math.round((35 + rPre) / SEISMIC_ENS_STEP_MS);
+        const aoTo = Math.round((200 + rPre) / SEISMIC_ENS_STEP_MS);
+        let aoK = -1;
+        let aoVal = 0;
+        for (let k = aoFrom; k <= Math.min(rLen - 1, aoTo); k++) {
+          const av = Math.abs(rMean[k]);
+          if (av > aoVal) {
+            aoVal = av;
+            aoK = k;
+          }
+        }
+
+        if (aoK >= 0 && aoVal > 1e-9) {
+          ecgMeasuredPepMs = Math.round(aoK * SEISMIC_ENS_STEP_MS - rPre);
+          const aoCenterIdx = Math.round(SEISMIC_ENS_PRE_MS / SEISMIC_ENS_STEP_MS);
+          const shift = aoK - aoCenterIdx;
+
+          const aoMean = new Float32Array(SEISMIC_ENS_POINTS);
+          for (let k = 0; k < SEISMIC_ENS_POINTS; k++) {
+            const src = k + shift;
+            aoMean[k] = src >= 0 && src < rLen ? rMean[src] : 0;
+          }
+
+          const allAoTraces: Float32Array[] = [];
+          for (const tr of rTraces) {
+            const at = new Float32Array(SEISMIC_ENS_POINTS);
+            for (let k = 0; k < SEISMIC_ENS_POINTS; k++) {
+              const src = k + shift;
+              at[k] = src >= 0 && src < rLen ? tr[src] : 0;
+            }
+            allAoTraces.push(at);
+          }
+
+          // Compute ECG-gated BPM & true Pearson consistency on R-locked traces
+          const rrs: number[] = [];
+          for (let i = 1; i < usableR.length; i++) {
+            const d = usableR[i] - usableR[i - 1];
+            if (d >= 300 && d <= 2000) rrs.push(d);
+          }
+          if (rrs.length >= 2) {
+            rrs.sort((a, b) => a - b);
+            snap.bpm = Math.round(60000 / rrs[rrs.length >> 1]);
+          }
+          snap.beats = allAoTraces.length;
+          snap.ensemble = aoMean;
+          snap.traces = allAoTraces.slice(-12);
+          snap.consistency = computeEnsembleConsistency(allAoTraces, aoMean);
+          snap.ecgGatedReady = true;
+          builtEcgGated = true;
+        }
+      }
+    }
+
+    if (!builtEcgGated) {
+      // Self-gated AO BPM
+      if (aoIndices.length >= 3) {
+        const ivs: number[] = [];
+        for (let i = 1; i < aoIndices.length; i++) {
+          const d = t[aoIndices[i]] - t[aoIndices[i - 1]];
+          if (d >= 300 && d <= 2000) ivs.push(d);
+        }
+        if (ivs.length >= 2) {
+          ivs.sort((a, b) => a - b);
+          snap.bpm = Math.round(60000 / ivs[ivs.length >> 1]);
+        }
+      }
+
+      const usable = aoIndices
+        .filter(i => t[i] - SEISMIC_ENS_PRE_MS >= tStart && t[i] + SEISMIC_ENS_POST_MS <= tEnd)
+        .slice(-MAX_ENSEMBLE_BEATS);
+
+      const traces: Float32Array[] = [];
+      for (let ui = 0; ui < usable.length; ui++) {
+        const fi = usable[ui];
+        const tr = new Float32Array(SEISMIC_ENS_POINTS);
+        const t0 = t[fi] - SEISMIC_ENS_PRE_MS;
+        let j = fi;
+        while (j > 0 && t[j] > t0) j--;
+        for (let k = 0; k < SEISMIC_ENS_POINTS; k++) {
+          const tk = t0 + k * SEISMIC_ENS_STEP_MS;
+          while (j < n - 2 && t[j + 1] < tk) j++;
+          const ta = t[j];
+          const tb = t[j + 1];
+          const a = tb > ta ? clamp01((tk - ta) / (tb - ta)) : 0;
+          tr[k] = bp[j] * (1 - a) + bp[j + 1] * a;
+        }
+        traces.push(tr);
+      }
+
+      snap.beats = traces.length;
+      if (traces.length >= SEISMIC_MIN_WARMUP_BEATS) {
+        const mean = new Float32Array(SEISMIC_ENS_POINTS);
+        for (const tr of traces) {
+          for (let k = 0; k < SEISMIC_ENS_POINTS; k++) mean[k] += tr[k];
+        }
+        for (let k = 0; k < SEISMIC_ENS_POINTS; k++) mean[k] /= traces.length;
+        snap.ensemble = mean;
+        snap.traces = traces.slice(-12);
+        snap.consistency = computeEnsembleConsistency(traces, mean);
+      }
+    }
+
+    // 5. Stillness gate & HR-adaptive fiducials
+    if (snap.stillness >= SEISMIC_STILLNESS_GATE && snap.ensemble) {
+      const fid = detectScgFiducials(
+        snap.ensemble,
+        snap.bpm,
+        mode,
+        builtEcgGated ? ecgMeasuredPepMs : null
+      );
+      snap.markers = fid.markers;
+      snap.ivctMs = fid.ivctMs;
+      snap.lvetMs = fid.lvetMs;
+      snap.pepMs = fid.pepMs;
+      snap.pepLvetRatio = fid.pepLvetRatio;
+    }
+
+    this.snapshot = snap;
+    return snap;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Perceptual Spectrogram LUTs (Dark + Light Mode)
+// ---------------------------------------------------------------------------
+
+/** Perceptual ember LUT for Dark mode (deep obsidian -> plum -> rose -> amber -> cream). */
+export function buildSeismicLut(isDarkMode: boolean): string[] {
+  const stops: [number, number, number, number][] = isDarkMode
+    ? [
+        [0.0, 5, 8, 15],
+        [0.22, 48, 20, 88],
+        [0.48, 138, 40, 126],
+        [0.7, 222, 74, 96],
+        [0.88, 253, 159, 98],
+        [1.0, 254, 238, 196]
+      ]
+    : [
+        [0.0, 248, 250, 252],
+        [0.24, 226, 232, 240],
+        [0.48, 253, 186, 116],
+        [0.72, 234, 88, 12],
+        [0.88, 180, 35, 72],
+        [1.0, 76, 18, 92]
+      ];
+  const lut: string[] = [];
+  for (let i = 0; i < 64; i++) {
+    const v = i / 63;
+    let s = 0;
+    while (s < stops.length - 2 && v > stops[s + 1][0]) s++;
+    const [a, r1, g1, b1] = stops[s];
+    const [b, r2, g2, b2] = stops[s + 1];
+    const f = (v - a) / (b - a);
+    lut.push(
+      `rgb(${Math.round(r1 + (r2 - r1) * f)},${Math.round(g1 + (g2 - g1) * f)},${Math.round(b1 + (b2 - b1) * f)})`
+    );
+  }
+  return lut;
+}
+
+// ---------------------------------------------------------------------------
+// Hardware-Only Persistence & CSV Export
+// ---------------------------------------------------------------------------
+
+export function loadSeismicRecords(): SeismicPersonalRecords {
+  if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
+    return { ...EMPTY_SEISMIC_RECORDS };
+  }
+  try {
+    const raw = globalThis.localStorage.getItem(SEISMIC_RECORDS_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_SEISMIC_RECORDS };
+    const p = JSON.parse(raw);
+    const b = p?.baseline;
+    const baseline: SeismicBaseline | null =
+      b && typeof b === 'object' && Number.isFinite(b.capturedAt)
+        ? {
+            ivctMs: Number.isFinite(b.ivctMs) ? b.ivctMs : null,
+            lvetMs: Number.isFinite(b.lvetMs) ? b.lvetMs : null,
+            pepMs: Number.isFinite(b.pepMs) ? b.pepMs : null,
+            pepLvetRatio: Number.isFinite(b.pepLvetRatio) ? b.pepLvetRatio : null,
+            valvePct: Number.isFinite(b.valvePct) ? b.valvePct : 0,
+            consistency: Number.isFinite(b.consistency) ? b.consistency : 0,
+            bpm: Number.isFinite(b.bpm) ? b.bpm : null,
+            detectionMode: b.detectionMode === 'ECG_GATED' ? 'ECG_GATED' : 'TEMPLATE',
+            capturedAt: b.capturedAt
+          }
+        : null;
+    return {
+      bestValvePct: Number.isFinite(p?.bestValvePct) ? p.bestValvePct : 0,
+      bestConsistency: Number.isFinite(p?.bestConsistency) ? p.bestConsistency : 0,
+      longestStillStreakSec: Number.isFinite(p?.longestStillStreakSec) ? p.longestStillStreakSec : 0,
+      totalCleanSec: Number.isFinite(p?.totalCleanSec) ? p.totalCleanSec : 0,
+      baseline
+    };
+  } catch {
+    return { ...EMPTY_SEISMIC_RECORDS };
+  }
+}
+
+export function saveSeismicRecords(
+  records: SeismicPersonalRecords,
+  canPersist: boolean
+): boolean {
+  if (!canPersist) return false;
+  if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) return false;
+  try {
+    globalThis.localStorage.setItem(SEISMIC_RECORDS_STORAGE_KEY, JSON.stringify(records));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSeismicRecords(): SeismicPersonalRecords {
+  if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+    try {
+      globalThis.localStorage.removeItem(SEISMIC_RECORDS_STORAGE_KEY);
+    } catch {
+      // Storage unavailable
+    }
+  }
+  return { ...EMPTY_SEISMIC_RECORDS };
+}
+
+export function mergeSeismicRecord(
+  prev: SeismicPersonalRecords,
+  update: {
+    valvePct: number;
+    consistency: number;
+    streakSec: number;
+    cleanTickDeltaSec: number;
+  },
+  canPersist: boolean
+): { next: SeismicPersonalRecords; changed: boolean } {
+  if (!canPersist) return { next: prev, changed: false };
+  const nextValve = Math.max(prev.bestValvePct, Math.round(update.valvePct));
+  const nextCons = Math.max(prev.bestConsistency, Math.round(update.consistency));
+  const nextStreak = Math.max(prev.longestStillStreakSec, Math.floor(update.streakSec));
+  const nextTotal = prev.totalCleanSec + Math.max(0, Math.floor(update.cleanTickDeltaSec));
+  const changed =
+    nextValve !== prev.bestValvePct ||
+    nextCons !== prev.bestConsistency ||
+    nextStreak !== prev.longestStillStreakSec ||
+    nextTotal !== prev.totalCleanSec;
+  if (!changed) return { next: prev, changed: false };
+  return {
+    next: {
+      ...prev,
+      bestValvePct: nextValve,
+      bestConsistency: nextCons,
+      longestStillStreakSec: nextStreak,
+      totalCleanSec: nextTotal
+    },
+    changed: true
+  };
+}
+
+export function formatSeismicCsv(
+  history: readonly SeismicHistoryPoint[],
+  sourceMode: SeismicSourceMode,
+  detectionMode: ScgDetectionMode
+): string {
+  const header = [
+    'timestamp_iso',
+    'source_mode',
+    'gating_mode',
+    'valve_band_pct',
+    'stillness_pct',
+    'ensemble_consistency_pct',
+    'ivct_ms',
+    'lvet_ms',
+    'pep_ms',
+    'pep_lvet_ratio',
+    'scg_bpm'
+  ].join(',');
+  const rows = history.map(h =>
+    [
+      new Date(h.tMs).toISOString(),
+      sourceMode,
+      detectionMode,
+      h.valvePct,
+      h.stillness,
+      h.consistency,
+      h.ivctMs ?? '',
+      h.lvetMs ?? '',
+      h.pepMs ?? '',
+      h.pepLvetRatio !== null ? h.pepLvetRatio.toFixed(3) : '',
+      h.bpm ?? ''
+    ].join(',')
+  );
+  return [header, ...rows].join('\n');
+}

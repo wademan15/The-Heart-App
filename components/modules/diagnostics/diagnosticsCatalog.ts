@@ -111,12 +111,21 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
   ),
   def(
     'd3',
-    'Haar Wavelet Bands',
-    'Spectral',
-    'A time-localized breakdown of fast, medium and slow heart-rhythm energy.',
-    'Discrete Haar wavelet decomposition of the resampled RR series. Detail levels D3/D4 approximate HF and LF; approximation A4 captures slow drift.',
-    'Useful for non-stationary segments where a Welch PSD smears transitions.',
-    'x = A₄ + Σ Dⱼ · E(Dⱼ) = Σ dⱼ,ₖ²'
+    'ECG Haar Wavelet Bands',
+    'Electrophysiology',
+    'A time-localized breakdown of fast, mid-band and slow electrical energy in the raw ECG signal.',
+    'Discrete Haar wavelet decomposition of the 130 Hz chest ECG waveform (mV^2). Detail levels D3 (16-32 Hz) and D4 (8-16 Hz) isolate high-frequency QRS electrical energy; approximation A4 (0-8 Hz) tracks P/T-wave and low-frequency drift.',
+    'Computed directly from raw 130 Hz Polar H10 ECG in mV^2 (not RR intervals). Useful for QRS sharpness and ectopic/PVC morphology screening.',
+    'x_ECG = A4 + sum Dj · E(Dj) = sum d_{j,k}^2 (mV^2)'
+  ),
+  def(
+    'voice_jitter',
+    'Vocal Jitter & Shimmer',
+    'Biomechanics & Audio',
+    'Cycle-to-cycle pitch (jitter) and loudness (shimmer) steadiness of your voice.',
+    'Jitter measures micro-variations in vocal fold fundamental period (F0); shimmer measures cycle-to-cycle amplitude perturbations during sustained phonation or humming.',
+    'Distinct from ECG R-wave carrier jitter. Low vocal jitter (<1%) and shimmer (<3%) reflect steady laryngeal control during humming.',
+    'Jitter% = (1/(N-1)) sum |T_i - T_{i+1}| / mean(T) * 100'
   ),
   def(
     'sampen',
@@ -270,6 +279,150 @@ export const LOCAL_GLOSSARY: LocalMetricDefinition[] = [
     'Ahmad & Seely’s Continuous Individualized Multiorgan Variability Analysis tracks 10-minute rolling windows (2-minute step) against your personal baseline for rising lag-1 autocorrelation, variance shifts, flickering, and Weber’s RMSSD 35.5 ms recovery split.',
     'Rising lag-1 AC + variance signals approaching tipping-point dynamics.',
     'CSD = f(AR1_lag1, ΔVar, Skew, RMSSD < 35.5 ms)'
+  ),
+  def(
+    'ddfa',
+    'Dynamical DFA alpha(t) & HRVT1/HRVT2',
+    'Non-Stationary Criticality',
+    'Tracks your fractal heart-rhythm scaling live across changing effort and recovery.',
+    'Dynamical Detrended Fluctuation Analysis evaluates sliding short-scale DFA-1 windows. Values >= 0.75 reflect aerobic regulation below VT1; 0.50-0.75 marks the VT1-VT2 transition; < 0.50 indicates anaerobic/uncorrelated strain (PMC13778182, PMC10875128).',
+    'Sustained alpha(t) < 0.75 flags overexertion/PEM pacing risk in autonomic fatigue.',
+    'alpha_tilde(t) = d[log F(n)] / d[log n] over sliding 60-beat windows'
+  ),
+  def(
+    'disten',
+    'Distribution Entropy (DistEn)',
+    'Nonlinear Complexity',
+    'Measures how richly distributed your rhythm patterns are without arbitrary cutoffs.',
+    'Computes Shannon entropy of the empirical pairwise Chebyshev distance histogram normalized by [minD, maxD]. Unlike SampEn/FuzzyEn (which measure randomness), DistEn isolates systemic cardiovascular complexity and is invariant to affine scaling (PMC9954876).',
+    'Higher DistEn (closer to 1.0) indicates richer multi-state cardiovascular organization.',
+    'DistEn = -sum p_b log2(p_b) / log2(B)'
+  ),
+  def(
+    'hdecay',
+    'Multiscale Entropy Rate (h) Decay',
+    'Nonlinear Complexity',
+    'Measures how predictability persists or collapses as beat intervals are averaged across scales.',
+    'Quantile-symbolized conditional entropy rate h(tau) across coarse-grained scales tau = 1..5 with Miller-Madow correction. Strictly invariant to linear normalization (r > 0.98) and sensitive to cognitive-stress autonomic shifts (arXiv:2603.04074v1).',
+    'Steeper negative slopes indicate faster loss of dynamical complexity across scales.',
+    'h(tau) = [H(S_t, S_{t+1}) - H(S_t)] / log2(Q)'
+  ),
+  def(
+    'oinfo',
+    'Gaussian O-Information (Omega)',
+    'Network Physiology',
+    'Reveals whether heart, breath, and blood-pressure waves are acting redundantly or synergistically.',
+    'Signed multivariate information metric Omega = TC - DTC over RR, Respiration, and Vascular (PTT or Mayer) channels. Positive Omega signals fault-tolerant redundancy (increased by slow paced breathing); negative Omega signals emergent synergy (PMC10803408).',
+    'Use together with PID components to dissect multi-organ coordination.',
+    'Omega = 0.5 * ln(det R_XYZ / (det R_XY det R_XZ det R_YZ))'
+  ),
+  def(
+    'pidsyn',
+    'Partial Information Decomposition (PID)',
+    'Network Physiology',
+    'Splits heart-rhythm predictability into breath-only, vascular-only, shared, and synergistic parts.',
+    'Barrett Minimum Mutual Information (MMI) Gaussian PID decomposes I(RR; Resp, Vasc) into Redundancy, Synergy, Unique Resp, and Unique Vascular contributions (PMC12511034, PMC7512533).',
+    'Slow paced breathing elevates redundancy; autonomic stress alters baroreflex unique share.',
+    'I(X; Y, Z) = Red + Unq_Y + Unq_Z + Syn'
+  ),
+  def(
+    'iqrrmssd',
+    'Dynamic HRV Dispersion (IQRRMSSD)',
+    'Rhythm Stability',
+    'Tracks how much your short-term vagal variability swings from window to window.',
+    'Interquartile range (Q75 - Q25) of overlapping 20-beat window RMSSD values. Sensitive to low-burden (~1%) premature/ectopic beat clusters that get diluted in global RMSSD (arXiv:2610.35843v2).',
+    'Sudden spikes in IQRRMSSD warn of intermittent ectopic bursts.',
+    'IQRRMSSD = Q75(RMSSD_win) - Q25(RMSSD_win)'
+  ),
+  def(
+    'cgrasp',
+    'C-GRASP Clinical Guardrails',
+    'Signal Integrity',
+    'Automatically checks for slow-breathing spectral distortion, short windows, and posture shifts.',
+    'Applies Clinically-Grounded Reasoning guardrails: prioritizes individualized personal Delta-Z shifts over population norms, flags RSA-in-LF contamination below 9 bpm, warns on optical PRV posture divergence, and enforces the single-ECG perceived-stress exclusion bound (arXiv:2601.10342v1, arXiv:2602.03886v4).',
+    'Keep Reliability high before interpreting secondary ratios like LF/HF.',
+    'DeltaZ = (ln RMSSD - ln RMSSD_base) / 0.28'
+  ),
+  def(
+    'sqi',
+    'Signal Quality Index (SQI)',
+    'Signal Integrity',
+    'How clean and reliable the live heartbeat sensor contact is right now.',
+    'Composite 0-100% contact and artifact integrity score derived from physiological RR plausibility, noise floor, and packet continuity.',
+    'Target >= 80% before reading HRV or nonlinear metrics. Below 55% or > 20% beat artifacts triggers the epoch SQI gate.',
+    'SQI = 100 * (1 - artifact_load - noise_penalty)'
+  ),
+  def(
+    'vagal_eff',
+    'Vagal Efficiency (CV-RMSSD)',
+    'Signal Integrity',
+    'Beat-to-beat calming variation scaled by your current heart rate.',
+    'Normalizes RMSSD by mean RR interval (100 * RMSSD / Mean RR) to reduce mathematical heart-rate dependence when comparing across resting heart rates.',
+    'Higher CV-RMSSD indicates stronger parasympathetic braking relative to baseline cycle length.',
+    'CV-RMSSD = 100 * RMSSD / Mean_RR (%)'
+  ),
+  def(
+    'edr',
+    'Derived Respiration Rate (EDR)',
+    'Electrophysiology',
+    'Estimated breaths per minute inferred from heartbeat timing and ECG spike height.',
+    'Combines respiratory sinus arrhythmia (RSA) modulation and R-wave amplitude shifts driven by thoracic impedance changes during inhalation and exhalation.',
+    'Model estimate from ECG/RR; compare against 3-axis accelerometer Mechanical Breath Rate when Polar H10 ACC is active.',
+    'EDR = f_peak(RSA_envelope & R_amp) * 60 bpm'
+  ),
+  def(
+    'contractility',
+    'Myocardial Impulse (SCG)',
+    'Biomechanics',
+    'How strongly each heartbeat mechanically taps the chest wall.',
+    'Root-mean-square chest-wall acceleration energy (mG) in the seismocardiographic band captured by the sternum-mounted 3-axis accelerometer.',
+    'Sensitive to posture, strap snugness, and body motion. Sit still for repeatable readings.',
+    'SCG_imp = RMS(bandpass(ACC_z)) [mG]'
+  ),
+  def(
+    'hvmb_scalar',
+    'HVMB Scalar Cancellation',
+    'Frontier Biophysics',
+    'Exploratory model of how opposing helical heart-muscle loops balance each other.',
+    'Theoretical index inspired by Torrent-Guasp ventricular band geometry and Oschman counter-wound field cancellation hypotheses.',
+    'Exploratory model without clinical reference standards. Read alongside empirical ECG/HRV metrics.',
+    'SCI = 100 * (1 - |loop_asc - loop_desc| / (loop_asc + loop_desc))'
+  ),
+  def(
+    'hvmb_torsion',
+    'HVMB Apical Twist Torsion',
+    'Frontier Biophysics',
+    'Exploratory model of systolic wringing motion between heart base and apex.',
+    'Forward biomechanical proxy scaling ventricular twist angle from live cardiac cycle timing and mechanical impulse.',
+    'Exploratory proxy only; direct torsion measurement requires speckle-tracking echocardiography or tagged MRI.',
+    'theta_apex = f(RR, SCG_impulse, coil_ratio) [deg]'
+  ),
+  def(
+    'syntropy_idx',
+    'Syntropy Index',
+    'Frontier Biophysics',
+    'Exploratory score balancing healthy rhythm order against chaotic dispersion.',
+    'Composite index inspired by Fantappie syntropy combining fractal 1/f scaling, sample entropy, and Porta/Guzik time-irreversibility.',
+    'Exploratory model; check underlying empirical DFA alpha1, SampEn, and surrogate tests directly.',
+    'S = f(alpha1, 1 - SampEn_norm, time_asymmetry)'
+  ),
+  def(
+    'dna_phi',
+    'Heart-DNA Phi Cascade Lock',
+    'Frontier Biophysics',
+    'Exploratory check for golden-ratio (1.618) spacing between rhythm peaks.',
+    'Measures spectral energy alignment at golden-ratio multiples (f0 * phi, f0 * phi^2) relative to a chance-ratio control baseline.',
+    'Exploratory hypothesis; check empirical peak frequency and surrogate significance before drawing conclusions.',
+    'phi_lock = SNR(f0 * phi^k) vs control ratios'
+  ),
+  def(
+    'dna_coupling',
+    'Spectral Coupling Index',
+    'Frontier Biophysics',
+    'Exploratory gauge of integer and golden-ratio harmonic organization in the HRV spectrum.',
+    'Combines Fourier integer harmonic lock (2f, 3f), golden-ratio cascade lock, and cepstral peak quefrency.',
+    'Exploratory index; rises naturally during periodic slow breathing as narrowband harmonics sharpen.',
+    'CCI = f(integer_lock, phi_lock, cepstral_quefrency)'
   )
 ];
 
@@ -294,7 +447,9 @@ export const REFERENCE_RANGES: Record<string, { low: number; high: number }> = {
   mech_resp: { low: 10, high: 20 },
   pep: { low: 80, high: 140 },
   gait_sym: { low: 90, high: 100 },
-  voice_hnr: { low: 15, high: 30 }
+  voice_hnr: { low: 15, high: 30 },
+  ddfa: { low: 0.75, high: 1.15 },
+  disten: { low: 0.65, high: 0.98 }
 };
 
 /** Rows whose value reads exactly 0 when the underlying sensor stream is absent. */
@@ -327,7 +482,7 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   sqi: { label: 'Signal quality', desc: 'How clean the sensor contact is' },
   artifact_rate: { label: 'Corrected beats', desc: 'Beats fixed for movement or glitches' },
   readiness: { label: 'Readiness', desc: 'How recovered your system looks' },
-  vagal_eff: { label: 'Calming efficiency', desc: 'How well breathing slows your heart' },
+  vagal_eff: { label: 'Rate-scaled calm tone', desc: 'Beat-to-beat calm variation scaled by heart rate (CV-RMSSD %)' },
   hysteresis: { label: 'Speed-up / slow-down loop', desc: 'Gap between revving and settling' },
   elasticity: { label: 'Bounce-back speed', desc: 'How fast you recover after effort' },
   cognitive_cap: { label: 'Mental reserve', desc: 'Headroom for focus and stress' },
@@ -347,7 +502,7 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   lf_hf: { label: 'Slow vs. breath wave', desc: 'Balance of reflex and breathing rhythms' },
   mayer_band: { label: 'Reflex wave peak', desc: 'Where your 10-second wave sits' },
   cpc: { label: 'Heart–breath sync', desc: 'How locked heart and breath are' },
-  wavelet_bands: { label: 'Fast / medium / slow energy', desc: 'Rhythm energy by speed' },
+  wavelet_bands: { label: 'ECG fast / mid / slow energy', desc: 'Raw ECG electrical energy by frequency band (mV²)' },
   dfa_a1: { label: 'Healthy complexity', desc: '1.0 is the natural sweet spot' },
   dfa_a2: { label: 'Long-range memory', desc: 'Pattern carry-over across minutes' },
   samp_en: { label: 'Unpredictability', desc: 'Complex, not rigid and not random' },
@@ -391,17 +546,139 @@ export const INTUITIVE_COPY: Record<string, { label: string; desc: string }> = {
   berntson_mode: { label: '2D autonomic mode', desc: 'Brake and gas measured separately' },
   fuzzy_pd2: { label: 'Multi-scale richness', desc: '20-scale FuzzyEn and PD2 dimension' },
   hayano_beta: { label: 'Burstiness & 1/f slope', desc: 'Sudden spikes and fractal scaling' },
-  cimva_csd: { label: 'Tipping-point watch', desc: 'Early signs of recovery slowdown' }
+  cimva_csd: { label: 'Tipping-point watch', desc: 'Early signs of recovery slowdown' },
+  ddfa: { label: 'Live effort scaling', desc: 'Tracks aerobic vs strain zone live' },
+  disten: { label: 'System richness', desc: 'How varied your rhythm patterns are' },
+  hdecay: { label: 'Scale persistence', desc: 'How complexity holds across timescales' },
+  oinfo: { label: 'Network harmony', desc: 'Shared vs combined organ coordination' },
+  pidsyn: { label: 'Combined organ synergy', desc: 'Extra coordination beyond single channels' },
+  iqrrmssd: { label: 'Variability swings', desc: 'Flags hidden irregular beat bursts' },
+  cgrasp: { label: 'Personal baseline shift', desc: 'Compares today against your own normal' }
 };
 
 /** Frontier-lens description overrides that connect classical rows to the frontier models. */
 export const FRONTIER_COPY: Record<string, string> = {
+  sqi: 'Carrier fidelity gate: clean electromagnetic/RR contact is required before reading frontier models',
+  artifact_rate: 'Fraction of raw beats reconstructed before fractal and attractor invariants are evaluated',
+  readiness: 'Composite autonomic reserve integrating 1/f scaling and vagal depth',
   rmssd: 'Vagal carrier depth feeding the converging-wave (syntropic) estimate',
-  dfa_a1: 'Fractal 1/f scaling: proxy for critical-state self-organization',
-  samp_en: 'Information production rate; inverse feeds net negentropy',
-  cpc: 'Cardio-respiratory phase lock: coherent field-coupling proxy',
-  lf: 'Baroreflex resonance energy at the ~0.1 Hz coherence carrier',
+  sdnn: 'Total phase-space span available to autonomic self-organization',
+  dc: 'PRSA vagal braking impulse driving asymmetric time-irreversibility',
+  ac: 'PRSA sympathetic acceleration drive counterbalancing vagal braking',
+  total_power: 'Integrated rhythmic energy across all coupled neurocardiac bands',
+  lf: 'Baroreflex resonance energy at the ~0.10 Hz coherence carrier',
   hf: 'Respiratory-gated vagal modulation of the cardiac field',
+  mayer_band: 'Primary ~0.10 Hz vascular standing-wave carrier peak and purity',
+  cpc: 'Cardio-respiratory phase lock: coherent field-coupling proxy',
+  dfa_a1: 'Fractal 1/f scaling: proxy for critical-state self-organization',
+  dfa_a2: 'Long-range temporal correlation memory across multi-minute scales',
+  samp_en: 'Information production rate; inverse feeds net negentropy',
   rqa_det: 'Deterministic recurrence, read as attractor stability',
-  porta_guzik: 'Time-irreversibility: arrow-of-time asymmetry in the rhythm'
+  porta_guzik: 'Time-irreversibility: arrow-of-time asymmetry in the rhythm',
+  mse_ci: 'Multi-scale complexity integral across coarse-grained regulatory horizons',
+  carrier_amp: 'Primary 130 Hz ventricular dipole carrier amplitude at the sternum',
+  pep: 'Electromechanical phase delay between electrical spark and aortic recoil',
+  tvar_pole: 'Complex z-plane resonance pole tracking damping loss toward narrowband lock',
+  oinfo: 'Signed multivariate synergy vs. redundancy across heart, breath, and vascular waves',
+  pidsyn: 'Partial information split separating shared redundancy from emergent synergy'
+};
+
+/**
+ * Scientific base provenance per diagnostics row when running on real connected hardware.
+ * Note: resolveMetricProvenance() strictly downgrades 'MEASURED' to 'MODEL' whenever
+ * the ODE simulator is active, so simulated streams are never labeled Polar H10 MEASURED.
+ */
+export const METRIC_BASE_PROVENANCE: Record<string, 'MEASURED' | 'MODEL' | 'EXPLORATORY'> = {
+  // Signal Integrity & Readiness
+  sqi: 'MEASURED',
+  artifact_rate: 'MEASURED',
+  readiness: 'MODEL',
+  vagal_eff: 'MEASURED',
+  hysteresis: 'MODEL',
+  elasticity: 'MODEL',
+  cognitive_cap: 'MODEL',
+
+  // Time-Domain & Geometric HRV
+  rmssd: 'MEASURED',
+  sdnn: 'MEASURED',
+  pnn50: 'MEASURED',
+  sdsd: 'MEASURED',
+  hti: 'MEASURED',
+  dc: 'MEASURED',
+  ac: 'MEASURED',
+  cv_rr: 'MEASURED',
+  skew_kurt: 'MEASURED',
+
+  // Spectral Band Power & Cardiopulmonary Lock
+  total_power: 'MEASURED',
+  vlf: 'MEASURED',
+  lf: 'MEASURED',
+  hf: 'MEASURED',
+  lf_hf: 'MEASURED',
+  mayer_band: 'MEASURED',
+  cpc: 'MODEL',
+  wavelet_bands: 'MEASURED',
+
+  // Nonlinear Dynamics, Fractals & Entropy
+  dfa_a1: 'MEASURED',
+  dfa_a2: 'MEASURED',
+  samp_en: 'MEASURED',
+  lyapunov: 'MODEL',
+  rqa_det: 'MEASURED',
+  poincare_sd: 'MEASURED',
+  porta_guzik: 'MEASURED',
+  frag_pas: 'MEASURED',
+  mse_ci: 'MEASURED',
+
+  // Single-Lead Electrophysiology (Research Indices)
+  qrs_width: 'MODEL',
+  qtc: 'MODEL',
+  carrier_amp: 'MEASURED',
+  twa: 'MODEL',
+  edr: 'MODEL',
+  pep: 'MODEL',
+  zp_noise: 'MEASURED',
+
+  // Seismocardiography, Biomechanics & Voice
+  valve_crisp: 'MODEL',
+  contractility: 'MEASURED',
+  mech_resp: 'MEASURED',
+  posture: 'MEASURED',
+  sway: 'MEASURED',
+  gait_sym: 'MEASURED',
+  voice_hnr: 'MEASURED',
+  voice_jitter: 'MEASURED',
+
+  // Frontier Biophysics Models
+  hvmb_scalar: 'EXPLORATORY',
+  hvmb_torsion: 'EXPLORATORY',
+  hvmb_qtc: 'MODEL',
+  syntropy_idx: 'EXPLORATORY',
+  syntropy_net: 'EXPLORATORY',
+  syntropy_mi: 'MODEL',
+  dna_phi: 'EXPLORATORY',
+  dna_coupling: 'EXPLORATORY',
+
+  // Signal Sanitization, Timing & Endogenous HRT
+  kamath_repairs: 'MEASURED',
+  epoch_validity: 'MEASURED',
+  pagani_fit: 'MEASURED',
+  prv_div: 'MEASURED',
+  hrt_tots: 'MEASURED',
+
+  // Non-Stationary Ridges, 2D Autonomic & Criticality
+  mbd_if: 'MODEL',
+  tvar_pole: 'MODEL',
+  arx_resp: 'MODEL',
+  berntson_mode: 'MODEL',
+  fuzzy_pd2: 'MODEL',
+  hayano_beta: 'MODEL',
+  cimva_csd: 'MODEL',
+  ddfa: 'MODEL',
+  disten: 'MEASURED',
+  hdecay: 'MODEL',
+  oinfo: 'MODEL',
+  pidsyn: 'MODEL',
+  iqrrmssd: 'MEASURED',
+  cgrasp: 'MODEL'
 };

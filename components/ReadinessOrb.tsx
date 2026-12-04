@@ -1,14 +1,16 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { loadContextTags } from '../services/chronobiologyStore';
+import type { DdfaMetrics } from '../types';
 
 interface ReadinessOrbProps {
   alphaValue: number;
+  ddfa?: DdfaMetrics;
   size?: number;
   showLabel?: boolean;
 }
 
-export const ReadinessOrb: React.FC<ReadinessOrbProps> = ({ alphaValue, size = 180, showLabel = true }) => {
+export const ReadinessOrb: React.FC<ReadinessOrbProps> = ({ alphaValue, ddfa, size = 180, showLabel = true }) => {
   const postExerciseActive = useMemo(() => {
     const ex = loadContextTags().lastExercise;
     return ex !== null && (Date.now() - ex.timestampMs) / 3600000 <= 48;
@@ -148,9 +150,24 @@ export const ReadinessOrb: React.FC<ReadinessOrbProps> = ({ alphaValue, size = 1
                 <div className="text-[10px] font-bold uppercase tracking-[0.3em] opacity-70 transition-colors duration-500" style={{ color: state.color }}>
                     {state.label}
                 </div>
+                {ddfa?.ready && (
+                    <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono">
+                        <span className="px-2 py-0.5 rounded border border-cyan-500/35 bg-cyan-500/10 text-cyan-300">
+                            DDFA {ddfa.alphaT.toFixed(2)} · {ddfa.hrvtZone.replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-slate-400">
+                            {ddfa.alphaSlopePerMin >= 0 ? '+' : ''}{ddfa.alphaSlopePerMin.toFixed(2)}/m
+                        </span>
+                        {ddfa.pemOverexertionRisk && (
+                            <span className="px-1.5 py-0.5 rounded border border-rose-500/40 bg-rose-500/10 text-rose-400">
+                                VT1 PACE ALERT
+                            </span>
+                        )}
+                    </div>
+                )}
                 {postExerciseActive && (
                     <div className="mt-1.5 px-2.5 py-1 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-mono text-amber-400 max-w-[220px] mx-auto leading-tight">
-                        ▲ 24–48h POST-EXERCISE LF LAG · Elevated sympathetic spectrum reflects recovery, not dysfunction
+                        24-48h POST-EXERCISE LF LAG: Elevated sympathetic spectrum reflects recovery, not dysfunction
                     </div>
                 )}
             </div>

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { DiagnosticsMetrics } from '../../../types';
 import { computeIciPrecisionTfd } from '../../../services/advancedNeurocardiologyDsp';
+import { reconstructBeatsKamath } from '../../../services/beatReconstruction';
 
 /**
  * Per-module Sacha / de Geus HR-Corrected HRV toggle strip.
@@ -80,12 +81,82 @@ export const IciPrecisionStrip: React.FC<{
 }> = ({ metrics, rrIntervals = [] }) => {
   const [precisionMode, setPrecisionMode] = useState<'CPL_LIVE' | 'ICI_OFFLINE'>('CPL_LIVE');
 
-  const iciResult = useMemo(() => {
-    if (precisionMode === 'ICI_OFFLINE' && rrIntervals.length >= 28) {
-      return computeIciPrecisionTfd(rrIntervals, { mode: 'ICI_OFFLINE' });
+  const display = useMemo(() => {
+    if (precisionMode === 'ICI_OFFLINE') {
+      const cleanNn = rrIntervals.length >= 28 ? reconstructBeatsKamath(rrIntervals).nnIntervals : [];
+      if (cleanNn.length >= 28) {
+        const res = computeIciPrecisionTfd(cleanNn, { mode: 'ICI_OFFLINE' });
+        return {
+          ready: res.ready,
+          sourceTag: `Offline ICI (Kamath NN=${cleanNn.length})`,
+          lagLabel: 'Adaptive Lag h*',
+          lagVal: `${res.adaptiveLagWindow} samp`,
+          lfFreqHz: res.lfFreqHz,
+          hfFreqHz: res.hfFreqHz,
+          mseText: `${res.estimatedMseLf.toExponential(1)} / ${res.estimatedMseHf.toExponential(1)}`,
+          mseLabel: 'Est. MSE (LF / HF)',
+          snrDb: res.snrDb,
+          tfpfApplied: res.tfpfApplied
+        };
+      }
+      return {
+        ready: false,
+        sourceTag: 'Offline ICI (buffering >=28 Kamath NN)',
+        lagLabel: 'Adaptive Lag h*',
+        lagVal: '--',
+        lfFreqHz: 0,
+        hfFreqHz: 0,
+        mseText: '--',
+        mseLabel: 'Est. MSE (LF / HF)',
+        snrDb: 0,
+        tfpfApplied: false
+      };
     }
-    return metrics.iciPrecision;
-  }, [precisionMode, rrIntervals, metrics.iciPrecision]);
+
+    // CPL_LIVE: prefer true MBD + 10-Connected CPL ridge output instead of duplicating ICI
+    const mbd = metrics.mbdCpl;
+    if (mbd?.ready) {
+      return {
+        ready: true,
+        sourceTag: 'Live MBD + 10-Connected CPL',
+        lagLabel: 'MBD Lag Window',
+        lagVal: `${mbd.lagWindow} samp`,
+        lfFreqHz: mbd.currentLfHz,
+        hfFreqHz: mbd.currentHfHz,
+        mseText: `${mbd.currentLfAmpMs.toFixed(1)} / ${mbd.currentHfAmpMs.toFixed(1)} ms`,
+        mseLabel: 'Ridge Amp (LF / HF)',
+        snrDb: mbd.snrDb,
+        tfpfApplied: mbd.tfpfApplied
+      };
+    }
+    const fallback = metrics.iciPrecision;
+    if (fallback?.ready) {
+      return {
+        ready: true,
+        sourceTag: 'Live CPL (ICI fallback)',
+        lagLabel: 'Adaptive Lag h*',
+        lagVal: `${fallback.adaptiveLagWindow} samp`,
+        lfFreqHz: fallback.lfFreqHz,
+        hfFreqHz: fallback.hfFreqHz,
+        mseText: `${fallback.estimatedMseLf.toExponential(1)} / ${fallback.estimatedMseHf.toExponential(1)}`,
+        mseLabel: 'Est. MSE (LF / HF)',
+        snrDb: fallback.snrDb,
+        tfpfApplied: fallback.tfpfApplied
+      };
+    }
+    return {
+      ready: false,
+      sourceTag: 'Live MBD + CPL (calibrating)',
+      lagLabel: 'MBD Lag Window',
+      lagVal: '--',
+      lfFreqHz: 0,
+      hfFreqHz: 0,
+      mseText: '--',
+      mseLabel: 'Ridge Amp (LF / HF)',
+      snrDb: 0,
+      tfpfApplied: false
+    };
+  }, [precisionMode, rrIntervals, metrics.mbdCpl, metrics.iciPrecision]);
 
   return (
     <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-2">
@@ -95,7 +166,7 @@ export const IciPrecisionStrip: React.FC<{
             Time-Frequency Estimator · Live CPL vs. Dong Offline ICI
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            Adaptive confidence-interval lag window D_m(t,h) ∩ D_m(t,h−1) ≠ ∅ · Auto-TFPF at SNR ≤ 0 dB · Auto-ICI on export.
+            {display.sourceTag} · Auto-TFPF at SNR &lt;= 0 dB · Kamath-sanitized NN input.
           </div>
         </div>
         <div className="inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-[11px] font-mono">
@@ -126,41 +197,39 @@ export const IciPrecisionStrip: React.FC<{
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs font-mono tabular-nums">
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
-          <div className="text-[10px] text-slate-500">Adaptive Lag h*</div>
+          <div className="text-[10px] text-slate-500">{display.lagLabel}</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100">
-            {iciResult?.ready ? `${iciResult.adaptiveLagWindow} samp` : '—'}
+            {display.ready ? display.lagVal : '--'}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
           <div className="text-[10px] text-slate-500">LF / HF Peak</div>
           <div className="font-semibold text-cyan-600 dark:text-cyan-400">
-            {iciResult?.ready
-              ? `${iciResult.lfFreqHz.toFixed(3)} / ${iciResult.hfFreqHz.toFixed(3)} Hz`
-              : '—'}
+            {display.ready
+              ? `${display.lfFreqHz.toFixed(3)} / ${display.hfFreqHz.toFixed(3)} Hz`
+              : '--'}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
-          <div className="text-[10px] text-slate-500">Est. MSE (LF / HF)</div>
+          <div className="text-[10px] text-slate-500">{display.mseLabel}</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100">
-            {iciResult?.ready
-              ? `${iciResult.estimatedMseLf.toExponential(1)} / ${iciResult.estimatedMseHf.toExponential(1)}`
-              : '—'}
+            {display.ready ? display.mseText : '--'}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
           <div className="text-[10px] text-slate-500">Signal SNR</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100">
-            {iciResult?.ready ? `${iciResult.snrDb.toFixed(1)} dB` : '—'}
+            {display.ready ? `${display.snrDb.toFixed(1)} dB` : '--'}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
           <div className="text-[10px] text-slate-500">TFPF Low-SNR Gate</div>
           <div
             className={`font-semibold ${
-              iciResult?.tfpfApplied ? 'text-amber-500' : 'text-emerald-600 dark:text-emerald-400'
+              display.tfpfApplied ? 'text-amber-500' : display.ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'
             }`}
           >
-            {iciResult?.tfpfApplied ? '▲ ENGAGED (≤0dB)' : '● STANDBY'}
+            {display.ready ? (display.tfpfApplied ? 'ENGAGED (<=0dB)' : 'STANDBY') : '--'}
           </div>
         </div>
       </div>
@@ -176,7 +245,7 @@ export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({
   if (!cgsa?.ready) {
     return (
       <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] text-xs font-mono text-slate-500">
-        CGSA Fractal-vs-Harmonic Separation: buffering ≥32 clean beats…
+        CGSA Fractal-vs-Harmonic Separation: buffering &gt;= 64 s (~64 clean beats) for multi-segment coarse-graining...
       </div>
     );
   }
@@ -225,6 +294,8 @@ export const CgsaSeparationPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({
  */
 export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics }) => {
   const b = metrics.baselliClosedLoop;
+  const ppgLive = metrics.hemo?.cameraState === 'MEASURING';
+  const closedLoopActive = Boolean(b?.ready) && ppgLive;
   return (
     <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -236,9 +307,16 @@ export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> =
             Classifies spectral poles (dl baroreflex · ut central sinus · us peripheral vasomotor · r respiratory) and 1-beat vascular coupling.
           </div>
         </div>
-        <div className="font-mono tabular-nums text-[11px] text-cyan-600 dark:text-cyan-400">
-          Pagani End-Diastolic Foot Lead:{' '}
-          {b?.ppgFootVsPeakDeltaMs ? `${b.ppgFootVsPeakDeltaMs.toFixed(0)} ms ahead of systolic peak` : 'Active (intersecting-tangent)'}
+        <div
+          className={`font-mono tabular-nums text-[11px] ${
+            closedLoopActive ? 'text-cyan-600 dark:text-cyan-400' : 'text-slate-500'
+          }`}
+        >
+          {!ppgLive
+            ? 'Pagani End-Diastolic Foot: Optical PPG Inactive'
+            : closedLoopActive && b && b.ppgFootVsPeakDeltaMs > 0
+              ? `Pagani End-Diastolic Foot Lead: ${b.ppgFootVsPeakDeltaMs.toFixed(0)} ms ahead of systolic peak`
+              : 'Pagani End-Diastolic Foot: Calibrating optical pulse...'}
         </div>
       </div>
 
@@ -246,31 +324,37 @@ export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> =
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
           <div className="text-[10px] text-slate-500">1-Beat Lag h_st(1)</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100">
-            {b?.ready ? b.hst1.toFixed(2) : '—'}{' '}
-            <span className="text-[10px] text-cyan-500">
-              {b?.hst1Regime === 'FRANK_STARLING'
-                ? 'FRANK–STARLING'
-                : b?.hst1Regime === 'ARTERIAL_DEPLETION'
-                  ? 'ARTERIAL DEPLETION'
-                  : 'BALANCED'}
-            </span>
+            {closedLoopActive && b ? b.hst1.toFixed(2) : '--'}{' '}
+            {closedLoopActive && b && (
+              <span className="text-[10px] text-cyan-500">
+                {b.hst1Regime === 'FRANK_STARLING'
+                  ? 'FRANK-STARLING'
+                  : b.hst1Regime === 'ARTERIAL_DEPLETION'
+                    ? 'ARTERIAL DEPLETION'
+                    : 'BALANCED'}
+              </span>
+            )}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
-          <div className="text-[10px] text-slate-500">Windkessel h_ss(1) / τ</div>
+          <div className="text-[10px] text-slate-500">Windkessel h_ss(1) / tau</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100">
-            {b?.ready ? `${b.hss1.toFixed(2)} · τ = ${b.windkesselTauSec.toFixed(2)} s` : '—'}
+            {closedLoopActive && b ? `${b.hss1.toFixed(2)} · tau = ${b.windkesselTauSec.toFixed(2)} s` : '--'}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
           <div className="text-[10px] text-slate-500">Active Poles Classified</div>
           <div className="font-semibold text-slate-900 dark:text-slate-100">
-            {b?.poles.length ? b.poles.map(p => p.poleClass).join(' · ') : 'Calibrating'}
+            {closedLoopActive && b?.poles.length
+              ? b.poles.map(p => p.poleClass).join(' · ')
+              : !ppgLive
+                ? 'Requires Optical PPG'
+                : 'Calibrating'}
           </div>
         </div>
       </div>
 
-      {b?.poles && b.poles.length > 0 && (
+      {closedLoopActive && b?.poles && b.poles.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] font-mono tabular-nums">
           {b.poles.slice(0, 4).map((p, idx) => (
             <div
@@ -294,36 +378,62 @@ export const BaselliClosedLoopPanel: React.FC<{ metrics: DiagnosticsMetrics }> =
 /**
  * Beat-to-beat Berger QT Variability Index (QTVI) strip for ECG & Alternans modules.
  */
-export const QtviReadoutStrip: React.FC<{ metrics: DiagnosticsMetrics }> = ({ metrics }) => {
+export const QtviReadoutStrip: React.FC<{
+  metrics: DiagnosticsMetrics;
+  ecgQtvi?: number | null;
+}> = ({ metrics, ecgQtvi }) => {
   const q = metrics.qtvi;
+  const pmdEcgActive = Boolean(metrics.pmdEcgActive);
+  const directValid = typeof ecgQtvi === 'number' && Number.isFinite(ecgQtvi);
+  const activeValue = pmdEcgActive ? (q?.ready ? q.qtvi : directValid ? ecgQtvi : null) : null;
+  const riskBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' | null =
+    activeValue === null
+      ? null
+      : activeValue >= -0.47
+        ? 'ELEVATED'
+        : activeValue >= -1.0
+          ? 'BORDERLINE'
+          : 'NORMAL';
+
   return (
     <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] flex flex-wrap items-center justify-between gap-3 font-mono tabular-nums text-xs">
       <div>
-        <div className="text-[10px] uppercase text-slate-500">
-          Beat-to-Beat QT Variability Index (Berger QTVI)
+        <div className="flex flex-wrap items-center gap-2 text-[10px] uppercase text-slate-500">
+          <span>Beat-to-Beat QT Variability Index (Berger QTVI)</span>
+          <span className="px-1.5 py-0.5 rounded border border-slate-500/30 bg-slate-500/10 text-slate-400">
+            130 Hz Single-Lead
+          </span>
         </div>
         <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
-          {q?.ready ? (
+          {!pmdEcgActive ? (
+            <span className="text-slate-500">
+              Requires raw 130 Hz ECG (Polar H10 PMD) — unavailable on BLE HRS-only straps
+            </span>
+          ) : activeValue !== null && riskBand ? (
             <>
-              QTVI {q.qtvi.toFixed(2)}{' '}
+              QTVI {activeValue.toFixed(2)}{' '}
               <span
                 className={`text-xs ml-2 ${
-                  q.riskBand === 'NORMAL'
+                  riskBand === 'NORMAL'
                     ? 'text-emerald-600 dark:text-emerald-400'
-                    : q.riskBand === 'BORDERLINE'
-                      ? 'text-amber-500'
-                      : 'text-rose-500'
+                    : 'text-amber-500'
                 }`}
               >
-                {q.riskBand === 'NORMAL' ? '● NORMAL' : q.riskBand === 'BORDERLINE' ? '▲ BORDERLINE' : '⚠ ELEVATED LABILITY'}
+                {riskBand === 'NORMAL'
+                  ? 'LOW DISPERSION'
+                  : riskBand === 'BORDERLINE'
+                    ? 'MODERATE DISPERSION'
+                    : 'ELEVATED T-END VARIANCE'}
               </span>
             </>
           ) : (
-            <span className="text-slate-500">Acquiring ≥12 paired ECG QT–RR beats…</span>
+            <span className="text-slate-500">
+              Acquiring &gt;=60 paired ECG QT-RR beats ({q?.beatCount ?? 0}/60)...
+            </span>
           )}
         </div>
       </div>
-      {q?.ready && (
+      {pmdEcgActive && q?.ready && (
         <div className="flex items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400">
           <span>QTm {q.qtMeanMs.toFixed(0)} ms</span>
           <span>QTv {q.qtVarMs2.toFixed(1)} ms²</span>

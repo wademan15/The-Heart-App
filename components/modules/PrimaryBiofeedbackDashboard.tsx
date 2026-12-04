@@ -1,0 +1,1500 @@
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  ArrowUpRight,
+  Compass,
+  Heart,
+  HeartPulse,
+  Play,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  Waves,
+  Wind
+} from 'lucide-react';
+import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import {
+  detectSampleShift,
+  sampleMonotoneCubic,
+  smoothGaussian1D,
+  traceMonotoneSplineReverse,
+  WaveformFluid
+} from '../../services/superfluidSpectrum';
+import { pacedBreathVolume } from '../../services/mayerDsp';
+import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
+import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
+import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
+import type {
+  BreathPhase,
+  DiagnosticsMetrics,
+  MayerWaveMetrics,
+  SpectralMetrics,
+  SyntropyMetrics,
+  VagalMetrics
+} from '../../types';
+
+const QUICK_CADENCES = [4.5, 5.0, 5.5, 6.0, 6.5];
+const WAVE_WINDOW_SEC = 54;
+const HEART_FS = 4;
+const BREATH_FS = 35;
+const CONVEYOR_LAG_SEC = 1.15;
+
+export interface PrimaryBiofeedbackDashboardProps {
+  id: string;
+  index: number;
+  bpm: number;
+  waveform: { i: number; v: number }[];
+  spectrum: { f: number; p: number }[];
+  diagnostics: DiagnosticsMetrics;
+  vagal: VagalMetrics;
+  spectral: SpectralMetrics;
+  mayer: MayerWaveMetrics;
+  syntropy: SyntropyMetrics;
+  resonantFreq: number;
+  pacerState: { phase: BreathPhase; progress: number; timeLeft: number; totalProgress: number };
+  breathConfig: { inhale: number; holdIn: number; exhale: number; holdOut: number };
+  isPacerRunning: boolean;
+  onTogglePacer: () => void;
+  onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  onStopPacer: () => void;
+  onOpenSuite: (suiteId: ConsolidatedSuiteId, tabId?: string) => void;
+  chestRespBpm?: number;
+  isConnected: boolean;
+  isSimulating: boolean;
+  epochRejected: boolean;
+  artifactRate: number;
+  isMinimized: boolean;
+  isPowered: boolean;
+  onToggleMinimize: (id: string) => void;
+  onTogglePower: (id: string) => void;
+  onOpenInfo: () => void;
+  onDragStart?: (e: React.DragEvent, index: number) => void;
+  onDragOver?: (e: React.DragEvent, index: number) => void;
+  onDrop?: (e: React.DragEvent, index: number) => void;
+  isDragOver?: boolean;
+  mode: any;
+  theme?: any;
+  isDarkMode: boolean;
+}
+
+/**
+ * Primary Holistic Biofeedback Console (Module #0 / Default Landing Instrument).
+ *
+ * Operates as one unified biofeedback device combining:
+ *  - 60 fps PLL-locked Mayer/RSA liquid wave surfer + 5-layer heart-breath coupling glow
+ *  - Inline 1-click resonance breath pacer + Empirical-Bayes personal cadence lock
+ *  - Global C-GRASP + Kamath SQI + Costa HRF Paradox clinical safety strip
+ *  - 6 Core Autonomic Pillars (HR/cRMSSD, Mayer/CGSA, DDFA HRVT1/HRVT2 Gauge,
+ *    Berntson + HDIG BAND Drive, PRSA DC/AC + HRF + PB-RSA, O-Info/PID + DistEn + Syntropy)
+ *  - 10-Suite Live Observatory quick-launch dock
+ */
+export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardProps> = ({
+  id,
+  index,
+  bpm,
+  waveform,
+  spectrum,
+  diagnostics,
+  vagal,
+  spectral,
+  mayer,
+  syntropy,
+  resonantFreq,
+  pacerState,
+  breathConfig,
+  isPacerRunning,
+  onTogglePacer,
+  onSetPacerRate,
+  onStopPacer,
+  onOpenSuite,
+  chestRespBpm = 0,
+  isConnected,
+  isSimulating,
+  epochRejected,
+  artifactRate,
+  isMinimized,
+  isPowered,
+  onToggleMinimize,
+  onTogglePower,
+  onOpenInfo,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  isDragOver,
+  mode,
+  theme,
+  isDarkMode
+}) => {
+  const { globalLens } = useContext(GlobalLensContext);
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const isHidden = isMinimized && focusedModuleId !== id;
+
+  const [useHrCorrected, setUseHrCorrected] = useState(false);
+  const [selectedCadence, setSelectedCadence] = useState<number>(() =>
+    resonantFreq >= 4 && resonantFreq <= 8 ? Number(resonantFreq.toFixed(1)) : 5.5
+  );
+
+  const dockedBreath = useDockedBreathSnapshot();
+  const pacerActive = Boolean(isPacerRunning || dockedBreath?.isRunning);
+  const activeBreathBpm = useMemo(() => {
+    if (dockedBreath?.isRunning && dockedBreath.rateBpm && dockedBreath.rateBpm > 2) {
+      return dockedBreath.rateBpm;
+    }
+    const cyc = breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
+    if (isPacerRunning && cyc > 1) return 60 / cyc;
+    return selectedCadence;
+  }, [dockedBreath, isPacerRunning, breathConfig, selectedCadence]);
+
+  // Personal Empirical-Bayes cadence recommendation from Coherence Memory
+  const optimalRec = useMemo(() => {
+    try {
+      const records = loadCoherenceSessions();
+      return computeOptimalResonance(records);
+    } catch {
+      return null;
+    }
+  }, [isConnected, isSimulating]);
+
+  const hasLiveSignal = bpm > 0 && waveform.length > 0;
+  const holistic = useMemo(
+    () =>
+      synthesizeHolisticState({
+        bpm,
+        diagnostics,
+        vagal,
+        spectral,
+        mayer,
+        syntropy,
+        targetBreathBpm: activeBreathBpm,
+        pacerActive,
+        epochRejected,
+        artifactRate,
+        hasLiveSignal
+      }),
+    [
+      bpm,
+      diagnostics,
+      vagal,
+      spectral,
+      mayer,
+      syntropy,
+      activeBreathBpm,
+      pacerActive,
+      epochRejected,
+      artifactRate,
+      hasLiveSignal
+    ]
+  );
+
+  // --- 60 fps PLL-locked Liquid Heart-Breath Wave Surfer ---
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fluidRef = useRef<WaveformFluid>(
+    new WaveformFluid({ columns: 216, windowSec: WAVE_WINDOW_SEC, omega: 5.0 })
+  );
+  const prevRawRef = useRef<number[]>([]);
+  const smoothedRef = useRef<Float64Array>(new Float64Array(0));
+  const packetIdRef = useRef<number>(0);
+  const lastPacketMsRef = useRef<number>(0);
+  const anchorTimeMsRef = useRef<number>(0);
+  const baselineRef = useRef<number>(65);
+  const breathBufRef = useRef<Float32Array>(new Float32Array(Math.ceil(WAVE_WINDOW_SEC * BREATH_FS) + 32));
+  const breathCountRef = useRef<number>(0);
+  const lastBreathSampleMsRef = useRef<number>(0);
+
+  const liveRef = useRef({
+    bpm,
+    mayerLockPct: holistic.mayerLockPct,
+    pacerActive,
+    activeBreathBpm,
+    pacerState,
+    breathConfig,
+    isDarkMode,
+    hasLiveSignal,
+    chestRespBpm
+  });
+  liveRef.current = {
+    bpm,
+    mayerLockPct: holistic.mayerLockPct,
+    pacerActive,
+    activeBreathBpm,
+    pacerState,
+    breathConfig,
+    isDarkMode,
+    hasLiveSignal,
+    chestRespBpm
+  };
+
+  // Ingest incoming 4 Hz HR waveform into PLL-locked fluid buffer
+  useEffect(() => {
+    if (!waveform || waveform.length < 4) {
+      prevRawRef.current = [];
+      smoothedRef.current = new Float64Array(0);
+      fluidRef.current.reset();
+      return;
+    }
+    const raw = waveform.map(p => p.v);
+    const prev = prevRawRef.current;
+    const shift = prev.length >= 4 ? detectSampleShift(prev, raw, 24) : 0;
+    const now = performance.now();
+
+    if (prev.length === 0) {
+      smoothedRef.current = smoothGaussian1D(raw, 1.35);
+      fluidRef.current.reset();
+      anchorTimeMsRef.current = now;
+      lastPacketMsRef.current = now;
+      packetIdRef.current += 1;
+    } else if (shift > 0) {
+      smoothedRef.current = smoothGaussian1D(raw, 1.35);
+      const advancedAnchor = anchorTimeMsRef.current + (shift / HEART_FS) * 1000;
+      anchorTimeMsRef.current = advancedAnchor + 0.04 * (now - advancedAnchor);
+      lastPacketMsRef.current = now;
+      packetIdRef.current += 1;
+    } else if (now - lastPacketMsRef.current > 3000) {
+      smoothedRef.current = smoothGaussian1D(raw, 1.35);
+      anchorTimeMsRef.current = now;
+      lastPacketMsRef.current = now;
+      packetIdRef.current += 1;
+    }
+    prevRawRef.current = raw;
+  }, [waveform]);
+
+  // 60 fps canvas render loop (paused automatically when hidden or powered off)
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+    let rafId = 0;
+    let lastFrameMs = performance.now();
+
+    const draw = (now: number) => {
+      rafId = requestAnimationFrame(draw);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameMs) / 1000));
+      lastFrameMs = now;
+
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 40) return;
+
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cw = Math.round(rect.width * dpr);
+      const ch = Math.round(rect.height * dpr);
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = rect.height;
+      const st = liveRef.current;
+
+      // Clear background
+      ctx.fillStyle = st.isDarkMode ? '#050912' : '#f8fafc';
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle clinical grid
+      ctx.strokeStyle = st.isDarkMode ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.07)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) {
+        const gy = (H * i) / 4;
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(W, gy);
+        ctx.stroke();
+      }
+
+      // Advance 35 Hz visual breath buffer (snap clock if resumed after >1s tab hide)
+      const breathStepMs = 1000 / BREATH_FS;
+      if (lastBreathSampleMsRef.current === 0 || now - lastBreathSampleMsRef.current > 1000) {
+        lastBreathSampleMsRef.current = now - breathStepMs;
+      }
+      const bBuf = breathBufRef.current;
+      const maxSteps = Math.min(6, Math.floor((now - lastBreathSampleMsRef.current) / breathStepMs));
+      for (let s = 0; s < maxSteps; s++) {
+        lastBreathSampleMsRef.current += breathStepMs;
+        const rate = Math.max(3.5, Math.min(18, st.pacerActive ? st.activeBreathBpm : st.chestRespBpm > 3 ? st.chestRespBpm : st.activeBreathBpm));
+        let breathVal = 0.5;
+        const snap = breathSessionBridge.getSnapshot();
+        if (snap?.isRunning) {
+          breathVal = Math.max(0, Math.min(1, (snap.orbScale - 0.28) / 0.72));
+        } else if (st.pacerActive) {
+          const cyc = Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut);
+          const inhFrac = Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cyc));
+          breathVal = pacedBreathVolume(st.pacerState.totalProgress * cyc, 60 / cyc, inhFrac).volume;
+        } else {
+          breathVal = pacedBreathVolume(lastBreathSampleMsRef.current / 1000, rate, 0.42).volume;
+        }
+        if (breathCountRef.current < bBuf.length) {
+          bBuf[breathCountRef.current++] = breathVal;
+        } else {
+          bBuf.copyWithin(0, 1);
+          bBuf[bBuf.length - 1] = breathVal;
+        }
+      }
+
+      const padL = 12;
+      const padR = 64; // 1-beat Breath Lead Preview horizon on right
+      const padT = 18;
+      const padB = 18;
+      const plotW = Math.max(40, W - padL - padR);
+      const plotH = Math.max(30, H - padT - padB);
+      const nowX = padL + plotW;
+
+      // Draw 1-beat Breath Lead Preview Surfing Horizon
+      const previewGrad = ctx.createLinearGradient(nowX, 0, W, 0);
+      previewGrad.addColorStop(0, st.isDarkMode ? 'rgba(56,189,248,0.08)' : 'rgba(14,165,233,0.08)');
+      previewGrad.addColorStop(1, 'rgba(56,189,248,0.0)');
+      ctx.fillStyle = previewGrad;
+      ctx.fillRect(nowX, padT, padR - 4, plotH);
+
+      // Vertical "NOW" cursor line
+      ctx.strokeStyle = st.isDarkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.18)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(nowX, padT);
+      ctx.lineTo(nowX, H - padB);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw Breath guide curve (history + 1-beat future preview)
+      const bCount = breathCountRef.current;
+      const coupling = Math.max(0, Math.min(1, st.mayerLockPct / 100));
+      if (bCount >= 4) {
+        const bXs: number[] = [];
+        const bYs: number[] = [];
+        const samplesInWin = Math.min(bCount, Math.floor(WAVE_WINDOW_SEC * BREATH_FS));
+        const stride = Math.max(1, Math.floor(samplesInWin / 140));
+        for (let k = 0; k < samplesInWin; k += stride) {
+          const idx = bCount - 1 - k;
+          const ageSec = k / BREATH_FS;
+          const x = nowX - (ageSec / WAVE_WINDOW_SEC) * plotW;
+          const y = padT + (1 - bBuf[idx]) * plotH;
+          bXs.push(x);
+          bYs.push(y);
+        }
+        if (bXs.length >= 2) {
+          ctx.save();
+          ctx.beginPath();
+          traceMonotoneSplineReverse(ctx, bXs, bYs, bXs.length);
+          ctx.strokeStyle = st.pacerActive
+            ? `rgba(56, 189, 248, ${(0.45 + 0.35 * coupling).toFixed(2)})`
+            : 'rgba(148, 163, 184, 0.32)';
+          ctx.lineWidth = st.pacerActive ? 1.8 : 1.25;
+          ctx.setLineDash(st.pacerActive ? [] : [4, 4]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Project upcoming +1-beat (~1.6 s) Breath Lead Preview curve into the right Surfing Horizon
+        const previewSec = Math.max(1.2, 60 / Math.max(40, st.bpm || 60) * 1.6);
+        const rate = Math.max(3.5, Math.min(18, st.pacerActive ? st.activeBreathBpm : st.chestRespBpm > 3 ? st.chestRespBpm : st.activeBreathBpm));
+        const cycSec = st.pacerActive
+          ? Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut)
+          : 60 / rate;
+        const inhFrac = st.pacerActive
+          ? Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cycSec))
+          : 0.42;
+        const baseElapsedSec = st.pacerActive
+          ? st.pacerState.totalProgress * cycSec
+          : lastBreathSampleMsRef.current / 1000;
+
+        ctx.save();
+        ctx.beginPath();
+        const nPrevPts = 20;
+        for (let p = 0; p <= nPrevPts; p++) {
+          const frac = p / nPrevPts;
+          const fx = nowX + frac * (padR - 8);
+          const fVol =
+            p === 0
+              ? bBuf[bCount - 1]
+              : pacedBreathVolume(baseElapsedSec + frac * previewSec, 60 / cycSec, inhFrac).volume;
+          const fy = padT + (1 - fVol) * plotH;
+          if (p === 0) ctx.moveTo(fx, fy);
+          else ctx.lineTo(fx, fy);
+        }
+        ctx.strokeStyle = st.pacerActive ? 'rgba(56, 189, 248, 0.7)' : 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Live breath marker orb at NOW cursor
+        const curBreathY = padT + (1 - bBuf[bCount - 1]) * plotH;
+        ctx.fillStyle = st.pacerActive ? '#38bdf8' : '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(nowX, curBreathY, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw 60 fps PLL-locked Heart Rate Fluid Wave + Coupling Glow
+      const fluid = fluidRef.current;
+      const smArr = smoothedRef.current;
+      if (st.hasLiveSignal && smArr.length >= 4) {
+        const elapsedSinceAnchor = Math.max(0, Math.min(2.0, (now - anchorTimeMsRef.current) / 1000));
+        const nSm = smArr.length;
+        const targetAtAge = (ageSec: number): number | null => {
+          // Real-data conveyor shifted by CONVEYOR_LAG_SEC so the right tip never extrapolates
+          const sampleAgeSec = ageSec + CONVEYOR_LAG_SEC - elapsedSinceAnchor;
+          if (sampleAgeSec < 0) return null;
+          const pos = nSm - 1 - sampleAgeSec * HEART_FS;
+          if (pos < 0 || pos > nSm - 1) return null;
+          return sampleMonotoneCubic(smArr, pos);
+        };
+        fluid.step(targetAtAge, dt, dt, packetIdRef.current);
+
+        if (fluid.ready) {
+          const vals = fluid.values;
+          const cols = fluid.columns;
+          const vStart = fluid.validStart;
+
+          // Glided mean baseline
+          let meanSum = 0;
+          let countMean = 0;
+          for (let k = vStart; k < cols; k++) {
+            meanSum += vals[k];
+            countMean++;
+          }
+          const rawMean = countMean > 0 ? meanSum / countMean : st.bpm || 65;
+          baselineRef.current += (1 - Math.exp(-dt * 1.4)) * (rawMean - baselineRef.current);
+
+          let maxDev = 6;
+          for (let k = vStart; k < cols; k++) {
+            const d = Math.abs(vals[k] - baselineRef.current);
+            if (d > maxDev) maxDev = d;
+          }
+          const halfSpan = Math.max(8, maxDev * 1.25);
+
+          const xs: number[] = [];
+          const ys: number[] = [];
+          for (let k = cols - 1; k >= vStart; k--) {
+            const ageSec = fluid.ageOf(k);
+            const x = nowX - (ageSec / WAVE_WINDOW_SEC) * plotW;
+            const norm = Math.max(-1, Math.min(1, (vals[k] - baselineRef.current) / halfSpan));
+            const y = padT + (0.5 - 0.45 * norm) * plotH;
+            xs.push(x);
+            ys.push(y);
+          }
+
+          if (xs.length >= 3) {
+            // Layer 1: Bioluminescent ribbon fill under curve
+            ctx.save();
+            ctx.beginPath();
+            traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
+            ctx.lineTo(xs[0], H - padB);
+            ctx.lineTo(xs[xs.length - 1], H - padB);
+            ctx.closePath();
+            const fillGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
+            fillGrad.addColorStop(0, `rgba(45, 212, 191, ${(0.14 + 0.16 * coupling).toFixed(2)})`);
+            fillGrad.addColorStop(1, 'rgba(45, 212, 191, 0.0)');
+            ctx.fillStyle = fillGrad;
+            ctx.fill();
+            ctx.restore();
+
+            // Layer 2: Soft coupling halo bloom
+            ctx.save();
+            ctx.beginPath();
+            traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
+            ctx.strokeStyle = `rgba(45, 212, 191, ${(0.22 + 0.35 * coupling).toFixed(2)})`;
+            ctx.lineWidth = 4.5 + 3.0 * coupling;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+
+            // Layer 3: Crisp core filament
+            ctx.save();
+            ctx.beginPath();
+            traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
+            ctx.strokeStyle = coupling > 0.65 ? '#99f6e4' : '#2dd4bf';
+            ctx.lineWidth = 2.0;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+
+            // Layer 4: Leading-edge convergence spark
+            const headX = xs[0];
+            const headY = ys[0];
+            const glowR = 5 + 4 * coupling;
+            const rad = ctx.createRadialGradient(headX, headY, 0, headX, headY, glowR * 2);
+            rad.addColorStop(0, '#ffffff');
+            rad.addColorStop(0.4, 'rgba(45, 212, 191, 0.85)');
+            rad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+            ctx.fillStyle = rad;
+            ctx.beginPath();
+            ctx.arc(headX, headY, glowR * 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else {
+        ctx.fillStyle = st.isDarkMode ? 'rgba(148,163,184,0.5)' : 'rgba(71,85,105,0.6)';
+        ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Connect your sensor or tap Demo to see your live heart & breath wave', W / 2, H / 2);
+      }
+
+      // Labels
+      ctx.fillStyle = st.isDarkMode ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.65)';
+      ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`-${WAVE_WINDOW_SEC}s`, padL, H - 5);
+      ctx.textAlign = 'right';
+      ctx.fillText('NOW', W - 8, H - 5);
+
+      ctx.restore();
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, [isHidden, isPowered]);
+
+  // --- 2nd Real-Time Canvas: Live Heart Rhythm Spectrum (0.02–0.40 Hz) ---
+  const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+    const canvas = spectrumCanvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(rect.width * dpr);
+    const ch = Math.round(rect.height * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const W = rect.width;
+    const H = rect.height;
+    const fMin = 0.02;
+    const fMax = 0.40;
+    const padL = 10;
+    const padR = 10;
+    const padT = 14;
+    const padB = 20;
+    const plotW = Math.max(40, W - padL - padR);
+    const plotH = Math.max(30, H - padT - padB);
+    const xOf = (f: number) => padL + ((f - fMin) / (fMax - fMin)) * plotW;
+
+    ctx.fillStyle = isDarkMode ? '#050912' : '#f8fafc';
+    ctx.fillRect(0, 0, W, H);
+
+    // Highlighted resonance sweet-spot band (0.08–0.12 Hz = ~4.8–7.2 breaths/min)
+    const bandX0 = xOf(0.08);
+    const bandX1 = xOf(0.12);
+    const bandGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    bandGrad.addColorStop(0, isDarkMode ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.14)');
+    bandGrad.addColorStop(1, isDarkMode ? 'rgba(45, 212, 191, 0.02)' : 'rgba(13, 148, 136, 0.02)');
+    ctx.fillStyle = bandGrad;
+    ctx.fillRect(bandX0, padT, bandX1 - bandX0, plotH);
+
+    // Sweet-spot label
+    ctx.fillStyle = isDarkMode ? 'rgba(94, 234, 212, 0.65)' : 'rgba(15, 118, 110, 0.75)';
+    ctx.font = '9px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(isIntuitive ? 'CALM ZONE' : '0.10 Hz', (bandX0 + bandX1) / 2, padT + 9);
+
+    // Subtle horizontal grid
+    ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.07)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 2; i++) {
+      const gy = padT + (plotH * i) / 3;
+      ctx.beginPath();
+      ctx.moveTo(padL, gy);
+      ctx.lineTo(W - padR, gy);
+      ctx.stroke();
+    }
+
+    const pts = (spectrum || []).filter(p => p.f >= fMin && p.f <= fMax && Number.isFinite(p.p) && p.p >= 0);
+    if (hasLiveSignal && pts.length >= 4) {
+      let maxP = 1e-6;
+      let peakPt = pts[0];
+      for (const p of pts) {
+        if (p.p > maxP) {
+          maxP = p.p;
+          peakPt = p;
+        }
+      }
+
+      const xs = pts.map(p => xOf(p.f));
+      const ys = pts.map(p => padT + plotH - Math.min(1, p.p / (maxP * 1.12)) * (plotH - 8));
+
+      // Glowing filled spectrum area
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(xs[0], padT + plotH);
+      for (let i = 0; i < xs.length; i++) {
+        if (i === 0) {
+          ctx.lineTo(xs[i], ys[i]);
+        } else {
+          const mx = (xs[i - 1] + xs[i]) / 2;
+          const my = (ys[i - 1] + ys[i]) / 2;
+          ctx.quadraticCurveTo(xs[i - 1], ys[i - 1], mx, my);
+        }
+      }
+      ctx.lineTo(xs[xs.length - 1], ys[ys.length - 1]);
+      ctx.lineTo(xs[xs.length - 1], padT + plotH);
+      ctx.closePath();
+      const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      areaGrad.addColorStop(0, 'rgba(45, 212, 191, 0.36)');
+      areaGrad.addColorStop(0.55, 'rgba(56, 189, 248, 0.14)');
+      areaGrad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+      ctx.fillStyle = areaGrad;
+      ctx.fill();
+
+      // Crisp ridge line
+      ctx.beginPath();
+      ctx.moveTo(xs[0], ys[0]);
+      for (let i = 1; i < xs.length; i++) {
+        const mx = (xs[i - 1] + xs[i]) / 2;
+        const my = (ys[i - 1] + ys[i]) / 2;
+        ctx.quadraticCurveTo(xs[i - 1], ys[i - 1], mx, my);
+      }
+      ctx.lineTo(xs[xs.length - 1], ys[ys.length - 1]);
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      // Peak glow dot
+      const px = xOf(peakPt.f);
+      const py = padT + plotH - Math.min(1, peakPt.p / (maxP * 1.12)) * (plotH - 8);
+      const rad = ctx.createRadialGradient(px, py, 0, px, py, 9);
+      rad.addColorStop(0, '#ffffff');
+      rad.addColorStop(0.45, 'rgba(45, 212, 191, 0.85)');
+      rad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(px, py, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = isDarkMode ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.55)';
+      ctx.font = '11px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        isIntuitive ? 'Gathering rhythm waves...' : 'Waiting for HRV spectrum...',
+        W / 2,
+        padT + plotH / 2
+      );
+    }
+
+    // Clean frequency / breath-rate axis ticks
+    ctx.fillStyle = isDarkMode ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.65)';
+    ctx.font = '9px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'center';
+    const ticks = isIntuitive
+      ? [
+          { f: 0.05, label: '3/m' },
+          { f: 0.10, label: '6/m' },
+          { f: 0.20, label: '12/m' },
+          { f: 0.33, label: '20/m' }
+        ]
+      : [
+          { f: 0.04, label: '0.04' },
+          { f: 0.10, label: '0.10' },
+          { f: 0.20, label: '0.20' },
+          { f: 0.35, label: '0.35 Hz' }
+        ];
+    for (const tk of ticks) {
+      ctx.fillText(tk.label, xOf(tk.f), H - 5);
+    }
+    ctx.restore();
+  }, [spectrum, hasLiveSignal, isDarkMode, isIntuitive, isHidden, isPowered]);
+
+  // DDFA / Recovery Effort circular gauge geometry
+  const ddfa = diagnostics.ddfa;
+  const ddfaVal = ddfa?.ready ? ddfa.alphaT : diagnostics.alpha1Ready ? diagnostics.alpha1 : null;
+  const ddfaNorm = ddfaVal !== null ? Math.max(0, Math.min(1, (ddfaVal - 0.3) / 1.1)) : 0;
+  const ddfaStroke =
+    ddfa?.hrvtZone === 'AEROBIC_BELOW_VT1'
+      ? '#2dd4bf'
+      : ddfa?.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
+        ? '#fb7185'
+        : ddfa?.hrvtZone === 'TRANSITION_VT1_VT2' || ddfa?.hrvtZone === 'RIGID_OVERLOAD'
+          ? '#f59e0b'
+          : '#64748b';
+  const plainEffortLabel = !ddfa?.ready
+    ? 'Measuring...'
+    : ddfa.hrvtZone === 'AEROBIC_BELOW_VT1'
+      ? 'Restorative'
+      : ddfa.hrvtZone === 'TRANSITION_VT1_VT2'
+        ? 'Moderate Effort'
+        : ddfa.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
+          ? 'High Strain'
+          : 'Tight Control';
+  const plainEffortSub = !ddfa?.ready
+    ? 'Needs ~30s of beats'
+    : ddfa.hrvtZone === 'AEROBIC_BELOW_VT1'
+      ? 'Easy recovery zone'
+      : ddfa.hrvtZone === 'TRANSITION_VT1_VT2'
+        ? 'Active body load'
+        : ddfa.hrvtZone === 'ANAEROBIC_ABOVE_VT2'
+          ? 'Ease up to recover'
+          : 'Soften your breathing';
+
+  const hrc = diagnostics.hrCorrectedHrv;
+  const shownRmssd = useHrCorrected && hrc?.ready ? hrc.correctedRmssd : vagal.rmssd;
+  const bivar = diagnostics.bivariateAutonomic;
+  const hdig = diagnostics.hdigPointProcess;
+  const prsa = diagnostics.shortTermPrsa;
+  const hrf = diagnostics.costaHrf;
+  const oInfo = diagnostics.highOrderInfo;
+  const distEn = diagnostics.distEntropy;
+  const cgsa = diagnostics.cgsa;
+
+  // Derived visual percentages for clean intuitive bars
+  const calmDrivePct = Math.round(
+    Math.min(100, Math.max(0, hdig?.ready ? hdig.bandVagal : bivar?.parasympatheticAxis ?? 0))
+  );
+  const alertDrivePct = hdig?.sympatheticGatedSlowBreath
+    ? 12
+    : Math.round(Math.min(100, Math.max(0, hdig?.ready ? hdig.bandSympathetic : bivar?.sympatheticAxis ?? 0)));
+  const smoothnessPct = hrf?.ready
+    ? Math.round(Math.max(0, Math.min(100, 100 - Math.max(0, hrf.pip - 34) * 2.4)))
+    : 0;
+  const vagalBrakePct = prsa?.ready
+    ? Math.round(Math.max(0, Math.min(100, ((prsa.dcMs - 2) / 20) * 100)))
+    : shownRmssd > 0
+      ? Math.round(Math.max(0, Math.min(100, (shownRmssd / 80) * 100)))
+      : 0;
+  const syncPct = Math.round(
+    Math.max(
+      0,
+      Math.min(
+        100,
+        oInfo?.ready && !oInfo.isSurrogateProxy
+          ? Math.min(100, Math.abs(oInfo.oInfoNats) * 180)
+          : oInfo?.bivariateRespReady
+            ? Math.min(100, (oInfo.bivariateRespMiNats ?? 0) * 180)
+            : spectral.coherenceScore || 0
+      )
+    )
+  );
+  const breathRateDisplay = pacerActive
+    ? activeBreathBpm
+    : chestRespBpm > 3
+      ? chestRespBpm
+      : diagnostics.respRate > 3
+        ? diagnostics.respRate
+        : 0;
+
+  const balanceRingR = 44;
+  const balanceRingCirc = 2 * Math.PI * balanceRingR;
+  const balanceRingFill = holistic.ready ? (holistic.holisticScore / 100) * balanceRingCirc : 0;
+  const activePhaseText = pacerActive
+    ? dockedBreath?.isRunning
+      ? dockedBreath.phaseLabel
+      : pacerState.phase === 'Inhale'
+        ? 'Breathe In'
+        : pacerState.phase === 'Exhale'
+          ? 'Breathe Out'
+          : 'Hold Softly'
+    : null;
+
+  const cardBg = isDarkMode
+    ? 'bg-slate-900/55 border-slate-800/85'
+    : 'bg-white border-slate-200';
+  const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+
+  const suiteLaunchers: {
+    suiteId: ConsolidatedSuiteId;
+    title: string;
+    metric: string;
+    sub: string;
+    accent: string;
+  }[] = [
+    {
+      suiteId: 'master_vagal_hub',
+      title: isIntuitive ? 'Calm & Recovery Hub' : 'Master Vagal & Autonomic Hub',
+      metric: isIntuitive
+        ? shownRmssd > 0
+          ? `${shownRmssd.toFixed(0)} ms HRV`
+          : 'Open'
+        : prsa?.ready
+          ? `DC ${prsa.dcMs.toFixed(1)} ms`
+          : `RMSSD ${vagal.rmssd > 0 ? vagal.rmssd.toFixed(0) : '--'}`,
+      sub: isIntuitive ? 'Heart calm, autonomic balance & stress tests' : '7 Vagal Labs · PRSA · HRF · Reflex Battery',
+      accent: 'text-cyan-400'
+    },
+    {
+      suiteId: 'resonance_suite',
+      title: isIntuitive ? 'Breath & Resonance' : 'Resonance & Cardiopulmonary',
+      metric: isIntuitive
+        ? `${Math.round(holistic.mayerLockPct)}% match`
+        : `Lock ${holistic.mayerLockPct.toFixed(0)}%`,
+      sub: isIntuitive ? 'Guided breathing pacer & sweet-spot finder' : 'Mayer, Sweeper, MBD/ICI, ARX, Breath Studio',
+      accent: 'text-teal-400'
+    },
+    {
+      suiteId: 'clinical_ecg_suite',
+      title: isIntuitive ? 'Live Heartbeat (ECG)' : 'Clinical 130 Hz ECG Suite',
+      metric: isIntuitive
+        ? `${bpm > 0 ? Math.round(bpm) : '--'} bpm`
+        : diagnostics.qtc > 0
+          ? `QTc ${Math.round(diagnostics.qtc)} ms`
+          : `${bpm > 0 ? Math.round(bpm) : '--'} bpm`,
+      sub: isIntuitive ? 'Live heartbeat trace, pulse wave & rhythm check' : 'ECG, Pulse, TWA, Phase Portrait, Carrier, 24h',
+      accent: 'text-emerald-400'
+    },
+    {
+      suiteId: 'nonlinear_suite',
+      title: isIntuitive ? 'Resilience & Complexity' : 'Nonlinear & Complexity Suite',
+      metric: isIntuitive
+        ? plainEffortLabel
+        : ddfaVal !== null
+          ? `a(t) ${ddfaVal.toFixed(2)}`
+          : `CI ${diagnostics.mse?.complexityIndex ? diagnostics.mse.complexityIndex.toFixed(1) : '--'}`,
+      sub: isIntuitive ? 'Deep rhythm adaptability & recovery patterns' : 'DDFA-2, DistEn, Takens, RQA, Symbolic',
+      accent: 'text-violet-400'
+    },
+    {
+      suiteId: 'mechanics_somatic_suite',
+      title: isIntuitive ? 'Pulse, Motion & Posture' : 'Mechanics, Vascular & Somatic',
+      metric: isIntuitive
+        ? `${Math.round(diagnostics.postureAngle || 0)}° tilt`
+        : diagnostics.pepLatency > 0
+          ? `PEP ${Math.round(diagnostics.pepLatency)} ms`
+          : `Posture ${Math.round(diagnostics.postureAngle || 0)}°`,
+      sub: isIntuitive ? 'Chest motion, blood-flow wave & stillness' : 'SCG, Spark-Thud, PPG/ΔPAT, Gait, Zero-Point',
+      accent: 'text-amber-400'
+    },
+    {
+      suiteId: 'acoustic_harmonic_suite',
+      title: isIntuitive ? 'Sound & Voice' : 'Acoustic & Harmonic Suite',
+      metric: isIntuitive ? 'Audio' : diagnostics.harmonicInterval || 'Harmonics',
+      sub: isIntuitive ? 'Voice mirror, harmonic tones & calming soundscapes' : 'Sonic Mirror, Planetary Tuner, Harmonics',
+      accent: 'text-sky-400'
+    },
+    {
+      suiteId: 'contemplative_lab_suite',
+      title: isIntuitive ? 'Eyes-Closed Practice' : 'Contemplative & HEP Lab',
+      metric: isIntuitive ? 'Guided' : 'Exhale-HEP',
+      sub: isIntuitive ? 'Heartbeat awareness, focus & time perception' : 'Bentov 7Hz, Interoception, Time, Oracle',
+      accent: 'text-indigo-400'
+    },
+    {
+      suiteId: 'frontier_3d_suite',
+      title: isIntuitive ? '3D Heart Visualizer' : 'Frontier 3D Biophysics',
+      metric: isIntuitive ? '3D View' : `Twist ${diagnostics.hvmb?.apicalTwistDeg ? diagnostics.hvmb.apicalTwistDeg.toFixed(0) : '--'}°`,
+      sub: isIntuitive ? 'Interactive 3D beating heart & dipole views' : 'HVMB 3D, Dipole Model, Heart-DNA, 4-Ch',
+      accent: 'text-fuchsia-400'
+    },
+    {
+      suiteId: 'dyadic_memory_suite',
+      title: isIntuitive ? 'History & Partner Sync' : 'Dyadic, Space Weather & Memory',
+      metric: optimalRec ? `${optimalRec.recommendedCadenceBpm.toFixed(1)}/m` : isIntuitive ? 'Journal' : 'Baselines',
+      sub: isIntuitive ? 'Session history, two-person sync & solar weather' : 'Two-Heart Sync, NOAA Kp, Coherence Memory',
+      accent: 'text-rose-400'
+    },
+    {
+      suiteId: 'diagnostics_telemetry_suite',
+      title: isIntuitive ? 'Sensor & Raw Data' : 'Diagnostics & Telemetry',
+      metric: isIntuitive ? `${holistic.sqiValidPct.toFixed(0)}% clean` : `SQI ${holistic.sqiValidPct.toFixed(0)}%`,
+      sub: isIntuitive ? 'Strap connection, signal quality & data export' : 'Kamath Sanitizer, HRT, Raw DSP & CSV/JSON',
+      accent: isDarkMode ? 'text-slate-300' : 'text-slate-700'
+    }
+  ];
+
+  const headerStateLabel = isIntuitive ? holistic.plainStateLabel : holistic.stateLabel;
+
+  return (
+    <ModuleWrapper
+      id={id}
+      index={index}
+      title={{
+        intuitive: 'Holistic Biofeedback Console',
+        empirical: 'Holistic Biofeedback Console'
+      }}
+      subtitle={{
+        intuitive: 'Watch your heart and breath sync in real time',
+        empirical: `${holistic.stateLabel} · Balance ${holistic.holisticScore}/100 · Mayer ${holistic.mayerLockPct.toFixed(0)}% · SQI ${holistic.sqiValidPct.toFixed(0)}%`
+      }}
+      icon={<HeartPulse size={16} />}
+      headerContent={
+        <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+          <span
+            className="px-2 py-0.5 rounded-md border text-[11px] font-semibold"
+            style={{
+              borderColor: `${holistic.accentHex}55`,
+              backgroundColor: `${holistic.accentHex}18`,
+              color: holistic.accentHex
+            }}
+          >
+            {headerStateLabel}
+          </span>
+          <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
+            {isConnected ? (isIntuitive ? 'Sensor Live' : 'LIVE HARDWARE') : isSimulating ? (isIntuitive ? 'Demo' : 'ODE SIM') : 'Standby'}
+          </span>
+        </div>
+      }
+      coachingCue={{
+        intuitive: holistic.plainGuidance,
+        empirical: holistic.empiricalGuidance
+      }}
+      coachingAccentColor={holistic.accentHex}
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
+      isDarkMode={isDarkMode}
+    >
+      <div className="flex flex-col gap-3.5 min-w-0">
+        {/* Quiet single alert ONLY when contact noise or irregular rhythm is actually active */}
+        {hasLiveSignal && (holistic.irregularRhythmFlag || holistic.sqiGated) && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs flex items-center gap-2 ${
+              holistic.irregularRhythmFlag
+                ? isDarkMode
+                  ? 'border-rose-500/45 bg-rose-950/25 text-rose-300'
+                  : 'border-rose-300 bg-rose-50 text-rose-800'
+                : isDarkMode
+                  ? 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <ShieldAlert size={14} className="shrink-0" />
+            <span>{isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}</span>
+          </div>
+        )}
+
+        {/* ROW 1: Hero Biofeedback Stage — Live Heart-Breath Wave + Balance Ring & Breathing Guide */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
+          {/* Left 8 cols: 60 fps Heart & Breath Wave Surfer */}
+          <div className={`lg:col-span-8 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}>
+            <div
+              className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b ${
+                isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Activity size={14} className="text-teal-400 shrink-0" />
+                <span className="text-xs font-semibold">
+                  {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
+                </span>
+                <span className="text-[11px] font-mono text-teal-400 tabular-nums">
+                  {isIntuitive
+                    ? `${Math.round(holistic.mayerLockPct)}% harmony`
+                    : `Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
+                </span>
+                {!isIntuitive && holistic.mayerPeakHz > 0 && (
+                  <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                    · {(holistic.mayerPeakHz * 60).toFixed(1)}/m ({holistic.detuningMHz >= 0 ? '+' : ''}
+                    {holistic.detuningMHz.toFixed(0)} mHz)
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pacerActive) {
+                      if (dockedBreath?.isRunning && dockedBreath.onToggleRun) {
+                        dockedBreath.onToggleRun();
+                      }
+                      if (isPacerRunning) {
+                        onStopPacer();
+                      }
+                    } else {
+                      onSetPacerRate(selectedCadence, true, 0.42);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    pacerActive
+                      ? isDarkMode
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                        : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : isDarkMode
+                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                        : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                  }`}
+                >
+                  {pacerActive ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+                  <span>
+                    {pacerActive
+                      ? `${activePhaseText} · ${activeBreathBpm.toFixed(1)}/m`
+                      : isIntuitive
+                        ? 'Start Breathing Guide'
+                        : 'Pace Breath'}
+                  </span>
+                </button>
+
+                {optimalRec && optimalRec.recommendedCadenceBpm > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const c = Number(optimalRec.recommendedCadenceBpm.toFixed(1));
+                      setSelectedCadence(c);
+                      onSetPacerRate(c, true, 0.42);
+                    }}
+                    title="Use your personal best breathing pace from saved sessions"
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-mono transition-colors ${
+                      isDarkMode
+                        ? 'border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20'
+                        : 'border-teal-400 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                    }`}
+                  >
+                    {isIntuitive ? `My Best (${optimalRec.recommendedCadenceBpm.toFixed(1)}/m)` : `Optimal (${optimalRec.recommendedCadenceBpm.toFixed(1)})`}
+                  </button>
+                )}
+
+                <div className="hidden sm:inline-flex items-center gap-1">
+                  {QUICK_CADENCES.map(rate => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCadence(rate);
+                        onSetPacerRate(rate, true, 0.42);
+                      }}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums transition-colors ${
+                        Math.abs(activeBreathBpm - rate) < 0.15 && pacerActive
+                          ? isDarkMode
+                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                            : 'border-cyan-500 bg-cyan-100 text-cyan-900'
+                          : isDarkMode
+                            ? 'border-slate-800 text-slate-400 hover:text-slate-200'
+                            : 'border-slate-200 text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {rate.toFixed(1)}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenSuite('resonance_suite', 'pacer')}
+                  className={`px-2 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 ${
+                    isDarkMode
+                      ? 'border-slate-800 text-slate-400 hover:text-slate-200'
+                      : 'border-slate-200 text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Wind size={11} />
+                  <span>Studio</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="relative h-52 sm:h-60 w-full flex-1">
+              <canvas ref={canvasRef} className="w-full h-full block" />
+            </div>
+          </div>
+
+          {/* Right 4 cols: Live Overall Balance Ring + Vitals */}
+          <div className={`lg:col-span-4 rounded-xl border p-4 flex flex-col justify-between gap-3 ${cardBg}`}>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold flex items-center gap-1.5">
+                <Sparkles size={13} style={{ color: holistic.accentHex }} />
+                {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
+              </span>
+              <span className={`text-[10px] font-mono ${mutedText}`}>
+                {pacerActive
+                  ? isIntuitive
+                    ? 'Guided Breathing'
+                    : 'PACING'
+                  : isIntuitive
+                    ? 'Natural Rhythm'
+                    : 'REST'}
+              </span>
+            </div>
+
+            {/* Radial Balance Ring */}
+            <div className="flex flex-col items-center justify-center py-1">
+              <div className="relative w-32 h-32 flex items-center justify-center">
+                <svg className="w-full h-full -rotate-90" viewBox="0 0 104 104" aria-label="Biofeedback balance score">
+                  <circle
+                    cx="52"
+                    cy="52"
+                    r={balanceRingR}
+                    fill="none"
+                    stroke={isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.1)'}
+                    strokeWidth="8"
+                  />
+                  <circle
+                    cx="52"
+                    cy="52"
+                    r={balanceRingR}
+                    fill="none"
+                    stroke={holistic.accentHex}
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    strokeDasharray={`${balanceRingFill.toFixed(1)} ${balanceRingCirc.toFixed(1)}`}
+                    style={{ transition: 'stroke-dasharray 450ms ease, stroke 350ms ease' }}
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className={`text-3xl font-mono font-bold tabular-nums leading-none ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                    {holistic.ready ? holistic.holisticScore : '--'}
+                  </span>
+                  <span className="text-[10px] font-medium mt-1" style={{ color: holistic.accentHex }}>
+                    {activePhaseText ?? headerStateLabel}
+                  </span>
+                </div>
+              </div>
+              <p className={`text-[11px] text-center leading-snug mt-1 px-1 ${mutedText}`}>
+                {isIntuitive ? holistic.plainGuidance : holistic.empiricalGuidance}
+              </p>
+            </div>
+
+            {/* Core 3 Vitals Strip: Heart Rate · HRV · Breath */}
+            <div
+              className={`grid grid-cols-3 gap-2 pt-2.5 border-t font-mono tabular-nums ${
+                isDarkMode ? 'border-slate-800/70' : 'border-slate-200'
+              }`}
+            >
+              <div>
+                <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                  <Heart size={10} className="text-rose-400" />
+                  <span>{isIntuitive ? 'Heart' : 'HR'}</span>
+                </div>
+                <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+                  {bpm > 0 ? Math.round(bpm) : '--'}
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500 flex items-center justify-between">
+                  <span>{isIntuitive ? 'Calm HRV' : useHrCorrected ? 'cRMSSD' : 'RMSSD'}</span>
+                  {!isIntuitive && hrc?.ready && (
+                    <button
+                      type="button"
+                      onClick={() => setUseHrCorrected(v => !v)}
+                      className="text-[9px] text-cyan-400 hover:underline"
+                      title="Toggle Raw RMSSD vs Sacha HR-corrected cRMSSD"
+                    >
+                      {useHrCorrected ? 'raw' : 'c-hr'}
+                    </button>
+                  )}
+                </div>
+                <div className="text-base font-bold text-cyan-400">
+                  {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">ms</span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
+                <div className="text-base font-bold text-teal-400">
+                  {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
+                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">/m</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ROW 2: Live Heart Rhythm Spectrum (2nd Visual) + 3 Visual Nervous-System Cards */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
+          {/* Live Heart Rhythm Spectrum */}
+          <div className={`lg:col-span-5 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}>
+            <div
+              className={`px-3 py-2 flex items-center justify-between gap-2 border-b ${
+                isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
+              }`}
+            >
+              <span className="text-xs font-semibold flex items-center gap-1.5">
+                <Waves size={13} className="text-teal-400" />
+                {isIntuitive ? 'Heart Rhythm Spectrum' : 'HRV Spectrum · CGSA'}
+              </span>
+              <span className="text-[11px] font-mono tabular-nums text-teal-400">
+                {spectral.coherenceScore > 0
+                  ? isIntuitive
+                    ? `Flow ${Math.round(spectral.coherenceScore)}%`
+                    : `Coh ${Math.round(spectral.coherenceScore)}%`
+                  : '--'}
+              </span>
+            </div>
+            <div className="h-32 w-full">
+              <canvas ref={spectrumCanvasRef} className="w-full h-full block" />
+            </div>
+            <div
+              className={`px-3 py-1.5 border-t text-[10px] font-mono flex items-center justify-between ${
+                isDarkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-200 text-slate-600'
+              }`}
+            >
+              <span>
+                {cgsa?.ready
+                  ? isIntuitive
+                    ? `Smooth wave ${cgsa.harmonicPowerPct.toFixed(0)}% · Natural scatter ${cgsa.fractalPowerPct.toFixed(0)}%`
+                    : `Harmonic ${cgsa.harmonicPowerPct.toFixed(0)}% · 1/f Fractal ${cgsa.fractalPowerPct.toFixed(0)}% (b=${cgsa.spectralBeta.toFixed(2)})`
+                  : isIntuitive
+                    ? 'Tall peak in the Calm Zone = deep heart-breath sync'
+                    : `LF/HF ${spectral.lfHfRatio > 0 ? spectral.lfHfRatio.toFixed(2) : '--'}`}
+              </span>
+              {vagal.physioAge > 0 && (
+                <span className="shrink-0 ml-2">
+                  {isIntuitive ? `Heart age ${Math.round(vagal.physioAge)}y` : `Age ${Math.round(vagal.physioAge)}y`}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* 3 Visual Biofeedback Cards */}
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Visual Card 1: Nervous System Balance (Calm Brake vs Alertness Gas) */}
+            <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2.5 ${cardBg}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-semibold flex items-center gap-1.5">
+                  <Compass size={12} className="text-sky-400" />
+                  {isIntuitive ? 'Nervous System' : 'Autonomic Drive'}
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-cyan-400 font-medium">{isIntuitive ? 'Calm & Rest' : 'Vagal (BAND)'}</span>
+                    <span className="font-mono tabular-nums text-[11px]">{hasLiveSignal ? `${calmDrivePct}%` : '--'}</span>
+                  </div>
+                  <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-teal-400 transition-all duration-300"
+                      style={{ width: `${hasLiveSignal ? calmDrivePct : 0}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-amber-400 font-medium">{isIntuitive ? 'Alert & Drive' : 'Sympathetic'}</span>
+                    <span className="font-mono tabular-nums text-[11px]">
+                      {!hasLiveSignal
+                        ? '--'
+                        : hdig?.sympatheticGatedSlowBreath
+                          ? isIntuitive
+                            ? 'Low'
+                            : 'Slow-Breath'
+                          : `${alertDrivePct}%`}
+                    </span>
+                  </div>
+                  <div className={`h-2 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300"
+                      style={{ width: `${hasLiveSignal ? alertDrivePct : 0}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className={`text-[10px] leading-snug ${mutedText}`}>
+                {isIntuitive
+                  ? hdig?.sympatheticGatedSlowBreath || calmDrivePct >= alertDrivePct + 12
+                    ? 'Rest-and-digest mode is leading'
+                    : alertDrivePct >= calmDrivePct + 12
+                      ? 'Body is alert and energized'
+                      : 'Balanced calm and alertness'
+                  : bivar?.ready
+                    ? `${bivar.quadrant.replace(/_/g, ' ')} · V=${bivar.vIndex.toFixed(2)}`
+                    : 'Calibrating Berntson plane...'}
+              </div>
+            </div>
+
+            {/* Visual Card 2: Body Recovery & Strain Arc Gauge */}
+            <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${cardBg}`}>
+              <div className="text-xs font-semibold">
+                {isIntuitive ? 'Recovery & Effort' : 'Effort Zone (DDFA-2)'}
+              </div>
+              <div className="flex items-center justify-between gap-2 my-auto">
+                <div className="space-y-1 min-w-0">
+                  <div className="text-sm font-semibold leading-tight" style={{ color: ddfaStroke }}>
+                    {isIntuitive
+                      ? plainEffortLabel
+                      : ddfa?.ready
+                        ? ddfa.hrvtZone.replace(/_/g, ' ')
+                        : 'CALIBRATING'}
+                  </div>
+                  <div className={`text-[10px] leading-snug ${mutedText}`}>
+                    {isIntuitive
+                      ? plainEffortSub
+                      : ddfa?.ready
+                        ? `Slope ${ddfa.alphaSlopePerMin >= 0 ? '+' : ''}${ddfa.alphaSlopePerMin.toFixed(2)}/m`
+                        : 'VT1=0.75 · VT2=0.50'}
+                  </div>
+                </div>
+                <svg width={58} height={58} viewBox="0 0 58 58" className="shrink-0" aria-label="Recovery and effort gauge">
+                  <circle cx="29" cy="29" r="22" fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="5.5" />
+                  <circle
+                    cx="29"
+                    cy="29"
+                    r="22"
+                    fill="none"
+                    stroke={ddfaStroke}
+                    strokeWidth="5.5"
+                    strokeLinecap="round"
+                    strokeDasharray={`${(ddfaNorm * 138.2).toFixed(1)} 138.2`}
+                    transform="rotate(-90 29 29)"
+                  />
+                  <text
+                    x="29"
+                    y="33"
+                    textAnchor="middle"
+                    fontSize="11"
+                    fontWeight="700"
+                    fontFamily="monospace"
+                    fill={ddfaStroke}
+                  >
+                    {ddfaVal !== null ? (isIntuitive ? `${Math.round(ddfaNorm * 100)}` : ddfaVal.toFixed(2)) : '--'}
+                  </text>
+                </svg>
+              </div>
+              <div className={`text-[10px] font-mono ${mutedText}`}>
+                {isIntuitive
+                  ? ddfa?.pemOverexertionRisk
+                    ? 'Take a slow breath break'
+                    : 'Sustainable pace'
+                  : `Order DFA-2 · <VT1 ${ddfa?.ready ? `${ddfa.belowVt1Pct.toFixed(0)}%` : '--'}`}
+              </div>
+            </div>
+
+            {/* Visual Card 3: Rhythm Smoothness, Vagal Brake & Sync */}
+            <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 ${cardBg}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-semibold">
+                  {isIntuitive ? 'Wave Quality' : 'PRSA · HRF · Sync'}
+                </span>
+                {!isIntuitive && prsa?.dcClinicalAlert && (
+                  <span className="text-[9px] font-mono text-rose-400">DC &lt;= 7</span>
+                )}
+              </div>
+              <div className="space-y-2">
+                <div className="space-y-0.5">
+                  <div className="flex justify-between text-[10px]">
+                    <span className={mutedText}>{isIntuitive ? 'Smoothness' : 'HRF PIP / PAS'}</span>
+                    <span className={`font-mono tabular-nums ${hrf?.paradoxFlag ? 'text-rose-400' : 'text-emerald-400'}`}>
+                      {hrf?.ready
+                        ? isIntuitive
+                          ? `${smoothnessPct}%`
+                          : `${hrf.pip.toFixed(0)}/${hrf.pas.toFixed(0)}%`
+                        : '--'}
+                    </span>
+                  </div>
+                  <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                    <div
+                      className={`h-full rounded-full ${hrf?.paradoxFlag ? 'bg-rose-400' : 'bg-emerald-400'}`}
+                      style={{ width: `${hrf?.ready ? smoothnessPct : 0}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-0.5">
+                  <div className="flex justify-between text-[10px]">
+                    <span className={mutedText}>{isIntuitive ? 'Calm Reflex' : 'PRSA DC / PB-RSA'}</span>
+                    <span className="font-mono tabular-nums text-cyan-400">
+                      {isIntuitive
+                        ? vagalBrakePct > 0
+                          ? `${vagalBrakePct}%`
+                          : '--'
+                        : prsa?.ready
+                          ? `${prsa.dcMs.toFixed(1)} ms`
+                          : '--'}
+                    </span>
+                  </div>
+                  <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                    <div
+                      className="h-full rounded-full bg-cyan-400"
+                      style={{ width: `${vagalBrakePct}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-0.5">
+                  <div className="flex justify-between text-[10px]">
+                    <span className={mutedText}>
+                      {isIntuitive
+                        ? 'Heart-Breath Sync'
+                        : oInfo?.ready && !oInfo.isSurrogateProxy
+                          ? '3-Ch O-Info'
+                          : 'I(RR; ACC)'}
+                    </span>
+                    <span className="font-mono tabular-nums text-violet-400">
+                      {isIntuitive
+                        ? syncPct > 0
+                          ? `${syncPct}%`
+                          : '--'
+                        : oInfo?.ready && !oInfo.isSurrogateProxy
+                          ? `${oInfo.oInfoNats >= 0 ? '+' : ''}${oInfo.oInfoNats.toFixed(2)}`
+                          : oInfo?.bivariateRespReady
+                            ? `${(oInfo.bivariateRespMiNats ?? 0).toFixed(2)} nats`
+                            : '--'}
+                    </span>
+                  </div>
+                  <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                    <div
+                      className="h-full rounded-full bg-violet-400"
+                      style={{ width: `${syncPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className={`text-[10px] font-mono flex justify-between ${mutedText}`}>
+                <span>
+                  {isIntuitive
+                    ? `Signal ${holistic.sqiValidPct.toFixed(0)}% clean`
+                    : `DistEn ${distEn?.ready ? distEn.distEn.toFixed(2) : '--'}`}
+                </span>
+                <span>
+                  {isIntuitive
+                    ? `Order ${syntropy.syntropyIndex > 0 ? `${Math.round(syntropy.syntropyIndex)}%` : '--'}`
+                    : `PB ${diagnostics.porgesBohrerRsa?.ready ? diagnostics.porgesBohrerRsa.pbRsaLnMs2.toFixed(1) : '--'}`}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ROW 3: Clean 10-Lab Instrument Dock (Always Visible) */}
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 px-0.5">
+            <span>{isIntuitive ? 'Explore Biofeedback Labs' : 'Instrument Suites'}</span>
+            <span className="text-[10px]">{isIntuitive ? 'Tap any card to open' : 'Click to open suite'}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            {suiteLaunchers.map(item => (
+              <button
+                key={item.suiteId}
+                type="button"
+                onClick={() => onOpenSuite(item.suiteId)}
+                className={`text-left p-2.5 rounded-xl border transition-colors group ${
+                  isDarkMode
+                    ? 'bg-slate-900/45 border-slate-800/80 hover:border-cyan-500/45 hover:bg-slate-900/80'
+                    : 'bg-slate-50/90 border-slate-200 hover:border-cyan-400 hover:bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className={`text-xs font-mono font-semibold tabular-nums ${item.accent}`}>
+                    {item.metric}
+                  </span>
+                  <ArrowUpRight
+                    size={12}
+                    className="text-slate-500 group-hover:text-cyan-400 transition-colors shrink-0"
+                  />
+                </div>
+                <div className={`text-xs font-medium mt-0.5 leading-snug ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                  {item.title}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-0.5 leading-tight truncate">
+                  {item.sub}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </ModuleWrapper>
+  );
+};

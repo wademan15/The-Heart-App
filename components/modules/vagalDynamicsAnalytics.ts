@@ -2,6 +2,7 @@
  * Module-local analytics for the Vagal Brake & PRSA module.
  * All inputs are beat-to-beat RR intervals in milliseconds (NOT a resampled series).
  */
+import { computeArtifactSafeRmssd } from '../../services/vagal_dynamicsDsp.ts';
 
 export const cleanBeats = (rr: number[], maxBeats = 300): number[] => {
   const out: number[] = [];
@@ -33,16 +34,37 @@ export const PRSA_SETTLED_ANCHORS = 60;
 /** Backwards-compatible settled threshold alias. */
 export const PRSA_MIN_ANCHORS = PRSA_SETTLED_ANCHORS;
 
-export const computePrsa = (rr: number[]): PrsaResult | null => {
+export const computePrsa = (rr: number[], isSlowPaced?: boolean): PrsaResult | null => {
   const L = PRSA_HALF_WINDOW;
   if (rr.length < 2 * L + 5) return null;
+
+  // Stricter 10% ectopic jump threshold at rest vs 22% during slow paced RSA
+  const slowPaced =
+    isSlowPaced !== undefined
+      ? isSlowPaced
+      : (() => {
+          const rsaProbe = computeRsa(rr);
+          return rsaProbe.breathRateBpm > 0 && rsaProbe.breathRateBpm < 9.0;
+        })();
+  const maxJumpFrac = slowPaced ? 0.22 : 0.10;
+
   const dcAcc = new Float64Array(2 * L + 1);
   const acAcc = new Float64Array(2 * L + 1);
   let dcN = 0;
   let acN = 0;
   for (let i = L; i < rr.length - L; i++) {
+    // Enforce ectopic rejection across the FULL Bauer [-2..+1] calculation neighborhood
+    let neighborhoodClean = true;
+    for (let j = i - 2; j <= i + 1; j++) {
+      const prevBeat = rr[j - 1];
+      if (!(prevBeat > 0) || Math.abs(rr[j] - prevBeat) > prevBeat * maxJumpFrac) {
+        neighborhoodClean = false;
+        break;
+      }
+    }
+    if (!neighborhoodClean) continue;
+
     const prev = rr[i - 1];
-    if (Math.abs(rr[i] - prev) > prev * 0.2) continue; // >20% jump = artifact (Bauer)
     if (rr[i] > prev) {
       for (let k = -L; k <= L; k++) dcAcc[k + L] += rr[i + k];
       dcN++;
@@ -155,17 +177,31 @@ export const computeRsa = (rr: number[]): RsaSummary => {
     let maxRr = -Infinity;
     let minRr = Infinity;
     let sum = 0;
+    let hasEctopic = false;
     for (let i = a; i <= b; i++) {
+      const winStart = Math.max(0, Math.min(Math.max(0, rr.length - 5), i - 2));
+      const winEnd = Math.min(rr.length, winStart + 5);
+      const localWin: number[] = [];
+      for (let j = winStart; j < winEnd; j++) {
+        if (j !== i) localWin.push(rr[j]);
+      }
+      const localMed = median(localWin);
+      if (localMed > 0 && (rr[i] > 1.65 * localMed || rr[i] < 0.55 * localMed)) {
+        hasEctopic = true;
+        break;
+      }
       if (i > a) durMs += rr[i];
       maxRr = Math.max(maxRr, rr[i]);
       minRr = Math.min(minRr, rr[i]);
       sum += rr[i];
     }
+    if (hasEctopic) continue;
     const durationSec = durMs / 1000;
-    if (durationSec < 2.5 || durationSec > 15) continue; // 4–24 breaths/min
+    if (durationSec < 2.5 || durationSec > 15) continue; // 4-24 breaths/min
     const ampMs = maxRr - minRr;
     const meanRrMs = sum / (b - a + 1);
     const ampBpm = minRr > 0 && maxRr > 0 ? 60000 / minRr - 60000 / maxRr : 0;
+    if (ampBpm > 45) continue;
     cycles.push({
       startIdx: a,
       endIdx: b,
@@ -179,11 +215,7 @@ export const computeRsa = (rr: number[]): RsaSummary => {
 
   const recent = cycles.slice(-6);
   const amplitudeMs = median(recent.map(c => c.amplitudeMs));
-  const meanRr = median(recent.map(c => c.meanRrMs));
-  const amplitudeBpm =
-    meanRr > 0
-      ? 60000 / Math.max(250, meanRr - amplitudeMs / 2) - 60000 / (meanRr + amplitudeMs / 2)
-      : 0;
+  const amplitudeBpm = median(recent.map(c => c.amplitudeBpm));
   const breathRateBpm = 60 / Math.max(0.1, median(recent.map(c => c.durationSec)));
 
   let couplingSlope: number | null = null;
@@ -269,7 +301,10 @@ export interface LiveBrakeState {
  * Detects the most recent completed exhale trough (local maximum of RR = local minimum of HR)
  * within 1-2 beats of turnaround, eliminating the 3-5 second peak-to-peak scoring delay.
  */
-export const detectLatestExhaleTrough = (rr: number[]): ExhaleTroughEvent | null => {
+export const detectLatestExhaleTrough = (
+  rr: number[],
+  totalBeatCount?: number
+): ExhaleTroughEvent | null => {
   const n = rr.length;
   if (n < 8) return null;
 
@@ -308,10 +343,21 @@ export const detectLatestExhaleTrough = (rr: number[]): ExhaleTroughEvent | null
     }
   }
 
+  // Reject ectopic / missed-beat doubling spikes (> 1.65 * localMed or < 0.55 * localMed) inside the exhale arc
   let maxRr = rr[troughIdx];
   let durMs = 0;
   let rrSum = 0;
   for (let i = crestIdx; i <= troughIdx; i++) {
+    const winStart = Math.max(0, Math.min(Math.max(0, n - 5), i - 2));
+    const winEnd = Math.min(n, winStart + 5);
+    const localWindow: number[] = [];
+    for (let j = winStart; j < winEnd; j++) {
+      if (j !== i) localWindow.push(rr[j]);
+    }
+    const localMed = median(localWindow);
+    if (localMed > 0 && (rr[i] > 1.65 * localMed || rr[i] < 0.55 * localMed)) {
+      return null;
+    }
     if (rr[i] > maxRr) maxRr = rr[i];
     if (i > crestIdx) durMs += rr[i];
     rrSum += rr[i];
@@ -323,10 +369,15 @@ export const detectLatestExhaleTrough = (rr: number[]): ExhaleTroughEvent | null
   const peakHr = minRr > 0 ? 60000 / minRr : 0;
   const troughHr = maxRr > 0 ? 60000 / maxRr : 0;
   const dropBpm = Math.max(0, peakHr - troughHr);
-  if (dropBpm < 1.8) return null;
+  if (dropBpm < 1.8 || dropBpm > 35) return null;
 
   const meanRrMs = rrSum / Math.max(1, troughIdx - crestIdx + 1);
-  const signature = `${Math.round(minRr)}-${Math.round(maxRr)}-${Math.round(durMs / 50)}`;
+  // Monotonic beat index prevents identical rhythmic breaths from colliding on signature
+  const endIdx =
+    typeof totalBeatCount === 'number' && totalBeatCount >= n
+      ? totalBeatCount - n + troughIdx
+      : troughIdx;
+  const signature = `${endIdx}-${Math.round(minRr)}-${Math.round(maxRr)}-${Math.round(durMs / 50)}`;
 
   return {
     troughIdx,
@@ -342,7 +393,8 @@ export const detectLatestExhaleTrough = (rr: number[]): ExhaleTroughEvent | null
 export const computeLiveBrakeState = (
   rr: number[],
   rsa: RsaSummary,
-  targetBreathBpm = 6.0
+  targetBreathBpm = 6.0,
+  totalBeatCount?: number
 ): LiveBrakeState => {
   if (rr.length < 5) {
     return {
@@ -404,7 +456,7 @@ export const computeLiveBrakeState = (
       : 0;
 
   const latestCycle = rsa.cycles.length ? rsa.cycles[rsa.cycles.length - 1] : null;
-  const latestExhaleTrough = detectLatestExhaleTrough(rr);
+  const latestExhaleTrough = detectLatestExhaleTrough(rr, totalBeatCount);
   const brakeDropBpm = rsa.amplitudeBpm > 0 ? rsa.amplitudeBpm : latestExhaleTrough?.dropBpm ?? activeDropBpm;
 
   // Short-term RMSSD trend (recent 20 beats vs prior 35 beats)
@@ -530,9 +582,4 @@ export const computeCoherence = (rr: number[], windowSec = 64): CoherenceResult 
   return { coherencePct: Math.min(100, (peakPow / total) * 100), peakHz: pf };
 };
 
-export const computeRmssd = (rr: number[]): number => {
-  if (rr.length < 3) return 0;
-  let s = 0;
-  for (let i = 1; i < rr.length; i++) s += (rr[i] - rr[i - 1]) ** 2;
-  return Math.sqrt(s / (rr.length - 1));
-};
+export const computeRmssd = (rr: number[]): number => computeArtifactSafeRmssd(rr);

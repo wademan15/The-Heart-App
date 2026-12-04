@@ -382,7 +382,7 @@ class HeartbeatAudioEngineService {
 
   /**
    * Triggers one or more incoming live heartbeats (handles 1-beat simulator ticks and
-   * multi-beat BLE Polar H10 packets without clumping or dropping beats).
+   * multi-beat BLE Polar H10 packets at true RR spacing, compressing softly only if backlog > 1.8 s).
    */
   public triggerLiveBeats(rrIntervalsMs: number[], bpm: number): void {
     if (!this.config.enabled || audioArbiter.isMuted()) return;
@@ -390,20 +390,49 @@ class HeartbeatAudioEngineService {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const count = Math.max(1, Math.min(3, rrIntervalsMs.length || 1));
     const fallbackRr = bpm > 25 ? 60000 / bpm : 850;
-
-    // Guarantee clean separation from any beat scheduled by the prior packet
-    let cursor = Math.max(now + 0.005, this.lastScheduledAudioSec + 0.18);
-    if (cursor - now > 0.55) {
-      // Never lag behind real time by more than half a beat
-      cursor = now + 0.005;
+    const validRrs: number[] = [];
+    if (rrIntervalsMs.length > 0) {
+      const cap = Math.min(4, rrIntervalsMs.length);
+      for (let i = 0; i < cap; i++) {
+        const r = rrIntervalsMs[i];
+        validRrs.push(r && Number.isFinite(r) && r > 240 && r < 2400 ? r : fallbackRr);
+      }
+    } else {
+      validRrs.push(fallbackRr);
     }
 
-    for (let i = 0; i < count; i++) {
-      const rr = rrIntervalsMs[i] && rrIntervalsMs[i] > 240 ? rrIntervalsMs[i] : fallbackRr;
+    const firstRrSec = validRrs[0] / 1000;
+    let cursor: number;
+    if (
+      this.lastScheduledAudioSec <= 0 ||
+      now - this.lastScheduledAudioSec > Math.max(2.5, firstRrSec * 2.2)
+    ) {
+      cursor = now + 0.008;
+    } else {
+      // Preserve true physiological RR spacing across consecutive BLE packets
+      cursor = Math.max(now + 0.005, this.lastScheduledAudioSec + firstRrSec);
+    }
+
+    // Clamp softly only if queue backlog would exceed 1.8 s (prevents artificial gallop on multi-RR packets)
+    const maxBacklogSec = 1.8;
+    let extraSpanSec = 0;
+    for (let i = 1; i < validRrs.length; i++) extraSpanSec += validRrs[i] / 1000;
+    let paceScale = 1;
+    if (cursor + extraSpanSec - now > maxBacklogSec) {
+      if (cursor - now > maxBacklogSec) {
+        cursor = now + Math.max(0.18, maxBacklogSec - extraSpanSec);
+      }
+      if (extraSpanSec > 0) {
+        const avail = Math.max(0.24 * (validRrs.length - 1), maxBacklogSec - (cursor - now));
+        paceScale = clamp(avail / extraSpanSec, 0.75, 1);
+      }
+    }
+
+    for (let i = 0; i < validRrs.length; i++) {
+      const rr = validRrs[i];
       const beatBpm = rr > 0 ? 60000 / rr : bpm;
-      const startSec = i === 0 ? cursor : cursor + Math.min(0.52, (rr / 1000) * 0.68);
+      const startSec = i === 0 ? cursor : cursor + (rr / 1000) * paceScale;
       this.scheduleSingleBeat(ctx, startSec, rr, beatBpm);
       cursor = startSec;
     }

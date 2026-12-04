@@ -18,16 +18,17 @@ import {
 
 interface Props {
   metrics: DiagnosticsMetrics;
+  isSimulating?: boolean;
 }
 
 const THERMAL_TAGS: { id: ThermalContextTag; label: string }[] = [
   { id: 'NEUTRAL', label: 'Neutral' },
   { id: 'SAUNA_HEAT', label: 'Sauna Heat' },
   { id: 'COLD_EXPOSURE', label: 'Cold Exposure' },
-  { id: 'CONTRAST_CYCLE', label: 'Thermal Contrast (<0.1 Hz)' }
+  { id: 'CONTRAST_CYCLE', label: 'Thermal Contrast' }
 ];
 
-export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
+export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics, isSimulating = false }) => {
   const [sourceMode, setSourceMode] = useState<'DEMO' | 'LOCAL'>('DEMO');
   const [demoPreset, setDemoPreset] = useState<SyntheticDemoPreset>('NORMAL_CIRCADIAN');
   const [localEpochs, setLocalEpochs] = useState<ChronobiologyEpoch[]>(() => loadChronobiologyEpochs());
@@ -50,21 +51,27 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
     saveContextTags({ ...cur, thermalContext: next });
   };
 
+  const liveBpm = typeof metrics?.meanHr === 'number' && Number.isFinite(metrics.meanHr) ? metrics.meanHr : 0;
+  const liveRmssd = typeof metrics?.rmssd === 'number' && Number.isFinite(metrics.rmssd) ? metrics.rmssd : 0;
+  const canLogEpoch = !isSimulating && liveBpm > 0 && liveRmssd > 0;
+
   const logCurrentSessionEpoch = () => {
+    // Strictly block logging when offline (rmssd <= 0 or bpm <= 0) or in Simulator mode — never save fake defaults
+    if (!canLogEpoch) return;
     const now = new Date();
     const hourOfDay = now.getHours() + now.getMinutes() / 60;
     const saved = saveChronobiologyEpoch({
       timestampMs: Date.now(),
       hourOfDay: Number(hourOfDay.toFixed(2)),
-      meanHrBpm: Number((metrics.meanHr || 66).toFixed(1)),
-      rmssdMs: Number((metrics.rmssd || 42).toFixed(1)),
-      lfPower: Math.round(metrics.lf || 520),
-      hfPower: Math.round(metrics.hf || 460),
-      vlfPower: Math.round(metrics.vlf || 410),
-      dcMs: Number((metrics.shortTermPrsa?.dcMs || metrics.decelerationCapacity || 7.8).toFixed(2)),
-      qtvi: Number((metrics.qtvi?.qtvi ?? -1.2).toFixed(2)),
-      saaRatio: Number((metrics.maestriNonlinear?.saaRatio ?? 1.1).toFixed(2)),
-      fractalPct: Number((metrics.cgsa?.fractalPowerPct ?? 82).toFixed(1)),
+      meanHrBpm: Number(liveBpm.toFixed(1)),
+      rmssdMs: Number(liveRmssd.toFixed(1)),
+      lfPower: Math.round(metrics.lf || 0),
+      hfPower: Math.round(metrics.hf || 0),
+      vlfPower: Math.round(metrics.vlf || 0),
+      dcMs: Number((metrics.shortTermPrsa?.ready ? metrics.shortTermPrsa.dcMs : metrics.decelerationCapacity || 0).toFixed(2)),
+      qtvi: Number((metrics.qtvi?.ready ? metrics.qtvi.qtvi : 0).toFixed(2)),
+      saaRatio: Number((metrics.maestriNonlinear?.ready ? metrics.maestriNonlinear.saaRatio : 0).toFixed(2)),
+      fractalPct: Number((metrics.cgsa?.ready ? metrics.cgsa.fractalPowerPct : 0).toFixed(1)),
       thermalTag
     });
     setLocalEpochs(saved);
@@ -130,10 +137,18 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
           <button
             type="button"
             onClick={logCurrentSessionEpoch}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-950/60"
+            disabled={!canLogEpoch}
+            title={
+              isSimulating
+                ? 'Logging disabled in Simulator mode'
+                : !canLogEpoch
+                  ? 'Connect a live sensor with valid HR & RMSSD to log an epoch'
+                  : 'Save live physiological epoch to local 24h history'
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded border border-cyan-500/60 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-100 dark:hover:bg-cyan-950/60 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <PlusCircle className="w-3.5 h-3.5" />
-            Log Current Epoch
+            {isSimulating ? 'Demo (No Log)' : canLogEpoch ? 'Log Current Epoch' : 'Offline (No Log)'}
           </button>
           {sourceMode === 'LOCAL' && localEpochs.length > 0 && (
             <button
@@ -212,13 +227,14 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
                 }`}
               >
                 {cosinor.circadianStatus === 'ROBUST_RHYTHM'
-                  ? '● ROBUST 24h'
+                  ? 'ROBUST 24h'
                   : cosinor.circadianStatus === 'FLATTENED'
-                    ? '▲ FLATTENED'
-                    : '⚠ PHASE INVERTED'}
+                    ? 'FLATTENED'
+                    : 'PHASE INVERTED'}
               </div>
               <div className="text-[10px] text-slate-500">
-                12h ±{cosinor.harmonics[1]?.amplitude.toFixed(1)} · 8h ±{cosinor.harmonics[2]?.amplitude.toFixed(1)}
+                12h {cosinor.harmonics[1] ? `±${cosinor.harmonics[1].amplitude.toFixed(1)}` : '--'} · 8h{' '}
+                {cosinor.harmonics[2] ? `±${cosinor.harmonics[2].amplitude.toFixed(1)}` : '--'}
               </div>
             </div>
             <div className="p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119]">
@@ -231,11 +247,14 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
               </div>
             </div>
             <div className="p-2.5 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119]">
-              <div className="text-[10px] uppercase text-slate-500">Thermal CWT (&lt;0.1Hz)</div>
+              <div className="text-[10px] uppercase text-slate-500">Ultradian CWT (2.5–12h)</div>
               <div className="text-base font-semibold text-amber-600 dark:text-amber-400">
                 {cwt.thermalEntrainmentScore.toFixed(0)}%
               </div>
-              <div className="text-[10px] text-slate-500">VLF Peak {cwt.dominantVlfHz.toFixed(3)} Hz</div>
+              <div className="text-[10px] text-slate-500">
+                Peak {cwt.dominantPeriodHours ? `${cwt.dominantPeriodHours.toFixed(1)}h` : '--'} (
+                {cwt.dominantCyclesPerHour ? `${cwt.dominantCyclesPerHour.toFixed(2)} c/h` : '--'})
+              </div>
             </div>
           </div>
 
@@ -264,19 +283,20 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
                   6–12h SURGE
                 </text>
                 {(() => {
-                  const vals = cosinor.fittedCurve.flatMap(p => [p.observed, p.fitted]);
+                  const sortedCurve = [...cosinor.fittedCurve].sort((a, b) => a.hour - b.hour);
+                  const vals = sortedCurve.flatMap(p => [p.observed, p.fitted]);
                   const lo = Math.min(...vals) * 0.9;
                   const hi = Math.max(...vals) * 1.05;
                   const span = Math.max(1, hi - lo);
                   const toX = (h: number) => 10 + (h / 23) * 340;
                   const toY = (v: number) => 104 - ((v - lo) / span) * 92;
-                  const fitPath = cosinor.fittedCurve
+                  const fitPath = sortedCurve
                     .map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(p.hour).toFixed(1)},${toY(p.fitted).toFixed(1)}`)
                     .join(' ');
                   return (
                     <>
                       <path d={fitPath} fill="none" stroke="#22d3ee" strokeWidth="2" />
-                      {cosinor.fittedCurve.map((p, idx) => (
+                      {sortedCurve.map((p, idx) => (
                         <circle
                           key={idx}
                           cx={toX(p.hour)}
@@ -305,10 +325,10 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">
                   {cusum.inversionFlag
-                    ? '⚠ INVERSION DETECTED'
+                    ? 'INVERSION DETECTED'
                     : cusum.flatteningFlag
-                      ? '▲ FLATTENED DRIFT'
-                      : '● HEALTHY ARCH'}
+                      ? 'FLATTENED DRIFT'
+                      : 'HEALTHY ARCH'}
                 </span>
               </div>
               <svg viewBox="0 0 360 120" className="w-full h-32 cursor-crosshair">
@@ -381,32 +401,39 @@ export const ChronobiologySuitePanel: React.FC<Props> = ({ metrics }) => {
               </div>
             </div>
 
-            {/* Morlet CWT VLF & Sleep-Stage Signatures */}
+            {/* Morlet CWT Ultradian Scales (2.5 h - 12 h, sub-Nyquist for hourly epochs) */}
             <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119]">
               <div className="flex items-center justify-between text-xs mb-2">
                 <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  Morlet CWT Non-Stationary VLF (&lt;0.1 Hz)
+                  Morlet CWT Ultradian VLF (2.5–12 h)
                 </span>
-                <span className="font-mono text-[10px] text-slate-500">Thermal &amp; Sleep Signature</span>
+                <span className="font-mono text-[10px] text-slate-500">0.08–0.40 cycles/hr (Nyquist 0.5)</span>
               </div>
               <div className="space-y-0.5">
-                {cwt.powerMatrix.map((row, si) => (
-                  <div key={si} className="flex items-center gap-1.5">
-                    <span className="w-11 text-[9px] font-mono text-slate-500 text-right">
-                      {cwt.scalesHz[si]?.toFixed(3)}
-                    </span>
-                    <div className="flex-1 grid grid-cols-24 gap-px h-3">
-                      {row.slice(0, 24).map((val, ti) => (
-                        <div
-                          key={ti}
-                          style={{
-                            backgroundColor: `rgba(34, 211, 238, ${Math.max(0.08, val).toFixed(2)})`
-                          }}
-                        />
-                      ))}
+                {cwt.powerMatrix.map((row, si) => {
+                  const pH = cwt.scalePeriodsHours?.[si];
+                  const cph = cwt.scalesCyclesPerHour?.[si];
+                  return (
+                    <div key={si} className="flex items-center gap-1.5">
+                      <span
+                        className="w-20 text-[9px] font-mono text-slate-500 text-right shrink-0"
+                        title={cph ? `${cph.toFixed(3)} cycles/hr` : undefined}
+                      >
+                        {pH ? `${pH.toFixed(1)}h · ${cph?.toFixed(2)}` : cwt.scalesHz[si]?.toExponential(1)}
+                      </span>
+                      <div className="flex-1 grid grid-cols-24 gap-px h-3">
+                        {row.slice(0, 24).map((val, ti) => (
+                          <div
+                            key={ti}
+                            style={{
+                              backgroundColor: `rgba(34, 211, 238, ${Math.max(0.08, val).toFixed(2)})`
+                            }}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-snug">
                 {cwt.sleepStageHint}

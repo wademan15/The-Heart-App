@@ -1,0 +1,694 @@
+/**
+ * Unified Beat-Processing Pipeline shared by both `services/bio.worker.ts`
+ * (off-main-thread Web Worker) and `hooks/useBioEngine.ts` (main-thread fallback).
+ *
+ * Eliminates worker/fallback drift, enforces capability-based engine gating for
+ * both consolidated suites and legacy 44-module views, aligns 4 Hz chest ACC
+ * respiration onto beat timestamps for O-Information/PID, and unifies PRSA DC/AC
+ * single-source-of-truth across clinical and vagal views.
+ */
+
+import {
+  analyzeHRV,
+  CarrierWaveAnalyzer,
+  HemodynamicAnalyzer,
+  KinematicAnalyzer,
+  SignalConditioner,
+  ZeroPointAnalyzer
+} from './signalProcessing.ts';
+import { EcgProcessor } from './ecgDsp.ts';
+import { VibeCodeEngine } from './machineLearning.ts';
+import { computeResilienceMSE, resetResilienceMSE } from './complexity.ts';
+import { MicroLSTM } from './oracle.ts';
+import {
+  computeSyntropyMetrics,
+  computeHvmbMetrics,
+  computeHeartDnaMetrics
+} from './frontierMetrics.ts';
+import { TwaAnalyzer } from './twaAnalyzer.ts';
+import {
+  computeBaselliArxSplit,
+  computeMbdCplFromRr,
+  RecursiveTvArTracker
+} from './nonStationaryDsp.ts';
+import { computeBerntsonAutonomic } from './bivariateAutonomic.ts';
+import { computeTakensInfoFlow } from './takensAnalytics.ts';
+import {
+  CimvaCsdEngine,
+  type CimvaPersonalBaseline,
+  computeAdvancedComplexity
+} from './criticalityCimva.ts';
+import { analyzePoincare } from './poincareAnalysis.ts';
+import { buildSanitizerReport, updateSanitizerReportPrv } from './beatReconstruction.ts';
+import {
+  computeBaselliClosedLoop,
+  computeCardioPulmonaryCoupling,
+  computeCgsa,
+  computeHdigPointProcess,
+  computeHrCorrectedHrv,
+  computeIciPrecisionTfd,
+  computeKamathGatedHrf,
+  computeMaestriNonlinear,
+  computeMultiscaleHra,
+  computePorgesBohrerRsa,
+  computeQtvi,
+  computeShortTermPrsa,
+  detectStepFrequencyArtifact
+} from './advancedNeurocardiologyDsp.ts';
+import {
+  computeDdfa,
+  computeDistAndRateEntropy,
+  computeHighOrderNetworkInfo,
+  evaluateCGraspGuardrails
+} from './frontier2026Dsp.ts';
+import {
+  expandPoweredModules,
+  resolveEngineCapabilities
+} from './engineCapabilities.ts';
+import type {
+  AdvancedComplexityMetrics,
+  CgsaMetrics,
+  DistEntropyMetrics,
+  IciPrecisionMetrics,
+  MaestriNonlinearMetrics,
+  MbdCplMetrics,
+  OracleMetrics,
+  TakensInfoFlowMetrics,
+  TuningSystem,
+  VoiceMetrics,
+  ZeroPointMetrics
+} from '../types';
+
+export interface BeatPipelineState {
+  ml: VibeCodeEngine;
+  hemo: HemodynamicAnalyzer;
+  carrier: CarrierWaveAnalyzer;
+  twa: TwaAnalyzer;
+  kinematic: KinematicAnalyzer;
+  zeroPoint: ZeroPointAnalyzer;
+  ecgProc: EcgProcessor;
+  ecgIngestRing: { i: number; v: number }[];
+  lastEcgSampleWallMs: number;
+  lastPmdRPeakMs: number;
+  oracle: MicroLSTM;
+  tvAr: RecursiveTvArTracker;
+  cimva: CimvaCsdEngine;
+  hysteresis: { hr: number; hrv: number }[];
+  lastHeavySolveAt: number;
+  cachedMbdCpl: MbdCplMetrics | undefined;
+  cachedAdvComplexity: AdvancedComplexityMetrics | undefined;
+  cachedTakensInfo: TakensInfoFlowMetrics | undefined;
+  cachedIciPrecision: IciPrecisionMetrics | undefined;
+  cachedCgsa: CgsaMetrics | undefined;
+  cachedMaestri: MaestriNonlinearMetrics | undefined;
+  cachedDistEntropy: DistEntropyMetrics | undefined;
+  lastPostureAngleDeg: number;
+}
+
+export interface BeatPipelinePayload {
+  rrBuffer: number[];
+  bpm: number;
+  userAge: number;
+  tuningSystem: TuningSystem;
+  rawEcgBuffer: number[];
+  voiceMetrics: VoiceMetrics;
+  accSnapshot: { t: number; x: number; y: number; z: number }[];
+  lastRmssd?: number;
+  poweredModules?: Record<string, boolean>;
+  slimVisualArrays?: boolean;
+  activeVisualTabs?: string[];
+  telemetryMeta?: {
+    source?: string;
+    deviceName?: string;
+    ecgSource?: string;
+    ecgProtocol?: string;
+    ecgSampleRate?: number;
+    accSampleRate?: number;
+    packetsPerSec?: number;
+    batteryLevel?: number;
+    hasBattery?: boolean;
+  } | null;
+  cimvaBaseline?: CimvaPersonalBaseline | null;
+  contextTags?: {
+    lastExercise?: { timestampMs: number; label: string } | null;
+    speechActive?: boolean;
+  } | null;
+}
+
+export function createBeatPipelineState(
+  onRPeakDetected?: (rPeakMs: number, amp: number) => void
+): BeatPipelineState {
+  const state: BeatPipelineState = {
+    ml: new VibeCodeEngine(),
+    hemo: new HemodynamicAnalyzer(),
+    carrier: new CarrierWaveAnalyzer(),
+    twa: new TwaAnalyzer(),
+    kinematic: new KinematicAnalyzer(),
+    zeroPoint: new ZeroPointAnalyzer(),
+    ecgProc: new EcgProcessor(130),
+    ecgIngestRing: [],
+    lastEcgSampleWallMs: 0,
+    lastPmdRPeakMs: 0,
+    oracle: new MicroLSTM(),
+    tvAr: new RecursiveTvArTracker(8, 0.96),
+    cimva: new CimvaCsdEngine(),
+    hysteresis: [],
+    lastHeavySolveAt: 0,
+    cachedMbdCpl: undefined,
+    cachedAdvComplexity: undefined,
+    cachedTakensInfo: undefined,
+    cachedIciPrecision: undefined,
+    cachedCgsa: undefined,
+    cachedMaestri: undefined,
+    cachedDistEntropy: undefined,
+    lastPostureAngleDeg: 0
+  };
+
+  attachEcgOnBeat(state, onRPeakDetected);
+  return state;
+}
+
+export function attachEcgOnBeat(
+  state: BeatPipelineState,
+  onRPeakDetected?: (rPeakMs: number, amp: number) => void
+): void {
+  state.ecgProc.onBeat = peak => {
+    const rPeakMs = peak.trueT ?? peak.t;
+    state.lastPmdRPeakMs = rPeakMs;
+    const amp = Math.abs(peak.amp || 1.0);
+    state.carrier.onBeat(rPeakMs);
+    state.zeroPoint.onBeat(rPeakMs);
+    state.hemo.registerRPeak(rPeakMs, amp);
+    state.kinematic.notifyRPeak(rPeakMs);
+    onRPeakDetected?.(rPeakMs, amp);
+  };
+}
+
+export function resetBeatPipelineState(
+  state: BeatPipelineState,
+  onRPeakDetected?: (rPeakMs: number, amp: number) => void
+): void {
+  state.ml = new VibeCodeEngine();
+  state.hemo = new HemodynamicAnalyzer();
+  state.carrier = new CarrierWaveAnalyzer();
+  state.twa = new TwaAnalyzer();
+  state.kinematic = new KinematicAnalyzer();
+  state.zeroPoint = new ZeroPointAnalyzer();
+  state.ecgProc = new EcgProcessor(130);
+  attachEcgOnBeat(state, onRPeakDetected);
+  state.ecgIngestRing = [];
+  state.lastEcgSampleWallMs = 0;
+  state.lastPmdRPeakMs = 0;
+  state.oracle.reset();
+  state.tvAr.reset();
+  state.cimva.reset();
+  state.hysteresis = [];
+  state.lastHeavySolveAt = 0;
+  state.cachedMbdCpl = undefined;
+  state.cachedAdvComplexity = undefined;
+  state.cachedTakensInfo = undefined;
+  state.cachedIciPrecision = undefined;
+  state.cachedCgsa = undefined;
+  state.cachedMaestri = undefined;
+  state.cachedDistEntropy = undefined;
+  state.lastPostureAngleDeg = 0;
+  resetResilienceMSE();
+}
+
+export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): boolean {
+  return state.lastEcgSampleWallMs > 0 && nowMs - state.lastEcgSampleWallMs < 2500;
+}
+
+const OFFLINE_ZERO_POINT: ZeroPointMetrics = {
+  status: 'CALIBRATING',
+  zero_score: 0,
+  refraction_index: 0,
+  noise_level_mv: 0,
+  orbit_radius: 0,
+  phase: 'IDLE',
+  state: 'CALIBRATING',
+  message: 'Module Offline',
+  lastBeatTimestamp: 0
+};
+
+/**
+ * Executes the complete per-beat physiological pipeline on `state` and returns
+ * the unified results envelope consumed by `useBioEngine.applyResults`.
+ */
+export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelinePayload) {
+  const {
+    rrBuffer,
+    bpm,
+    userAge,
+    tuningSystem,
+    rawEcgBuffer,
+    voiceMetrics,
+    accSnapshot,
+    poweredModules = {},
+    telemetryMeta = null,
+    cimvaBaseline = null,
+    contextTags = null
+  } = payload;
+
+  // Expand consolidated suite IDs into constituent module IDs + explicit capabilities
+  const expandedPowered = expandPoweredModules(poweredModules);
+  const caps = resolveEngineCapabilities(poweredModules);
+
+  // Feed any incremental accelerometer samples not yet delivered via PROCESS_ACC
+  if (accSnapshot && accSnapshot.length > 0) {
+    const lastKinT =
+      state.kinematic.timestamps.length > 0
+        ? state.kinematic.timestamps[state.kinematic.timestamps.length - 1]
+        : -Infinity;
+    for (let i = 0; i < accSnapshot.length; i++) {
+      const s = accSnapshot[i];
+      if (s && s.t > lastKinT) {
+        state.kinematic.pushSample(s.t, s.x, s.y, s.z);
+      }
+    }
+  }
+
+  // 1. Run Kamath beat reconstruction + pre-sanitization rhythm screen ONCE BEFORE core HRV
+  const ecgFs = telemetryMeta?.ecgSampleRate ?? 0;
+  const preSanitized = buildSanitizerReport(rrBuffer, {
+    ecgSampleRateHz: ecgFs,
+    ecgRmssdMs: 0,
+    ppgPttBeatsMs: state.hemo.getPttHistory(),
+    bpm,
+    stressIndex: 0,
+    rawEcgSamples: rawEcgBuffer
+  });
+  const cleanNn = preSanitized.nnIntervals.length >= 5 ? preSanitized.nnIntervals : rrBuffer;
+  const unsmoothedNn =
+    preSanitized.nnUnsmoothedIntervals.length >= 5 ? preSanitized.nnUnsmoothedIntervals : cleanNn;
+  const totalCorrections =
+    preSanitized.report.typeACount +
+    preSanitized.report.typeBCount +
+    preSanitized.report.splineRepairedCount;
+
+  const results = analyzeHRV(
+    rrBuffer,
+    bpm,
+    userAge,
+    tuningSystem,
+    state.kinematic,
+    rawEcgBuffer,
+    0,
+    state.carrier.rWaveAmps,
+    state.hemo,
+    state.hysteresis,
+    voiceMetrics,
+    expandedPowered,
+    { nn: cleanNn, corrections: totalCorrections }
+  );
+
+  // Lightweight PRV-vs-HRV divergence update without re-running Kamath reconstruction
+  const finalReport = updateSanitizerReportPrv(
+    preSanitized.report,
+    results.diagnostics.rmssd,
+    state.hemo.getPttHistory(),
+    bpm,
+    results.diagnostics.stressIndex
+  );
+  results.diagnostics.sanitizerReport = finalReport;
+  if (finalReport.hrtValid) {
+    results.diagnostics.turbulenceOnset = finalReport.turbulenceOnset;
+    results.diagnostics.turbulenceSlope = finalReport.turbulenceSlope;
+  }
+
+  const pmdEcgActive = hasLiveEcgClock(state);
+  results.diagnostics.pmdEcgActive = pmdEcgActive;
+  results.diagnostics.pmdEcgRPeakMs = state.lastPmdRPeakMs;
+
+  // Carrier Wave & QT Injection
+  const cw = state.carrier.getMetrics();
+  if (results.diagnostics && caps.carrierAndEcg) {
+    results.diagnostics.qtc = cw.qtc;
+    results.diagnostics.qrsDuration = cw.qrsDuration;
+    results.diagnostics.qtState =
+      cw.qtc > 450 ? 'PROLONGED' : cw.qtc > 0 && cw.qtc < 350 ? 'SHORT' : 'NORMAL';
+    results.diagnostics.carrierAmp = cw.amplitude_mv;
+    results.diagnostics.carrierJitter = cw.jitter_percent;
+    results.diagnostics.carrierIntegrity = cw.integrity_score;
+    results.diagnostics.carrierState = cw.state;
+    state.twa.setFixedRate(telemetryMeta?.source === 'SIMULATOR' ? 130 : 0);
+    results.diagnostics.twa = state.twa.getMetrics();
+  }
+
+  // Optical PPG signal quality / trend confidence (never fabricates uncalibrated mmHg BP)
+  let mlResult = { systolic: 0, diastolic: 0, confidence: 0 };
+  if (caps.vascular && results.diagnostics.hemo) {
+    const h = results.diagnostics.hemo;
+    const pttHistory = state.hemo.getPttHistory();
+    mlResult = state.ml.infer(pttHistory, bpm, h.stiffnessIndex, h.ppgSignalQuality);
+  }
+
+  // Zero Point (fed sample-rate-invariant windowed ACC RMS)
+  let zp: ZeroPointMetrics | null = null;
+  if (caps.zeroPoint) {
+    zp = state.zeroPoint.getMetrics(results.diagnostics.accTotalPower);
+    results.diagnostics.zpScore = zp.zero_score;
+    results.diagnostics.zpRefraction = zp.refraction_index;
+    results.diagnostics.zpState = zp.state;
+    results.diagnostics.zpPhase = zp.phase;
+    results.diagnostics.noise_level_mv = zp.noise_level_mv;
+  }
+
+  // Hysteresis History Update: pair time-matched 30-beat HR with 30-beat Kamath RMSSD
+  if (caps.hysteresis) {
+    const matchedHr =
+      results.diagnostics.meanHr30s && results.diagnostics.meanHr30s > 30
+        ? results.diagnostics.meanHr30s
+        : bpm;
+    const matchedHrv = results.diagnostics.rmssd30s ?? results.diagnostics.rmssd;
+    state.hysteresis.push({ hr: matchedHr, hrv: matchedHrv });
+    if (state.hysteresis.length > 180) state.hysteresis.shift();
+  }
+
+  // Refined Composite MSE on Kamath-cleaned NN intervals (throttled internally)
+  if (caps.mse && cleanNn.length >= 60) {
+    const mseResults = computeResilienceMSE(cleanNn);
+    if (results.diagnostics) {
+      results.diagnostics.mse = mseResults;
+      results.diagnostics.multiscaleEntropy = mseResults.complexityIndex;
+    }
+  }
+
+  // Oracle (MicroLSTM + Inverse Gaussian Point-Process probabilistic forecast on cleanNn)
+  let oracleResult: OracleMetrics = { nextBeatMs: 800, confidence: 0 };
+  if (caps.oracle && cleanNn.length >= 2) {
+    const lastRR = cleanNn[cleanNn.length - 1];
+    const prevRR = cleanNn[cleanNn.length - 2];
+    const inputDeltaSec = (lastRR - prevRR) / 1000;
+    state.oracle.predict(inputDeltaSec);
+    oracleResult = state.oracle.predictInverseGaussian(lastRR);
+  }
+
+  // Frontier Biophysics Models (Dual-Lens) on Kamath-cleaned NN intervals
+  const syntropy = computeSyntropyMetrics(
+    cleanNn,
+    results.diagnostics.alpha1,
+    results.diagnostics.alpha2,
+    results.diagnostics.sampEn,
+    results.diagnostics.portaIndex,
+    results.diagnostics.guzikIndex,
+    results.diagnostics.coherenceScore,
+    {
+      causality: results.diagnostics.causality,
+      respRate: results.diagnostics.respRate || results.diagnostics.mechRespRate,
+      cpcCoherence: results.diagnostics.cpcCoherence
+    }
+  );
+
+  const hvmb = computeHvmbMetrics(
+    results.diagnostics.qtc,
+    results.diagnostics.qrsDuration,
+    results.diagnostics.meanRr,
+    results.diagnostics.coherenceScore,
+    results.diagnostics.contractility,
+    results.diagnostics.carrierIntegrity,
+    {
+      pepMs:
+        results.diagnostics.pepLatency ||
+        (results.diagnostics.hemo?.pepMeasured ? results.diagnostics.hemo.pepMs : 0),
+      valveCrispness: results.diagnostics.seismic?.valveCrispness,
+      accX: results.diagnostics.accX,
+      accY: results.diagnostics.accY,
+      accZ: results.diagnostics.accZ,
+      scgShearThrustRatio: state.kinematic.scgShearThrustRatio,
+      bpm
+    }
+  );
+
+  const heartDna = computeHeartDnaMetrics(
+    results.spectrum,
+    results.diagnostics.fundamentalFreq,
+    results.diagnostics.phiRatio,
+    results.diagnostics.coherenceScore,
+    results.diagnostics.peakQuefrency
+  );
+
+  results.diagnostics.syntropy = syntropy;
+  results.diagnostics.hvmb = hvmb;
+  results.diagnostics.heartDna = heartDna;
+
+  // Pillar 1: Recursive TV-AR complex z-plane pole tracking
+  if (caps.tvArPoles) {
+    results.diagnostics.tvArPoles = state.tvAr.analyzeRr(cleanNn);
+  }
+
+  // Pillar 1B: True chest-ACC Baselli ARX/Welch respiratory decomposition
+  if (caps.arxRespSplit) {
+    const rr4 = SignalConditioner.resample(cleanNn, 4);
+    const acc4 = state.kinematic.accResp4Hz;
+    const nShared = Math.min(rr4.length, acc4.length, 240);
+    if (nShared >= 64) {
+      results.diagnostics.arxRespSplit = computeBaselliArxSplit(
+        rr4.slice(-nShared),
+        acc4.slice(-nShared),
+        4,
+        'CHEST_ACC',
+        null
+      );
+    }
+  }
+
+  // Pillar 2: Berntson & Cacioppo Bivariate Autonomic Plane + Kiviniemi V_index + Coumel + ATREC
+  if (caps.bivariateAutonomic) {
+    results.diagnostics.bivariateAutonomic = computeBerntsonAutonomic({
+      rrMs: cleanNn,
+      hfPowerMs2: results.diagnostics.hf,
+      lfPeakHz: results.diagnostics.mayerPeak || results.spectral?.dominantFreq || 0.1,
+      rmssdMs: results.diagnostics.rmssd,
+      alpha1: results.diagnostics.alpha1Ready ? results.diagnostics.alpha1 : 0,
+      pepMs:
+        results.diagnostics.pepLatency ||
+        (results.diagnostics.hemo?.pepMeasured ? results.diagnostics.hemo.pepMs : 0),
+      rpiMs: results.diagnostics.hemo?.patMs || 0,
+      stressIndex: results.diagnostics.stressIndex
+    });
+  }
+
+  // Pillar 3: Multi-Lag Poincare (m=1..8), 16x16 HRVF, Esperer 10-Class Morphology
+  if (caps.poincareExtended) {
+    const poincExt = analyzePoincare(cleanNn, 160).extended;
+    if (poincExt) results.diagnostics.poincareExtended = poincExt;
+  }
+
+  // Pillar 3: Rolling CIMVA (10m/2m) & Critical Slowing Down suite
+  if (caps.cimvaCsd) {
+    results.diagnostics.cimvaCsd = state.cimva.evaluate(cleanNn, Date.now(), cimvaBaseline);
+  }
+
+  // --- 9-TRACK NEUROCARDIOLOGY & 2024-2026 FRONTIER HRV DISCOVERIES ---
+  const respBpmNow = results.diagnostics.respRate || results.diagnostics.mechRespRate || 0;
+  const curPostureDeg = results.diagnostics.postureAngle || 0;
+
+  // Evaluate C-GRASP guardrails upstream so rsaInLfContaminated informs HDIG, PB-RSA, and DDFA
+  const guardrails = evaluateCGraspGuardrails({
+    rawRr: rrBuffer,
+    cleanBeatCount: cleanNn.length,
+    rmssdMs: results.diagnostics.rmssd,
+    respRateBpm: respBpmNow,
+    personalBaselineRmssd: cimvaBaseline?.rmssd ?? null,
+    isOpticalPpgActive: results.diagnostics.hemo?.cameraState === 'MEASURING',
+    prvDivergenceFlag: Boolean(finalReport.prvDivergenceFlag),
+    postureAngleDeg: curPostureDeg,
+    prevPostureAngleDeg: state.lastPostureAngleDeg,
+    artifactPct: results.diagnostics.readinessArtifacts || 0
+  });
+  results.diagnostics.dynamicHrvGuardrails = guardrails;
+  state.lastPostureAngleDeg = curPostureDeg;
+
+  // P0-6: When upstream rhythm screen detects clean-ECG AFib/bigeminy irregularity, bypass spline
+  // smoothing for HRF and DDFA so arrhythmia fragmentation is never masked!
+  const rhythmForHrfAndDdfa = finalReport.irregularRhythmDetected ? unsmoothedNn : cleanNn;
+  let unsmoothedRmssd = results.diagnostics.rmssd;
+  if (finalReport.irregularRhythmDetected && unsmoothedNn.length >= 4) {
+    let sq = 0;
+    for (let i = 1; i < unsmoothedNn.length; i++) {
+      const d = unsmoothedNn[i] - unsmoothedNn[i - 1];
+      sq += d * d;
+    }
+    unsmoothedRmssd = Math.sqrt(sq / (unsmoothedNn.length - 1));
+  }
+
+  results.diagnostics.costaHrf = computeKamathGatedHrf(
+    rhythmForHrfAndDdfa,
+    unsmoothedRmssd,
+    results.diagnostics.hf,
+    {
+      typeACount: finalReport.typeACount,
+      typeBCount: finalReport.typeBCount,
+      validEpochPct: finalReport.validEpochPct
+    }
+  );
+  results.diagnostics.multiscaleHra = computeMultiscaleHra(cleanNn);
+
+  // Single-source Short-Term PRSA: sync top-level DC/AC with clinical PRSA when ready
+  const stPrsa = computeShortTermPrsa(cleanNn);
+  results.diagnostics.shortTermPrsa = stPrsa;
+  if (stPrsa.ready) {
+    results.diagnostics.decelerationCapacity = stPrsa.dcMs;
+    results.diagnostics.accelerationCapacity = stPrsa.acMs;
+    if (stPrsa.prsaCurve.length > 0 && (!results.diagnostics.prsaCurve || results.diagnostics.prsaCurve.length === 0)) {
+      results.diagnostics.prsaCurve = stPrsa.prsaCurve;
+    }
+  }
+
+  results.diagnostics.hdigPointProcess = computeHdigPointProcess(cleanNn, 6, {
+    rsaInLfContaminated: guardrails.rsaInLfContaminated,
+    respRateBpm: respBpmNow
+  });
+  results.diagnostics.hrCorrectedHrv = computeHrCorrectedHrv(
+    results.diagnostics.rmssd,
+    results.diagnostics.sdnn,
+    results.diagnostics.meanRr
+  );
+  results.diagnostics.porgesBohrerRsa = computePorgesBohrerRsa(
+    cleanNn,
+    rawEcgBuffer,
+    ecgFs > 20 ? ecgFs : 130,
+    respBpmNow
+  );
+  results.diagnostics.cardioPulmonary = computeCardioPulmonaryCoupling(
+    cleanNn,
+    respBpmNow,
+    {
+      speechActive: Boolean(contextTags?.speechActive),
+      voiceHnrDb: voiceMetrics?.hnr ?? 0,
+      voiceFormantAlignPct: voiceMetrics?.formantTuning ?? 0
+    }
+  );
+  results.diagnostics.stepArtifact = detectStepFrequencyArtifact(
+    cleanNn,
+    results.diagnostics.gait?.cadence ?? 0,
+    contextTags?.lastExercise?.timestampMs ?? null,
+    contextTags?.lastExercise?.label ?? 'None'
+  );
+  results.diagnostics.baselliClosedLoop = computeBaselliClosedLoop(
+    cleanNn,
+    state.hemo.getPttHistory(),
+    results.diagnostics.tvArPoles?.poles ?? [],
+    respBpmNow || 12,
+    state.hemo.getFootVsPeakDeltaMs()
+  );
+  const qtHist = state.carrier.getQtHistory();
+  results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);
+
+  if (caps.ddfa) {
+    results.diagnostics.ddfa = computeDdfa(rhythmForHrfAndDdfa, {
+      detrendOrder: 2,
+      respRateBpm: respBpmNow,
+      pacerActive: guardrails.rsaInLfContaminated && !finalReport.irregularRhythmDetected
+    });
+  }
+  if (caps.highOrderInfo) {
+    // Pass accRespSampleRateHz: 4 and requireIndependentChannels: true (P0-4) so trivariate O-Info
+    // requires 3 real physical channels + N>=120 while 2-ch Polar H10 emits genuine bivariate I(RR; ACC).
+    const accRespTail = state.kinematic.accResp4Hz.length >= 32 ? state.kinematic.accResp4Hz : undefined;
+    results.diagnostics.highOrderInfo = computeHighOrderNetworkInfo(cleanNn, {
+      respRateBpm: respBpmNow > 0 ? respBpmNow : 12,
+      pttBeatsMs: state.hemo.getPttHistory(),
+      accRespSeries: accRespTail,
+      accRespSampleRateHz: accRespTail ? 4 : undefined,
+      requireIndependentChannels: true
+    });
+  }
+
+  // Throttled Heavy Solvers (~2.6 s cadence)
+  const nowMs = Date.now();
+  const shouldRunHeavy = state.lastHeavySolveAt === 0 || nowMs - state.lastHeavySolveAt >= 2600;
+  if (shouldRunHeavy && cleanNn.length >= 24) {
+    state.lastHeavySolveAt = nowMs;
+    if (caps.mbdAndIci) {
+      state.cachedMbdCpl = computeMbdCplFromRr(cleanNn);
+      state.cachedIciPrecision = computeIciPrecisionTfd(cleanNn, { mode: 'CPL_LIVE' });
+    }
+    if (caps.cgsa) {
+      state.cachedCgsa = computeCgsa(cleanNn, 4);
+    }
+    if (caps.nonlinearHeavy) {
+      state.cachedAdvComplexity = computeAdvancedComplexity(cleanNn, results.spectrum);
+      state.cachedMaestri = computeMaestriNonlinear(cleanNn, results.diagnostics.rqa?.lam ?? 0, 12);
+      state.cachedDistEntropy = computeDistAndRateEntropy(
+        cleanNn,
+        results.diagnostics.sampEn,
+        5,
+        results.diagnostics.alpha1Ready ? results.diagnostics.alpha1 : undefined
+      );
+    }
+    if (caps.takensInfoFlow) {
+      state.cachedTakensInfo = computeTakensInfoFlow(cleanNn, 1, 40);
+    }
+  }
+  if (state.cachedMbdCpl) results.diagnostics.mbdCpl = state.cachedMbdCpl;
+  if (state.cachedAdvComplexity) results.diagnostics.advancedComplexity = state.cachedAdvComplexity;
+  if (state.cachedTakensInfo) results.diagnostics.takensInfoFlow = state.cachedTakensInfo;
+  if (state.cachedIciPrecision) results.diagnostics.iciPrecision = state.cachedIciPrecision;
+  if (state.cachedCgsa) results.diagnostics.cgsa = state.cachedCgsa;
+  if (state.cachedMaestri) results.diagnostics.maestriNonlinear = state.cachedMaestri;
+  if (state.cachedDistEntropy) results.diagnostics.distEntropy = state.cachedDistEntropy;
+
+  // Apply authentic hardware / simulator telemetry metadata
+  if (telemetryMeta) {
+    results.diagnostics.ecgSource = telemetryMeta.ecgSource || results.diagnostics.ecgSource;
+    results.diagnostics.ecgProtocol = telemetryMeta.ecgProtocol || results.diagnostics.ecgProtocol;
+    results.diagnostics.ecgSampleRate = telemetryMeta.ecgSampleRate ?? results.diagnostics.ecgSampleRate;
+    results.diagnostics.telemetry = {
+      ...(results.diagnostics.telemetry || { batteryLevel: 0, temperature: 0, rssi: 0 }),
+      source: telemetryMeta.source as any,
+      deviceName: telemetryMeta.deviceName,
+      batteryLevel: telemetryMeta.batteryLevel ?? 0,
+      hasBattery: telemetryMeta.hasBattery ?? false,
+      ecgSampleRate: telemetryMeta.ecgSampleRate ?? 0,
+      accSampleRate: telemetryMeta.accSampleRate ?? 0,
+      packetsPerSec: telemetryMeta.packetsPerSec ?? 0
+    };
+  }
+
+  // P1-5: Strip heavy 2D/3D display-only matrices across postMessage when their tab is not visible
+  let outLorenz = results.lorenz;
+  if (payload.slimVisualArrays) {
+    const vis = new Set(payload.activeVisualTabs ?? []);
+    if (!vis.has('recurrence') && results.diagnostics.rqa) {
+      results.diagnostics.rqa = {
+        ...results.diagnostics.rqa,
+        matrix: []
+      };
+    }
+    if (!vis.has('spectral') && results.diagnostics.mbdCpl) {
+      results.diagnostics.mbdCpl = {
+        ...results.diagnostics.mbdCpl,
+        surface: [],
+        freqsHz: [],
+        timesSec: []
+      };
+    }
+    if (!vis.has('poincare') && results.diagnostics.poincareExtended) {
+      results.diagnostics.poincareExtended = {
+        ...results.diagnostics.poincareExtended,
+        grid16x16: []
+      };
+    }
+    if (!vis.has('lorenz') && !vis.has('syntropy_wave') && outLorenz) {
+      outLorenz = {
+        ...outLorenz,
+        points: []
+      };
+    }
+  }
+
+  return {
+    ...results,
+    lorenz: outLorenz,
+    syntropy,
+    hvmb,
+    heartDna,
+    mlConfidence: mlResult.confidence,
+    zeroPoint: zp || OFFLINE_ZERO_POINT,
+    carrier: cw,
+    oracle: oracleResult,
+    hysteresis: [...state.hysteresis]
+  };
+}

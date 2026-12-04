@@ -32,11 +32,18 @@ import {
   Smartphone,
   Flame,
   Trophy,
-  CheckCircle2
+  CheckCircle2,
+  AlertTriangle
 } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext } from '../shared/DualLensCard';
+import {
+  DualLensPanel,
+  GlobalLensContext,
+  MetricProvenance,
+  MetricReadout,
+  ScienceLens
+} from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { BreathDawTimeline } from '../shared/BreathDawTimeline';
 import { audioArbiter } from '../../services/audioArbiter';
@@ -45,7 +52,43 @@ import {
   NOISE_PROFILES,
   NOISE_PROFILE_MAP
 } from '../../services/breathAudioEngine';
+import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { breathSessionBridge, DockedBreathMode } from '../../services/breathSessionBridge';
+import {
+  SpectrumFluid,
+  WaveformFluid,
+  glide,
+  smoothGaussian1D,
+  traceMonotoneSpline
+} from '../../services/superfluidSpectrum';
+import {
+  ARTIFACT_GATE_RATE,
+  CaduceusStep,
+  GoldenDirection,
+  GoldenIEMode,
+  LEHRER_F_MAX,
+  LEHRER_F_MIN,
+  MIN_OSC_BEATS,
+  MIN_OSC_WINDOW_SEC,
+  MIN_RMSSD_BEATS,
+  OscPlusSessionRecord,
+  PHI,
+  analyzeLehrerSpectrum,
+  buildCaduceusSteps,
+  buildLehrerTachogram,
+  calcTailOscAmplitudeBpm,
+  calcTailRmssdMs,
+  canPersistHardwareRetention,
+  canPersistRealHardwarePacer,
+  computeEffectiveAudioFade,
+  computeExternalRateConfig,
+  computeLungEnvelope,
+  computePacerBioStats,
+  detectRrShift,
+  evaluateAutoPaceStep,
+  roundHalf,
+  roundTenth
+} from '../../services/pacerDsp';
 import {
   BreathPhase,
   BellType,
@@ -83,8 +126,15 @@ interface Props {
   resonantFreq?: number;
   bpm?: number;
   coherenceScore?: number;
+  coherence60s?: number;
   rrIntervals?: number[];
   spectrum?: { f: number; p: number }[];
+  /** Optional SQI, hardware provenance, and chest-ACC respiration props */
+  epochRejected?: boolean;
+  artifactRate?: number;
+  isConnected?: boolean;
+  isSimulating?: boolean;
+  chestRespBpm?: number;
   isPacerRunning: boolean;
   togglePacer: () => void;
   audioEnabled: boolean;
@@ -111,24 +161,17 @@ interface Props {
 
 type StudioMode = DockedBreathMode;
 type GoldenPhase = 'IDLE' | 'USER_INHALE' | 'INHALE' | 'EXHALE' | 'HOLD';
-type GoldenDirection = 'DOWN' | 'UP' | 'HOURGLASS';
-type GoldenIEMode = '1:1' | 'PHI';
 type RetentionPhase = 'IDLE' | 'CHARGE_IN' | 'CHARGE_OUT' | 'RETENTION' | 'RECOVERY_IN' | 'RECOVERY_HOLD';
 
-interface CaduceusStep {
-  idx: number;
-  kind: 'BREATH' | 'STILL';
-  inhaleSec: number;
-  exhaleSec: number;
-  stillSec: number;
-  leg: 'DOWN' | 'STILL' | 'UP';
-}
-
-const PHI = 1.61803398875;
 const SNAP_SEC = 0.5;
+const SIGNAL_STALE_MS = 8000;
+const LEHRER_WINDOW_SEC = 30;
+const LEHRER_FS = 4;
+const LEHRER_COLS = LEHRER_WINDOW_SEC * LEHRER_FS + 1;
 const COMPOSER_STORAGE_KEY = 'bio_breath_composer_blocks_v1';
 const ROUTINES_STORAGE_KEY = 'bio_breath_saved_routines_v1';
 const RETENTION_STORAGE_KEY = 'bio_breath_retention_log_v1';
+const OSC_PLUS_STORAGE_KEY = 'bio_breath_osc_plus_v1';
 
 const BLOCK_META: Record<BreathType, { label: string; shortLabel: string; color: string; lane: number }> = {
   INHALE: { label: 'Inhale', shortLabel: 'Inhale', color: '#06b6d4', lane: 0 },
@@ -161,17 +204,52 @@ const INITIAL_BLOCKS: BreathBlock[] = [
   { id: 'b4', type: 'HOLD_EMPTY', startTime: 12, duration: 4 }
 ];
 
-function roundHalf(v: number): number {
-  return Math.round(v * 2) / 2;
+interface PacerLensCopy {
+  title: string;
+  subtitles: Record<StudioMode, string>;
+  coachingPrefix: string;
+  scopeTitle: string;
+  scopeSubtitle: string;
+  cadenceLabel: string;
+  oscLabel: string;
+  peakLabel: string;
+  rmssdLabel: string;
 }
 
-function roundQuarter(v: number): number {
-  return Math.round(v * 4) / 4;
-}
-
-function roundTenth(v: number): number {
-  return Math.round(v * 10) / 10;
-}
+const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', PacerLensCopy> = {
+  INTUITIVE: {
+    title: 'Guided Breath Pacer',
+    subtitles: {
+      STANDARD: 'Follow the glowing breath wave & colored ocean noise to sync heart and lungs',
+      COMPOSER: 'Build your own custom breathing routine block by block',
+      CADUCEUS: 'Smooth golden-ratio wave shrinking to stillness and expanding back out',
+      RETENTION: 'Rhythmic charge breaths, calm empty-lung hold, and full recovery breath'
+    },
+    coachingPrefix: 'Breath Guide',
+    scopeTitle: 'Live Heart-Breath Sync Scope',
+    scopeSubtitle: 'Watch your heartbeat rise gently on inhale and settle cleanly during early exhale',
+    cadenceLabel: 'Breathing Pace',
+    oscLabel: 'Heart Wave Swing',
+    peakLabel: 'Heart Rhythm Peak',
+    rmssdLabel: 'Beat-to-Beat Calm'
+  },
+  CLASSICAL: {
+    title: 'Unified Breath Studio',
+    subtitles: {
+      STANDARD: 'Resonant Baroreflex Pacer · HRV Auto-Pace · Ocean-Wave Soundscape',
+      COMPOSER: 'Interactive Breath Timeline Composer & Routine Library',
+      CADUCEUS: 'Golden Phi Caduceus Envelope',
+      RETENTION: 'Charge & Empty-Lung Retention Builder'
+    },
+    coachingPrefix: 'Respiratory Entrainment',
+    scopeTitle: 'Lehrer & Vaschillo Resonant-Frequency Biofeedback',
+    scopeSubtitle: 'Superfluid 60 fps cardiotachometer + asymmetric 42/58 breath phase + 0.005-0.40 Hz spectrum',
+    cadenceLabel: 'Target Cadence',
+    oscLabel: 'Osc+ HR Swing',
+    peakLabel: 'Spectral Peak',
+    rmssdLabel: 'Tail RMSSD'
+  }
+};
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -197,60 +275,12 @@ function loadJsonStorage<T>(key: string, fallback: T): T {
   }
 }
 
-function buildCaduceusSteps(
-  seedSec: number,
-  direction: GoldenDirection,
-  ieMode: GoldenIEMode,
-  stillPointSec: number
-): CaduceusStep[] {
-  const safeSeed = Math.max(1.5, Math.min(24, seedSec));
-  const makeBreath = (baseDur: number, leg: 'DOWN' | 'UP', idx: number): CaduceusStep => {
-    const d = roundTenth(baseDur);
-    if (ieMode === 'PHI') {
-      return {
-        idx,
-        kind: 'BREATH',
-        inhaleSec: Math.max(0.8, roundTenth(d / PHI)),
-        exhaleSec: Math.max(1.2, d),
-        stillSec: 0,
-        leg
-      };
-    }
-    return { idx, kind: 'BREATH', inhaleSec: d, exhaleSec: d, stillSec: 0, leg };
-  };
-
-  const downDurs: number[] = [];
-  if (direction === 'DOWN' || direction === 'HOURGLASS') {
-    let d = safeSeed;
-    while (d >= 1.4 && downDurs.length < 7) {
-      downDurs.push(d);
-      d = d / PHI;
-    }
+function saveJsonStorage(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode restrictions
   }
-
-  const upDurs: number[] = [];
-  if (direction === 'UP') {
-    let d = safeSeed;
-    while (d <= 22 && upDurs.length < 6) {
-      upDurs.push(d);
-      d = d * PHI;
-    }
-  } else if (direction === 'HOURGLASS') {
-    for (let i = downDurs.length - 1; i >= 0; i--) {
-      upDurs.push(downDurs[i]);
-    }
-  }
-
-  const steps: CaduceusStep[] = [];
-  downDurs.forEach(d => steps.push(makeBreath(d, 'DOWN', steps.length)));
-  if (direction === 'DOWN' || direction === 'HOURGLASS') {
-    steps.push({ idx: steps.length, kind: 'STILL', inhaleSec: 0, exhaleSec: 0, stillSec: stillPointSec, leg: 'STILL' });
-  }
-  upDurs.forEach(d => steps.push(makeBreath(d, 'UP', steps.length)));
-  if (direction === 'UP') {
-    steps.push({ idx: steps.length, kind: 'STILL', inhaleSec: 0, exhaleSec: 0, stillSec: stillPointSec, leg: 'STILL' });
-  }
-  return steps;
 }
 
 export const BreathStudioModule: React.FC<Props> = ({
@@ -262,8 +292,14 @@ export const BreathStudioModule: React.FC<Props> = ({
   resonantFreq = 6.0,
   bpm = 0,
   coherenceScore = 0,
+  coherence60s,
   rrIntervals = [],
   spectrum = [],
+  epochRejected = false,
+  artifactRate = 0,
+  isConnected,
+  isSimulating = false,
+  chestRespBpm,
   isPacerRunning,
   togglePacer,
   audioEnabled,
@@ -273,6 +309,7 @@ export const BreathStudioModule: React.FC<Props> = ({
   isPacerDocked,
   setIsPacerDocked,
   stopPacer,
+  theme,
   mode,
   isDarkMode,
   id,
@@ -287,9 +324,42 @@ export const BreathStudioModule: React.FC<Props> = ({
   isPowered = true
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = isMinimized && focusedModuleId !== id;
+
   const isIntuitive = globalLens === 'INTUITIVE';
+  const lensCopy = isIntuitive ? LENS_COPY.INTUITIVE : LENS_COPY.CLASSICAL;
+  const isRealHardware = isConnected === true && !isSimulating;
 
   const [studioMode, setStudioMode] = useState<StudioMode>('STANDARD');
+
+  // --- AUDIO ARBITER MUTE + SENSORY MASTER VOLUME SYNC ---
+  const [isMasterMuted, setIsMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
+  const [sensoryMasterVol, setSensoryMasterVol] = useState<number>(
+    () => sensoryCueEngine.getConfig().masterVolume
+  );
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const audioNoticeTimerRef = useRef<number | null>(null);
+
+  const sensoryMasterVolRef = useRef<number>(sensoryMasterVol);
+  sensoryMasterVolRef.current = sensoryMasterVol;
+  const isMasterMutedRef = useRef<boolean>(isMasterMuted);
+  isMasterMutedRef.current = isMasterMuted;
+
+  // Stabilized callback refs (prevents inline App.tsx prop arrows from tearing down rAF/bridge)
+  const stopPacerRef = useRef(stopPacer);
+  stopPacerRef.current = stopPacer;
+  const togglePacerRef = useRef(togglePacer);
+  togglePacerRef.current = togglePacer;
+  const toggleAudioRef = useRef(toggleAudio);
+  toggleAudioRef.current = toggleAudio;
+  const setBreathConfigRef = useRef(setBreathConfig);
+  setBreathConfigRef.current = setBreathConfig;
+
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
+  const isSimulatingRef = useRef(isSimulating);
+  isSimulatingRef.current = isSimulating;
 
   // --- SESSION TIMER & GENTLE FADE-OUT ---
   const [targetMinutes, setTargetMinutes] = useState<number>(0); // 0 = Open
@@ -297,6 +367,15 @@ export const BreathStudioModule: React.FC<Props> = ({
   const [sessionCompletedNotice, setSessionCompletedNotice] = useState<string | null>(null);
   const [completedBreaths, setCompletedBreaths] = useState<number>(0);
   const prevStdPhaseRef = useRef<BreathPhase>(pacerState.phase);
+
+  // --- SIGNAL FRESHNESS & EMPTY-BUFFER TRACKING ---
+  const [isSignalFresh, setIsSignalFresh] = useState<boolean>(() => rrIntervals.length > 0);
+  const isSignalFreshRef = useRef<boolean>(isSignalFresh);
+  isSignalFreshRef.current = isSignalFresh;
+  const prevRrRef = useRef<readonly number[]>(rrIntervals);
+  const rrPacketSeqRef = useRef<number>(0);
+  const rrAnchorMsRef = useRef<number>(rrIntervals.length > 0 ? performance.now() : 0);
+  const lastRrArrivalMsRef = useRef<number>(rrIntervals.length > 0 ? Date.now() : 0);
 
   // --- LIVE HRV-ADAPTIVE BIOFEEDBACK AUTO-PACING ---
   const [biofeedbackOn, setBiofeedbackOn] = useState<boolean>(false);
@@ -308,200 +387,27 @@ export const BreathStudioModule: React.FC<Props> = ({
     nudgeDir: 1 as 1 | -1
   });
 
-  // --- LEHRER & VASCHILLO RESONANT-FREQUENCY BIOFEEDBACK PANEL ---
-  const [lehrerOpen, setLehrerOpen] = useState<boolean>(true);
-  const [lehrerSpecSnap, setLehrerSpecSnap] = useState<{ f: number; p: number }[]>([]);
-  const lehrerSpecLatestRef = useRef<{ f: number; p: number }[]>(spectrum);
-  lehrerSpecLatestRef.current = spectrum;
-  useEffect(() => {
-    setLehrerSpecSnap(lehrerSpecLatestRef.current);
-    const idTimer = window.setInterval(() => {
-      setLehrerSpecSnap(lehrerSpecLatestRef.current);
-    }, 1000);
-    return () => window.clearInterval(idTimer);
-  }, []);
+  // --- OSC+ RESTING HRV MEDIATION TRACKER (Real-Hardware-Only Persistence) ---
+  const [oscPersistedLog, setOscPersistedLog] = useState<OscPlusSessionRecord[]>(() =>
+    loadJsonStorage<OscPlusSessionRecord[]>(OSC_PLUS_STORAGE_KEY, []).slice(0, 30)
+  );
+  const [oscSessionLog, setOscSessionLog] = useState<OscPlusSessionRecord[]>([]);
+  const oscPlusLog = useMemo(
+    () => [...oscSessionLog, ...oscPersistedLog].slice(0, 30),
+    [oscSessionLog, oscPersistedLog]
+  );
 
-  const lehrerRef = useRef({ rrIntervals, lehrerSpecSnap, pacerState, breathConfig, isDarkMode, isPacerRunning });
-  lehrerRef.current = { rrIntervals, lehrerSpecSnap, pacerState, breathConfig, isDarkMode, isPacerRunning };
+  const oscSessionRef = useRef<{
+    active: boolean;
+    startedAtMs: number;
+    baselineRmssdMs: number;
+    peakOscBpm: number;
+    cadenceBpm: number;
+  }>({ active: false, startedAtMs: 0, baselineRmssdMs: 0, peakOscBpm: 0, cadenceBpm: 6.0 });
+  const latestRrRef = useRef<number[]>(rrIntervals);
+  latestRrRef.current = rrIntervals;
 
-  const drawLehrerPanel = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
-    const {
-      rrIntervals: rrs,
-      lehrerSpecSnap: spec,
-      pacerState: ps,
-      breathConfig: cfg,
-      isDarkMode: dark
-    } = lehrerRef.current;
-
-    ctx.clearRect(0, 0, width, height);
-    const padL = 34;
-    const padR = 12;
-    const padT = 16;
-    const gap = 18;
-    const padB = 18;
-    const plotW = Math.max(10, width - padL - padR);
-    const topH = Math.max(40, (height - padT - padB - gap) * 0.58);
-    const botTop = padT + topH + gap;
-    const botH = Math.max(30, height - botTop - padB);
-
-    const muted = dark ? '#64748b' : '#64748b';
-    const grid = dark ? 'rgba(148,163,184,0.12)' : 'rgba(15,23,42,0.08)';
-
-    // --- TOP: Synchronized Cardiotachometer + Asymmetric Resp Phase + Early-Expiration Baroreflex Gate ---
-    ctx.strokeStyle = grid;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(padL, padT, plotW, topH);
-
-    const cycleSec = Math.max(4, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
-    const windowSec = 30;
-    const inhaleFrac = cfg.inhale / cycleSec;
-    const holdInFrac = cfg.holdIn / cycleSec;
-    const exhaleFrac = cfg.exhale / cycleSec;
-
-    // Shade early-expiration baroreflex gating windows (first 40% of each exhale phase)
-    const nowPhaseOffset = ps.totalProgress * cycleSec;
-    const numSteps = 120;
-    ctx.beginPath();
-    for (let i = 0; i <= numSteps; i++) {
-      const frac = i / numSteps;
-      const tAgo = (1 - frac) * windowSec;
-      let cyclePos = ((nowPhaseOffset - tAgo) % cycleSec + cycleSec) % cycleSec;
-      const phaseFrac = cyclePos / cycleSec;
-      let lung = 0;
-      if (phaseFrac < inhaleFrac) {
-        lung = 0.5 - 0.5 * Math.cos(Math.PI * (phaseFrac / Math.max(0.01, inhaleFrac)));
-      } else if (phaseFrac < inhaleFrac + holdInFrac) {
-        lung = 1;
-      } else if (phaseFrac < inhaleFrac + holdInFrac + exhaleFrac) {
-        const exP = (phaseFrac - inhaleFrac - holdInFrac) / Math.max(0.01, exhaleFrac);
-        lung = 0.5 + 0.5 * Math.cos(Math.PI * exP);
-        if (exP >= 0 && exP <= 0.42) {
-          const gx = padL + frac * plotW;
-          ctx.fillStyle = dark ? 'rgba(45,212,191,0.07)' : 'rgba(13,148,136,0.08)';
-          ctx.fillRect(gx, padT + 1, plotW / numSteps + 0.8, topH - 2);
-        }
-      } else {
-        lung = 0;
-      }
-      const x = padL + frac * plotW;
-      const y = padT + topH - (0.12 + lung * 0.76) * topH;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.strokeStyle = dark ? 'rgba(56,189,248,0.55)' : 'rgba(2,132,199,0.55)';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Cardiotachometer (beat-to-beat instantaneous HR)
-    const cleanRr = rrs.filter(r => r >= 320 && r <= 1800).slice(-60);
-    if (cleanRr.length >= 3) {
-      let acc = 0;
-      const pts: { t: number; hr: number }[] = [];
-      for (let i = cleanRr.length - 1; i >= 0; i--) {
-        const hr = 60000 / cleanRr[i];
-        pts.unshift({ t: -acc, hr });
-        acc += cleanRr[i] / 1000;
-        if (acc > windowSec) break;
-      }
-      const hrs = pts.map(p => p.hr);
-      const minHr = Math.min(...hrs) - 2;
-      const maxHr = Math.max(...hrs) + 2;
-      const span = Math.max(8, maxHr - minHr);
-      ctx.beginPath();
-      pts.forEach((p, idx) => {
-        const x = padL + ((windowSec + p.t) / windowSec) * plotW;
-        const y = padT + topH - ((p.hr - minHr) / span) * topH;
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = '#2dd4bf';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      ctx.fillStyle = muted;
-      ctx.font = '9px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${Math.round(maxHr)}`, padL - 4, padT + 8);
-      ctx.fillText(`${Math.round(minHr)}`, padL - 4, padT + topH);
-    } else {
-      ctx.fillStyle = muted;
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Awaiting beat-to-beat cardiotachometer…', padL + plotW / 2, padT + topH / 2 + 3);
-    }
-
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-    ctx.font = '9px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('Cardiotachometer (teal) · Asymmetric breath phase (dashed) · Early-expiration baroreflex gate (shaded)', padL + 3, padT - 4);
-
-    // --- BOTTOM: 1-Second Updating 0.005–0.40 Hz Moving Spectrum ---
-    ctx.strokeStyle = grid;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(padL, botTop, plotW, botH);
-
-    const fMin = 0.005;
-    const fMax = 0.4;
-    const mapFx = (f: number) => padL + ((Math.max(fMin, Math.min(fMax, f)) - fMin) / (fMax - fMin)) * plotW;
-
-    // 0.10 Hz Lehrer resonance target marker
-    const x010 = mapFx(0.1);
-    ctx.save();
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(251,191,36,0.7)';
-    ctx.beginPath();
-    ctx.moveTo(x010, botTop);
-    ctx.lineTo(x010, botTop + botH);
-    ctx.stroke();
-    ctx.restore();
-
-    const bandSpec = spec.filter(pt => pt.f >= fMin && pt.f <= fMax);
-    if (bandSpec.length >= 2) {
-      let maxP = 1e-6;
-      let peakF = 0.1;
-      for (const pt of bandSpec) {
-        if (pt.p > maxP) {
-          maxP = pt.p;
-          peakF = pt.f;
-        }
-      }
-      ctx.beginPath();
-      bandSpec.forEach((pt, idx) => {
-        const x = mapFx(pt.f);
-        const y = botTop + botH - (pt.p / maxP) * (botH - 6);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      ctx.lineTo(mapFx(bandSpec[bandSpec.length - 1].f), botTop + botH);
-      ctx.lineTo(mapFx(bandSpec[0].f), botTop + botH);
-      ctx.closePath();
-      ctx.fillStyle = dark ? 'rgba(56,189,248,0.16)' : 'rgba(2,132,199,0.14)';
-      ctx.fill();
-
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = '9px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`Peak ${peakF.toFixed(3)} Hz (${(peakF * 60).toFixed(1)} br/m)`, width - padR - 4, botTop + 11);
-    }
-
-    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-    ctx.font = '9px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('1s Moving Spectrum (0.005–0.40 Hz) · Gold line = 0.10 Hz RF target', padL + 3, botTop - 4);
-    ctx.textAlign = 'center';
-    [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f => {
-      ctx.fillText(`${f.toFixed(2)}`, mapFx(f), height - 4);
-    });
-    ctx.textAlign = 'left';
-  }, []);
-
-  // --- COMPOSER & NAMED ROUTINES STATE ---
+  // --- COMPOSER & NAMED ROUTINES STATE (User design config, always persists) ---
   const [blocks, setBlocks] = useState<BreathBlock[]>(() => {
     const loaded = loadJsonStorage<BreathBlock[]>(COMPOSER_STORAGE_KEY, INITIAL_BLOCKS);
     return Array.isArray(loaded) && loaded.length > 0 ? loaded : INITIAL_BLOCKS;
@@ -531,46 +437,141 @@ export const BreathStudioModule: React.FC<Props> = ({
   const [activeStepIdx, setActiveStepIdx] = useState<number>(-1);
   const [breathIndex, setBreathIndex] = useState<number>(0);
 
-  // --- WIM HOF / BREATH-HOLD RETENTION STATE ---
+  // --- WIM HOF / BREATH-HOLD RETENTION STATE (Real-Hardware-Only PB Persistence) ---
   const [retPhase, setRetPhase] = useState<RetentionPhase>('IDLE');
   const [retChargeTarget, setRetChargeTarget] = useState<number>(30);
-  const [retChargePaceSec, setRetChargePaceSec] = useState<number>(2.6); // full in+out cycle
+  const [retChargePaceSec, setRetChargePaceSec] = useState<number>(2.6);
   const [retRecoveryHoldSec, setRetRecoveryHoldSec] = useState<number>(15);
   const [retBreathCount, setRetBreathCount] = useState<number>(0);
   const [retRoundNum, setRetRoundNum] = useState<number>(1);
   const [retHoldElapsedSec, setRetHoldElapsedSec] = useState<number>(0);
-  const [retentionLogs, setRetentionLogs] = useState<RetentionRoundRecord[]>(() =>
+  const [retPersistedLogs, setRetPersistedLogs] = useState<RetentionRoundRecord[]>(() =>
     loadJsonStorage<RetentionRoundRecord[]>(RETENTION_STORAGE_KEY, [])
+  );
+  const [retSessionLogs, setRetSessionLogs] = useState<RetentionRoundRecord[]>([]);
+  const retentionLogs = useMemo(
+    () => [...retSessionLogs, ...retPersistedLogs].slice(0, 20),
+    [retSessionLogs, retPersistedLogs]
   );
 
   // Remember non-zero tone/chime volumes for 1-click mute toggles
   const lastToneVolRef = useRef<number>(0.28);
   const lastChimeVolRef = useRef<number>(0.6);
 
-  // Persist Composer blocks, saved routines, and retention logs
+  // --- STANDARD DERIVED METRICS & PER-BEAT MEMOIZED DSP (strictly outside 60 fps canvas loop) ---
+  const cycleSeconds =
+    breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
+  const targetBpm = cycleSeconds > 0 ? 60 / cycleSeconds : 6.0;
+  const ieRatio = breathConfig.inhale > 0 ? breathConfig.exhale / breathConfig.inhale : 1.0;
+  const inSweetSpot = targetBpm >= 4.5 && targetBpm <= 6.5;
+
+  const pacerBioStats = useMemo(
+    () => computePacerBioStats(rrIntervals, cycleSeconds > 0 ? cycleSeconds : 10),
+    [rrIntervals, cycleSeconds]
+  );
+
+  const lehrerTach = useMemo(
+    () => buildLehrerTachogram(rrIntervals, LEHRER_WINDOW_SEC, LEHRER_FS),
+    [rrIntervals]
+  );
+  const lehrerTachSmooth = useMemo(
+    () =>
+      lehrerTach.hrGrid.length >= 3
+        ? smoothGaussian1D(lehrerTach.hrGrid, 1.0)
+        : new Float64Array(0),
+    [lehrerTach]
+  );
+  const lehrerSpec = useMemo(
+    () => analyzeLehrerSpectrum(spectrum, LEHRER_F_MIN, LEHRER_F_MAX),
+    [spectrum]
+  );
+
+  const effectiveArtifactRate = Math.max(
+    Number.isFinite(artifactRate) ? artifactRate : 0,
+    pacerBioStats.localArtifactRate
+  );
+  const signalNoisy = Boolean(epochRejected) || effectiveArtifactRate > ARTIFACT_GATE_RATE;
+  const signalNoisyRef = useRef<boolean>(signalNoisy);
+  signalNoisyRef.current = signalNoisy;
+
+  const hasLiveBio = isSignalFresh && pacerBioStats.validBeatCount > 0;
+  const hasLiveSpectrum = isSignalFresh && lehrerSpec.freqs.length >= 2 && lehrerSpec.maxPower > 0;
+  const liveOscAmpBpm = hasLiveBio && !signalNoisy ? pacerBioStats.liveOscAmpBpm : 0;
+
+  const bioProvenance: MetricProvenance = isRealHardware ? 'MEASURED' : 'MODEL';
+  const cadenceProvenance: MetricProvenance = 'MODEL';
+
+  const oscRmssdTrendDelta = useMemo(() => {
+    if (oscPlusLog.length < 2) return null;
+    const latest = oscPlusLog[0].baselineRmssdMs;
+    const oldest = oscPlusLog[oscPlusLog.length - 1].baselineRmssdMs;
+    if (!(latest > 0 && oldest > 0)) return null;
+    return +(latest - oldest).toFixed(1);
+  }, [oscPlusLog]);
+
+  // --- LEHRER SUPERFLUID 60 FPS CANVAS REFS ---
+  const [lehrerOpen, setLehrerOpen] = useState<boolean>(true);
+  const tachFluidRef = useRef<WaveformFluid>(
+    new WaveformFluid({ columns: LEHRER_COLS, windowSec: LEHRER_WINDOW_SEC, omega: 12 })
+  );
+  const specFluidRef = useRef<SpectrumFluid>(new SpectrumFluid({ omega: 6.2, floor: 0 }));
+  const tachYBoundsRef = useRef<{ lo: number; hi: number } | null>(null);
+  const peakHzGlideRef = useRef<number | null>(null);
+
+  // Detect new beats & enforce immediate empty-buffer reset
   useEffect(() => {
-    try {
-      window.localStorage.setItem(COMPOSER_STORAGE_KEY, JSON.stringify(blocks));
-    } catch {
-      // Ignore storage quota issues
+    const { shift, reset } = detectRrShift(prevRrRef.current, rrIntervals);
+    prevRrRef.current = rrIntervals;
+
+    if (rrIntervals.length === 0) {
+      tachFluidRef.current.reset();
+      tachYBoundsRef.current = null;
+      bioRef.current.cohSamples = [];
+      bioRef.current.epochBreaths = 0;
+      oscSessionRef.current.active = false;
+      setIsSignalFresh(false);
+      return;
     }
+
+    if (reset) {
+      tachFluidRef.current.reset();
+      tachYBoundsRef.current = null;
+    }
+
+    if (shift > 0 || reset) {
+      rrPacketSeqRef.current += 1;
+      rrAnchorMsRef.current = performance.now();
+      lastRrArrivalMsRef.current = Date.now();
+      setIsSignalFresh(true);
+    }
+  }, [rrIntervals]);
+
+  // Immediate empty-buffer reset for spectrum fluid
+  useEffect(() => {
+    if (spectrum.length === 0 || lehrerSpec.freqs.length < 2) {
+      specFluidRef.current.reset();
+      peakHzGlideRef.current = null;
+    }
+  }, [spectrum.length, lehrerSpec.freqs.length]);
+
+  // Signal freshness monitor (pauses when hidden, powered off, or buffer empty)
+  useEffect(() => {
+    if (isHidden || !isPowered || rrIntervals.length === 0) return;
+    const idTimer = window.setInterval(() => {
+      const stale = Date.now() - lastRrArrivalMsRef.current > SIGNAL_STALE_MS;
+      setIsSignalFresh(prev => (prev === !stale ? prev : !stale));
+    }, 1000);
+    return () => window.clearInterval(idTimer);
+  }, [isHidden, isPowered, rrIntervals.length]);
+
+  // Persist user-authored Composer blocks & Saved Routines (design tools, not biometric PRs)
+  useEffect(() => {
+    saveJsonStorage(COMPOSER_STORAGE_KEY, blocks);
   }, [blocks]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(ROUTINES_STORAGE_KEY, JSON.stringify(savedRoutines));
-    } catch {
-      // Ignore
-    }
+    saveJsonStorage(ROUTINES_STORAGE_KEY, savedRoutines);
   }, [savedRoutines]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(RETENTION_STORAGE_KEY, JSON.stringify(retentionLogs));
-    } catch {
-      // Ignore
-    }
-  }, [retentionLogs]);
 
   const effectiveCaduceusSeed = measuredSeedSec ?? startFib;
   const caduceusSteps = useMemo(
@@ -592,7 +593,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     [retentionLogs]
   );
 
-  // Refs for stable headless 60fps / 20fps loops
+  // Refs for stable headless / 60fps loops
   const pacerStateRef = useRef(pacerState);
   pacerStateRef.current = pacerState;
   const breathConfigRef = useRef(breathConfig);
@@ -607,6 +608,8 @@ export const BreathStudioModule: React.FC<Props> = ({
   isIntuitiveRef.current = isIntuitive;
   const coherenceRef = useRef(coherenceScore);
   coherenceRef.current = coherenceScore;
+  const hasLiveBioRef = useRef(hasLiveBio);
+  hasLiveBioRef.current = hasLiveBio;
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const studioModeRef = useRef(studioMode);
@@ -680,6 +683,19 @@ export const BreathStudioModule: React.FC<Props> = ({
     (studioMode === 'CADUCEUS' && goldenPhase !== 'IDLE') ||
     (studioMode === 'RETENTION' && retPhase !== 'IDLE');
 
+  const effectiveAudioActive = audioEnabled && !isMasterMuted && isPowered;
+
+  const flashAudioNotice = useCallback((msg: string) => {
+    setAudioNotice(msg);
+    if (audioNoticeTimerRef.current !== null) {
+      window.clearTimeout(audioNoticeTimerRef.current);
+    }
+    audioNoticeTimerRef.current = window.setTimeout(() => {
+      setAudioNotice(null);
+      audioNoticeTimerRef.current = null;
+    }, 4500);
+  }, []);
+
   const stopAllLocalEngines = useCallback(() => {
     setIsComposerPlaying(false);
     setComposerPlayhead(0);
@@ -700,39 +716,152 @@ export const BreathStudioModule: React.FC<Props> = ({
     }
   }, []);
 
-  // Register with AudioArbiter & clean up dock bridge on unmount
+  const handleStopAudio = useCallback(() => {
+    breathAudioEngine.stop();
+    sensoryCueEngine.cancelSpeech();
+    if (audioEnabledRef.current) {
+      toggleAudioRef.current();
+    }
+  }, []);
+
+  const handleToggleAudio = useCallback(() => {
+    if (!audioEnabledRef.current && audioArbiter.isMuted()) {
+      flashAudioNotice(
+        'Master audio is muted in the top bar — unmute global audio to enable Breath Studio soundscape.'
+      );
+      return;
+    }
+    setAudioNotice(null);
+    toggleAudioRef.current();
+  }, [flashAudioNotice]);
+
+  // Subscribe to global master mute & sensoryCueEngine masterVolume
+  useEffect(() => {
+    const unsubMute = audioArbiter.subscribeMute(muted => {
+      setIsMasterMuted(muted);
+      if (muted) {
+        breathAudioEngine.stop();
+        sensoryCueEngine.cancelSpeech();
+        if (audioEnabledRef.current) {
+          toggleAudioRef.current();
+        }
+      } else {
+        setAudioNotice(null);
+      }
+    });
+    const unsubSensory = sensoryCueEngine.subscribe(cfg => {
+      const vol = Number.isFinite(cfg.masterVolume)
+        ? Math.max(0, Math.min(1, cfg.masterVolume))
+        : 0.65;
+      setSensoryMasterVol(vol);
+    });
+    return () => {
+      unsubMute();
+      unsubSensory();
+      if (audioNoticeTimerRef.current !== null) {
+        window.clearTimeout(audioNoticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Register with AudioArbiter ONCE & clean up dock bridge on true unmount
   useEffect(() => {
     const unregister = audioArbiter.register('breath_studio', 'PACER', () => {
-      stopAllLocalEngines();
-      stopPacer();
       breathAudioEngine.stop();
+      sensoryCueEngine.cancelSpeech();
+      if (audioArbiter.isMuted()) {
+        // Master mute silences audio without aborting silent visual breathing guidance
+        if (audioEnabledRef.current) {
+          toggleAudioRef.current();
+        }
+      } else {
+        // Another pacer channel explicitly claimed PACER
+        stopAllLocalEngines();
+        stopPacerRef.current();
+      }
     });
     return () => {
       unregister();
+      breathAudioEngine.stop();
       breathSessionBridge.publish(null);
     };
-  }, [stopAllLocalEngines, stopPacer]);
+  }, [stopAllLocalEngines]);
 
-  // Keep shared breathAudioEngine started for Composer / Caduceus / Retention
+  // Lifecycle power-off & hidden undocked cleanup
   useEffect(() => {
-    const localActive = isComposerPlaying || goldenPhase !== 'IDLE' || retPhase !== 'IDLE';
-    if (localActive && audioEnabled && isPowered) {
-      breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
-    } else if (!localActive && !isPacerRunning) {
+    if (!isPowered) {
+      stopAllLocalEngines();
+      if (isPacerRunningRef.current) {
+        stopPacerRef.current();
+      }
       breathAudioEngine.stop();
+      sensoryCueEngine.cancelSpeech();
+      breathSessionBridge.publish(null);
+      return;
     }
-  }, [audioEnabled, isPowered, isComposerPlaying, goldenPhase, retPhase, isPacerRunning]);
+    // When minimized without docking, stop local engines (Composer/Caduceus/Retention have no auto-dock pill)
+    if (isHidden && !isPacerDocked) {
+      const localActive =
+        isComposerPlayingRef.current ||
+        engineRef.current.goldenPhase !== 'IDLE' ||
+        engineRef.current.retPhase !== 'IDLE';
+      if (localActive) {
+        stopAllLocalEngines();
+      }
+    }
+  }, [isPowered, isHidden, isPacerDocked, stopAllLocalEngines]);
 
   // --- SESSION TIMER + 8-SECOND GENTLE FADE-OUT + CLOSING TIBETAN BOWL ---
   const sessionTargetSec = targetMinutes > 0 ? targetMinutes * 60 : null;
   const sessionRemainingSec =
     sessionTargetSec !== null ? Math.max(0, sessionTargetSec - sessionSec) : null;
+  const sessionRemainingSecRef = useRef<number | null>(sessionRemainingSec);
+  sessionRemainingSecRef.current = sessionRemainingSec;
+
+  const syncBreathMasterGain = useCallback(() => {
+    const eff = computeEffectiveAudioFade(
+      isAnyRunning ? sessionRemainingSecRef.current : null,
+      sensoryMasterVolRef.current,
+      isMasterMutedRef.current
+    );
+    breathAudioEngine.setSessionFade(eff);
+  }, [isAnyRunning]);
+
+  // Keep shared breathAudioEngine started for Composer / Caduceus / Retention (respecting mute & power)
+  useEffect(() => {
+    const localActive = isComposerPlaying || goldenPhase !== 'IDLE' || retPhase !== 'IDLE';
+    if (localActive && effectiveAudioActive && (!isHidden || isPacerDocked)) {
+      breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+      syncBreathMasterGain();
+    } else if (!localActive && !isPacerRunning) {
+      breathAudioEngine.stop();
+    } else if (isPacerRunning && effectiveAudioActive) {
+      syncBreathMasterGain();
+    }
+  }, [
+    effectiveAudioActive,
+    isHidden,
+    isPacerDocked,
+    isComposerPlaying,
+    goldenPhase,
+    retPhase,
+    isPacerRunning,
+    syncBreathMasterGain
+  ]);
+
+  // Keep sensoryCueEngine masterVolume & mute synchronized in real time
+  useEffect(() => {
+    if (isMasterMuted) {
+      breathAudioEngine.stop();
+      return;
+    }
+    syncBreathMasterGain();
+  }, [sensoryMasterVol, isMasterMuted, sessionRemainingSec, isAnyRunning, syncBreathMasterGain]);
 
   useEffect(() => {
-    if (!isAnyRunning) {
+    if (!isAnyRunning || !isPowered) {
       setSessionSec(0);
       setCompletedBreaths(0);
-      breathAudioEngine.setSessionFade(1.0);
       return;
     }
     setSessionCompletedNotice(null);
@@ -740,102 +869,553 @@ export const BreathStudioModule: React.FC<Props> = ({
       setSessionSec(s => s + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isAnyRunning]);
+  }, [isAnyRunning, isPowered]);
 
   useEffect(() => {
-    if (!isAnyRunning || sessionTargetSec === null) {
-      breathAudioEngine.setSessionFade(1.0);
+    if (!isAnyRunning || sessionTargetSec === null || !isPowered) {
+      syncBreathMasterGain();
       return;
     }
     const remaining = sessionTargetSec - sessionSec;
-    if (remaining <= 8 && remaining > 0) {
-      breathAudioEngine.setSessionFade(Math.max(0.02, remaining / 8));
-    } else if (remaining <= 0) {
-      if (audioEnabledRef.current) {
-        breathAudioEngine.playClosingBowl(audioConfigRef.current);
+    if (remaining <= 0) {
+      if (
+        audioEnabledRef.current &&
+        !audioArbiter.isMuted() &&
+        sensoryMasterVolRef.current > 0.01
+      ) {
+        breathAudioEngine.playClosingBowl({
+          ...audioConfigRef.current,
+          chimeVolume: (audioConfigRef.current.chimeVolume ?? 0.6) * sensoryMasterVolRef.current
+        });
       }
       stopAllLocalEngines();
-      stopPacer();
+      stopPacerRef.current();
       breathAudioEngine.stop();
       setSessionCompletedNotice(`${targetMinutes}-min session complete`);
     } else {
-      breathAudioEngine.setSessionFade(1.0);
+      syncBreathMasterGain();
     }
-  }, [sessionSec, sessionTargetSec, isAnyRunning, targetMinutes, stopAllLocalEngines, stopPacer]);
+  }, [
+    sessionSec,
+    sessionTargetSec,
+    isAnyRunning,
+    isPowered,
+    targetMinutes,
+    stopAllLocalEngines,
+    syncBreathMasterGain
+  ]);
 
-  // --- LIVE HRV BIOFEEDBACK AUTO-PACING (Standard Pacer) ---
+  // --- OSC+ RESTING HRV SESSION TRACKER (SQI-gated & Real-Hardware-Only Persistence) ---
+  const recordOscPlusSession = useCallback((rec: OscPlusSessionRecord) => {
+    if (
+      canPersistRealHardwarePacer({
+        isConnected: isConnectedRef.current,
+        isSimulating: isSimulatingRef.current,
+        signalNoisy: signalNoisyRef.current,
+        isSignalFresh: isSignalFreshRef.current
+      })
+    ) {
+      setOscPersistedLog(prev => {
+        const next = [rec, ...prev].slice(0, 30);
+        saveJsonStorage(OSC_PLUS_STORAGE_KEY, next);
+        return next;
+      });
+    } else {
+      setOscSessionLog(prev => [rec, ...prev].slice(0, 15));
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isPacerRunning || studioMode !== 'STANDARD') {
+    const cfg = breathConfigRef.current;
+    const cyc = cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut;
+    const curCadence = cyc > 0 ? +(60 / cyc).toFixed(2) : 6.0;
+    if (isPacerRunning && isPowered && !oscSessionRef.current.active) {
+      oscSessionRef.current = {
+        active: true,
+        startedAtMs: Date.now(),
+        baselineRmssdMs: signalNoisyRef.current
+          ? 0
+          : +calcTailRmssdMs(latestRrRef.current).toFixed(1),
+        peakOscBpm: signalNoisyRef.current
+          ? 0
+          : +calcTailOscAmplitudeBpm(latestRrRef.current, cyc > 0 ? cyc : 10).toFixed(1),
+        cadenceBpm: curCadence
+      };
+    } else if ((!isPacerRunning || !isPowered) && oscSessionRef.current.active) {
+      const durSec = Math.round((Date.now() - oscSessionRef.current.startedAtMs) / 1000);
+      if (durSec >= 30 && oscSessionRef.current.peakOscBpm > 0) {
+        recordOscPlusSession({
+          ts: Date.now(),
+          cadenceBpm: oscSessionRef.current.cadenceBpm,
+          baselineRmssdMs: oscSessionRef.current.baselineRmssdMs,
+          peakOscAmplitudeBpm: oscSessionRef.current.peakOscBpm,
+          durationSec: durSec
+        });
+      }
+      oscSessionRef.current.active = false;
+    }
+  }, [isPacerRunning, isPowered, recordOscPlusSession]);
+
+  useEffect(() => {
+    if (!isPacerRunning || !isPowered || !oscSessionRef.current.active) return;
+    if (signalNoisy || !isSignalFresh) return;
+    const cfg = breathConfigRef.current;
+    const cyc = cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut;
+    const osc = calcTailOscAmplitudeBpm(rrIntervals, cyc > 0 ? cyc : 10);
+    if (osc > oscSessionRef.current.peakOscBpm) {
+      oscSessionRef.current.peakOscBpm = +osc.toFixed(1);
+    }
+    if (oscSessionRef.current.baselineRmssdMs <= 0) {
+      const rmssd = calcTailRmssdMs(rrIntervals);
+      if (rmssd > 0) {
+        oscSessionRef.current.baselineRmssdMs = +rmssd.toFixed(1);
+      }
+    }
+  }, [isPacerRunning, isPowered, rrIntervals, signalNoisy, isSignalFresh]);
+
+  // --- LIVE HRV BIOFEEDBACK AUTO-PACING (SQI-gated Standard Pacer) ---
+  const autoPaceCoherence = coherence60s ?? coherenceScore;
+  useEffect(() => {
+    if (!isPacerRunning || !isPowered || studioMode !== 'STANDARD') {
       prevStdPhaseRef.current = pacerState.phase;
       bioRef.current.epochBreaths = 0;
       bioRef.current.cohSamples = [];
       return;
     }
 
-    if (biofeedbackOn && coherenceScore > 0) {
-      bioRef.current.cohSamples.push(coherenceScore);
+    if (biofeedbackOn && signalNoisy) {
+      setBiofeedbackNote('Paused · High artifact rate');
+      prevStdPhaseRef.current = pacerState.phase;
+      return;
+    }
+
+    if (biofeedbackOn && !hasLiveBio) {
+      setBiofeedbackNote('Awaiting clean HR signal');
+      prevStdPhaseRef.current = pacerState.phase;
+      return;
+    }
+
+    if (biofeedbackOn && autoPaceCoherence > 0) {
+      bioRef.current.cohSamples.push(autoPaceCoherence);
       if (bioRef.current.cohSamples.length > 40) bioRef.current.cohSamples.shift();
     }
 
     if (prevStdPhaseRef.current !== 'Inhale' && pacerState.phase === 'Inhale') {
       setCompletedBreaths(n => n + 1);
 
-      if (biofeedbackOn && coherenceScore > 0) {
+      if (biofeedbackOn && autoPaceCoherence > 0) {
         bioRef.current.epochBreaths += 1;
         // Evaluate every 2 full breath cycles (~20s) to give RSA baroreflex loop time to respond
         if (bioRef.current.epochBreaths >= 2) {
           const samples = bioRef.current.cohSamples;
           const meanCoh =
-            samples.length > 0 ? samples.reduce((a, b) => a + b, 0) / samples.length : coherenceScore;
-          const prev = bioRef.current.prevMeanCoh;
-          const curCfg = breathConfigRef.current;
-          const curCycle = curCfg.inhale + curCfg.holdIn + curCfg.exhale + curCfg.holdOut;
-
-          if (prev > 0) {
-            const delta = meanCoh - prev;
-            if (Math.abs(delta) < 1.5 && meanCoh >= 72) {
-              setBiofeedbackNote(`Locked · ${Math.round(meanCoh)}% Coh`);
-            } else {
-              if (delta < -1.0) {
-                bioRef.current.nudgeDir = bioRef.current.nudgeDir === 1 ? -1 : 1;
-              }
-              const step = 0.25 * bioRef.current.nudgeDir;
-              const nextCycle = curCycle + step * 2;
-              // Keep safely within physiological baroreflex sweet spot (9.2s – 13.4s => 4.5–6.5 BPM)
-              if (nextCycle >= 9.2 && nextCycle <= 13.4) {
-                setBreathConfig(c => ({
-                  ...c,
-                  inhale: Math.max(3.5, Math.min(7.0, roundQuarter(c.inhale + step))),
-                  exhale: Math.max(4.0, Math.min(8.0, roundQuarter(c.exhale + step)))
-                }));
-                setBiofeedbackNote(
-                  delta >= 0
-                    ? `Climbing (+${delta.toFixed(1)}% Coh)`
-                    : `Exploring ${bioRef.current.nudgeDir > 0 ? 'slower' : 'faster'}`
-                );
-              } else {
-                bioRef.current.nudgeDir = bioRef.current.nudgeDir === 1 ? -1 : 1;
-                setBiofeedbackNote(`Sweet-spot bound (${Math.round(meanCoh)}%)`);
-              }
-            }
-          } else {
-            setBiofeedbackNote(`Baseline ${Math.round(meanCoh)}% Coh`);
+            samples.length > 0
+              ? samples.reduce((a, b) => a + b, 0) / samples.length
+              : autoPaceCoherence;
+          const stepRes = evaluateAutoPaceStep({
+            meanCoh,
+            prevMeanCoh: bioRef.current.prevMeanCoh,
+            nudgeDir: bioRef.current.nudgeDir,
+            config: breathConfigRef.current,
+            signalNoisy: signalNoisyRef.current
+          });
+          if (stepRes.nextConfig) {
+            setBreathConfigRef.current(stepRes.nextConfig);
           }
-          bioRef.current.prevMeanCoh = meanCoh;
+          bioRef.current.nudgeDir = stepRes.nextNudgeDir;
+          bioRef.current.prevMeanCoh = stepRes.nextPrevMeanCoh;
+          setBiofeedbackNote(stepRes.note);
           bioRef.current.epochBreaths = 0;
           bioRef.current.cohSamples = [];
         }
       }
     }
     prevStdPhaseRef.current = pacerState.phase;
-  }, [pacerState.phase, isPacerRunning, studioMode, biofeedbackOn, coherenceScore, setBreathConfig]);
+  }, [
+    pacerState.phase,
+    isPacerRunning,
+    isPowered,
+    studioMode,
+    biofeedbackOn,
+    autoPaceCoherence,
+    signalNoisy,
+    hasLiveBio
+  ]);
 
-  // --- STANDARD HELPERS ---
-  const cycleSeconds =
-    breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
-  const targetBpm = cycleSeconds > 0 ? 60 / cycleSeconds : 6.0;
-  const ieRatio = breathConfig.inhale > 0 ? breathConfig.exhale / breathConfig.inhale : 1.0;
-  const inSweetSpot = targetBpm >= 4.5 && targetBpm <= 6.5;
+  // --- RETENTION LOG HELPER (Real-Hardware-Only PB Persistence) ---
+  const recordRetentionRound = useCallback((rec: RetentionRoundRecord) => {
+    if (
+      canPersistHardwareRetention({
+        isConnected: isConnectedRef.current,
+        isSimulating: isSimulatingRef.current
+      })
+    ) {
+      setRetPersistedLogs(prev => {
+        const next = [rec, ...prev].slice(0, 20);
+        saveJsonStorage(RETENTION_STORAGE_KEY, next);
+        return next;
+      });
+    } else {
+      setRetSessionLogs(prev => [rec, ...prev].slice(0, 20));
+    }
+  }, []);
+
+  // --- LEHRER 60 FPS SUPERFLUID CANVAS RENDERER (zero DSP inside draw loop) ---
+  const lehrerRef = useRef({
+    lehrerTach,
+    lehrerTachSmooth,
+    lehrerSpec,
+    pacerState,
+    breathConfig,
+    isDarkMode,
+    isPacerRunning,
+    studioMode,
+    isSignalFresh,
+    signalNoisy
+  });
+  lehrerRef.current = {
+    lehrerTach,
+    lehrerTachSmooth,
+    lehrerSpec,
+    pacerState,
+    breathConfig,
+    isDarkMode,
+    isPacerRunning,
+    studioMode,
+    isSignalFresh,
+    signalNoisy
+  };
+
+  const drawLehrerPanel = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
+    const {
+      lehrerTach: tach,
+      lehrerTachSmooth: smoothHr,
+      lehrerSpec: spec,
+      pacerState: ps,
+      breathConfig: cfg,
+      isDarkMode: dark,
+      isPacerRunning: pacerRunning,
+      studioMode: curStudioMode,
+      isSignalFresh: fresh,
+      signalNoisy: noisy
+    } = lehrerRef.current;
+
+    const safeDt = Math.min(0.05, Math.max(0.001, dt || 1 / 60));
+    ctx.clearRect(0, 0, width, height);
+
+    const padL = 36;
+    const padR = 12;
+    const padT = 10;
+    const gap = 22;
+    const padB = 18;
+    const plotW = Math.max(10, width - padL - padR);
+    const topH = Math.max(46, (height - padT - padB - gap) * 0.56);
+    const botTop = padT + topH + gap;
+    const botH = Math.max(36, height - botTop - padB);
+
+    const pal = dark
+      ? {
+          grid: 'rgba(148,163,184,0.12)',
+          gridSub: 'rgba(148,163,184,0.06)',
+          muted: '#94a3b8',
+          hr: '#2dd4bf',
+          hrFillTop: 'rgba(45,212,191,0.18)',
+          hrFillBot: 'rgba(45,212,191,0.00)',
+          breath: 'rgba(56,189,248,0.68)',
+          gate: 'rgba(45,212,191,0.10)',
+          spec: '#38bdf8',
+          specFillTop: 'rgba(56,189,248,0.22)',
+          specFillBot: 'rgba(56,189,248,0.02)',
+          rfLine: 'rgba(251,191,36,0.72)',
+          rfText: '#fbbf24',
+          noisyTint: 'rgba(245,158,11,0.06)'
+        }
+      : {
+          grid: 'rgba(15,23,42,0.10)',
+          gridSub: 'rgba(15,23,42,0.05)',
+          muted: '#475569',
+          hr: '#0d9488',
+          hrFillTop: 'rgba(13,148,136,0.15)',
+          hrFillBot: 'rgba(13,148,136,0.00)',
+          breath: 'rgba(2,132,199,0.68)',
+          gate: 'rgba(13,148,136,0.10)',
+          spec: '#0284c7',
+          specFillTop: 'rgba(2,132,199,0.18)',
+          specFillBot: 'rgba(2,132,199,0.02)',
+          rfLine: 'rgba(180,83,9,0.72)',
+          rfText: '#b45309',
+          noisyTint: 'rgba(217,119,6,0.07)'
+        };
+
+    // --- TOP PLOT: Superfluid 60 FPS Cardiotachometer + Asymmetric Breath Phase ---
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, plotW, topH);
+
+    // Subtle horizontal midline
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + topH * 0.5);
+    ctx.lineTo(padL + plotW, padT + topH * 0.5);
+    ctx.strokeStyle = pal.gridSub;
+    ctx.stroke();
+
+    if (noisy && fresh) {
+      ctx.fillStyle = pal.noisyTint;
+      ctx.fillRect(padL + 1, padT + 1, plotW - 2, topH - 2);
+    }
+
+    const cycleSec = Math.max(4, cfg.inhale + cfg.holdIn + cfg.exhale + cfg.holdOut);
+    const showBreathOverlay = pacerRunning && curStudioMode === 'STANDARD';
+
+    if (showBreathOverlay) {
+      const nowPhaseOffset = ps.totalProgress * cycleSec;
+      const numSteps = 120;
+      const bXs = new Float32Array(numSteps + 1);
+      const bYs = new Float32Array(numSteps + 1);
+      const colW = plotW / numSteps;
+
+      for (let i = 0; i <= numSteps; i++) {
+        const frac = i / numSteps;
+        const tAgo = (1 - frac) * LEHRER_WINDOW_SEC;
+        const cyclePos = (((nowPhaseOffset - tAgo) % cycleSec) + cycleSec) % cycleSec;
+        const { lung, isEarlyExhaleGate } = computeLungEnvelope(cyclePos / cycleSec, cfg);
+        const x = padL + frac * plotW;
+        const y = padT + topH - (0.12 + lung * 0.76) * topH;
+        bXs[i] = x;
+        bYs[i] = y;
+        if (isEarlyExhaleGate && i < numSteps) {
+          ctx.fillStyle = pal.gate;
+          ctx.fillRect(x, padT + 1, colW + 0.8, topH - 2);
+        }
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      traceMonotoneSpline(ctx, bXs, bYs, numSteps + 1);
+      ctx.strokeStyle = pal.breath;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Step WaveformFluid at 60 fps for liquid-smooth continuous cardiotachometer scrolling
+    const tachFluid = tachFluidRef.current;
+    if (fresh && smoothHr.length >= 3) {
+      const elapsedSincePacket = Math.max(
+        0,
+        Math.min(2.5, (performance.now() - rrAnchorMsRef.current) / 1000)
+      );
+      const lastIdx = smoothHr.length - 1;
+      const fs = tach.fs;
+
+      tachFluid.step(
+        ageSec => {
+          const dataAge = ageSec - elapsedSincePacket;
+          if (dataAge < 0) {
+            return smoothHr[lastIdx];
+          }
+          const pos = lastIdx - dataAge * fs;
+          if (pos < 0) return null;
+          const i0 = Math.floor(pos);
+          if (i0 >= lastIdx) return smoothHr[lastIdx];
+          const frac = pos - i0;
+          return smoothHr[i0] + (smoothHr[i0 + 1] - smoothHr[i0]) * frac;
+        },
+        safeDt,
+        safeDt,
+        rrPacketSeqRef.current
+      );
+    }
+
+    if (fresh && tachFluid.ready) {
+      const startCol = tachFluid.validStart;
+      const count = tachFluid.columns - startCol;
+      if (count >= 2) {
+        let localMin = Infinity;
+        let localMax = -Infinity;
+        for (let k = startCol; k < tachFluid.columns; k++) {
+          const v = tachFluid.values[k];
+          if (v < localMin) localMin = v;
+          if (v > localMax) localMax = v;
+        }
+        const desiredLo = localMin - 2;
+        const desiredHi = Math.max(localMin + 8, localMax + 2);
+        if (!tachYBoundsRef.current) {
+          tachYBoundsRef.current = { lo: desiredLo, hi: desiredHi };
+        } else {
+          tachYBoundsRef.current.lo = glide(tachYBoundsRef.current.lo, desiredLo, 3.2, safeDt);
+          tachYBoundsRef.current.hi = glide(tachYBoundsRef.current.hi, desiredHi, 3.2, safeDt);
+        }
+        const lo = tachYBoundsRef.current.lo;
+        const hi = Math.max(lo + 6, tachYBoundsRef.current.hi);
+        const span = hi - lo;
+
+        const xs = new Float32Array(count);
+        const ys = new Float32Array(count);
+        for (let i = 0; i < count; i++) {
+          const col = startCol + i;
+          xs[i] = padL + (col / (tachFluid.columns - 1)) * plotW;
+          const norm = Math.max(0, Math.min(1, (tachFluid.values[col] - lo) / span));
+          ys[i] = padT + topH - (0.06 + norm * 0.88) * topH;
+        }
+
+        // Subtle area fill under HR curve
+        const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + topH);
+        areaGrad.addColorStop(0, pal.hrFillTop);
+        areaGrad.addColorStop(1, pal.hrFillBot);
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, xs, ys, count);
+        ctx.lineTo(xs[count - 1], padT + topH);
+        ctx.lineTo(xs[0], padT + topH);
+        ctx.closePath();
+        ctx.fillStyle = areaGrad;
+        ctx.fill();
+
+        // Crisp monotone spline HR trace
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, xs, ys, count);
+        ctx.strokeStyle = pal.hr;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Live right-edge beat dot
+        ctx.beginPath();
+        ctx.arc(xs[count - 1], ys[count - 1], 3, 0, Math.PI * 2);
+        ctx.fillStyle = pal.hr;
+        ctx.fill();
+
+        // Y-axis numeric labels
+        ctx.fillStyle = pal.muted;
+        ctx.font = '9px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${Math.round(hi)}`, padL - 5, padT + 9);
+        ctx.fillText(`${Math.round(lo)}`, padL - 5, padT + topH - 1);
+      }
+    } else {
+      ctx.fillStyle = pal.muted;
+      ctx.font = '10px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      const msg =
+        tach.cleanBeats > 0 && fresh
+          ? `Warming up cardiotachometer (${tach.cleanBeats}/3 clean beats)...`
+          : 'Awaiting live beat-to-beat cardiotachometer...';
+      ctx.fillText(msg, padL + plotW / 2, padT + topH / 2 + 3);
+    }
+
+    // --- BOTTOM PLOT: Superfluid 60 FPS 0.005-0.40 Hz Spectrum ---
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, botTop, plotW, botH);
+
+    const mapFx = (f: number) =>
+      padL +
+      ((Math.max(LEHRER_F_MIN, Math.min(LEHRER_F_MAX, f)) - LEHRER_F_MIN) /
+        (LEHRER_F_MAX - LEHRER_F_MIN)) *
+        plotW;
+
+    // 0.075-0.115 Hz baroreflex RF corridor highlight
+    const rfLeft = mapFx(0.075);
+    const rfRight = mapFx(0.115);
+    ctx.fillStyle = dark ? 'rgba(251,191,36,0.06)' : 'rgba(180,83,9,0.06)';
+    ctx.fillRect(rfLeft, botTop + 1, rfRight - rfLeft, botH - 2);
+
+    // 0.10 Hz Lehrer target line
+    const x010 = mapFx(0.10);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = pal.rfLine;
+    ctx.beginPath();
+    ctx.moveTo(x010, botTop);
+    ctx.lineTo(x010, botTop + botH);
+    ctx.stroke();
+    ctx.restore();
+
+    const specFluid = specFluidRef.current;
+    if (fresh && spec.freqs.length >= 2 && spec.maxPower > 0) {
+      specFluid.step(spec.freqs, spec.powers, safeDt);
+      const maxDisplayed = Math.max(1e-6, specFluid.maxIn(LEHRER_F_MIN, LEHRER_F_MAX));
+      const ceil = specFluid.stepCeiling(Math.max(spec.maxPower, maxDisplayed) * 1.12, safeDt, 5.5, 1.2);
+
+      const n = specFluid.values.length;
+      if (n >= 2) {
+        const sXs = new Float32Array(n);
+        const sYs = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          sXs[i] = mapFx(specFluid.freqs[i]);
+          const norm = Math.max(0, Math.min(1, specFluid.values[i] / ceil));
+          sYs[i] = botTop + botH - norm * (botH - 6);
+        }
+
+        const sGrad = ctx.createLinearGradient(0, botTop, 0, botTop + botH);
+        sGrad.addColorStop(0, pal.specFillTop);
+        sGrad.addColorStop(1, pal.specFillBot);
+
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, sXs, sYs, n);
+        ctx.lineTo(sXs[n - 1], botTop + botH);
+        ctx.lineTo(sXs[0], botTop + botH);
+        ctx.closePath();
+        ctx.fillStyle = sGrad;
+        ctx.fill();
+
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, sXs, sYs, n);
+        ctx.strokeStyle = pal.spec;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Smoothly glided dominant peak indicator
+        peakHzGlideRef.current =
+          peakHzGlideRef.current === null
+            ? spec.peakHz
+            : glide(peakHzGlideRef.current, spec.peakHz, 6.0, safeDt);
+        const pkX = mapFx(peakHzGlideRef.current);
+        const pkVal = specFluid.sampleAt(peakHzGlideRef.current);
+        const pkY = botTop + botH - Math.max(0, Math.min(1, pkVal / ceil)) * (botH - 6);
+
+        ctx.beginPath();
+        ctx.arc(pkX, pkY, 3, 0, Math.PI * 2);
+        ctx.fillStyle = pal.rfText;
+        ctx.fill();
+
+        if (width >= 240) {
+          ctx.fillStyle = pal.rfText;
+          ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(
+            `Peak ${spec.peakHz.toFixed(3)} Hz (${spec.peakBpm.toFixed(1)}/m)`,
+            width - padR - 4,
+            botTop + 11
+          );
+        }
+      }
+    } else {
+      ctx.fillStyle = pal.muted;
+      ctx.font = '10px "IBM Plex Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        'Awaiting 0.005-0.40 Hz HRV spectrum...',
+        padL + plotW / 2,
+        botTop + botH / 2 + 3
+      );
+    }
+
+    // Bottom frequency ticks & compact axis label
+    ctx.fillStyle = pal.muted;
+    ctx.font = '9px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('PSD (0.005-0.40 Hz)', padL + 2, botTop - 5);
+    ctx.textAlign = 'right';
+    ctx.fillText('0.10 Hz RF', width - padR, botTop - 5);
+
+    ctx.textAlign = 'center';
+    const ticks = width >= 300 ? [0.04, 0.10, 0.15, 0.25, 0.40] : [0.04, 0.10, 0.25, 0.40];
+    ticks.forEach(f => {
+      ctx.fillText(`${f.toFixed(2)}`, mapFx(f), height - 4);
+    });
+    ctx.textAlign = 'left';
+  }, []);
 
   const activePresetId = useMemo(() => {
     const found = STANDARD_PRESETS.find(
@@ -849,21 +1429,37 @@ export const BreathStudioModule: React.FC<Props> = ({
   }, [breathConfig]);
 
   const syncToResonantFreq = () => {
-    const halfCycle = Math.round(((60 / Math.max(4, Math.min(8, resonantFreq))) / 2) * 2) / 2;
-    setBreathConfig({ inhale: halfCycle, holdIn: 0, exhale: halfCycle, holdOut: 0 });
+    const clampedRate = Math.max(4, Math.min(8, resonantFreq));
+    const cycleSec = roundTenth(60 / clampedRate);
+    const inhale = roundTenth(cycleSec / 2);
+    const exhale = roundTenth(cycleSec - inhale);
+    setBreathConfig({ inhale, holdIn: 0, exhale, holdOut: 0 });
   };
 
   // --- MODE SWITCHING ---
   const handleModeSwitch = (nextMode: StudioMode) => {
     stopAllLocalEngines();
-    stopPacer();
+    stopPacerRef.current();
     setStudioMode(nextMode);
   };
 
-  // --- SEND TO COMPOSER (from Standard OR Caduceus!) ---
+  // --- COMPOSER INTERACTION ---
+  const pushUndoSnapshot = useCallback((snapshot: BreathBlock[]) => {
+    setUndoStack(stack => [...stack.slice(-14), snapshot]);
+  }, []);
+
+  const commitBlocks = useCallback((updater: (prev: BreathBlock[]) => BreathBlock[]) => {
+    setBlocks(prev => {
+      const next = updater(prev);
+      setUndoStack(stack => [...stack.slice(-14), prev]);
+      return next;
+    });
+  }, []);
+
+  // --- SEND TO COMPOSER (from Standard OR Caduceus) ---
   const sendStandardToComposer = () => {
     stopAllLocalEngines();
-    stopPacer();
+    stopPacerRef.current();
     const next: BreathBlock[] = [];
     let t = 0;
     for (let i = 0; i < 2; i++) {
@@ -890,7 +1486,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
   const sendCaduceusToComposer = () => {
     stopAllLocalEngines();
-    stopPacer();
+    stopPacerRef.current();
     const next: BreathBlock[] = [];
     let t = 0;
     caduceusSteps.forEach((step, idx) => {
@@ -910,19 +1506,6 @@ export const BreathStudioModule: React.FC<Props> = ({
     commitBlocks(() => next);
     setStudioMode('COMPOSER');
   };
-
-  // --- COMPOSER INTERACTION ---
-  const pushUndoSnapshot = useCallback((snapshot: BreathBlock[]) => {
-    setUndoStack(stack => [...stack.slice(-14), snapshot]);
-  }, []);
-
-  const commitBlocks = useCallback((updater: (prev: BreathBlock[]) => BreathBlock[]) => {
-    setBlocks(prev => {
-      const next = updater(prev);
-      setUndoStack(stack => [...stack.slice(-14), prev]);
-      return next;
-    });
-  }, []);
 
   const loopDurationSeconds = useMemo(() => {
     const maxEnd = blocks.reduce((acc, b) => Math.max(acc, b.startTime + b.duration), 0);
@@ -1045,20 +1628,19 @@ export const BreathStudioModule: React.FC<Props> = ({
         t += 1.0;
       }
     } else if (preset === 'WIMHOF') {
-      // 10-breath rapid charge preview + 20s empty retention + 15s recovery hold
       for (let i = 0; i < 10; i++) {
         next.push({ id: `wh_i_${i}`, type: 'INHALE', startTime: t, duration: 1.5 });
         t += 1.5;
         next.push({ id: `wh_e_${i}`, type: 'EXHALE', startTime: t, duration: 1.0 });
         t += 1.0;
       }
-      next.push({ id: `wh_ret`, type: 'HOLD_EMPTY', startTime: t, duration: 20 });
+      next.push({ id: 'wh_ret', type: 'HOLD_EMPTY', startTime: t, duration: 20 });
       t += 20;
-      next.push({ id: `wh_rec_in`, type: 'INHALE', startTime: t, duration: 2.5 });
+      next.push({ id: 'wh_rec_in', type: 'INHALE', startTime: t, duration: 2.5 });
       t += 2.5;
-      next.push({ id: `wh_rec_hold`, type: 'HOLD_FULL', startTime: t, duration: 15 });
+      next.push({ id: 'wh_rec_hold', type: 'HOLD_FULL', startTime: t, duration: 15 });
       t += 15;
-      next.push({ id: `wh_rec_out`, type: 'EXHALE', startTime: t, duration: 3 });
+      next.push({ id: 'wh_rec_out', type: 'EXHALE', startTime: t, duration: 3 });
     } else if (preset === 'BOX') {
       for (let i = 0; i < 2; i++) {
         next.push({ id: `box_i_${i}`, type: 'INHALE', startTime: t, duration: 4 });
@@ -1197,18 +1779,25 @@ export const BreathStudioModule: React.FC<Props> = ({
       breathAudioEngine.stop();
     } else {
       if (blocksRef.current.length === 0) return;
-      stopPacer();
+      stopPacerRef.current();
       engineRef.current.composerStartMs = performance.now() - engineRef.current.composerTimeSec * 1000;
       setIsComposerPlaying(true);
-      if (audioEnabledRef.current) {
+      if (audioEnabledRef.current && !audioArbiter.isMuted()) {
         breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+        breathAudioEngine.setSessionFade(
+          computeEffectiveAudioFade(
+            sessionRemainingSecRef.current,
+            sensoryMasterVolRef.current,
+            audioArbiter.isMuted()
+          )
+        );
       }
     }
-  }, [stopPacer]);
+  }, []);
 
-  // DAW Composer keyboard shortcuts: Cmd/Ctrl+Z undo, Space play/pause
+  // DAW Composer keyboard shortcuts: Cmd/Ctrl+Z undo, Space play/pause (Focus Theater aware via isHidden)
   useEffect(() => {
-    if (studioMode !== 'COMPOSER' || isMinimized || isPacerDocked || !isPowered) return;
+    if (studioMode !== 'COMPOSER' || isHidden || isPacerDocked || !isPowered) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -1230,7 +1819,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [studioMode, isMinimized, isPacerDocked, isPowered, toggleComposerPlayback]);
+  }, [studioMode, isHidden, isPacerDocked, isPowered, toggleComposerPlayback]);
 
   // --- GOLDEN CADUCEUS CONTROLS ---
   const handleSelectGoldenDirection = (dir: GoldenDirection) => {
@@ -1242,7 +1831,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
   const startGoldenCascade = useCallback(
     (customSteps?: CaduceusStep[], startAtPhase: 'INHALE' | 'EXHALE' = 'INHALE') => {
-      stopPacer();
+      stopPacerRef.current();
       const steps = customSteps ?? caduceusStepsRef.current;
       if (steps.length === 0) return;
       const first = steps[0];
@@ -1267,11 +1856,18 @@ export const BreathStudioModule: React.FC<Props> = ({
       }
       setActiveStepIdx(0);
       setBreathIndex(1);
-      if (audioEnabledRef.current) {
+      if (audioEnabledRef.current && !audioArbiter.isMuted()) {
         breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+        breathAudioEngine.setSessionFade(
+          computeEffectiveAudioFade(
+            sessionRemainingSecRef.current,
+            sensoryMasterVolRef.current,
+            audioArbiter.isMuted()
+          )
+        );
       }
     },
-    [stopPacer]
+    []
   );
 
   const beginFreestyleInhale = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -1282,7 +1878,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     } catch {
       // Ignore
     }
-    stopPacer();
+    stopPacerRef.current();
     const now = performance.now();
     engineRef.current.goldenPhase = 'USER_INHALE';
     engineRef.current.goldenStartMs = now;
@@ -1292,8 +1888,15 @@ export const BreathStudioModule: React.FC<Props> = ({
     setGoldenPhase('USER_INHALE');
     setActiveStepIdx(0);
     setBreathIndex(1);
-    if (audioEnabledRef.current) {
+    if (audioEnabledRef.current && !audioArbiter.isMuted()) {
       breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+      breathAudioEngine.setSessionFade(
+        computeEffectiveAudioFade(
+          sessionRemainingSecRef.current,
+          sensoryMasterVolRef.current,
+          audioArbiter.isMuted()
+        )
+      );
     }
   };
 
@@ -1322,7 +1925,7 @@ export const BreathStudioModule: React.FC<Props> = ({
 
   // --- WIM HOF / RETENTION BUILDER CONTROLS ---
   const startRetentionRound = useCallback(() => {
-    stopPacer();
+    stopPacerRef.current();
     const now = performance.now();
     engineRef.current.retPhase = 'CHARGE_IN';
     engineRef.current.retStartMs = now;
@@ -1331,10 +1934,17 @@ export const BreathStudioModule: React.FC<Props> = ({
     setRetPhase('CHARGE_IN');
     setRetBreathCount(1);
     setRetHoldElapsedSec(0);
-    if (audioEnabledRef.current) {
+    if (audioEnabledRef.current && !audioArbiter.isMuted()) {
       breathAudioEngine.ensureStarted(audioConfigRef.current.noiseType || 'brown');
+      breathAudioEngine.setSessionFade(
+        computeEffectiveAudioFade(
+          sessionRemainingSecRef.current,
+          sensoryMasterVolRef.current,
+          audioArbiter.isMuted()
+        )
+      );
     }
-  }, [stopPacer]);
+  }, []);
 
   const enterRetentionNow = useCallback(() => {
     if (engineRef.current.retPhase === 'IDLE') return;
@@ -1382,25 +1992,48 @@ export const BreathStudioModule: React.FC<Props> = ({
   const selectNoiseColor = (color: NoiseColor) => {
     setAudioConfig(prev => ({ ...prev, noiseType: color }));
     if (color !== 'off' && !audioEnabled) {
-      toggleAudio();
-    } else if (audioEnabled && isAnyRunning) {
+      if (audioArbiter.isMuted()) {
+        flashAudioNotice(
+          'Master audio is muted in the top bar — unmute global audio to hear ocean waves.'
+        );
+      } else {
+        toggleAudioRef.current();
+      }
+    } else if (effectiveAudioActive && isAnyRunning) {
       breathAudioEngine.setNoiseColor(color);
     }
   };
 
-  // --- HEADLESS ENGINE + DOCK PILL BRIDGE (Stays alive even when docked!) ---
-  useEffect(() => {
-    let rafId = 0;
-    let lastTick = 0;
+  // --- CRITICAL EXTERNAL MAYER WAVE / RESONANCE TUNER BRIDGE HANDLER ---
+  const handleExternalSetRateBpm = useCallback(
+    (nextRate: number, startIfStopped?: boolean, inhaleFrac = 0.42) => {
+      if (studioModeRef.current !== 'STANDARD') {
+        stopAllLocalEngines();
+        studioModeRef.current = 'STANDARD';
+        setStudioMode('STANDARD');
+      }
+      const nextCfg = computeExternalRateConfig(nextRate, inhaleFrac);
+      setBreathConfigRef.current(prev => ({
+        ...prev,
+        ...nextCfg
+      }));
+      if (startIfStopped && !isPacerRunningRef.current) {
+        togglePacerRef.current();
+      }
+    },
+    [stopAllLocalEngines]
+  );
 
-    const stepEngine = (perfNow: number) => {
-      rafId = requestAnimationFrame(stepEngine);
-      if (perfNow - lastTick < 45) return; // ~22fps headless state + audio driver
-      lastTick = perfNow;
-
+  // Shared single-step evaluator for BOTH idle snapshot publishing (zero rAF) AND active 22fps headless driver
+  const evaluateAndPublishBridgeStep = useCallback(
+    (perfNow: number) => {
       const modeNow = studioModeRef.current;
       const eng = engineRef.current;
       const lv = liveVisualRef.current;
+      const remSec = sessionRemainingSecRef.current;
+      const currentFadeFactor =
+        remSec !== null && remSec <= 8 ? Math.max(0.02, remSec / 8) : 1;
+      const canEmitAudio = audioEnabledRef.current && !audioArbiter.isMuted();
 
       if (modeNow === 'STANDARD') {
         const ps = pacerStateRef.current;
@@ -1458,25 +2091,10 @@ export const BreathStudioModule: React.FC<Props> = ({
           metaText: `${rate.toFixed(1)}/m`,
           rateBpm: rate,
           accentHex: lv.accentHex,
-          sessionRemainingSec,
-          fadeFactor: 1,
-          onToggleRun: togglePacer,
-          onSetRateBpm: (nextRate: number, startIfStopped?: boolean) => {
-            const clamped = Math.max(3.5, Math.min(12, nextRate));
-            const cycle = 60 / clamped;
-            const inh = Math.round(cycle * 0.42 * 10) / 10;
-            const exh = Math.round((cycle - inh) * 10) / 10;
-            setBreathConfig(prev => ({
-              ...prev,
-              inhale: Math.max(1.5, inh),
-              holdIn: 0,
-              exhale: Math.max(1.5, exh),
-              holdOut: 0
-            }));
-            if (startIfStopped && !isPacerRunningRef.current) {
-              togglePacer();
-            }
-          },
+          sessionRemainingSec: remSec,
+          fadeFactor: currentFadeFactor,
+          onToggleRun: () => togglePacerRef.current(),
+          onSetRateBpm: handleExternalSetRateBpm,
           secondaryAction: null
         });
         return;
@@ -1509,7 +2127,7 @@ export const BreathStudioModule: React.FC<Props> = ({
             else if (blk.type === 'EXHALE') lv.targetScale = 0.30 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.70;
             else lv.targetScale = 0.30;
 
-            if (audioEnabledRef.current) {
+            if (canEmitAudio) {
               breathAudioEngine.update(blk.type, p, audioConfigRef.current);
             }
           } else {
@@ -1520,7 +2138,7 @@ export const BreathStudioModule: React.FC<Props> = ({
             lv.subCaption = `Loop ${total.toFixed(1)} s`;
             lv.cycleFrac = t / total;
             lv.progress = 0;
-            if (audioEnabledRef.current) {
+            if (canEmitAudio) {
               breathAudioEngine.update('IDLE', 0, audioConfigRef.current);
             }
           }
@@ -1544,9 +2162,10 @@ export const BreathStudioModule: React.FC<Props> = ({
           timeText: lv.countdownText,
           metaText: `Composer · ${total.toFixed(0)}s`,
           accentHex: lv.accentHex,
-          sessionRemainingSec,
-          fadeFactor: 1,
+          sessionRemainingSec: remSec,
+          fadeFactor: currentFadeFactor,
           onToggleRun: toggleComposerPlayback,
+          onSetRateBpm: handleExternalSetRateBpm,
           secondaryAction: null
         });
         return;
@@ -1565,7 +2184,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           lv.subCaption = 'Release to begin Φ cascade';
           lv.cycleFrac = p;
           lv.progress = p;
-          if (audioEnabledRef.current) {
+          if (canEmitAudio) {
             breathAudioEngine.update('USER_INHALE', p, audioConfigRef.current);
           }
         } else if (gPhase !== 'IDLE') {
@@ -1595,7 +2214,7 @@ export const BreathStudioModule: React.FC<Props> = ({
           const legLabel = curStep?.leg === 'STILL' ? 'Zero Point' : curStep?.leg === 'UP' ? '× Φ' : '÷ Φ';
           lv.subCaption = `Step ${eng.goldenStepIdx + 1}/${Math.max(1, steps.length)} · ${legLabel}`;
 
-          if (audioEnabledRef.current) {
+          if (canEmitAudio) {
             breathAudioEngine.update(gPhase, p, audioConfigRef.current);
           }
 
@@ -1669,12 +2288,13 @@ export const BreathStudioModule: React.FC<Props> = ({
           timeText: lv.countdownText,
           metaText: gPhase !== 'IDLE' ? `Φ ${eng.goldenStepIdx + 1}/${Math.max(1, eng.goldenSteps.length)}` : 'Φ Caduceus',
           accentHex: lv.accentHex,
-          sessionRemainingSec,
-          fadeFactor: 1,
+          sessionRemainingSec: remSec,
+          fadeFactor: currentFadeFactor,
           onToggleRun: () => {
             if (eng.goldenPhase === 'IDLE') startGoldenCascade();
             else stopAllLocalEngines();
           },
+          onSetRateBpm: handleExternalSetRateBpm,
           secondaryAction: null
         });
         return;
@@ -1688,14 +2308,14 @@ export const BreathStudioModule: React.FC<Props> = ({
       if (rPhase === 'CHARGE_IN') {
         const dur = rCfg.chargePaceSec * 0.56;
         const p = Math.min(1, elSec / dur);
-        lv.phaseLabel = `Charge In`;
+        lv.phaseLabel = 'Charge In';
         lv.targetScale = 0.32 + (0.5 - 0.5 * Math.cos(Math.PI * p)) * 0.68;
         lv.accentHex = '#06b6d4';
         lv.countdownText = `${eng.retBreathNum} / ${rCfg.chargeTarget}`;
         lv.subCaption = `Round ${rCfg.roundNum} · Deep nasal/mouth charge`;
         lv.cycleFrac = eng.retBreathNum / Math.max(1, rCfg.chargeTarget);
         lv.progress = p;
-        if (audioEnabledRef.current) breathAudioEngine.update('CHARGE_IN', p, audioConfigRef.current);
+        if (canEmitAudio) breathAudioEngine.update('CHARGE_IN', p, audioConfigRef.current);
 
         if (elSec >= dur) {
           eng.retPhase = 'CHARGE_OUT';
@@ -1705,14 +2325,14 @@ export const BreathStudioModule: React.FC<Props> = ({
       } else if (rPhase === 'CHARGE_OUT') {
         const dur = rCfg.chargePaceSec * 0.44;
         const p = Math.min(1, elSec / dur);
-        lv.phaseLabel = `Let Go`;
+        lv.phaseLabel = 'Let Go';
         lv.targetScale = 0.36 + (0.5 + 0.5 * Math.cos(Math.PI * p)) * 0.64;
         lv.accentHex = '#10b981';
         lv.countdownText = `${eng.retBreathNum} / ${rCfg.chargeTarget}`;
         lv.subCaption = `Round ${rCfg.roundNum} · Relax exhale`;
         lv.cycleFrac = eng.retBreathNum / Math.max(1, rCfg.chargeTarget);
         lv.progress = p;
-        if (audioEnabledRef.current) breathAudioEngine.update('CHARGE_OUT', p, audioConfigRef.current);
+        if (canEmitAudio) breathAudioEngine.update('CHARGE_OUT', p, audioConfigRef.current);
 
         if (elSec >= dur) {
           if (eng.retBreathNum >= rCfg.chargeTarget) {
@@ -1742,7 +2362,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         lv.subCaption = `Round ${rCfg.roundNum} · Tap Recovery when ready`;
         lv.cycleFrac = Math.min(1, elSec / 180);
         lv.progress = (elSec % 60) / 60;
-        if (audioEnabledRef.current) breathAudioEngine.update('RETENTION', 0, audioConfigRef.current);
+        if (canEmitAudio) breathAudioEngine.update('RETENTION', 0, audioConfigRef.current);
       } else if (rPhase === 'RECOVERY_IN') {
         const dur = 2.6;
         const p = Math.min(1, elSec / dur);
@@ -1753,7 +2373,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         lv.subCaption = 'Fill lungs fully';
         lv.cycleFrac = p;
         lv.progress = p;
-        if (audioEnabledRef.current) breathAudioEngine.update('RECOVERY_IN', p, audioConfigRef.current);
+        if (canEmitAudio) breathAudioEngine.update('RECOVERY_IN', p, audioConfigRef.current);
 
         if (elSec >= dur) {
           eng.retPhase = 'RECOVERY_HOLD';
@@ -1771,20 +2391,24 @@ export const BreathStudioModule: React.FC<Props> = ({
         lv.subCaption = `Hold full · Held ${formatTimer(eng.retHoldSec)}`;
         lv.cycleFrac = p;
         lv.progress = p;
-        if (audioEnabledRef.current) breathAudioEngine.update('RECOVERY_HOLD', p, audioConfigRef.current);
+        if (canEmitAudio) breathAudioEngine.update('RECOVERY_HOLD', p, audioConfigRef.current);
 
         if (elSec >= dur) {
-          const rec: RetentionRoundRecord = {
+          recordRetentionRound({
             id: `ret_${Date.now()}`,
             round: rCfg.roundNum,
             chargeBreaths: Math.max(1, eng.retBreathNum),
             holdSec: eng.retHoldSec,
             recoverySec: dur,
             timestamp: Date.now()
-          };
-          setRetentionLogs(prev => [rec, ...prev.slice(0, 19)]);
+          });
           setRetRoundNum(r => r + 1);
-          if (audioEnabledRef.current) breathAudioEngine.playClosingBowl(audioConfigRef.current);
+          if (canEmitAudio && sensoryMasterVolRef.current > 0.01) {
+            breathAudioEngine.playClosingBowl({
+              ...audioConfigRef.current,
+              chimeVolume: (audioConfigRef.current.chimeVolume ?? 0.6) * sensoryMasterVolRef.current
+            });
+          }
           eng.retPhase = 'IDLE';
           setRetPhase('IDLE');
           breathAudioEngine.stop();
@@ -1794,7 +2418,7 @@ export const BreathStudioModule: React.FC<Props> = ({
         lv.targetScale = 0.45;
         lv.accentHex = '#f97316';
         lv.countdownText = `${rCfg.chargeTarget} br`;
-        lv.subCaption = `Round ${rCfg.roundNum} · Charge → Hold → ${rCfg.recoveryHoldSec}s`;
+        lv.subCaption = `Round ${rCfg.roundNum} · Charge -> Hold -> ${rCfg.recoveryHoldSec}s`;
         lv.cycleFrac = 0;
         lv.progress = 0;
       }
@@ -1807,35 +2431,73 @@ export const BreathStudioModule: React.FC<Props> = ({
         orbScale: lv.targetScale,
         progress: lv.progress,
         timeText: lv.countdownText,
-        metaText: rPhase !== 'IDLE' ? `R${rCfg.roundNum} · ${rPhase === 'RETENTION' ? 'Hold' : `${eng.retBreathNum}/${rCfg.chargeTarget}`}` : 'Retention',
+        metaText:
+          rPhase !== 'IDLE'
+            ? `R${rCfg.roundNum} · ${rPhase === 'RETENTION' ? 'Hold' : `${eng.retBreathNum}/${rCfg.chargeTarget}`}`
+            : 'Retention',
         accentHex: lv.accentHex,
-        sessionRemainingSec,
-        fadeFactor: 1,
+        sessionRemainingSec: remSec,
+        fadeFactor: currentFadeFactor,
         onToggleRun: () => {
           if (eng.retPhase === 'IDLE') startRetentionRound();
           else stopAllLocalEngines();
         },
+        onSetRateBpm: handleExternalSetRateBpm,
         secondaryAction:
-          rPhase === 'RETENTION'
-            ? { label: 'Recover', onClick: triggerRecoveryBreath }
-            : null
+          rPhase === 'RETENTION' ? { label: 'Recover', onClick: triggerRecoveryBreath } : null
       });
-    };
+    },
+    [
+      effectiveCaduceusSeed,
+      handleExternalSetRateBpm,
+      toggleComposerPlayback,
+      startGoldenCascade,
+      stopAllLocalEngines,
+      startRetentionRound,
+      triggerRecoveryBreath,
+      recordRetentionRound
+    ]
+  );
 
-    rafId = requestAnimationFrame(stepEngine);
-    return () => cancelAnimationFrame(rafId);
+  // Idle bridge publication (ZERO rAF when idle, preserves handleExternalSetRateBpm across ALL 4 modes)
+  useEffect(() => {
+    if (!isPowered || isAnyRunning) return;
+    evaluateAndPublishBridgeStep(performance.now());
   }, [
-    sessionRemainingSec,
+    isPowered,
+    isAnyRunning,
+    studioMode,
+    breathConfig,
+    blocks,
     effectiveCaduceusSeed,
-    togglePacer,
-    toggleComposerPlayback,
-    startGoldenCascade,
-    stopAllLocalEngines,
-    startRetentionRound,
-    triggerRecoveryBreath
+    caduceusSteps,
+    retChargeTarget,
+    retRoundNum,
+    retRecoveryHoldSec,
+    sessionRemainingSec,
+    isIntuitive,
+    evaluateAndPublishBridgeStep
   ]);
 
-  // --- SUPERFLUID 60 FPS COSINE-EASED BREATH ORB RENDERER (pure visual consumer!) ---
+  // Active headless 22 fps engine + dock pill bridge (runs ONLY while actively running & powered)
+  useEffect(() => {
+    if (!isPowered || !isAnyRunning) return;
+    let rafId = 0;
+    let lastTick = 0;
+
+    const stepEngine = (perfNow: number) => {
+      rafId = requestAnimationFrame(stepEngine);
+      if (perfNow - lastTick < 45) return; // ~22fps headless state + audio driver
+      lastTick = perfNow;
+      evaluateAndPublishBridgeStep(perfNow);
+    };
+
+    evaluateAndPublishBridgeStep(performance.now());
+    rafId = requestAnimationFrame(stepEngine);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPowered, isAnyRunning, evaluateAndPublishBridgeStep]);
+
+  // --- SUPERFLUID 60 FPS COSINE-EASED BREATH ORB RENDERER (pure visual consumer) ---
   const drawBreathOrb = useCallback(({ ctx, width, height, elapsed, dt }: CanvasDrawContext) => {
     const dark = isDarkModeRef.current;
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 1 / 60));
@@ -1846,8 +2508,8 @@ export const BreathStudioModule: React.FC<Props> = ({
     ctx.clearRect(0, 0, width, height);
 
     const cx = width / 2;
-    const cy = height * 0.48;
-    const maxR = Math.min(width, height) * 0.36;
+    const cy = height * 0.47;
+    const maxR = Math.max(32, Math.min(width * 0.34, (height - 48) * 0.42));
     const minR = maxR * 0.30;
 
     const isIdle =
@@ -1876,12 +2538,18 @@ export const BreathStudioModule: React.FC<Props> = ({
     const gc = Math.round(anim.g);
     const bc = Math.round(anim.b);
     const colRgb = `rgb(${rc}, ${gc}, ${bc})`;
+    // Deepen phase label color slightly in light mode for crisp readability
+    const labelRgb = dark
+      ? colRgb
+      : `rgb(${Math.round(rc * 0.72)}, ${Math.round(gc * 0.72)}, ${Math.round(bc * 0.72)})`;
 
-    const targetCohGlow = Math.max(0, Math.min(1, (coherenceRef.current - 55) / 35));
+    const cleanCoherence =
+      hasLiveBioRef.current && !signalNoisyRef.current ? coherenceRef.current : 0;
+    const targetCohGlow = Math.max(0, Math.min(1, (cleanCoherence - 55) / 35));
     anim.coherenceGlow += (targetCohGlow - anim.coherenceGlow) * (1 - Math.exp(-2.5 * safeDt));
 
     // Outer calibration + cycle progress ring
-    const ringColor = dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.12)';
+    const ringColor = dark ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.14)';
     ctx.strokeStyle = ringColor;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1891,7 +2559,7 @@ export const BreathStudioModule: React.FC<Props> = ({
     if (lv.cycleFrac > 0.002) {
       ctx.beginPath();
       ctx.arc(cx, cy, maxR + 6, -Math.PI / 2, -Math.PI / 2 + lv.cycleFrac * Math.PI * 2);
-      ctx.strokeStyle = `rgba(${rc}, ${gc}, ${bc}, 0.72)`;
+      ctx.strokeStyle = `rgba(${rc}, ${gc}, ${bc}, ${dark ? 0.78 : 0.85})`;
       ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.stroke();
@@ -1911,7 +2579,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(elapsed * 0.22);
-      ctx.strokeStyle = dark ? 'rgba(168,85,247,0.22)' : 'rgba(126,34,206,0.18)';
+      ctx.strokeStyle = dark ? 'rgba(168,85,247,0.22)' : 'rgba(126,34,206,0.22)';
       ctx.lineWidth = 1;
       for (let arm = 0; arm < 2; arm++) {
         ctx.beginPath();
@@ -1928,12 +2596,12 @@ export const BreathStudioModule: React.FC<Props> = ({
       ctx.restore();
     }
 
-    // Subtle HRV Coherence golden halo
+    // Subtle HRV Coherence golden halo (clean signal only)
     const r = Math.max(minR, anim.scale * maxR);
     if (anim.coherenceGlow > 0.05) {
       const haloR = r + 18;
       const hGrad = ctx.createRadialGradient(cx, cy, r * 0.75, cx, cy, haloR);
-      hGrad.addColorStop(0, `rgba(251, 191, 36, ${(0.18 * anim.coherenceGlow).toFixed(3)})`);
+      hGrad.addColorStop(0, `rgba(251, 191, 36, ${(0.2 * anim.coherenceGlow).toFixed(3)})`);
       hGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
       ctx.fillStyle = hGrad;
       ctx.beginPath();
@@ -1947,7 +2615,7 @@ export const BreathStudioModule: React.FC<Props> = ({
       if (wr > 12) {
         ctx.beginPath();
         ctx.arc(cx, cy, wr, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(${rc}, ${gc}, ${bc}, ${(0.22 - w * 0.06).toFixed(2)})`;
+        ctx.strokeStyle = `rgba(${rc}, ${gc}, ${bc}, ${(0.24 - w * 0.06).toFixed(2)})`;
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -1955,8 +2623,8 @@ export const BreathStudioModule: React.FC<Props> = ({
 
     // Liquid active breath orb
     const grad = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
-    grad.addColorStop(0, `rgba(${rc}, ${gc}, ${bc}, 0.42)`);
-    grad.addColorStop(0.68, `rgba(${rc}, ${gc}, ${bc}, 0.16)`);
+    grad.addColorStop(0, `rgba(${rc}, ${gc}, ${bc}, ${dark ? 0.42 : 0.30})`);
+    grad.addColorStop(0.68, `rgba(${rc}, ${gc}, ${bc}, ${dark ? 0.16 : 0.14})`);
     grad.addColorStop(1, `rgba(${rc}, ${gc}, ${bc}, 0.04)`);
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -1976,13 +2644,13 @@ export const BreathStudioModule: React.FC<Props> = ({
     ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
     ctx.fillText(lv.countdownText, cx, cy - 8);
 
-    ctx.fillStyle = colRgb;
+    ctx.fillStyle = labelRgb;
     ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText(lv.phaseLabel.toUpperCase(), cx, cy + 13);
 
-    ctx.fillStyle = dark ? '#94a3b8' : '#64748b';
+    ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.fillText(lv.subCaption, cx, cy + maxR + 20);
+    ctx.fillText(lv.subCaption, cx, Math.min(height - 10, cy + maxR + 20));
   }, []);
 
   const activeNoiseMeta =
@@ -1991,6 +2659,11 @@ export const BreathStudioModule: React.FC<Props> = ({
   const coachingText = useMemo(() => {
     if (sessionCompletedNotice) {
       return `${sessionCompletedNotice} — ocean waves faded gently with a closing Tibetan bowl. Notice the warmth and stillness in your chest.`;
+    }
+    if (signalNoisy && isSignalFresh) {
+      return isIntuitive
+        ? 'Sensor signal looks noisy right now — keep breathing calmly while Auto-Pace and wave records pause until contact steadies.'
+        : 'SQI gate active (>20% artifact rate or rejected epoch): HRV Auto-Pace nudges and Osc+ peak logging are paused until clean beat detection resumes.';
     }
     if (studioMode === 'RETENTION') {
       if (retPhase === 'RETENTION') {
@@ -2001,23 +2674,29 @@ export const BreathStudioModule: React.FC<Props> = ({
         : 'Hyperventilation-retention protocol lowers PaCO2 transiently to extend empty-lung apnea, followed by a 15s full-lung recovery squeeze. Practice seated/supine only.';
     }
     if (isAnyRunning) {
-      if (coherenceScore >= 70) {
-        return isIntuitive
-          ? `Beautiful rhythm — your heart calm is at ${Math.round(coherenceScore)}%. Keep breathing softly with the ${activeNoiseMeta.shortLabel.toLowerCase()} wave.`
-          : `Strong baroreflex entrainment (${Math.round(coherenceScore)}% HRV coherence at ${targetBpm.toFixed(1)} BPM); maintain unforced nasal transitions.`;
+      if (hasLiveBio && coherenceScore >= 70) {
+        if (isIntuitive) {
+          return `Steady rhythm — your heart calm is at ${Math.round(coherenceScore)}%. Keep breathing softly with the ${activeNoiseMeta.shortLabel.toLowerCase()} wave.`;
+        }
+        return `Strong baroreflex entrainment (${Math.round(coherenceScore)}% HRV coherence at ${targetBpm.toFixed(1)} BPM); maintain unforced nasal transitions.`;
       }
-      return isIntuitive
-        ? 'Breathe smoothly through your nose as the circle opens; let the exhale fall out like a receding ocean wave.'
-        : `Pacing at ${targetBpm.toFixed(1)} BPM (${(targetBpm / 60).toFixed(3)} Hz · I:E 1:${ieRatio.toFixed(1)}); allow 60–90 seconds for vagal RSA amplitude to build.`;
+      if (isIntuitive) {
+        return 'Breathe smoothly through your nose as the circle opens; let the exhale fall out like a receding ocean wave.';
+      }
+      return `Pacing at ${targetBpm.toFixed(1)} BPM (${(targetBpm / 60).toFixed(3)} Hz · I:E 1:${ieRatio.toFixed(1)}); allow 60-90 seconds for vagal RSA amplitude to build.`;
     }
-    return isIntuitive
-      ? 'Pick a calm pace, choose your ocean wave color (Brown, Green, Pink, Blue…), set a fade-out timer if desired, or dock to the floating pill anytime.'
-      : `Target 4.5–6.5 BPM (0.075–0.11 Hz) for arterial baroreflex resonance, enable HRV Auto-Pace to optimize live, or compose custom multi-phase routines.`;
+    if (isIntuitive) {
+      return 'Pick a calm pace, choose your ocean wave color (Brown, Green, Pink, Blue), set a fade-out timer if desired, or dock to the floating pill anytime.';
+    }
+    return 'Target 4.5-6.5 BPM (0.075-0.11 Hz) for arterial baroreflex resonance, enable HRV Auto-Pace to optimize live, or compose custom multi-phase routines.';
   }, [
     sessionCompletedNotice,
+    signalNoisy,
+    isSignalFresh,
     studioMode,
     retPhase,
     isAnyRunning,
+    hasLiveBio,
     coherenceScore,
     activeNoiseMeta.shortLabel,
     targetBpm,
@@ -2025,23 +2704,60 @@ export const BreathStudioModule: React.FC<Props> = ({
     isIntuitive
   ]);
 
+  // High-contrast light/dark tone helpers
+  const activeCyanCls = isDarkMode
+    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+    : 'border-cyan-500 bg-cyan-50 text-cyan-800';
+  const activeEmeraldCls = isDarkMode
+    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+    : 'border-emerald-500 bg-emerald-50 text-emerald-800';
+  const activeAmberCls = isDarkMode
+    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+    : 'border-amber-500 bg-amber-50 text-amber-800';
+  const activePurpleCls = isDarkMode
+    ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+    : 'border-purple-500 bg-purple-50 text-purple-800';
+  const activeOrangeCls = isDarkMode
+    ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+    : 'border-orange-500 bg-orange-50 text-orange-800';
+  const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const strongTextCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
+
+  const hasChestResp = Number.isFinite(chestRespBpm ?? NaN) && (chestRespBpm as number) > 0;
+  const rmssdSublabel = useMemo(() => {
+    if (!hasLiveBio) return 'Awaiting sensor';
+    if (!pacerBioStats.isRmssdWarmupReady) {
+      return `${pacerBioStats.cleanBeatCount}/${MIN_RMSSD_BEATS} clean beats`;
+    }
+    const parts: string[] = [];
+    if (oscRmssdTrendDelta !== null) {
+      parts.push(`Rest ${oscRmssdTrendDelta >= 0 ? '+' : ''}${oscRmssdTrendDelta} ms`);
+    } else if (coherenceScore > 0 && !signalNoisy) {
+      parts.push(`${Math.round(coherenceScore)}% ${isIntuitive ? 'calm' : 'coh'}`);
+    }
+    if (hasChestResp) {
+      parts.push(`Chest ${(chestRespBpm as number).toFixed(1)}/m`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : '30-beat clean NN tail';
+  }, [
+    hasLiveBio,
+    pacerBioStats.isRmssdWarmupReady,
+    pacerBioStats.cleanBeatCount,
+    oscRmssdTrendDelta,
+    coherenceScore,
+    signalNoisy,
+    isIntuitive,
+    hasChestResp,
+    chestRespBpm
+  ]);
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={isIntuitive ? 'Guided Breath Pacer' : 'Unified Breath Studio'}
-      subtitle={
-        isIntuitive
-          ? 'Follow the glowing breath wave & colored ocean noise to sync heart and lungs'
-          : studioMode === 'STANDARD'
-            ? 'Resonant Baroreflex Pacer · HRV Auto-Pace · Ocean-Wave Soundscape'
-            : studioMode === 'COMPOSER'
-              ? 'Interactive Breath Timeline Composer & Routine Library'
-              : studioMode === 'CADUCEUS'
-                ? 'Golden Φ Caduceus Envelope'
-                : 'Charge & Empty-Lung Retention Builder'
-      }
-      icon={<Wind className="text-cyan-400" size={18} />}
+      title={lensCopy.title}
+      subtitle={lensCopy.subtitles[studioMode]}
+      icon={<Wind className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'} size={18} />}
       isMinimized={isMinimized}
       onToggleMinimize={onToggleMinimize}
       onDragStart={onDragStart}
@@ -2050,7 +2766,9 @@ export const BreathStudioModule: React.FC<Props> = ({
       onOpenInfo={onOpenInfo}
       onTogglePower={onTogglePower}
       isPowered={isPowered}
+      theme={theme}
       mode={mode}
+      isDarkMode={isDarkMode}
       headerContent={
         !isPacerDocked ? (
           <HeaderStatusReadout
@@ -2078,39 +2796,45 @@ export const BreathStudioModule: React.FC<Props> = ({
                         ? `PB ${formatTimer(bestRetentionSec)}`
                         : `R${retRoundNum}`
             }
-            accentColor={isAnyRunning ? '#22d3ee' : '#94a3b8'}
+            accentColor={isAnyRunning ? (isDarkMode ? '#22d3ee' : '#0e7490') : '#94a3b8'}
           />
         ) : undefined
       }
-      coachingPrefix={isIntuitive ? 'Breath Guide' : 'Respiratory Entrainment'}
-      coachingAccentColor="#22d3ee"
+      coachingPrefix={lensCopy.coachingPrefix}
+      coachingAccentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
       coachingCue={coachingText}
       audioOverride={{
-        active: audioEnabled,
-        onToggle: toggleAudio,
-        reportInRail: audioEnabled && isAnyRunning,
+        active: effectiveAudioActive,
+        onToggle: handleToggleAudio,
+        onStop: handleStopAudio,
+        onPreempt: handleStopAudio,
+        reportInRail: effectiveAudioActive && isAnyRunning,
         profileLabel: `${activeNoiseMeta.label} Ocean Wave & Chimes`,
-        tuningSummary: isAnyRunning
-          ? `${activeNoiseMeta.shortLabel} wave · ${studioMode.toLowerCase()}`
-          : isIntuitive ? 'Ready · press Start to hear the ocean breath sound' : 'Armed · Press Start to hear ocean breath waves'
+        tuningSummary: isMasterMuted
+          ? 'Master muted'
+          : isAnyRunning
+            ? `${activeNoiseMeta.shortLabel} wave · ${studioMode.toLowerCase()} · ${Math.round(sensoryMasterVol * 100)}%`
+            : isIntuitive
+              ? 'Ready · press Start to hear the ocean breath sound'
+              : 'Armed · Press Start to hear ocean breath waves'
       }}
     >
       {isPacerDocked ? (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-4 rounded-lg border border-dashed ${
-            isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-600'
+          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-4 rounded-lg border border-dashed min-w-0 ${
+            isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-700'
           }`}
         >
-          <div className="flex items-center gap-2.5 text-xs">
-            <Wind size={16} className="text-cyan-400 shrink-0" />
-            <span>
+          <div className="flex items-center gap-2.5 text-xs min-w-0">
+            <Wind size={16} className={isDarkMode ? 'text-cyan-400 shrink-0' : 'text-cyan-700 shrink-0'} />
+            <span className="break-words">
               Breath Studio ({studioMode === 'STANDARD' ? `${targetBpm.toFixed(1)}/m` : studioMode}) is docked to the floating bottom pill ({activeNoiseMeta.label}).
             </span>
           </div>
           <button
             type="button"
             onClick={() => setIsPacerDocked(false)}
-            className={`px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+            className={`px-3 py-1.5 rounded-md border text-xs font-medium transition-colors shrink-0 ${
               isDarkMode
                 ? 'border-slate-700 hover:bg-slate-800 text-slate-200'
                 : 'border-slate-300 hover:bg-slate-100 text-slate-900'
@@ -2120,11 +2844,55 @@ export const BreathStudioModule: React.FC<Props> = ({
           </button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {/* Primary Action Bar: 4 Mode Tabs + Sound/Tone/Chime/Mixer/Dock/Start */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-3 min-w-0">
+          {/* SQI Protection Banner (pauses Auto-Pace & Osc+ records on noisy/rejected epochs) */}
+          {signalNoisy && isSignalFresh && (
             <div
-              className={`inline-flex flex-wrap p-0.5 rounded-lg border ${
+              role="status"
+              className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                isDarkMode
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                  : 'bg-amber-50 border-amber-300 text-amber-900'
+              }`}
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
+                <span className="leading-snug break-words">
+                  {isIntuitive
+                    ? `Noisy heart signal (${Math.round(effectiveArtifactRate * 100)}% artifacts) — Auto-Pace and wave records are paused until sensor contact steadies.`
+                    : `SQI gate active (${epochRejected ? 'epoch rejected' : `${Math.round(effectiveArtifactRate * 100)}% artifact rate > 20%`}) — HRV Auto-Pace nudges, Osc+ peak updates, and baseline saves paused.`}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Audio Master Mute Feedback Banner */}
+          {audioNotice && (
+            <div
+              role="status"
+              className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                isDarkMode
+                  ? 'bg-slate-900/80 border-amber-500/40 text-amber-200'
+                  : 'bg-amber-50 border-amber-300 text-amber-900'
+              }`}
+            >
+              <span className="leading-snug break-words">{audioNotice}</span>
+              <button
+                type="button"
+                onClick={() => setAudioNotice(null)}
+                className={`text-[11px] font-medium underline shrink-0 ${
+                  isDarkMode ? 'text-amber-300' : 'text-amber-800'
+                }`}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Primary Action Bar: 4 Mode Tabs + Sound/Tone/Chime/Mixer/Dock/Start */}
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div
+              className={`inline-flex flex-wrap p-0.5 rounded-lg border max-w-full ${
                 isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
               }`}
               role="tablist"
@@ -2159,21 +2927,30 @@ export const BreathStudioModule: React.FC<Props> = ({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <button
                 type="button"
-                onClick={toggleAudio}
+                onClick={handleToggleAudio}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  audioEnabled
-                    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                  effectiveAudioActive
+                    ? activeCyanCls
                     : isDarkMode
                       ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
-                      : 'border-slate-200 bg-white text-slate-600'
+                      : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                 }`}
-                title={audioEnabled ? 'Mute ocean-wave audio' : 'Enable ocean-wave audio'}
+                title={
+                  isMasterMuted
+                    ? 'Global app audio is muted'
+                    : effectiveAudioActive
+                      ? 'Mute ocean-wave audio'
+                      : 'Enable ocean-wave audio'
+                }
+                aria-pressed={effectiveAudioActive}
               >
-                {audioEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                <span>{audioEnabled ? 'Sound On' : 'Sound Off'}</span>
+                {effectiveAudioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                <span>
+                  {isMasterMuted ? 'Muted' : effectiveAudioActive ? 'Sound On' : 'Sound Off'}
+                </span>
               </button>
 
               <button
@@ -2181,10 +2958,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                 onClick={toggleTone}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isToneOn
-                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                    ? activeEmeraldCls
                     : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/70 text-slate-500 hover:text-slate-300'
-                      : 'border-slate-200 bg-white text-slate-500 hover:text-slate-800'
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                 }`}
                 title={
                   isToneOn
@@ -2202,10 +2979,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                 onClick={toggleChime}
                 className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   isChimeOn
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                    ? activeAmberCls
                     : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/70 text-slate-500 hover:text-slate-300'
-                      : 'border-slate-200 bg-white text-slate-500 hover:text-slate-800'
+                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
                 }`}
                 title={isChimeOn ? 'Mute phase chimes' : 'Enable phase chimes'}
                 aria-pressed={isChimeOn}
@@ -2218,7 +2995,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                 onClick={() => setShowAudioSettings(!showAudioSettings)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   showAudioSettings
-                    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                    ? activeCyanCls
                     : isDarkMode
                       ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
@@ -2263,12 +3040,12 @@ export const BreathStudioModule: React.FC<Props> = ({
 
           {/* Ocean-Wave Colored Noise Quick Selector + Session Fade-Out Timer */}
           <div
-            className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
+            className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 min-w-0 ${
               isDarkMode ? 'bg-slate-900/50 border-slate-800/80' : 'bg-slate-50 border-slate-200'
             }`}
           >
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center gap-1 text-[11px] font-medium text-slate-400 mr-1">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <div className={`flex items-center gap-1 text-[11px] font-medium mr-1 ${mutedTextCls}`}>
                 <Waves size={13} style={{ color: activeNoiseMeta.colorHex }} />
                 <span>Ocean Wave:</span>
               </div>
@@ -2287,7 +3064,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           : 'bg-slate-900 border-slate-900 text-white'
                         : isDarkMode
                           ? 'border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                          : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                     }`}
                   >
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.colorHex }} />
@@ -2298,8 +3075,8 @@ export const BreathStudioModule: React.FC<Props> = ({
             </div>
 
             {/* Session Countdown & Gentle Fade-Out Timer */}
-            <div className="flex items-center gap-1">
-              <Timer size={12} className="text-amber-400 mr-0.5 shrink-0" />
+            <div className="flex flex-wrap items-center gap-1">
+              <Timer size={12} className={isDarkMode ? 'text-amber-400 mr-0.5 shrink-0' : 'text-amber-700 mr-0.5 shrink-0'} />
               {SESSION_TIMER_OPTIONS.map(opt => {
                 const active = targetMinutes === opt.minutes;
                 return (
@@ -2314,10 +3091,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                     }
                     className={`px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors ${
                       active
-                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                        ? activeAmberCls
                         : isDarkMode
-                          ? 'border-slate-800 text-slate-500 hover:text-slate-300'
-                          : 'border-slate-200 text-slate-600 hover:text-slate-900'
+                          ? 'border-slate-800 text-slate-400 hover:text-slate-200'
+                          : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                     }`}
                   >
                     {opt.label}
@@ -2330,15 +3107,15 @@ export const BreathStudioModule: React.FC<Props> = ({
           {/* Collapsible Audio, Voice, Haptics & Chime Mixer */}
           {showAudioSettings && (
             <div
-              className={`rounded-lg border p-3 space-y-3 ${
+              className={`rounded-lg border p-3 space-y-3 min-w-0 ${
                 isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
               }`}
             >
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="min-w-0">
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-400">Ocean Wave</span>
-                    <span className="font-mono tabular-nums">{Math.round(audioConfig.waveVolume * 100)}%</span>
+                    <span className={mutedTextCls}>Ocean Wave</span>
+                    <span className={`font-mono tabular-nums ${strongTextCls}`}>{Math.round(audioConfig.waveVolume * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2350,10 +3127,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                     className="w-full h-1.5 accent-cyan-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-400">Glide Tone</span>
-                    <span className="font-mono tabular-nums">{Math.round((audioConfig.toneVolume ?? 0) * 100)}%</span>
+                    <span className={mutedTextCls}>Glide Tone</span>
+                    <span className={`font-mono tabular-nums ${strongTextCls}`}>{Math.round((audioConfig.toneVolume ?? 0) * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2369,10 +3146,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                     className="w-full h-1.5 accent-emerald-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-400">Phase Chime</span>
-                    <span className="font-mono tabular-nums">{Math.round(audioConfig.chimeVolume * 100)}%</span>
+                    <span className={mutedTextCls}>Phase Chime</span>
+                    <span className={`font-mono tabular-nums ${strongTextCls}`}>{Math.round(audioConfig.chimeVolume * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2388,9 +3165,12 @@ export const BreathStudioModule: React.FC<Props> = ({
                     className="w-full h-1.5 accent-amber-500"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-400">Chime Voice</span>
+                    <span className={mutedTextCls}>Chime Voice</span>
+                    <span className={`font-mono text-[10px] ${mutedTextCls}`}>
+                      Master {Math.round(sensoryMasterVol * 100)}%
+                    </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {(['bowl', 'bell', 'chime'] as BellType[]).map(bt => (
@@ -2400,10 +3180,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={() => setAudioConfig(p => ({ ...p, bellType: bt }))}
                         className={`py-1 rounded border text-[10px] font-medium capitalize transition-colors ${
                           audioConfig.bellType === bt
-                            ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                            ? activeAmberCls
                             : isDarkMode
                               ? 'border-slate-800 text-slate-400 hover:text-slate-200'
-                              : 'border-slate-200 text-slate-600'
+                              : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                         }`}
                       >
                         {bt}
@@ -2414,17 +3194,21 @@ export const BreathStudioModule: React.FC<Props> = ({
               </div>
 
               {/* Voice Whisper Phase Cues + Haptics + Optional Pitch Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${
+                  isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
+                }`}
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setAudioConfig(p => ({ ...p, voiceCues: !p.voiceCues }))}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                       audioConfig.voiceCues
-                        ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                        ? activeCyanCls
                         : isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-slate-200'
-                          : 'border-slate-200 text-slate-600'
+                          : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                     }`}
                   >
                     <Mic size={11} />
@@ -2436,10 +3220,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                     onClick={() => setAudioConfig(p => ({ ...p, hapticCues: !p.hapticCues }))}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                       audioConfig.hapticCues
-                        ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+                        ? activePurpleCls
                         : isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-slate-200'
-                          : 'border-slate-200 text-slate-600'
+                          : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                     }`}
                   >
                     <Smartphone size={11} />
@@ -2448,7 +3232,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                 </div>
 
                 {!isIntuitive && (
-                  <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+                  <div className={`flex flex-wrap items-center gap-3 text-[11px] font-mono ${mutedTextCls}`}>
                     <label className="flex items-center gap-1.5">
                       <span>In {audioConfig.inhalePitch}Hz</span>
                       <input
@@ -2480,44 +3264,68 @@ export const BreathStudioModule: React.FC<Props> = ({
           )}
 
           {/* Main Asymmetric Split: Superfluid 60 FPS Breath Orb + Mode Controls */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch min-w-0">
             {/* Left: Superfluid 60 FPS Cosine-Eased Breath Orb */}
             <div
               className={`${
                 studioMode === 'COMPOSER' ? 'lg:col-span-4' : 'lg:col-span-5'
-              } rounded-lg border relative overflow-hidden min-h-[256px] ${
+              } rounded-lg border relative overflow-hidden min-h-[256px] min-w-0 ${
                 isDarkMode ? 'bg-[#070b14] border-slate-800' : 'bg-slate-50 border-slate-200'
               }`}
             >
               <CanvasStage
                 onDraw={drawBreathOrb}
-                isMinimized={isMinimized}
+                isMinimized={isHidden}
                 isPowered={isPowered}
                 maxFps={60}
-                ariaLabel={isIntuitive ? 'Glowing ball that grows as you breathe in and shrinks as you breathe out' : 'Superfluid cosine-eased breath pacing orb'}
+                ariaLabel={
+                  isIntuitive
+                    ? 'Glowing orb that grows as you breathe in and shrinks as you breathe out'
+                    : 'Superfluid cosine-eased breath pacing orb'
+                }
               />
 
-              {/* Top Overlay: Elapsed/Remaining Timer + Live HR/Coherence */}
+              {/* Top Overlay: Elapsed/Remaining Timer + Live Clean HR/Coherence */}
               {isAnyRunning && (
-                <div className="absolute top-2.5 left-3 right-3 flex items-center justify-between text-[10px] font-mono tabular-nums pointer-events-none">
-                  <span className="text-slate-400">
+                <div className="absolute top-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono tabular-nums pointer-events-none">
+                  <span className={mutedTextCls}>
                     {sessionRemainingSec !== null
                       ? `-${formatTimer(sessionRemainingSec)}`
                       : formatTimer(sessionSec)}
                     {studioMode === 'STANDARD' && completedBreaths > 0 ? ` · ${completedBreaths} br` : ''}
                   </span>
-                  {bpm > 0 && (
-                    <span className={coherenceScore >= 65 ? 'text-amber-300' : 'text-slate-400'}>
-                      {Math.round(bpm)} HR · {Math.round(coherenceScore)}% {isIntuitive ? 'Calm' : 'Coh'}
+                  {hasLiveBio && bpm > 0 && (
+                    <span
+                      className={
+                        signalNoisy
+                          ? isDarkMode
+                            ? 'text-amber-300'
+                            : 'text-amber-700'
+                          : coherenceScore >= 65
+                            ? isDarkMode
+                              ? 'text-amber-300'
+                              : 'text-amber-700'
+                            : mutedTextCls
+                      }
+                    >
+                      {signalNoisy
+                        ? `${Math.round(bpm)} HR · Noisy`
+                        : `${Math.round(bpm)} HR · ${Math.round(coherenceScore)}% ${isIntuitive ? 'Calm' : 'Coh'}`}
                     </span>
                   )}
                 </div>
               )}
 
               {sessionCompletedNotice && !isAnyRunning && (
-                <div className="absolute top-2.5 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono whitespace-nowrap">
-                  <CheckCircle2 size={11} />
-                  <span>{sessionCompletedNotice}</span>
+                <div
+                  className={`absolute top-2.5 left-1/2 -translate-x-1/2 max-w-[92%] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10px] font-mono ${
+                    isDarkMode
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                  }`}
+                >
+                  <CheckCircle2 size={11} className="shrink-0" />
+                  <span className="break-words">{sessionCompletedNotice}</span>
                 </div>
               )}
             </div>
@@ -2526,11 +3334,11 @@ export const BreathStudioModule: React.FC<Props> = ({
             <div
               className={`${
                 studioMode === 'COMPOSER' ? 'lg:col-span-8' : 'lg:col-span-7'
-              } flex flex-col justify-between gap-3`}
+              } flex flex-col justify-between gap-3 min-w-0`}
             >
               {/* === MODE 1: STANDARD PACER === */}
               {studioMode === 'STANDARD' && (
-                <div className="space-y-3">
+                <div className="space-y-3 min-w-0">
                   {/* Presets + Resonance Sync + HRV Biofeedback Auto-Pacer + Send to Composer */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {STANDARD_PRESETS.map(p => {
@@ -2549,10 +3357,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                           }
                           className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                             isActive
-                              ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-300'
+                              ? activeCyanCls
                               : isDarkMode
                                 ? 'bg-slate-900 border-slate-800 text-slate-300 hover:border-cyan-500/50 hover:text-cyan-300'
-                                : 'bg-white border-slate-200 text-slate-700 hover:border-cyan-400'
+                                : 'bg-white border-slate-200 text-slate-700 hover:border-cyan-500'
                           }`}
                         >
                           {isIntuitive ? p.intuitiveLabel : p.label}
@@ -2562,7 +3370,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={syncToResonantFreq}
-                      className="px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-[11px] font-medium hover:bg-emerald-500/20 transition-colors whitespace-nowrap shrink-0"
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        isDarkMode
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                          : 'border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                      }`}
                     >
                       Sync {resonantFreq.toFixed(1)}/m
                     </button>
@@ -2570,16 +3382,20 @@ export const BreathStudioModule: React.FC<Props> = ({
                       type="button"
                       onClick={() => {
                         setBiofeedbackOn(v => !v);
-                        setBiofeedbackNote('Listening…');
+                        setBiofeedbackNote(signalNoisy ? 'Paused · High artifact rate' : 'Listening...');
                       }}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         biofeedbackOn
-                          ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                          ? activeAmberCls
                           : isDarkMode
                             ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-amber-300'
-                            : 'bg-white border-slate-200 text-slate-600'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-amber-400'
                       }`}
-                      title={isIntuitive ? 'Gently adjusts your breathing pace to find where your heart is calmest' : 'Automatically nudges inhale/exhale ±0.25s within 4.5–6.5 BPM to chase your highest live HRV coherence'}
+                      title={
+                        isIntuitive
+                          ? 'Gently adjusts your breathing pace to find where your heart is calmest'
+                          : 'Automatically nudges inhale/exhale +/-0.25s within 4.5-6.5 BPM to chase your highest live HRV coherence'
+                      }
                     >
                       <Sparkles size={11} />
                       <span>{isIntuitive ? 'Find my pace' : 'HRV Auto-Pace'}</span>
@@ -2590,9 +3406,13 @@ export const BreathStudioModule: React.FC<Props> = ({
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-cyan-300 hover:border-cyan-500/40'
-                          : 'border-slate-200 text-slate-600 hover:text-slate-900'
+                          : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
                       }`}
-                      title={isIntuitive ? 'Open this pattern in Custom to change single breaths' : 'Send this breath pattern to Timeline Composer to customize individual breaths'}
+                      title={
+                        isIntuitive
+                          ? 'Open this pattern in Custom to change single breaths'
+                          : 'Send this breath pattern to Timeline Composer to customize individual breaths'
+                      }
                     >
                       <span>{isIntuitive ? 'Edit in Custom' : 'To Composer'}</span>
                       <ArrowRight size={11} />
@@ -2600,23 +3420,23 @@ export const BreathStudioModule: React.FC<Props> = ({
                   </div>
 
                   {/* 4 Phase Sliders */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {(
                       [
-                        { key: 'inhale', label: 'Inhale', min: 1, max: 12, color: '#06b6d4' },
-                        { key: 'holdIn', label: 'Hold (Full)', min: 0, max: 12, color: '#f59e0b' },
-                        { key: 'exhale', label: 'Exhale', min: 1, max: 14, color: '#10b981' },
-                        { key: 'holdOut', label: 'Hold (Empty)', min: 0, max: 12, color: '#a855f7' }
+                        { key: 'inhale', label: 'Inhale', min: 1, max: 12, color: isDarkMode ? '#06b6d4' : '#0891b2' },
+                        { key: 'holdIn', label: 'Hold (Full)', min: 0, max: 12, color: isDarkMode ? '#f59e0b' : '#b45309' },
+                        { key: 'exhale', label: 'Exhale', min: 1, max: 14, color: isDarkMode ? '#10b981' : '#059669' },
+                        { key: 'holdOut', label: 'Hold (Empty)', min: 0, max: 12, color: isDarkMode ? '#a855f7' : '#7e22ce' }
                       ] as const
                     ).map(item => (
                       <div
                         key={item.key}
-                        className={`p-2.5 rounded-lg border ${
+                        className={`p-2.5 rounded-lg border min-w-0 ${
                           isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
                         }`}
                       >
                         <div className="flex justify-between text-[11px] mb-1.5">
-                          <span className="text-slate-400">{item.label}</span>
+                          <span className={mutedTextCls}>{item.label}</span>
                           <span className="font-mono tabular-nums font-semibold" style={{ color: item.color }}>
                             {breathConfig[item.key].toFixed(2).replace(/\.00$/, '.0')} s
                           </span>
@@ -2638,21 +3458,21 @@ export const BreathStudioModule: React.FC<Props> = ({
                   </div>
 
                   {/* Cycle Telemetry Summary + Biofeedback / Sweet Spot Badge */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400 px-1">
+                  <div className={`flex flex-wrap items-center justify-between gap-2 text-xs font-mono px-1 ${mutedTextCls}`}>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span>
-                        Cycle <strong className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>{cycleSeconds.toFixed(1)} s</strong>
+                        Cycle <strong className={strongTextCls}>{cycleSeconds.toFixed(1)} s</strong>
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        Rate <strong className="text-cyan-400">{targetBpm.toFixed(2)}/m</strong>
+                        Rate <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>{targetBpm.toFixed(2)}/m</strong>
                         {!isIntuitive && ` (${(targetBpm / 60).toFixed(3)} Hz)`}
                       </span>
                       {!isIntuitive && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span>
-                            I:E <strong className="text-emerald-400">1 : {ieRatio.toFixed(2)}</strong>
+                            I:E <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>1 : {ieRatio.toFixed(2)}</strong>
                           </span>
                         </>
                       )}
@@ -2660,10 +3480,12 @@ export const BreathStudioModule: React.FC<Props> = ({
                     <span
                       className={`text-[10px] px-2 py-0.5 rounded border ${
                         biofeedbackOn
-                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          ? activeAmberCls
                           : inSweetSpot
-                            ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                            : 'bg-slate-800/60 border-slate-700 text-slate-400'
+                            ? activeEmeraldCls
+                            : isDarkMode
+                              ? 'bg-slate-800/60 border-slate-700 text-slate-300'
+                              : 'bg-slate-100 border-slate-300 text-slate-700'
                       }`}
                     >
                       {biofeedbackOn
@@ -2671,16 +3493,78 @@ export const BreathStudioModule: React.FC<Props> = ({
                         : inSweetSpot
                           ? isIntuitive
                             ? 'Heart-Sync Sweet Spot'
-                            : 'Baroreflex Zone (0.08–0.11 Hz)'
+                            : 'Baroreflex Zone (0.075-0.11 Hz)'
                           : 'Custom Pace'}
                     </span>
+                  </div>
+
+                  {/* Osc+ Resting HRV Mediation Summary (Real-Hardware-Only Persisted History) */}
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono ${
+                      isDarkMode
+                        ? 'bg-slate-900/45 border-slate-800 text-slate-300'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={mutedTextCls}>
+                        {isIntuitive ? 'Pulse wave swing (Osc+)' : 'Osc+ HR Swing Mediation'}
+                      </span>
+                      {!isRealHardware && (
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                            isDarkMode
+                              ? 'border-slate-700 bg-slate-800/80 text-slate-400'
+                              : 'border-slate-300 bg-white text-slate-600'
+                          }`}
+                        >
+                          {isSimulating ? 'Demo · unsaved' : 'Session only'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
+                        Live{' '}
+                        {!hasLiveBio
+                          ? '--'
+                          : signalNoisy
+                            ? 'Paused'
+                            : pacerBioStats.isOscWarmupReady
+                              ? `${liveOscAmpBpm.toFixed(1)} bpm`
+                              : `Warmup (${pacerBioStats.cleanBeatCount}/${MIN_OSC_BEATS})`}
+                      </span>
+                      <span>
+                        Sessions: <strong>{oscPlusLog.length}</strong>
+                      </span>
+                      {oscPlusLog.length > 0 && (
+                        <span className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+                          Last Peak {oscPlusLog[0].peakOscAmplitudeBpm.toFixed(1)} bpm
+                        </span>
+                      )}
+                      {oscRmssdTrendDelta !== null && (
+                        <span
+                          className={
+                            oscRmssdTrendDelta >= 0
+                              ? isDarkMode
+                                ? 'text-teal-400'
+                                : 'text-teal-700'
+                              : isDarkMode
+                                ? 'text-amber-400'
+                                : 'text-amber-700'
+                          }
+                        >
+                          Rest RMSSD {oscRmssdTrendDelta >= 0 ? '+' : ''}
+                          {oscRmssdTrendDelta} ms
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
 
               {/* === MODE 2: TIMELINE COMPOSER === */}
               {studioMode === 'COMPOSER' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 min-w-0">
                   {/* Presets & Editing Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1">
@@ -2715,10 +3599,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={() => setShowRoutineLibrary(v => !v)}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium transition-colors ${
                           showRoutineLibrary
-                            ? 'border-purple-500/50 bg-purple-500/15 text-purple-300'
+                            ? activePurpleCls
                             : isDarkMode
                               ? 'border-slate-800 text-slate-300 hover:bg-slate-800'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                         }`}
                         title="Saved routines & JSON export/import"
                       >
@@ -2728,7 +3612,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={appendBlockToEnd}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-cyan-500/40 bg-cyan-500/10 text-cyan-400 text-[11px] font-medium hover:bg-cyan-500/20"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
+                          isDarkMode
+                            ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                            : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                        }`}
                         title="Append selected phase block"
                       >
                         <Plus size={11} /> Add
@@ -2739,7 +3627,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
                           isDarkMode
                             ? 'border-slate-800 text-slate-300 hover:bg-slate-800'
-                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                         }`}
                         title="Remove gaps and pack blocks end-to-end"
                       >
@@ -2751,9 +3639,9 @@ export const BreathStudioModule: React.FC<Props> = ({
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
                           isDarkMode
                             ? 'border-slate-800 text-slate-300 hover:bg-slate-800'
-                            : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                         }`}
-                        title="Repeat sequence (×2)"
+                        title="Repeat sequence (x2)"
                       >
                         <Copy size={11} /> ×2
                       </button>
@@ -2765,8 +3653,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                           undoStack.length > 0
                             ? isDarkMode
                               ? 'border-slate-800 text-slate-300 hover:bg-slate-800'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                            : 'border-slate-800/50 text-slate-600 cursor-not-allowed'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                            : isDarkMode
+                              ? 'border-slate-800/50 text-slate-600 cursor-not-allowed'
+                              : 'border-slate-200 text-slate-400 cursor-not-allowed'
                         }`}
                         title="Undo"
                       >
@@ -2779,7 +3669,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                           setSelectedBlockId(null);
                           commitBlocks(() => []);
                         }}
-                        className="p-1.5 rounded border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
+                        className={`p-1.5 rounded border ${
+                          isDarkMode
+                            ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
+                            : 'border-rose-300 bg-white text-rose-700 hover:bg-rose-50'
+                        }`}
                         title="Clear timeline"
                       >
                         <Trash2 size={11} />
@@ -2823,7 +3717,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
                             isDarkMode
                               ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                           }`}
                           title="Export routines as JSON"
                         >
@@ -2835,7 +3729,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
                             isDarkMode
                               ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                              : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                           }`}
                           title="Import JSON routine file"
                         >
@@ -2850,7 +3744,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         />
                       </div>
 
-                      {importError && <p className="text-[11px] text-rose-400">{importError}</p>}
+                      {importError && <p className={`text-[11px] ${isDarkMode ? 'text-rose-400' : 'text-rose-700'}`}>{importError}</p>}
 
                       {savedRoutines.length > 0 ? (
                         <div className="flex flex-wrap gap-1.5">
@@ -2870,19 +3764,17 @@ export const BreathStudioModule: React.FC<Props> = ({
                                   setComposerPlayhead(0);
                                   commitBlocks(() => r.blocks.map(b => ({ ...b })));
                                 }}
-                                className="hover:text-cyan-400 font-medium"
+                                className={isDarkMode ? 'hover:text-cyan-400 font-medium' : 'hover:text-cyan-700 font-medium'}
                               >
                                 {r.name}
                               </button>
-                              <span className="text-[10px] font-mono text-slate-500">
-                                {r.blocks.length}b
-                              </span>
+                              <span className="text-[10px] font-mono text-slate-500">{r.blocks.length}b</span>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setSavedRoutines(prev => prev.filter(item => item.id !== r.id))
                                 }
-                                className="text-slate-500 hover:text-rose-400"
+                                className="text-slate-500 hover:text-rose-500"
                                 title="Delete saved routine"
                               >
                                 <Trash2 size={10} />
@@ -2891,7 +3783,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-slate-500">
+                        <p className={`text-[11px] ${mutedTextCls}`}>
                           No saved routines yet — name your timeline above to save or import a JSON routine.
                         </p>
                       )}
@@ -2907,7 +3799,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                           type="button"
                           onClick={() => setSelectedType(t)}
                           className={`px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
-                            selectedType === t ? 'opacity-100' : 'opacity-55 hover:opacity-85'
+                            selectedType === t ? 'opacity-100' : 'opacity-65 hover:opacity-90'
                           }`}
                           style={{
                             borderColor: BLOCK_META[t].color,
@@ -2936,15 +3828,23 @@ export const BreathStudioModule: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => adjustSelectedDuration(-0.5)}
-                          className="px-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700"
+                          className={`px-1.5 rounded ${
+                            isDarkMode
+                              ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                              : 'bg-slate-200 text-slate-800 hover:bg-slate-300'
+                          }`}
                         >
-                          −
+                          -
                         </button>
                         <span className="tabular-nums font-semibold">{selectedBlock.duration.toFixed(1)}s</span>
                         <button
                           type="button"
                           onClick={() => adjustSelectedDuration(0.5)}
-                          className="px-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700"
+                          className={`px-1.5 rounded ${
+                            isDarkMode
+                              ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                              : 'bg-slate-200 text-slate-800 hover:bg-slate-300'
+                          }`}
                         >
                           +
                         </button>
@@ -2954,7 +3854,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                             commitBlocks(prev => prev.filter(b => b.id !== selectedBlock.id));
                             setSelectedBlockId(null);
                           }}
-                          className="text-rose-400 hover:text-rose-300 pl-0.5"
+                          className={isDarkMode ? 'text-rose-400 hover:text-rose-300 pl-0.5' : 'text-rose-600 hover:text-rose-800 pl-0.5'}
                         >
                           <Trash2 size={11} />
                         </button>
@@ -2976,24 +3876,28 @@ export const BreathStudioModule: React.FC<Props> = ({
                     isDarkMode={isDarkMode}
                   />
 
-                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono px-0.5 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                  <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono px-0.5 ${mutedTextCls}`}>
                     <span>
-                      Loop <strong className={isDarkMode ? 'text-slate-200' : 'text-slate-900'}>{loopDurationSeconds.toFixed(1)}s</strong>
+                      Loop <strong className={strongTextCls}>{loopDurationSeconds.toFixed(1)}s</strong>
                       {composerStats.avgBpm > 0 && (
                         <>
                           {' · '}
-                          <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>{composerStats.avgBpm.toFixed(1)}/m</strong>
+                          <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
+                            {composerStats.avgBpm.toFixed(1)}/m
+                          </strong>
                         </>
                       )}
                       {!isIntuitive && composerStats.inhaleCount > 0 && (
                         <>
                           {' · I:E '}
-                          <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>1:{composerStats.ie.toFixed(1)}</strong>
+                          <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+                            1:{composerStats.ie.toFixed(1)}
+                          </strong>
                         </>
                       )}
                     </span>
-                    <span className="font-sans text-slate-500">
-                      Drag lanes to draw · Move 2D across phases · Alt+Drag copy · Right-click/Del erase · Space play · ⌘Z undo
+                    <span className={`font-sans ${mutedTextCls}`}>
+                      Drag lanes to draw · Move 2D across phases · Alt+Drag copy · Right-click/Del erase · Space play · Ctrl/Cmd+Z undo
                     </span>
                   </div>
                 </div>
@@ -3001,10 +3905,10 @@ export const BreathStudioModule: React.FC<Props> = ({
 
               {/* === MODE 3: GOLDEN Φ CADUCEUS === */}
               {studioMode === 'CADUCEUS' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
-                      className={`inline-flex p-0.5 rounded-lg border ${
+                      className={`inline-flex flex-wrap p-0.5 rounded-lg border ${
                         isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
                       }`}
                     >
@@ -3013,7 +3917,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                         disabled={goldenPhase !== 'IDLE'}
                         onClick={() => handleSelectGoldenDirection('DOWN')}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                          goldenDirection === 'DOWN' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                          goldenDirection === 'DOWN'
+                            ? 'bg-cyan-600 text-white'
+                            : isDarkMode
+                              ? 'text-slate-400 hover:text-slate-200'
+                              : 'text-slate-700 hover:text-slate-900'
                         }`}
                       >
                         <ArrowDown size={11} /> Implode
@@ -3023,7 +3931,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                         disabled={goldenPhase !== 'IDLE'}
                         onClick={() => handleSelectGoldenDirection('HOURGLASS')}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                          goldenDirection === 'HOURGLASS' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                          goldenDirection === 'HOURGLASS'
+                            ? 'bg-amber-600 text-white'
+                            : isDarkMode
+                              ? 'text-slate-400 hover:text-slate-200'
+                              : 'text-slate-700 hover:text-slate-900'
                         }`}
                       >
                         <ArrowDownUp size={11} /> Hourglass
@@ -3033,23 +3945,31 @@ export const BreathStudioModule: React.FC<Props> = ({
                         disabled={goldenPhase !== 'IDLE'}
                         onClick={() => handleSelectGoldenDirection('UP')}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                          goldenDirection === 'UP' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                          goldenDirection === 'UP'
+                            ? 'bg-purple-600 text-white'
+                            : isDarkMode
+                              ? 'text-slate-400 hover:text-slate-200'
+                              : 'text-slate-700 hover:text-slate-900'
                         }`}
                       >
                         <ArrowUp size={11} /> Expand
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={sendCaduceusToComposer}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                           isDarkMode
                             ? 'border-slate-800 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/40'
-                            : 'border-slate-300 text-slate-700'
+                            : 'border-slate-300 bg-white text-slate-700 hover:text-slate-900'
                         }`}
-                        title={isIntuitive ? 'Open this golden pattern in Custom to change single breaths' : 'Materialize this exact Φ cascade into Timeline Composer to tweak individual breaths'}
+                        title={
+                          isIntuitive
+                            ? 'Open this golden pattern in Custom to change single breaths'
+                            : 'Materialize this exact Φ cascade into Timeline Composer to tweak individual breaths'
+                        }
                       >
                         <span>{isIntuitive ? 'Edit in Custom' : 'To Composer'}</span>
                         <ArrowRight size={11} />
@@ -3059,10 +3979,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={() => setIsLooping(l => !l)}
                         className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                           isLooping
-                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                            ? activeEmeraldCls
                             : isDarkMode
                               ? 'border-slate-800 text-slate-400'
-                              : 'border-slate-300 text-slate-600'
+                              : 'border-slate-300 bg-white text-slate-700'
                         }`}
                       >
                         <InfinityIcon size={12} />
@@ -3073,11 +3993,13 @@ export const BreathStudioModule: React.FC<Props> = ({
 
                   {/* Seed + I:E Ratio + Still Point */}
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                    <div className="sm:col-span-5">
-                      <div className="text-[10px] text-slate-400 mb-1 flex justify-between">
+                    <div className="sm:col-span-5 min-w-0">
+                      <div className={`text-[10px] mb-1 flex justify-between ${mutedTextCls}`}>
                         <span>{goldenDirection === 'UP' ? 'Start Seed' : 'Peak Fibonacci Seed'}</span>
                         {measuredSeedSec !== null && (
-                          <span className="text-cyan-400 font-mono">{measuredSeedSec.toFixed(1)}s</span>
+                          <span className={isDarkMode ? 'text-cyan-400 font-mono' : 'text-cyan-700 font-mono'}>
+                            {measuredSeedSec.toFixed(1)}s
+                          </span>
                         )}
                       </div>
                       <div className="grid grid-cols-4 gap-1">
@@ -3092,7 +4014,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                             }}
                             className={`py-1.5 rounded-md border font-mono text-[11px] font-semibold transition-colors ${
                               measuredSeedSec === null && startFib === sec
-                                ? 'border-purple-500 bg-purple-500/15 text-purple-300'
+                                ? activePurpleCls
                                 : isDarkMode
                                   ? 'border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200'
                                   : 'border-slate-200 bg-white text-slate-700'
@@ -3104,8 +4026,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="sm:col-span-4">
-                      <div className="text-[10px] text-slate-400 mb-1">Inhale : Exhale</div>
+                    <div className="sm:col-span-4 min-w-0">
+                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Inhale : Exhale</div>
                       <div className="grid grid-cols-2 gap-1">
                         <button
                           type="button"
@@ -3113,10 +4035,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                           onClick={() => setGoldenIeMode('1:1')}
                           className={`py-1.5 rounded-md border font-mono text-[11px] font-medium transition-colors ${
                             goldenIeMode === '1:1'
-                              ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-300'
+                              ? activeCyanCls
                               : isDarkMode
                                 ? 'border-slate-800 bg-slate-900/60 text-slate-400'
-                                : 'border-slate-200 bg-white text-slate-600'
+                                : 'border-slate-200 bg-white text-slate-700'
                           }`}
                         >
                           1 : 1
@@ -3127,10 +4049,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                           onClick={() => setGoldenIeMode('PHI')}
                           className={`py-1.5 rounded-md border font-mono text-[11px] font-medium transition-colors ${
                             goldenIeMode === 'PHI'
-                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                              ? activeEmeraldCls
                               : isDarkMode
                                 ? 'border-slate-800 bg-slate-900/60 text-slate-400'
-                                : 'border-slate-200 bg-white text-slate-600'
+                                : 'border-slate-200 bg-white text-slate-700'
                           }`}
                         >
                           1 : Φ
@@ -3138,8 +4060,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="sm:col-span-3">
-                      <div className="text-[10px] text-slate-400 mb-1">Still Point</div>
+                    <div className="sm:col-span-3 min-w-0">
+                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Still Point</div>
                       <div className="grid grid-cols-4 gap-1">
                         {[3, 5, 8, 13].map(sp => (
                           <button
@@ -3149,10 +4071,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                             onClick={() => setStillPointSec(sp)}
                             className={`py-1.5 rounded-md border font-mono text-[10px] font-semibold transition-colors ${
                               stillPointSec === sp
-                                ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                                ? activeAmberCls
                                 : isDarkMode
                                   ? 'border-slate-800 bg-slate-900/60 text-slate-400'
-                                  : 'border-slate-200 bg-white text-slate-600'
+                                  : 'border-slate-200 bg-white text-slate-700'
                             }`}
                           >
                             {sp}s
@@ -3168,7 +4090,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-2">
+                    <div className={`flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono mb-2 ${mutedTextCls}`}>
                       <span>Φ Cascade Preview ({caduceusSteps.length} steps)</span>
                       <span className="tabular-nums">
                         Total {Math.round(totalCaduceusSec)}s ({(totalCaduceusSec / 60).toFixed(1)} min)
@@ -3201,19 +4123,19 @@ export const BreathStudioModule: React.FC<Props> = ({
                               style={{
                                 height: `${hPct}%`,
                                 backgroundColor: barColor,
-                                opacity: isActive ? 1 : isPast ? 0.3 : 0.65,
+                                opacity: isActive ? 1 : isPast ? 0.3 : 0.7,
                                 boxShadow: isActive ? `0 0 10px ${barColor}99` : undefined
                               }}
                             />
                             <span
-                              className={`text-[9px] font-mono tabular-nums truncate ${
+                              className={`text-[9px] font-mono tabular-nums leading-tight break-words ${
                                 isActive
-                                  ? isDarkMode ? 'text-white font-semibold' : 'text-slate-900 font-semibold'
-                                  : 'text-slate-500'
+                                  ? `${strongTextCls} font-semibold`
+                                  : mutedTextCls
                               }`}
                             >
                               {step.kind === 'STILL'
-                                ? `✦${step.stillSec}`
+                                ? `H${step.stillSec}`
                                 : durVal >= 10
                                   ? Math.round(durVal)
                                   : durVal.toFixed(1)}
@@ -3258,7 +4180,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       disabled={goldenPhase !== 'IDLE' && goldenPhase !== 'USER_INHALE'}
                       className={`py-2.5 px-4 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 select-none touch-none transition-colors ${
                         goldenPhase === 'USER_INHALE'
-                          ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                          ? activeCyanCls
                           : goldenPhase === 'IDLE'
                             ? isDarkMode
                               ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/50'
@@ -3275,15 +4197,15 @@ export const BreathStudioModule: React.FC<Props> = ({
 
               {/* === MODE 4: WIM HOF / BREATH-HOLD RETENTION BUILDER === */}
               {studioMode === 'RETENTION' && (
-                <div className="space-y-3">
+                <div className="space-y-3 min-w-0">
                   {/* Charge Breaths + Pace + Recovery Hold Config */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div
-                      className={`p-2 rounded-lg border ${
+                      className={`p-2 rounded-lg border min-w-0 ${
                         isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      <div className="text-[10px] text-slate-400 mb-1">Charge Breaths</div>
+                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Charge Breaths</div>
                       <div className="grid grid-cols-3 gap-1">
                         {[20, 30, 40].map(n => (
                           <button
@@ -3293,10 +4215,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                             onClick={() => setRetChargeTarget(n)}
                             className={`py-1 rounded border font-mono text-[11px] font-semibold ${
                               retChargeTarget === n
-                                ? 'border-orange-500/60 bg-orange-500/15 text-orange-300'
+                                ? activeOrangeCls
                                 : isDarkMode
                                   ? 'border-slate-800 text-slate-400'
-                                  : 'border-slate-200 text-slate-600'
+                                  : 'border-slate-200 bg-white text-slate-700'
                             }`}
                           >
                             {n}
@@ -3306,11 +4228,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                     </div>
 
                     <div
-                      className={`p-2 rounded-lg border ${
+                      className={`p-2 rounded-lg border min-w-0 ${
                         isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      <div className="text-[10px] text-slate-400 mb-1">Charge Tempo</div>
+                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Charge Tempo</div>
                       <div className="grid grid-cols-3 gap-1">
                         {[
                           { label: 'Fast', sec: 2.2 },
@@ -3324,10 +4246,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                             onClick={() => setRetChargePaceSec(opt.sec)}
                             className={`py-1 rounded border text-[11px] font-medium ${
                               Math.abs(retChargePaceSec - opt.sec) < 0.05
-                                ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-300'
+                                ? activeCyanCls
                                 : isDarkMode
                                   ? 'border-slate-800 text-slate-400'
-                                  : 'border-slate-200 text-slate-600'
+                                  : 'border-slate-200 bg-white text-slate-700'
                             }`}
                           >
                             {opt.label}
@@ -3337,11 +4259,11 @@ export const BreathStudioModule: React.FC<Props> = ({
                     </div>
 
                     <div
-                      className={`p-2 rounded-lg border ${
+                      className={`p-2 rounded-lg border min-w-0 ${
                         isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      <div className="text-[10px] text-slate-400 mb-1">Recovery Hold</div>
+                      <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Recovery Hold</div>
                       <div className="grid grid-cols-2 gap-1">
                         {[15, 20].map(sec => (
                           <button
@@ -3351,10 +4273,10 @@ export const BreathStudioModule: React.FC<Props> = ({
                             onClick={() => setRetRecoveryHoldSec(sec)}
                             className={`py-1 rounded border font-mono text-[11px] font-semibold ${
                               retRecoveryHoldSec === sec
-                                ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                                ? activeAmberCls
                                 : isDarkMode
                                   ? 'border-slate-800 text-slate-400'
-                                  : 'border-slate-200 text-slate-600'
+                                  : 'border-slate-200 bg-white text-slate-700'
                             }`}
                           >
                             {sec}s
@@ -3372,7 +4294,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                         onClick={startRetentionRound}
                         className="sm:col-span-2 py-2.5 px-4 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
                       >
-                        <Flame size={14} />
+                        <Flame size={14} className="shrink-0" />
                         <span>Start Round {retRoundNum} ({retChargeTarget} Charge Breaths)</span>
                       </button>
                     ) : retPhase === 'CHARGE_IN' || retPhase === 'CHARGE_OUT' ? (
@@ -3420,25 +4342,46 @@ export const BreathStudioModule: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {/* Retention History & Personal Best Log */}
+                  {/* Retention History & Personal Best Log (Real-Hardware-Only Persistence) */}
                   <div
                     className={`rounded-lg border p-2.5 space-y-1.5 ${
                       isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-50 border-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-[11px] font-mono">
-                      <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
-                        <Trophy size={12} />
-                        Personal Best: {bestRetentionSec > 0 ? formatTimer(bestRetentionSec) : '--:--'}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold ${
+                            isDarkMode ? 'text-amber-300' : 'text-amber-800'
+                          }`}
+                        >
+                          <Trophy size={12} />
+                          Personal Best: {bestRetentionSec > 0 ? formatTimer(bestRetentionSec) : '--:--'}
+                        </span>
+                        {!isRealHardware && (
+                          <span
+                            className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                              isDarkMode
+                                ? 'border-slate-700 bg-slate-900 text-slate-400'
+                                : 'border-slate-300 bg-white text-slate-600'
+                            }`}
+                          >
+                            {isSimulating ? 'Demo · PB unsaved' : 'Connect sensor to save PB'}
+                          </span>
+                        )}
+                      </div>
                       {retentionLogs.length > 0 && (
                         <button
                           type="button"
                           onClick={() => {
-                            setRetentionLogs([]);
+                            setRetSessionLogs([]);
+                            setRetPersistedLogs([]);
+                            saveJsonStorage(RETENTION_STORAGE_KEY, []);
                             setRetRoundNum(1);
                           }}
-                          className="text-[10px] text-slate-500 hover:text-rose-400"
+                          className={`text-[10px] ${
+                            isDarkMode ? 'text-slate-400 hover:text-rose-400' : 'text-slate-600 hover:text-rose-700'
+                          }`}
                         >
                           Reset Log
                         </button>
@@ -3451,7 +4394,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                             key={log.id}
                             className={`px-2 py-0.5 rounded border text-[10px] font-mono tabular-nums ${
                               log.holdSec === bestRetentionSec
-                                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                                ? activeAmberCls
                                 : isDarkMode
                                   ? 'border-slate-800 bg-slate-900 text-slate-300'
                                   : 'border-slate-200 bg-white text-slate-700'
@@ -3462,8 +4405,8 @@ export const BreathStudioModule: React.FC<Props> = ({
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[11px] text-slate-500">
-                        Complete a Charge → Empty-Lung Hold → {retRecoveryHoldSec}s Recovery round to log your hold times.
+                      <p className={`text-[11px] ${mutedTextCls}`}>
+                        Complete a Charge -&gt; Empty-Lung Hold -&gt; {retRecoveryHoldSec}s Recovery round to log your hold times.
                       </p>
                     )}
                   </div>
@@ -3472,34 +4415,150 @@ export const BreathStudioModule: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Lehrer & Vaschillo Resonant-Frequency Biofeedback Deck */}
+          {/* Provenance-Tagged Responsive Telemetry Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 min-w-0">
+            <MetricReadout
+              label={lensCopy.cadenceLabel}
+              value={
+                studioMode === 'STANDARD'
+                  ? targetBpm.toFixed(2)
+                  : studioMode === 'COMPOSER'
+                    ? composerStats.avgBpm > 0
+                      ? composerStats.avgBpm.toFixed(1)
+                      : loopDurationSeconds.toFixed(1)
+                    : studioMode === 'CADUCEUS'
+                      ? effectiveCaduceusSeed.toFixed(effectiveCaduceusSeed % 1 === 0 ? 0 : 1)
+                      : `R${retRoundNum}`
+              }
+              unit={
+                studioMode === 'STANDARD'
+                  ? '/m'
+                  : studioMode === 'COMPOSER'
+                    ? composerStats.avgBpm > 0
+                      ? '/m'
+                      : 's'
+                    : studioMode === 'CADUCEUS'
+                      ? 's'
+                      : `${retChargeTarget} br`
+              }
+              sublabel={
+                studioMode === 'STANDARD'
+                  ? `${(targetBpm / 60).toFixed(3)} Hz · 1:${ieRatio.toFixed(1)} I:E`
+                  : studioMode === 'COMPOSER'
+                    ? `Loop ${loopDurationSeconds.toFixed(1)}s · ${blocks.length} clips`
+                    : studioMode === 'CADUCEUS'
+                      ? `${caduceusSteps.length} steps · ${Math.round(totalCaduceusSec)}s`
+                      : `Best ${bestRetentionSec > 0 ? formatTimer(bestRetentionSec) : '--:--'}`
+              }
+              provenance={cadenceProvenance}
+              accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
+              isDarkMode={isDarkMode}
+            />
+
+            <MetricReadout
+              label={lensCopy.oscLabel}
+              value={
+                !hasLiveBio
+                  ? '--'
+                  : signalNoisy
+                    ? 'Paused'
+                    : !pacerBioStats.isOscWarmupReady
+                      ? 'Warmup'
+                      : liveOscAmpBpm.toFixed(1)
+              }
+              unit={hasLiveBio && !signalNoisy && pacerBioStats.isOscWarmupReady ? 'bpm' : undefined}
+              sublabel={
+                !hasLiveBio
+                  ? 'Awaiting clean RR stream'
+                  : signalNoisy
+                    ? `SQI gate (${Math.round(effectiveArtifactRate * 100)}% art.)`
+                    : !pacerBioStats.isOscWarmupReady
+                      ? `${pacerBioStats.cleanBeatCount}/${MIN_OSC_BEATS} beats · ${Math.floor(pacerBioStats.coveredSec)}/${MIN_OSC_WINDOW_SEC}s`
+                      : oscPlusLog.length > 0
+                        ? `Last peak ${oscPlusLog[0].peakOscAmplitudeBpm.toFixed(1)} bpm`
+                        : 'p05-p95 ectopic-gated'
+              }
+              provenance={bioProvenance}
+              accentColor={
+                hasLiveBio && !signalNoisy && pacerBioStats.isOscWarmupReady
+                  ? isDarkMode
+                    ? '#2dd4bf'
+                    : '#0f766e'
+                  : undefined
+              }
+              isDarkMode={isDarkMode}
+            />
+
+            <MetricReadout
+              label={lensCopy.peakLabel}
+              value={hasLiveSpectrum ? lehrerSpec.peakHz.toFixed(3) : '--'}
+              unit={hasLiveSpectrum ? 'Hz' : undefined}
+              sublabel={
+                hasLiveSpectrum
+                  ? `${lehrerSpec.peakBpm.toFixed(1)} br/m · ${lehrerSpec.inRfZone ? 'In RF corridor' : 'Outside RF'}`
+                  : 'Warming 0.005-0.40 Hz PSD'
+              }
+              provenance={bioProvenance}
+              accentColor={
+                hasLiveSpectrum && lehrerSpec.inRfZone
+                  ? isDarkMode
+                    ? '#fbbf24'
+                    : '#b45309'
+                  : undefined
+              }
+              isDarkMode={isDarkMode}
+            />
+
+            <MetricReadout
+              label={lensCopy.rmssdLabel}
+              value={
+                !hasLiveBio
+                  ? '--'
+                  : !pacerBioStats.isRmssdWarmupReady
+                    ? 'Warmup'
+                    : pacerBioStats.tailRmssdMs.toFixed(0)
+              }
+              unit={hasLiveBio && pacerBioStats.isRmssdWarmupReady ? 'ms' : undefined}
+              sublabel={rmssdSublabel}
+              provenance={bioProvenance}
+              accentColor={
+                hasLiveBio && pacerBioStats.isRmssdWarmupReady
+                  ? isDarkMode
+                    ? '#34d399'
+                    : '#047857'
+                  : undefined
+              }
+              isDarkMode={isDarkMode}
+            />
+          </div>
+
+          {/* Lehrer & Vaschillo Superfluid 60 FPS Resonant-Frequency Biofeedback Deck */}
           <div
-            className={`rounded-xl border p-3 flex flex-col gap-2.5 ${
+            className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${
               isDarkMode ? 'bg-slate-950/60 border-slate-800/90' : 'bg-slate-50 border-slate-200'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-teal-400">
-                  {isIntuitive ? 'Live Heart–Breath Sync Scope' : 'Lehrer & Vaschillo Resonant-Frequency Biofeedback'}
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
+                <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
+                  {lensCopy.scopeTitle}
                 </div>
-                <div className="text-[11px] text-slate-400">
-                  {isIntuitive
-                    ? 'Watch your heartbeat rise on inhale and drop cleanly during early exhale'
-                    : 'Cardiotachometer + asymmetric respiratory phase (42/58) + 1s moving 0.005–0.40 Hz spectrum'}
+                <div className={`text-[11px] leading-snug break-words ${mutedTextCls}`}>
+                  {lensCopy.scopeSubtitle}
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
-                    const targetPeriod = resonantFreq > 0 ? 60 / Math.max(4.5, Math.min(7.0, resonantFreq)) : 10.0;
+                    const targetPeriod =
+                      resonantFreq > 0 ? 60 / Math.max(4.5, Math.min(7.0, resonantFreq)) : 10.0;
                     const inh = Math.round(targetPeriod * 0.42 * 10) / 10;
                     const exh = Math.round(targetPeriod * 0.58 * 10) / 10;
                     setBreathConfig({ inhale: inh, holdIn: 0, exhale: exh, holdOut: 0 });
                     setStudioMode('STANDARD');
                   }}
-                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                     isDarkMode
                       ? 'bg-teal-500/15 border-teal-500/40 text-teal-200 hover:bg-teal-500/25'
                       : 'bg-teal-50 border-teal-300 text-teal-800 hover:bg-teal-100'
@@ -3510,7 +4569,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setLehrerOpen(v => !v)}
-                  className={`px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`px-2 py-1 rounded-md border text-[11px] font-medium transition-colors ${
                     isDarkMode
                       ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
                       : 'bg-white border-slate-300 text-slate-700 hover:text-slate-900'
@@ -3522,7 +4581,47 @@ export const BreathStudioModule: React.FC<Props> = ({
             </div>
 
             {lehrerOpen && (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2 min-w-0">
+                {/* Wrapping HTML legend (eliminates narrow-viewport canvas text clipping) */}
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono ${mutedTextCls}`}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-0.5 rounded-full"
+                      style={{ backgroundColor: isDarkMode ? '#2dd4bf' : '#0d9488' }}
+                    />
+                    <span>Cardiotachometer (30s)</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-0.5 border-t border-dashed"
+                      style={{ borderColor: isDarkMode ? '#38bdf8' : '#0284c7' }}
+                    />
+                    <span>
+                      {isPacerRunning && studioMode === 'STANDARD'
+                        ? 'Asymmetric breath phase'
+                        : 'Start Standard Pacer for breath overlay'}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2 rounded-sm"
+                      style={{
+                        backgroundColor: isDarkMode
+                          ? 'rgba(45,212,191,0.28)'
+                          : 'rgba(13,148,136,0.24)'
+                      }}
+                    />
+                    <span>Early-exhale baroreflex gate</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-0.5 border-t border-dashed"
+                      style={{ borderColor: isDarkMode ? '#fbbf24' : '#b45309' }}
+                    />
+                    <span>0.10 Hz RF target</span>
+                  </span>
+                </div>
+
                 <div
                   className={`w-full h-56 rounded-lg border overflow-hidden ${
                     isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
@@ -3530,24 +4629,35 @@ export const BreathStudioModule: React.FC<Props> = ({
                 >
                   <CanvasStage
                     mode="continuous"
-                    maxFps={24}
+                    maxFps={60}
                     onDraw={drawLehrerPanel}
-                    isMinimized={isMinimized}
+                    isMinimized={isHidden}
                     isPowered={isPowered}
                     ariaLabel="Lehrer and Vaschillo resonant frequency biofeedback cardiotachometer and moving spectrum"
                   />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
+
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${mutedTextCls}`}>
                   <span>
-                    Phase: <strong className="text-slate-200">{pacerState.phase}</strong> · In/Ex{' '}
-                    <strong className="text-slate-200">
+                    Phase: <strong className={strongTextCls}>{pacerState.phase}</strong> · In/Ex{' '}
+                    <strong className={strongTextCls}>
                       {breathConfig.inhale.toFixed(1)}s / {breathConfig.exhale.toFixed(1)}s
                     </strong>
                   </span>
                   <span>
                     Baroreflex Gate:{' '}
-                    <strong className={pacerState.phase === 'Exhale' && pacerState.progress <= 0.42 ? 'text-teal-400' : 'text-slate-300'}>
-                      {pacerState.phase === 'Exhale' && pacerState.progress <= 0.42 ? 'Early-Expiration Peak' : 'Transition / Inhale'}
+                    <strong
+                      className={
+                        pacerState.phase === 'Exhale' && pacerState.progress <= 0.42
+                          ? isDarkMode
+                            ? 'text-teal-400'
+                            : 'text-teal-700'
+                          : strongTextCls
+                      }
+                    >
+                      {pacerState.phase === 'Exhale' && pacerState.progress <= 0.42
+                        ? 'Early-Expiration Peak'
+                        : 'Transition / Inhale'}
                     </strong>
                   </span>
                 </div>
@@ -3556,11 +4666,14 @@ export const BreathStudioModule: React.FC<Props> = ({
           </div>
 
           <DualLensPanel
+            laymanTitle="Finding Your Body's Sweet-Spot Breathing Rhythm"
+            laymanBody="Breathing slowly near 5 to 6 breaths per minute with a slightly longer exhale synchronizes your lungs, heart rate, and blood-pressure reflex into one smooth wave. Use Guided mode for effortless baroreflex pacing, Custom to design your own routine, Golden Phi for tapering into stillness, or Breath Hold for calm retention rounds."
+            laymanTakeaway="Smooth, unforced nasal breaths matter more than breathing deeply. Watch the teal heart-rate curve rise and fall with your breath wave."
             classicalTitle="Baroreflex Respiratory Pacing, Lehrer RF & Mechanical Stretch"
-            classicalBody="Slow asymmetric breathing (42% inhale / 58% exhale) near 4.5–6.5 breaths/min synchronizes thoracic pressure with the ~10-second arterial baroreflex loop (0.10 Hz), maximizing RSA amplitude and early-expiration vagal gating (Lehrer & Vaschillo). Alongside vagal outflow, mechanical sinoatrial node stretch from venous return adds a +90° phase-lead RSA component proportional to lung-volume rate of change (Saul & Bernardi)."
-            classicalFormula="f_resp = 1 / (T_in + T_hold1 + T_ex + T_hold2) · Optimal Resonance ≈ 0.08–0.11 Hz · 42/58 Inhale/Exhale"
-            frontierTitle="Golden Ratio Caduceus Envelope"
-            frontierBody="In the Hourglass Caduceus protocol, consecutive breath periods scale by Φ = 1.61803 into a central Still Point and mirror back out, modeling phase-conjugate wave compression without harmonic clashing."
+            classicalBody="Slow asymmetric breathing (42% inhale / 58% exhale) near 4.5-6.5 breaths/min synchronizes thoracic pressure with the ~10-second arterial baroreflex loop (0.10 Hz), maximizing RSA amplitude and early-expiration vagal gating (Lehrer & Vaschillo). Alongside vagal outflow, mechanical sinoatrial node stretch from venous return adds a +90 deg phase-lead RSA component proportional to lung-volume rate of change (Saul & Bernardi)."
+            classicalFormula="f_resp = 1 / (T_in + T_hold1 + T_ex + T_hold2) · Optimal Resonance = 0.075-0.115 Hz · 42/58 Inhale/Exhale"
+            frontierTitle="Golden Ratio Caduceus Envelope & Standing-Wave Coupling"
+            frontierBody="In the Hourglass Caduceus protocol, consecutive breath periods scale by Phi = 1.61803 into a central Still Point and mirror back out, modeling phase-conjugate wave compression without harmonic clashing while coupling the respiratory oscillator to arterial standing modes."
             frontierCitation="Lehrer & Vaschillo (2000) · Saul & Bernardi · Oschman & Oschman (2015)"
             isDarkMode={isDarkMode}
           />

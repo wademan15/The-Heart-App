@@ -1,4 +1,10 @@
 import { audioArbiter, createAudioContext } from '../../../services/audioArbiter';
+import { sensoryCueEngine } from '../../../services/sensoryCueEngine';
+import {
+  apertureCutoffHz,
+  octaveFoldCarrier,
+  resolveEntrainmentParams
+} from '../../../services/tunerDsp';
 import {
   HEADROOM_SCALER,
   KickConfig,
@@ -9,50 +15,144 @@ import {
 interface OscillatorVoice {
   l: OscillatorNode;
   r: OscillatorNode;
+  panL: StereoPannerNode;
+  panR: StereoPannerNode;
+  amLfo: OscillatorNode;
+  amDepth: GainNode;
+  amStage: GainNode;
   g: GainNode;
+  carrierHz: number;
+}
+
+interface ActiveGraphSnapshot {
+  voices: OscillatorVoice[];
+  reverbModLfo: OscillatorNode | null;
+  reverbModGain: GainNode | null;
+  modDelay: DelayNode | null;
+  reverbNode: ConvolverNode | null;
+  filterNode: BiquadFilterNode | null;
+  wetGain: GainNode | null;
+  dryGain: GainNode | null;
+  masterBus: GainNode | null;
+  limiter: DynamicsCompressorNode | null;
 }
 
 /**
- * Pure TypeScript Web Audio synthesizer engine for the Planetary Phase Lock console.
- * Decoupled from React render cycles; registered with the global AudioArbiter.
+ * Pure TypeScript Web Audio synthesizer engine for the Planetary & Schumann Harmonic Tuner.
+ * - Strictly opt-in (never auto-starts on construction).
+ * - Unconditionally respects global `audioArbiter.isMuted()` and syncs `sensoryCueEngine.masterVolume`.
+ * - Smoothly fades out and suspends its idle `AudioContext` on stop / hide / power-off.
+ * - Releases all transient kick nodes on `onended` for zero memory/graph leaks.
  */
 export class PlanetaryAudioEngine {
   private ctx: AudioContext | null = null;
+  private active = false;
+  private sessionToken = 0;
+
   private voices = new Map<string, OscillatorVoice>();
   private reverbNode: ConvolverNode | null = null;
+  private modDelay: DelayNode | null = null;
   private reverbModLfo: OscillatorNode | null = null;
   private reverbModGain: GainNode | null = null;
   private filterNode: BiquadFilterNode | null = null;
   private wetGain: GainNode | null = null;
   private dryGain: GainNode | null = null;
+  private masterBus: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
+
   private noiseBuffer: AudioBuffer | null = null;
   private curveCache = new Map<number, Float32Array<ArrayBuffer>>();
   private reverbRebuildTimer: ReturnType<typeof setTimeout> | null = null;
-  private masterBus: GainNode | null = null;
+  private previewSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private fadeLevel = 1.0;
+  private masterVolume = Math.max(0, Math.min(1, sensoryCueEngine.getConfig().masterVolume));
+  private unsubCue: (() => void) | null = null;
+  private unsubMute: (() => void) | null = null;
+
+  constructor() {
+    this.unsubCue = sensoryCueEngine.subscribe((cfg) => {
+      this.masterVolume = Number.isFinite(cfg.masterVolume)
+        ? Math.max(0, Math.min(1, cfg.masterVolume))
+        : 0.65;
+      this.syncMasterGain(0.08);
+    });
+    this.unsubMute = audioArbiter.subscribeMute((muted) => {
+      if (muted) {
+        this.stop();
+      }
+    });
+  }
 
   public get isRunning(): boolean {
-    return this.ctx !== null && this.ctx.state !== 'closed';
+    return this.active && this.ctx !== null && this.ctx.state !== 'closed';
   }
 
   public get currentTime(): number {
     return this.ctx ? this.ctx.currentTime : performance.now() / 1000;
   }
 
-  public start(reverbConfig: ReverbConfig, binauralFreqs: Record<string, number>): void {
-    if (this.ctx) {
+  private effectiveMasterGain(): number {
+    if (audioArbiter.isMuted()) return 0.0001;
+    return Math.max(0.0001, Math.min(1, this.fadeLevel * this.masterVolume));
+  }
+
+  private syncMasterGain(timeConstant = 0.08): void {
+    if (!this.active || !this.ctx || this.ctx.state === 'closed' || !this.masterBus) return;
+    try {
+      this.masterBus.gain.setTargetAtTime(
+        this.effectiveMasterGain(),
+        this.ctx.currentTime,
+        Math.max(0.01, timeConstant)
+      );
+    } catch {
+      // Ignore AudioParam teardown race
+    }
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (audioArbiter.isMuted()) return null;
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this.ctx = createAudioContext();
+      this.noiseBuffer = null;
+    }
+    if (!this.ctx) return null;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
+    }
+    return this.ctx;
+  }
+
+  /**
+   * Starts the continuous harmonic lattice synth. Returns `false` if blocked by
+   * global `audioArbiter.isMuted()` or unavailable Web Audio so UI state stays in sync.
+   */
+  public start(reverbConfig: ReverbConfig, binauralFreqs: Record<string, number>): boolean {
+    if (audioArbiter.isMuted()) return false;
+    if (this.active && this.ctx && this.ctx.state !== 'closed') {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
-      return;
+      this.syncMasterGain(0.05);
+      return true;
     }
 
-    const ctx = createAudioContext();
-    if (!ctx) return;
-    this.ctx = ctx;
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
 
+    if (this.previewSuspendTimer) {
+      clearTimeout(this.previewSuspendTimer);
+      this.previewSuspendTimer = null;
+    }
+
+    this.sessionToken += 1;
+    this.fadeLevel = 1.0;
     audioArbiter.claim('planetary_tuner', 'SYNTH');
 
-    this.noiseBuffer = this.buildNoiseBuffer(ctx);
+    const now = ctx.currentTime;
 
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -6;
@@ -61,9 +161,11 @@ export class PlanetaryAudioEngine {
     limiter.attack.value = 0.003;
     limiter.release.value = 0.25;
     limiter.connect(ctx.destination);
+    this.limiter = limiter;
 
     const masterBus = ctx.createGain();
-    masterBus.gain.value = 1.0;
+    masterBus.gain.setValueAtTime(0.0001, now);
+    masterBus.gain.linearRampToValueAtTime(this.effectiveMasterGain(), now + 0.12);
     this.masterBus = masterBus;
 
     const filter = ctx.createBiquadFilter();
@@ -81,6 +183,7 @@ export class PlanetaryAudioEngine {
 
     const modDelay = ctx.createDelay();
     modDelay.delayTime.value = 0.01;
+    this.modDelay = modDelay;
 
     const modLfo = ctx.createOscillator();
     modLfo.type = 'sine';
@@ -89,7 +192,7 @@ export class PlanetaryAudioEngine {
     modGain.gain.value = reverbConfig.modulation * 0.005;
     modLfo.connect(modGain);
     modGain.connect(modDelay.delayTime);
-    modLfo.start();
+    modLfo.start(now);
 
     this.reverbModLfo = modLfo;
     this.reverbModGain = modGain;
@@ -106,89 +209,217 @@ export class PlanetaryAudioEngine {
     wet.connect(masterBus);
     this.wetGain = wet;
 
-    // True stereo binaural routing (Left osc -> L channel, Right osc -> R channel)
+    // Hard-panned stereo binaural routing (-1.0 L / +1.0 R) bypassing shared convolver reverb
+    // so L-R crosstalk never collapses binaural phase beats into monaural AM.
+    // Above 30 Hz (superior olivary limit), switches to gentle isochronic AM on <= 440 Hz carrier.
+    this.voices.clear();
     LATTICE_CHANNELS.forEach((ch) => {
       const gain = ctx.createGain();
       gain.gain.value = 0;
+
+      const amStage = ctx.createGain();
+      const amLfo = ctx.createOscillator();
+      amLfo.type = 'sine';
+      const amDepth = ctx.createGain();
 
       const oscL = ctx.createOscillator();
       const oscR = ctx.createOscillator();
       oscL.type = 'sine';
       oscR.type = 'sine';
 
-      const base = ch.freq * 32;
-      const beat = binauralFreqs[ch.type] ?? ch.binauralBeat;
-      oscL.frequency.value = base;
-      oscR.frequency.value = base + beat;
+      const carrier = octaveFoldCarrier(ch.freq);
+      const rawBeat = binauralFreqs[ch.type] ?? ch.binauralBeat;
+      const params = resolveEntrainmentParams(carrier, rawBeat);
+
+      oscL.frequency.value = params.leftHz;
+      oscR.frequency.value = params.rightHz;
+      amLfo.frequency.value = params.beatHz;
+      amStage.gain.value = params.amBaseGain;
+      amDepth.gain.value = params.amDepthGain;
 
       const panL = ctx.createStereoPanner();
-      panL.pan.value = -0.85;
+      panL.pan.value = -1.0;
       const panR = ctx.createStereoPanner();
-      panR.pan.value = 0.85;
+      panR.pan.value = 1.0;
 
       oscL.connect(panL);
       oscR.connect(panR);
-      panL.connect(gain);
-      panR.connect(gain);
+      panL.connect(amStage);
+      panR.connect(amStage);
+      amLfo.connect(amDepth);
+      amDepth.connect(amStage.gain);
+
+      amStage.connect(gain);
       gain.connect(dry);
-      gain.connect(reverb);
 
-      oscL.start();
-      oscR.start();
+      oscL.start(now);
+      oscR.start(now);
+      amLfo.start(now);
 
-      this.voices.set(ch.id, { l: oscL, r: oscR, g: gain });
+      this.voices.set(ch.id, {
+        l: oscL,
+        r: oscR,
+        panL,
+        panR,
+        amLfo,
+        amDepth,
+        amStage,
+        g: gain,
+        carrierHz: carrier
+      });
+    });
+
+    this.active = true;
+    return true;
+  }
+
+  private detachGraph(): ActiveGraphSnapshot {
+    const snap: ActiveGraphSnapshot = {
+      voices: Array.from(this.voices.values()),
+      reverbModLfo: this.reverbModLfo,
+      reverbModGain: this.reverbModGain,
+      modDelay: this.modDelay,
+      reverbNode: this.reverbNode,
+      filterNode: this.filterNode,
+      wetGain: this.wetGain,
+      dryGain: this.dryGain,
+      masterBus: this.masterBus,
+      limiter: this.limiter
+    };
+
+    this.voices.clear();
+    this.reverbModLfo = null;
+    this.reverbModGain = null;
+    this.modDelay = null;
+    this.reverbNode = null;
+    this.filterNode = null;
+    this.wetGain = null;
+    this.dryGain = null;
+    this.masterBus = null;
+    this.limiter = null;
+
+    return snap;
+  }
+
+  private teardownSnapshot(snap: ActiveGraphSnapshot): void {
+    snap.voices.forEach((v) => {
+      try {
+        v.l.stop();
+        v.r.stop();
+        v.amLfo.stop();
+      } catch {
+        // Already stopped
+      }
+      [v.l, v.r, v.panL, v.panR, v.amLfo, v.amDepth, v.amStage, v.g].forEach((node) => {
+        try {
+          node.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      });
+    });
+
+    try {
+      snap.reverbModLfo?.stop();
+    } catch {
+      // Already stopped
+    }
+
+    [
+      snap.reverbModLfo,
+      snap.reverbModGain,
+      snap.modDelay,
+      snap.reverbNode,
+      snap.filterNode,
+      snap.wetGain,
+      snap.dryGain,
+      snap.masterBus,
+      snap.limiter
+    ].forEach((node) => {
+      try {
+        node?.disconnect();
+      } catch {
+        // Already disconnected
+      }
     });
   }
 
+  /**
+   * Stops playback with a click-free fade-out, disconnects voices, releases AudioArbiter,
+   * and suspends the idle AudioContext to save CPU/battery.
+   */
   public stop(): void {
     if (this.reverbRebuildTimer) {
       clearTimeout(this.reverbRebuildTimer);
       this.reverbRebuildTimer = null;
     }
 
-    this.voices.forEach((v) => {
-      try {
-        v.l.stop();
-        v.r.stop();
-        v.l.disconnect();
-        v.r.disconnect();
-        v.g.disconnect();
-      } catch {
-        // Ignore
-      }
-    });
-    this.voices.clear();
+    const wasActive = this.active;
+    this.active = false;
+    const token = ++this.sessionToken;
+    const ctx = this.ctx;
+    const snap = this.detachGraph();
 
-    try {
-      this.reverbModLfo?.stop();
-      this.reverbModLfo?.disconnect();
-    } catch {
-      // Ignore
+    audioArbiter.release('planetary_tuner');
+
+    if (wasActive && snap.masterBus && ctx && ctx.state !== 'closed') {
+      try {
+        const now = ctx.currentTime;
+        snap.masterBus.gain.cancelScheduledValues(now);
+        snap.masterBus.gain.setTargetAtTime(0.0001, now, 0.04);
+      } catch {
+        // Ignore AudioParam race
+      }
+      setTimeout(() => {
+        this.teardownSnapshot(snap);
+        if (!this.active && this.sessionToken === token && ctx.state === 'running') {
+          ctx.suspend().catch(() => {});
+        }
+      }, 180);
+    } else {
+      this.teardownSnapshot(snap);
+      if (ctx && ctx.state === 'running') {
+        ctx.suspend().catch(() => {});
+      }
     }
-    this.reverbModLfo = null;
-    this.reverbModGain = null;
-    this.reverbNode = null;
-    this.filterNode = null;
-    this.masterBus = null;
-    this.wetGain = null;
-    this.dryGain = null;
+  }
+
+  /** Complete teardown on unmount: unsubscribes global listeners and closes AudioContext. */
+  public dispose(): void {
+    if (this.previewSuspendTimer) {
+      clearTimeout(this.previewSuspendTimer);
+      this.previewSuspendTimer = null;
+    }
+    if (this.reverbRebuildTimer) {
+      clearTimeout(this.reverbRebuildTimer);
+      this.reverbRebuildTimer = null;
+    }
+    this.unsubCue?.();
+    this.unsubCue = null;
+    this.unsubMute?.();
+    this.unsubMute = null;
+
+    this.active = false;
+    this.sessionToken += 1;
+    const snap = this.detachGraph();
+    this.teardownSnapshot(snap);
+    audioArbiter.release('planetary_tuner');
 
     if (this.ctx) {
       this.ctx.close().catch(() => {});
       this.ctx = null;
     }
-
-    audioArbiter.release('planetary_tuner');
+    this.noiseBuffer = null;
   }
 
-  /** Smoothly ramp the master bus (used by the session fade-out timer). */
+  /** Smoothly ramp the session fade-out envelope (multiplied by sensoryCueEngine masterVolume). */
   public setMasterLevel(level: number, timeConstant = 0.3): void {
-    if (!this.ctx || !this.masterBus) return;
-    this.masterBus.gain.setTargetAtTime(Math.max(0, Math.min(1, level)), this.ctx.currentTime, Math.max(0.01, timeConstant));
+    this.fadeLevel = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 1));
+    this.syncMasterGain(timeConstant);
   }
 
   public updateReverb(config: ReverbConfig): void {
-    if (!this.ctx) return;
+    if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     if (this.wetGain) {
       this.wetGain.gain.setTargetAtTime(config.wetness, now, 0.08);
@@ -197,30 +428,36 @@ export class PlanetaryAudioEngine {
       this.reverbModGain.gain.setTargetAtTime(config.modulation * 0.005, now, 0.08);
     }
 
-    // Debounce impulse buffer rebuild so dragging sliders never stalls the main thread
+    const token = this.sessionToken;
     if (this.reverbRebuildTimer) clearTimeout(this.reverbRebuildTimer);
     this.reverbRebuildTimer = setTimeout(() => {
-      if (this.ctx && this.reverbNode) {
+      if (this.active && this.sessionToken === token && this.ctx && this.reverbNode) {
         this.reverbNode.buffer = this.buildReverbImpulse(this.ctx, config);
       }
     }, 120);
   }
 
   public updateBinauralBeats(binauralFreqs: Record<string, number>): void {
-    if (!this.ctx) return;
+    if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     this.voices.forEach((nodes, id) => {
       const ch = LATTICE_CHANNELS.find((c) => c.id === id);
       if (!ch) return;
-      const beat = binauralFreqs[ch.type] ?? ch.binauralBeat;
-      nodes.r.frequency.setTargetAtTime(ch.freq * 32 + beat, now, 0.08);
+      const params = resolveEntrainmentParams(
+        nodes.carrierHz,
+        binauralFreqs[ch.type] ?? ch.binauralBeat
+      );
+      nodes.l.frequency.setTargetAtTime(params.leftHz, now, 0.08);
+      nodes.r.frequency.setTargetAtTime(params.rightHz, now, 0.08);
+      nodes.amLfo.frequency.setTargetAtTime(params.beatHz, now, 0.08);
+      nodes.amStage.gain.setTargetAtTime(params.amBaseGain, now, 0.08);
+      nodes.amDepth.gain.setTargetAtTime(params.amDepthGain, now, 0.08);
     });
   }
 
   public updateAperture(coherence: number, active: boolean): void {
-    if (!this.ctx || !this.filterNode) return;
-    const norm = Math.max(0, Math.min(1, coherence / 100));
-    const cutoff = active ? 300 + Math.pow(norm, 2.5) * 14700 : 20000;
+    if (!this.active || !this.ctx || this.ctx.state === 'closed' || !this.filterNode) return;
+    const cutoff = apertureCutoffHz(coherence, active);
     this.filterNode.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.5);
   }
 
@@ -230,30 +467,92 @@ export class PlanetaryAudioEngine {
     attackTime: number,
     releaseTime: number
   ): void {
-    if (!this.ctx) return;
+    if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     this.voices.forEach((node, id) => {
-      const isWinner = id === winnerId;
+      const isWinner = id === winnerId && !audioArbiter.isMuted();
       const target = isWinner ? (volumes[id] ?? 0.5) * HEADROOM_SCALER : 0;
-      node.g.gain.setTargetAtTime(target, now, isWinner ? Math.max(0.02, attackTime) : Math.max(0.05, releaseTime));
+      node.g.gain.setTargetAtTime(
+        target,
+        now,
+        isWinner ? Math.max(0.02, attackTime) : Math.max(0.05, releaseTime)
+      );
     });
   }
 
   public silenceAllVoices(): void {
-    if (!this.ctx) return;
+    if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     this.voices.forEach((node) => {
-      node.g.gain.setTargetAtTime(0, now, 0.35);
+      node.g.gain.setTargetAtTime(0, now, 0.25);
     });
   }
 
   /**
-   * Schedule one cardiac kick. `when` is an AudioContext time (defaults to now) so the
-   * look-ahead conductor can place beats sample-accurately, independent of rendering.
+   * Schedule one cardiac kick onto the active synth bus.
+   * Disconnects transient nodes on `onended` to guarantee zero node accumulation.
    */
   public triggerKick(kickConfig: KickConfig, volume: number, muted: boolean, when?: number): void {
-    if (!this.ctx || !this.dryGain || !this.reverbNode || muted) return;
-    const ctx = this.ctx;
+    if (
+      audioArbiter.isMuted() ||
+      !this.active ||
+      !this.ctx ||
+      this.ctx.state === 'closed' ||
+      !this.dryGain ||
+      !this.reverbNode ||
+      muted
+    ) {
+      return;
+    }
+    this.scheduleKickInto(this.ctx, kickConfig, volume, this.dryGain, this.reverbNode, when);
+  }
+
+  /**
+   * Plays a single guarded one-shot kick preview without unexpectedly turning on the
+   * continuous lattice synth. Respects global mute and auto-suspends the AudioContext afterward.
+   */
+  public playTestKick(kickConfig: KickConfig, volume: number): boolean {
+    if (audioArbiter.isMuted()) return false;
+    if (this.active && this.ctx && this.ctx.state !== 'closed' && this.dryGain && this.reverbNode) {
+      this.scheduleKickInto(this.ctx, kickConfig, volume, this.dryGain, this.reverbNode);
+      return true;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+
+    const previewBus = ctx.createGain();
+    previewBus.gain.value = Math.max(0.0001, Math.min(1, this.masterVolume * 0.65));
+    previewBus.connect(ctx.destination);
+
+    this.scheduleKickInto(ctx, kickConfig, volume, previewBus, null);
+
+    const decayMs = Math.ceil((Math.max(0.05, kickConfig.ampDecay) + 0.22) * 1000);
+    const token = this.sessionToken;
+    if (this.previewSuspendTimer) clearTimeout(this.previewSuspendTimer);
+    this.previewSuspendTimer = setTimeout(() => {
+      this.previewSuspendTimer = null;
+      try {
+        previewBus.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      if (!this.active && this.sessionToken === token && ctx.state === 'running') {
+        ctx.suspend().catch(() => {});
+      }
+    }, decayMs);
+
+    return true;
+  }
+
+  private scheduleKickInto(
+    ctx: AudioContext,
+    kickConfig: KickConfig,
+    volume: number,
+    dryOut: AudioNode,
+    wetOut: AudioNode | null,
+    when?: number
+  ): void {
     const now = Math.max(ctx.currentTime, when ?? ctx.currentTime);
     const masterVol = Math.max(0.001, volume * 0.78);
 
@@ -273,8 +572,8 @@ export class PlanetaryAudioEngine {
     osc.connect(oscGain);
     oscGain.connect(lpf);
     lpf.connect(shaper);
-    shaper.connect(this.dryGain);
-    shaper.connect(this.reverbNode);
+    shaper.connect(dryOut);
+    if (wetOut) shaper.connect(wetOut);
 
     osc.frequency.setValueAtTime(Math.max(25, kickConfig.pitchStart), now);
     osc.frequency.exponentialRampToValueAtTime(
@@ -286,8 +585,18 @@ export class PlanetaryAudioEngine {
     oscGain.gain.linearRampToValueAtTime(masterVol, now + Math.max(0.002, kickConfig.ampAttack));
     oscGain.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(0.05, kickConfig.ampDecay));
 
+    osc.onended = () => {
+      [osc, oscGain, lpf, shaper].forEach((n) => {
+        try {
+          n.disconnect();
+        } catch {
+          // Ignore
+        }
+      });
+    };
+
     osc.start(now);
-    osc.stop(now + kickConfig.ampDecay + 0.08);
+    osc.stop(now + Math.max(0.05, kickConfig.ampDecay) + 0.08);
 
     if (kickConfig.clickLevel > 0.01 && this.noiseBuffer) {
       const noiseSrc = ctx.createBufferSource();
@@ -304,8 +613,18 @@ export class PlanetaryAudioEngine {
 
       noiseSrc.connect(hp);
       hp.connect(clickGain);
-      clickGain.connect(this.dryGain);
-      clickGain.connect(this.reverbNode);
+      clickGain.connect(dryOut);
+      if (wetOut) clickGain.connect(wetOut);
+
+      noiseSrc.onended = () => {
+        [noiseSrc, hp, clickGain].forEach((n) => {
+          try {
+            n.disconnect();
+          } catch {
+            // Ignore
+          }
+        });
+      };
 
       noiseSrc.start(now);
       noiseSrc.stop(now + 0.04);

@@ -101,12 +101,13 @@ export class VibeCodeEngine {
     }
 
     /**
-     * Infers cuffless systolic/diastolic BP from true PTT history (in ms).
-     * Never consumes raw PPG pixel values as PTT.
+     * Evaluates optical PTT signal quality and relative transit trend.
+     * Scientific integrity policy: never fabricates uncalibrated absolute mmHg blood pressure
+     * from population defaults (120/80). Absolute BP requires a same-session oscillometric cuff anchor.
      */
-    infer(pttHistory: number[], hr: number, stiffness: number, sqi: number): MLInferenceResult {
+    infer(pttHistory: number[], hr: number, _stiffness: number, sqi: number): MLInferenceResult {
         const validPtt = pttHistory.filter(v => Number.isFinite(v) && v >= 40 && v <= 500);
-        if (validPtt.length === 0 || !Number.isFinite(hr) || hr <= 0) {
+        if (validPtt.length < 3 || !Number.isFinite(hr) || hr <= 0) {
             return {
                 systolic: 0,
                 diastolic: 0,
@@ -115,38 +116,18 @@ export class VibeCodeEngine {
             };
         }
 
-        // 1. Feature Extraction (CNN on PTT history)
         const slopes = this.cnn.forward(validPtt);
         const avgSlope = slopes.length > 0
             ? slopes.reduce((a, b) => a + b, 0) / slopes.length
             : 0;
+        this.lstm.forward(avgSlope);
 
-        // 2. Temporal Tracking (LSTM)
-        const trend = this.lstm.forward(avgSlope);
-
-        // 3. Attention Gate from SQI (0..100 -> 0..1)
         const attentionScore = Math.min(1, Math.max(0, (Number.isFinite(sqi) ? sqi : 0) / 100));
         const weights = this.attention.computeWeights([sqi, 100 - sqi]);
 
-        // 4. Regression (Ensemble)
-        const latestPTT = validPtt[validPtt.length - 1];
-        const safeStiffness = Number.isFinite(stiffness) && stiffness > 0 ? stiffness : (1000 / latestPTT);
-        const features = [latestPTT, hr, safeStiffness, trend];
-
-        let sys = this.rfrSys.predict(features);
-        let dia = 80 + (sys - 120) * 0.55; // Physiological pulse pressure scaling
-
-        // Blend toward population prior when SQI is low
-        sys = (sys * attentionScore) + (120 * (1 - attentionScore));
-        dia = (dia * attentionScore) + (80 * (1 - attentionScore));
-
-        // Physiological safety clamps
-        sys = Math.max(80, Math.min(190, sys));
-        dia = Math.max(50, Math.min(120, Math.min(sys - 20, dia)));
-
         return {
-            systolic: sys,
-            diastolic: dia,
+            systolic: 0,
+            diastolic: 0,
             confidence: attentionScore * 100,
             attentionWeights: weights.length === 2 ? weights : [attentionScore, 1 - attentionScore]
         };

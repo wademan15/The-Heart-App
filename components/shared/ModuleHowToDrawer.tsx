@@ -74,7 +74,7 @@ export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-medium ${badgeCls}`}
             >
               <Target size={11} style={{ color: accent }} className="shrink-0" />
-              <span className="truncate max-w-[260px] sm:max-w-[360px]">{guide.target}</span>
+              <span className="leading-snug break-words">{guide.target}</span>
             </span>
           )}
 

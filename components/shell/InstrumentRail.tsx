@@ -5,6 +5,7 @@ import {
   Search,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Plus,
   Play,
   Square,
@@ -26,6 +27,7 @@ import {
   CHAPTER_META,
   MODULE_CATALOG,
   ModuleChapter,
+  SUITE_CATALOG,
   WORKSPACE_PRESETS
 } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
@@ -80,7 +82,7 @@ interface InstrumentRailProps {
  * Always-Accessible 5-Chapter Instrument Navigator & Mobile Studio Drawer.
  * Desktop (lg+): Sticky 264px left sidebar anchored directly under the top bar.
  * Mobile/Tablet (<lg): Full-height slide-over drawer accessible anytime from the sticky top-left menu icon,
- * housing workspaces, simulator regime, science lens, eyes-closed cues, tools, and all 44 instruments.
+ * housing workspaces, simulator regime, science lens, audio cues, tools, and all 44 instruments.
  */
 export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   isOpen,
@@ -108,6 +110,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
+  const [showLegacyLabs, setShowLegacyLabs] = useState(true);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const [hbCfg, setHbCfg] = useState<HeartbeatSoundConfig>(() => heartbeatAudioEngine.getConfig());
   const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
@@ -119,6 +122,17 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
 
   const activeSet = useMemo(() => new Set(activeModuleIds), [activeModuleIds]);
+
+  const filteredSuites = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return SUITE_CATALOG;
+    return SUITE_CATALOG.filter(
+      s =>
+        s.title.toLowerCase().includes(q) ||
+        s.shortTitle.toLowerCase().includes(q) ||
+        s.keywords.some(k => k.includes(q))
+    );
+  }, [query]);
 
   const filteredByChapter = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -206,7 +220,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                       onSelectLayout(ws.id);
                       onCloseMobile();
                     }}
-                    className={`px-2.5 py-2 rounded-lg border text-left text-xs font-medium transition-colors truncate ${
+                    className={`px-2.5 py-2 rounded-lg border text-left text-xs font-medium leading-snug break-words transition-colors ${
                       active
                         ? isDarkMode
                           ? 'border-cyan-500/45 bg-cyan-500/12 text-cyan-300'
@@ -266,7 +280,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
           <div>
             <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Analysis Lens</div>
             <div
-              className={`grid grid-cols-3 p-0.5 rounded-lg border ${
+              className={`grid grid-cols-2 p-0.5 rounded-lg border ${
                 isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
               }`}
             >
@@ -287,7 +301,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
                 className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
-                  globalLens === 'CLASSICAL'
+                  globalLens !== 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
                       : 'bg-white text-slate-900 shadow-sm'
@@ -295,19 +309,6 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 }`}
               >
                 Empirical
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeGlobalLens('FRONTIER')}
-                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors ${
-                  globalLens === 'FRONTIER'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-amber-300'
-                      : 'bg-white text-amber-700 shadow-sm'
-                    : isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                }`}
-              >
-                Frontier
               </button>
             </div>
           </div>
@@ -529,8 +530,106 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
           </div>
         </div>
 
-        {/* 5 Editorial Chapters (All 44 Instruments) */}
-        {CHAPTER_META.map(chapter => {
+        {/* 00. Consolidated Suites (11 Unified Instruments) */}
+        {filteredSuites.length > 0 && (
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                setCollapsedChapters(prev => ({ ...prev, __suites: !prev.__suites }))
+              }
+              className={`w-full flex items-center justify-between px-1.5 py-1 text-[11px] font-semibold tracking-wide transition-colors ${
+                isDarkMode ? 'text-cyan-400 hover:text-cyan-300' : 'text-cyan-700 hover:text-cyan-900'
+              }`}
+            >
+              <span>Consolidated Suites</span>
+              <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
+                {filteredSuites.length}
+                {!query && collapsedChapters.__suites ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+              </span>
+            </button>
+
+            {(query || !collapsedChapters.__suites) && (
+              <ul className="mt-1 space-y-0.5">
+                {filteredSuites.map(item => {
+                  const inDeck = activeSet.has(item.id);
+                  const powered = poweredModules[item.id] !== false;
+                  return (
+                    <li key={item.id} className="group flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJumpToModule(item.id);
+                          onCloseMobile();
+                        }}
+                        className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 lg:py-1.5 rounded-lg text-left text-xs transition-colors ${
+                          inDeck
+                            ? isDarkMode
+                              ? 'text-slate-100 bg-cyan-500/8 hover:bg-slate-800/70'
+                              : 'text-slate-900 bg-cyan-50/70 hover:bg-slate-100'
+                            : isDarkMode
+                              ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/70'
+                              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="truncate font-medium">{item.shortTitle}</span>
+                        <span className="text-[10px] font-mono shrink-0 text-slate-500">
+                          {inDeck ? (
+                            powered ? (
+                              <span style={{ color: primaryColor }}>Active</span>
+                            ) : (
+                              'Off'
+                            )
+                          ) : (
+                            <Plus size={11} className="opacity-60 group-hover:opacity-100" />
+                          )}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onFocusModule(item.id);
+                          onCloseMobile();
+                        }}
+                        className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
+                        title={`Open ${item.shortTitle} in Focus Theater`}
+                        aria-label={`Focus ${item.shortTitle}`}
+                      >
+                        <Expand size={11} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* Explicit toggle hiding 44 legacy deep-link labs by default unless searching or expanded */}
+        {!query.trim() && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowLegacyLabs(v => !v)}
+              aria-expanded={showLegacyLabs}
+              className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                isDarkMode
+                  ? 'border-slate-800/80 bg-slate-900/40 text-slate-400 hover:text-slate-200'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>All 44 Individual Labs</span>
+              <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
+                {showLegacyLabs ? 'Hide' : 'Show'}
+                {showLegacyLabs ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* 5 Editorial Chapters (All 44 Deep-Link Labs) */}
+        {(Boolean(query.trim()) || showLegacyLabs) &&
+          CHAPTER_META.map(chapter => {
           const items = filteredByChapter[chapter.id];
           if (items.length === 0) return null;
           const isCollapsed = !query && !!collapsedChapters[chapter.id];
@@ -577,9 +676,9 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                                 : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
                           }`}
                         >
-                          <span className="truncate inline-flex items-center gap-1.5 min-w-0">
-                            {isAudioHere && <Headphones size={11} className="text-amber-400 shrink-0" />}
-                            <span className="truncate">{(globalLens === 'INTUITIVE' && getModuleIntuitiveCopy(item.id)?.shortTitle) || item.shortTitle}</span>
+                          <span className="inline-flex items-start gap-1.5 min-w-0 leading-snug">
+                            {isAudioHere && <Headphones size={11} className="text-amber-400 shrink-0 mt-0.5" />}
+                            <span className="break-words">{(globalLens === 'INTUITIVE' && getModuleIntuitiveCopy(item.id)?.shortTitle) || item.shortTitle}</span>
                           </span>
                           <span className="text-[10px] font-mono shrink-0 text-slate-500">
                             {isAudioHere ? (
@@ -619,7 +718,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
 
       {/* Footer Summary */}
       <div className={`px-3.5 py-2.5 border-t text-[11px] font-mono text-slate-500 shrink-0 ${borderCls}`}>
-        {activeModuleIds.length} of {MODULE_CATALOG.length} instruments in deck
+        {SUITE_CATALOG.filter(s => activeSet.has(s.id)).length} of {SUITE_CATALOG.length} suites active
       </div>
     </div>
   );
@@ -627,7 +726,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   return (
     <>
       {/* Desktop Sticky Rail */}
-      <aside className={`hidden lg:block w-64 shrink-0 border-r sticky top-[100px] h-[calc(100vh-100px)] ${borderCls}`}>
+      <aside className={`hidden lg:block w-72 shrink-0 border-r sticky top-[var(--shell-header-h,100px)] h-[calc(100vh-var(--shell-header-h,100px))] ${borderCls}`}>
         {content}
       </aside>
 

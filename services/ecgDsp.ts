@@ -14,6 +14,8 @@
  * - Signal-quality assessment (flat / lead-off, saturation, HF noise, dropouts, true rate).
  */
 
+import { computeQtvi } from './advancedNeurocardiologyDsp.ts';
+
 export type EcgFilterMode = 'MONITOR' | 'DIAGNOSTIC' | 'RAW';
 export type NotchHz = 0 | 50 | 60;
 
@@ -330,6 +332,7 @@ export class EcgProcessor {
   private blobMax = 0;
   private lastPeakT = 0;
   private lastAnyBeatT = 0;
+  private qtHistory: { peakT: number; qt: number; rr: number }[] = [];
 
   /** Called for every newly accepted R peak (live only). */
   onBeat: ((p: RPeak) => void) | null = null;
@@ -349,6 +352,7 @@ export class EcgProcessor {
     this.ana.length = 0;
     this.peaks.length = 0;
     this.edr.length = 0;
+    this.qtHistory.length = 0;
     if (fsHint) this.fs = fsHint;
     this.lastRef = null;
     this.lastInT = 0;
@@ -732,7 +736,7 @@ export class EcgProcessor {
           qtcB = qtMs / Math.sqrt(rrS);
           qtcF = qtMs / Math.cbrt(rrS);
         }
-        qtvi = estimateQtvi(this.t, this.ana, this.peaks, template);
+        qtvi = estimateQtvi(this.t, this.ana, this.peaks, template, this.qtHistory);
       }
     }
 
@@ -899,32 +903,33 @@ function estimateQtvi(
   t: number[],
   v: number[],
   peaks: RPeak[],
-  template: BeatTemplate
+  template: BeatTemplate,
+  qtHistory: { peakT: number; qt: number; rr: number }[]
 ): number | null {
   const { qrsOnset, tPeak, tEnd } = template.fid;
   if (qrsOnset === null || tPeak === null || tEnd === null) return null;
-  if (peaks.length < 8 || t.length < 20) return null;
+  if (peaks.length < 4 || t.length < 20) return null;
 
   const firstT = t[0];
   const lastT = t[t.length - 1];
   const usable = peaks.filter(p => p.t - 120 >= firstT && p.t + 560 <= lastT).slice(-20);
-  if (usable.length < 7) return null;
+  if (usable.length < 2) return null;
 
   const sign = median(usable.map(p => p.amp)) >= 0 ? 1 : -1;
-  const qts: number[] = [];
-  const hrs: number[] = [];
   const stepMs = 4;
+  const lastRecordedT = qtHistory.length > 0 ? qtHistory[qtHistory.length - 1].peakT : -Infinity;
 
   for (let b = 1; b < usable.length; b++) {
-    const rr = usable[b].t - usable[b - 1].t;
-    if (rr < 300 || rr > 2000) continue;
     const pT = usable[b].t;
+    if (pT <= lastRecordedT + 50) continue;
+    const rr = pT - usable[b - 1].t;
+    if (rr < 250 || rr > 2200) continue;
 
     const isoVal = interpAt(t, v, pT + qrsOnset);
     if (isoVal === null) continue;
     const iso = isoVal * sign;
 
-    // Locate beat T-peak near template tPeak (±40 ms) and tangent-intersect T-end.
+    // Locate beat T-peak near template tPeak (+-40 ms) and tangent-intersect T-end.
     let bestT = tPeak;
     let bestAmp = 0;
     for (let o = tPeak - 40; o <= tPeak + 40; o += stepMs) {
@@ -958,24 +963,19 @@ function estimateQtvi(
     if (bestO < 0 || bestSlope <= 1e-4) continue;
     const beatTEnd = bestO + Math.abs(bestY) / bestSlope;
     const qt = beatTEnd - qrsOnset;
-    // Reject obvious outliers beyond ±80 ms from median template QT.
     const tplQt = tEnd - qrsOnset;
-    if (qt >= 200 && qt <= 650 && Math.abs(qt - tplQt) <= 80) {
-      qts.push(qt);
-      hrs.push(60000 / rr);
+    if (qt >= 200 && qt <= 640 && Math.abs(qt - tplQt) <= 80) {
+      qtHistory.push({ peakT: pT, qt, rr });
+      if (qtHistory.length > 128) qtHistory.shift();
     }
   }
 
-  if (qts.length < 6) return null;
-  const meanQt = qts.reduce((a, b) => a + b, 0) / qts.length;
-  const meanHr = hrs.reduce((a, b) => a + b, 0) / hrs.length;
-  const varQt = qts.reduce((a, b) => a + (b - meanQt) ** 2, 0) / (qts.length - 1);
-  const varHr = hrs.reduce((a, b) => a + (b - meanHr) ** 2, 0) / (hrs.length - 1);
-  if (varQt <= 1e-6 || varHr <= 1e-6 || meanQt <= 0 || meanHr <= 0) return null;
-
-  const num = varQt / (meanQt * meanQt);
-  const den = varHr / (meanHr * meanHr);
-  return Math.log10(num / den);
+  // Delegate strictly to the unified 60-beat Berger QTVI estimator
+  const res = computeQtvi(
+    qtHistory.map(h => h.qt),
+    qtHistory.map(h => h.rr)
+  );
+  return res.ready ? res.qtvi : null;
 }
 
 // ---------------------------------------------------------------------------

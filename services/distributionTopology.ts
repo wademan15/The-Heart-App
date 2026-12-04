@@ -1,5 +1,4 @@
-import { ArtifactSweeper } from './signalProcessing';
-import { computeGeometricExtras } from './beatReconstruction';
+import { computeGeometricExtras, reconstructBeatsKamath } from './beatReconstruction';
 import { BaevskyMetrics } from '../types';
 
 /**
@@ -41,6 +40,8 @@ export interface DistributionStats {
   tinn: number;
   tinnN: number;
   tinnM: number;
+  /** Exact 7.8125 ms (1/128 s) modal peak center used for the Task Force TINN fit. */
+  tinnModeMs: number;
   skewness: number;
   kurtosis: number;
   confidence: 'NONE' | 'LOW' | 'FAIR' | 'GOOD';
@@ -87,12 +88,17 @@ function baevskyOf(rr: number[], rangeMs: number): { metrics: BaevskyMetrics; si
   const amo = (modeCount / rr.length) * 100;
   const mo = (modeBin + 25) / 1000;
   const mxdm = rangeMs / 1000;
-  const si = mo > 0 && mxdm > 0 ? amo / (2 * mo * mxdm) : 0;
+  // Zero-variance flatline (mxdm <= 0) reflects extreme rigidity / invalid flatline, never SI=0 (ATHLETE)
+  if (!(mxdm > 1e-6) || !(mo > 0)) {
+    const rigidSi = 9999;
+    return { metrics: { si: rigidSi, amo: Math.round(amo), mo, mxdm: 0, zone: 'STRESS' }, si: rigidSi };
+  }
+  const si = amo / (2 * mo * mxdm);
   return { metrics: { si: Math.round(si), amo: Math.round(amo), mo, mxdm, zone: baevskyZone(si) }, si };
 }
 
-/** Task Force (1996) HTI + TINN on 1/128 s bins, keeping the fitted N and M bases. */
-function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: number } {
+/** Task Force (1996) HTI + TINN on 1/128 s (7.8125 ms) bins, keeping fitted N, M, and modal center. */
+function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: number; modeMs: number } {
   const binSize = 1000 / 128;
   const bins = new Map<number, number>();
   let maxCount = 0;
@@ -111,9 +117,10 @@ function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: n
     if (b > maxBin) maxBin = b;
   }
   const hti = rr.length / maxCount;
+  const modeMs = (modeBin + 0.5) * binSize;
   const span = maxBin - minBin + 1;
   if (span < 3) {
-    return { hti, tinn: span * binSize, n: minBin * binSize, m: (maxBin + 1) * binSize };
+    return { hti, tinn: span * binSize, n: minBin * binSize, m: (maxBin + 1) * binSize, modeMs };
   }
   const hist = new Float64Array(span);
   bins.forEach((count, idx) => {
@@ -152,7 +159,7 @@ function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: n
   }
   const nMs = (minBin + bestN + 0.5) * binSize;
   const mMs = (minBin + bestM + 0.5) * binSize;
-  return { hti, tinn: Math.max(binSize, mMs - nMs), n: nMs, m: mMs };
+  return { hti, tinn: Math.max(binSize, mMs - nMs), n: nMs, m: mMs, modeMs };
 }
 
 function moments(rr: number[], mean: number): { std: number; skew: number; kurt: number } {
@@ -192,13 +199,16 @@ export function computeDistribution(
   win: DistributionWindow,
   binWidth: number
 ): DistributionStats {
-  const plausible = rawRr.filter(r => Number.isFinite(r) && r >= 250 && r <= 3000);
-  const { clean, corrections: totalCorrections } = ArtifactSweeper.sweep(plausible);
-  const rr = windowRr(clean.filter(r => r >= 300 && r <= 2000), win);
+  const plausible = rawRr.filter(r => Number.isFinite(r) && r >= 150 && r <= 4000);
+  // Slice the active time window FIRST so Kamath reconstruction & correction counts are exact in-window
+  const rawWindow = windowRr(plausible, win);
+  const rec = reconstructBeatsKamath(rawWindow);
+  const rr = rec.nnIntervals.filter(r => r >= 300 && r <= 2000);
   const n = rr.length;
   const durationMin = rr.reduce((a, b) => a + b, 0) / 60000;
-  // Corrections attributed proportionally to the window share of the buffer.
-  const corrections = clean.length > 0 ? Math.round((totalCorrections * n) / clean.length) : 0;
+  const repaired = rec.typeACount + rec.typeBCount + rec.splineRepairedCount;
+  const invalidPct = Math.max(0, 100 - rec.validEpochPct);
+  const corrections = Math.max(repaired, Math.round((invalidPct / 100) * rawWindow.length));
 
   const empty: DistributionStats = {
     rr,
@@ -221,6 +231,7 @@ export function computeDistribution(
     tinn: 0,
     tinnN: 0,
     tinnM: 0,
+    tinnModeMs: 0,
     skewness: 0,
     kurtosis: 0,
     confidence: 'NONE',
@@ -239,7 +250,7 @@ export function computeDistribution(
   const p975 = percentile(sorted, 0.975);
 
   const { metrics: baevsky } = baevskyOf(rr, maxVal - minVal);
-  const robust = baevskyOf(rr, Math.max(1, p975 - p025));
+  const robust = baevskyOf(rr, p975 - p025);
   const geo = geometricOf(rr);
 
   // Display histogram on the user-selected bin width.
@@ -305,6 +316,7 @@ export function computeDistribution(
     tinn: geo.tinn,
     tinnN: geo.n,
     tinnM: geo.m,
+    tinnModeMs: geo.modeMs,
     skewness: skew,
     kurtosis: kurt,
     confidence,

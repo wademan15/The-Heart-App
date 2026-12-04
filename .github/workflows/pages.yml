@@ -1,0 +1,38 @@
+name: Deploy app to GitHub Pages
+
+# Builds the production Vite bundle and publishes dist/ to the gh-pages branch
+# on every push to main so the live HTTPS Pages link always runs latest main.
+# HTTPS from GitHub Pages enables Web Bluetooth (Polar H10) and camera PPG natively.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+      - run: cp dist/index.html dist/404.html
+      # Publishes dist/ to the gh-pages branch; GitHub Pages serves that branch.
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          force_orphan: true

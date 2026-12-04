@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { computePorgesBohrerRsa } from '../services/advancedNeurocardiologyDsp';
+import { normForAge } from '../services/vagalAgeNorms';
 
 /**
  * Polyvagal / autonomic-space classifier.
@@ -30,15 +31,14 @@ export interface PersonalBaseline {
   bpmSd: number;
   rmssd: number;
   rmssdSd: number;
+  lnRmssd?: number;
+  lnRmssdSd?: number;
   samples: number;
   capturedAt: number;
 }
 
-/** Umetani et al. (1998) normative median ln(RMSSD) vs age (same curve as the Vagal Age module). */
-export const expectedRmssdForAge = (age: number): number => {
-  const clamped = Math.max(15, Math.min(85, age || 30));
-  return Math.exp(Math.max(2.3, 4.35 - 0.0235 * clamped));
-};
+/** Shared normative median RMSSD vs age (exact same curve as VagalAgeModule / vagalAgeNorms.ts). */
+export const expectedRmssdForAge = (age: number): number => normForAge(age || 30, 'pooled');
 
 export const populationThresholds = (age: number): AutonomicThresholds => ({
   hrSplit: 80,
@@ -47,11 +47,17 @@ export const populationThresholds = (age: number): AutonomicThresholds => ({
   source: 'POPULATION'
 });
 
-export const personalThresholds = (b: PersonalBaseline): AutonomicThresholds => ({
-  hrSplit: b.bpm + Math.max(10, 1.5 * b.bpmSd),
-  rmssdSplit: Math.max(8, b.rmssd - Math.max(0.3 * b.rmssd, b.rmssdSd)),
-  source: 'PERSONAL'
-});
+export const personalThresholds = (b: PersonalBaseline): AutonomicThresholds => {
+  const rmssdSplit =
+    typeof b.lnRmssd === 'number' && typeof b.lnRmssdSd === 'number' && b.lnRmssd > 0
+      ? Math.max(8, Math.exp(b.lnRmssd - Math.max(0.35, b.lnRmssdSd)))
+      : Math.max(8, b.rmssd - Math.max(0.3 * b.rmssd, b.rmssdSd));
+  return {
+    hrSplit: b.bpm + Math.max(10, 1.5 * b.bpmSd),
+    rmssdSplit,
+    source: 'PERSONAL'
+  };
+};
 
 export const classifyAutonomic = (bpm: number, rmssd: number, t: AutonomicThresholds): AutonomicState => {
   if (!(bpm > 0) || !(rmssd > 0)) return 'CALIBRATING';

@@ -907,7 +907,7 @@ export function computeTakensInfoFlow(
   const len = nRaw - start;
   const M = len - 2 * stepTau;
 
-  if (M < 24) {
+  if (M < 36) {
     return {
       ready: false,
       pointAlphas: [],
@@ -966,7 +966,8 @@ export function computeTakensInfoFlow(
       num += 2 * q * w;
       den += w;
     }
-    pointAlphas[i] = den > 1e-9 ? Math.min(3.5, Math.max(0.1, num / den)) : 3.0;
+    // Isolated points with zero Gaussian-kernel neighbors map to 0.1 (sparse ectopic outlier), not 3.0 (core)
+    pointAlphas[i] = den > 1e-9 ? Math.min(3.5, Math.max(0.1, num / den)) : 0.1;
   }
 
   const sortedAlpha = pointAlphas.slice().sort((a, b) => a - b);
@@ -1009,9 +1010,21 @@ export function computeTakensInfoFlow(
     row.set(to, (row.get(to) ?? 0) + 1);
   }
 
-  // Compute local net information flow per cell:
-  // Positive Delta_i: system leaves high-occupation attractor cell into rarer perturbed cell (creation)
-  // Negative Delta_i: system moves from perturbed rare cell back into dense attractor cell (dissipation)
+  // Precompute outgoing transition totals per cell for forward P(j|i) and reverse P(i|j)
+  const outTotals = new Map<string, number>();
+  transitions.forEach((row, cellI) => {
+    let total = 0;
+    row.forEach(c => {
+      total += c;
+    });
+    outTotals.set(cellI, total);
+  });
+
+  // Compute true Markov transition irreversibility / entropy production per cell:
+  //   Delta_i = sum_j P(j|i) * log2((P(j|i) + eps) / (P(i|j) + eps)),  eps = 0.5 / M
+  // Positive Delta_i: irreversible forward creation (P(j|i) > P(i|j));
+  // Negative Delta_i: return-to-attractor relaxation / dissipation (P(i|j) > P(j|i)).
+  const eps = 0.5 / Math.max(1, M);
   const cellDelta = new Map<string, number>();
   let creationFlow = 0;
   let dissipationFlow = 0;
@@ -1019,20 +1032,18 @@ export function computeTakensInfoFlow(
   cellCounts.forEach((cntI, cellI) => {
     const pI = cntI / M;
     const row = transitions.get(cellI);
-    if (!row) {
+    const outI = outTotals.get(cellI) ?? 0;
+    if (!row || outI <= 0) {
       cellDelta.set(cellI, 0);
       return;
     }
-    let outTotal = 0;
-    row.forEach(c => {
-      outTotal += c;
-    });
     let deltaI = 0;
     row.forEach((cIJ, cellJ) => {
-      const pIJ = cIJ / outTotal;
-      const pJ = (cellCounts.get(cellJ) ?? 1) / M;
-      // Information gain/loss along transition i -> j: log2(P_i / P_j)
-      deltaI += pIJ * Math.log2(pI / pJ);
+      const pIJ = cIJ / outI;
+      const revRow = transitions.get(cellJ);
+      const outJ = outTotals.get(cellJ) ?? 0;
+      const pJI = revRow && outJ > 0 ? (revRow.get(cellI) ?? 0) / outJ : 0;
+      deltaI += pIJ * Math.log2((pIJ + eps) / (pJI + eps));
     });
     cellDelta.set(cellI, deltaI);
     if (deltaI > 0) creationFlow += deltaI * pI;
@@ -1042,11 +1053,19 @@ export function computeTakensInfoFlow(
   const pointDeltaI = new Array<number>(M);
   let sumDelta = 0;
   for (let i = 0; i < M; i++) {
-    // Combine cell-level stationary Markov flow with instantaneous step change log2(P_i / P_{next})
-    const cellVal = cellDelta.get(cellKeys[i]) ?? 0;
-    const pCur = (cellCounts.get(cellKeys[i]) ?? 1) / M;
-    const pNext = i + 1 < M ? (cellCounts.get(cellKeys[i + 1]) ?? 1) / M : pCur;
-    const stepDelta = Math.log2(pCur / pNext);
+    const cellI = cellKeys[i];
+    const cellVal = cellDelta.get(cellI) ?? 0;
+    let stepDelta = 0;
+    if (i + 1 < M) {
+      const cellJ = cellKeys[i + 1];
+      const outI = outTotals.get(cellI) ?? 0;
+      const outJ = outTotals.get(cellJ) ?? 0;
+      const cIJ = transitions.get(cellI)?.get(cellJ) ?? 0;
+      const cJI = transitions.get(cellJ)?.get(cellI) ?? 0;
+      const pIJ = outI > 0 ? cIJ / outI : 0;
+      const pJI = outJ > 0 ? cJI / outJ : 0;
+      stepDelta = Math.log2((pIJ + eps) / (pJI + eps));
+    }
     const blended = 0.65 * cellVal + 0.35 * stepDelta;
     pointDeltaI[i] = blended;
     sumDelta += blended;

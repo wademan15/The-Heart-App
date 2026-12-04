@@ -85,11 +85,18 @@ export interface CsaWaterfallSlice {
 
 export interface CwtVlfResult {
   ready: boolean;
+  /** True ultradian wavelet center frequencies in Hz (strictly below hourly Nyquist 0.000139 Hz). */
   scalesHz: number[];
+  /** Ultradian wavelet periods in hours (2.5 h - 12 h, strictly above 2 h hourly Nyquist period). */
+  scalePeriodsHours?: number[];
+  /** Ultradian wavelet frequencies in cycles/hour (0.083 - 0.40 cycles/hr). */
+  scalesCyclesPerHour?: number[];
   hours: number[];
   powerMatrix: number[][]; // [scaleIdx][timeIdx] 0..1
-  thermalEntrainmentScore: number; // < 0.1 Hz slow vasomotor lock (0..100)
+  thermalEntrainmentScore: number; // Measured ultradian rhythmic concentration (0..100, no flat bonus)
   dominantVlfHz: number;
+  dominantPeriodHours?: number;
+  dominantCyclesPerHour?: number;
   sleepStageHint: string;
 }
 
@@ -288,8 +295,10 @@ export function fitMultiHarmonicCosinor(
     };
   }
 
-  const periods = [24, 12, 8];
-  const dim = 1 + periods.length * 2; // 7 parameters
+  // Cap harmonic complexity when n < 12 so 8-11 sparse samples are never overfit:
+  // n < 10 -> 1 harmonic (24h, 3 params); 10..11 -> 2 harmonics (24h+12h, 5 params); >= 12 -> 3 harmonics (7 params)
+  const periods = epochs.length < 10 ? [24] : epochs.length < 12 ? [24, 12] : [24, 12, 8];
+  const dim = 1 + periods.length * 2;
   const XtX = Array.from({ length: dim }, () => new Array<number>(dim).fill(0));
   const Xty = new Array<number>(dim).fill(0);
 
@@ -329,14 +338,16 @@ export function fitMultiHarmonicCosinor(
   const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
   let ssTot = 0;
   let ssRes = 0;
-  const fittedCurve = epochs.map((e, i) => {
-    const row = basis(e.hourOfDay);
-    let yHat = 0;
-    for (let d = 0; d < dim; d++) yHat += coeffs[d] * row[d];
-    ssTot += (ys[i] - meanY) * (ys[i] - meanY);
-    ssRes += (ys[i] - yHat) * (ys[i] - yHat);
-    return { hour: e.hourOfDay, observed: ys[i], fitted: yHat };
-  });
+  const fittedCurve = epochs
+    .map((e, i) => {
+      const row = basis(e.hourOfDay);
+      let yHat = 0;
+      for (let d = 0; d < dim; d++) yHat += coeffs[d] * row[d];
+      ssTot += (ys[i] - meanY) * (ys[i] - meanY);
+      ssRes += (ys[i] - yHat) * (ys[i] - yHat);
+      return { hour: e.hourOfDay, observed: ys[i], fitted: yHat };
+    })
+    .sort((a, b) => a.hour - b.hour);
 
   const rSquared = ssTot > 1e-9 ? clamp(1 - ssRes / ssTot, 0, 1) : 0;
   const amp24 = harmonics[0].amplitude;
@@ -445,21 +456,26 @@ export function buildCsaWaterfall(epochs: ChronobiologyEpoch[]): CsaWaterfallSli
 }
 
 /**
- * Continuous Wavelet Transform (Morlet CWT) over non-stationary VLF/thermal vasomotor scales
- * (< 0.1 Hz) across circadian epochs or live RR trace.
+ * Continuous Wavelet Transform (Morlet CWT) over genuine ultradian scales
+ * resolvable by hourly circadian epochs (Nyquist = 0.5 cycles/hr = 0.000139 Hz;
+ * periods 2.5 h - 12 h = 0.083 - 0.40 cycles/hr).
  */
 export function computeMorletCwtVlf(
   epochs: ChronobiologyEpoch[],
-  thermalContext: ThermalContextTag = 'NEUTRAL'
+  _thermalContext: ThermalContextTag = 'NEUTRAL'
 ): CwtVlfResult {
   if (epochs.length < 6) {
     return {
       ready: false,
       scalesHz: [],
+      scalePeriodsHours: [],
+      scalesCyclesPerHour: [],
       hours: [],
       powerMatrix: [],
       thermalEntrainmentScore: 0,
-      dominantVlfHz: 0.03,
+      dominantVlfHz: 0,
+      dominantPeriodHours: 0,
+      dominantCyclesPerHour: 0,
       sleepStageHint: 'Insufficient epochs'
     };
   }
@@ -470,46 +486,51 @@ export function computeMorletCwtVlf(
   const mean = vlfSeries.reduce((a, b) => a + b, 0) / n;
   const centered = vlfSeries.map(v => v - mean);
 
-  const scalesHz = [0.008, 0.015, 0.025, 0.04, 0.065, 0.09];
+  // Genuine sub-Nyquist ultradian periods for hourly sampling (Nyquist period = 2.0 h, 0.50 cycles/hr)
+  const scalePeriodsHours = [12, 8, 6, 4.5, 3.2, 2.5];
+  const scalesCyclesPerHour = scalePeriodsHours.map(p => Number((1 / p).toFixed(3)));
+  const scalesHz = scalePeriodsHours.map(p => 1 / (p * 3600));
   const rawMatrix: number[][] = [];
   let maxPow = 1e-6;
   let bestScalePow = -1;
-  let dominantVlfHz = 0.025;
+  let dominantIdx = 0;
 
-  for (let si = 0; si < scalesHz.length; si++) {
-    const f = scalesHz[si];
-    const scaleHours = 1.2 + (scalesHz.length - si) * 0.65;
+  for (let si = 0; si < scalePeriodsHours.length; si++) {
+    const periodH = scalePeriodsHours[si];
+    // Gaussian width sigma = 0.85 * period gives Morlet omega0 ~ 5.34 (admissible zero-mean wavelet)
+    const sigmaH = Math.max(1.2, periodH * 0.85);
+    const normScale = 1 / Math.sqrt(sigmaH);
     const row = new Array<number>(n).fill(0);
     let scaleEnergy = 0;
     for (let t = 0; t < n; t++) {
       let re = 0;
       let im = 0;
       for (let k = 0; k < n; k++) {
-        const dt = (k - t) / scaleHours;
-        const env = Math.exp(-0.5 * dt * dt);
-        const omega = 2 * Math.PI * (0.6 + si * 0.35) * dt;
+        const dtH = hours[k] - hours[t];
+        const u = dtH / sigmaH;
+        const env = Math.exp(-0.5 * u * u);
+        const omega = (2 * Math.PI * dtH) / periodH;
         re += centered[k] * env * Math.cos(omega);
         im += centered[k] * env * Math.sin(omega);
       }
-      const p = Math.hypot(re, im);
+      const p = Math.hypot(re, im) * normScale;
       row[t] = p;
       scaleEnergy += p;
       if (p > maxPow) maxPow = p;
     }
     if (scaleEnergy > bestScalePow) {
       bestScalePow = scaleEnergy;
-      dominantVlfHz = f;
+      dominantIdx = si;
     }
     rawMatrix.push(row);
   }
 
   const powerMatrix = rawMatrix.map(row => row.map(v => v / maxPow));
-  const contrastEpochs = sorted.filter(
-    e => e.thermalTag === 'CONTRAST_CYCLE' || e.thermalTag === 'SAUNA_HEAT' || e.thermalTag === 'COLD_EXPOSURE'
-  ).length;
-  const baseEntrainment = clamp((bestScalePow / Math.max(1e-6, maxPow * n)) * 100, 12, 95);
-  const thermalBoost = thermalContext !== 'NEUTRAL' || contrastEpochs > 0 ? 18 : 0;
-  const thermalEntrainmentScore = clamp(baseEntrainment + thermalBoost, 0, 100);
+  // Pure measured ultradian concentration (no flat +18 thermal tag bonus)
+  const thermalEntrainmentScore = clamp((bestScalePow / Math.max(1e-6, maxPow * n)) * 100, 0, 100);
+  const dominantPeriodHours = scalePeriodsHours[dominantIdx];
+  const dominantCyclesPerHour = scalesCyclesPerHour[dominantIdx];
+  const dominantVlfHz = scalesHz[dominantIdx];
 
   const nocturnal = sorted.filter(e => e.hourOfDay <= 5);
   const minNoctFractal = nocturnal.length ? Math.min(...nocturnal.map(e => e.fractalPct)) : 80;
@@ -521,10 +542,14 @@ export function computeMorletCwtVlf(
   return {
     ready: true,
     scalesHz,
+    scalePeriodsHours,
+    scalesCyclesPerHour,
     hours,
     powerMatrix,
     thermalEntrainmentScore,
     dominantVlfHz,
+    dominantPeriodHours,
+    dominantCyclesPerHour,
     sleepStageHint
   };
 }

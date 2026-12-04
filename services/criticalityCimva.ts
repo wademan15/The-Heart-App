@@ -120,9 +120,56 @@ export function fuzzyEntropy(
 }
 
 /**
- * Multiscale Fuzzy Entropy across coarse-grained scales 1..maxScale (up to 20).
- * Uses refined overlapping coarse-graining when series length is modest so scales up to 20
- * remain smooth and well-defined on 2-to-5 minute recordings.
+ * Helper returning raw fuzzy membership sums (phiM, phiM1) for Refined Composite Multiscale FuzzyEn.
+ */
+function fuzzyMembershipSums(
+  data: ArrayLike<number>,
+  m: number,
+  r: number,
+  powerN: number
+): { phiM: number; phiM1: number; pairs: number } {
+  const N = data.length;
+  if (N < m + 6) return { phiM: 0, phiM1: 0, pairs: 0 };
+  const limit = N - m;
+
+  const baseM = new Float64Array(limit);
+  const baseM1 = new Float64Array(limit);
+  for (let i = 0; i < limit; i++) {
+    let sm = 0;
+    for (let k = 0; k < m; k++) sm += data[i + k];
+    baseM[i] = sm / m;
+    baseM1[i] = (sm + data[i + m]) / (m + 1);
+  }
+
+  let phiM = 0;
+  let phiM1 = 0;
+  let pairs = 0;
+
+  for (let i = 0; i < limit; i++) {
+    for (let j = i + 1; j < limit; j++) {
+      let dMaxM = 0;
+      for (let k = 0; k < m; k++) {
+        const diff = Math.abs((data[i + k] - baseM[i]) - (data[j + k] - baseM[j]));
+        if (diff > dMaxM) dMaxM = diff;
+      }
+      let dMaxM1 = 0;
+      for (let k = 0; k <= m; k++) {
+        const diff = Math.abs((data[i + k] - baseM1[i]) - (data[j + k] - baseM1[j]));
+        if (diff > dMaxM1) dMaxM1 = diff;
+      }
+      phiM += Math.exp(-Math.pow(dMaxM / r, powerN));
+      phiM1 += Math.exp(-Math.pow(dMaxM1 / r, powerN));
+      pairs++;
+    }
+  }
+  return { phiM, phiM1, pairs };
+}
+
+/**
+ * Refined Composite Multiscale Fuzzy Entropy (RC-FuzzyEn) across scales 1..maxScale (up to 20).
+ * Uses strictly non-overlapping composite coarse-graining (like RCMSE) only for scales with
+ * floor(N / tau) >= 16, marking under-sampled higher scales as NaN and withholding area6to20
+ * until scale 6+ is actually valid.
  */
 export function computeMultiscaleFuzzyEntropy(
   rrMs: ArrayLike<number>,
@@ -142,46 +189,61 @@ export function computeMultiscaleFuzzyEntropy(
     return { scales: [], entropy: [], area1to5: 0, area6to20: 0 };
   }
 
+  const r = Math.max(1e-6, 0.15 * origSd);
   const scales: number[] = [];
   const entropy: number[] = [];
 
   for (let tau = 1; tau <= maxScale; tau++) {
-    // Non-overlapping coarse-grain when >= 24 points; sliding moving-average stride when shorter
-    let cg: Float64Array;
     const nonOverlapLen = Math.floor(workLen / tau);
-    if (nonOverlapLen >= 22) {
-      cg = new Float64Array(nonOverlapLen);
-      for (let i = 0; i < nonOverlapLen; i++) {
-        let s = 0;
-        const base = i * tau;
-        for (let j = 0; j < tau; j++) s += series[base + j];
-        cg[i] = s / tau;
-      }
-    } else if (workLen >= tau + 18) {
-      // Generalized multiscale moving-average coarse-graining (preserves statistical power at large tau)
-      const stride = Math.max(1, Math.floor((workLen - tau) / 36));
-      const pts: number[] = [];
-      for (let base = 0; base + tau <= workLen; base += stride) {
-        let s = 0;
-        for (let j = 0; j < tau; j++) s += series[base + j];
-        pts.push(s / tau);
-      }
-      cg = Float64Array.from(pts);
-    } else {
+    if (nonOverlapLen < 12) {
       break;
     }
 
-    const fe = fuzzyEntropy(cg, 2, 0.15, 2, origSd);
-    scales.push(tau);
-    entropy.push(fe);
+    // Refined composite non-overlapping coarse-graining across all tau phase shifts k = 0..tau-1
+    let sumPhiM = 0;
+    let sumPhiM1 = 0;
+    let totalPairs = 0;
+    for (let k = 0; k < tau; k++) {
+      const len = Math.floor((workLen - k) / tau);
+      if (len < 12) continue;
+      const cg = new Float64Array(len);
+      for (let i = 0; i < len; i++) {
+        let s = 0;
+        const base = k + i * tau;
+        for (let j = 0; j < tau; j++) s += series[base + j];
+        cg[i] = s / tau;
+      }
+      const { phiM, phiM1, pairs } = fuzzyMembershipSums(cg, 2, r, 2);
+      if (pairs > 0) {
+        sumPhiM += phiM / pairs;
+        sumPhiM1 += phiM1 / pairs;
+        totalPairs += pairs;
+      }
+    }
+
+    if (totalPairs === 0 || sumPhiM <= 1e-12 || sumPhiM1 <= 1e-12) {
+      continue;
+    }
+    const val = Math.log(sumPhiM / sumPhiM1);
+    if (Number.isFinite(val)) {
+      scales.push(tau);
+      entropy.push(Math.max(0, val));
+    }
   }
 
   let area1to5 = 0;
   let area6to20 = 0;
+  let valid6to20Count = 0;
   for (let i = 0; i < scales.length; i++) {
-    if (scales[i] <= 5) area1to5 += entropy[i];
-    else area6to20 += entropy[i];
+    const val = entropy[i];
+    if (!Number.isFinite(val)) continue;
+    if (scales[i] <= 5) area1to5 += val;
+    else {
+      area6to20 += val;
+      valid6to20Count++;
+    }
   }
+  if (valid6to20Count === 0) area6to20 = 0;
   return { scales, entropy, area1to5, area6to20 };
 }
 
@@ -292,20 +354,32 @@ export function computeNonGaussianityLambda25s(rrMs: ArrayLike<number>): {
     B[i] = acc;
   }
 
-  // Local linear detrending increments Delta_s = B(i + s) - B(i)
+  // True local linear detrending across each scaleBeats window [i .. i + scaleBeats]:
+  // Fit OLS line a + b*u to B[i + u] (u = 0..s), then take the detrended increment
+  // Delta_s(i) = (B[i + s] - B[i]) - b * s so slow baseline drifts do not bias lambda_25s.
   const mInc = n - scaleBeats;
   if (mInc < 12) return { lambda25s: 0, fatTailBurstFlag: false };
   const inc = new Float64Array(mInc);
-  for (let i = 0; i < mInc; i++) inc[i] = B[i + scaleBeats] - B[i];
+  const winPts = scaleBeats + 1;
+  const uBar = scaleBeats * 0.5;
+  const sxx = (scaleBeats * (scaleBeats + 1) * (scaleBeats + 2)) / 12;
+  for (let i = 0; i < mInc; i++) {
+    let sxy = 0;
+    for (let u = 0; u < winPts; u++) {
+      sxy += (u - uBar) * B[i + u];
+    }
+    const slope = sxx > 1e-9 ? sxy / sxx : 0;
+    inc[i] = B[i + scaleBeats] - B[i] - slope * scaleBeats;
+  }
 
   const mu = mean(inc);
   const sd = Math.sqrt(variance(inc, mu));
   if (!(sd > 1e-6)) return { lambda25s: 0, fatTailBurstFlag: false };
 
   // Standardized Castaing moment at q = 0.25:
-  // For standard normal N(0,1), E[|Z|^0.25] = 2^(0.125) * Gamma(0.625) / sqrt(pi) ≈ 0.876898
+  // For standard normal N(0,1), E[|Z|^0.25] = 2^(0.125) * Gamma(0.625) / sqrt(pi) = 0.882592
   const q = 0.25;
-  const gaussianMomentQ = 0.876898;
+  const gaussianMomentQ = 0.882592;
   let sumQ = 0;
   for (let i = 0; i < mInc; i++) {
     const z = Math.abs((inc[i] - mu) / sd);
@@ -321,24 +395,170 @@ export function computeNonGaussianityLambda25s(rrMs: ArrayLike<number>): {
   return { lambda25s, fatTailBurstFlag: lambda25s >= 0.6 };
 }
 
-/**
- * 4. 1/f Spectral Scaling Slope beta from PSD over [0.01, 0.15] Hz (log10 P vs log10 f).
- *    beta ~ -1.0: healthy pink criticality
- *    beta <= -1.65: brown noise (rigid / unresponsive)
- *    beta >= -0.45: white noise (erratic / fibrillatory)
- */
-export function computeSpectralSlopeBeta(
-  spectrum: { f: number; p: number }[]
-): { beta: number; regime: AdvancedComplexityMetrics['criticalityRegime'] } {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const pt of spectrum) {
-    if (pt.f >= 0.01 && pt.f <= 0.18 && pt.p > 1e-9) {
-      xs.push(Math.log10(pt.f));
-      ys.push(Math.log10(pt.p));
+function fftRadix2InPlace(re: Float64Array, im: Float64Array): void {
+  const nfft = re.length;
+  for (let i = 1, j = 0; i < nfft; i++) {
+    let bit = nfft >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      const ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
     }
   }
-  if (xs.length < 5) return { beta: 0, regime: 'CALIBRATING' };
+  for (let len = 2; len <= nfft; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wlenRe = Math.cos(ang);
+    const wlenIm = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < nfft; i += len) {
+      let wRe = 1;
+      let wIm = 0;
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j];
+        const uIm = im[i + j];
+        const vRe = re[i + j + half] * wRe - im[i + j + half] * wIm;
+        const vIm = re[i + j + half] * wIm + im[i + j + half] * wRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe;
+        im[i + j + half] = uIm - vIm;
+        const nextRe = wRe * wlenRe - wIm * wlenIm;
+        wIm = wRe * wlenIm + wIm * wlenRe;
+        wRe = nextRe;
+      }
+    }
+  }
+}
+
+/**
+ * Direct beat-domain Welch PSD (Kobayashi & Musha / Saul et al.) evaluated at mean beat rate
+ * f_beat = 1 / meanRR using 75%-overlapping mean-centered Hann windows (>= 128 beats).
+ * Avoids linear-interpolation tent-filter rolloff and suppresses single-realization chi^2 variance.
+ */
+function fullWindowMeanCenteredPsd(rrMs: ArrayLike<number>): {
+  spectrum: { f: number; p: number }[];
+  durationSec: number;
+} {
+  const n = rrMs.length;
+  if (n < 64) return { spectrum: [], durationSec: 0 };
+  let durationSec = 0;
+  for (let i = 0; i < n; i++) {
+    durationSec += clamp(rrMs[i], 250, 2200) / 1000;
+  }
+  if (durationSec < 30) return { spectrum: [], durationSec };
+
+  const meanRrSec = durationSec / n;
+  const fBeat = 1 / Math.max(0.25, meanRrSec);
+  const segLen = Math.min(n, Math.max(96, Math.min(192, Math.floor(n * 0.65))));
+  const step = Math.max(12, Math.floor(segLen / 4));
+  let nfft = 1;
+  while (nfft < segLen) nfft <<= 1;
+  const half = nfft >> 1;
+
+  const hann = new Float64Array(segLen);
+  let wPow = 0;
+  for (let k = 0; k < segLen; k++) {
+    const w = 0.5 * (1 - Math.cos((2 * Math.PI * k) / (segLen - 1)));
+    hann[k] = w;
+    wPow += w * w;
+  }
+
+  const accP = new Float64Array(half);
+  const re = new Float64Array(nfft);
+  const im = new Float64Array(nfft);
+  let segs = 0;
+
+  for (let st = 0; st + segLen <= n; st += step) {
+    let segMean = 0;
+    for (let k = 0; k < segLen; k++) segMean += rrMs[st + k];
+    segMean /= segLen;
+
+    re.fill(0);
+    im.fill(0);
+    for (let k = 0; k < segLen; k++) {
+      re[k] = (rrMs[st + k] - segMean) * hann[k];
+    }
+    fftRadix2InPlace(re, im);
+    for (let k = 1; k < half; k++) {
+      accP[k] += re[k] * re[k] + im[k] * im[k];
+    }
+    segs++;
+  }
+  if (segs === 0) return { spectrum: [], durationSec };
+
+  const df = fBeat / nfft;
+  const norm = Math.max(1e-9, segs * fBeat * wPow);
+  const out: { f: number; p: number }[] = [];
+  for (let k = 1; k < half; k++) {
+    const f = k * df;
+    if (f > 0.3) break;
+    out.push({ f, p: (2 * accP[k]) / norm });
+  }
+  return { spectrum: out, durationSec };
+}
+
+/**
+ * 4. 1/f Spectral Scaling Slope beta from PSD over log-spaced bins above the Hann
+ *    main-lobe / detrend rolloff [max(2/T_sec, 0.015), 0.15] Hz.
+ *    Requires >= 180 s (or N >= 180 beats) when evaluated on live beat streams.
+ *    beta ~ -1.0: healthy pink criticality
+ *    beta <= -1.55: brown noise (rigid / over-correlated)
+ *    beta >= -0.45: white noise (erratic / uncorrelated)
+ */
+export function computeSpectralSlopeBeta(
+  spectrum: { f: number; p: number }[],
+  options: { durationSec?: number; beatCount?: number } = {}
+): { beta: number; regime: AdvancedComplexityMetrics['criticalityRegime'] } {
+  if (
+    options.beatCount !== undefined &&
+    options.beatCount < 180 &&
+    (options.durationSec ?? 0) < 180
+  ) {
+    return { beta: 0, regime: 'CALIBRATING' };
+  }
+
+  const fLo = options.durationSec && options.durationSec > 0
+    ? Math.max(2 / options.durationSec, 0.015)
+    : 0.004;
+  const fHi = options.durationSec && options.durationSec > 0 ? 0.18 : 0.12;
+  const rawPts: { lf: number; p: number }[] = [];
+  for (const pt of spectrum) {
+    if (pt.f >= fLo && pt.f <= fHi && pt.p > 1e-9) {
+      rawPts.push({ lf: Math.log10(pt.f), p: pt.p });
+    }
+  }
+  if (rawPts.length < 5) return { beta: 0, regime: 'CALIBRATING' };
+
+  // Aggregate linear power inside equal-width log10(f) bins BEFORE log10 transform
+  // (suppresses Euler-Mascheroni log-periodogram downward bias and high-f bin crowding)
+  const logLo = Math.log10(fLo);
+  const logHi = Math.log10(fHi);
+  const nBins = 12;
+  const binSpan = (logHi - logLo) / nBins;
+  const sumX = new Float64Array(nBins);
+  const sumP = new Float64Array(nBins);
+  const cnt = new Int32Array(nBins);
+  for (const pt of rawPts) {
+    const b = clamp(Math.floor((pt.lf - logLo) / binSpan), 0, nBins - 1);
+    sumX[b] += pt.lf;
+    sumP[b] += pt.p;
+    cnt[b]++;
+  }
+
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let b = 0; b < nBins; b++) {
+    if (cnt[b] > 0) {
+      xs.push(sumX[b] / cnt[b]);
+      ys.push(Math.log10(sumP[b] / cnt[b]));
+    }
+  }
+  if (xs.length < 4) return { beta: 0, regime: 'CALIBRATING' };
   const mx = mean(xs);
   const my = mean(ys);
   let sxx = 0;
@@ -349,7 +569,7 @@ export function computeSpectralSlopeBeta(
   }
   const beta = sxx > 1e-9 ? clamp(sxy / sxx, -3.5, 0.5) : 0;
   const regime: AdvancedComplexityMetrics['criticalityRegime'] =
-    beta <= -1.65 ? 'BROWN_RIGID' : beta >= -0.45 ? 'WHITE_ERRATIC' : 'PINK_CRITICAL';
+    beta <= -1.55 ? 'BROWN_RIGID' : beta >= -0.45 ? 'WHITE_ERRATIC' : 'PINK_CRITICAL';
   return { beta, regime };
 }
 
@@ -363,8 +583,18 @@ export function computeAdvancedComplexity(
     ? computeMultiscaleFuzzyEntropy(rrMs, 20)
     : { scales: [], entropy: [], area1to5: 0, area6to20: 0 };
   const pd2 = ready ? computePointCorrelationDimension(rrMs) : { median: 0, min: 0, max: 0 };
+  const fullPsd = rrMs.length >= 180 ? fullWindowMeanCenteredPsd(rrMs) : null;
   const ng = ready ? computeNonGaussianityLambda25s(rrMs) : { lambda25s: 0, fatTailBurstFlag: false };
-  const slope = computeSpectralSlopeBeta(spectrum);
+  const slope =
+    fullPsd && fullPsd.spectrum.length >= 8
+      ? computeSpectralSlopeBeta(fullPsd.spectrum, {
+          durationSec: fullPsd.durationSec,
+          beatCount: rrMs.length
+        })
+      : computeSpectralSlopeBeta(spectrum, {
+          durationSec: 0,
+          beatCount: rrMs.length
+        });
 
   return {
     ready,
@@ -490,20 +720,63 @@ export class CimvaCsdEngine {
       dsq += d * d;
     }
     const rmssd = Math.sqrt(dsq / Math.max(1, win.length - 1));
+    const weberFastRecovery = rmssd >= WEBER_RMSSD_RECOVERY_SPLIT_MS;
 
-    // Attractor flickering: fraction of rapid large cross-median jumps (> 1.1 SD)
+    // Detect narrowband coherent periodic RSA pacing (e.g. 4.5-9 bpm resonant breathing):
+    // A smooth periodic sinusoid has high lag-1 AC (> 0.65) YET strongly inverts to negative AC
+    // around its half-cycle (lag 3..9 beats, minHalfCycleAcf <= -0.40) with regular cycle spacing,
+    // unlike slow AR(1) CSD drift (which remains positive across lags) or erratic bimodal flickering.
+    let minHalfCycleAcf = 1;
+    if (win.length >= 24 && varVal > 1e-6) {
+      const maxLag = Math.min(9, Math.floor(win.length / 3));
+      for (let lag = 3; lag <= maxLag; lag++) {
+        let num = 0;
+        let den = 0;
+        for (let i = 0; i < win.length - lag; i++) {
+          const a = win[i] - mRr;
+          const b = win[i + lag] - mRr;
+          num += a * b;
+          den += a * a;
+        }
+        const rLag = den > 1e-9 ? num / den : 0;
+        if (rLag < minHalfCycleAcf) minHalfCycleAcf = rLag;
+      }
+    }
+
+    // Attractor flickering: erratic bimodal state switches between > +0.85 SD and < -0.85 SD.
+    // Smooth regular sinusoidal cycles (low inter-switch CV and strong anti-phase reversal) are NOT flickering.
     const sd = Math.sqrt(varVal) || 1;
-    let switches = 0;
+    const switchIndices: number[] = [];
     let prevSign = 0;
     for (let i = 0; i < win.length; i++) {
       const z = (win[i] - mRr) / sd;
       const sign = z > 0.85 ? 1 : z < -0.85 ? -1 : 0;
       if (sign !== 0) {
-        if (prevSign !== 0 && sign !== prevSign) switches++;
+        if (prevSign !== 0 && sign !== prevSign) switchIndices.push(i);
         prevSign = sign;
       }
     }
-    const flickeringIndex = clamp((switches / Math.max(1, win.length / 8)) * 100, 0, 100);
+    let dtCv = 1;
+    let switchIrregularity = 1;
+    if (switchIndices.length >= 4) {
+      const dts: number[] = [];
+      for (let k = 1; k < switchIndices.length; k++) dts.push(switchIndices[k] - switchIndices[k - 1]);
+      const dtMean = mean(dts);
+      const dtSd = Math.sqrt(variance(dts, dtMean));
+      dtCv = dtMean > 1e-6 ? dtSd / dtMean : 1;
+      // Smooth periodic cycles have dtCv < 0.35; attenuate regular cyclic oscillations
+      if (dtCv < 0.35 && minHalfCycleAcf <= -0.30) {
+        switchIrregularity = clamp(dtCv / 0.35, 0, 1) * 0.25;
+      }
+    }
+    const isCoherentPeriodicRsa =
+      ac1 > 0.65 &&
+      minHalfCycleAcf <= -0.40 &&
+      dtCv < 0.32 &&
+      Math.abs(skewVal) < 0.65 &&
+      sd >= 10;
+    const rawFlickering = clamp((switchIndices.length / Math.max(1, win.length / 8)) * 100, 0, 100);
+    const flickeringIndex = isCoherentPeriodicRsa ? 0 : rawFlickering * switchIrregularity;
 
     // Record CIMVA snapshot on 2-minute step (or 15 s warm-up during initial session)
     const stepMs = this.history.length < 4 ? 15_000 : 120_000;
@@ -557,21 +830,23 @@ export class CimvaCsdEngine {
       }
     }
     const empiricalRecovery = recCnt > 0 ? (recSum / recCnt) * 100 : 50;
-    const weberFastRecovery = rmssd >= WEBER_RMSSD_RECOVERY_SPLIT_MS;
     const postPerturbationRecoveryRate = clamp(
       0.6 * empiricalRecovery + 0.4 * clamp((rmssd / WEBER_RMSSD_RECOVERY_SPLIT_MS) * 60, 0, 100),
       0,
       100
     );
 
-    // Critical Slowing Down composite risk: rising lag-1 AC + variance surge + skewness/flickering + slow recovery
+    // Critical Slowing Down composite risk: rising lag-1 AC + variance surge + skewness/flickering + slow recovery.
+    // Smooth periodic coherent resonant breathing (isCoherentPeriodicRsa) is healthy vagal pacing, not CSD.
     let csdScore = 0;
-    if (ac1 > 0.78 && ac1 - refAc > 0.08) csdScore += 2;
-    else if (ac1 > 0.72) csdScore += 1;
-    if (varianceShiftPct > 35) csdScore += 1;
-    if (Math.abs(skewnessShift) > 0.45) csdScore += 1;
-    if (flickeringIndex > 45) csdScore += 1;
-    if (!weberFastRecovery && postPerturbationRecoveryRate < 42) csdScore += 1;
+    if (!isCoherentPeriodicRsa) {
+      if (ac1 > 0.78 && ac1 - refAc > 0.08) csdScore += 2;
+      else if (ac1 > 0.72) csdScore += 1;
+      if (varianceShiftPct > 35) csdScore += 1;
+      if (Math.abs(skewnessShift) > 0.45) csdScore += 1;
+      if (flickeringIndex > 45) csdScore += 1;
+      if (!weberFastRecovery && postPerturbationRecoveryRate < 42) csdScore += 1;
+    }
 
     const csdRiskLevel: CimvaCsdMetrics['csdRiskLevel'] =
       csdScore >= 4 ? 'TIPPING_RISK' : csdScore >= 2 ? 'EARLY_WARNING' : 'STABLE';

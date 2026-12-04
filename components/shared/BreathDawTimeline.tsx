@@ -625,7 +625,7 @@ export const BreathDawTimeline: React.FC<BreathDawTimelineProps> = ({
                 className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: DAW_BLOCK_META[t].color }}
               />
-              <span className="truncate">{DAW_BLOCK_META[t].shortLabel}</span>
+              <span className="leading-tight break-words">{DAW_BLOCK_META[t].shortLabel}</span>
             </div>
           ))}
         </div>

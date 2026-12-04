@@ -1,0 +1,1297 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ALIEN_CHAMBERS,
+  type AlienChamberId,
+  type AlienLookIndex,
+  type AlienRenderFrame,
+  type AlienStageProps,
+  type InteroStarNode,
+  type PeaceStarNode
+} from './alienTypes';
+import {
+  BlindFeelEyeGlyph,
+  BreathApertureGlyph,
+  ChamberGlyph,
+  ConstellationIrisGlyph,
+  SoundwaveGlyph,
+  StarBirthGlyph,
+  ZenFullscreenGlyph
+} from './AlienGlyphs';
+import { renderChamber1Horizon } from './renderers/renderChamber1Horizon';
+import { renderChamber2Cymatic } from './renderers/renderChamber2Cymatic';
+import { renderChamber3Vessel } from './renderers/renderChamber3Vessel';
+import { renderChamber4Mind } from './renderers/renderChamber4Mind';
+import { renderChamber5Peace } from './renderers/renderChamber5Peace';
+import { OpticalBloomPass } from './renderers/alienBloom';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { breathSessionBridge } from '../../services/breathSessionBridge';
+import {
+  appendCoherenceSession,
+  computeOptimalResonance,
+  loadCoherenceSessions,
+  subscribeCoherenceSessions,
+  type CoherenceSessionRecord
+} from '../../services/coherenceMemory';
+import { fetchLiveSpaceWeather } from '../../services/spaceWeather';
+import { MODULE_MAP } from '../../config/moduleCatalog';
+
+const CHAMBER_STORAGE_KEY = 'heartapp_alien_temple_state_v2';
+const LOOK_CODES = ['A', 'B', 'C', 'D', 'E'] as const;
+const QUICK_BREATH_RATES = [4.5, 5.0, 5.5, 6.0, 6.5] as const;
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+function recordsToPeaceStars(records: CoherenceSessionRecord[]): PeaceStarNode[] {
+  return records.slice(0, 48).map((r) => {
+    const dt = new Date(r.timestamp);
+    const hours = dt.getHours() + dt.getMinutes() / 60;
+    const hourAngleRad = (hours / 24) * Math.PI * 2;
+    const cohNorm = clamp((r.coherenceScore || 50) / 100, 0, 1);
+    return {
+      id: r.id,
+      hourAngleRad,
+      radiusNorm: clamp(0.26 + (1 - cohNorm) * 0.66, 0.25, 0.95),
+      coherence: clamp(r.coherenceScore || 50, 0, 100),
+      isHardware: r.note?.includes('H10') ?? false,
+      timestamp: r.timestamp
+    };
+  });
+}
+
+function loadSavedSelection(): {
+  chamber: AlienChamberId;
+  looks: Record<AlienChamberId, AlienLookIndex>;
+} {
+  const defaults: Record<AlienChamberId, AlienLookIndex> = {
+    horizon: 0,
+    cymatic: 0,
+    vessel: 0,
+    mind: 0,
+    peace: 0
+  };
+  try {
+    const raw = localStorage.getItem(CHAMBER_STORAGE_KEY);
+    if (!raw) return { chamber: 'horizon', looks: defaults };
+    const parsed = JSON.parse(raw);
+    const validChambers: AlienChamberId[] = ['horizon', 'cymatic', 'vessel', 'mind', 'peace'];
+    const chamber: AlienChamberId = validChambers.includes(parsed.chamber) ? parsed.chamber : 'horizon';
+    const looks = { ...defaults };
+    for (const c of validChambers) {
+      const idx = parsed.looks?.[c];
+      if (idx === 0 || idx === 1 || idx === 2 || idx === 3 || idx === 4) {
+        looks[c] = idx;
+      }
+    }
+    return { chamber, looks };
+  } catch {
+    return { chamber: 'horizon', looks: defaults };
+  }
+}
+
+export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) => {
+  const initial = useMemo(() => loadSavedSelection(), []);
+  const [activeChamber, setActiveChamber] = useState<AlienChamberId>(initial.chamber);
+  const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
+  const [audioOn, setAudioOn] = useState<boolean>(() => alienAudioEngine.isActive());
+  const [audioVolume, setAudioVolume] = useState<number>(() => alienAudioEngine.getVolume());
+  const [showAudioPopover, setShowAudioPopover] = useState(false);
+  const [showBreathPopover, setShowBreathPopover] = useState(false);
+  const [showIrisDrawer, setShowIrisDrawer] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
+  const [blindFeelMode, setBlindFeelMode] = useState(false);
+  const [hudDimmed, setHudDimmed] = useState(false);
+  const [whisperText, setWhisperText] = useState<string>('');
+  const [whisperVisible, setWhisperVisible] = useState(false);
+  const [fadeVeil, setFadeVeil] = useState(0);
+  const [starAnchoredPulse, setStarAnchoredPulse] = useState(false);
+
+  // Persistent Peace Constellation & Space Weather (Chamber V)
+  const [peaceRecords, setPeaceRecords] = useState<CoherenceSessionRecord[]>(() => loadCoherenceSessions());
+  const [spaceWeather, setSpaceWeather] = useState<{ kp: number; wind: number }>({ kp: 2.2, wind: 385 });
+
+  const activeLook: AlienLookIndex = lookByChamber[activeChamber];
+  const chamberSpec = useMemo(
+    () => ALIEN_CHAMBERS.find((c) => c.id === activeChamber) ?? ALIEN_CHAMBERS[0],
+    [activeChamber]
+  );
+  const lookSpec = chamberSpec.looks[activeLook];
+
+  const personalOpt = useMemo(() => computeOptimalResonance(peaceRecords), [peaceRecords]);
+  const peaceStars = useMemo(() => recordsToPeaceStars(peaceRecords), [peaceRecords]);
+
+  // Persist user's active chamber + per-chamber look
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CHAMBER_STORAGE_KEY,
+        JSON.stringify({ chamber: activeChamber, looks: lookByChamber })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeChamber, lookByChamber]);
+
+  // Sync audio running state from singleton
+  useEffect(() => {
+    return alienAudioEngine.subscribe((active, vol) => {
+      setAudioOn(active);
+      setAudioVolume(vol);
+    });
+  }, []);
+
+  // Subscribe to coherence memory sessions (Chamber V Peace Constellation)
+  useEffect(() => {
+    return subscribeCoherenceSessions((records) => setPeaceRecords(records));
+  }, []);
+
+  // Fetch live NOAA Space Weather gently in background (cached 5 min)
+  useEffect(() => {
+    let alive = true;
+    fetchLiveSpaceWeather()
+      .then((snap) => {
+        if (!alive) return;
+        setSpaceWeather({
+          kp: typeof snap.kpIndex === 'number' && Number.isFinite(snap.kpIndex) ? snap.kpIndex : 2.2,
+          wind:
+            typeof snap.solarWindSpeedKmS === 'number' && Number.isFinite(snap.solarWindSpeedKmS)
+              ? snap.solarWindSpeedKmS
+              : 385
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Whisper caption helper (shows briefly on chamber/look change, then dissolves into void)
+  const whisperTimerRef = useRef<number | null>(null);
+  const flashWhisper = useCallback((label: string) => {
+    setWhisperText(label);
+    setWhisperVisible(true);
+    if (whisperTimerRef.current) window.clearTimeout(whisperTimerRef.current);
+    whisperTimerRef.current = window.setTimeout(() => setWhisperVisible(false), 2600);
+  }, []);
+
+  // Gentle ceremonial fade veil when switching chamber or look
+  const veilTimerRef = useRef<number | null>(null);
+  const triggerTransitionVeil = useCallback(() => {
+    setFadeVeil(0.55);
+    if (veilTimerRef.current) window.clearTimeout(veilTimerRef.current);
+    veilTimerRef.current = window.setTimeout(() => setFadeVeil(0), 160);
+  }, []);
+
+  const selectChamber = useCallback(
+    (id: AlienChamberId) => {
+      if (id === activeChamber) return;
+      triggerTransitionVeil();
+      setActiveChamber(id);
+      const spec = ALIEN_CHAMBERS.find((c) => c.id === id);
+      if (spec) {
+        const lk = spec.looks[lookByChamber[id]];
+        flashWhisper(`${lk.code} · ${lk.name}`);
+      }
+    },
+    [activeChamber, lookByChamber, triggerTransitionVeil, flashWhisper]
+  );
+
+  const selectLook = useCallback(
+    (idx: AlienLookIndex) => {
+      if (idx === activeLook) return;
+      triggerTransitionVeil();
+      setLookByChamber((prev) => ({ ...prev, [activeChamber]: idx }));
+      const lk = chamberSpec.looks[idx];
+      flashWhisper(`${lk.code} · ${lk.name}`);
+    },
+    [activeChamber, activeLook, chamberSpec, triggerTransitionVeil, flashWhisper]
+  );
+
+  // Auto-dim top micro-HUD after 4.5 s of pointer stillness so the cosmic void stays serene
+  useEffect(() => {
+    let idleTimer: number | null = null;
+    const wake = () => {
+      setHudDimmed(false);
+      if (idleTimer) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => setHudDimmed(true), 4500);
+    };
+    wake();
+    window.addEventListener('pointermove', wake, { passive: true });
+    window.addEventListener('keydown', wake);
+    return () => {
+      window.removeEventListener('pointermove', wake);
+      window.removeEventListener('keydown', wake);
+      if (idleTimer) window.clearTimeout(idleTimer);
+    };
+  }, []);
+
+  // Latest props ref for zero-rebind 60 fps animation loop
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
+  const activeStateRef = useRef({
+    chamber: activeChamber,
+    look: activeLook,
+    blindFeelMode,
+    peaceStars,
+    spaceWeather
+  });
+  activeStateRef.current = {
+    chamber: activeChamber,
+    look: activeLook,
+    blindFeelMode,
+    peaceStars,
+    spaceWeather
+  };
+
+  // Smooth interactive & physiological animation refs (zero React re-renders during 60 fps animation!)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const irisBladesRef = useRef<SVGGElement | null>(null);
+  const irisRingRef = useRef<SVGCircleElement | null>(null);
+  const bpmTextRef = useRef<HTMLDivElement | null>(null);
+  const lastBpmDomRef = useRef<number>(62);
+
+  const animStateRef = useRef({
+    lastTimeMs: performance.now(),
+    beatCount: 0,
+    beatPulse: 0,
+    beatEnvFast: 0,
+    beatEnvSlow: 0,
+    beatPhase: 0,
+    beatPhaseRateMul: 1.0,
+    lastRrLen: 0,
+    lastRrTail: 0,
+    breathPhaseRad: 0,
+    lastBreathPhaseRad: 0,
+    smoothBreathRateBpm: 5.5,
+    streakCount: 0,
+    smoothBpm: 62,
+    hrPos: 62,
+    hrVel: 0,
+    hrScrollAcc: 0,
+    hrInitialized: false,
+    smoothCoh: 0.68,
+    smoothMayer: 0.68,
+    smoothRmssd: 56,
+    smoothBreath: 0.5,
+    smoothAlphaT: 1.0,
+    smoothDistEn: 0.8,
+    smoothStillness: 0.86,
+    smoothConsonance: 0.76,
+    smoothHvmbTwist: 14.5,
+    smoothValveCrisp: 0.78,
+    smoothPosture: 0,
+    smoothHarmonicRatio: 1.5,
+    smoothVoiceLevel: 0,
+    smoothVoiceFormant: 0,
+    smoothNeuroCap: 0.78,
+    smoothDyadicPlv: 0.72,
+    smoothMde: [0.84, 0.81, 0.78, 0.75, 0.72],
+    waveformSmooth: new Float64Array(160),
+    breathHistory: new Float32Array(260),
+    breathHistoryCount: 0,
+    lastSamplePushSec: 0,
+    lastAudioPushSec: 0,
+    // Interactive Chamber IV interoception & time-horizon states
+    interoStars: [] as InteroStarNode[],
+    interoArcFlash: 0,
+    interoArcAngle: -Math.PI * 0.5,
+    holdStartSec: 0,
+    holdDurationSec: 0,
+    lastHoldRatio: 0.96,
+    // Interactive Chamber V peace ripples
+    peaceRipples: [] as { bornAt: number; strength: number }[]
+  });
+
+  // Interactive Chamber IV-A: Interoceptive heartbeat tap!
+  const handleInteroTap = useCallback(() => {
+    const st = animStateRef.current;
+    // Distance from exact R-peak phase (0 or 1)
+    const phaseDist = Math.min(st.beatPhase, 1 - st.beatPhase);
+    // Tolerance window ~280 ms around felt beat
+    const accuracy = clamp(1 - phaseDist / 0.32, 0, 1);
+    const nowSec = performance.now() / 1000;
+
+    if (accuracy >= 0.25) {
+      st.interoArcFlash = Math.max(st.interoArcFlash, 0.7 + accuracy * 0.3);
+      st.interoArcAngle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.4;
+      st.interoStars = [
+        ...st.interoStars.slice(-17),
+        {
+          angle: Math.random() * Math.PI * 2,
+          radiusFrac: 1.32 + Math.random() * 0.42,
+          birthTime: nowSec,
+          accuracy
+        }
+      ];
+      alienAudioEngine.triggerInteroStarChime(accuracy);
+    } else {
+      // Gentle dim shimmer acknowledging tap outside beat window
+      st.interoArcFlash = Math.max(st.interoArcFlash, 0.22);
+    }
+  }, []);
+
+  // Interactive Chamber V: Anchor a glowing Peace Star permanently into coherenceMemory
+  const handleAnchorPeaceStar = useCallback(() => {
+    const p = propsRef.current;
+    const st = animStateRef.current;
+    const cohPct = Math.round(clamp(st.smoothCoh * 100, 10, 100));
+    const totalCycleSec =
+      (p.breathConfig.inhale || 4.5) +
+      (p.breathConfig.holdIn || 0) +
+      (p.breathConfig.exhale || 5.5) +
+      (p.breathConfig.holdOut || 0);
+    const cadence = totalCycleSec > 0 ? +(60 / totalCycleSec).toFixed(1) : null;
+
+    appendCoherenceSession({
+      bpm: Math.round(p.bpm > 30 ? p.bpm : st.smoothBpm),
+      rmssd: Math.round(p.vagal.rmssd || p.diagnostics.rmssd || 48),
+      coherenceScore: cohPct,
+      syntropyIndex: Math.round(p.syntropy.syntropyIndex || 65),
+      breathCadenceBpm: p.isPacerRunning ? cadence : null,
+      sourceMetricType: 'SPECTRAL',
+      tag: 'Meditation',
+      captureMode: 'instant',
+      note: p.isConnected ? 'Alien Peace Star (H10)' : 'Alien Peace Star'
+    });
+
+    const nowSec = performance.now() / 1000;
+    st.peaceRipples = [...st.peaceRipples.slice(-6), { bornAt: nowSec, strength: clamp(st.smoothCoh + 0.25, 0.5, 1) }];
+    alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount));
+    setStarAnchoredPulse(true);
+    window.setTimeout(() => setStarAnchoredPulse(false), 1200);
+    flashWhisper('Peace Star anchored into constellation');
+  }, [flashWhisper]);
+
+  // Toggle meditative audio biofeedback (eyes-closed ready across all 5 chambers)
+  const handleToggleAudio = useCallback(() => {
+    const nowOn = alienAudioEngine.toggle(activeChamber);
+    setAudioOn(nowOn);
+    flashWhisper(nowOn ? 'Meditative Audio Biofeedback · Active' : 'Audio Biofeedback · Paused');
+  }, [activeChamber, flashWhisper]);
+
+  // Toggle breath pacer on/off
+  const handleTogglePacer = useCallback(() => {
+    const p = propsRef.current;
+    if (p.isPacerRunning) {
+      p.onStopPacer();
+      flashWhisper('Breath Horizon · Free Rhythm');
+    } else {
+      const targetRate = personalOpt.hasEnoughData
+        ? personalOpt.recommendedCadenceBpm
+        : clamp(p.resonantFreq > 0 ? p.resonantFreq * 60 : 5.5, 4.5, 6.5);
+      p.onSetPacerRate(targetRate, true);
+      flashWhisper(`Breath Horizon · ${targetRate.toFixed(1)} breaths/min`);
+    }
+  }, [personalOpt, flashWhisper]);
+
+  // Canvas pointer interaction (Chamber IV-A tap, Chamber IV-C press-and-hold, Chamber V ripple pulse)
+  const handleCanvasPointerDown = useCallback(() => {
+    const { chamber, look } = activeStateRef.current;
+    const nowSec = performance.now() / 1000;
+    const st = animStateRef.current;
+
+    if (chamber === 'mind' && look === 0) {
+      handleInteroTap();
+    } else if (chamber === 'mind' && look === 2) {
+      st.holdStartSec = nowSec;
+      st.holdDurationSec = 0.01;
+    } else if (chamber === 'peace') {
+      st.peaceRipples = [...st.peaceRipples.slice(-6), { bornAt: nowSec, strength: clamp(st.smoothCoh + 0.2, 0.45, 1) }];
+      alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount));
+    }
+  }, [handleInteroTap]);
+
+  const handleCanvasPointerUp = useCallback(() => {
+    const st = animStateRef.current;
+    if (st.holdStartSec > 0) {
+      const dur = Math.max(0.2, performance.now() / 1000 - st.holdStartSec);
+      st.lastHoldRatio = clamp(dur / 5.0, 0.25, 1.8);
+      st.holdStartSec = 0;
+      st.holdDurationSec = 0;
+      const errPct = Math.abs(dur - 5.0) / 5.0;
+      alienAudioEngine.triggerInteroStarChime(clamp(1 - errPct * 2, 0.2, 1));
+    }
+  }, []);
+
+  // Keyboard shortcuts for effortless navigation & eyes-closed control
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (showIrisDrawer) setShowIrisDrawer(false);
+        else if (zenMode) setZenMode(false);
+        return;
+      }
+
+      // Shift + 1..5 switches Chamber I..V
+      if (e.shiftKey && ['!', '@', '#', '$', '%', '1', '2', '3', '4', '5'].includes(e.key)) {
+        const idxMap: Record<string, number> = { '!': 0, '@': 1, '#': 2, $: 3, '%': 4, '1': 0, '2': 1, '3': 2, '4': 3, '5': 4 };
+        const idx = idxMap[e.key];
+        if (idx !== undefined && ALIEN_CHAMBERS[idx]) {
+          e.preventDefault();
+          selectChamber(ALIEN_CHAMBERS[idx].id);
+        }
+        return;
+      }
+
+      // 1..5 switches Look A..E within the active Chamber
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key >= '1' && e.key <= '5') {
+        const idx = (parseInt(e.key, 10) - 1) as AlienLookIndex;
+        selectLook(idx);
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        selectLook(((activeLook + 1) % 5) as AlienLookIndex);
+      } else if (e.key === 'ArrowLeft') {
+        selectLook(((activeLook + 4) % 5) as AlienLookIndex);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const curIdx = ALIEN_CHAMBERS.findIndex((c) => c.id === activeChamber);
+        const nextIdx = e.key === 'ArrowDown' ? (curIdx + 1) % 5 : (curIdx + 4) % 5;
+        selectChamber(ALIEN_CHAMBERS[nextIdx].id);
+      } else if (e.key === ' ' && activeChamber === 'mind' && activeLook === 0) {
+        e.preventDefault();
+        handleInteroTap();
+      } else if (e.key === 'a' || e.key === 'A') {
+        handleToggleAudio();
+      } else if (e.key === 'p' || e.key === 'P') {
+        handleTogglePacer();
+      } else if (e.key === 'f' || e.key === 'F') {
+        setZenMode((z) => !z);
+      } else if ((e.key === 'b' || e.key === 'B') && activeChamber === 'mind') {
+        setBlindFeelMode((b) => !b);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeChamber,
+    activeLook,
+    handleInteroTap,
+    handleToggleAudio,
+    handleTogglePacer,
+    selectChamber,
+    selectLook,
+    showIrisDrawer,
+    zenMode
+  ]);
+
+  // Core 60 FPS Canvas & Audio Biofeedback Engine Loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    let rafId = 0;
+    const bloomPass = new OpticalBloomPass();
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(320, parent.clientWidth);
+      const h = Math.max(360, parent.clientHeight);
+      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    if (canvas.parentElement) ro.observe(canvas.parentElement);
+
+    const tick = (nowMs: number) => {
+      rafId = requestAnimationFrame(tick);
+      const st = animStateRef.current;
+      const p = propsRef.current;
+      const { chamber, look, blindFeelMode: blind, peaceStars: stars, spaceWeather: sw } = activeStateRef.current;
+
+      const dt = clamp((nowMs - st.lastTimeMs) / 1000, 0.001, 0.033);
+      st.lastTimeMs = nowMs;
+      const nowSec = nowMs / 1000;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const W = canvas.width / dpr;
+      const H = canvas.height / dpr;
+
+      const hasLiveSignal = (p.isConnected || p.isSimulating) && p.bpm > 25;
+
+      // 1. Differential Continuous Breath Phase Clock (ZERO phase teleports when breath rate changes!)
+      const totalCycleSec =
+        (p.breathConfig.inhale || 4.5) +
+        (p.breathConfig.holdIn || 0) +
+        (p.breathConfig.exhale || 5.5) +
+        (p.breathConfig.holdOut || 0);
+      const bridgeSnap = p.isPacerRunning ? breathSessionBridge.getSnapshot() : null;
+      const targetBreathRateBpm = p.isPacerRunning
+        ? clamp(bridgeSnap?.rateBpm || (totalCycleSec > 0 ? 60 / totalCycleSec : 5.5), 3.5, 14)
+        : clamp(p.chestRespBpm || p.spectral.respRate || 5.5, 3.8, 16);
+
+      st.smoothBreathRateBpm += (targetBreathRateBpm - st.smoothBreathRateBpm) * (1 - Math.exp(-dt * 1.4));
+      const breathRateBpm = st.smoothBreathRateBpm;
+      const breathPeriodSec = 60 / Math.max(3.5, breathRateBpm);
+
+      // Integrate phase monotonically via dt (mathematically C1 continuous forever!)
+      st.breathPhaseRad = (st.breathPhaseRad + (dt / breathPeriodSec) * Math.PI * 2) % (Math.PI * 2);
+      let breathVal = 0.5 - 0.5 * Math.cos(st.breathPhaseRad);
+      if (p.isPacerRunning && bridgeSnap && Number.isFinite(bridgeSnap.orbScale)) {
+        // Track continuous 60 fps bridge orbScale smoothly (0.28..1.0 -> 0..1)
+        const bridgeVol = clamp((bridgeSnap.orbScale - 0.28) / 0.72, 0, 1);
+        breathVal = bridgeVol;
+      }
+      const breathPhaseRad = st.breathPhaseRad;
+
+      // 2. Critically Damped Spring HR & Monotonic PLL Beat Phase (ZERO snapping backward!)
+      const targetBpm = hasLiveSignal ? clamp(p.bpm, 35, 195) : 62 + Math.sin(breathPhaseRad) * 4.5;
+      st.smoothBpm += (targetBpm - st.smoothBpm) * (1 - Math.exp(-dt * 2.2));
+      const rrMs = 60000 / Math.max(35, st.smoothBpm);
+
+      // Critically damped 2nd-order spring for ultra-silky HR waveform river (omega = 3.2 rad/s, zeta = 1.0)
+      const omega = 3.2;
+      const acc = omega * omega * (targetBpm - st.hrPos) - 2 * omega * st.hrVel;
+      st.hrVel += acc * dt;
+      st.hrPos += st.hrVel * dt;
+
+      // Advance beatPhase monotonically with smooth PLL correction toward real arriving R-peaks
+      const rrLen = p.rrIntervals.length;
+      const rrTail = rrLen > 0 ? p.rrIntervals[rrLen - 1] : 0;
+      let beatTriggered = false;
+      if (hasLiveSignal && (rrLen !== st.lastRrLen || (rrTail > 0 && rrTail !== st.lastRrTail))) {
+        st.lastRrLen = rrLen;
+        st.lastRrTail = rrTail;
+        beatTriggered = true;
+        // Circular phase error in (-0.5..+0.5): gently nudge rate multiplier instead of snapping phase!
+        const err = st.beatPhase > 0.5 ? 1 - st.beatPhase : -st.beatPhase;
+        st.beatPhaseRateMul = clamp(1.0 + err * 0.45, 0.82, 1.22);
+      } else {
+        st.beatPhaseRateMul += (1.0 - st.beatPhaseRateMul) * (1 - Math.exp(-dt * 2.0));
+      }
+
+      st.beatPhase += ((dt * 1000) / rrMs) * st.beatPhaseRateMul;
+      if (st.beatPhase >= 1) {
+        st.beatPhase -= 1;
+        if (!hasLiveSignal) beatTriggered = true;
+      }
+
+      // Dual-exponential living heartbeat envelope (~42 ms organic systolic rise -> ~230 ms smooth decay!)
+      if (beatTriggered) {
+        st.beatCount += 1;
+        st.beatEnvFast = 1.0;
+        st.beatEnvSlow = Math.min(1.15, st.beatEnvSlow + 0.92);
+        alienAudioEngine.onHeartbeat(
+          chamber,
+          st.smoothHarmonicRatio,
+          st.smoothCoh,
+          st.smoothStillness
+        );
+      }
+      st.beatEnvFast *= Math.exp(-dt * 18.0);
+      st.beatEnvSlow *= Math.exp(-dt * 4.4);
+      st.beatPulse = clamp((st.beatEnvSlow - st.beatEnvFast * 0.85) * 1.35, 0, 1);
+
+      // Detect completed coherent breath cycles -> increment streak + trigger resonance audio bloom & peace ripple
+      if (breathPhaseRad < st.lastBreathPhaseRad - Math.PI) {
+        if (st.smoothCoh >= 0.58 || st.smoothMayer >= 0.58) {
+          st.streakCount = Math.min(99, st.streakCount + 1);
+          alienAudioEngine.triggerResonanceBloom(chamber, st.streakCount);
+          st.peaceRipples = [
+            ...st.peaceRipples.slice(-6),
+            { bornAt: nowSec, strength: clamp(st.smoothCoh, 0.45, 1) }
+          ];
+        } else {
+          st.streakCount = Math.max(0, st.streakCount - 1);
+        }
+      }
+      st.lastBreathPhaseRad = breathPhaseRad;
+
+      // 3. Universal Frame-Rate-Independent Exponential Smoothing on ALL Live Telemetry (zero 1 Hz jumps!)
+      const rawCoh = hasLiveSignal
+        ? clamp((p.diagnostics.coherence60s ?? p.spectral.coherenceScore ?? 60) / 100, 0, 1)
+        : 0.74 + Math.sin(nowSec * 0.14) * 0.1;
+      const rawMayer = hasLiveSignal
+        ? clamp((p.mayer.lockScore ?? p.mayer.resonanceScore ?? 60) / 100, 0, 1)
+        : 0.74 + Math.cos(nowSec * 0.12) * 0.1;
+      const rawAlphaT =
+        hasLiveSignal && p.diagnostics.ddfa?.ready
+          ? clamp(p.diagnostics.ddfa.alphaT, 0.35, 1.7)
+          : hasLiveSignal && p.diagnostics.alpha1 > 0.2
+            ? clamp(p.diagnostics.alpha1, 0.35, 1.7)
+            : 1.0 + Math.sin(nowSec * 0.16) * 0.08;
+      const rawDistEn =
+        hasLiveSignal && p.diagnostics.distEntropy?.ready
+          ? clamp(p.diagnostics.distEntropy.distEn, 0, 1)
+          : 0.82 + Math.sin(nowSec * 0.11) * 0.06;
+      const rawStill = hasLiveSignal
+        ? clamp((p.diagnostics.zpScore || p.diagnostics.somaticScore || 84) / 100, 0, 1)
+        : 0.88 + Math.sin(nowSec * 0.18) * 0.06;
+      const rawCons = hasLiveSignal
+        ? clamp((p.harmonics.consonanceScore || p.diagnostics.harmonicConsonance || 74) / 100, 0, 1)
+        : 0.78 + Math.sin(nowSec * 0.15) * 0.08;
+
+      const kSlow = 1 - Math.exp(-dt * 1.8);
+      const kMed = 1 - Math.exp(-dt * 3.5);
+      const kFast = 1 - Math.exp(-dt * 7.5);
+      st.smoothCoh += (rawCoh - st.smoothCoh) * kSlow;
+      st.smoothMayer += (rawMayer - st.smoothMayer) * kSlow;
+      st.smoothRmssd += ((hasLiveSignal ? p.vagal.rmssd || p.diagnostics.rmssd || 48 : 56) - st.smoothRmssd) * kSlow;
+      st.smoothBreath += (breathVal - st.smoothBreath) * kFast;
+      st.smoothAlphaT += (rawAlphaT - st.smoothAlphaT) * kSlow;
+      st.smoothDistEn += (rawDistEn - st.smoothDistEn) * kSlow;
+      st.smoothStillness += (rawStill - st.smoothStillness) * kSlow;
+      st.smoothConsonance += (rawCons - st.smoothConsonance) * kSlow;
+      st.smoothHvmbTwist += ((p.diagnostics.hvmb?.apicalTwistDeg ?? 14.5) - st.smoothHvmbTwist) * kMed;
+      st.smoothValveCrisp += (clamp((p.diagnostics.seismic?.valveCrispness ?? 78) / 100, 0, 1) - st.smoothValveCrisp) * kMed;
+      st.smoothPosture += ((p.diagnostics.postureAngle ?? 0) - st.smoothPosture) * kMed;
+      st.smoothHarmonicRatio += ((p.harmonics.currentInterval?.ratio ?? p.diagnostics.harmonicRatio ?? 1.5) - st.smoothHarmonicRatio) * kMed;
+      st.smoothVoiceLevel += (clamp((p.voiceMetrics.hnr || 0) / 30, 0, 1) - st.smoothVoiceLevel) * kFast;
+      st.smoothVoiceFormant += (clamp((p.voiceMetrics.formantTuning || 0) / 100, 0, 1) - st.smoothVoiceFormant) * kMed;
+      st.smoothNeuroCap += (clamp((p.diagnostics.cognitive?.capacitance ?? 78) / 100, 0.12, 1) - st.smoothNeuroCap) * kSlow;
+      st.smoothDyadicPlv += (clamp(p.diagnostics.cardioPulmonary?.phaseLockIndex ?? st.smoothCoh, 0, 1) - st.smoothDyadicPlv) * kSlow;
+
+      const mdeSrc = p.diagnostics.distEntropy?.mde;
+      for (let mi = 0; mi < 5; mi++) {
+        const tgt =
+          mdeSrc && mdeSrc.length >= 5
+            ? clamp(mdeSrc[mi], 0.15, 1)
+            : clamp(0.84 - mi * 0.03 + Math.sin(nowSec * 0.4 + mi) * 0.04, 0.15, 1);
+        st.smoothMde[mi] += (tgt - st.smoothMde[mi]) * kSlow;
+      }
+
+      // Decay interoception flash & update active time-horizon hold
+      st.interoArcFlash *= Math.exp(-dt * 2.6);
+      if (st.holdStartSec > 0) {
+        st.holdDurationSec = nowSec - st.holdStartSec;
+      }
+
+      // 4. Continuous Time-Stamped 60 FPS Scrolling HR River (ZERO 1 Hz beat-array stair-steps!)
+      const wfTarget = st.waveformSmooth;
+      const wfLen = wfTarget.length;
+      const wfStepSec = (breathPeriodSec * 1.82) / wfLen;
+      if (!st.hrInitialized) {
+        st.hrInitialized = true;
+        st.hrPos = st.smoothBpm;
+        for (let i = 0; i < wfLen; i++) {
+          const backSec = ((wfLen - 1 - i) / wfLen) * (breathPeriodSec * 1.82);
+          const pastPh = breathPhaseRad - (backSec / breathPeriodSec) * Math.PI * 2;
+          wfTarget[i] = st.smoothBpm + Math.sin(pastPh - 0.15) * 6.0;
+        }
+      } else {
+        st.hrScrollAcc += dt;
+        while (st.hrScrollAcc >= wfStepSec) {
+          st.hrScrollAcc -= wfStepSec;
+          wfTarget.copyWithin(0, 1);
+          wfTarget[wfLen - 1] = st.hrPos;
+        }
+        wfTarget[wfLen - 1] = st.hrPos;
+      }
+      const hrScrollFrac = clamp(st.hrScrollAcc / Math.max(0.001, wfStepSec), 0, 0.999);
+
+      // Push breath history ring at ~10 Hz
+      if (nowSec - st.lastSamplePushSec >= 0.1) {
+        st.lastSamplePushSec = nowSec;
+        const bh = st.breathHistory;
+        bh.copyWithin(0, 1);
+        bh[bh.length - 1] = st.smoothBreath;
+        st.breathHistoryCount = Math.min(bh.length, st.breathHistoryCount + 1);
+      }
+
+      // Continuous meditative audio update (~15 Hz)
+      if (nowSec - st.lastAudioPushSec >= 0.065) {
+        st.lastAudioPushSec = nowSec;
+        alienAudioEngine.update({
+          chamber,
+          bpm: st.smoothBpm,
+          breathVal: st.smoothBreath,
+          coherence: st.smoothCoh,
+          mayerLock: st.smoothMayer,
+          alphaT: st.smoothAlphaT,
+          distEn: st.smoothDistEn,
+          pip: p.diagnostics.costaHrf?.pip ?? 36,
+          stillness: st.smoothStillness,
+          consonance: st.smoothConsonance,
+          harmonicRatio: st.smoothHarmonicRatio,
+          dyadicPlv: st.smoothDyadicPlv,
+          neuroCap: st.smoothNeuroCap,
+          pacerActive: p.isPacerRunning
+        });
+      }
+
+      // 5. Direct 60 FPS DOM Mutation for Breath Aperture Iris & Whisper BPM (ZERO React Re-Renders!)
+      if (irisBladesRef.current) {
+        const rotDeg = st.smoothBreath * 42;
+        irisBladesRef.current.setAttribute('transform', `rotate(${rotDeg.toFixed(2)} 14 14)`);
+      }
+      if (irisRingRef.current) {
+        const openR = 3.2 + clamp(st.smoothBreath, 0, 1) * 4.4;
+        irisRingRef.current.setAttribute('r', openR.toFixed(2));
+      }
+      const roundedBpm = Math.round(st.smoothBpm);
+      if (bpmTextRef.current && roundedBpm !== lastBpmDomRef.current) {
+        lastBpmDomRef.current = roundedBpm;
+        bpmTextRef.current.textContent = String(roundedBpm);
+      }
+
+      // Assemble complete AlienRenderFrame with smoothed live DSP
+      const frame: AlienRenderFrame = {
+        nowSec,
+        dt,
+        width: W,
+        height: H,
+        hasLiveSignal,
+        bpm: st.smoothBpm,
+        rrMs,
+        beatPulse: st.beatPulse,
+        beatPhase: st.beatPhase,
+        beatCount: st.beatCount,
+        breathVal: st.smoothBreath,
+        breathPhaseRad,
+        breathPhase: p.pacerState.phase,
+        breathRateBpm,
+        pacerActive: p.isPacerRunning,
+        coherence: st.smoothCoh,
+        mayerLock: st.smoothMayer,
+        rmssd: st.smoothRmssd,
+        pbRsa: p.diagnostics.porgesBohrerRsa?.pbRsaLnMs2 ?? 6.2,
+        streakCount: st.streakCount,
+        waveformSmooth: st.waveformSmooth,
+        hrScrollFrac,
+        breathHistory: st.breathHistory,
+        breathHistoryCount: st.breathHistoryCount,
+        spectrum: p.spectrum,
+        alphaT: st.smoothAlphaT,
+        spectralBeta: p.diagnostics.cgsa?.spectralBeta ?? -1.0,
+        fractalPct: clamp((p.diagnostics.cgsa?.fractalPowerPct ?? 82) / 100, 0, 1),
+        distEn: st.smoothDistEn,
+        mdeScales: st.smoothMde,
+        pip: hasLiveSignal && p.diagnostics.costaHrf?.ready ? p.diagnostics.costaHrf.pip : 34,
+        rqaDet: clamp((p.diagnostics.rqa?.det ?? 72) / 100, 0, 1),
+        lorenzPoints: p.lorenz.points,
+        hvmbTwistDeg: st.smoothHvmbTwist + st.beatPulse * 5.0,
+        valveCrispness: st.smoothValveCrisp,
+        postureAngleDeg: st.smoothPosture,
+        stillness: st.smoothStillness,
+        pttMs: p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 215,
+        rawEcgTail: p.rawEcg.length > 20 ? p.rawEcg.slice(-260) : [],
+        harmonicRatio: st.smoothHarmonicRatio,
+        consonance: st.smoothConsonance,
+        voiceLevel: st.smoothVoiceLevel,
+        voiceFormant: st.smoothVoiceFormant,
+        oraclePhase: clamp(
+          p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5 + Math.sin(nowSec * 0.8) * 0.25,
+          0,
+          1
+        ),
+        neuroCap: st.smoothNeuroCap,
+        interoStars: st.interoStars,
+        interoArcFlash: st.interoArcFlash,
+        interoArcAngle: st.interoArcAngle,
+        blindFeelMode: blind,
+        holdDurationSec: st.holdDurationSec,
+        lastHoldRatio: st.lastHoldRatio,
+        dyadicPlv: st.smoothDyadicPlv,
+        kpIndex: sw.kp,
+        solarWindKms: sw.wind,
+        peaceStars: stars,
+        peaceRipples: st.peaceRipples,
+        syntropy: clamp((p.syntropy.syntropyIndex ?? 70) / 100, 0, 1)
+      };
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      switch (chamber) {
+        case 'horizon':
+          renderChamber1Horizon(ctx, look, frame);
+          break;
+        case 'cymatic':
+          renderChamber2Cymatic(ctx, look, frame);
+          break;
+        case 'vessel':
+          renderChamber3Vessel(ctx, look, frame);
+          break;
+        case 'mind':
+          renderChamber4Mind(ctx, look, frame);
+          break;
+        case 'peace':
+          renderChamber5Peace(ctx, look, frame);
+          break;
+      }
+
+      // Apply authentic HDR optical glow bloom pass (lightweight quarter-res screen composite)
+      const bloomStrength =
+        chamber === 'vessel' && look === 1
+          ? 0.28 // keep obsidian water mirror crisp
+          : chamber === 'mind' && look === 0
+            ? 0.42 // preserve liquid-glass porcelain sphere detail
+            : 0.56;
+      bloomPass.apply(canvas, ctx, W, H, bloomStrength, 11);
+
+      ctx.restore();
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
+
+  const displayBpm = props.bpm > 25 ? Math.round(props.bpm) : 62;
+
+  return (
+    <div className="relative w-full h-screen bg-[#02040a] select-none overflow-hidden">
+      {/* Full-bleed 60 fps live physics canvas */}
+      <canvas
+        ref={canvasRef}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
+        className={`block w-full h-full ${
+          activeChamber === 'mind' || activeChamber === 'peace' ? 'cursor-pointer' : 'cursor-default'
+        }`}
+      />
+
+      {/* Liquid transition fade veil */}
+      <div
+        className="pointer-events-none absolute inset-0 bg-[#02040a] transition-opacity duration-200"
+        style={{ opacity: fadeVeil }}
+      />
+
+      {/* Auto-fading whisper caption cleanly below top bar so it never collides with corner pills */}
+      <div
+        className={`pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 transition-opacity duration-700 ${
+          whisperVisible && !zenMode ? 'opacity-85' : 'opacity-0'
+        }`}
+      >
+        <div className="px-4 py-1 rounded-full bg-[#040814]/70 backdrop-blur-md border border-slate-500/25 text-[11px] font-extralight tracking-[0.22em] uppercase text-amber-100/95 whitespace-nowrap">
+          {whisperText}
+        </div>
+      </div>
+
+      {/* Minimal Floating Top-Left Corner Controls (auto-dims gracefully, crisp on hover, hidden in Zen) */}
+      <div
+        className={`absolute top-4 left-5 flex items-center gap-2 transition-opacity duration-700 ${
+          zenMode
+            ? 'opacity-0 hover:opacity-80'
+            : hudDimmed && !showIrisDrawer
+              ? 'opacity-40 hover:opacity-100'
+              : 'opacity-90 hover:opacity-100'
+        }`}
+      >
+        <div
+          className="px-3 py-1 rounded-full border border-slate-500/30 bg-[#040814]/70 backdrop-blur-md text-[10px] font-light tracking-[0.2em] uppercase text-slate-200/90"
+          title={`Alien Mode Plan I · Chamber ${chamberSpec.roman}: ${chamberSpec.name}`}
+        >
+          {chamberSpec.roman} · {chamberSpec.name}
+        </div>
+
+        <button
+          type="button"
+          onClick={props.isConnected ? undefined : props.onConnectBluetooth}
+          className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.16em] uppercase transition-colors ${
+            props.isConnected
+              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+              : 'border-cyan-400/30 bg-[#040814]/70 text-cyan-200/85 hover:bg-cyan-500/15 hover:border-cyan-300/60'
+          }`}
+          title={props.isConnected ? 'Polar H10 connected live' : 'Connect Polar H10 Bluetooth sensor'}
+        >
+          {props.isConnected ? 'H10 Live' : 'Polar H10'}
+        </button>
+
+        {!props.isConnected && (
+          <button
+            type="button"
+            onClick={props.onToggleSim}
+            className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.16em] uppercase transition-colors ${
+              props.isSimulating
+                ? 'border-amber-300/35 bg-amber-500/12 text-amber-100/90 hover:bg-amber-500/20'
+                : 'border-slate-500/30 bg-[#040814]/70 text-slate-300/80 hover:text-amber-200'
+            }`}
+            title={props.isSimulating ? 'Pause live demo signal' : 'Start live physiological demo signal'}
+          >
+            {props.isSimulating ? 'Demo On' : 'Demo'}
+          </button>
+        )}
+      </div>
+
+      {/* Minimal Floating Top-Right Corner Controls (Context gestures + Constellation Iris + Zen + Studio) */}
+      <div
+        className={`absolute top-4 right-5 flex items-center gap-2 transition-opacity duration-700 ${
+          zenMode
+            ? 'opacity-0 hover:opacity-85'
+            : hudDimmed && !showIrisDrawer
+              ? 'opacity-40 hover:opacity-100'
+              : 'opacity-90 hover:opacity-100'
+        }`}
+      >
+        {/* Chamber IV Blind-Feel Interoception Eye Toggle */}
+        {activeChamber === 'mind' && activeLook === 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setBlindFeelMode((b) => {
+                const next = !b;
+                flashWhisper(next ? 'Blind-Feel Mode · Tap Space on felt beat' : 'Visual Beat Ripples Restored');
+                return next;
+              });
+            }}
+            className={`p-2 rounded-full border backdrop-blur-md transition-all ${
+              blindFeelMode
+                ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
+                : 'border-slate-500/30 bg-[#040814]/70 text-slate-200/85 hover:text-cyan-200 hover:border-cyan-300/50'
+            }`}
+            title="Toggle Blind-Feel Interoception (B) — tap Space or click sphere on your heartbeat"
+          >
+            <BlindFeelEyeGlyph blind={blindFeelMode} />
+          </button>
+        )}
+
+        {/* Chamber V Anchor Peace Star Button */}
+        {activeChamber === 'peace' && (
+          <button
+            type="button"
+            onClick={handleAnchorPeaceStar}
+            className={`p-2 rounded-full border backdrop-blur-md transition-all ${
+              starAnchoredPulse
+                ? 'border-amber-300 bg-amber-400/25 text-amber-100 scale-110'
+                : 'border-amber-300/40 bg-[#040814]/70 text-amber-200/90 hover:border-amber-300/70 hover:text-amber-100'
+            }`}
+            title="Anchor current calm state as a permanent star in your Peace Constellation"
+          >
+            <StarBirthGlyph />
+          </button>
+        )}
+
+        {/* Constellation Iris Drawer Trigger — opens any underlying module in Focus Theater */}
+        <button
+          type="button"
+          onClick={() => setShowIrisDrawer((v) => !v)}
+          className={`p-2 rounded-full border backdrop-blur-md transition-colors ${
+            showIrisDrawer
+              ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
+              : 'border-slate-500/30 bg-[#040814]/70 text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
+          }`}
+          title={`Underlying instruments for ${chamberSpec.name} (${chamberSpec.underlyingModules.length})`}
+        >
+          <ConstellationIrisGlyph />
+        </button>
+
+        {/* Zen Pure Void Toggle */}
+        <button
+          type="button"
+          onClick={() => setZenMode((z) => !z)}
+          className="p-2 rounded-full border border-slate-500/30 bg-[#040814]/70 backdrop-blur-md text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
+          title={zenMode ? 'Exit Zen Void (Esc)' : 'Pure Zen Void (F)'}
+        >
+          <ZenFullscreenGlyph active={zenMode} />
+        </button>
+
+        {/* Switch cleanly to 11 Suites / 44 Labs Studio */}
+        <button
+          type="button"
+          onClick={props.onSwitchToLabWorkspace}
+          className="px-3 py-1 rounded-full border border-slate-500/30 bg-[#040814]/70 backdrop-blur-md text-[10px] font-light tracking-[0.18em] uppercase text-slate-200/85 hover:border-cyan-300/55 hover:text-cyan-100 transition-colors"
+          title="Open 11 Consolidated Suites & 44 Science Labs"
+        >
+          Studio
+        </button>
+      </div>
+
+      {/* Subtle Slide-Over Constellation Iris Drawer (All Underlying Modules Wired In) */}
+      {showIrisDrawer && (
+        <div className="absolute top-16 right-4 w-72 max-h-[65vh] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/88 backdrop-blur-xl p-4 shadow-2xl z-30">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.22em] text-amber-200/80 font-light">
+                Chamber {chamberSpec.roman} · {chamberSpec.goal}
+              </div>
+              <div className="text-sm font-light text-slate-100 tracking-wide">{chamberSpec.name}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowIrisDrawer(false)}
+              className="text-xs text-slate-400 hover:text-slate-200 px-2 py-1"
+            >
+              Close
+            </button>
+          </div>
+
+          {/* 5 Visual Looks quick picker */}
+          <div className="mb-3 pb-3 border-b border-slate-700/40">
+            <div className="text-[9px] uppercase tracking-[0.2em] text-slate-400 mb-2">
+              5 Live Visual Modes (Keys 1–5)
+            </div>
+            <div className="space-y-1">
+              {chamberSpec.looks.map((lk) => {
+                const isSel = lk.index === activeLook;
+                return (
+                  <button
+                    key={lk.code}
+                    type="button"
+                    onClick={() => selectLook(lk.index)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-colors flex items-center justify-between ${
+                      isSel
+                        ? 'bg-amber-400/15 border border-amber-300/40 text-amber-100'
+                        : 'hover:bg-slate-800/60 text-slate-300/85 border border-transparent'
+                    }`}
+                  >
+                    <span className="text-xs font-light truncate">{lk.name}</span>
+                    <span className="text-[10px] tracking-widest text-slate-400 ml-2">{lk.code}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Underlying Deep Instruments */}
+          <div>
+            <div className="text-[9px] uppercase tracking-[0.2em] text-slate-400 mb-2">
+              Wired Instruments ({chamberSpec.underlyingModules.length})
+            </div>
+            <div className="grid grid-cols-1 gap-1">
+              {chamberSpec.underlyingModules.map((modId) => {
+                const meta = MODULE_MAP[modId];
+                const label = meta ? meta.title : modId.replace(/_/g, ' ');
+                return (
+                  <button
+                    key={modId}
+                    type="button"
+                    onClick={() => {
+                      setShowIrisDrawer(false);
+                      props.onOpenModuleInTheater(modId);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-cyan-500/10 border border-transparent hover:border-cyan-400/30 transition-colors flex items-center justify-between group"
+                  >
+                    <span className="text-xs font-light text-slate-300 group-hover:text-cyan-100 truncate">
+                      {label}
+                    </span>
+                    <span className="text-[9px] uppercase tracking-widest text-slate-500 group-hover:text-cyan-300">
+                      Open
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-3 pt-2.5 border-t border-slate-700/40 text-[9px] font-mono tracking-wider text-slate-500 text-center">
+            Build · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
+          </div>
+        </div>
+      )}
+
+      {/* Exact Mockup Sweeping Bottom Hairline Orbital Arc & Minimalist Glyph Dock */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 flex flex-col items-center justify-end pb-4">
+        {/* Sweeping hairline orbital arc SVG */}
+        <svg
+          viewBox="0 0 1200 110"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-24 opacity-60"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="alienArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0" />
+              <stop offset="22%" stopColor="#94a3b8" stopOpacity="0.28" />
+              <stop offset="50%" stopColor="#fde68a" stopOpacity="0.52" />
+              <stop offset="78%" stopColor="#94a3b8" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 110 28 Q 600 104 1090 28"
+            fill="none"
+            stroke="url(#alienArcGrad)"
+            strokeWidth="1"
+          />
+        </svg>
+
+        {/* 5 Look Selector Micro-Pips (A · B · C · D · E) right above the orbital glyph dock */}
+        <div className="pointer-events-auto relative z-10 flex items-center gap-2.5 mb-2.5">
+          {chamberSpec.looks.map((lk, idx) => {
+            const isSel = idx === activeLook;
+            return (
+                <button
+                  key={lk.code}
+                  type="button"
+                  onClick={(e) => {
+                    selectLook(idx as AlienLookIndex);
+                    e.currentTarget.blur();
+                  }}
+                  title={`${lk.code} · ${lk.name} — ${lk.shortHint} (Key ${idx + 1})`}
+                  className="group relative p-1.5 flex items-center justify-center focus:outline-none"
+                  aria-label={`${lk.code} ${lk.name}`}
+                >
+                <span
+                  className={`block transition-all duration-300 rotate-45 ${
+                    isSel
+                      ? 'w-2 h-2 bg-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.9)]'
+                      : 'w-1.5 h-1.5 border border-slate-400/50 bg-transparent group-hover:border-cyan-300/90 group-hover:scale-125'
+                  }`}
+                />
+                <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity px-2 py-0.5 rounded bg-[#040814]/90 border border-slate-600/30 text-[9px] tracking-[0.15em] text-slate-200 whitespace-nowrap">
+                  {LOOK_CODES[idx]} · {lk.name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Main Orbital Dock Row: 5 Chamber Glyphs + Breath Aperture + Audio Soundwave + Whisper BPM */}
+        <div className="pointer-events-auto relative z-10 flex items-center gap-4 sm:gap-6 px-4">
+          {/* 5 Chambers */}
+          <div className="flex items-center gap-3 sm:gap-4">
+            {ALIEN_CHAMBERS.map((ch) => {
+              const isAct = ch.id === activeChamber;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => selectChamber(ch.id)}
+                  title={`Chamber ${ch.roman}: ${ch.name} — ${ch.goal}`}
+                  aria-label={`Chamber ${ch.roman}: ${ch.name}`}
+                  className={`relative p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
+                    isAct
+                      ? 'text-amber-200 scale-115 drop-shadow-[0_0_12px_rgba(251,191,36,0.75)]'
+                      : 'text-slate-400/60 hover:text-cyan-200/90 hover:scale-105'
+                  }`}
+                >
+                  <ChamberGlyph id={ch.id} active={isAct} className="w-6 h-6" />
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="h-3.5 w-px bg-slate-500/25" aria-hidden="true" />
+
+          {/* Breath Aperture Glyph + Floating Pace Selector */}
+          <div
+            className="relative flex items-center"
+            onMouseEnter={() => setShowBreathPopover(true)}
+            onMouseLeave={() => setShowBreathPopover(false)}
+          >
+            <button
+              type="button"
+              onClick={handleTogglePacer}
+              title={props.isPacerRunning ? 'Pause Breath Horizon (P)' : 'Start Guided Breath Horizon (P)'}
+              aria-label="Toggle Breath Horizon Pacer"
+              className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
+                props.isPacerRunning
+                  ? 'text-cyan-200 drop-shadow-[0_0_10px_rgba(56,189,248,0.6)]'
+                  : 'text-slate-400/65 hover:text-cyan-200'
+              }`}
+            >
+              <BreathApertureGlyph
+                active={props.isPacerRunning}
+                className="w-6 h-6"
+                bladesRef={irisBladesRef}
+                ringRef={irisRingRef}
+              />
+            </button>
+
+            {showBreathPopover && (
+              <div className="absolute bottom-11 left-1/2 -translate-x-1/2 pb-2">
+                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl">
+                  {QUICK_BREATH_RATES.map((rate) => {
+                    const totalSec =
+                      (props.breathConfig.inhale || 4.5) +
+                      (props.breathConfig.holdIn || 0) +
+                      (props.breathConfig.exhale || 5.5) +
+                      (props.breathConfig.holdOut || 0);
+                    const curRate = totalSec > 0 ? 60 / totalSec : 5.5;
+                    const isCur = props.isPacerRunning && Math.abs(curRate - rate) < 0.2;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => {
+                          props.onSetPacerRate(rate, true);
+                          flashWhisper(`Breath Pace · ${rate.toFixed(1)} bpm`);
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-light tracking-wider transition-colors ${
+                          isCur
+                            ? 'bg-cyan-400/20 text-cyan-100 border border-cyan-300/40'
+                            : 'text-slate-400 hover:text-slate-100'
+                        }`}
+                      >
+                        {rate.toFixed(1)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Meditative Audio Biofeedback Soundwave Glyph + Volume Popover */}
+          <div
+            className="relative flex items-center"
+            onMouseEnter={() => setShowAudioPopover(true)}
+            onMouseLeave={() => setShowAudioPopover(false)}
+          >
+            <button
+              type="button"
+              onClick={handleToggleAudio}
+              title={audioOn ? 'Pause Meditative Audio Biofeedback (A)' : 'Start Meditative Eyes-Closed Audio Biofeedback (A)'}
+              aria-label="Toggle Meditative Audio Biofeedback"
+              className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
+                audioOn
+                  ? 'text-amber-200 drop-shadow-[0_0_12px_rgba(251,191,36,0.75)]'
+                  : 'text-slate-400/65 hover:text-amber-200/90'
+              }`}
+            >
+              <SoundwaveGlyph active={audioOn} className="w-7 h-5" />
+            </button>
+
+            {showAudioPopover && (
+              <div className="absolute bottom-11 left-1/2 -translate-x-1/2 pb-2">
+                <div className="flex items-center gap-2.5 px-3 py-2 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
+                  <span className="text-[9px] uppercase tracking-[0.18em] text-amber-200/80 font-light">
+                    {audioOn ? 'Audio On' : 'Eyes-Closed Audio'}
+                  </span>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.02}
+                    value={audioVolume}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      alienAudioEngine.setVolume(v);
+                      setAudioVolume(v);
+                      if (!audioOn) {
+                        alienAudioEngine.start(activeChamber);
+                        setAudioOn(true);
+                      }
+                    }}
+                    aria-label="Meditative Audio Biofeedback Volume"
+                    className="w-20 accent-amber-300 cursor-pointer h-1"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Single whisper-thin futuristic BPM numeral (direct DOM update -> zero React re-renders!) */}
+          <div
+            ref={bpmTextRef}
+            className="pl-1 text-[13px] font-extralight tracking-[0.18em] text-slate-300/75 tabular-nums min-w-[2.2rem] text-right"
+            title={`Live heart rate (${displayBpm} BPM) · ${lookSpec.code} ${lookSpec.name}`}
+          >
+            {displayBpm}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export default AlienTempleStage;

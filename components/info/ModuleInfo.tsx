@@ -42,6 +42,338 @@ interface Props {
 
 // --- THE KNOWLEDGE BASE v2.0 ---
 const MODULE_DATA: Record<string, MetricInfoData> = {
+  holistic_dashboard: {
+    title: "Holistic Biofeedback Console",
+    subtitle: "Heart-Breath Wave · Rhythm Spectrum · Nervous System Balance · Recovery Zone",
+    icon: HeartPulse,
+    color: "#2dd4bf",
+    concept: {
+      description: "Unified live biofeedback console combining heart-breath wave surfing, real-time rhythm spectrum visualization, nervous system balance, recovery strain tracking, and one-click access to all 10 specialized lab suites.",
+      bullet: "Breathe smoothly with the live wave while watching your heart rhythm spectrum gather into a calm, coherent peak."
+    },
+    system: {
+      description: "Drives a 60 fps PLL-locked WaveformFluid canvas and live HRV spectrum synced to BreathSessionBridge and Coherence Memory, backed by the unified Web Worker beat pipeline (Kamath 260-2100 ms sanitizer, pre-sanitization arrhythmia screen, DDFA-2, CGSA, PRSA, Costa HRF, Porges-Bohrer RSA, HDIG BAND, and 2-ch/3-ch coupling).",
+      mechanism: "Holistic Multi-System Autonomic Biofeedback & Resonance Pacing"
+    },
+    physics: {
+      description: "Combines 0.1 Hz baroreflex resonance tracking, quadratic DDFA-2 scaling alpha(t), Berntson orthogonal autonomic axes, HDIG point-process drive with slow-breathing LF compensation, short-term PRSA deceleration capacity, and bivariate I(RR; ACC) / 3-channel Gaussian O-Information.",
+      equation: "Balance = Mode-Aware f(Vagal, Smoothness, MayerLock, Coh, 1/f) · DDFA-2 alpha(t)",
+      variables: [
+        { label: "Resonance Lock", value: "0–100% 0.1 Hz rhythm coherence, peak alignment & wave purity" },
+        { label: "DDFA-2 alpha(t)", value: "Quadratic-detrended fractal scaling vs HRVT1 (0.75) & HRVT2 (0.50)" },
+        { label: "Signal Quality", value: "Pre-sanitization arrhythmia screen, 130 Hz parabolic R-peak fit & slow-breath LF compensation" }
+      ]
+    },
+    protocol: {
+      target: "Balance Score >= 70 · Smooth Breathing Wave · Clean Sensor Contact",
+      description: "Watch the live heart-breath wave and breathing orb for 2-5 minutes of relaxed breathing around 5.5-6.0 breaths/min, or monitor natural resting recovery without a pacer. Switch between Intuitive and Empirical anytime in the top bar.",
+      tips: [
+        "Slow breathing (< 9 breaths/min) naturally shifts respiratory waves into the 0.10 Hz zone — the console adapts automatically.",
+        "Tap any instrument card at the bottom to open full 130 Hz ECG, 3D Heart, Breath Studio, or Nonlinear Labs."
+      ]
+    }
+  },
+  master_vagal_hub: {
+    title: "Master Vagal & Autonomic Hub",
+    subtitle: "7 Vagal Labs · HDIG BAND · Clinical PRSA · Costa HRF · Fixed 3-Ch O-Info · 5-Min Reflex Battery",
+    icon: Compass,
+    color: "#06b6d4",
+    concept: {
+      description: "Consolidates all seven vagal and autonomic dynamics instruments alongside the guided 5-minute Provocative Reflex Battery under a persistent clinical telemetry strip.",
+      bullet: "Separates true vagal modulation from sinoatrial fragmentation, sympathetic coactivation, and heart-rate mathematical confounding (Sacha cRMSSD)."
+    },
+    system: {
+      description: "Mounts one active vagal sub-instrument at a time while keeping HDIG point-process BAND, Short-Term PRSA DC/AC clinical alerts, Kamath-gated Costa HRF, Porges-Bohrer RSA, and HR-corrected HRV continuously pinned overhead.",
+      mechanism: "Unified Parasympathetic Reserve, Bivariate Autonomic & Reflex Diagnostic Hub"
+    },
+    physics: {
+      description: "Pairs bivariate Berntson-Cacioppo autonomic geometry with Kiviniemi saturation-free V_index, beat-aligned 3-channel Gaussian O-Information/PID, multi-lag Poincare HRVF, and Bellavere S/L sympathetic withdrawal.",
+      equation: "DC = (X[0]+X[1]−X[−1]−X[−2])/4 · cRMSSD = 100·RMSSD/meanRR · Omega = 0.5·ln(|R_XYZ|/(|R_XY||R_XZ||R_YZ|))",
+      variables: [
+        { label: "PRSA DC/AC", value: "Deceleration/Acceleration Capacity (clinical watch: DC <= 7 ms)" },
+        { label: "HDIG BAND", value: "Instantaneous point-process Vagal & Sympathetic autonomic drive" },
+        { label: "Costa HRF", value: "PIP, IALS, PSS, PAS fragmentation & high-RMSSD paradox detection" }
+      ]
+    },
+    protocol: {
+      target: "Reciprocal Vagal Quadrant · PRSA DC > 7 ms · Smooth HRF (No Paradox)",
+      description: "Use Vagal Brake for live biofeedback, Berntson & O-Info to inspect multi-channel synergy/redundancy, Poincare & Costa HRF to verify sinoatrial smoothness, and the 5-Min Reflex Battery for standardized autonomic challenges.",
+      tips: [
+        "Toggle Raw vs HR-Corrected HRV when comparing sessions at different resting heart rates.",
+        "Run the 5-Min Reflex Battery (Deep Breath, Valsalva, 30:15, Cold Face, Bellavere S/L) with a live chest strap."
+      ]
+    }
+  },
+  resonance_suite: {
+    title: "Resonance & Cardiopulmonary Suite",
+    subtitle: "0.1 Hz Mayer Wave · Sweeper · MBD/ICI/CGSA Spectral Lab · ARX/CPC/Causality · Breath Studio",
+    icon: Activity,
+    color: "#14b8a6",
+    concept: {
+      description: "Combines the 0.1 Hz Mayer Wave Gold-Standard Resonator, Personal Resonance Sweeper, non-stationary Time-Frequency Spectral Lab, Cardiopulmonary Coupling (ARX/CPC/Transfer Entropy), and the full 4-mode Breath Pacer Studio.",
+      bullet: "Find, lock, and verify your personal resonance frequency with closed-loop baroreflex diagnostics."
+    },
+    system: {
+      description: "Integrates Welch PSD, Modified B-Distribution (MBD) + 10-Connected CPL ridges, Dong Offline ICI + Auto-TFPF, Yamamoto-Hughson CGSA fractal separation, Baselli ARX respiratory partitioning, and de Boer delay tracking.",
+      mechanism: "Closed-Loop Baroreflex Resonance & Cardiorespiratory Decomposition"
+    },
+    physics: {
+      description: "Quantifies how strongly respiration entrains the ~0.1 Hz vascular baroreflex loop while separating true periodic harmonic energy from the 1/f^beta fractal background.",
+      equation: "S_{t/r}(f) = K^2_{tr}(f)·S_{tt}(f) · f_Mayer ≈ 0.10 Hz · Q = f_0 / FWHM",
+      variables: [
+        { label: "ARX Split", value: "Respiration-coherent vs non-respiratory HRV power & de Boer delays" },
+        { label: "CGSA", value: "Periodic harmonic % vs scale-free 1/f^beta fractal background" },
+        { label: "CPC & TE/PSI", value: "HFC/LFC/eLFC sleep stability + Transfer Entropy & Phase Slope direction" }
+      ]
+    },
+    protocol: {
+      target: "Single Sharp ~0.1 Hz Peak · High S_{t/r}(f) Coherence · Smooth Extended Exhale",
+      description: "Run the Resonance Sweeper to determine your optimal cadence, train on the Mayer Wave 60 fps surfer, and inspect Cardiopulmonary ARX to confirm true breath-driven entrainment.",
+      tips: [
+        "Use the Detuning Vernier inside Mayer Wave to dial breathing cadence within +/-5 mHz of your baroreflex peak."
+      ]
+    }
+  },
+  clinical_ecg_suite: {
+    title: "Clinical 130 Hz ECG & Electrophysiology Suite",
+    subtitle: "130 Hz ECG · Pulse Tachogram · T-Wave Alternans · VCG Loop · Carrier Wave · Chrono-Strata 24h",
+    icon: HeartPulse,
+    color: "#10b981",
+    concept: {
+      description: "Houses every raw 130 Hz electrocardiogram and repolarization instrument in one cohesive electrophysiology workstation, including 24-hour multi-harmonic chronobiology.",
+      bullet: "Requires Polar H10 PMD 130 Hz ECG (or ODE Simulator) for beat morphology, QTVI, TWA, and VCG phase loops."
+    },
+    system: {
+      description: "Streams hardware-clocked 130 Hz ECG packets through Pan-Tompkins detection, median beat template averaging, Berger QTVI, Nearing-Verrier MMA T-Wave Alternans, Baselli 4-Pole loop taxonomy, Daubechies wavelet strata, and 24h Cosinor/CUSUM/Morlet CWT.",
+      mechanism: "130 Hz Single-Lead Electrophysiology, Repolarization & Chronobiology"
+    },
+    physics: {
+      description: "Tracks PQRST conduction intervals, beat-to-beat QT lability (QTVI), microvolt odd/even T-wave alternans, single-lead QRS slope-range EDR, and circadian/ultradian autonomic rhythms.",
+      equation: "QTVI = log10((QT_v / QT_m^2) / (HR_v / HR_m^2)) · QTc_Frid = QT / RR^(1/3)",
+      variables: [
+        { label: "QTVI / TWA", value: "Ventricular repolarization lability and microvolt odd-even alternans" },
+        { label: "Slope EDR", value: "Single-lead QRS upward/downward slope-range respiratory extraction" },
+        { label: "Wavelet PVC", value: "D3/D4/A4 multiresolution energy and ectopic morphology index" }
+      ]
+    },
+    protocol: {
+      target: "Clean Good-SQI ECG · QTVI <= -0.5 · TWA Below Noise Floor",
+      description: "Moisten Polar H10 electrodes before inspecting Live ECG, Alternans, or VCG Loop; use Chrono-Strata to log real-hardware epochs into your 24-hour Cosinor circadian model.",
+      tips: [
+        "All morphological intervals automatically gate off on BLE HRM RR-only straps or during >20% motion artifact."
+      ]
+    }
+  },
+  nonlinear_suite: {
+    title: "Nonlinear Complexity & Phase-Space Suite",
+    subtitle: "RCMSE · DDFA · DistEn/h-Decay · CIMVA · Maestri · Takens 3D · RQA · Symbolic · Visibility Graph · Syntropy",
+    icon: Layers,
+    color: "#8b5cf6",
+    concept: {
+      description: "Unifies all multiscale complexity, dynamical scaling, phase-space attractor, recurrence, symbolic dynamics, visibility-graph topology, distribution, and syntropy instruments.",
+      bullet: "Separates genuine multi-scale physiological complexity from white-noise randomness using surrogate null testing."
+    },
+    system: {
+      description: "Combines Refined Composite MSE (19 shuffled surrogates), DDFA alpha(t), threshold-free DistEn + Multiscale Entropy Rate h(tau), 20-scale RC-FuzzyEn, PD2, Hayano lambda_25s, rolling CIMVA Critical Slowing Down, Maestri non-collinear core, Takens IAAFT + Markov info flow, RQA, Porta 0V/1V/2V + LZC, and Horizontal Visibility Graphs.",
+      mechanism: "Surrogate-Validated Multiscale Complexity, Criticality & Attractor Dynamics"
+    },
+    physics: {
+      description: "Healthy autonomic dynamics operate near pink 1/f criticality (beta ~ -1, alpha ~ 1.0) with high DistEn complexity and structured cross-scale persistence above shuffled null ensembles.",
+      equation: "DistEn = -sum(p_b log2 p_b)/log2(B) · F(n) ~ n^alpha · Det = sum(l>=l_min l·P(l)) / sum(l·P(l))",
+      variables: [
+        { label: "DDFA & CIMVA", value: "Live effort threshold scaling & 10-min Critical Slowing Down risk" },
+        { label: "DistEn & h(t)", value: "Threshold-free complexity & normalization-invariant entropy rate decay" },
+        { label: "0V/1V/2V & VG", value: "Porta symbolic autonomic patterns, LZC & Visibility Graph topology" }
+      ]
+    },
+    protocol: {
+      target: "RCMSE Above Surrogates · Complex Adaptive DistEn · Pink Criticality (beta ~ -1)",
+      description: "Allow >= 120 clean beats for stable nonlinear estimates; use Resilience for DDFA/DistEn/CIMVA, Takens for 3D phase space, and RQA for recurrence + Porta Symbolic + Visibility Graph metrics.",
+      tips: [
+        "Always check the C-GRASP Short Window (<120 NN) guardrail before interpreting nonlinear indices."
+      ]
+    }
+  },
+  mechanics_somatic_suite: {
+    title: "Cardiac Mechanics, Vascular & Somatic Suite",
+    subtitle: "SCG Valves · Spark-Thud PEP · Optical PPG/PTT · Biomechanics/Step Guard · Diastolic Zero-Point",
+    icon: Radio,
+    color: "#f59e0b",
+    concept: {
+      description: "Brings together mechanical cardiac recoil (SCG), electromechanical pre-ejection delay (PEP), optical fingertip Pulse Transit Time (PPG/PTT), thoracic posture/gait biomechanics with step-frequency artifact guarding, and Diastolic Zero-Point stillness.",
+      bullet: "Pairs 130 Hz ECG with 200 Hz 3-axis thoracic accelerometry and optional camera PPG."
+    },
+    system: {
+      description: "Fuses zero-phase SCG filtering, ECG-to-AO fiducial latency, camera Beer-Lambert PPG foot detection, Baselli 1-beat mechanical lag (hst1/Windkessel tau), Schafer-Vagedes PRV/HRV divergence checks, step-cadence harmonic filtering, and isoelectric TP-segment stillness.",
+      mechanism: "Electromechanical Coupling, Arterial Hemodynamics & Somatic Kinematics"
+    },
+    physics: {
+      description: "Measures the mechanical cascade from electrical ventricular depolarization (QRS) through aortic valve opening (PEP), arterial pulse propagation (PTT = PAT - PEP), and thoracic recoil stillness.",
+      equation: "PTT = PAT − PEP · PWV = L / PTT · LMS_cut = 10·log10(P_raw / P_clean)",
+      variables: [
+        { label: "SCG & PEP", value: "Aortic/mitral recoil crispness and sympathetic contractility delay" },
+        { label: "PTT & SI", value: "Beat-to-beat arterial transit time, stiffness index & PRV guardrail" },
+        { label: "Step Guard", value: "Locomotor cadence harmonic rejection & gait harmonic ratio" }
+      ]
+    },
+    protocol: {
+      target: "Still Posture · Clean SCG/ECG Lock · Optional Cuff-Calibrated PPG",
+      description: "Sit quietly for SCG, PEP, and Zero-Point; enable the optical camera only for fingertip Vascular Transit measurements and rely on chest ECG for HRV during stress or posture changes.",
+      tips: [
+        "Uncalibrated PPG tracks relative delta-PAT/PTT trends honestly and never fabricates mmHg blood pressure."
+      ]
+    }
+  },
+  acoustic_harmonic_suite: {
+    title: "Acoustic, Voice & Harmonic Biofeedback Suite",
+    subtitle: "Sonic Voice Mirror (Cysarz Sync) · Planetary & Schumann Tuner · Cardiac Musical Harmonics",
+    icon: Music,
+    color: "#38bdf8",
+    concept: {
+      description: "Integrates live vocal acoustic analysis (YIN pitch, formants, jitter/shimmer, HNR, and Cysarz vocalization cardiorespiratory sync), planetary/Schumann harmonic drones, and musical temperament cardiac interval sonification.",
+      bullet: "Use extended-exhale humming or harmonic soundscapes to stabilize slow cardiorespiratory resonance."
+    },
+    system: {
+      description: "Coordinates Web Audio synthesis through the single AudioArbiter while tracking microphone vocal stability, speech-confound alerts, Schumann harmonic octaves, and 6 musical tuning temperaments paired with CGSA.",
+      mechanism: "Vocal-Vagal Resonance, Harmonic Lattice & Biophysical Sonification"
+    },
+    physics: {
+      description: "Explores laryngeal vagal efferent stability during low-frequency humming and maps consecutive inter-beat ratios onto acoustic consonance lattices.",
+      equation: "ratio = RR_n / RR_{n-1} · cents = 1200·log2(f / f_target)",
+      variables: [
+        { label: "Cysarz Sync", value: "Vocalization-driven cardiorespiratory synchronization & speech confound flag" },
+        { label: "HNR / Formant", value: "Harmonics-to-noise ratio (dB) and vocal resonance steadiness" },
+        { label: "Temperament", value: "Just Intonation, Pythagorean, Meantone, Well-Tempered, 12-TET, 19-EDO" }
+      ]
+    },
+    protocol: {
+      target: "Steady Low-Jitter Humming on Exhale · High Musical Consonance",
+      description: "Hum gently during extended exhalations in Sonic Mirror or enable harmonic drone feedback in Planetary Tuner and Musical Harmonics for eyes-closed sessions.",
+      tips: [
+        "Active speaking alters respiratory pacing; observe the Speech Confound badge when assessing resting HRV."
+      ]
+    }
+  },
+  contemplative_lab_suite: {
+    title: "Eyes-Closed Contemplative & Psychophysics Lab",
+    subtitle: "Bentov 7 Hz Standing Wave · Exhale-Gated HEP Interoception · Time-Dilation · Pre-Stimulus IG Oracle",
+    icon: Eye,
+    color: "#6366f1",
+    concept: {
+      description: "Houses all four eyes-closed contemplative and experimental psychophysics protocols: Bentov's 7 Hz aortic standing wave, PMC11016802 exhale-gated Schandry/Whitehead cardiac interoception, subjective time-dilation estimation, and Pre-Stimulus anticipatory HRV with the full Inverse Gaussian Oracle.",
+      bullet: "Audio-guided protocols with hardware-clocked R-peak precision and strict surrogate/SQI controls."
+    },
+    system: {
+      description: "Combines off-main-thread narrowband 4.5–9.5 Hz ACC FFT, exhale-gated cortical HEP trial scheduling, cardiac-phase psychomotor tagging, and MicroLSTM + Inverse Gaussian point-process beat prediction with 90% confidence intervals and KS time-rescaling fit.",
+      mechanism: "Eyes-Closed Thoracic Resonance, Interoceptive HEP & Point-Process Forecasting"
+    },
+    physics: {
+      description: "Tests physiological resonance, exhalation-gated baroreceptor/HEP attentional gain, subjective temporal dilation across cardiac phases, and probabilistic beat-arrival hazard rates.",
+      equation: "p(t|mu,lambda) = sqrt(lambda/(2pi t^3))·exp(-lambda(t-mu)^2/(2 mu^2 t))",
+      variables: [
+        { label: "Exhale-HEP", value: "Strict expiratory window gating for peak cortical HEP gain (PMC11016802)" },
+        { label: "IG Oracle", value: "Inverse Gaussian mean mu, shape lambda, 90% CI, hazard rate & KS fit" },
+        { label: "Bentov 7 Hz", value: "Narrowband thoracic standing-wave gain ratio & rest-point cadence" }
+      ]
+    },
+    protocol: {
+      target: "Quiet Eyes-Closed Environment · Audio Prompts On · Real Hardware for Baselines",
+      description: "Select a protocol tab, enable spoken audio cues, and complete structured trials while keeping posture calm and unstrained.",
+      tips: [
+        "Use Exhale-Gated Focus in Interoception Lab to compare your expiratory vs inspiratory heartbeat detection accuracy."
+      ]
+    }
+  },
+  frontier_3d_suite: {
+    title: "Frontier 3D Biophysics & Field Suite",
+    subtitle: "3D Helical Heart (HVMB) · MCG Magnetic Dipole · Heart-DNA Harmonic Braid · 4-Channel Bio-Info Carrier",
+    icon: Atom,
+    color: "#d946ef",
+    concept: {
+      description: "Unifies the four 3D biophysical field and carrier-wave visualizers under one tabbed deck so only one heavy WebGL/3D canvas runs at a time.",
+      bullet: "Pairs real-time Polar H10 ECG/SCG/PPG telemetry with Torrent-Guasp helical torsion, MCG dipole models, Phi harmonic cascades, and 4-channel matrix coupling."
+    },
+    system: {
+      description: "Drives live anatomical and spectral-field models from verified heart timing (QTc, QRS, SCG PEP/shear thrust, R-wave amplitude, and surrogate-tested Phi/integer harmonic lock).",
+      mechanism: "Dual-Lens 3D Anatomical Torsion, Biomagnetic Modeling & Spectral Coupling"
+    },
+    physics: {
+      description: "Maps empirical cardiac electromechanical parameters onto helical ventricular torsion, near-field dipole flux decay (1/r^3), and spectral SNR ratios tested against surrogate null draws.",
+      equation: "B(r) ~ (mu_0 / 4pi) · m / r^3 · Phi = (1 + sqrt(5))/2 ≈ 1.618",
+      variables: [
+        { label: "HVMB Twist", value: "Systolic apical twist, basal coil ratio & SCG shear/thrust balance" },
+        { label: "Phi Surrogate", value: "Golden-ratio vs integer harmonic SNR tested against spectral null draws" },
+        { label: "4-Ch Matrix", value: "Synchronized ECG, SCG, PPG & Torsion phase-stability matrix" }
+      ]
+    },
+    protocol: {
+      target: "Empirical & Intuitive Dual-Lens Exploration · Clean Hardware Stream",
+      description: "Switch between Intuitive and Empirical lenses in the top bar to move from plain-language guidance to measured physiological quantities and frontier biophysical models.",
+      tips: [
+        "Only the active 3D tab renders WebGL, keeping frame rates smooth even on laptops and mobile devices."
+      ]
+    }
+  },
+  dyadic_memory_suite: {
+    title: "Dyadic Sync, Space Weather & Personal Memory",
+    subtitle: "Adaptive Coherence Memory · Dyadic Two-Heart Sync · Live NOAA Space Weather & Geo-HRV Journal",
+    icon: Globe,
+    color: "#f43f5e",
+    concept: {
+      description: "Collects longitudinal personal learning, interpersonal physiological synchronization, and environmental geomagnetic tracking in one place.",
+      bullet: "Learns your personal optimal breathing cadence via Empirical-Bayes shrinkage while keeping 100% of records private in local storage."
+    },
+    system: {
+      description: "Stores hardware-gated session archives with circadian bucket z-scores, computes two-heart phase locking (PLV) in Dyadic Sync, and fetches keyless NOAA Space Weather Kp/solar-wind streams for Geo-HRV journaling.",
+      mechanism: "Empirical-Bayes Longitudinal Personalization, Dyadic PLV & Geomagnetic Logging"
+    },
+    physics: {
+      description: "Estimates individualized cadence rewards weighted by recency and circadian time-of-day, interpersonal phase-locking value, and Kp-stratified HRV deltas.",
+      equation: "PLV = |(1/N) sum exp(i·(phi_A - phi_B))| · z_personal = (x - mu_bucket) / sd_bucket",
+      variables: [
+        { label: "My Optimal", value: "Empirical-Bayes personal resonance cadence synced to Holistic Console" },
+        { label: "Dyadic PLV", value: "Cross-subject cardiac coherence and phase-locking index" },
+        { label: "NOAA Kp", value: "Real-time planetary geomagnetic index paired with settled HRV windows" }
+      ]
+    },
+    protocol: {
+      target: "Log Real-Hardware Sessions Across Morning/Afternoon/Evening Buckets",
+      description: "Record paced sessions in Coherence Memory to personalize your My Optimal button on the Holistic Console; log quiet resting windows in Space Weather to inspect personal geomagnetic correlations.",
+      tips: [
+        "Simulator data is strictly blocked from persisting into personal baselines or journals."
+      ]
+    }
+  },
+  diagnostics_telemetry_suite: {
+    title: "System Diagnostics & Hardware Telemetry",
+    subtitle: "Polar H10 BLE/PMD Telemetry · Kamath Sanitizer & HRT · Master 204-Field Raw DSP Inspector",
+    icon: Cpu,
+    color: "#94a3b8",
+    concept: {
+      description: "Pairs real-time acquisition health (Polar H10 130 Hz ECG / 200 Hz ACC packet rates, Kamath Type A/B/spline sanitization, Heart Rate Turbulence) with the Master Raw DSP Diagnostics inspector.",
+      bullet: "Full transparency into every raw metric, C-GRASP guardrail, ICI/Maestri solver, and CSV/JSON export."
+    },
+    system: {
+      description: "Inspects the live worker diagnostics object directly alongside Kamath artifact counts, PRV divergence flags, step-frequency guardrails, LMS noise reduction, and raw ML kinematic features.",
+      mechanism: "End-to-End Acquisition Telemetry, Sanitizer Verification & Raw DSP Audit"
+    },
+    physics: {
+      description: "Verifies upstream beat reconstruction (>=80% valid NN threshold), Pagani parabolic R-peak timing below 250 Hz, and pre-sanitized PVC Heart Rate Turbulence (TO < 0%, TS > 2.5 ms/RR).",
+      equation: "TO = 100·((RR_1+RR_2)-(RR_{-2}+RR_{-1}))/(RR_{-2}+RR_{-1}) · ValidNN% >= 80%",
+      variables: [
+        { label: "Kamath SQI", value: "Type A double-trigger, Type B missed-beat & spline repair counters" },
+        { label: "HRT TO / TS", value: "Pre-sanitized PVC Turbulence Onset (%) and Slope (ms/RR)" },
+        { label: "Raw DSP", value: "Searchable glossary & live readout across all physiological layers" }
+      ]
+    },
+    protocol: {
+      target: "Valid NN >= 95% · Steady 130 Hz ECG / 200 Hz ACC Stream",
+      description: "Check Hardware Telemetry first if SQI gates engage; use Master Raw DSP to audit exact values, compare Raw vs HR-Corrected HRV, or export session telemetry.",
+      tips: [
+        "Every single metric calculated by the engine is auditable here or in its parent suite tab."
+      ]
+    }
+  },
   bentov_wave: {
     title: "Bentov Aortic Standing-Wave & LV Vortex Lab",
     subtitle: "6.8–7.5 Hz Zero-Phase ACC Narrowband FFT · 3-Stage Eyes-Closed Protocol · 3D LV Vortex",
@@ -226,8 +558,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   mcg_dipole: {
-    title: "3D Cardio-Magnetic (MCG) Dipole & Wave-Physics Explorer",
-    subtitle: "Inverse-Cube B(r) ∝ 1/r³ Model · Bentov 4″ Knee · Transverse EM vs. Potential (A, Φ)",
+    title: "Forward-Modeled Dipole Visualization (Not Magnetometry)",
+    subtitle: "Inverse-Cube B(r) ∝ 1/r³ Forward ECG Model · Sensor Noise Ladder · E ⊥ B vs. Potential (A, Φ)",
     icon: Magnet,
     color: "#06b6d4",
     concept: {
@@ -312,7 +644,7 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
       description: "Sit upright with relaxed shoulders to observe clean sinusoidal thoracic excursion on the X-axis and low-amplitude postural micro-sway on the Y-axis.",
       tips: [
         "Walking activates bilateral gait cadence and left/right step symmetry metrics.",
-        "In the Frontier Lens, rhythmic mechanical strain models collagen piezoelectric streaming potentials across the living matrix."
+        "In the Empirical Lens, rhythmic mechanical strain also models collagen piezoelectric streaming potentials across the living matrix."
       ]
     }
   },
@@ -410,8 +742,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   prestimulus_lab: {
-    title: "Pre-Stimulus Anticipation Lab & Oracle",
-    subtitle: "Blinded Coin-Flip Trials · Micro-LSTM Predictor",
+    title: "Skeptical N=1 Experimental Design & Null-Control Sandbox",
+    subtitle: "10,000-Permutation Null Control · Crypto Coin-Flip · Surrogate Heartbeat Assay",
     icon: Eye,
     color: "#f59e0b",
     concept: {
@@ -951,8 +1283,8 @@ const MODULE_DATA: Record<string, MetricInfoData> = {
     }
   },
   loop: {
-    title: "Cardiac Loop",
-    subtitle: "Vector Phase Space",
+    title: "Single-Lead Phase Portrait (Delay-Embedded ECG)",
+    subtitle: "Takens Delay Portrait V(t) x V(t - tau) · Not Orthogonal 3-Lead VCG",
     icon: Activity,
     color: "#2dd4bf", 
     concept: {
@@ -2167,7 +2499,7 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
                               </div>
                               <div>
                                   <h3 className={`text-sm font-bold ${mode.text} group-hover:text-${data.color} transition-colors uppercase tracking-wider`}>{data.title}</h3>
-                                  <p className={`text-[10px] ${mode.muted} mt-1 line-clamp-2 leading-relaxed`}>{data.subtitle}</p>
+                                  <p className={`text-[10px] ${mode.muted} mt-1 leading-relaxed break-words`}>{data.subtitle}</p>
                               </div>
                           </button>
                       ))}
@@ -2183,7 +2515,28 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
 
   // --- MODULE DETAIL VIEW ---
   const data = MODULE_DATA[currentId];
-  if (!data) return null; // Should not happen
+  if (!data) {
+      return (
+          <div className={`p-8 space-y-4 ${mode.modalBg}`}>
+              <div className="flex items-center justify-between">
+                  <h2 className={`text-lg font-bold uppercase tracking-wider ${mode.text}`}>{currentId}</h2>
+                  <button onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted}`}>
+                      <X size={20} />
+                  </button>
+              </div>
+              <p className={`text-sm ${mode.subtext}`}>
+                  Documentation for this instrument is available inside the System Guide index.
+              </p>
+              <button
+                  type="button"
+                  onClick={() => setCurrentId(null)}
+                  className="px-3 py-1.5 rounded-lg border border-cyan-500/40 text-xs font-mono text-cyan-400 hover:bg-cyan-500/10"
+              >
+                  Open Full System Guide
+              </button>
+          </div>
+      );
+  }
 
   return (
     <div className="flex flex-col h-full relative">

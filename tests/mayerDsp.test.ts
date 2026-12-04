@@ -8,6 +8,12 @@ import {
   sinusoidalHrSwing,
   welchMayerPsd
 } from '../services/mayerDsp.ts';
+import {
+  clearPersonalResonanceProfile,
+  getPersonalResonanceProfile,
+  savePersonalResonanceProfile,
+  subscribePersonalResonanceProfile
+} from '../services/resonanceProfileStore.ts';
 
 function synthRrAtFreq(freqHz: number, durationSec: number, fs = 4, swingBpm = 12, meanHr = 66): number[] {
   const n = Math.round(durationSec * fs);
@@ -84,4 +90,75 @@ test('generates smooth 42/58 inhale-exhale physiological pacer curve', () => {
   assert.ok(Math.abs(peak.volume - 1) < 1e-2);
   assert.equal(midExhale.phase, 'EXHALE');
   assert.ok(Math.abs(midExhale.volume - 0.5) < 1e-2);
+});
+
+test('shared personal resonance profile store validates bounds and notifies subscribers across modules', () => {
+  clearPersonalResonanceProfile();
+  assert.equal(getPersonalResonanceProfile(), null);
+
+  let notifiedRate: number | null = null;
+  const unsub = subscribePersonalResonanceProfile(p => {
+    notifiedRate = p ? p.rateBpm : null;
+  });
+
+  // Reject out-of-range spontaneous/corrupt rates
+  assert.equal(
+    savePersonalResonanceProfile({ rateBpm: 14.5, source: 'MAYER', timestamp: Date.now(), steps: [] }),
+    null
+  );
+  assert.equal(notifiedRate, null);
+
+  const saved = savePersonalResonanceProfile({
+    rateBpm: 5.5,
+    exhaleRatio: 0.58,
+    source: 'RESONANCE_TUNER',
+    timestamp: 1700000000000,
+    steps: [{ rateBpm: 5.5, swingBpm: 14.2, lockScore: 86, lfPower: 4200, samples: 56, composite: 13.4 }]
+  });
+  assert.notEqual(saved, null);
+  assert.equal(saved?.rateBpm, 5.5);
+  assert.equal(notifiedRate, 5.5);
+  assert.equal(getPersonalResonanceProfile()?.source, 'RESONANCE_TUNER');
+
+  clearPersonalResonanceProfile();
+  assert.equal(getPersonalResonanceProfile(), null);
+  assert.equal(notifiedRate, null);
+  unsub();
+});
+
+test('scores 4.5 to 6.5 bpm pure resonance waves without frequency bias in lockScore', () => {
+  const rates = [4.5, 5.0, 5.5, 6.0, 6.5];
+  const scores = rates.map(bpm => {
+    const f = bpm / 60;
+    const band: [number, number] = [Math.max(0.04, f - 0.025), Math.min(0.16, f + 0.025)];
+    const rr = synthRrAtFreq(f, 140, 4, 12);
+    const { freqs, psd } = welchMayerPsd(rr, 4, 64, 0.02, 0.40);
+    return analyzeMayerBand(freqs, psd, band).lockScore;
+  });
+  const spread = Math.max(...scores) - Math.min(...scores);
+  assert.ok(spread < 2.0, `cross-rate lockScore spread=${spread.toFixed(2)} scores=${scores.map(s => s.toFixed(1)).join(',')}`);
+  scores.forEach(s => assert.ok(s > 90, `expected >90, got ${s}`));
+});
+
+test('rejects broadband white noise with low Mayer lockScore', () => {
+  let seed = 1337;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296 - 0.5;
+  };
+  const rr = Array.from({ length: 140 * 4 }, () => 60000 / (66 + 14 * rnd()));
+  const { freqs, psd } = welchMayerPsd(rr, 4, 64, 0.02, 0.40);
+  const analysis = analyzeMayerBand(freqs, psd, [0.08, 0.12]);
+  assert.ok(analysis.lockScore < 25, `noise lockScore=${analysis.lockScore}`);
+});
+
+test('scales Welch FFT length dynamically when segLen exceeds 1024 samples', () => {
+  const fs = 20;
+  const rr = synthRrAtFreq(0.10, 140, fs, 12);
+  const { freqs, psd, segments } = welchMayerPsd(rr, fs, 64, 0.02, 0.40);
+  const analysis = analyzeMayerBand(freqs, psd, [0.08, 0.12]);
+  assert.ok(segments >= 3, `segments=${segments}`);
+  assert.ok(Math.abs(analysis.peakFreq - 0.10) < 0.005, `peakFreq=${analysis.peakFreq}`);
+  assert.equal(analysis.isPeakInBand, true);
+  assert.ok(analysis.lockScore > 90, `lockScore=${analysis.lockScore}`);
 });

@@ -1,5 +1,23 @@
-import { HarmonicChannel, KickConfig, LATTICE_CHANNELS, LatticeType } from './planetaryTypes';
+import { HarmonicChannel, KickConfig, LATTICE_CHANNELS } from './planetaryTypes';
 import { PlanetaryAudioEngine } from './planetaryAudioEngine';
+import {
+  LOCK_ENTER,
+  LOCK_EXIT,
+  MAX_LOCK_HARMONIC,
+  TUNER_ECTOPIC_REL_TOL,
+  TUNER_MAX_RR_MS,
+  TUNER_MIN_RR_MS,
+  TUNER_MIN_VALID_BPM,
+  TUNER_SIGNAL_STALE_MS,
+  TUNER_WARMUP_BEATS,
+  evaluateHarmonicLockStep,
+  findNearestLock as findNearestLockPure,
+  lockDeviation as lockDeviationHz,
+  type NearestLockHint
+} from '../../../services/tunerDsp';
+
+export { LOCK_ENTER, LOCK_EXIT, MAX_LOCK_HARMONIC };
+export type { NearestLockHint };
 
 /** Live inputs the conductor reads on every tick (kept in a ref by the React module). */
 export interface ConductorInput {
@@ -7,6 +25,8 @@ export interface ConductorInput {
   rrIntervals?: number[];
   isSimulatingBpm: boolean;
   localBpm: number;
+  isConnected?: boolean;
+  sqiGated?: boolean;
   volumes: Record<string, number>;
   mutes: Record<string, boolean>;
   stackMutes: Record<string, boolean>;
@@ -20,40 +40,32 @@ export interface ConductorInput {
   kickMuted: boolean;
 }
 
-/** Slow (≈1 Hz) summary pushed to React for readouts, so text never flickers. */
+/** Slow (~1 Hz or immediate state transition) summary pushed to React so text never flickers. */
 export interface ConductorSummary {
   hasSignal: boolean;
   smoothBpm: number;
   rrDriven: boolean;
+  validRrCount: number;
+  lastSignalWallMs: number;
+  isStale: boolean;
 }
-
-// Lock hysteresis: enter tight, leave loose, and hold any chosen mode for a minimum time.
-export const LOCK_ENTER = 0.045;
-export const LOCK_EXIT = 0.075;
-const LOCK_MIN_HOLD_SEC = 2.0;
-const LOCK_RELEASE_GRACE_SEC = 0.6;
 
 const TICK_MS = 50;
 const LOOKAHEAD_VISIBLE_SEC = 0.15;
-const LOOKAHEAD_HIDDEN_SEC = 1.6; // background tabs throttle timers to ~1 s
+const LOOKAHEAD_HIDDEN_SEC = 1.6;
 const RR_FRESH_SEC = 5;
-const PRIORITY: LatticeType[] = ['EARTH', 'COSMIC', 'FLOW', 'INSIGHT'];
 
 const nowSec = () => performance.now() / 1000;
 
-export const lockDeviation = (ch: HarmonicChannel, exciterHz: number): number => {
-  if (exciterHz <= 0) return 1;
-  const ratio = ch.freq / exciterHz;
-  return Math.abs(ratio - Math.round(ratio));
-};
-
-const isChannelAudible = (ch: HarmonicChannel, input: ConductorInput) =>
-  !input.mutes[ch.id] && !input.stackMutes[ch.type];
+export const lockDeviation = (ch: HarmonicChannel, exciterHz: number): number =>
+  lockDeviationHz(ch.freq, exciterHz, MAX_LOCK_HARMONIC);
 
 /**
- * Beat + lock clock for the Planetary tuner. Runs on a timer instead of the canvas rAF loop,
- * so audio keeps time when the module is scrolled away, minimized or the tab is hidden.
- * Kicks are scheduled ahead on the AudioContext clock (Chris Wilson look-ahead pattern).
+ * Beat + lock clock for the Planetary & Schumann Harmonic Tuner.
+ * - Runs on a controlled timer only while powered and visible (`!isHidden && isPowered`).
+ * - Clears all internal RR/beat/lock caches cleanly when `rrIntervals` resets to `[]`.
+ * - Respects warmup (`TUNER_WARMUP_BEATS`), staleness, and SQI gating.
+ * - Schedules kicks ahead on the AudioContext clock (Chris Wilson look-ahead pattern).
  */
 export class PlanetaryConductor {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -63,8 +75,13 @@ export class PlanetaryConductor {
   private smoothBpm = 0;
   private rrQueue: number[] = [];
   private recentRr: number[] = [];
+  private validRrCount = 0;
   private lastRrArray: number[] | undefined;
+  private lastRrTail: number | undefined;
+  private lastRrLen = 0;
   private lastRrAt = -Infinity;
+  private lastSignalWallMs = 0;
+  private rrEverObserved = false;
 
   private nextBeatAt: number | null = null;
   private beatTimes: number[] = [];
@@ -76,6 +93,8 @@ export class PlanetaryConductor {
 
   private gateSignature = '';
   private lastAperture = { coherence: -1, active: true, audio: false };
+  private lastHasSignal = false;
+  private lastManual = false;
 
   constructor(
     private readonly engine: PlanetaryAudioEngine,
@@ -96,7 +115,41 @@ export class PlanetaryConductor {
     this.timer = null;
   }
 
-  /** Force voice gates and aperture to be re-sent (e.g. right after the audio engine starts). */
+  /** Clears all buffered RR, beat timing, lock state, and cached audio gates. */
+  reset(): void {
+    const prevWinner = this.winnerId;
+    this.smoothBpm = 0;
+    this.rrQueue = [];
+    this.recentRr = [];
+    this.validRrCount = 0;
+    this.lastRrArray = undefined;
+    this.lastRrTail = undefined;
+    this.lastRrLen = 0;
+    this.lastRrAt = -Infinity;
+    this.lastSignalWallMs = 0;
+    this.rrEverObserved = false;
+    this.nextBeatAt = null;
+    this.beatTimes = [];
+    this.currentInterval = 1;
+    this.winnerId = null;
+    this.lockedAt = 0;
+    this.missSince = null;
+    this.lastHasSignal = false;
+    this.invalidateAudio();
+    if (prevWinner !== null) {
+      this.onWinnerChange(null);
+    }
+    this.onSummary({
+      hasSignal: false,
+      smoothBpm: 0,
+      rrDriven: false,
+      validRrCount: 0,
+      lastSignalWallMs: 0,
+      isStale: false
+    });
+  }
+
+  /** Force voice gates and aperture to be re-sent (e.g. right after audio starts). */
   invalidateAudio(): void {
     this.gateSignature = '';
     this.lastAperture = { coherence: -1, active: true, audio: false };
@@ -110,7 +163,11 @@ export class PlanetaryConductor {
     return this.smoothBpm;
   }
 
-  /** 0 → 1 progress through the current beat, for gentle visuals. Returns -1 with no signal. */
+  get cleanRrCount(): number {
+    return this.validRrCount;
+  }
+
+  /** 0 -> 1 progress through the current beat, for gentle visuals. Returns -1 with no signal. */
   beatPhase(at = nowSec()): number {
     if (this.nextBeatAt === null) return -1;
     let last = -Infinity;
@@ -119,28 +176,84 @@ export class PlanetaryConductor {
     return Math.max(0, Math.min(1, (at - last) / Math.max(0.25, this.currentInterval)));
   }
 
-  private ingestRr(rr: number[] | undefined, t: number): void {
-    if (!rr || rr === this.lastRrArray) return;
-    const prev = this.lastRrArray;
-    this.lastRrArray = rr;
-    if (rr.length === 0) return;
-    let fresh: number[];
-    if (!prev) fresh = [rr[rr.length - 1]];
-    else if (rr.length > prev.length) fresh = rr.slice(prev.length);
-    else if (rr[rr.length - 1] !== prev[prev.length - 1]) fresh = [rr[rr.length - 1]];
-    else fresh = [];
+  private clearRrState(): void {
+    this.recentRr = [];
+    this.rrQueue = [];
+    this.validRrCount = 0;
+    this.lastRrAt = -Infinity;
+    this.lastRrTail = undefined;
+    this.lastRrLen = 0;
+    this.lastSignalWallMs = 0;
+    this.rrEverObserved = false;
+  }
 
+  private ingestRr(rr: number[] | undefined, t: number, nowWallMs: number): boolean {
+    if (!rr || rr.length === 0) {
+      const hadData = this.recentRr.length > 0 || this.validRrCount > 0 || this.lastRrLen > 0;
+      this.lastRrArray = rr;
+      if (hadData) {
+        this.clearRrState();
+        return true; // signal buffer reset
+      }
+      return false;
+    }
+
+    const tail = rr[rr.length - 1];
+    if (rr === this.lastRrArray && rr.length === this.lastRrLen && tail === this.lastRrTail) {
+      return false;
+    }
+
+    const prevLen = this.lastRrLen;
+    const prevTail = this.lastRrTail;
+    const prevRef = this.lastRrArray;
+    this.lastRrArray = rr;
+    this.lastRrLen = rr.length;
+    this.lastRrTail = tail;
+
+    // Buffer shrunk significantly (e.g., sensor reconnect or simulator switch): re-seed cleanly
+    if (rr.length < prevLen) {
+      this.recentRr = [];
+      this.rrQueue = [];
+      this.validRrCount = 0;
+      const seedSlice = rr.slice(-Math.min(rr.length, TUNER_WARMUP_BEATS));
+      this.consumeFreshRr(seedSlice, t, nowWallMs);
+      return true;
+    }
+
+    let fresh: number[];
+    if (!prevRef || prevLen === 0) {
+      // Seed up to the last few beats on mount if a populated buffer already exists
+      fresh = rr.slice(-Math.min(rr.length, 5));
+    } else if (rr.length > prevLen) {
+      fresh = rr.slice(prevLen);
+    } else if (tail !== prevTail) {
+      // Rolling capped array shifted by 1+ beat
+      fresh = [tail];
+    } else {
+      fresh = [];
+    }
+
+    if (fresh.length > 0) {
+      this.consumeFreshRr(fresh, t, nowWallMs);
+    }
+    return false;
+  }
+
+  private consumeFreshRr(fresh: number[], t: number, nowWallMs: number): void {
     for (const ms of fresh) {
-      if (!Number.isFinite(ms) || ms < 300 || ms > 2000) continue;
+      if (!Number.isFinite(ms) || ms < TUNER_MIN_RR_MS || ms > TUNER_MAX_RR_MS) continue;
       this.recentRr.push(ms);
       if (this.recentRr.length > 5) this.recentRr.shift();
-      // Reject ectopic-looking jumps against the running median before replaying them.
-      const med = [...this.recentRr].sort((a, b) => a - b)[Math.floor(this.recentRr.length / 2)];
-      if (Math.abs(ms - med) / med <= 0.3) {
+      const sorted = [...this.recentRr].sort((a, b) => a - b);
+      const med = sorted[Math.floor(sorted.length / 2)];
+      if (this.recentRr.length < 3 || Math.abs(ms - med) / med <= TUNER_ECTOPIC_REL_TOL) {
+        this.validRrCount += 1;
         this.rrQueue.push(ms / 1000);
-        if (this.rrQueue.length > 4) this.rrQueue.shift(); // bound latency
+        if (this.rrQueue.length > 4) this.rrQueue.shift();
       }
       this.lastRrAt = t;
+      this.lastSignalWallMs = nowWallMs;
+      this.rrEverObserved = true;
     }
   }
 
@@ -152,34 +265,74 @@ export class PlanetaryConductor {
 
   private tick(): void {
     const t = nowSec();
+    const nowWallMs = Date.now();
     const dt = Math.min(1, Math.max(0, t - this.lastTick));
     this.lastTick = t;
     const input = this.getInput();
 
-    this.ingestRr(input.rrIntervals, t);
-    const rrDriven = !input.isSimulatingBpm && t - this.lastRrAt < RR_FRESH_SEC && this.recentRr.length >= 2;
+    const bufferCleared = this.ingestRr(input.rrIntervals, t, nowWallMs);
 
-    // --- Smoothed tempo (no more jitter from instant BPM) ---
-    const target = input.isSimulatingBpm ? input.localBpm : rrDriven ? this.rrMedianBpm() : input.externalBpm || 0;
-    if (target <= 25) {
+    const disconnectedLive = !input.isSimulatingBpm && input.isConnected === false;
+    if (disconnectedLive && (this.smoothBpm > 0 || this.validRrCount > 0)) {
+      this.clearRrState();
       this.smoothBpm = 0;
-    } else if (this.smoothBpm <= 25) {
+    }
+
+    const rrDriven =
+      !input.isSimulatingBpm &&
+      !disconnectedLive &&
+      t - this.lastRrAt < RR_FRESH_SEC &&
+      this.recentRr.length >= 2;
+
+    // Update freshness for non-RR HRM feeds when connected or unverified live BPM > 25
+    if (
+      !input.isSimulatingBpm &&
+      !disconnectedLive &&
+      !this.rrEverObserved &&
+      input.externalBpm > TUNER_MIN_VALID_BPM
+    ) {
+      this.lastSignalWallMs = nowWallMs;
+    }
+
+    const isStale =
+      !input.isSimulatingBpm &&
+      !disconnectedLive &&
+      this.lastSignalWallMs > 0 &&
+      nowWallMs - this.lastSignalWallMs > TUNER_SIGNAL_STALE_MS;
+
+    // --- Smoothed tempo ---
+    const target = input.isSimulatingBpm
+      ? input.localBpm
+      : disconnectedLive || isStale
+        ? 0
+        : rrDriven
+          ? this.rrMedianBpm()
+          : input.externalBpm || 0;
+
+    if (target <= TUNER_MIN_VALID_BPM) {
+      this.smoothBpm = 0;
+    } else if (this.smoothBpm <= TUNER_MIN_VALID_BPM) {
       this.smoothBpm = target;
     } else {
       const tau = input.isSimulatingBpm ? 0.35 : 2.5;
       this.smoothBpm += (target - this.smoothBpm) * (1 - Math.exp(-dt / tau));
     }
-    const hasSignal = this.smoothBpm > 25;
+
+    const hasSignal = this.smoothBpm > TUNER_MIN_VALID_BPM && !isStale && !disconnectedLive;
+    const sqiGated = !input.isSimulatingBpm && Boolean(input.sqiGated);
+    const warmedUp = input.isSimulatingBpm || !rrDriven || this.validRrCount >= TUNER_WARMUP_BEATS;
+    const canLock = hasSignal && warmedUp && !sqiGated;
     const audioLive = input.audioEnabled && this.engine.isRunning;
 
     // --- Beat scheduling ---
-    if (!hasSignal) {
+    if (!hasSignal || sqiGated) {
       this.nextBeatAt = null;
       this.beatTimes = [];
       this.rrQueue = [];
     } else {
       if (this.nextBeatAt === null || this.nextBeatAt < t - 1) this.nextBeatAt = t + 0.05;
-      const horizon = t + (typeof document !== 'undefined' && document.hidden ? LOOKAHEAD_HIDDEN_SEC : LOOKAHEAD_VISIBLE_SEC);
+      const horizon =
+        t + (typeof document !== 'undefined' && document.hidden ? LOOKAHEAD_HIDDEN_SEC : LOOKAHEAD_VISIBLE_SEC);
       while (this.nextBeatAt < horizon) {
         const at = this.nextBeatAt;
         if (audioLive && !input.kickMuted) {
@@ -199,49 +352,40 @@ export class PlanetaryConductor {
       }
     }
 
-    // --- Harmonic lock with hysteresis ---
+    // --- Harmonic lock with hysteresis (delegated to pure tunerDsp) ---
     const exciterHz = hasSignal ? this.smoothBpm / 60 : 0;
-    let winner = this.winnerId;
-    if (!hasSignal) {
-      winner = null;
-    } else {
-      const current = winner ? LATTICE_CHANNELS.find((c) => c.id === winner) : undefined;
-      if (current && !isChannelAudible(current, input)) {
-        winner = null;
-      } else if (current) {
-        if (lockDeviation(current, exciterHz) < LOCK_EXIT) {
-          this.missSince = null;
-        } else {
-          if (this.missSince === null) this.missSince = t;
-          if (t - this.lockedAt > LOCK_MIN_HOLD_SEC && t - this.missSince > LOCK_RELEASE_GRACE_SEC) winner = null;
-        }
-      }
-      if (!winner) {
-        let best: { ch: HarmonicChannel; d: number; p: number } | null = null;
-        for (const ch of LATTICE_CHANNELS) {
-          if (!isChannelAudible(ch, input)) continue;
-          const d = lockDeviation(ch, exciterHz);
-          if (d >= LOCK_ENTER) continue;
-          const p = PRIORITY.indexOf(ch.type);
-          if (!best || p < best.p || (p === best.p && d < best.d)) best = { ch, d, p };
-        }
-        winner = best ? best.ch.id : null;
-      }
-    }
-    if (winner !== this.winnerId) {
-      this.winnerId = winner;
-      this.lockedAt = t;
-      this.missSince = null;
-      this.onWinnerChange(winner);
+    const lockRes = evaluateHarmonicLockStep({
+      exciterHz,
+      hasSignal,
+      canLock,
+      channels: LATTICE_CHANNELS,
+      mutes: input.mutes,
+      stackMutes: input.stackMutes,
+      prevWinnerId: this.winnerId,
+      lockedAtSec: this.lockedAt,
+      missSinceSec: this.missSince,
+      nowSec: t
+    });
+
+    this.lockedAt = lockRes.lockedAtSec;
+    this.missSince = lockRes.missSinceSec;
+    if (lockRes.changed) {
+      this.winnerId = lockRes.winnerId;
+      this.onWinnerChange(lockRes.winnerId);
     }
 
-    // --- Audio parameter updates (only on change; no automation spam) ---
+    // --- Audio parameter updates (only on change; silence cleanly during SQI gate / stale) ---
     if (audioLive) {
-      const gateVol = winner ? input.volumes[winner] ?? 0.5 : 0;
-      const sig = `${winner}|${input.droneMuted}|${gateVol}|${input.attackTime}|${input.releaseTime}`;
+      const effectiveWinner = !canLock || input.droneMuted ? null : this.winnerId;
+      const gateVol = effectiveWinner ? input.volumes[effectiveWinner] ?? 0.5 : 0;
+      const sig = `${effectiveWinner}|${gateVol}|${input.attackTime}|${input.releaseTime}`;
       if (sig !== this.gateSignature) {
         this.gateSignature = sig;
-        this.engine.updateVoiceGates(input.droneMuted ? null : winner, input.volumes, input.attackTime, input.releaseTime);
+        if (!canLock) {
+          this.engine.silenceAllVoices();
+        } else {
+          this.engine.updateVoiceGates(effectiveWinner, input.volumes, input.attackTime, input.releaseTime);
+        }
       }
       const a = this.lastAperture;
       if (!a.audio || a.active !== input.isApertureActive || Math.abs(a.coherence - input.coherence) >= 1) {
@@ -252,37 +396,33 @@ export class PlanetaryConductor {
       this.invalidateAudio();
     }
 
-    if (t - this.lastSummaryAt >= 1) {
+    // Emit summary at 1 Hz or immediately on discrete mode/signal transitions
+    const transitionOccurred =
+      bufferCleared ||
+      hasSignal !== this.lastHasSignal ||
+      input.isSimulatingBpm !== this.lastManual ||
+      lockRes.changed;
+    this.lastHasSignal = hasSignal;
+    this.lastManual = input.isSimulatingBpm;
+
+    if (transitionOccurred || t - this.lastSummaryAt >= 1) {
       this.lastSummaryAt = t;
-      this.onSummary({ hasSignal, smoothBpm: Math.round(this.smoothBpm * 10) / 10, rrDriven });
+      this.onSummary({
+        hasSignal,
+        smoothBpm: Math.round(this.smoothBpm * 10) / 10,
+        rrDriven,
+        validRrCount: this.validRrCount,
+        lastSignalWallMs: this.lastSignalWallMs,
+        isStale
+      });
     }
   }
 }
 
-export interface NearestLockHint {
-  channel: HarmonicChannel;
-  harmonic: number;
-  targetBpm: number;
-  deltaBpm: number;
-}
-
-/** Closest BPM (40–100) at which any audible mode would lock. Pure; used for coaching text. */
+/** Closest BPM (40-100) at which any audible mode would lock. Pure; used for coaching text. */
 export const findNearestLock = (
   bpm: number,
   mutes: Record<string, boolean>,
   stackMutes: Record<string, boolean>
-): NearestLockHint | null => {
-  if (bpm <= 25) return null;
-  let best: NearestLockHint | null = null;
-  for (const ch of LATTICE_CHANNELS) {
-    if (mutes[ch.id] || stackMutes[ch.type]) continue;
-    const nMin = Math.ceil((ch.freq * 60) / 100);
-    const nMax = Math.floor((ch.freq * 60) / 40);
-    for (let n = Math.max(1, nMin); n <= nMax; n++) {
-      const targetBpm = (ch.freq * 60) / n;
-      const deltaBpm = targetBpm - bpm;
-      if (!best || Math.abs(deltaBpm) < Math.abs(best.deltaBpm)) best = { channel: ch, harmonic: n, targetBpm, deltaBpm };
-    }
-  }
-  return best;
-};
+): NearestLockHint<HarmonicChannel> | null =>
+  findNearestLockPure(bpm, LATTICE_CHANNELS, mutes, stackMutes);

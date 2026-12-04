@@ -1,5 +1,6 @@
 import { audioArbiter, createAudioContext } from '../../../services/audioArbiter.ts';
 import { glide, traceMonotoneSpline } from '../../../services/superfluidSpectrum.ts';
+import type { LinkedPacerState } from '../../../services/vagal_dynamicsDsp.ts';
 import type { LiveBrakeState } from '../vagalDynamicsAnalytics.ts';
 
 export type DrillId = 'RESONANCE' | 'DEEP_DROP' | 'STEADY_GLIDE';
@@ -80,6 +81,7 @@ export function loadPersonalBests(): PersonalBestsMap {
     DEEP_DROP: { ...EMPTY_BEST },
     STEADY_GLIDE: { ...EMPTY_BEST }
   };
+  if (typeof window === 'undefined' || !window.localStorage) return defaults;
   try {
     const raw = window.localStorage.getItem(BESTS_STORAGE_KEY);
     if (!raw) return defaults;
@@ -101,6 +103,7 @@ export function loadPersonalBests(): PersonalBestsMap {
 }
 
 export function savePersonalBests(bests: PersonalBestsMap) {
+  if (typeof window === 'undefined' || !window.localStorage) return;
   try {
     window.localStorage.setItem(BESTS_STORAGE_KEY, JSON.stringify(bests));
   } catch {
@@ -212,54 +215,61 @@ export function scoreBreathCatch(input: BreathCatchInput): BreathCatchResult {
 }
 
 // ---------------------------------------------------------------------------
-// Subtle Web Audio pentatonic catch chime (independent from ambient drone)
+// Opt-in Web Audio pentatonic catch chime (Node-safe; delegates to vagalDynamicsAudio when registered)
 // ---------------------------------------------------------------------------
-let chimeCtx: AudioContext | null = null;
+type ChimePlayerFn = (combo: number, isDeep: boolean) => boolean;
+let externalChimePlayer: ChimePlayerFn | null = null;
+let fallbackChimeCtx: AudioContext | null = null;
 const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]; // C5 D5 E5 G5 A5 C6
 
-export function playWaveCatchChime(combo: number, isDeep: boolean) {
-  if (audioArbiter.isMuted()) return;
+export function setWaveCatchChimePlayer(fn: ChimePlayerFn | null) {
+  externalChimePlayer = fn;
+}
+
+export function playWaveCatchChime(combo: number, isDeep: boolean, masterVolume = 0.65): boolean {
+  if (audioArbiter.isMuted()) return false;
+  if (externalChimePlayer) {
+    return externalChimePlayer(combo, isDeep);
+  }
   try {
-    if (!chimeCtx || chimeCtx.state === 'closed') {
-      chimeCtx = createAudioContext();
+    if (!fallbackChimeCtx || fallbackChimeCtx.state === 'closed') {
+      fallbackChimeCtx = createAudioContext();
     }
-    if (!chimeCtx) return;
-    if (chimeCtx.state === 'suspended') {
-      chimeCtx.resume().catch(() => {});
+    if (!fallbackChimeCtx) return false;
+    if (fallbackChimeCtx.state === 'suspended') {
+      fallbackChimeCtx.resume().catch(() => {});
     }
-    const now = chimeCtx.currentTime;
-    const noteIdx = Math.max(0, Math.min(PENTATONIC_HZ.length - 1, combo - 1));
+    const ctx = fallbackChimeCtx;
+    const now = ctx.currentTime;
+    const vol = Math.max(0.0001, Math.min(1, masterVolume));
+    const noteIdx = Math.max(0, Math.min(PENTATONIC_HZ.length - 1, Math.round(combo) - 1));
     const freq = PENTATONIC_HZ[noteIdx];
 
-    const osc = chimeCtx.createOscillator();
-    const gain = chimeCtx.createGain();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.075, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.085 * vol), now + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + (isDeep ? 0.52 : 0.36));
 
     osc.connect(gain);
-    gain.connect(chimeCtx.destination);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      if (ctx.state === 'running') ctx.suspend().catch(() => {});
+    };
     osc.start(now);
     osc.stop(now + 0.56);
-
-    if (isDeep) {
-      const fifth = chimeCtx.createOscillator();
-      const g2 = chimeCtx.createGain();
-      fifth.type = 'triangle';
-      fifth.frequency.setValueAtTime(freq * 1.5, now + 0.045);
-      g2.gain.setValueAtTime(0.0001, now + 0.045);
-      g2.gain.exponentialRampToValueAtTime(0.032, now + 0.08);
-      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
-      fifth.connect(g2);
-      g2.connect(chimeCtx.destination);
-      fifth.start(now + 0.045);
-      fifth.stop(now + 0.56);
-    }
+    return true;
   } catch {
-    // Web Audio unavailable
+    return false;
   }
 }
 
@@ -347,6 +357,29 @@ export function createWaveSurferAnimState(): WaveSurferAnimState {
   };
 }
 
+export function resetWaveSurferAnimState(anim: WaveSurferAnimState) {
+  anim.minHr = NaN;
+  anim.maxHr = NaN;
+  anim.surferY = NaN;
+  anim.surferPitch = 0;
+  anim.clockSec = 0;
+  anim.headHr = NaN;
+  anim.headHrVel = 0;
+  anim.brakeBlend = 0;
+  anim.brakeInZoneSec = 0;
+  anim.brakeOutZoneSec = 0;
+  anim.liveZoneLockPct = 0;
+  anim.zoneFlashAlpha = 0;
+  anim.lastBeatTimeSeen = -1;
+  anim.lastBeatsLen = 0;
+  anim.lastTailSig = '';
+  anim.beatSeries = [];
+  anim.sprayAcc = 0;
+  for (let i = 0; i < anim.particles.length; i++) {
+    anim.particles[i].active = false;
+  }
+}
+
 /**
  * Aligns the visual pacer phase so a 3-second countdown leads directly into an opening inhale
  * followed by the first glowing BRAKE ZONE arriving right as you begin exhaling.
@@ -394,20 +427,19 @@ function syncContinuousBeatSeries(
   anim: WaveSurferAnimState,
   beats: number[],
   lastBeatTime: number,
-  dt: number
+  dt: number,
+  isSignalStale = false
 ) {
   const n = beats.length;
   if (n < 3) {
-    anim.beatSeries = [];
-    anim.lastBeatsLen = 0;
-    anim.lastTailSig = '';
-    anim.headHr = NaN;
-    anim.headHrVel = 0;
+    resetWaveSurferAnimState(anim);
     return;
   }
 
-  // Advance continuous 60 FPS clock smoothly every frame
-  anim.clockSec += dt;
+  // Advance continuous 60 FPS clock smoothly every frame unless the heartbeat feed is stalled
+  if (!isSignalStale) {
+    anim.clockSec += dt;
+  }
 
   // Build quick tail signature of last 4 beats to detect arrivals even at 300-beat buffer cap
   const t0 = beats[n - 1] ?? 0;
@@ -584,6 +616,14 @@ export interface WaveSurferDrawParams {
   isDarkMode: boolean;
   reducedMotion: boolean;
   anim: WaveSurferAnimState;
+  /** Unified Breath Pacer state from App/breathSessionBridge (null when Breath Pacer is stopped). */
+  linkedPacer?: LinkedPacerState | null;
+  /** True when SQI gate is active (>20% artifacts or epoch rejected). */
+  signalNoisy?: boolean;
+  /** True when heartbeat feed stalled (>8 s without new beat). */
+  isSignalStale?: boolean;
+  /** Plain-English intuitive lens mode. */
+  isIntuitive?: boolean;
 }
 
 export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
@@ -607,12 +647,16 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     callouts,
     isDarkMode: dark,
     reducedMotion,
-    anim
+    anim,
+    linkedPacer = null,
+    signalNoisy = false,
+    isSignalStale = false,
+    isIntuitive = false
   } = p;
 
   ctx.clearRect(0, 0, width, height);
 
-  // Subtle deep-ocean nocturnal backdrop gradient
+  // Subtle deep-ocean nocturnal / daylight coastal backdrop gradient
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
   if (dark) {
     bgGrad.addColorStop(0, '#070b14');
@@ -633,22 +677,39 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
   const plotH = Math.max(60, height - padT - padB);
   const baseY = padT + plotH;
 
-  // Surfer rides at 74% across the arena: past 34s trail left, upcoming ~12s of exhale zones scroll in from right
+  // Surfer rides at 74% across the arena: past 34s trail left, upcoming ~12s scroll in from right
   const surferFrac = 0.74;
   const surferX = padL + plotW * surferFrac;
   const pastWindowSec = 34;
   const futureWindowSec = pastWindowSec * ((1 - surferFrac) / surferFrac);
   const pxPerSec = (plotW * surferFrac) / pastWindowSec;
 
-  // Advance smooth target pacer clock & continuous beat timeline
-  const cycleSec = 60 / Math.max(3.5, Math.min(12, targetCadenceBpm));
-  anim.pacerPhase = (anim.pacerPhase + dt / cycleSec) % 1;
-  syncContinuousBeatSeries(anim, beats, lastBeatTime, dt);
+  // Unified Breath Pacer linkage: NEVER advance an independent internal pacer clock when the pacer is off.
+  const hasLinkedPacer = linkedPacer !== null;
+  const effectiveCadenceBpm = hasLinkedPacer
+    ? linkedPacer.rateBpm
+    : Math.max(3.5, Math.min(12, targetCadenceBpm));
+  const cycleSec = 60 / Math.max(3.5, Math.min(15, effectiveCadenceBpm));
+  const inhaleR = hasLinkedPacer ? linkedPacer.inhaleRatio : drill.inhaleRatio;
 
-  // Track real-time phase lock: is the surfer actively decelerating inside the glowing BRAKE ZONE?
-  const pacerIsExhaleNow = anim.pacerPhase >= drill.inhaleRatio;
-  const isLockedInZone = liveBrake.isBraking && pacerIsExhaleNow;
-  if (liveBrake.isBraking) {
+  if (hasLinkedPacer) {
+    anim.pacerPhase = linkedPacer.phase01;
+  } else if (gameMode === 'COUNTDOWN' && countdownSec > 0) {
+    // Preview-only lead-in alignment for the unified Breath Pacer that launches at "Go"
+    const phaseBack = (countdownSec / cycleSec) % 1;
+    anim.pacerPhase = (1 - phaseBack) % 1;
+  }
+
+  syncContinuousBeatSeries(anim, beats, lastBeatTime, dt, isSignalStale);
+
+  // Track real-time phase lock ONLY when unified Breath Pacer is active and SQI/feed are clean
+  const lagFrac = Math.min(0.22, 1.5 / cycleSec);
+  const evalPhase = (anim.pacerPhase - lagFrac + 1) % 1;
+  const pacerIsExhaleNow = hasLinkedPacer && evalPhase >= inhaleR;
+  const effectiveBraking = liveBrake.isBraking && !signalNoisy && !isSignalStale;
+  const isLockedInZone = hasLinkedPacer && effectiveBraking && pacerIsExhaleNow;
+
+  if (hasLinkedPacer && effectiveBraking) {
     if (pacerIsExhaleNow) {
       anim.brakeInZoneSec += dt;
     } else {
@@ -662,10 +723,10 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
   anim.zoneFlashAlpha = glide(anim.zoneFlashAlpha, isLockedInZone ? 1 : 0, 7.0, dt);
 
   // Smoothly blend brake visual hue (0 = sky-cyan inhale, 1 = sea-teal exhale brake)
-  anim.brakeBlend = glide(anim.brakeBlend, liveBrake.isBraking ? 1 : 0, 5.2, dt);
+  anim.brakeBlend = glide(anim.brakeBlend, effectiveBraking ? 1 : 0, 5.2, dt);
 
   // Subtle horizontal depth lines
-  ctx.strokeStyle = dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.06)';
+  ctx.strokeStyle = dark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.07)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 3; i++) {
     const y = padT + (plotH * i) / 3;
@@ -677,13 +738,16 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
 
   // Empty / warming-up state
   if (anim.beatSeries.length < 3) {
-    anim.minHr = NaN;
-    anim.maxHr = NaN;
-    anim.surferY = NaN;
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Connecting to your pulse — your ocean swell starts in a few beats…', width / 2, height / 2);
+    ctx.fillText(
+      isIntuitive
+        ? 'Waiting for your pulse - your calm wave starts in a few beats...'
+        : 'Acquiring RR beats - Wave Surfer starts after 3 clean beats...',
+      width / 2,
+      height / 2
+    );
     ctx.textAlign = 'left';
     return;
   }
@@ -731,67 +795,75 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
   ctx.rect(padL, padT, plotW, plotH);
   ctx.clip();
 
-  // ---- 1. Scrolling Exhale Brake Zones & Target Swell Corridor ----
-  const guideAmpBpm = Math.max(5.5, Math.min(span * 0.34, drill.deepDropBpm * 0.48));
-  const inhaleR = drill.inhaleRatio;
+  // ---- 1. Scrolling Exhale Brake Zones & Target Swell Corridor (ONLY when unified Breath Pacer is active or during countdown preview) ----
+  const showPacerCorridor = hasLinkedPacer || (gameMode === 'COUNTDOWN' && countdownSec > 0);
   const currentPhase = anim.pacerPhase;
+  if (showPacerCorridor) {
+    const guideAmpBpm = Math.max(5.5, Math.min(span * 0.34, drill.deepDropBpm * 0.48));
+    const firstCycleOffset = hasLinkedPacer ? -Math.ceil(pastWindowSec / cycleSec) - 1 : 0;
+    const lastCycleOffset = Math.ceil(futureWindowSec / cycleSec) + 1;
 
-  const firstCycleOffset = -Math.ceil(pastWindowSec / cycleSec) - 1;
-  const lastCycleOffset = Math.ceil(futureWindowSec / cycleSec) + 1;
-  for (let c = firstCycleOffset; c <= lastCycleOffset; c++) {
-    const exhaleStartRel = (c + inhaleR - currentPhase) * cycleSec;
-    const exhaleEndRel = (c + 1 - currentPhase) * cycleSec;
-    const x0 = Math.max(padL, mapTimeX(exhaleStartRel));
-    const x1 = Math.min(width - padR, mapTimeX(exhaleEndRel));
-    if (x1 <= x0 + 2) continue;
+    for (let c = firstCycleOffset; c <= lastCycleOffset; c++) {
+      const exhaleStartRel = (c + inhaleR - currentPhase) * cycleSec;
+      const exhaleEndRel = (c + 1 - currentPhase) * cycleSec;
+      const x0 = Math.max(padL, mapTimeX(exhaleStartRel));
+      const x1 = Math.min(width - padR, mapTimeX(exhaleEndRel));
+      if (x1 <= x0 + 2) continue;
 
-    const isUpcomingOrActive = x1 >= surferX - 6;
-    const zoneGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-    if (dark) {
-      zoneGrad.addColorStop(0, isUpcomingOrActive ? 'rgba(45,212,191,0.03)' : 'rgba(45,212,191,0.015)');
-      zoneGrad.addColorStop(0.55, isUpcomingOrActive ? 'rgba(45,212,191,0.12)' : 'rgba(45,212,191,0.045)');
-      zoneGrad.addColorStop(1, isUpcomingOrActive ? 'rgba(45,212,191,0.04)' : 'rgba(45,212,191,0.01)');
-    } else {
-      zoneGrad.addColorStop(0, isUpcomingOrActive ? 'rgba(13,148,136,0.03)' : 'rgba(13,148,136,0.015)');
-      zoneGrad.addColorStop(0.55, isUpcomingOrActive ? 'rgba(13,148,136,0.12)' : 'rgba(13,148,136,0.045)');
-      zoneGrad.addColorStop(1, isUpcomingOrActive ? 'rgba(13,148,136,0.03)' : 'rgba(13,148,136,0.01)');
+      const isUpcomingOrActive = x1 >= surferX - 6;
+      const zoneGrad = ctx.createLinearGradient(0, padT, 0, baseY);
+      if (dark) {
+        zoneGrad.addColorStop(0, isUpcomingOrActive ? 'rgba(45,212,191,0.03)' : 'rgba(45,212,191,0.015)');
+        zoneGrad.addColorStop(0.55, isUpcomingOrActive ? 'rgba(45,212,191,0.13)' : 'rgba(45,212,191,0.045)');
+        zoneGrad.addColorStop(1, isUpcomingOrActive ? 'rgba(45,212,191,0.04)' : 'rgba(45,212,191,0.01)');
+      } else {
+        zoneGrad.addColorStop(0, isUpcomingOrActive ? 'rgba(13,148,136,0.04)' : 'rgba(13,148,136,0.02)');
+        zoneGrad.addColorStop(0.55, isUpcomingOrActive ? 'rgba(13,148,136,0.14)' : 'rgba(13,148,136,0.05)');
+        zoneGrad.addColorStop(1, isUpcomingOrActive ? 'rgba(13,148,136,0.04)' : 'rgba(13,148,136,0.015)');
+      }
+      ctx.fillStyle = zoneGrad;
+      ctx.fillRect(x0, padT, x1 - x0, plotH);
+
+      if (x0 > surferX + 6 && x1 - x0 > 46 && x0 < width - padR - 46) {
+        ctx.fillStyle = dark ? 'rgba(94,234,212,0.58)' : 'rgba(15,118,110,0.78)';
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(isIntuitive ? 'EXHALE ZONE' : 'BRAKE ZONE', (x0 + x1) * 0.5, padT + 12);
+        ctx.textAlign = 'left';
+      }
     }
-    ctx.fillStyle = zoneGrad;
-    ctx.fillRect(x0, padT, x1 - x0, plotH);
 
-    if (x0 > surferX + 6 && x1 - x0 > 46 && x0 < width - padR - 46) {
-      ctx.fillStyle = dark ? 'rgba(94,234,212,0.52)' : 'rgba(15,118,110,0.62)';
-      ctx.font = '600 9px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('BRAKE ZONE', (x0 + x1) * 0.5, padT + 12);
-      ctx.textAlign = 'left';
+    // Smooth dashed target swell guide ribbon locked 1:1 to unified Breath Pacer
+    const guideSteps = 96;
+    ctx.save();
+    ctx.beginPath();
+    let guideStarted = false;
+    for (let i = 0; i <= guideSteps; i++) {
+      const frac = i / guideSteps;
+      const x = padL + frac * plotW;
+      const tRel = (x - surferX) / pxPerSec;
+      if (!hasLinkedPacer && tRel < 0) continue;
+      const ph = currentPhase + tRel / cycleSec;
+      const gVal = meanHr + sampleBreathGuide(ph, inhaleR) * guideAmpBpm;
+      const y = mapY(gVal);
+      if (!guideStarted) {
+        ctx.moveTo(x, y);
+        guideStarted = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
     }
+    ctx.setLineDash([4, 5]);
+    ctx.strokeStyle = dark ? 'rgba(94,234,212,0.36)' : 'rgba(15,118,110,0.44)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
   }
-
-  // Smooth dashed target swell guide ribbon
-  const guideSteps = 96;
-  ctx.save();
-  ctx.beginPath();
-  for (let i = 0; i <= guideSteps; i++) {
-    const frac = i / guideSteps;
-    const x = padL + frac * plotW;
-    const tRel = (x - surferX) / pxPerSec;
-    const ph = currentPhase + tRel / cycleSec;
-    const gVal = meanHr + sampleBreathGuide(ph, inhaleR) * guideAmpBpm;
-    const y = mapY(gVal);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.setLineDash([4, 5]);
-  ctx.strokeStyle = dark ? 'rgba(94,234,212,0.34)' : 'rgba(13,148,136,0.36)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
 
   // Vertical "NOW" horizon line where the surfer rides
   ctx.save();
   ctx.setLineDash([2, 4]);
-  ctx.strokeStyle = dark ? 'rgba(148,163,184,0.22)' : 'rgba(71,85,105,0.22)';
+  ctx.strokeStyle = dark ? 'rgba(148,163,184,0.22)' : 'rgba(71,85,105,0.26)';
   ctx.beginPath();
   ctx.moveTo(surferX, padT);
   ctx.lineTo(surferX, baseY);
@@ -824,14 +896,18 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
   nPts++;
 
   if (nPts >= 2) {
-    const waveColor = lerpHexColor([56, 189, 248], [45, 212, 191], anim.brakeBlend);
-    const fillR = Math.round(56 + (45 - 56) * anim.brakeBlend);
-    const fillG = Math.round(189 + (212 - 189) * anim.brakeBlend);
-    const fillB = Math.round(248 + (191 - 248) * anim.brakeBlend);
+    const rgbInhale: [number, number, number] = dark ? [56, 189, 248] : [2, 132, 199];
+    const rgbBrake: [number, number, number] = dark ? [45, 212, 191] : [13, 148, 136];
+    const waveColor = signalNoisy
+      ? dark ? '#f59e0b' : '#b45309'
+      : lerpHexColor(rgbInhale, rgbBrake, anim.brakeBlend);
+    const fillR = signalNoisy ? 217 : Math.round(rgbInhale[0] + (rgbBrake[0] - rgbInhale[0]) * anim.brakeBlend);
+    const fillG = signalNoisy ? 119 : Math.round(rgbInhale[1] + (rgbBrake[1] - rgbInhale[1]) * anim.brakeBlend);
+    const fillB = signalNoisy ? 6 : Math.round(rgbInhale[2] + (rgbBrake[2] - rgbInhale[2]) * anim.brakeBlend);
 
     const fillGrad = ctx.createLinearGradient(0, padT, 0, baseY);
-    fillGrad.addColorStop(0, `rgba(${fillR},${fillG},${fillB},${dark ? 0.31 : 0.21})`);
-    fillGrad.addColorStop(0.7, `rgba(${fillR},${fillG},${fillB},${dark ? 0.075 : 0.055})`);
+    fillGrad.addColorStop(0, `rgba(${fillR},${fillG},${fillB},${dark ? 0.31 : 0.22})`);
+    fillGrad.addColorStop(0.7, `rgba(${fillR},${fillG},${fillB},${dark ? 0.075 : 0.06})`);
     fillGrad.addColorStop(1, `rgba(${fillR},${fillG},${fillB},0.01)`);
 
     ctx.beginPath();
@@ -849,10 +925,10 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     ctx.strokeStyle = waveColor;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.globalAlpha = dark ? 0.24 : 0.14;
+    ctx.globalAlpha = dark ? 0.24 : 0.16;
     ctx.lineWidth = 7;
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = isSignalStale ? 0.55 : 1;
     ctx.lineWidth = 2.4;
     ctx.stroke();
     ctx.restore();
@@ -863,14 +939,20 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     // Pitch follows smooth live spring velocity (zero stepped jerks!)
     const velPitch = Math.max(-0.52, Math.min(0.58, -anim.headHrVel * 0.045));
     const slopePitch = Math.max(-0.52, Math.min(0.58, -liveBrake.hrSlopeBpm * 0.11));
-    const targetPitch = velPitch * 0.65 + slopePitch * 0.35;
+    const targetPitch = isSignalStale ? 0 : velPitch * 0.65 + slopePitch * 0.35;
     anim.surferPitch = glide(anim.surferPitch, targetPitch, 8.5, dt);
 
-    if (!reducedMotion && anim.brakeBlend > 0.35 && liveBrake.brakeIntensity > 0.22) {
+    if (!reducedMotion && !signalNoisy && !isSignalStale && anim.brakeBlend > 0.35 && liveBrake.brakeIntensity > 0.22) {
       anim.sprayAcc += dt * (10 + liveBrake.brakeIntensity * 22);
       while (anim.sprayAcc >= 1) {
         anim.sprayAcc -= 1;
-        const slot = anim.particles.find(pt => !pt.active);
+        let slot: SprayParticle | undefined;
+        for (let k = 0; k < anim.particles.length; k++) {
+          if (!anim.particles[k].active) {
+            slot = anim.particles[k];
+            break;
+          }
+        }
         if (slot) {
           slot.active = true;
           slot.x = surferX - 6;
@@ -896,11 +978,15 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.vy += 46 * dt;
-      const alpha = (1 - pt.life / pt.maxLife) * 0.78;
+      const alpha = (1 - pt.life / pt.maxLife) * (dark ? 0.78 : 0.72);
       ctx.fillStyle =
         pt.hue === 'amber'
-          ? `rgba(251,191,36,${alpha.toFixed(2)})`
-          : `rgba(94,234,212,${alpha.toFixed(2)})`;
+          ? dark
+            ? `rgba(251,191,36,${alpha.toFixed(2)})`
+            : `rgba(180,83,9,${alpha.toFixed(2)})`
+          : dark
+            ? `rgba(94,234,212,${alpha.toFixed(2)})`
+            : `rgba(13,148,136,${alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, pt.size * (1 - (pt.life / pt.maxLife) * 0.4), 0, Math.PI * 2);
       ctx.fill();
@@ -911,15 +997,19 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     ctx.translate(surferX, anim.surferY);
     ctx.rotate(anim.surferPitch);
 
-    if (anim.brakeBlend > 0.08) {
+    if (anim.brakeBlend > 0.08 && !signalNoisy && !isSignalStale) {
       const haloAlpha = (0.32 + anim.zoneFlashAlpha * 0.24) * anim.brakeBlend;
       const haloRadius = 20 + anim.zoneFlashAlpha * 6;
       const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, haloRadius);
       halo.addColorStop(
         0,
         combo >= 3 || anim.zoneFlashAlpha > 0.65
-          ? `rgba(251,191,36,${haloAlpha.toFixed(2)})`
-          : `rgba(45,212,191,${haloAlpha.toFixed(2)})`
+          ? dark
+            ? `rgba(251,191,36,${haloAlpha.toFixed(2)})`
+            : `rgba(217,119,6,${haloAlpha.toFixed(2)})`
+          : dark
+            ? `rgba(45,212,191,${haloAlpha.toFixed(2)})`
+            : `rgba(13,148,136,${haloAlpha.toFixed(2)})`
       );
       halo.addColorStop(1, 'rgba(45,212,191,0)');
       ctx.fillStyle = halo;
@@ -932,7 +1022,9 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     if (anim.zoneFlashAlpha > 0.2) {
       ctx.beginPath();
       ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(94,234,212,${(anim.zoneFlashAlpha * 0.68).toFixed(2)})`;
+      ctx.strokeStyle = dark
+        ? `rgba(94,234,212,${(anim.zoneFlashAlpha * 0.68).toFixed(2)})`
+        : `rgba(15,118,110,${(anim.zoneFlashAlpha * 0.72).toFixed(2)})`;
       ctx.lineWidth = 1.4;
       ctx.stroke();
     }
@@ -944,15 +1036,17 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     ctx.lineTo(-10, 3.5);
     ctx.quadraticCurveTo(3, 5.5, 12, 0);
     ctx.closePath();
-    ctx.fillStyle = lerpHexColor([224, 242, 254], [94, 234, 212], anim.brakeBlend);
+    ctx.fillStyle = dark
+      ? lerpHexColor([224, 242, 254], [94, 234, 212], anim.brakeBlend)
+      : lerpHexColor([2, 132, 199], [15, 118, 110], anim.brakeBlend);
     ctx.fill();
-    ctx.strokeStyle = dark ? '#070b14' : '#0f172a';
+    ctx.strokeStyle = dark ? '#070b14' : '#ffffff';
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(1.5, 0, 2.3, 0, Math.PI * 2);
-    ctx.fillStyle = combo >= 3 ? '#f59e0b' : '#0f172a';
+    ctx.fillStyle = combo >= 3 ? (dark ? '#f59e0b' : '#fef3c7') : dark ? '#0f172a' : '#f8fafc';
     ctx.fill();
     ctx.restore();
   }
@@ -972,25 +1066,27 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
     ctx.font = '600 12px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = c.color;
-    ctx.fillText(c.text, surferX - 8, baseCy - yOff);
+    ctx.fillText(c.text, Math.min(width - padR - 50, surferX - 8), baseCy - yOff);
     ctx.restore();
   }
 
   // ---- 4b. Clean 3-2-1 Drill Lead-In Countdown Overlay ----
   if (gameMode === 'COUNTDOWN' && countdownSec > 0) {
     ctx.save();
-    ctx.fillStyle = dark ? 'rgba(7,11,20,0.52)' : 'rgba(248,250,252,0.62)';
+    ctx.fillStyle = dark ? 'rgba(7,11,20,0.55)' : 'rgba(248,250,252,0.72)';
     ctx.fillRect(padL, padT, plotW, plotH);
     ctx.textAlign = 'center';
     ctx.fillStyle = dark ? '#5eead4' : '#0f766e';
     ctx.font = '700 40px ui-monospace, monospace';
-    ctx.fillText(`${countdownSec}`, padL + plotW * 0.5, padT + plotH * 0.48);
+    ctx.fillText(`${countdownSec}`, padL + plotW * 0.5, padT + plotH * 0.46);
     ctx.fillStyle = dark ? '#cbd5e1' : '#334155';
     ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif';
     ctx.fillText(
-      'Get ready · gentle inhale on Go, then exhale through the glowing zone',
+      width < 430
+        ? 'Gentle inhale on Go, slow exhale in glow'
+        : 'Get ready - gentle inhale on Go, then exhale through the glowing zone',
       padL + plotW * 0.5,
-      padT + plotH * 0.48 + 26
+      padT + plotH * 0.46 + 26
     );
     ctx.textAlign = 'left';
     ctx.restore();
@@ -999,32 +1095,51 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
   // Release horizontal plot clip before drawing outer axis ticks & corner HUD
   ctx.restore();
 
-  // ---- 5. Crisp Y-axis BPM ticks & Unobtrusive Corner HUD ----
+  // ---- 5. Crisp Y-axis BPM ticks & Non-Overlapping Corner HUD ----
   ctx.font = '10px ui-monospace, monospace';
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = dark ? '#94a3b8' : '#475569';
   ctx.textAlign = 'right';
   ctx.fillText(`${Math.round(maxV)}`, padL - 6, padT + 8);
   ctx.fillText(`${Math.round(minV)}`, padL - 6, baseY);
 
-  const pacerIsExhale = currentPhase >= inhaleR;
+  const narrow = width < 440;
+  const pacerIsExhale = hasLinkedPacer && linkedPacer.isExhale;
   const displayHr = Number.isFinite(anim.headHr) ? anim.headHr : liveBrake.currentHr;
-  const cueText =
-    gameMode === 'COUNTDOWN'
-      ? `Syncing Brake Zone · ${countdownSec}…`
-      : isLockedInZone
-        ? `Zone Lock · ${Math.round(displayHr)} bpm`
-        : liveBrake.isBraking
-          ? `Brake Engaged · ${Math.round(displayHr)} bpm`
-          : pacerIsExhale
-            ? `Exhale Slowly · Carve Down`
-            : `Inhale Gently · Ride Crest`;
+  const cueText = signalNoisy
+    ? narrow
+      ? 'SQI Gated'
+      : 'SQI Gated · Signal noise'
+    : isSignalStale
+      ? narrow
+        ? 'Feed Paused'
+        : 'Feed Paused · Awaiting beats'
+      : gameMode === 'COUNTDOWN'
+        ? `Syncing Pacer · ${countdownSec}`
+        : isLockedInZone
+          ? `Zone Lock · ${Math.round(displayHr)} bpm`
+          : effectiveBraking
+            ? isIntuitive
+              ? `Calming Brake · ${Math.round(displayHr)} bpm`
+              : `Brake Engaged · ${Math.round(displayHr)} bpm`
+            : hasLinkedPacer
+              ? pacerIsExhale
+                ? narrow
+                  ? 'Exhale Slowly'
+                  : 'Exhale Slowly · Carve Down'
+                : narrow
+                  ? 'Inhale Gently'
+                  : 'Inhale Gently · Ride Crest'
+              : `${Math.round(displayHr)} bpm · Free Observe`;
+
   ctx.textAlign = 'left';
   ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillStyle = isLockedInZone
+  ctx.fillStyle = signalNoisy || isSignalStale
     ? dark ? '#fbbf24' : '#b45309'
-    : liveBrake.isBraking
-      ? dark ? '#5eead4' : '#0f766e'
-      : dark ? '#cbd5e1' : '#334155';
+    : isLockedInZone
+      ? dark ? '#fbbf24' : '#b45309'
+      : effectiveBraking
+        ? dark ? '#5eead4' : '#0f766e'
+        : dark ? '#cbd5e1' : '#334155';
   ctx.fillText(cueText, padL, 21);
 
   ctx.textAlign = 'right';
@@ -1032,24 +1147,38 @@ export function drawWaveSurferCanvas(p: WaveSurferDrawParams) {
   if (gameMode === 'PLAYING') {
     const mins = Math.floor(remainingSec / 60);
     const secs = String(remainingSec % 60).padStart(2, '0');
-    const comboStr = combo > 1 ? ` · ×${combo}` : '';
-    const streakStr = streak > 0 ? ` · ${streak} streak` : '';
-    ctx.fillStyle = combo >= 3 ? '#fbbf24' : dark ? '#e2e8f0' : '#0f172a';
-    ctx.fillText(`${score} pts${comboStr}${streakStr}  |  ${mins}:${secs}`, width - padR, 21);
+    const comboStr = combo > 1 ? ` · x${combo}` : '';
+    const streakStr = !narrow && streak > 0 ? ` · ${streak} streak` : '';
+    ctx.fillStyle = combo >= 3 ? (dark ? '#fbbf24' : '#b45309') : dark ? '#e2e8f0' : '#0f172a';
+    ctx.fillText(`${score} pts${comboStr}${streakStr} | ${mins}:${secs}`, width - padR, 21);
   } else if (gameMode === 'COUNTDOWN') {
     ctx.fillStyle = dark ? '#5eead4' : '#0f766e';
-    ctx.fillText(`${drill.label} · Starting in ${countdownSec}`, width - padR, 21);
+    ctx.fillText(narrow ? `Start in ${countdownSec}` : `${drill.label} · Start in ${countdownSec}`, width - padR, 21);
+  } else if (hasLinkedPacer) {
+    ctx.fillStyle = dark ? '#5eead4' : '#0f766e';
+    const bestText = !narrow && bestScore > 0 ? `Best ${bestScore} · ` : '';
+    ctx.fillText(`${bestText}Pacer ${effectiveCadenceBpm.toFixed(1)}/m`, width - padR, 21);
   } else {
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-    const bestText = bestScore > 0 ? `Best ${bestScore} pts · ` : '';
-    ctx.fillText(`${bestText}Target ${targetCadenceBpm.toFixed(1)} br/min`, width - padR, 21);
+    const bestText = !narrow && bestScore > 0 ? `Best ${bestScore} pts · ` : '';
+    ctx.fillText(`${bestText}Target ${targetCadenceBpm.toFixed(1)}/m`, width - padR, 21);
   }
 
   ctx.font = '10px ui-monospace, monospace';
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = dark ? '#94a3b8' : '#475569';
   ctx.textAlign = 'left';
-  ctx.fillText('← past wave', padL, height - 8);
+  ctx.fillText('<- past wave', padL, height - 8);
   ctx.textAlign = 'right';
-  ctx.fillText('upcoming brake zones →', width - padR, height - 8);
+  ctx.fillText(
+    hasLinkedPacer
+      ? isIntuitive
+        ? 'linked pacer exhale zones ->'
+        : 'unified pacer brake zones ->'
+      : gameMode === 'PLAYING'
+        ? 'unguided surf'
+        : 'link Breath Pacer for brake zones',
+    width - padR,
+    height - 8
+  );
   ctx.textAlign = 'left';
 }

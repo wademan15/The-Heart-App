@@ -14,9 +14,9 @@ export class OpticalGate {
 
     private processingWidth = 64;
     private processingHeight = 64;
-    private frameInterval = 1000 / 60;
-    private lastFrameTime = 0;
+    private lastVideoTime = -1;
     private rafId: number | null = null;
+    private rvfcId: number | null = null;
 
     private autoStopTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly MAX_RUNTIME_MS = 45000;
@@ -51,7 +51,7 @@ export class OpticalGate {
 
         try {
             this.stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: 'environment' },
+                video: { facingMode: 'environment', frameRate: { ideal: 60, min: 24 } },
                 audio: false
             });
 
@@ -79,8 +79,8 @@ export class OpticalGate {
             }
 
             this.isActive = true;
-            this.lastFrameTime = 0;
-            this.rafId = requestAnimationFrame(this.processLoop);
+            this.lastVideoTime = -1;
+            this.scheduleNextFrame();
 
             if (this.autoStopTimer) clearTimeout(this.autoStopTimer);
             this.autoStopTimer = setTimeout(() => {
@@ -99,6 +99,15 @@ export class OpticalGate {
         if (this.rafId !== null) {
             cancelAnimationFrame(this.rafId);
             this.rafId = null;
+        }
+        const vidAny = this.videoEl as any;
+        if (this.rvfcId !== null && typeof vidAny.cancelVideoFrameCallback === 'function') {
+            try {
+                vidAny.cancelVideoFrameCallback(this.rvfcId);
+            } catch {
+                // Ignore
+            }
+            this.rvfcId = null;
         }
         if (this.autoStopTimer) {
             clearTimeout(this.autoStopTimer);
@@ -130,44 +139,63 @@ export class OpticalGate {
         }
     }
 
-    private processLoop = () => {
-        if (!this.isActive || !this.ctx) return;
+    private scheduleNextFrame() {
+        if (!this.isActive) return;
+        const vidAny = this.videoEl as any;
+        if (typeof vidAny.requestVideoFrameCallback === 'function') {
+            this.rvfcId = vidAny.requestVideoFrameCallback((_now: number, meta?: { mediaTime?: number }) => {
+                this.rvfcId = null;
+                this.sampleCurrentFrame(meta?.mediaTime);
+                this.scheduleNextFrame();
+            });
+        } else {
+            this.rafId = requestAnimationFrame(() => {
+                this.rafId = null;
+                this.sampleCurrentFrame();
+                this.scheduleNextFrame();
+            });
+        }
+    }
 
-        const now = performance.now();
-        if (now - this.lastFrameTime >= this.frameInterval) {
-            if (this.videoEl.readyState >= 2) {
-                this.ctx.drawImage(this.videoEl, 0, 0, this.processingWidth, this.processingHeight);
+    private sampleCurrentFrame(mediaTime?: number) {
+        if (!this.isActive || !this.ctx || this.videoEl.readyState < 2) return;
 
-                const cx = this.processingWidth / 2;
-                const cy = this.processingHeight / 2;
-                const imgData = this.ctx.getImageData(cx - 2, cy - 2, 4, 4);
-                const data = imgData.data;
+        // Deduplicate repeated video frames when display refresh (60-120 Hz) exceeds camera fps (30 fps)
+        const frameTime = typeof mediaTime === 'number' ? mediaTime : this.videoEl.currentTime;
+        if (frameTime > 0 && frameTime === this.lastVideoTime) return;
+        this.lastVideoTime = frameTime;
 
-                let sumRed = 0;
-                let sumGreen = 0;
-                let sumBlue = 0;
-                let count = 0;
+        this.ctx.drawImage(this.videoEl, 0, 0, this.processingWidth, this.processingHeight);
 
-                for (let i = 0; i < data.length; i += 4) {
-                    sumRed += data[i];
-                    sumGreen += data[i + 1];
-                    sumBlue += data[i + 2];
-                    count++;
-                }
+        // 32x32 center ROI (1024 pixels vs 16) raises shot-noise SNR by 8x
+        const roiSize = 32;
+        const rx = Math.floor((this.processingWidth - roiSize) / 2);
+        const ry = Math.floor((this.processingHeight - roiSize) / 2);
+        const imgData = this.ctx.getImageData(rx, ry, roiSize, roiSize);
+        const data = imgData.data;
 
-                const avgRed = sumRed / count;
-                const avgGreen = sumGreen / count;
-                const avgBlue = sumBlue / count;
-                const total = avgRed + avgGreen + avgBlue || 1;
-                const redness = avgRed / total;
+        let sumRed = 0;
+        let sumGreen = 0;
+        let sumBlue = 0;
+        let count = 0;
 
-                this.onSample(avgRed, Date.now(), redness);
-                this.lastFrameTime = now;
-            }
+        for (let i = 0; i < data.length; i += 4) {
+            sumRed += data[i];
+            sumGreen += data[i + 1];
+            sumBlue += data[i + 2];
+            count++;
         }
 
-        if (this.isActive) {
-            this.rafId = requestAnimationFrame(this.processLoop);
-        }
-    };
+        const avgRed = count > 0 ? sumRed / count : 0;
+        const avgGreen = count > 0 ? sumGreen / count : 0;
+        const avgBlue = count > 0 ? sumBlue / count : 0;
+        const total = avgRed + avgGreen + avgBlue || 1;
+        const redness = avgRed / total;
+
+        // Beer-Lambert inversion: arterial systolic blood volume increases optical absorption,
+        // lowering transmitted/reflected red intensity; invert so systolic peaks point upward.
+        // Preserve low-DC lens-uncovered gate (<10 raw red maps near 0).
+        const invertedPpg = avgRed < 10 ? avgRed : Math.max(0.1, 255 - avgRed);
+        this.onSample(invertedPpg, Date.now(), redness);
+    }
 }

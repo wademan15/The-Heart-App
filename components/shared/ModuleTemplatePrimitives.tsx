@@ -180,7 +180,7 @@ export function ActionSegmentedControl<T extends string | number>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex items-center p-0.5 rounded-lg border max-w-full overflow-x-auto ${
+      className={`inline-flex flex-wrap items-center p-0.5 rounded-lg border max-w-full ${
         isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
       }`}
     >

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Infinity as InfinityIcon,
   Gauge,
@@ -8,41 +8,111 @@ import {
   Bell,
   BellOff,
   BookmarkPlus,
-  Check
+  Check,
+  Wind,
+  Square
 } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
+import {
+  SpectrumFluid,
+  glide,
+  smoothGaussian1D,
+  traceMonotoneSpline
+} from '../../services/superfluidSpectrum';
+import {
+  DualLensPanel,
+  GlobalLensContext,
+  MetricReadout
+} from '../shared/DualLensCard';
 import {
   HeaderStatusReadout,
+  ModuleActionStrip,
   ActionToggleButton,
   ActionRangeControl
 } from '../shared/ModuleTemplatePrimitives';
-import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
-import { breathSessionBridge } from '../../services/breathSessionBridge';
+import {
+  breathSessionBridge,
+  useDockedBreathSnapshot
+} from '../../services/breathSessionBridge';
 import {
   buildPacedRespReference,
   computeBaselliArxSplit
 } from '../../services/nonStationaryDsp';
-import type { ArxRespSplitMetrics, DiagnosticsMetrics } from '../../types';
+import {
+  CPC_ACC_FRESH_MS,
+  CPC_DT_MS,
+  CPC_F_MAX,
+  CPC_F_SPLIT,
+  CPC_FS,
+  CPC_MIN_SAMPLES,
+  CPC_SIGNAL_STALE_MS,
+  CPC_TREND_LEN,
+  CPC_WINDOW_SAMPLES,
+  CPC_BREATH_MIN_SD_G,
+  analyzeCoupling,
+  bandpassRespBand,
+  buildOrbitFrame,
+  computePacerPhaseRad,
+  createAccIngestState,
+  describeRespSource,
+  detectRrBufferChange,
+  evaluateCpcQuality,
+  fingerprintRrBuffer,
+  ingestAccSamples,
+  resampleRrOntoGrid,
+  resetAccIngestState,
+  resolveCpcProvenance,
+  resolveHardwareConnected,
+  safeFinite,
+  selectBestBreathAxis,
+  stepLockHysteresis,
+  summarizeRecentRr
+} from '../../services/cardiopulmonaryDsp';
+import type {
+  AccIngestState,
+  CpcConfidence,
+  CpcRespSource,
+  LockHysteresisState,
+  OrbitFrameCache,
+  RrBufferFingerprint,
+  SpectralCouplingResult
+} from '../../services/cardiopulmonaryDsp';
+import { cardiopulmonaryAudio } from '../../services/cardiopulmonaryAudio';
+import type { ArxRespSplitMetrics, BreathPhase, DiagnosticsMetrics } from '../../types';
 
 interface CardioPulmonaryLockModuleProps {
   id: string;
   index: number;
   accBuffer: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
-  /** Latest beat RR (ms). Used only when the full RR series is unavailable. */
+  /** Latest beat RR (ms). Used only when the full RR series prop is omitted. */
   rr: number;
   /** Beat-to-beat RR series (ms), oldest first. */
   rrIntervals?: number[];
-  /** Global analyzer CPC (ECG-derived respiration or RR-only proxy). Fallback only. */
+  /** Global analyzer CPC (ECG-derived respiration or ACC proxy). Fallback only. */
   cpcCoherence: number;
-  /** Global analyzer coherence spectrum, 32 bins over 0–0.4 Hz. Fallback only. */
+  /** Global analyzer coherence spectrum, 32 bins over 0-0.4 Hz. Fallback only. */
   cpcSpectrum: number[];
-  /** Worker-level Baselli ARX respiratory partial spectrum (optional fallback/seed). */
+  /** Worker-level Baselli ARX respiratory partial spectrum (optional fallback). */
   arxRespSplit?: ArxRespSplitMetrics;
   diagnostics?: DiagnosticsMetrics;
+  /** Optional Gold Standard SQI, hardware, & unified Breath Pacer linkage props. */
+  epochRejected?: boolean;
+  artifactRate?: number;
+  isConnected?: boolean;
+  isSimulating?: boolean;
+  chestRespBpm?: number;
+  pacerState?: {
+    phase: BreathPhase;
+    progress: number;
+    timeLeft: number;
+    totalProgress: number;
+  };
+  isPacerRunning?: boolean;
+  onSetPacerRate?: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  onStopPacer?: () => void;
+  onOpenBreathPacer?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -58,313 +128,88 @@ interface CardioPulmonaryLockModuleProps {
 }
 
 type LockView = 'ARX' | 'ORBIT' | 'SPECTRUM' | 'GAUGE';
-type Confidence = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
-type CpcSource = 'CHEST_ACC' | 'GLOBAL' | 'NONE';
 
-// ---------------------------------------------------------------------------
-// DSP constants
-// ---------------------------------------------------------------------------
-const FS = 4; // Hz, common grid for breath + RR
-const DT_MS = 1000 / FS;
-const MAX_SAMPLES = FS * 90; // 90 s history
-const WINDOW_SAMPLES = FS * 60; // 60 s analysis window
-const MIN_SAMPLES = FS * 32; // ≥ 3 Welch segments
-const SEG_LEN = 64; // 16 s segments
-const SEG_STEP = 32; // 50 % overlap
-const NFFT = 256; // zero-pad for smooth 0–0.4 Hz display
-const F_MAX = 0.4;
-const F_SPLIT = 0.1; // Thomas LFC / HFC boundary
-const TREND_LEN = 120; // 2 min of 1 Hz CPC
-const LOCK_HOLD_S = 5; // hysteresis dwell
-const LOCK_EXIT_MARGIN = 8;
+const RESONANCE_PACE_BPM = 6.0;
+const RESONANCE_INHALE_FRAC = 0.42;
 
-const safe = (n: number, fb = 0) => (Number.isFinite(n) ? n : fb);
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const clamp = (v: number, lo: number, hi: number): number =>
+  v < lo ? lo : v > hi ? hi : v;
 
-interface Biquad {
-  b0: number;
-  b1: number;
-  b2: number;
-  a1: number;
-  a2: number;
-}
+const mixRgb = (a: [number, number, number], b: [number, number, number], t: number): string =>
+  `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)}, ${Math.round(
+    a[1] + (b[1] - a[1]) * t
+  )}, ${Math.round(a[2] + (b[2] - a[2]) * t)})`;
 
-const makeBiquad = (type: 'lp' | 'hp', fc: number, fs: number): Biquad => {
-  const w0 = (2 * Math.PI * fc) / fs;
-  const cos = Math.cos(w0);
-  const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
-  const a0 = 1 + alpha;
-  const b0 = type === 'lp' ? (1 - cos) / 2 : (1 + cos) / 2;
-  const b1 = type === 'lp' ? 1 - cos : -(1 + cos);
-  return { b0: b0 / a0, b1: b1 / a0, b2: b0 / a0, a1: (-2 * cos) / a0, a2: (1 - alpha) / a0 };
-};
+const DARK_CYAN_RGB: [number, number, number] = [34, 211, 238];
+const DARK_AMBER_RGB: [number, number, number] = [251, 191, 36];
+const LIGHT_CYAN_RGB: [number, number, number] = [8, 145, 178];
+const LIGHT_AMBER_RGB: [number, number, number] = [217, 119, 6];
 
-const HP = makeBiquad('hp', 0.05, FS);
-const LP = makeBiquad('lp', 0.5, FS);
-
-const runBiquad = (x: number[], c: Biquad): number[] => {
-  const y = new Array<number>(x.length);
-  let x1 = x[0] ?? 0;
-  let x2 = x1;
-  let y1 = c === HP ? 0 : x1;
-  let y2 = y1;
-  for (let i = 0; i < x.length; i++) {
-    const v = c.b0 * x[i] + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
-    x2 = x1;
-    x1 = x[i];
-    y2 = y1;
-    y1 = v;
-    y[i] = v;
-  }
-  return y;
-};
-
-/** Zero-phase 0.05–0.5 Hz bandpass (filtfilt with reflected padding). */
-const bandpass = (src: number[]): number[] => {
-  const n = src.length;
-  if (n < 8) return src.map(() => 0);
-  let mean = 0;
-  for (const v of src) mean += v;
-  mean /= n;
-  const pad = Math.min(n - 1, 40);
-  const ext: number[] = [];
-  for (let i = pad; i >= 1; i--) ext.push(2 * src[0] - src[i] - mean);
-  for (let i = 0; i < n; i++) ext.push(src[i] - mean);
-  for (let i = n - 2; i >= n - 1 - pad; i--) ext.push(2 * src[n - 1] - src[i] - mean);
-  let y = runBiquad(runBiquad(ext, HP), LP);
-  y.reverse();
-  y = runBiquad(runBiquad(y, HP), LP);
-  y.reverse();
-  return y.slice(pad, pad + n);
-};
-
-const stdOf = (a: number[]) => {
-  if (a.length < 2) return 0;
-  let m = 0;
-  for (const v of a) m += v;
-  m /= a.length;
-  let s = 0;
-  for (const v of a) s += (v - m) * (v - m);
-  return Math.sqrt(s / (a.length - 1));
-};
-
-/** Breath frequency from mean interval between upward zero crossings (more precise than 16 s spectral bins). */
-const zeroCrossHz = (x: number[]): number | null => {
-  const sd = stdOf(x);
-  if (sd <= 0) return null;
-  const hyst = sd * 0.3;
-  const ups: number[] = [];
-  let armed = false;
-  for (let i = 1; i < x.length; i++) {
-    if (x[i] < -hyst) armed = true;
-    if (armed && x[i - 1] < 0 && x[i] >= 0) {
-      const frac = x[i - 1] / (x[i - 1] - x[i]);
-      ups.push(i - 1 + frac);
-      armed = false;
-    }
-  }
-  if (ups.length < 3) return null;
-  const hz = ((ups.length - 1) * FS) / (ups[ups.length - 1] - ups[0]);
-  return hz >= 0.04 && hz <= 0.6 ? hz : null;
-};
-
-interface SpectralResult {
-  freqs: number[];
-  coherence: number[];
-  coupling: number[]; // Thomas-style |Pxy| · MSC, normalised 0–1
-  segments: number;
-  breathHz: number;
-  breathProminence: number;
-  cpcAtBreath: number; // 0–100
-  phaseDeg: number; // RR relative to breath at breath frequency
-  phaseStability: number; // mean resultant length 0–100
-  hfcLfcRatio: number;
-}
-
-/** Welch magnitude-squared coherence + per-segment phase at the breath peak. */
-const analyzeCoupling = (rr: number[], br: number[]): SpectralResult | null => {
-  const n = Math.min(rr.length, br.length);
-  if (n < MIN_SAMPLES) return null;
-  const kMax = Math.floor((F_MAX * NFFT) / FS);
-  const kMin = 1;
-  const nb = kMax - kMin + 1;
-  const pxx = new Float64Array(nb);
-  const pyy = new Float64Array(nb);
-  const pxyRe = new Float64Array(nb);
-  const pxyIm = new Float64Array(nb);
-  const segRe: Float64Array[] = [];
-  const segIm: Float64Array[] = [];
-
-  const hann = new Float64Array(SEG_LEN);
-  for (let i = 0; i < SEG_LEN; i++) hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (SEG_LEN - 1)));
-
-  let segments = 0;
-  for (let start = 0; start + SEG_LEN <= n; start += SEG_STEP) {
-    let mx = 0;
-    let my = 0;
-    for (let i = 0; i < SEG_LEN; i++) {
-      mx += rr[start + i];
-      my += br[start + i];
-    }
-    mx /= SEG_LEN;
-    my /= SEG_LEN;
-    const cRe = new Float64Array(nb);
-    const cIm = new Float64Array(nb);
-    for (let b = 0; b < nb; b++) {
-      const k = b + kMin;
-      let xr = 0;
-      let xi = 0;
-      let yr = 0;
-      let yi = 0;
-      for (let i = 0; i < SEG_LEN; i++) {
-        const ang = (-2 * Math.PI * k * i) / NFFT;
-        const c = Math.cos(ang);
-        const s = Math.sin(ang);
-        const xv = (rr[start + i] - mx) * hann[i];
-        const yv = (br[start + i] - my) * hann[i];
-        xr += xv * c;
-        xi += xv * s;
-        yr += yv * c;
-        yi += yv * s;
-      }
-      pxx[b] += xr * xr + xi * xi;
-      pyy[b] += yr * yr + yi * yi;
-      // X · conj(Y)
-      const re = xr * yr + xi * yi;
-      const im = xi * yr - xr * yi;
-      pxyRe[b] += re;
-      pxyIm[b] += im;
-      cRe[b] = re;
-      cIm[b] = im;
-    }
-    segRe.push(cRe);
-    segIm.push(cIm);
-    segments++;
-  }
-  if (segments < 3) return null;
-
-  const freqs: number[] = [];
-  const coherence: number[] = [];
-  const crossMag: number[] = [];
-  for (let b = 0; b < nb; b++) {
-    freqs.push(((b + kMin) * FS) / NFFT);
-    const den = pxx[b] * pyy[b];
-    const cm = Math.hypot(pxyRe[b], pxyIm[b]);
-    coherence.push(den > 1e-18 ? clamp((cm * cm) / den, 0, 1) : 0);
-    crossMag.push(cm);
-  }
-
-  // Breath peak from respiration auto-spectrum (0.05–0.4 Hz)
-  let peakB = -1;
-  let peakV = 0;
-  let sumV = 0;
-  let cnt = 0;
-  for (let b = 0; b < nb; b++) {
-    if (freqs[b] < 0.05) continue;
-    sumV += pyy[b];
-    cnt++;
-    if (pyy[b] > peakV) {
-      peakV = pyy[b];
-      peakB = b;
-    }
-  }
-  if (peakB < 0) return null;
-  const breathProminence = cnt > 0 && sumV > 0 ? peakV / (sumV / cnt) : 0;
-
-  let cohSum = 0;
-  let cohN = 0;
-  for (let b = Math.max(0, peakB - 1); b <= Math.min(nb - 1, peakB + 1); b++) {
-    cohSum += coherence[b];
-    cohN++;
-  }
-
-  // Circular statistics of RR–breath phase across segments at the breath bin
-  let sRe = 0;
-  let sIm = 0;
-  for (let s = 0; s < segments; s++) {
-    const m = Math.hypot(segRe[s][peakB], segIm[s][peakB]);
-    if (m < 1e-18) continue;
-    sRe += segRe[s][peakB] / m;
-    sIm += segIm[s][peakB] / m;
-  }
-  const R = Math.hypot(sRe, sIm) / segments;
-  const phaseDeg = (Math.atan2(sIm, sRe) * 180) / Math.PI;
-
-  // Parabolic peak interpolation (bins are 0.94 /min apart)
-  let refinedHz = freqs[peakB];
-  if (peakB > 0 && peakB < nb - 1) {
-    const a = pyy[peakB - 1];
-    const c = pyy[peakB + 1];
-    const den = a - 2 * peakV + c;
-    if (Math.abs(den) > 1e-18) refinedHz += clamp((0.5 * (a - c)) / den, -0.5, 0.5) * (FS / NFFT);
-  }
-
-  const couplingRaw = crossMag.map((cm, b) => cm * coherence[b]);
-  const maxC = Math.max(1e-18, ...couplingRaw);
-  let lfc = 0;
-  let hfc = 0;
-  couplingRaw.forEach((v, b) => {
-    if (freqs[b] < F_SPLIT) lfc += v;
-    else hfc += v;
-  });
-
-  return {
-    freqs,
-    coherence,
-    coupling: couplingRaw.map(v => v / maxC),
-    segments,
-    breathHz: zeroCrossHz(br.slice(-n)) ?? refinedHz,
-    breathProminence,
-    cpcAtBreath: (cohSum / Math.max(1, cohN)) * 100,
-    phaseDeg,
-    phaseStability: R * 100,
-    hfcLfcRatio: lfc > 1e-18 ? hfc / lfc : 0
-  };
-};
-
-/** Lens-specific copy so labels and coaching follow the global Intuitive / Empirical / Frontier lens. */
+/** Lens-specific copy so labels and coaching follow the global Intuitive / Empirical lens. */
 const LENS_COPY: Record<
-  ScienceLens,
-  { cpc: string; cpcSub: string; stability: string; stabilitySub: string; phase: string; rate: string }
+  'INTUITIVE' | 'CLASSICAL',
+  {
+    cpc: string;
+    cpcSub: string;
+    stability: string;
+    stabilitySub: string;
+    phase: string;
+    rate: string;
+    tabArx: string;
+    tabOrbit: string;
+    tabSpectrum: string;
+    tabGauge: string;
+  }
 > = {
   INTUITIVE: {
-    cpc: 'Heart–Breath Sync',
+    cpc: 'Heart-Breath Sync',
     cpcSub: 'How closely your heart follows your breath',
     stability: 'Rhythm Steadiness',
     stabilitySub: 'Same timing breath after breath',
     phase: 'Timing Offset',
-    rate: 'Breathing Pace'
+    rate: 'Breathing Pace',
+    tabArx: 'Breath Split',
+    tabOrbit: 'Loop',
+    tabSpectrum: 'Sync Chart',
+    tabGauge: 'Timing Dial'
   },
   CLASSICAL: {
     cpc: 'CPC @ f_resp',
-    cpcSub: 'Welch MSC, RR × chest resp',
+    cpcSub: 'Welch MSC (bias-adjusted), RR x resp',
     stability: 'Phase Consistency',
     stabilitySub: 'Mean resultant length R',
-    phase: 'RR–Resp Phase',
-    rate: 'Resp Rate'
-  },
-  FRONTIER: {
-    cpc: 'Phase-Lock Index',
-    cpcSub: 'Cardiorespiratory entrainment',
-    stability: 'Entrainment Stability',
-    stabilitySub: 'Phase-attractor persistence',
-    phase: 'Phase Offset φ',
-    rate: 'Driving Frequency'
+    phase: 'RR-Resp Phase',
+    rate: 'Resp Rate',
+    tabArx: 'Baselli ARX Split',
+    tabOrbit: 'Phase Orbit',
+    tabSpectrum: 'CPC Spectrum',
+    tabGauge: 'Phase Gauge'
   }
 };
 
 interface UiSnapshot {
   cpc: number | null;
-  source: CpcSource;
-  confidence: Confidence;
+  source: CpcRespSource;
+  confidence: CpcConfidence;
   segments: number;
   breathBpm: number | null;
+  breathIsPreliminary: boolean;
   phaseDeg: number | null;
   stability: number | null;
   hfcLfc: number | null;
   locked: boolean;
   bpm: number;
   rmssd: number;
+  meanRrMs: number;
+  rrFresh: boolean;
+  accFresh: boolean;
+  validSamples: number;
+  signalNoisy: boolean;
+  effectiveArtifactRate: number;
+  warmupSec: number;
+  warmupPct: number;
+  isWarmingUp: boolean;
+  canLogToMemory: boolean;
 }
 
 const INITIAL_UI: UiSnapshot = {
@@ -373,26 +218,39 @@ const INITIAL_UI: UiSnapshot = {
   confidence: 'NONE',
   segments: 0,
   breathBpm: null,
+  breathIsPreliminary: false,
   phaseDeg: null,
   stability: null,
   hfcLfc: null,
   locked: false,
   bpm: 0,
-  rmssd: 0
+  rmssd: 0,
+  meanRrMs: 0,
+  rrFresh: false,
+  accFresh: false,
+  validSamples: 0,
+  signalNoisy: false,
+  effectiveArtifactRate: 0,
+  warmupSec: 0,
+  warmupPct: 0,
+  isWarmingUp: false,
+  canLogToMemory: false
 };
 
-const mixHex = (a: [number, number, number], b: [number, number, number], t: number) =>
-  `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)}, ${Math.round(a[1] + (b[1] - a[1]) * t)}, ${Math.round(
-    a[2] + (b[2] - a[2]) * t
-  )})`;
-const CYAN: [number, number, number] = [34, 211, 238];
-const AMBER: [number, number, number] = [251, 191, 36];
+const EMPTY_ORBIT: OrbitFrameCache = {
+  ready: false,
+  xNorm: new Float32Array(0),
+  yNorm: new Float32Array(0),
+  count: 0,
+  source: 'NONE'
+};
 
 /**
  * Cardio-Pulmonary Phase Lock.
- * Chest-wall respiration and beat-to-beat RR are resampled onto a shared 4 Hz grid,
- * zero-phase bandpassed (0.05–0.5 Hz), and compared over a 60 s Welch window to give
- * an honest CPC, breath rate, RR–breath phase angle and phase consistency.
+ * Resamples chest-wall respiration (or linked Breath Pacer target when ACC is absent)
+ * and beat-to-beat RR onto a shared 4 Hz grid, zero-phase bandpasses (0.05-0.5 Hz),
+ * and runs Welch MSC + circular phase consistency + Baselli ARX decomposition with
+ * strict provenance, SQI protection, and 60 fps SpectrumFluid rendering.
  */
 export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps> = ({
   id,
@@ -404,6 +262,16 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   cpcSpectrum,
   arxRespSplit,
   diagnostics,
+  epochRejected = false,
+  artifactRate = 0,
+  isConnected,
+  isSimulating = false,
+  chestRespBpm,
+  pacerState,
+  isPacerRunning = false,
+  onSetPacerRate,
+  onStopPacer,
+  onOpenBreathPacer,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -414,357 +282,93 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
   onDrop,
   isDragOver,
   mode,
+  theme,
   isDarkMode = true
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
-  const copy = LENS_COPY[globalLens] ?? LENS_COPY.CLASSICAL;
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = isMinimized && focusedModuleId !== id;
+
+  const plain = globalLens === 'INTUITIVE';
+  const lens: 'INTUITIVE' | 'CLASSICAL' = plain ? 'INTUITIVE' : 'CLASSICAL';
+  const copy = LENS_COPY[lens];
+
+  // Unified central Breath Pacer linkage (read-only snapshot + hooks; never spawns duplicate pacer)
+  const bridgeSnap = useDockedBreathSnapshot();
+  const linkedPacerRunning = Boolean(isPacerRunning || bridgeSnap?.isRunning);
+  const linkedRateBpm =
+    bridgeSnap?.isRunning &&
+    typeof bridgeSnap.rateBpm === 'number' &&
+    Number.isFinite(bridgeSnap.rateBpm) &&
+    bridgeSnap.rateBpm > 0
+      ? bridgeSnap.rateBpm
+      : null;
+
+  const hardwareConnected = resolveHardwareConnected(
+    isConnected,
+    diagnostics?.telemetry?.source,
+    isSimulating
+  );
 
   const [view, setView] = useState<LockView>('ARX');
   const [lockThreshold, setLockThreshold] = useState(60);
   const [isFrozen, setIsFrozen] = useState(false);
-  const [chimeOn, setChimeOn] = useState(false);
+  const [droneActive, setDroneActive] = useState<boolean>(() => cardiopulmonaryAudio.isActive());
+  const [chimeOn, setChimeOn] = useState<boolean>(() => cardiopulmonaryAudio.isChimeArmed());
   const [ui, setUi] = useState<UiSnapshot>(INITIAL_UI);
-  const [localArx, setArx] = useState<ArxRespSplitMetrics | null>(null);
-  const arx = localArx ?? arxRespSplit ?? null;
+  const [localArx, setLocalArx] = useState<ArxRespSplitMetrics | null>(null);
   const [loggedAt, setLoggedAt] = useState<number | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ text: string; tone: 'cyan' | 'amber' } | null>(
+    null
+  );
 
-  // ---- RR series anchoring: newest beat is assumed to have arrived when the array changed
-  const rrAnchorRef = useRef<{ arr: number[]; ts: number }>({ arr: [], ts: 0 });
-  const rrFallbackRef = useRef<number[]>([]);
+  const noticeTimerRef = useRef<number | null>(null);
+  const flashNotice = useCallback((text: string, tone: 'cyan' | 'amber' = 'cyan') => {
+    setStatusNotice({ text, tone });
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setStatusNotice(null);
+    }, 4500);
+  }, []);
+
   useEffect(() => {
-    if (rrIntervals && rrIntervals.length > 0) {
-      rrAnchorRef.current = { arr: rrIntervals, ts: Date.now() };
-    }
-  }, [rrIntervals]);
-  useEffect(() => {
-    if (rrIntervals && rrIntervals.length > 0) return;
-    if (rr > 300 && rr < 2000) {
-      const next = [...rrFallbackRef.current, rr].slice(-200);
-      rrFallbackRef.current = next;
-      rrAnchorRef.current = { arr: next, ts: Date.now() };
-    }
-  }, [rr, rrIntervals]);
-
-  const plain = globalLens === 'INTUITIVE';
-  const liveRef = useRef({ view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn, plain });
-  liveRef.current = { view, lockThreshold, isFrozen, isDarkMode, cpcCoherence, cpcSpectrum, chimeOn, plain };
-
-  const engineRef = useRef({
-    // breath ingestion
-    lastAccT: 0,
-    binStart: 0,
-    binSum: [0, 0, 0],
-    binN: 0,
-    t: [] as number[],
-    raw: [[], [], []] as number[][],
-    axis: 0,
-    // filtered (recomputed at 4 Hz)
-    fBreath: [] as number[],
-    fRr: [] as number[],
-    breathValid: false,
-    lastAccWall: 0,
-    // analysis (1 Hz)
-    lastAnalysis: 0,
-    spectral: null as SpectralResult | null,
-    arxSplit: null as ArxRespSplitMetrics | null,
-    trend: [] as number[],
-    lockedFlag: false,
-    enterCount: 0,
-    exitCount: 0,
-    // render easing
-    lockBlend: 0,
-    needleDeg: 0,
-    headX: 0,
-    headY: 0
-  });
-
-  // ---- Opt-in lock chime (off by default), registered with the audio arbiter
-  const audioRef = useRef<AudioContext | null>(null);
-  useEffect(() => {
-    const unregister = audioArbiter.register('cardiopulmonary-chime', 'SYNTH', () => {
-      audioRef.current?.suspend().catch(() => {});
-    });
     return () => {
-      unregister();
-      audioRef.current?.close().catch(() => {});
-      audioRef.current = null;
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     };
   }, []);
 
-  const toggleChime = () => {
-    setChimeOn(prev => {
-      const next = !prev;
-      if (next) {
-        if (!audioRef.current) audioRef.current = createAudioContext();
-        audioRef.current?.resume().catch(() => {});
-      } else {
-        audioArbiter.release('cardiopulmonary-chime');
-        audioRef.current?.suspend().catch(() => {});
-      }
-      return next;
-    });
-  };
+  // Keep UI audio switches strictly synced with cardiopulmonaryAudio / audioArbiter mute state
+  useEffect(() => cardiopulmonaryAudio.subscribe(setDroneActive), []);
+  useEffect(() => cardiopulmonaryAudio.subscribeChime(setChimeOn), []);
 
-  const playLockChime = () => {
-    const ctx = audioRef.current;
-    if (!ctx) return;
-    audioArbiter.claim('cardiopulmonary-chime');
-    ctx.resume().catch(() => {});
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(432, now);
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(0.05, now + 0.25);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 1.9);
-    osc.onended = () => audioArbiter.release('cardiopulmonary-chime');
-  };
-  const chimeRef = useRef(playLockChime);
-  chimeRef.current = playLockChime;
+  // Pause/suspend native audio whenever hidden, minimized, or powered off
+  useEffect(() => {
+    if (isHidden || !isPowered) {
+      cardiopulmonaryAudio.pauseForVisibility();
+    }
+    return () => {
+      cardiopulmonaryAudio.pauseForVisibility();
+    };
+  }, [isHidden, isPowered]);
 
   // -------------------------------------------------------------------------
-  // Signal engine (runs inside the CanvasStage frame loop, pauses with it)
+  // Engine refs, fluid buffers, and cached orbit geometry
   // -------------------------------------------------------------------------
-  const rrOnGrid = (grid: number[]): number[] => {
-    const { arr, ts } = rrAnchorRef.current;
-    if (arr.length < 4 || grid.length === 0) return [];
-    const n = arr.length;
-    const times = new Array<number>(n);
-    times[n - 1] = ts;
-    for (let i = n - 2; i >= 0; i--) times[i] = times[i + 1] - arr[i + 1];
-    const out = new Array<number>(grid.length);
-    let j = 0;
-    for (let g = 0; g < grid.length; g++) {
-      const tg = grid[g];
-      if (tg <= times[0]) {
-        out[g] = arr[0];
-        continue;
-      }
-      while (j < n - 2 && times[j + 1] < tg) j++;
-      if (tg >= times[n - 1]) {
-        out[g] = arr[n - 1];
-        continue;
-      }
-      const span = Math.max(1, times[j + 1] - times[j]);
-      const f = clamp((tg - times[j]) / span, 0, 1);
-      out[g] = arr[j] + (arr[j + 1] - arr[j]) * f;
-    }
-    return out;
-  };
-
-  const ingest = () => {
-    const e = engineRef.current;
-    const buf = accBuffer.current;
-    const nowWall = Date.now();
-    if (buf && buf.length > 0) {
-      for (let i = 0; i < buf.length; i++) {
-        const s = buf[i];
-        if (s.t <= e.lastAccT) continue;
-        e.lastAccT = s.t;
-        e.lastAccWall = nowWall;
-        if (e.binStart === 0) e.binStart = s.t;
-        // Gap (module was paused) → restart history so filters never see a discontinuity
-        if (s.t - e.binStart > 2000) {
-          e.t = [];
-          e.raw = [[], [], []];
-          e.binStart = s.t;
-          e.binSum = [0, 0, 0];
-          e.binN = 0;
-        }
-        while (s.t - e.binStart >= DT_MS) {
-          if (e.binN > 0) {
-            e.t.push(e.binStart + DT_MS / 2);
-            for (let a = 0; a < 3; a++) e.raw[a].push(e.binSum[a] / e.binN);
-          } else if (e.t.length > 0) {
-            e.t.push(e.binStart + DT_MS / 2);
-            for (let a = 0; a < 3; a++) e.raw[a].push(e.raw[a][e.raw[a].length - 1]);
-          }
-          e.binStart += DT_MS;
-          e.binSum = [0, 0, 0];
-          e.binN = 0;
-          if (e.t.length > MAX_SAMPLES) {
-            e.t.shift();
-            for (let a = 0; a < 3; a++) e.raw[a].shift();
-          }
-          e.fBreath = []; // mark dirty
-        }
-        e.binSum[0] += s.x;
-        e.binSum[1] += s.y;
-        e.binSum[2] += s.z;
-        e.binN++;
-      }
-    }
-    return nowWall;
-  };
-
-  const refilter = () => {
-    const e = engineRef.current;
-    if (e.fBreath.length === e.t.length && e.t.length > 0) return;
-    const win = Math.min(e.t.length, WINDOW_SAMPLES);
-    if (win < 24) {
-      e.fBreath = [];
-      e.fRr = [];
-      return;
-    }
-    const start = e.t.length - win;
-    const grid = e.t.slice(start);
-    // Pick the accelerometer axis with the strongest respiratory-band motion (sticky by 25 %)
-    const fAxes = e.raw.map(axis => bandpass(axis.slice(start)));
-    const sds = fAxes.map(stdOf);
-    let best = e.axis;
-    for (let a = 0; a < 3; a++) if (sds[a] > sds[best] * 1.25) best = a;
-    e.axis = best;
-    e.fBreath = fAxes[best];
-    const rrg = rrOnGrid(grid);
-    e.fRr = rrg.length === grid.length ? bandpass(rrg) : [];
-    e.breathValid = sds[best] > 0.0015 && e.fRr.length === e.fBreath.length;
-    // keep dirty-check length aligned with e.t
-    if (e.fBreath.length < e.t.length) {
-      const padN = e.t.length - e.fBreath.length;
-      e.fBreath = new Array(padN).fill(0).concat(e.fBreath);
-      e.fRr = e.fRr.length ? new Array(padN).fill(0).concat(e.fRr) : [];
-    }
-  };
-
-  const analyze = (nowWall: number) => {
-    const e = engineRef.current;
-    const live = liveRef.current;
-    const fresh = nowWall - e.lastAccWall < 2000;
-    const valid = fresh && e.breathValid && e.fRr.length === e.fBreath.length;
-    const win = Math.min(e.fBreath.length, WINDOW_SAMPLES);
-    const spec = valid
-      ? analyzeCoupling(e.fRr.slice(-win), e.fBreath.slice(-win))
-      : null;
-    e.spectral = spec;
-
-    // Pillar 1: Baselli ARX / Cross-Spectral Squared-Coherence Respiratory Split S_{t/r}(f) vs S_{t/wt}(f)
-    const pacerSnap = breathSessionBridge.getSnapshot();
-    const pacerPhaseRad =
-      pacerSnap && pacerSnap.isRunning
-        ? (pacerSnap.phaseLabel.toLowerCase().includes('exhale')
-            ? Math.PI + pacerSnap.progress * Math.PI
-            : pacerSnap.progress * Math.PI)
-        : undefined;
-    let arxSplit: ArxRespSplitMetrics | null = null;
-    if (valid && win >= 64) {
-      arxSplit = computeBaselliArxSplit(
-        e.fRr.slice(-win),
-        e.fBreath.slice(-win),
-        FS,
-        'CHEST_ACC',
-        pacerPhaseRad
-      );
-    } else if (rrAnchorRef.current.arr.length >= 24) {
-      // Fall back to Breath Studio pacer cadence or nominal 0.25 Hz respiratory reference when chest ACC is absent
-      const rrArr = rrAnchorRef.current.arr.slice(-120);
-      const meanRrSec = rrArr.reduce((a, b) => a + b, 0) / Math.max(1, rrArr.length) / 1000;
-      const totalSec = Math.min(60, Math.max(20, rrArr.length * meanRrSec));
-      const nGrid = Math.max(64, Math.round(totalSec * FS));
-      const tEnd = rrAnchorRef.current.ts || nowWall;
-      const grid: number[] = new Array(nGrid);
-      for (let i = 0; i < nGrid; i++) grid[i] = tEnd - (nGrid - 1 - i) * DT_MS;
-      const rrGrid = rrOnGrid(grid);
-      const rateBpm = pacerSnap && pacerSnap.isRunning && pacerSnap.rateBpm ? pacerSnap.rateBpm : 12;
-      const refWave = buildPacedRespReference(rrGrid.length, FS, rateBpm, pacerPhaseRad ?? 0);
-      arxSplit = computeBaselliArxSplit(
-        bandpass(rrGrid),
-        refWave,
-        FS,
-        pacerSnap && pacerSnap.isRunning ? 'PACER' : 'CHEST_ACC',
-        pacerPhaseRad
-      );
-    }
-    e.arxSplit = arxSplit;
-    setArx(arxSplit);
-
-    let cpc: number | null = null;
-    let source: CpcSource = 'NONE';
-    let confidence: Confidence = 'NONE';
-    if (spec) {
-      cpc = spec.cpcAtBreath;
-      source = 'CHEST_ACC';
-      confidence =
-        spec.segments >= 5 && spec.breathProminence > 3 ? 'HIGH' : spec.segments >= 4 ? 'MEDIUM' : 'LOW';
-    } else if (live.cpcCoherence > 0) {
-      cpc = clamp(safe(live.cpcCoherence), 0, 100);
-      source = 'GLOBAL';
-      confidence = 'LOW';
-    } else if (valid) {
-      confidence = 'NONE';
-    }
-
-    e.trend.push(cpc ?? NaN);
-    if (e.trend.length > TREND_LEN) e.trend.shift();
-
-    // Lock with hysteresis (needs own measurement, ≥ MEDIUM confidence and stable phase)
-    const thr = live.lockThreshold;
-    const canEnter =
-      cpc !== null && spec !== null && confidence !== 'LOW' && cpc >= thr && spec.phaseStability >= 50;
-    const mustExit = cpc === null || spec === null || cpc < thr - LOCK_EXIT_MARGIN;
-    if (!e.lockedFlag) {
-      e.enterCount = canEnter ? e.enterCount + 1 : 0;
-      if (e.enterCount >= LOCK_HOLD_S) {
-        e.lockedFlag = true;
-        e.exitCount = 0;
-        if (live.chimeOn) chimeRef.current();
-      }
-    } else {
-      e.exitCount = mustExit ? e.exitCount + 1 : 0;
-      if (e.exitCount >= LOCK_HOLD_S) {
-        e.lockedFlag = false;
-        e.enterCount = 0;
-      }
-    }
-
-    // RR summary (last 60 s of beats)
-    const arr = rrAnchorRef.current.arr;
-    let acc = 0;
-    let k = arr.length - 1;
-    while (k > 0 && acc < 60000) acc += arr[k--];
-    const recent = arr.slice(k + 1);
-    let bpm = 0;
-    let rmssd = 0;
-    if (recent.length >= 3) {
-      bpm = 60000 / (recent.reduce((s, v) => s + v, 0) / recent.length);
-      let sq = 0;
-      for (let i = 1; i < recent.length; i++) sq += (recent[i] - recent[i - 1]) ** 2;
-      rmssd = Math.sqrt(sq / (recent.length - 1));
-    }
-
-    setUi({
-      cpc: cpc === null ? null : Math.round(cpc),
-      source,
-      confidence,
-      segments: spec?.segments ?? 0,
-      breathBpm: spec ? Math.round(spec.breathHz * 60 * 10) / 10 : null,
-      phaseDeg: spec ? Math.round(spec.phaseDeg) : null,
-      stability: spec ? Math.round(spec.phaseStability) : null,
-      hfcLfc: spec ? Math.round(spec.hfcLfcRatio * 100) / 100 : null,
-      locked: e.lockedFlag,
-      bpm: Math.round(bpm),
-      rmssd: Math.round(rmssd)
-    });
-  };
-
-  // -------------------------------------------------------------------------
-  // Rendering
-  // -------------------------------------------------------------------------
-  const drawMessage = (ctx: CanvasRenderingContext2D, w: number, h: number, dark: boolean, lines: string[]) => {
-    ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'center';
-    lines.forEach((l, i) => ctx.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * 16));
-    ctx.textAlign = 'left';
-  };
+  const rrAnchorRef = useRef<{ arr: number[]; ts: number }>({ arr: [], ts: 0 });
+  const rrFallbackRef = useRef<number[]>([]);
+  const rrFingerprintRef = useRef<RrBufferFingerprint | null>(null);
+  const accStateRef = useRef<AccIngestState>(createAccIngestState());
+  const orbitCacheRef = useRef<OrbitFrameCache>(EMPTY_ORBIT);
+  const hoverRelRef = useRef<number | null>(null);
 
   const specFluidRef = useRef({
-    coupling: new SpectrumFluid({ omega: 4.5, floor: 0 }),
-    coherence: new SpectrumFluid({ omega: 4.5, floor: 0 }),
-    fallback: new SpectrumFluid({ omega: 4.5, floor: 0 }),
+    coupling: new SpectrumFluid({ omega: 4.8, floor: 0 }),
+    coherence: new SpectrumFluid({ omega: 4.8, floor: 0 }),
+    fallback: new SpectrumFluid({ omega: 4.8, floor: 0 }),
+    arxTotal: new SpectrumFluid({ omega: 5.0, floor: 0 }),
+    arxResp: new SpectrumFluid({ omega: 5.0, floor: 0 }),
+    arxNonCoh: new SpectrumFluid({ omega: 5.0, floor: 0 }),
     breathHz: 0,
     xs: new Float32Array(0),
     ys: new Float32Array(0),
@@ -772,206 +376,561 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
     tmpV: new Float32Array(0)
   });
 
-  const handleDraw = ({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const live = liveRef.current;
-    const e = engineRef.current;
-    const dark = live.isDarkMode;
+  const engineRef = useRef({
+    fBreath: [] as number[],
+    fRr: [] as number[],
+    breathValid: false,
+    validSamples: 0,
+    lastAnalysis: 0,
+    spectral: null as SpectralCouplingResult | null,
+    spectralSource: 'NONE' as CpcRespSource,
+    arxSplit: null as ArxRespSplitMetrics | null,
+    trend: [] as number[],
+    lockState: { locked: false, enterCount: 0, exitCount: 0 } as LockHysteresisState,
+    // 60 fps display easing
+    lockBlend: 0,
+    needleDeg: 0,
+    needlePrimed: false,
+    spreadDeg: 35,
+    headX: 0,
+    headY: 0,
+    headPrimed: false
+  });
 
-    if (!live.isFrozen) {
-      const nowWall = ingest();
-      refilter();
-      if (nowWall - e.lastAnalysis >= 1000) {
-        e.lastAnalysis = nowWall;
-        analyze(nowWall);
+  const resetFluids = useCallback(() => {
+    const sf = specFluidRef.current;
+    sf.coupling.reset();
+    sf.coherence.reset();
+    sf.fallback.reset();
+    sf.arxTotal.reset();
+    sf.arxResp.reset();
+    sf.arxNonCoh.reset();
+    sf.breathHz = 0;
+  }, []);
+
+  const resetAllEngineState = useCallback(() => {
+    rrAnchorRef.current = { arr: [], ts: 0 };
+    rrFallbackRef.current = [];
+    rrFingerprintRef.current = null;
+    resetAccIngestState(accStateRef.current);
+    orbitCacheRef.current = EMPTY_ORBIT;
+    const e = engineRef.current;
+    e.fBreath = [];
+    e.fRr = [];
+    e.breathValid = false;
+    e.validSamples = 0;
+    e.lastAnalysis = 0;
+    e.spectral = null;
+    e.spectralSource = 'NONE';
+    e.arxSplit = null;
+    e.trend = [];
+    e.lockState = { locked: false, enterCount: 0, exitCount: 0 };
+    e.lockBlend = 0;
+    e.needleDeg = 0;
+    e.needlePrimed = false;
+    e.spreadDeg = 35;
+    e.headX = 0;
+    e.headY = 0;
+    e.headPrimed = false;
+    resetFluids();
+    setLocalArx(null);
+    setLoggedAt(null);
+    setUi(INITIAL_UI);
+  }, [resetFluids]);
+
+  // Reset buffers cleanly on simulator <-> live hardware mode switches
+  const prevModeKeyRef = useRef(`${isSimulating ? 'S' : 'L'}-${hardwareConnected ? '1' : '0'}`);
+  useEffect(() => {
+    const nextKey = `${isSimulating ? 'S' : 'L'}-${hardwareConnected ? '1' : '0'}`;
+    if (nextKey !== prevModeKeyRef.current) {
+      prevModeKeyRef.current = nextKey;
+      resetAllEngineState();
+    }
+  }, [isSimulating, hardwareConnected, resetAllEngineState]);
+
+  // RR series ingestion + strict empty-buffer / reset detection
+  useEffect(() => {
+    if (rrIntervals === undefined) return;
+    const nextFp = fingerprintRrBuffer(rrIntervals);
+    const transition = detectRrBufferChange(rrFingerprintRef.current, nextFp);
+    rrFingerprintRef.current = nextFp;
+
+    if (transition === 'EMPTY') {
+      resetAllEngineState();
+      return;
+    }
+    if (transition === 'RESET') {
+      resetAllEngineState();
+      rrFingerprintRef.current = nextFp;
+      if (rrIntervals.length > 0) {
+        rrAnchorRef.current = { arr: rrIntervals, ts: Date.now() };
+      }
+      return;
+    }
+    if (transition === 'NEW_BEAT' && rrIntervals.length > 0) {
+      rrAnchorRef.current = { arr: rrIntervals, ts: Date.now() };
+    }
+  }, [rrIntervals, resetAllEngineState]);
+
+  // Legacy single-beat RR fallback ONLY when `rrIntervals` prop is omitted completely
+  useEffect(() => {
+    if (rrIntervals !== undefined) return;
+    if (Number.isFinite(rr) && rr > 300 && rr < 2000) {
+      const next = [...rrFallbackRef.current, rr].slice(-200);
+      rrFallbackRef.current = next;
+      rrAnchorRef.current = { arr: next, ts: Date.now() };
+    }
+  }, [rr, rrIntervals]);
+
+  const liveRef = useRef({
+    view,
+    lockThreshold,
+    isFrozen,
+    isDarkMode,
+    cpcCoherence,
+    cpcSpectrum,
+    arxRespSplit,
+    diagnostics,
+    epochRejected,
+    artifactRate,
+    isConnected,
+    isSimulating,
+    hardwareConnected,
+    chestRespBpm,
+    pacerState,
+    isPacerRunning,
+    plain,
+    lens
+  });
+  liveRef.current = {
+    view,
+    lockThreshold,
+    isFrozen,
+    isDarkMode,
+    cpcCoherence,
+    cpcSpectrum,
+    arxRespSplit,
+    diagnostics,
+    epochRejected,
+    artifactRate,
+    isConnected,
+    isSimulating,
+    hardwareConnected,
+    chestRespBpm,
+    pacerState,
+    isPacerRunning,
+    plain,
+    lens
+  };
+
+  // -------------------------------------------------------------------------
+  // Signal engine (runs on 150 ms timer ONLY when visible & powered)
+  // -------------------------------------------------------------------------
+  const refilterAcc = () => {
+    const acc = accStateRef.current;
+    const e = engineRef.current;
+    if (!acc.dirty && e.fBreath.length === acc.t.length && acc.t.length > 0) return;
+    acc.dirty = false;
+
+    const win = Math.min(acc.t.length, CPC_WINDOW_SAMPLES);
+    if (win < 24) {
+      e.fBreath = [];
+      e.fRr = [];
+      e.breathValid = false;
+      e.validSamples = 0;
+      if (orbitCacheRef.current.source === 'CHEST_ACC') {
+        orbitCacheRef.current = EMPTY_ORBIT;
+      }
+      return;
+    }
+
+    const start = acc.t.length - win;
+    const grid = acc.t.slice(start);
+    const fAxes = acc.raw.map(axis => bandpassRespBand(axis.slice(start), CPC_FS));
+    const best = selectBestBreathAxis(fAxes, acc.axis);
+    acc.axis = best.axis;
+
+    const fBreathWin = fAxes[best.axis];
+    const rrg = resampleRrOntoGrid(rrAnchorRef.current.arr, rrAnchorRef.current.ts, grid);
+    const fRrWin = rrg.length === grid.length ? bandpassRespBand(rrg, CPC_FS) : [];
+
+    e.breathValid = best.sd > CPC_BREATH_MIN_SD_G && fRrWin.length === fBreathWin.length;
+    e.validSamples = e.breathValid ? fBreathWin.length : 0;
+
+    if (e.breathValid) {
+      // Display-only visual smoothing cached once per 4 Hz refilter (never alters DSP arrays)
+      const smoothB = smoothGaussian1D(fBreathWin, 0.85);
+      const smoothR = smoothGaussian1D(fRrWin, 0.85);
+      orbitCacheRef.current = buildOrbitFrame(
+        smoothB,
+        smoothR,
+        e.spectral?.breathHz ?? null,
+        'CHEST_ACC',
+        CPC_FS,
+        CPC_WINDOW_SAMPLES
+      );
+    } else if (orbitCacheRef.current.source === 'CHEST_ACC') {
+      orbitCacheRef.current = EMPTY_ORBIT;
+    }
+
+    // Align stored filtered buffers with acc.t length
+    if (fBreathWin.length < acc.t.length) {
+      const padN = acc.t.length - fBreathWin.length;
+      e.fBreath = new Array<number>(padN).fill(0).concat(fBreathWin);
+      e.fRr = fRrWin.length ? new Array<number>(padN).fill(0).concat(fRrWin) : [];
+    } else {
+      e.fBreath = fBreathWin;
+      e.fRr = fRrWin;
+    }
+  };
+
+  const analyzeStep = (nowWall: number) => {
+    const acc = accStateRef.current;
+    const e = engineRef.current;
+    const live = liveRef.current;
+
+    const rrArr = rrAnchorRef.current.arr;
+    const rrFresh =
+      rrArr.length >= 4 &&
+      rrAnchorRef.current.ts > 0 &&
+      nowWall - rrAnchorRef.current.ts < CPC_SIGNAL_STALE_MS;
+    const accFresh = acc.lastAccWall > 0 && nowWall - acc.lastAccWall < CPC_ACC_FRESH_MS;
+    const accValid =
+      accFresh && rrFresh && e.breathValid && e.fRr.length === e.fBreath.length && e.validSamples >= 24;
+
+    // Unified Breath Pacer snapshot (never synthesizes an unprompted 12 BPM sine)
+    const pacerSnap = breathSessionBridge.getSnapshot();
+    const pacerRateBpm =
+      pacerSnap &&
+      pacerSnap.isRunning &&
+      typeof pacerSnap.rateBpm === 'number' &&
+      Number.isFinite(pacerSnap.rateBpm) &&
+      pacerSnap.rateBpm > 0
+        ? pacerSnap.rateBpm
+        : null;
+    const pacerPhaseLabel =
+      live.isPacerRunning && live.pacerState
+        ? live.pacerState.phase
+        : pacerSnap?.isRunning
+          ? pacerSnap.phaseLabel
+          : null;
+    const pacerProgress =
+      live.isPacerRunning && live.pacerState
+        ? live.pacerState.progress
+        : pacerSnap?.isRunning
+          ? pacerSnap.progress
+          : null;
+    const pacerRunningWithRate = Boolean(pacerRateBpm !== null);
+    const pacerPhaseRad = pacerRunningWithRate
+      ? computePacerPhaseRad(pacerPhaseLabel, pacerProgress)
+      : undefined;
+
+    let spec: SpectralCouplingResult | null = null;
+    let spectralSource: CpcRespSource = 'NONE';
+    let arxSplit: ArxRespSplitMetrics | null = null;
+    let activeValidSamples = 0;
+
+    if (accValid) {
+      const win = Math.min(e.validSamples, CPC_WINDOW_SAMPLES);
+      activeValidSamples = win;
+      const rrWin = e.fRr.slice(-win);
+      const brWin = e.fBreath.slice(-win);
+      spec = analyzeCoupling(rrWin, brWin, CPC_FS);
+      if (spec) spectralSource = 'CHEST_ACC';
+      if (win >= 128) {
+        arxSplit = computeBaselliArxSplit(rrWin, brWin, CPC_FS, 'CHEST_ACC', pacerPhaseRad);
+      }
+    } else if (pacerRunningWithRate && pacerRateBpm !== null && rrFresh && rrArr.length >= 24) {
+      const rrTail = rrArr.slice(-140);
+      const meanRrSec =
+        rrTail.reduce((a, b) => a + clamp(safeFinite(b, 850), 280, 2200), 0) /
+        Math.max(1, rrTail.length) /
+        1000;
+      const totalSec = Math.min(60, Math.max(8, rrTail.length * meanRrSec));
+      const nGrid = Math.max(24, Math.round(totalSec * CPC_FS));
+      activeValidSamples = nGrid;
+
+      const tEnd = rrAnchorRef.current.ts || nowWall;
+      const grid = new Array<number>(nGrid);
+      for (let i = 0; i < nGrid; i++) grid[i] = tEnd - (nGrid - 1 - i) * CPC_DT_MS;
+      const rrGrid = resampleRrOntoGrid(rrArr, tEnd, grid);
+      const fRrPaced = bandpassRespBand(rrGrid, CPC_FS);
+      const refWave = buildPacedRespReference(
+        fRrPaced.length,
+        CPC_FS,
+        pacerRateBpm,
+        pacerPhaseRad ?? 0
+      );
+
+      if (fRrPaced.length >= 24) {
+        const smoothR = smoothGaussian1D(fRrPaced, 0.85);
+        orbitCacheRef.current = buildOrbitFrame(
+          refWave,
+          smoothR,
+          pacerRateBpm / 60,
+          'PACER',
+          CPC_FS,
+          CPC_WINDOW_SAMPLES
+        );
+      }
+
+      if (fRrPaced.length >= CPC_MIN_SAMPLES) {
+        spec = analyzeCoupling(fRrPaced, refWave, CPC_FS);
+        if (spec) spectralSource = 'PACER';
+      }
+      if (fRrPaced.length >= 128) {
+        arxSplit = computeBaselliArxSplit(
+          fRrPaced,
+          refWave,
+          CPC_FS,
+          'PACER',
+          pacerPhaseRad
+        );
+      }
+    } else {
+      orbitCacheRef.current = EMPTY_ORBIT;
+      if (
+        rrFresh &&
+        live.arxRespSplit?.ready &&
+        live.arxRespSplit.source !== 'NONE' &&
+        live.arxRespSplit.freqs.length >= 4
+      ) {
+        arxSplit = live.arxRespSplit;
       }
     }
 
-    // Slow colour easing (~3 s) so the lock state never flashes
-    e.lockBlend += ((e.lockedFlag ? 1 : 0) - e.lockBlend) * Math.min(1, dt * 0.7);
-    const accent = mixHex(CYAN, AMBER, e.lockBlend);
-    const muted = dark ? '#94a3b8' : '#475569';
-    const grid = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.1)';
+    e.spectral = spec;
+    e.spectralSource = spectralSource;
+    e.arxSplit = arxSplit;
+    setLocalArx(arxSplit);
 
-    ctx.clearRect(0, 0, width, height);
-    const fresh = Date.now() - e.lastAccWall < 2000;
-    const hasOrbit = fresh && e.breathValid && e.fBreath.length >= 24;
+    let cpc: number | null = null;
+    let source: CpcRespSource = 'NONE';
+    let confidence: CpcConfidence = 'NONE';
 
-    if (live.view === 'ARX') {
-      const split = e.arxSplit;
-      const padL = 36;
-      const padR = 14;
-      const padT = 22;
-      const padB = 26;
-      const plotW = width - padL - padR;
-      const plotH = height - padT - padB;
-      const fx = (f: number) => padL + (f / F_MAX) * plotW;
+    if (spec && (spectralSource === 'CHEST_ACC' || spectralSource === 'PACER')) {
+      cpc = spec.cpcAtBreath;
+      source = spectralSource;
+      confidence =
+        spec.segments >= 5 && spec.breathProminence > 3
+          ? 'HIGH'
+          : spec.segments >= 4
+            ? 'MEDIUM'
+            : 'LOW';
+    } else if (rrFresh && live.cpcCoherence > 0) {
+      cpc = clamp(safeFinite(live.cpcCoherence, 0), 0, 100);
+      source = 'GLOBAL';
+      confidence = 'LOW';
+    }
 
-      // Subtle LF (0.04-0.15) & HF (0.15-0.40) background shading
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
-      ctx.fillRect(fx(0.04), padT, fx(0.15) - fx(0.04), plotH);
-      ctx.fillStyle = 'rgba(45, 212, 191, 0.06)';
-      ctx.fillRect(fx(0.15), padT, fx(0.4) - fx(0.15), plotH);
+    const quality = evaluateCpcQuality({
+      epochRejected: live.epochRejected,
+      artifactRate: live.artifactRate,
+      diagnostics: live.diagnostics,
+      rrFresh,
+      accFresh,
+      pacerActive: pacerRunningWithRate,
+      validSamples: activeValidSamples,
+      source,
+      confidence,
+      cpc,
+      isConnected: live.isConnected,
+      isSimulating: live.isSimulating
+    });
 
-      if (!split || !split.ready || split.freqs.length < 4) {
-        drawMessage(ctx, width, height, dark, [
-          live.plain ? 'Separating breath waves from vascular control…' : 'Computing Baselli ARX partial spectra S_t/r(f) & S_t/wt(f)…',
-          live.plain ? 'Gathering ~30 s of heartbeats and breath' : 'Needs ≥ 64 uniform 4 Hz samples (chest ACC or Breath Studio pacer)'
-        ]);
-      } else {
-        const n = split.freqs.length;
-        let maxP = 1e-6;
-        for (let i = 0; i < n; i++) {
-          if (split.totalPsd[i] > maxP) maxP = split.totalPsd[i];
-        }
-        const yOf = (v: number) => padT + plotH - clamp(v / (maxP * 1.08), 0, 1) * plotH;
+    // Only append to trend when signal is fresh (push NaN gap during stalls)
+    e.trend.push(rrFresh && cpc !== null ? cpc : NaN);
+    if (e.trend.length > CPC_TREND_LEN) e.trend.shift();
 
-        // 1. Non-coherent cardiovascular control partial spectrum S_{t/wt}(f) (amber filled area)
-        ctx.beginPath();
-        ctx.moveTo(fx(split.freqs[0]), padT + plotH);
-        for (let i = 0; i < n; i++) ctx.lineTo(fx(split.freqs[i]), yOf(split.nonCoherentPsd[i]));
-        ctx.lineTo(fx(split.freqs[n - 1]), padT + plotH);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.30)';
-        ctx.fill();
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const x = fx(split.freqs[i]);
-          const y = yOf(split.nonCoherentPsd[i]);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
+    // Lock hysteresis (pauses cleanly on SQI noise; never fires chimes when noisy)
+    const lockStep = stepLockHysteresis(e.lockState, {
+      cpc,
+      phaseStability: spec ? spec.phaseStability : null,
+      confidence,
+      hasSpectral: spec !== null,
+      threshold: live.lockThreshold,
+      signalNoisy: quality.signalNoisy,
+      rrFresh
+    });
+    e.lockState = lockStep.state;
+    if (lockStep.justLocked && !quality.signalNoisy) {
+      cardiopulmonaryAudio.playLockChime();
+    }
 
-        // 2. Respiration-coherent partial spectrum S_{t/r}(f) (teal/cyan filled area)
-        ctx.beginPath();
-        ctx.moveTo(fx(split.freqs[0]), padT + plotH);
-        for (let i = 0; i < n; i++) ctx.lineTo(fx(split.freqs[i]), yOf(split.respCoherentPsd[i]));
-        ctx.lineTo(fx(split.freqs[n - 1]), padT + plotH);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(34, 211, 238, 0.36)';
-        ctx.fill();
-        ctx.strokeStyle = '#22d3ee';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const x = fx(split.freqs[i]);
-          const y = yOf(split.respCoherentPsd[i]);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
+    // Update opt-in entrainment drone smoothly if active
+    cardiopulmonaryAudio.update({
+      cpcPct: cpc,
+      stabilityPct: spec ? spec.phaseStability : null,
+      breathHz: spec ? spec.breathHz : pacerRateBpm ? pacerRateBpm / 60 : null,
+      locked: e.lockState.locked,
+      signalNoisy: quality.signalNoisy
+    });
 
-        // 3. Total RR spectrum envelope S_tt(f) (dashed slate/white outline)
-        ctx.save();
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.65)' : 'rgba(15, 23, 42, 0.55)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const x = fx(split.freqs[i]);
-          const y = yOf(split.totalPsd[i]);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        ctx.restore();
+    const rrSummary = rrFresh ? summarizeRecentRr(rrArr) : { bpm: 0, rmssd: 0, meanRrMs: 0 };
 
-        // Legend at top
-        ctx.font = '10px monospace';
-        ctx.fillStyle = '#22d3ee';
-        ctx.fillText(`■ S_t/r(f) Resp-Coherent ${Math.round(split.respSharePct)}%`, padL + 4, 13);
-        ctx.fillStyle = '#fbbf24';
-        ctx.fillText(`■ S_t/wt(f) Non-Coherent ${Math.round(100 - split.respSharePct)}%`, padL + 190, 13);
+    // Preliminary respiratory rate during <32 s warmup if chestRespBpm is live & ACC is fresh
+    let breathBpm: number | null = spec ? Math.round(spec.breathHz * 60 * 10) / 10 : null;
+    let breathIsPreliminary = false;
+    if (
+      breathBpm === null &&
+      accFresh &&
+      typeof live.chestRespBpm === 'number' &&
+      Number.isFinite(live.chestRespBpm) &&
+      live.chestRespBpm >= 3 &&
+      live.chestRespBpm <= 35
+    ) {
+      breathBpm = Math.round(live.chestRespBpm * 10) / 10;
+      breathIsPreliminary = true;
+    } else if (breathBpm === null && pacerRunningWithRate && pacerRateBpm !== null) {
+      breathBpm = Math.round(pacerRateBpm * 10) / 10;
+      breathIsPreliminary = true;
+    }
+
+    setUi({
+      cpc: cpc === null ? null : Math.round(cpc),
+      source,
+      confidence,
+      segments: spec?.segments ?? 0,
+      breathBpm,
+      breathIsPreliminary,
+      phaseDeg: spec ? Math.round(spec.phaseDeg) : null,
+      stability: spec ? Math.round(spec.phaseStability) : null,
+      hfcLfc: spec ? Math.round(spec.hfcLfcRatio * 100) / 100 : null,
+      locked: e.lockState.locked,
+      bpm: rrSummary.bpm,
+      rmssd: rrSummary.rmssd,
+      meanRrMs: rrSummary.meanRrMs,
+      rrFresh,
+      accFresh,
+      validSamples: activeValidSamples,
+      signalNoisy: quality.signalNoisy,
+      effectiveArtifactRate: quality.effectiveArtifactRate,
+      warmupSec: quality.warmupSec,
+      warmupPct: quality.warmupPct,
+      isWarmingUp: quality.isWarmingUp,
+      canLogToMemory: quality.canLogToMemory
+    });
+  };
+
+  const stepFnsRef = useRef({ refilterAcc, analyzeStep });
+  stepFnsRef.current = { refilterAcc, analyzeStep };
+
+  // Pause background timer completely when hidden/minimized or powered off
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+    const iv = window.setInterval(() => {
+      if (liveRef.current.isFrozen) return;
+      const nowWall = Date.now();
+      const { resetDetected } = ingestAccSamples(accStateRef.current, accBuffer.current, nowWall);
+      if (resetDetected) {
+        const e = engineRef.current;
+        e.fBreath = [];
+        e.fRr = [];
+        e.breathValid = false;
+        e.validSamples = 0;
+        e.spectral = null;
+        e.spectralSource = 'NONE';
+        e.arxSplit = null;
+        e.lockState = { locked: false, enterCount: 0, exitCount: 0 };
+        e.headPrimed = false;
+        e.needlePrimed = false;
+        e.lastAnalysis = 0;
+        orbitCacheRef.current = EMPTY_ORBIT;
+        resetFluids();
       }
-
-      // Frequency axis ticks
-      ctx.fillStyle = muted;
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'center';
-      [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f =>
-        ctx.fillText(live.plain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}`, fx(f), height - 8)
-      );
-      ctx.textAlign = 'left';
-    } else if (live.view === 'ORBIT') {
-      const cx = width / 2;
-      const cy = height / 2 - 6;
-      const radius = Math.min(width, height) * 0.38;
-
-      ctx.strokeStyle = grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cx - radius * 1.15, cy);
-      ctx.lineTo(cx + radius * 1.15, cy);
-      ctx.moveTo(cx, cy - radius * 1.15);
-      ctx.lineTo(cx, cy + radius * 1.15);
-      ctx.stroke();
-
-      if (!hasOrbit) {
-        drawMessage(ctx, width, height, dark, [
-          live.plain ? 'Can’t see your breathing yet' : 'No chest-motion breath signal',
-          live.plain ? 'Wear the chest strap and sit still for about 30 seconds' : 'Wear the chest strap and sit still for ~30 s'
-        ]);
-      } else {
-        const breathPeriodS = e.spectral ? 1 / Math.max(0.05, e.spectral.breathHz) : 10;
-        const span = Math.round(clamp(breathPeriodS * 1.6, 15, 30) * FS);
-        const fb = e.fBreath.slice(-span);
-        const fr = e.fRr.slice(-span);
-        const sb = Math.max(1e-6, stdOf(e.fBreath.slice(-WINDOW_SAMPLES))) * 2.4;
-        const sr = Math.max(1e-6, stdOf(e.fRr.slice(-WINDOW_SAMPLES))) * 2.4;
-        const px = (v: number) => cx + clamp(v / sb, -1.15, 1.15) * radius;
-        const py = (v: number) => cy - clamp(v / sr, -1.15, 1.15) * radius;
-
-        ctx.lineCap = 'round';
-        for (let i = 1; i < fb.length; i++) {
-          const prog = i / fb.length;
-          ctx.globalAlpha = 0.1 + prog * 0.8;
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = 1.2 + prog * 1.8;
-          ctx.beginPath();
-          ctx.moveTo(px(fb[i - 1]), py(fr[i - 1]));
-          ctx.lineTo(px(fb[i]), py(fr[i]));
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-        const tx = px(fb[fb.length - 1]);
-        const ty = py(fr[fr.length - 1]);
-        if (e.headX === 0 && e.headY === 0) {
-          e.headX = tx;
-          e.headY = ty;
-        }
-        const k = Math.min(1, dt * 3);
-        e.headX += (tx - e.headX) * k;
-        e.headY += (ty - e.headY) * k;
-        ctx.beginPath();
-        ctx.arc(e.headX, e.headY, 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = accent;
-        ctx.fill();
+      stepFnsRef.current.refilterAcc();
+      const e = engineRef.current;
+      if (nowWall - e.lastAnalysis >= 1000) {
+        e.lastAnalysis = nowWall;
+        stepFnsRef.current.analyzeStep(nowWall);
       }
+    }, 150);
+    return () => window.clearInterval(iv);
+  }, [isHidden, isPowered, accBuffer, resetFluids]);
 
-      ctx.fillStyle = muted;
-      ctx.font = '10px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(live.plain ? 'Breathing (side to side) ↔ heartbeat timing (up and down)' : 'Chest breath (X, filtered) ↔ RR period (Y, filtered)', cx, height - 8);
-      ctx.textAlign = 'left';
-    } else if (live.view === 'SPECTRUM') {
-      const padL = 30;
-      const padR = 14;
-      const padT = 20;
-      const padB = 26;
-      const plotW = width - padL - padR;
-      const plotH = height - padT - padB;
-      const fx = (f: number) => padL + (f / F_MAX) * plotW;
-      const splitX = fx(F_SPLIT);
+  // -------------------------------------------------------------------------
+  // Dark / Light Canvas Palette
+  // -------------------------------------------------------------------------
+  const pal = useMemo(
+    () =>
+      isDarkMode
+        ? {
+            muted: '#94a3b8',
+            textStrong: '#e2e8f0',
+            grid: 'rgba(148, 163, 184, 0.14)',
+            gridStrong: 'rgba(148, 163, 184, 0.28)',
+            cyan: '#22d3ee',
+            cyanFillTop: 'rgba(34, 211, 238, 0.40)',
+            cyanFillBot: 'rgba(34, 211, 238, 0.04)',
+            teal: '#2dd4bf',
+            tealFillTop: 'rgba(45, 212, 191, 0.42)',
+            tealFillBot: 'rgba(45, 212, 191, 0.04)',
+            amber: '#fbbf24',
+            amberFillTop: 'rgba(251, 191, 36, 0.36)',
+            amberFillBot: 'rgba(251, 191, 36, 0.04)',
+            violet: '#a78bfa',
+            envelope: 'rgba(226, 232, 240, 0.68)',
+            cohStroke: 'rgba(226, 232, 240, 0.86)',
+            fallbackStroke: 'rgba(148, 163, 184, 0.78)',
+            fallbackTop: 'rgba(148, 163, 184, 0.36)',
+            fallbackBot: 'rgba(148, 163, 184, 0.04)',
+            lfShade: 'rgba(251, 191, 36, 0.07)',
+            hfShade: 'rgba(45, 212, 191, 0.07)',
+            probeBg: 'rgba(15, 23, 42, 0.94)',
+            probeBorder: 'rgba(148, 163, 184, 0.32)'
+          }
+        : {
+            muted: '#475569',
+            textStrong: '#0f172a',
+            grid: 'rgba(15, 23, 42, 0.10)',
+            gridStrong: 'rgba(15, 23, 42, 0.22)',
+            cyan: '#0891b2',
+            cyanFillTop: 'rgba(8, 145, 178, 0.30)',
+            cyanFillBot: 'rgba(8, 145, 178, 0.03)',
+            teal: '#0d9488',
+            tealFillTop: 'rgba(13, 148, 136, 0.30)',
+            tealFillBot: 'rgba(13, 148, 136, 0.03)',
+            amber: '#d97706',
+            amberFillTop: 'rgba(217, 119, 6, 0.28)',
+            amberFillBot: 'rgba(217, 119, 6, 0.03)',
+            violet: '#7c3aed',
+            envelope: 'rgba(15, 23, 42, 0.58)',
+            cohStroke: 'rgba(15, 23, 42, 0.78)',
+            fallbackStroke: 'rgba(100, 116, 139, 0.78)',
+            fallbackTop: 'rgba(100, 116, 139, 0.28)',
+            fallbackBot: 'rgba(100, 116, 139, 0.03)',
+            lfShade: 'rgba(217, 119, 6, 0.07)',
+            hfShade: 'rgba(13, 148, 136, 0.07)',
+            probeBg: 'rgba(255, 255, 255, 0.96)',
+            probeBorder: 'rgba(100, 116, 139, 0.32)'
+          },
+    [isDarkMode]
+  );
 
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.07)';
-      ctx.fillRect(padL, padT, splitX - padL, plotH);
-      ctx.fillStyle = 'rgba(45, 212, 191, 0.07)';
-      ctx.fillRect(splitX, padT, padL + plotW - splitX, plotH);
+  // -------------------------------------------------------------------------
+  // 60 fps Superfluid Canvas Renderer (zero DSP allocations inside loop)
+  // -------------------------------------------------------------------------
+  const drawMessage = (
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    lines: string[]
+  ) => {
+    ctx.fillStyle = pal.muted;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    lines.forEach((l, i) =>
+      ctx.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * 16)
+    );
+    ctx.textAlign = 'left';
+  };
 
-      const spec = e.spectral;
+  const handleDraw = useCallback(
+    ({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
+      const live = liveRef.current;
+      const e = engineRef.current;
       const sf = specFluidRef.current;
+
       const ensureBuf = (n: number) => {
         if (sf.xs.length < n) {
           sf.xs = new Float32Array(n);
@@ -983,341 +942,1095 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         }
       };
 
-      if (spec) {
-        // Superfluid: bins spring toward the latest Welch CPC estimate; freeze snaps exactly.
-        if (live.isFrozen) {
-          sf.coupling.snap(spec.freqs, spec.coupling);
-          sf.coherence.snap(spec.freqs, spec.coherence);
-          sf.breathHz = spec.breathHz;
+      // Smooth colour easing (~2 s) so lock state never flashes
+      e.lockBlend = glide(e.lockBlend, e.lockState.locked ? 1 : 0, 1.4, dt);
+      const accent = live.isDarkMode
+        ? mixRgb(DARK_CYAN_RGB, DARK_AMBER_RGB, e.lockBlend)
+        : mixRgb(LIGHT_CYAN_RGB, LIGHT_AMBER_RGB, e.lockBlend);
+
+      ctx.clearRect(0, 0, width, height);
+
+      const compact = width < 380;
+
+      // =====================================================================
+      // VIEW 1: BASELLI ARX SPLIT (60 fps SpectrumFluid + Hover Probe)
+      // =====================================================================
+      if (live.view === 'ARX') {
+        const split = e.arxSplit;
+        const padL = 32;
+        const padR = 14;
+        const padT = 24;
+        const padB = 26;
+        const plotW = Math.max(10, width - padL - padR);
+        const plotH = Math.max(10, height - padT - padB);
+        const fx = (f: number) => padL + (clamp(f, 0, CPC_F_MAX) / CPC_F_MAX) * plotW;
+
+        // Subtle LF (0.04-0.15) & HF (0.15-0.40) band shading
+        ctx.fillStyle = pal.lfShade;
+        ctx.fillRect(fx(0.04), padT, fx(0.15) - fx(0.04), plotH);
+        ctx.fillStyle = pal.hfShade;
+        ctx.fillRect(fx(0.15), padT, fx(0.4) - fx(0.15), plotH);
+
+        // Band boundary guide at 0.15 Hz
+        ctx.strokeStyle = pal.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(fx(0.15), padT);
+        ctx.lineTo(fx(0.15), padT + plotH);
+        ctx.stroke();
+
+        if (!split || !split.ready || split.freqs.length < 4) {
+          sf.arxTotal.reset();
+          sf.arxResp.reset();
+          sf.arxNonCoh.reset();
+          drawMessage(ctx, width, height, [
+            live.plain
+              ? 'Waiting for chest breathing or Breath Pacer'
+              : 'Connect Polar H10 ACC or start Breath Pacer',
+            live.plain
+              ? 'Needs ~32 seconds of breathing and heartbeats'
+              : 'Baselli ARX split needs >= 32 s uniform 4 Hz breath + RR'
+          ]);
         } else {
-          sf.coupling.step(spec.freqs, spec.coupling, dt);
-          sf.coherence.step(spec.freqs, spec.coherence, dt);
-          sf.breathHz = sf.breathHz > 0 ? glide(sf.breathHz, spec.breathHz, 5, dt) : spec.breathHz;
-        }
+          if (live.isFrozen) {
+            sf.arxTotal.snap(split.freqs, split.totalPsd);
+            sf.arxResp.snap(split.freqs, split.respCoherentPsd);
+            sf.arxNonCoh.snap(split.freqs, split.nonCoherentPsd);
+          } else {
+            sf.arxTotal.step(split.freqs, split.totalPsd, dt);
+            sf.arxResp.step(split.freqs, split.respCoherentPsd, dt);
+            sf.arxNonCoh.step(split.freqs, split.nonCoherentPsd, dt);
+          }
 
-        const n = sf.coupling.freqs.length;
-        ensureBuf(n);
-        const yCoupling = (v: number) => padT + plotH - Math.min(1, Math.max(0, v)) * plotH * 0.92;
-        for (let i = 0; i < n; i++) {
-          sf.xs[i] = fx(sf.coupling.freqs[i]);
-          sf.ys[i] = yCoupling(sf.coupling.values[i]);
-        }
+          const n = sf.arxTotal.freqs.length;
+          ensureBuf(n);
+          const rawPeak = Math.max(1e-6, sf.arxTotal.maxIn(0, CPC_F_MAX));
+          const ceil = sf.arxTotal.stepCeiling(rawPeak * 1.12, dt, 6.0, 1.4);
+          const yOf = (v: number) => padT + plotH - clamp(v / ceil, 0, 1) * plotH;
 
-        // Split superfluid liquid fill + luminous crest at F_SPLIT (LFC amber / HFC teal)
-        const drawBandSlice = (clipX: number, clipW: number, strokeHex: string, fillTop: string, fillBot: string) => {
-          if (clipW <= 0 || n < 2) return;
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(clipX, padT, clipW, plotH + 1);
-          ctx.clip();
-
+          // 1. Non-coherent cardiovascular control partial spectrum S_{t/wt}(f)
+          for (let i = 0; i < n; i++) {
+            sf.xs[i] = fx(sf.arxNonCoh.freqs[i]);
+            sf.ys[i] = yOf(sf.arxNonCoh.values[i]);
+          }
           ctx.beginPath();
           ctx.moveTo(sf.xs[0], padT + plotH);
           traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
           ctx.lineTo(sf.xs[n - 1], padT + plotH);
           ctx.closePath();
-          const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          grad.addColorStop(0, fillTop);
-          grad.addColorStop(1, fillBot);
-          ctx.fillStyle = grad;
+          const nonCohGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+          nonCohGrad.addColorStop(0, pal.amberFillTop);
+          nonCohGrad.addColorStop(1, pal.amberFillBot);
+          ctx.fillStyle = nonCohGrad;
           ctx.fill();
-
-          ctx.beginPath();
-          traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
-          ctx.strokeStyle = strokeHex;
-          ctx.globalAlpha = 0.28;
-          ctx.lineWidth = 4.5;
-          ctx.lineJoin = 'round';
-          ctx.stroke();
-
-          ctx.globalAlpha = 0.95;
-          ctx.lineWidth = 1.85;
-          ctx.stroke();
-          ctx.restore();
-        };
-
-        drawBandSlice(padL, splitX - padL, '#fbbf24', 'rgba(251, 191, 36, 0.44)', 'rgba(251, 191, 36, 0.04)');
-        drawBandSlice(splitX, padL + plotW - splitX, '#2dd4bf', 'rgba(45, 212, 191, 0.44)', 'rgba(45, 212, 191, 0.04)');
-
-        // Coherence curve overlay (monotone spline)
-        if (n >= 2) {
-          for (let i = 0; i < n; i++) {
-            sf.xs[i] = fx(sf.coherence.freqs[i]);
-            sf.ys[i] = padT + plotH - Math.min(1, Math.max(0, sf.coherence.values[i])) * plotH;
-          }
-          ctx.strokeStyle = dark ? 'rgba(226, 232, 240, 0.85)' : 'rgba(15, 23, 42, 0.72)';
+          ctx.strokeStyle = pal.amber;
           ctx.lineWidth = 1.5;
           ctx.lineJoin = 'round';
           ctx.beginPath();
           traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
           ctx.stroke();
+
+          // 2. Respiration-coherent partial spectrum S_{t/r}(f)
+          for (let i = 0; i < n; i++) {
+            sf.xs[i] = fx(sf.arxResp.freqs[i]);
+            sf.ys[i] = yOf(sf.arxResp.values[i]);
+          }
+          ctx.beginPath();
+          ctx.moveTo(sf.xs[0], padT + plotH);
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
+          ctx.lineTo(sf.xs[n - 1], padT + plotH);
+          ctx.closePath();
+          const respGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+          respGrad.addColorStop(0, pal.cyanFillTop);
+          respGrad.addColorStop(1, pal.cyanFillBot);
+          ctx.fillStyle = respGrad;
+          ctx.fill();
+
+          ctx.save();
+          ctx.strokeStyle = pal.cyan;
+          ctx.globalAlpha = 0.24;
+          ctx.lineWidth = 4.2;
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+          ctx.stroke();
+          ctx.globalAlpha = 0.96;
+          ctx.lineWidth = 1.85;
+          ctx.stroke();
+          ctx.restore();
+
+          // 3. Total RR spectrum envelope S_tt(f)
+          for (let i = 0; i < n; i++) {
+            sf.xs[i] = fx(sf.arxTotal.freqs[i]);
+            sf.ys[i] = yOf(sf.arxTotal.values[i]);
+          }
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = pal.envelope;
+          ctx.lineWidth = 1.15;
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+          ctx.stroke();
+          ctx.restore();
+
+          // Collision-free top legend (left & right aligned with colored swatches)
+          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          const respPct = Math.round(split.respSharePct);
+          const nonPct = Math.round(100 - split.respSharePct);
+          const leftLabel = compact
+            ? `S_t/r ${respPct}%`
+            : live.plain
+              ? `Breath-linked ${respPct}%`
+              : `S_t/r(f) Resp-Coherent ${respPct}%`;
+          const rightLabel = compact
+            ? `S_t/wt ${nonPct}%`
+            : live.plain
+              ? `Other rhythm ${nonPct}%`
+              : `S_t/wt(f) Non-Coherent ${nonPct}%`;
+
+          ctx.fillStyle = pal.cyan;
+          ctx.fillRect(padL, 6, 7, 7);
+          ctx.textAlign = 'left';
+          ctx.fillText(leftLabel, padL + 11, 13);
+
+          const rightW = ctx.measureText(rightLabel).width;
+          ctx.fillStyle = pal.amber;
+          ctx.fillRect(width - padR - rightW - 11, 6, 7, 7);
+          ctx.textAlign = 'right';
+          ctx.fillText(rightLabel, width - padR, 13);
+          ctx.textAlign = 'left';
+
+          // Provenance badge inside plot when using synthetic / pacer model
+          if (live.isSimulating || split.source === 'PACER') {
+            const tag = live.isSimulating
+              ? 'Simulated Model'
+              : 'Pacer Reference (Model)';
+            ctx.fillStyle = pal.muted;
+            ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText(tag, width - padR - 2, padT + 12);
+            ctx.textAlign = 'left';
+          }
+
+          // Interactive hover crosshair probe
+          const hx = hoverRelRef.current;
+          if (hx !== null && hx * width >= padL && hx * width <= padL + plotW) {
+            const freq = clamp(((hx * width - padL) / plotW) * CPC_F_MAX, 0.02, CPC_F_MAX);
+            const px = fx(freq);
+            const totV = sf.arxTotal.sampleAt(freq);
+            const respV = sf.arxResp.sampleAt(freq);
+            const k2 = totV > 1e-9 ? clamp(respV / totV, 0, 1) : 0;
+
+            ctx.save();
+            ctx.strokeStyle = pal.gridStrong;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(px, padT);
+            ctx.lineTo(px, padT + plotH);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = pal.cyan;
+            ctx.beginPath();
+            ctx.arc(px, yOf(respV), 3.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            const probeTxt = live.plain
+              ? `${(freq * 60).toFixed(1)}/min · ${Math.round(k2 * 100)}% breath-linked`
+              : `${freq.toFixed(3)} Hz (${(freq * 60).toFixed(1)}/m) · K^2=${Math.round(k2 * 100)}%`;
+            ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+            const tw = ctx.measureText(probeTxt).width + 12;
+            const bx = clamp(px + 8, padL + 2, padL + plotW - tw - 2);
+            const by = padT + 4;
+            ctx.fillStyle = pal.probeBg;
+            ctx.strokeStyle = pal.probeBorder;
+            ctx.fillRect(bx, by, tw, 18);
+            ctx.strokeRect(bx, by, tw, 18);
+            ctx.fillStyle = pal.textStrong;
+            ctx.fillText(probeTxt, bx + 6, by + 12);
+            ctx.restore();
+          }
         }
 
-        // Gliding breath peak marker + crest dot
-        const bHz = sf.breathHz || spec.breathHz;
-        const bx = fx(bHz);
-        const by = yCoupling(sf.coupling.sampleAt(bHz));
-        ctx.save();
-        ctx.setLineDash([3, 4]);
-        ctx.strokeStyle = accent;
+        // Frequency axis ticks
+        ctx.fillStyle = pal.muted;
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        [0.04, 0.1, 0.15, 0.25, 0.4].forEach(f =>
+          ctx.fillText(live.plain ? `${Math.round(f * 60)}/m` : `${f.toFixed(2)}`, fx(f), height - 8)
+        );
+        ctx.textAlign = 'left';
+
+      // =====================================================================
+      // VIEW 2: PHASE ORBIT (Cached Per-Update Geometry + Smooth Comet Trail)
+      // =====================================================================
+      } else if (live.view === 'ORBIT') {
+        const cx = width / 2;
+        const cy = height / 2 - 6;
+        const radius = Math.min(width, height) * 0.37;
+
+        // Concentric reticle rings & cardinal crosshairs
+        ctx.strokeStyle = pal.grid;
+        ctx.lineWidth = 1;
+        [0.5, 1.0].forEach(frac => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius * frac, 0, Math.PI * 2);
+          ctx.stroke();
+        });
         ctx.beginPath();
-        ctx.moveTo(bx, padT);
-        ctx.lineTo(bx, padT + plotH);
+        ctx.moveTo(cx - radius * 1.15, cy);
+        ctx.lineTo(cx + radius * 1.15, cy);
+        ctx.moveTo(cx, cy - radius * 1.15);
+        ctx.lineTo(cx, cy + radius * 1.15);
         ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = accent;
+
+        const orbit = orbitCacheRef.current;
+        if (!orbit.ready || orbit.count < 4) {
+          e.headPrimed = false;
+          drawMessage(ctx, width, height, [
+            live.plain ? 'Waiting for your breathing signal' : 'No live breath-to-RR orbit yet',
+            live.plain
+              ? 'Wear the chest strap or start the Breath Pacer'
+              : 'Requires Polar H10 chest ACC or active Breath Pacer + RR'
+          ]);
+        } else {
+          // Subtle lock aura behind orbit when phase-locked
+          if (e.lockBlend > 0.08) {
+            const aura = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.08);
+            aura.addColorStop(
+              0,
+              live.isDarkMode
+                ? `rgba(251, 191, 36, ${(0.12 * e.lockBlend).toFixed(3)})`
+                : `rgba(217, 119, 6, ${(0.09 * e.lockBlend).toFixed(3)})`
+            );
+            aura.addColorStop(1, 'rgba(251, 191, 36, 0)');
+            ctx.fillStyle = aura;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 1.08, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          const orbitColor =
+            orbit.source === 'PACER' && !e.lockState.locked ? pal.violet : accent;
+          const cnt = orbit.count;
+          const px = (v: number) => cx + v * radius;
+          const py = (v: number) => cy - v * radius;
+
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (let i = 1; i < cnt; i++) {
+            const prog = i / cnt;
+            const x0 = px(orbit.xNorm[i - 1]);
+            const y0 = py(orbit.yNorm[i - 1]);
+            const x1 = px(orbit.xNorm[i]);
+            const y1 = py(orbit.yNorm[i]);
+            // Quadratic midpoint smoothing between adjacent 4 Hz orbit samples
+            const mx = (x0 + x1) * 0.5;
+            const my = (y0 + y1) * 0.5;
+            const prevX = i > 1 ? (px(orbit.xNorm[i - 2]) + x0) * 0.5 : x0;
+            const prevY = i > 1 ? (py(orbit.yNorm[i - 2]) + y0) * 0.5 : y0;
+
+            ctx.globalAlpha = 0.08 + prog * prog * 0.84;
+            ctx.strokeStyle = orbitColor;
+            ctx.lineWidth = 1.15 + prog * 1.85;
+            ctx.beginPath();
+            ctx.moveTo(prevX, prevY);
+            ctx.quadraticCurveTo(x0, y0, mx, my);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+
+          const tx = px(orbit.xNorm[cnt - 1]);
+          const ty = py(orbit.yNorm[cnt - 1]);
+          if (!e.headPrimed) {
+            e.headX = tx;
+            e.headY = ty;
+            e.headPrimed = true;
+          } else if (!live.isFrozen) {
+            e.headX = glide(e.headX, tx, 6.5, dt);
+            e.headY = glide(e.headY, ty, 6.5, dt);
+          }
+
+          // Connect final midpoint smoothly into the glided comet head
+          if (cnt >= 2) {
+            const lastMidX = (px(orbit.xNorm[cnt - 2]) + tx) * 0.5;
+            const lastMidY = (py(orbit.yNorm[cnt - 2]) + ty) * 0.5;
+            ctx.strokeStyle = orbitColor;
+            ctx.globalAlpha = 0.92;
+            ctx.lineWidth = 2.9;
+            ctx.beginPath();
+            ctx.moveTo(lastMidX, lastMidY);
+            ctx.lineTo(e.headX, e.headY);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+
+          // Pulsing comet head
+          ctx.save();
+          ctx.fillStyle = orbitColor;
+          ctx.globalAlpha = 0.22 + 0.14 * e.lockBlend;
+          ctx.beginPath();
+          ctx.arc(e.headX, e.headY, 7.5 + 1.4 * Math.sin(elapsed * 3.2), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.arc(e.headX, e.headY, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Provenance badge in top-right corner
+          ctx.fillStyle = pal.muted;
+          ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.textAlign = 'right';
+          const badge = live.isSimulating
+            ? orbit.source === 'PACER'
+              ? 'Simulated RR x Pacer (Model)'
+              : 'Simulated ACC (Model)'
+            : orbit.source === 'PACER'
+              ? 'Pacer Reference (Model)'
+              : live.hardwareConnected
+                ? 'Polar H10 ACC (Measured)'
+                : 'ACC Buffer (Offline)';
+          ctx.fillText(badge, width - 12, 15);
+          ctx.textAlign = 'left';
+        }
+
+        ctx.fillStyle = pal.muted;
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        const axisText = compact
+          ? live.plain
+            ? 'Breath (X) vs Heartbeat (Y)'
+            : 'Resp (X) vs RR (Y)'
+          : live.plain
+            ? 'Breathing wave (side to side) vs heartbeat timing (up & down)'
+            : orbit.source === 'PACER'
+              ? 'Pacer breath wave (X, model) vs RR period (Y, 0.05-0.5 Hz)'
+              : 'Chest respiration (X, 0.05-0.5 Hz) vs RR period (Y, filtered)';
+        ctx.fillText(axisText, cx, height - 8);
+        ctx.textAlign = 'left';
+
+      // =====================================================================
+      // VIEW 3: CPC SPECTRUM (60 fps SpectrumFluid + Collision-Free Labels)
+      // =====================================================================
+      } else if (live.view === 'SPECTRUM') {
+        const padL = 30;
+        const padR = 14;
+        const padT = 22;
+        const padB = 26;
+        const plotW = Math.max(10, width - padL - padR);
+        const plotH = Math.max(10, height - padT - padB);
+        const fx = (f: number) => padL + (clamp(f, 0, CPC_F_MAX) / CPC_F_MAX) * plotW;
+        const splitX = fx(CPC_F_SPLIT);
+
+        ctx.fillStyle = pal.lfShade;
+        ctx.fillRect(padL, padT, splitX - padL, plotH);
+        ctx.fillStyle = pal.hfShade;
+        ctx.fillRect(splitX, padT, padL + plotW - splitX, plotH);
+
+        // Band divider line at 0.10 Hz
+        ctx.strokeStyle = pal.grid;
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(splitX, padT);
+        ctx.lineTo(splitX, padT + plotH);
+        ctx.stroke();
+
+        const spec = e.spectral;
+        if (spec) {
+          if (live.isFrozen) {
+            sf.coupling.snap(spec.freqs, spec.coupling);
+            sf.coherence.snap(spec.freqs, spec.coherence);
+            sf.breathHz = spec.breathHz;
+          } else {
+            sf.coupling.step(spec.freqs, spec.coupling, dt);
+            sf.coherence.step(spec.freqs, spec.coherence, dt);
+            sf.breathHz =
+              sf.breathHz > 0 ? glide(sf.breathHz, spec.breathHz, 5, dt) : spec.breathHz;
+          }
+
+          const n = sf.coupling.freqs.length;
+          ensureBuf(n);
+          const yCoupling = (v: number) => padT + plotH - clamp(v, 0, 1) * plotH * 0.92;
+          for (let i = 0; i < n; i++) {
+            sf.xs[i] = fx(sf.coupling.freqs[i]);
+            sf.ys[i] = yCoupling(sf.coupling.values[i]);
+          }
+
+          const drawBandSlice = (
+            clipX: number,
+            clipW: number,
+            strokeHex: string,
+            fillTop: string,
+            fillBot: string
+          ) => {
+            if (clipW <= 0 || n < 2) return;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(clipX, padT, clipW, plotH + 1);
+            ctx.clip();
+
+            ctx.beginPath();
+            ctx.moveTo(sf.xs[0], padT + plotH);
+            traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
+            ctx.lineTo(sf.xs[n - 1], padT + plotH);
+            ctx.closePath();
+            const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+            grad.addColorStop(0, fillTop);
+            grad.addColorStop(1, fillBot);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            ctx.beginPath();
+            traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+            ctx.strokeStyle = strokeHex;
+            ctx.globalAlpha = 0.25;
+            ctx.lineWidth = 4.4;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+
+            ctx.globalAlpha = 0.95;
+            ctx.lineWidth = 1.85;
+            ctx.stroke();
+            ctx.restore();
+          };
+
+          drawBandSlice(padL, splitX - padL, pal.amber, pal.amberFillTop, pal.amberFillBot);
+          drawBandSlice(
+            splitX,
+            padL + plotW - splitX,
+            pal.teal,
+            pal.tealFillTop,
+            pal.tealFillBot
+          );
+
+          // Bias-adjusted Welch MSC curve overlay
+          if (n >= 2) {
+            for (let i = 0; i < n; i++) {
+              sf.xs[i] = fx(sf.coherence.freqs[i]);
+              sf.ys[i] = padT + plotH - clamp(sf.coherence.values[i], 0, 1) * plotH;
+            }
+            ctx.strokeStyle = pal.cohStroke;
+            ctx.lineWidth = 1.5;
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+            ctx.stroke();
+          }
+
+          // Gliding breath peak marker + crest dot
+          const bHz = sf.breathHz || spec.breathHz;
+          const bx = fx(bHz);
+          const by = yCoupling(sf.coupling.sampleAt(bHz));
+          ctx.save();
+          ctx.setLineDash([3, 4]);
+          ctx.strokeStyle = accent;
+          ctx.beginPath();
+          ctx.moveTo(bx, padT);
+          ctx.lineTo(bx, padT + plotH);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = accent;
+          ctx.beginPath();
+          ctx.arc(bx, by, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.fillStyle = accent;
+          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          const alignRight = bx > width - 105;
+          ctx.textAlign = alignRight ? 'right' : 'left';
+          ctx.fillText(
+            `${live.plain ? 'breath' : 'f_resp'} ${(spec.breathHz * 60).toFixed(1)}/min`,
+            bx + (alignRight ? -5 : 5),
+            padT + plotH - 6
+          );
+          ctx.textAlign = 'left';
+
+          // Interactive hover crosshair probe
+          const hx = hoverRelRef.current;
+          if (hx !== null && hx * width >= padL && hx * width <= padL + plotW) {
+            const freq = clamp(((hx * width - padL) / plotW) * CPC_F_MAX, 0.015, CPC_F_MAX);
+            const px = fx(freq);
+            const coh = sf.coherence.sampleAt(freq);
+            const coup = sf.coupling.sampleAt(freq);
+
+            ctx.save();
+            ctx.strokeStyle = pal.gridStrong;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(px, padT);
+            ctx.lineTo(px, padT + plotH);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = pal.cohStroke;
+            ctx.beginPath();
+            ctx.arc(px, padT + plotH - clamp(coh, 0, 1) * plotH, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            const probeTxt = live.plain
+              ? `${(freq * 60).toFixed(1)}/min · sync ${Math.round(coh * 100)}%`
+              : `${freq.toFixed(3)} Hz · MSC ${Math.round(coh * 100)}% · CPC ${Math.round(coup * 100)}%`;
+            const tw = ctx.measureText(probeTxt).width + 12;
+            const boxX = clamp(px + 8, padL + 2, padL + plotW - tw - 2);
+            const boxY = padT + 4;
+            ctx.fillStyle = pal.probeBg;
+            ctx.strokeStyle = pal.probeBorder;
+            ctx.fillRect(boxX, boxY, tw, 18);
+            ctx.strokeRect(boxX, boxY, tw, 18);
+            ctx.fillStyle = pal.textStrong;
+            ctx.fillText(probeTxt, boxX + 6, boxY + 12);
+            ctx.restore();
+          }
+        } else if (
+          rrAnchorRef.current.arr.length >= 4 &&
+          rrAnchorRef.current.ts > 0 &&
+          Date.now() - rrAnchorRef.current.ts < CPC_SIGNAL_STALE_MS &&
+          live.cpcSpectrum &&
+          live.cpcSpectrum.length > 2 &&
+          live.cpcCoherence > 0
+        ) {
+          const bins = live.cpcSpectrum;
+          ensureBuf(bins.length);
+          for (let i = 0; i < bins.length; i++) {
+            sf.tmpF[i] = ((i + 0.5) / bins.length) * CPC_F_MAX;
+            sf.tmpV[i] = clamp(bins[i], 0, 1);
+          }
+          if (live.isFrozen) {
+            sf.fallback.snap(sf.tmpF.subarray(0, bins.length), sf.tmpV.subarray(0, bins.length));
+          } else {
+            sf.fallback.step(
+              sf.tmpF.subarray(0, bins.length),
+              sf.tmpV.subarray(0, bins.length),
+              dt
+            );
+          }
+          const n = sf.fallback.freqs.length;
+          for (let i = 0; i < n; i++) {
+            sf.xs[i] = fx(sf.fallback.freqs[i]);
+            sf.ys[i] = padT + plotH - clamp(sf.fallback.values[i], 0, 1) * plotH * 0.92;
+          }
+          ctx.beginPath();
+          ctx.moveTo(sf.xs[0], padT + plotH);
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
+          ctx.lineTo(sf.xs[n - 1], padT + plotH);
+          ctx.closePath();
+          const fg = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+          fg.addColorStop(0, pal.fallbackTop);
+          fg.addColorStop(1, pal.fallbackBot);
+          ctx.fillStyle = fg;
+          ctx.fill();
+          ctx.strokeStyle = pal.fallbackStroke;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
+          ctx.stroke();
+
+          ctx.fillStyle = pal.muted;
+          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(
+            live.isSimulating
+              ? 'Simulated analyzer proxy (model)'
+              : live.plain
+                ? 'Rough estimate (no live chest breathing yet)'
+                : 'Global analyzer proxy (Model · source unverified)',
+            width / 2,
+            padT + 22
+          );
+          ctx.textAlign = 'left';
+        } else {
+          sf.coupling.reset();
+          sf.coherence.reset();
+          sf.fallback.reset();
+          sf.breathHz = 0;
+          drawMessage(
+            ctx,
+            width,
+            height,
+            live.plain
+              ? ['Collecting ~32 seconds of breathing and beats...', 'Keep breathing slowly and evenly']
+              : ['Collecting >= 32 s of breath + RR...', 'Needs >= 3 Welch segments before reporting CPC']
+          );
+        }
+
+        // Collision-free LFC / HFC headers
+        const lfcWidth = splitX - padL;
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = pal.amber;
+        ctx.fillText(
+          lfcWidth < 96
+            ? live.plain
+              ? 'Slow'
+              : 'LFC'
+            : live.plain
+              ? 'Slow drifts'
+              : 'LFC 0.01-0.1 Hz',
+          padL + 4,
+          padT - 7
+        );
+        ctx.fillStyle = pal.teal;
+        ctx.fillText(
+          compact
+            ? live.plain
+              ? 'Breath zone'
+              : 'HFC 0.1-0.4'
+            : live.plain
+              ? 'Breathing zone'
+              : 'HFC 0.1-0.4 Hz',
+          splitX + 6,
+          padT - 7
+        );
+
+        ctx.fillStyle = pal.muted;
+        ctx.textAlign = 'center';
+        [0, 0.1, 0.2, 0.3, 0.4].forEach(f =>
+          ctx.fillText(live.plain ? `${Math.round(f * 60)}/m` : f.toFixed(1), fx(f), height - 8)
+        );
+        ctx.textAlign = 'left';
+
+      // =====================================================================
+      // VIEW 4: PHASE GAUGE & 2-MIN SUPERFLUID CPC TREND
+      // =====================================================================
+      } else {
+        const dialH = height * 0.56;
+        const cx = width / 2;
+        const cy = dialH - 4;
+        const r = Math.max(24, Math.min(width * 0.31, dialH - 26));
+        const angOf = (deg: number) => Math.PI + ((deg + 180) / 360) * Math.PI;
+
+        ctx.strokeStyle = pal.grid;
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, Math.PI, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = pal.muted;
+        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        [-180, -90, 0, 90, 180].forEach(d => {
+          const a = angOf(d);
+          const lx = clamp(cx + Math.cos(a) * (r + 14), 18, width - 18);
+          const ly = Math.max(11, cy + Math.sin(a) * (r + 14) + 3);
+          ctx.fillText(`${d}°`, lx, ly);
+        });
+
+        const spec = e.spectral;
+        if (spec) {
+          if (!e.needlePrimed) {
+            e.needleDeg = spec.phaseDeg;
+            e.needlePrimed = true;
+          } else if (!live.isFrozen) {
+            let diff = spec.phaseDeg - e.needleDeg;
+            while (diff > 180) diff -= 360;
+            while (diff < -180) diff += 360;
+            e.needleDeg += diff * (1 - Math.exp(-3.2 * Math.max(0, dt)));
+            if (e.needleDeg > 180) e.needleDeg -= 360;
+            if (e.needleDeg < -180) e.needleDeg += 360;
+          }
+
+          const R = clamp(spec.phaseStability / 100, 0.01, 0.999);
+          const targetSd = clamp((Math.sqrt(-2 * Math.log(R)) * 180) / Math.PI, 4, 90);
+          e.spreadDeg = live.isFrozen ? targetSd : glide(e.spreadDeg, targetSd, 3.2, dt);
+
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = 0.34;
+          ctx.lineWidth = 8;
+          ctx.beginPath();
+          ctx.arc(
+            cx,
+            cy,
+            r,
+            angOf(clamp(e.needleDeg - e.spreadDeg, -180, 180)),
+            angOf(clamp(e.needleDeg + e.spreadDeg, -180, 180))
+          );
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+
+          const a = angOf(e.needleDeg);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+          ctx.fillStyle = accent;
+          ctx.fill();
+
+          ctx.fillStyle = pal.textStrong;
+          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillText(
+            live.plain
+              ? `Timing offset ${Math.round(spec.phaseDeg)}°`
+              : `RR-resp phase ${Math.round(spec.phaseDeg)}° (+/-${Math.round(targetSd)}°)`,
+            cx,
+            cy - r * 0.34
+          );
+        } else {
+          ctx.fillStyle = pal.muted;
+          ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.fillText(
+            live.plain
+              ? 'Appears after ~32 s of breathing'
+              : 'Phase dial appears after >= 32 s breath + RR',
+            cx,
+            cy - r * 0.34
+          );
+        }
+        ctx.textAlign = 'left';
+
+        // 2-minute CPC trend with monotone spline segments & gradient fill
+        const tTop = dialH + 14;
+        const tH = Math.max(24, height - tTop - 18);
+        const tL = 30;
+        const tW = Math.max(20, width - tL - 14);
+
+        ctx.strokeStyle = pal.grid;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tL, tTop, tW, tH);
+
+        const thrY = tTop + tH - (live.lockThreshold / 100) * tH;
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = pal.amber;
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(tL, thrY);
+        ctx.lineTo(tL + tW, thrY);
+        ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = accent;
-        ctx.font = '10px monospace';
-        ctx.textAlign = bx > width - 90 ? 'right' : 'left';
-        ctx.fillText(`${live.plain ? 'your breathing' : 'breath'} ${(spec.breathHz * 60).toFixed(1)}/min`, bx + (bx > width - 90 ? -4 : 4), padT + plotH - 6);
-        ctx.textAlign = 'left';
-      } else if (live.cpcSpectrum && live.cpcSpectrum.length > 2) {
-        const bins = live.cpcSpectrum;
-        ensureBuf(bins.length);
-        for (let i = 0; i < bins.length; i++) {
-          sf.tmpF[i] = ((i + 0.5) / bins.length) * F_MAX;
-          sf.tmpV[i] = clamp(bins[i], 0, 1);
-        }
-        if (live.isFrozen) {
-          sf.fallback.snap(sf.tmpF.subarray(0, bins.length), sf.tmpV.subarray(0, bins.length));
-        } else {
-          sf.fallback.step(sf.tmpF.subarray(0, bins.length), sf.tmpV.subarray(0, bins.length), dt);
-        }
-        const n = sf.fallback.freqs.length;
-        for (let i = 0; i < n; i++) {
-          sf.xs[i] = fx(sf.fallback.freqs[i]);
-          sf.ys[i] = padT + plotH - Math.min(1, Math.max(0, sf.fallback.values[i])) * plotH * 0.92;
-        }
-        ctx.beginPath();
-        ctx.moveTo(sf.xs[0], padT + plotH);
-        traceMonotoneSpline(ctx, sf.xs, sf.ys, n, true);
-        ctx.lineTo(sf.xs[n - 1], padT + plotH);
-        ctx.closePath();
-        const fg = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-        fg.addColorStop(0, 'rgba(148, 163, 184, 0.38)');
-        fg.addColorStop(1, 'rgba(148, 163, 184, 0.04)');
-        ctx.fillStyle = fg;
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        traceMonotoneSpline(ctx, sf.xs, sf.ys, n);
-        ctx.stroke();
+        // Draw contiguous finite trend segments via traceMonotoneSpline
+        const tr = e.trend;
+        const tLen = tr.length;
+        let segStart = -1;
+        const flushRun = (startIdx: number, endIdx: number) => {
+          const count = endIdx - startIdx + 1;
+          if (count < 2) return;
+          ensureBuf(count);
+          for (let k = 0; k < count; k++) {
+            const idx = startIdx + k;
+            sf.xs[k] = tL + tW - (tLen - 1 - idx) * (tW / (CPC_TREND_LEN - 1));
+            sf.ys[k] = tTop + tH - (clamp(tr[idx], 0, 100) / 100) * tH;
+          }
+          ctx.beginPath();
+          ctx.moveTo(sf.xs[0], tTop + tH);
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, count, true);
+          ctx.lineTo(sf.xs[count - 1], tTop + tH);
+          ctx.closePath();
+          const tg = ctx.createLinearGradient(0, tTop, 0, tTop + tH);
+          tg.addColorStop(0, e.lockState.locked ? pal.amberFillTop : pal.cyanFillTop);
+          tg.addColorStop(1, e.lockState.locked ? pal.amberFillBot : pal.cyanFillBot);
+          ctx.fillStyle = tg;
+          ctx.fill();
 
-        ctx.fillStyle = muted;
-        ctx.font = '10px monospace';
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.75;
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, sf.xs, sf.ys, count);
+          ctx.stroke();
+        };
+
+        for (let i = 0; i <= tLen; i++) {
+          const ok = i < tLen && Number.isFinite(tr[i]);
+          if (ok && segStart < 0) segStart = i;
+          if (!ok && segStart >= 0) {
+            flushRun(segStart, i - 1);
+            segStart = -1;
+          }
+        }
+
+        // Hover crosshair probe on 2-min trend
+        const hx = hoverRelRef.current;
+        if (hx !== null && tLen > 0) {
+          const pxRaw = hx * width;
+          if (pxRaw >= tL && pxRaw <= tL + tW) {
+            const fracFromRight = clamp((tL + tW - pxRaw) / tW, 0, 1);
+            const secAgo = Math.round(fracFromRight * (CPC_TREND_LEN - 1));
+            const idx = tLen - 1 - secAgo;
+            if (idx >= 0 && idx < tLen && Number.isFinite(tr[idx])) {
+              const v = tr[idx];
+              const px = tL + tW - secAgo * (tW / (CPC_TREND_LEN - 1));
+              const py = tTop + tH - (clamp(v, 0, 100) / 100) * tH;
+              ctx.save();
+              ctx.strokeStyle = pal.gridStrong;
+              ctx.setLineDash([2, 2]);
+              ctx.beginPath();
+              ctx.moveTo(px, tTop);
+              ctx.lineTo(px, tTop + tH);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.fillStyle = accent;
+              ctx.beginPath();
+              ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+              ctx.fill();
+
+              const lbl = `-${secAgo}s · ${Math.round(v)}%`;
+              ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+              const tw = ctx.measureText(lbl).width + 10;
+              const bx = clamp(px + 6, tL + 2, tL + tW - tw - 2);
+              const by = tTop + 3;
+              ctx.fillStyle = pal.probeBg;
+              ctx.strokeStyle = pal.probeBorder;
+              ctx.fillRect(bx, by, tw, 15);
+              ctx.strokeRect(bx, by, tw, 15);
+              ctx.fillStyle = pal.textStrong;
+              ctx.fillText(lbl, bx + 5, by + 10);
+              ctx.restore();
+            }
+          }
+        }
+
+        ctx.fillStyle = pal.muted;
+        ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillText('100', 4, tTop + 8);
+        ctx.fillText('0', 14, tTop + tH);
         ctx.textAlign = 'center';
-        ctx.fillText(live.plain ? 'Rough estimate (no chest breathing signal)' : 'Global analyzer coherence (source unverified)', width / 2, padT + 26);
+        ctx.fillText(
+          live.plain ? 'Sync · last 2 minutes' : `CPC · last 2 min (lock >= ${live.lockThreshold}%)`,
+          tL + tW / 2,
+          height - 5
+        );
         ctx.textAlign = 'left';
-      } else {
-        sf.coupling.reset();
-        sf.coherence.reset();
-        sf.fallback.reset();
-        sf.breathHz = 0;
-        drawMessage(ctx, width, height, dark, live.plain ? ['Collecting about 30 seconds of breathing…', 'Keep breathing slowly and evenly'] : ['Collecting ≥ 32 s of breath + RR…', 'Needs 3 Welch segments before reporting']);
       }
+    },
+    [pal]
+  );
 
-      // Axis
-      ctx.fillStyle = muted;
-      ctx.font = '10px monospace';
-      ctx.fillText(live.plain ? 'Slow drifts' : 'LFC 0.01–0.1 Hz', padL + 4, padT - 6);
-      ctx.fillStyle = '#2dd4bf';
-      ctx.fillText(live.plain ? 'Breathing zone' : 'HFC 0.1–0.4 Hz', splitX + 6, padT - 6);
-      ctx.fillStyle = muted;
-      ctx.textAlign = 'center';
-      [0, 0.1, 0.2, 0.3, 0.4].forEach(f => ctx.fillText(live.plain ? `${Math.round(f * 60)}/min` : f.toFixed(1), fx(f), height - 8));
-      ctx.textAlign = 'left';
-    } else {
-      // GAUGE: phase dial (top) + 2-minute CPC trend (bottom)
-      const dialH = height * 0.58;
-      const cx = width / 2;
-      const cy = dialH - 4;
-      const r = Math.min(width * 0.32, dialH - 22);
-      const angOf = (deg: number) => Math.PI + ((deg + 180) / 360) * Math.PI;
-
-      ctx.strokeStyle = grid;
-      ctx.lineWidth = 8;
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, Math.PI, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = muted;
-      ctx.font = '9px monospace';
-      ctx.textAlign = 'center';
-      [-180, -90, 0, 90, 180].forEach(d => {
-        const a = angOf(d);
-        ctx.fillText(`${d}°`, cx + Math.cos(a) * (r + 14), cy + Math.sin(a) * (r + 14) + 3);
-      });
-
-      const spec = e.spectral;
-      if (spec) {
-        // Ease needle along the shortest arc (slow, never snaps)
-        let diff = spec.phaseDeg - e.needleDeg;
-        while (diff > 180) diff -= 360;
-        while (diff < -180) diff += 360;
-        e.needleDeg += diff * Math.min(1, dt * 0.8);
-        if (e.needleDeg > 180) e.needleDeg -= 360;
-        if (e.needleDeg < -180) e.needleDeg += 360;
-
-        // Spread arc = circular SD
-        const R = clamp(spec.phaseStability / 100, 0.01, 0.999);
-        const cSd = clamp((Math.sqrt(-2 * Math.log(R)) * 180) / Math.PI, 4, 90);
-        ctx.strokeStyle = accent;
-        ctx.globalAlpha = 0.35;
-        ctx.lineWidth = 8;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, angOf(clamp(e.needleDeg - cSd, -180, 180)), angOf(clamp(e.needleDeg + cSd, -180, 180)));
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-
-        const a = angOf(e.needleDeg);
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 2.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-        ctx.fillStyle = accent;
-        ctx.fill();
-        ctx.fillStyle = muted;
-        ctx.font = '10px monospace';
-        ctx.fillText(live.plain ? `Timing offset ${Math.round(spec.phaseDeg)}°` : `RR–breath phase ${Math.round(spec.phaseDeg)}°  ±${Math.round(cSd)}°`, cx, cy - r * 0.35);
-      } else {
-        ctx.fillStyle = muted;
-        ctx.font = '10px monospace';
-        ctx.fillText(live.plain ? 'Appears after about 30 seconds of breathing' : 'Phase appears after ~32 s of chest breath + RR', cx, cy - r * 0.35);
-      }
-      ctx.textAlign = 'left';
-
-      // Trend
-      const tTop = dialH + 14;
-      const tH = height - tTop - 18;
-      const tL = 30;
-      const tW = width - tL - 14;
-      ctx.strokeStyle = grid;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(tL, tTop, tW, tH);
-      const thrY = tTop + tH - (live.lockThreshold / 100) * tH;
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.5)';
-      ctx.beginPath();
-      ctx.moveTo(tL, thrY);
-      ctx.lineTo(tL + tW, thrY);
-      ctx.stroke();
-      ctx.restore();
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      let pen = false;
-      e.trend.forEach((v, i) => {
-        const x = tL + tW - (e.trend.length - 1 - i) * (tW / (TREND_LEN - 1));
-        if (!Number.isFinite(v)) {
-          pen = false;
-          return;
-        }
-        const y = tTop + tH - (v / 100) * tH;
-        if (!pen) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-        pen = true;
-      });
-      ctx.stroke();
-      ctx.fillStyle = muted;
-      ctx.font = '9px monospace';
-      ctx.fillText('100', 4, tTop + 8);
-      ctx.fillText('0', 14, tTop + tH);
-      ctx.textAlign = 'center';
-      ctx.fillText(live.plain ? 'Sync · last 2 minutes' : 'CPC · last 2 min', tL + tW / 2, height - 5);
-      ctx.textAlign = 'left';
+  // -------------------------------------------------------------------------
+  // Audio & Unified Breath Pacer Handlers
+  // -------------------------------------------------------------------------
+  const handleToggleDrone = useCallback(() => {
+    if (droneActive) {
+      cardiopulmonaryAudio.stop();
+      return;
     }
-  };
+    const started = cardiopulmonaryAudio.start();
+    if (!started) {
+      flashNotice(
+        'Master audio is muted — unmute global app audio to start Cardiopulmonary Audio.',
+        'amber'
+      );
+    }
+  }, [droneActive, flashNotice]);
+
+  const handleToggleChime = useCallback(() => {
+    if (chimeOn) {
+      cardiopulmonaryAudio.setChimeArmed(false);
+      return;
+    }
+    const ok = cardiopulmonaryAudio.setChimeArmed(true);
+    if (!ok) {
+      flashNotice(
+        'Master audio is muted — unmute global app audio to arm the lock chime.',
+        'amber'
+      );
+    }
+  }, [chimeOn, flashNotice]);
+
+  const handleToggleUnifiedPacer = useCallback(() => {
+    if (linkedPacerRunning) {
+      if (onStopPacer) onStopPacer();
+      else bridgeSnap?.onToggleRun?.();
+      return;
+    }
+    if (onSetPacerRate) {
+      onSetPacerRate(RESONANCE_PACE_BPM, true, RESONANCE_INHALE_FRAC);
+      return;
+    }
+    if (bridgeSnap?.onSetRateBpm) {
+      bridgeSnap.onSetRateBpm(RESONANCE_PACE_BPM, true, RESONANCE_INHALE_FRAC);
+      return;
+    }
+    if (bridgeSnap?.onToggleRun) {
+      bridgeSnap.onToggleRun();
+      return;
+    }
+    if (onOpenBreathPacer) {
+      onOpenBreathPacer();
+    }
+  }, [linkedPacerRunning, onStopPacer, onSetPacerRate, bridgeSnap, onOpenBreathPacer]);
+
+  const canControlPacer = Boolean(
+    onSetPacerRate ||
+      onStopPacer ||
+      onOpenBreathPacer ||
+      bridgeSnap?.onSetRateBpm ||
+      bridgeSnap?.onToggleRun
+  );
 
   // -------------------------------------------------------------------------
-  // Derived UI
+  // Derived Telemetry, Honest Provenance, & Tri-Lens Copy
   // -------------------------------------------------------------------------
+  const arx =
+    localArx ??
+    (ui.rrFresh && arxRespSplit?.ready && arxRespSplit.source !== 'NONE'
+      ? arxRespSplit
+      : null);
+
   const locked = ui.locked;
-  const accent = locked ? '#fbbf24' : '#22d3ee';
-  const cpcText = ui.cpc === null ? '—' : ui.cpc;
-  const sourceLabel =
-    ui.source === 'CHEST_ACC'
-      ? plain ? 'Chest strap movement' : 'Chest accelerometer'
-      : ui.source === 'GLOBAL'
-      ? plain ? 'Estimated from heartbeat (rough)' : 'Global analyzer (ECG-derived or RR proxy, unverified)'
-      : plain ? 'No breathing signal' : 'No breath source';
-  const confColor =
+  const accent = locked
+    ? isDarkMode
+      ? '#fbbf24'
+      : '#d97706'
+    : isDarkMode
+      ? '#22d3ee'
+      : '#0891b2';
+  const cpcText = ui.cpc === null ? '--' : ui.cpc;
+
+  const primaryProvenance =
+    ui.source !== 'NONE'
+      ? resolveCpcProvenance(
+          ui.source,
+          hardwareConnected,
+          isSimulating,
+          'PRIMARY'
+        )
+      : undefined;
+
+  const rateProvenance =
+    ui.breathBpm !== null
+      ? ui.breathIsPreliminary
+        ? 'MODEL'
+        : resolveCpcProvenance(ui.source, hardwareConnected, isSimulating, 'PRIMARY')
+      : undefined;
+
+  const sourceLabel = describeRespSource(ui.source, hardwareConnected, isSimulating, lens);
+
+  const confTextClass =
     ui.confidence === 'HIGH'
-      ? 'text-emerald-400 border-emerald-500/40'
+      ? isDarkMode
+        ? 'text-emerald-400'
+        : 'text-emerald-700'
       : ui.confidence === 'MEDIUM'
-      ? 'text-amber-300 border-amber-500/40'
-      : 'text-slate-400 border-slate-600/50';
+        ? isDarkMode
+          ? 'text-amber-300'
+          : 'text-amber-700'
+        : isDarkMode
+          ? 'text-slate-400'
+          : 'text-slate-600';
 
   const phaseText =
-    ui.phaseDeg === null ? '—' : `${ui.phaseDeg > 0 ? '+' : ''}${ui.phaseDeg}`;
+    ui.phaseDeg === null ? '--' : `${ui.phaseDeg > 0 ? '+' : ''}${ui.phaseDeg}`;
   const phaseSub =
     ui.phaseDeg === null
-      ? plain ? 'Needs your breathing signal' : 'Needs chest breath signal'
-      : globalLens === 'INTUITIVE'
-      ? ui.phaseDeg > 0
-        ? 'Heart rhythm runs ahead of breath'
-        : 'Heart rhythm follows breath'
-      : ui.phaseDeg > 0
-      ? 'RR leads respiration'
-      : 'RR lags respiration';
+      ? plain
+        ? 'Needs ~32 s breathing signal'
+        : 'Needs >= 32 s breath + RR'
+      : lens === 'INTUITIVE'
+        ? ui.phaseDeg > 0
+          ? 'Heart rhythm runs ahead of breath'
+          : 'Heart rhythm follows breath'
+        : ui.phaseDeg > 0
+          ? 'RR leads respiration'
+          : 'RR lags respiration';
 
   let coachingCue: string;
-  if (ui.source !== 'CHEST_ACC') {
-    coachingCue =
-      globalLens === 'INTUITIVE'
-        ? 'Wear the chest strap and sit still. The sync score appears after about 30 seconds of calm breathing.'
-        : 'No chest-wall respiration found. CPC needs ≥ 32 s of accelerometer breath plus RR before a value is reported.';
+  if (ui.signalNoisy) {
+    coachingCue = plain
+      ? 'Beat noise is high right now. Adjust your chest strap and stay still for a few breaths while readings stabilize.'
+      : 'Signal quality gate active (>20% beat artifacts or rejected epoch). Lock progression, chimes, and journal logging are paused until clean NN beats return.';
+  } else if (ui.source === 'NONE') {
+    coachingCue = plain
+      ? 'Wear the chest strap or start the 6/min Breath Guide. Your heart-breath sync appears after about 32 seconds.'
+      : 'No active respiratory reference found. Connect Polar H10 ACC or start the unified Breath Pacer (>= 32 s uniform 4 Hz overlap required).';
+  } else if (ui.source === 'GLOBAL') {
+    coachingCue = plain
+      ? 'Showing a rough heartbeat estimate. Wear the Polar H10 chest strap or start the Breath Guide for a true heart-breath sync reading.'
+      : 'Global analyzer proxy active (model estimate). Stream Polar H10 ACC or start the unified Breath Pacer for direct Welch MSC and phase consistency.';
   } else if (locked) {
-    coachingCue =
-      globalLens === 'INTUITIVE'
-        ? 'Your heart and breath are moving together. Keep the same easy pace.'
-        : globalLens === 'FRONTIER'
-        ? `Entrainment held above ${lockThreshold}% with a stable phase attractor. Sustain the driving frequency.`
-        : `CPC ≥ ${lockThreshold}% with phase consistency ≥ 50% for 5 s. Hold the current respiratory rate.`;
+    coachingCue = plain
+      ? 'Your heart and breath are moving in step. Keep this same unforced pace.'
+      : `Welch CPC >= ${lockThreshold}% with phase consistency R >= 50% sustained for 5 s. Maintain the current respiratory cadence.`;
   } else {
-    coachingCue =
-      globalLens === 'INTUITIVE'
-        ? `Breathe slowly and evenly, around 6 breaths a minute, until the loop repeats in the same place (target ${lockThreshold}%).`
-        : `Slow, regular breathing near 0.1 Hz raises coherence at the respiratory peak (target ≥ ${lockThreshold}%). A repeating, stable loop matters more than its shape.`;
+    coachingCue = plain
+      ? `Breathe slowly and evenly, around 6 breaths a minute, until the loop repeats in the same path (goal ${lockThreshold}%).`
+      : `Slow, regular breathing near 0.10 Hz elevates Welch coherence at f_resp (target >= ${lockThreshold}%). Phase repeatability matters more than loop orientation.`;
   }
 
-  const canLog = ui.source === 'CHEST_ACC' && ui.cpc !== null && ui.confidence !== 'LOW';
+  const logDisabledReason = isSimulating
+    ? plain
+      ? 'Demo mode active — saving disabled'
+      : 'Simulated stream — hardware required to save'
+    : !hardwareConnected
+      ? plain
+        ? 'Connect chest strap to save'
+        : 'Hardware disconnected — Polar H10 required'
+      : ui.signalNoisy
+        ? plain
+          ? 'Wait for steady beats before saving'
+          : 'SQI gate active — wait for clean NN beats'
+        : ui.source !== 'CHEST_ACC' || ui.cpc === null || ui.confidence === 'LOW'
+          ? plain
+            ? 'Needs a steady chest-strap breathing reading first'
+            : 'Requires measured Polar H10 chest-ACC CPC with medium or high confidence'
+          : plain
+            ? 'Save your last 15 seconds to Calm Journal'
+            : 'Save a 15 s settled hardware snapshot to Coherence Memory';
+
   const logToMemory = () => {
+    if (!ui.canLogToMemory || isSimulating || !hardwareConnected || ui.signalNoisy) {
+      flashNotice(logDisabledReason, 'amber');
+      return;
+    }
     const tr = engineRef.current.trend.slice(-15).filter(Number.isFinite);
-    if (!canLog || tr.length === 0) return;
+    if (tr.length === 0) return;
     const settled = tr.reduce((s, v) => s + v, 0) / tr.length;
+    const pacedCadence =
+      ui.breathBpm !== null && ui.breathBpm >= 3.5 && ui.breathBpm <= 8.5 ? ui.breathBpm : null;
     appendCoherenceSession({
       bpm: ui.bpm || 0,
       rmssd: ui.rmssd || 0,
       coherenceScore: Math.round(settled),
       syntropyIndex: ui.stability ?? 0,
-      breathCadenceBpm: ui.breathBpm ?? 0,
+      breathCadenceBpm: pacedCadence,
+      sourceMetricType: 'CPC',
       captureMode: 'settled',
-      note: `Cardiopulmonary · CPC ${Math.round(settled)}% (15 s avg) · phase ${ui.phaseDeg ?? '—'}° · consistency ${
-        ui.stability ?? '—'
-      }% · ${ui.confidence.toLowerCase()} confidence`
+      note: `Cardiopulmonary · CPC ${Math.round(settled)}% (15 s avg) · phase ${
+        ui.phaseDeg ?? '--'
+      }° · consistency ${ui.stability ?? '--'}% · ${ui.confidence.toLowerCase()} confidence`
     });
     setLoggedAt(Date.now());
+    flashNotice(
+      plain ? 'Saved snapshot to Calm Journal.' : 'Logged 15 s settled CPC snapshot to Coherence Memory.',
+      'cyan'
+    );
   };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    hoverRelRef.current = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+  };
+
+  const handleCanvasPointerLeave = () => {
+    hoverRelRef.current = null;
+  };
+
+  const cpTrack4 = ui.rrFresh ? diagnostics?.cardioPulmonary : undefined;
+  const hasRealRespForTrack4 =
+    Boolean(cpTrack4?.ready) &&
+    cpTrack4!.dornhorstLagBeats > 0 &&
+    (ui.accFresh || linkedPacerRunning || ui.source === 'CHEST_ACC');
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={plain ? 'Breath & Heart Lock' : 'Cardio-Pulmonary Phase Lock'}
-      subtitle={plain ? `Does your heartbeat follow your breathing? · ${locked ? 'In sync' : 'Settling in'}` : `Breath × RR Orbit · CPC · Phase Gauge · ${locked ? 'Locked' : 'Aligning'}`}
+      title={{
+        intuitive: 'Breath & Heart Lock',
+        empirical: 'Cardio-Pulmonary Phase Lock'
+      }}
+      subtitle={{
+        intuitive: `Does your heartbeat follow your breathing? · ${locked ? 'In sync' : 'Settling in'}`,
+        empirical: `Baselli ARX · Welch CPC · Phase Gauge · ${locked ? 'Locked' : 'Aligning'}`
+      }}
       icon={<InfinityIcon className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1329,117 +2042,291 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
+      theme={theme}
+      isDarkMode={isDarkMode}
+      audioOverride={{
+        active: droneActive,
+        onToggle: handleToggleDrone,
+        onStop: () => cardiopulmonaryAudio.stop(),
+        onPreempt: () => cardiopulmonaryAudio.stop(),
+        profileLabel: plain
+          ? 'Heart-Breath Calm Swell (144 Hz)'
+          : 'Cardiopulmonary RSA Harmonic Swell (144 Hz)',
+        tuningSummary:
+          ui.breathBpm !== null
+            ? `${(ui.breathBpm / 60).toFixed(2)} Hz · CPC ${cpcText}${ui.cpc === null ? '' : '%'}`
+            : `0.10 Hz · CPC ${cpcText}${ui.cpc === null ? '' : '%'}`
+      }}
       headerContent={
         <HeaderStatusReadout
-          label={globalLens === 'INTUITIVE' ? 'Sync' : 'CPC'}
-          value={cpcText}
-          unit={ui.cpc === null ? '' : '%'}
-          accentColor={accent}
+          label={plain ? 'Sync' : 'CPC'}
+          value={ui.isWarmingUp ? `${Math.round(ui.warmupPct)}` : cpcText}
+          unit={ui.isWarmingUp ? '% cal' : ui.cpc === null ? '' : '%'}
+          accentColor={ui.isWarmingUp ? '#94a3b8' : accent}
         />
       }
-      coachingPrefix={locked ? (plain ? 'In sync' : 'Phase locked') : plain ? 'Settling in' : 'Aligning'}
-      coachingAccentColor={accent}
+      coachingPrefix={
+        ui.signalNoisy
+          ? plain
+            ? 'Signal Noise'
+            : 'SQI Gated'
+          : locked
+            ? plain
+              ? 'In sync'
+              : 'Phase locked'
+            : plain
+              ? 'Settling in'
+              : 'Aligning'
+      }
+      coachingAccentColor={ui.signalNoisy ? (isDarkMode ? '#fbbf24' : '#d97706') : accent}
       coachingCue={coachingCue}
     >
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-3.5 min-w-0">
+        {/* SQI Gate Banner (>20% beat artifacts or rejected epoch) */}
+        {ui.signalNoisy && (
           <div
-            className={`inline-flex items-center p-0.5 rounded-lg border ${
-              isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            {(
-              [
-                { key: 'ARX', label: plain ? 'Breath Split' : 'Baselli ARX Split', icon: Activity },
-                { key: 'ORBIT', label: plain ? 'Loop' : 'Classic Orbit', icon: InfinityIcon },
-                { key: 'SPECTRUM', label: plain ? 'Sync Chart' : 'CPC Spectrum', icon: Activity },
-                { key: 'GAUGE', label: plain ? 'Timing Dial' : 'Phase Gauge', icon: Gauge }
-              ] as const
-            ).map(tab => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setView(tab.key)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    view === tab.key
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-amber-300'
-                        : 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Icon size={11} />
-                  {tab.label}
-                </button>
-              );
-            })}
+            <span className="font-medium leading-snug break-words">
+              {plain
+                ? 'Beat noise detected — adjust your chest strap and stay still briefly. Phase-lock streaks and saving are paused.'
+                : 'Signal quality gate active (>20% beat artifacts or rejected epoch) — lock entry, chimes, and journal logging paused until clean NN returns.'}
+            </span>
+            <span className="font-mono text-[10px] shrink-0 tabular-nums">
+              {ui.effectiveArtifactRate > 0
+                ? `${Math.round(ui.effectiveArtifactRate * 100)}% artifacts`
+                : 'Epoch gated'}
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ActionRangeControl
-              label={plain ? 'Sync goal' : 'Lock'}
-              value={lockThreshold}
-              min={45}
-              max={85}
-              step={5}
-              valueLabel={`${lockThreshold}%`}
-              onChange={setLockThreshold}
-              accent="amber"
-              isDarkMode={isDarkMode}
-            />
-            <ActionToggleButton
-              active={chimeOn}
-              onClick={toggleChime}
-              icon={chimeOn ? <Bell size={11} /> : <BellOff size={11} />}
-              label={chimeOn ? 'Chime on' : 'Chime off'}
-              title={plain ? 'Soft chime when you get in sync (off by default)' : 'Soft chime when lock is reached (off by default)'}
-              accent="violet"
-              isDarkMode={isDarkMode}
-            />
-            <ActionToggleButton
-              active={isFrozen}
-              onClick={() => setIsFrozen(v => !v)}
-              icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-              label={isFrozen ? 'Resume' : plain ? 'Pause' : 'Freeze'}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-slate-400">
-          <span className={confColor.split(' ')[0]}>
+        {/* Inline Status Notice (mute feedback / hardware persistence notice) */}
+        {statusNotice && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3 py-1.5 text-[11px] font-medium leading-snug break-words ${
+              statusNotice.tone === 'amber'
+                ? isDarkMode
+                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+                : isDarkMode
+                  ? 'border-cyan-500/40 bg-cyan-950/25 text-cyan-200'
+                  : 'border-cyan-300 bg-cyan-50 text-cyan-900'
+            }`}
+          >
+            {statusNotice.text}
+          </div>
+        )}
+
+        {/* Layer 2 Action Strip: View Tabs + Lock Threshold + Unified Breath Pacer + Chime + Freeze */}
+        <ModuleActionStrip
+          left={
+            <div
+              role="tablist"
+              aria-label="Cardiopulmonary visualization view"
+              className={`inline-flex flex-wrap items-center p-0.5 rounded-lg border max-w-full ${
+                isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              {(
+                [
+                  { key: 'ARX' as const, label: copy.tabArx, icon: Activity },
+                  { key: 'ORBIT' as const, label: copy.tabOrbit, icon: InfinityIcon },
+                  { key: 'SPECTRUM' as const, label: copy.tabSpectrum, icon: Activity },
+                  { key: 'GAUGE' as const, label: copy.tabGauge, icon: Gauge }
+                ] as const
+              ).map(tab => {
+                const Icon = tab.icon;
+                const active = view === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setView(tab.key)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? isDarkMode
+                          ? 'bg-slate-800 text-amber-300'
+                          : 'bg-white text-slate-900 shadow-sm'
+                        : isDarkMode
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon size={11} />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          }
+          right={
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {canControlPacer && (
+                <ActionToggleButton
+                  active={linkedPacerRunning}
+                  onClick={handleToggleUnifiedPacer}
+                  icon={linkedPacerRunning ? <Square size={10} /> : <Wind size={11} />}
+                  label={
+                    linkedPacerRunning
+                      ? linkedRateBpm
+                        ? `${plain ? 'Guide' : 'Pacer'} ${linkedRateBpm.toFixed(1)}/m`
+                        : plain
+                          ? 'Stop Guide'
+                          : 'Stop Pacer'
+                      : plain
+                        ? '6/m Guide'
+                        : 'Pace 6.0/m'
+                  }
+                  title={
+                    linkedPacerRunning
+                      ? 'Stop the unified central Breath Pacer'
+                      : 'Start the unified central Breath Pacer at 6.0 breaths/min (0.10 Hz)'
+                  }
+                  accent="emerald"
+                  isDarkMode={isDarkMode}
+                />
+              )}
+              <ActionRangeControl
+                label={plain ? 'Sync goal' : 'Lock'}
+                value={lockThreshold}
+                min={45}
+                max={85}
+                step={5}
+                valueLabel={`${lockThreshold}%`}
+                onChange={setLockThreshold}
+                accent="amber"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={chimeOn}
+                onClick={handleToggleChime}
+                icon={chimeOn ? <Bell size={11} /> : <BellOff size={11} />}
+                label={chimeOn ? 'Chime on' : 'Chime off'}
+                title={
+                  plain
+                    ? 'Soft chime when you get in sync (off by default)'
+                    : 'Soft harmonic chime on 5 s confirmed lock (off by default)'
+                }
+                accent="violet"
+                isDarkMode={isDarkMode}
+              />
+              <ActionToggleButton
+                active={isFrozen}
+                onClick={() => setIsFrozen(v => !v)}
+                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
+                label={isFrozen ? 'Resume' : plain ? 'Pause' : 'Freeze'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+              />
+            </div>
+          }
+        />
+
+        {/* Provenance, Confidence, & ARX Status Strip (Zero Truncation) */}
+        <div
+          className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums min-w-0 ${
+            isDarkMode ? 'text-slate-400' : 'text-slate-600'
+          }`}
+        >
+          <span className={confTextClass}>
             {plain
-              ? ui.confidence === 'NONE' ? 'No reading yet' : `Reading is ${ui.confidence === 'HIGH' ? 'solid' : ui.confidence === 'MEDIUM' ? 'fair' : 'rough'}`
-              : ui.confidence === 'NONE' ? 'NO DATA' : `${ui.confidence} CONFIDENCE`}
+              ? ui.confidence === 'NONE'
+                ? 'Warming up'
+                : `Reading is ${
+                    ui.confidence === 'HIGH'
+                      ? 'solid'
+                      : ui.confidence === 'MEDIUM'
+                        ? 'fair'
+                        : 'preliminary'
+                  }`
+              : ui.confidence === 'NONE'
+                ? 'AWAITING 32 s'
+                : `${ui.confidence} CONFIDENCE`}
             {!plain && ui.segments > 0 ? ` · ${ui.segments} seg` : ''}
           </span>
           <span aria-hidden="true">·</span>
-          <span>{plain ? 'Breathing from' : 'Source'}: {sourceLabel}</span>
+          <span className="break-words">
+            {plain ? 'Breathing from' : 'Source'}: {sourceLabel}
+          </span>
+          {isSimulating && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
+                {plain ? 'Demo mode (not saved)' : 'SIMULATED MODEL'}
+              </span>
+            </>
+          )}
           {arx?.ready && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="text-cyan-400">
-                Resp-Coherent {Math.round(arx.respSharePct)}% (LF {Math.round(arx.lfRespSharePct)}%)
+              <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
+                {plain ? 'Breath-linked' : 'Resp-Coherent'} {Math.round(arx.respSharePct)}% (LF{' '}
+                {Math.round(arx.lfRespSharePct)}%)
               </span>
               {arx.slowBreathMasqueradeFlag && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-amber-300">Slow-Breath LF Entrainment (not sympathetic stress)</span>
+                  <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
+                    {plain
+                      ? 'Slow breathing creating calm low waves (not stress)'
+                      : 'Slow-Breath LF Entrainment (not sympathetic stress)'}
+                  </span>
                 </>
               )}
               {arx.gatingWindow === 'EARLY_EXPIRATION_PEAK' && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-400">Early-Expiration Baroreflex Peak</span>
+                  <span className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
+                    {plain ? 'Exhale calming peak' : 'Early-Expiration Baroreflex Peak'}
+                  </span>
                 </>
               )}
             </>
           )}
         </div>
 
+        {/* Explicit Warmup Strip during first 32 s Welch buffer fill */}
+        {ui.isWarmingUp && (
+          <div className="flex flex-col gap-1 min-w-0">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+                isDarkMode ? 'text-slate-400' : 'text-slate-600'
+              }`}
+            >
+              <span>
+                {plain
+                  ? `Gathering smooth breathing cycles (${Math.round(ui.warmupSec)}s of 32s)...`
+                  : `Welch MSC warmup: ${Math.round(ui.warmupSec)} / 32 s (requires >= 3 segments)`}
+              </span>
+              <span>{Math.round(ui.warmupPct)}%</span>
+            </div>
+            <div
+              className={`w-full h-1.5 rounded-full overflow-hidden ${
+                isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
+              }`}
+            >
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  isDarkMode ? 'bg-cyan-400' : 'bg-cyan-600'
+                }`}
+                style={{ width: `${Math.round(ui.warmupPct)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Single Unified 60 fps Superfluid Canvas Stage */}
         <div
+          onPointerMove={handleCanvasPointerMove}
+          onPointerLeave={handleCanvasPointerLeave}
           className={`w-full h-60 rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
@@ -1448,25 +2335,34 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
             mode="continuous"
             maxFps={60}
             onDraw={handleDraw}
-            isMinimized={isMinimized}
+            isMinimized={isHidden}
             isPowered={isPowered}
-            ariaLabel="Cardio-pulmonary breath and RR phase orbit, coupling spectrum and phase gauge"
+            ariaLabel="Cardio-pulmonary ARX respiratory split, breath and RR phase orbit, coupling spectrum and phase gauge"
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+        {/* Primary Telemetry Readouts with Honest Provenance */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 min-w-0">
           <MetricReadout
             label={copy.cpc}
             value={cpcText}
-            unit={ui.cpc === null ? '' : '%'}
-            sublabel={copy.cpcSub}
-            accentColor="#2dd4bf"
+            unit={ui.cpc === null ? undefined : '%'}
+            provenance={primaryProvenance}
+            sublabel={
+              ui.isWarmingUp
+                ? plain
+                  ? `Ready in ${Math.max(1, Math.ceil(32 - ui.warmupSec))}s`
+                  : `Warming up (${Math.max(1, Math.ceil(32 - ui.warmupSec))} s)`
+                : copy.cpcSub
+            }
+            accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.stability}
-            value={ui.stability === null ? '—' : ui.stability}
-            unit={ui.stability === null ? '' : '%'}
+            value={ui.stability === null ? '--' : ui.stability}
+            unit={ui.stability === null ? undefined : '%'}
+            provenance={ui.stability !== null ? primaryProvenance : undefined}
             sublabel={copy.stabilitySub}
             accentColor={accent}
             isDarkMode={isDarkMode}
@@ -1474,67 +2370,151 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           <MetricReadout
             label={copy.phase}
             value={phaseText}
-            unit={ui.phaseDeg === null ? '' : '°'}
+            unit={ui.phaseDeg === null ? undefined : '°'}
+            provenance={ui.phaseDeg !== null ? primaryProvenance : undefined}
             sublabel={phaseSub}
             accentColor={accent}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.rate}
-            value={ui.breathBpm === null ? '—' : ui.breathBpm}
-            unit={ui.breathBpm === null ? '' : '/min'}
+            value={ui.breathBpm === null ? '--' : ui.breathBpm}
+            unit={ui.breathBpm === null ? undefined : '/min'}
+            provenance={rateProvenance}
             sublabel={
-              ui.hfcLfc === null
-                ? plain ? 'breaths a minute' : `RR ${ui.bpm ? Math.round(60000 / ui.bpm) : Math.round(rr)} ms`
-                : plain ? 'breaths a minute' : `HFC/LFC ${ui.hfcLfc}`
+              ui.breathIsPreliminary
+                ? plain
+                  ? 'early estimate (settling)'
+                  : ui.source === 'PACER' || linkedPacerRunning
+                    ? 'pacer target · warming up'
+                    : 'preliminary · warming up'
+                : ui.hfcLfc !== null
+                  ? plain
+                    ? 'breaths a minute'
+                    : `HFC/LFC ${ui.hfcLfc}`
+                  : ui.rrFresh && ui.meanRrMs > 0
+                    ? plain
+                      ? 'breaths a minute'
+                      : `RR ${ui.meanRrMs} ms`
+                    : plain
+                      ? 'waiting for heartbeats'
+                      : 'Awaiting live RR'
             }
-            accentColor="#a78bfa"
+            accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
             isDarkMode={isDarkMode}
           />
         </div>
 
-        {/* Track 4: Galletly & Larsen n:1 Integer Phase-Locking + Dornhorst Pulmonary Hydraulic Capacitance Lag */}
-        {diagnostics?.cardioPulmonary && (
+        {/* Track 4: Galletly-Larsen n:1 Locking + Dornhorst Pulmonary Hydraulic Capacitance Lag */}
+        {cpTrack4 && (
           <div
-            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
-              isDarkMode ? 'bg-slate-900/45 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums min-w-0 ${
+              isDarkMode
+                ? 'bg-slate-900/45 border-slate-800 text-slate-300'
+                : 'bg-slate-50 border-slate-200 text-slate-700'
             }`}
           >
-            <span>
+            <span className="break-words">
               <strong className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
-                Galletly–Larsen {diagnostics.cardioPulmonary.lockingRatioLabel} Lock:
+                {plain
+                  ? 'Heartbeats per breath'
+                  : `Galletly-Larsen ${cpTrack4.lockingRatioLabel} Lock`}
+                :
               </strong>{' '}
-              {diagnostics.cardioPulmonary.ready
-                ? `${Math.round(diagnostics.cardioPulmonary.phaseLockIndex * 100)}% (n = ${diagnostics.cardioPulmonary.integerN}:1)`
-                : 'Warming up…'}
-            </span>
-            <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
-              Dornhorst Hydraulic Lag:{' '}
-              <strong
-                className={
-                  diagnostics.cardioPulmonary.dornhorstLagBeats >= 1.8 &&
-                  diagnostics.cardioPulmonary.dornhorstLagBeats <= 3.5
-                    ? 'text-emerald-400'
-                    : 'text-amber-400'
-                }
+              {cpTrack4.ready
+                ? plain
+                  ? `${cpTrack4.integerN} beats per breath (${Math.round(cpTrack4.phaseLockIndex * 100)}% steady)`
+                  : `${Math.round(cpTrack4.phaseLockIndex * 100)}% (n = ${cpTrack4.integerN}:1)`
+                : 'Warming up...'}{' '}
+              <span
+                className={`text-[9px] uppercase tracking-wider ${
+                  isDarkMode ? 'text-amber-400/80' : 'text-amber-700'
+                }`}
               >
-                {diagnostics.cardioPulmonary.dornhorstLagBeats.toFixed(1)} beats ({diagnostics.cardioPulmonary.dornhorstLagSec.toFixed(1)} s)
-              </strong>{' '}
-              ({diagnostics.cardioPulmonary.dornhorstLagBeats >= 1.8 && diagnostics.cardioPulmonary.dornhorstLagBeats <= 3.5
-                ? '2–3 beat pulmonary capacitance normal'
-                : 'shifted transit lag'})
+                [Exploratory]
+              </span>
+            </span>
+            <span className={`break-words ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+              {plain ? 'Breath-to-heart delay' : 'Dornhorst Hydraulic Lag'}:{' '}
+              {hasRealRespForTrack4 ? (
+                <>
+                  <strong
+                    className={
+                      cpTrack4.dornhorstLagBeats >= 1.8 && cpTrack4.dornhorstLagBeats <= 3.5
+                        ? isDarkMode
+                          ? 'text-emerald-400'
+                          : 'text-emerald-700'
+                        : isDarkMode
+                          ? 'text-amber-400'
+                          : 'text-amber-700'
+                    }
+                  >
+                    {cpTrack4.dornhorstLagBeats.toFixed(1)} beats (
+                    {cpTrack4.dornhorstLagSec.toFixed(1)} s)
+                  </strong>{' '}
+                  (
+                  {cpTrack4.dornhorstLagBeats >= 1.8 && cpTrack4.dornhorstLagBeats <= 3.5
+                    ? plain
+                      ? 'typical 2-3 beat range'
+                      : '2-3 beat pulmonary capacitance normal'
+                    : plain
+                      ? 'shifted response timing'
+                      : 'shifted transit lag'}
+                  ){' '}
+                  <span
+                    className={`text-[9px] uppercase tracking-wider ${
+                      isDarkMode ? 'text-cyan-400/80' : 'text-cyan-700'
+                    }`}
+                  >
+                    [{isSimulating ? 'Sim Model' : 'Model'}]
+                  </span>
+                </>
+              ) : (
+                <>
+                  <strong className={isDarkMode ? 'text-slate-500' : 'text-slate-500'}>--</strong> (
+                  {plain ? 'Needs live breathing input' : 'No live breath sensor'})
+                </>
+              )}
             </span>
           </div>
         )}
 
-        <div className="flex items-center justify-end">
+        {/* Hardware-Only Coherence Memory Logging Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <span
+            className={`text-[10px] font-mono leading-snug break-words ${
+              isDarkMode ? 'text-slate-500' : 'text-slate-600'
+            }`}
+          >
+            {isSimulating
+              ? plain
+                ? 'Demo mode active — snapshots only save from a connected Polar H10 strap.'
+                : 'Simulated stream — Coherence Memory persistence disabled (real hardware only).'
+              : !hardwareConnected
+                ? plain
+                  ? 'Connect your Polar H10 chest strap to save snapshots.'
+                  : 'Hardware offline — connect Polar H10 ACC to record settled CPC snapshots.'
+                : ui.source === 'PACER'
+                  ? plain
+                    ? 'Using Breath Pacer reference (model) — chest strap ACC needed to save.'
+                    : 'Pacer-referenced CPC (Model) — measured chest ACC required for journal capture.'
+                  : ''}
+          </span>
           <ActionToggleButton
             active={loggedAt !== null}
             onClick={logToMemory}
-            disabled={!canLog}
+            disabled={!ui.canLogToMemory}
             icon={loggedAt !== null ? <Check size={11} /> : <BookmarkPlus size={11} />}
-            label={loggedAt !== null ? (plain ? 'Saved · save again' : 'Logged · log again') : plain ? 'Save to Calm Journal' : 'Log to Coherence Memory'}
-            title={plain ? (canLog ? 'Save your last 15 seconds' : 'Needs a steady breathing reading first') : canLog ? 'Save a 15 s settled snapshot' : 'Needs a chest-breath CPC with medium or high confidence'}
+            label={
+              loggedAt !== null
+                ? plain
+                  ? 'Saved · save again'
+                  : 'Logged · log again'
+                : plain
+                  ? 'Save to Calm Journal'
+                  : 'Log to Coherence Memory'
+            }
+            title={logDisabledReason}
             accent="emerald"
             isDarkMode={isDarkMode}
           />
@@ -1542,14 +2522,14 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
         <DualLensPanel
           laymanTitle="Do your heart and breath move together?"
-          laymanBody="Each breath in gently speeds your heart up, and each breath out slows it down. This module watches your chest rise and fall and checks how closely your heartbeat follows. Slow, even breathing (about 6 a minute) usually brings them into step."
-          laymanTakeaway="Look for a loop that keeps repeating in the same place and a sync score that stays steady."
-          classicalTitle="Cardiopulmonary Coupling (Welch MSC, RR × chest respiration)"
-          classicalBody="Chest accelerometer respiration and beat-to-beat RR are resampled to a common 4 Hz grid, zero-phase bandpassed (0.05–0.5 Hz) and compared over a 60 s window using 16 s Hann segments with 50% overlap. CPC is the magnitude-squared coherence at the respiratory peak; nothing is reported with fewer than 3 segments, because MSC is biased toward 1 with few averages. Phase consistency is the mean resultant length of the RR–respiration cross-spectral phase across segments."
-          classicalFormula="C_xy(f) = |S_xy(f)|² / (S_xx(f) · S_yy(f)),  R = |⟨e^{iφ_k}⟩|"
+          laymanBody="Each breath in gently speeds your heart up, and each breath out slows it down. This instrument watches your chest rise and fall (or your guided breathing pace) and checks how closely your heartbeat follows. Slow, even breathing around 6 breaths a minute usually brings them into step."
+          laymanTakeaway="Look for a smooth loop that repeats in the same path and a sync score that holds steady above your goal."
+          classicalTitle="Cardiopulmonary Coupling (Welch MSC & Baselli ARX Split)"
+          classicalBody="Chest accelerometer respiration (or an actively running Breath Pacer target when ACC is absent) and beat-to-beat RR are resampled onto a uniform 4 Hz grid, zero-phase bandpassed (0.05-0.50 Hz), and analyzed over a 60 s Welch window (16 s Hann segments, 50% overlap, >= 3 segments). CPC applies Benignus finite-sample bias adjustment to MSC at f_resp; phase consistency R is the circular mean resultant length across segments. Only live connected Polar H10 chest-ACC readings are tagged Measured; simulated and pacer-referenced waves are explicitly tagged Model."
+          classicalFormula="C_xy(f) = |S_xy(f)|^2 / (S_xx(f) * S_yy(f)) - (1 - C_raw)^2 / K_eff,   R = |<e^{i phi_k}>|"
           frontierTitle="Cardiorespiratory Phase Entrainment"
-          frontierBody="A persistent phase relationship between respiratory drive and cardiac timing is read here as entrainment onto a shared attractor. Stability of the phase offset, rather than any specific angle, marks a well-coupled state."
-          frontierCitation="Thomas et al. (2005) Sleep — ECG-based Cardiopulmonary Coupling Spectrogram"
+          frontierBody="Persistent phase-locking between respiratory drive and sinoatrial timing reflects coupling onto a shared low-dimensional cardiorespiratory attractor. Stability of the phase offset across cycles (R -> 1) and high respiration-coherent partial power S_t/r(f) mark coherent autonomic entrainment."
+          frontierCitation="Thomas et al. (2005) Sleep; Baselli et al. (1994) Med Biol Eng Comput — Cardiopulmonary Coupling & ARX Decomposition"
           isDarkMode={isDarkMode}
         />
       </div>

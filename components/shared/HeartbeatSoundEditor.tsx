@@ -159,7 +159,7 @@ export const HeartbeatSoundEditor: React.FC<HeartbeatSoundEditorProps> = ({
           <div className={`text-xs font-semibold leading-tight ${valueCls}`}>
             Heartbeat Sound Editor
           </div>
-          <div className={`text-[11px] font-mono truncate mt-0.5 ${mutedCls}`}>
+          <div className={`text-[11px] font-mono leading-snug break-words mt-0.5 ${mutedCls}`}>
             {activePresetDef ? activePresetDef.label : 'Custom'}
             <span aria-hidden="true"> · </span>
             {cfg.pitchHz} Hz
@@ -396,7 +396,7 @@ export const HeartbeatSoundEditor: React.FC<HeartbeatSoundEditorProps> = ({
                 }`}
               >
                 <div className="text-xs font-medium leading-tight">{preset.label}</div>
-                <div className={`text-[10px] truncate ${spanFull ? '' : 'mt-0.5'} ${mutedCls}`}>
+                <div className={`text-[10px] leading-snug break-words ${spanFull ? '' : 'mt-0.5'} ${mutedCls}`}>
                   {preset.description}
                 </div>
               </button>

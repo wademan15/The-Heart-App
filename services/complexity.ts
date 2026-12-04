@@ -1,4 +1,4 @@
-import { MSEMetrics } from '../types';
+import type { MSEMetrics } from '../types.ts';
 
 /**
  * COARSE GRAINING

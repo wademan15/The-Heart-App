@@ -362,13 +362,16 @@ export function computeMbdCplFromUniform(
   const lagWindow = Math.max(17, Math.min(97, rawLag | 1));
   const halfLag = Math.floor(lagWindow / 2);
 
-  // Build normalized lag-independent time-smoothing kernel G_beta(t)
-  const kernelHalf = Math.min(Math.floor(N / 4), 24);
+  // Build normalized lag-independent time-smoothing kernel G_beta(t) with widened support
+  // and Gaussian tail taper so truncation never forms a ~0.50-height boxcar cliff.
+  const kernelHalf = Math.min(Math.floor(N / 3), 48);
   const kernel = new Float64Array(2 * kernelHalf + 1);
   let kSum = 0;
   for (let u = -kernelHalf; u <= kernelHalf; u++) {
-    // cosh^(-2*beta)(u)
-    const val = Math.pow(Math.cosh(u), -2 * beta);
+    // cosh^(-2*beta)(u) smoothly tapered to near-zero at +/- kernelHalf
+    const uNorm = u / Math.max(1, kernelHalf + 1);
+    const tailTaper = Math.exp(-3.0 * uNorm * uNorm);
+    const val = Math.pow(Math.cosh(u), -2 * beta) * tailTaper;
     kernel[u + kernelHalf] = val;
     kSum += val;
   }
@@ -380,12 +383,14 @@ export function computeMbdCplFromUniform(
     lagTaper[tau] = 0.5 * (1 + Math.cos((Math.PI * tau) / (halfLag + 1)));
   }
 
-  // Frequency grid strictly excluding VLF (< 0.04 Hz): [0.04, 0.42] Hz
+  // Frequency grid strictly excluding VLF (< 0.04 Hz): [0.04, 0.42] Hz.
+  // Because K_z(t, tau) = z(t + tau) * conj(z(t - tau)) carries phase exp(j * 4*pi*f*tau / fs),
+  // each FFT bin k corresponds directly to f = k * fs / (2 * nfft) — include every bin (no odd-bin skipping).
   const nfft = 256;
-  const df = fs / nfft;
+  const df = fs / (2 * nfft);
   const kMin = Math.max(1, Math.ceil(0.04 / df));
-  const kMax = Math.min((nfft >> 1) - 1, Math.floor(0.42 / df));
-  const numFreqs = kMax - kMin + 1;
+  const kMax = Math.min(nfft - 2, Math.floor(0.42 / df));
+  const numFreqs = Math.max(2, kMax - kMin + 1);
   const freqsHz = new Array<number>(numFreqs);
   for (let fi = 0; fi < numFreqs; fi++) freqsHz[fi] = (kMin + fi) * df;
 
@@ -432,11 +437,6 @@ export function computeMbdCplFromUniform(
         accIm /= wNorm;
       }
       const win = lagTaper[tau];
-      // Standard quadratic TFD convention: tau index maps to 2*tau in continuous lag,
-      // so using z(t+tau)*conj(z(t-tau)) has effective frequency spacing fs / (2*nfft) unless
-      // we map bin k to 2*f. To preserve exact Hz grid `df = fs / nfft` without aliasing,
-      // use standard single-step lag autocorrelation R_z(t, tau) = z(t + floor(tau/2))*conj(z(t - ceil(tau/2)))
-      // or evaluate at half-frequency shift! Let's compute exact lag=tau using discrete analytical R_z:
       fftRe[tau] = accRe * win;
       fftIm[tau] = accIm * win;
       if (tau > 0) {
@@ -446,22 +446,18 @@ export function computeMbdCplFromUniform(
     }
 
     fftComplex(fftRe, fftIm, false);
-    // Note: z(t+tau)*conj(z(t-tau)) has phase exp(j*4*pi*f*tau/fs), so frequency f sits at bin k_2f = 2*k!
     const slice = new Float64Array(numFreqs);
     for (let fi = 0; fi < numFreqs; fi++) {
-      const k2 = Math.min(nfft - 1, (kMin + fi) * 2);
-      const val = Math.max(0, fftRe[k2]);
+      const k = Math.min(nfft - 1, kMin + fi);
+      const val = Math.max(0, fftRe[k]);
       slice[fi] = val;
       if (val > globalMax) globalMax = val;
     }
     rawSurface[ti] = slice;
   }
 
-  // Normalize surface to 0..1 for visualization and compute RMS amplitude scale
+  // Normalize surface to 0..1 for visualization (amplitude extraction uses unnormalized rawSurface)
   const surface: number[][] = new Array(T);
-  const rmsSignal = Math.sqrt(
-    conditioned.reduce((s, v) => s + v * v, 0) / Math.max(1, conditioned.length)
-  );
   for (let ti = 0; ti < T; ti++) {
     const row = new Array<number>(numFreqs);
     for (let fi = 0; fi < numFreqs; fi++) {
@@ -597,14 +593,32 @@ export function computeMbdCplFromUniform(
     if (candidate) hfTrack = candidate;
   }
 
+  // Integrate unnormalized TFD energy across each ridge's mainlobe:
+  // By inverse DFT at lag tau=0, (1/nfft) * sum_k rawSurface[t][k] = |z(t)|^2 = A^2 for A*cos(w*t).
+  const maxRidgeHalfBins = Math.max(3, Math.min(16, Math.ceil(nfft / Math.max(8, halfLag + 1))));
   const toRidge = (tr: RawTrack | null): MbdRidgePoint[] => {
     if (!tr) return [];
-    return tr.points.map(p => ({
-      tSec: timesSec[p.ti],
-      freqHz: p.freqHz,
-      // Convert normalized TFD slice energy to instantaneous amplitude proxy (ms)
-      ampMs: Math.sqrt(Math.max(0, p.energy)) * rmsSignal * Math.SQRT2
-    }));
+    return tr.points.map(p => {
+      const rawRow = rawSurface[p.ti];
+      const peakRaw = rawRow[p.fi];
+      let lo = p.fi;
+      while (lo > 0 && p.fi - lo < maxRidgeHalfBins) {
+        if (rawRow[lo - 1] > rawRow[lo] && rawRow[lo] < peakRaw * 0.5) break;
+        lo--;
+      }
+      let hi = p.fi;
+      while (hi < numFreqs - 1 && hi - p.fi < maxRidgeHalfBins) {
+        if (rawRow[hi + 1] > rawRow[hi] && rawRow[hi] < peakRaw * 0.5) break;
+        hi++;
+      }
+      let bandEnergy = 0;
+      for (let j = lo; j <= hi; j++) bandEnergy += rawRow[j];
+      return {
+        tSec: timesSec[p.ti],
+        freqHz: p.freqHz,
+        ampMs: Math.sqrt(Math.max(0, bandEnergy / nfft))
+      };
+    });
   };
 
   const lfRidge = toRidge(lfTrack);
@@ -789,7 +803,7 @@ export class RecursiveTvArTracker {
   private readonly w: number;
   private a: Float64Array;
   private P: Float64Array; // p x p inverse covariance matrix
-  private prevRadii: number[] = [];
+  private prevPoles: { freqHz: number; radius: number }[] = [];
   private trail: { re: number; im: number; radius: number; freqHz: number }[] = [];
   private lastSampleCount = 0;
 
@@ -805,7 +819,7 @@ export class RecursiveTvArTracker {
     this.a.fill(0);
     this.P.fill(0);
     for (let i = 0; i < this.p; i++) this.P[i * this.p + i] = 100;
-    this.prevRadii = [];
+    this.prevPoles = [];
     this.trail = [];
     this.lastSampleCount = 0;
   }
@@ -816,7 +830,7 @@ export class RecursiveTvArTracker {
    */
   analyzeRr(rrMs: ArrayLike<number>): TvArPoleMetrics {
     const n = rrMs.length;
-    if (n < 28) {
+    if (n < 40) {
       return {
         ready: false,
         order: this.p,
@@ -865,7 +879,7 @@ export class RecursiveTvArTracker {
       for (let i = 0; i < p; i++) yHat += a[i] * phi[i];
       const err = det[k] - yHat;
 
-      let denom = this.w;
+      let denom = this.w + 1e-4;
       for (let i = 0; i < p; i++) {
         let s = 0;
         const rowOff = i * p;
@@ -888,7 +902,7 @@ export class RecursiveTvArTracker {
         }
       }
 
-      // Sample dominant pole trail on final 16 beats
+      // Sample dominant stable pole trail on final 16 beats
       if (k >= det.length - 16 && (k % 2 === 0 || k === det.length - 1)) {
         const poly = new Float64Array(p);
         for (let i = 0; i < p; i++) poly[i] = -a[i];
@@ -896,12 +910,13 @@ export class RecursiveTvArTracker {
         let best: { re: number; im: number; radius: number; freqHz: number } | null = null;
         for (const rt of rts) {
           if (rt.im < 0) continue; // upper half-plane conjugate representative
-          const r = Math.min(0.995, Math.hypot(rt.re, rt.im));
+          const rawR = Math.hypot(rt.re, rt.im);
+          if (!Number.isFinite(rawR) || rawR >= 1.0) continue;
           const ang = Math.atan2(rt.im, rt.re);
           const fHz = (ang / (2 * Math.PI)) * fsBeat;
           if (fHz >= 0.04 && fHz <= 0.42) {
-            if (!best || r > best.radius) {
-              best = { re: rt.re, im: rt.im, radius: r, freqHz: fHz };
+            if (!best || rawR > best.radius) {
+              best = { re: rt.re, im: rt.im, radius: rawR, freqHz: fHz };
             }
           }
         }
@@ -921,23 +936,40 @@ export class RecursiveTvArTracker {
     for (const rt of roots) {
       if (rt.im < -1e-4) continue; // Keep upper half-plane + real axis poles
       const rawR = Math.hypot(rt.re, rt.im);
-      const radius = Math.min(0.995, rawR);
-      const scale = rawR > 0.995 ? 0.995 / rawR : 1;
-      const re = rt.re * scale;
-      const im = Math.max(0, rt.im * scale);
+      // Exclude unstable roots (|z| >= 1) instead of silently clamping them to 0.995,
+      // preventing numerical overshoot from triggering false dampingLossFlag alerts.
+      if (!Number.isFinite(rawR) || rawR >= 1.0) continue;
+      const re = rt.re;
+      const im = Math.max(0, rt.im);
       const ang = Math.atan2(im, re);
       const freqHz = (ang / (2 * Math.PI)) * fsBeat;
       if (freqHz < 0.005 || freqHz > 0.5) continue;
       const band: TvArPole['band'] = freqHz < 0.04 ? 'VLF' : freqHz < 0.15 ? 'LF' : 'HF';
-      poles.push({ re, im, radius, freqHz, deltaRadius: 0, band });
+      poles.push({ re, im, radius: rawR, freqHz, deltaRadius: 0, band });
     }
 
     poles.sort((x, y) => y.radius - x.radius);
+    // Match deltaRadius across updates by nearest pole frequency (one-to-one) rather than sorted radius rank
+    const usedPrev = new Uint8Array(this.prevPoles.length);
     for (let i = 0; i < poles.length; i++) {
-      const prev = this.prevRadii[i] ?? poles[i].radius;
-      poles[i].deltaRadius = poles[i].radius - prev;
+      let bestIdx = -1;
+      let bestDf = 0.06;
+      for (let j = 0; j < this.prevPoles.length; j++) {
+        if (usedPrev[j]) continue;
+        const dFreq = Math.abs(poles[i].freqHz - this.prevPoles[j].freqHz);
+        if (dFreq < bestDf) {
+          bestDf = dFreq;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx >= 0) {
+        usedPrev[bestIdx] = 1;
+        poles[i].deltaRadius = poles[i].radius - this.prevPoles[bestIdx].radius;
+      } else {
+        poles[i].deltaRadius = 0;
+      }
     }
-    this.prevRadii = poles.map(po => po.radius);
+    this.prevPoles = poles.map(po => ({ freqHz: po.freqHz, radius: po.radius }));
 
     const dominantPole =
       poles.find(po => po.band === 'LF' || po.band === 'HF') ?? poles[0] ?? null;
@@ -957,7 +989,7 @@ export class RecursiveTvArTracker {
 
     const rDom = dominantPole ? dominantPole.radius : 0;
     const resonanceSharpness = clamp(((rDom - 0.45) / 0.52) * 100, 0, 100);
-    const dampingLossFlag = rDom >= 0.88;
+    const dampingLossFlag = dominantPole !== null && rDom >= 0.88 && rDom < 1.0;
 
     return {
       ready: poles.length > 0,
@@ -990,18 +1022,26 @@ export function computeBaselliArxSplit(
   const deBoerVagalDelaySec = 0.42; // Fast vagal beat-to-beat conduction (< 0.5 s)
   const deBoerVascularDelaySec = 3.0; // Sympathetic vascular smooth muscle delay (~3 s -> ~10 s Mayer loop)
 
+  const twoPi = 2 * Math.PI;
+  const normPhase =
+    respPhaseRad === undefined || !Number.isFinite(respPhaseRad)
+      ? undefined
+      : ((respPhaseRad % twoPi) + twoPi) % twoPi;
+
+  // Tighten early expiration baroreflex peak strictly to [pi, 1.38*pi] (true early expiration)
   const gatingWindow: ArxRespSplitMetrics['gatingWindow'] =
-    respPhaseRad === undefined
+    normPhase === undefined
       ? 'TRANSITION'
-      : Math.sin(respPhaseRad) < -0.15 && Math.cos(respPhaseRad) < 0.4
+      : normPhase >= Math.PI && normPhase <= Math.PI * 1.38
         ? 'EARLY_EXPIRATION_PEAK'
-        : Math.sin(respPhaseRad) > 0.2
+        : Math.sin(normPhase) > 0.2
           ? 'INSPIRATION_GATED'
           : 'TRANSITION';
 
   const n = Math.min(rrUniform.length, respUniform.length);
-  const segLen = Math.min(64, Math.max(32, Math.floor(n / 2)));
-  if (n < 64 || source === 'NONE') {
+  // Require segLen >= 64 (prefer 128 = 32 s at 4 Hz when N >= 192) and at least 3 segments (4 when N >= 160)
+  const segLen = n >= 192 ? 128 : 64;
+  if (n < 128 || source === 'NONE') {
     return {
       ready: false,
       source,
@@ -1039,7 +1079,12 @@ export function computeBaselliArxSplit(
     wPow += w * w;
   }
 
-  const step = Math.max(8, Math.floor(segLen / 2));
+  const halfSeg = Math.floor(segLen / 2);
+  const targetMinSegs = n >= 160 ? 4 : 3;
+  const step = Math.max(
+    Math.floor(segLen / 4),
+    Math.min(halfSeg, Math.floor((n - segLen) / Math.max(1, targetMinSegs - 1)))
+  );
   const xRe = new Float64Array(nfft);
   const xIm = new Float64Array(nfft);
   const yRe = new Float64Array(nfft);
@@ -1095,17 +1140,18 @@ export function computeBaselliArxSplit(
   let lfResp = 0;
   let mayerCohPeak = 0;
 
+  // Statistical Welch MSC bias floor for overlapping Hann segments: 1 / max(1.5, 0.9 * segs)
+  const biasFloor = 1 / Math.max(1.5, 0.9 * segs);
+
   for (let b = 0; b < nb; b++) {
     const f = (kMin + b) * df;
     freqs[b] = f;
     const stt = (2 * ptt[b]) / norm;
-    const srr = (2 * prr[b]) / norm;
     const cross2 = ptrRe[b] * ptrRe[b] + ptrIm[b] * ptrIm[b];
     const denom = ptt[b] * prr[b];
     // Bias-corrected squared coherence K^2_tr(f) in [0, 1]
     const rawK2 = denom > 1e-12 ? clamp(cross2 / denom, 0, 1) : 0;
-    // Small-sample Welch coherence floor correction when segs >= 3
-    const k2 = segs >= 3 ? clamp((rawK2 - 1 / (segs * 3)) / (1 - 1 / (segs * 3)), 0, 1) : rawK2;
+    const k2 = segs >= 3 ? clamp((rawK2 - biasFloor) / (1 - biasFloor), 0, 1) : 0;
 
     const str = k2 * stt;
     const stw = (1 - k2) * stt;
@@ -1132,9 +1178,10 @@ export function computeBaselliArxSplit(
   const lfRespSharePct = lfTotal > 0 ? clamp((lfResp / lfTotal) * 100, 0, 100) : 0;
   const baroreflexEntrained = mayerCohPeak >= 0.55 && lfRespSharePct >= 45;
   const slowBreathMasqueradeFlag = lfRespSharePct >= 60 && lfTotal > 0;
+  const minReadySegs = n >= 256 ? 4 : 3;
 
   return {
-    ready: segs >= 2,
+    ready: segs >= minReadySegs,
     source,
     freqs,
     totalPsd,
@@ -1154,6 +1201,7 @@ export function computeBaselliArxSplit(
 /**
  * Synthesize a continuous respiratory reference wave at `fs` Hz from a known breathing cadence
  * (used when Breath Studio pacer is running or audio breath rate is locked).
+ * `phaseOffsetRad` anchors the phase at NOW (`i = numSamples - 1`).
  */
 export function buildPacedRespReference(
   numSamples: number,
@@ -1163,8 +1211,9 @@ export function buildPacedRespReference(
 ): Float64Array {
   const out = new Float64Array(numSamples);
   const hz = clamp(rateBpm / 60, 0.05, 0.5);
+  const lastIdx = Math.max(0, numSamples - 1);
   for (let i = 0; i < numSamples; i++) {
-    out[i] = Math.sin((2 * Math.PI * hz * i) / fs + phaseOffsetRad);
+    out[i] = Math.sin(phaseOffsetRad - (2 * Math.PI * hz * (lastIdx - i)) / fs);
   }
   return out;
 }

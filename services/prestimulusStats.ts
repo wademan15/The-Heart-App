@@ -136,6 +136,30 @@ export interface GroupComparison {
   pPerm: number | null;
 }
 
+/** Deterministic seeded PRNG (Mulberry32) so permutation p-values never jitter across re-renders. */
+function mulberry32(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashPermutationSeed(a: number[], b: number[]): number {
+  let h = (2166136261 ^ a.length ^ (b.length << 16)) >>> 0;
+  const mix = (v: number) => {
+    const q = Math.round((Number.isFinite(v) ? v : 0) * 1000) | 0;
+    h = Math.imul(h ^ (q & 0xffff), 16777619) >>> 0;
+    h = Math.imul(h ^ ((q >>> 16) & 0xffff), 16777619) >>> 0;
+  };
+  for (let i = 0; i < a.length; i++) mix(a[i]);
+  h = Math.imul(h ^ 0x9e3779b9, 16777619) >>> 0;
+  for (let i = 0; i < b.length; i++) mix(b[i]);
+  return h || 0x51f15e;
+}
+
 /** Welch two-sample t, Cohen's d (pooled SD) with approx 95% CI, optional permutation test. */
 export function compareGroups(a: number[], b: number[], permutations = 0): GroupComparison | null {
   const nA = a.length;
@@ -162,19 +186,20 @@ export function compareGroups(a: number[], b: number[], permutations = 0): Group
     const n = all.length;
     const obs = Math.abs(diff);
     const work = all.slice();
+    const rng = mulberry32(hashPermutationSeed(a, b));
+    let sumAll = 0;
+    for (let i = 0; i < n; i++) sumAll += all[i];
     let extreme = 0;
     for (let p = 0; p < permutations; p++) {
       // Partial Fisher–Yates: draw nA items for group A
       let sumA = 0;
       for (let i = 0; i < nA; i++) {
-        const j = i + Math.floor(Math.random() * (n - i));
+        const j = i + Math.floor(rng() * (n - i));
         const tmp = work[i];
         work[i] = work[j];
         work[j] = tmp;
         sumA += work[i];
       }
-      let sumAll = 0;
-      for (let i = 0; i < n; i++) sumAll += work[i];
       const permDiff = sumA / nA - (sumAll - sumA) / nB;
       if (Math.abs(permDiff) >= obs - 1e-12) extreme++;
     }

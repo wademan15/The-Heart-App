@@ -2,6 +2,11 @@ import { createContext, useCallback, useContext } from 'react';
 
 export type ScienceLens = 'INTUITIVE' | 'CLASSICAL' | 'FRONTIER';
 
+/** Normalize legacy 'FRONTIER' values into the unified 'CLASSICAL' (Empirical) lens. */
+export function normalizeLens(lens: ScienceLens): 'INTUITIVE' | 'CLASSICAL' {
+  return lens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
+}
+
 export interface GlobalLensContextValue {
   globalLens: ScienceLens;
   lensVersion: number;
@@ -42,7 +47,7 @@ export function pickLens<T>(lens: ScienceLens, text: LensText<T>): T {
  */
 export function useLens() {
   const { globalLens, lensVersion, setGlobalLens } = useContext(GlobalLensContext);
-  const lens = globalLens;
+  const lens = normalizeLens(globalLens);
   const t = useCallback(
     <T = string>(intuitive: T, empirical: T, frontier?: T): T =>
       pickLens(lens, { intuitive, empirical, frontier }),
@@ -53,8 +58,7 @@ export function useLens() {
     lensVersion,
     setGlobalLens,
     isIntuitive: lens === 'INTUITIVE',
-    isEmpirical: lens === 'CLASSICAL',
-    isFrontier: lens === 'FRONTIER',
+    isEmpirical: lens !== 'INTUITIVE',
     t
   };
 }

@@ -46,13 +46,29 @@ const std = (v: number[]): number => {
   return Math.sqrt(s / (v.length - 1));
 };
 
-/** Flags each beat as clean (true) or suspect (false). */
+/**
+ * Flags each beat as clean (true) or suspect (false) using local-median outlier detection
+ * so a single ectopic beat never cascades to reject the subsequent valid sinus beat.
+ */
 export function flagBeats(rr: number[]): boolean[] {
-  const ok = rr.map(r => r >= RR_MIN_MS && r <= RR_MAX_MS);
-  for (let i = 1; i < rr.length; i++) {
-    const prev = rr[i - 1];
-    if (prev > 0 && Math.abs(rr[i] - prev) > MALIK_THRESHOLD * prev) {
-      ok[i] = false;
+  const n = rr.length;
+  const ok = rr.map(r => Number.isFinite(r) && r >= RR_MIN_MS && r <= RR_MAX_MS);
+  if (n < 5) return ok;
+  for (let i = 0; i < n; i++) {
+    if (!ok[i]) continue;
+    const neigh: number[] = [];
+    for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) {
+      if (j !== i && rr[j] >= RR_MIN_MS && rr[j] <= RR_MAX_MS) {
+        neigh.push(rr[j]);
+      }
+    }
+    if (neigh.length >= 3) {
+      neigh.sort((a, b) => a - b);
+      const mid = neigh.length >> 1;
+      const locMed = neigh.length % 2 ? neigh[mid] : 0.5 * (neigh[mid - 1] + neigh[mid]);
+      if (Math.abs(rr[i] - locMed) > Math.min(240, 0.25 * locMed)) {
+        ok[i] = false;
+      }
     }
   }
   return ok;
@@ -74,8 +90,9 @@ const lagEntryFor = (rr: number[], ok: boolean[], lag: number): PoincareLagEntry
 
 /**
  * Malik & Sosnowski 16x16 (0.1 s = 100 ms per bin over 200..1800 ms) 3D box density & HRVF:
- * HRVF = 1 - (maxBoxCount / totalPairs) captures 3D histogram spreading across the 256-bin grid
- * while also returning normalized 0..1 box heights for 3D / heatmap rendering.
+ * HRVF = 1 - (max3x3Sum / totalPairs) captures the fraction of pairs dispersing beyond the
+ * tallest 3x3 modal peak neighborhood across the 256-bin grid while returning normalized 0..1
+ * box heights for 3D / heatmap rendering.
  */
 function computeHrvf16x16(pairs: PoincarePair[]): { hrvf: number; grid16x16: number[]; occupiedBoxes: number; isolatedBoxes: number } {
   const grid = new Float64Array(256);
@@ -91,12 +108,16 @@ function computeHrvf16x16(pairs: PoincarePair[]): { hrvf: number; grid16x16: num
     return { hrvf: 0, grid16x16: Array.from(grid), occupiedBoxes: 0, isolatedBoxes: 0 };
   }
   let maxBox = 0;
+  let peakIdx = 0;
   let occupiedBoxes = 0;
   let isolatedBoxes = 0;
   for (let i = 0; i < 256; i++) {
     if (grid[i] > 0) {
       occupiedBoxes++;
-      if (grid[i] > maxBox) maxBox = grid[i];
+      if (grid[i] > maxBox) {
+        maxBox = grid[i];
+        peakIdx = i;
+      }
       // Check 8-neighbors to detect separated side-lobes / islands
       const gx = i % 16;
       const gy = (i / 16) | 0;
@@ -112,8 +133,21 @@ function computeHrvf16x16(pairs: PoincarePair[]): { hrvf: number; grid16x16: num
       if (neigh === 0) isolatedBoxes++;
     }
   }
-  // HRVF: fraction of pairs outside the single tallest 3x3 modal peak (or normalized Shannon-box spread)
-  const hrvf = Math.max(0, Math.min(1, 1 - maxBox / total));
+  // True 3x3 modal peak sum centered on the tallest modal box
+  const peakGx = peakIdx % 16;
+  const peakGy = (peakIdx / 16) | 0;
+  let max3x3Sum = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = peakGx + dx;
+      const ny = peakGy + dy;
+      if (nx >= 0 && nx < 16 && ny >= 0 && ny < 16) {
+        max3x3Sum += grid[ny * 16 + nx];
+      }
+    }
+  }
+  // HRVF: fraction of valid pairs dispersing outside the tallest 3x3 modal peak
+  const hrvf = Math.max(0, Math.min(1, 1 - max3x3Sum / total));
   const normGrid = new Array<number>(256);
   for (let i = 0; i < 256; i++) normGrid[i] = maxBox > 0 ? grid[i] / maxBox : 0;
   return { hrvf, grid16x16: normGrid, occupiedBoxes, isolatedBoxes };
@@ -293,7 +327,7 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
     portaPi: offCount > 0 ? (belowCount / offCount) * 100 : 0,
     lagSd1,
     extended: {
-      ready: validCount >= 16,
+      ready: validCount >= 30,
       lags,
       curvilinearitySlope,
       hrvf: box.hrvf,

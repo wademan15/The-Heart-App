@@ -47,8 +47,8 @@ export const RQA_KUBIOS_DEFAULTS: RqaSettings = {
 /** Beats retained by the worker so the module can re-run RQA with custom windows. */
 export const RQA_SERIES_RETAIN = 300;
 
-/** Shuffled copies used for the chance baseline (same in worker and module). */
-export const RQA_SURROGATE_COUNT = 12;
+/** Shuffled copies used for the non-parametric rank test (19 surrogates -> exact p = 1/20 = 0.05 when rank #1). */
+export const RQA_SURROGATE_COUNT = 19;
 
 /** Vectors needed after embedding before results are meaningful. */
 export const RQA_MIN_VECTORS = 30;
@@ -338,9 +338,17 @@ export interface SurrogateResult {
   detSd: number;
   lamMean: number;
   lamSd: number;
-  /** (DET − surrogate mean) / surrogate SD */
+  /** Robust z-score (vs surrogate median & MAD-scaled dispersion) */
   detZ: number;
   lamZ: number;
+  /** Count of shuffled surrogates with DET >= observed DET */
+  detExceed: number;
+  /** Count of shuffled surrogates with LAM >= observed LAM */
+  lamExceed: number;
+  /** Non-parametric one-sided rank p-value: (exceed + 1) / (count + 1) */
+  detP: number;
+  /** Non-parametric one-sided rank p-value: (exceed + 1) / (count + 1) */
+  lamP: number;
 }
 
 /** Deterministic PRNG so the score does not jitter when data is unchanged. */
@@ -355,16 +363,45 @@ function mulberry32(seed: number) {
   };
 }
 
+function medianOf(values: number[]): number {
+  if (values.length === 0) return 0;
+  const s = values.slice().sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : 0.5 * (s[mid - 1] + s[mid]);
+}
+
+function robustScale(values: number[], med: number): number {
+  if (values.length < 2) return 0.5;
+  const absDevs = values.map(v => Math.abs(v - med));
+  const madSigma = 1.4826 * medianOf(absDevs);
+  const sd = stdDev(values);
+  return Math.max(0.5, madSigma > 1e-6 ? madSigma : sd);
+}
+
 /**
  * Shuffle surrogates: destroy temporal order, keep the RR distribution.
  * ε is re-derived for every surrogate by the same rule as the data. In SD mode
  * that gives the identical ε (SD is order-invariant); in fixed-REC mode it keeps
  * the surrogate at the same recurrence rate, so DET and LAM are compared at
- * equal point density. Real temporal structure puts DET/LAM far above the
- * shuffled mean.
+ * equal point density. Uses a non-parametric rank test (19 surrogates -> p = 1/20 = 0.05
+ * when exceed === 0) paired with MAD-robust z-score reporting so ceiling skew near 100%
+ * does not distort significance gating.
  */
 export function computeSurrogates(base: RqaResult, settings: RqaSettings, count = RQA_SURROGATE_COUNT): SurrogateResult {
-  const none: SurrogateResult = { ok: false, count: 0, detMean: 0, detSd: 0, lamMean: 0, lamSd: 0, detZ: 0, lamZ: 0 };
+  const none: SurrogateResult = {
+    ok: false,
+    count: 0,
+    detMean: 0,
+    detSd: 0,
+    lamMean: 0,
+    lamSd: 0,
+    detZ: 0,
+    lamZ: 0,
+    detExceed: 0,
+    lamExceed: 0,
+    detP: 1,
+    lamP: 1
+  };
   if (!base.ok) return none;
   const rng = mulberry32(base.rr.length * 7919 + Math.round(base.rr[base.rr.length - 1] || 0));
   const dets: number[] = [];
@@ -387,8 +424,20 @@ export function computeSurrogates(base: RqaResult, settings: RqaSettings, count 
   const mean = (x: number[]) => x.reduce((a, b) => a + b, 0) / x.length;
   const detMean = mean(dets);
   const lamMean = mean(lams);
-  const detSd = Math.max(0.5, stdDev(dets));
-  const lamSd = Math.max(0.5, stdDev(lams));
+  const detMed = medianOf(dets);
+  const lamMed = medianOf(lams);
+  const detSd = robustScale(dets, detMed);
+  const lamSd = robustScale(lams, lamMed);
+
+  let detExceed = 0;
+  let lamExceed = 0;
+  for (let i = 0; i < dets.length; i++) {
+    if (dets[i] >= base.det - 1e-9) detExceed++;
+    if (lams[i] >= base.lam - 1e-9) lamExceed++;
+  }
+  const detP = (detExceed + 1) / (dets.length + 1);
+  const lamP = (lamExceed + 1) / (lams.length + 1);
+
   return {
     ok: true,
     count: dets.length,
@@ -396,15 +445,21 @@ export function computeSurrogates(base: RqaResult, settings: RqaSettings, count 
     detSd,
     lamMean,
     lamSd,
-    detZ: (base.det - detMean) / detSd,
-    lamZ: (base.lam - lamMean) / lamSd
+    detZ: (base.det - detMed) / detSd,
+    lamZ: (base.lam - lamMed) / lamSd,
+    detExceed,
+    lamExceed,
+    detP,
+    lamP
   };
 }
 
 export type RqaState = 'CHAOS' | 'LAMINAR' | 'PERIODIC' | 'CALIBRATING';
 
-/** z-score (vs shuffled surrogates) at which DET or LAM counts as real temporal structure. */
-export const RQA_STRUCTURE_Z = 3;
+/** Reference robust z-score indicator (non-parametric rank test p <= 0.05 gates state). */
+export const RQA_STRUCTURE_Z = 2.0;
+/** Non-parametric rank-test significance threshold (exceed === 0 of 19 surrogates -> p = 0.05). */
+export const RQA_RANK_ALPHA = 0.05;
 /** Trapping index at or above which vertical (dwelling) structure dominates diagonal (cycling) structure. */
 export const RQA_TRAPPING_THRESHOLD = 0.3;
 
@@ -424,17 +479,17 @@ export function trappingIndex(r: RqaResult): number {
 }
 
 /**
- * State from DET and LAM together, judged against shuffled surrogates.
+ * State from DET and LAM together, judged against shuffled surrogates via
+ * non-parametric rank test (exceed === 0 out of 19 surrogates => p = 1/20 = 0.05).
  * CALIBRATING: not enough vectors yet for a trustworthy label.
- * CHAOS (shown as "Irregular"): neither DET nor LAM is beyond chance, so beat
- *   order carries no structure the shuffled copies lack.
+ * CHAOS (shown as "Irregular"): neither DET nor LAM clears the non-parametric rank test.
  * LAMINAR: structure is real and dominated by vertical lines (trapping index high).
  * PERIODIC: structure is real and dominated by diagonal lines.
- * Raw DET cannot be thresholded on its own: with embedding, neighbouring
- * vectors share m−1 samples, so even white noise scores DET near 90%.
  */
 export function classifyRqa(r: RqaResult, sur?: SurrogateResult): RqaState {
   if (!r.ok || !sur || !sur.ok || r.n < RQA_MIN_STATE_VECTORS) return 'CALIBRATING';
-  if (sur.detZ < RQA_STRUCTURE_Z && sur.lamZ < RQA_STRUCTURE_Z) return 'CHAOS';
+  const detRankPass = sur.detExceed === 0 && sur.detP <= RQA_RANK_ALPHA + 1e-9;
+  const lamRankPass = sur.lamExceed === 0 && sur.lamP <= RQA_RANK_ALPHA + 1e-9;
+  if (!detRankPass && !lamRankPass) return 'CHAOS';
   return trappingIndex(r) >= RQA_TRAPPING_THRESHOLD ? 'LAMINAR' : 'PERIODIC';
 }

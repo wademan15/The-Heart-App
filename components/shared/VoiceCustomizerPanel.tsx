@@ -100,7 +100,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
               </span>
             )}
           </div>
-          <div className="text-[10px] font-mono text-slate-500 truncate">
+          <div className="text-[10px] font-mono text-slate-500 leading-snug break-words">
             {resolvedVoice
               ? `${cfg.voiceURI ? '' : 'Auto · '}${resolvedVoice.name}`
               : speechSupported
@@ -207,7 +207,7 @@ export const VoiceCustomizerPanel: React.FC<VoiceCustomizerPanelProps> = ({
                 }`}
               >
                 <div className="text-xs font-medium leading-tight">{preset.label}</div>
-                <div className="text-[10px] text-slate-500 truncate mt-0.5">
+                <div className="text-[10px] text-slate-500 leading-snug break-words mt-0.5">
                   {preset.description}
                 </div>
               </button>

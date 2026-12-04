@@ -36,21 +36,44 @@ export interface StepAnalysis {
 
 export const QUALITY_THRESHOLD = 0.6;
 
-/** Malik 20 % rule: drop a beat whose RR differs >20 % from the last accepted RR. */
+function medianOf(vals: number[]): number {
+  const s = [...vals].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 === 1 ? s[m] : 0.5 * (s[m - 1] + s[m]);
+}
+
+/**
+ * Local 5-beat rolling-median ectopic filter.
+ * Prevents lockout on an initial artifact beat and adapts tolerance
+ * [120 ms, 260 ms] (~28% of local median) to preserve genuine deep resonance RSA.
+ */
 export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: number } {
-  const clean: Beat[] = [];
+  const physValid: Beat[] = [];
   let rejected = 0;
   for (const b of beats) {
-    if (b.rr < 300 || b.rr > 2000) {
+    if (!Number.isFinite(b.rr) || b.rr < 300 || b.rr > 2000) {
       rejected++;
       continue;
     }
-    const prev = clean[clean.length - 1];
-    if (prev && Math.abs(b.rr - prev.rr) / prev.rr > 0.2) {
+    physValid.push(b);
+  }
+
+  const clean: Beat[] = [];
+  const n = physValid.length;
+  for (let i = 0; i < n; i++) {
+    const winStart = Math.max(0, Math.min(Math.max(0, n - 5), i - 2));
+    const winEnd = Math.min(n, winStart + 5);
+    const locRrs: number[] = [];
+    for (let j = winStart; j < winEnd; j++) {
+      locRrs.push(physValid[j].rr);
+    }
+    const locMed = medianOf(locRrs);
+    const tol = Math.min(260, Math.max(120, 0.28 * locMed));
+    if (Math.abs(physValid[i].rr - locMed) > tol) {
       rejected++;
       continue;
     }
-    clean.push(b);
+    clean.push(physValid[i]);
   }
   return { clean, rejected };
 }
@@ -58,22 +81,33 @@ export function rejectArtifacts(beats: Beat[]): { clean: Beat[]; rejected: numbe
 function rmssdOf(beats: Beat[]): number {
   if (beats.length < 3) return 0;
   let s = 0;
+  let pairs = 0;
   for (let i = 1; i < beats.length; i++) {
+    const gap = beats[i].t - beats[i - 1].t;
+    // Skip non-adjacent beat pairs separated by dropped/rejected beats
+    if (gap <= 0 || gap > beats[i].rr * 1.4) continue;
     const d = beats[i].rr - beats[i - 1].rr;
     s += d * d;
+    pairs++;
   }
-  return Math.sqrt(s / (beats.length - 1));
+  return pairs >= 2 ? Math.sqrt(s / pairs) : 0;
 }
 
-/** Lomb–Scargle periodogram of RR(t), integrated over [fLo, fHi] Hz. Returns ms². */
+/**
+ * Parseval-normalized Lomb–Scargle periodogram of RR(t), integrated over [fLo, fHi] Hz.
+ * Returns true band variance in ms² (so a sinusoid of amplitude A yields A²/2 ms²).
+ */
 export function lombBandPower(beats: Beat[], fLo = 0.04, fHi = 0.15, df = 0.0025): number {
   const n = beats.length;
   if (n < 8) return 0;
   const ts = beats.map((b) => b.t / 1000);
+  const T = Math.max(1, ts[n - 1] - ts[0]);
   const mean = beats.reduce((a, b) => a + b.rr, 0) / n;
   const ys = beats.map((b) => b.rr - mean);
+  // Ensure main-lobe peak (width ~1/T) is always adequately sampled on long windows
+  const stepDf = Math.min(df, Math.max(0.0005, 1 / (4 * T)));
   let power = 0;
-  for (let f = fLo; f <= fHi + 1e-9; f += df) {
+  for (let f = fLo; f <= fHi + 1e-9; f += stepDf) {
     const w = 2 * Math.PI * f;
     let s2 = 0;
     let c2 = 0;
@@ -95,9 +129,9 @@ export function lombBandPower(beats: Beat[], fLo = 0.04, fHi = 0.15, df = 0.0025
       cc += c * c;
       ss += s * s;
     }
-    // Scaled so the integral approximates the variance contributed by the band.
-    const p = ((cc > 0 ? (yc * yc) / cc : 0) + (ss > 0 ? (ys2 * ys2) / ss : 0)) / n;
-    power += p * df * 2;
+    // Parseval one-sided PSD scaling: p_bin * (T / 2), integrated with 2 * df => true band variance in ms²
+    const p = (((cc > 0 ? (yc * yc) / cc : 0) + (ss > 0 ? (ys2 * ys2) / ss : 0)) / n) * (T / 2);
+    power += p * stepDf * 2;
   }
   return power;
 }
@@ -264,11 +298,20 @@ export function pickResonance(
   if (bi > 0 && bi < sorted.length - 1) {
     const l = sorted[bi - 1];
     const r = sorted[bi + 1];
-    const step = (r.frequency - l.frequency) / 2;
-    const denom = l.score - 2 * best.score + r.score;
-    if (Math.abs(denom) > 1e-6) {
-      const off = (0.5 * (l.score - r.score)) / denom;
-      refined = best.frequency + Math.max(-0.5, Math.min(0.5, off)) * step;
+    // Exact 3-point Lagrange quadratic vertex over arbitrary non-uniform spacing (x1, y1), (x2, y2), (x3, y3)
+    const u1 = l.frequency - best.frequency;
+    const u3 = r.frequency - best.frequency;
+    const d1 = l.score - best.score;
+    const d3 = r.score - best.score;
+    const denomSpan = u1 * u3 * (u3 - u1);
+    if (Math.abs(denomSpan) > 1e-12) {
+      const quadA = (u1 * d3 - u3 * d1) / denomSpan;
+      if (quadA < -1e-9) {
+        const quadB = (u3 * u3 * d1 - u1 * u1 * d3) / denomSpan;
+        const vertexOffset = -quadB / (2 * quadA);
+        const clampedOffset = Math.max(u1 * 0.5, Math.min(u3 * 0.5, vertexOffset));
+        refined = best.frequency + clampedOffset;
+      }
     }
   }
   const runnerUp = sorted.filter((_, i) => i !== bi).reduce((m, s) => Math.max(m, s.score), 0);

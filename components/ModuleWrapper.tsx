@@ -40,6 +40,9 @@ export const ModuleFocusContext = createContext<ModuleFocusContextValue>({
 /** Broadcasts the enclosing module's catalog ID to shared child panels (e.g., DualLensPanel). */
 export const ModuleIdContext = createContext<string | null>(null);
 
+/** When true, ModuleWrapper strips outer card borders, drag grip, minimize & power buttons for clean suite-tab embedding. */
+export const EmbeddedInSuiteContext = createContext<boolean>(false);
+
 interface ThemeProps {
     mode: {
         text: string;
@@ -95,6 +98,8 @@ interface ModuleWrapperProps extends ThemeProps {
     haloIntensity?: number;
     /** Optional per-module override or enrichment for the collapsible inline "How to Use" quick-start drawer. */
     howToUse?: Partial<ModuleHowToGuide>;
+    /** Hide the outer universal Audio button (used by tabbed suite shells whose active sub-module provides its own Audio control). */
+    hideAudioButton?: boolean;
 }
 
 export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
@@ -110,6 +115,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     haloAccentHex,
     haloIntensity: haloIntensityProp,
     howToUse,
+    hideAudioButton = false,
     isDarkMode: isDarkModeProp
 }) => {
     const uiConfig = useContext(StyleContext) || DEFAULT_UI_CONFIG;
@@ -120,6 +126,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     } = useContext(ModuleFocusContext);
 
     const isDarkMode = isDarkModeProp ?? ctxDarkMode;
+    const isEmbedded = useContext(EmbeddedInSuiteContext);
 
     // ── Lens-aware frame copy ──────────────────────────────────────────────
     const { globalLens } = useContext(GlobalLensContext);
@@ -285,29 +292,48 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                      : uiConfig.fontTheme === 'CYBER' ? '"JetBrains Mono", ui-monospace, monospace'
                      : '"Plus Jakarta Sans", system-ui, sans-serif';
 
-    const wrapperStyle = {
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor,
-        backgroundColor: bgColor,
-        backdropFilter: uiConfig.backdropBlur > 0 ? `blur(${uiConfig.backdropBlur}px)` : undefined,
-        borderRadius: `${uiConfig.borderRadius}px`,
-        boxShadow: shadow,
-        opacity: isPowered ? 1 : 0.58,
-        filter: isPowered ? 'none' : 'grayscale(100%)',
-        transition: 'border-color 0.2s ease, opacity 0.2s ease, background-color 0.25s ease, box-shadow 0.3s ease',
-        animation: animName !== 'none' ? `${animName} ${animDuration} infinite ease-in-out alternate` : 'none',
-        fontFamily,
-        '--mw-border-color': borderColor,
-        '--mw-shadow': shadow,
-        '--mw-primary-border': `${uiConfig.primaryColor}60`,
-        '--mw-primary-glow': `${uiConfig.primaryColor}40`
-    } as React.CSSProperties;
+    const wrapperStyle = isEmbedded
+        ? ({
+            borderWidth: '0px',
+            backgroundColor: 'transparent',
+            borderRadius: '0px',
+            boxShadow: 'none',
+            opacity: 1,
+            filter: 'none',
+            fontFamily,
+            '--mw-border-color': borderColor,
+            '--mw-shadow': 'none',
+            '--mw-primary-border': `${uiConfig.primaryColor}60`,
+            '--mw-primary-glow': `${uiConfig.primaryColor}40`
+        } as React.CSSProperties)
+        : ({
+            borderWidth: '1px',
+            borderStyle: 'solid',
+            borderColor,
+            backgroundColor: bgColor,
+            backdropFilter: uiConfig.backdropBlur > 0 ? `blur(${uiConfig.backdropBlur}px)` : undefined,
+            borderRadius: `${uiConfig.borderRadius}px`,
+            boxShadow: shadow,
+            opacity: isPowered ? 1 : 0.58,
+            filter: isPowered ? 'none' : 'grayscale(100%)',
+            transition: 'border-color 0.2s ease, opacity 0.2s ease, background-color 0.25s ease, box-shadow 0.3s ease',
+            animation: animName !== 'none' ? `${animName} ${animDuration} infinite ease-in-out alternate` : 'none',
+            fontFamily,
+            '--mw-border-color': borderColor,
+            '--mw-shadow': shadow,
+            '--mw-primary-border': `${uiConfig.primaryColor}60`,
+            '--mw-primary-glow': `${uiConfig.primaryColor}40`
+        } as React.CSSProperties);
 
-    const headerStyle: React.CSSProperties = {
-        borderColor,
-        backgroundColor: headerBgColor
-    };
+    const headerStyle: React.CSSProperties = isEmbedded
+        ? {
+            borderColor,
+            backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.35)' : 'rgba(248, 250, 252, 0.85)'
+        }
+        : {
+            borderColor,
+            backgroundColor: headerBgColor
+        };
 
     const ctrlBtnClass = `h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
         isDarkMode
@@ -330,15 +356,15 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
             {/* INSTRUMENT HEADER */}
             <div
-                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 select-none border-b transition-colors relative z-10 min-w-0"
+                className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-3 sm:px-4 py-2.5 select-none border-b transition-colors relative z-10 min-w-0"
                 style={headerStyle}
             >
-                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-                    {!isFocused && (
+                <div className="flex items-start gap-2 sm:gap-2.5 min-w-[180px] flex-1">
+                    {!isFocused && !isEmbedded && (
                         <div
                             draggable
                             onDragStart={(e) => onDragStart && onDragStart(e, index)}
-                            className={`hidden sm:flex cursor-grab active:cursor-grabbing p-1 -ml-1 rounded transition-colors shrink-0 ${
+                            className={`hidden sm:flex cursor-grab active:cursor-grabbing p-1 -ml-1 mt-0.5 rounded transition-colors shrink-0 ${
                                 isDarkMode ? 'hover:bg-white/5 text-slate-600 hover:text-slate-400' : 'hover:bg-slate-900/5 text-slate-400'
                             }`}
                             title="Drag to reorder instrument"
@@ -348,14 +374,14 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     )}
 
                     {icon && (
-                        <div className="flex items-center justify-center shrink-0" style={{ color: uiConfig.primaryColor }}>
+                        <div className="flex items-center justify-center shrink-0 mt-0.5" style={{ color: uiConfig.primaryColor }}>
                             {icon}
                         </div>
                     )}
 
                     <div className="flex flex-col min-w-0 flex-1">
                         <h2
-                            className={`text-[13px] font-semibold tracking-tight truncate ${
+                            className={`text-[13px] font-semibold tracking-tight leading-snug break-words ${
                                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
                             }`}
                         >
@@ -363,7 +389,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         </h2>
                         {subtitle && (
                             <span
-                                className={`text-[10px] sm:text-[11px] ${isIntuitive ? "" : "font-mono"} truncate ${
+                                className={`text-[10px] sm:text-[11px] leading-snug break-words ${isIntuitive ? "" : "font-mono"} ${
                                     isDarkMode ? 'text-slate-400' : 'text-slate-500'
                                 }`}
                             >
@@ -373,7 +399,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0 ml-auto max-w-full flex-wrap justify-end">
+                <div className="flex items-center gap-1.5 ml-auto max-w-full flex-wrap justify-end">
                     {isPowered && headerContent && (
                         <div className="mr-1 hidden md:block">
                             {headerContent}
@@ -381,13 +407,13 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     )}
 
                     {isPowered && customControls && (
-                        <div className={`flex items-center gap-1.5 mr-1 border-r pr-1.5 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+                        <div className={`flex flex-wrap items-center gap-1.5 mr-1 border-r pr-1.5 ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
                             {customControls}
                         </div>
                     )}
 
                     {/* UNIFIED AUDIO MODE TOGGLE (Single entry point across all 44 modules) */}
-                    {isPowered && (
+                    {isPowered && !hideAudioButton && (
                         <button
                             type="button"
                             onClick={handleAudioToggle}
@@ -456,7 +482,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         <Info size={13} />
                     </button>
 
-                    {!isFocused && (
+                    {!isFocused && !isEmbedded && (
                         <button
                             type="button"
                             onClick={() => onToggleMinimize(id)}
@@ -468,7 +494,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         </button>
                     )}
 
-                    {onTogglePower && (
+                    {onTogglePower && !isEmbedded && (
                         <button
                             type="button"
                             onClick={() => onTogglePower(id)}
@@ -496,9 +522,9 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             : 'bg-amber-50/80 border-amber-200 text-slate-800'
                     }`}
                 >
-                    <div className="flex items-center gap-2 min-w-0 font-mono text-[11px]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 font-mono text-[11px]">
                         <Headphones size={12} className={isDarkMode ? 'text-amber-400 shrink-0' : 'text-amber-600 shrink-0'} />
-                        <span className={`truncate font-medium ${isDarkMode ? 'text-amber-300' : 'text-amber-800'}`}>
+                        <span className={`leading-snug break-words font-medium ${isDarkMode ? 'text-amber-300' : 'text-amber-800'}`}>
                             {audioProfileLabel}
                         </span>
                         {audioTuningSummary && (

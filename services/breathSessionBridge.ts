@@ -18,7 +18,7 @@ export interface DockedBreathSnapshot {
   fadeFactor: number; // 0..1 session fade-out multiplier
   onToggleRun: (() => void) | null;
   /** Optional bridge hook allowing other modules (e.g. Mayer RF Finder) to tune and optionally start the pacer */
-  onSetRateBpm?: ((rateBpm: number, startIfStopped?: boolean) => void) | null;
+  onSetRateBpm?: ((rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void) | null;
   secondaryAction?: {
     label: string;
     onClick: () => void;

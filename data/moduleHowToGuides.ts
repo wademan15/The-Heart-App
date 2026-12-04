@@ -1,5 +1,12 @@
-import { MODULE_MAP } from '../config/moduleCatalog';
-import { getModuleInfoRecord } from '../components/info/ModuleInfo';
+import { MODULE_MAP, type ModuleChapter } from '../config/moduleCatalog';
+
+const CHAPTER_FALLBACK_ACCENT: Record<ModuleChapter, string> = {
+  SANCTUARY: '#a78bfa',
+  FRONTIER: '#22d3ee',
+  CLINICAL: '#10b981',
+  NONLINEAR: '#f59e0b',
+  SOMATIC: '#fb7185'
+};
 
 export interface HowToShortcut {
   key: string;
@@ -722,24 +729,21 @@ export function getModuleHowToGuide(
   override?: Partial<ModuleHowToGuide>
 ): ModuleHowToGuide {
   const curated = MODULE_HOW_TO_GUIDES[moduleId];
-  const info = getModuleInfoRecord(moduleId);
   const meta = MODULE_MAP[moduleId];
+  const fallbackAccent = (meta && CHAPTER_FALLBACK_ACCENT[meta.chapter]) || '#06b6d4';
 
   const base: ModuleHowToGuide = curated
     ? {
         ...curated,
-        accentColor: curated.accentColor ?? info?.color ?? '#06b6d4',
+        accentColor: curated.accentColor ?? fallbackAccent,
         eyesClosedReady: curated.eyesClosedReady ?? Boolean(meta?.eyesClosed)
       }
     : {
-        summary:
-          info?.concept.description ||
-          `Live biophysical observatory module for ${meta?.title ?? moduleId}.`,
-        target: info?.protocol.target || 'Steady Signal · Calm Resting Baseline',
-        steps: buildFallbackSteps(info, meta?.has3D, meta?.eyesClosed),
-        tips: info?.protocol.tips?.slice(0, 2),
+        summary: `Live biophysical observatory suite for ${meta?.title ?? moduleId}.`,
+        target: 'Steady Signal · Calm Resting Baseline',
+        steps: buildFallbackSteps(meta?.has3D, meta?.eyesClosed),
         sensorNote: meta?.has3D ? 'Live Stream · Interactive WebGL 3D' : 'Live Sensor or Simulator',
-        accentColor: info?.color ?? '#06b6d4',
+        accentColor: fallbackAccent,
         eyesClosedReady: Boolean(meta?.eyesClosed)
       };
 
@@ -755,27 +759,18 @@ export function getModuleHowToGuide(
 }
 
 function buildFallbackSteps(
-  info: ReturnType<typeof getModuleInfoRecord>,
   has3D?: boolean,
   eyesClosed?: boolean
 ): string[] {
-  const steps: string[] = [];
-  if (info?.protocol.description) {
-    steps.push(info.protocol.description);
-  } else {
-    steps.push('Ensure your sensor or built-in simulator is running and wait for the live trace to stabilize.');
-  }
-  if (info?.concept.bullet) {
-    steps.push(info.concept.bullet);
-  }
+  const steps: string[] = [
+    'Ensure your Polar H10 strap or built-in simulator is running and wait for the live trace to stabilize.'
+  ];
   if (has3D) {
     steps.push('Drag inside the 3D viewport to orbit the model and scroll to zoom.');
   }
   if (eyesClosed) {
     steps.push('Toggle the Audio button in the module header for eyes-closed acoustic feedback.');
   }
-  if (steps.length < 2) {
-    steps.push('Open the Info (i) icon anytime to inspect the full physical equations and system architecture.');
-  }
+  steps.push('Open the Info (i) icon anytime to inspect the full physical equations and system architecture.');
   return steps.slice(0, 4);
 }

@@ -196,7 +196,9 @@ export function analyzeMayerBand(
   const prominence = median > 0 ? globalPeakP / median : 0;
 
   const bandFraction = clamp01(power / total);
-  const qScore = clamp01(q / 6.5);
+  // Normalize sharpness against the 64 s Hann main-lobe FWHM (~0.0225 Hz) so slower
+  // resonance rates (4.5 bpm) and faster rates (6.5 bpm) score without frequency bias.
+  const qScore = clamp01(0.0225 / fwhm);
   const promScore = clamp01(Math.log10(Math.max(1, prominence)) / 2);
 
   // If the dominant spectral peak is outside the target corridor, attenuate sharpness/prominence credit
@@ -277,7 +279,8 @@ export function welchMayerPsd(
   if (n < 32) return { freqs: [], psd: [], segments: 0 };
 
   const segLen = Math.min(n, Math.max(64, Math.round(segSec * fs)));
-  const nfft = 1024;
+  let nfft = 1024;
+  while (nfft < segLen) nfft <<= 1;
   const df = fs / nfft;
 
   const kStart = Math.max(1, Math.floor(fMin / df));
@@ -436,24 +439,78 @@ export function sinusoidalHrSwing(rrMs: ArrayLike<number>, fs: number, targetHz:
   return finite(fit.amp * 2);
 }
 
-/** Projects a signal onto a fixed-frequency sinusoid: returns amplitude & phase (rad). */
+/**
+ * Exact 3x3 OLS normal-equations sinusoid fit onto [1, cos(wt), sin(wt)].
+ * Eliminates amplitude and phase bias when the window spans a non-integer number of cycles.
+ * Returns fundamental amplitude and phase (rad) for y(t) ~ c0 + amp * cos(w*t - phase).
+ */
 export function fitSinusoid(
   signal: ArrayLike<number>,
   fs: number,
   freq: number
 ): { amp: number; phase: number } {
   const n = signal.length;
-  if (n < 8 || !(freq > 0)) return { amp: 0, phase: 0 };
-  let a = 0;
-  let b = 0;
+  if (n < 8 || !(freq > 0) || !(fs > 0)) return { amp: 0, phase: 0 };
+
+  const omega = (2 * Math.PI * freq) / fs;
+  let sc = 0;
+  let ss = 0;
+  let scc = 0;
+  let scs = 0;
+  let sss = 0;
+  let sy = 0;
+  let syc = 0;
+  let sys = 0;
+
   for (let i = 0; i < n; i++) {
-    const t = (2 * Math.PI * freq * i) / fs;
-    a += signal[i] * Math.cos(t);
-    b += signal[i] * Math.sin(t);
+    const t = omega * i;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    const y = finite(signal[i]);
+    sc += c;
+    ss += s;
+    scc += c * c;
+    scs += c * s;
+    sss += s * s;
+    sy += y;
+    syc += y * c;
+    sys += y * s;
   }
-  a = (2 * a) / n;
-  b = (2 * b) / n;
-  return { amp: Math.sqrt(a * a + b * b), phase: Math.atan2(b, a) };
+
+  // Solve symmetric 3x3 normal equations via Gaussian elimination with partial pivoting
+  const A = [
+    [n, sc, ss, sy],
+    [sc, scc, scs, syc],
+    [ss, scs, sss, sys]
+  ];
+
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < 3; row++) {
+      if (Math.abs(A[row][col]) > Math.abs(A[pivot][col])) pivot = row;
+    }
+    if (Math.abs(A[pivot][col]) < 1e-10) {
+      return { amp: 0, phase: 0 };
+    }
+    if (pivot !== col) {
+      const tmp = A[col];
+      A[col] = A[pivot];
+      A[pivot] = tmp;
+    }
+    const diag = A[col][col];
+    for (let row = 0; row < 3; row++) {
+      if (row === col) continue;
+      const factor = A[row][col] / diag;
+      for (let k = col; k < 4; k++) {
+        A[row][k] -= factor * A[col][k];
+      }
+    }
+  }
+
+  const a = A[1][3] / A[1][1];
+  const b = A[2][3] / A[2][2];
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return { amp: 0, phase: 0 };
+  return { amp: Math.hypot(a, b), phase: Math.atan2(b, a) };
 }
 
 /**

@@ -6,21 +6,36 @@ import {
   Square,
   ShieldAlert,
   Radio,
-  Box,
-  Activity,
   BookmarkCheck,
   BookmarkPlus,
   CheckCircle2,
   SlidersHorizontal,
-  ChevronDown
+  ChevronDown,
+  Volume2,
+  VolumeX,
+  Headphones,
+  Eye,
+  EyeOff,
+  Wind,
+  Award
 } from 'lucide-react';
-import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
-import { ModuleWrapper } from '../ModuleWrapper';
+import {
+  HeaderStatusReadout,
+  ModuleActionStrip,
+  ActionSegmentedControl,
+  ActionToggleButton
+} from '../shared/ModuleTemplatePrimitives';
+import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { SuperfluidSpectrumCanvas } from '../shared/SuperfluidSpectrumCanvas';
-import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
-import { SensoryCueControls, EyesClosedPulseFrame } from '../shared/SensoryCueControls';
+import {
+  DualLensPanel,
+  GlobalLensContext,
+  MetricReadout,
+  MetricProvenance
+} from '../shared/DualLensCard';
+import { EyesClosedPulseFrame } from '../shared/SensoryCueControls';
 import {
   analyzeBentovStandingWave,
   AccSamplePoint,
@@ -32,21 +47,56 @@ import {
   EMPTY_BENTOV_ANALYSIS,
   SCHUMANN_FUNDAMENTAL_HZ
 } from '../../services/bentovDsp';
+import {
+  BENTOV_LOCKED_CYCLES,
+  BENTOV_PHASE_GRID_POINTS,
+  BENTOV_SIGNAL_STALE_MS,
+  BENTOV_WARMUP_SEC,
+  BentovLockState,
+  BentovPersonalRecords,
+  BentovProtocolSummary,
+  EMPTY_BENTOV_RECORDS,
+  INITIAL_BENTOV_LOCK_STATE,
+  buildProtocolSummary,
+  canPersistBentovData,
+  computeAccWindowStats,
+  computeBinauralTargetHz,
+  computeProtocolGainRatio,
+  detectStandingWaveRestPoints,
+  evaluateBentovSqiGate,
+  extractPhaseLockedWindow,
+  mergeBentovRecords,
+  sanitizeBentovRecords,
+  stepBentovLockHysteresis
+} from '../../services/bentov_waveDsp';
+import { bentovWaveAudio } from '../../services/bentov_waveAudio';
+import { audioArbiter } from '../../services/audioArbiter';
+import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
-import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { BioSimEngine } from '../../services/simulationEngine';
+import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
 
 type ProtocolStage = 'IDLE' | 'BASELINE' | 'EXHALE_PAUSE' | 'MEDITATIVE_SUSTAIN' | 'COMPLETE';
 type ViewTab = 'STANDING_WAVE' | 'LV_VORTEX_3D';
 
-interface ProtocolSummary {
-  baselineAmp: number;
-  pauseAmp: number;
-  gainRatio: number | null;
-  sustainPurityPeak: number;
-  meanPeakFreqHz: number;
-  pauseDurationSec: number;
+interface BentovAudioPrefs {
+  binauralLock: boolean;
+  spokenGuide: boolean;
+  protocolChimes: boolean;
+}
+
+const DEFAULT_AUDIO_PREFS: BentovAudioPrefs = {
+  binauralLock: false,
+  spokenGuide: false,
+  protocolChimes: false
+};
+
+interface CueNotice {
+  soundLabel: string;
+  reason: string;
+  tone: 'emerald' | 'amber';
 }
 
 interface BentovStandingWaveModuleProps {
@@ -60,6 +110,14 @@ interface BentovStandingWaveModuleProps {
   syntropyIndex?: number;
   breathCadenceBpm?: number;
   isSimulating: boolean;
+  isConnected?: boolean;
+  isAccActive?: boolean;
+  epochRejected?: boolean;
+  artifactRate?: number;
+  chestRespBpm?: number;
+  isPacerRunning?: boolean;
+  onStopPacer?: () => void;
+  onOpenBreathPacer?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -73,6 +131,35 @@ interface BentovStandingWaveModuleProps {
   theme: any;
   isDarkMode?: boolean;
 }
+
+const RECORDS_STORAGE_KEY = 'heart.bentov_wave.records.v1';
+
+const loadBentovRecords = (): BentovPersonalRecords => {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ...EMPTY_BENTOV_RECORDS };
+  }
+  try {
+    const raw = window.localStorage.getItem(RECORDS_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_BENTOV_RECORDS };
+    return sanitizeBentovRecords(JSON.parse(raw));
+  } catch {
+    return { ...EMPTY_BENTOV_RECORDS };
+  }
+};
+
+const saveBentovRecords = (records: BentovPersonalRecords): void => {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // Storage unavailable
+  }
+};
+
+const fmtDuration = (sec: number): string => {
+  const s = Math.max(0, Math.floor(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 const STAGE_STEPS: {
   id: Exclude<ProtocolStage, 'IDLE' | 'COMPLETE'>;
@@ -91,250 +178,303 @@ const CARRIER_OPTIONS: { hz: number; intuitiveLabel: string }[] = [
 ];
 const SLOW_MO_OPTIONS = [0.1, 0.25, 0.5] as const;
 
+interface BentovLensCopy {
+  title: string;
+  spectrumTab: string;
+  vortexTab: string;
+  peakLabel: string;
+  purityLabel: string;
+  gainLabel: string;
+  restLabel: string;
+  stateWaiting: string;
+  stateWarmup: string;
+  stateNoisy: string;
+  stateLocked: string;
+  stateBuilding: string;
+  stateMonitoring: string;
+  prefixLocked: string;
+  prefixOpen: string;
+  coachingLocked: (peakHz: number, purity: number, q: number) => string;
+  coachingOpen: (isWarmup: boolean, warmupLeftSec: number) => string;
+  coachingNoisy: string;
+}
+
+const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', BentovLensCopy> = {
+  INTUITIVE: {
+    title: 'Bentov Pulse Echo & Heart Wave',
+    spectrumTab: 'Echo Graph',
+    vortexTab: '3D Heart & Artery',
+    peakLabel: 'Pulse Echo',
+    purityLabel: 'Echo Clarity',
+    gainLabel: 'Stillness Boost',
+    restLabel: 'Calm Turn Points',
+    stateWaiting: 'Waiting for Signal',
+    stateWarmup: 'Warming Up',
+    stateNoisy: 'Too Much Motion',
+    stateLocked: 'Ringing Clearly',
+    stateBuilding: 'Echo Building',
+    stateMonitoring: 'Settling',
+    prefixLocked: 'Ringing Clearly',
+    prefixOpen: 'Pulse Echo',
+    coachingLocked: (peakHz, purity) =>
+      `Your chest pulse echo is ringing smoothly at ${peakHz.toFixed(2)} Hz (${purity}% clarity). Stay softly still to let the wave hold steady.`,
+    coachingOpen: (isWarmup, left) =>
+      isWarmup
+        ? `Listening to your chest motion -- ${left.toFixed(1)}s left before the echo graph settles.`
+        : 'Relax your shoulders and let a gentle, effortless pause follow your exhale so your natural ~7 Hz chest pulse echo can rise clearly.',
+    coachingNoisy:
+      'Movement or strap noise detected. Sit still and check strap contact -- streaks and records are paused until the signal settles.'
+  },
+  CLASSICAL: {
+    title: 'Thoracic BCG / Aortic Standing-Wave Lab',
+    spectrumTab: 'Standing-Wave FFT',
+    vortexTab: '3D LV Vortex & Aorta',
+    peakLabel: 'Aortic Peak',
+    purityLabel: 'Spectral Purity',
+    gainLabel: 'Band Amp / Pause Gain',
+    restLabel: 'Rest Points & Cranial Est.',
+    stateWaiting: 'Awaiting ACC',
+    stateWarmup: 'Calibrating 4 s Window',
+    stateNoisy: 'SQI Gated',
+    stateLocked: '7 Hz Standing-Wave Lock',
+    stateBuilding: 'Resonance Forming',
+    stateMonitoring: 'Monitoring',
+    prefixLocked: '7 Hz Lock',
+    prefixOpen: 'Thoracic BCG',
+    coachingLocked: (peakHz, purity, q) =>
+      `Thoracic resonance is centered at ${peakHz.toFixed(2)} Hz (${purity}% purity · Q=${q.toFixed(1)}); gentle exhale pauses lower respiratory damping and stabilize the aortic pressure reflection.`,
+    coachingOpen: (isWarmup, left) =>
+      isWarmup
+        ? `Filling 4.0 s zero-phase Butterworth + Goertzel window (${left.toFixed(1)}s remaining for full narrowband resolution).`
+        : 'Soften the ribcage and allow a brief, effortless post-exhale stillness so the ~7 Hz aortic pressure reflection emerges above thoracic motion noise.',
+    coachingNoisy:
+      'Signal quality gate active (>20% beat artifacts, epoch rejection, or gross thoracic motion) -- lock streaks and record persistence paused.'
+  }
+};
+
 /**
- * Isolated 150ms protocol timer & visual stepper.
- * Keeps high-frequency countdown ticks out of the parent module so the Recharts SVG
- * spectrum never re-renders on timer ticks.
+ * Isolated 150 ms protocol timer & visual stepper.
+ * Pauses cleanly when `isPaused` (`isHidden || !isPowered`) is true so intervals
+ * never fire in the background or skip ahead while minimized.
  */
 const ProtocolStepperBar: React.FC<{
   stage: ProtocolStage;
   pauseDurationCap: 10 | 15 | 20;
   stageStartedAt: number;
+  isPaused: boolean;
+  isSqiGated: boolean;
+  stageElapsedSecRef: React.MutableRefObject<number>;
   isDarkMode: boolean;
   isIntuitive: boolean;
+  onCountdownTick: (remainingSecCeil: number) => void;
   onStageComplete: (completedStage: Exclude<ProtocolStage, 'IDLE' | 'COMPLETE'>) => void;
-}> = React.memo(({ stage, pauseDurationCap, stageStartedAt, isDarkMode, isIntuitive, onStageComplete }) => {
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const lastCountdownTickRef = useRef<number>(-1);
-  const onCompleteRef = useRef(onStageComplete);
-  onCompleteRef.current = onStageComplete;
+}> = React.memo(
+  ({
+    stage,
+    pauseDurationCap,
+    stageStartedAt,
+    isPaused,
+    isSqiGated,
+    stageElapsedSecRef,
+    isDarkMode,
+    isIntuitive,
+    onCountdownTick,
+    onStageComplete
+  }) => {
+    const [elapsedSec, setElapsedSec] = useState(0);
+    const elapsedAccRef = useRef<number>(0);
+    const lastStageKeyRef = useRef<string>('');
+    const lastCountdownTickRef = useRef<number>(-1);
+    const onCompleteRef = useRef(onStageComplete);
+    onCompleteRef.current = onStageComplete;
+    const onTickRef = useRef(onCountdownTick);
+    onTickRef.current = onCountdownTick;
 
-  const limitSec =
-    stage === 'BASELINE'
-      ? 15
-      : stage === 'EXHALE_PAUSE'
-        ? pauseDurationCap
-        : stage === 'MEDITATIVE_SUSTAIN'
-          ? 45
-          : 0;
+    const limitSec =
+      stage === 'BASELINE'
+        ? 15
+        : stage === 'EXHALE_PAUSE'
+          ? pauseDurationCap
+          : stage === 'MEDITATIVE_SUSTAIN'
+            ? 45
+            : 0;
 
-  useEffect(() => {
-    setElapsedSec(0);
-    lastCountdownTickRef.current = -1;
-    if (stage === 'IDLE' || stage === 'COMPLETE' || limitSec <= 0) return;
+    // Reset accumulated elapsed time whenever a new stage begins
+    const stageKey = `${stage}:${stageStartedAt}`;
+    useEffect(() => {
+      if (lastStageKeyRef.current !== stageKey) {
+        lastStageKeyRef.current = stageKey;
+        elapsedAccRef.current = 0;
+        stageElapsedSecRef.current = 0;
+        lastCountdownTickRef.current = -1;
+        setElapsedSec(0);
+      }
+    }, [stageKey, stageElapsedSecRef]);
 
-    const timer = window.setInterval(() => {
-      const sec = Math.max(0, (performance.now() - stageStartedAt) / 1000);
-      setElapsedSec(sec);
+    useEffect(() => {
+      if (stage === 'IDLE' || stage === 'COMPLETE' || limitSec <= 0 || isPaused) return;
 
-      // Gentle eyes-closed countdown ticks during the final 3 seconds of EXHALE_PAUSE
-      if (stage === 'EXHALE_PAUSE') {
-        const remCeil = Math.ceil(limitSec - sec);
-        if (remCeil >= 1 && remCeil <= 3 && remCeil !== lastCountdownTickRef.current) {
-          lastCountdownTickRef.current = remCeil;
-          sensoryCueEngine.playChime('tick', { freqHz: 480 + (4 - remCeil) * 32, gainScale: 0.4 });
+      let lastPerf = performance.now();
+      const timer = window.setInterval(() => {
+        const now = performance.now();
+        const deltaSec = Math.min(0.5, Math.max(0, (now - lastPerf) / 1000));
+        lastPerf = now;
+        elapsedAccRef.current += deltaSec;
+        const sec = elapsedAccRef.current;
+        stageElapsedSecRef.current = sec;
+        setElapsedSec(sec);
+
+        if (stage === 'EXHALE_PAUSE') {
+          const remCeil = Math.ceil(limitSec - sec);
+          if (remCeil >= 1 && remCeil <= 3 && remCeil !== lastCountdownTickRef.current) {
+            lastCountdownTickRef.current = remCeil;
+            onTickRef.current(remCeil);
+          }
         }
-      }
 
-      if (sec >= limitSec) {
-        window.clearInterval(timer);
-        onCompleteRef.current(stage);
-      }
-    }, 150);
+        if (sec >= limitSec) {
+          window.clearInterval(timer);
+          onCompleteRef.current(stage);
+        }
+      }, 150);
 
-    return () => window.clearInterval(timer);
-  }, [stage, limitSec, stageStartedAt]);
+      return () => window.clearInterval(timer);
+    }, [stage, limitSec, stageStartedAt, isPaused, stageElapsedSecRef]);
 
-  if (stage === 'IDLE' || stage === 'COMPLETE') return null;
+    if (stage === 'IDLE' || stage === 'COMPLETE') return null;
 
-  const progressPct = Math.min(100, (elapsedSec / Math.max(1, limitSec)) * 100);
-  const remainingSec = Math.max(0, limitSec - elapsedSec);
-  const activeStepIdx = STAGE_STEPS.findIndex(s => s.id === stage);
+    const progressPct = Math.min(100, (elapsedSec / Math.max(1, limitSec)) * 100);
+    const remainingSec = Math.max(0, limitSec - elapsedSec);
+    const activeStepIdx = STAGE_STEPS.findIndex(s => s.id === stage);
 
-  return (
-    <div
-      className={`rounded-lg border px-3 py-2.5 flex flex-col gap-2 ${
-        isDarkMode ? 'bg-slate-900/65 border-amber-500/30' : 'bg-amber-50/70 border-amber-300'
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          {STAGE_STEPS.map((step, idx) => {
-            const isCurrent = idx === activeStepIdx;
-            const isDone = idx < activeStepIdx;
-            return (
-              <span
-                key={step.id}
-                className={`px-2 py-0.5 rounded font-mono text-[10px] border transition-colors ${
-                  isCurrent
-                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 font-semibold'
-                    : isDone
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                      : isDarkMode
-                        ? 'border-slate-800 text-slate-500'
-                        : 'border-slate-200 text-slate-500'
-                }`}
-              >
-                {step.id === 'EXHALE_PAUSE'
-                  ? `${isIntuitive ? step.intuitiveLabel : step.label} (${pauseDurationCap}s max)`
+    return (
+      <div
+        className={`rounded-lg border px-3 py-2.5 flex flex-col gap-2 ${
+          isDarkMode ? 'bg-slate-900/65 border-amber-500/30' : 'bg-amber-50/80 border-amber-300'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {STAGE_STEPS.map((step, idx) => {
+              const isCurrent = idx === activeStepIdx;
+              const isDone = idx < activeStepIdx;
+              return (
+                <span
+                  key={step.id}
+                  className={`px-2 py-0.5 rounded font-mono text-[10px] border transition-colors ${
+                    isCurrent
+                      ? isDarkMode
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 font-semibold'
+                        : 'bg-amber-100 text-amber-900 border-amber-400 font-semibold'
+                      : isDone
+                        ? isDarkMode
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                          : 'bg-emerald-100 text-emerald-800 border-emerald-400'
+                        : isDarkMode
+                          ? 'border-slate-800 text-slate-500'
+                          : 'border-slate-300 bg-white/60 text-slate-500'
+                  }`}
+                >
+                  {step.id === 'EXHALE_PAUSE'
+                    ? `${isIntuitive ? step.intuitiveLabel : step.label} (${pauseDurationCap}s max)`
+                    : isIntuitive
+                      ? step.intuitiveLabel
+                      : step.label}
+                </span>
+              );
+            })}
+          </div>
+          <span
+            className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+              isDarkMode ? 'text-amber-400' : 'text-amber-800'
+            }`}
+          >
+            {remainingSec.toFixed(1)}s left
+          </span>
+        </div>
+
+        <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-amber-200/70'}`}>
+          <div
+            className={`h-full rounded-full transition-[width] duration-150 ${
+              stage === 'EXHALE_PAUSE'
+                ? 'bg-amber-500'
+                : stage === 'MEDITATIVE_SUSTAIN'
+                  ? 'bg-emerald-500'
+                  : 'bg-cyan-500'
+            }`}
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        {stage === 'EXHALE_PAUSE' && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] font-mono ${
+              isDarkMode ? 'text-slate-400' : 'text-slate-600'
+            }`}
+          >
+            <span className="leading-snug break-words">
+              {isSqiGated
+                ? isIntuitive
+                  ? 'Signal noisy -- pausing echo sampling until stillness returns...'
+                  : 'SQI gated -- pausing clean standing-wave sampling until signal settles...'
+                : elapsedSec < 2.2
+                  ? isIntuitive
+                    ? 'Letting your chest settle into stillness...'
+                    : 'Settling 2.0s narrowband window (excluding pre-pause breath)...'
                   : isIntuitive
-                    ? step.intuitiveLabel
-                    : step.label}
-              </span>
-            );
-          })}
-        </div>
-        <span className="font-mono text-xs font-semibold text-amber-400">
-          {remainingSec.toFixed(1)}s left
-        </span>
+                    ? 'Measuring your pulse echo while still...'
+                    : 'Sampling clean standing-wave amplification...'}
+            </span>
+            <span className={`shrink-0 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700 font-medium'}`}>
+              {isIntuitive ? 'Press Spacebar anytime to breathe' : 'Press Spacebar anytime to release'}
+            </span>
+          </div>
+        )}
       </div>
-
-      <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-        <div
-          className={`h-full rounded-full transition-[width] duration-150 ${
-            stage === 'EXHALE_PAUSE'
-              ? 'bg-amber-400'
-              : stage === 'MEDITATIVE_SUSTAIN'
-                ? 'bg-emerald-400'
-                : 'bg-cyan-400'
-          }`}
-          style={{ width: `${progressPct}%` }}
-        />
-      </div>
-
-      {stage === 'EXHALE_PAUSE' && (
-        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-          <span>
-            {elapsedSec < 2.2
-              ? isIntuitive
-                ? 'Letting your chest settle into stillness...'
-                : 'Settling 2.0s narrowband window (excluding pre-pause breath)...'
-              : isIntuitive
-                ? 'Measuring your pulse echo while still...'
-                : 'Sampling clean standing-wave amplification...'}
-          </span>
-          <span className="text-emerald-400">
-            {isIntuitive ? 'Press Spacebar anytime to breathe' : 'Press Spacebar anytime to release'}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-});
+    );
+  }
+);
 ProtocolStepperBar.displayName = 'ProtocolStepperBar';
 
 /**
  * 60 FPS Zero-Crossing Phase-Locked Standing-Wave Oscilloscope.
- * Locks the incoming zero-phase filtered thoracic waveform to its most recent clean
- * rising zero-crossing over a 4-cycle window so the wave stays anchored horizontally
- * (zero sideways scrolling / zero motion sickness) while breathing fluidly up and down
- * via critically-damped springs—mirroring the true stationary physics of a standing wave.
+ * Uses pure extractPhaseLockedWindow + monotone cubic splines (traceMonotoneSpline)
+ * + critically-damped spring interpolation, with full empty-buffer cache reset and
+ * Dark/Light contrast adaptation.
  */
-const LOCKED_CYCLES = 4;
-const PHASE_GRID_POINTS = 112;
-
-function extractPhaseLockedWindow(
-  trace: number[],
-  traceTimes: number[],
-  peakFreqHz: number,
-  outTarget: Float32Array
-): boolean {
-  const n = trace.length;
-  if (n < 12 || traceTimes.length !== n) return false;
-
-  const firstT = traceTimes[0];
-  const lastT = traceTimes[n - 1];
-  const totalSpan = lastT - firstT;
-  if (totalSpan < 80) return false;
-
-  const f0 = Math.max(4.5, Math.min(9.5, peakFreqHz || 7.0));
-  const desiredSpanMs = (LOCKED_CYCLES / f0) * 1000;
-  const spanMs = Math.min(desiredSpanMs, totalSpan * 0.92);
-  const maxStartT = lastT - spanMs;
-  const minSearchT = Math.max(firstT, maxStartT - (1500 / f0));
-
-  // Estimate trace RMS for rising-edge trigger hysteresis
-  let sumSq = 0;
-  for (let i = 0; i < n; i++) sumSq += trace[i] * trace[i];
-  const rms = Math.sqrt(sumSq / n);
-  const minSlope = rms * 0.18;
-
-  // Find the most recent clean rising zero-crossing that still leaves `spanMs` ahead
-  let bestIdx = -1;
-  let fallbackIdx = -1;
-  let fallbackSlope = -1;
-
-  for (let i = n - 2; i >= 0; i--) {
-    const t0 = traceTimes[i];
-    if (t0 > maxStartT) continue;
-    if (t0 < minSearchT) break;
-    const v0 = trace[i];
-    const v1 = trace[i + 1];
-    if (v0 <= 0 && v1 > 0) {
-      const slope = v1 - v0;
-      if (slope >= minSlope) {
-        bestIdx = i;
-        break;
-      }
-      if (slope > fallbackSlope) {
-        fallbackSlope = slope;
-        fallbackIdx = i;
-      }
-    }
-  }
-
-  const trigIdx = bestIdx >= 0 ? bestIdx : fallbackIdx;
-  let triggerT = maxStartT;
-  if (trigIdx >= 0) {
-    const v0 = trace[trigIdx];
-    const v1 = trace[trigIdx + 1];
-    const frac = -v0 / Math.max(1e-6, v1 - v0);
-    triggerT = traceTimes[trigIdx] + frac * (traceTimes[trigIdx + 1] - traceTimes[trigIdx]);
-  }
-
-  // Resample [triggerT, triggerT + spanMs] onto the fixed normalized phase grid
-  let src = 0;
-  for (let k = 0; k < PHASE_GRID_POINTS; k++) {
-    const targetT = triggerT + (k / (PHASE_GRID_POINTS - 1)) * spanMs;
-    while (src < n - 2 && traceTimes[src + 1] < targetT) src++;
-    const tA = traceTimes[src];
-    const tB = traceTimes[src + 1];
-    const denom = Math.max(1e-6, tB - tA);
-    const alpha = Math.max(0, Math.min(1, (targetT - tA) / denom));
-    outTarget[k] = trace[src] + (trace[src + 1] - trace[src]) * alpha;
-  }
-
-  return true;
-}
-
 const StandingWaveOscilloscope: React.FC<{
   trace: number[];
   traceTimes: number[];
+  hasActiveSignal: boolean;
+  isWarmedUp: boolean;
   peakFreqHz: number;
   restPointsPerSec: number;
   inZone: boolean;
   isIntuitive: boolean;
-  isMinimized: boolean;
+  isHidden: boolean;
   isPowered: boolean;
   isDarkMode: boolean;
 }> = React.memo(
   ({
     trace,
     traceTimes,
+    hasActiveSignal,
+    isWarmedUp,
     peakFreqHz,
     restPointsPerSec,
     inZone,
     isIntuitive,
-    isMinimized,
+    isHidden,
     isPowered,
     isDarkMode
   }) => {
     const latestScopeRef = useRef({
       inZone,
       isIntuitive,
-      isDarkMode
+      isDarkMode,
+      hasActiveSignal
     });
-    latestScopeRef.current = { inZone, isIntuitive, isDarkMode };
+    latestScopeRef.current = { inZone, isIntuitive, isDarkMode, hasActiveSignal };
 
     const waveRef = useRef<{
       initialized: boolean;
@@ -343,59 +483,71 @@ const StandingWaveOscilloscope: React.FC<{
       target: Float32Array;
       smoothMaxAbs: number;
       zoneBlend: number;
-      // Pre-allocated screen-space draw buffers (zero GC per frame)
       px: Float32Array;
       py: Float32Array;
       pyMirror: Float32Array;
     }>({
       initialized: false,
-      current: new Float32Array(PHASE_GRID_POINTS),
-      velocity: new Float32Array(PHASE_GRID_POINTS),
-      target: new Float32Array(PHASE_GRID_POINTS),
+      current: new Float32Array(BENTOV_PHASE_GRID_POINTS),
+      velocity: new Float32Array(BENTOV_PHASE_GRID_POINTS),
+      target: new Float32Array(BENTOV_PHASE_GRID_POINTS),
       smoothMaxAbs: 2.5,
       zoneBlend: 0,
-      px: new Float32Array(PHASE_GRID_POINTS),
-      py: new Float32Array(PHASE_GRID_POINTS),
-      pyMirror: new Float32Array(PHASE_GRID_POINTS)
+      px: new Float32Array(BENTOV_PHASE_GRID_POINTS),
+      py: new Float32Array(BENTOV_PHASE_GRID_POINTS),
+      pyMirror: new Float32Array(BENTOV_PHASE_GRID_POINTS)
     });
 
-    // Phase-lock incoming filtered slice onto the stationary 4-cycle standing-wave target
+    // Extract phase-locked target outside the 60 fps draw loop; reset immediately when buffer clears
     useEffect(() => {
-      if (!trace || trace.length < 12 || !traceTimes || traceTimes.length !== trace.length) return;
       const st = waveRef.current;
-      const locked = extractPhaseLockedWindow(trace, traceTimes, peakFreqHz, st.target);
-      if (!locked) return;
+      if (
+        !hasActiveSignal ||
+        !trace ||
+        trace.length < 12 ||
+        !traceTimes ||
+        traceTimes.length !== trace.length
+      ) {
+        st.initialized = false;
+        st.current.fill(0);
+        st.velocity.fill(0);
+        st.target.fill(0);
+        st.smoothMaxAbs = 2.5;
+        st.zoneBlend = 0;
+        return;
+      }
+
+      const res = extractPhaseLockedWindow(trace, traceTimes, peakFreqHz, st.target);
+      if (!res.locked) return;
 
       if (!st.initialized) {
         st.current.set(st.target);
         st.velocity.fill(0);
-        let peakAbs = 2.0;
-        for (let i = 0; i < PHASE_GRID_POINTS; i++) {
-          const a = Math.abs(st.target[i]);
-          if (a > peakAbs) peakAbs = a;
-        }
-        st.smoothMaxAbs = peakAbs;
+        st.smoothMaxAbs = Math.max(2.0, res.peakAbs);
         st.initialized = true;
       }
-    }, [trace, traceTimes, peakFreqHz]);
+    }, [hasActiveSignal, trace, traceTimes, peakFreqHz]);
 
     const drawOscilloscope = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-      const { inZone: zone, isIntuitive: intuitive, isDarkMode: dark } = latestScopeRef.current;
+      const {
+        inZone: zone,
+        isIntuitive: intuitive,
+        isDarkMode: dark,
+        hasActiveSignal: activeSig
+      } = latestScopeRef.current;
       const st = waveRef.current;
       const safeDt = Math.min(0.05, Math.max(0.001, dt || 1 / 60));
 
       ctx.clearRect(0, 0, width, height);
 
-      // Background
       ctx.fillStyle = dark ? '#05080f' : '#f8fafc';
       ctx.fillRect(0, 0, width, height);
 
-      // Center zero-acceleration line
       const midY = height * 0.52;
       const padX = 12;
       const usableW = Math.max(1, width - padX * 2);
 
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.2)';
+      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(100, 116, 139, 0.24)';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -404,29 +556,34 @@ const StandingWaveOscilloscope: React.FC<{
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Subtle stationary node ticks along the zero line (4 cycles = 5 anchor nodes)
-      ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(100, 116, 139, 0.34)';
-      for (let c = 0; c <= LOCKED_CYCLES; c++) {
-        const nx = padX + (c / LOCKED_CYCLES) * usableW;
+      ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(71, 85, 105, 0.38)';
+      for (let c = 0; c <= BENTOV_LOCKED_CYCLES; c++) {
+        const nx = padX + (c / BENTOV_LOCKED_CYCLES) * usableW;
         ctx.beginPath();
         ctx.arc(nx, midY, 1.5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      if (!st.initialized) {
-        ctx.fillStyle = dark ? '#64748b' : '#94a3b8';
-        ctx.font = '10px JetBrains Mono, monospace';
+      if (!activeSig || !st.initialized) {
+        ctx.fillStyle = dark ? '#64748b' : '#475569';
+        ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(intuitive ? 'Waiting for your chest motion signal…' : 'Awaiting 3.0–10.5 Hz filtered thoracic waveform...', width / 2, midY + 4);
+        ctx.fillText(
+          intuitive
+            ? 'Waiting for your chest motion signal...'
+            : 'Awaiting 3.0-10.5 Hz filtered thoracic waveform...',
+          width / 2,
+          midY + 4
+        );
         return;
       }
 
-      // Critically-damped spring integration (smooth water-in-a-bowl breathing, zero overshoot)
+      // Critically-damped spring integration (zero overshoot)
       const omega = 5.2;
       const omega2 = omega * omega;
       const damp = 2 * omega;
       let frameMaxAbs = 1.6;
-      for (let i = 0; i < PHASE_GRID_POINTS; i++) {
+      for (let i = 0; i < BENTOV_PHASE_GRID_POINTS; i++) {
         const disp = st.target[i] - st.current[i];
         const acc = omega2 * disp - damp * st.velocity[i];
         st.velocity[i] += acc * safeDt;
@@ -435,123 +592,112 @@ const StandingWaveOscilloscope: React.FC<{
         if (absV > frameMaxAbs) frameMaxAbs = absV;
       }
 
-      // Smoothly crossfade color/echo intensity when entering or leaving the 7 Hz zone
-      const targetZone = zone ? 1 : 0;
-      st.zoneBlend += (targetZone - st.zoneBlend) * (1 - Math.exp(-3.5 * safeDt));
-
-      // Smoothly breathe vertical scale so wave swells organically without jumps
+      st.zoneBlend = glide(st.zoneBlend, zone ? 1 : 0, 3.5, safeDt);
       const yRate = frameMaxAbs > st.smoothMaxAbs ? 4.5 : 1.6;
-      st.smoothMaxAbs += (frameMaxAbs - st.smoothMaxAbs) * (1 - Math.exp(-yRate * safeDt));
+      st.smoothMaxAbs = glide(st.smoothMaxAbs, frameMaxAbs, yRate, safeDt);
       const scaleY = (height * 0.36) / Math.max(1.5, st.smoothMaxAbs);
 
-      for (let i = 0; i < PHASE_GRID_POINTS; i++) {
-        const u = i / (PHASE_GRID_POINTS - 1);
+      for (let i = 0; i < BENTOV_PHASE_GRID_POINTS; i++) {
+        const u = i / (BENTOV_PHASE_GRID_POINTS - 1);
         st.px[i] = padX + u * usableW;
         const dy = st.current[i] * scaleY;
         st.py[i] = midY - dy;
         st.pyMirror[i] = midY + dy * 0.92;
       }
 
-      const traceSpline = (yArr: Float32Array) => {
-        ctx.moveTo(st.px[0], yArr[0]);
-        for (let i = 0; i < PHASE_GRID_POINTS - 1; i++) {
-          const mx = (st.px[i] + st.px[i + 1]) * 0.5;
-          const my = (yArr[i] + yArr[i + 1]) * 0.5;
-          ctx.quadraticCurveTo(st.px[i], yArr[i], mx, my);
-        }
-        ctx.lineTo(st.px[PHASE_GRID_POINTS - 1], yArr[PHASE_GRID_POINTS - 1]);
-      };
-
-      // Blend cyan (#38bdf8) -> amber-gold (#fbbf24) smoothly with resonance
+      // High-contrast Dark vs Light mode wave palette
       const zb = st.zoneBlend;
-      const rCore = Math.round(56 + (251 - 56) * zb);
-      const gCore = Math.round(189 + (191 - 189) * zb);
-      const bCore = Math.round(248 + (36 - 248) * zb);
+      const rCore = dark
+        ? Math.round(56 + (251 - 56) * zb)
+        : Math.round(2 + (217 - 2) * zb);
+      const gCore = dark
+        ? Math.round(189 + (191 - 189) * zb)
+        : Math.round(132 + (119 - 132) * zb);
+      const bCore = dark
+        ? Math.round(248 + (36 - 248) * zb)
+        : Math.round(199 + (6 - 199) * zb);
 
-      // Subtle inverted harmonic reflection (evokes incident + reflected aortic standing wave)
-      const mirrorAlpha = 0.14 + zb * 0.14;
+      // Subtle inverted harmonic reflection (incident + reflected aortic standing wave)
+      const mirrorAlpha = (dark ? 0.16 : 0.22) + zb * 0.14;
       ctx.beginPath();
-      traceSpline(st.pyMirror);
+      traceMonotoneSpline(ctx, st.px, st.pyMirror, BENTOV_PHASE_GRID_POINTS);
       ctx.strokeStyle = `rgba(${rCore}, ${gCore}, ${bCore}, ${mirrorAlpha.toFixed(3)})`;
       ctx.lineWidth = 1.25;
       ctx.setLineDash([3, 3]);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Liquid gradient envelope under the anchored standing wave
+      // Monotone spline liquid gradient envelope (zero overshoot)
       ctx.beginPath();
       ctx.moveTo(st.px[0], midY);
-      ctx.lineTo(st.px[0], st.py[0]);
-      for (let i = 0; i < PHASE_GRID_POINTS - 1; i++) {
-        const mx = (st.px[i] + st.px[i + 1]) * 0.5;
-        const my = (st.py[i] + st.py[i + 1]) * 0.5;
-        ctx.quadraticCurveTo(st.px[i], st.py[i], mx, my);
-      }
-      ctx.lineTo(st.px[PHASE_GRID_POINTS - 1], st.py[PHASE_GRID_POINTS - 1]);
-      ctx.lineTo(st.px[PHASE_GRID_POINTS - 1], midY);
+      traceMonotoneSpline(ctx, st.px, st.py, BENTOV_PHASE_GRID_POINTS, true);
+      ctx.lineTo(st.px[BENTOV_PHASE_GRID_POINTS - 1], midY);
       ctx.closePath();
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, `rgba(${rCore}, ${gCore}, ${bCore}, ${(0.20 + zb * 0.08).toFixed(3)})`);
+      grad.addColorStop(0, `rgba(${rCore}, ${gCore}, ${bCore}, ${(dark ? 0.22 + zb * 0.08 : 0.18 + zb * 0.08).toFixed(3)})`);
       grad.addColorStop(0.5, `rgba(${rCore}, ${gCore}, ${bCore}, 0.02)`);
-      grad.addColorStop(1, `rgba(${rCore}, ${gCore}, ${bCore}, ${(0.20 + zb * 0.08).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${rCore}, ${gCore}, ${bCore}, ${(dark ? 0.22 + zb * 0.08 : 0.18 + zb * 0.08).toFixed(3)})`);
       ctx.fillStyle = grad;
       ctx.fill();
 
-      // Luminous outer water glow + crisp foreground spline
+      // Luminous outer glow + crisp monotone foreground spline
       ctx.beginPath();
-      traceSpline(st.py);
-      ctx.strokeStyle = `rgba(${rCore}, ${gCore}, ${bCore}, ${(0.26 + zb * 0.1).toFixed(3)})`;
+      traceMonotoneSpline(ctx, st.px, st.py, BENTOV_PHASE_GRID_POINTS);
+      ctx.strokeStyle = `rgba(${rCore}, ${gCore}, ${bCore}, ${(dark ? 0.26 + zb * 0.1 : 0.18 + zb * 0.08).toFixed(3)})`;
       ctx.lineWidth = 4.5;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.stroke();
 
       ctx.beginPath();
-      traceSpline(st.py);
+      traceMonotoneSpline(ctx, st.px, st.py, BENTOV_PHASE_GRID_POINTS);
       ctx.strokeStyle = `rgb(${rCore}, ${gCore}, ${bCore})`;
-      ctx.lineWidth = 1.85;
+      ctx.lineWidth = 1.9;
       ctx.stroke();
 
-      // Calm anchored rest-point beads breathing gently at local crests & troughs
+      // Rest-point turning beads sit directly on the monotone spline crests & troughs
       const minProm = st.smoothMaxAbs * 0.24;
-      let lastDotX = -999;
-      for (let i = 2; i < PHASE_GRID_POINTS - 2; i++) {
-        const vPrev = st.current[i - 1];
-        const vCur = st.current[i];
-        const vNext = st.current[i + 1];
-        const isPeak = vCur >= vPrev && vCur > vNext && vCur > minProm;
-        const isTrough = vCur <= vPrev && vCur < vNext && vCur < -minProm;
-        const x = st.px[i];
-        if ((isPeak || isTrough) && x - lastDotX >= 22) {
-          lastDotX = x;
-          const y = st.py[i];
-          // Soft halo around rest point
-          ctx.fillStyle = `rgba(245, 158, 11, ${(0.22 + zb * 0.22).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(x, y, 5.2, 0, Math.PI * 2);
-          ctx.fill();
+      const minSepIdx = Math.max(4, Math.round((22 / Math.max(1, usableW)) * BENTOV_PHASE_GRID_POINTS));
+      const restIndices = detectStandingWaveRestPoints(st.current, minProm, minSepIdx);
+      for (let r = 0; r < restIndices.length; r++) {
+        const idx = restIndices[r];
+        const x = st.px[idx];
+        const y = st.py[idx];
+        ctx.fillStyle = dark
+          ? `rgba(245, 158, 11, ${(0.22 + zb * 0.22).toFixed(3)})`
+          : `rgba(217, 119, 6, ${(0.2 + zb * 0.18).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+        ctx.fill();
 
-          ctx.fillStyle = '#fef3c7';
-          ctx.strokeStyle = '#f59e0b';
-          ctx.lineWidth = 1.25;
-          ctx.beginPath();
-          ctx.arc(x, y, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
+        ctx.fillStyle = dark ? '#fef3c7' : '#fffbeb';
+        ctx.strokeStyle = dark ? '#f59e0b' : '#b45309';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
 
-      // Crisp micro-badges (left lock indicator + right vertical scale)
-      ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.72)' : 'rgba(71, 85, 105, 0.8)';
-      ctx.font = '10px JetBrains Mono, monospace';
+      // Micro-badges (responsive shortening on narrow canvases to prevent overlap)
+      ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.78)' : 'rgba(51, 65, 85, 0.85)';
+      ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
       ctx.textAlign = 'left';
+      const leftBadge =
+        width < 260
+          ? intuitive
+            ? 'Locked Wave'
+            : `${BENTOV_LOCKED_CYCLES} Cycles`
+          : intuitive
+            ? 'Standing Wave · Locked in Place'
+            : `Phase-Locked · ${BENTOV_LOCKED_CYCLES} Cycles`;
+      ctx.fillText(leftBadge, 8, 13);
+      ctx.textAlign = 'right';
       ctx.fillText(
-        intuitive ? 'Standing Wave · Locked in Place' : `Phase-Locked · ${LOCKED_CYCLES} Cycles`,
-        8,
+        intuitive ? `size +/-${st.smoothMaxAbs.toFixed(1)}` : `+/-${st.smoothMaxAbs.toFixed(1)} mG`,
+        width - 8,
         13
       );
-      ctx.textAlign = 'right';
-      ctx.fillText(intuitive ? `size ±${st.smoothMaxAbs.toFixed(1)}` : `±${st.smoothMaxAbs.toFixed(1)} mG`, width - 8, 13);
     }, []);
 
     return (
@@ -561,15 +707,19 @@ const StandingWaveOscilloscope: React.FC<{
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[10px] font-mono">
-          <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
+          <span className={`leading-snug break-words ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
             {isIntuitive
               ? 'Standing Chest Wave (Locked in Place) · Dots mark calm turn-around peaks'
-              : 'Phase-Locked Thoracic Standing Wave (3.0–10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points'}
+              : 'Phase-Locked Thoracic Standing Wave (3.0-10.5 Hz · 4 Cycles) · Dots = Mechanical Rest Points'}
           </span>
-          <span className="text-amber-400">
-            {isIntuitive
-              ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} pauses/s`
-              : `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`}
+          <span className={`shrink-0 tabular-nums ${isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'}`}>
+            {hasActiveSignal && isWarmedUp
+              ? isIntuitive
+                ? `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} pauses/s`
+                : `${peakFreqHz.toFixed(2)} Hz · ${restPointsPerSec.toFixed(1)} rest pts/s`
+              : hasActiveSignal
+                ? 'Calibrating...'
+                : '--'}
           </span>
         </div>
         <div
@@ -581,9 +731,13 @@ const StandingWaveOscilloscope: React.FC<{
             mode="continuous"
             maxFps={60}
             onDraw={drawOscilloscope}
-            isMinimized={isMinimized}
+            isMinimized={isHidden}
             isPowered={isPowered}
-            ariaLabel={isIntuitive ? 'Live picture of the tiny wave your heartbeat sends through your chest' : 'Zero-crossing phase-locked thoracic standing-wave oscilloscope with anchored mechanical rest-point markers'}
+            ariaLabel={
+              isIntuitive
+                ? 'Live picture of the tiny wave your heartbeat sends through your chest'
+                : 'Zero-crossing phase-locked thoracic standing-wave oscilloscope with anchored mechanical rest-point markers'
+            }
           />
         </div>
       </div>
@@ -598,11 +752,19 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
   accBuffer,
   bentovMetrics,
   bpm,
-  rmssd = 45,
+  rmssd,
   coherenceScore,
-  syntropyIndex = 50,
-  breathCadenceBpm = 6.0,
+  syntropyIndex = 0,
+  breathCadenceBpm,
   isSimulating,
+  isConnected = false,
+  isAccActive,
+  epochRejected = false,
+  artifactRate = 0,
+  chestRespBpm,
+  isPacerRunning = false,
+  onStopPacer,
+  onOpenBreathPacer,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -613,13 +775,18 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
   onDrop,
   isDragOver,
   mode,
+  theme,
   isDarkMode = true
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = isMinimized && focusedModuleId !== id;
+
   const isIntuitive = globalLens === 'INTUITIVE';
-  const isFrontier = globalLens === 'FRONTIER';
+  const copy = LENS_COPY[isIntuitive ? 'INTUITIVE' : 'CLASSICAL'];
 
   const [viewTab, setViewTab] = useState<ViewTab>('STANDING_WAVE');
+  const [showAudioDrawer, setShowAudioDrawer] = useState<boolean>(false);
   const [showTuneDrawer, setShowTuneDrawer] = useState<boolean>(false);
   const [showDeepPhysics, setShowDeepPhysics] = useState<boolean>(false);
   const [fallbackAnalysis, setFallbackAnalysis] = useState<BentovAnalysisResult>(EMPTY_BENTOV_ANALYSIS);
@@ -631,56 +798,419 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
   const [baselineAmp, setBaselineAmp] = useState<number | null>(null);
   const [pauseAmp, setPauseAmp] = useState<number | null>(null);
   const [sustainPurityPeak, setSustainPurityPeak] = useState<number>(0);
-  const [completedSummary, setCompletedSummary] = useState<ProtocolSummary | null>(null);
+  const [completedSummary, setCompletedSummary] = useState<BentovProtocolSummary | null>(null);
   const [loggedToMemory, setLoggedToMemory] = useState<boolean>(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  // Binaural auto-lock to live parabolic-interpolated aortic standing-wave peak
-  const [binauralLocked, setBinauralLocked] = useState(false);
-  const [carrierBaseHz, setCarrierBaseHz] = useState<number>(136.1); // Om / Earth year carrier
+  // Opt-in Audio State (strictly OFF by default on mount)
+  const [audioPrefs, setAudioPrefs] = useState<BentovAudioPrefs>(DEFAULT_AUDIO_PREFS);
+  const [masterMuted, setMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
+  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [cueNotice, setCueNotice] = useState<CueNotice | null>(null);
+  const [carrierBaseHz, setCarrierBaseHz] = useState<number>(136.1);
+  const [liveBeatHz, setLiveBeatHz] = useState<number>(7.12);
   const [slowMoScale, setSlowMoScale] = useState<0.1 | 0.25 | 0.5>(0.25);
 
+  // Unified Breath Pacer bridge status
+  const [bridgeSnap, setBridgeSnap] = useState(() => breathSessionBridge.getSnapshot());
+
+  // Warmup, Freshness, SQI, Hysteresis Lock & Real-Hardware Personal Records
+  const [records, setRecords] = useState<BentovPersonalRecords>(() => loadBentovRecords());
+  const [telemetryStatus, setTelemetryStatus] = useState<{
+    spanSec: number;
+    warmupPct: number;
+    isWarmedUp: boolean;
+    isSignalStale: boolean;
+    excessiveMotion: boolean;
+    locked: boolean;
+    currentStreakSec: number;
+    longestSessionStreakSec: number;
+  }>({
+    spanSec: 0,
+    warmupPct: 0,
+    isWarmedUp: false,
+    isSignalStale: false,
+    excessiveMotion: false,
+    locked: false,
+    currentStreakSec: 0,
+    longestSessionStreakSec: 0
+  });
+
   const containerRef = useRef<HTMLDivElement>(null);
-  const isVisible = useVisibilityPause(containerRef, isMinimized, isPowered, '180px 0px');
+  const isVisible = useVisibilityPause(containerRef, isHidden, isPowered, '180px 0px');
   const protocolRunning = stage !== 'IDLE' && stage !== 'COMPLETE';
   const useFallbackPoll =
-    !bentovMetrics && isPowered && !isMinimized && (isVisible || protocolRunning || binauralLocked);
+    !bentovMetrics && isPowered && !isHidden && (isVisible || protocolRunning || audioPrefs.binauralLock);
 
-  // Fallback main-thread poll only when shared worker bentovMetrics is not supplied
-  useEffect(() => {
-    if (!useFallbackPoll) return;
-    const timer = window.setInterval(() => {
-      setFallbackAnalysis(analyzeBentovStandingWave(accBuffer.current, 4.0));
-    }, 380);
-    return () => window.clearInterval(timer);
-  }, [accBuffer, useFallbackPoll]);
+  // Refs synced to latest props/state for timers & audio callbacks
+  const isHiddenRef = useRef(isHidden);
+  isHiddenRef.current = isHidden;
+  const isPoweredRef = useRef(isPowered);
+  isPoweredRef.current = isPowered;
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
+  const isSimulatingRef = useRef(isSimulating);
+  isSimulatingRef.current = isSimulating;
+  const epochRejectedRef = useRef(epochRejected);
+  epochRejectedRef.current = epochRejected;
+  const artifactRateRef = useRef(artifactRate);
+  artifactRateRef.current = Number.isFinite(artifactRate) ? artifactRate : 0;
+  const audioPrefsRef = useRef(audioPrefs);
+  audioPrefsRef.current = audioPrefs;
+  const carrierBaseHzRef = useRef(carrierBaseHz);
+  carrierBaseHzRef.current = carrierBaseHz;
+  const recordsRef = useRef(records);
+  recordsRef.current = records;
 
-  const analysis = bentovMetrics ?? fallbackAnalysis;
+  const cueNoticeTimerRef = useRef<number | null>(null);
+  const saveNoticeTimerRef = useRef<number | null>(null);
+  const stageElapsedSecRef = useRef<number>(0);
 
   const baselineSamplesRef = useRef<number[]>([]);
   const pauseSamplesRef = useRef<number[]>([]);
   const peakFreqSamplesRef = useRef<number[]>([]);
+  const noisySampleCountRef = useRef<number>(0);
   const baselineAmpRef = useRef<number | null>(baselineAmp);
   baselineAmpRef.current = baselineAmp;
   const pauseAmpRef = useRef<number | null>(pauseAmp);
   pauseAmpRef.current = pauseAmp;
   const sustainPurityPeakRef = useRef<number>(sustainPurityPeak);
   sustainPurityPeakRef.current = sustainPurityPeak;
-  const stageStartedAtRef = useRef<number>(stageStartedAt);
-  stageStartedAtRef.current = stageStartedAt;
   const smoothedBeatHzRef = useRef<number>(7.12);
+
+  // Freshness & lock-streak state refs
+  const lastSeenAccTRef = useRef<number>(0);
+  const lastFreshWallMsRef = useRef<number>(0);
+  const lockStateRef = useRef<BentovLockState>({ ...INITIAL_BENTOV_LOCK_STATE });
+  const streakRef = useRef<{ current: number; longest: number; persistTicks: number }>({
+    current: 0,
+    longest: 0,
+    persistTicks: 0
+  });
+
+  // Fallback main-thread poll only when shared worker bentovMetrics is not supplied
+  useEffect(() => {
+    if (!useFallbackPoll) return;
+    const timer = window.setInterval(() => {
+      const samples = accBuffer.current;
+      if (!samples || samples.length < 40) {
+        setFallbackAnalysis(prev => (prev.hasData ? EMPTY_BENTOV_ANALYSIS : prev));
+        return;
+      }
+      setFallbackAnalysis(analyzeBentovStandingWave(samples, BENTOV_WARMUP_SEC));
+    }, 380);
+    return () => window.clearInterval(timer);
+  }, [accBuffer, useFallbackPoll]);
+
+  const analysis = bentovMetrics ?? fallbackAnalysis;
   const latestAnalysisRef = useRef<BentovAnalysisResult>(analysis);
   latestAnalysisRef.current = analysis;
 
-  // Accumulate protocol statistics cleanly whenever a fresh worker/DSP frame arrives
+  // Track ACC freshness whenever new analysis frames arrive
   useEffect(() => {
-    if (!analysis.hasData) return;
+    const acc = accBuffer.current;
+    const traceTimes = analysis.verticalTraceTimes;
+    const tailT =
+      acc && acc.length > 0
+        ? acc[acc.length - 1].t
+        : traceTimes && traceTimes.length > 0
+          ? traceTimes[traceTimes.length - 1]
+          : 0;
+
+    if (!analysis.hasData && (!acc || acc.length < 2)) {
+      lastSeenAccTRef.current = 0;
+      lastFreshWallMsRef.current = 0;
+      lockStateRef.current = { ...INITIAL_BENTOV_LOCK_STATE };
+      streakRef.current = { current: 0, longest: 0, persistTicks: 0 };
+      smoothedBeatHzRef.current = 7.12;
+      setLiveBeatHz(7.12);
+      setTelemetryStatus({
+        spanSec: 0,
+        warmupPct: 0,
+        isWarmedUp: false,
+        isSignalStale: false,
+        excessiveMotion: false,
+        locked: false,
+        currentStreakSec: 0,
+        longestSessionStreakSec: 0
+      });
+      return;
+    }
+
+    if (tailT > 0 && tailT !== lastSeenAccTRef.current) {
+      lastSeenAccTRef.current = tailT;
+      lastFreshWallMsRef.current = performance.now();
+    } else if (analysis.hasData && lastFreshWallMsRef.current === 0) {
+      lastFreshWallMsRef.current = performance.now();
+    }
+  }, [analysis, accBuffer]);
+
+  // Reset staleness anchor cleanly upon waking from hidden/standby
+  useEffect(() => {
+    if (!isHidden && isPowered && latestAnalysisRef.current.hasData) {
+      lastFreshWallMsRef.current = performance.now();
+    }
+  }, [isHidden, isPowered]);
+
+  // Subscribe to global master mute, sensoryCueEngine config, native binaural engine, and unified breath bridge
+  useEffect(() => {
+    const unsubMute = audioArbiter.subscribeMute(muted => {
+      setMasterMuted(muted);
+      if (muted) {
+        setAudioPrefs(prev => {
+          if (!prev.binauralLock) return prev;
+          const next = { ...prev, binauralLock: false };
+          audioPrefsRef.current = next;
+          return next;
+        });
+      }
+    });
+    const unsubCue = sensoryCueEngine.subscribe(setCueCfg);
+    const unsubAudio = bentovWaveAudio.subscribe(st => {
+      setAudioPrefs(prev => {
+        if (prev.binauralLock === st.active) return prev;
+        const next = { ...prev, binauralLock: st.active };
+        audioPrefsRef.current = next;
+        return next;
+      });
+    });
+    const unsubBridge = breathSessionBridge.subscribe(setBridgeSnap);
+
+    return () => {
+      unsubMute();
+      unsubCue();
+      unsubAudio();
+      unsubBridge();
+      if (cueNoticeTimerRef.current !== null) window.clearTimeout(cueNoticeTimerRef.current);
+      if (saveNoticeTimerRef.current !== null) window.clearTimeout(saveNoticeTimerRef.current);
+    };
+  }, []);
+
+  const flashCueNotice = useCallback((soundLabel: string, reason: string, tone: CueNotice['tone'] = 'amber') => {
+    setCueNotice({ soundLabel, reason, tone });
+    if (cueNoticeTimerRef.current !== null) window.clearTimeout(cueNoticeTimerRef.current);
+    cueNoticeTimerRef.current = window.setTimeout(() => {
+      cueNoticeTimerRef.current = null;
+      setCueNotice(null);
+    }, 4500);
+  }, []);
+
+  const flashSaveNotice = useCallback((msg: string) => {
+    setSaveNotice(msg);
+    if (saveNoticeTimerRef.current !== null) window.clearTimeout(saveNoticeTimerRef.current);
+    saveNoticeTimerRef.current = window.setTimeout(() => {
+      saveNoticeTimerRef.current = null;
+      setSaveNotice(null);
+    }, 4500);
+  }, []);
+
+  const playProtocolChime = useCallback(
+    (kind: 'crystal' | 'bowl' | 'tick' | 'lock' | 'release', opts?: { freqHz?: number; gainScale?: number }) => {
+      if (isHiddenRef.current || !isPoweredRef.current) return;
+      if (audioArbiter.isMuted() || !audioPrefsRef.current.protocolChimes) return;
+      sensoryCueEngine.playChime(kind, { ...opts, force: true });
+    },
+    []
+  );
+
+  const speakProtocolCue = useCallback((text: string) => {
+    if (isHiddenRef.current || !isPoweredRef.current) return;
+    if (audioArbiter.isMuted() || !audioPrefsRef.current.spokenGuide) return;
+    sensoryCueEngine.speak(text, { interrupt: true, force: true });
+  }, []);
+
+  const updateAudioPrefs = useCallback(
+    (patch: Partial<BentovAudioPrefs>) => {
+      if (patch.binauralLock === true) {
+        if (audioArbiter.isMuted()) {
+          flashCueNotice(
+            'Master audio muted',
+            'Unmute global app audio to enable Binaural Lock',
+            'amber'
+          );
+          return;
+        }
+        const curAnalysis = latestAnalysisRef.current;
+        const beatHz = computeBinauralTargetHz(
+          smoothedBeatHzRef.current,
+          curAnalysis.peakFreqHz,
+          curAnalysis.hasData,
+          1.0
+        );
+        smoothedBeatHzRef.current = beatHz;
+        setLiveBeatHz(beatHz);
+        const started = bentovWaveAudio.start(carrierBaseHzRef.current, beatHz);
+        if (!started) {
+          flashCueNotice(
+            'Audio unavailable',
+            'Could not start stereo binaural engine while muted or blocked',
+            'amber'
+          );
+          return;
+        }
+      } else if (patch.binauralLock === false) {
+        bentovWaveAudio.stop();
+      }
+
+      if (patch.spokenGuide === false) {
+        sensoryCueEngine.cancelSpeech();
+      }
+
+      setAudioPrefs(prev => {
+        const next = { ...prev, ...patch };
+        audioPrefsRef.current = next;
+        return next;
+      });
+    },
+    [flashCueNotice]
+  );
+
+  const silenceAllAudio = useCallback(() => {
+    bentovWaveAudio.stop();
+    sensoryCueEngine.cancelSpeech();
+    setAudioPrefs(DEFAULT_AUDIO_PREFS);
+    audioPrefsRef.current = DEFAULT_AUDIO_PREFS;
+  }, []);
+
+  // 1 Hz lifecycle-guarded telemetry, warmup, freshness, SQI & real-hardware-only PR tick
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+
+    const evaluateTick = () => {
+      const now = performance.now();
+      const acc = accBuffer.current;
+      const cur = latestAnalysisRef.current;
+
+      let stats = computeAccWindowStats(acc, BENTOV_WARMUP_SEC);
+      // Graceful fallback if an isolated host supplies bentovMetrics without populating accBuffer
+      if (stats.sampleCount < 2 && cur.hasData && cur.verticalTraceTimes.length >= 2) {
+        const t0 = cur.verticalTraceTimes[0];
+        const t1 = cur.verticalTraceTimes[cur.verticalTraceTimes.length - 1];
+        const span = Math.max(0, (t1 - t0) / 1000);
+        stats = {
+          sampleCount: cur.verticalTraceTimes.length,
+          spanSec: +Math.min(BENTOV_WARMUP_SEC, Math.max(span, BENTOV_WARMUP_SEC)).toFixed(2),
+          latestT: t1,
+          warmupPct: 100,
+          isWarmedUp: true,
+          dynamicRmsG: 0,
+          excessiveMotion: false
+        };
+      }
+
+      if (stats.latestT > 0 && stats.latestT !== lastSeenAccTRef.current) {
+        lastSeenAccTRef.current = stats.latestT;
+        lastFreshWallMsRef.current = now;
+      }
+
+      const hasSamples = cur.hasData || stats.sampleCount >= 2;
+      const isSignalStale =
+        hasSamples &&
+        lastFreshWallMsRef.current > 0 &&
+        now - lastFreshWallMsRef.current > BENTOV_SIGNAL_STALE_MS;
+
+      const hasFreshData = cur.hasData && !isSignalStale;
+      const sqi = evaluateBentovSqiGate({
+        epochRejected: epochRejectedRef.current,
+        artifactRate: artifactRateRef.current,
+        excessiveMotion: stats.excessiveMotion
+      });
+
+      const nextLock = stepBentovLockHysteresis(lockStateRef.current, {
+        hasFreshData,
+        isWarmedUp: stats.isWarmedUp,
+        sqiGated: sqi.gated,
+        peakFreqHz: cur.peakFreqHz,
+        spectralPurity: cur.spectralPurity,
+        bandAmplitudeMg: cur.bandAmplitudeMg
+      });
+      lockStateRef.current = nextLock;
+
+      const allowPersist = canPersistBentovData({
+        isConnected: isConnectedRef.current,
+        isSimulating: isSimulatingRef.current,
+        hasFreshData,
+        isWarmedUp: stats.isWarmedUp,
+        sqiGated: sqi.gated
+      });
+
+      if (nextLock.locked && !sqi.gated && hasFreshData && stats.isWarmedUp) {
+        streakRef.current.current += 1;
+        streakRef.current.longest = Math.max(streakRef.current.longest, streakRef.current.current);
+        streakRef.current.persistTicks += 1;
+
+        if (allowPersist) {
+          const merged = mergeBentovRecords(recordsRef.current, {
+            currentStreakSec: streakRef.current.current,
+            lockedTickIncrement: 1,
+            allowPersist: true
+          });
+          if (merged.changed) {
+            recordsRef.current = merged.records;
+            if (merged.newBestStreak || streakRef.current.persistTicks % 5 === 0) {
+              saveBentovRecords(merged.records);
+              setRecords(merged.records);
+            }
+          }
+        }
+      } else if (!hasFreshData || !stats.isWarmedUp || sqi.gated || !nextLock.locked) {
+        streakRef.current.current = 0;
+      }
+
+      setTelemetryStatus({
+        spanSec: hasFreshData ? stats.spanSec : 0,
+        warmupPct: hasFreshData ? stats.warmupPct : 0,
+        isWarmedUp: hasFreshData && stats.isWarmedUp,
+        isSignalStale,
+        excessiveMotion: stats.excessiveMotion,
+        locked: nextLock.locked,
+        currentStreakSec: streakRef.current.current,
+        longestSessionStreakSec: streakRef.current.longest
+      });
+    };
+
+    evaluateTick();
+    const timer = window.setInterval(evaluateTick, 1000);
+    return () => window.clearInterval(timer);
+  }, [isHidden, isPowered, accBuffer]);
+
+  const sqiGate = useMemo(
+    () =>
+      evaluateBentovSqiGate({
+        epochRejected,
+        artifactRate,
+        excessiveMotion: telemetryStatus.excessiveMotion
+      }),
+    [epochRejected, artifactRate, telemetryStatus.excessiveMotion]
+  );
+
+  const sqiGatedRef = useRef(sqiGate.gated);
+  sqiGatedRef.current = sqiGate.gated;
+
+  const hasActiveSignal = analysis.hasData && !telemetryStatus.isSignalStale;
+  const isWarmedUp = hasActiveSignal && telemetryStatus.isWarmedUp;
+  const warmupLeftSec = Math.max(0, BENTOV_WARMUP_SEC - telemetryStatus.spanSec);
+  const hasActiveSignalRef = useRef(hasActiveSignal);
+  hasActiveSignalRef.current = hasActiveSignal;
+  const isWarmedUpRef = useRef(isWarmedUp);
+  isWarmedUpRef.current = isWarmedUp;
+
+  // Accumulate protocol statistics only on fresh, clean, non-SQI-gated frames while active
+  useEffect(() => {
+    if (!hasActiveSignal || isHidden || !isPowered) return;
+    if (stage === 'IDLE' || stage === 'COMPLETE') return;
+
+    if (sqiGate.gated) {
+      noisySampleCountRef.current += 1;
+      return;
+    }
+
     if (stage === 'BASELINE') {
       baselineSamplesRef.current.push(analysis.bandAmplitudeMg);
       peakFreqSamplesRef.current.push(analysis.peakFreqHz);
     } else if (stage === 'EXHALE_PAUSE') {
-      // Wait 2.2s for the fast 2.0s narrowband window to clear pre-pause breathing completely
-      const pauseElapsedSec = (performance.now() - stageStartedAtRef.current) / 1000;
-      if (pauseElapsedSec >= 2.2) {
+      // Wait 2.2s of active pause time for the fast 2.0s window to clear pre-pause breath
+      if (stageElapsedSecRef.current >= 2.2) {
         pauseSamplesRef.current.push(analysis.fastBandAmplitudeMg);
       }
       peakFreqSamplesRef.current.push(analysis.peakFreqHz);
@@ -688,34 +1218,36 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       setSustainPurityPeak(prev => Math.max(prev, analysis.spectralPurity));
       peakFreqSamplesRef.current.push(analysis.peakFreqHz);
     }
-  }, [analysis, stage]);
+  }, [analysis, hasActiveSignal, isHidden, isPowered, stage, sqiGate.gated]);
 
-  // Subscribe to sensoryCueEngine so external audioArbiter preemption cleanly syncs binauralLocked
-  // without ever hijacking the DRONE channel back.
+  // Smoothly retune binaural engine via EMA while active, visible, powered, and unmuted
   useEffect(() => {
-    return sensoryCueEngine.subscribe(() => {
-      const stillOwner = sensoryCueEngine.isBinauralActive('bentov-aortic');
-      setBinauralLocked(prev => (prev && !stillOwner ? false : prev));
-    });
-  }, []);
-
-  // Smoothly retune binaural beat via EMA on parabolic peakFreqHz only while we still own the channel
-  useEffect(() => {
-    if (!binauralLocked) return;
-    if (!sensoryCueEngine.isBinauralActive('bentov-aortic')) return;
-    const rawTarget = Math.max(5.5, Math.min(8.5, analysis.hasData ? analysis.peakFreqHz : 7.12));
-    // Smooth EMA prevents abrupt audible pitch jumps while tracking live aortic drift
-    smoothedBeatHzRef.current = smoothedBeatHzRef.current * 0.72 + rawTarget * 0.28;
-    sensoryCueEngine.startOrUpdateBinaural(
-      'bentov-aortic',
-      carrierBaseHz,
-      +smoothedBeatHzRef.current.toFixed(2)
+    if (!audioPrefs.binauralLock || isHidden || !isPowered || masterMuted) return;
+    if (!bentovWaveAudio.isActive()) return;
+    const nextBeat = computeBinauralTargetHz(
+      smoothedBeatHzRef.current,
+      analysis.peakFreqHz,
+      hasActiveSignal && isWarmedUp && !sqiGate.gated
     );
-  }, [binauralLocked, carrierBaseHz, analysis.peakFreqHz, analysis.hasData]);
+    smoothedBeatHzRef.current = nextBeat;
+    setLiveBeatHz(nextBeat);
+    bentovWaveAudio.update(carrierBaseHz, nextBeat, analysis.spectralPurity);
+  }, [
+    audioPrefs.binauralLock,
+    isHidden,
+    isPowered,
+    masterMuted,
+    carrierBaseHz,
+    analysis.peakFreqHz,
+    analysis.spectralPurity,
+    hasActiveSignal,
+    isWarmedUp,
+    sqiGate.gated
+  ]);
 
-  // Synchronize physiologically smooth simulator pause mode with protocol stage
+  // Synchronize simulator pause mode cleanly (only when simulating, visible, and powered)
   useEffect(() => {
-    if (!isPowered || stage === 'IDLE' || stage === 'COMPLETE') {
+    if (!isSimulating || isHidden || !isPowered || stage === 'IDLE' || stage === 'COMPLETE') {
       BioSimEngine.setBreathPauseMode('NONE');
     } else if (stage === 'EXHALE_PAUSE') {
       BioSimEngine.setBreathPauseMode('EXHALE_PAUSE');
@@ -724,22 +1256,24 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     } else {
       BioSimEngine.setBreathPauseMode('NONE');
     }
-  }, [stage, isPowered]);
+  }, [stage, isPowered, isHidden, isSimulating]);
 
-  // Clean up simulator hook and binaural audio on unmount or power off
+  // Stop audio, speech, and simulator pause mode whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (!isPowered) {
+    if (isHidden || !isPowered) {
       BioSimEngine.setBreathPauseMode('NONE');
-      if (sensoryCueEngine.isBinauralActive('bentov-aortic')) {
-        sensoryCueEngine.stopBinaural('bentov-aortic');
-      }
-      setBinauralLocked(false);
+      bentovWaveAudio.stop();
+      sensoryCueEngine.cancelSpeech();
+    }
+    if (!isPowered) {
+      setStage(prev => (prev !== 'IDLE' && prev !== 'COMPLETE' ? 'IDLE' : prev));
     }
     return () => {
       BioSimEngine.setBreathPauseMode('NONE');
-      sensoryCueEngine.stopBinaural('bentov-aortic');
+      bentovWaveAudio.stop();
+      sensoryCueEngine.cancelSpeech();
     };
-  }, [isPowered]);
+  }, [isHidden, isPowered]);
 
   const finishPauseAndEnterSustain = useCallback(
     (releasedEarly: boolean) => {
@@ -747,19 +1281,19 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       const avgPause =
         pauseSamplesRef.current.length > 0
           ? pauseSamplesRef.current.reduce((a, b) => a + b, 0) / pauseSamplesRef.current.length
-          : Math.max(0.5, latest.fastBandAmplitudeMg || latest.bandAmplitudeMg);
+          : Math.max(0, latest.fastBandAmplitudeMg || latest.bandAmplitudeMg);
       setPauseAmp(+avgPause.toFixed(2));
       setStage('MEDITATIVE_SUSTAIN');
       setStageStartedAt(performance.now());
-      sensoryCueEngine.playChime('release', { freqHz: 432 });
-      sensoryCueEngine.speak(
+      stageElapsedSecRef.current = 0;
+      playProtocolChime('release', { freqHz: 432 });
+      speakProtocolCue(
         releasedEarly
           ? 'Released safely. Continue with calm, shallow breathing to sustain the standing wave.'
-          : 'Release smoothly. Resume effortless, shallow breathing to sustain the standing wave.',
-        { interrupt: true }
+          : 'Release smoothly. Resume effortless, shallow breathing to sustain the standing wave.'
       );
     },
-    []
+    [playProtocolChime, speakProtocolCue]
   );
 
   const handleStageComplete = useCallback(
@@ -768,51 +1302,76 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       if (completedStage === 'BASELINE') {
         const avgBase =
           baselineSamplesRef.current.length > 0
-            ? baselineSamplesRef.current.reduce((a, b) => a + b, 0) /
-              baselineSamplesRef.current.length
-            : Math.max(0.5, latest.bandAmplitudeMg);
+            ? baselineSamplesRef.current.reduce((a, b) => a + b, 0) / baselineSamplesRef.current.length
+            : Math.max(0, latest.bandAmplitudeMg);
         setBaselineAmp(+avgBase.toFixed(2));
         pauseSamplesRef.current = [];
         setStage('EXHALE_PAUSE');
         setStageStartedAt(performance.now());
-        sensoryCueEngine.playChime('bowl', { freqHz: 256 });
-        sensoryCueEngine.speak(
-          `Gently exhale and pause comfortably for up to ${pauseDurationCap} seconds. Press spacebar anytime to release early.`,
-          { interrupt: true }
+        stageElapsedSecRef.current = 0;
+        playProtocolChime('bowl', { freqHz: 256 });
+        speakProtocolCue(
+          `Gently exhale and pause comfortably for up to ${pauseDurationCap} seconds. Press spacebar anytime to release early.`
         );
       } else if (completedStage === 'EXHALE_PAUSE') {
         finishPauseAndEnterSustain(false);
       } else if (completedStage === 'MEDITATIVE_SUSTAIN') {
         BioSimEngine.setBreathPauseMode('NONE');
-        const meanFreq =
-          peakFreqSamplesRef.current.length > 0
-            ? peakFreqSamplesRef.current.reduce((a, b) => a + b, 0) /
-              peakFreqSamplesRef.current.length
-            : latest.peakFreqHz;
-        const safeBase = baselineAmpRef.current ?? Math.max(0.5, latest.bandAmplitudeMg);
-        const safePause = pauseAmpRef.current ?? Math.max(0.5, latest.fastBandAmplitudeMg);
-        setCompletedSummary({
-          baselineAmp: safeBase,
-          pauseAmp: safePause,
-          gainRatio: safeBase > 0.05 ? +(safePause / safeBase).toFixed(2) : null,
-          sustainPurityPeak: sustainPurityPeakRef.current,
-          meanPeakFreqHz: +meanFreq.toFixed(2),
-          pauseDurationSec: pauseDurationCap
+        const allowPersist = canPersistBentovData({
+          isConnected: isConnectedRef.current,
+          isSimulating: isSimulatingRef.current,
+          hasFreshData: hasActiveSignalRef.current,
+          isWarmedUp: isWarmedUpRef.current,
+          sqiGated: sqiGatedRef.current
         });
+        const summary = buildProtocolSummary({
+          baselineSamples: baselineSamplesRef.current,
+          pauseSamples: pauseSamplesRef.current,
+          peakFreqSamples: peakFreqSamplesRef.current,
+          sustainPurityPeak: sustainPurityPeakRef.current,
+          baselineAmpFallback: baselineAmpRef.current,
+          pauseAmpFallback: pauseAmpRef.current,
+          liveBandAmplitudeMg: latest.bandAmplitudeMg,
+          liveFastAmplitudeMg: latest.fastBandAmplitudeMg,
+          livePeakFreqHz: latest.peakFreqHz,
+          pauseDurationSec: pauseDurationCap,
+          noisySampleCount: noisySampleCountRef.current,
+          demoUnsaved: !isConnectedRef.current || isSimulatingRef.current
+        });
+
+        if (allowPersist && summary.sqiClean) {
+          const merged = mergeBentovRecords(recordsRef.current, {
+            gainRatio: summary.gainRatio,
+            sustainPurityPct: summary.sustainPurityPeak,
+            allowPersist: true
+          });
+          if (merged.changed) {
+            recordsRef.current = merged.records;
+            saveBentovRecords(merged.records);
+            setRecords(merged.records);
+          }
+        }
+
+        setCompletedSummary(summary);
         setLoggedToMemory(false);
         setStage('COMPLETE');
-        sensoryCueEngine.playChime('lock', { freqHz: 396 });
-        sensoryCueEngine.speak('Protocol complete. Gently return attention to the room.', {
-          interrupt: true
-        });
+        playProtocolChime('lock', { freqHz: 396 });
+        speakProtocolCue('Protocol complete. Gently return attention to the room.');
       }
     },
-    [pauseDurationCap, finishPauseAndEnterSustain]
+    [pauseDurationCap, finishPauseAndEnterSustain, playProtocolChime, speakProtocolCue]
+  );
+
+  const handleCountdownTick = useCallback(
+    (remCeil: number) => {
+      playProtocolChime('tick', { freqHz: 480 + (4 - remCeil) * 32, gainScale: 0.4 });
+    },
+    [playProtocolChime]
   );
 
   // Eyes-closed Spacebar safety shortcut: immediately release breath during EXHALE_PAUSE
   useEffect(() => {
-    if (stage !== 'EXHALE_PAUSE') return;
+    if (stage !== 'EXHALE_PAUSE' || isHidden || !isPowered) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space' && e.key !== ' ') return;
       const target = e.target as HTMLElement | null;
@@ -822,82 +1381,122 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stage, finishPauseAndEnterSustain]);
+  }, [stage, isHidden, isPowered, finishPauseAndEnterSustain]);
+
+  const linkedPacerRunning = Boolean(isPacerRunning || bridgeSnap?.isRunning);
+
+  const pauseUnifiedPacerIfRunning = useCallback(() => {
+    if (isPacerRunning && onStopPacer) {
+      onStopPacer();
+      return;
+    }
+    const snap = breathSessionBridge.getSnapshot();
+    if (snap?.isRunning) {
+      if (onStopPacer) onStopPacer();
+      else snap.onToggleRun?.();
+    }
+  }, [isPacerRunning, onStopPacer]);
 
   const startProtocol = (e?: React.MouseEvent<HTMLButtonElement>) => {
     // Blur clicked button so Spacebar never re-triggers a focused control during eyes-closed pause
     e?.currentTarget?.blur();
+    // Pause central Breath Pacer so periodic pacing never clashes with Bentov exhale-pause
+    pauseUnifiedPacerIfRunning();
     baselineSamplesRef.current = [];
     pauseSamplesRef.current = [];
     peakFreqSamplesRef.current = [];
+    noisySampleCountRef.current = 0;
+    stageElapsedSecRef.current = 0;
     setBaselineAmp(null);
     setPauseAmp(null);
     setSustainPurityPeak(0);
     setCompletedSummary(null);
     setLoggedToMemory(false);
+    setSaveNotice(null);
     setStageStartedAt(performance.now());
     setStage('BASELINE');
-    sensoryCueEngine.playChime('crystal', { freqHz: 528 });
-    sensoryCueEngine.speak(
-      'Close your eyes and sit tall. Stage one: natural baseline breathing for fifteen seconds.',
-      { interrupt: true }
+    playProtocolChime('crystal', { freqHz: 528 });
+    speakProtocolCue(
+      'Close your eyes and sit tall. Stage one: natural baseline breathing for fifteen seconds.'
     );
   };
 
   const stopProtocol = () => {
     BioSimEngine.setBreathPauseMode('NONE');
     setStage('IDLE');
+    stageElapsedSecRef.current = 0;
     sensoryCueEngine.cancelSpeech();
-    sensoryCueEngine.playChime('release', { freqHz: 396 });
+    playProtocolChime('release', { freqHz: 396 });
   };
 
-  const toggleBinaural = () => {
-    if (binauralLocked) {
-      sensoryCueEngine.stopBinaural('bentov-aortic');
-      setBinauralLocked(false);
-    } else {
-      const beatHz = Math.max(5.5, Math.min(8.5, analysis.hasData ? analysis.peakFreqHz : 7.12));
-      smoothedBeatHzRef.current = beatHz;
-      sensoryCueEngine.startOrUpdateBinaural('bentov-aortic', carrierBaseHz, +beatHz.toFixed(2));
-      setBinauralLocked(true);
-      sensoryCueEngine.speak(`Binaural beat locked to ${beatHz.toFixed(1)} hertz`, {
-        interrupt: true
-      });
-    }
-  };
+  const handleToggleBinaural = useCallback(() => {
+    updateAudioPrefs({ binauralLock: !audioPrefsRef.current.binauralLock });
+  }, [updateAudioPrefs]);
 
   const handleLogToMemory = () => {
     if (!completedSummary || loggedToMemory) return;
+
+    if (isSimulating) {
+      flashSaveNotice('Demo mode active -- simulated results are not saved to Coherence Memory');
+      return;
+    }
+    if (!isConnected) {
+      flashSaveNotice('Connect your Polar H10 chest strap to save to Coherence Memory');
+      return;
+    }
+    if (sqiGate.gated || !completedSummary.sqiClean) {
+      flashSaveNotice('Signal noise detected during protocol -- repeat with a clean signal to save');
+      return;
+    }
+
+    const pacedCadence =
+      linkedPacerRunning &&
+      typeof breathCadenceBpm === 'number' &&
+      Number.isFinite(breathCadenceBpm) &&
+      breathCadenceBpm >= 3.5 &&
+      breathCadenceBpm <= 8.5
+        ? +breathCadenceBpm.toFixed(1)
+        : null;
+
     appendCoherenceSession({
-      bpm: bpm || 64,
-      rmssd: Math.round(rmssd || 45),
-      coherenceScore: Math.round(coherenceScore),
-      syntropyIndex: Math.round(syntropyIndex),
-      breathCadenceBpm: breathCadenceBpm || 6.0,
+      bpm: bpm > 0 && Number.isFinite(bpm) ? Math.round(bpm) : 0,
+      rmssd: typeof rmssd === 'number' && Number.isFinite(rmssd) && rmssd > 0 ? Math.round(rmssd) : 0,
+      coherenceScore: Number.isFinite(coherenceScore) ? Math.round(coherenceScore) : 0,
+      syntropyIndex: Number.isFinite(syntropyIndex) ? Math.round(syntropyIndex) : 0,
+      breathCadenceBpm: pacedCadence,
+      tag: 'Meditation',
+      captureMode: 'settled',
       note: `Bentov 7Hz Lab · Peak ${completedSummary.meanPeakFreqHz} Hz · Gain ${
         completedSummary.gainRatio !== null ? `${completedSummary.gainRatio}x` : 'n/a'
       } · Sustain Purity ${completedSummary.sustainPurityPeak}%`
     });
     setLoggedToMemory(true);
-    sensoryCueEngine.playChime('crystal', { freqHz: 528, gainScale: 0.7 });
+    flashSaveNotice(isIntuitive ? 'Saved to Calm Journal' : 'Saved to Coherence Memory');
+    playProtocolChime('crystal', { freqHz: 528, gainScale: 0.7 });
   };
 
   const gainRatio = useMemo(() => {
-    if (baselineAmp && baselineAmp > 0.05 && pauseAmp && pauseAmp > 0) {
-      return +(pauseAmp / baselineAmp).toFixed(2);
-    }
-    if (stage === 'EXHALE_PAUSE' && baselineAmp && baselineAmp > 0.05) {
+    const settled = computeProtocolGainRatio(baselineAmp, pauseAmp);
+    if (settled !== null) return settled;
+    if (stage === 'EXHALE_PAUSE' && baselineAmp !== null && hasActiveSignal && !sqiGate.gated) {
       const livePauseAmp = analysis.fastBandAmplitudeMg || analysis.bandAmplitudeMg;
-      if (livePauseAmp > 0) {
-        return +(livePauseAmp / baselineAmp).toFixed(2);
-      }
+      return computeProtocolGainRatio(baselineAmp, livePauseAmp);
     }
     return null;
-  }, [baselineAmp, pauseAmp, stage, analysis.fastBandAmplitudeMg, analysis.bandAmplitudeMg]);
+  }, [
+    baselineAmp,
+    pauseAmp,
+    stage,
+    hasActiveSignal,
+    sqiGate.gated,
+    analysis.fastBandAmplitudeMg,
+    analysis.bandAmplitudeMg
+  ]);
 
-  // Live 3D refs for LV 60° Oblique Vortex & Thoracic-Iliac Aortic Half-Wavelength Resonator
+  // Live 3D refs for LV 60 deg Oblique Vortex & Thoracic-Iliac Aortic Half-Wavelength Resonator
   const live3DRef = useRef({
-    bpm: bpm || 64,
+    hasSignal: hasActiveSignal,
+    bpm: bpm > 0 ? bpm : 60,
     peakFreq: analysis.peakFreqHz,
     purity: analysis.spectralPurity,
     amp: analysis.bandAmplitudeMg,
@@ -906,11 +1505,12 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     slowMoScale
   });
   live3DRef.current = {
-    bpm: bpm || 64,
-    peakFreq: analysis.peakFreqHz,
-    purity: analysis.spectralPurity,
-    amp: analysis.bandAmplitudeMg,
-    fastAmp: analysis.fastBandAmplitudeMg,
+    hasSignal: hasActiveSignal,
+    bpm: bpm > 0 ? bpm : 60,
+    peakFreq: hasActiveSignal ? analysis.peakFreqHz : 7.0,
+    purity: hasActiveSignal ? analysis.spectralPurity : 0,
+    amp: hasActiveSignal ? analysis.bandAmplitudeMg : 0,
+    fastAmp: hasActiveSignal ? analysis.fastBandAmplitudeMg : 0,
     stage,
     slowMoScale
   };
@@ -925,7 +1525,6 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     const baseRadius = 0.105;
 
     const aortaCtrl: THREE.Vector3[] = [
-      // Emerges directly from LV outflow tract at aortic valve root
       new THREE.Vector3(0.08, 0.78, 0.08),
       new THREE.Vector3(-0.04, 1.15, 0.04),
       new THREE.Vector3(-0.34, 1.38, -0.02),
@@ -933,13 +1532,11 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       new THREE.Vector3(-0.82, 0.82, -0.12),
       new THREE.Vector3(-0.86, 0.12, -0.14),
       new THREE.Vector3(-0.84, -0.62, -0.14),
-      new THREE.Vector3(-0.80, -1.28, -0.12) // Iliac bifurcation node
+      new THREE.Vector3(-0.80, -1.28, -0.12)
     ];
     const aortaCurve = new THREE.CatmullRomCurve3(aortaCtrl);
     const aortaGeo = new THREE.TubeGeometry(aortaCurve, tubularSegs, baseRadius, radialSegs, false);
 
-    // Precompute rest positions, spine centers, radial outward vectors, and longitudinal u in [0,1]
-    // for zero-allocation per-vertex half-wavelength standing-wave displacement.
     const posAttr = aortaGeo.attributes.position as THREE.BufferAttribute;
     const vCount = posAttr.count;
     const restPos = new Float32Array(posAttr.array.length);
@@ -953,7 +1550,6 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     for (let i = 0; i <= tubularSegs; i++) {
       const u = i / tubularSegs;
       aortaCurve.getPointAt(u, spinePt);
-      // Half-wavelength envelope sin(pi * u): pinned nodes at valve (u=0) and iliac fork (u=1), max antinode at u=0.5
       const env = Math.sin(Math.PI * u);
       for (let j = 0; j < ringVerts; j++) {
         const idx = i * ringVerts + j;
@@ -1040,10 +1636,10 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       nodeMeshes.push(ring);
     });
 
-    // 4. 60° Oblique LV Apical Loop Shell & Outflow Collar (Kilner / Buckberg Geometry)
+    // 4. 60 deg Oblique LV Apical Loop Shell & Outflow Collar (Kilner / Buckberg Geometry)
     const lvGroup = new THREE.Group();
     lvGroup.position.set(0.36, 0.05, 0.1);
-    lvGroup.rotation.z = -Math.PI / 6; // 60° oblique ventricular axis
+    lvGroup.rotation.z = -Math.PI / 6;
     root.add(lvGroup);
 
     const lvOuterGeo = new THREE.LatheGeometry(
@@ -1069,7 +1665,6 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     lvShell.renderOrder = 2;
     lvGroup.add(lvShell);
 
-    // Helical Counterclockwise Mitral Diastolic Vortex Streamline inside LV
     const vortexPts: THREE.Vector3[] = [];
     for (let i = 0; i <= 90; i++) {
       const t = i / 90;
@@ -1091,7 +1686,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     const vortexMesh = new THREE.Mesh(vortexGeo, vortexMat);
     lvGroup.add(vortexMesh);
 
-    // 5. Dual-Path Instanced Flow Tracers: 44 inside LV Vortex + 36 ejecting along Aorta -> Iliac Fork
+    // 5. Dual-Path Instanced Flow Tracers
     const lvParticleCount = 44;
     const aortaParticleCount = 36;
     const pGeo = new THREE.SphereGeometry(0.025, 8, 8);
@@ -1118,16 +1713,16 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
     aortaParticles.frustumCulled = false;
     root.add(aortaParticles);
 
-    // Pre-allocated animation helpers (zero GC inside onFrame)
     const dummy = new THREE.Object3D();
     const pt = new THREE.Vector3();
-    let smoothAmp = 0.2;
-    let smoothPurity = 0.4;
+    let smoothAmp = 0.1;
+    let smoothPurity = 0.2;
     let wavePhase = 0;
 
     return {
       onFrame: (dt, elapsed) => {
         const {
+          hasSignal,
           bpm: liveBpm,
           peakFreq,
           purity,
@@ -1137,23 +1732,19 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
           slowMoScale: timeScale
         } = live3DRef.current;
 
-        const beatHz = Math.max(0.7, Math.min(2.6, liveBpm / 60));
-        const pulse = Math.pow(Math.max(0, Math.sin(elapsed * Math.PI * beatHz)), 3);
+        const beatHz = hasSignal ? Math.max(0.7, Math.min(2.6, liveBpm / 60)) : 0.8;
+        const pulse = hasSignal ? Math.pow(Math.max(0, Math.sin(elapsed * Math.PI * beatHz)), 3) : 0;
 
-        // Smoothly damp live standing-wave amplitude and spectral purity
         const activeAmpMg = curStage === 'EXHALE_PAUSE' ? Math.max(amp, fastAmp) : amp;
-        const targetAmpNorm = Math.min(1.8, Math.max(0.18, activeAmpMg / 8.5));
-        const targetPurityNorm = Math.min(1.0, Math.max(0.15, purity / 100));
+        const targetAmpNorm = hasSignal ? Math.min(1.8, Math.max(0.18, activeAmpMg / 8.5)) : 0.08;
+        const targetPurityNorm = hasSignal ? Math.min(1.0, Math.max(0.15, purity / 100)) : 0.12;
         smoothAmp = THREE.MathUtils.damp(smoothAmp, targetAmpNorm, 4.5, dt);
         smoothPurity = THREE.MathUtils.damp(smoothPurity, targetPurityNorm, 4.0, dt);
 
-        // Advance standing-wave phase at explicit slow-motion time scale
         wavePhase += dt * Math.PI * 2 * Math.max(4.5, Math.min(9.5, peakFreq)) * timeScale;
         const waveOsc = Math.sin(wavePhase);
 
-        // True per-vertex half-wavelength standing-wave radial wall displacement on the aorta
-        // (valve & iliac nodes stay pinned; mid-thorax antinode expands/contracts with live mG amplitude)
-        const radialDispMax = (0.016 + smoothAmp * 0.036) * (0.55 + smoothPurity * 0.65);
+        const radialDispMax = (0.012 + smoothAmp * 0.036) * (0.55 + smoothPurity * 0.65);
         const arr = posAttr.array as Float32Array;
         for (let idx = 0; idx < vCount; idx++) {
           const disp = uWeight[idx] * waveOsc * radialDispMax + pulse * 0.008;
@@ -1164,20 +1755,17 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
         }
         posAttr.needsUpdate = true;
 
-        // Modulate aortic glow and central antinode ring cleanly with live amplitude & purity
-        aortaMat.emissiveIntensity = 0.18 + smoothAmp * 0.32 * (0.4 + smoothPurity * 0.6);
+        aortaMat.emissiveIntensity = 0.16 + smoothAmp * 0.32 * (0.4 + smoothPurity * 0.6);
         const antinodeRing = nodeMeshes[1];
-        antinodeRing.scale.setScalar(1 + waveOsc * (0.12 + smoothAmp * 0.16) * (0.5 + smoothPurity * 0.6));
+        antinodeRing.scale.setScalar(1 + waveOsc * (0.1 + smoothAmp * 0.16) * (0.5 + smoothPurity * 0.6));
         (antinodeRing.material as THREE.MeshStandardMaterial).emissiveIntensity =
-          0.45 + smoothAmp * 0.45;
+          0.4 + smoothAmp * 0.45;
 
-        // Counterclockwise LV vortex twist & systolic contraction
-        vortexMesh.rotation.y = elapsed * (1.1 + smoothPurity * 1.4);
+        vortexMesh.rotation.y = elapsed * (0.8 + smoothPurity * 1.5);
         lvShell.scale.set(1 + pulse * 0.065, 1 - pulse * 0.03, 1 + pulse * 0.065);
 
-        // Update LV vortex tracers
         for (let i = 0; i < lvParticleCount; i++) {
-          const u = (i / lvParticleCount + elapsed * (0.26 + beatHz * 0.13)) % 1;
+          const u = (i / lvParticleCount + elapsed * (0.22 + beatHz * 0.13)) % 1;
           vortexCurve.getPointAt(u, pt);
           dummy.position.copy(pt);
           dummy.scale.setScalar(0.68 + Math.sin(u * Math.PI) * 0.55);
@@ -1186,15 +1774,13 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
         }
         lvParticles.instanceMatrix.needsUpdate = true;
 
-        // Update aortic ejection & standing-wave tracers (arch -> descending -> iliac fork)
         for (let i = 0; i < aortaParticleCount; i++) {
-          const baseU = (i / aortaParticleCount + elapsed * (0.22 + beatHz * 0.11)) % 1;
-          // Standing-wave longitudinal oscillation overlaid on forward systolic flow
+          const baseU = (i / aortaParticleCount + elapsed * (0.18 + beatHz * 0.11)) % 1;
           const standingOffset = Math.sin(Math.PI * baseU) * waveOsc * 0.022 * smoothAmp;
           const u = Math.max(0.01, Math.min(0.99, baseU + standingOffset));
           aortaCurve.getPointAt(u, pt);
           dummy.position.copy(pt);
-          dummy.scale.setScalar(0.75 + Math.sin(Math.PI * u) * 0.45 * smoothAmp);
+          dummy.scale.setScalar(0.72 + Math.sin(Math.PI * u) * 0.45 * smoothAmp);
           dummy.updateMatrix();
           aortaParticles.setMatrixAt(i, dummy.matrix);
         }
@@ -1202,6 +1788,11 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       }
     };
   }, []);
+
+  // Provenance: NEVER label simulated or disconnected data as Polar H10 MEASURED
+  const effectiveAccActive = isAccActive ?? (isConnected && !isSimulating && hasActiveSignal);
+  const sensorProvenance: MetricProvenance =
+    isConnected && !isSimulating && effectiveAccActive ? 'MEASURED' : 'MODEL';
 
   const stageSubtitle = isIntuitive
     ? stage === 'IDLE'
@@ -1223,59 +1814,118 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
             ? 'Stage 3/3 · Shallow Meditative Sustain'
             : 'Protocol Complete';
 
-  // Single unmistakable live state cue ("Am I doing it right?")
-  const liveState: { label: string; dotCls: string; pillCls: string } = !analysis.hasData
+  const isLocked = telemetryStatus.locked && hasActiveSignal && isWarmedUp && !sqiGate.gated;
+
+  // Single unmistakable live state cue
+  const liveState: { label: string; dotCls: string; pillCls: string } = !hasActiveSignal
     ? {
-        label: isIntuitive ? 'Waiting for Signal' : 'Awaiting ACC',
+        label: copy.stateWaiting,
         dotCls: 'bg-slate-400',
         pillCls: isDarkMode
           ? 'border-slate-800 bg-slate-900/70 text-slate-400'
           : 'border-slate-200 bg-white text-slate-600'
       }
-    : analysis.inStandingWaveZone && analysis.spectralPurity >= 48
+    : sqiGate.gated
       ? {
-          label: isIntuitive ? 'Ringing Clearly' : '7 Hz Standing-Wave Lock',
-          dotCls: 'bg-emerald-400',
+          label: copy.stateNoisy,
+          dotCls: 'bg-rose-400',
           pillCls: isDarkMode
-            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-            : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+            ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+            : 'border-rose-400 bg-rose-50 text-rose-800'
         }
-      : analysis.inStandingWaveZone || analysis.spectralPurity >= 32
+      : !isWarmedUp
         ? {
-            label: isIntuitive ? 'Echo Building' : 'Resonance Forming',
-            dotCls: 'bg-amber-400',
+            label: copy.stateWarmup,
+            dotCls: 'bg-sky-400',
             pillCls: isDarkMode
-              ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-              : 'border-amber-400 bg-amber-50 text-amber-800'
+              ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+              : 'border-sky-400 bg-sky-50 text-sky-800'
           }
-        : {
-            label: isIntuitive ? 'Settling' : 'Monitoring',
-            dotCls: 'bg-cyan-400',
-            pillCls: isDarkMode
-              ? 'border-slate-700 bg-slate-900/80 text-slate-300'
-              : 'border-slate-300 bg-white text-slate-700'
-          };
+        : isLocked
+          ? {
+              label: copy.stateLocked,
+              dotCls: 'bg-emerald-400',
+              pillCls: isDarkMode
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+            }
+          : analysis.inStandingWaveZone || analysis.spectralPurity >= 32
+            ? {
+                label: copy.stateBuilding,
+                dotCls: 'bg-amber-400',
+                pillCls: isDarkMode
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  : 'border-amber-400 bg-amber-50 text-amber-800'
+              }
+            : {
+                label: copy.stateMonitoring,
+                dotCls: 'bg-cyan-400',
+                pillCls: isDarkMode
+                  ? 'border-slate-700 bg-slate-900/80 text-slate-300'
+                  : 'border-slate-300 bg-white text-slate-700'
+              };
 
   const pulseIntensity =
-    stage === 'EXHALE_PAUSE'
-      ? 0.85
-      : stage === 'MEDITATIVE_SUSTAIN'
-        ? Math.max(0.35, analysis.spectralPurity / 100)
-        : analysis.inStandingWaveZone
-          ? 0.6
-          : 0.15;
+    !hasActiveSignal || sqiGate.gated
+      ? 0.08
+      : stage === 'EXHALE_PAUSE'
+        ? 0.85
+        : stage === 'MEDITATIVE_SUSTAIN'
+          ? Math.max(0.35, analysis.spectralPurity / 100)
+          : isLocked
+            ? 0.65
+            : analysis.inStandingWaveZone
+              ? 0.45
+              : 0.15;
 
-  const showCoupledChain = isFrontier || showDeepPhysics;
+  const activeAudioCount =
+    (audioPrefs.binauralLock ? 1 : 0) +
+    (audioPrefs.spokenGuide ? 1 : 0) +
+    (audioPrefs.protocolChimes ? 1 : 0);
+
+  const audioButtonLabel = masterMuted
+    ? 'Audio: Muted'
+    : activeAudioCount === 0
+      ? 'Audio: Silent'
+      : activeAudioCount === 1
+        ? audioPrefs.binauralLock
+          ? `Audio: ${liveBeatHz.toFixed(1)} Hz`
+          : audioPrefs.spokenGuide
+            ? 'Audio: Voice'
+            : 'Audio: Chimes'
+        : `Audio: ${activeAudioCount} on`;
+
+  const showCoupledChain = showDeepPhysics;
+  const formatCranialMm = (mm: number) =>
+    mm > 0 && Number.isFinite(mm) ? `~${Number(mm.toPrecision(2))} mm` : '--';
+
+  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const heading = isDarkMode ? 'text-slate-100' : 'text-slate-900';
+
+  const coachingText = sqiGate.gated
+    ? copy.coachingNoisy
+    : isLocked
+      ? copy.coachingLocked(analysis.peakFreqHz, analysis.spectralPurity, analysis.qFactor)
+      : copy.coachingOpen(hasActiveSignal && !isWarmedUp, warmupLeftSec);
+
+  const canSaveSummaryNow = Boolean(
+    completedSummary &&
+      !loggedToMemory &&
+      isConnected &&
+      !isSimulating &&
+      !sqiGate.gated &&
+      completedSummary.sqiClean
+  );
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={isIntuitive ? 'Bentov Pulse Echo & Heart Wave' : 'Bentov Aortic Standing-Wave & LV Vortex Lab'}
+      title={copy.title}
       subtitle={
         isIntuitive
           ? `7-Pulse Chest Echo · ${stageSubtitle}`
-          : `${BENTOV_TARGET_MIN_HZ}–${BENTOV_TARGET_MAX_HZ} Hz Thoracic ACC Narrowband FFT · ${stageSubtitle}`
+          : `${BENTOV_TARGET_MIN_HZ}-${BENTOV_TARGET_MAX_HZ} Hz Thoracic ACC Narrowband FFT · ${stageSubtitle}`
       }
       icon={<Waves className="w-4 h-4 text-amber-400" />}
       isMinimized={isMinimized}
@@ -1288,153 +1938,419 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
+      theme={theme}
+      isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout
-          value={analysis.hasData ? analysis.peakFreqHz.toFixed(2) : '--'}
-          unit="Hz"
-          accentColor={analysis.inStandingWaveZone ? '#fbbf24' : '#38bdf8'}
+          value={
+            !hasActiveSignal
+              ? '--'
+              : !isWarmedUp
+                ? `${telemetryStatus.warmupPct}`
+                : analysis.peakFreqHz.toFixed(2)
+          }
+          unit={!hasActiveSignal ? 'Hz' : !isWarmedUp ? '% cal' : 'Hz'}
+          accentColor={
+            !hasActiveSignal || !isWarmedUp
+              ? '#94a3b8'
+              : isLocked
+                ? '#10b981'
+                : analysis.inStandingWaveZone
+                  ? '#fbbf24'
+                  : '#38bdf8'
+          }
         />
       }
-      haloAccentHex={analysis.inStandingWaveZone ? '#fbbf24' : '#06b6d4'}
+      audioOverride={{
+        active: audioPrefs.binauralLock && !masterMuted,
+        onToggle: handleToggleBinaural,
+        onStop: () => updateAudioPrefs({ binauralLock: false }),
+        onPreempt: () => updateAudioPrefs({ binauralLock: false }),
+        buttonLabel: masterMuted
+          ? 'Muted'
+          : audioPrefs.binauralLock
+            ? `${liveBeatHz.toFixed(1)} Hz`
+            : 'Audio',
+        profileLabel: isIntuitive
+          ? `Bentov Pulse Echo Binaural (${carrierBaseHz} Hz)`
+          : `Bentov Aortic Standing-Wave Binaural (${carrierBaseHz} Hz)`,
+        tuningSummary: `${liveBeatHz.toFixed(2)} Hz beat · ${
+          isWarmedUp ? `${analysis.spectralPurity}% purity` : 'calibrating'
+        }`
+      }}
+      haloAccentHex={isLocked ? '#10b981' : analysis.inStandingWaveZone ? '#fbbf24' : '#06b6d4'}
       haloIntensity={pulseIntensity}
       coachingPrefix={
-        isIntuitive
-          ? liveState.label
-          : analysis.inStandingWaveZone
-            ? '7 Hz Lock'
-            : 'Standing Wave'
+        sqiGate.gated
+          ? copy.stateNoisy
+          : isLocked
+            ? copy.prefixLocked
+            : copy.prefixOpen
       }
-      coachingAccentColor={analysis.inStandingWaveZone ? '#fbbf24' : '#38bdf8'}
-      coachingCue={
-        isIntuitive
-          ? analysis.inStandingWaveZone
-            ? `Your chest pulse echo is ringing smoothly at ${analysis.peakFreqHz.toFixed(2)} Hz (${analysis.spectralPurity}% clarity). Stay softly still to let the wave hold steady.`
-            : 'Relax your shoulders and let a gentle, effortless pause follow your exhale so your natural ~7 Hz chest pulse echo can rise clearly.'
-          : analysis.inStandingWaveZone
-            ? `Thoracic resonance is centered at ${analysis.peakFreqHz.toFixed(2)} Hz (${analysis.spectralPurity}% purity · Q=${analysis.qFactor}); gentle exhale pauses lower vascular damping and deepen aortic standing-wave stability.`
-            : 'Soften the ribcage and allow a brief, effortless post-exhale stillness to let the ~7 Hz aortic pressure reflection emerge above thoracic motion noise.'
+      coachingAccentColor={
+        sqiGate.gated
+          ? '#f43f5e'
+          : isLocked
+            ? '#10b981'
+            : analysis.inStandingWaveZone
+              ? '#fbbf24'
+              : '#38bdf8'
       }
+      coachingCue={coachingText}
     >
-      <div ref={containerRef} className="flex flex-col gap-4">
-        {/* Eyes-Closed Sensory Cue Bar */}
-        <SensoryCueControls
-          isDarkMode={isDarkMode}
-          onToggleBinaural={toggleBinaural}
-          binauralActive={binauralLocked}
-          binauralLabel={
-            binauralLocked
-              ? `Locked ${smoothedBeatHzRef.current.toFixed(2)} Hz`
-              : isIntuitive
-                ? 'Audio Lock'
-                : 'Lock Binaural'
+      <div ref={containerRef} className="flex flex-col gap-3.5 min-w-0">
+        {/* Signal Quality Gate Notice (pauses streaks, PRs & protocol baseline sampling) */}
+        {sqiGate.gated && hasActiveSignal && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-400 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <span className="font-medium leading-snug break-words min-w-0">
+              {sqiGate.reason === 'EXCESSIVE_MOTION'
+                ? isIntuitive
+                  ? 'Chest movement detected -- sit softly still so your pulse echo can be read cleanly. Streaks & records are paused.'
+                  : 'Thoracic motion artifact (>0.45 G dynamic RMS) -- standing-wave lock streaks, protocol sampling & PR persistence paused.'
+                : isIntuitive
+                  ? 'Signal noise detected -- adjust your chest strap and stay still briefly. Streaks & bests are paused until beats settle.'
+                  : 'Signal quality gate active (>20% beat artifacts or epoch rejection) -- standing-wave streaks & record persistence paused until clean signal returns.'}
+            </span>
+            <span className="font-mono text-[10px] shrink-0">
+              {sqiGate.reason === 'EXCESSIVE_MOTION'
+                ? 'Motion gated'
+                : sqiGate.artifactPct > 0
+                  ? `${sqiGate.artifactPct}% artifacts`
+                  : 'Epoch gated'}
+            </span>
+          </div>
+        )}
+
+        {/* Primary Action Bar (Layer 2 Canonical Action Strip) */}
+        <ModuleActionStrip
+          left={
+            <div className="flex flex-wrap items-center gap-2">
+              <ActionSegmentedControl<ViewTab>
+                ariaLabel="Bentov standing wave view mode"
+                value={viewTab}
+                onChange={setViewTab}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                options={[
+                  { value: 'STANDING_WAVE', label: copy.spectrumTab },
+                  { value: 'LV_VORTEX_3D', label: copy.vortexTab }
+                ]}
+              />
+
+              <ActionToggleButton
+                active={showAudioDrawer || activeAudioCount > 0}
+                onClick={() => setShowAudioDrawer(v => !v)}
+                icon={
+                  masterMuted || activeAudioCount === 0 ? (
+                    <VolumeX size={12} />
+                  ) : (
+                    <Volume2 size={12} />
+                  )
+                }
+                label={audioButtonLabel}
+                accent={masterMuted ? 'rose' : 'emerald'}
+                isDarkMode={isDarkMode}
+                title="Choose optional audio layers -- all audio stays silent until explicitly enabled"
+              />
+
+              <ActionToggleButton
+                active={showTuneDrawer}
+                onClick={() => setShowTuneDrawer(v => !v)}
+                icon={<SlidersHorizontal size={12} />}
+                label={`${isIntuitive ? 'Pause' : 'Protocol'} · ${pauseDurationCap}s`}
+                accent="amber"
+                isDarkMode={isDarkMode}
+                title={
+                  isIntuitive
+                    ? 'Change max exhale-pause length and headphone carrier tone'
+                    : 'Adjust safe exhale-pause cap and binaural carrier tone'
+                }
+              />
+            </div>
+          }
+          right={
+            <div className="flex flex-wrap items-center gap-2">
+              {linkedPacerRunning && !protocolRunning && (
+                <button
+                  type="button"
+                  onClick={pauseUnifiedPacerIfRunning}
+                  className={`h-8 sm:h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    isDarkMode
+                      ? 'border-violet-500/40 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25'
+                      : 'border-violet-400 bg-violet-50 text-violet-800 hover:bg-violet-100'
+                  }`}
+                  title="The unified Breath Pacer is running. Click to pause it before practicing exhale-pause stillness."
+                >
+                  <Wind size={12} />
+                  <span>
+                    Pacer On{bridgeSnap?.rateBpm ? ` (${bridgeSnap.rateBpm.toFixed(1)}/m)` : ''} · Pause
+                  </span>
+                </button>
+              )}
+
+              {!protocolRunning ? (
+                <button
+                  type="button"
+                  onClick={startProtocol}
+                  className="h-8 sm:h-7 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Play size={12} fill="currentColor" />
+                  <span>{isIntuitive ? 'Start Guided Practice' : 'Start Eyes-Closed Protocol'}</span>
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {stage === 'EXHALE_PAUSE' && (
+                    <button
+                      type="button"
+                      onClick={() => finishPauseAndEnterSustain(true)}
+                      className={`h-8 sm:h-7 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        isDarkMode
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                          : 'bg-emerald-100 border-emerald-400 text-emerald-900 hover:bg-emerald-200/80'
+                      }`}
+                    >
+                      <span>{isIntuitive ? 'Breathe Now' : 'Release Breath Now'}</span>
+                      <kbd
+                        className={`px-1.5 py-0.5 text-[10px] font-mono rounded border ${
+                          isDarkMode
+                            ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+                            : 'bg-white border-emerald-400 text-emerald-800'
+                        }`}
+                      >
+                        Space
+                      </kbd>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={stopProtocol}
+                    className={`h-8 sm:h-7 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      isDarkMode
+                        ? 'bg-rose-500/20 border-rose-500/40 text-rose-300 hover:bg-rose-500/30'
+                        : 'bg-rose-100 border-rose-400 text-rose-800 hover:bg-rose-200/80'
+                    }`}
+                  >
+                    <Square size={11} fill="currentColor" />
+                    <span>Stop</span>
+                  </button>
+                </div>
+              )}
+            </div>
           }
         />
 
-        {/* Primary Action Bar: View Switcher + Collapsible Audio/Pause Tune + Start Protocol */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className={`inline-flex items-center p-1 rounded-lg border ${
-                isDarkMode ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-100 border-slate-200'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setViewTab('STANDING_WAVE')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  viewTab === 'STANDING_WAVE'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-amber-300'
-                      : 'bg-white text-slate-900 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Activity size={13} />
-                <span>{isIntuitive ? 'Echo Graph' : 'Standing-Wave FFT'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewTab('LV_VORTEX_3D')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  viewTab === 'LV_VORTEX_3D'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-amber-300'
-                      : 'bg-white text-slate-900 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Box size={13} />
-                <span>{isIntuitive ? '3D Heart & Artery' : '3D LV Vortex & Aorta'}</span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowTuneDrawer(v => !v)}
-              aria-expanded={showTuneDrawer}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                showTuneDrawer
-                  ? isDarkMode
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                    : 'border-amber-400 bg-amber-50 text-amber-800'
-                  : isDarkMode
-                    ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
-              }`}
-              title={isIntuitive ? 'Change how long you pause your breath and the headphone tone' : 'Adjust breath pause length and headphone carrier tone'}
-            >
-              <SlidersHorizontal size={12} />
-              <span>{isIntuitive ? 'Sound & pause' : 'Audio & Pause'}</span>
-              <span className="text-[10px] font-mono opacity-75">· {pauseDurationCap}s</span>
-              <ChevronDown
-                size={12}
-                className={`transition-transform ${showTuneDrawer ? 'rotate-180' : ''}`}
-              />
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {!protocolRunning ? (
-              <button
-                type="button"
-                onClick={startProtocol}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
-              >
-                <Play size={13} fill="currentColor" />
-                <span>{isIntuitive ? 'Start Guided Practice' : 'Start Eyes-Closed Protocol'}</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                {stage === 'EXHALE_PAUSE' && (
+        {/* Unified Opt-In Audio Drawer (All Audio Starts Off on Mount; Synced to AudioArbiter & Master Mute) */}
+        {showAudioDrawer && (
+          <div
+            className={`rounded-xl border p-3 flex flex-col gap-2.5 text-[11px] ${
+              isDarkMode ? 'border-slate-800 bg-slate-900/70' : 'border-slate-200 bg-white'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col min-w-0">
+                <span className={`font-semibold ${heading}`}>
+                  {isIntuitive ? 'Optional Sound & Eyes-Closed Cues' : 'Opt-In Biofeedback Audio & Halo'}
+                </span>
+                <span className={`text-[10px] leading-snug ${subtle}`}>
+                  {masterMuted
+                    ? 'Global app master mute is active -- unmute app audio to hear binaural, voice, or chimes.'
+                    : 'All audio layers start silent on load. Enable only the cues you want for eyes-closed practice.'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {activeAudioCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => finishPauseAndEnterSustain(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-medium hover:bg-emerald-500/30 transition-colors whitespace-nowrap shrink-0"
+                    onClick={silenceAllAudio}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      isDarkMode
+                        ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                        : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-slate-400'
+                    }`}
                   >
-                    <span>{isIntuitive ? 'Breathe Now' : 'Release Breath Now'}</span>
-                    <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-200">
-                      Space
-                    </kbd>
+                    <VolumeX size={11} />
+                    <span>Silence All</span>
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={stopProtocol}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-medium hover:bg-rose-500/30 transition-colors whitespace-nowrap shrink-0"
+                  onClick={() => setShowAudioDrawer(false)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                    isDarkMode
+                      ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
+                      : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-slate-400'
+                  }`}
                 >
-                  <Square size={12} fill="currentColor" />
-                  <span>Stop</span>
+                  Done
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                {
+                  key: 'binauralLock' as const,
+                  title: isIntuitive ? 'Pulse Echo Binaural' : 'Aortic Binaural Lock',
+                  sound: `${carrierBaseHz} Hz + ${liveBeatHz.toFixed(2)} Hz`,
+                  when: isIntuitive
+                    ? 'Gentle stereo headphone tone tuned live to your chest echo.'
+                    : 'Stereo beat tracks parabolic aortic peak (5.5-8.5 Hz, headphones recommended).',
+                  preview: handleToggleBinaural,
+                  previewLabel: audioPrefs.binauralLock ? 'Stop' : 'Start'
+                },
+                {
+                  key: 'spokenGuide' as const,
+                  title: isIntuitive ? 'Spoken Prompts' : 'Spoken Stage Guide',
+                  sound: 'Calm voice transitions',
+                  when: 'Announces Settle, Exhale-Pause, Shallow Sustain, and Complete.',
+                  preview: () => {
+                    if (audioArbiter.isMuted()) {
+                      flashCueNotice('Master audio muted', 'Unmute global app audio to preview voice', 'amber');
+                      return;
+                    }
+                    sensoryCueEngine.speak('Gently exhale and pause comfortably.', {
+                      interrupt: true,
+                      force: true
+                    });
+                    flashCueNotice('Spoken preview', 'Voice guidance for eyes-closed protocol transitions', 'emerald');
+                  },
+                  previewLabel: 'Hear'
+                },
+                {
+                  key: 'protocolChimes' as const,
+                  title: isIntuitive ? 'Pause Chimes & Ticks' : 'Protocol Chimes & 3-2-1 Ticks',
+                  sound: 'Bowl · countdown · chord',
+                  when: 'Soft bowl on pause start, final 3s ticks, and completion chime.',
+                  preview: () => {
+                    if (audioArbiter.isMuted()) {
+                      flashCueNotice('Master audio muted', 'Unmute global app audio to preview chimes', 'amber');
+                      return;
+                    }
+                    sensoryCueEngine.playChime('bowl', { freqHz: 256, gainScale: 0.65, force: true });
+                    flashCueNotice('Bowl chime preview', 'Marks entry into the gentle exhale-pause stage', 'emerald');
+                  },
+                  previewLabel: 'Hear'
+                }
+              ].map(item => (
+                <div
+                  key={item.key}
+                  className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 min-w-0 ${
+                    audioPrefs[item.key] && !masterMuted
+                      ? isDarkMode
+                        ? 'border-emerald-500/40 bg-emerald-950/20'
+                        : 'border-emerald-500/50 bg-emerald-50/50'
+                      : isDarkMode
+                        ? 'border-slate-800 bg-slate-950/50'
+                        : 'border-slate-200 bg-slate-50/70'
+                  }`}
+                >
+                  <label className="flex items-start gap-2 cursor-pointer min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={audioPrefs[item.key] && !(item.key === 'binauralLock' && masterMuted)}
+                      onChange={e => updateAudioPrefs({ [item.key]: e.target.checked })}
+                      className="mt-0.5 accent-emerald-500 shrink-0"
+                    />
+                    <span className="flex flex-col min-w-0">
+                      <span className={`font-semibold leading-snug break-words ${heading}`}>
+                        {item.title}
+                      </span>
+                      <span className={`text-[10px] font-mono ${subtle}`}>{item.sound}</span>
+                      <span className={`text-[10px] leading-snug mt-0.5 ${subtle}`}>{item.when}</span>
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={item.preview}
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 transition-colors ${
+                      isDarkMode
+                        ? 'border-slate-700 text-slate-300 hover:border-slate-500'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
+                    }`}
+                  >
+                    <Headphones size={10} />
+                    <span>{item.previewLabel}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Eyes-Closed Peripheral Halo & Master Volume Sync */}
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${
+                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  cueCfg.visualPulseEnabled
+                    ? isDarkMode
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                      : 'bg-amber-50 text-amber-800 border-amber-400'
+                    : isDarkMode
+                      ? 'bg-slate-900/60 text-slate-400 border-slate-800'
+                      : 'bg-white text-slate-600 border-slate-300'
+                }`}
+              >
+                {cueCfg.visualPulseEnabled ? <Eye size={12} /> : <EyeOff size={12} />}
+                <span>Visual Halo {cueCfg.visualPulseEnabled ? 'On' : 'Off'}</span>
+              </button>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`text-[10px] font-mono ${subtle}`}>
+                  Master Vol {Math.round(cueCfg.masterVolume * 100)}%
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={cueCfg.masterVolume}
+                  onChange={e =>
+                    sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })
+                  }
+                  aria-label="Bentov biofeedback master volume"
+                  className="w-24 accent-amber-500 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {cueNotice && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px] ${
+                  isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
+                }`}
+              >
+                <span className="leading-snug break-words">
+                  <strong className={heading}>{cueNotice.soundLabel}</strong>
+                  <span className={subtle}> · {cueNotice.reason}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCueNotice(null)}
+                  className={`text-[10px] font-mono hover:underline shrink-0 ${subtle}`}
+                >
+                  Dismiss
                 </button>
               </div>
             )}
           </div>
-        </div>
+        )}
 
-        {/* Progressive-Disclosure Drawer: Carrier Base & Safe Pause Cap */}
+        {/* Progressive-Disclosure Drawer: Carrier Base, Safe Pause Cap & Unified Pacer Link */}
         {showTuneDrawer && (
           <div
             className={`rounded-lg border px-3 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs ${
@@ -1444,7 +2360,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
             }`}
           >
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-400">
+              <span className={`text-[11px] font-medium ${subtle}`}>
                 {isIntuitive ? 'Headphone Tone:' : 'Binaural Carrier:'}
               </span>
               <div className="flex flex-wrap items-center gap-1">
@@ -1455,7 +2371,9 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     onClick={() => setCarrierBaseHz(opt.hz)}
                     className={`px-2 py-1 rounded border text-[11px] font-mono transition-colors ${
                       carrierBaseHz === opt.hz
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        ? isDarkMode
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-amber-100 text-amber-900 border-amber-400 font-semibold'
                         : isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                           : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
@@ -1468,7 +2386,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-400">
+              <span className={`text-[11px] font-medium ${subtle}`}>
                 {isIntuitive ? 'Max Breath Pause:' : 'Safe Pause Cap:'}
               </span>
               <div className="flex items-center gap-1">
@@ -1480,7 +2398,9 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     onClick={() => setPauseDurationCap(sec)}
                     className={`px-2 py-1 rounded border text-[11px] font-mono transition-colors ${
                       pauseDurationCap === sec
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        ? isDarkMode
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-amber-100 text-amber-900 border-amber-400 font-semibold'
                         : isDarkMode
                           ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                           : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
@@ -1491,80 +2411,203 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                 ))}
               </div>
             </div>
+
+            {onOpenBreathPacer && (
+              <button
+                type="button"
+                onClick={onOpenBreathPacer}
+                className={`inline-flex items-center gap-1.5 text-[11px] font-medium hover:underline ${
+                  isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
+                }`}
+              >
+                <Wind size={12} />
+                <span>
+                  {isIntuitive ? 'Open Breathing Guide' : 'Open Unified Breath Pacer'}
+                </span>
+              </button>
+            )}
           </div>
         )}
 
-        {/* Isolated 3-Stage Visual Progress & Countdown Bar */}
+        {/* Inline Cue Notice when Audio Drawer is closed */}
+        {!showAudioDrawer && cueNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-amber-500/35 bg-amber-950/25 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <span className="leading-snug break-words">
+              <strong>{cueNotice.soundLabel}</strong> · {cueNotice.reason}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCueNotice(null)}
+              className="text-[10px] font-mono hover:underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Isolated 3-Stage Visual Progress & Countdown Bar (paused cleanly on isHidden || !isPowered) */}
         <ProtocolStepperBar
           stage={stage}
           pauseDurationCap={pauseDurationCap}
           stageStartedAt={stageStartedAt}
+          isPaused={isHidden || !isPowered}
+          isSqiGated={sqiGate.gated}
+          stageElapsedSecRef={stageElapsedSecRef}
           isDarkMode={isDarkMode}
           isIntuitive={isIntuitive}
+          onCountdownTick={handleCountdownTick}
           onStageComplete={handleStageComplete}
         />
 
-        {/* Post-Protocol Summary & Coherence Memory Logger */}
+        {/* Post-Protocol Summary & Real-Hardware-Only Coherence Memory Logger */}
         {stage === 'COMPLETE' && completedSummary && (
           <div
-            className={`rounded-lg border px-3.5 py-3 flex flex-wrap items-center justify-between gap-3 ${
+            className={`rounded-lg border px-3.5 py-3 flex flex-col gap-2 ${
               isDarkMode
                 ? 'bg-emerald-950/25 border-emerald-500/35 text-slate-200'
-                : 'bg-emerald-50 border-emerald-200 text-slate-800'
+                : 'bg-emerald-50 border-emerald-300 text-slate-800'
             }`}
           >
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-                <CheckCircle2 size={14} />
-                <span>{isIntuitive ? 'Practice Summary' : 'Protocol Summary'}</span>
-              </span>
-              {!isIntuitive && (
-                <span className="font-mono text-xs">
-                  Base <strong className="text-slate-100">{completedSummary.baselineAmp} mG</strong> → Pause{' '}
-                  <strong className="text-amber-300">{completedSummary.pauseAmp} mG</strong>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs min-w-0">
+                <span
+                  className={`inline-flex items-center gap-1.5 font-semibold ${
+                    isDarkMode ? 'text-emerald-400' : 'text-emerald-800'
+                  }`}
+                >
+                  <CheckCircle2 size={14} />
+                  <span>{isIntuitive ? 'Practice Summary' : 'Protocol Summary'}</span>
                 </span>
-              )}
-              <span className="font-mono text-xs">
-                {isIntuitive ? 'Stillness Boost ' : 'Gain '}
-                <strong className="text-amber-300">
-                  {completedSummary.gainRatio !== null ? `${completedSummary.gainRatio.toFixed(2)}×` : '--'}
-                </strong>
-              </span>
-              <span className="font-mono text-xs">
-                {isIntuitive ? 'Best Clarity ' : 'Sustain Peak '}
-                <strong className="text-emerald-300">{completedSummary.sustainPurityPeak}%</strong>
-              </span>
-              <span className="font-mono text-xs text-slate-400">
-                {isIntuitive ? 'Echo ' : 'Mean '}
-                {completedSummary.meanPeakFreqHz.toFixed(2)} Hz
-              </span>
-            </div>
+                {!isIntuitive && (
+                  <span className="font-mono text-xs">
+                    Base <strong className={heading}>{completedSummary.baselineAmp} mG</strong> to Pause{' '}
+                    <strong className={isDarkMode ? 'text-amber-300' : 'text-amber-800'}>
+                      {completedSummary.pauseAmp} mG
+                    </strong>
+                  </span>
+                )}
+                <span className="font-mono text-xs">
+                  {isIntuitive ? 'Stillness Boost ' : 'Gain '}
+                  <strong className={isDarkMode ? 'text-amber-300' : 'text-amber-800'}>
+                    {completedSummary.gainRatio !== null ? `${completedSummary.gainRatio.toFixed(2)}x` : '--'}
+                  </strong>
+                </span>
+                <span className="font-mono text-xs">
+                  {isIntuitive ? 'Best Clarity ' : 'Sustain Peak '}
+                  <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-800'}>
+                    {completedSummary.sustainPurityPeak}%
+                  </strong>
+                </span>
+                <span className={`font-mono text-xs ${subtle}`}>
+                  {isIntuitive ? 'Echo ' : 'Mean '}
+                  {completedSummary.meanPeakFreqHz > 0 ? `${completedSummary.meanPeakFreqHz.toFixed(2)} Hz` : '--'}
+                </span>
+                {completedSummary.demoUnsaved && (
+                  <span
+                    className={`font-mono text-[11px] ${
+                      isDarkMode ? 'text-amber-300' : 'text-amber-800'
+                    }`}
+                  >
+                    {isSimulating ? '· Demo mode (not persisted)' : '· Sensor disconnected (not persisted)'}
+                  </span>
+                )}
+                {!completedSummary.sqiClean && (
+                  <span className={`font-mono text-[11px] ${isDarkMode ? 'text-rose-300' : 'text-rose-700'}`}>
+                    · Signal noise during capture
+                  </span>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={handleLogToMemory}
-              disabled={loggedToMemory}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                loggedToMemory
-                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 cursor-default'
-                  : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
-              }`}
-            >
-              {loggedToMemory ? <BookmarkCheck size={13} /> : <BookmarkPlus size={13} />}
-              <span>{loggedToMemory ? 'Saved to Memory' : 'Save to Coherence Memory'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleLogToMemory}
+                disabled={loggedToMemory}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  loggedToMemory
+                    ? isDarkMode
+                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 cursor-default'
+                      : 'bg-emerald-100 border-emerald-400 text-emerald-800 cursor-default'
+                    : canSaveSummaryNow
+                      ? isDarkMode
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                        : 'bg-amber-100 border-amber-400 text-amber-900 hover:bg-amber-200/70'
+                      : isDarkMode
+                        ? 'bg-slate-900/60 border-slate-700 text-slate-400 hover:border-slate-600'
+                        : 'bg-white border-slate-300 text-slate-600 hover:border-slate-400'
+                }`}
+              >
+                {loggedToMemory ? <BookmarkCheck size={13} /> : <BookmarkPlus size={13} />}
+                <span>
+                  {loggedToMemory
+                    ? 'Saved to Memory'
+                    : isIntuitive
+                      ? 'Save to Calm Journal'
+                      : 'Save to Coherence Memory'}
+                </span>
+              </button>
+            </div>
+            {saveNotice && (
+              <div
+                role="status"
+                className={`text-[11px] font-medium ${
+                  loggedToMemory
+                    ? isDarkMode
+                      ? 'text-emerald-300'
+                      : 'text-emerald-800'
+                    : isDarkMode
+                      ? 'text-amber-300'
+                      : 'text-amber-800'
+                }`}
+              >
+                {saveNotice}
+              </div>
+            )}
           </div>
         )}
 
         {/* Main Viewport inside Eyes-Closed Peripheral Luminance Frame */}
         <EyesClosedPulseFrame
           intensity={pulseIntensity}
-          accentHex={stage === 'EXHALE_PAUSE' ? '#f59e0b' : '#06b6d4'}
-          active={protocolRunning || analysis.inStandingWaveZone}
+          accentHex={stage === 'EXHALE_PAUSE' ? '#f59e0b' : isLocked ? '#10b981' : '#06b6d4'}
+          active={hasActiveSignal && !sqiGate.gated && (protocolRunning || isLocked || analysis.inStandingWaveZone)}
           isDarkMode={isDarkMode}
         >
           {viewTab === 'STANDING_WAVE' ? (
-            <div className={`p-4 ${isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'}`}>
+            <div className={`p-3.5 sm:p-4 ${isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'}`}>
+              {/* Warmup progress strip during first 4.0 s narrowband fill */}
+              {hasActiveSignal && !isWarmedUp && (
+                <div className="mb-3 flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className={`font-medium ${heading}`}>
+                      {isIntuitive
+                        ? `Warming up chest echo sensor -- ${warmupLeftSec.toFixed(1)}s left`
+                        : `Calibrating 4.0 s narrowband ACC window -- ${warmupLeftSec.toFixed(1)}s until lock metrics settle`}
+                    </span>
+                    <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
+                      {telemetryStatus.spanSec.toFixed(1)} / {BENTOV_WARMUP_SEC.toFixed(1)} s
+                    </span>
+                  </div>
+                  <div
+                    className={`h-1 w-full rounded-full overflow-hidden ${
+                      isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
+                    }`}
+                  >
+                    <div
+                      className="h-full bg-sky-500 transition-all duration-300"
+                      style={{ width: `${Math.max(5, telemetryStatus.warmupPct)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span
@@ -1573,21 +2616,43 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     <span className={`w-1.5 h-1.5 rounded-full ${liveState.dotCls}`} />
                     <span>{liveState.label}</span>
                   </span>
-                  <span className={`text-[11px] truncate ${isIntuitive ? '' : 'font-mono text-[10px]'} ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                  {isSimulating && (
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-mono shrink-0 ${
+                        isDarkMode
+                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                          : 'border-amber-400 bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      Simulated 2.75x pause gain active
+                    </span>
+                  )}
+                  <span
+                    className={`text-[11px] leading-snug break-words ${
+                      isIntuitive ? '' : 'font-mono text-[10px]'
+                    } ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}
+                  >
                     {isIntuitive
-                      ? 'Aim for a tall amber peak inside the shaded sweet spot (6.8–7.5 Hz)'
-                      : `Zero-Phase Butterworth + Goertzel (4.5–9.5 Hz) · ${analysis.sampleRateHz || 0} Hz fs · ĝ=${analysis.gravityAlignedAxis}${isSimulating ? ' · Simulator' : ' · Live Sensor'}`}
+                      ? 'Aim for a tall amber peak inside the shaded sweet spot (6.8-7.5 Hz)'
+                      : `Zero-Phase Butterworth + Goertzel (4.5-9.5 Hz) · ${analysis.sampleRateHz || 0} Hz fs · g=${analysis.gravityAlignedAxis}${
+                          isSimulating ? ' · Simulator' : isConnected ? ' · Live Polar H10' : ' · Standby'
+                        }`}
                   </span>
                 </div>
                 {!isIntuitive && (
-                  <span className="text-[10px] font-mono text-amber-400">
-                    Target: {BENTOV_TARGET_MIN_HZ}–{BENTOV_TARGET_MAX_HZ} Hz · Band: {BENTOV_BAND_MIN_HZ}–{BENTOV_BAND_MAX_HZ} Hz · Schumann: {SCHUMANN_FUNDAMENTAL_HZ} Hz
+                  <span
+                    className={`text-[10px] font-mono leading-snug ${
+                      isDarkMode ? 'text-amber-400' : 'text-amber-700 font-medium'
+                    }`}
+                  >
+                    Target: {BENTOV_TARGET_MIN_HZ}-{BENTOV_TARGET_MAX_HZ} Hz · Band: {BENTOV_BAND_MIN_HZ}-
+                    {BENTOV_BAND_MAX_HZ} Hz · Schumann: {SCHUMANN_FUNDAMENTAL_HZ} Hz
                   </span>
                 )}
               </div>
 
               <div className="w-full h-56">
-                {analysis.hasData ? (
+                {hasActiveSignal ? (
                   <SuperfluidSpectrumCanvas
                     spectrum={analysis.spectrum}
                     domainMin={4.5}
@@ -1596,41 +2661,55 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     referenceLine={{
                       hz: SCHUMANN_FUNDAMENTAL_HZ,
                       label: isIntuitive ? 'Earth 7.83 Hz' : '7.83 Hz',
-                      color: '#06b6d4'
+                      color: isDarkMode ? '#06b6d4' : '#0e7490'
                     }}
                     peakFreqHz={analysis.peakFreqHz}
-                    inTargetZone={analysis.inStandingWaveZone}
+                    inTargetZone={isLocked || (isWarmedUp && analysis.inStandingWaveZone)}
                     accentHex="#f59e0b"
                     valueLabel={isIntuitive ? 'Echo Strength' : 'Compensated Peak'}
                     unit={isIntuitive ? undefined : 'mG'}
                     minYCeiling={2.4}
                     isDarkMode={isDarkMode}
-                    isMinimized={isMinimized}
+                    isMinimized={isHidden}
                     isPowered={isPowered}
                     heightClass="h-56"
-                    ariaLabel={isIntuitive ? 'How strong your chest pulse echo is at each speed' : 'Superfluid 4.5 to 9.5 Hz aortic standing-wave resonance spectrum'}
+                    ariaLabel={
+                      isIntuitive
+                        ? 'How strong your chest pulse echo is at each speed'
+                        : 'Superfluid 4.5 to 9.5 Hz aortic standing-wave resonance spectrum'
+                    }
                   />
                 ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-center gap-1.5">
+                  <div className="w-full h-full flex flex-col items-center justify-center text-center gap-1.5 px-3">
                     <Radio size={20} className="text-slate-500" />
-                    <p className={`text-xs ${isIntuitive ? '' : 'font-mono'} ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                      {isIntuitive
-                        ? 'Turn on the Simulator or connect your Polar H10 chest strap to watch your live ~7 Hz pulse echo.'
-                        : `Start Simulator or connect Polar H10 (200 Hz ACC) to sample the ${BENTOV_TARGET_MIN_HZ}–${BENTOV_TARGET_MAX_HZ} Hz aortic band.`}
+                    <p
+                      className={`text-xs leading-relaxed ${
+                        isIntuitive ? '' : 'font-mono'
+                      } ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}
+                    >
+                      {telemetryStatus.isSignalStale
+                        ? isIntuitive
+                          ? 'Chest motion signal paused. Check your strap or resume the simulator to continue.'
+                          : 'Thoracic ACC stream stalled (>6 s without samples). Reconnect Polar H10 PMD ACC or resume simulator.'
+                        : isIntuitive
+                          ? 'Turn on the Simulator or connect your Polar H10 chest strap to watch your live ~7 Hz pulse echo.'
+                          : `Start Simulator or connect Polar H10 (200 Hz ACC) to sample the ${BENTOV_TARGET_MIN_HZ}-${BENTOV_TARGET_MAX_HZ} Hz aortic band.`}
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Live Time-Domain Continuous Scrolling Oscilloscope with Rest-Point Beads */}
+              {/* 60 FPS Phase-Locked Standing-Wave Oscilloscope */}
               <StandingWaveOscilloscope
                 trace={analysis.verticalTrace}
                 traceTimes={analysis.verticalTraceTimes}
+                hasActiveSignal={hasActiveSignal}
+                isWarmedUp={isWarmedUp}
                 peakFreqHz={analysis.peakFreqHz}
                 restPointsPerSec={analysis.restPointsPerSec}
-                inZone={analysis.inStandingWaveZone}
+                inZone={isLocked || (isWarmedUp && analysis.inStandingWaveZone)}
                 isIntuitive={isIntuitive}
-                isMinimized={isMinimized}
+                isHidden={isHidden}
                 isPowered={isPowered}
                 isDarkMode={isDarkMode}
               />
@@ -1641,15 +2720,23 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
               cameraPosition={[0.15, -0.05, 4.55]}
               cameraTarget={[-0.12, -0.18, 0]}
               specLabel={
-                isIntuitive
-                  ? `3D Heart Whirl & Artery Pulse Echo · ${liveState.label} · ${analysis.peakFreqHz.toFixed(2)} Hz`
-                  : `LV 60° Oblique Vortex · Aortic ½λ Standing Wave · ${analysis.peakFreqHz.toFixed(2)} Hz (${slowMoScale}× view)`
+                !hasActiveSignal
+                  ? isIntuitive
+                    ? '3D Heart & Artery · Waiting for Signal'
+                    : 'LV 60 deg Oblique Vortex · Awaiting Thoracic ACC'
+                  : isIntuitive
+                    ? `3D Heart Whirl & Artery Pulse Echo · ${liveState.label} · ${
+                        isWarmedUp ? `${analysis.peakFreqHz.toFixed(2)} Hz` : 'Warming up'
+                      }`
+                    : `LV 60 deg Oblique Vortex · Aortic 1/2-lambda Standing Wave · ${
+                        isWarmedUp ? `${analysis.peakFreqHz.toFixed(2)} Hz` : 'Calibrating'
+                      } (${slowMoScale}x view)`
               }
               heightClass="h-80"
-              isMinimized={isMinimized}
+              isMinimized={isHidden}
               isPowered={isPowered}
               controlsDock={
-                <div className="flex flex-wrap items-center gap-3 text-[10px] font-mono text-slate-300">
+                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[10px] font-mono text-slate-300">
                   <div className="flex items-center gap-1.5">
                     <span>{isIntuitive ? 'Slow-Mo:' : 'Wave View Speed:'}</span>
                     {SLOW_MO_OPTIONS.map(s => (
@@ -1663,15 +2750,17 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                             : 'border-slate-700 text-slate-400 hover:text-white'
                         }`}
                       >
-                        {s}×
+                        {s}x
                       </button>
                     ))}
                   </div>
-                  <span className="text-slate-500">|</span>
+                  <span className="hidden sm:inline text-slate-500">|</span>
                   <span className="text-cyan-300">
                     {isIntuitive
                       ? 'Amber ring = strongest artery pulse echo · Drag to rotate'
-                      : `Nodes: Valve & Iliac Fork · Antinode: ${analysis.bandAmplitudeMg.toFixed(2)} mG RMS`}
+                      : `Nodes: Valve & Iliac Fork · Antinode: ${
+                          hasActiveSignal ? `${analysis.bandAmplitudeMg.toFixed(2)} mG RMS` : '--'
+                        }`}
                   </span>
                 </div>
               }
@@ -1679,164 +2768,282 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
           )}
         </EyesClosedPulseFrame>
 
-        {/* Lens-Adaptive Telemetry Grid: 3 calm essentials in Intuitive vs 4 full DSP cards in Empirical/Frontier */}
+        {/* Session Lock Streak & Real-Hardware Personal Bests Strip */}
+        <div
+          className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums ${
+            isDarkMode
+              ? 'bg-slate-900/45 border-slate-800/80 text-slate-300'
+              : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+            <span className="inline-flex items-center gap-1.5">
+              <Award
+                size={12}
+                className={isLocked ? 'text-emerald-500 shrink-0' : 'text-amber-500 shrink-0'}
+              />
+              <span className={isLocked ? (isDarkMode ? 'text-emerald-300 font-semibold' : 'text-emerald-700 font-semibold') : ''}>
+                {isIntuitive ? 'Clear Echo Streak' : '7 Hz Lock Streak'}{' '}
+                {fmtDuration(telemetryStatus.currentStreakSec)}
+              </span>
+            </span>
+            {typeof chestRespBpm === 'number' && Number.isFinite(chestRespBpm) && chestRespBpm >= 3 && chestRespBpm <= 35 && (
+              <span className={subtle}>
+                {isIntuitive ? 'Chest Breath' : 'ACC Resp'} {chestRespBpm.toFixed(1)}/min
+              </span>
+            )}
+          </div>
+          <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] ${subtle}`}>
+            <span>
+              Best Streak {records.longestLockStreakSec > 0 ? fmtDuration(records.longestLockStreakSec) : '--'}
+            </span>
+            <span>
+              Best Gain {records.bestGainRatio > 0 ? `${records.bestGainRatio.toFixed(2)}x` : '--'}
+            </span>
+            <span>
+              Best Purity {records.bestSustainPurity > 0 ? `${records.bestSustainPurity}%` : '--'}
+            </span>
+            {isSimulating && (
+              <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>
+                PRs paused in demo
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Lens-Adaptive Telemetry Grid with Explicit Provenance */}
         {isIntuitive ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <MetricReadout
-              label="Pulse Echo"
-              value={analysis.hasData ? analysis.peakFreqHz.toFixed(2) : '--'}
+              label={copy.peakLabel}
+              value={isWarmedUp ? analysis.peakFreqHz.toFixed(2) : hasActiveSignal ? '...' : '--'}
               unit="Hz"
               sublabel={
-                analysis.inStandingWaveZone
-                  ? 'In the sweet spot (6.8–7.5 Hz)'
-                  : 'Settling toward ~7 Hz'
+                !hasActiveSignal
+                  ? 'Waiting for chest motion'
+                  : !isWarmedUp
+                    ? `Warming up (${telemetryStatus.warmupPct}%)`
+                    : isLocked
+                      ? 'In the sweet spot (6.8-7.5 Hz)'
+                      : 'Settling toward ~7 Hz'
               }
-              tooltip="How many times per second your chest's natural blood-pressure echo bounces—the calm sweet spot sits near 6.8–7.5 Hz."
-              accentColor={analysis.inStandingWaveZone ? '#f59e0b' : undefined}
+              tooltip="How many times per second your chest's natural blood-pressure echo bounces -- the calm sweet spot sits near 6.8-7.5 Hz."
+              provenance={sensorProvenance}
+              accentColor={isLocked ? '#10b981' : analysis.inStandingWaveZone && isWarmedUp ? '#f59e0b' : undefined}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label="Echo Clarity"
-              value={analysis.hasData ? analysis.spectralPurity : '--'}
-              unit="%"
+              label={copy.purityLabel}
+              value={isWarmedUp ? analysis.spectralPurity : hasActiveSignal ? '...' : '--'}
+              unit={isWarmedUp ? '%' : undefined}
               sublabel={
-                analysis.spectralPurity >= 50
-                  ? 'Clean, steady ring'
-                  : analysis.spectralPurity >= 32
-                    ? 'Building clarity'
-                    : 'Soften chest movement'
+                !hasActiveSignal
+                  ? 'Waiting for chest motion'
+                  : !isWarmedUp
+                    ? 'Collecting 4 s window'
+                    : analysis.spectralPurity >= 50
+                      ? 'Clean, steady ring'
+                      : analysis.spectralPurity >= 32
+                        ? 'Building clarity'
+                        : 'Soften chest movement'
               }
               tooltip="How cleanly your ~7 Hz pulse echo stands out above everyday breathing and torso movement."
-              accentColor={analysis.spectralPurity >= 50 ? '#10b981' : undefined}
+              provenance={sensorProvenance}
+              accentColor={isWarmedUp && analysis.spectralPurity >= 50 ? '#10b981' : undefined}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label="Stillness Boost"
-              value={gainRatio !== null ? `${gainRatio.toFixed(2)}×` : '--'}
+              label={copy.gainLabel}
+              value={gainRatio !== null ? `${gainRatio.toFixed(2)}x` : '--'}
               sublabel={
-                gainRatio !== null
-                  ? gainRatio >= 1.8
-                    ? 'Stronger echo during pause'
-                    : 'Compare pause vs. baseline'
-                  : 'Run guided practice'
+                isSimulating
+                  ? 'Simulated 2.75x pause gain active'
+                  : gainRatio !== null
+                    ? gainRatio >= 1.8
+                      ? 'Stronger echo during pause'
+                      : 'Compare pause vs. baseline'
+                    : 'Run guided practice'
               }
               tooltip="How much stronger your chest pulse echo became during the gentle exhale pause compared to normal breathing."
-              accentColor={gainRatio && gainRatio >= 1.8 ? '#f59e0b' : undefined}
+              provenance={sensorProvenance}
+              accentColor={gainRatio !== null && gainRatio >= 1.8 ? '#f59e0b' : undefined}
               isDarkMode={isDarkMode}
             />
           </div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <MetricReadout
-              label="Aortic Peak"
-              value={analysis.hasData ? analysis.peakFreqHz.toFixed(2) : '--'}
+              label={copy.peakLabel}
+              value={isWarmedUp ? analysis.peakFreqHz.toFixed(2) : hasActiveSignal ? '...' : '--'}
               unit="Hz"
               sublabel={
-                analysis.inStandingWaveZone
-                  ? `Standing-Wave Lock (${BENTOV_BAND_MIN_HZ}–${BENTOV_BAND_MAX_HZ} Hz)`
-                  : 'Monitoring 5.5–8.5 Hz'
+                !hasActiveSignal
+                  ? 'Awaiting 200 Hz ACC'
+                  : !isWarmedUp
+                    ? `Warming up (${telemetryStatus.spanSec.toFixed(1)}s / 4.0s)`
+                    : isLocked
+                      ? `Standing-Wave Lock (${BENTOV_BAND_MIN_HZ}-${BENTOV_BAND_MAX_HZ} Hz)`
+                      : 'Monitoring 5.5-8.5 Hz'
               }
-              tooltip="Parabolic-interpolated peak frequency of the aortic pressure reflection inside the 4.5–9.5 Hz band."
-              accentColor={analysis.inStandingWaveZone ? '#f59e0b' : undefined}
+              tooltip="Parabolic-interpolated peak frequency of the aortic pressure reflection inside the 4.5-9.5 Hz band (orthogonal vertical + AP spectral power)."
+              provenance={sensorProvenance}
+              accentColor={isLocked ? '#10b981' : analysis.inStandingWaveZone && isWarmedUp ? '#f59e0b' : undefined}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label="Spectral Purity"
-              value={analysis.hasData ? analysis.spectralPurity : '--'}
-              unit="%"
+              label={copy.purityLabel}
+              value={isWarmedUp ? analysis.spectralPurity : hasActiveSignal ? '...' : '--'}
+              unit={isWarmedUp ? '%' : undefined}
               sublabel={
-                sustainPurityPeak > 0
-                  ? `Sustain Peak ${sustainPurityPeak}% · Q=${analysis.qFactor}`
-                  : `Resonator Q ≈ ${analysis.qFactor}`
+                !hasActiveSignal
+                  ? 'Awaiting ACC spectrum'
+                  : !isWarmedUp
+                    ? 'Settling Hann ENBW'
+                    : sustainPurityPeak > 0
+                      ? `Sustain Peak ${sustainPurityPeak}% · Q=${analysis.qFactor.toFixed(1)}`
+                      : `Resonator Q ~ ${analysis.qFactor.toFixed(1)}`
               }
               tooltip="Share of narrowband power focused around the peak frequency; higher Q means a sharper, cleaner resonant ring."
-              accentColor={analysis.spectralPurity >= 50 ? '#10b981' : undefined}
+              provenance={sensorProvenance}
+              accentColor={isWarmedUp && analysis.spectralPurity >= 50 ? '#10b981' : undefined}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label="Pause Gain Ratio"
-              value={gainRatio !== null ? `${gainRatio.toFixed(2)}×` : '--'}
-              sublabel={
-                baselineAmp !== null
-                  ? `Base ${baselineAmp} mG · Target ~3×`
-                  : 'Run Exhale-Pause'
+              label={copy.gainLabel}
+              value={
+                gainRatio !== null
+                  ? `${gainRatio.toFixed(2)}x`
+                  : isWarmedUp
+                    ? analysis.bandAmplitudeMg.toFixed(2)
+                    : hasActiveSignal
+                      ? '...'
+                      : '--'
               }
-              tooltip="Settled 6.5–7.8 Hz RMS amplitude during the exhale-pause divided by your normal breathing baseline."
-              accentColor={gainRatio && gainRatio >= 1.8 ? '#f59e0b' : undefined}
+              unit={gainRatio !== null || !isWarmedUp ? undefined : 'mG'}
+              sublabel={
+                isSimulating
+                  ? 'Simulated 2.75x pause gain active'
+                  : baselineAmp !== null
+                    ? `Base ${baselineAmp} mG · Target ~3x`
+                    : '6.5-7.8 Hz RMS · Run Exhale-Pause'
+              }
+              tooltip="Parseval-calibrated 6.5-7.8 Hz RMS amplitude (mG) and settled exhale-pause gain ratio vs normal breathing baseline."
+              provenance={sensorProvenance}
+              accentColor={gainRatio !== null && gainRatio >= 1.8 ? '#f59e0b' : undefined}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label="Rest Points / Sec"
-              value={analysis.hasData ? analysis.restPointsPerSec.toFixed(1) : '--'}
-              unit="/s"
-              sublabel={`Cranial Est ~${analysis.brainMicroAccelMm.toFixed(4)} mm`}
-              tooltip="Zero-velocity turning points per second on the filtered thoracic wave (~14/s for a clean 7 Hz oscillation)."
+              label={copy.restLabel}
+              value={isWarmedUp ? analysis.restPointsPerSec.toFixed(1) : hasActiveSignal ? '...' : '--'}
+              unit={isWarmedUp ? '/s' : undefined}
+              sublabel={
+                isWarmedUp
+                  ? `Cranial Est ${formatCranialMm(analysis.brainMicroAccelMm)} (model)`
+                  : 'Zero-velocity turning points'
+              }
+              tooltip="True zero-velocity turning points (v(t)=0 from integrated bandpass acceleration) paired with a 0.22-coupled cranial displacement model."
+              provenance="MODEL"
               isDarkMode={isDarkMode}
             />
           </div>
         )}
 
-        {/* 4-Stage Coupled Oscillator Chain: Always visible in Frontier; 1-click expandable in Intuitive & Empirical */}
-        {!isFrontier && (
-          <button
-            type="button"
-            onClick={() => setShowDeepPhysics(v => !v)}
-            aria-expanded={showDeepPhysics}
-            className={`self-start inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors ${
-              isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ChevronDown
-              size={13}
-              className={`transition-transform ${showDeepPhysics ? 'rotate-180' : ''}`}
-            />
-            <span>
-              {showDeepPhysics
-                ? 'Hide 4-Stage Deep Biophysics Chain'
-                : isIntuitive
-                  ? 'Show deep physics readouts (Heart → Brain → Earth)'
-                  : 'Show 4-Stage Coupled Oscillator Chain'}
-            </span>
-          </button>
-        )}
+        {/* 4-Stage Coupled Oscillator Chain: 1-click expandable in Intuitive & Empirical */}
+        <button
+          type="button"
+          onClick={() => setShowDeepPhysics(v => !v)}
+          aria-expanded={showDeepPhysics}
+          className={`self-start inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors ${
+            isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <ChevronDown
+            size={13}
+            className={`transition-transform ${showDeepPhysics ? 'rotate-180' : ''}`}
+          />
+          <span>
+            {showDeepPhysics
+              ? 'Hide 4-Stage Deep Biophysics Chain'
+              : isIntuitive
+                ? 'Show deep physics readouts (Heart -> Brain -> Earth)'
+                : 'Show 4-Stage Coupled Oscillator Chain'}
+          </span>
+        </button>
 
         {showCoupledChain && (
           <div
-            className={`grid grid-cols-1 sm:grid-cols-4 gap-2 p-3 rounded-lg border text-xs ${
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 rounded-lg border text-xs ${
               isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-slate-50 border-slate-200'
             }`}
           >
-            <div>
-              <div className="text-[10px] font-mono text-slate-400">01. Heart–Aorta ½λ</div>
-              <div className={`font-mono font-semibold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                {analysis.hasData
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                <span className={subtle}>01. Heart-Aorta 1/2-lambda</span>
+                <span
+                  className={`text-[9px] uppercase ${
+                    sensorProvenance === 'MEASURED'
+                      ? isDarkMode
+                        ? 'text-emerald-400'
+                        : 'text-emerald-700'
+                      : isDarkMode
+                        ? 'text-cyan-400'
+                        : 'text-cyan-700'
+                  }`}
+                >
+                  {sensorProvenance === 'MEASURED' ? 'Measured' : 'Model'}
+                </span>
+              </div>
+              <div className={`font-mono font-semibold mt-0.5 tabular-nums ${heading}`}>
+                {isWarmedUp
                   ? `${analysis.peakFreqHz.toFixed(2)} Hz · ${analysis.bandAmplitudeMg.toFixed(2)} mG`
-                  : '6.8–7.5 Hz'}
+                  : hasActiveSignal
+                    ? 'Calibrating...'
+                    : '--'}
               </div>
-              <div className="text-[10px] text-slate-500">Valve to iliac bifurcation RMS</div>
+              <div className={`text-[10px] ${subtle}`}>Valve to iliac bifurcation RMS</div>
             </div>
-            <div>
-              <div className="text-[10px] font-mono text-slate-400">02. Cranial Micro-Motion</div>
-              <div className={`font-mono font-semibold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                {analysis.hasData ? `~${analysis.brainMicroAccelMm.toFixed(4)} mm` : '0.005–0.010 mm'}
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                <span className={subtle}>02. Cranial Micro-Motion</span>
+                <span className={`text-[9px] uppercase ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                  Model
+                </span>
               </div>
-              <div className="text-[10px] text-slate-500">Scaled d = a/ω² (0.22 coupling)</div>
-            </div>
-            <div>
-              <div className="text-[10px] font-mono text-slate-400">03. Earth–Ionosphere</div>
-              <div className={`font-mono font-semibold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                Δ {analysis.schumannOffsetHz.toFixed(2)} Hz
+              <div className={`font-mono font-semibold mt-0.5 tabular-nums ${heading}`}>
+                {isWarmedUp ? formatCranialMm(analysis.brainMicroAccelMm) : '--'}
               </div>
-              <div className="text-[10px] text-slate-500">7.83 Hz · ~200 V/m gradient</div>
+              <div className={`text-[10px] ${subtle}`}>Scaled d = a / omega^2 (0.22 coupling)</div>
             </div>
-            <div>
-              <div className="text-[10px] font-mono text-slate-400">04. Resonator Q & Coupling</div>
-              <div className={`font-mono font-semibold mt-0.5 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                {analysis.hasData
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                <span className={subtle}>03. Earth-Ionosphere</span>
+                <span className={`text-[9px] uppercase ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                  Exploratory
+                </span>
+              </div>
+              <div className={`font-mono font-semibold mt-0.5 tabular-nums ${heading}`}>
+                {isWarmedUp ? `Delta ${analysis.schumannOffsetHz.toFixed(2)} Hz` : '--'}
+              </div>
+              <div className={`text-[10px] ${subtle}`}>7.83 Hz textbook · ~200 V/m gradient</div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] font-mono">
+                <span className={subtle}>04. Resonator Q & Coupling</span>
+                <span className={`text-[9px] uppercase ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                  Exploratory
+                </span>
+              </div>
+              <div className={`font-mono font-semibold mt-0.5 tabular-nums ${heading}`}>
+                {isWarmedUp
                   ? `Q ${analysis.qFactor.toFixed(1)} · Coh ${Math.round(coherenceScore)}%`
-                  : `Coh ${Math.round(coherenceScore)}%`}
+                  : hasActiveSignal
+                    ? `Coh ${Math.round(coherenceScore)}%`
+                    : '--'}
               </div>
-              <div className="text-[10px] text-slate-500">Bentov 10 cm (4 in) near-field knee</div>
+              <div className={`text-[10px] ${subtle}`}>Bentov 10 cm (4 in) near-field knee</div>
             </div>
           </div>
         )}
@@ -1849,21 +3056,24 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
               : 'bg-slate-50 border-slate-200 text-slate-600'
           }`}
         >
-          <ShieldAlert size={14} className="text-amber-400 shrink-0 mt-0.5" />
-          <span>
+          <ShieldAlert
+            size={14}
+            className={`shrink-0 mt-0.5 ${isDarkMode ? 'text-amber-400' : 'text-amber-600'}`}
+          />
+          <span className="min-w-0 break-words">
             {isIntuitive
-              ? 'Keep every breath pause soft and effortless (capped at 10–20 seconds). Press Spacebar or tap Breathe Now the moment you want air. For wellness exploration—not a medical device.'
-              : 'Safety guardrail: Exhale-pauses are strictly capped at 10–20 seconds and should remain effortless and unstrained. Press Spacebar or tap Release immediately at any sign of air hunger or lightheadedness. Experimental biofeedback model—not a medical diagnostic tool.'}
+              ? 'Keep every breath pause soft and effortless (capped at 10-20 seconds). Press Spacebar or tap Breathe Now the moment you want air. For wellness exploration -- not a medical device.'
+              : 'Safety guardrail: Exhale-pauses are strictly capped at 10-20 seconds and should remain effortless and unstrained. Press Spacebar or tap Release immediately at any sign of air hunger or lightheadedness. Experimental biofeedback model -- not a medical diagnostic tool.'}
           </span>
         </div>
 
         <DualLensPanel
           classicalTitle="Ballistocardiography (BCG) & Zero-Phase Narrowband Accelerometry"
-          classicalBody="Every left-ventricular ejection launches a pressure pulse down the thoracic aorta that reflects off the iliac bifurcation. Gravity-aligned axis projection and a zero-phase 2nd-order Butterworth bandpass (3.0–10.5 Hz) followed by a Hann-windowed Goertzel DFT with 3-point parabolic peak interpolation isolate this mechanical resonance without passband bias."
-          classicalFormula="X(f) = (2 / (W·|H(f)|²)) |Σ w[n] · a_bp[n] · e^(−i2πfn/fs)| · Gain = A_pause / A_baseline"
+          classicalBody="Every left-ventricular ejection launches a pressure pulse down the thoracic aorta that reflects off the iliac bifurcation. Gravity-aligned axis projection and a zero-phase 2nd-order Butterworth bandpass (3.0-10.5 Hz) followed by a Hann-windowed Goertzel DFT with 3-point parabolic peak interpolation isolate this mechanical resonance without passband bias."
+          classicalFormula="X(f) = (2 / (W * |H(f)|^2)) |Sum w[n] * a_bp[n] * e^(-i*2*pi*f*n/fs)| · Gain = A_pause / A_baseline"
           frontierTitle="Bentov Micromotion & Helical LV Vortex Coupling"
-          frontierBody="Itzhak Bentov hypothesized that when breath interference subsides during meditation or gentle exhale-pause, the aorta behaves as a half-wavelength ~7 Hz standing-wave resonator (~3× amplitude buildup) coupling subtle cranial micromotion (0.005–0.010 mm) toward the Earth–ionosphere 7.83 Hz cavity; Kilner & Buckberg highlight the heart's 60° oblique counterclockwise LV vortex minimizing systolic inertia."
-          frontierCitation="Bentov (1977) Stalking the Wild Pendulum pp. 26–44 · Burleson & Schwartz (2005) · Kilner (Nature 2000)"
+          frontierBody="Itzhak Bentov hypothesized that when breath interference subsides during meditation or gentle exhale-pause, the aorta behaves as a half-wavelength ~7 Hz standing-wave resonator (~3x amplitude buildup) coupling subtle cranial micromotion (0.005-0.010 mm) toward the Earth-ionosphere 7.83 Hz cavity; Kilner & Buckberg highlight the heart's 60 deg oblique counterclockwise LV vortex minimizing systolic inertia."
+          frontierCitation="Bentov (1977) Stalking the Wild Pendulum pp. 26-44 · Burleson & Schwartz (2005) · Kilner (Nature 2000)"
           isDarkMode={isDarkMode}
         />
       </div>

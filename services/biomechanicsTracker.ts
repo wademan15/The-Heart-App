@@ -156,7 +156,8 @@ export class BiomechanicsTracker {
   private tremorAcc = 0;
   private tremorN = 0;
   private tremorWinStart = 0;
-  private tremorWindows = new Ring(24);
+  // 200 ms diastolic-resolving sub-windows (40 bins = 8 s) so cardiac SCG above 75 BPM is separated from micro-tremor
+  private tremorWindows = new Ring(40);
 
   // 25 Hz bin accumulator
   private binStart = 0;
@@ -172,11 +173,13 @@ export class BiomechanicsTracker {
   private brLp2: Vec3 = [0, 0, 0];
   private swayLp1: [number, number] | null = null;
   private swayLp2: [number, number] | null = null;
+  private swayBrLp1 = 0;
+  private swayBrLp2 = 0;
 
   // Reference frame
   private ref: Vec3 | null = null;
   private autoRef: Vec3 | null = null;
-  private e1: Vec3 = [1, 0, 0];
+  private e1: Vec3 = [0, 1, 0];
   private e2: Vec3 = [0, 0, 1];
 
   // Principal breathing axis
@@ -190,9 +193,11 @@ export class BiomechanicsTracker {
   readonly trailRoll = new Ring(TRAIL_HZ * 30);
   private swayPitch = new Ring(TRAIL_HZ * SWAY_FREQ_WINDOW_S);
   private swayRoll = new Ring(TRAIL_HZ * SWAY_FREQ_WINDOW_S);
+  private swayBreath = new Ring(TRAIL_HZ * SWAY_FREQ_WINDOW_S);
   private swayMoving = new Ring(TRAIL_HZ * SWAY_FREQ_WINDOW_S);
   readonly swayPathPitch = new Ring(TRAIL_HZ * SWAY_AREA_WINDOW_S);
   readonly swayPathRoll = new Ring(TRAIL_HZ * SWAY_AREA_WINDOW_S);
+  private swayPathBreath = new Ring(TRAIL_HZ * SWAY_AREA_WINDOW_S);
   private dsMoving = new Ring(DS_HZ * BREATH_WINDOW_S);
 
   private live = { pitch: 0, roll: 0, tilt: 0, moving: false };
@@ -247,14 +252,15 @@ export class BiomechanicsTracker {
     this.magLp = this.magLp === null ? mag : this.magLp + emaAlpha(1, dtSec) * (mag - this.magLp);
     this.motionEma += emaAlpha(0.7, dtSec) * (Math.abs(mag - this.magLp) - this.motionEma);
 
-    // Tremor band (4–12 Hz) on magnitude — requires ≥ 30 Hz sampling.
+    // Tremor band (4–12 Hz) on magnitude — requires >= 30 Hz sampling.
+    // 200 ms sub-windows separate cardiac diastolic pauses from S1/S2 SCG bursts even above 75 BPM.
     if (fs >= 30) {
       this.tremorBp.design(fs);
       const v = this.tremorBp.step(mag);
       this.tremorAcc += v * v;
       this.tremorN++;
-      if (s.t - this.tremorWinStart >= 500) {
-        if (this.tremorN > 8) this.tremorWindows.push(Math.sqrt(this.tremorAcc / this.tremorN));
+      if (s.t - this.tremorWinStart >= 200) {
+        if (this.tremorN > 4) this.tremorWindows.push(Math.sqrt(this.tremorAcc / this.tremorN));
         this.tremorAcc = 0;
         this.tremorN = 0;
         this.tremorWinStart = s.t;
@@ -280,11 +286,29 @@ export class BiomechanicsTracker {
   private updateBasis() {
     const r = this.ref ?? this.autoRef;
     if (!r) return;
-    const helper: Vec3 = Math.abs(r[0]) < 0.85 ? [1, 0, 0] : [0, 0, 1];
-    const h = helper;
-    const proj = dot(h, r);
-    this.e1 = norm([h[0] - proj * r[0], h[1] - proj * r[1], h[2] - proj * r[2]]);
-    this.e2 = norm(cross(r, this.e1));
+    const ax = Math.abs(r[0]);
+    const ay = Math.abs(r[1]);
+    const az = Math.abs(r[2]);
+    // Detect dominant resting gravity axis so pitch & roll are NOT swapped 90 deg on real Polar H10:
+    // - Polar H10 upright (gravity on X): Y = mediolateral roll, Z = anteroposterior pitch
+    // - Standard Y-up / simulator (gravity on Y): X = mediolateral roll, Z = anteroposterior pitch
+    // - Supine (gravity on Z): Y = mediolateral roll, X = cranial-caudal pitch
+    const rollHelper: Vec3 =
+      ax >= ay && ax >= az
+        ? [0, 1, 0]
+        : ay >= az
+          ? [1, 0, 0]
+          : [0, 1, 0];
+    const proj = dot(rollHelper, r);
+    this.e1 = norm([
+      rollHelper[0] - proj * r[0],
+      rollHelper[1] - proj * r[1],
+      rollHelper[2] - proj * r[2]
+    ]);
+    let e2 = norm(cross(r, this.e1));
+    const pitchRef: Vec3 = az > ax && az > ay ? [1, 0, 0] : [0, 0, 1];
+    if (dot(e2, pitchRef) < 0) e2 = [-e2[0], -e2[1], -e2[2]];
+    this.e2 = e2;
   }
 
   private pushDownsampled(a: Vec3, t: number) {
@@ -333,32 +357,39 @@ export class BiomechanicsTracker {
       this.brLp2[k] += aLp * (this.brLp1[k] - this.brLp2[k]);
       bp[k] = this.brLp2[k];
     }
+    const breathVal = dot(bp, this.pc);
     this.breathVec.x.push(bp[0]);
     this.breathVec.y.push(bp[1]);
     this.breathVec.z.push(bp[2]);
-    this.breathScalar.push(dot(bp, this.pc));
+    this.breathScalar.push(breathVal);
     this.breathTime.push(t);
     this.dsMoving.push(moving ? 1 : 0);
 
-    // Sway: pitch/roll through two 0.15 Hz poles, decimated to 5 Hz.
+    // Sway: pitch/roll (plus parallel breath trace) through two 0.15 Hz poles, decimated to 5 Hz.
     const aS = emaAlpha(0.15, dt);
     const pr: [number, number] = [this.live.pitch, this.live.roll];
     if (!this.swayLp1 || !this.swayLp2) {
       this.swayLp1 = [...pr] as [number, number];
       this.swayLp2 = [...pr] as [number, number];
+      this.swayBrLp1 = breathVal;
+      this.swayBrLp2 = breathVal;
     }
     for (let k = 0; k < 2; k++) {
       this.swayLp1[k] += aS * (pr[k] - this.swayLp1[k]);
       this.swayLp2[k] += aS * (this.swayLp1[k] - this.swayLp2[k]);
     }
+    this.swayBrLp1 += aS * (breathVal - this.swayBrLp1);
+    this.swayBrLp2 += aS * (this.swayBrLp1 - this.swayBrLp2);
     if (this.dsCount % (DS_HZ / TRAIL_HZ) === 0 && r) {
       this.trailPitch.push(this.live.pitch);
       this.trailRoll.push(this.live.roll);
       this.swayPitch.push(this.swayLp2[0]);
       this.swayRoll.push(this.swayLp2[1]);
+      this.swayBreath.push(this.swayBrLp2);
       this.swayMoving.push(moving ? 1 : 0);
       this.swayPathPitch.push(this.swayLp2[0]);
       this.swayPathRoll.push(this.swayLp2[1]);
+      this.swayPathBreath.push(this.swayBrLp2);
     }
   }
 
@@ -382,11 +413,15 @@ export class BiomechanicsTracker {
     this.trailRoll.clear();
     this.swayPitch.clear();
     this.swayRoll.clear();
+    this.swayBreath.clear();
     this.swayMoving.clear();
     this.swayPathPitch.clear();
     this.swayPathRoll.clear();
+    this.swayPathBreath.clear();
     this.swayLp1 = null;
     this.swayLp2 = null;
+    this.swayBrLp1 = 0;
+    this.swayBrLp2 = 0;
   }
 
   get livePose() {
@@ -490,31 +525,54 @@ export class BiomechanicsTracker {
     };
   }
 
-  private analyzeSway(): SwayEstimate {
+  private analyzeSway(breath: BreathEstimate): SwayEstimate {
     const empty: SwayEstimate = { areaDeg2: null, pathDegPerSec: null, peakHz: null, mayerLocked: false, ellipse: null, confidence: 0 };
     const nA = this.swayPathPitch.length;
     if (nA < TRAIL_HZ * 10) return empty;
-    const p = this.swayPathPitch.tail(nA);
-    const r = this.swayPathRoll.tail(nA);
+    const pRaw = this.swayPathPitch.tail(nA);
+    const rRaw = this.swayPathRoll.tail(nA);
+    const bRaw = this.swayPathBreath.tail(nA);
+
     let mp = 0;
     let mr = 0;
+    let mb = 0;
     for (let i = 0; i < nA; i++) {
-      mp += p[i];
-      mr += r[i];
+      mp += pRaw[i];
+      mr += rRaw[i];
+      mb += bRaw[i];
     }
     mp /= nA;
     mr /= nA;
+    mb /= nA;
+
+    // Orthogonal projection: strip 0.08–0.15 Hz chest-wall respiration bleed from postural sway
+    let bVar = 0;
+    let covPb = 0;
+    let covRb = 0;
+    for (let i = 0; i < nA; i++) {
+      const db = bRaw[i] - mb;
+      bVar += db * db;
+      covPb += (pRaw[i] - mp) * db;
+      covRb += (rRaw[i] - mr) * db;
+    }
+    const betaP = bVar > 1e-10 ? covPb / bVar : 0;
+    const betaR = bVar > 1e-10 ? covRb / bVar : 0;
+    const p = new Array<number>(nA);
+    const r = new Array<number>(nA);
     let spp = 0;
     let srr = 0;
     let spr = 0;
     let path = 0;
     for (let i = 0; i < nA; i++) {
-      const dp = p[i] - mp;
-      const dr = r[i] - mr;
+      const db = bRaw[i] - mb;
+      const dp = pRaw[i] - mp - betaP * db;
+      const dr = rRaw[i] - mr - betaR * db;
+      p[i] = dp;
+      r[i] = dr;
       spp += dp * dp;
       srr += dr * dr;
       spr += dp * dr;
-      if (i > 0) path += Math.hypot(p[i] - p[i - 1], r[i] - r[i - 1]);
+      if (i > 0) path += Math.hypot(dp - p[i - 1], dr - r[i - 1]);
     }
     spp /= nA;
     srr /= nA;
@@ -528,22 +586,38 @@ export class BiomechanicsTracker {
     const angle = 0.5 * Math.atan2(2 * spr, srr - spp); // in (roll=x, pitch=y) plane
     const ellipse = { cx: mr, cy: mp, a: Math.sqrt(CHI2_95_2DOF * l1), b: Math.sqrt(CHI2_95_2DOF * l2), angle };
 
-    // Dominant slow-sway frequency via Goertzel scan on the principal sway axis.
+    // Dominant non-respiratory slow-sway frequency via Goertzel scan on respiration-residualized principal axis.
     const nF = this.swayPitch.length;
     let peakHz: number | null = null;
     let prominence = 0;
     if (nF >= TRAIL_HZ * 40) {
       const fp = this.swayPitch.tail(nF);
       const fr = this.swayRoll.tail(nF);
+      const fb = this.swayBreath.tail(nF);
       const ca = Math.cos(angle);
       const sa = Math.sin(angle);
-      let m = 0;
+      let mProj = 0;
+      let mFb = 0;
+      const projRaw = new Array<number>(nF);
+      for (let i = 0; i < nF; i++) {
+        projRaw[i] = fr[i] * ca + fp[i] * sa;
+        mProj += projRaw[i];
+        mFb += fb[i];
+      }
+      mProj /= nF;
+      mFb /= nF;
+      let fbVar = 0;
+      let fbCov = 0;
+      for (let i = 0; i < nF; i++) {
+        const db = fb[i] - mFb;
+        fbVar += db * db;
+        fbCov += (projRaw[i] - mProj) * db;
+      }
+      const betaProj = fbVar > 1e-10 ? fbCov / fbVar : 0;
       const proj = new Array<number>(nF);
       for (let i = 0; i < nF; i++) {
-        proj[i] = fr[i] * ca + fp[i] * sa;
-        m += proj[i];
+        proj[i] = projRaw[i] - mProj - betaProj * (fb[i] - mFb);
       }
-      m /= nF;
       let best = 0;
       let sum = 0;
       let bins = 0;
@@ -552,7 +626,7 @@ export class BiomechanicsTracker {
         let im = 0;
         for (let i = 0; i < nF; i++) {
           const ph = (2 * Math.PI * f * i) / TRAIL_HZ;
-          const v = proj[i] - m;
+          const v = proj[i];
           re += v * Math.cos(ph);
           im -= v * Math.sin(ph);
         }
@@ -567,13 +641,24 @@ export class BiomechanicsTracker {
       prominence = sum > 0 ? best / (sum / bins) : 0;
     }
 
+    // Gate mayerLocked so paced slow respiration in 0.08–0.15 Hz cannot mimic Mayer-wave sway
+    const breathHz = breath.rateBpm !== null && breath.confidence >= 0.45 ? breath.rateBpm / 60 : null;
+    const breathConfounded =
+      breathHz !== null && peakHz !== null && Math.abs(peakHz - breathHz) <= 0.025;
+
     const movingFrac = this.swayMoving.tail(nA).reduce((a, b) => a + b, 0) / nA;
     const confidence = clamp((nA / (TRAIL_HZ * SWAY_AREA_WINDOW_S)) * (movingFrac < 0.2 ? 1 : 0.2), 0, 1);
     return {
       areaDeg2: area,
       pathDegPerSec: path / (nA / TRAIL_HZ),
       peakHz: prominence > 2 ? peakHz : null,
-      mayerLocked: prominence > 2.5 && peakHz !== null && peakHz >= 0.08 && peakHz <= 0.12 && confidence > 0.8,
+      mayerLocked:
+        !breathConfounded &&
+        prominence > 2.5 &&
+        peakHz !== null &&
+        peakHz >= 0.08 &&
+        peakHz <= 0.12 &&
+        confidence > 0.8,
       ellipse,
       confidence
     };
@@ -581,13 +666,15 @@ export class BiomechanicsTracker {
 
   private tremorFloor(): number | null {
     const n = this.tremorWindows.length;
-    if (n < 8) return null;
+    if (n < 12) return null;
     const sorted = this.tremorWindows.tail(n).sort((a, b) => a - b);
-    return sorted[Math.floor(n * 0.2)] * 1000;
+    // 15th percentile of 200 ms bins selects cardiac-quiet diastolic pauses above 75 BPM
+    return sorted[Math.floor(n * 0.15)] * 1000;
   }
 
   analyze(): BiomechSnapshot {
     const hasData = this.dsCount > DS_HZ;
+    const breath = this.analyzeBreath();
     return {
       hasData,
       seconds: hasData ? (this.lastT - this.firstT) / 1000 : 0,
@@ -598,8 +685,8 @@ export class BiomechanicsTracker {
       pitchDeg: this.live.pitch,
       rollDeg: this.live.roll,
       tiltDeg: this.live.tilt,
-      breath: this.analyzeBreath(),
-      sway: this.analyzeSway(),
+      breath,
+      sway: this.analyzeSway(breath),
       tremorMg: this.tremorFloor()
     };
   }

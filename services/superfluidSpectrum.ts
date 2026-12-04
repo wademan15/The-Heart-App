@@ -253,3 +253,340 @@ export function traceMonotoneSpline(
     ctx.bezierCurveTo(xs[i] + h, ys[i] + m[i] * h, xs[i + 1] - h, ys[i + 1] - m[i + 1] * h, xs[i + 1], ys[i + 1]);
   }
 }
+
+/**
+ * Exact reverse traversal of `traceMonotoneSpline` (from index n-1 down to 0, with xs ascending).
+ * Used to close smooth spline-bounded ribbons between two coupled waves (e.g. Heart & Breath).
+ */
+export function traceMonotoneSplineReverse(
+  ctx: PathLike,
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  n: number,
+  connect = false
+): void {
+  if (n <= 0) return;
+  if (connect) ctx.lineTo(xs[n - 1], ys[n - 1]);
+  else ctx.moveTo(xs[n - 1], ys[n - 1]);
+  if (n === 1) return;
+  const m = monotoneTangents(xs, ys, n);
+  for (let i = n - 2; i >= 0; i--) {
+    const h = (xs[i + 1] - xs[i]) / 3;
+    ctx.bezierCurveTo(xs[i + 1] - h, ys[i + 1] - m[i + 1] * h, xs[i] + h, ys[i] + m[i] * h, xs[i], ys[i]);
+  }
+}
+
+/**
+ * Local C1 monotone Hermite cubic interpolation of a uniformly-spaced array at
+ * floating-point index `pos`. Smooth across samples with strictly zero overshoot.
+ */
+export function sampleMonotoneCubic(arr: ArrayLike<number>, pos: number): number {
+  const n = arr.length;
+  if (n === 0) return 0;
+  if (n === 1 || pos <= 0) return arr[0];
+  if (pos >= n - 1) return arr[n - 1];
+
+  const i = Math.floor(pos);
+  const t = pos - i;
+  if (t <= 1e-7) return arr[i];
+
+  const y1 = arr[i];
+  const y2 = arr[i + 1];
+  const y0 = i > 0 ? arr[i - 1] : y1;
+  const y3 = i + 2 < n ? arr[i + 2] : y2;
+
+  const d0 = y1 - y0;
+  const d1 = y2 - y1;
+  const d2 = y3 - y2;
+
+  let m1 = i === 0 ? d1 : d0 * d1 <= 0 ? 0 : 0.5 * (d0 + d1);
+  let m2 = i + 2 >= n ? d1 : d1 * d2 <= 0 ? 0 : 0.5 * (d1 + d2);
+
+  if (d1 === 0) {
+    m1 = 0;
+    m2 = 0;
+  } else {
+    const a = m1 / d1;
+    const b = m2 / d1;
+    const s = a * a + b * b;
+    if (s > 9) {
+      const scale = 3 / Math.sqrt(s);
+      m1 = scale * a * d1;
+      m2 = scale * b * d1;
+    }
+  }
+
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * y1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * y2 + (t3 - t2) * m2;
+}
+
+export interface WaveformFluidOptions {
+  /** Number of screen-space columns spanning `windowSec` (e.g. 361 for 90 s @ 0.25 s). */
+  columns: number;
+  /** Visible scrolling window duration in seconds. */
+  windowSec: number;
+  /** Critically damped residual morph stiffness in rad/s. Default 12 (~200 ms settle, zero overshoot). */
+  omega?: number;
+}
+
+/**
+ * Continuous 60 FPS scrolling waveform morpher for packet-delivered physiological signals.
+ *
+ * Instead of freezing between ~1 Hz heartbeat packets and snapping left on arrival:
+ *  - historical data is continuously evaluated at exact sub-sample wall-clock age
+ *    (zero diffusion, zero steady-state lag),
+ *  - when a new packet arrives (replacing the inter-packet bridge or shifting the
+ *    detrend baseline), the difference is captured into an advected residual that
+ *    decays smoothly to zero through a critically damped spring (zero jump, zero overshoot).
+ */
+export class WaveformFluid {
+  readonly columns: number;
+  readonly windowSec: number;
+  readonly stepSec: number;
+  omega: number;
+  values: Float32Array;
+  validStart: number;
+
+  private targetBuf: Float32Array;
+  private residual: Float32Array;
+  private residualVel: Float32Array;
+  private advA: Float32Array;
+  private advB: Float32Array;
+  private lastPacketId = -1;
+  private readyFlag = false;
+
+  constructor(opts: WaveformFluidOptions) {
+    this.columns = Math.max(8, Math.round(opts.columns));
+    this.windowSec = Math.max(1, opts.windowSec);
+    this.stepSec = this.windowSec / (this.columns - 1);
+    this.omega = opts.omega ?? 12;
+    this.values = new Float32Array(this.columns);
+    this.targetBuf = new Float32Array(this.columns);
+    this.residual = new Float32Array(this.columns);
+    this.residualVel = new Float32Array(this.columns);
+    this.advA = new Float32Array(this.columns);
+    this.advB = new Float32Array(this.columns);
+    this.validStart = this.columns;
+  }
+
+  get ready(): boolean {
+    return this.readyFlag && this.validStart < this.columns - 1;
+  }
+
+  ageOf(col: number): number {
+    return (this.columns - 1 - col) * this.stepSec;
+  }
+
+  reset(): void {
+    this.values.fill(0);
+    this.targetBuf.fill(0);
+    this.residual.fill(0);
+    this.residualVel.fill(0);
+    this.validStart = this.columns;
+    this.lastPacketId = -1;
+    this.readyFlag = false;
+  }
+
+  private advectInto(src: Float32Array, dst: Float32Array, shiftCells: number, validFrom: number): void {
+    const n = this.columns;
+    const last = n - 1;
+    for (let k = 0; k < n; k++) {
+      const pos = k + shiftCells;
+      if (pos < validFrom) {
+        dst[k] = 0;
+        continue;
+      }
+      if (pos >= last) {
+        dst[k] = src[last];
+        continue;
+      }
+      const i0 = Math.floor(pos);
+      const frac = pos - i0;
+      dst[k] = src[i0] + (src[i0 + 1] - src[i0]) * frac;
+    }
+  }
+
+  step(
+    targetAtAge: (ageSec: number) => number | null,
+    dt: number,
+    advanceSec: number,
+    packetId: number
+  ): void {
+    const n = this.columns;
+    let nextValidStart = n;
+
+    for (let k = 0; k < n; k++) {
+      const v = targetAtAge(this.ageOf(k));
+      if (v !== null && Number.isFinite(v)) {
+        this.targetBuf[k] = v;
+        if (nextValidStart === n) nextValidStart = k;
+      } else {
+        this.targetBuf[k] = 0;
+      }
+    }
+
+    if (nextValidStart >= n - 1) {
+      this.reset();
+      return;
+    }
+
+    // Fill any accidental interior gap cleanly from nearest valid value
+    for (let k = nextValidStart + 1; k < n; k++) {
+      if (!Number.isFinite(this.targetBuf[k])) this.targetBuf[k] = this.targetBuf[k - 1];
+    }
+
+    if (!this.readyFlag) {
+      for (let k = nextValidStart; k < n; k++) {
+        this.values[k] = this.targetBuf[k];
+      }
+      this.residual.fill(0);
+      this.residualVel.fill(0);
+      this.validStart = nextValidStart;
+      this.lastPacketId = packetId;
+      this.readyFlag = true;
+      return;
+    }
+
+    const safeDt = Math.min(0.1, Math.max(0, Number.isFinite(dt) ? dt : 0));
+    const shiftCells = Math.max(0, Math.min(n - 1, (Number.isFinite(advanceSec) ? advanceSec : 0) / this.stepSec));
+    const prevValidStart = this.validStart;
+
+    if (packetId !== this.lastPacketId) {
+      // Packet arrived: capture exact C0 continuity residual so the displayed curve never jumps
+      this.advectInto(this.values, this.advA, shiftCells, prevValidStart);
+      this.advectInto(this.residualVel, this.advB, shiftCells, prevValidStart);
+      for (let k = 0; k < n; k++) {
+        if (k >= nextValidStart && k + shiftCells >= prevValidStart) {
+          this.residual[k] = this.advA[k] - this.targetBuf[k];
+          this.residualVel[k] = this.advB[k] * 0.5;
+        } else {
+          this.residual[k] = 0;
+          this.residualVel[k] = 0;
+        }
+      }
+      this.lastPacketId = packetId;
+    } else if (shiftCells > 0) {
+      this.advectInto(this.residual, this.advA, shiftCells, prevValidStart);
+      this.advectInto(this.residualVel, this.advB, shiftCells, prevValidStart);
+      this.residual.set(this.advA);
+      this.residualVel.set(this.advB);
+    }
+
+    // Critically damped decay of residual -> 0 (zero overshoot)
+    if (safeDt > 0) {
+      const w = this.omega;
+      const kSpring = w * w;
+      const cDamp = 2 * w;
+      let remaining = safeDt;
+      while (remaining > 1e-6) {
+        const h = Math.min(MAX_SUBSTEP, remaining);
+        remaining -= h;
+        for (let k = nextValidStart; k < n; k++) {
+          const r = this.residual[k];
+          const rv = this.residualVel[k];
+          if (r === 0 && rv === 0) continue;
+          const nextV = rv + (-kSpring * r - cDamp * rv) * h;
+          const nextR = r + nextV * h;
+          if (Math.abs(nextR) < 1e-4 && Math.abs(nextV) < 1e-3) {
+            this.residual[k] = 0;
+            this.residualVel[k] = 0;
+          } else {
+            this.residual[k] = nextR;
+            this.residualVel[k] = nextV;
+          }
+        }
+      }
+    }
+
+    for (let k = 0; k < nextValidStart; k++) {
+      this.values[k] = 0;
+      this.residual[k] = 0;
+      this.residualVel[k] = 0;
+    }
+    for (let k = nextValidStart; k < n; k++) {
+      this.values[k] = this.targetBuf[k] + this.residual[k];
+    }
+    this.validStart = nextValidStart;
+  }
+
+  sampleAtAge(ageSec: number): number | null {
+    if (!this.ready) return null;
+    const col = this.columns - 1 - ageSec / this.stepSec;
+    if (col < this.validStart || col > this.columns - 1) return null;
+    return sampleMonotoneCubic(this.values, col);
+  }
+}
+
+/**
+ * Zero-phase 1D Gaussian visual smoother with reflected boundaries.
+ * Preserves ~97.6% amplitude at 0.10 Hz Mayer waves (at fs=4, sigma=1.4 samples = 0.35 s)
+ * while removing >90% of >=1 Hz beat quantization jitter. Display-only; never alters DSP.
+ */
+export function smoothGaussian1D(signal: ArrayLike<number>, sigmaSamples = 1.4): Float64Array {
+  const n = signal.length;
+  const out = new Float64Array(n);
+  if (n === 0) return out;
+  if (n < 3 || !(sigmaSamples > 0.1)) {
+    for (let i = 0; i < n; i++) out[i] = signal[i];
+    return out;
+  }
+
+  const radius = Math.max(1, Math.min(8, Math.ceil(sigmaSamples * 2.5)));
+  const kernel = new Float64Array(radius * 2 + 1);
+  const inv2s2 = 1 / (2 * sigmaSamples * sigmaSamples);
+  let kSum = 0;
+  for (let d = -radius; d <= radius; d++) {
+    const w = Math.exp(-d * d * inv2s2);
+    kernel[d + radius] = w;
+    kSum += w;
+  }
+  for (let i = 0; i < kernel.length; i++) kernel[i] /= kSum;
+
+  for (let i = 0; i < n; i++) {
+    let acc = 0;
+    for (let d = -radius; d <= radius; d++) {
+      let idx = i + d;
+      if (idx < 0) idx = -idx;
+      if (idx >= n) idx = Math.max(0, 2 * n - 2 - idx);
+      acc += signal[idx] * kernel[d + radius];
+    }
+    out[i] = acc;
+  }
+  return out;
+}
+
+/**
+ * Detects how many new samples were appended to the right end of a sliding resampled array
+ * (`prev` -> `next`) by matching the overlapping tail. Works both while the array is growing
+ * and after it hits its rolling buffer cap, eliminating horizontal phase-shake on packet arrival.
+ */
+export function detectSampleShift(
+  prev: ArrayLike<number>,
+  next: ArrayLike<number>,
+  maxShift = 20
+): number {
+  const np = prev.length;
+  const nn = next.length;
+  if (np < 8 || nn < 8) return Math.max(0, nn - np);
+
+  const cmpLen = Math.min(24, np - 1, nn - 1);
+  const limit = Math.min(maxShift, nn - cmpLen);
+  let bestShift = Math.max(0, Math.min(limit, nn - np));
+  let bestErr = Infinity;
+
+  for (let s = 0; s <= limit; s++) {
+    let err = 0;
+    for (let j = 0; j < cmpLen; j++) {
+      const a = prev[np - 1 - j];
+      const b = next[nn - 1 - s - j];
+      err += Math.abs(a - b);
+    }
+    if (err < bestErr) {
+      bestErr = err;
+      bestShift = s;
+      if (err === 0) break;
+    }
+  }
+  return bestShift;
+}

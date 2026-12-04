@@ -29,6 +29,8 @@ function median(values: number[]): number {
 
 export interface KamathReconstructionResult {
   nnIntervals: number[];
+  /** Stage-1 intervals (Type A/B hardware glitches repaired, NOT spline-smoothed) for HRF/DDFA arrhythmia fidelity */
+  nnUnsmoothedIntervals: number[];
   typeACount: number;
   typeBCount: number;
   splineRepairedCount: number;
@@ -37,6 +39,22 @@ export interface KamathReconstructionResult {
   epochRejected: boolean;
   /** Indices in the raw beat stream where spontaneous PVC candidates were spotted */
   pvcRawIndices: number[];
+}
+
+function rollingPlausibleMedian(
+  arr: ArrayLike<number>,
+  centerIdx: number,
+  halfWin = 7,
+  fallback = 850
+): number {
+  const win: number[] = [];
+  const lo = Math.max(0, centerIdx - halfWin);
+  const hi = Math.min(arr.length - 1, centerIdx + halfWin);
+  for (let j = lo; j <= hi; j++) {
+    const v = arr[j];
+    if (v >= 260 && v <= 2100) win.push(v);
+  }
+  return win.length >= 3 ? median(win) : fallback;
 }
 
 /**
@@ -49,12 +67,14 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
   const raw: number[] = [];
   for (let i = 0; i < rawRr.length; i++) {
     const v = rawRr[i];
-    if (Number.isFinite(v) && v > 150 && v < 4000) raw.push(v);
+    if (Number.isFinite(v) && v > 150 && v < 4500) raw.push(v);
   }
   const nRaw = raw.length;
   if (nRaw < 5) {
+    const basic = raw.filter(v => v >= 260 && v <= 2200);
     return {
-      nnIntervals: raw.filter(v => v >= 300 && v <= 2000),
+      nnIntervals: basic,
+      nnUnsmoothedIntervals: basic.slice(),
       typeACount: 0,
       typeBCount: 0,
       splineRepairedCount: 0,
@@ -65,8 +85,8 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     };
   }
 
-  // Estimate modal RR over physiologically plausible beats
-  const plausible = raw.filter(v => v >= 350 && v <= 1800);
+  // Estimate global fallback modal RR over full human physiological bounds (28.5-230 BPM)
+  const plausible = raw.filter(v => v >= 260 && v <= 2100);
   const modalRr = plausible.length > 0 ? median(plausible) : 850;
 
   // Tap pre-sanitized PVCs before Type A/B repair:
@@ -74,7 +94,7 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
   const pvcRawIndices: number[] = [];
   for (let i = 2; i < nRaw - 2; i++) {
     const ref = 0.5 * (raw[i - 2] + raw[i - 1]);
-    if (ref < 400 || ref > 1600) continue;
+    if (ref < 320 || ref > 1900) continue;
     const pre = raw[i];
     const pause = raw[i + 1];
     // Premature coupling interval + compensatory pause (sum close to ~2*ref)
@@ -89,7 +109,7 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     }
   }
 
-  // Pass 1: Hybrid Type A (false T-wave double trigger) and Type B (missed trigger ~2x modal) repair
+  // Pass 1: Hybrid Type A (false T-wave double trigger) and Type B (missed trigger ~2x local median) repair
   const stage1: number[] = [];
   const stage1Repaired: number[] = [];
   let typeACount = 0;
@@ -98,15 +118,18 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
   let i = 0;
   while (i < nRaw) {
     const cur = raw[i];
-    const localSlice = stage1.length >= 4 ? stage1.slice(-6) : plausible.slice(0, 12);
-    const localRef = localSlice.length > 0 ? median(localSlice) : modalRr;
+    // 15-beat rolling plausible median tracks rapid exercise ramps (60 -> 185 BPM) and deep bradycardia (32 BPM)
+    const localRef = rollingPlausibleMedian(raw, i, 7, modalRr);
 
-    // Type A: False T-wave trigger -> two consecutive abnormally short beats summing close to localRef
+    // Type A: False T-wave trigger -> two consecutive short intervals summing within +-15% of localRef.
+    // Guarded by localRef > 450 ms and min(r1, r2) < 0.60 * localRef so high-BPM sprints are NEVER halved.
     if (
       i + 1 < nRaw &&
-      cur < 0.68 * localRef &&
+      localRef > 450 &&
+      Math.min(cur, raw[i + 1]) < 0.60 * localRef &&
+      cur < 0.72 * localRef &&
       raw[i + 1] < 0.78 * localRef &&
-      Math.abs(cur + raw[i + 1] - localRef) <= 0.25 * localRef
+      Math.abs(cur + raw[i + 1] - localRef) <= 0.15 * localRef
     ) {
       stage1.push(cur + raw[i + 1]);
       stage1Repaired.push(1);
@@ -115,8 +138,8 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
       continue;
     }
 
-    // Type B: Missed R-wave trigger -> merged ~2x (or 3x) modal interval -> subdivide cleanly
-    if (cur >= 1.75 * localRef && cur <= 2.35 * localRef) {
+    // Type B: Missed R-wave trigger -> merged ~2x (or 3x) local median interval -> subdivide cleanly
+    if (cur >= 1.75 * localRef && cur <= 2.35 * localRef && cur / 2 >= 260) {
       const half = cur / 2;
       stage1.push(half, half);
       stage1Repaired.push(1, 1);
@@ -124,7 +147,7 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
       i += 1;
       continue;
     }
-    if (cur > 2.35 * localRef && cur <= 3.35 * localRef) {
+    if (cur > 2.35 * localRef && cur <= 3.35 * localRef && cur / 3 >= 260) {
       const third = cur / 3;
       stage1.push(third, third, third);
       stage1Repaired.push(1, 1, 1);
@@ -138,25 +161,49 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     i += 1;
   }
 
+  // Unsmoothed physiological intervals (preserves AFib/ectopic beat-to-beat alternation for HRF/DDFA)
+  const nnUnsmoothedIntervals = stage1.filter(v => v >= 250 && v <= 2200);
+
   // Pass 2: Mark isolated ectopic / non-physiological beats using local median + adaptive tolerance
   // (preserves brisk legitimate vagal jumps up to ~28% while catching ectopics)
   const n1 = stage1.length;
   const isBad = new Uint8Array(n1);
   for (let k = 0; k < n1; k++) {
     const v = stage1[k];
-    if (v < 300 || v > 2000) {
+    if (v < 250 || v > 2200) {
       isBad[k] = 1;
       continue;
     }
     const neigh: number[] = [];
     for (let j = Math.max(0, k - 3); j <= Math.min(n1 - 1, k + 3); j++) {
-      if (j !== k && stage1[j] >= 300 && stage1[j] <= 2000) neigh.push(stage1[j]);
+      if (j !== k && stage1[j] >= 250 && stage1[j] <= 2200) neigh.push(stage1[j]);
     }
     if (neigh.length >= 3) {
       const locMed = median(neigh);
-      // Adaptive tolerance: 24% or 220 ms (prevents clipping deep RSA beats at slow HR)
-      const tol = Math.max(0.24 * locMed, 190);
-      if (Math.abs(v - locMed) > tol) isBad[k] = 1;
+      // Proportional tolerance capped at 220 ms so fast-HR (100-120 BPM) PVCs are caught
+      const tol = Math.min(220, Math.max(95, 0.22 * locMed));
+      const dev = Math.abs(v - locMed);
+      if (dev > tol) {
+        // Distinguish sharp ectopic/artifact jumps from smooth deep resonant RSA waves
+        // (e.g. 46-78 BPM at 6 breaths/min where crests smoothly exceed locMed by 250-350 ms).
+        let isSmoothRsaWave = false;
+        if (dev <= 0.45 * locMed && k >= 1 && k <= n1 - 2) {
+          const prev = stage1[k - 1];
+          const next = stage1[k + 1];
+          const curvature = Math.abs(v - 0.5 * (prev + next));
+          const stepMax = Math.max(Math.abs(v - prev), Math.abs(next - v));
+          const outerStepLeft = k >= 2 ? Math.abs(prev - stage1[k - 2]) : stepMax;
+          const outerStepRight = k <= n1 - 3 ? Math.abs(stage1[k + 2] - next) : stepMax;
+          const maxLocalStep = Math.max(stepMax, outerStepLeft, outerStepRight);
+          if (
+            curvature <= Math.max(65, 0.13 * locMed) &&
+            maxLocalStep <= Math.max(120, 0.22 * locMed)
+          ) {
+            isSmoothRsaWave = true;
+          }
+        }
+        if (!isSmoothRsaWave) isBad[k] = 1;
+      }
     }
   }
 
@@ -198,6 +245,7 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
 
   return {
     nnIntervals,
+    nnUnsmoothedIntervals,
     typeACount,
     typeBCount,
     splineRepairedCount,
@@ -420,6 +468,8 @@ export function computeGeometricExtras(rrMs: ArrayLike<number>): {
   const binSize = Math.max(5, p90 / 8);
   const dBins = new Float64Array(8);
   for (const d of diffs) {
+    // Exclude the upper >= p90 tail instead of clamping it into bin 7 (which caused a ~4x right-edge spike)
+    if (d >= p90) continue;
     const b = Math.min(7, Math.floor(d / binSize));
     dBins[b]++;
   }
@@ -453,6 +503,172 @@ export function computeGeometricExtras(rrMs: ArrayLike<number>): {
   return { bimodalFlag, negExpDecayTauMs };
 }
 
+/**
+ * 6. Pre-Sanitization Rhythm Irregularity & Ectopy Screen (P0-6).
+ *
+ * Evaluates raw / hardware-glitch-repaired intervals BEFORE Pass-3 spline smoothing so
+ * Atrial Fibrillation, high-burden PVCs, bigeminy, and trigeminy are never erased by
+ * spline interpolation or misdiagnosed as dry electrode noise when ECG SNR is clean.
+ */
+export function screenPreSanitizedRhythm(
+  rawRr: ArrayLike<number>,
+  rec: KamathReconstructionResult,
+  rawEcgSamples?: ArrayLike<number>
+): {
+  irregularRhythmDetected: boolean;
+  rhythmPattern: NonNullable<SanitizerReport['rhythmPattern']>;
+  turningPointRatio: number;
+  bigeminyScore: number;
+  ecgHighFreqNoiseFlag: boolean;
+} {
+  // Check raw ECG for lead-off / saturation / severe high-frequency muscle/contact noise
+  let ecgHighFreqNoiseFlag = false;
+  if (rawEcgSamples && rawEcgSamples.length >= 130) {
+    const len = Math.min(rawEcgSamples.length, 520);
+    const off = rawEcgSamples.length - len;
+    let sum = 0;
+    let maxAbs = 0;
+    let flatRun = 0;
+    let maxFlat = 0;
+    for (let i = 0; i < len; i++) {
+      const v = rawEcgSamples[off + i];
+      sum += v;
+      if (Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+      if (i > 0 && v === rawEcgSamples[off + i - 1]) {
+        flatRun++;
+        if (flatRun > maxFlat) maxFlat = flatRun;
+      } else {
+        flatRun = 0;
+      }
+    }
+    const m = sum / len;
+    let varS = 0;
+    let hfResS = 0;
+    let hfCnt = 0;
+    for (let i = 0; i < len; i++) {
+      const d = rawEcgSamples[off + i] - m;
+      varS += d * d;
+      if (i >= 1 && i < len - 1) {
+        const prev = rawEcgSamples[off + i - 1];
+        const cur = rawEcgSamples[off + i];
+        const next = rawEcgSamples[off + i + 1];
+        // Exclude steep QRS spikes
+        if (Math.abs(next - prev) < 0.35) {
+          const r = cur - (prev + cur + next) / 3;
+          hfResS += r * r;
+          hfCnt++;
+        }
+      }
+    }
+    const std = Math.sqrt(varS / len);
+    const hfNoise = hfCnt > 10 ? Math.sqrt(hfResS / hfCnt) * 3 : 0;
+    if (std < 0.004 || maxAbs > 8 || maxFlat > 12 || hfNoise > 0.12) {
+      ecgHighFreqNoiseFlag = true;
+    }
+  }
+
+  const series = rec.nnUnsmoothedIntervals;
+  const n = series.length;
+  if (n < 24) {
+    return {
+      irregularRhythmDetected: false,
+      rhythmPattern: ecgHighFreqNoiseFlag ? 'ELECTRODE_NOISE' : 'NORMAL_SINUS',
+      turningPointRatio: 0,
+      bigeminyScore: 0,
+      ecgHighFreqNoiseFlag
+    };
+  }
+
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += series[i];
+  mean /= n;
+
+  const dRr: number[] = [];
+  const nzSigns: number[] = [];
+  let sqDiff = 0;
+  for (let i = 1; i < n; i++) {
+    const d = series[i] - series[i - 1];
+    dRr.push(d);
+    sqDiff += d * d;
+    if (Math.abs(d) > 2.0) nzSigns.push(d > 0 ? 1 : -1);
+  }
+  const rawRmssd = Math.sqrt(sqDiff / Math.max(1, dRr.length));
+  const cvRmssd = rawRmssd / Math.max(300, mean);
+
+  let inflections = 0;
+  for (let i = 1; i < nzSigns.length; i++) {
+    if (nzSigns[i] * nzSigns[i - 1] < 0) inflections++;
+  }
+  const turningPointRatio = nzSigns.length >= 8 ? inflections / (nzSigns.length - 1) : 0;
+
+  // Lag-1, Lag-2 (bigeminy), and Lag-3 (trigeminy) autocorrelation of dRR
+  let dVar = 0;
+  for (let i = 0; i < dRr.length; i++) dVar += dRr[i] * dRr[i];
+  const acf = (lag: number) => {
+    if (dVar <= 1e-6 || dRr.length <= lag + 4) return 0;
+    let cov = 0;
+    for (let i = 0; i < dRr.length - lag; i++) cov += dRr[i] * dRr[i + lag];
+    return cov / dVar;
+  };
+  const r1 = acf(1);
+  const r2 = acf(2);
+  const r3 = acf(3);
+
+  const bigeminyDetected = rawRmssd > 45 && r1 < -0.58 && r2 > 0.42;
+  const trigeminyDetected = rawRmssd > 45 && r3 > 0.42 && r1 < -0.25;
+  const bigeminyScore = clamp(Math.max(0, -r1 * 0.5 + Math.max(r2, r3) * 0.5), 0, 1);
+
+  const rawN = Math.max(1, rawRr.length);
+  const pvcBurden = rec.pvcRawIndices.length / rawN;
+  const splineRatio = rec.splineRepairedCount / Math.max(1, n);
+
+  // AFib-like random irregularity: high beat-to-beat inflection rate (>= 0.60, white-noise limit = 0.667)
+  // combined with elevated normalized RMSSD dispersion (cvRmssd >= 0.085) and absence of bigeminal lock
+  const afibLike =
+    n >= 30 &&
+    !bigeminyDetected &&
+    turningPointRatio >= 0.60 &&
+    cvRmssd >= 0.085;
+
+  if (ecgHighFreqNoiseFlag) {
+    return {
+      irregularRhythmDetected: false,
+      rhythmPattern: 'ELECTRODE_NOISE',
+      turningPointRatio,
+      bigeminyScore,
+      ecgHighFreqNoiseFlag
+    };
+  }
+
+  if (bigeminyDetected || trigeminyDetected || pvcBurden > 0.05) {
+    return {
+      irregularRhythmDetected: true,
+      rhythmPattern: 'ECTOPY_BIGEMINY',
+      turningPointRatio,
+      bigeminyScore,
+      ecgHighFreqNoiseFlag
+    };
+  }
+
+  if (afibLike || (splineRatio > 0.12 && cvRmssd >= 0.085 && turningPointRatio >= 0.54)) {
+    return {
+      irregularRhythmDetected: true,
+      rhythmPattern: 'IRREGULAR_AFIB_LIKE',
+      turningPointRatio,
+      bigeminyScore,
+      ecgHighFreqNoiseFlag
+    };
+  }
+
+  return {
+    irregularRhythmDetected: false,
+    rhythmPattern: 'NORMAL_SINUS',
+    turningPointRatio,
+    bigeminyScore,
+    ecgHighFreqNoiseFlag
+  };
+}
+
 /** Build the complete Pillar 4 SanitizerReport from raw beat arrival stream + telemetry context. */
 export function buildSanitizerReport(
   rawRr: ArrayLike<number>,
@@ -462,11 +678,13 @@ export function buildSanitizerReport(
     ppgPttBeatsMs?: ArrayLike<number>;
     bpm?: number;
     stressIndex?: number;
+    rawEcgSamples?: ArrayLike<number>;
   } = {}
-): { report: SanitizerReport; nnIntervals: number[] } {
+): { report: SanitizerReport; nnIntervals: number[]; nnUnsmoothedIntervals: number[] } {
   const rec = reconstructBeatsKamath(rawRr);
   const hrt = computeHeartRateTurbulence(rawRr, rec.pvcRawIndices);
   const geo = computeGeometricExtras(rec.nnIntervals);
+  const screen = screenPreSanitizedRhythm(rawRr, rec, options.rawEcgSamples);
   const ecgFs = options.ecgSampleRateHz ?? 0;
   const parabolicFitActive = ecgFs > 0 && ecgFs < 250;
   const prv = detectPrvHrvDivergence(
@@ -478,6 +696,7 @@ export function buildSanitizerReport(
 
   return {
     nnIntervals: rec.nnIntervals,
+    nnUnsmoothedIntervals: rec.nnUnsmoothedIntervals,
     report: {
       totalRawBeats: rawRr.length,
       validNnBeats: rec.nnIntervals.length,
@@ -496,7 +715,133 @@ export function buildSanitizerReport(
       turbulenceSlope: hrt.turbulenceSlope,
       hrtValid: hrt.hrtValid,
       bimodalFlag: geo.bimodalFlag,
-      negExpDecayTauMs: geo.negExpDecayTauMs
+      negExpDecayTauMs: geo.negExpDecayTauMs,
+      irregularRhythmDetected: screen.irregularRhythmDetected,
+      rhythmPattern: screen.rhythmPattern,
+      turningPointRatio: screen.turningPointRatio,
+      bigeminyScore: screen.bigeminyScore,
+      ecgHighFreqNoiseFlag: screen.ecgHighFreqNoiseFlag
     }
   };
+}
+
+/**
+ * Lightweight post-HRV update of PRV-vs-HRV divergence fields on an already-computed
+ * SanitizerReport so `runBeatPipeline` never has to run `reconstructBeatsKamath` twice per beat.
+ */
+export function updateSanitizerReportPrv(
+  baseReport: SanitizerReport,
+  ecgRmssdMs: number,
+  ppgPttBeatsMs: ArrayLike<number>,
+  bpm: number,
+  stressIndex: number
+): SanitizerReport {
+  const prv = detectPrvHrvDivergence(ecgRmssdMs, ppgPttBeatsMs, bpm, stressIndex);
+  return {
+    ...baseReport,
+    prvDivergenceFlag: prv.prvDivergenceFlag,
+    prvDivergenceRatio: prv.prvDivergenceRatio
+  };
+}
+
+/**
+ * Variability-Preserving Imputation for fragmented wearable/BLE RR gaps (arXiv:2607.20027v1).
+ *
+ * Unlike plain linear interpolation (which creates flat deterministic ramps that distort
+ * downstream forecasting and entropy), this augments linear gap interpolation with
+ * deterministic Box-Muller stochastic jitter matched to local successive-difference SD.
+ */
+export function imputeRrPreservingVariance(
+  rrWithGaps: ArrayLike<number | null | undefined>,
+  seed = 42
+): number[] {
+  const n = rrWithGaps.length;
+  if (n === 0) return [];
+
+  const isValid = (v: number | null | undefined): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && v > 250 && v < 2500;
+
+  const out = new Array<number>(n);
+  const validIndices: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = rrWithGaps[i];
+    if (isValid(v)) {
+      out[i] = v;
+      validIndices.push(i);
+    } else {
+      out[i] = NaN;
+    }
+  }
+
+  if (validIndices.length === 0) {
+    return new Array<number>(n).fill(850);
+  }
+
+  // Estimate global fallback successive-difference SD across valid adjacent pairs
+  let diffSq = 0;
+  let diffCnt = 0;
+  for (let i = 1; i < validIndices.length; i++) {
+    if (validIndices[i] === validIndices[i - 1] + 1) {
+      const d = out[validIndices[i]] - out[validIndices[i - 1]];
+      diffSq += d * d;
+      diffCnt++;
+    }
+  }
+  const globalSdsd = diffCnt > 0 ? Math.sqrt(diffSq / diffCnt) : 24;
+
+  // Deterministic Mulberry32 + Box-Muller Gaussian generator
+  let s = seed >>> 0;
+  const randUniform = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const randNormal = () => {
+    const u1 = Math.max(1e-7, randUniform());
+    const u2 = randUniform();
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  };
+
+  // Fill leading & trailing gaps with nearest valid value + local jitter
+  const firstIdx = validIndices[0];
+  for (let i = 0; i < firstIdx; i++) {
+    out[i] = clamp(out[firstIdx] + randNormal() * globalSdsd * 0.5, 300, 2000);
+  }
+  const lastIdx = validIndices[validIndices.length - 1];
+  for (let i = lastIdx + 1; i < n; i++) {
+    out[i] = clamp(out[lastIdx] + randNormal() * globalSdsd * 0.5, 300, 2000);
+  }
+
+  // Fill interior bounded gaps with linear bridge + locally scaled adaptive noise
+  for (let k = 0; k < validIndices.length - 1; k++) {
+    const a = validIndices[k];
+    const b = validIndices[k + 1];
+    const gap = b - a - 1;
+    if (gap <= 0) continue;
+
+    let localSq = 0;
+    let localCnt = 0;
+    for (let j = Math.max(1, a - 8); j <= Math.min(n - 1, b + 8); j++) {
+      if (Number.isFinite(out[j]) && Number.isFinite(out[j - 1])) {
+        const d = out[j] - out[j - 1];
+        localSq += d * d;
+        localCnt++;
+      }
+    }
+    const localSdsd = localCnt >= 2 ? Math.sqrt(localSq / localCnt) : globalSdsd;
+    const sigma = Math.max(4, localSdsd * 0.7);
+
+    const vA = out[a];
+    const vB = out[b];
+    for (let step = 1; step <= gap; step++) {
+      const frac = step / (gap + 1);
+      const base = vA + (vB - vA) * frac;
+      // Taper jitter near boundaries for smooth continuity
+      const env = Math.sin(Math.PI * frac);
+      out[a + step] = clamp(base + randNormal() * sigma * (0.55 + 0.45 * env), 300, 2000);
+    }
+  }
+
+  return out;
 }

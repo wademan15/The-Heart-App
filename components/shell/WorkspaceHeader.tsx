@@ -129,9 +129,29 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [hbCfg, setHbCfg] = useState<HeartbeatSoundConfig>(() => heartbeatAudioEngine.getConfig());
   const [hbPulseFlash, setHbPulseFlash] = useState(false);
   const [masterMuted, setMasterMuted] = useMasterMute();
+  const shellHeaderRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
   const heartbeatPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = shellHeaderRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const syncHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--shell-header-h', `${h}px`);
+      }
+    };
+    syncHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncHeight);
+    return () => window.removeEventListener('resize', syncHeight);
+  }, []);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
@@ -195,10 +215,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   }`;
 
   return (
-    <>
-      {/* ALWAYS-STICKY TOP BAR (56px, Sidebar Menu Permanently Accessible) */}
-      <header className={`sticky top-0 z-40 w-full border-b ${surfaceBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 h-14 flex items-center justify-between gap-2.5 md:gap-8">
+    <div ref={shellHeaderRef} className="sticky top-0 z-40 w-full">
+      {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
+      <header className={`w-full border-b ${surfaceBg} transition-colors`}>
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2.5 md:gap-4 lg:gap-6">
           {/* Zone 1: Permanent Sidebar Trigger + Brand Wordmark */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
@@ -222,7 +242,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
             <button
               type="button"
-              onClick={() => onSelectLayout('flagship_showcase')}
+              onClick={() => onSelectLayout('holistic_biofeedback')}
               className={`text-[15px] sm:text-base font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
@@ -234,7 +254,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Zone 2: Desktop Workspace Links OR Mobile Quiet Vitals */}
           <nav
             aria-label="Workspace presets"
-            className="hidden md:flex items-center gap-6 overflow-x-auto min-w-0"
+            className="hidden md:flex flex-wrap items-center justify-center gap-x-4 lg:gap-x-6 gap-y-1 min-w-0"
           >
             {WORKSPACE_PRESETS.map(preset => {
               const active = activeLayoutId === preset.id;
@@ -243,7 +263,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectLayout(preset.id)}
-                  className={`relative py-4 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative py-2.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active
                       ? isDarkMode
                         ? 'text-white'
@@ -356,12 +376,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         </div>
       </header>
 
-      {/* DESKTOP-ONLY SINGLE-ROW TELEMETRY & UTILITY RIBBON (Hidden on mobile to keep top area calm & uncluttered) */}
-      <div className={`hidden md:block md:sticky md:top-14 z-30 w-full border-b ${toolbarBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-4 lg:px-6 h-11 flex items-center justify-between gap-3">
+      {/* DESKTOP-ONLY TELEMETRY & UTILITY RIBBON (Wraps cleanly so controls never overlap) */}
+      <div className={`hidden md:block w-full border-b ${toolbarBg} transition-colors`}>
+        <div className="max-w-[1600px] mx-auto px-4 lg:px-6 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           {/* Left: Live Unboxed Telemetry Readout + Source / Sim Controls */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 shrink-0 max-w-full">
+            <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
                 {bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
               </span>
@@ -410,7 +430,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     aria-label="Simulation physiological state"
                     value={simPreset}
                     onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
-                    className={`h-7 px-2 rounded-md border text-[11px] font-mono focus:outline-none ${
+                    className={`h-7 px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 w-auto ${
                       isDarkMode
                         ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
                         : 'bg-white border-slate-300 text-slate-800'
@@ -427,7 +447,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             )}
 
             {isConnected && (
-              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-3 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
+              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-3 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
                 <span>
                   {pmdStats?.ecgActive
                     ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
@@ -444,7 +464,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </div>
 
           {/* Right: Command Jump, Global Lens, Bento Density, Eyes-Closed Dim, Audio Popover, PNG Card, Style, Guide */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 max-w-full">
             <button
               type="button"
               onClick={onOpenSearch}
@@ -483,7 +503,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
                 className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  globalLens === 'CLASSICAL'
+                  globalLens !== 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
                       : 'bg-white text-slate-900 shadow-sm'
@@ -493,21 +513,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 }`}
               >
                 Empirical
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeGlobalLens('FRONTIER')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  globalLens === 'FRONTIER'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-amber-300'
-                      : 'bg-white text-amber-700 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Frontier
               </button>
             </div>
 
@@ -919,6 +924,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 };

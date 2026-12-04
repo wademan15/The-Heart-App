@@ -55,7 +55,7 @@ export interface KiviniemiVIndexResult {
  */
 export function computeKiviniemiVIndex(
   rrMs: ArrayLike<number>,
-  globalHfPowerMs2 = 0
+  _globalHfPowerMs2 = 0
 ): KiviniemiVIndexResult {
   const clean: number[] = [];
   for (let i = 0; i < rrMs.length; i++) {
@@ -63,9 +63,19 @@ export function computeKiviniemiVIndex(
     if (Number.isFinite(v) && v >= 320 && v <= 2000) clean.push(v);
   }
   if (clean.length < 24) {
+    // Stay strictly in RMSSD^2 / 2 units (never mix with spectral globalHfPowerMs2)
+    let fallbackHf = 0;
+    if (clean.length >= 4) {
+      let diffSq = 0;
+      for (let i = 1; i < clean.length; i++) {
+        const d = clean[i] - clean[i - 1];
+        diffSq += d * d;
+      }
+      fallbackHf = diffSq / (2 * (clean.length - 1));
+    }
     return {
-      vIndex: globalHfPowerMs2 > 0 ? Math.log(1 + globalHfPowerMs2) : 0,
-      rawHfProxy: globalHfPowerMs2,
+      vIndex: fallbackHf > 0 ? Math.log(1 + fallbackHf) : 0,
+      rawHfProxy: fallbackHf,
       saturationRatio: 0,
       maxRrMs: 0,
       linearWindowLoMs: 0,
@@ -78,14 +88,12 @@ export function computeKiviniemiVIndex(
   const win = 12;
   const step = 4;
   const pairs: { rr: number; hf: number }[] = [];
-  let maxRr = 0;
   for (let s = 0; s + win <= clean.length; s += step) {
     let sum = 0;
     let diffSq = 0;
     for (let i = 0; i < win; i++) {
       const v = clean[s + i];
       sum += v;
-      if (v > maxRr) maxRr = v;
       if (i > 0) {
         const d = v - clean[s + i - 1];
         diffSq += d * d;
@@ -96,9 +104,13 @@ export function computeKiviniemiVIndex(
     pairs.push({ rr: localRr, hf: localHf });
   }
 
-  // Use 95th-percentile RR as robust max RR_i so single spikes don't distort the 82%-92% window
+  // Use 96th-percentile RR as robust max RR_i and require >= 120 ms dynamic RR spread (p96 - p10)
+  // before slicing the 82%-92% linear window; otherwise fall back cleanly in identical RMSSD^2/2 units
   const sortedRr = clean.slice().sort((a, b) => a - b);
+  const p10Rr = sortedRr[Math.floor(sortedRr.length * 0.1)];
   const robustMaxRr = sortedRr[Math.min(sortedRr.length - 1, Math.floor(sortedRr.length * 0.96))];
+  const rrSpreadMs = robustMaxRr - p10Rr;
+  const hasDynamicSpread = rrSpreadMs >= 120;
   const loMs = robustMaxRr * 0.82;
   const hiMs = robustMaxRr * 0.92;
 
@@ -109,35 +121,30 @@ export function computeKiviniemiVIndex(
     else if (p.rr > hiMs) plateauHf.push(p.hf);
   }
 
-  const rawHfProxy =
-    globalHfPowerMs2 > 0
-      ? globalHfPowerMs2
-      : pairs.length > 0
-        ? mean(pairs.map(p => p.hf))
-        : 0;
+  // Strictly consistent RMSSD^2 / 2 units across all regimes (zero unit jumps)
+  const rawHfProxy = pairs.length > 0 ? mean(pairs.map(p => p.hf)) : 0;
 
   // Sigmoid midpoint fit: estimate inflection RR where HF approaches half-maximum
   const maxHf = Math.max(1, ...pairs.map(p => p.hf));
   const halfPairs = pairs.filter(p => p.hf >= 0.4 * maxHf && p.hf <= 0.7 * maxHf);
   const sigmoidMidpointMs = halfPairs.length > 0 ? mean(halfPairs.map(p => p.rr)) : robustMaxRr * 0.85;
 
-  // Average HF strictly across the 82%-92% linear unsaturated window
+  // Average HF strictly across the 82%-92% linear unsaturated window when dynamic RR spread is adequate
   const windowMeanHf =
-    unsaturatedHf.length >= 2
+    hasDynamicSpread && unsaturatedHf.length >= 2
       ? mean(unsaturatedHf)
       : rawHfProxy;
 
-  // Saturation ratio rises when mean RR sits high (> 980 ms) and plateau HF flattens or drops below linear window
+  // Saturation ratio rises when mean RR sits high (> 880 ms) and plateau HF flattens or drops below linear window
   const meanRr = mean(clean);
   const plateauFlat =
-    plateauHf.length >= 2 && windowMeanHf > 0
+    hasDynamicSpread && plateauHf.length >= 2 && windowMeanHf > 0
       ? clamp(1 - (mean(plateauHf) - windowMeanHf) / (windowMeanHf + 1e-6), 0, 1)
       : 0;
   const bradycardiaFactor = clamp((meanRr - 880) / 360, 0, 1);
   const saturationRatio = clamp(0.55 * bradycardiaFactor + 0.45 * plateauFlat * bradycardiaFactor, 0, 1);
 
-  // V_index reported in natural-log vagal units (consistent with Kiviniemi ln-HF linear scale, 0..10+)
-  // Corrected upward slightly when saturation plateau is active so deep vagal states are not under-scored
+  // V_index reported in natural-log RMSSD^2/2 units (consistent with Kiviniemi ln-HF linear scale)
   const linearCorrectedHf = windowMeanHf * (1 + saturationRatio * 0.35);
   const vIndex = Math.log(1 + Math.max(0, linearCorrectedHf));
 
@@ -285,7 +292,7 @@ export interface BivariateInputs {
  *     blended with log-RMSSD so deep bradycardic vagal tone never collapses from receptor saturation.
  * Coactivation Flag:
  *   - Explicitly flags Coactivation whenever high vagal tone coincides with elevated sympathetic
- *     drive OR Tulppo's signature breakdown of short-term fractal scaling (alpha1 < 0.75 or > 1.35).
+ *     drive OR Tulppo's signature breakdown of short-term fractal scaling (alpha1 < 0.75).
  */
 export function computeBerntsonAutonomic(inputs: BivariateInputs): BerntsonAutonomicMetrics {
   const {
@@ -364,7 +371,8 @@ export function computeBerntsonAutonomic(inputs: BivariateInputs): BerntsonAuton
   const highPara = parasympatheticAxis >= 50;
 
   // Tulppo coactivation signature: high vagal tone coinciding with alpha1 fractal breakdown (<0.75)
-  const alpha1Breakdown = alpha1 > 0 && (alpha1 < 0.75 || alpha1 > 1.45);
+  // Never trigger on alpha1 > 1.45, which occurs physiologically during slow resonant breathing.
+  const alpha1Breakdown = alpha1 > 0 && alpha1 < 0.75;
   const coactivationAlpha1Alert = highPara && alpha1Breakdown && sympatheticAxis >= 42;
 
   let quadrant: BerntsonQuadrant;

@@ -1,0 +1,261 @@
+import type {
+  BreathPhase,
+  DiagnosticsMetrics,
+  HarmonicMetrics,
+  LorenzMetrics,
+  MayerWaveMetrics,
+  OracleMetrics,
+  SpectralMetrics,
+  SyntropyMetrics,
+  VagalMetrics
+} from '../../types';
+
+export type AlienChamberId = 'horizon' | 'cymatic' | 'vessel' | 'mind' | 'peace';
+export type AlienLookIndex = 0 | 1 | 2 | 3 | 4;
+export type AlienArchitectureId =
+  | 'temple_5'
+  | 'astrolabe_3'
+  | 'star_engine_1'
+  | 'dojo_6'
+  | 'radial_iris_4';
+
+export interface AlienLookSpec {
+  index: AlienLookIndex;
+  code: string;
+  name: string;
+  shortHint: string;
+}
+
+export interface AlienChamberSpec {
+  id: AlienChamberId;
+  roman: string;
+  name: string;
+  goal: string;
+  accentHex: string;
+  looks: [AlienLookSpec, AlienLookSpec, AlienLookSpec, AlienLookSpec, AlienLookSpec];
+  underlyingModules: string[];
+}
+
+export const ALIEN_CHAMBERS: AlienChamberSpec[] = [
+  {
+    id: 'horizon',
+    roman: 'I',
+    name: 'The Horizon Harp',
+    goal: 'Coherence & Breath Lock',
+    accentHex: '#2dd4bf',
+    looks: [
+      { index: 0, code: 'I-A', name: 'Phase-Lock Ribbon Surfer', shortHint: 'Dual sapphire & gold waves + future crest' },
+      { index: 1, code: 'I-B', name: 'Orbital Phase-Sync Astrolabe', shortHint: 'Concentric 2-pi breath & heart phase beads' },
+      { index: 2, code: 'I-C', name: 'Resonant Spectral Harp', shortHint: '12 live HRV frequency filaments' },
+      { index: 3, code: 'I-D', name: 'Tidal Wave-Canyon', shortHint: 'First-person calming optic-flow glide' },
+      { index: 4, code: 'I-E', name: 'Harmonic Lissajous Knot', shortHint: 'Breath-vs-HR golden phase ellipse' }
+    ],
+    underlyingModules: ['pacer', 'mayer', 'spectral', 'resonance', 'cardiopulmonary', 'vagal_dynamics', 'polyvagal']
+  },
+  {
+    id: 'cymatic',
+    roman: 'II',
+    name: 'The Cymatic Loom',
+    goal: '1/f Pink Fractality',
+    accentHex: '#fbbf24',
+    looks: [
+      { index: 0, code: 'II-A', name: 'Chladni Standing-Wave Plate', shortHint: 'Rigid ice / chaotic sparks / 1/f petals' },
+      { index: 1, code: 'II-B', name: 'Living 1/f Dendritic Tree', shortHint: '4-scale recursive self-similar branches' },
+      { index: 2, code: 'II-C', name: '3D Strange Attractor Loom', shortHint: 'Lorenz & Poincare orbit + RQA chords' },
+      { index: 3, code: 'II-D', name: 'Multiscale Entropy Iris', shortHint: '5 nested temporal rings (tau = 1..5)' },
+      { index: 4, code: 'II-E', name: 'Edge-of-Chaos Horizon', shortHint: 'Rigid-left vs chaos-right golden center lens' }
+    ],
+    underlyingModules: [
+      'resilience',
+      'poincare',
+      'lorenz',
+      'recurrence',
+      'hysteresis',
+      'distribution',
+      'lens',
+      'syntropy_wave'
+    ]
+  },
+  {
+    id: 'vessel',
+    roman: 'III',
+    name: 'The Living Vessel',
+    goal: 'Stillness & Heart-Body Unity',
+    accentHex: '#38bdf8',
+    looks: [
+      { index: 0, code: 'III-A', name: 'Crystal Heart & Double-Torus', shortHint: 'Helical crystal heart inside serene torus' },
+      { index: 1, code: 'III-B', name: 'Mirror-Still Liquid Pool', shortHint: 'Obsidian water mirror + 7 Hz reflections' },
+      { index: 2, code: 'III-C', name: 'Four-Wave Cascade Totem', shortHint: 'ECG -> Twist -> Valve -> Vascular column' },
+      { index: 3, code: 'III-D', name: 'Precision Somatic Gyroscope', shortHint: '3-axis posture gimbal + 7 Hz halo' },
+      { index: 4, code: 'III-E', name: 'Glassmorphic Heart-Aorta', shortHint: 'Live septal spark + golden aortic wave' }
+    ],
+    underlyingModules: [
+      'hvmb_heart',
+      'mcg_dipole',
+      'ecg',
+      'pulse',
+      'alternans',
+      'loop',
+      'carrier',
+      'bioinfo_carrier',
+      'seismic',
+      'spark',
+      'vascular',
+      'biomechanical',
+      'zeropoint',
+      'bentov_wave'
+    ]
+  },
+  {
+    id: 'mind',
+    roman: 'IV',
+    name: 'The Harmonic Mind Sphere',
+    goal: 'Inner Sense & Acoustic Flow',
+    accentHex: '#a78bfa',
+    looks: [
+      { index: 0, code: 'IV-A', name: 'Interoceptive Liquid Sphere', shortHint: 'Tap Space on felt beat to light stars' },
+      { index: 1, code: 'IV-B', name: 'Radial Just-Intonation Harp', shortHint: '12 harmonic ratio nodes & laser chords' },
+      { index: 2, code: 'IV-C', name: 'Time-Horizon Aperture', shortHint: 'Oracle mist + hold sphere for felt time' },
+      { index: 3, code: 'IV-D', name: 'Dual-Halo Voice Interferometer', shortHint: 'Hum into mic to fuse voice & heart halos' },
+      { index: 4, code: 'IV-E', name: 'Photonic Reserve Core', shortHint: '5 concentric neuro-capacitance light shells' }
+    ],
+    underlyingModules: [
+      'sonic',
+      'tuner',
+      'harmonics',
+      'interoception_lab',
+      'time_dilation',
+      'prestimulus_lab',
+      'neuro',
+      'heart_dna',
+      'vagal_age',
+      'strata'
+    ]
+  },
+  {
+    id: 'peace',
+    roman: 'V',
+    name: 'The Planetary Peace Loom',
+    goal: 'Shared Sync & World Peace',
+    accentHex: '#34d399',
+    looks: [
+      { index: 0, code: 'V-A', name: 'Twin-Torus & Peace Constellation', shortHint: 'Interlocking tori + persistent session stars' },
+      { index: 1, code: 'V-B', name: 'Circadian Peace Galaxy', shortHint: '360-degree 24h archive of calm states' },
+      { index: 2, code: 'V-C', name: 'Two-Heart Interference Bridge', shortHint: 'Opposing spheres forging a golden bridge' },
+      { index: 3, code: 'V-D', name: 'Planetary Schumann Horizon', shortHint: 'Dark-side Earth limb + live polar aurora' },
+      { index: 4, code: 'V-E', name: 'Global Peace Ripple Dome', shortHint: 'Every calm breath ripples across Earth' }
+    ],
+    underlyingModules: ['dyadic_sync', 'space_weather', 'coherence_memory', 'telemetry', 'diagnostics']
+  }
+];
+
+export interface PeaceStarNode {
+  id: string;
+  hourAngleRad: number; // 0..2*PI circadian angle
+  radiusNorm: number; // 0.25..0.95
+  coherence: number; // 0..100
+  isHardware: boolean;
+  timestamp: number;
+}
+
+export interface InteroStarNode {
+  angle: number;
+  radiusFrac: number;
+  birthTime: number;
+  accuracy: number; // 0..1
+}
+
+export interface AlienRenderFrame {
+  nowSec: number;
+  dt: number;
+  width: number;
+  height: number;
+  hasLiveSignal: boolean;
+  bpm: number;
+  rrMs: number;
+  beatPulse: number; // 0..1 decaying fast after each heartbeat
+  beatPhase: number; // 0..1 progress within current cardiac cycle
+  beatCount: number;
+  breathVal: number; // 0..1 smooth breath volume
+  breathPhaseRad: number; // 0..2*PI
+  breathPhase: BreathPhase;
+  breathRateBpm: number;
+  pacerActive: boolean;
+  // Coherence (Chamber I)
+  coherence: number; // 0..1
+  mayerLock: number; // 0..1
+  rmssd: number; // ms
+  pbRsa: number; // ln ms^2
+  streakCount: number;
+  waveformSmooth: Float64Array;
+  hrScrollFrac?: number; // 0..1 exact sub-pixel fractional scroll between ring samples
+  breathHistory: Float32Array;
+  breathHistoryCount: number;
+  spectrum: { f: number; p: number }[];
+  // Fractality (Chamber II)
+  alphaT: number; // ~0.5 white .. 1.0 pink .. 1.5 brown/rigid
+  spectralBeta: number; // ~0 white .. -1 pink .. -2 brown
+  fractalPct: number; // 0..1
+  distEn: number; // 0..1
+  mdeScales: number[]; // 5 scales 0..1
+  pip: number; // 0..100
+  rqaDet: number; // 0..1
+  lorenzPoints: { x: number; y: number; z: number }[];
+  // Vessel (Chamber III)
+  hvmbTwistDeg: number;
+  valveCrispness: number; // 0..1
+  postureAngleDeg: number;
+  stillness: number; // 0..1 (1 = mirror still)
+  pttMs: number;
+  rawEcgTail: number[];
+  // Mind (Chamber IV)
+  harmonicRatio: number; // e.g. 1.5
+  consonance: number; // 0..1
+  voiceLevel: number; // 0..1
+  voiceFormant: number; // 0..1
+  oraclePhase: number; // 0..1 predicted next-beat hazard
+  neuroCap: number; // 0..1
+  interoStars: InteroStarNode[];
+  interoArcFlash: number; // 0..1
+  interoArcAngle: number;
+  blindFeelMode: boolean;
+  holdDurationSec: number; // >0 while user is holding Time-Horizon sphere
+  lastHoldRatio: number; // felt/target ratio
+  // Peace (Chamber V)
+  dyadicPlv: number; // 0..1
+  kpIndex: number; // 0..9
+  solarWindKms: number;
+  peaceStars: PeaceStarNode[];
+  peaceRipples: { bornAt: number; strength: number }[];
+  syntropy: number; // 0..1
+}
+
+export interface AlienStageProps {
+  bpm: number;
+  rrIntervals: number[];
+  waveform: { i: number; v: number }[];
+  spectrum: { f: number; p: number }[];
+  rawEcg: number[];
+  diagnostics: DiagnosticsMetrics;
+  vagal: VagalMetrics;
+  spectral: SpectralMetrics;
+  mayer: MayerWaveMetrics;
+  syntropy: SyntropyMetrics;
+  lorenz: LorenzMetrics;
+  harmonics: HarmonicMetrics;
+  oracle: OracleMetrics;
+  voiceMetrics: { formantTuning: number; jitter: number; shimmer: number; hnr: number };
+  resonantFreq: number;
+  pacerState: { phase: BreathPhase; progress: number; timeLeft: number; totalProgress: number };
+  breathConfig: { inhale: number; holdIn: number; exhale: number; holdOut: number };
+  isPacerRunning: boolean;
+  onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  onStopPacer: () => void;
+  onOpenModuleInTheater: (moduleId: string) => void;
+  onSwitchToLabWorkspace: () => void;
+  chestRespBpm?: number;
+  isConnected: boolean;
+  isSimulating: boolean;
+  onToggleSim: () => void;
+  onConnectBluetooth: () => void;
+}

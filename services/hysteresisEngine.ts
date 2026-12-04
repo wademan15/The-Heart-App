@@ -40,9 +40,14 @@ export interface EpisodeMetrics {
   hrr60: number | null;
   hrTau: number | null;
   hrvTau: number | null;
-  hrvRecovery: number; // 0–1.2
-  elasticity: number; // 0–1
-  lagIndex: number; // 0–100
+  /** 0-1.2 share of vagal deficit regained; null while in LOAD or when deficit <= 2 ms. */
+  hrvRecovery: number | null;
+  /** 0-1 composite elasticity; null while in LOAD or when deficit <= 2 ms. */
+  elasticity: number | null;
+  /** 0-100 explicit load-vs-recovery branch separation integral; null during unclosed LOAD. */
+  lagIndex: number | null;
+  /** Signed normalized integral (load minus recovery HRV over HR); positive = classic vagal lag. */
+  signedHysteresisArea?: number | null;
   durationLoadS: number;
   durationRecoveryS: number;
 }
@@ -233,12 +238,13 @@ export function endEpisode(s: EngineState, now = Date.now()): HysteresisEpisode 
   // Re-calibrating keeps the previous baseline as a fallback until refreshed.
   if (start == null || peakAt == null || !s.baseline) return null;
   const pts = pointsSince(s.traj, start);
-  const metrics = computeEpisodeMetrics(pts, s.baseline, peakAt, now);
+  const metrics = computeEpisodeMetrics(pts, s.baseline, peakAt, now, 'RECOVERY');
   if (!metrics || metrics.rise < MIN_RISE_FOR_EPISODE) return null;
+  const actualPeakAt = pts.reduce((a, b) => (b.hr > a.hr ? b : a), pts[0]).t;
   return {
     id: `ep_${start}`,
     startedAt: start,
-    peakAt,
+    peakAt: actualPeakAt,
     endedAt: now,
     manual,
     points: downsample(pts, 160),
@@ -269,54 +275,127 @@ const timeToFraction = (
   return null;
 };
 
+/**
+ * Interpolate normalized HRV y(x) along a trajectory branch at target normalized HR coordinate `x`.
+ * Averages all crossing segments if jitter causes minor non-monotonicity along the branch.
+ */
+function sampleBranchAtX(branch: { x: number; y: number }[], targetX: number): number | null {
+  let sumY = 0;
+  let count = 0;
+  for (let i = 0; i < branch.length - 1; i++) {
+    const a = branch[i];
+    const b = branch[i + 1];
+    const lo = Math.min(a.x, b.x);
+    const hi = Math.max(a.x, b.x);
+    if (targetX < lo - 1e-9 || targetX > hi + 1e-9) continue;
+    const dx = b.x - a.x;
+    if (Math.abs(dx) < 1e-9) {
+      sumY += 0.5 * (a.y + b.y);
+      count++;
+    } else {
+      const frac = clip((targetX - a.x) / dx, 0, 1);
+      sumY += a.y + (b.y - a.y) * frac;
+      count++;
+    }
+  }
+  return count > 0 ? sumY / count : null;
+}
+
 /** Live or final metrics for an episode trajectory. */
 export function computeEpisodeMetrics(
   pts: TrajPoint[],
   base: Baseline,
-  peakAt: number,
-  now = Date.now()
+  _peakAt: number,
+  now = Date.now(),
+  phase: HysteresisPhase = 'RECOVERY'
 ): EpisodeMetrics | null {
   if (pts.length < 4) return null;
   const peakPt = pts.reduce((a, b) => (b.hr > a.hr ? b : a), pts[0]);
   const peakHr = peakPt.hr;
-  const nadirHrv = pts.reduce((m, p) => Math.min(m, p.hrv), Infinity);
   const rise = Math.max(0, peakHr - base.hr);
   const post = pts.filter(p => p.t >= peakPt.t);
   const last = pts[pts.length - 1];
 
-  const at30 = valueAt(post, peakPt.t + 30000);
-  const at60 = valueAt(post, peakPt.t + 60000);
+  // Align nadirHrv and nadirPt to the exact same post-peak scan (fallback to pts if post empty)
+  const nadirPool = post.length > 0 ? post : pts;
+  const nadirPt = nadirPool.reduce((a, b) => (b.hrv < a.hrv ? b : a), nadirPool[0]);
+  const nadirHrv = nadirPt.hrv;
+
+  const at30 = phase === 'LOAD' ? null : valueAt(post, peakPt.t + 30000);
+  const at60 = phase === 'LOAD' ? null : valueAt(post, peakPt.t + 60000);
   const hrr30 = at30 ? peakHr - at30.hr : null;
   const hrr60 = at60 ? peakHr - at60.hr : null;
 
   const hrTarget = peakHr - 0.632 * rise;
-  const hrTau = rise > 1 ? timeToFraction(post, peakPt.t, p => p.hr <= hrTarget) : null;
+  const hrTau = phase !== 'LOAD' && rise > 1 ? timeToFraction(post, peakPt.t, p => p.hr <= hrTarget) : null;
 
   const deficit = Math.max(0, base.hrv - nadirHrv);
-  const nadirPt = post.reduce((a, b) => (b.hrv < a.hrv ? b : a), post[0] ?? last);
   const hrvTarget = nadirHrv + 0.632 * deficit;
-  const hrvTau = deficit > 1 ? timeToFraction(post, nadirPt.t, p => p.hrv >= hrvTarget) : null;
-  const hrvRecovery = deficit > 1 ? clip((last.hrv - nadirHrv) / deficit, 0, 1.2) : 1;
+  const hrvTau = phase !== 'LOAD' && deficit > 2 ? timeToFraction(post, nadirPt.t, p => p.hrv >= hrvTarget) : null;
 
-  const hrDropNow = peakHr - last.hr;
-  const hrFrac = rise > 1 ? clip((hrr60 ?? hrDropNow) / rise, 0, 1) : 0;
-  const elasticity = clip(0.5 * hrFrac + 0.5 * Math.min(1, hrvRecovery), 0, 1);
-
-  // Lag index: loop area in normalised (HR rise × RMSSD deficit) units.
-  const hrSpan = Math.max(4, rise);
-  const hrvSpan = Math.max(4, deficit);
-  let area = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    const ax = (a.hr - base.hr) / hrSpan;
-    const ay = (a.hrv - nadirHrv) / hrvSpan;
-    const bx = (b.hr - base.hr) / hrSpan;
-    const by = (b.hrv - nadirHrv) / hrvSpan;
-    area += ax * by - bx * ay;
+  // Withhold hrvRecovery and elasticity during LOAD or when RMSSD deficit <= 2 ms (no +0.50 inflation)
+  let hrvRecovery: number | null = null;
+  let elasticity: number | null = null;
+  if (phase !== 'LOAD' && deficit > 2) {
+    hrvRecovery = clip((last.hrv - nadirHrv) / deficit, 0, 1.2);
+    const hrDropNow = peakHr - last.hr;
+    const hrFrac = rise > 1 ? clip((hrr60 ?? hrDropNow) / rise, 0, 1) : 0;
+    elasticity = clip(0.5 * hrFrac + 0.5 * Math.min(1, hrvRecovery), 0, 1);
   }
-  // A maximally lagged loop fills ~half the unit square.
-  const lagIndex = clip((Math.abs(area) * 0.5) / 0.5 * 100, 0, 100);
+
+  // Explicit load-branch vs recovery-branch interpolated integral in normalized (HR x HRV) space:
+  // Avoids signed figure-8 cancellation and withholds loop area during unclosed LOAD.
+  let lagIndex: number | null = null;
+  let signedHysteresisArea: number | null = null;
+  if (phase !== 'LOAD') {
+    const hrSpan = Math.max(4, rise);
+    const hrvSpan = Math.max(4, deficit);
+    const loadPts = pts
+      .filter(p => p.t <= peakPt.t)
+      .map(p => ({ x: (p.hr - base.hr) / hrSpan, y: (p.hrv - nadirHrv) / hrvSpan }));
+    const recPts = post.map(p => ({ x: (p.hr - base.hr) / hrSpan, y: (p.hrv - nadirHrv) / hrvSpan }));
+
+    if (loadPts.length >= 2 && recPts.length >= 2) {
+      let loadMinX = Infinity;
+      let loadMaxX = -Infinity;
+      for (const p of loadPts) {
+        if (p.x < loadMinX) loadMinX = p.x;
+        if (p.x > loadMaxX) loadMaxX = p.x;
+      }
+      let recMinX = Infinity;
+      let recMaxX = -Infinity;
+      for (const p of recPts) {
+        if (p.x < recMinX) recMinX = p.x;
+        if (p.x > recMaxX) recMaxX = p.x;
+      }
+      const uLo = Math.max(loadMinX, recMinX);
+      const uHi = Math.min(loadMaxX, recMaxX);
+      if (uHi - uLo > 1e-4) {
+        const steps = 32;
+        const du = (uHi - uLo) / steps;
+        let absIntegral = 0;
+        let signedIntegral = 0;
+        let prevDiff: number | null = null;
+        for (let k = 0; k <= steps; k++) {
+          const u = uLo + k * du;
+          const yL = sampleBranchAtX(loadPts, u);
+          const yR = sampleBranchAtX(recPts, u);
+          const diff = yL !== null && yR !== null ? yL - yR : null;
+          if (prevDiff !== null && diff !== null) {
+            absIntegral += 0.5 * (Math.abs(prevDiff) + Math.abs(diff)) * du;
+            signedIntegral += 0.5 * (prevDiff + diff) * du;
+          }
+          prevDiff = diff;
+        }
+        signedHysteresisArea = signedIntegral;
+        // A maximally lagged loop spans ~0.5 of the normalized unit square -> map to 0..100
+        lagIndex = clip((absIntegral / 0.5) * 100, 0, 100);
+      } else {
+        signedHysteresisArea = 0;
+        lagIndex = 0;
+      }
+    }
+  }
 
   return {
     baseHr: base.hr,
@@ -331,15 +410,16 @@ export function computeEpisodeMetrics(
     hrvRecovery,
     elasticity,
     lagIndex,
-    durationLoadS: Math.max(0, (peakAt - pts[0].t) / 1000),
-    durationRecoveryS: Math.max(0, (now - peakAt) / 1000)
+    signedHysteresisArea,
+    durationLoadS: Math.max(0, (peakPt.t - pts[0].t) / 1000),
+    durationRecoveryS: phase === 'LOAD' ? 0 : Math.max(0, (now - peakPt.t) / 1000)
   };
 }
 
 /** Live metrics for the in-progress episode, if any. */
 export function liveEpisodeMetrics(s: EngineState, now = Date.now()): EpisodeMetrics | null {
   if (s.episodeStart == null || !s.baseline || s.peakAt == null) return null;
-  return computeEpisodeMetrics(pointsSince(s.traj, s.episodeStart), s.baseline, s.peakAt, now);
+  return computeEpisodeMetrics(pointsSince(s.traj, s.episodeStart), s.baseline, s.peakAt, now, s.phase);
 }
 
 export function currentEpisodePoints(s: EngineState): TrajPoint[] {
@@ -424,9 +504,9 @@ export function episodesToCsv(eps: HysteresisEpisode[]): string {
       n1(m.hrr60),
       n1(m.hrTau),
       n1(m.hrvTau),
-      (m.hrvRecovery * 100).toFixed(0),
-      m.elasticity.toFixed(2),
-      m.lagIndex.toFixed(0),
+      m.hrvRecovery == null ? '' : (m.hrvRecovery * 100).toFixed(0),
+      m.elasticity == null ? '' : m.elasticity.toFixed(2),
+      m.lagIndex == null ? '' : m.lagIndex.toFixed(0),
       m.durationLoadS.toFixed(0),
       m.durationRecoveryS.toFixed(0)
     ].join(',');

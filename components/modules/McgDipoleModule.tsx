@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Magnet, Compass, Waves, Volume2, VolumeX, Pause, Wind, Orbit } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
+import { Magnet, Compass, Waves, Volume2, VolumeX, Orbit, Wind, AlertTriangle } from 'lucide-react';
+import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
@@ -11,10 +11,51 @@ import {
   ActionToggleButton,
   ActionSegmentedControl
 } from '../shared/ModuleTemplatePrimitives';
-import { sensoryCueEngine } from '../../services/sensoryCueEngine';
-
-type WaveExplorerMode = 'MCG_DIPOLE' | 'WAVE_PHYSICS';
-type MotionMode = 'CALM' | 'STILL';
+import { BreathPhase } from '../../types';
+import { audioArbiter } from '../../services/audioArbiter';
+import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import {
+  AccSample,
+  CHART_PAD,
+  CM_PER_UNIT,
+  ECG_STALE_MS,
+  EcgDipoleFrame,
+  EcgSample,
+  HEART_AXIS_TILT_RAD,
+  KNEE_CM,
+  McgExplorerMode,
+  McgMotionMode,
+  PROBE_MAX_CM,
+  PROBE_MIN_CM,
+  R0_CM,
+  REF_BPM,
+  REF_CARRIER_AMP_MV,
+  SENSORS,
+  X_LOG_MAX,
+  X_LOG_MIN,
+  X_TICKS_COMPACT,
+  X_TICKS_WIDE,
+  Y_LOG_MAX,
+  Y_TICKS,
+  bentovBoundaryPct,
+  buildEcgVectorLoop,
+  buildSyntheticVectorLoop,
+  chartCmForX,
+  chartXForCm,
+  chartYForFt,
+  chartYForPct,
+  computeDipoleMetrics,
+  computeRespiratoryAxisTiltRad,
+  evaluateMcgSqiGate,
+  extractEcgDipoleFrame,
+  fieldAtPt,
+  formatField,
+  maxDetectCm,
+  mcgWaveform,
+  resolveMcgSignalSource
+} from '../../services/mcg_dipoleDsp';
+import { mcgDipoleAudio } from '../../services/mcg_dipoleAudio';
 
 interface McgDipoleModuleProps {
   id: string;
@@ -22,12 +63,35 @@ interface McgDipoleModuleProps {
   bpm: number;
   carrierAmpMv: number;
   coherenceScore: number;
-  /** Optional live raw ECG ring buffer ({ i: ms, v: mV }) for real ECG-driven Biot-Savart forward modeling. */
-  ecgBuffer?: React.MutableRefObject<{ i: number; v: number }[]>;
+  /** Optional live raw ECG ring buffer ({ i: ms, v: mV }) for forward Biot-Savart dipole modeling. */
+  ecgBuffer?: React.MutableRefObject<EcgSample[]>;
   /** Optional live 3-axis ACC ring buffer ({ t, x, y, z }) for respiratory dipole axis tilt. */
-  accBuffer?: React.MutableRefObject<{ t: number; x: number; y: number; z: number }[]>;
+  accBuffer?: React.MutableRefObject<AccSample[]>;
   /** Live respiratory rate (breaths/min) for diaphragmatic cardiac axis modulation. */
   respRate?: number;
+  /** Optional mechanical chest respiratory rate from ACC (preferred when present). */
+  chestRespBpm?: number;
+  /** Optional flag indicating active 3-axis thoracic accelerometer stream. */
+  isAccActive?: boolean;
+  /** Optional SQI epoch rejection flag from central sanitizer. */
+  epochRejected?: boolean;
+  /** Optional beat artifact fraction (0..1) from central sanitizer; >0.20 activates SQI hold. */
+  artifactRate?: number;
+  /** Optional live hardware connection status. */
+  isConnected?: boolean;
+  /** Optional simulation mode flag (never labeled as measured hardware). */
+  isSimulating?: boolean;
+  /** Optional linked central Breath Pacer state (no duplicate internal pacer). */
+  pacerState?: {
+    phase: BreathPhase;
+    progress: number;
+    timeLeft: number;
+    totalProgress: number;
+  };
+  /** Optional flag indicating whether the central Breath Pacer is currently running. */
+  isPacerRunning?: boolean;
+  /** Optional jump handler to open the unified central Breath Pacer. */
+  onOpenBreathPacer?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -42,97 +106,24 @@ interface McgDipoleModuleProps {
   isDarkMode?: boolean;
 }
 
-/* ------------------------------------------------------------------------- */
-/* Physics model                                                              */
-/* ------------------------------------------------------------------------- */
-
-/** Distance from myocardial dipole center to the anterior chest wall (cm). */
-const R0_CM = 5.0;
-/** Bentov Fig. 19 near-field knee (cm). */
-const KNEE_CM = 10;
-const PROBE_MIN_CM = 5;
-const PROBE_MAX_CM = 150;
-/** 3D scene scale: one scene unit equals this many centimetres. */
-const CM_PER_UNIT = 25;
-/** Typical cortical MEG signal (fT). */
-const MEG_REF_FT = 75;
-/** Earth's geomagnetic field (pT). */
-const EARTH_PT = 5e7;
-/** Mean frontal-plane heart axis (~55° below horizontal, toward the patient's left). */
-const HEART_AXIS_TILT_RAD = 0.62;
-
-/** Peak R-wave field at the chest wall, scaled from live R-wave amplitude (pT). */
-function peakChestFieldPt(rWaveMv: number): number {
-  const ampScale = Math.max(0.4, Math.min(2.2, (rWaveMv > 0.1 ? rWaveMv : 1.15) / 1.15));
-  return 50 * ampScale; // ~50 pT at the chest wall (Baule & McFee; SQUID MCG norms)
-}
-
-/** Inverse-cube dipole attenuation B(r) = B0 · (r0 / r)³ (pT). */
-function fieldAtPt(distanceCm: number, b0Pt: number): number {
-  const r = Math.max(R0_CM, distanceCm);
-  return b0Pt * Math.pow(R0_CM / r, 3);
-}
-
-/** Bentov Fig. 19 two-zone capacitive coupling curve (sharp knee near 10 cm, tail past 45 cm). */
-function bentovBoundaryPct(distanceCm: number): number {
-  const nearZone = 82 * Math.exp(-Math.max(0, distanceCm - 3) / 6.5);
-  const farTail = 18 * Math.exp(-Math.max(0, distanceCm - 3) / 28);
-  return Math.max(0.5, Math.min(100, nearZone + farTail));
-}
-
-interface SensorSpec {
-  key: string;
-  name: string;
-  shortName: string;
-  floorPt: number;
-  color: string;
-  hex: number;
-  note: string;
-}
-
-/** Practical single-beat detection floors (shielded room for SQUID/OPM). */
-const SENSORS: SensorSpec[] = [
-  { key: 'squid', name: 'SQUID (shielded room)', shortName: 'SQUID', floorPt: 0.002, color: '#a78bfa', hex: 0xa78bfa, note: '~2 fT' },
-  { key: 'opm', name: 'Optically-pumped magnetometer', shortName: 'OPM', floorPt: 0.01, color: '#34d399', hex: 0x34d399, note: '~10 fT' },
-  { key: 'fluxgate', name: 'Fluxgate', shortName: 'Fluxgate', floorPt: 100, color: '#fbbf24', hex: 0xfbbf24, note: '~100 pT' },
-  { key: 'phone', name: 'Phone magnetometer', shortName: 'Phone', floorPt: 1e5, color: '#f87171', hex: 0xf87171, note: '~0.1 µT' }
-];
-
-/** Farthest distance (cm) at which a sensor floor still sees the peak field; null if never. */
-function maxDetectCm(floorPt: number, b0Pt: number): number | null {
-  if (b0Pt <= floorPt) return null;
-  return R0_CM * Math.cbrt(b0Pt / floorPt);
-}
-
-const gauss = (x: number, mu: number, sig: number) => Math.exp(-0.5 * ((x - mu) / sig) ** 2);
-
-/**
- * Synthetic normalized magnetocardiogram (P-QRS-T) vs. seconds since beat onset.
- * Timing is in absolute seconds so QRS width stays physiological at any heart rate.
- */
-function mcgWaveform(t: number): number {
-  return (
-    0.1 * gauss(t, 0.08, 0.022) -
-    0.1 * gauss(t, 0.185, 0.008) +
-    1.0 * gauss(t, 0.2, 0.01) -
-    0.22 * gauss(t, 0.222, 0.009) +
-    0.32 * gauss(t, 0.42, 0.042)
-  );
-}
-
-/* ------------------------------------------------------------------------- */
-/* Formatting                                                                 */
-/* ------------------------------------------------------------------------- */
-
-function formatField(pt: number): { value: string; unit: string; spoken: string } {
-  if (pt >= 1000) return { value: (pt / 1000).toFixed(pt >= 10000 ? 0 : 1), unit: 'nT', spoken: `${(pt / 1000).toFixed(1)} nanotesla` };
-  if (pt >= 1) return { value: pt >= 10 ? pt.toFixed(1) : pt.toFixed(2), unit: 'pT', spoken: `${pt.toFixed(1)} picotesla` };
-  const ft = pt * 1000;
-  return { value: ft >= 10 ? ft.toFixed(0) : ft.toFixed(1), unit: 'fT', spoken: `${ft.toFixed(0)} femtotesla` };
-}
-
-const SUP: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
-const sup = (n: number) => String(n).split('').map(c => SUP[c] ?? c).join('');
+const SUP: Record<string, string> = {
+  '-': '⁻',
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹'
+};
+const sup = (n: number): string =>
+  String(n)
+    .split('')
+    .map(c => SUP[c] ?? c)
+    .join('');
 
 function prefersReducedMotion(): boolean {
   try {
@@ -142,55 +133,40 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-/* ------------------------------------------------------------------------- */
-/* Attenuation chart geometry (shared by draw + pointer handlers)            */
-/* ------------------------------------------------------------------------- */
+const TRACE_WINDOW_SEC = 4;
+const TRACE_COLS = 180;
+const LOOP_VERTS = 97;
+const CHART_CURVE_POINTS = 96;
 
-const CHART_PAD = { l: 48, r: 40, t: 12, b: 22 };
-const Y_LOG_MIN = -0.5; // log10 fT
-const Y_LOG_MAX = 6; // 1 nT
-const X_LOG_MIN = Math.log10(PROBE_MIN_CM);
-const X_LOG_MAX = Math.log10(PROBE_MAX_CM);
-
-function chartXForCm(cm: number, w: number) {
-  const f = (Math.log10(cm) - X_LOG_MIN) / (X_LOG_MAX - X_LOG_MIN);
-  return CHART_PAD.l + f * (w - CHART_PAD.l - CHART_PAD.r);
-}
-function chartCmForX(x: number, w: number) {
-  const f = (x - CHART_PAD.l) / Math.max(1, w - CHART_PAD.l - CHART_PAD.r);
-  const cm = Math.pow(10, X_LOG_MIN + Math.max(0, Math.min(1, f)) * (X_LOG_MAX - X_LOG_MIN));
-  return Math.round(Math.max(PROBE_MIN_CM, Math.min(PROBE_MAX_CM, cm)));
-}
-function chartYForFt(ft: number, h: number) {
-  const f = (Math.log10(Math.max(1e-3, ft)) - Y_LOG_MIN) / (Y_LOG_MAX - Y_LOG_MIN);
-  return h - CHART_PAD.b - f * (h - CHART_PAD.t - CHART_PAD.b);
-}
-function chartYForPct(pct: number, h: number) {
-  return h - CHART_PAD.b - (pct / 100) * (h - CHART_PAD.t - CHART_PAD.b);
-}
-
-const Y_TICKS: { log: number; label: string }[] = [
-  { log: 0, label: '1 fT' },
-  { log: 1, label: '10 fT' },
-  { log: 2, label: '100 fT' },
-  { log: 3, label: '1 pT' },
-  { log: 4, label: '10 pT' },
-  { log: 5, label: '100 pT' },
-  { log: 6, label: '1 nT' }
-];
-const X_TICKS = [5, 10, 20, 50, 100, 150];
-
-/* ------------------------------------------------------------------------- */
+const EMPTY_ECG_FRAME: EcgDipoleFrame = {
+  valid: false,
+  sampleCount: 0,
+  lastI: -1,
+  meanV: 0,
+  maxAbs: 0.2,
+  envelope: 0,
+  estimatedRWaveMv: 0,
+  traceCount: 0
+};
 
 export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   id,
   index,
   bpm,
   carrierAmpMv,
-  coherenceScore,
+  coherenceScore: _coherenceScore,
   ecgBuffer,
   accBuffer,
   respRate = 0,
+  chestRespBpm,
+  isAccActive = false,
+  epochRejected = false,
+  artifactRate = 0,
+  isConnected,
+  isSimulating = false,
+  pacerState,
+  isPacerRunning = false,
+  onOpenBreathPacer,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -201,78 +177,281 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
   onDrop,
   isDragOver,
   mode,
+  theme,
   isDarkMode = true
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
-  const lens: ScienceLens = globalLens;
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = isMinimized && focusedModuleId !== id;
+  const lens: 'INTUITIVE' | 'CLASSICAL' = globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL';
+  const plain = lens === 'INTUITIVE';
 
-  const [explorerMode, setExplorerMode] = useState<WaveExplorerMode>('MCG_DIPOLE');
+  const dockedBreath = useDockedBreathSnapshot();
+  const pacerActive = Boolean(dockedBreath?.isRunning || isPacerRunning);
+  const dockedOrbScaleRef = useRef<number | null>(null);
+  dockedOrbScaleRef.current =
+    dockedBreath?.isRunning && Number.isFinite(dockedBreath.orbScale)
+      ? dockedBreath.orbScale
+      : isPacerRunning && pacerState
+        ? pacerState.phase === 'Inhale'
+          ? 0.28 + 0.72 * pacerState.progress
+          : pacerState.phase === 'Hold (Full)'
+            ? 1.0
+            : pacerState.phase === 'Exhale'
+              ? 1.0 - 0.72 * pacerState.progress
+              : 0.28
+        : null;
+
+  const [explorerMode, setExplorerMode] = useState<McgExplorerMode>('MCG_DIPOLE');
   const [probeCm, setProbeCm] = useState<number>(KNEE_CM);
-  const [motion, setMotion] = useState<MotionMode>(() => (prefersReducedMotion() ? 'STILL' : 'CALM'));
+  const [motion, setMotion] = useState<McgMotionMode>(() => (prefersReducedMotion() ? 'STILL' : 'CALM'));
   const [showVectorLoop, setShowVectorLoop] = useState(false);
-  const [audioOn, setAudioOn] = useState(false); // voice + chime muted by default
   const [hoverCm, setHoverCm] = useState<number | null>(null);
-  const [ecgLiveActive, setEcgLiveActive] = useState(false);
-  const draggingRef = useRef(false);
+  const [audioActive, setAudioActive] = useState<boolean>(() => mcgDipoleAudio.isActive());
+  const [masterMuted, setMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const [ecgStreamUi, setEcgStreamUi] = useState<{ count: number; fresh: boolean; tiltSource: string }>({
+    count: 0,
+    fresh: false,
+    tiltSource: 'NONE'
+  });
 
-  // Clock-agnostic ECG stream liveness detector (works for both Polar H10 PMD and simulator clocks)
-  const ecgLivenessRef = useRef({ lastI: -1, lastChangeMs: 0, live: false });
+  const draggingRef = useRef(false);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashAudioNotice = useCallback((msg: string) => {
+    setAudioNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setAudioNotice(null);
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  // Subscribe to native audio engine & AudioArbiter master mute (zero UI desync)
+  useEffect(() => mcgDipoleAudio.subscribe(setAudioActive), []);
+  useEffect(() => audioArbiter.subscribeMute(setMasterMuted), []);
+
+  // Stop audio and speech immediately whenever hidden, powered off, or unmounted
+  useEffect(() => {
+    if (isHidden || !isPowered) {
+      mcgDipoleAudio.stop();
+    }
+  }, [isHidden, isPowered]);
+  useEffect(() => () => mcgDipoleAudio.stop(), []);
+
+  // SQI Protection (epochRejected or artifactRate > 20%)
+  const sqiGate = useMemo(
+    () => evaluateMcgSqiGate({ epochRejected, artifactRate }),
+    [epochRejected, artifactRate]
+  );
+
+  // Hold last clean R-wave amplitude during SQI gating so motion/contact spikes never distort modeled B(r)
+  const lastCleanCarrierMvRef = useRef<number>(
+    Number.isFinite(carrierAmpMv) && carrierAmpMv > 0.1 ? carrierAmpMv : REF_CARRIER_AMP_MV
+  );
+  const prevSourceKeyRef = useRef<string>(`${String(isConnected)}|${String(isSimulating)}`);
+
+  // Clock-agnostic ECG stream liveness + cached DSP frame (zero per-frame array scans)
+  const ecgLivenessRef = useRef({ lastI: -1, lastChangeMs: 0, fresh: false });
+  const ecgCacheRef = useRef<{
+    lastLen: number;
+    lastI: number;
+    frame: EcgDipoleFrame;
+    traceY: Float32Array;
+    traceX: Float32Array;
+    tracePy: Float32Array;
+    needsSyntheticLoopReset: boolean;
+  }>({
+    lastLen: 0,
+    lastI: -1,
+    frame: EMPTY_ECG_FRAME,
+    traceY: new Float32Array(TRACE_COLS),
+    traceX: new Float32Array(TRACE_COLS),
+    tracePy: new Float32Array(TRACE_COLS),
+    needsSyntheticLoopReset: false
+  });
+  const traceSweepRef = useRef({
+    buf: new Float32Array(TRACE_COLS),
+    lastIdx: -1,
+    lastNowMs: 0
+  });
   const ecgBufRef = useRef(ecgBuffer);
   ecgBufRef.current = ecgBuffer;
   const accBufRef = useRef(accBuffer);
   accBufRef.current = accBuffer;
 
-  const sampleLiveEcgState = useCallback(() => {
-    const buf = ecgBufRef.current?.current;
-    const now = performance.now();
-    const st = ecgLivenessRef.current;
-    if (buf && buf.length >= 32) {
-      const latestI = buf[buf.length - 1].i;
-      if (latestI !== st.lastI) {
-        st.lastI = latestI;
-        st.lastChangeMs = now;
-      }
-      st.live = st.lastChangeMs > 0 && now - st.lastChangeMs < 3500;
-    } else {
-      st.live = false;
-    }
-    return { live: st.live, buf: st.live && buf ? buf : null };
+  const resetStreamCaches = useCallback(() => {
+    ecgLivenessRef.current = { lastI: -1, lastChangeMs: 0, fresh: false };
+    const cache = ecgCacheRef.current;
+    cache.lastLen = 0;
+    cache.lastI = -1;
+    cache.frame = EMPTY_ECG_FRAME;
+    cache.traceY.fill(0);
+    cache.needsSyntheticLoopReset = true;
+    traceSweepRef.current.buf.fill(0);
+    traceSweepRef.current.lastIdx = -1;
+    traceSweepRef.current.lastNowMs = 0;
   }, []);
 
+  // Reset all cached stream buffers on source switch, explicit disconnect, or power-off
   useEffect(() => {
-    if (!isPowered) return;
-    const timer = window.setInterval(() => {
-      const { live } = sampleLiveEcgState();
-      setEcgLiveActive(prev => (prev !== live ? live : prev));
-    }, 1000);
+    const nextKey = `${String(isConnected)}|${String(isSimulating)}`;
+    if (prevSourceKeyRef.current !== nextKey) {
+      prevSourceKeyRef.current = nextKey;
+      resetStreamCaches();
+      lastCleanCarrierMvRef.current = REF_CARRIER_AMP_MV;
+      setEcgStreamUi({ count: 0, fresh: false, tiltSource: 'NONE' });
+    }
+    if ((isConnected === false && !isSimulating) || !isPowered) {
+      resetStreamCaches();
+      lastCleanCarrierMvRef.current = REF_CARRIER_AMP_MV;
+      setEcgStreamUi(prev => (prev.count === 0 && !prev.fresh ? prev : { count: 0, fresh: false, tiltSource: 'NONE' }));
+    }
+  }, [isConnected, isSimulating, isPowered, resetStreamCaches]);
+
+  const sampleEcgCached = useCallback(() => {
+    const buf = ecgBufRef.current?.current;
+    const now = performance.now();
+    const liveSt = ecgLivenessRef.current;
+    const cache = ecgCacheRef.current;
+
+    // Empty-buffer reset: immediately clear stale waveforms & 3D loop when input buffer empties
+    if (!buf || buf.length === 0) {
+      if (cache.lastLen > 0 || liveSt.fresh || liveSt.lastI !== -1) {
+        resetStreamCaches();
+      }
+      return {
+        fresh: false,
+        count: 0,
+        frame: EMPTY_ECG_FRAME,
+        buf: null as EcgSample[] | null
+      };
+    }
+
+    const n = buf.length;
+    const latestI = Number.isFinite(buf[n - 1].i) ? buf[n - 1].i : -1;
+    if (latestI !== liveSt.lastI) {
+      liveSt.lastI = latestI;
+      liveSt.lastChangeMs = now;
+    }
+    liveSt.fresh = liveSt.lastChangeMs > 0 && now - liveSt.lastChangeMs < ECG_STALE_MS;
+
+    if (!liveSt.fresh) {
+      if (cache.frame.valid) {
+        cache.frame = EMPTY_ECG_FRAME;
+        cache.lastLen = 0;
+        cache.lastI = -1;
+        cache.needsSyntheticLoopReset = true;
+      }
+      return { fresh: false, count: n, frame: EMPTY_ECG_FRAME, buf: null as EcgSample[] | null };
+    }
+
+    // Recompute detrended ECG dipole frame ONLY when a new ECG packet has arrived
+    if (n !== cache.lastLen || latestI !== cache.lastI) {
+      cache.lastLen = n;
+      cache.lastI = latestI;
+      cache.frame = extractEcgDipoleFrame(buf, cache.traceY, TRACE_COLS);
+    }
+
+    return {
+      fresh: liveSt.fresh,
+      count: n,
+      frame: cache.frame,
+      buf: cache.frame.valid ? buf : null
+    };
+  }, [resetStreamCaches]);
+
+  // Effective respiratory rate: prefer ACC-derived chestRespBpm, then respRate, then docked pacer rate
+  const effectiveRespRate = useMemo(() => {
+    if (typeof chestRespBpm === 'number' && Number.isFinite(chestRespBpm) && chestRespBpm > 3 && chestRespBpm < 35) {
+      return chestRespBpm;
+    }
+    if (Number.isFinite(respRate) && respRate > 3 && respRate < 35) {
+      return respRate;
+    }
+    if (dockedBreath?.isRunning && typeof dockedBreath.rateBpm === 'number' && dockedBreath.rateBpm > 3) {
+      return dockedBreath.rateBpm;
+    }
+    return 0;
+  }, [chestRespBpm, respRate, dockedBreath]);
+
+  // Stream liveness poll (strictly paused when isHidden || !isPowered)
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+    const poll = () => {
+      const { fresh, count } = sampleEcgCached();
+      const tilt = computeRespiratoryAxisTiltRad({
+        acc: accBufRef.current?.current,
+        respRateBpm: effectiveRespRate,
+        breathPhaseRad: 0,
+        dockedOrbScale: dockedOrbScaleRef.current
+      });
+      setEcgStreamUi(prev =>
+        prev.fresh === fresh && prev.count === count && prev.tiltSource === tilt.source
+          ? prev
+          : { count, fresh, tiltSource: tilt.source }
+      );
+    };
+    poll();
+    const timer = window.setInterval(poll, 750);
     return () => window.clearInterval(timer);
-  }, [isPowered, sampleLiveEcgState]);
+  }, [isHidden, isPowered, sampleEcgCached, effectiveRespRate]);
 
-  const b0Pt = useMemo(() => peakChestFieldPt(carrierAmpMv), [carrierAmpMv]);
-  const fieldPt = useMemo(() => fieldAtPt(probeCm, b0Pt), [probeCm, b0Pt]);
-  const fieldFt = fieldPt * 1000;
-  const fmt = formatField(fieldPt);
-  const kneePct = useMemo(() => bentovBoundaryPct(probeCm), [probeCm]);
-  const probeIn = probeCm / 2.54;
-
-  const sensorReach = useMemo(
-    () => SENSORS.map(s => ({ ...s, reachCm: maxDetectCm(s.floorPt, b0Pt) })),
-    [b0Pt]
+  // Resolve honest input source & warmup state
+  const signalSource = useMemo(
+    () =>
+      resolveMcgSignalSource({
+        isConnected,
+        isSimulating,
+        ecgSampleCount: ecgStreamUi.count,
+        ecgFresh: ecgStreamUi.fresh,
+        bpm
+      }),
+    [isConnected, isSimulating, ecgStreamUi.count, ecgStreamUi.fresh, bpm]
   );
-  const detectingHere = sensorReach.filter(s => fieldPt > s.floorPt);
-  const vsMeg = fieldFt / MEG_REF_FT;
-  const earthLog = Math.round(Math.log10(EARTH_PT / Math.max(1e-6, fieldPt)));
 
-  // Stop any speech this module started when muted or unmounted.
-  useEffect(() => {
-    if (!audioOn) sensoryCueEngine.cancelSpeech();
-  }, [audioOn]);
-  useEffect(() => () => sensoryCueEngine.cancelSpeech(), []);
+  // Update clean R-wave amplitude only when signal is clean & not reference-idle
+  const effectiveCarrierAmpMv = useMemo(() => {
+    if (signalSource.mode === 'REFERENCE') {
+      return REF_CARRIER_AMP_MV;
+    }
+    if (!sqiGate.gated && Number.isFinite(carrierAmpMv) && carrierAmpMv > 0.1) {
+      lastCleanCarrierMvRef.current = carrierAmpMv;
+      return carrierAmpMv;
+    }
+    return lastCleanCarrierMvRef.current;
+  }, [signalSource.mode, sqiGate.gated, carrierAmpMv]);
 
-  /* ---------------- Shared beat clock (3D + live trace) ---------------- */
-  const beatClockRef = useRef({ startMs: 0, rrSec: 60 / 64 });
-  const bpmRef = useRef(bpm || 64);
-  bpmRef.current = bpm > 30 && bpm < 220 ? bpm : 64;
+  const dipole = useMemo(
+    () => computeDipoleMetrics(probeCm, effectiveCarrierAmpMv),
+    [probeCm, effectiveCarrierAmpMv]
+  );
+  const {
+    b0Pt,
+    fieldPt,
+    fieldFt,
+    formatted: fmt,
+    probeIn,
+    sensorReach,
+    detectingHere,
+    vsMeg,
+    earthLog,
+    phoneRatioLog
+  } = dipole;
+
+  const ecgLiveActive = signalSource.mode === 'LIVE_ECG';
+
+  /* ---------------- Shared beat clock (3D + synthetic sweep trace) ---------------- */
+  const beatClockRef = useRef({ startMs: 0, rrSec: 60 / REF_BPM });
+  const bpmRef = useRef(signalSource.effectiveBpm);
+  bpmRef.current = signalSource.effectiveBpm;
 
   const secondsSinceBeat = useCallback((nowMs: number) => {
     const clock = beatClockRef.current;
@@ -282,7 +461,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     while (t >= clock.rrSec && guard++ < 50) {
       clock.startMs += clock.rrSec * 1000;
       t -= clock.rrSec;
-      clock.rrSec = 60 / bpmRef.current; // adopt new rate at beat boundaries only
+      clock.rrSec = 60 / Math.max(30, Math.min(220, bpmRef.current));
     }
     if (guard >= 50) {
       clock.startMs = nowMs;
@@ -291,9 +470,34 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     return t;
   }, []);
 
-  /* ---------------- Live refs for the 3D scene ---------------- */
-  const live3DRef = useRef({ explorerMode, probeCm, motion, showVectorLoop, b0Pt, respRate });
-  live3DRef.current = { explorerMode, probeCm, motion, showVectorLoop, b0Pt, respRate };
+  /* ---------------- Live refs for 3D scene ---------------- */
+  const live3DRef = useRef({
+    explorerMode,
+    probeCm,
+    motion,
+    showVectorLoop,
+    b0Pt,
+    fieldFt,
+    respRate: effectiveRespRate,
+    sqiGated: sqiGate.gated
+  });
+  live3DRef.current = {
+    explorerMode,
+    probeCm,
+    motion,
+    showVectorLoop,
+    b0Pt,
+    fieldFt,
+    respRate: effectiveRespRate,
+    sqiGated: sqiGate.gated
+  };
+
+  // Sync audio parameters immediately when probe distance or mode changes while active
+  useEffect(() => {
+    if (audioActive && !masterMuted) {
+      mcgDipoleAudio.update(fieldFt, 0.35, explorerMode);
+    }
+  }, [audioActive, masterMuted, fieldFt, explorerMode]);
 
   const handleInit3D = ({ scene, camera, controls }: ThreeSceneHandles) => {
     const world = new THREE.Group();
@@ -307,7 +511,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     heartGroup.rotation.z = HEART_AXIS_TILT_RAD;
     dipoleGroup.add(heartGroup);
 
-    // Heart ~12 cm across → radius 6 cm
+    // Heart ~12 cm across -> radius 6 cm
     const heartCore = new THREE.Mesh(
       new THREE.IcosahedronGeometry(6 / CM_PER_UNIT, 3),
       new THREE.MeshPhysicalMaterial({
@@ -321,7 +525,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     );
     heartGroup.add(heartCore);
 
-    // Dipolar field lines r = L · sin²θ around the (tilted) heart axis
+    // Dipolar field lines r = L * sin^2(theta) around the tilted heart axis
     const innerMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xd97706,
@@ -362,28 +566,27 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       }
     }
 
-    // Heart vector arrow (base → apex), length eases with the beat
-    const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 0), 0.6, 0xfda4af, 0.12, 0.07);
+    // Heart vector arrow (base -> apex), length eases with beat envelope
+    const arrow = new THREE.ArrowHelper(
+      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(0, 0, 0),
+      0.6,
+      0xfda4af,
+      0.12,
+      0.07
+    );
     heartGroup.add(arrow);
 
-    // Vector-MCG QRS loop (dynamically delay-embedded from live ECG when streaming, fallback ellipse otherwise)
-    const LOOP_VERTS = 97;
+    // Vector-MCG 1D ECG phase-space loop (clean fallback restored when ECG clears)
     const loopPosArr = new Float32Array(LOOP_VERTS * 3);
-    for (let i = 0; i < LOOP_VERTS; i++) {
-      const a = (i / (LOOP_VERTS - 1)) * Math.PI * 2;
-      const x = 0.1 + Math.cos(a) * 0.16;
-      const y = -0.42 + Math.sin(a) * 0.38;
-      loopPosArr[i * 3] = x * Math.cos(0.25) - y * Math.sin(0.25) * 0.2;
-      loopPosArr[i * 3 + 1] = y;
-      loopPosArr[i * 3 + 2] = Math.sin(a) * 0.06;
-    }
+    buildSyntheticVectorLoop(loopPosArr, LOOP_VERTS);
     const vectorLoopGeo = new THREE.BufferGeometry();
     vectorLoopGeo.setAttribute('position', new THREE.BufferAttribute(loopPosArr, 3));
     const vectorLoopMat = new THREE.LineBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.62 });
     const vectorLoop = new THREE.Line(vectorLoopGeo, vectorLoopMat);
     heartGroup.add(vectorLoop);
 
-    // Untilted horizontal reference rings (radius 1 → scaled to cm)
+    // Untilted horizontal reference rings (radius 1 -> scaled to cm)
     const circleGeo = (() => {
       const pts: THREE.Vector3[] = [];
       for (let i = 0; i <= 128; i++) {
@@ -393,13 +596,16 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       return new THREE.BufferGeometry().setFromPoints(pts);
     })();
     const makeRing = (color: number, opacity: number, radiusCm: number) => {
-      const ring = new THREE.Line(circleGeo.clone(), new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+      const ring = new THREE.Line(
+        circleGeo.clone(),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+      );
       ring.scale.setScalar(radiusCm / CM_PER_UNIT);
       dipoleGroup.add(ring);
       return ring;
     };
-    makeRing(0xfb7185, 0.6, R0_CM); // chest wall
-    makeRing(0xf59e0b, 0.65, KNEE_CM); // Bentov 4″ knee
+    makeRing(0xfb7185, 0.6, R0_CM); // anterior chest wall
+    makeRing(0xf59e0b, 0.65, KNEE_CM); // Bentov 4 in knee
     const sensorRings = SENSORS.map(s => ({ spec: s, ring: makeRing(s.hex, 0.4, 10) }));
 
     // True-scale translucent probe shell
@@ -409,7 +615,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     );
     dipoleGroup.add(probeShell);
 
-    /* ===== GROUP 2: Transverse EM (E ⊥ B) vs. curl-free potential (A, Φ) ===== */
+    /* ===== GROUP 2: Transverse EM (E perp B) vs. curl-free potential (A, Phi) ===== */
     const waveGroup = new THREE.Group();
     waveGroup.visible = false;
     world.add(waveGroup);
@@ -442,7 +648,13 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
 
     const abTorus = new THREE.Mesh(
       new THREE.TorusGeometry(0.75, 0.09, 18, 48),
-      new THREE.MeshPhysicalMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.7 })
+      new THREE.MeshPhysicalMaterial({
+        color: 0x10b981,
+        emissive: 0x059669,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.7
+      })
     );
     abTorus.position.set(0, -1.25, 0);
     abTorus.rotation.x = Math.PI / 2.6;
@@ -450,12 +662,15 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
 
     /* ===== Per-frame state ===== */
     let env = 0.3;
-    let shellR = KNEE_CM / CM_PER_UNIT;
+    let shellR = live3DRef.current.probeCm / CM_PER_UNIT;
     let wavePhase = 0;
     let respPhase = 0;
     let smoothRespTilt = 0;
     let lastFrameTargetDist = -1;
     let framing = false;
+    let lastVectorLoopI = -1;
+    let vectorLoopIsLive = false;
+    let lastAudioSyncMs = 0;
     const baseDist = camera.position.distanceTo(controls.target);
     const tmp = new THREE.Vector3();
 
@@ -466,75 +681,67 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
         dipoleGroup.visible = s.explorerMode === 'MCG_DIPOLE';
         waveGroup.visible = s.explorerMode === 'WAVE_PHYSICS';
 
-        // One slow rotation only (no double spin with OrbitControls autoRotate)
         if (calm) world.rotation.y += dt * 0.06;
 
         if (s.explorerMode === 'MCG_DIPOLE') {
-          const { live: hasEcg, buf: ecgBuf } = sampleLiveEcgState();
+          const { fresh: hasEcg, frame: ecgFrame, buf: ecgBuf } = sampleEcgCached();
+          const cache = ecgCacheRef.current;
 
-          let target = 0.3;
+          let target = 0.28;
           if (calm) {
-            if (hasEcg && ecgBuf && ecgBuf.length >= 64) {
-              // Real 130 Hz Polar H10 ECG forward dipole excitation (detrended & normalized)
-              const n = ecgBuf.length;
-              const win = Math.min(180, n);
-              const start = n - win;
-              let sum = 0;
-              for (let k = start; k < n; k++) sum += ecgBuf[k].v;
-              const meanV = sum / win;
-              let maxAbs = 0.2;
-              for (let k = start; k < n; k++) {
-                const a = Math.abs(ecgBuf[k].v - meanV);
-                if (a > maxAbs) maxAbs = a;
-              }
-              const latest = Math.abs(ecgBuf[n - 1].v - meanV) / maxAbs;
-              target = Math.min(1, latest * 1.15);
+            if (s.sqiGated) {
+              // Hold calm damped baseline while SQI is gated so artifact spikes do not flash the dipole
+              target = 0.25;
+            } else if (hasEcg && ecgFrame.valid && ecgBuf) {
+              target = ecgFrame.envelope;
 
-              // Update 3D Vector-MCG phase-space loop in-place from live ECG (V(t), dV/dt, V(t-τ))
-              if (s.showVectorLoop && n >= LOOP_VERTS + 6) {
+              // Update 3D phase-space loop ONLY when ECG packet advances (zero redundant copies)
+              if (s.showVectorLoop && ecgFrame.lastI !== lastVectorLoopI) {
                 const posAttr = vectorLoopGeo.getAttribute('position') as THREE.BufferAttribute;
-                const arr = posAttr.array as Float32Array;
-                const baseIdx = n - LOOP_VERTS;
-                const tau = 4;
-                for (let i = 0; i < LOOP_VERTS; i++) {
-                  const idx = baseIdx + i;
-                  const v0 = (ecgBuf[idx].v - meanV) / maxAbs;
-                  const vPrev = (ecgBuf[Math.max(0, idx - 1)].v - meanV) / maxAbs;
-                  const vLag = (ecgBuf[Math.max(0, idx - tau)].v - meanV) / maxAbs;
-                  const dv = (v0 - vPrev) * 2.2;
-                  arr[i * 3] = Math.max(-0.45, Math.min(0.45, dv * 0.32));
-                  arr[i * 3 + 1] = -0.32 - Math.max(-0.55, Math.min(0.65, v0 * 0.48));
-                  arr[i * 3 + 2] = Math.max(-0.28, Math.min(0.28, vLag * 0.24));
+                const ok = buildEcgVectorLoop(
+                  ecgBuf,
+                  ecgFrame.meanV,
+                  ecgFrame.maxAbs,
+                  posAttr.array as Float32Array,
+                  LOOP_VERTS
+                );
+                if (ok) {
+                  posAttr.needsUpdate = true;
+                  lastVectorLoopI = ecgFrame.lastI;
+                  vectorLoopIsLive = true;
                 }
-                posAttr.needsUpdate = true;
               }
             } else {
               const t = secondsSinceBeat(performance.now());
               target = Math.min(1, Math.abs(mcgWaveform(t)));
             }
           }
-          env = THREE.MathUtils.damp(env, target, hasEcg ? 11 : 6, dt);
 
-          // Respiratory cardiac axis shift (±5° anatomical diaphragmatic dipole tilt)
+          // Restore clean synthetic QRS loop immediately if live ECG stopped or buffer cleared
+          if ((!hasEcg || !ecgFrame.valid || cache.needsSyntheticLoopReset) && vectorLoopIsLive) {
+            const posAttr = vectorLoopGeo.getAttribute('position') as THREE.BufferAttribute;
+            buildSyntheticVectorLoop(posAttr.array as Float32Array, LOOP_VERTS);
+            posAttr.needsUpdate = true;
+            vectorLoopIsLive = false;
+            lastVectorLoopI = -1;
+            cache.needsSyntheticLoopReset = false;
+          }
+
+          env = THREE.MathUtils.damp(env, target, hasEcg && !s.sqiGated ? 11 : 6, dt);
+
+          // Respiratory diaphragmatic cardiac axis tilt (+/- 5 deg)
           let targetTilt = 0;
           if (calm) {
-            const acc = accBufRef.current?.current;
-            if (acc && acc.length >= 48) {
-              const an = acc.length;
-              const span = Math.min(200, an);
-              let zMean = 0;
-              for (let k = an - span; k < an; k++) zMean += acc[k].z;
-              zMean /= span;
-              let zRecent = 0;
-              const rSpan = Math.min(16, an);
-              for (let k = an - rSpan; k < an; k++) zRecent += acc[k].z;
-              zRecent /= rSpan;
-              const zDev = Math.max(-0.08, Math.min(0.08, zRecent - zMean));
-              targetTilt = (zDev / 0.08) * 0.085; // up to ±4.9 deg
-            } else if (s.respRate && s.respRate > 3 && s.respRate < 35) {
+            if (s.respRate > 3 && s.respRate < 35) {
               respPhase += dt * (s.respRate / 60) * Math.PI * 2;
-              targetTilt = Math.sin(respPhase) * 0.075; // ±4.3 deg
             }
+            const tiltRes = computeRespiratoryAxisTiltRad({
+              acc: accBufRef.current?.current,
+              respRateBpm: s.respRate,
+              breathPhaseRad: respPhase,
+              dockedOrbScale: dockedOrbScaleRef.current
+            });
+            targetTilt = tiltRes.tiltRad;
           }
           smoothRespTilt = THREE.MathUtils.damp(smoothRespTilt, targetTilt, 3, dt);
           heartGroup.rotation.z = HEART_AXIS_TILT_RAD + smoothRespTilt;
@@ -553,10 +760,10 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           }
 
           const targetR = s.probeCm / CM_PER_UNIT;
-          shellR = THREE.MathUtils.damp(shellR, targetR, 5, dt);
+          shellR = calm ? THREE.MathUtils.damp(shellR, targetR, 5, dt) : targetR;
           probeShell.scale.setScalar(shellR);
 
-          // Auto-frame the camera only while the probe target changes, so manual zoom still works
+          // Auto-frame camera smoothly only while probe target changes so manual zoom still works
           const wantDist = Math.max(2.2, Math.min(13.5, Math.max(baseDist, targetR * 2.4)));
           if (Math.abs(wantDist - lastFrameTargetDist) > 1e-3) {
             lastFrameTargetDist = wantDist;
@@ -565,7 +772,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           if (framing) {
             tmp.copy(camera.position).sub(controls.target);
             const d = tmp.length();
-            const next = THREE.MathUtils.damp(d, wantDist, 3, dt);
+            const next = calm ? THREE.MathUtils.damp(d, wantDist, 3, dt) : wantDist;
             tmp.setLength(next);
             camera.position.copy(controls.target).add(tmp);
             if (Math.abs(next - wantDist) < 0.01) framing = false;
@@ -583,6 +790,13 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           }
           if (calm) abTorus.rotation.z += dt * 0.12;
         }
+
+        // Throttle audio timbre updates to ~15 Hz when opt-in probe drone is active
+        const nowMs = performance.now();
+        if (mcgDipoleAudio.isActive() && nowMs - lastAudioSyncMs >= 65) {
+          lastAudioSyncMs = nowMs;
+          mcgDipoleAudio.update(s.fieldFt, env, s.explorerMode);
+        }
       },
       onDispose: () => {
         circleGeo.dispose();
@@ -591,331 +805,678 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     };
   };
 
-  /* ---------------- Live sweep-erase MCG trace ---------------- */
-  const TRACE_WINDOW_SEC = 4;
-  const TRACE_SAMPLES = 240;
-  const traceRef = useRef({ buf: new Float32Array(TRACE_SAMPLES), lastIdx: -1 });
-  const plain = lens === 'INTUITIVE';
-  const traceLiveRef = useRef({ fieldPt, isDarkMode, plain });
-  traceLiveRef.current = { fieldPt, isDarkMode, plain };
+  /* ---------------- 60 fps Live MCG Trace (monotone spline + cached ECG DSP) ---------------- */
+  const traceLiveRef = useRef({
+    fieldPt,
+    isDarkMode,
+    lens,
+    motion,
+    sqiGated: sqiGate.gated,
+    signalMode: signalSource.mode,
+    isSimulated: signalSource.isSimulated,
+    warmupPct: signalSource.warmupPct
+  });
+  traceLiveRef.current = {
+    fieldPt,
+    isDarkMode,
+    lens,
+    motion,
+    sqiGated: sqiGate.gated,
+    signalMode: signalSource.mode,
+    isSimulated: signalSource.isSimulated,
+    warmupPct: signalSource.warmupPct
+  };
 
   const drawTrace = useCallback(
     ({ ctx, width: w, height: h }: CanvasDrawContext) => {
-      const { fieldPt: peak, isDarkMode: dark } = traceLiveRef.current;
-      const { live: hasEcg, buf: ecgBuf } = sampleLiveEcgState();
+      const st = traceLiveRef.current;
+      const dark = st.isDarkMode;
+      const { fresh: hasEcg, frame: ecgFrame } = sampleEcgCached();
+      const cache = ecgCacheRef.current;
 
       ctx.clearRect(0, 0, w, h);
-      const mid = h * 0.62;
-      const amp = h * 0.48;
-      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.18)' : 'rgba(71,85,105,0.18)';
+
+      // Subtle zero-line baseline
+      const mid = h * 0.64;
+      const amp = h * 0.44;
+      ctx.strokeStyle = dark ? 'rgba(148,163,184,0.18)' : 'rgba(71,85,105,0.22)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, mid);
       ctx.lineTo(w, mid);
       ctx.stroke();
 
-      if (hasEcg && ecgBuf && ecgBuf.length >= 48) {
-        // Real Polar H10 130 Hz ECG -> Biot-Savart forward dipole projection B(t)
-        const n = ecgBuf.length;
-        const win = Math.min(480, n);
-        const start = n - win;
-        let meanV = 0;
-        for (let k = start; k < n; k++) meanV += ecgBuf[k].v;
-        meanV /= win;
-        let maxAbs = 0.2;
-        for (let k = start; k < n; k++) {
-          const a = Math.abs(ecgBuf[k].v - meanV);
-          if (a > maxAbs) maxAbs = a;
+      const liveColor = st.sqiGated
+        ? dark
+          ? '#f59e0b'
+          : '#b45309'
+        : dark
+          ? '#10b981'
+          : '#047857';
+      const synthColor = dark ? '#22d3ee' : '#0e7490';
+
+      if (hasEcg && ecgFrame.valid && ecgFrame.traceCount >= 2) {
+        // Cached extremum-preserving forward ECG -> dipole trace rendered with monotone cubic spline
+        const count = ecgFrame.traceCount;
+        const xs = cache.traceX;
+        const ys = cache.tracePy;
+        const traceY = cache.traceY;
+        const invDenom = 1 / Math.max(1, count - 1);
+        for (let k = 0; k < count; k++) {
+          xs[k] = k * invDenom * w;
+          ys[k] = mid - traceY[k] * amp;
         }
 
-        ctx.strokeStyle = '#10b981';
-        ctx.lineWidth = 1.6;
+        // Soft vertical area fill
+        const fillGrad = ctx.createLinearGradient(0, 0, 0, h);
+        fillGrad.addColorStop(0, st.sqiGated ? 'rgba(245,158,11,0.18)' : 'rgba(16,185,129,0.20)');
+        fillGrad.addColorStop(1, 'rgba(16,185,129,0.0)');
         ctx.beginPath();
-        for (let k = 0; k < win; k++) {
-          const norm = (ecgBuf[start + k].v - meanV) / maxAbs;
-          const x = (k / Math.max(1, win - 1)) * w;
-          const y = mid - Math.max(-1.1, Math.min(1.15, norm)) * amp;
-          if (k === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
+        ctx.moveTo(xs[0], mid);
+        traceMonotoneSpline(ctx, xs, ys, count, true);
+        ctx.lineTo(xs[count - 1], mid);
+        ctx.closePath();
+        ctx.fillStyle = fillGrad;
+        ctx.fill();
+
+        // Crisp 60 fps monotone spline stroke
+        ctx.strokeStyle = liveColor;
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        traceMonotoneSpline(ctx, xs, ys, count);
         ctx.stroke();
-      } else {
-        // Synthetic beat-locked fallback when no raw ECG stream is connected
-        const now = performance.now();
-        const t = secondsSinceBeat(now);
-        const v = mcgWaveform(t);
-        const tr = traceRef.current;
-        const idx = Math.floor(((now / 1000) % TRACE_WINDOW_SEC) / TRACE_WINDOW_SEC * TRACE_SAMPLES);
-        if (tr.lastIdx < 0) tr.lastIdx = idx;
-        let i = tr.lastIdx;
-        let guard = 0;
-        while (i !== idx && guard++ < TRACE_SAMPLES) {
-          i = (i + 1) % TRACE_SAMPLES;
-          tr.buf[i] = v;
-        }
-        tr.buf[idx] = v;
-        tr.lastIdx = idx;
 
-        const gap = 8;
-        ctx.strokeStyle = '#22d3ee';
-        ctx.lineWidth = 1.6;
+        // Phosphor tip dot at leading edge
+        ctx.fillStyle = liveColor;
         ctx.beginPath();
-        let pen = false;
-        for (let k = 0; k < TRACE_SAMPLES; k++) {
-          const ahead = (k - idx + TRACE_SAMPLES) % TRACE_SAMPLES;
-          if (ahead > 0 && ahead <= gap) {
-            pen = false;
+        ctx.arc(xs[count - 1], ys[count - 1], 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Smooth 60 fps beat-locked synthetic sweep with continuous per-column evaluation (zero stepping)
+        const now = performance.now();
+        const tr = traceSweepRef.current;
+        const stepMs = (TRACE_WINDOW_SEC * 1000) / TRACE_COLS;
+
+        if (st.motion === 'CALM') {
+          const idx = Math.floor((((now / 1000) % TRACE_WINDOW_SEC) / TRACE_WINDOW_SEC) * TRACE_COLS);
+          if (tr.lastIdx < 0 || now - tr.lastNowMs > 1200) {
+            // Prime one clean window on first draw / resume
+            for (let k = 0; k < TRACE_COLS; k++) {
+              const offsetCols = (idx - k + TRACE_COLS) % TRACE_COLS;
+              const sampleTime = now - offsetCols * stepMs;
+              const rrSec = 60 / Math.max(30, Math.min(220, bpmRef.current));
+              const phase = ((sampleTime / 1000) % rrSec + rrSec) % rrSec;
+              tr.buf[k] = mcgWaveform(phase);
+            }
+            tr.lastIdx = idx;
+            tr.lastNowMs = now;
+          } else {
+            const steps = (idx - tr.lastIdx + TRACE_COLS) % TRACE_COLS;
+            const currentBeatT = secondsSinceBeat(now);
+            const rrSec = beatClockRef.current.rrSec;
+            if (steps > 0) {
+              for (let s = 1; s <= steps; s++) {
+                const col = (tr.lastIdx + s) % TRACE_COLS;
+                const ageSec = ((steps - s) * stepMs) / 1000;
+                const beatT = ((currentBeatT - ageSec) % rrSec + rrSec) % rrSec;
+                tr.buf[col] = mcgWaveform(beatT);
+              }
+              tr.lastIdx = idx;
+            } else {
+              tr.buf[idx] = mcgWaveform(currentBeatT);
+            }
+            tr.lastNowMs = now;
+          }
+        } else if (tr.lastIdx < 0) {
+          // Static single-beat preview when motion is STILL
+          const rrSec = 60 / Math.max(30, Math.min(220, bpmRef.current));
+          for (let k = 0; k < TRACE_COLS; k++) {
+            const tSec = (k / TRACE_COLS) * TRACE_WINDOW_SEC;
+            tr.buf[k] = mcgWaveform(tSec % rrSec);
+          }
+          tr.lastIdx = TRACE_COLS - 1;
+        }
+
+        const headIdx = Math.max(0, tr.lastIdx);
+        const gap = st.motion === 'CALM' ? 7 : 0;
+        const xs = cache.traceX;
+        const ys = cache.tracePy;
+        const invDenom = 1 / Math.max(1, TRACE_COLS - 1);
+
+        // Draw contiguous monotone-spline segments skipping the sweep-erase gap
+        let segLen = 0;
+        const flushSegment = () => {
+          if (segLen < 2) {
+            segLen = 0;
+            return;
+          }
+          ctx.strokeStyle = synthColor;
+          ctx.lineWidth = 1.7;
+          ctx.beginPath();
+          traceMonotoneSpline(ctx, xs, ys, segLen);
+          ctx.stroke();
+          segLen = 0;
+        };
+
+        for (let k = 0; k < TRACE_COLS; k++) {
+          const ahead = (k - headIdx + TRACE_COLS) % TRACE_COLS;
+          if (gap > 0 && ahead > 0 && ahead <= gap) {
+            flushSegment();
             continue;
           }
-          const x = (k / (TRACE_SAMPLES - 1)) * w;
-          const y = mid - tr.buf[k] * amp;
-          if (!pen) {
-            ctx.moveTo(x, y);
-            pen = true;
-          } else ctx.lineTo(x, y);
-          if (k === TRACE_SAMPLES - 1) pen = false;
+          xs[segLen] = k * invDenom * w;
+          ys[segLen] = mid - tr.buf[k] * amp;
+          segLen++;
         }
-        ctx.stroke();
+        flushSegment();
+
+        if (st.motion === 'CALM') {
+          const hx = headIdx * invDenom * w;
+          const hy = mid - tr.buf[headIdx] * amp;
+          ctx.fillStyle = synthColor;
+          ctx.beginPath();
+          ctx.arc(hx, hy, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
+      // Responsive high-contrast overlay readout pill (never clips on narrow screens)
+      const pf = formatField(st.fieldPt);
+      const compact = w < 380;
+      const sourceTag = st.sqiGated
+        ? 'SQI hold'
+        : hasEcg && ecgFrame.valid
+          ? st.isSimulated
+            ? 'sim ECG model'
+            : 'live ECG model'
+          : st.signalMode === 'WARMING_UP'
+            ? `warming up ${st.warmupPct}%`
+            : st.signalMode === 'HR_ONLY'
+              ? st.isSimulated
+                ? 'sim HR ref'
+                : 'live HR ref'
+              : '1.15 mV ref';
+
+      const prefix = st.lens === 'INTUITIVE' ? (compact ? 'Est. peak' : 'Estimated peak') : compact ? 'Peak B' : 'Modeled R peak';
+      const labelText = `${prefix} ≈ ${pf.value} ${pf.unit} · ${sourceTag}`;
+
       ctx.font = '10px "JetBrains Mono", monospace';
-      const pf = formatField(peak);
-      ctx.fillText(
-        `${traceLiveRef.current.plain ? 'Strongest point' : 'R peak'} ≈ ${pf.value} ${pf.unit}${hasEcg ? ' · live ECG forward' : ''}`,
-        6,
-        12
-      );
-    },
-    [secondsSinceBeat, sampleLiveEcgState]
-  );
-
-  /* ---------------- Log-log attenuation chart ---------------- */
-  const drawChart = useCallback(
-    ({ ctx, width: w, height: h }: CanvasDrawContext) => {
-      const dark = isDarkMode;
-      const axisCol = dark ? '#64748b' : '#475569';
-      const gridCol = dark ? 'rgba(100,116,139,0.18)' : 'rgba(71,85,105,0.15)';
-      ctx.clearRect(0, 0, w, h);
-      ctx.font = '10px "JetBrains Mono", monospace';
-
-      const plotL = CHART_PAD.l;
-      const plotR = w - CHART_PAD.r;
-      const plotT = CHART_PAD.t;
-      const plotB = h - CHART_PAD.b;
-
-      // Grid + Y (field) axis
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      for (const tick of Y_TICKS) {
-        const y = chartYForFt(Math.pow(10, tick.log), h);
-        ctx.strokeStyle = gridCol;
-        ctx.beginPath();
-        ctx.moveTo(plotL, y);
-        ctx.lineTo(plotR, y);
-        ctx.stroke();
-        ctx.fillStyle = axisCol;
-        ctx.fillText(tick.label, plotL - 4, y);
-      }
-      // X axis
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      for (const cm of X_TICKS) {
-        const x = chartXForCm(cm, w);
-        ctx.strokeStyle = gridCol;
-        ctx.beginPath();
-        ctx.moveTo(x, plotT);
-        ctx.lineTo(x, plotB);
-        ctx.stroke();
-        ctx.fillStyle = axisCol;
-        ctx.fillText(`${cm}cm`, x, plotB + 5);
-      }
-      // Right (Bentov %) axis
+      const textW = ctx.measureText(labelText).width;
+      const pillW = Math.min(w - 10, textW + 12);
+      ctx.fillStyle = dark ? 'rgba(7,10,17,0.84)' : 'rgba(255,255,255,0.9)';
+      ctx.fillRect(4, 3, pillW, 16);
+      ctx.strokeStyle = dark ? 'rgba(51,65,85,0.65)' : 'rgba(203,213,225,0.9)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(4, 3, pillW, 16);
+      ctx.fillStyle = dark ? '#cbd5e1' : '#1e293b';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#f59e0b';
-      for (const p of [0, 50, 100]) ctx.fillText(`${p}%`, plotR + 4, chartYForPct(p, h));
+      ctx.fillText(labelText, 10, 11.5);
+    },
+    [sampleEcgCached, secondsSinceBeat]
+  );
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(plotL, plotT, plotR - plotL, plotB - plotT);
-      ctx.clip();
+  /* ---------------- 60 fps Fluid Log-Log Attenuation Chart (cached curves + spline) ---------------- */
+  const chartAnimRef = useRef({
+    displayB0: b0Pt,
+    displayProbeCm: probeCm,
+    cachedKey: '',
+    xs: new Float32Array(CHART_CURVE_POINTS),
+    yField: new Float32Array(CHART_CURVE_POINTS),
+    yBentov: new Float32Array(CHART_CURVE_POINTS)
+  });
+  const chartLiveRef = useRef({
+    isDarkMode,
+    b0Pt,
+    probeCm,
+    hoverCm,
+    lens,
+    motion
+  });
+  chartLiveRef.current = { isDarkMode, b0Pt, probeCm, hoverCm, lens, motion };
 
-      // Sensor floors
-      ctx.setLineDash([4, 4]);
-      for (const s of SENSORS) {
-        const ft = s.floorPt * 1000;
-        if (Math.log10(ft) > Y_LOG_MAX) continue;
-        const y = chartYForFt(ft, h);
-        ctx.strokeStyle = s.color;
-        ctx.globalAlpha = 0.7;
-        ctx.beginPath();
-        ctx.moveTo(plotL, y);
-        ctx.lineTo(plotR, y);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = s.color;
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(plain ? `${s.shortName} can sense above here` : `${s.shortName} floor`, plotR - 4, y - 2);
+  const drawChart = useCallback(({ ctx, width: w, height: h, dt }: CanvasDrawContext) => {
+    const st = chartLiveRef.current;
+    const anim = chartAnimRef.current;
+    const dark = st.isDarkMode;
+    const isIntuitive = st.lens === 'INTUITIVE';
+
+    // Glide smooth transitions in CALM mode; snap cleanly in STILL mode
+    if (st.motion === 'CALM' && dt > 0) {
+      anim.displayB0 = glide(anim.displayB0, st.b0Pt, 8, dt);
+      anim.displayProbeCm = glide(anim.displayProbeCm, st.probeCm, 14, dt);
+    } else {
+      anim.displayB0 = st.b0Pt;
+      anim.displayProbeCm = st.probeCm;
+    }
+
+    const smoothB0 = anim.displayB0;
+    const smoothProbe = anim.displayProbeCm;
+
+    // Theme-adaptive high-contrast palette
+    const axisCol = dark ? '#94a3b8' : '#475569';
+    const gridCol = dark ? 'rgba(100,116,139,0.2)' : 'rgba(71,85,105,0.16)';
+    const fieldCol = dark ? '#06b6d4' : '#0e7490';
+    const probeCol = dark ? '#22d3ee' : '#0284c7';
+    const bentovCol = dark ? '#f59e0b' : '#b45309';
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '10px "JetBrains Mono", monospace';
+
+    const plotL = CHART_PAD.l;
+    const plotR = w - CHART_PAD.r;
+    const plotT = CHART_PAD.t;
+    const plotB = h - CHART_PAD.b;
+    const plotW = Math.max(1, plotR - plotL);
+    const plotH = Math.max(1, plotB - plotT);
+
+    // Recompute spline point arrays ONLY when dimensions or smoothB0 meaningfully change
+    const curveKey = `${w}|${h}|${smoothB0.toFixed(3)}`;
+    if (anim.cachedKey !== curveKey) {
+      anim.cachedKey = curveKey;
+      const denom = CHART_CURVE_POINTS - 1;
+      for (let i = 0; i < CHART_CURVE_POINTS; i++) {
+        const cm = Math.pow(10, X_LOG_MIN + (i / denom) * (X_LOG_MAX - X_LOG_MIN));
+        anim.xs[i] = chartXForCm(cm, w);
+        anim.yField[i] = chartYForFt(fieldAtPt(cm, smoothB0) * 1000, h);
+        anim.yBentov[i] = chartYForPct(bentovBoundaryPct(cm), h);
       }
+    }
 
-      // Bentov knee marker
-      ctx.strokeStyle = '#f59e0b';
-      ctx.globalAlpha = 0.6;
-      const kx = chartXForCm(KNEE_CM, w);
+    // Y (field) grid + ticks
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (const tick of Y_TICKS) {
+      const y = chartYForFt(Math.pow(10, tick.log), h);
+      ctx.strokeStyle = gridCol;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(kx, plotT);
-      ctx.lineTo(kx, plotB);
+      ctx.moveTo(plotL, y);
+      ctx.lineTo(plotR, y);
+      ctx.stroke();
+      ctx.fillStyle = axisCol;
+      ctx.fillText(tick.label, plotL - 5, y);
+    }
+
+    // X (distance) grid + responsive non-overlapping ticks
+    const xTicks = w < 360 ? X_TICKS_COMPACT : X_TICKS_WIDE;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (const cm of xTicks) {
+      const x = chartXForCm(cm, w);
+      ctx.strokeStyle = gridCol;
+      ctx.beginPath();
+      ctx.moveTo(x, plotT);
+      ctx.lineTo(x, plotB);
+      ctx.stroke();
+      ctx.fillStyle = axisCol;
+      ctx.fillText(`${cm}cm`, x, plotB + 5);
+    }
+
+    // Right axis (Bentov boundary %)
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = bentovCol;
+    for (const p of [0, 50, 100]) {
+      ctx.fillText(`${p}%`, plotR + 5, chartYForPct(p, h));
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plotL, plotT, plotW, plotH);
+    ctx.clip();
+
+    // Subtle shaded gradient under the 1/r^3 B(r) curve
+    const fieldGrad = ctx.createLinearGradient(0, plotT, 0, plotB);
+    fieldGrad.addColorStop(0, dark ? 'rgba(6,182,212,0.18)' : 'rgba(14,116,144,0.14)');
+    fieldGrad.addColorStop(1, 'rgba(6,182,212,0.0)');
+    ctx.beginPath();
+    ctx.moveTo(anim.xs[0], plotB);
+    traceMonotoneSpline(ctx, anim.xs, anim.yField, CHART_CURVE_POINTS, true);
+    ctx.lineTo(anim.xs[CHART_CURVE_POINTS - 1], plotB);
+    ctx.closePath();
+    ctx.fillStyle = fieldGrad;
+    ctx.fill();
+
+    // Sensor detection floor lines + clean readable pills
+    ctx.setLineDash([4, 4]);
+    const compactLabels = w < 380;
+    for (const s of SENSORS) {
+      const ft = s.floorPt * 1000;
+      if (Math.log10(ft) > Y_LOG_MAX) continue;
+      const y = chartYForFt(ft, h);
+      const col = dark ? s.color : s.lightColor;
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = dark ? 0.72 : 0.82;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(plotL, y);
+      ctx.lineTo(plotR, y);
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      // Bentov boundary curve (right axis)
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 1.4;
+      const floorTxt = compactLabels
+        ? s.shortName
+        : isIntuitive
+          ? `${s.shortName} threshold`
+          : `${s.shortName} floor (${s.note})`;
+      const lw = ctx.measureText(floorTxt).width + 8;
+      ctx.fillStyle = dark ? 'rgba(7,10,17,0.82)' : 'rgba(248,250,252,0.88)';
+      ctx.fillRect(plotR - lw - 2, y - 13, lw, 12);
+      ctx.fillStyle = col;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(floorTxt, plotR - 6, y - 2);
+    }
+
+    // Bentov 10 cm knee guide
+    ctx.strokeStyle = bentovCol;
+    ctx.globalAlpha = dark ? 0.58 : 0.7;
+    const kx = chartXForCm(KNEE_CM, w);
+    ctx.beginPath();
+    ctx.moveTo(kx, plotT);
+    ctx.lineTo(kx, plotB);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Bentov Fig. 19 boundary curve (monotone spline, dashed amber)
+    ctx.strokeStyle = bentovCol;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    traceMonotoneSpline(ctx, anim.xs, anim.yBentov, CHART_CURVE_POINTS);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Modeled 1/r^3 B(r) curve (monotone spline, solid cyan)
+    ctx.strokeStyle = fieldCol;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    traceMonotoneSpline(ctx, anim.xs, anim.yField, CHART_CURVE_POINTS);
+    ctx.stroke();
+
+    // Hover guide
+    if (st.hoverCm !== null && Math.abs(st.hoverCm - st.probeCm) >= 1) {
+      const hx = chartXForCm(st.hoverCm, w);
+      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.38)' : 'rgba(15,23,42,0.32)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let i = 0; i <= 120; i++) {
-        const cm = Math.pow(10, X_LOG_MIN + (i / 120) * (X_LOG_MAX - X_LOG_MIN));
-        const x = chartXForCm(cm, w);
-        const y = chartYForPct(bentovBoundaryPct(cm), h);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
+      ctx.moveTo(hx, plotT);
+      ctx.lineTo(hx, plotB);
       ctx.stroke();
-      ctx.setLineDash([]);
+    }
 
-      // B(r) curve
-      ctx.strokeStyle = '#06b6d4';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let i = 0; i <= 120; i++) {
-        const cm = Math.pow(10, X_LOG_MIN + (i / 120) * (X_LOG_MAX - X_LOG_MIN));
-        const x = chartXForCm(cm, w);
-        const y = chartYForFt(fieldAtPt(cm, b0Pt) * 1000, h);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+    // Active probe vertical cursor + glowing intersection marker
+    const px = chartXForCm(smoothProbe, w);
+    const py = chartYForFt(fieldAtPt(smoothProbe, smoothB0) * 1000, h);
+    ctx.strokeStyle = probeCol;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(px, plotT);
+    ctx.lineTo(px, plotB);
+    ctx.stroke();
 
-      // Hover guide
-      if (hoverCm !== null && hoverCm !== probeCm) {
-        const hx = chartXForCm(hoverCm, w);
-        ctx.strokeStyle = dark ? 'rgba(226,232,240,0.35)' : 'rgba(15,23,42,0.3)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(hx, plotT);
-        ctx.lineTo(hx, plotB);
-        ctx.stroke();
-      }
+    ctx.fillStyle = dark ? 'rgba(34,211,238,0.22)' : 'rgba(2,132,199,0.22)';
+    ctx.beginPath();
+    ctx.arc(px, py, 8, 0, Math.PI * 2);
+    ctx.fill();
 
-      // Probe cursor
-      const px = chartXForCm(probeCm, w);
-      const py = chartYForFt(fieldPt * 1000, h);
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(px, plotT);
-      ctx.lineTo(px, plotB);
-      ctx.stroke();
-      ctx.fillStyle = '#22d3ee';
-      ctx.beginPath();
-      ctx.arc(px, py, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+    ctx.fillStyle = probeCol;
+    ctx.beginPath();
+    ctx.arc(px, py, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
-      // Readout box (hover wins over probe)
-      const readCm = hoverCm ?? probeCm;
-      const rf = formatField(fieldAtPt(readCm, b0Pt));
-      const text = plain
-        ? `${readCm} cm away · ${rf.value} ${rf.unit}`
-        : `${readCm} cm · ${rf.value} ${rf.unit} · Bentov ${bentovBoundaryPct(readCm).toFixed(0)}%`;
-      ctx.font = '10px "JetBrains Mono", monospace';
-      const tw = ctx.measureText(text).width + 12;
-      const bx = Math.min(plotR - tw, Math.max(plotL, chartXForCm(readCm, w) + 8));
-      ctx.fillStyle = dark ? 'rgba(15,23,42,0.9)' : 'rgba(255,255,255,0.92)';
-      ctx.fillRect(bx, plotT + 2, tw, 18);
-      ctx.strokeStyle = dark ? '#334155' : '#cbd5e1';
-      ctx.strokeRect(bx, plotT + 2, tw, 18);
-      ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, bx + 6, plotT + 11);
-    },
-    [isDarkMode, b0Pt, probeCm, fieldPt, hoverCm, plain]
-  );
+    // Responsive readout box (hover wins over probe; clamped inside plot bounds)
+    const readCm = st.hoverCm ?? st.probeCm;
+    const rf = formatField(fieldAtPt(readCm, smoothB0));
+    const bPct = bentovBoundaryPct(readCm).toFixed(0);
+    const text =
+      w < 360
+        ? `${readCm}cm · ${rf.value} ${rf.unit}`
+        : isIntuitive
+          ? `${readCm} cm away · est. ${rf.value} ${rf.unit}`
+          : `${readCm} cm · ${rf.value} ${rf.unit} · Bentov ${bPct}%`;
+
+    ctx.font = '10px "JetBrains Mono", monospace';
+    const tw = Math.min(plotW - 4, ctx.measureText(text).width + 12);
+    const desiredBx = chartXForCm(readCm, w) + 8;
+    const bx = Math.max(plotL + 2, Math.min(plotR - tw - 2, desiredBx));
+    ctx.fillStyle = dark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
+    ctx.fillRect(bx, plotT + 2, tw, 18);
+    ctx.strokeStyle = dark ? '#334155' : '#cbd5e1';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, plotT + 2, tw, 18);
+    ctx.fillStyle = dark ? '#e2e8f0' : '#0f172a';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, bx + 6, plotT + 11);
+  }, []);
 
   const chartPointerCm = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return chartCmForX(e.clientX - rect.left, rect.width);
   };
 
-  /* ---------------- Audio (muted by default) ---------------- */
-  const speakProbeReadout = () => {
-    if (!audioOn) return;
-    sensoryCueEngine.playChime('crystal', {
-      freqHz: 330 + Math.min(440, Math.log10(Math.max(1, fieldFt)) * 90),
-      gainScale: 0.5,
-      force: true
-    });
+  /* ---------------- Opt-in native audio controls (AudioArbiter + mute safe) ---------------- */
+  const handleToggleAudio = useCallback(() => {
+    if (mcgDipoleAudio.isActive()) {
+      mcgDipoleAudio.stop();
+      return;
+    }
+    if (audioArbiter.isMuted()) {
+      flashAudioNotice(
+        plain
+          ? 'App sound is muted — unmute global audio first to hear the magnetic field probe.'
+          : 'Master audio is muted — unmute global AudioArbiter to enable probe audio.'
+      );
+      return;
+    }
+    const ok = mcgDipoleAudio.start(fieldFt, explorerMode);
+    if (!ok) {
+      flashAudioNotice(
+        plain
+          ? 'Could not start audio while muted or blocked by browser.'
+          : 'Audio start blocked by master mute or browser autoplay policy.'
+      );
+    }
+  }, [fieldFt, explorerMode, flashAudioNotice, plain]);
+
+  const handleSpeakProbe = useCallback(() => {
+    if (audioArbiter.isMuted()) {
+      flashAudioNotice(
+        plain
+          ? 'App sound is muted — unmute global audio to hear spoken readings.'
+          : 'Master audio is muted — unmute AudioArbiter to speak probe readout.'
+      );
+      return;
+    }
     const who =
       detectingHere.length === 0
-        ? 'No current sensor could detect it here.'
-        : `Detectable by ${detectingHere.map(s => s.shortName).join(' and ')}.`;
-    sensoryCueEngine.speak(
-      `At ${probeCm} centimeters, the modeled cardiac magnetic field peaks near ${fmt.spoken}. ${who}`,
-      { interrupt: true, force: true }
-    );
-  };
+        ? 'No current magnetometer could detect it at this distance.'
+        : `Modeled above the floor of ${detectingHere.map(s => s.shortName).join(' and ')}.`;
+    const sentence = `At ${probeCm} centimeters, the modeled cardiac magnetic field peaks near ${fmt.spoken}. ${who}`;
+    mcgDipoleAudio.speakProbeReadout(fieldFt, sentence);
+  }, [detectingHere, fieldFt, flashAudioNotice, fmt.spoken, plain, probeCm]);
 
-  /* ---------------- Lens-adaptive copy ---------------- */
+  /* ---------------- Honest Provenance & Source Badges ---------------- */
+  const sourceBadge = useMemo(() => {
+    if (sqiGate.gated) {
+      return {
+        label: plain ? 'Noisy signal · holding clean scale' : `SQI Hold (${sqiGate.artifactPct}% art)`,
+        tone: isDarkMode
+          ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+          : 'border-amber-300 bg-amber-50 text-amber-800',
+        dot: 'bg-amber-400'
+      };
+    }
+    if (signalSource.mode === 'LIVE_ECG') {
+      return signalSource.isSimulated
+        ? {
+            label: plain ? 'Model from Demo ECG' : 'Model · Simulated ECG',
+            tone: isDarkMode
+              ? 'border-violet-500/40 bg-violet-500/10 text-violet-300'
+              : 'border-violet-300 bg-violet-50 text-violet-800',
+            dot: 'bg-violet-400'
+          }
+        : {
+            label: plain ? 'Model from Live ECG' : 'Model · Live 130 Hz ECG',
+            tone: isDarkMode
+              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+              : 'border-emerald-300 bg-emerald-50 text-emerald-800',
+            dot: 'bg-emerald-400'
+          };
+    }
+    if (signalSource.mode === 'WARMING_UP') {
+      return {
+        label:
+          signalSource.warmupPct > 0
+            ? `${plain ? 'Warming up ECG' : 'ECG Warmup'} · ${signalSource.warmupPct}%`
+            : plain
+              ? 'Waiting for ECG signal'
+              : 'Awaiting ECG Stream',
+        tone: isDarkMode
+          ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+          : 'border-amber-300 bg-amber-50 text-amber-800',
+        dot: 'bg-amber-400'
+      };
+    }
+    if (signalSource.mode === 'HR_ONLY') {
+      return {
+        label: signalSource.isSimulated
+          ? plain
+            ? 'Model from Demo HR (1.15 mV ref)'
+            : 'Model · Simulated HR (1.15 mV ref)'
+          : plain
+            ? 'Model from Live HR (1.15 mV ref)'
+            : 'Model · Live HR (1.15 mV ref)',
+        tone: isDarkMode
+          ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
+          : 'border-cyan-300 bg-cyan-50 text-cyan-800',
+        dot: 'bg-cyan-400'
+      };
+    }
+    return {
+      label: plain ? 'Reference Example (no sensor)' : 'Illustrative Ref (1.15 mV · 64 BPM)',
+      tone: isDarkMode
+        ? 'border-slate-700 bg-slate-900/70 text-slate-300'
+        : 'border-slate-300 bg-slate-100 text-slate-700',
+      dot: 'bg-slate-400'
+    };
+  }, [isDarkMode, plain, signalSource, sqiGate]);
+
+  /* ---------------- Full Tri-Lens Copy Parity ---------------- */
   const detectSentence =
     detectingHere.length === 0
       ? 'no existing sensor could pick it up here'
       : detectingHere.some(s => s.key === 'phone')
         ? 'even a phone could sense it'
         : detectingHere.some(s => s.key === 'fluxgate')
-          ? `a fluxgate, OPM or SQUID could sense it, but a phone can't`
+          ? 'a fluxgate, OPM or SQUID could sense it, but a phone cannot'
           : `only a lab-grade ${detectingHere.map(s => s.shortName).join(' or ')} could sense it, not a phone`;
 
-  const copy = (() => {
+  const copy = useMemo(() => {
     if (lens === 'INTUITIVE') {
       return {
-        headerLabel: `${probeIn.toFixed(1)}″ away`,
-        coachingPrefix: 'Heart Field',
-        coaching: `About ${probeIn.toFixed(0)} inches from your chest, your heart's magnetic field is roughly ${fmt.value} ${fmt.unit}. That's about 1/10${sup(earthLog)} of Earth's field, and ${detectSentence}.`,
-        labels: { field: 'Field here', who: 'Who can sense it', meg: 'vs. your brain', earth: 'vs. Earth' }
+        title: "Your Heart's Magnetic Field",
+        subtitle: 'Derived model showing how fast the field fades with distance (not direct MCG)',
+        headerLabel: `${probeIn.toFixed(1)} in`,
+        coachingPrefix: 'Heart Field (Model)',
+        coaching: `About ${probeIn.toFixed(1)} inches from your chest, your heart's modeled magnetic field is estimated near ${fmt.value} ${fmt.unit} — roughly 1/10${sup(earthLog)} of Earth's field, where ${detectSentence}.`,
+        dipoleBtn: '3D Field',
+        waveBtn: 'Wave Types',
+        loopBtn: 'Phase Loop',
+        specDipole: `${probeCm} cm from chest · est. ${fmt.value} ${fmt.unit} (model)`,
+        specWave: 'Top: transverse EM wave · Bottom: exploratory potential A',
+        traceTitle:
+          signalSource.mode === 'LIVE_ECG'
+            ? signalSource.isSimulated
+              ? 'Modeled magnetic pulse scaled from simulated ECG (not direct MCG)'
+              : 'Modeled magnetic pulse scaled from your live heartbeat ECG (not direct MCG)'
+            : signalSource.mode === 'WARMING_UP'
+              ? `Warming up live ECG stream (${signalSource.warmupPct}%) — previewing beat-locked dipole model`
+              : signalSource.mode === 'HR_ONLY'
+                ? 'Beat-locked dipole model using live heart rate and 1.15 mV reference'
+                : 'Illustrative beat-locked dipole example (64 BPM · 1.15 mV reference)',
+        chartTitle: 'How fast the modeled field fades with distance (drag to move probe)',
+        chartHint: 'Drag or tap distance',
+        sqiText: 'Elevated signal noise paused live ECG scaling — holding your last clean reading until the strap settles.',
+        labels: {
+          field: 'Modeled field',
+          who: 'Who can sense it',
+          third: 'vs. your brain',
+          earth: 'vs. Earth'
+        }
       };
     }
-    if (lens === 'FRONTIER') {
-      return {
-        headerLabel: `${probeCm} cm · ${kneePct.toFixed(0)}%`,
-        coachingPrefix: 'Near-Field Boundary',
-        coaching: `At ${probeCm} cm you are ${probeCm <= 12 ? "inside Bentov's 4″ near-zone" : "on Bentov's far capacitive tail"} (${kneePct.toFixed(0)}% coupling). The measurable B-field is ${fmt.value} ${fmt.unit}; claims beyond this concern potentials (A, Φ), not detected longitudinal waves.`,
-        labels: { field: `Peak B(${probeCm} cm)`, who: 'Detectable by', meg: 'vs. MEG', earth: 'Earth / heart' }
-      };
-    }
-    return {
-      headerLabel: `${probeCm} cm`,
-      coachingPrefix: 'Inverse-Cube Dipole',
-      coaching: `Peak R-wave B(${probeCm} cm) = ${fmt.value} ${fmt.unit} from B₀ = ${b0Pt.toFixed(0)} pT at r₀ = ${R0_CM} cm, falling as 1/r³. Detection reach: ${sensorReach
-        .filter(s => s.reachCm)
-        .map(s => `${s.shortName} ${Math.round(s.reachCm as number)} cm`)
-        .join(', ') || 'none'}.`,
-      labels: { field: `Peak B(${probeCm} cm)`, who: 'Detectable by', meg: 'vs. MEG (75 fT)', earth: 'Earth / heart' }
-    };
-  })();
 
-  const motionOptions: { value: MotionMode; label: string }[] = [
+    return {
+      title: 'Toroidal Magnetic Field & Dipole',
+      subtitle: 'Forward 1/r³ ECG-derived dipole model · Sensor detection ladder · E ⊥ B vs. Potential (A, Φ)',
+      headerLabel: `${probeCm} cm`,
+      coachingPrefix: 'Inverse-Cube Dipole (Model)',
+      coaching: `Modeled R-wave B(${probeCm} cm) = ${fmt.value} ${fmt.unit} from B₀ = ${b0Pt.toFixed(0)} pT at r₀ = ${R0_CM} cm (1/r³ falloff). Detection reach: ${
+        sensorReach
+          .filter(s => s.reachCm)
+          .map(s => `${s.shortName} ${Math.round(s.reachCm as number)} cm`)
+          .join(', ') || 'none'
+      }.`,
+      dipoleBtn: '3D MCG Dipole',
+      waveBtn: 'E ⊥ B vs. Potential',
+      loopBtn: '1D ECG Phase Loop',
+      specDipole: `r = ${probeCm} cm (${probeIn.toFixed(1)} in) · B ≈ ${fmt.value} ${fmt.unit} · 1 u = ${CM_PER_UNIT} cm`,
+      specWave: 'Transverse Maxwell E ⊥ B (top) · Curl-free toroidal potential A (bottom)',
+      traceTitle:
+        signalSource.mode === 'LIVE_ECG'
+          ? signalSource.isSimulated
+            ? 'Modeled 1/r³ dipole scaling from simulated 130 Hz ECG (not direct MCG)'
+            : 'Modeled 1/r³ dipole scaling from live 130 Hz ECG (not direct MCG)'
+          : signalSource.mode === 'WARMING_UP'
+            ? `Warming up 130 Hz ECG buffer (${signalSource.warmupPct}%) — beat-locked model preview`
+            : signalSource.mode === 'HR_ONLY'
+              ? 'Beat-locked forward model from live HR (1.15 mV normative R-wave reference)'
+              : 'Illustrative reference model (64 BPM · 1.15 mV; no live sensor)',
+      chartTitle: 'Peak B(r) log-log model (cyan) · Bentov curve % (amber, right axis) · sensor floors',
+      chartHint: 'Drag or click to set probe',
+      sqiText: 'Signal quality gate paused live ECG scaling — holding last clean R-wave amplitude (>20% artifact or rejected epoch).',
+      labels: {
+        field: `Peak B(${probeCm} cm)`,
+        who: 'Detectable by',
+        third: 'vs. MEG (75 fT)',
+        earth: 'Earth / heart'
+      }
+    };
+  }, [lens, probeIn, probeCm, fmt.value, fmt.unit, earthLog, detectSentence, b0Pt, sensorReach, signalSource]);
+
+  const motionOptions: { value: McgMotionMode; label: string }[] = [
     { value: 'CALM', label: 'Calm' },
     { value: 'STILL', label: 'Still' }
   ];
+
+  const effectiveAudioOn = audioActive && !masterMuted;
+  const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const subtleTextCls = isDarkMode ? 'text-slate-500' : 'text-slate-600';
+
+  const tiltStatusLabel =
+    ecgStreamUi.tiltSource === 'ACC'
+      ? plain
+        ? 'Chest motion tilt'
+        : isAccActive
+          ? '3-axis ACC tilt'
+          : 'ACC axis tilt'
+      : ecgStreamUi.tiltSource === 'PACER'
+        ? plain
+          ? 'Breath pacer tilt'
+          : 'Pacer-synced tilt'
+        : effectiveRespRate > 3
+          ? `${effectiveRespRate.toFixed(1)} br/m tilt`
+          : null;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={plain ? 'Your Heart’s Magnetic Field' : '3D Cardio-Magnetic (MCG) Dipole & Wave-Physics Explorer'}
-      subtitle={plain ? 'How strong it is, and how fast it fades with distance' : 'Beat-locked 1/r³ dipole · Sensor detection ladder · Bentov 4″ knee · E⊥B vs. Potential (A, Φ)'}
+      title={copy.title}
+      subtitle={copy.subtitle}
       icon={<Magnet className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -927,14 +1488,99 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
+      theme={theme}
+      isDarkMode={isDarkMode}
+      audioOverride={{
+        active: effectiveAudioOn,
+        onToggle: handleToggleAudio,
+        onStop: () => mcgDipoleAudio.stop(),
+        onPreempt: () => mcgDipoleAudio.stop(),
+        buttonLabel: masterMuted ? 'Master Muted' : effectiveAudioOn ? 'Field Tone On' : 'Field Tone',
+        profileLabel: 'MCG Dipole Proximity Harmonic',
+        tuningSummary:
+          explorerMode === 'MCG_DIPOLE'
+            ? `${probeCm} cm · ${fmt.value} ${fmt.unit} (model)`
+            : 'Wave-Physics Calm Fifth (162 Hz)'
+      }}
       headerContent={
-        <HeaderStatusReadout label={copy.headerLabel} value={fmt.value} unit={fmt.unit} accentColor="#22d3ee" />
+        <HeaderStatusReadout
+          label={copy.headerLabel}
+          value={fmt.value}
+          unit={fmt.unit}
+          accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
+        />
       }
       coachingPrefix={copy.coachingPrefix}
-      coachingAccentColor="#22d3ee"
+      coachingAccentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
       coachingCue={copy.coaching}
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3.5 min-w-0">
+        {/* Honest Provenance & Warmup Strip (explicitly separates Derived Model from direct MCG) */}
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] min-w-0 ${
+            isDarkMode
+              ? 'bg-slate-900/50 border-slate-800/80 text-slate-300'
+              : 'bg-slate-50 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono font-medium shrink-0 ${sourceBadge.tone}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${sourceBadge.dot}`} aria-hidden="true" />
+              {sourceBadge.label}
+            </span>
+            <span className={`text-[11px] leading-snug break-words ${mutedTextCls}`}>
+              {explorerMode === 'WAVE_PHYSICS'
+                ? plain
+                  ? 'Visual comparison: Maxwell transverse waves vs. exploratory vector potential (A, Φ).'
+                  : 'Conceptual explorer: classical transverse EM (E ⊥ B) vs. exploratory Aharonov-Bohm potential (A, Φ).'
+                : plain
+                  ? 'Derived dipole estimate scaled from ECG — chest straps do not directly measure magnetic fields.'
+                  : 'Derived 1/r³ Biot-Savart forward model scaled from ECG R-wave (not direct SQUID/OPM magnetocardiography).'}
+            </span>
+          </div>
+          {tiltStatusLabel && explorerMode === 'MCG_DIPOLE' && (
+            <span className={`text-[10px] font-mono shrink-0 ${isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'}`}>
+              {tiltStatusLabel}
+            </span>
+          )}
+        </div>
+
+        {/* SQI Protection Banner (pauses live ECG dipole scaling on rejected epoch or >20% beat artifacts) */}
+        {sqiGate.gated && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
+              isDarkMode
+                ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <AlertTriangle size={13} className="shrink-0 text-amber-400" aria-hidden="true" />
+              <span className="leading-snug break-words">{copy.sqiText}</span>
+            </span>
+            <span className="font-mono text-[10px] shrink-0">
+              {sqiGate.reason === 'HIGH_ARTIFACT' ? `${sqiGate.artifactPct}% artifacts` : 'Epoch gated'}
+            </span>
+          </div>
+        )}
+
+        {/* Transient audio mute notice */}
+        {audioNotice && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+              isDarkMode
+                ? 'bg-slate-900/90 border-amber-500/40 text-amber-300'
+                : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}
+          >
+            {audioNotice}
+          </div>
+        )}
+
         <ModuleActionStrip
           left={
             <>
@@ -942,7 +1588,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 active={explorerMode === 'MCG_DIPOLE'}
                 onClick={() => setExplorerMode('MCG_DIPOLE')}
                 icon={<Compass size={12} />}
-                label={plain ? '3D Field' : '3D MCG Dipole'}
+                label={copy.dipoleBtn}
                 accent="cyan"
                 isDarkMode={isDarkMode}
               />
@@ -950,7 +1596,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 active={explorerMode === 'WAVE_PHYSICS'}
                 onClick={() => setExplorerMode('WAVE_PHYSICS')}
                 icon={<Waves size={12} />}
-                label={plain ? 'Wave Types' : 'E⊥B vs. Potential'}
+                label={copy.waveBtn}
                 accent="amber"
                 isDarkMode={isDarkMode}
               />
@@ -959,10 +1605,25 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                   active={showVectorLoop}
                   onClick={() => setShowVectorLoop(v => !v)}
                   icon={<Orbit size={12} />}
-                  label={plain ? 'Beat path' : 'Vector loop'}
+                  label={copy.loopBtn}
                   accent="rose"
                   isDarkMode={isDarkMode}
-                  title={plain ? 'Show the loop the field’s direction traces during each beat' : "Show the vector-MCG QRS loop traced by the heart's magnetic axis"}
+                  title={
+                    plain
+                      ? 'Illustrative 1D ECG delay-embedding phase loop'
+                      : '1D ECG delay-embedding phase-space loop (illustrative model)'
+                  }
+                />
+              )}
+              {onOpenBreathPacer && (
+                <ActionToggleButton
+                  active={pacerActive}
+                  onClick={onOpenBreathPacer}
+                  icon={<Wind size={12} />}
+                  label={pacerActive ? (plain ? 'Pacer Active' : 'Breath Pacer On') : plain ? 'Breath Pacer' : 'Open Pacer'}
+                  accent="emerald"
+                  isDarkMode={isDarkMode}
+                  title="Jump to the unified central Breath Pacer to observe respiratory cardiac dipole tilt"
                 />
               )}
             </>
@@ -978,22 +1639,34 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 ariaLabel="Motion level"
               />
               <ActionToggleButton
-                active={audioOn}
-                onClick={() => setAudioOn(v => !v)}
-                icon={audioOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={audioOn ? (plain ? 'Sound on' : 'Audio On') : 'Muted'}
+                active={effectiveAudioOn}
+                onClick={handleToggleAudio}
+                icon={effectiveAudioOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                label={masterMuted ? 'Master Muted' : effectiveAudioOn ? (plain ? 'Tone On' : 'Audio On') : 'Muted'}
                 accent="cyan"
                 isDarkMode={isDarkMode}
-                title={plain ? 'Voice and chime for the distance reading (off by default)' : 'Voice + chime for the field probe (muted by default)'}
+                title={
+                  masterMuted
+                    ? 'Global AudioArbiter master mute is active'
+                    : plain
+                      ? 'Gentle distance-mapped field tone (off by default)'
+                      : 'Opt-in proximity harmonic tone synced to AudioArbiter (off by default)'
+                }
               />
               <ActionToggleButton
-                onClick={speakProbeReadout}
-                disabled={!audioOn}
+                onClick={handleSpeakProbe}
+                disabled={masterMuted}
                 icon={<Volume2 size={12} />}
-                label={plain ? 'Read it out' : 'Speak Probe'}
+                label={plain ? 'Read It Out' : 'Speak Probe'}
                 accent="violet"
                 isDarkMode={isDarkMode}
-                title={audioOn ? (plain ? 'Say how strong the field is at this distance' : 'Speak the field reading at this distance') : plain ? 'Turn sound on first' : 'Unmute audio to use voice readout'}
+                title={
+                  masterMuted
+                    ? 'Unmute global audio to speak probe reading'
+                    : plain
+                      ? 'Hear the modeled field strength at this distance'
+                      : 'Chime and speak the modeled field reading at this probe distance'
+                }
               />
             </>
           }
@@ -1003,23 +1676,17 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           onInit={handleInit3D}
           cameraPosition={[0, 1.1, 4.9]}
           autoRotate={false}
-          specLabel={
-            explorerMode === 'MCG_DIPOLE'
-              ? plain
-                ? `${probeCm} cm from your chest · ${fmt.value} ${fmt.unit}`
-                : `Probe r = ${probeCm} cm (${probeIn.toFixed(1)} in) · peak B = ${fmt.value} ${fmt.unit} · 1 grid unit = ${CM_PER_UNIT} cm`
-              : plain
-                ? 'Top: ordinary radio-type wave · Bottom: the hidden potential field idea'
-                : 'Transverse Maxwell E ⊥ B (top) · Curl-free toroidal potential A (bottom)'
-          }
+          specLabel={explorerMode === 'MCG_DIPOLE' ? copy.specDipole : copy.specWave}
           heightClass="h-72"
-          isMinimized={isMinimized}
+          isMinimized={isHidden}
           isPowered={isPowered}
           controlsDock={
             explorerMode === 'MCG_DIPOLE' ? (
-              <div className="flex flex-col gap-1.5 text-[11px] font-mono text-slate-300">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span>{plain ? 'Distance' : 'Probe'}: {probeCm} cm ({probeIn.toFixed(1)}″)</span>
+              <div className="flex flex-col gap-1.5 text-[11px] font-mono text-slate-300 min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="whitespace-nowrap">
+                    {plain ? 'Distance' : 'Probe'}: {probeCm} cm ({probeIn.toFixed(1)} in)
+                  </span>
                   <input
                     type="range"
                     min={PROBE_MIN_CM}
@@ -1027,41 +1694,52 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                     step={1}
                     value={probeCm}
                     onChange={e => setProbeCm(Number(e.target.value))}
-                    className="w-32 accent-cyan-400 cursor-pointer"
+                    className="w-28 sm:w-32 accent-cyan-400 cursor-pointer"
                     aria-label={plain ? 'Distance from your chest in centimetres' : 'Probe distance in centimetres'}
                   />
                   <button
                     type="button"
                     onClick={() => setProbeCm(KNEE_CM)}
-                    className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15"
+                    className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15 whitespace-nowrap"
                   >
-                    {plain ? '4 inches' : '4″ Knee (10 cm)'}
+                    {plain ? '4 inches' : '4 in Knee (10 cm)'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setProbeCm(46)}
-                    className="px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-white"
+                    className="px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-white whitespace-nowrap"
                   >
-                    {plain ? '18 inches' : '18″ Tail'}
+                    {plain ? '18 inches' : '18 in (46 cm)'}
                   </button>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-400">
-                  <span className="text-rose-300">● {plain ? 'skin, 5 cm' : 'chest wall 5 cm'}</span>
-                  <span className="text-amber-300">● {plain ? 'where it drops off fast, 10 cm' : 'knee 10 cm'}</span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
+                  <span className="inline-flex items-center gap-1 text-rose-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
+                    {plain ? 'skin, 5 cm' : 'chest wall 5 cm'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                    {plain ? 'rapid drop-off, 10 cm' : 'knee 10 cm'}
+                  </span>
                   {sensorReach
                     .filter(s => s.reachCm)
                     .map(s => (
-                      <span key={s.key} style={{ color: s.color }}>
-                        ● {s.shortName} {plain ? 'can sense up to' : 'reach'} {Math.round(s.reachCm as number)} cm
+                      <span key={s.key} className="inline-flex items-center gap-1" style={{ color: s.color }}>
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: s.color }}
+                          aria-hidden="true"
+                        />
+                        {s.shortName} {plain ? 'up to' : 'reach'} {Math.round(s.reachCm as number)} cm
                       </span>
                     ))}
                 </div>
               </div>
             ) : (
-              <span className="text-[11px] font-mono text-slate-300">
+              <span className="text-[11px] font-mono text-slate-300 leading-snug break-words">
                 {plain
-                  ? 'Blue: electric part · Gold: magnetic part · Green: the hidden potential field idea'
-                  : 'Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov–Bohm vector potential A'}
+                  ? 'Blue: electric wave · Gold: magnetic wave · Green: exploratory potential field A'
+                  : 'Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov-Bohm vector potential A'}
               </span>
             )
           }
@@ -1069,62 +1747,52 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
 
         {explorerMode === 'MCG_DIPOLE' && (
           <div
-            className={`p-3 rounded-xl border ${
+            className={`p-3 rounded-xl border min-w-0 ${
               isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 mb-1.5">
-              <span className="flex items-center gap-2">
-                <span>
-                  {ecgLiveActive
-                    ? lens === 'INTUITIVE'
-                      ? 'Live heartbeat projected as a magnetic pulse'
-                      : 'Live 130 Hz ECG → Biot–Savart dipole forward projection B(t)'
-                    : lens === 'INTUITIVE'
-                      ? 'Your heartbeat as a magnetic pulse (modeled)'
-                      : 'Synthetic MCG (P-QRS-T) at probe distance · beat-locked to live BPM'}
-                </span>
-                <span
-                  className={`text-[9px] uppercase tracking-wider ${
-                    ecgLiveActive ? 'text-emerald-400' : 'text-cyan-400/80'
-                  }`}
-                >
-                  {ecgLiveActive ? '· Live ECG' : '· Synthetic'}
-                </span>
-              </span>
-              <span>
-                {Math.round(bpmRef.current)} {plain ? 'beats/min' : 'BPM'}
-                {respRate > 3 ? ` · ${respRate.toFixed(1)} br/m axis tilt` : ''}
+            <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono mb-1.5 min-w-0 ${mutedTextCls}`}>
+              <span className="leading-snug break-words min-w-0">{copy.traceTitle}</span>
+              <span className="shrink-0 tabular-nums">
+                {signalSource.hasLiveBpm
+                  ? `${Math.round(signalSource.effectiveBpm)} ${plain ? 'beats/min' : 'BPM'}`
+                  : `${REF_BPM} ${plain ? 'beats/min (ref)' : 'BPM (ref)'}`}
+                {effectiveRespRate > 3 ? ` · ${effectiveRespRate.toFixed(1)} br/m` : ''}
               </span>
             </div>
             <div className="w-full h-16">
               <CanvasStage
                 onDraw={drawTrace}
-                maxFps={30}
-                isMinimized={isMinimized}
+                maxFps={60}
+                isMinimized={isHidden}
                 isPowered={isPowered}
-                ariaLabel="Live ECG-driven Biot-Savart forward magnetocardiogram trace"
+                ariaLabel="ECG-derived Biot-Savart forward magnetocardiogram trace"
               />
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 min-w-0">
           <MetricReadout
             label={copy.labels.field}
             value={fmt.value}
             unit={fmt.unit}
             sublabel={
               ecgLiveActive
-                ? lens === 'INTUITIVE'
-                  ? `${probeIn.toFixed(1)} in · live ECG driven`
-                  : `Live ECG (${carrierAmpMv > 0.1 ? carrierAmpMv.toFixed(2) : '1.15'} mV) · 1/r³`
-                : lens === 'INTUITIVE'
-                  ? `${probeIn.toFixed(1)} in from chest`
-                  : 'R-wave peak · 1/r³'
+                ? signalSource.isSimulated
+                  ? `Simulated ECG (${effectiveCarrierAmpMv.toFixed(2)} mV) · 1/r³`
+                  : plain
+                    ? `${probeIn.toFixed(1)} in · modeled from live ECG`
+                    : `Live ECG (${effectiveCarrierAmpMv.toFixed(2)} mV) · 1/r³`
+                : signalSource.mode === 'WARMING_UP'
+                  ? `Warming up ECG (${signalSource.warmupPct}%)`
+                  : signalSource.mode === 'HR_ONLY'
+                    ? `${signalSource.isSimulated ? 'Sim' : 'Live'} HR · 1.15 mV ref`
+                    : 'Reference 1.15 mV · 1/r³'
             }
+            tooltip="Derived forward dipole field B(r) = B0 * (r0 / r)^3 scaled from ECG R-wave amplitude, not a direct magnetometer measurement."
             provenance="MODEL"
-            accentColor="#06b6d4"
+            accentColor={isDarkMode ? '#06b6d4' : '#0e7490'}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
@@ -1133,42 +1801,41 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
             sublabel={
               sensorReach[3].reachCm
                 ? 'Phone can sense it'
-                : `Phone needs 10${sup(Math.round(Math.log10(SENSORS[3].floorPt / b0Pt)))}× more`
+                : `Phone needs ~10${sup(phoneRatioLog)}x more`
             }
+            tooltip="Comparison of modeled peak B(r) against single-beat noise floors of shielded SQUID, OPM, fluxgate, and smartphone magnetometers."
             provenance="MODEL"
-            accentColor={detectingHere.length ? '#34d399' : undefined}
+            accentColor={detectingHere.length ? (isDarkMode ? '#34d399' : '#047857') : undefined}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
-            label={copy.labels.meg}
-            value={vsMeg >= 10 ? `${Math.round(vsMeg)}×` : `${vsMeg.toFixed(1)}×`}
-            sublabel={lens === 'INTUITIVE' ? 'Brain field is ~75 fT' : 'Ref ~75 fT cortical MEG'}
+            label={copy.labels.third}
+            value={vsMeg >= 10 ? `${Math.round(vsMeg)}x` : `${vsMeg.toFixed(1)}x`}
+            sublabel={plain ? 'Brain magnetic field is ~75 fT' : 'Ref ~75 fT cortical MEG'}
+            tooltip="Ratio of modeled cardiac field at probe distance to typical ~75 fT cortical magnetoencephalography (MEG) amplitude."
             provenance="MODEL"
-            accentColor={vsMeg >= 1 ? '#f59e0b' : undefined}
+            accentColor={vsMeg >= 1 ? (isDarkMode ? '#f59e0b' : '#b45309') : undefined}
             isDarkMode={isDarkMode}
           />
           <MetricReadout
             label={copy.labels.earth}
             value={`10${sup(earthLog)}`}
-            unit="×"
-            sublabel={plain ? 'Earth’s field is this much bigger' : 'Earth ≈ 50 µT'}
+            unit="x"
+            sublabel={plain ? "Earth's field is this much stronger" : 'Geomagnetic ref ~50 uT'}
+            tooltip="Order-of-magnitude ratio of Earth's ~50 uT geomagnetic field to the modeled cardiac dipole field at this distance."
             provenance="MODEL"
             isDarkMode={isDarkMode}
           />
         </div>
 
         <div
-          className={`p-3.5 rounded-xl border ${
+          className={`p-3.5 rounded-xl border min-w-0 ${
             isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono text-slate-400 mb-2">
-            <span>
-              {lens === 'INTUITIVE'
-                ? 'How fast the field fades with distance (drag to move the probe)'
-                : 'Peak B(r) log-log (cyan) · Bentov boundary % (amber, right axis) · sensor floors'}
-            </span>
-            <span className="text-slate-500">{plain ? 'Drag or tap to change the distance' : 'Drag or click to set probe'}</span>
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono mb-2 min-w-0 ${mutedTextCls}`}>
+            <span className="leading-snug break-words min-w-0">{copy.chartTitle}</span>
+            <span className={`shrink-0 ${subtleTextCls}`}>{copy.chartHint}</span>
           </div>
           <div
             className="w-full h-48 cursor-crosshair touch-none select-none"
@@ -1190,11 +1857,10 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           >
             <CanvasStage
               onDraw={drawChart}
-              mode="ondemand"
-              redrawKey={`${probeCm}|${hoverCm}|${b0Pt.toFixed(2)}|${isDarkMode}`}
-              isMinimized={isMinimized}
+              maxFps={60}
+              isMinimized={isHidden}
               isPowered={isPowered}
-              ariaLabel="Log-log cardiac magnetic field attenuation chart with sensor detection floors"
+              ariaLabel="Log-log cardiac magnetic field attenuation chart with sensor detection floors and Bentov boundary curve"
             />
           </div>
         </div>
@@ -1202,13 +1868,13 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
         <DualLensPanel
           moduleId="mcg_dipole"
           laymanTitle="The Invisible Magnetic Bubble Around Your Heart"
-          laymanBody="Every heartbeat is an electrical pulse, and electricity in motion makes a magnetic field. Yours is strongest right at your chest and fades very fast: double the distance and it drops to one-eighth. It's real and measurable, but so faint that only shielded lab sensors can pick it up; your phone's compass can't."
-          laymanTakeaway="Intuitive cue: Drag the probe outward and watch the sensor list shrink. Within a hand's width, the field is already a tiny fraction of what it is at the skin."
+          laymanBody="Every heartbeat is an electrical pulse, and electricity in motion creates a tiny magnetic field. This explorer estimates that field from your ECG signal: it is strongest right at your chest and fades fast — double the distance and it drops to one-eighth. Chest straps measure electricity, not magnetism directly, and real cardiac magnetism is so faint that only shielded lab magnetometers can detect it; a phone compass cannot."
+          laymanTakeaway="Intuitive cue: Drag the distance probe outward and watch the sensor list shrink. Within a hand's width, the modeled field is already a tiny fraction of what it is at the chest wall."
           classicalTitle="Quantitative Magnetocardiography (MCG) & Maxwell Wave Physics"
-          classicalBody="Myocardial ionic currents (Na⁺/K⁺/Ca²⁺) generate a quasi-static magnetic dipole peaking near ~50 pT at the anterior chest wall during the R-wave. That's roughly 100–1,000× cortical MEG (~50–100 fT) and ~10⁶× weaker than Earth's ~50 µT field, falling off as 1/r³. The heart vector points ~55° down and to the left and traces a QRS loop each beat (vector MCG). SQUIDs and OPMs in shielded rooms resolve it to tens of centimetres; fluxgates need averaging and phone magnetometers cannot detect it. Radiating EM waves are strictly transverse (E ⊥ B)."
+          classicalBody="Myocardial ionic currents (Na+/K+/Ca2+) generate a quasi-static magnetic dipole peaking near ~50 pT at the anterior chest wall during the R-wave — roughly 100 to 1,000x cortical MEG (~50-100 fT) and ~10^6x weaker than Earth's ~50 uT geomagnetic field, decaying as 1/r^3. Because a wearable strap records single-lead ECG rather than direct magnetometry, this module computes a Biot-Savart forward dipole model scaled from live R-wave amplitude and modulated by respiratory cardiac-axis tilt. Shielded SQUIDs and OPMs resolve cardiac MCG out to tens of centimetres; fluxgates require averaging and phone magnetometers cannot detect it. Radiating EM waves are strictly transverse (E perp B)."
           classicalFormula="B(r) ≈ B₀ · (r₀ / r)³ · r_max = r₀ · (B₀ / B_floor)^(1/3) · B = ∇×A"
-          frontierTitle="Vector/Scalar Potentials (A, Φ) & Bentov Boundary Distance Profile"
-          frontierBody="Non-mainstream 'scalar wave' claims lack peer-reviewed detection of propagating longitudinal vacuum EM waves. Standard quantum electrodynamics does confirm physical phase shifts from the curl-free vector potential A and scalar potential Φ (Aharonov–Bohm effect). Bentov (Fig. 19) charted a sharp near-field capacitive knee near 4 inches (10 cm), tapering past 18 inches. That curve is plotted here against the measured 1/r³ field for comparison."
+          frontierTitle="Vector/Scalar Potentials (A, Φ) & Exploratory Bentov Boundary Profile"
+          frontierBody="Non-mainstream 'scalar wave' claims lack peer-reviewed detection of propagating longitudinal vacuum EM waves. Standard quantum electrodynamics confirms physical phase shifts from the curl-free vector potential A and scalar potential Φ (Aharonov-Bohm effect). Bentov (1977, Fig. 19) charted an exploratory near-field capacitive knee near 4 inches (10 cm), tapering past 18 inches. That reference curve is overlaid here against the derived 1/r³ magnetic dipole model strictly for conceptual comparison."
           frontierCitation="Palantzas & Anagnostouli (2026) · Burleson & Schwartz (2005) · Bentov (1977) Fig. 19 · Zohuri (2025)"
           isDarkMode={isDarkMode}
         />

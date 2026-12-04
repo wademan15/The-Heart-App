@@ -224,6 +224,8 @@ class BreathAudioEngine {
   private masterGain: GainNode | null = null;
   private lastPhaseKey: string = '';
   private sessionFade: number = 1.0;
+  private closingBowlUntilMs: number = 0;
+  private deferredCloseTimer: number | null = null;
 
   public setSessionFade(factor: number): void {
     const clamped = Math.max(0, Math.min(1, factor));
@@ -279,14 +281,23 @@ class BreathAudioEngine {
   }
 
   public playClosingBowl(cfg?: BreathAudioConfig): void {
+    if (isMasterMuted()) return;
+    if (this.deferredCloseTimer !== null) {
+      clearTimeout(this.deferredCloseTimer);
+      this.deferredCloseTimer = null;
+    }
+    const createdFresh = !this.ctx;
     const ctx = this.ctx ?? createAudioContext();
     if (!ctx) return;
+    this.ctx = ctx;
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
     const now = ctx.currentTime;
     const baseFreq = Math.max(128, (cfg?.inhalePitch || 220) * 0.75);
     const vol = Math.max(0.18, (cfg?.chimeVolume ?? 0.6) * 0.28);
+
+    this.closingBowlUntilMs = Date.now() + 4500;
 
     const partials: [number, number, number][] = [
       [baseFreq, vol, 4.2],
@@ -315,13 +326,33 @@ class BreathAudioEngine {
       osc.start(now);
       osc.stop(now + decay + 0.1);
     });
+
+    if (createdFresh && typeof window !== 'undefined') {
+      const ctxToClose = ctx;
+      this.deferredCloseTimer = window.setTimeout(() => {
+        this.deferredCloseTimer = null;
+        if (this.ctx === ctxToClose && !this.masterGain) {
+          this.ctx = null;
+          ctxToClose.close().catch(() => {});
+        }
+      }, 4500);
+    }
   }
 
   public ensureStarted(noiseType: NoiseColor): void {
-    if (!this.ctx) {
-      const ctx = createAudioContext();
+    if (this.deferredCloseTimer !== null) {
+      clearTimeout(this.deferredCloseTimer);
+      this.deferredCloseTimer = null;
+    }
+    this.closingBowlUntilMs = 0;
+
+    if (!this.ctx || !this.masterGain) {
+      const ctx = this.ctx ?? createAudioContext();
       if (!ctx) return;
       this.ctx = ctx;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
 
       const master = ctx.createGain();
       master.gain.value = 1.0;
@@ -430,11 +461,11 @@ class BreathAudioEngine {
     const bellType = cfg.bellType || 'bell';
 
     let freq = inPitch;
-    if (phase === 'Exhale' || phase === 'EXHALE') {
+    if (phase === 'Exhale' || phase === 'EXHALE' || phase === 'CHARGE_OUT') {
       freq = exPitch;
-    } else if (phase === 'Hold (Full)' || phase === 'HOLD_FULL') {
+    } else if (phase === 'Hold (Full)' || phase === 'HOLD_FULL' || phase === 'RECOVERY_HOLD') {
       freq = Math.max(inPitch, exPitch) * 1.125;
-    } else if (phase === 'Hold (Empty)' || phase === 'HOLD_EMPTY' || phase === 'HOLD') {
+    } else if (phase === 'Hold (Empty)' || phase === 'HOLD_EMPTY' || phase === 'HOLD' || phase === 'RETENTION') {
       freq = Math.min(inPitch, exPitch) * 0.75;
     }
 
@@ -535,12 +566,12 @@ class BreathAudioEngine {
 
     if (toneVol <= 0.002 || phase === 'IDLE') {
       this.toneGain.gain.setTargetAtTime(0.0001, now, 0.18);
-    } else if (phase === 'Hold (Full)' || phase === 'HOLD_FULL') {
+    } else if (phase === 'Hold (Full)' || phase === 'HOLD_FULL' || phase === 'RECOVERY_HOLD') {
       this.toneOsc.frequency.setTargetAtTime(highHz, now, 0.12);
       this.toneSub.frequency.setTargetAtTime(highHz * 0.5, now, 0.12);
       this.toneFilter.frequency.setTargetAtTime(860, now, 0.18);
       this.toneGain.gain.setTargetAtTime(toneVol * 0.35, now, 0.2);
-    } else if (phase === 'Hold (Empty)' || phase === 'HOLD_EMPTY' || phase === 'HOLD') {
+    } else if (phase === 'Hold (Empty)' || phase === 'HOLD_EMPTY' || phase === 'HOLD' || phase === 'RETENTION') {
       this.toneGain.gain.setTargetAtTime(0.0001, now, 0.22);
     } else {
       const freq = lowHz + waveIntensity * (highHz - lowHz);
@@ -551,7 +582,7 @@ class BreathAudioEngine {
     }
   }
 
-  public stop(): void {
+  public stopAmbientOnly(): void {
     this.lastPhaseKey = '';
     this.sessionFade = 1.0;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -588,18 +619,47 @@ class BreathAudioEngine {
       }
       this.toneSub = null;
     }
-    if (this.ctx) {
-      this.ctx.close().catch(() => {});
-      this.ctx = null;
+    if (this.masterGain) {
+      try {
+        this.masterGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.masterGain = null;
     }
     this.noiseFilter = null;
     this.noiseGain = null;
     this.toneFilter = null;
     this.toneGain = null;
-    this.masterGain = null;
     this.noiseCache.clear();
     this.activeNoiseColor = 'off';
     audioArbiter.release('breath_studio');
+  }
+
+  public stop(): void {
+    this.stopAmbientOnly();
+    const remainingBowlMs = this.closingBowlUntilMs - Date.now();
+    if (this.ctx) {
+      if (remainingBowlMs > 0 && typeof window !== 'undefined') {
+        if (this.deferredCloseTimer === null) {
+          const ctxToClose = this.ctx;
+          this.deferredCloseTimer = window.setTimeout(() => {
+            this.deferredCloseTimer = null;
+            if (this.ctx === ctxToClose && !this.masterGain) {
+              this.ctx = null;
+              ctxToClose.close().catch(() => {});
+            }
+          }, remainingBowlMs + 100);
+        }
+      } else {
+        if (this.deferredCloseTimer !== null) {
+          clearTimeout(this.deferredCloseTimer);
+          this.deferredCloseTimer = null;
+        }
+        this.ctx.close().catch(() => {});
+        this.ctx = null;
+      }
+    }
   }
 }
 

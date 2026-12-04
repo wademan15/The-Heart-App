@@ -259,9 +259,9 @@ test('Track 9: Berger QTVI and Maestri Non-Redundant Nonlinear Suite (IMAI2, 1VP
   assert.ok(qtviNorm.qtvi < -0.4, `Expected healthy negative QTVI, got ${qtviNorm.qtvi}`);
   assert.equal(qtviNorm.riskBand, 'NORMAL');
 
-  // Labile QT swings on flat RR => elevated positive QTVI
-  const flatRr = Array.from({ length: 40 }, (_, i) => 800 + (i % 2 === 0 ? 3 : -3));
-  const labileQt = Array.from({ length: 40 }, (_, i) => 410 + (i % 2 === 0 ? 28 : -28));
+  // Labile QT swings on flat RR => elevated positive QTVI (requires >= 60 beats clinical floor)
+  const flatRr = Array.from({ length: 64 }, (_, i) => 800 + (i % 2 === 0 ? 3 : -3));
+  const labileQt = Array.from({ length: 64 }, (_, i) => 410 + (i % 2 === 0 ? 28 : -28));
   const qtviLabile = computeQtvi(labileQt, flatRr);
   assert.equal(qtviLabile.ready, true);
   assert.equal(qtviLabile.riskBand, 'ELEVATED');

@@ -26,6 +26,8 @@ export interface DyadicMetrics {
   state: DyadicState;
   traceA: number[];         // Band-limited BPM deviation trace A (last 64 pts @ 2 Hz = 32 s)
   traceB: number[];         // Band-limited BPM deviation trace B (last 64 pts @ 2 Hz = 32 s)
+  staleStream?: boolean;    // true when A/B wall-clock skew exceeds MAX_ALIGN_SKEW_SEC (6 s)
+  skewSec?: number;         // absolute wall-clock skew in seconds when staleStream is true
 }
 
 export interface DyadicTiming {
@@ -287,15 +289,24 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const fs = DYADIC_FS_HZ;
   if (!rrA || !rrB || rrA.length < 8 || rrB.length < 8) return EMPTY_DYADIC_METRICS;
 
-  // Shared wall-clock reference: the grid ends at the earlier of the two last beats
+  // Shared wall-clock reference: the grid ends at the earlier of the two last beats.
+  // If stream skew exceeds MAX_ALIGN_SKEW_SEC (6 s), one strap has stalled/dropped —
+  // never silently zero skew and fabricate synchrony between a stale buffer and a live strap.
   let endA = 0;
   let endB = 0;
   if (timing.endTimeA && timing.endTimeB) {
     const skew = (timing.endTimeA - timing.endTimeB) / 1000;
-    if (Math.abs(skew) <= MAX_ALIGN_SKEW_SEC) {
-      endA = skew > 0 ? skew : 0;
-      endB = skew > 0 ? 0 : -skew;
+    if (Math.abs(skew) > MAX_ALIGN_SKEW_SEC) {
+      return {
+        ...EMPTY_DYADIC_METRICS,
+        ready: false,
+        state: 'CALIBRATING',
+        staleStream: true,
+        skewSec: +Math.abs(skew).toFixed(1)
+      };
     }
+    endA = skew > 0 ? skew : 0;
+    endB = skew > 0 ? 0 : -skew;
   }
   const gridEnd = Math.min(endA, endB);
   const seriesA = buildBeatSeries(rrA.slice(-140), endA);

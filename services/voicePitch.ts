@@ -142,12 +142,10 @@ export function measurePerturbation(buf: Float32Array, sampleRate: number, f0: n
   }
 
   const peaks: number[] = [];
-  const amps: number[] = [];
   let pos = start;
   while (pos < N - 1) {
-    // Parabolic refinement of peak location & amplitude
+    // Parabolic refinement of cycle anchor timing on low-passed trace (robust for jitter)
     let p = pos;
-    let amp = sign * buf[pos];
     if (pos > 0 && pos < N - 1) {
       const a = sign * buf[pos - 1];
       const b = sign * buf[pos];
@@ -157,12 +155,10 @@ export function measurePerturbation(buf: Float32Array, sampleRate: number, f0: n
         const off = (0.5 * (a - c)) / denom;
         if (Math.abs(off) <= 1) {
           p = pos + off;
-          amp = b - 0.25 * (a - c) * off;
         }
       }
     }
     peaks.push(p);
-    amps.push(Math.abs(amp));
     const lo = Math.round(pos + 0.8 * T);
     const hi = Math.min(N - 1, Math.round(pos + 1.2 * T));
     if (lo >= N - 1 || hi <= lo) break;
@@ -182,6 +178,27 @@ export function measurePerturbation(buf: Float32Array, sampleRate: number, f0: n
 
   if (peaks.length < 4) return { ...empty, hnr: hnrAtPeriod(raw, T) };
 
+  // Measure shimmer on DC-removed unfiltered/wider-band pitch-synchronous peak-to-peak envelope
+  let rawMean = 0;
+  for (let i = 0; i < N; i++) rawMean += raw[i];
+  rawMean /= N;
+  const halfT = Math.max(2, Math.round(T * 0.5));
+  const amps: number[] = [];
+  for (let i = 0; i < peaks.length; i++) {
+    const center = Math.round(peaks[i]);
+    const wLo = Math.max(0, center - halfT);
+    const wHi = Math.min(N - 1, center + halfT);
+    let cycHi = -Infinity;
+    let cycLo = Infinity;
+    for (let j = wLo; j <= wHi; j++) {
+      const v = raw[j] - rawMean;
+      if (v > cycHi) cycHi = v;
+      if (v < cycLo) cycLo = v;
+    }
+    const p2p = cycHi - cycLo;
+    if (Number.isFinite(p2p) && p2p > 0) amps.push(p2p);
+  }
+
   const periods: number[] = [];
   for (let i = 1; i < peaks.length; i++) periods.push(peaks[i] - peaks[i - 1]);
   let dp = 0;
@@ -191,8 +208,8 @@ export function measurePerturbation(buf: Float32Array, sampleRate: number, f0: n
 
   let da = 0;
   for (let i = 1; i < amps.length; i++) da += Math.abs(amps[i] - amps[i - 1]);
-  const meanA = amps.reduce((s, v) => s + v, 0) / amps.length;
-  const shimmer = meanA > 1e-6 ? (da / (amps.length - 1) / meanA) * 100 : 0;
+  const meanA = amps.length ? amps.reduce((s, v) => s + v, 0) / amps.length : 0;
+  const shimmer = amps.length > 1 && meanA > 1e-6 ? (da / (amps.length - 1) / meanA) * 100 : 0;
 
   return {
     jitter: Math.min(20, jitter),
@@ -225,27 +242,46 @@ function zeroPhaseLowpass(src: Float32Array, sampleRate: number, cutoffHz: numbe
   return y;
 }
 
-/** HNR from normalized autocorrelation at (sub-sample interpolated) lag T. */
+/** HNR from DC-removed normalized autocorrelation using 3-point parabolic lag interpolation. */
 function hnrAtPeriod(buf: Float32Array, T: number): number {
   const N = buf.length;
-  const lag0 = Math.floor(T);
-  const frac = T - lag0;
-  const r0 = normAutocorr(buf, lag0, N);
-  const r1 = normAutocorr(buf, lag0 + 1, N);
-  const r = Math.max(0, Math.min(0.9999, r0 + (r1 - r0) * frac));
+  const k = Math.max(2, Math.min(N - 18, Math.round(T)));
+  const rm = normAutocorr(buf, k - 1, N);
+  const r0 = normAutocorr(buf, k, N);
+  const rp = normAutocorr(buf, k + 1, N);
+  const denom = rm - 2 * r0 + rp;
+  let r: number;
+  if (denom < -1e-9) {
+    // 3-point parabolic apex removes linear-interpolation peak-clipping bias (-2 to -3 dB)
+    const off = Math.max(-0.5, Math.min(0.5, (0.5 * (rm - rp)) / denom));
+    r = r0 - 0.25 * (rm - rp) * off;
+  } else {
+    const d = T - k;
+    r = r0 + 0.5 * (rp - rm) * d + 0.5 * (rp - 2 * r0 + rm) * d * d;
+  }
+  r = Math.max(0, Math.min(0.9999, r));
   if (r <= 0.01) return 0;
   return Math.max(-5, Math.min(40, 10 * Math.log10(r / (1 - r))));
 }
 
+/** Normalized autocorrelation with per-segment DC mean subtraction (eliminates DC-offset HNR inflation). */
 function normAutocorr(buf: Float32Array, lag: number, N: number): number {
   const limit = N - lag;
   if (limit <= 16) return 0;
+  let meanA = 0;
+  let meanB = 0;
+  for (let i = 0; i < limit; i++) {
+    meanA += buf[i];
+    meanB += buf[i + lag];
+  }
+  meanA /= limit;
+  meanB /= limit;
   let num = 0;
   let a2 = 0;
   let b2 = 0;
   for (let i = 0; i < limit; i++) {
-    const a = buf[i];
-    const b = buf[i + lag];
+    const a = buf[i] - meanA;
+    const b = buf[i + lag] - meanB;
     num += a * b;
     a2 += a * a;
     b2 += b * b;

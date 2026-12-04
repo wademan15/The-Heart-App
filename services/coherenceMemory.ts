@@ -18,6 +18,13 @@ export type SessionContextTag =
 
 export type CaptureMode = 'settled' | 'instant' | 'auto';
 
+export type CoherenceSourceMetricType =
+  | 'SPECTRAL'
+  | 'RESONANCE_SCAN'
+  | 'MAYER'
+  | 'CPC'
+  | 'DYADIC';
+
 export interface CoherenceSessionRecord {
   id: string;
   timestamp: number;
@@ -26,7 +33,8 @@ export interface CoherenceSessionRecord {
   rmssd: number;
   coherenceScore: number;
   syntropyIndex: number;
-  breathCadenceBpm: number;
+  breathCadenceBpm: number | null;
+  sourceMetricType?: CoherenceSourceMetricType;
   tag?: SessionContextTag;
   captureMode?: CaptureMode;
   note?: string;
@@ -39,6 +47,8 @@ export interface CircadianStats {
   sdCoherence: number;
   meanRmssd: number;
   sdRmssd: number;
+  meanLnRmssd: number | null;
+  sdLnRmssd: number | null;
   meanBpm: number;
   bestCadenceBpm: number | null;
 }
@@ -142,19 +152,31 @@ export function getCircadianBucket(date: Date = new Date()): CircadianBucket {
   return 'NIGHT';
 }
 
+function sanitizePacedCadence(val: number | null | undefined): number | null {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  // Spontaneous/unpaced breathing (> 8.5 BPM) or invalid rates (< 3.5 BPM) must remain null
+  if (val < 3.5 || val > 8.5) return null;
+  return +val.toFixed(1);
+}
+
 export function loadCoherenceSessions(): CoherenceSessionRecord[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (r: unknown): r is CoherenceSessionRecord =>
-        Boolean(r) &&
-        typeof (r as CoherenceSessionRecord).timestamp === 'number' &&
-        typeof (r as CoherenceSessionRecord).coherenceScore === 'number' &&
-        typeof (r as CoherenceSessionRecord).rmssd === 'number'
-    );
+    return parsed
+      .filter(
+        (r: unknown): r is CoherenceSessionRecord =>
+          Boolean(r) &&
+          typeof (r as CoherenceSessionRecord).timestamp === 'number' &&
+          typeof (r as CoherenceSessionRecord).coherenceScore === 'number' &&
+          typeof (r as CoherenceSessionRecord).rmssd === 'number'
+      )
+      .map(r => ({
+        ...r,
+        breathCadenceBpm: sanitizePacedCadence(r.breathCadenceBpm)
+      }));
   } catch {
     return [];
   }
@@ -176,6 +198,7 @@ export function appendCoherenceSession(
   const now = new Date();
   const next: CoherenceSessionRecord = {
     ...record,
+    breathCadenceBpm: sanitizePacedCadence(record.breathCadenceBpm),
     id: `${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: now.getTime(),
     circadianBucket: getCircadianBucket(now)
@@ -224,27 +247,54 @@ export function computeCircadianBaselines(
         sdCoherence: 0,
         meanRmssd: 0,
         sdRmssd: 0,
+        meanLnRmssd: null,
+        sdLnRmssd: null,
         meanBpm: 0,
         bestCadenceBpm: null
       };
       continue;
     }
 
-    const meanCoh = sub.reduce((a, b) => a + b.coherenceScore, 0) / sub.length;
-    const meanR = sub.reduce((a, b) => a + b.rmssd, 0) / sub.length;
+    const n = sub.length;
+    const meanCoh = sub.reduce((a, b) => a + b.coherenceScore, 0) / n;
+    const meanR = sub.reduce((a, b) => a + b.rmssd, 0) / n;
     const validBpms = sub.filter(r => r.bpm > 0);
     const meanBpm =
       validBpms.length > 0
         ? validBpms.reduce((a, b) => a + b.bpm, 0) / validBpms.length
         : 0;
-    const varCoh =
-      sub.reduce((a, b) => a + Math.pow(b.coherenceScore - meanCoh, 2), 0) / sub.length;
-    const varR = sub.reduce((a, b) => a + Math.pow(b.rmssd - meanR, 2), 0) / sub.length;
 
-    // Best cadence observed within this window
+    // Sample standard deviation (Bessel correction n - 1)
+    const denom = n > 1 ? n - 1 : 1;
+    const varCoh =
+      n > 1
+        ? sub.reduce((a, b) => a + Math.pow(b.coherenceScore - meanCoh, 2), 0) / denom
+        : 0;
+    const varR =
+      n > 1 ? sub.reduce((a, b) => a + Math.pow(b.rmssd - meanR, 2), 0) / denom : 0;
+
+    // Log-transformed RMSSD stats for skew-corrected Z-scores
+    const lnRmssds = sub.filter(r => r.rmssd > 0).map(r => Math.log(r.rmssd));
+    let meanLnRmssd: number | null = null;
+    let sdLnRmssd: number | null = null;
+    if (lnRmssds.length > 0) {
+      meanLnRmssd = lnRmssds.reduce((a, b) => a + b, 0) / lnRmssds.length;
+      if (lnRmssds.length > 1) {
+        const varLn =
+          lnRmssds.reduce((a, b) => a + Math.pow(b - meanLnRmssd!, 2), 0) / (lnRmssds.length - 1);
+        sdLnRmssd = +Math.max(0.15, Math.sqrt(varLn)).toFixed(4);
+      } else {
+        sdLnRmssd = 0.25;
+      }
+      meanLnRmssd = +meanLnRmssd.toFixed(4);
+    }
+
+    // Best paced cadence observed within this window (exclude unpaced / > 8.5 BPM)
     const binMap = new Map<number, { scoreSum: number; count: number }>();
     sub.forEach(r => {
-      const bin = Math.round(Math.max(4.0, Math.min(8.0, r.breathCadenceBpm || 6.0)) * 2) / 2;
+      const cad = sanitizePacedCadence(r.breathCadenceBpm);
+      if (cad === null) return;
+      const bin = Math.round(Math.max(4.0, Math.min(8.0, cad)) * 2) / 2;
       const reward = r.coherenceScore * 0.65 + r.syntropyIndex * 0.35;
       const prev = binMap.get(bin) || { scoreSum: 0, count: 0 };
       binMap.set(bin, { scoreSum: prev.scoreSum + reward, count: prev.count + 1 });
@@ -262,11 +312,13 @@ export function computeCircadianBaselines(
 
     out[bucket] = {
       bucket,
-      count: sub.length,
+      count: n,
       meanCoherence: +meanCoh.toFixed(1),
       sdCoherence: +Math.max(4, Math.sqrt(varCoh)).toFixed(1),
       meanRmssd: +meanR.toFixed(1),
       sdRmssd: +Math.max(5, Math.sqrt(varR)).toFixed(1),
+      meanLnRmssd,
+      sdLnRmssd,
       meanBpm: +meanBpm.toFixed(1),
       bestCadenceBpm: bestCadence
     };
@@ -285,10 +337,20 @@ export function computePersonalZScores(
     (live.coherenceScore - stats.meanCoherence) /
     Math.max(4, stats.sdCoherence)
   ).toFixed(2);
-  const rmssdZ = +(
-    (live.rmssd - stats.meanRmssd) /
-    Math.max(5, stats.sdRmssd)
-  ).toFixed(2);
+
+  let rmssdZ: number | null = null;
+  if (live.rmssd > 0 && stats.meanLnRmssd !== null && stats.sdLnRmssd !== null) {
+    rmssdZ = +(
+      (Math.log(live.rmssd) - stats.meanLnRmssd) /
+      Math.max(0.15, stats.sdLnRmssd)
+    ).toFixed(2);
+  } else if (live.rmssd > 0) {
+    rmssdZ = +(
+      (live.rmssd - stats.meanRmssd) /
+      Math.max(5, stats.sdRmssd)
+    ).toFixed(2);
+  }
+
   return { coherenceZ, rmssdZ };
 }
 
@@ -297,16 +359,23 @@ export function computeCadenceSplit(cadenceBpm: number): {
   exhaleSec: number;
 } {
   const clamped = Math.max(4.0, Math.min(8.0, cadenceBpm));
-  const cycleSec = 60 / clamped;
-  // Slightly extended exhale (45/55 split) enhances vagal RSA brake
-  const inhaleSec = +(Math.round(cycleSec * 0.45 * 2) / 2).toFixed(1);
-  const exhaleSec = +(Math.round(cycleSec * 0.55 * 2) / 2).toFixed(1);
+  const cycleSec = Math.round((60 / clamped) * 10) / 10;
+  // Slightly extended exhale (45/55 split) enhances vagal RSA brake while preserving exact 60/bpm cycle
+  const inhaleSec = +(Math.round(cycleSec * 0.45 * 10) / 10).toFixed(1);
+  const exhaleSec = +(cycleSec - inhaleSec).toFixed(1);
   return { inhaleSec, exhaleSec };
 }
 
+const COMPARABLE_PACED_METRICS = new Set<CoherenceSourceMetricType>([
+  'SPECTRAL',
+  'RESONANCE_SCAN',
+  'MAYER'
+]);
+
 /**
- * Lightweight on-device contextual optimizer (exponentially recency-weighted cadence reward model).
- * Evaluates recorded breath cadences against achieved coherence & syntropy to recommend optimal pacing.
+ * Lightweight on-device contextual optimizer (elapsed-day recency-weighted cadence reward model).
+ * Evaluates recorded paced breath cadences against achieved coherence & syntropy with
+ * Empirical-Bayes shrinkage to recommend optimal pacing.
  */
 export function computeOptimalResonance(
   records: CoherenceSessionRecord[],
@@ -324,12 +393,27 @@ export function computeOptimalResonance(
     }
   >();
 
-  let globalMean = 0;
-  records.forEach((r, idx) => {
-    const recencyWeight = Math.exp(-idx * 0.04); // Newer sessions weigh slightly more
+  // Filter strictly to paced records (exclude null and spontaneous > 8.5 BPM)
+  const pacedAll = records.filter(r => sanitizePacedCadence(r.breathCadenceBpm) !== null);
+  // Prioritize comparable paced-coherence entries (SPECTRAL / RESONANCE_SCAN / MAYER / legacy untagged)
+  const comparablePaced = pacedAll.filter(
+    r => !r.sourceMetricType || COMPARABLE_PACED_METRICS.has(r.sourceMetricType)
+  );
+  const optRecords = comparablePaced.length >= 3 ? comparablePaced : pacedAll;
+
+  const nowMs = Date.now();
+  let globalWeightedSum = 0;
+  let globalWeightTotal = 0;
+
+  optRecords.forEach(r => {
+    const cad = sanitizePacedCadence(r.breathCadenceBpm);
+    if (cad === null) return;
+    const ageDays = Math.max(0, (nowMs - r.timestamp) / 86_400_000);
+    const recencyWeight = Math.exp(-ageDays / 14);
     const reward = r.coherenceScore * 0.65 + r.syntropyIndex * 0.35;
-    globalMean += reward;
-    const bin = Math.round(Math.max(4.0, Math.min(8.0, r.breathCadenceBpm || 6.0)) * 2) / 2;
+    globalWeightedSum += reward * recencyWeight;
+    globalWeightTotal += recencyWeight;
+    const bin = Math.round(Math.max(4.0, Math.min(8.0, cad)) * 2) / 2;
     const prev = binStats.get(bin) || {
       weightSum: 0,
       scoreSum: 0,
@@ -347,9 +431,8 @@ export function computeOptimalResonance(
       count: prev.count + 1
     });
   });
-  if (records.length > 0) {
-    globalMean /= records.length;
-  }
+
+  const globalMean = globalWeightTotal > 0 ? globalWeightedSum / globalWeightTotal : 0;
 
   // Rolling momentum: recent 5 vs prior 5 (or split halves when 4..9 records)
   let trendDeltaCoherence: number | null = null;
@@ -376,7 +459,7 @@ export function computeOptimalResonance(
     }
   });
 
-  if (records.length < 3) {
+  if (optRecords.length < 3 || binStats.size === 0) {
     const partialBins: CadenceBinStat[] = [];
     for (let c = 4.0; c <= 8.01; c += 0.5) {
       const bin = +c.toFixed(1);
@@ -395,8 +478,8 @@ export function computeOptimalResonance(
       hasEnoughData: false,
       confidence: 'LOW',
       recommendedCadenceBpm: 6.0,
-      recommendedInhaleSec: 5.0,
-      recommendedExhaleSec: 5.0,
+      recommendedInhaleSec: 4.5,
+      recommendedExhaleSec: 5.5,
       expectedCoherenceGain: 0,
       bestCircadianWindow: bestWindow,
       windowRecommendedCadenceBpm: null,
@@ -404,9 +487,9 @@ export function computeOptimalResonance(
       trendDeltaRmssd,
       cadenceBins: partialBins,
       rationale:
-        'Record at least 3 snapshots across your day to personalize your circadian resonance cadence.',
+        'Record at least 3 paced snapshots (4.0-8.5 BPM) to personalize your resonance cadence via Empirical-Bayes shrinkage.',
       intuitiveRationale:
-        'Save at least 3 snapshots at different times of day so the app can learn which breathing speed calms your heart best.'
+        'Save at least 3 guided breathing snapshots at different paces so the app can learn which breathing speed calms your heart best.'
     };
   }
 
@@ -414,7 +497,7 @@ export function computeOptimalResonance(
   let bestMeanScore = -1;
   const shrunkByBin = new Map<number, number>();
   binStats.forEach((st, cadence) => {
-    // Upper-confidence shrinkage toward global mean so single lucky points don't overfit
+    // Empirical-Bayes shrinkage toward global mean so single lucky points do not overfit
     const shrunk = (st.scoreSum + globalMean * 0.8) / (st.weightSum + 0.8);
     shrunkByBin.set(cadence, shrunk);
     if (shrunk > bestMeanScore) {
@@ -441,9 +524,9 @@ export function computeOptimalResonance(
   const { inhaleSec, exhaleSec } = computeCadenceSplit(bestCadence);
   const expectedGain = Math.max(0, Math.round(bestMeanScore - globalMean));
   const confidence: 'LOW' | 'BUILDING' | 'HIGH' =
-    records.length >= 12 && binStats.size >= 2
+    optRecords.length >= 12 && binStats.size >= 2
       ? 'HIGH'
-      : records.length >= 5
+      : optRecords.length >= 5
         ? 'BUILDING'
         : 'LOW';
 
@@ -463,8 +546,8 @@ export function computeOptimalResonance(
     trendDeltaCoherence,
     trendDeltaRmssd,
     cadenceBins,
-    rationale: `Learned from ${records.length} local sessions (${confidence.toLowerCase()} confidence): ${bestCadence.toFixed(1)} BPM (${inhaleSec}s in / ${exhaleSec}s out) yields your strongest composite coherence + syntropy reward${expectedGain > 0 ? ` (+${expectedGain} pts vs. mean)` : ''}.`,
-    intuitiveRationale: `From your ${records.length} saved sessions, breathing around ${bestCadence.toFixed(1)} breaths/min (${inhaleSec}s in, ${exhaleSec}s out) produces your smoothest, calmest heart rhythm.`
+    rationale: `Empirical-Bayes shrinkage over ${optRecords.length} paced sessions (${confidence.toLowerCase()} confidence): ${bestCadence.toFixed(1)} BPM (${inhaleSec}s in / ${exhaleSec}s out) yields your strongest recency-weighted coherence + syntropy reward${expectedGain > 0 ? ` (+${expectedGain} pts vs. mean)` : ''}.`,
+    intuitiveRationale: `From your ${optRecords.length} paced sessions, breathing around ${bestCadence.toFixed(1)} breaths/min (${inhaleSec}s in, ${exhaleSec}s out) produces your smoothest, calmest heart rhythm.`
   };
 }
 
@@ -485,6 +568,7 @@ export function buildCoherenceCsv(records: CoherenceSessionRecord[]): string {
     'bpm',
     'syntropy_index',
     'breath_cadence_bpm',
+    'source_metric_type',
     'tag',
     'capture_mode',
     'note'
@@ -498,7 +582,10 @@ export function buildCoherenceCsv(records: CoherenceSessionRecord[]): string {
       r.rmssd.toFixed(1),
       Math.round(r.bpm),
       Math.round(r.syntropyIndex),
-      r.breathCadenceBpm.toFixed(1),
+      r.breathCadenceBpm !== null && Number.isFinite(r.breathCadenceBpm)
+        ? r.breathCadenceBpm.toFixed(1)
+        : '',
+      r.sourceMetricType || '',
       r.tag || '',
       r.captureMode || '',
       r.note || ''

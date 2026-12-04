@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Crosshair,
   Download,
   FileSpreadsheet,
@@ -10,30 +11,66 @@ import {
   RotateCcw,
   Ruler,
   Volume2,
-  VolumeX
+  VolumeX,
+  Wind
 } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
-import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
-import { audioArbiter, createAudioContext } from '../../services/audioArbiter';
+import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
+import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
+import {
+  DualLensPanel,
+  GlobalLensContext,
+  MetricProvenance,
+  MetricReadout,
+  ScienceLens
+} from '../shared/DualLensCard';
+import {
+  ActionSegmentedControl,
+  ActionToggleButton,
+  HeaderStatusReadout,
+  ModuleActionStrip
+} from '../shared/ModuleTemplatePrimitives';
+import { breathSessionBridge } from '../../services/breathSessionBridge';
+import { ecgBeatAudio } from '../../services/ecgAudio';
 import {
   EcgAnalysis,
   EcgFilterMode,
   EcgProcessor,
   EcgStripData,
   NotchHz,
-  QualityLevel,
-  defaultNotchForLocale,
-  lowerBound
+  defaultNotchForLocale
 } from '../../services/ecgDsp';
-import { Caliper, GainMmPerMv, drawEcgStrip, drawOverview, drawTemplate } from './ecg/ecgRender';
+import {
+  BeatTemplateStats,
+  CaliperPoint,
+  ECG_STALE_MS,
+  EcgEffectiveQuality,
+  EcgPlayheadState,
+  EdrCurvePoint,
+  RrTachogramSummary,
+  buildEcgCsvExport,
+  computeBeatTemplateStats,
+  computeCaliperMeasurements,
+  createEcgPlayheadState,
+  evaluateEcgTelemetryStatus,
+  extractEdrCurve,
+  extractRrTachogram,
+  interpSeriesAt,
+  recordEcgPacketArrival,
+  stepEcgPlayhead
+} from '../../services/ecgStripDsp';
+import {
+  GainMmPerMv,
+  drawFluidBeatTemplate,
+  drawFluidEcgStrip,
+  drawFluidOverview,
+  drawRhythmEdrStrip
+} from './ecg/ecgFluidRender';
 import type { DiagnosticsMetrics } from '../../types';
-import { QtviReadoutStrip } from './research/ResearchTelemetryStrips';
 
 interface EcgSample {
   i: number;
   v: number;
+  hwT?: number;
 }
 
 interface EcgModuleProps {
@@ -44,6 +81,12 @@ interface EcgModuleProps {
   isSimulating: boolean;
   bpm: number;
   diagnostics?: DiagnosticsMetrics;
+  /** Optional App.tsx hardware/SQI/breath props with safe fallbacks. */
+  isConnected?: boolean;
+  epochRejected?: boolean;
+  artifactRate?: number;
+  chestRespBpm?: number;
+  onOpenBreathPacer?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -59,29 +102,50 @@ interface EcgModuleProps {
 }
 
 type SweepMode = 'ERASE' | 'SCROLL';
+type ViewMode = 'FOCUS' | 'LAB';
+
+interface FrozenSnapshot {
+  data: EcgStripData;
+  isSimulating: boolean;
+  isHardwareLive: boolean;
+  sourceLabel: string;
+}
 
 const WINDOW_MS = 4000; // 4 s across the strip = 100 mm at 25 mm/s
-const AUDIO_ID = 'ecg_qrs_click';
 const SNAP_MS = 60;
 
-const LENS_TEXT: Record<
-  ScienceLens,
-  {
-    hr: string;
-    rr: string;
-    qrs: string;
-    pr: string;
-    qtc: string;
-    quality: string;
-    qrsHint: string;
-    prHint: string;
-    qtcHint: string;
-    cue: string;
-    templateTitle: string;
-    tpl: { pr: string; qrs: string; qt: string };
-  }
-> = {
+interface EcgLensCopy {
+  title: string;
+  subtitlePrefix: string;
+  livePrefix: string;
+  frozenPrefix: string;
+  hr: string;
+  rr: string;
+  qrs: string;
+  pr: string;
+  qtc: string;
+  quality: string;
+  qrsHint: string;
+  prHint: string;
+  qtcHint: string;
+  cue: string;
+  templateTitle: string;
+  tpl: { pr: string; qrs: string; qt: string };
+  qtviTitle: string;
+  edrTitle: string;
+  tachogramTitle: string;
+  phaseTitle: string;
+  sqiBanner: string;
+  staleBanner: string;
+  warmupLabel: string;
+}
+
+const LENS_TEXT: Record<ScienceLens, EcgLensCopy> = {
   INTUITIVE: {
+    title: 'Live Heartbeat Trace',
+    subtitlePrefix: 'Your heart electrical signal',
+    livePrefix: 'Live Heartbeat',
+    frozenPrefix: 'Paused',
     hr: 'Heart Rate',
     rr: 'Beat Spacing',
     qrs: 'Spark Width',
@@ -89,50 +153,100 @@ const LENS_TEXT: Record<
     qtc: 'Recharge Time',
     quality: 'Signal',
     qrsHint: 'usually under 120 ms',
-    prHint: 'usually 120–200 ms',
-    qtcHint: 'usually 350–450 ms',
-    cue: 'Sit still and breathe easy. The averaged beat below sharpens as more beats come in. Freeze to measure any two points yourself.',
+    prHint: 'usually 120-200 ms',
+    qtcHint: 'usually 350-450 ms',
+    cue: 'Sit still and breathe easy. Your averaged beat sharpens as beats arrive; pause anytime to measure between two points.',
     templateTitle: 'Your Typical Beat',
-    tpl: { pr: 'Delay', qrs: 'Spark', qt: 'Recharge' }
+    tpl: { pr: 'Delay', qrs: 'Spark', qt: 'Recharge' },
+    qtviTitle: 'Recharge Steadiness (Exploratory QTVI)',
+    edrTitle: 'Breathing Wave from Heart Signal (EDR)',
+    tachogramTitle: 'Beat-to-Beat Heart Rate',
+    phaseTitle: 'Next Beat Timing Window',
+    sqiBanner: 'Signal noise or strap movement detected — beat shape timings are paused until the line settles.',
+    staleBanner: 'Heartbeat feed paused — waiting for fresh samples from your strap or demo mode.',
+    warmupLabel: 'Locking onto your heartbeat rhythm...'
   },
   CLASSICAL: {
+    title: 'Lead-I Biopotential Oscilloscope',
+    subtitlePrefix: 'Calibrated ECG',
+    livePrefix: 'Lead-I Trace',
+    frozenPrefix: 'Frozen Inspection',
     hr: 'Heart Rate',
-    rr: 'R–R Interval',
+    rr: 'R-R Interval',
     qrs: 'QRS Duration',
     pr: 'PR Interval',
     qtc: 'QTc (Bazett)',
     quality: 'Signal Quality',
     qrsHint: 'ref < 120 ms',
-    prHint: 'ref 120–200 ms',
-    qtcHint: 'ref 350–450 ms',
-    cue: 'Intervals come from a 10-beat median template (tangent-method T end). Freeze and place calipers to verify manually; enable March-Out to check R–R regularity.',
+    prHint: 'ref 120-200 ms',
+    qtcHint: 'ref 350-450 ms',
+    cue: 'Intervals derive from a 10-beat median template (tangent T-end). Freeze and place calipers to verify manually or toggle March-Out to check R-R regularity.',
     templateTitle: 'Median Beat Template',
-    tpl: { pr: 'PR', qrs: 'QRS', qt: 'QT' }
+    tpl: { pr: 'PR', qrs: 'QRS', qt: 'QT' },
+    qtviTitle: 'Raw-ECG Beat-to-Beat QT Variability Index (Berger QTVI)',
+    edrTitle: 'Single-Lead QRS Slope-Range EDR',
+    tachogramTitle: 'Instantaneous HR Tachogram (30 s)',
+    phaseTitle: 'Predictive ec-Systole / ec-Diastole Gating',
+    sqiBanner: 'Signal quality gate active — morphological intervals (QRS, PR, QTc, QTVI) suppressed until clean ECG returns.',
+    staleBanner: 'ECG stream stalled (> 4 s without new packets) — awaiting live sensor continuity.',
+    warmupLabel: 'Calibrating Pan-Tompkins detector & median beat template...'
   },
   FRONTIER: {
+    title: 'Cardiac Electric Dipole Oscilloscope',
+    subtitlePrefix: 'Lead-I Dipole Field',
+    livePrefix: 'Dipole Field',
+    frozenPrefix: 'Frozen Field',
     hr: 'Dipole Rate',
     rr: 'Dipole Cycle',
     qrs: 'Depolarization Front',
-    pr: 'Atrial → Ventricular Relay',
+    pr: 'Atrial-Ventricular Relay',
     qtc: 'Repolarization Window',
     quality: 'Field Coherence',
     qrsHint: 'wavefront sweep time',
     prHint: 'AV-node hold',
     qtcHint: 'rate-corrected recovery',
-    cue: 'Each QRS is the strongest rhythmic electric dipole in the body. Watch how the averaged waveform holds its shape as breath and attention shift.',
+    cue: 'Each QRS is the strongest rhythmic electric dipole in the body. Observe how the averaged dipole signature stays invariant as respiration modulates its amplitude.',
     templateTitle: 'Averaged Dipole Signature',
-    tpl: { pr: 'PR', qrs: 'QRS', qt: 'QT' }
+    tpl: { pr: 'PR', qrs: 'QRS', qt: 'QT' },
+    qtviTitle: 'Repolarization Lability Index (Exploratory QTVI)',
+    edrTitle: 'Thoracic Dipole-Axis Respiratory Envelope (EDR)',
+    tachogramTitle: 'Dipole Inter-Beat Cadence (30 s)',
+    phaseTitle: 'Predictive Baroreceptor Systolic / Diastolic Gate',
+    sqiBanner: 'Field coherence gate active — electrode noise or beat artifacts exceed threshold; dipole interval lock paused.',
+    staleBanner: 'Dipole telemetry idle (> 4 s without packets) — reconnect sensor or start simulator.',
+    warmupLabel: 'Synchronizing dipole phase & averaged beat signature...'
   }
 };
 
-const QUALITY_STYLE: Record<QualityLevel, { label: string; color: string }> = {
-  GOOD: { label: 'Good', color: '#34d399' },
-  FAIR: { label: 'Fair', color: '#fbbf24' },
-  POOR: { label: 'Poor', color: '#fb7185' },
-  NO_SIGNAL: { label: 'No Signal', color: '#64748b' }
+const QUALITY_META: Record<
+  EcgEffectiveQuality,
+  { label: string; darkColor: string; lightColor: string }
+> = {
+  GOOD: { label: 'Good', darkColor: '#34d399', lightColor: '#059669' },
+  FAIR: { label: 'Fair', darkColor: '#fbbf24', lightColor: '#b45309' },
+  POOR: { label: 'Poor', darkColor: '#fb7185', lightColor: '#e11d48' },
+  WARMING_UP: { label: 'Acquiring', darkColor: '#38bdf8', lightColor: '#0284c7' },
+  STALE: { label: 'Stale', darkColor: '#94a3b8', lightColor: '#64748b' },
+  NO_SIGNAL: { label: 'Standby', darkColor: '#64748b', lightColor: '#64748b' }
 };
 
-const fmt = (v: number | null | undefined) => (v === null || v === undefined || !isFinite(v) ? '--' : Math.round(v));
+const EMPTY_TACHOGRAM: RrTachogramSummary = {
+  points: [],
+  minHr: 50,
+  maxHr: 100,
+  meanRr: null,
+  rmssdMs: null
+};
+
+const EMPTY_TPL_STATS: BeatTemplateStats = {
+  rAmpMv: null,
+  tAmpMv: null,
+  trRatio: null,
+  nBeats: 0
+};
+
+const fmt = (v: number | null | undefined): string | number =>
+  v === null || v === undefined || !Number.isFinite(v) ? '--' : Math.round(v);
 
 const downloadBlob = (blob: Blob, filename: string) => {
   const url = URL.createObjectURL(blob);
@@ -145,167 +259,390 @@ const downloadBlob = (blob: Blob, filename: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 };
 
-const interpAt = (t: number[], v: number[], target: number): number => {
-  const i = lowerBound(t, target);
-  if (i <= 0) return v[0] ?? 0;
-  if (i >= t.length) return v[v.length - 1] ?? 0;
-  const f = (target - t[i - 1]) / Math.max(1e-6, t[i] - t[i - 1]);
-  return v[i - 1] + (v[i] - v[i - 1]) * f;
-};
-
 export const EcgModule: React.FC<EcgModuleProps> = ({
-  id,
-  index,
   ecgBuffer,
   isPolar,
   isSimulating,
   bpm,
   diagnostics,
-  isMinimized,
-  isPowered,
-  onToggleMinimize,
-  onTogglePower,
-  onOpenInfo,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  isDragOver,
-  mode,
-  theme,
-  isDarkMode = true
+  isConnected,
+  epochRejected,
+  artifactRate,
+  chestRespBpm,
+  onOpenBreathPacer,
+  isDarkMode = true,
+  ...props
 }) => {
   const { globalLens } = useContext(GlobalLensContext);
-  const L = LENS_TEXT[globalLens] ?? LENS_TEXT.CLASSICAL;
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = props.isMinimized && focusedModuleId !== props.id;
 
+  const L = LENS_TEXT[globalLens] ?? LENS_TEXT.CLASSICAL;
+  const plain = globalLens === 'INTUITIVE';
+
+  const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
   const [gain, setGain] = useState<GainMmPerMv>(10);
   const [filterMode, setFilterMode] = useState<EcgFilterMode>('MONITOR');
   const [notch, setNotch] = useState<NotchHz>(() => defaultNotchForLocale());
   const [sweepMode, setSweepMode] = useState<SweepMode>('ERASE');
-  const [frozen, setFrozen] = useState<EcgStripData | null>(null);
+  const [frozenSnap, setFrozenSnap] = useState<FrozenSnapshot | null>(null);
+  const frozen = frozenSnap?.data ?? null;
   const [viewEndT, setViewEndT] = useState(0);
-  const [caliperA, setCaliperA] = useState<Caliper | null>(null);
-  const [caliperB, setCaliperB] = useState<Caliper | null>(null);
+  const [caliperA, setCaliperA] = useState<CaliperPoint | null>(null);
+  const [caliperB, setCaliperB] = useState<CaliperPoint | null>(null);
   const [snap, setSnap] = useState(true);
   const [marchOut, setMarchOut] = useState(false);
-  const [clickOn, setClickOn] = useState(false);
+
+  const [clickOn, setClickOn] = useState<boolean>(() => ecgBeatAudio.isActive());
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const audioNoticeTimerRef = useRef<number | null>(null);
+
   const [analysis, setAnalysis] = useState<EcgAnalysis | null>(null);
+  const [tachogram, setTachogram] = useState<RrTachogramSummary>(EMPTY_TACHOGRAM);
+  const [edrCurve, setEdrCurve] = useState<EdrCurvePoint[]>([]);
+  const [tplStats, setTplStats] = useState<BeatTemplateStats>(EMPTY_TPL_STATS);
+  const [clockTick, setClockTick] = useState<number>(() => Date.now());
+  const [streamMeta, setStreamMeta] = useState({ sampleCount: 0, streamSpanSec: 0, peakCount: 0 });
+
+  // Unified breath pacer bridge metadata (updates state ONLY when running or cadence changes)
+  const [linkedPacer, setLinkedPacer] = useState<{ running: boolean; rateBpm: number | null }>(() => {
+    const snap0 = breathSessionBridge.getSnapshot();
+    return {
+      running: Boolean(snap0?.isRunning),
+      rateBpm: snap0?.isRunning && snap0?.rateBpm ? Math.round(snap0.rateBpm * 10) / 10 : null
+    };
+  });
+
+  useEffect(() => {
+    return breathSessionBridge.subscribe(snap0 => {
+      const running = Boolean(snap0?.isRunning);
+      const rateBpm = running && snap0?.rateBpm ? Math.round(snap0.rateBpm * 10) / 10 : null;
+      setLinkedPacer(prev =>
+        prev.running === running && prev.rateBpm === rateBpm ? prev : { running, rateBpm }
+      );
+    });
+  }, []);
+
+  const effectivePmdActive = Boolean(diagnostics?.pmdEcgActive ?? (isPolar && !isSimulating));
+  const effectiveEpochRejected =
+    epochRejected ?? Boolean(diagnostics?.sanitizerReport?.epochRejected);
+  const effectiveArtifactRate =
+    artifactRate ??
+    (diagnostics?.sanitizerReport
+      ? Math.max(0, 1 - diagnostics.sanitizerReport.validEpochPct / 100)
+      : 0);
+  const effectiveChestRespBpm =
+    chestRespBpm ??
+    (diagnostics?.mechRespRate && diagnostics.mechRespRate > 0 ? diagnostics.mechRespRate : undefined);
 
   const isFrozen = frozen !== null;
-  const procRef = useRef<EcgProcessor>(new EcgProcessor(isPolar ? 130 : 50));
+  const procRef = useRef<EcgProcessor>(
+    new EcgProcessor(effectivePmdActive || isSimulating ? 130 : 50)
+  );
+  const playheadRef = useRef<EcgPlayheadState>(createEcgPlayheadState());
+  const lastArrivalWallMsRef = useRef<number>(0);
+  const lastIngestedSampleTRef = useRef<number>(0);
+  const ignoredTailRef = useRef<EcgSample | null>(null);
+  const fsCheckCounterRef = useRef<number>(0);
+
   const stageWrapRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<'A' | 'B' | null>(null);
+  const overviewWrapRef = useRef<HTMLDivElement>(null);
+  const overviewDragRef = useRef(false);
 
-  const stateRef = useRef({ gain, sweepMode, frozen, viewEndT, caliperA, caliperB, marchOut, isDarkMode });
-  stateRef.current = { gain, sweepMode, frozen, viewEndT, caliperA, caliperB, marchOut, isDarkMode };
+  const isHiddenRef = useRef(isHidden);
+  isHiddenRef.current = isHidden;
+  const isPoweredRef = useRef(props.isPowered);
+  isPoweredRef.current = props.isPowered;
+  const isFrozenRef = useRef(isFrozen);
+  isFrozenRef.current = isFrozen;
+  const pmdHintRef = useRef(effectivePmdActive || isSimulating);
+  pmdHintRef.current = effectivePmdActive || isSimulating;
+
+  const tachogramRef = useRef(tachogram);
+  tachogramRef.current = tachogram;
+  const edrCurveRef = useRef(edrCurve);
+  edrCurveRef.current = edrCurve;
+
+  // Derived telemetry status (SQI, freshness, warmup, hardware vs demo provenance)
+  const status = useMemo(
+    () =>
+      evaluateEcgTelemetryStatus({
+        sampleCount: streamMeta.sampleCount,
+        streamSpanSec: streamMeta.streamSpanSec,
+        peakCount: streamMeta.peakCount,
+        lastArrivalWallMs: lastArrivalWallMsRef.current,
+        wallNowMs: clockTick,
+        quality: analysis?.quality ?? null,
+        isSimulating,
+        isConnected,
+        isPolar,
+        pmdEcgActive: diagnostics?.pmdEcgActive,
+        epochRejected: effectiveEpochRejected,
+        artifactRate: effectiveArtifactRate
+      }),
+    [
+      streamMeta.sampleCount,
+      streamMeta.streamSpanSec,
+      streamMeta.peakCount,
+      clockTick,
+      analysis?.quality,
+      isSimulating,
+      isConnected,
+      isPolar,
+      diagnostics?.pmdEcgActive,
+      effectiveEpochRejected,
+      effectiveArtifactRate
+    ]
+  );
+
+  const statusRef = useRef(status);
+  statusRef.current = status;
+
+  const stateRef = useRef({
+    gain,
+    sweepMode,
+    frozen,
+    viewEndT,
+    caliperA,
+    caliperB,
+    marchOut,
+    isDarkMode
+  });
+  stateRef.current = {
+    gain,
+    sweepMode,
+    frozen,
+    viewEndT,
+    caliperA,
+    caliperB,
+    marchOut,
+    isDarkMode
+  };
 
   // ----------------------------------------------------------------------------
-  // Optional QRS click (OFF by default, arbitrated, 1-click mute)
+  // Clean reset helper (empty buffer / sensor switch / disconnect)
   // ----------------------------------------------------------------------------
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const clickOnRef = useRef(false);
-  clickOnRef.current = clickOn && !isFrozen;
+  const clearLiveCaches = useCallback(
+    (fsHint?: number) => {
+      const buf = ecgBuffer.current || [];
+      ignoredTailRef.current = buf.length > 0 ? buf[buf.length - 1] : null;
+      procRef.current.reset(fsHint);
+      playheadRef.current = createEcgPlayheadState();
+      lastArrivalWallMsRef.current = 0;
+      lastIngestedSampleTRef.current = 0;
+      fsCheckCounterRef.current = 0;
+      setAnalysis(null);
+      setTachogram(EMPTY_TACHOGRAM);
+      setEdrCurve([]);
+      setTplStats(EMPTY_TPL_STATS);
+      setStreamMeta({ sampleCount: 0, streamSpanSec: 0, peakCount: 0 });
+    },
+    [ecgBuffer]
+  );
 
-  const silenceClick = useCallback(() => {
-    setClickOn(false);
-    audioArbiter.release(AUDIO_ID);
-    audioCtxRef.current?.suspend().catch(() => undefined);
+  // Reset live ECG caches cleanly when switching between Simulator, Polar H10, and Standby
+  const sourceSwitchKey = `${isSimulating ? 'SIM' : isConnected === false ? 'DISC' : isPolar ? 'POLAR' : 'IDLE'}`;
+  const prevSourceKeyRef = useRef(sourceSwitchKey);
+  useEffect(() => {
+    if (prevSourceKeyRef.current !== sourceSwitchKey) {
+      prevSourceKeyRef.current = sourceSwitchKey;
+      clearLiveCaches(isSimulating || effectivePmdActive ? 130 : 50);
+    }
+  }, [sourceSwitchKey, isSimulating, effectivePmdActive, clearLiveCaches]);
+
+  // ----------------------------------------------------------------------------
+  // Opt-In QRS Click Audio (OFF by default, arbiter-synced, mute-safe)
+  // ----------------------------------------------------------------------------
+  const flashAudioNotice = useCallback((msg: string) => {
+    setAudioNotice(msg);
+    if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
+    audioNoticeTimerRef.current = window.setTimeout(() => setAudioNotice(null), 4000);
   }, []);
 
   useEffect(() => {
-    const unregister = audioArbiter.register(AUDIO_ID, 'SYNTH', () => {
-      setClickOn(false);
-      audioCtxRef.current?.suspend().catch(() => undefined);
+    const unsub = ecgBeatAudio.subscribe(active => {
+      setClickOn(active);
     });
     return () => {
-      unregister();
-      audioCtxRef.current?.close().catch(() => undefined);
-      audioCtxRef.current = null;
+      unsub();
+      ecgBeatAudio.stop();
+      if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
     };
   }, []);
 
-  const startClick = useCallback(() => {
-    if (!audioCtxRef.current) audioCtxRef.current = createAudioContext();
-    const ac = audioCtxRef.current;
-    if (!ac) return;
-    ac.resume().catch(() => undefined);
-    audioArbiter.claim(AUDIO_ID);
-    setClickOn(true);
-  }, []);
+  useEffect(() => {
+    if (isHidden || !props.isPowered) {
+      ecgBeatAudio.stop();
+    }
+  }, [isHidden, props.isPowered]);
 
   const toggleClick = useCallback(() => {
-    if (clickOn) silenceClick();
-    else startClick();
-  }, [clickOn, silenceClick, startClick]);
+    if (ecgBeatAudio.isActive()) {
+      ecgBeatAudio.stop();
+      return;
+    }
+    const started = ecgBeatAudio.start();
+    if (!started) {
+      flashAudioNotice(
+        plain
+          ? 'Master audio is muted — unmute app audio in the top bar to hear heartbeat clicks.'
+          : 'Master audio muted — unmute global app audio to enable QRS Beat Click.'
+      );
+    }
+  }, [flashAudioNotice, plain]);
+
+  const silenceClick = useCallback(() => {
+    ecgBeatAudio.stop();
+  }, []);
 
   useEffect(() => {
-    if (!isPowered && clickOn) silenceClick();
-  }, [isPowered, clickOn, silenceClick]);
-
-  const playClick = useCallback(() => {
-    const ac = audioCtxRef.current;
-    if (!ac || ac.state !== 'running') return;
-    const now = ac.currentTime;
-    const osc = ac.createOscillator();
-    const g = ac.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, now);
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(0.05, now + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
-    osc.connect(g).connect(ac.destination);
-    osc.start(now);
-    osc.stop(now + 0.08);
+    procRef.current.onBeat = () => {
+      if (
+        ecgBeatAudio.isActive() &&
+        !isFrozenRef.current &&
+        !isHiddenRef.current &&
+        isPoweredRef.current
+      ) {
+        ecgBeatAudio.triggerBeat();
+      }
+    };
   }, []);
 
   // ----------------------------------------------------------------------------
-  // Processing loop: ingest shared buffer at 10 Hz, publish analysis at 1 Hz
+  // Filter chain updates
   // ----------------------------------------------------------------------------
-  useEffect(() => {
-    procRef.current.onBeat = () => {
-      if (clickOnRef.current) playClick();
-    };
-  }, [playClick]);
-
   useEffect(() => {
     procRef.current.setFilter(filterMode, notch);
   }, [filterMode, notch]);
 
-  useEffect(() => {
-    if (!isPowered) return;
+  // ----------------------------------------------------------------------------
+  // Lightweight sample ingestion (called at 60 fps in draw loop & at 1 Hz timer)
+  // ----------------------------------------------------------------------------
+  const ingestLatest = useCallback((wallNow: number): boolean => {
     const proc = procRef.current;
-    let ticks = 0;
-    const id = window.setInterval(() => {
-      const buf = ecgBuffer.current || [];
-      // Sample-rate hint: Polar PMD is a fixed 130 Hz; otherwise estimate from timestamps.
-      if (ticks % 20 === 0) {
-        if (isPolar) proc.setFsHint(130);
-        else if (buf.length > 60) {
-          const n = buf.length;
-          const span = buf[n - 1].i - buf[n - 60].i;
-          if (span > 0) proc.setFsHint((59 * 1000) / span);
-        }
+    const buf = ecgBuffer.current || [];
+
+    // Empty-buffer reset: clear stale trace & caches immediately when upstream clears
+    if (buf.length === 0) {
+      ignoredTailRef.current = null;
+      if (proc.t.length > 0 || lastArrivalWallMsRef.current > 0) {
+        proc.reset(pmdHintRef.current ? 130 : 50);
+        playheadRef.current = createEcgPlayheadState();
+        lastArrivalWallMsRef.current = 0;
+        lastIngestedSampleTRef.current = 0;
+        return true; // buffer was cleared
       }
-      proc.ingest(buf);
-      if (ticks % 10 === 0) setAnalysis(proc.analyze());
-      ticks++;
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [isPowered, isPolar, ecgBuffer]);
+      return false;
+    }
+
+    // Ghost-buffer guard: after stopping Simulator or disconnecting Polar H10,
+    // ignore leftover samples in ecgBuffer until a genuinely new sample object arrives.
+    const tailSample = buf[buf.length - 1];
+    if (ignoredTailRef.current !== null) {
+      if (tailSample === ignoredTailRef.current) {
+        return false;
+      }
+      ignoredTailRef.current = null;
+    }
+
+    fsCheckCounterRef.current++;
+    if (fsCheckCounterRef.current % 60 === 1) {
+      if (pmdHintRef.current) {
+        proc.setFsHint(130);
+      } else if (buf.length > 60) {
+        const n = buf.length;
+        const span = buf[n - 1].i - buf[n - 60].i;
+        if (span > 0) proc.setFsHint((59 * 1000) / span);
+      }
+    }
+
+    const prevLastT = proc.t.length > 0 ? proc.t[proc.t.length - 1] : 0;
+    const prevLen = proc.t.length;
+    proc.ingest(buf);
+    const nextLastT = proc.t.length > 0 ? proc.t[proc.t.length - 1] : 0;
+
+    if (proc.t.length > 0 && (nextLastT > prevLastT || proc.t.length !== prevLen)) {
+      if (nextLastT !== lastIngestedSampleTRef.current) {
+        lastIngestedSampleTRef.current = nextLastT;
+        lastArrivalWallMsRef.current = wallNow;
+        playheadRef.current = recordEcgPacketArrival(playheadRef.current, nextLastT, wallNow);
+      }
+    }
+    return false;
+  }, [ecgBuffer]);
+
+  // 1 Hz cached DSP analysis loop (strictly paused when isHidden || !props.isPowered)
+  useEffect(() => {
+    if (isHidden || !props.isPowered) return;
+
+    const runAnalysis = () => {
+      const now = Date.now();
+      const wasCleared = ingestLatest(now);
+      const proc = procRef.current;
+
+      if (wasCleared || proc.t.length === 0) {
+        setAnalysis(null);
+        setTachogram(EMPTY_TACHOGRAM);
+        setEdrCurve([]);
+        setTplStats(EMPTY_TPL_STATS);
+        setStreamMeta({ sampleCount: 0, streamSpanSec: 0, peakCount: 0 });
+        setClockTick(now);
+        return;
+      }
+
+      const nextAnalysis = proc.analyze();
+      const spanSec =
+        proc.t.length >= 2 ? Math.max(0, (proc.t[proc.t.length - 1] - proc.t[0]) / 1000) : 0;
+
+      setAnalysis(nextAnalysis);
+      setTachogram(extractRrTachogram(proc.peaks, 40));
+      setEdrCurve(extractEdrCurve(nextAnalysis.edr?.samples, 48));
+      setTplStats(computeBeatTemplateStats(nextAnalysis.template));
+      setStreamMeta({
+        sampleCount: proc.t.length,
+        streamSpanSec: spanSec,
+        peakCount: proc.peaks.length
+      });
+      setClockTick(now);
+    };
+
+    runAnalysis();
+    const timerId = window.setInterval(runAnalysis, 1000);
+    return () => window.clearInterval(timerId);
+  }, [isHidden, props.isPowered, ingestLatest]);
 
   // ----------------------------------------------------------------------------
-  // Freeze / scrollback
+  // Freeze / Scrollback
   // ----------------------------------------------------------------------------
   const toggleFreeze = useCallback(() => {
     setCaliperA(null);
     setCaliperB(null);
-    if (frozen) {
-      setFrozen(null);
+    if (frozenSnap) {
+      setFrozenSnap(null);
+      // Re-anchor playhead cleanly upon resuming live
+      playheadRef.current = createEcgPlayheadState();
       return;
     }
+    ingestLatest(Date.now());
     const snapData = procRef.current.snapshot();
-    setFrozen(snapData);
+    const st = statusRef.current;
+    const snapSourceLabel =
+      st.sourceMode === 'SIMULATOR'
+        ? 'Simulator · 130 Hz (Synthetic)'
+        : st.sourceMode === 'POLAR_PMD'
+          ? 'Polar H10 PMD · 130 Hz'
+          : st.sourceMode === 'POLAR_HRM'
+            ? 'Polar BLE HRM (PMD inactive)'
+            : 'Standby';
+    setFrozenSnap({
+      data: snapData,
+      isSimulating,
+      isHardwareLive: st.isHardwareLive,
+      sourceLabel: snapSourceLabel
+    });
     setViewEndT(snapData.t.length ? snapData.t[snapData.t.length - 1] : 0);
-  }, [frozen]);
+  }, [frozenSnap, ingestLatest, isSimulating]);
 
   const frozenRange = useMemo(() => {
     if (!frozen || frozen.t.length < 2) return null;
@@ -318,9 +655,10 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   // Calipers (drag, snap-to-R, march-out)
   // ----------------------------------------------------------------------------
   const pointToCaliper = useCallback(
-    (clientX: number): Caliper | null => {
+    (clientX: number): CaliperPoint | null => {
       if (!frozen || frozen.t.length < 4 || !stageWrapRef.current) return null;
       const rect = stageWrapRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return null;
       const xNorm = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       let t = viewEndT - WINDOW_MS + xNorm * WINDOW_MS;
       if (snap && frozen.peaks.length) {
@@ -335,7 +673,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         }
         if (best <= SNAP_MS) t = bestT;
       }
-      return { t, v: interpAt(frozen.t, frozen.disp, t) };
+      return { t, v: interpSeriesAt(frozen.t, frozen.disp, t) };
     },
     [frozen, viewEndT, snap]
   );
@@ -344,7 +682,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
     if (!frozen || !stageWrapRef.current) return;
     const rect = stageWrapRef.current.getBoundingClientRect();
     const toX = (t: number) => ((t - (viewEndT - WINDOW_MS)) / WINDOW_MS) * rect.width + rect.left;
-    const hit = (c: Caliper | null) => c && Math.abs(toX(c.t) - e.clientX) < 14;
+    const hit = (c: CaliperPoint | null) => c && Math.abs(toX(c.t) - e.clientX) < 14;
     const pt = pointToCaliper(e.clientX);
     if (!pt) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -374,104 +712,270 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = null;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-  };
-
-  // ----------------------------------------------------------------------------
-  // Drawing
-  // ----------------------------------------------------------------------------
-  const handleDraw = ({ ctx, width, height }: CanvasDrawContext) => {
-    const s = stateRef.current;
-    const proc = procRef.current;
-    if (s.frozen) {
-      drawEcgStrip(ctx, width, height, {
-        t: s.frozen.t,
-        v: s.frozen.disp,
-        peaks: s.frozen.peaks,
-        windowMs: WINDOW_MS,
-        gain: s.gain,
-        dark: s.isDarkMode,
-        sweep: false,
-        viewEndT: s.viewEndT,
-        caliperA: s.caliperA,
-        caliperB: s.caliperB,
-        marchOut: s.marchOut
-      });
-      return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    const lastT = proc.t.length ? proc.t[proc.t.length - 1] : 0;
-    drawEcgStrip(ctx, width, height, {
-      t: proc.t,
-      v: proc.disp,
-      peaks: proc.peaks,
-      windowMs: WINDOW_MS,
-      gain: s.gain,
-      dark: s.isDarkMode,
-      sweep: s.sweepMode === 'ERASE',
-      viewEndT: lastT,
-      emptyMessage: 'Awaiting single-lead ECG (Polar H10 PMD or simulator)'
-    });
   };
 
-  const handleDrawTemplate = ({ ctx, width, height }: CanvasDrawContext) => {
-    drawTemplate(ctx, width, height, analysis?.template ?? null, stateRef.current.gain, stateRef.current.isDarkMode, L.tpl);
-  };
-
-  const handleDrawOverview = ({ ctx, width, height }: CanvasDrawContext) => {
-    const f = stateRef.current.frozen;
-    if (!f) return;
-    drawOverview(ctx, width, height, f.t, f.disp, f.peaks, stateRef.current.viewEndT - WINDOW_MS, stateRef.current.viewEndT, stateRef.current.isDarkMode);
-  };
-
-  const overviewWrapRef = useRef<HTMLDivElement>(null);
-  const overviewDragRef = useRef(false);
   const seekOverview = (clientX: number) => {
     if (!frozenRange || !overviewWrapRef.current) return;
     const rect = overviewWrapRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
     const xNorm = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     const center = frozenRange.first + xNorm * (frozenRange.last - frozenRange.first);
     setViewEndT(Math.max(frozenRange.min, Math.min(frozenRange.max, center + WINDOW_MS / 2)));
   };
 
   // ----------------------------------------------------------------------------
-  // Export
+  // 60 fps Strip & On-Demand Template / Overview / Lab Rhythm-EDR Drawing
   // ----------------------------------------------------------------------------
-  const plain = globalLens === 'INTUITIVE';
-  const sourceLabel = plain
-    ? isPolar ? 'Polar H10 chest strap' : isSimulating ? 'Demo mode' : 'Waiting for a sensor'
-    : isPolar ? 'Polar H10 PMD · 130 Hz' : isSimulating ? 'Simulator' : 'Standby';
+  const handleDrawStrip = useCallback(
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const s = stateRef.current;
+      const proc = procRef.current;
+
+      if (s.frozen) {
+        drawFluidEcgStrip(ctx, width, height, {
+          t: s.frozen.t,
+          v: s.frozen.disp,
+          peaks: s.frozen.peaks,
+          windowMs: WINDOW_MS,
+          gain: s.gain,
+          dark: s.isDarkMode,
+          sweep: false,
+          viewEndT: s.viewEndT,
+          liveHead: false,
+          caliperA: s.caliperA,
+          caliperB: s.caliperB,
+          marchOut: s.marchOut
+        });
+        return;
+      }
+
+      const wallNow = Date.now();
+      ingestLatest(wallNow);
+
+      const hasSamples = proc.t.length >= 3;
+      const earliestT = hasSamples ? proc.t[0] : 0;
+      const latestT = hasSamples ? proc.t[proc.t.length - 1] : 0;
+      const isFreshNow =
+        hasSamples &&
+        lastArrivalWallMsRef.current > 0 &&
+        wallNow - lastArrivalWallMsRef.current <= ECG_STALE_MS;
+
+      if (hasSamples) {
+        playheadRef.current = stepEcgPlayhead(
+          playheadRef.current,
+          latestT,
+          earliestT,
+          isFreshNow ? dt : 0,
+          false
+        );
+      } else {
+        playheadRef.current = createEcgPlayheadState();
+      }
+
+      const st = statusRef.current;
+      let statusTag: { label: string; color: string } | null = null;
+      if (hasSamples && !isFreshNow) {
+        statusTag = {
+          label: 'STALE — AWAITING PACKETS',
+          color: s.isDarkMode ? '#fbbf24' : '#b45309'
+        };
+      } else if (st.isWarmingUp) {
+        statusTag = {
+          label: `ACQUIRING R-PEAKS (${st.warmupPct}%)`,
+          color: s.isDarkMode ? '#38bdf8' : '#0284c7'
+        };
+      } else if (st.sqiGated) {
+        statusTag = {
+          label: 'SQI GATE ACTIVE',
+          color: s.isDarkMode ? '#fb7185' : '#e11d48'
+        };
+      }
+
+      drawFluidEcgStrip(ctx, width, height, {
+        t: proc.t,
+        v: proc.disp,
+        peaks: proc.peaks,
+        windowMs: WINDOW_MS,
+        gain: s.gain,
+        dark: s.isDarkMode,
+        sweep: s.sweepMode === 'ERASE',
+        viewEndT: hasSamples ? playheadRef.current.playheadT : 0,
+        liveHead: isFreshNow,
+        statusTag,
+        emptyMessage:
+          'Awaiting single-lead ECG (connect Polar H10 PMD or start Demo Simulator)'
+      });
+    },
+    [ingestLatest]
+  );
+
+  const handleDrawTemplate = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      const st = statusRef.current;
+      const gatedLabel = st.sqiGated
+        ? plain
+          ? 'Paused — Signal Noise'
+          : 'Intervals SQI Gated'
+        : st.isStale
+          ? 'Stale Signal'
+          : null;
+      const emptyMessage = st.isWarmingUp
+        ? plain
+          ? `Collecting first beats (${streamMeta.peakCount}/4)...`
+          : `Building median template (${streamMeta.peakCount}/4 beats)...`
+        : st.isStale
+          ? 'Signal paused — awaiting live beats'
+          : plain
+            ? 'Waiting for heartbeats...'
+            : 'Awaiting 4 clean beats for median template...';
+
+      drawFluidBeatTemplate(
+        ctx,
+        width,
+        height,
+        st.isStale ? null : (analysis?.template ?? null),
+        stateRef.current.gain,
+        stateRef.current.isDarkMode,
+        L.tpl,
+        { emptyMessage, gatedLabel }
+      );
+    },
+    [analysis?.template, L.tpl, plain, streamMeta.peakCount]
+  );
+
+  const handleDrawOverview = useCallback(({ ctx, width, height }: CanvasDrawContext) => {
+    const f = stateRef.current.frozen;
+    if (!f) return;
+    drawFluidOverview(
+      ctx,
+      width,
+      height,
+      f.t,
+      f.disp,
+      f.peaks,
+      stateRef.current.viewEndT - WINDOW_MS,
+      stateRef.current.viewEndT,
+      stateRef.current.isDarkMode
+    );
+  }, []);
+
+  const edrBpm =
+    status.isFresh && !status.sqiGated
+      ? (analysis?.edr?.breathingRateBpm ??
+          (diagnostics?.porgesBohrerRsa?.slopeRangeEdrBpm &&
+          diagnostics.porgesBohrerRsa.slopeRangeEdrBpm > 0
+            ? diagnostics.porgesBohrerRsa.slopeRangeEdrBpm
+            : null))
+      : null;
+
+  const edrPhaseLabel =
+    status.isFresh && analysis?.edr?.isExhaling !== null && analysis?.edr?.isExhaling !== undefined
+      ? analysis.edr.isExhaling
+        ? 'Exhale'
+        : 'Inhale'
+      : null;
+
+  const handleDrawRhythmEdr = useCallback(
+    ({ ctx, width, height }: CanvasDrawContext) => {
+      const rateLabel =
+        edrBpm !== null && edrBpm > 0
+          ? `${edrBpm.toFixed(1)} /min${edrPhaseLabel ? ` · ${edrPhaseLabel}` : ''}`
+          : statusRef.current.isFresh
+            ? 'Buffering >= 8 s...'
+            : '--';
+
+      drawRhythmEdrStrip(
+        ctx,
+        width,
+        height,
+        statusRef.current.isFresh ? tachogramRef.current : EMPTY_TACHOGRAM,
+        statusRef.current.isFresh ? edrCurveRef.current : [],
+        stateRef.current.isDarkMode,
+        {
+          topTitle: L.tachogramTitle,
+          bottomTitle: plain ? 'Breathing Wave (EDR)' : 'QRS Slope-Range EDR',
+          edrRateLabel: rateLabel,
+          emptyTop: plain ? 'Collecting beats...' : 'Awaiting >= 2 detected R peaks...',
+          emptyBottom: plain
+            ? 'Collecting breathing rhythm...'
+            : 'Buffering QRS upward/downward slope envelope...'
+        }
+      );
+    },
+    [edrBpm, edrPhaseLabel, L.tachogramTitle, plain]
+  );
+
+  // ----------------------------------------------------------------------------
+  // Honest Source Labels & Provenance (Zero Demo / Hardware Mislabeling)
+  // ----------------------------------------------------------------------------
+  const sourceLabel = useMemo(() => {
+    if (status.sourceMode === 'SIMULATOR') {
+      return plain ? 'Demo simulator (130 Hz)' : 'Simulator · 130 Hz (Synthetic)';
+    }
+    if (status.sourceMode === 'POLAR_PMD') {
+      return plain ? 'Polar H10 chest strap' : 'Polar H10 PMD · 130 Hz';
+    }
+    if (status.sourceMode === 'POLAR_HRM') {
+      return plain ? 'Polar strap (raw ECG inactive)' : 'Polar BLE HRM (PMD inactive)';
+    }
+    return plain ? 'Waiting for a sensor' : 'Standby';
+  }, [status.sourceMode, plain]);
+
   const filterLabel =
-    filterMode === 'MONITOR' ? 'Monitor 0.5–40 Hz' : filterMode === 'DIAGNOSTIC' ? 'Diagnostic 0.05–40 Hz' : 'Raw (unfiltered)';
+    filterMode === 'MONITOR'
+      ? 'Monitor 0.5-40 Hz'
+      : filterMode === 'DIAGNOSTIC'
+        ? status.isPolarPmd
+          ? 'Diagnostic 0.05-40 Hz (H10 hw ~0.7 Hz HPF)'
+          : 'Diagnostic 0.05-40 Hz'
+        : 'Raw (unfiltered)';
   const notchLabel = notch ? `${notch} Hz notch` : 'no notch';
+
+  // ----------------------------------------------------------------------------
+  // Provenance-Stamped Exports (PNG Strip + 30 s CSV)
+  // ----------------------------------------------------------------------------
+  const hasExportData = Boolean((frozen && frozen.t.length >= 3) || streamMeta.sampleCount >= 3);
 
   const exportPng = () => {
     const data = frozen ?? procRef.current.snapshot();
     if (data.t.length < 3) return;
+    const exportSim = frozenSnap ? frozenSnap.isSimulating : isSimulating;
+    const exportSource = frozenSnap ? frozenSnap.sourceLabel : sourceLabel;
     const end = frozen ? viewEndT : data.t[data.t.length - 1];
     const W = 1600;
-    const headerH = 64;
+    const headerH = 68;
     const stripH = 520;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = headerH + stripH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
     ctx.fillStyle = isDarkMode ? '#05080f' : '#ffffff';
     ctx.fillRect(0, 0, W, headerH);
     ctx.fillStyle = isDarkMode ? '#e2e8f0' : '#0f172a';
-    ctx.font = 'bold 18px ui-monospace, monospace';
-    ctx.fillText('Lead-I Rhythm Strip', 16, 26);
-    ctx.font = '13px ui-monospace, monospace';
+    ctx.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const titleStamp = exportSim
+      ? 'Lead-I Rhythm Strip [SIMULATED — NOT LIVE HARDWARE]'
+      : 'Lead-I Rhythm Strip [LIVE SENSOR]';
+    ctx.fillText(titleStamp, 16, 26);
+
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
     const a = analysis;
+    const sup = status.suppressMorphology;
     ctx.fillText(
-      `${new Date(end).toLocaleString()} · ${sourceLabel} · ${filterLabel} · ${notchLabel} · HR ${fmt(a?.hrBpm)} bpm · RR ${fmt(a?.rrMs)} · QRS ${fmt(a?.qrsMs)} · PR ${fmt(a?.prMs)} · QT ${fmt(a?.qtMs)} · QTcB ${fmt(a?.qtcBazett)} · QTcF ${fmt(a?.qtcFridericia)} ms`,
+      `${new Date(end).toLocaleString()} | ${exportSource} | ${filterLabel} | ${notchLabel} | HR ${status.isFresh ? fmt(a?.hrBpm) : '--'} bpm | RR ${status.isFresh ? fmt(a?.rrMs) : '--'} | QRS ${sup ? '--' : fmt(a?.qrsMs)} | PR ${sup ? '--' : fmt(a?.prMs)} | QT ${sup ? '--' : fmt(a?.qtMs)} | QTcB ${sup ? '--' : fmt(a?.qtcBazett)} | QTcF ${sup ? '--' : fmt(a?.qtcFridericia)} ms`,
       16,
       50
     );
+
     ctx.save();
     ctx.translate(0, headerH);
-    drawEcgStrip(ctx, W, stripH, {
+    drawFluidEcgStrip(ctx, W, stripH, {
       t: data.t,
       v: data.disp,
       peaks: data.peaks,
@@ -480,105 +984,182 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
       dark: isDarkMode,
       sweep: false,
       viewEndT: end,
+      liveHead: false,
       caliperA: frozen ? caliperA : null,
       caliperB: frozen ? caliperB : null,
       marchOut
     });
     ctx.restore();
     canvas.toBlob(blob => {
-      if (blob) downloadBlob(blob, `ecg-strip-${new Date(end).toISOString().replace(/[:.]/g, '-')}.png`);
+      if (blob) {
+        const tag = exportSim ? 'ecg-sim-strip' : 'ecg-strip';
+        downloadBlob(blob, `${tag}-${new Date(end).toISOString().replace(/[:.]/g, '-')}.png`);
+      }
     }, 'image/png');
   };
 
   const exportCsv = () => {
     const data = frozen ?? procRef.current.snapshot();
     if (data.t.length < 3) return;
-    // Flag the sample nearest each (sub-sample refined) R peak.
-    const peakSet = new Set<number>();
-    for (const p of data.peaks) {
-      const i = lowerBound(data.t, p.t);
-      const j = i > 0 && (i >= data.t.length || p.t - data.t[i - 1] < data.t[i] - p.t) ? i - 1 : i;
-      if (j >= 0 && j < data.t.length) peakSet.add(j);
-    }
-    const t0 = data.t[0];
-    const lines = [
-      `# Lead-I ECG export · ${sourceLabel} · fs≈${procRef.current.fs.toFixed(1)} Hz · ${filterLabel} · ${notchLabel}`,
-      'time_ms,epoch_ms,raw_mv,filtered_mv,r_peak'
-    ];
-    for (let i = 0; i < data.t.length; i++) {
-      lines.push(
-        `${(data.t[i] - t0).toFixed(1)},${Math.round(data.t[i])},${data.raw[i].toFixed(4)},${data.disp[i].toFixed(4)},${peakSet.has(i) ? 1 : 0}`
-      );
-    }
-    downloadBlob(new Blob([lines.join('\n')], { type: 'text/csv' }), `ecg-${new Date(data.t[data.t.length - 1]).toISOString().replace(/[:.]/g, '-')}.csv`);
+    const exportSim = frozenSnap ? frozenSnap.isSimulating : isSimulating;
+    const exportSource = frozenSnap ? frozenSnap.sourceLabel : sourceLabel;
+    const csv = buildEcgCsvExport(data, {
+      sourceLabel: exportSource,
+      isSimulating: exportSim,
+      fs: procRef.current.fs,
+      filterLabel,
+      notchLabel
+    });
+    if (!csv) return;
+    const tag = exportSim ? 'ecg-sim' : 'ecg';
+    downloadBlob(
+      new Blob([csv], { type: 'text/csv' }),
+      `${tag}-${new Date(data.t[data.t.length - 1]).toISOString().replace(/[:.]/g, '-')}.csv`
+    );
   };
 
   // ----------------------------------------------------------------------------
-  // Derived readouts
+  // Derived Readouts & Honest Provenance
   // ----------------------------------------------------------------------------
-  const dtMs = caliperA && caliperB ? Math.abs(caliperB.t - caliperA.t) : null;
-  const dvMv = caliperA && caliperB ? caliperB.v - caliperA.v : null;
-  const caliperRate = dtMs && dtMs > 150 ? Math.round(60000 / dtMs) : null;
+  const { dtMs, dvMv, rateBpm: caliperRate } = useMemo(
+    () => computeCaliperMeasurements(caliperA, caliperB),
+    [caliperA, caliperB]
+  );
 
-  const hr = analysis?.hrBpm ?? (bpm > 0 ? bpm : null);
+  // Never show stale/disconnected bpm as a fresh live reading
+  const liveHr =
+    status.isFresh
+      ? (analysis?.hrBpm ?? (bpm > 0 && (isSimulating || status.isHardwareLive) ? bpm : null))
+      : null;
+
   const quality = analysis?.quality;
-  const qStyle = QUALITY_STYLE[quality?.level ?? 'NO_SIGNAL'];
+  const qMeta = QUALITY_META[status.effectiveQualityLevel];
+  const qColor = isDarkMode ? qMeta.darkColor : qMeta.lightColor;
 
-  const coachingCue =
-    dtMs !== null && plain
-      ? `Your two points are ${Math.round(dtMs)} ms apart${caliperRate ? `, like a heart rate of ${caliperRate} beats a minute` : ''}.`
-      : dtMs !== null
-      ? `Caliper span ${Math.round(dtMs)} ms${caliperRate ? ` (≈ ${caliperRate} BPM)` : ''}, ${dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)} mV` : ''}.${marchOut ? ' March-out ticks show where evenly spaced beats would fall.' : ''}`
-      : quality?.issue && quality.level !== 'GOOD'
-        ? quality.issue
-        : L.cue;
+  const ecgQtvi =
+    !status.suppressMorphology &&
+    typeof analysis?.qtvi === 'number' &&
+    Number.isFinite(analysis.qtvi)
+      ? analysis.qtvi
+      : null;
 
-  const btn = (active: boolean) =>
-    `px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
-      active
-        ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
-        : isDarkMode
-          ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-          : 'bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
-    }`;
+  const ecgQtviBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' =
+    ecgQtvi === null
+      ? 'NORMAL'
+      : ecgQtvi <= -0.4
+        ? 'NORMAL'
+        : ecgQtvi <= 0
+          ? 'BORDERLINE'
+          : 'ELEVATED';
 
-  const iconBtn = (active: boolean, activeCls = 'bg-sky-500/15 border-sky-500/60 text-sky-300') =>
-    `flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono border transition-colors ${
-      active
-        ? activeCls
-        : isDarkMode
-          ? 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-          : 'bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
-    }`;
+  const phasePred =
+    status.isFresh && !status.sqiGated ? (analysis?.phasePrediction ?? null) : null;
+
+  const primaryProvenance: MetricProvenance = status.primaryProvenance;
+  const caliperProvenance: MetricProvenance = frozenSnap
+    ? frozenSnap.isHardwareLive && !frozenSnap.isSimulating
+      ? 'MEASURED'
+      : 'MODEL'
+    : status.isHardwareLive
+      ? 'MEASURED'
+      : 'MODEL';
+
+  const hrSublabel = useMemo(() => {
+    if (!status.isFresh) return plain ? 'waiting for signal' : 'awaiting fresh stream';
+    if (analysis?.hrBpm) {
+      return isSimulating
+        ? plain
+          ? 'demo R-peak rate'
+          : 'simulated R peaks'
+        : plain
+          ? 'from live heartbeats'
+          : 'from detected R peaks';
+    }
+    if (isSimulating) return plain ? 'demo estimate' : 'simulator HR';
+    return status.isHardwareLive ? (plain ? 'from chest strap' : 'BLE strap HR') : 'standby';
+  }, [status.isFresh, status.isHardwareLive, analysis?.hrBpm, isSimulating, plain]);
+
+  const qualitySublabel = useMemo(() => {
+    if (status.effectiveQualityLevel === 'STALE') {
+      return plain ? 'signal paused (> 4 s)' : 'no new packets > 4 s';
+    }
+    if (status.effectiveQualityLevel === 'WARMING_UP') {
+      return plain
+        ? `locking beats (${streamMeta.peakCount}/4)`
+        : `${quality?.fsMeasured ? `${quality.fsMeasured.toFixed(0)} Hz · ` : ''}${streamMeta.peakCount}/4 beats`;
+    }
+    if (status.effectiveQualityLevel === 'NO_SIGNAL' || !quality) {
+      return quality?.issue ?? (plain ? 'No heartbeat signal yet' : 'No ECG stream');
+    }
+    if (plain) {
+      return quality.dropouts ? `${quality.dropouts} short gaps` : 'how clean the line is';
+    }
+    return `${quality.fsMeasured.toFixed(0)} Hz · noise ${(quality.noiseMv * 1000).toFixed(0)} µV${quality.dropouts ? ` · ${quality.dropouts} gaps` : ''}`;
+  }, [status.effectiveQualityLevel, quality, plain, streamMeta.peakCount]);
+
+  const coachingCue = useMemo(() => {
+    if (dtMs !== null) {
+      if (plain) {
+        return `Your two points are ${Math.round(dtMs)} ms apart${caliperRate ? `, like a heart rate of ${caliperRate} beats a minute` : ''}.`;
+      }
+      return `Caliper span ${Math.round(dtMs)} ms${caliperRate ? ` (~${caliperRate} BPM)` : ''}, ${dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)} mV` : ''}.${marchOut ? ' March-out ticks project evenly spaced beats across the strip.' : ''}`;
+    }
+    if (status.isStale) return L.staleBanner;
+    if (status.sqiGated) return quality?.issue ?? L.sqiBanner;
+    if (status.isWarmingUp) return L.warmupLabel;
+    if (quality?.issue && quality.level === 'FAIR') return quality.issue;
+    return L.cue;
+  }, [dtMs, dvMv, caliperRate, marchOut, plain, status, quality, L]);
+
+  // High-contrast Dark + Light styling tokens
+  const headingCls = isDarkMode ? 'text-slate-100' : 'text-slate-900';
+  const subtleCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const panelCls = isDarkMode
+    ? 'border-slate-800/90 bg-slate-950/60'
+    : 'border-slate-200 bg-slate-50/80';
+  const cardCls = isDarkMode
+    ? 'border-slate-800 bg-[#0c1119]'
+    : 'border-slate-200 bg-white';
+
+  const accentHr = isDarkMode ? '#34d399' : '#059669';
+  const accentQrs = isDarkMode ? '#38bdf8' : '#0284c7';
+  const accentPr = isDarkMode ? '#a78bfa' : '#7c3aed';
+  const accentQtc = isDarkMode ? '#fb7185' : '#e11d48';
+  const accentAmber = isDarkMode ? '#fbbf24' : '#b45309';
 
   return (
     <ModuleWrapper
-      id={id}
-      index={index}
-      title={plain ? 'Live Heartbeat Trace' : 'Lead-I Biopotential Oscilloscope'}
-      subtitle={plain ? `Your heart’s electrical signal · ${sourceLabel}` : `Calibrated ECG · ${sourceLabel}`}
-      icon={<Activity className="w-4 h-4 text-emerald-400" />}
-      isMinimized={isMinimized}
-      isPowered={isPowered}
-      onToggleMinimize={onToggleMinimize}
-      onTogglePower={onTogglePower}
-      onOpenInfo={onOpenInfo}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      isDragOver={isDragOver}
-      mode={mode}
+      {...props}
+      isDarkMode={isDarkMode}
+      title={L.title}
+      subtitle={`${L.subtitlePrefix} · ${sourceLabel}`}
+      icon={<Activity className={`w-4 h-4 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`} />}
       headerContent={
         <div className="flex items-center gap-2">
+          {isSimulating && (
+            <span
+              className={`hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider border ${
+                isDarkMode
+                  ? 'border-amber-500/40 bg-amber-950/40 text-amber-300'
+                  : 'border-amber-400 bg-amber-50 text-amber-800'
+              }`}
+            >
+              Demo
+            </span>
+          )}
           <span
             className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono"
-            style={{ color: qStyle.color }}
+            style={{ color: qColor }}
             title={quality?.issue ?? 'Signal quality'}
           >
-            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qStyle.color }} />
-            {qStyle.label}
+            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: qColor }} />
+            {qMeta.label}
           </span>
-          <HeaderStatusReadout value={hr ? Math.round(hr) : '--'} unit={plain ? 'beats/min' : 'BPM'} accentColor="#10b981" />
+          <HeaderStatusReadout
+            value={liveHr ? Math.round(liveHr) : '--'}
+            unit={plain ? 'beats/min' : 'BPM'}
+            accentColor={accentHr}
+          />
         </div>
       }
       audioOverride={{
@@ -587,297 +1168,816 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
         onStop: silenceClick,
         onPreempt: silenceClick,
         reportInRail: clickOn,
-        buttonLabel: clickOn ? (plain ? 'Mute Beat Click' : 'Mute QRS Click') : plain ? 'Beat Click' : 'QRS Click',
+        buttonLabel: clickOn
+          ? plain
+            ? 'Mute Click'
+            : 'Mute QRS'
+          : plain
+            ? 'Beat Click'
+            : 'QRS Click',
         profileLabel: plain ? 'Heartbeat Click' : 'QRS Beat Click',
-        tuningSummary: plain ? 'A soft tick on each heartbeat' : 'Soft 660 Hz tick on each detected R peak'
+        tuningSummary: plain
+          ? 'Soft tick on each heartbeat'
+          : 'Soft 660 Hz pulse on each detected R peak'
       }}
-      coachingPrefix={isFrozen ? (plain ? 'Paused' : 'Frozen Inspection') : plain ? 'Live Heartbeat' : 'Lead-I Trace'}
-      coachingAccentColor="#10b981"
+      coachingPrefix={isFrozen ? L.frozenPrefix : L.livePrefix}
+      coachingAccentColor={accentHr}
       coachingCue={coachingCue}
-      howToUse={plain ? undefined : {
-        summary: 'Calibrated single-lead ECG with automatic beat analysis, freeze-and-measure calipers and rhythm-strip export.',
-        target: 'Signal quality: Good',
-        steps: [
-          'Moisten the H10 electrodes and sit still until the quality badge reads Good.',
-          'Read heart rate, R–R, QRS, PR and QTc from the averaged beat below the strip.',
-          'Press Freeze to scroll back up to 30 s, then tap or drag calipers to measure any interval.',
-          'Export a PNG rhythm strip or a CSV of raw and filtered samples.'
-        ],
-        tips: ['Monitor filter removes breathing drift; Diagnostic keeps ST/T shape but wanders more.', 'Single-lead straps are for rhythm/HRV research, not diagnosis.'],
-        sensorNote: 'Polar H10 PMD (130 Hz) or the built-in simulator'
-      }}
+      howToUse={
+        plain
+          ? undefined
+          : {
+              summary:
+                'Calibrated 25 mm/s single-lead ECG oscilloscope with 60 fps real-data sweep, automatic median-beat fiducials, freeze-and-measure calipers, and rhythm-strip export.',
+              target: 'Signal quality: Good',
+              steps: [
+                'Moisten the Polar H10 electrodes and sit still until the warmup completes and the quality badge reads Good.',
+                'Use Focus View for clean live rhythm monitoring, or open Lab Inspector for Filter Bank, Mains Notch, QTVI, EDR, and PNG/CSV export.',
+                'Press Freeze & Calipers to scroll back up to 30 s, then tap or drag M1/M2 calipers with Snap-R and March-Out.'
+              ],
+              tips: [
+                'Monitor filter (0.5-40 Hz) stabilizes breathing wander; Diagnostic (0.05-40 Hz) preserves low-frequency shape (Polar H10 hardware still applies ~0.7 Hz analog HPF).',
+                'Single-lead chest straps are for rhythm and HRV research, not clinical 12-lead diagnosis.'
+              ],
+              sensorNote: 'Polar H10 PMD (130 Hz) or built-in 130 Hz Demo Simulator'
+            }
+      }
     >
-      <div className="flex flex-col gap-3.5">
-        {/* Toolbar row 1: scale + filter + sweep */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Gain">
-            {([5, 10, 20] as GainMmPerMv[]).map(opt => (
-              <button key={opt} type="button" onClick={() => setGain(opt)} className={btn(gain === opt)} title={plain ? 'How tall the trace is drawn' : `${opt} mm/mV`}>
-                {plain ? (opt === 5 ? 'Small' : opt === 10 ? 'Normal' : 'Big') : `${opt} mm/mV`}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter">
-            {(['MONITOR', 'DIAGNOSTIC', 'RAW'] as EcgFilterMode[]).map(m => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setFilterMode(m)}
-                className={btn(filterMode === m)}
-                title={plain ? (m === 'MONITOR' ? 'Steady line, best for watching' : m === 'DIAGNOSTIC' ? 'Keeps more detail, wanders more' : 'No cleaning at all') : m === 'MONITOR' ? '0.5–40 Hz' : m === 'DIAGNOSTIC' ? '0.05–40 Hz' : 'Unfiltered'}
-              >
-                {plain ? (m === 'MONITOR' ? 'Smooth' : m === 'DIAGNOSTIC' ? 'Detailed' : 'Raw') : m === 'MONITOR' ? 'Monitor' : m === 'DIAGNOSTIC' ? 'Diagnostic' : 'Raw'}
-              </button>
-            ))}
-            <select
-              value={notch}
-              onChange={e => setNotch(Number(e.target.value) as NotchHz)}
-              aria-label="Mains notch filter"
-              className={`px-1.5 py-1 rounded text-[11px] font-mono border ${
-                isDarkMode ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-700'
-              }`}
-            >
-              <option value={0}>{plain ? 'Hum filter off' : 'Notch off'}</option>
-              <option value={50}>{plain ? 'Hum filter (Europe)' : '50 Hz notch'}</option>
-              <option value={60}>{plain ? 'Hum filter (US)' : '60 Hz notch'}</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Toolbar row 2: sweep, freeze, tools, audio, export */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!isFrozen && (
-              <>
-                <button type="button" onClick={() => setSweepMode('ERASE')} className={btn(sweepMode === 'ERASE')} title={plain ? 'Trace stays put while a bar redraws it' : 'Static trace with a moving erase bar'}>
-                  {plain ? 'Still' : 'Still Sweep'}
-                </button>
-                <button type="button" onClick={() => setSweepMode('SCROLL')} className={btn(sweepMode === 'SCROLL')} title={plain ? 'The line scrolls right to left' : 'Whole strip scrolls right to left'}>
-                  Scroll
-                </button>
-              </>
-            )}
-            {isFrozen && (
-              <>
-                <button type="button" onClick={() => setSnap(s => !s)} className={iconBtn(snap)} aria-pressed={snap} title={plain ? 'Snap the ruler to each heartbeat spike' : 'Snap calipers to R peaks'}>
-                  <Magnet size={11} /> {plain ? 'Snap to beats' : 'Snap R'}
-                </button>
-                <button type="button" onClick={() => setMarchOut(m => !m)} className={iconBtn(marchOut)} aria-pressed={marchOut} title={plain ? 'Repeat the measured gap along the trace' : 'Repeat the caliper interval across the strip'}>
-                  <Ruler size={11} /> {plain ? 'Repeat gap' : 'March-Out'}
-                </button>
-                {(caliperA || caliperB) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCaliperA(null);
-                      setCaliperB(null);
-                    }}
-                    className={iconBtn(false)}
-                  >
-                    <RotateCcw size={11} /> Clear
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-col gap-3.5 min-w-0">
+        {/* Global Mute / Audio Feedback Notice */}
+        {audioNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-400 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <span className="leading-snug break-words">{audioNotice}</span>
             <button
               type="button"
-              onClick={toggleClick}
-              className={iconBtn(clickOn, 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300')}
-              aria-pressed={clickOn}
-              title={clickOn ? (plain ? 'Mute the beat click' : 'Mute the QRS click') : 'Play a soft click on each beat'}
+              onClick={() => setAudioNotice(null)}
+              className="font-mono text-[10px] underline shrink-0"
             >
-              {clickOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              {clickOn ? 'Click On' : 'Muted'}
-            </button>
-            <button type="button" onClick={exportPng} className={iconBtn(false)} title={plain ? 'Save a picture of the trace' : 'Download the visible 4 s strip as PNG'}>
-              <Download size={11} /> {plain ? 'Picture' : 'PNG'}
-            </button>
-            <button type="button" onClick={exportCsv} className={iconBtn(false)} title={plain ? 'Save the last 30 seconds as a spreadsheet' : 'Download up to 30 s of raw + filtered samples'}>
-              <FileSpreadsheet size={11} /> {plain ? 'Spreadsheet' : 'CSV'}
-            </button>
-            <button
-              type="button"
-              onClick={toggleFreeze}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                isFrozen
-                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
-                  : isDarkMode
-                    ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-emerald-500/60'
-                    : 'bg-slate-100 border-slate-300 text-slate-800'
-              }`}
-            >
-              {isFrozen ? <Play size={12} /> : <Pause size={12} />}
-              {isFrozen ? (plain ? 'Back to live' : 'Resume Live') : plain ? 'Pause & Measure' : 'Freeze & Calipers'}
+              Dismiss
             </button>
           </div>
-        </div>
+        )}
 
-        {/* Calibrated strip */}
-        <div
-          ref={stageWrapRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className={`w-full h-56 rounded-xl border overflow-hidden ${
-            isFrozen ? 'cursor-crosshair border-amber-500/50 touch-none' : isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-          }`}
-          title={isFrozen ? (plain ? 'Tap two points to measure the time between them' : 'Tap two points to measure; drag a caliper to adjust') : undefined}
-        >
-          <CanvasStage
-            mode={isFrozen ? 'ondemand' : 'continuous'}
-            redrawKey={`${isFrozen}-${gain}-${viewEndT}-${caliperA?.t}-${caliperB?.t}-${marchOut}-${isDarkMode}`}
-            maxFps={30}
-            onDraw={handleDraw}
-            isMinimized={isMinimized}
-            isPowered={isPowered}
-            ariaLabel="Calibrated clinical ECG trace"
-          />
-        </div>
+        {/* SQI Gate / Stale Feed Banner */}
+        {(status.sqiGated || status.isStale) && !isFrozen && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              status.sqiGateKind === 'ECG_POOR'
+                ? isDarkMode
+                  ? 'border-rose-500/45 bg-rose-950/30 text-rose-200'
+                  : 'border-rose-400 bg-rose-50 text-rose-900'
+                : isDarkMode
+                  ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                  : 'border-amber-400 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <span className="font-medium leading-snug break-words">
+                {status.isStale
+                  ? L.staleBanner
+                  : status.sqiGateKind === 'ECG_POOR' && quality?.issue
+                    ? `${quality.issue} — ${plain ? 'beat timings paused.' : 'morphological intervals suppressed.'}`
+                    : L.sqiBanner}
+              </span>
+            </div>
+            <span className="font-mono text-[10px] shrink-0 tabular-nums">
+              {status.isStale
+                ? 'Feed stalled'
+                : status.sqiGateKind === 'HIGH_ARTIFACT' || status.sqiGateKind === 'EPOCH_REJECTED'
+                  ? status.artifactPct > 0
+                    ? `${status.artifactPct}% artifacts`
+                    : 'Epoch rejected'
+                  : quality
+                    ? `Noise ${(quality.noiseMv * 1000).toFixed(0)} µV`
+                    : 'SQI gated'}
+            </span>
+          </div>
+        )}
 
-        {isFrozen && frozenRange && (
-          <div className="flex flex-col gap-1.5">
-            <div
-              ref={overviewWrapRef}
-              className={`w-full h-9 rounded-md border overflow-hidden cursor-pointer touch-none ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}
-              onPointerDown={e => {
-                overviewDragRef.current = true;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                seekOverview(e.clientX);
-              }}
-              onPointerMove={e => overviewDragRef.current && seekOverview(e.clientX)}
-              onPointerUp={e => {
-                overviewDragRef.current = false;
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-              }}
-              title={plain ? 'Tap or drag to go back in time' : 'Tap or drag to scroll back through the frozen strip'}
-            >
-              <CanvasStage
-                mode="ondemand"
-                redrawKey={`${viewEndT}-${isDarkMode}-${frozen?.t.length}`}
-                onDraw={handleDrawOverview}
-                isMinimized={isMinimized}
-                isPowered={isPowered}
-                ariaLabel="Frozen strip overview"
+        {/* Top Action Strip: View Mode (Focus / Lab) + Primary Quick Controls */}
+        <ModuleActionStrip
+          left={
+            <ActionSegmentedControl
+              ariaLabel="ECG view mode"
+              value={viewMode}
+              onChange={setViewMode}
+              accent="emerald"
+              isDarkMode={isDarkMode}
+              options={[
+                { value: 'FOCUS', label: plain ? 'Focus View' : 'Focus' },
+                { value: 'LAB', label: plain ? 'Full Science' : 'Lab Inspector' }
+              ]}
+            />
+          }
+          right={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ActionSegmentedControl
+                ariaLabel="ECG vertical gain"
+                value={gain}
+                onChange={setGain}
+                accent="emerald"
+                isDarkMode={isDarkMode}
+                options={[
+                  { value: 5 as GainMmPerMv, label: plain ? 'Small' : '5 mm/mV' },
+                  { value: 10 as GainMmPerMv, label: plain ? 'Normal' : '10 mm/mV' },
+                  { value: 20 as GainMmPerMv, label: plain ? 'Big' : '20 mm/mV' }
+                ]}
+              />
+              <ActionToggleButton
+                active={clickOn}
+                onClick={toggleClick}
+                icon={clickOn ? <Volume2 size={11} /> : <VolumeX size={11} />}
+                label={clickOn ? (plain ? 'Click On' : 'QRS On') : 'Muted'}
+                accent="emerald"
+                isDarkMode={isDarkMode}
+                title={
+                  clickOn
+                    ? plain
+                      ? 'Mute beat click'
+                      : 'Mute QRS beat click'
+                    : 'Play a soft 660 Hz tick on each detected heartbeat'
+                }
+              />
+              <ActionToggleButton
+                active={isFrozen}
+                onClick={toggleFreeze}
+                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
+                label={
+                  isFrozen
+                    ? 'Resume Live'
+                    : plain
+                      ? 'Pause & Measure'
+                      : 'Freeze & Calipers'
+                }
+                accent="amber"
+                isDarkMode={isDarkMode}
               />
             </div>
-            <div className="flex items-center gap-2 text-[11px] font-mono text-amber-400">
-              <Crosshair size={13} />
-              <span className="flex-1">
-                {plain
-                  ? !caliperA
-                    ? 'Tap the trace to place your first point. Drag the bar above to go back in time.'
-                    : !caliperB
-                      ? 'Tap a second point.'
-                      : 'Drag either point to adjust. Tap elsewhere to start over.'
-                  : !caliperA
-                  ? 'Tap the strip to place M1. Drag the bar above to scroll back.'
-                  : !caliperB
-                    ? 'Tap a second point for M2.'
-                    : 'Drag M1 or M2 to adjust. Tap elsewhere to start over.'}
-              </span>
-              <span className="text-slate-500">
-                −{((frozenRange.last - viewEndT) / 1000).toFixed(1)} s / {((frozenRange.last - frozenRange.first) / 1000).toFixed(0)} s
-              </span>
+          }
+        />
+
+        {/* Lab Controls Bar: Filter Bank + Mains Notch + Provenance Exports */}
+        {viewMode === 'LAB' && (
+          <div className={`rounded-xl border p-2.5 flex flex-wrap items-center justify-between gap-2 min-w-0 ${panelCls}`}>
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <ActionSegmentedControl
+                ariaLabel="ECG passband filter"
+                value={filterMode}
+                onChange={setFilterMode}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                options={[
+                  { value: 'MONITOR' as EcgFilterMode, label: plain ? 'Smooth' : 'Monitor 0.5-40 Hz' },
+                  { value: 'DIAGNOSTIC' as EcgFilterMode, label: plain ? 'Detailed' : 'Diagnostic 0.05-40 Hz' },
+                  { value: 'RAW' as EcgFilterMode, label: 'Raw' }
+                ]}
+              />
+              <select
+                value={notch}
+                onChange={e => setNotch(Number(e.target.value) as NotchHz)}
+                aria-label="Mains notch filter"
+                className={`h-8 sm:h-7 px-2 rounded-lg text-[11px] font-mono border transition-colors ${
+                  isDarkMode
+                    ? 'bg-slate-900 border-slate-800 text-slate-200'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                <option value={0}>{plain ? 'Hum filter off' : 'Notch off'}</option>
+                <option value={50}>{plain ? '50 Hz hum filter' : '50 Hz notch'}</option>
+                <option value={60}>{plain ? '60 Hz hum filter' : '60 Hz notch'}</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ActionToggleButton
+                onClick={exportPng}
+                disabled={!hasExportData}
+                icon={<Download size={11} />}
+                label={plain ? 'Save Picture' : 'Export PNG'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                title="Download calibrated 4 s rhythm strip as PNG"
+              />
+              <ActionToggleButton
+                onClick={exportCsv}
+                disabled={!hasExportData}
+                icon={<FileSpreadsheet size={11} />}
+                label={plain ? 'Save CSV' : 'Export CSV (30 s)'}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                title="Download up to 30 s of raw and filtered samples with R-peak markers"
+              />
             </div>
           </div>
         )}
 
-        {/* Caliper readouts (frozen) */}
+        {/* Polar H10 Hardware Analog HPF Notice (ONLY on live Polar H10 hardware, never on Simulator) */}
+        {filterMode === 'DIAGNOSTIC' && status.isHardwareLive && isPolar && (
+          <div
+            className={`px-3 py-1.5 rounded-lg border text-[11px] font-mono leading-snug break-words ${
+              isDarkMode
+                ? 'bg-amber-950/25 border-amber-500/35 text-amber-200'
+                : 'bg-amber-50 border-amber-300 text-amber-900'
+            }`}
+          >
+            Hardware note: Polar H10 applies an internal ~0.7 Hz analog high-pass filter upstream, so Diagnostic 0.05-40 Hz software mode cannot recover true DC or clinical ST-segment elevation.
+          </div>
+        )}
+
+        {/* Primary 60 fps Calibrated Lead-I ECG Strip Stage */}
+        <div className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${panelCls}`}>
+          {/* Strip Header: Source Provenance + Sweep / Caliper Tools */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className={`text-[11px] font-semibold leading-snug ${headingCls}`}>
+                {isFrozen
+                  ? plain
+                    ? 'Paused Strip · Tap Two Points to Measure'
+                    : 'Frozen 4 s Inspection Window'
+                  : plain
+                    ? 'Live Electrical Heartbeat Strip (25 mm/s)'
+                    : 'Calibrated Lead-I Strip · 25 mm/s · 60 fps'}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                  isSimulating
+                    ? isDarkMode
+                      ? 'border-amber-500/40 bg-amber-950/35 text-amber-300'
+                      : 'border-amber-400 bg-amber-50 text-amber-800'
+                    : status.isPolarPmd
+                      ? isDarkMode
+                        ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
+                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-900 text-slate-400'
+                        : 'border-slate-300 bg-white text-slate-600'
+                }`}
+              >
+                {sourceLabel}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isFrozen ? (
+                <ActionSegmentedControl
+                  ariaLabel="ECG sweep style"
+                  value={sweepMode}
+                  onChange={setSweepMode}
+                  accent="emerald"
+                  isDarkMode={isDarkMode}
+                  options={[
+                    { value: 'ERASE' as SweepMode, label: plain ? 'Still Bar' : 'Still Sweep' },
+                    { value: 'SCROLL' as SweepMode, label: 'Scroll' }
+                  ]}
+                />
+              ) : (
+                <>
+                  <ActionToggleButton
+                    active={snap}
+                    onClick={() => setSnap(v => !v)}
+                    icon={<Magnet size={11} />}
+                    label={plain ? 'Snap to Beats' : 'Snap R'}
+                    accent="cyan"
+                    isDarkMode={isDarkMode}
+                  />
+                  <ActionToggleButton
+                    active={marchOut}
+                    onClick={() => setMarchOut(v => !v)}
+                    icon={<Ruler size={11} />}
+                    label={plain ? 'Repeat Gap' : 'March-Out'}
+                    accent="cyan"
+                    isDarkMode={isDarkMode}
+                  />
+                  {(caliperA || caliperB) && (
+                    <ActionToggleButton
+                      onClick={() => {
+                        setCaliperA(null);
+                        setCaliperB(null);
+                      }}
+                      icon={<RotateCcw size={11} />}
+                      label="Clear"
+                      accent="amber"
+                      isDarkMode={isDarkMode}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Warmup Progress Bar (explicit acquisition state instead of false POOR alarm) */}
+          {status.isWarmingUp && !isFrozen && (
+            <div className="flex flex-col gap-1 px-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className={`font-medium ${headingCls}`}>{L.warmupLabel}</span>
+                <span className={`font-mono tabular-nums text-[10px] ${subtleCls}`}>
+                  {streamMeta.peakCount} / 4 beats · {status.warmupPct}%
+                </span>
+              </div>
+              <div className={`h-1 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                <div
+                  className="h-full bg-sky-500 transition-all duration-500"
+                  style={{ width: `${Math.max(8, status.warmupPct)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 60 fps Calibrated Strip Canvas */}
+          <div
+            ref={stageWrapRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className={`w-full h-56 rounded-lg border overflow-hidden ${
+              isFrozen
+                ? 'cursor-crosshair border-amber-500/60 touch-none'
+                : isDarkMode
+                  ? 'border-slate-800/90'
+                  : 'border-slate-200'
+            }`}
+            title={
+              isFrozen
+                ? plain
+                  ? 'Tap two points to measure the time between them'
+                  : 'Tap two points to measure; drag M1 or M2 to adjust'
+                : undefined
+            }
+          >
+            <CanvasStage
+              mode={isFrozen ? 'ondemand' : 'continuous'}
+              redrawKey={`${isFrozen}-${gain}-${viewEndT}-${caliperA?.t}-${caliperB?.t}-${marchOut}-${isDarkMode}-${focusedModuleId}`}
+              maxFps={60}
+              onDraw={handleDrawStrip}
+              isMinimized={isHidden}
+              isPowered={props.isPowered}
+              ariaLabel="Calibrated 25 mm/s Lead-I ECG trace"
+            />
+          </div>
+
+          {/* Frozen 30 s Overview Scrubber */}
+          {isFrozen && frozenRange && (
+            <div className="flex flex-col gap-1.5 min-w-0">
+              <div
+                ref={overviewWrapRef}
+                className={`w-full h-9 rounded-md border overflow-hidden cursor-pointer touch-none ${
+                  isDarkMode ? 'border-slate-800' : 'border-slate-300'
+                }`}
+                onPointerDown={e => {
+                  overviewDragRef.current = true;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  seekOverview(e.clientX);
+                }}
+                onPointerMove={e => overviewDragRef.current && seekOverview(e.clientX)}
+                onPointerUp={e => {
+                  overviewDragRef.current = false;
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                }}
+                title={plain ? 'Tap or drag to scrub back in time' : 'Tap or drag to scroll through the 30 s buffer'}
+              >
+                <CanvasStage
+                  mode="ondemand"
+                  redrawKey={`${viewEndT}-${isDarkMode}-${frozen?.t.length}-${focusedModuleId}`}
+                  onDraw={handleDrawOverview}
+                  isMinimized={isHidden}
+                  isPowered={props.isPowered}
+                  ariaLabel="Frozen 30-second strip overview"
+                />
+              </div>
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono min-w-0 ${
+                  isDarkMode ? 'text-amber-300' : 'text-amber-800'
+                }`}
+              >
+                <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                  <Crosshair size={13} className="shrink-0 mt-0.5" />
+                  <span className="leading-snug break-words">
+                    {plain
+                      ? !caliperA
+                        ? 'Tap the trace to place your first point. Drag the bar above to go back in time.'
+                        : !caliperB
+                          ? 'Tap a second point.'
+                          : 'Drag either point to adjust. Tap elsewhere to start over.'
+                      : !caliperA
+                        ? 'Tap the strip to place M1. Drag the bar above to scroll back.'
+                        : !caliperB
+                          ? 'Tap a second point for M2.'
+                          : 'Drag M1 or M2 to adjust. Tap elsewhere to start over.'}
+                  </span>
+                </div>
+                <span className={`shrink-0 tabular-nums ${subtleCls}`}>
+                  -{((frozenRange.last - viewEndT) / 1000).toFixed(1)} s /{' '}
+                  {((frozenRange.last - frozenRange.first) / 1000).toFixed(0)} s
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Caliper Readouts (Frozen Mode — Responsive Zero-Overlap Grid) */}
         {isFrozen && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
-            <MetricReadout label={plain ? 'Time Between' : 'Caliper Δt'} value={dtMs !== null ? Math.round(dtMs) : '--'} unit="ms" sublabel={plain ? 'your two points' : 'M2 − M1'} accentColor="#38bdf8" isDarkMode={isDarkMode} />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
+            <MetricReadout
+              label={plain ? 'Time Between' : 'Caliper Δt'}
+              value={dtMs !== null ? Math.round(dtMs) : '--'}
+              unit="ms"
+              provenance={caliperProvenance}
+              sublabel={plain ? 'your two points' : 'M2 - M1'}
+              accentColor={accentQrs}
+              isDarkMode={isDarkMode}
+            />
             <MetricReadout
               label={plain ? 'Height Difference' : 'Caliper ΔV'}
               value={dvMv !== null ? `${dvMv >= 0 ? '+' : ''}${dvMv.toFixed(2)}` : '--'}
               unit="mV"
+              provenance={caliperProvenance}
               sublabel={plain ? 'between your two points' : filterLabel}
-              accentColor="#fbbf24"
+              accentColor={accentAmber}
               isDarkMode={isDarkMode}
             />
-            <MetricReadout label={plain ? 'As a Heart Rate' : 'Rate Equivalent'} value={caliperRate ?? '--'} unit={plain ? 'beats/min' : 'BPM'} sublabel={plain ? 'if beats were this far apart' : '60 000 / Δt'} isDarkMode={isDarkMode} />
+            <MetricReadout
+              label={plain ? 'As a Heart Rate' : 'Rate Equivalent'}
+              value={caliperRate ?? '--'}
+              unit={plain ? 'beats/min' : 'BPM'}
+              provenance="MODEL"
+              sublabel={plain ? 'if beats were this far apart' : '60 000 / Δt'}
+              isDarkMode={isDarkMode}
+            />
           </div>
         )}
 
-        {/* Beat analysis + averaged beat */}
+        {/* Core Beat Analysis + Smooth Monotone-Spline Median Beat Template */}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
-          <div className="lg:col-span-3 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
-            <MetricReadout label={L.hr} value={fmt(hr)} unit={plain ? 'beats/min' : 'BPM'} sublabel={plain ? 'beats a minute' : analysis?.hrBpm ? 'from detected R peaks' : 'strap HR'} accentColor="#34d399" isDarkMode={isDarkMode} />
-            <MetricReadout label={L.rr} value={fmt(analysis?.rrMs)} unit="ms" sublabel={plain ? 'time between beats' : 'median of 10 beats'} isDarkMode={isDarkMode} />
-            <MetricReadout label={L.qrs} value={fmt(analysis?.qrsMs)} unit="ms" sublabel={L.qrsHint} accentColor="#38bdf8" isDarkMode={isDarkMode} />
-            <MetricReadout label={L.pr} value={fmt(analysis?.prMs)} unit="ms" sublabel={analysis?.template && analysis.prMs === null ? (plain ? 'not clear yet' : 'P wave not resolved') : L.prHint} accentColor="#a78bfa" isDarkMode={isDarkMode} />
+          <div
+            className={`lg:col-span-3 grid gap-2 sm:gap-2.5 ${
+              viewMode === 'FOCUS'
+                ? 'grid-cols-1 min-[420px]:grid-cols-2'
+                : 'grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3'
+            }`}
+          >
             <MetricReadout
-              label={L.qtc}
-              value={fmt(analysis?.qtcBazett)}
-              unit="ms"
-              sublabel={plain ? L.qtcHint : analysis?.qtcFridericia ? `Fridericia ${Math.round(analysis.qtcFridericia)} · QT ${fmt(analysis.qtMs)}` : L.qtcHint}
-              accentColor="#fb7185"
+              label={L.hr}
+              value={fmt(liveHr)}
+              unit={plain ? 'beats/min' : 'BPM'}
+              provenance={primaryProvenance}
+              sublabel={hrSublabel}
+              accentColor={accentHr}
               isDarkMode={isDarkMode}
             />
             <MetricReadout
-              label={L.quality}
-              value={qStyle.label}
+              label={L.rr}
+              value={status.isFresh ? fmt(analysis?.rrMs) : '--'}
+              unit="ms"
+              provenance={primaryProvenance}
               sublabel={
-                plain
-                  ? quality && quality.level !== 'NO_SIGNAL'
-                    ? quality.dropouts ? `${quality.dropouts} short gaps` : 'how clean the line is'
-                    : 'No heartbeat signal yet'
-                  : quality && quality.level !== 'NO_SIGNAL'
-                  ? `${quality.fsMeasured.toFixed(0)} Hz · noise ${(quality.noiseMv * 1000).toFixed(0)} µV${quality.dropouts ? ` · ${quality.dropouts} gaps` : ''}`
-                  : quality?.issue ?? 'No ECG stream'
+                !status.isFresh
+                  ? plain
+                    ? 'waiting for beats'
+                    : 'awaiting fresh beats'
+                  : plain
+                    ? 'time between beats'
+                    : 'median of 10 beats'
               }
+              isDarkMode={isDarkMode}
+            />
+            <MetricReadout
+              label={L.qrs}
+              value={status.suppressMorphology ? '--' : fmt(analysis?.qrsMs)}
+              unit="ms"
+              provenance={primaryProvenance}
+              sublabel={
+                status.isWarmingUp
+                  ? plain
+                    ? `warming up (${streamMeta.peakCount}/4)`
+                    : `acquiring (${streamMeta.peakCount}/4 beats)`
+                  : status.sqiGated
+                    ? 'SQI Gated'
+                    : status.isStale
+                      ? 'Stale Signal'
+                      : L.qrsHint
+              }
+              accentColor={status.sqiGated ? accentQtc : accentQrs}
+              isDarkMode={isDarkMode}
+            />
+
+            {viewMode === 'LAB' && (
+              <>
+                <MetricReadout
+                  label={L.pr}
+                  value={status.suppressMorphology ? '--' : fmt(analysis?.prMs)}
+                  unit="ms"
+                  provenance={primaryProvenance}
+                  sublabel={
+                    status.isWarmingUp
+                      ? 'acquiring template'
+                      : status.sqiGated
+                        ? 'SQI Gated'
+                        : status.isStale
+                          ? 'Stale Signal'
+                          : analysis?.template && analysis.prMs === null
+                            ? plain
+                              ? 'not clear yet'
+                              : 'P wave not resolved'
+                            : L.prHint
+                  }
+                  accentColor={status.sqiGated ? accentQtc : accentPr}
+                  isDarkMode={isDarkMode}
+                />
+                <MetricReadout
+                  label={L.qtc}
+                  value={status.suppressMorphology ? '--' : fmt(analysis?.qtcBazett)}
+                  unit="ms"
+                  provenance={primaryProvenance}
+                  sublabel={
+                    status.isWarmingUp
+                      ? 'acquiring template'
+                      : status.sqiGated
+                        ? 'SQI Gated'
+                        : status.isStale
+                          ? 'Stale Signal'
+                          : plain
+                            ? L.qtcHint
+                            : analysis?.qtcFridericia
+                              ? `QTcF ${Math.round(analysis.qtcFridericia)} · QT ${fmt(analysis.qtMs)}`
+                              : L.qtcHint
+                  }
+                  accentColor={accentQtc}
+                  isDarkMode={isDarkMode}
+                />
+              </>
+            )}
+
+            <MetricReadout
+              label={L.quality}
+              value={qMeta.label}
+              provenance={primaryProvenance}
+              sublabel={qualitySublabel}
               tooltip={quality?.issue ?? undefined}
-              accentColor={qStyle.color}
+              accentColor={qColor}
               isDarkMode={isDarkMode}
             />
           </div>
-          <div className="lg:col-span-2 flex flex-col gap-1">
-            <div className="text-[11px] font-medium text-slate-400 tracking-wide">{L.templateTitle}</div>
-            <div className={`w-full h-44 lg:h-full min-h-[11rem] rounded-lg border overflow-hidden ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+
+          <div className="lg:col-span-2 flex flex-col gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+              <span className={`text-[11px] font-medium tracking-wide ${subtleCls}`}>
+                {L.templateTitle}
+              </span>
+              {!status.suppressMorphology && tplStats.rAmpMv !== null && (
+                <span className={`text-[10px] font-mono tabular-nums ${subtleCls}`}>
+                  R {tplStats.rAmpMv.toFixed(2)} mV
+                  {tplStats.trRatio !== null ? ` · T/R ${tplStats.trRatio.toFixed(2)}` : ''}
+                </span>
+              )}
+            </div>
+            <div
+              className={`w-full h-44 lg:h-full min-h-[11rem] rounded-lg border overflow-hidden ${
+                isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
+              }`}
+            >
               <CanvasStage
                 mode="ondemand"
-                redrawKey={`${analysis?.template?.values.length}-${analysis?.template?.nBeats}-${analysis?.qtMs}-${analysis?.qrsMs}-${gain}-${isDarkMode}-${globalLens}`}
+                redrawKey={`${analysis?.template?.values.length}-${analysis?.template?.nBeats}-${analysis?.qtMs}-${analysis?.qrsMs}-${gain}-${isDarkMode}-${globalLens}-${status.effectiveQualityLevel}-${status.sqiGated}-${streamMeta.peakCount}-${focusedModuleId}`}
                 onDraw={handleDrawTemplate}
-                isMinimized={isMinimized}
-                isPowered={isPowered}
-                ariaLabel="Median beat template with P, QRS and T markers"
+                isMinimized={isHidden}
+                isPowered={props.isPowered}
+                ariaLabel="Median beat template with P, QRS and T fiducial markers"
               />
             </div>
           </div>
         </div>
 
-        {diagnostics && (
-          <div className="space-y-2">
-            <QtviReadoutStrip metrics={diagnostics} />
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded border text-xs font-mono tabular-nums ${
-                isDarkMode ? 'bg-slate-950/50 border-slate-800/80 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
+        {/* Quiet Focus Mode Footer Action to Lab Inspector */}
+        {viewMode === 'FOCUS' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
+            <span className={`font-mono text-[10px] ${subtleCls}`}>
+              {filterLabel} · {notchLabel}
+              {!status.suppressMorphology && analysis?.qtcBazett
+                ? ` · QTcB ${Math.round(analysis.qtcBazett)} ms`
+                : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => setViewMode('LAB')}
+              className={`font-medium hover:underline ${
+                isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
               }`}
             >
-              <span className="text-[10px] uppercase text-slate-500">
-                Single-Lead QRS Upward/Downward Slope-Range EDR
-              </span>
-              <span className="font-semibold text-cyan-400">
-                {diagnostics.porgesBohrerRsa?.slopeRangeEdrBpm && diagnostics.porgesBohrerRsa.slopeRangeEdrBpm > 0
-                  ? `${diagnostics.porgesBohrerRsa.slopeRangeEdrBpm.toFixed(1)} breaths/min`
-                  : 'Buffering QRS slope envelope…'}
-              </span>
+              {plain
+                ? 'Open Full Science (Filters, Recharge, Breathing Wave, Export) ->'
+                : 'Open Lab Inspector (Filters, Notch, PR/QTc, QTVI, EDR, Export) ->'}
+            </button>
+          </div>
+        )}
+
+        {/* LAB INSPECTOR — Dual-Lane Rhythm & EDR, Berger QTVI, and Cardiac Phase Gating */}
+        {viewMode === 'LAB' && (
+          <div className="flex flex-col gap-3 min-w-0">
+            {/* Dual-Lane Beat-to-Beat HR Tachogram + Single-Lead Slope-Range EDR */}
+            <div className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${panelCls}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className={`text-[11px] font-semibold ${headingCls}`}>{L.edrTitle}</span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[9px] font-mono uppercase tracking-wider ${
+                      isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" aria-hidden="true" />
+                    Model
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
+                  {effectiveChestRespBpm !== undefined && effectiveChestRespBpm > 0 && (
+                    <span className={subtleCls}>
+                      Chest ACC {effectiveChestRespBpm.toFixed(1)}/m
+                    </span>
+                  )}
+                  {linkedPacer.running && linkedPacer.rateBpm !== null && (
+                    <span className={isDarkMode ? 'text-violet-300' : 'text-violet-700'}>
+                      Pacer {linkedPacer.rateBpm.toFixed(1)}/m
+                    </span>
+                  )}
+                  {onOpenBreathPacer && (
+                    <button
+                      type="button"
+                      onClick={onOpenBreathPacer}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                        isDarkMode
+                          ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-500/60'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-cyan-500'
+                      }`}
+                    >
+                      <Wind size={10} />
+                      <span>Breath Pacer</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div
+                className={`w-full h-40 rounded-lg border overflow-hidden ${
+                  isDarkMode ? 'border-slate-800/90' : 'border-slate-200'
+                }`}
+              >
+                <CanvasStage
+                  mode="ondemand"
+                  redrawKey={`${tachogram.points.length}-${edrCurve.length}-${edrBpm}-${edrPhaseLabel}-${isDarkMode}-${globalLens}-${status.isFresh}-${focusedModuleId}`}
+                  onDraw={handleDrawRhythmEdr}
+                  isMinimized={isHidden}
+                  isPowered={props.isPowered}
+                  ariaLabel="Beat-to-beat heart rate tachogram and ECG-derived respiration wave"
+                />
+              </div>
+            </div>
+
+            {/* Lab Research Telemetry Cards: Exploratory QTVI + Cardiac Phase Gating */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {/* Exploratory QTVI */}
+              <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 font-mono tabular-nums text-xs ${cardCls}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[10px] uppercase tracking-wide leading-snug break-words ${subtleCls}`}>
+                    {L.qtviTitle}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider shrink-0 ${
+                      isDarkMode ? 'text-amber-400/90' : 'text-amber-700'
+                    }`}
+                    title="Theoretical / exploratory repolarization variability index with no single-lead clinical diagnostic standard."
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                    Exploratory
+                  </span>
+                </div>
+
+                <div className={`text-sm font-semibold ${headingCls}`}>
+                  {status.sqiGated ? (
+                    <span className={isDarkMode ? 'text-rose-400' : 'text-rose-700'}>
+                      Suppressed — SQI Gate Active
+                    </span>
+                  ) : status.isStale ? (
+                    <span className={subtleCls}>Paused — Awaiting Fresh ECG</span>
+                  ) : !status.isPolarPmd && !isSimulating ? (
+                    <span className={subtleCls}>Requires 130 Hz raw ECG stream</span>
+                  ) : ecgQtvi !== null ? (
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <span>QTVI {ecgQtvi.toFixed(2)}</span>
+                      <span
+                        className={`text-xs ${
+                          ecgQtviBand === 'NORMAL'
+                            ? isDarkMode
+                              ? 'text-emerald-400'
+                              : 'text-emerald-700'
+                            : ecgQtviBand === 'BORDERLINE'
+                              ? isDarkMode
+                                ? 'text-amber-400'
+                                : 'text-amber-700'
+                              : isDarkMode
+                                ? 'text-rose-400'
+                                : 'text-rose-700'
+                        }`}
+                      >
+                        {ecgQtviBand === 'NORMAL'
+                          ? 'NORMAL'
+                          : ecgQtviBand === 'BORDERLINE'
+                            ? 'BORDERLINE'
+                            : 'ELEVATED LABILITY'}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className={subtleCls}>
+                      Acquiring paired raw-ECG QT-RR beats ({streamMeta.peakCount}/8)...
+                    </span>
+                  )}
+                </div>
+
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
+                  <span>
+                    {ecgQtvi !== null
+                      ? `QT ${fmt(analysis?.qtMs)} ms · RR ${fmt(analysis?.rrMs)} ms`
+                      : 'Needs >= 8 clean paired beats'}
+                  </span>
+                  <span className="leading-snug break-words">
+                    {isSimulating
+                      ? 'Simulated Lead-I synthesis (no hw HPF)'
+                      : status.isPolarPmd
+                        ? 'Polar H10 ~0.7 Hz hw HPF affects T-wave tails'
+                        : 'Single-lead exploratory metric'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Predictive Cardiac Phase Window (ec-Systole / ec-Diastole) */}
+              <div className={`p-3 rounded-xl border flex flex-col justify-between gap-2 min-w-0 font-mono tabular-nums text-xs ${cardCls}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[10px] uppercase tracking-wide leading-snug break-words ${subtleCls}`}>
+                    {L.phaseTitle}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider shrink-0 ${
+                      isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" aria-hidden="true" />
+                    Model
+                  </span>
+                </div>
+
+                <div className={`text-sm font-semibold ${headingCls}`}>
+                  {phasePred ? (
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <span>Expected R-R {Math.round(phasePred.expectedRrMs)} ms</span>
+                      <span className={`text-xs ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
+                        {Math.round(phasePred.confidence * 100)}% stability
+                      </span>
+                    </span>
+                  ) : (
+                    <span className={subtleCls}>
+                      {status.sqiGated
+                        ? 'Paused — SQI Gate Active'
+                        : status.isFresh
+                          ? `Calibrating phase gate (${streamMeta.peakCount}/4 beats)...`
+                          : 'Awaiting live ECG beats'}
+                    </span>
+                  )}
+                </div>
+
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] ${subtleCls}`}>
+                  <span>
+                    {phasePred
+                      ? `Systole R+180..320 ms · Diastole R+450..${Math.max(490, Math.round(phasePred.expectedRrMs - 50))} ms`
+                      : 'Baroreceptor active vs quiet gating'}
+                  </span>
+                  {analysis?.filterGroupDelayMs !== undefined && status.isFresh && (
+                    <span>Group delay -{analysis.filterGroupDelayMs.toFixed(1)} ms</span>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         )}
 
         <DualLensPanel
           laymanTitle="A Live Picture of Each Heartbeat's Electrical Spark"
-          laymanBody="Every heartbeat starts with a tiny electrical signal. This strip draws it on the same kind of graph paper doctors use, so sizes and times are true. The app also lines up your last ten beats to show your typical beat and how long each part takes. A chest strap sees one angle only, so treat it as a wellness view, not a diagnosis."
+          laymanBody="Every heartbeat starts with a tiny electrical wave. This strip draws that signal on standard graph paper so timing and heights stay honest. Your last ten beats are also averaged into one typical beat shape. A chest strap reads one angle only, so treat it as a personal rhythm and biofeedback view, not a medical diagnosis."
           laymanTakeaway="Green badge = clean signal. Your typical beat shape should look steady from minute to minute."
           classicalTitle="Calibrated Single-Lead Surface ECG"
-          classicalBody="Square 1 mm boxes at 25 mm/s (40 ms) and 5/10/20 mm/mV, baseline on a major line, 1 mV calibration pulse. Monitor mode uses 0.5–40 Hz biquad filtering plus an optional mains notch; Diagnostic mode keeps 0.05 Hz for ST/T fidelity. R peaks come from a Pan-Tompkins-style detector; PR, QRS and QT are measured on a 10-beat median template (tangent-method T end) with Bazett and Fridericia correction. Single-lead straps are for rhythm/HRV research and are not diagnostic 12-lead ECGs."
-          classicalFormula="QTcB = QT / √RR  |  QTcF = QT / ∛RR  |  1 small box = 40 ms × (1/gain) mV"
+          classicalBody="Square 1 mm boxes at 25 mm/s (40 ms) and 5/10/20 mm/mV, baseline on a major line, with a 1 mV x 200 ms calibration pulse. Monitor mode applies a 0.5-40 Hz biquad filter plus optional 50/60 Hz mains notch; Diagnostic mode sets the software passband to 0.05-40 Hz (note: Polar H10 hardware applies an internal ~0.7 Hz analog high-pass filter upstream). R peaks use a Pan-Tompkins detector with 3-point parabolic sub-sample refinement and analytical filter group-delay compensation; PR, QRS, QT, and exploratory QTVI derive from the 10-beat median template and are automatically gated during poor SQI or high artifact burden."
+          classicalFormula="QTcB = QT / sqrt(RR)  |  QTcF = QT / cbrt(RR)  |  1 small box = 40 ms x (1/gain) mV"
           frontierTitle="Cardiac Electric Dipole & Tissue Matrix"
-          frontierBody="Each ventricular depolarization generates the body's strongest rhythmic electric dipole (~1–2 mV at the chest surface), conducted through hydrated collagen networks. The averaged beat is a stable fingerprint of that dipole; shifts in its repolarization window track autonomic state more slowly and smoothly than beat-to-beat rate."
-          frontierCitation="Oschman & Oschman (2015) — The Living Matrix Dipole"
+          frontierBody="Each ventricular depolarization generates the body's strongest rhythmic electric dipole (~1-2 mV at the chest surface), conducted through hydrated collagen networks. The averaged beat is a stable fingerprint of that dipole; respiratory modulation of its QRS slope envelope reveals thoracic field coupling while shifts in the repolarization window track slower autonomic tone."
+          frontierCitation="Oschman & Oschman (2015) — The Living Matrix Dipole · Berger et al. (1997) QTVI"
           isDarkMode={isDarkMode}
         />
       </div>

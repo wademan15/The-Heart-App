@@ -1,13 +1,15 @@
 
-export enum ChakraType {
-  CROWN = 'Crown',
-  THIRD_EYE = 'Third Eye',
-  THROAT = 'Throat',
-  HEART = 'Heart',
-  SOLAR_PLEXUS = 'Solar Plexus',
-  SACRAL = 'Sacral',
-  ROOT = 'Root'
-}
+export const ChakraType = {
+  CROWN: 'Crown',
+  THIRD_EYE: 'Third Eye',
+  THROAT: 'Throat',
+  HEART: 'Heart',
+  SOLAR_PLEXUS: 'Solar Plexus',
+  SACRAL: 'Sacral',
+  ROOT: 'Root'
+} as const;
+
+export type ChakraType = (typeof ChakraType)[keyof typeof ChakraType];
 
 export interface ChakraData {
   type: ChakraType;
@@ -370,25 +372,35 @@ export interface CausalityMetrics {
 export interface HemodynamicMetrics {
     patMs: number;          // Pulse Arrival Time (R-Peak to PPG Foot)
     pttMs: number;          // True Transit Time (PAT - PEP)
-    pepMs: number;          // Pre-Ejection Period
-    estSys: number;         // Estimated Systolic
-    estDia: number;         // Estimated Diastolic
+    pepMs: number;          // Pre-Ejection Period (0 when SCG PEP unavailable)
+    estSys: number;         // Estimated Systolic (0 when uncalibrated)
+    estDia: number;         // Estimated Diastolic (0 when uncalibrated)
     stiffnessIndex: number; // Derived from PTT
     ppgSignalQuality: number; // 0-100 (SNR)
     calibrationStatus: 'UNCALIBRATED' | 'CALIBRATED';
-    ppgBuffer: number[];    // Raw Red Channel Data
+    ppgBuffer: number[];    // Optical PPG trace (inverted Beer-Lambert absorbance)
     thermalState: 'NORMAL' | 'WARM' | 'COOLING'; // Torch Guard
     cameraState: 'OFF' | 'SEARCHING' | 'COVER_LENS' | 'MEASURING' | 'COOLDOWN';
     perfusionIndex?: number;      // AC/DC optical perfusion (%)
     pttBeats?: number[];          // Beat-to-beat PTT (ms), oldest first, up to 60
     calibrationPttMs?: number;    // Reference PTT locked with the cuff anchor
     rejectedBeatPct?: number;     // Share of recent beats rejected as outliers (0-100)
+    deltaPatMs?: number;          // Relative PAT shift vs session baseline (ms)
+    deltaPttMs?: number;          // Relative PTT shift vs session baseline (ms)
+    pepMeasured?: boolean;        // True only when PEP came from live SCG AO peak
 }
 
 // NEW: ORACLE METRICS
 export interface OracleMetrics {
     nextBeatMs: number;
     confidence: number;
+    igMeanMs?: number;
+    igLambdaMs?: number;
+    ci90LowMs?: number;
+    ci90HighMs?: number;
+    hazardRateHz?: number;
+    ksStat?: number;
+    ksGoodnessFit?: number; // 0..1
 }
 
 export interface HorizonSession {
@@ -691,6 +703,21 @@ export interface DiagnosticsMetrics {
   baselliClosedLoop?: BaselliClosedLoopMetrics;
   qtvi?: QtviMetrics;
   maestriNonlinear?: MaestriNonlinearMetrics;
+
+  // === 2024-2026 FRONTIER HRV DISCOVERIES ===
+  ddfa?: DdfaMetrics;
+  distEntropy?: DistEntropyMetrics;
+  highOrderInfo?: HighOrderInfoMetrics;
+  dynamicHrvGuardrails?: DynamicHrvGuardrailMetrics;
+
+  // === SHORT-HORIZON & HARDWARE CLOCK METADATA (Biofeedback Accuracy Upgrades) ===
+  rmssd30s?: number;         // 30-beat Kamath-cleaned rolling RMSSD for reactive loops
+  meanHr30s?: number;        // 30-beat Kamath-cleaned rolling HR for hysteresis parity
+  coherence60s?: number;     // 60 s short-window Welch coherence for Auto-Pace / live loops
+  alpha1Ready?: boolean;     // True only when DFA alpha1 actually executed on >= 64 beats
+  alpha2Ready?: boolean;     // True only when DFA alpha2 actually executed on >= 150 beats
+  pmdEcgRPeakMs?: number;    // Latest hardware-clocked physical R-peak timestamp (ms)
+  pmdEcgActive?: boolean;    // True when 130 Hz PMD ECG or 130 Hz sim ECG drives R-peaks
 }
 
 // --- 9-TRACK NEUROCARDIOLOGY & ADVANCED DSP INTERFACES ---
@@ -718,6 +745,7 @@ export interface HdigPointProcessMetrics {
   bandSympathetic: number; // 0..100 BAND instantaneous sympathetic drive
   bandVagal: number;       // 0..100 BAND instantaneous vagal drive
   ksGoodnessFit: number;   // 0..1 time-rescaling fit quality
+  sympatheticGatedSlowBreath?: boolean; // True when resp < 9 bpm moves RSA into LF
   history: { tSec: number; meanRrMs: number; bandSymp: number; bandVagal: number }[];
 }
 
@@ -814,6 +842,8 @@ export interface PorgesBohrerRsaMetrics {
   slopeRangeEdrBpm: number; // Single-lead QRS upward/downward slope-range EDR
   mfAttentionPower: number; // Mid-frequency (0.08-0.15 Hz) normalized power
   mfWorkloadState: 'LOW_LOAD' | 'MODERATE_LOAD' | 'HIGH_COGNITIVE_LOAD' | 'CALIBRATING';
+  rsaInLfBand?: boolean;
+  activeRsaBandHz?: [number, number];
 }
 
 export interface BaselliPole {
@@ -843,6 +873,7 @@ export interface QtviMetrics {
   rrVarMs2: number;
   beatCount: number;
   riskBand: 'NORMAL' | 'BORDERLINE' | 'ELEVATED' | 'CALIBRATING';
+  exploratorySingleLead?: boolean;
 }
 
 export interface MaestriNonlinearMetrics {
@@ -859,6 +890,80 @@ export interface MaestriNonlinearMetrics {
   hurstSurrogateMean: number;
   hurstSurrogateZ: number;
   surrogateValidated: boolean;
+}
+
+// --- 2024-2026 FRONTIER HRV DISCOVERIES ---
+export interface DdfaMetrics {
+  ready: boolean;
+  alphaT: number;
+  alphaSlopePerMin: number;
+  hrvtZone:
+    | 'CALIBRATING'
+    | 'RIGID_OVERLOAD'
+    | 'AEROBIC_BELOW_VT1'
+    | 'TRANSITION_VT1_VT2'
+    | 'ANAEROBIC_ABOVE_VT2';
+  pemOverexertionRisk: boolean;
+  belowVt1Pct: number;
+  detrendOrder?: 1 | 2;
+  zoneSuppressedByPacing?: boolean;
+  provisionalWindow?: boolean;
+  trajectory: { tSec: number; alpha: number }[];
+}
+
+export interface DistEntropyMetrics {
+  ready: boolean;
+  distEn: number;
+  scales: number[];
+  mde: number[];
+  entropyRateScales: number[];
+  entropyRateH: number[];
+  entropyRateDecaySlope: number;
+  quantizationFloorWarning?: boolean;
+  uniqueRrLevels?: number;
+  provisionalWindow?: boolean;
+  quadrant:
+    | 'CALIBRATING'
+    | 'COMPLEX_ADAPTIVE'
+    | 'COMPLEX_ORDERED'
+    | 'RANDOM_DECOUPLED'
+    | 'RIGID_COLLAPSED';
+}
+
+export interface HighOrderInfoMetrics {
+  ready: boolean;
+  source: 'TRIVARIATE_PTT' | 'TRIVARIATE_MAYER_PROXY' | 'BIVARIATE_RESP_MI';
+  independentChannels?: 1 | 2 | 3;
+  isSurrogateProxy?: boolean;
+  bivariateRespReady?: boolean;
+  bivariateRespMiNats?: number;
+  provisionalWindow?: boolean;
+  oInfoNats: number;
+  gradRr: number;
+  gradResp: number;
+  gradVascular: number;
+  pidUniqueResp: number;
+  pidUniqueVascular: number;
+  pidRedundancy: number;
+  pidSynergy: number;
+  totalTargetInfo: number;
+  regime: 'CALIBRATING' | 'REDUNDANCY_DOMINANT' | 'SYNERGY_DOMINANT' | 'BALANCED' | 'DECOUPLED';
+}
+
+export interface DynamicHrvGuardrailMetrics {
+  ready: boolean;
+  iqrRmssdMs: number;
+  medianWindowRmssdMs: number;
+  windowCount: number;
+  lowBurdenEctopyAlert: boolean;
+  zScorePriorityActive: boolean;
+  personalDeltaZRmssd: number | null;
+  rsaInLfContaminated: boolean;
+  shortWindowNonlinearInvalid: boolean;
+  prvPostureDivergenceWarning: boolean;
+  stressExclusionActive: boolean;
+  reliabilityScore: number;
+  activeWarnings: string[];
 }
 
 export type DyadicContextTag = 'CO_BREATHING' | 'CONVERSATION' | 'NOVEL_TASK' | 'HIGH_SOCIAL_LOAD';
@@ -1076,6 +1181,12 @@ export interface SanitizerReport {
   /** Artifact-immune geometry extras */
   bimodalFlag: boolean;
   negExpDecayTauMs: number;
+  /** Upstream pre-sanitization rhythm irregularity & ectopy screen */
+  irregularRhythmDetected?: boolean;
+  rhythmPattern?: 'NORMAL_SINUS' | 'ECTOPY_BIGEMINY' | 'IRREGULAR_AFIB_LIKE' | 'ELECTRODE_NOISE';
+  turningPointRatio?: number;
+  bigeminyScore?: number;
+  ecgHighFreqNoiseFlag?: boolean;
 }
 
 export interface VagalVisuals {

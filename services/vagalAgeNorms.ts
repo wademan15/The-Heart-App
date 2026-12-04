@@ -56,6 +56,11 @@ export function expectedLnRmssd(age: number, sex: VagalSex = 'pooled'): number {
   return k[k.length - 1][1];
 }
 
+/** Median RMSSD (ms) for an age and sex (shared normative curve across VagalAge & AutonomicCompass). */
+export function normForAge(age: number, sex: VagalSex = 'pooled'): number {
+  return Math.exp(expectedLnRmssd(age, sex));
+}
+
 /** ln(RMSSD) at a given cohort percentile (0–100). */
 export function lnRmssdAtPercentile(age: number, pct: number, sex: VagalSex = 'pooled'): number {
   return expectedLnRmssd(age, sex) + normInv(pct / 100) * LN_RMSSD_SD;
@@ -149,6 +154,7 @@ export interface VagalAgeEntry {
   sex: VagalSex;
   quality: number; // 0–100
   morning: boolean;
+  pacedBreathing?: boolean;
 }
 
 const PROFILE_KEY = 'heart_vagal_age_profile_v1';
@@ -215,7 +221,7 @@ export function clearVagalLog(): VagalAgeEntry[] {
 }
 
 export function vagalLogToCsv(entries: VagalAgeEntry[]): string {
-  const header = 'timestamp_iso,duration_s,rmssd_ms,ln_rmssd,mean_hr_bpm,vagal_age_yr,chrono_age_yr,sex,z_score,percentile,quality,morning';
+  const header = 'timestamp_iso,duration_s,rmssd_ms,ln_rmssd,mean_hr_bpm,vagal_age_yr,chrono_age_yr,sex,z_score,percentile,quality,morning,paced_breathing';
   const rows = entries.map(e =>
     [
       new Date(e.timestamp).toISOString(),
@@ -229,7 +235,8 @@ export function vagalLogToCsv(entries: VagalAgeEntry[]): string {
       e.zScore.toFixed(2),
       e.percentile.toFixed(1),
       Math.round(e.quality),
-      e.morning ? 1 : 0
+      e.morning ? 1 : 0,
+      e.pacedBreathing ? 1 : 0
     ].join(',')
   );
   return [header, ...rows].join('\n');
@@ -247,22 +254,24 @@ export function personalBaseline(entries: VagalAgeEntry[], n = 14): { mean: numb
 }
 
 // ---------------------------------------------------------------------------
-// Bonnemeier (2003), Koskinen (2009) & Acharya (2004) Age/Sex Linear & Nonlinear Norms
+// Short-Term (5-min) Linear Norms (Nunan 2010 · Voss 2015) & Nonlinear Norms
+// (Koskinen 2009 · Acharya 2004). Note: Bonnemeier (2003) reports 24-h Holter
+// SDNN (~140-170 ms) and sex-age trajectories, NOT 5-min short-term SDNN.
 // ---------------------------------------------------------------------------
 
 export interface StratifiedNormReference {
-  cohort: 'Bonnemeier · Koskinen · Acharya';
+  cohort: 'Nunan/Voss 5-min · Koskinen · Acharya';
   age: number;
   sex: VagalSex;
-  /** Expected short-term SDNN median (ms) */
+  /** Expected 5-min short-term resting SDNN median (ms, Nunan 2010 / Voss 2015; distinct from Bonnemeier 24-h SDNN) */
   expectedSdnnMs: number;
-  /** Expected short-term RMSSD median (ms) */
+  /** Expected 5-min short-term resting RMSSD median (ms, Nunan 2010 / Voss 2015) */
   expectedRmssdMs: number;
-  /** Expected nonlinear DFA alpha1 (Acharya / Voss age-sex trajectory) */
+  /** Expected nonlinear DFA alpha1 (Koskinen / Acharya / Voss age-sex trajectory) */
   expectedAlpha1: number;
   /** Expected nonlinear Sample Entropy (Acharya aging decline curve) */
   expectedSampEn: number;
-  /** Sex-specific vagal advantage note (women < 50y higher HF/RMSSD, converging post-50) */
+  /** Sex-specific vagal advantage & 5-min vs 24-h protocol clarification */
   sexSlopeNote: string;
 }
 
@@ -279,6 +288,7 @@ function interpKnots(knots: Array<[number, number]>, age: number): number {
   return knots[knots.length - 1][1];
 }
 
+// 5-min short-term resting SDNN norms (Nunan 2010 / Voss 2015); 24-h Bonnemeier Holter SDNN is ~2.5-3x higher
 const SDNN_KNOTS: Record<'male' | 'female', Array<[number, number]>> = {
   male: [[18, 66], [30, 56], [40, 47], [50, 40], [60, 35], [70, 31], [85, 28]],
   female: [[18, 62], [30, 53], [40, 45], [50, 39], [60, 34], [70, 30], [85, 27]]
@@ -295,8 +305,8 @@ const SAMPEN_KNOTS: Record<'male' | 'female', Array<[number, number]>> = {
 };
 
 /**
- * Returns Bonnemeier (2003), Koskinen (2009), and Acharya (2004) age- and sex-stratified
- * linear (SDNN, RMSSD) and nonlinear (DFA alpha1, SampEn) reference values.
+ * Returns 5-min short-term resting linear norms (Nunan 2010 / Voss 2015; distinct from Bonnemeier 2003
+ * 24-h Holter SDNN) and nonlinear age/sex reference trajectories (Koskinen 2009 / Acharya 2004).
  */
 export function getStratifiedAutonomicNorms(
   age: number,
@@ -315,14 +325,14 @@ export function getStratifiedAutonomicNorms(
   const sexSlopeNote =
     sex === 'female'
       ? age < 50
-        ? 'Female pre-50y curve: higher baseline vagal HF/RMSSD & SampEn, lower DFA α₁ (Bonnemeier/Koskinen).'
-        : 'Female 50+ curve: autonomic linear & nonlinear trajectories converge with male norms post-menopause.'
+        ? 'Female pre-50y (5-min Nunan/Voss SDNN & RMSSD, distinct from Bonnemeier 24-h): higher resting vagal HF/RMSSD & SampEn, lower DFA α₁ (Koskinen/Acharya).'
+        : 'Female 50+ (5-min Nunan/Voss linear norms; Bonnemeier 24-h trajectories converge with male norms post-menopause).'
       : sex === 'male'
-        ? 'Male curve: slightly higher SDNN & DFA α₁ across young adulthood with steeper RMSSD decline.'
-        : 'Sex-pooled reference curve; select Male or Female for Bonnemeier/Koskinen/Acharya stratification.';
+        ? 'Male curve (5-min Nunan/Voss SDNN & RMSSD, distinct from Bonnemeier 24-h): slightly higher short-term SDNN & DFA α₁ in young adulthood.'
+        : 'Sex-pooled 5-min resting norms (Nunan 2010 / Voss 2015, distinct from Bonnemeier 24-h Holter SDNN); select Male or Female for sex stratification.';
 
   return {
-    cohort: 'Bonnemeier · Koskinen · Acharya',
+    cohort: 'Nunan/Voss 5-min · Koskinen · Acharya',
     age,
     sex,
     expectedSdnnMs,

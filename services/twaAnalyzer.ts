@@ -1,4 +1,4 @@
-import { TWAMetrics } from '../types';
+import type { TWAMetrics } from '../types';
 
 /**
  * Single-lead T-wave alternans analyzer (research telemetry, not a diagnostic).
@@ -42,7 +42,7 @@ import { TWAMetrics } from '../types';
 
 const GRID_START_MS = 60;
 const GRID_STEP_MS = 10;
-const GRID_N = 47; // 60 … 520 ms after R
+const GRID_N = 55; // 60 … 600 ms after R (prevents clipping QTc > 430 ms at lower HRs)
 const WIN_START_MS = 90; // after the S wave / J point
 const SLOTS = 64;
 const MIN_PER_PARITY = 12;
@@ -52,6 +52,72 @@ const SURROGATE_PHASES = [0.3, 0.3 + Math.PI / 2];
 const KNOWN_RATES = [50, 125, 130, 250, 256, 500, 512];
 const TREND_EVERY_MS = 5000;
 const TREND_MAX = 72;
+
+/** Lightweight RBJ biquad (transposed direct form II) for pre-resampling mains notch + anti-alias LPF. */
+class TwaBiquad {
+  private b0 = 1;
+  private b1 = 0;
+  private b2 = 0;
+  private a1 = 0;
+  private a2 = 0;
+  private z1 = 0;
+  private z2 = 0;
+
+  static lowpass(f: number, fs: number, q = Math.SQRT1_2): TwaBiquad {
+    const bq = new TwaBiquad();
+    const w0 = (2 * Math.PI * f) / fs;
+    const c = Math.cos(w0);
+    const alpha = Math.sin(w0) / (2 * q);
+    const a0 = 1 + alpha;
+    bq.b0 = (1 - c) / 2 / a0;
+    bq.b1 = (1 - c) / a0;
+    bq.b2 = (1 - c) / 2 / a0;
+    bq.a1 = (-2 * c) / a0;
+    bq.a2 = (1 - alpha) / a0;
+    return bq;
+  }
+
+  static notch(f: number, fs: number, q = 8): TwaBiquad {
+    const bq = new TwaBiquad();
+    const w0 = (2 * Math.PI * f) / fs;
+    const c = Math.cos(w0);
+    const alpha = Math.sin(w0) / (2 * q);
+    const a0 = 1 + alpha;
+    bq.b0 = 1 / a0;
+    bq.b1 = (-2 * c) / a0;
+    bq.b2 = 1 / a0;
+    bq.a1 = (-2 * c) / a0;
+    bq.a2 = (1 - alpha) / a0;
+    return bq;
+  }
+
+  process(x: number): number {
+    const y = this.b0 * x + this.z1;
+    this.z1 = this.b1 * x - this.a1 * y + this.z2;
+    this.z2 = this.b2 * x - this.a2 * y;
+    return y;
+  }
+}
+
+/** Pre-resampling anti-alias (<= 35 Hz) + dual 50/60 Hz mains notch chain. */
+class TwaPreFilter {
+  private stages: TwaBiquad[];
+  constructor(fs: number) {
+    const stages: TwaBiquad[] = [];
+    const lpfHz = Math.min(35, fs * 0.42);
+    if (lpfHz > 5 && lpfHz < fs * 0.48) {
+      stages.push(TwaBiquad.lowpass(lpfHz, fs));
+    }
+    if (50 < fs * 0.48) stages.push(TwaBiquad.notch(50, fs, 8));
+    if (60 < fs * 0.48) stages.push(TwaBiquad.notch(60, fs, 8));
+    this.stages = stages;
+  }
+  process(x: number): number {
+    let y = x;
+    for (let i = 0; i < this.stages.length; i++) y = this.stages[i].process(y);
+    return y;
+  }
+}
 
 type RejectReason = 'rhythm' | 'amplitude' | 'wander' | 'artifact' | 'morphology';
 
@@ -93,8 +159,11 @@ export const emptyTwaMetrics = (): TWAMetrics => ({
 });
 
 export class TwaAnalyzer {
-  // Raw sample ring, addressed by absolute sample index
+  // Raw + anti-aliased/mains-notched sample rings, addressed by absolute sample index
+  private rawRing = new Float64Array(RING);
   private ring = new Float64Array(RING);
+  private preFilter: TwaPreFilter | null = null;
+  private dcOffset: number | null = null;
   private n = 0;
 
   // Sample-clock state
@@ -155,10 +224,16 @@ export class TwaAnalyzer {
     if (!Number.isFinite(mv) || !Number.isFinite(t)) return;
     this.lastWall = t;
 
-    if (this.n > 0 && Math.abs(t - this.lastT) > 1500) this.resetStream();
-    if (this.n === 0) this.tFirst = t;
+    if (this.n > 0 && Math.abs(t - this.lastT) > 900) this.resetStream();
+    if (this.n === 0) {
+      this.tFirst = t;
+      this.dcOffset = mv;
+    }
     this.lastT = t;
-    this.ring[this.n % RING] = mv;
+    const slot = this.n % RING;
+    this.rawRing[slot] = mv;
+    const centered = mv - (this.dcOffset ?? 0);
+    this.ring[slot] = this.preFilter ? this.preFilter.process(centered) : centered;
     this.n++;
 
     if (this.fs === 0 && this.fixedRate > 0) {
@@ -176,7 +251,7 @@ export class TwaAnalyzer {
       this.lockRate(snapped);
       this.fsChecked = snapped !== est;
     } else if (this.fixedRate === 0) {
-      // Lost-packet watchdog: timestamps running ahead of the sample clock by a
+      // Lost-packet watchdog (0.9 s cadence): timestamps running ahead of the sample clock by a
       // sudden step means samples went missing, so beat timing can't be trusted.
       const drift = t - this.tFirst - ((this.n - 1) * 1000) / this.fs;
       if (drift < this.blockMinDrift) this.blockMinDrift = drift;
@@ -184,8 +259,8 @@ export class TwaAnalyzer {
         const jump = this.blockMinDrift - this.prevBlockDrift;
         this.prevBlockDrift = this.blockMinDrift;
         this.blockMinDrift = Infinity;
-        this.blockEnd = this.n + Math.round(2 * this.fs);
-        if (Number.isFinite(jump) && Math.abs(jump) > 300) {
+        this.blockEnd = this.n + Math.max(10, Math.round(0.9 * this.fs));
+        if (Number.isFinite(jump) && Math.abs(jump) > 250) {
           this.resetStream();
           return;
         }
@@ -218,14 +293,23 @@ export class TwaAnalyzer {
   private lockRate(rate: number) {
     this.fs = rate;
     this.fsChecked = true;
+    // Build anti-alias (<= 35 Hz) + 50/60 Hz mains notch chain and backfill buffered samples
+    this.preFilter = new TwaPreFilter(rate);
+    const startIdx = Math.max(0, this.n - RING);
+    const dc = this.dcOffset ?? 0;
+    for (let k = startIdx; k < this.n; k++) {
+      this.ring[k % RING] = this.preFilter.process(this.rawRing[k % RING] - dc);
+    }
     this.detFrom = Math.max(1, Math.round(0.02 * rate) + 1);
     this.warmEnd = Math.round(2 * rate);
-    this.blockEnd = this.n + Math.round(2 * rate);
+    this.blockEnd = this.n + Math.max(10, Math.round(0.9 * rate));
   }
 
   private resetStream() {
     this.n = 0;
     this.fs = 0;
+    this.preFilter = null;
+    this.dcOffset = null;
     this.fsChecked = false;
     this.blockMinDrift = Infinity;
     this.prevBlockDrift = NaN;
@@ -430,7 +514,8 @@ export class TwaAnalyzer {
   }
 
   private windowEndIndex(medRR: number): number {
-    const tEnd = Math.min(380 * Math.sqrt(medRR / 1000), 0.7 * medRR - 100, 520);
+    const maxGridMs = GRID_START_MS + (GRID_N - 1) * GRID_STEP_MS;
+    const tEnd = Math.min(medRR - 80, Math.max(380, Math.round(0.5 * medRR + 60)), maxGridMs);
     return Math.max(8, Math.min(GRID_N - 1, Math.floor((tEnd - GRID_START_MS) / GRID_STEP_MS)));
   }
 
@@ -462,7 +547,7 @@ export class TwaAnalyzer {
     } else {
       x = new Float32Array(GRID_N).fill(NaN);
       const slope = (c.knot - b.knot) / (c.knotPos - b.knotPos);
-      const lastMs = rrNext - 100; // stop before the next beat's PR knot
+      const lastMs = rrNext - 75; // stop before the next beat's PR isoelectric knot
       for (let j = 0; j < GRID_N; j++) {
         const ms = GRID_START_MS + j * GRID_STEP_MS;
         if (ms > lastMs) break;
@@ -515,7 +600,7 @@ export class TwaAnalyzer {
     this.beats.push(beat);
     while (this.beats.length && this.beats[0].idx <= idx - SLOTS) this.beats.shift();
 
-    // Modified moving average (Nearing & Verrier): 1/8 update, ±32 µV step limit
+    // Modified moving average (Nearing & Verrier): beat deviation capped to +-32 uV, 1/8 update (+-4 uV max step)
     const p = idx & 1;
     const m = this.mma[p];
     if (!m) {
@@ -528,7 +613,7 @@ export class TwaAnalyzer {
           m[j] = xv;
           continue;
         }
-        m[j] += Math.max(-32, Math.min(32, (xv - m[j]) / 8));
+        m[j] += Math.max(-32, Math.min(32, xv - m[j])) / 8;
       }
     }
     this.mmaCount[p]++;

@@ -2,7 +2,7 @@
 // Supports selectable autonomic regimes with realistic PEP latency,
 // rate-adapted QT intervals, 3-axis thoracic SCG/respiration/sway, and optical PPG.
 
-import { SimPreset } from '../types';
+import type { SimPreset } from '../types';
 
 export interface SimulationState {
   voltage: number;

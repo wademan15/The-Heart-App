@@ -97,14 +97,22 @@ export function geoHrvJournalToCsv(entries: GeoHrvEntry[]): string {
   return [header.join(','), ...rows].join('\n');
 }
 
+export const MIN_KP_BAND_SAMPLES = 3;
+
 export interface KpBandStats {
   label: string;
   n: number;
   coherenceMean: number | null;
+  /** Sample standard deviation (n - 1 denominator) of coherence in this Kp band. */
+  sd: number | null;
+  coherenceSd: number | null;
   rmssdMean: number | null;
+  rmssdSd: number | null;
+  /** True only when n >= MIN_KP_BAND_SAMPLES (3) for meaningful band comparisons. */
+  comparable: boolean;
 }
 
-/** Compare HRV on quiet (Kp < 4), active (4 ≤ Kp < 5) and storm (Kp ≥ 5) entries. */
+/** Compare HRV on quiet (Kp < 4), active (4 <= Kp < 5) and storm (Kp >= 5) entries. */
 export function summarizeByKpBand(entries: GeoHrvEntry[]): KpBandStats[] {
   const bands: { label: string; test: (kp: number) => boolean }[] = [
     { label: 'Quiet', test: kp => kp < 4 },
@@ -112,13 +120,28 @@ export function summarizeByKpBand(entries: GeoHrvEntry[]): KpBandStats[] {
     { label: 'Storm', test: kp => kp >= 5 }
   ];
   const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const sampleSd = (xs: number[], m: number | null) => {
+    if (m === null || xs.length < 2) return null;
+    const varSum = xs.reduce((acc, v) => acc + (v - m) * (v - m), 0);
+    return Math.sqrt(varSum / (xs.length - 1));
+  };
   return bands.map(b => {
     const sel = entries.filter(e => b.test(e.kp));
+    const cohs = sel.map(e => e.coherence);
+    const rmssds = sel.map(e => e.rmssd).filter((x): x is number => typeof x === 'number' && x > 0);
+    const coherenceMean = mean(cohs);
+    const coherenceSd = sampleSd(cohs, coherenceMean);
+    const rmssdMean = mean(rmssds);
+    const rmssdSd = sampleSd(rmssds, rmssdMean);
     return {
       label: b.label,
       n: sel.length,
-      coherenceMean: mean(sel.map(e => e.coherence)),
-      rmssdMean: mean(sel.map(e => e.rmssd).filter((x): x is number => typeof x === 'number' && x > 0))
+      coherenceMean,
+      sd: coherenceSd,
+      coherenceSd,
+      rmssdMean,
+      rmssdSd,
+      comparable: sel.length >= MIN_KP_BAND_SAMPLES
     };
   });
 }

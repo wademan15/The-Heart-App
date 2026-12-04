@@ -5,12 +5,13 @@
  *
  * Acoustic mapping:
  * - Warm root drone (~144 Hz) provides calm grounding.
- * - As Mayer lock rises and HR-to-breath phase approaches 0 deg, a consonant
- *   perfect fifth (1.5x) and octave shimmer (2x) smoothly bloom while a warm
- *   low-pass filter opens gently.
+ * - As Mayer coherence/lock rises and stabilizes (independent of individual HR-to-breath
+ *   phase offset), a consonant perfect fifth (1.5x) and octave shimmer (2x) smoothly
+ *   bloom while a warm low-pass filter opens gently.
  * - Optional breath-envelope modulation subtly breathes gain with the pacer.
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
+import { sensoryCueEngine } from './sensoryCueEngine';
 
 class MayerHarmonicAudio {
   private ctx: AudioContext | null = null;
@@ -22,12 +23,39 @@ class MayerHarmonicAudio {
   private filter: BiquadFilterNode | null = null;
   private masterGain: GainNode | null = null;
   private active = false;
+  private lastBreathVol: number | null = null;
+  private lastBreathVolAtMs = 0;
+  private emaLock = 0;
+  private emaPrimed = false;
+  private lastUpdateMs = 0;
+  private lastResonance = 0;
+  private masterVolume = sensoryCueEngine.getConfig().masterVolume;
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
     audioArbiter.register('mayer-harmonic', 'DRONE', () => {
       this.stopInternal();
     });
+    sensoryCueEngine.subscribe(cfg => {
+      this.masterVolume = Number.isFinite(cfg.masterVolume)
+        ? Math.max(0, Math.min(1, cfg.masterVolume))
+        : 0.65;
+      this.syncMasterGain();
+    });
+  }
+
+  private syncMasterGain(): void {
+    if (!this.active || !this.ctx || this.ctx.state === 'closed' || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const breathMod = this.lastBreathVol !== null ? 0.85 + 0.25 * this.lastBreathVol : 1;
+    const target = audioArbiter.isMuted()
+      ? 0.0001
+      : Math.max(0.0001, 0.085 * this.masterVolume * (0.85 + 0.35 * this.lastResonance) * breathMod);
+    try {
+      this.masterGain.gain.setTargetAtTime(target, now, 0.12);
+    } catch {
+      // Ignore AudioParam race
+    }
   }
 
   public isActive(): boolean {
@@ -89,7 +117,8 @@ class MayerHarmonicAudio {
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, now);
-    masterGain.gain.linearRampToValueAtTime(0.065, now + 0.8);
+    const initialGain = Math.max(0.0001, 0.085 * this.masterVolume * 0.85);
+    masterGain.gain.linearRampToValueAtTime(initialGain, now + 0.8);
 
     rootOsc.connect(rootGain);
     fifthOsc.connect(fifthGain);
@@ -111,6 +140,11 @@ class MayerHarmonicAudio {
     this.octGain = octGain;
     this.filter = filter;
     this.masterGain = masterGain;
+    this.lastBreathVol = null;
+    this.lastBreathVolAtMs = 0;
+    this.emaLock = 0;
+    this.emaPrimed = false;
+    this.lastUpdateMs = 0;
     this.active = true;
     this.notify();
     return true;
@@ -118,28 +152,55 @@ class MayerHarmonicAudio {
 
   /**
    * Smoothly modulate timbre from live Mayer biofeedback.
+   * Rewards coherence/lock stability rather than penalizing individual HR-breath phase offsets,
+   * and preserves recent breath volume modulation when 1 Hz ticks pass `breathVol = null`.
    * @param lockPct 0..100
-   * @param phaseDeg -180..180 or null
-   * @param breathVol 0..1 optional breath swell
+   * @param _phaseDeg -180..180 or null (informational; individual baroreflex HR-breath offset is not penalized)
+   * @param breathVol 0..1 optional breath swell (null preserves last recent pacer value)
    */
-  public update(lockPct: number, phaseDeg: number | null, breathVol?: number | null): void {
+  public update(lockPct: number, _phaseDeg: number | null, breathVol?: number | null): void {
     if (!this.active || !this.ctx || this.ctx.state === 'closed' || audioArbiter.isMuted()) return;
     const now = this.ctx.currentTime;
+    const nowMs = Date.now();
     const lockNorm = Math.max(0, Math.min(1, lockPct / 100));
-    const phaseAlign =
-      phaseDeg === null ? 0.5 : Math.max(0, Math.min(1, 1 - Math.abs(phaseDeg) / 90));
-    const resonance = 0.65 * lockNorm + 0.35 * phaseAlign;
-    const breathMod = breathVol != null && Number.isFinite(breathVol) ? 0.85 + 0.25 * breathVol : 1;
+
+    // Time-invariant lock stability EMA (~6 s tau) so 1 Hz and 4 Hz callers yield identical smoothing
+    if (!this.emaPrimed || this.lastUpdateMs <= 0) {
+      this.emaLock = lockNorm;
+      this.emaPrimed = true;
+    } else {
+      const dtSec = Math.max(0, Math.min(5, (nowMs - this.lastUpdateMs) / 1000));
+      const alpha = 1 - Math.exp(-dtSec / 6.0);
+      this.emaLock += (lockNorm - this.emaLock) * alpha;
+    }
+    this.lastUpdateMs = nowMs;
+    const lockStability = Math.max(0, Math.min(1, 1 - Math.abs(lockNorm - this.emaLock) * 2.5));
+    const resonance = 0.8 * lockNorm + 0.2 * (lockNorm * lockStability);
+    this.lastResonance = resonance;
+
+    if (breathVol !== undefined && breathVol !== null && Number.isFinite(breathVol)) {
+      this.lastBreathVol = Math.max(0, Math.min(1, breathVol));
+      this.lastBreathVolAtMs = nowMs;
+    } else if (this.lastBreathVol !== null && nowMs - this.lastBreathVolAtMs > 3000) {
+      this.lastBreathVol = null;
+    }
+    const breathMod = this.lastBreathVol !== null ? 0.85 + 0.25 * this.lastBreathVol : 1;
 
     this.fifthGain?.gain.setTargetAtTime(0.04 + 0.34 * resonance, now, 0.35);
     this.octGain?.gain.setTargetAtTime(0.008 + 0.14 * Math.pow(resonance, 1.6), now, 0.35);
     this.filter?.frequency.setTargetAtTime(280 + 520 * resonance, now, 0.4);
-    this.masterGain?.gain.setTargetAtTime(0.055 * (0.85 + 0.35 * resonance) * breathMod, now, 0.25);
+    const gainTarget = Math.max(0.0001, 0.085 * this.masterVolume * (0.85 + 0.35 * resonance) * breathMod);
+    this.masterGain?.gain.setTargetAtTime(gainTarget, now, 0.25);
   }
 
   private stopInternal(): void {
     const wasActive = this.active;
     this.active = false;
+    this.lastBreathVol = null;
+    this.lastBreathVolAtMs = 0;
+    this.emaLock = 0;
+    this.emaPrimed = false;
+    this.lastUpdateMs = 0;
     const ctx = this.ctx;
     const root = this.rootOsc;
     const fifth = this.fifthOsc;
@@ -181,6 +242,10 @@ class MayerHarmonicAudio {
             // Already disconnected
           }
         });
+        // Suspend idle AudioContext when no longer active to save battery/CPU
+        if (!this.active && ctx.state === 'running') {
+          ctx.suspend().catch(() => {});
+        }
       }, 260);
     } else {
       [root, fifth, oct].forEach(o => {

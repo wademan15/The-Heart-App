@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2 } from 'lucide-react';
-import { MODULE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
+import { MODULE_CATALOG, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
@@ -104,29 +104,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             }
           ]
         : []),
-      ...(globalLens !== 'CLASSICAL'
+      ...(globalLens === 'INTUITIVE'
         ? [
             {
               id: 'act-lens-classical',
-              label: 'Switch All Cards to Empirical DSP Lens',
-              sublabel: 'Show clinical physiology & signal-processing explanations across all 44 modules',
+              label: 'Switch All Cards to Empirical Lens',
+              sublabel: 'Show clinical physiology, DSP math & frontier biophysics across all 44 modules',
               category: 'Action' as const,
               onSelect: () => {
                 onChangeGlobalLens('CLASSICAL');
-                onClose();
-              }
-            }
-          ]
-        : []),
-      ...(globalLens !== 'FRONTIER'
-        ? [
-            {
-              id: 'act-lens-frontier',
-              label: 'Switch All Cards to Frontier Biophysics Lens',
-              sublabel: 'Show frontier biophysics hypotheses & citations across all 44 modules',
-              category: 'Action' as const,
-              onSelect: () => {
-                onChangeGlobalLens('FRONTIER');
                 onClose();
               }
             }
@@ -193,7 +179,28 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     }
 
-    // All 44 Instruments
+    // 11 Consolidated Suites
+    for (const suite of SUITE_CATALOG) {
+      if (
+        !q ||
+        suite.title.toLowerCase().includes(q) ||
+        suite.shortTitle.toLowerCase().includes(q) ||
+        suite.keywords.some(k => k.includes(q))
+      ) {
+        list.push({
+          id: `suite-${suite.id}`,
+          label: suite.title,
+          sublabel: `CONSOLIDATED SUITE · Jump to suite`,
+          category: 'Instrument',
+          onSelect: () => {
+            onJumpToModule(suite.id);
+            onClose();
+          }
+        });
+      }
+    }
+
+    // All 44 Instruments (deep-links directly to suite tab or standalone lab)
     for (const mod of MODULE_CATALOG) {
       const plain = getModuleIntuitiveCopy(mod.id);
       if (
@@ -331,8 +338,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <div className="flex items-center gap-3 min-w-0">
                     <Icon size={14} className={selected ? 'text-cyan-400 shrink-0' : 'text-slate-500 shrink-0'} />
                     <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{item.label}</div>
-                      <div className="text-[11px] font-mono text-slate-500 truncate">{item.sublabel}</div>
+                      <div className="text-xs font-medium leading-snug break-words">{item.label}</div>
+                      <div className="text-[11px] font-mono text-slate-500 leading-snug break-words">{item.sublabel}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 text-[10px] font-mono text-slate-500">

@@ -18,7 +18,8 @@
  *     cannot resolve anything slower than about 0.016 Hz. It is reported only
  *     once 5 minutes of data exist.
  */
-import { ArtifactSweeper, fftRadix2, PHI } from './signalProcessing';
+import { fftRadix2, PHI } from './signalProcessing';
+import { reconstructBeatsKamath } from './beatReconstruction';
 
 export const FS = 4; // Hz, even resampling rate
 export const SEGMENT_SEC = 64; // Welch segment length (HeartMath 64 s convention)
@@ -361,8 +362,19 @@ export function analyzeRr(rrMs: number[], windowSec: AnalysisWindow): SpectralAn
   };
   if (!rrMs || rrMs.length < 8) return empty;
 
-  const { clean, corrections } = ArtifactSweeper.sweep(rrMs);
+  const rec = reconstructBeatsKamath(rrMs);
+  const clean = rec.nnIntervals;
+  const repaired = rec.typeACount + rec.typeBCount + rec.splineRepairedCount;
+  const artifactPct = Math.max(0, 100 - rec.validEpochPct);
+  const corrections = Math.max(repaired, Math.round((artifactPct / 100) * rrMs.length));
   const n = clean.length;
+  if (n < 8) {
+    return {
+      ...empty,
+      artifacts: corrections,
+      artifactPct
+    };
+  }
   const x = new Float64Array(n);
   const y = new Float64Array(n);
   let t = 0;
@@ -382,7 +394,7 @@ export function analyzeRr(rrMs: number[], windowSec: AnalysisWindow): SpectralAn
     dataSec,
     vlfDataSec,
     artifacts: corrections,
-    artifactPct: (corrections / Math.max(1, rrMs.length)) * 100
+    artifactPct
   };
   const segLen = SEGMENT_SEC * FS;
   if (sig.length < segLen) return base;

@@ -21,7 +21,7 @@ export interface WorkspacePreset {
 }
 
 export const CHAPTER_META: { id: ModuleChapter; label: string }[] = [
-  { id: 'SANCTUARY', label: '01. Eyes-Closed Sanctuary' },
+  { id: 'SANCTUARY', label: '01. Resonance & Inner Sense' },
   { id: 'FRONTIER', label: '02. Frontier Biophysics' },
   { id: 'CLINICAL', label: '03. Clinical ECG & HRV' },
   { id: 'NONLINEAR', label: '04. Nonlinear & Phase' },
@@ -116,8 +116,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'mcg_dipole',
-    title: 'MCG Magnetic Dipole & Potential Simulator',
-    shortTitle: 'MCG Dipole & Field',
+    title: 'Toroidal Magnetic Field & Dipole',
+    shortTitle: 'Magnetic Dipole',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['mcg', 'squid', 'dipole', 'magnetic', 'scalar', 'vector potential', 'bentov', '4 inch'],
@@ -323,8 +323,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'loop',
-    title: 'Vectorcardiogram (VCG) Phase Loop',
-    shortTitle: 'Cardiac Phase Loop',
+    title: 'Vectorcardiogram Phase Loop',
+    shortTitle: 'VCG Phase Loop',
     chapter: 'NONLINEAR',
     span: 'compact',
     keywords: ['vcg', 'loop', 'phase', 'ecg']
@@ -405,7 +405,105 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   }
 ];
 
-export const MODULE_MAP: Record<string, ModuleMeta> = MODULE_CATALOG.reduce(
+export const SUITE_CATALOG: ModuleMeta[] = [
+  {
+    id: 'holistic_dashboard',
+    title: 'Holistic Biofeedback Console',
+    shortTitle: 'Biofeedback Console',
+    chapter: 'CLINICAL',
+    span: 'wide',
+    keywords: ['dashboard', 'holistic', 'console', 'biofeedback', 'mayer', 'ddfa', 'c-grasp', 'vagal', 'pacer', 'home']
+  },
+  {
+    id: 'master_vagal_hub',
+    title: 'Master Vagal & Autonomic Hub',
+    shortTitle: 'Master Vagal Hub',
+    chapter: 'CLINICAL',
+    span: 'wide',
+    keywords: ['vagal', 'master', 'prsa', 'hdig', 'berntson', 'o-info', 'pid', 'poincare', 'hrf', 'hysteresis', 'reflex', 'valsalva', 'age', 'neuro']
+  },
+  {
+    id: 'resonance_suite',
+    title: 'Resonance & Cardiopulmonary Suite',
+    shortTitle: 'Resonance & Breath',
+    chapter: 'CLINICAL',
+    span: 'wide',
+    keywords: ['mayer', 'resonance', 'spectral', 'mbd', 'ici', 'cgsa', 'cardiopulmonary', 'arx', 'cpc', 'pacer', 'breath']
+  },
+  {
+    id: 'clinical_ecg_suite',
+    title: 'Clinical 130 Hz ECG & Electrophysiology',
+    shortTitle: '130 Hz ECG Suite',
+    chapter: 'CLINICAL',
+    span: 'wide',
+    keywords: ['ecg', 'ekg', 'qtvi', 'pulse', 'twa', 'alternans', 'vcg', 'loop', 'carrier', 'wavelet', 'chronobiology', '24h']
+  },
+  {
+    id: 'nonlinear_suite',
+    title: 'Nonlinear Complexity & Phase-Space Suite',
+    shortTitle: 'Nonlinear & Phase',
+    chapter: 'NONLINEAR',
+    span: 'wide',
+    keywords: ['mse', 'ddfa', 'disten', 'cimva', 'maestri', 'takens', 'lorenz', 'rqa', 'symbolic', 'visibility', 'baevsky', 'syntropy'],
+    has3D: true
+  },
+  {
+    id: 'mechanics_somatic_suite',
+    title: 'Cardiac Mechanics, Vascular & Somatic Suite',
+    shortTitle: 'Mechanics & Somatic',
+    chapter: 'SOMATIC',
+    span: 'wide',
+    keywords: ['scg', 'seismic', 'pep', 'spark', 'vascular', 'ppg', 'ptt', 'posture', 'gait', 'step', 'zeropoint']
+  },
+  {
+    id: 'acoustic_harmonic_suite',
+    title: 'Acoustic, Voice & Harmonic Biofeedback',
+    shortTitle: 'Acoustic & Harmonics',
+    chapter: 'SOMATIC',
+    span: 'wide',
+    keywords: ['voice', 'sonic', 'formant', 'schumann', 'planetary', 'tuner', 'harmonics', 'music'],
+    eyesClosed: true
+  },
+  {
+    id: 'contemplative_lab_suite',
+    title: 'Contemplative & Psychophysics Lab',
+    shortTitle: 'Contemplative Lab',
+    chapter: 'SANCTUARY',
+    span: 'wide',
+    keywords: ['bentov', '7hz', 'interoception', 'hep', 'exhale', 'schandry', 'whitehead', 'time dilation', 'prestimulus', 'oracle'],
+    eyesClosed: true,
+    has3D: true
+  },
+  {
+    id: 'frontier_3d_suite',
+    title: 'Frontier 3D Biophysics & Field Suite',
+    shortTitle: 'Frontier 3D Fields',
+    chapter: 'FRONTIER',
+    span: 'wide',
+    keywords: ['hvmb', '3d', 'helical', 'mcg', 'dipole', 'heart-dna', 'phi', 'bioinfo', 'carrier'],
+    has3D: true
+  },
+  {
+    id: 'dyadic_memory_suite',
+    title: 'Dyadic Sync, Space Weather & Personal Memory',
+    shortTitle: 'Dyadic & Memory',
+    chapter: 'FRONTIER',
+    span: 'wide',
+    keywords: ['dyadic', 'partner', 'space weather', 'noaa', 'kp', 'coherence memory', 'circadian', 'baseline'],
+    eyesClosed: true,
+    has3D: true
+  },
+  {
+    id: 'diagnostics_telemetry_suite',
+    title: 'System Diagnostics & Hardware Telemetry',
+    shortTitle: 'Diagnostics & SQI',
+    chapter: 'CLINICAL',
+    span: 'wide',
+    keywords: ['telemetry', 'sqi', 'kamath', 'sanitizer', 'hrt', 'diagnostics', 'raw', 'dsp', 'polar h10']
+  }
+];
+
+export const MODULE_MAP: Record<string, ModuleMeta> = [...SUITE_CATALOG, ...MODULE_CATALOG].reduce(
   (acc, item) => {
     acc[item.id] = item;
     return acc;
@@ -414,85 +512,72 @@ export const MODULE_MAP: Record<string, ModuleMeta> = MODULE_CATALOG.reduce(
 );
 
 export const ALL_MODULE_IDS = MODULE_CATALOG.map(m => m.id);
+export const ALL_SUITE_IDS = SUITE_CATALOG.map(s => s.id);
 
 export const WORKSPACE_PRESETS: WorkspacePreset[] = [
   {
-    id: 'flagship_showcase',
-    name: 'Flagship Showcase',
-    shortName: 'Showcase',
-    description: 'Curated 8-instrument introduction blending 3D biophysics, live ECG, Bentov resonance, and eyes-closed guidance.',
+    id: 'alien_temple',
+    name: 'Alien Temple (5 Chambers)',
+    shortName: 'Alien',
+    description: 'Five full-bleed cosmic biofeedback chambers with 25 live 60 fps visual modes, universal eyes-closed meditative audio, and instant access to all 44 instruments.',
+    modules: ['alien_temple']
+  },
+  {
+    id: 'holistic_biofeedback',
+    name: 'Holistic Biofeedback Console',
+    shortName: 'Console',
+    description: 'Calm, focused 60 fps heart-breath wave surfer with 3 macro biofeedback indicators and one-tap access to all 10 specialized suites.',
+    modules: ['holistic_dashboard']
+  },
+  {
+    id: 'consolidated_observatory',
+    name: 'All 11 Consolidated Suites',
+    shortName: '11 Suites',
+    description: 'Every algorithm, 2024-2026 Frontier discovery, and all 44 labs organized into 11 zero-redundancy tabbed suites.',
+    modules: ALL_SUITE_IDS
+  },
+  {
+    id: 'clinical_hrv',
+    name: 'Clinical ECG & Vagal',
+    shortName: 'Clinical',
+    description: 'Holistic Console, Master Vagal Hub, 130 Hz ECG/QTVI, Cardiac Mechanics/PPG, and Hardware Telemetry & SQI.',
     modules: [
-      'hvmb_heart',
-      'bentov_wave',
-      'ecg',
-      'pulse',
-      'zeropoint',
-      'dyadic_sync',
-      'pacer',
-      'coherence_memory'
+      'holistic_dashboard',
+      'master_vagal_hub',
+      'clinical_ecg_suite',
+      'mechanics_somatic_suite',
+      'diagnostics_telemetry_suite'
     ]
   },
   {
-    id: 'eyes_closed_sanctuary',
-    name: 'Eyes-Closed Sanctuary',
-    shortName: 'Sanctuary',
-    description: 'Guided contemplative suite with spoken prompts, harmonic chimes, binaural auto-lock, and peripheral visual halos.',
+    id: 'art_sound_3d',
+    name: '3D Fields & Acoustic Flow',
+    shortName: '3D & Sound',
+    description: 'Holistic Console paired with Bentov 7 Hz, Interoception, Acoustic Harmonics, 3D Fields, and Coherence Memory.',
     modules: [
-      'bentov_wave',
-      'time_dilation',
-      'interoception_lab',
-      'dyadic_sync',
-      'zeropoint',
-      'pacer',
-      'coherence_memory',
-      'tuner'
+      'holistic_dashboard',
+      'contemplative_lab_suite',
+      'acoustic_harmonic_suite',
+      'dyadic_memory_suite'
     ]
   },
   {
     id: 'frontier_lab',
-    name: 'Frontier Biophysics Lab',
+    name: 'Frontier & Nonlinear Lab',
     shortName: 'Frontier',
-    description: 'Complete Dual-Lens biophysics suite spanning HVMB torsion, Bentov standing waves, MCG dipole, dyadic sync, and space weather.',
+    description: '3D HVMB/MCG/DNA Fields, DDFA/DistEn/Takens/RQA Nonlinear Suite, and Contemplative Psychophysics Lab.',
     modules: [
-      'hvmb_heart',
-      'bentov_wave',
-      'dyadic_sync',
-      'bioinfo_carrier',
-      'mcg_dipole',
-      'space_weather',
-      'syntropy_wave',
-      'time_dilation',
-      'interoception_lab',
-      'prestimulus_lab',
-      'heart_dna',
-      'coherence_memory'
-    ]
-  },
-  {
-    id: 'clinical_hrv',
-    name: 'Clinical ECG & HRV',
-    shortName: 'Clinical',
-    description: 'Empirical electrophysiology, autonomic vagal tone, Poincaré topology, baroreflex Mayer waves, and hardware SQI.',
-    modules: [
-      'ecg',
-      'pulse',
-      'spectral',
-      'poincare',
-      'mayer',
-      'vagal_dynamics',
-      'vagal_age',
-      'polyvagal',
-      'vascular',
-      'cardiopulmonary',
-      'alternans',
-      'telemetry'
+      'holistic_dashboard',
+      'frontier_3d_suite',
+      'nonlinear_suite',
+      'contemplative_lab_suite'
     ]
   },
   {
     id: 'grand_unification',
-    name: 'All 44 Instruments',
+    name: 'All 44 Individual Labs',
     shortName: 'All 44',
-    description: 'The complete Grand Unification biophysical observatory organized in an adaptive 2-column Bento grid.',
+    description: 'Standalone deck displaying all 44 individual instruments separately.',
     modules: ALL_MODULE_IDS.filter(id => id !== 'diagnostics').concat(['diagnostics']),
     minimized: ['diagnostics']
   }

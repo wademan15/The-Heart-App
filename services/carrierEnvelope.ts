@@ -61,22 +61,92 @@ const detrend = (t: number[], v: number[]) => {
   return v.map((x, i) => x - mv - slope * (t[i] - mt));
 };
 
-/** Single-frequency Fourier coefficient on unevenly sampled data (Lomb-style). */
-const coeff = (t: number[], v: number[], fHz: number) => {
-  let re = 0;
-  let im = 0;
+/** Tau-shifted Lomb-Scargle single-frequency projection (phase-invariant on uneven beat grids). */
+const lombScargleAt = (tMs: number[], v: number[], fHz: number) => {
+  const n = v.length;
   const w = 2 * Math.PI * fHz;
-  for (let i = 0; i < v.length; i++) {
-    const ph = w * (t[i] / 1000);
-    re += v[i] * Math.cos(ph);
-    im -= v[i] * Math.sin(ph);
+  let s2 = 0;
+  let c2 = 0;
+  for (let i = 0; i < n; i++) {
+    const ang2 = 2 * w * (tMs[i] / 1000);
+    s2 += Math.sin(ang2);
+    c2 += Math.cos(ang2);
   }
-  return { re, im };
+  const tau = Math.atan2(s2, c2) / (2 * w);
+  let yc = 0;
+  let ys = 0;
+  let cc = 0;
+  let ss = 0;
+  for (let i = 0; i < n; i++) {
+    const ph = w * (tMs[i] / 1000 - tau);
+    const cosP = Math.cos(ph);
+    const sinP = Math.sin(ph);
+    yc += v[i] * cosP;
+    ys += v[i] * sinP;
+    cc += cosP * cosP;
+    ss += sinP * sinP;
+  }
+  // Explained sum of squares SSR = yc^2 / cc + ys^2 / ss (exact because tau orthogonalizes cos & sin)
+  const ssr = (cc > 1e-12 ? (yc * yc) / cc : 0) + (ss > 1e-12 ? (ys * ys) / ss : 0);
+  return { ssr, tau, yc, ys, cc, ss };
+};
+
+/** Exact Hann-window autocorrelation for fractional overlap r in [0, 1]. */
+const hannOverlapCorr = (r: number): number => {
+  if (r <= 0) return 0;
+  if (r >= 1) return 1;
+  const u = 1 - r;
+  return (1 / 3) * (r * (2 + Math.cos(2 * Math.PI * u)) + (3 / (2 * Math.PI)) * Math.sin(2 * Math.PI * u));
+};
+
+/** Common-tau Hann-windowed complex Fourier pair for uneven-grid cross-spectral coherence. */
+const pairedSegmentSpectral = (tMs: number[], x: number[], y: number[], fHz: number) => {
+  const n = x.length;
+  const mx = mean(x);
+  const my = mean(y);
+  const w = 2 * Math.PI * fHz;
+  let s2 = 0;
+  let c2 = 0;
+  for (let i = 0; i < n; i++) {
+    const ang2 = 2 * w * (tMs[i] / 1000);
+    s2 += Math.sin(ang2);
+    c2 += Math.cos(ang2);
+  }
+  const tau = Math.atan2(s2, c2) / (2 * w);
+  let xRe = 0;
+  let xIm = 0;
+  let yRe = 0;
+  let yIm = 0;
+  let cc = 0;
+  let ss = 0;
+  const denom = Math.max(1, n - 1);
+  for (let i = 0; i < n; i++) {
+    const win = 0.5 * (1 - Math.cos((2 * Math.PI * i) / denom));
+    const ph = w * (tMs[i] / 1000 - tau);
+    const cp = Math.cos(ph);
+    const sp = Math.sin(ph);
+    const wx = (x[i] - mx) * win;
+    const wy = (y[i] - my) * win;
+    xRe += wx * cp;
+    xIm -= wx * sp;
+    yRe += wy * cp;
+    yIm -= wy * sp;
+    cc += cp * cp * win * win;
+    ss += sp * sp * win * win;
+  }
+  const normC = Math.sqrt(Math.max(1e-12, cc));
+  const normS = Math.sqrt(Math.max(1e-12, ss));
+  return {
+    xRe: xRe / normC,
+    xIm: xIm / normS,
+    yRe: yRe / normC,
+    yIm: yIm / normS
+  };
 };
 
 /**
  * Analyse the most recent beats. Needs ~16 clean beats for jitter and
- * ~20 beats spanning at least 15 s for EDR / RSA coupling.
+ * >= 24 clean beats spanning at least 15 s for EDR / bias-corrected RSA coupling.
  */
 export function analyzeCarrierEnvelope(beats: EnvelopeBeat[]): CarrierEnvelopeAnalysis {
   if (beats.length < 6) return EMPTY;
@@ -107,64 +177,83 @@ export function analyzeCarrierEnvelope(beats: EnvelopeBeat[]): CarrierEnvelopeAn
   const modulationIndex = hi + lo > 0 ? (hi - lo) / (hi + lo) : 0;
 
   const spanSec = (beats[beats.length - 1].t - beats[0].t) / 1000;
-  if (beats.length < 20 || spanSec < 15) {
+  if (beats.length < 24 || spanSec < 15) {
     return { ...EMPTY, jitterPercent, cvPercent, modulationIndex };
   }
 
   const t = beats.map(b => b.t);
   const env = detrend(t, amps);
   const rr = detrend(t, beats.map(b => b.rr));
-  const envVar = env.reduce((s, x) => s + x * x, 0) || 1;
+  const n = env.length;
+  const envSst = env.reduce((s, x) => s + x * x, 0);
+  if (!(envSst > 1e-12)) {
+    return { ...EMPTY, jitterPercent, cvPercent, modulationIndex };
+  }
 
-  // Scan 4.8–30 breaths/min (0.08–0.5 Hz)
+  // Standard tau-shifted Lomb-Scargle scan over 4.8–30 breaths/min (0.08–0.5 Hz)
+  // Explained variance fraction R^2(f) = SSR(f) / SST = SSR(f) / (n * var), strictly in [0, 1].
   let bestF = 0;
-  let bestP = 0;
+  let bestSsr = 0;
   for (let f = 0.08; f <= 0.5001; f += 0.005) {
-    const c = coeff(t, env, f);
-    const p = c.re * c.re + c.im * c.im;
-    if (p > bestP) {
-      bestP = p;
+    const ls = lombScargleAt(t, env, f);
+    if (ls.ssr > bestSsr) {
+      bestSsr = ls.ssr;
       bestF = f;
     }
   }
-  // Fraction of envelope variance explained at the peak (2|X|²/N / Σx²)
-  const edrPower = Math.min(1, (2 * bestP) / env.length / envVar);
-  const edrBpm = edrPower > 0.12 ? bestF * 60 : 0;
+  const edrPower = Math.min(1, bestSsr / envSst);
+  // Scargle normalized power z = 0.5 * (n - 1) * R^2; gate rejects white-noise false peaks
+  const scargleZ = 0.5 * (n - 1) * edrPower;
+  const edrBpm = edrPower > 0.22 && scargleZ >= 3.5 ? bestF * 60 : 0;
 
-  // RSA coupling: magnitude-squared coherence at bestF over 3 half-overlapping segments
+  // RSA coupling: Hann-windowed Welch magnitude-squared coherence at bestF over >= 5 segments
+  // with analytical overlap-adjusted degrees-of-freedom bias correction (prevents white-noise 0.4–0.8 inflation).
   let sxy_re = 0;
   let sxy_im = 0;
   let sxx = 0;
   let syy = 0;
-  const n = env.length;
-  const seg = Math.max(8, Math.floor(n / 2));
-  const starts = [0, Math.floor((n - seg) / 2), n - seg];
-  for (const s of starts) {
-    const ts = t.slice(s, s + seg);
-    const x = coeff(ts, env.slice(s, s + seg), bestF);
-    const y = coeff(ts, rr.slice(s, s + seg), bestF);
-    sxy_re += x.re * y.re + x.im * y.im;
-    sxy_im += x.im * y.re - x.re * y.im;
-    sxx += x.re * x.re + x.im * x.im;
-    syy += y.re * y.re + y.im * y.im;
+  const kSegs = Math.min(9, Math.max(5, Math.floor(n / 5)));
+  const seg = Math.max(8, Math.min(n - (kSegs - 1), Math.floor((2 * n) / (kSegs + 1))));
+  const step = kSegs > 1 ? (n - seg) / (kSegs - 1) : 0;
+  for (let k = 0; k < kSegs; k++) {
+    const start = Math.round(k * step);
+    const ts = t.slice(start, start + seg);
+    const sp = pairedSegmentSpectral(ts, env.slice(start, start + seg), rr.slice(start, start + seg), bestF);
+    sxy_re += sp.xRe * sp.yRe + sp.xIm * sp.yIm;
+    sxy_im += sp.xIm * sp.yRe - sp.xRe * sp.yIm;
+    sxx += sp.xRe * sp.xRe + sp.xIm * sp.xIm;
+    syy += sp.yRe * sp.yRe + sp.yIm * sp.yIm;
   }
-  const rsaCoupling = sxx > 0 && syy > 0 ? Math.min(1, (sxy_re * sxy_re + sxy_im * sxy_im) / (sxx * syy)) : 0;
+  const rawCoh = sxx > 0 && syy > 0 ? Math.min(1, (sxy_re * sxy_re + sxy_im * sxy_im) / (sxx * syy)) : 0;
+
+  // Compute effective independent Welch segments kEff accounting for Hann overlap correlation
+  let varInfl = 1;
+  for (let m = 1; m < kSegs; m++) {
+    const ov = Math.max(0, 1 - (m * step) / seg);
+    if (ov <= 0) break;
+    const rho = hannOverlapCorr(ov);
+    varInfl += 2 * (1 - m / kSegs) * rho * rho;
+  }
+  const kEff = Math.max(1.5, kSegs / varInfl);
+  // Benignus / Welch null-floor bias correction: null expectation is 1 / kEff
+  const nullBias = 1 / kEff;
+  const rsaCoupling = rawCoh > nullBias ? Math.min(1, (rawCoh - nullBias) / (1 - nullBias)) : 0;
   const rsaPhaseLagDeg = (Math.atan2(-sxy_im, sxy_re) * 180) / Math.PI;
 
-  // When breathing is resolved, score jitter against the fitted breath sinusoid
+  // When breathing is resolved, score jitter against the exact tau-shifted breath sinusoid
   // instead of the moving average, so deep slow breathing is never called noise.
   let jitterFinal = jitterPercent;
   if (edrBpm > 0) {
     const k = Math.min(n, 24);
     const tk = t.slice(-k);
     const ek = env.slice(-k);
-    const c = coeff(tk, ek, bestF);
+    const fit = lombScargleAt(tk, ek, bestF);
     const w = 2 * Math.PI * bestF;
-    const a = (2 * c.re) / k;
-    const b = (-2 * c.im) / k;
+    const a = fit.cc > 1e-12 ? fit.yc / fit.cc : 0;
+    const b = fit.ss > 1e-12 ? fit.ys / fit.ss : 0;
     let r = 0;
     for (let i = 0; i < k; i++) {
-      const ph = w * (tk[i] / 1000);
+      const ph = w * (tk[i] / 1000 - fit.tau);
       r += Math.abs(ek[i] - (a * Math.cos(ph) + b * Math.sin(ph)));
     }
     jitterFinal = Math.min(jitterPercent, ((r / k) / muR) * 100 * 1.25);

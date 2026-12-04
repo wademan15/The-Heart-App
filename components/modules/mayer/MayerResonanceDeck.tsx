@@ -22,7 +22,7 @@ export interface MayerResonanceDeckProps {
   swing: number;
   bestSwingBpm: number;
   breathBpm: number;
-  breathSource: 'PACER' | 'FINDER' | 'TRAINER' | null;
+  breathSource: 'PACER' | 'FINDER' | 'TRAINER' | 'CHEST_ACC' | null;
   phaseDeg: number | null;
   bandBounds: [number, number];
   targetHz: number;
@@ -38,11 +38,11 @@ export interface MayerResonanceDeckProps {
   waveTimeRef: React.RefObject<number>;
   breathBufRef: React.RefObject<{ t: number; v: number }[]>;
   historyRef: React.RefObject<MayerDeckHistoryPoint[]>;
+  welchPsdRef?: React.RefObject<{ freqs: number[]; psd: number[]; segments: number }>;
 }
 
 const FS = 4;
-const FREQ_MIN = 0.04;
-const FREQ_MAX = 0.22;
+const DETUNE_MAX_HZ = 0.05; // ±0.05 Hz = ±3.0 breaths/min symmetric tuning window around target resonance
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -78,7 +78,8 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   waveRef,
   waveTimeRef,
   breathBufRef,
-  historyRef
+  historyRef,
+  welchPsdRef
 }) => {
   // Keep latest live props in a ref so 30–60 fps canvases animate smoothly without re-binding draw callbacks
   const liveRef = useRef({
@@ -121,14 +122,23 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   // Smooth spring-glided visual values for zero-jitter dials
   const animRef = useRef({
     lock: lock,
-    peakHz: peakHz || targetHz,
-    breathHz: breathBpm > 0 ? breathBpm / 60 : 0,
+    detuneHz: peakHz > 0 ? peakHz - targetHz : 0,
+    detunePrimed: peakHz > 0,
+    breathDetuneHz: breathBpm > 0 ? breathBpm / 60 - targetHz : 0,
+    breathPrimed: breathBpm > 0,
     phaseRad: phaseDeg !== null ? (phaseDeg * Math.PI) / 180 : 0,
     swing: swing,
     powerNorm: logPowerNorm(power),
     q: q,
     pulsePhase: 0
   });
+
+  const polarHrCacheRef = useRef<{
+    waveTime: number;
+    waveLen: number;
+    hr: Float64Array;
+    maxHr: number;
+  }>({ waveTime: -1, waveLen: 0, hr: new Float64Array(0), maxHr: 2 });
 
   const tunerHoverRef = useRef<number | null>(null);
   const sparkHoverRef = useRef<number | null>(null);
@@ -266,17 +276,33 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       ctx.lineTo(cx + Math.cos(thAngle) * (rOuter + 4), cy + Math.sin(thAngle) * (rOuter + 4));
       ctx.stroke();
 
-      // 4. Live Lissajous / Phase-Space Orbit inside the reticle
+      // 4. Live Lissajous / Phase-Space Orbit inside the reticle (cached per waveform update)
       // Uses Breath vs HR when pacer is active, or HR(t) vs HR(t - T/4) quadrature orbit in Free Observe!
-      const rawRr = waveRef.current?.slice(-28 * FS) ?? [];
-      if (rawRr.length >= 24) {
-        const hr = detrend(rrToInstantHr(rawRr));
-        let maxHr = 2;
-        for (let i = 0; i < hr.length; i++) maxHr = Math.max(maxHr, Math.abs(hr[i]));
+      const fullWave = waveRef.current ?? [];
+      const curWaveTime = waveTimeRef.current ?? 0;
+      const hrCache = polarHrCacheRef.current;
+      if (hrCache.waveTime !== curWaveTime || hrCache.waveLen !== fullWave.length) {
+        if (fullWave.length >= 24) {
+          const det = detrend(rrToInstantHr(fullWave.slice(-28 * FS)));
+          let mx = 2;
+          for (let i = 0; i < det.length; i++) mx = Math.max(mx, Math.abs(det[i]));
+          hrCache.hr = det;
+          hrCache.maxHr = mx;
+        } else {
+          hrCache.hr = new Float64Array(0);
+          hrCache.maxHr = 2;
+        }
+        hrCache.waveTime = curWaveTime;
+        hrCache.waveLen = fullWave.length;
+      }
+      if (hrCache.hr.length >= 24) {
+        const hr = hrCache.hr;
+        const maxHr = hrCache.maxHr;
 
         const breathBuf = breathBufRef.current ?? [];
         const tEnd = waveTimeRef.current ?? 0;
-        const useBreathAxis = st.breathSource !== null && breathBuf.length >= 12 && tEnd > 0;
+        const useBreathAxis =
+          st.breathSource !== null && st.breathSource !== 'CHEST_ACC' && breathBuf.length >= 12 && tEnd > 0;
         const cycleSamples = clamp(Math.round((1 / Math.max(0.05, st.peakHz || st.targetHz || 0.1)) * FS), 16, 72);
         const quadLag = Math.max(4, Math.round(cycleSamples / 4));
 
@@ -368,8 +394,10 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   );
 
   // =========================================================================
-  // BAY 2: Dual-Oscillator Frequency Vernier Rail
-  // Places Heart Dominant Peak (with Q bell width) & Breath Rate on ONE shared scale
+  // BAY 2: Center-Zero Resonance Detuning Vernier (Δf / Δbpm Guitar-Tuner Gauge)
+  // Dedicated tuning indicator centered at targetHz (±0.05 Hz / ±3.0 breaths/min)
+  // with measured FWHM Q-bandwidth caliper, Breath diamond, & lock glow.
+  // (Full 0.02–0.30 Hz Welch PSD stays in the dedicated full-width spectrum panel.)
   // =========================================================================
   const drawFrequencyTuner = useCallback(
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
@@ -378,81 +406,130 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
       const a = animRef.current;
       const alpha = 1 - Math.exp(-Math.min(0.1, dt) * 6.5);
 
-      const targetPeak = st.peakHz > 0 ? st.peakHz : st.targetHz;
-      a.peakHz = lerp(a.peakHz, targetPeak, alpha);
-      const targetBreathHz = st.breathBpm > 0 ? st.breathBpm / 60 : 0;
-      a.breathHz = targetBreathHz > 0 ? (a.breathHz > 0 ? lerp(a.breathHz, targetBreathHz, alpha) : targetBreathHz) : 0;
+      const hasPeak = st.peakHz > 0;
+      const rawDetuneHz = hasPeak ? st.peakHz - st.targetHz : 0;
+      if (hasPeak) {
+        a.detuneHz = a.detunePrimed ? lerp(a.detuneHz, rawDetuneHz, alpha) : rawDetuneHz;
+        a.detunePrimed = true;
+      } else {
+        a.detunePrimed = false;
+        a.detuneHz = 0;
+      }
+
+      const hasBreath = st.breathBpm > 0;
+      const rawBreathDetune = hasBreath ? st.breathBpm / 60 - st.targetHz : 0;
+      if (hasBreath) {
+        a.breathDetuneHz = a.breathPrimed ? lerp(a.breathDetuneHz, rawBreathDetune, alpha) : rawBreathDetune;
+        a.breathPrimed = true;
+      } else {
+        a.breathPrimed = false;
+        a.breathDetuneHz = 0;
+      }
 
       const padL = 14;
       const padR = 14;
       const w = width - padL - padR;
-      const railY = height * 0.54;
-      const xOf = (f: number) => padL + clamp((f - FREQ_MIN) / (FREQ_MAX - FREQ_MIN), 0, 1) * w;
+      const bandTop = 28;
+      const railY = Math.round(height * 0.62);
+      const bandH = railY - bandTop;
+      const xOfDelta = (dfHz: number) =>
+        padL + clamp((dfHz + DETUNE_MAX_HZ) / (2 * DETUNE_MAX_HZ), 0, 1) * w;
+      const xZero = xOfDelta(0);
 
-      // 1. Target Corridor Gate
-      const xLo = xOf(st.bandBounds[0]);
-      const xHi = xOf(st.bandBounds[1]);
-      ctx.fillStyle = st.locked ? pal.lockSoft : pal.amberSoft;
-      ctx.fillRect(xLo, 14, Math.max(2, xHi - xLo), railY - 14);
-      ctx.strokeStyle = st.locked ? pal.lock : pal.amber;
-      ctx.globalAlpha = 0.55;
+      const inDeadCenter = hasPeak && Math.abs(rawDetuneHz) <= 0.0045;
+      const isInTune = st.locked || (st.isPeakInBand && inDeadCenter);
+
+      // 1. Target Lock Corridor Band centered around 0
+      const loDelta = st.bandBounds[0] - st.targetHz;
+      const hiDelta = st.bandBounds[1] - st.targetHz;
+      const xLo = xOfDelta(loDelta);
+      const xHi = xOfDelta(hiDelta);
+      ctx.fillStyle = isInTune || st.isPeakInBand ? pal.lockSoft : pal.amberSoft;
+      ctx.fillRect(xLo, bandTop, Math.max(2, xHi - xLo), bandH);
+
+      ctx.strokeStyle = isInTune || st.isPeakInBand ? pal.lock : pal.amber;
+      ctx.globalAlpha = 0.5;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(xLo, 14);
+      ctx.moveTo(xLo, bandTop);
       ctx.lineTo(xLo, railY);
-      ctx.moveTo(xHi, 14);
+      ctx.moveTo(xHi, bandTop);
       ctx.lineTo(xHi, railY);
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      // Corridor center dashed line
-      const xCenter = xOf(st.targetHz);
+      // Center 0 target reticle + tuning notch diamond
       ctx.save();
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = st.locked ? pal.lock : pal.amber;
-      ctx.globalAlpha = 0.65;
+      ctx.strokeStyle = isInTune ? pal.lock : pal.amber;
+      ctx.globalAlpha = isInTune ? 0.9 : 0.65;
+      ctx.lineWidth = isInTune ? 1.5 : 1.1;
       ctx.beginPath();
-      ctx.moveTo(xCenter, 14);
-      ctx.lineTo(xCenter, railY + 8);
+      ctx.moveTo(xZero, bandTop - 3);
+      ctx.lineTo(xZero, railY + 7);
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = isInTune ? pal.lock : pal.amber;
+      ctx.beginPath();
+      ctx.moveTo(xZero, bandTop - 5);
+      ctx.lineTo(xZero + 3.5, bandTop - 1);
+      ctx.lineTo(xZero, bandTop + 3);
+      ctx.lineTo(xZero - 3.5, bandTop - 1);
+      ctx.closePath();
+      ctx.fill();
       ctx.restore();
 
-      // 2. Resonance Bell Curve around Dominant Heart Peak (narrowness = Q factor!)
-      if (st.peakHz > 0) {
-        const fPeak = clamp(a.peakHz, FREQ_MIN, FREQ_MAX);
-        const sigmaHz = clamp(fPeak / Math.max(1.2, a.q * 2.2), 0.005, 0.036);
-        const bellH = (railY - 20) * clamp(0.32 + 0.68 * (a.lock / 100), 0.25, 1);
-
-        ctx.beginPath();
-        ctx.moveTo(padL, railY);
-        const steps = 72;
-        for (let i = 0; i <= steps; i++) {
-          const f = FREQ_MIN + (i / steps) * (FREQ_MAX - FREQ_MIN);
-          const z = (f - fPeak) / sigmaHz;
-          const y = railY - bellH * Math.exp(-0.5 * z * z);
-          ctx.lineTo(xOf(f), y);
+      // 2. Live Detuning Status Header inside top band
+      ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      if (!hasPeak) {
+        ctx.fillStyle = pal.text;
+        ctx.fillText(st.plain ? 'Waiting for heartbeat rhythm…' : 'Awaiting dominant HRV peak…', xZero, 15);
+      } else {
+        const bpmDelta = rawDetuneHz * 60;
+        const mhzDelta = rawDetuneHz * 1000;
+        const sign = rawDetuneHz >= 0 ? '+' : '';
+        if (inDeadCenter && st.isPeakInBand) {
+          ctx.fillStyle = pal.lock;
+          ctx.fillText(
+            st.plain
+              ? `● ON TARGET · ${(st.targetHz * 60).toFixed(1)}/m`
+              : `● IN TUNE · ${sign}${mhzDelta.toFixed(0)} mHz (${sign}${bpmDelta.toFixed(1)}/m)`,
+            xZero,
+            15
+          );
+        } else if (st.isPeakInBand) {
+          ctx.fillStyle = pal.lock;
+          ctx.fillText(
+            st.plain
+              ? `● In zone · ${bpmDelta > 0 ? 'slightly fast' : 'slightly slow'} (${sign}${bpmDelta.toFixed(1)}/m)`
+              : `● ${sign}${mhzDelta.toFixed(0)} mHz (${sign}${bpmDelta.toFixed(1)}/m) · In corridor`,
+            xZero,
+            15
+          );
+        } else {
+          ctx.fillStyle = pal.amber;
+          const dir =
+            rawDetuneHz > 0
+              ? st.plain
+                ? 'slow exhale ▶'
+                : 'slow breath ▶'
+              : st.plain
+              ? '◀ gently faster'
+              : '◀ faster pace';
+          ctx.fillText(
+            st.plain
+              ? `${sign}${bpmDelta.toFixed(1)}/m · ${dir}`
+              : `${sign}${mhzDelta.toFixed(0)} mHz (${sign}${bpmDelta.toFixed(1)}/m) · ${dir}`,
+            xZero,
+            15
+          );
         }
-        ctx.lineTo(padL + w, railY);
-        ctx.closePath();
-        ctx.fillStyle = st.isPeakInBand ? pal.lockSoft : pal.waveSoft;
-        ctx.fill();
-
-        ctx.beginPath();
-        for (let i = 0; i <= steps; i++) {
-          const f = FREQ_MIN + (i / steps) * (FREQ_MAX - FREQ_MIN);
-          const z = (f - fPeak) / sigmaHz;
-          const y = railY - bellH * Math.exp(-0.5 * z * z);
-          if (i === 0) ctx.moveTo(xOf(f), y);
-          else ctx.lineTo(xOf(f), y);
-        }
-        ctx.strokeStyle = st.isPeakInBand ? pal.lock : pal.wave;
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
       }
 
-      // 3. Baseline Vernier Rail + Calibrated Ticks (Hz & breaths/min)
+      // 3. Calibrated Center-Zero Vernier Ruler Ticks
       ctx.strokeStyle = pal.gridStrong;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(padL, railY);
       ctx.lineTo(padL + w, railY);
@@ -460,99 +537,181 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
 
       ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      for (let f = 0.04; f <= 0.2201; f += 0.02) {
-        const x = xOf(f);
-        const major = Math.abs(Math.round(f * 100) % 4) === 0 || Math.abs(f - 0.1) < 0.001;
-        ctx.strokeStyle = major ? pal.gridStrong : pal.grid;
-        ctx.lineWidth = 1;
+      for (let step = -10; step <= 10; step++) {
+        const df = step * 0.005; // 5 mHz = 0.3 breaths/min minor ticks
+        const x = xOfDelta(df);
+        const isZero = step === 0;
+        const isMajor = step % 4 === 0; // ±0.02, ±0.04 Hz (±1.2, ±2.4/m)
+        const isMid = step % 2 === 0;
+        ctx.strokeStyle = isZero ? (isInTune ? pal.lock : pal.amber) : isMajor ? pal.gridStrong : pal.grid;
+        ctx.lineWidth = isZero ? 1.5 : 1;
         ctx.beginPath();
         ctx.moveTo(x, railY);
-        ctx.lineTo(x, railY + (major ? 6 : 3));
+        ctx.lineTo(x, railY + (isZero ? 8 : isMajor ? 6 : isMid ? 4 : 2.5));
         ctx.stroke();
-        if (major) {
-          ctx.fillStyle = Math.abs(f - 0.1) < 0.001 ? pal.amber : pal.text;
-          ctx.fillText(st.plain ? `${(f * 60).toFixed(0)}/m` : f.toFixed(2), x, railY + 16);
+        if (isZero || isMajor) {
+          ctx.fillStyle = isZero ? (isInTune ? pal.lock : pal.amber) : pal.text;
+          const lbl = isZero
+            ? '0'
+            : st.plain
+            ? `${df > 0 ? '+' : ''}${(df * 60).toFixed(1)}`
+            : `${df > 0 ? '+' : ''}${Math.round(df * 1000)}`;
+          ctx.fillText(lbl, x, railY + 17);
         }
       }
 
-      // Secondary bottom axis hint (breaths/min or Hz)
+      // Bottom axis legend
       ctx.fillStyle = pal.text;
       ctx.textAlign = 'left';
-      ctx.fillText(st.plain ? 'slower (2.4/m)' : '0.04 Hz · 2.4/m', padL, height - 4);
+      ctx.fillText(st.plain ? '◀ slower (-3/m)' : '◀ -50 mHz (-3/m)', padL, height - 4);
       ctx.textAlign = 'right';
-      ctx.fillText(st.plain ? 'faster (13/m)' : '0.22 Hz · 13.2/m', padL + w, height - 4);
+      ctx.fillText(st.plain ? 'faster (+3/m) ▶' : '+50 mHz (+3/m) ▶', padL + w, height - 4);
 
-      // 4. Heart Dominant Peak Needle
-      if (st.peakHz > 0) {
-        const px = xOf(a.peakHz);
-        ctx.strokeStyle = st.isPeakInBand ? pal.lock : pal.wave;
-        ctx.lineWidth = 2;
+      // 4. Measured FWHM Q-Bandwidth Caliper & Detuning Bar + Strobe Needle
+      if (hasPeak) {
+        const clampedDetune = clamp(a.detuneHz, -DETUNE_MAX_HZ, DETUNE_MAX_HZ);
+        const px = xOfDelta(clampedDetune);
+        const offScaleLeft = rawDetuneHz < -DETUNE_MAX_HZ;
+        const offScaleRight = rawDetuneHz > DETUNE_MAX_HZ;
+        const needleColor = st.isPeakInBand ? pal.lock : pal.wave;
+
+        // Luminous detuning fill bar from Center 0 -> Heart Peak
+        const barMidY = bandTop + bandH * 0.56;
+        const barH = 7;
+        ctx.save();
+        if (st.isPeakInBand) {
+          ctx.shadowColor = pal.lock;
+          ctx.shadowBlur = isInTune ? 10 : 5;
+        }
+        ctx.fillStyle = needleColor;
+        ctx.globalAlpha = st.isPeakInBand ? 0.34 : 0.22;
+        ctx.fillRect(Math.min(xZero, px), barMidY - barH / 2, Math.max(2, Math.abs(px - xZero)), barH);
+        ctx.restore();
+
+        // Measured FWHM Q-Spread Caliper Bracket around Heart Peak (shows sharpness directly!)
+        const fwhmHz = st.q > 0.2 ? clamp(st.peakHz / st.q, 0.018, 0.09) : 0.04;
+        const calLo = xOfDelta(clampedDetune - fwhmHz / 2);
+        const calHi = xOfDelta(clampedDetune + fwhmHz / 2);
+        const calY = bandTop + bandH * 0.24;
+        ctx.save();
+        ctx.strokeStyle = needleColor;
+        ctx.globalAlpha = st.isPeakInBand ? 0.85 : 0.55;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(px, 16);
+        ctx.moveTo(calLo, calY - 4);
+        ctx.lineTo(calLo, calY + 4);
+        ctx.moveTo(calLo, calY);
+        ctx.lineTo(calHi, calY);
+        ctx.moveTo(calHi, calY - 4);
+        ctx.lineTo(calHi, calY + 4);
+        ctx.stroke();
+        ctx.restore();
+
+        // Heart Peak Strobe Needle
+        ctx.save();
+        if (st.isPeakInBand) {
+          ctx.shadowColor = pal.lock;
+          ctx.shadowBlur = isInTune ? 12 : 6;
+        }
+        ctx.strokeStyle = needleColor;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(px, bandTop + 2);
         ctx.lineTo(px, railY);
         ctx.stroke();
 
-        ctx.fillStyle = st.isPeakInBand ? pal.lock : pal.wave;
-        ctx.beginPath();
-        ctx.arc(px, 16, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+        // Needle head (or directional off-scale chevron)
+        ctx.fillStyle = needleColor;
+        if (offScaleLeft || offScaleRight) {
+          const dir = offScaleRight ? 1 : -1;
+          ctx.beginPath();
+          ctx.moveTo(px + dir * 4, barMidY);
+          ctx.lineTo(px - dir * 3, barMidY - 5);
+          ctx.lineTo(px - dir * 3, barMidY + 5);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, barMidY, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          if (isInTune) {
+            ctx.fillStyle = isDarkMode ? '#ecfdf5' : '#ffffff';
+            ctx.beginPath();
+            ctx.arc(px, barMidY, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
       }
 
-      // 5. Breath Rate Diamond Marker on the same axis (shows visual coupling!)
-      if (a.breathHz > 0) {
-        const bx = xOf(a.breathHz);
+      // 5. Breath Pace Diamond + Heart-to-Breath Coupling Tether
+      if (hasBreath) {
+        const clampedBreath = clamp(a.breathDetuneHz, -DETUNE_MAX_HZ, DETUNE_MAX_HZ);
+        const bx = xOfDelta(clampedBreath);
         const by = railY;
-        ctx.fillStyle = pal.violet;
-        ctx.beginPath();
-        ctx.moveTo(bx, by - 6);
-        ctx.lineTo(bx + 5, by);
-        ctx.lineTo(bx, by + 6);
-        ctx.lineTo(bx - 5, by);
-        ctx.closePath();
-        ctx.fill();
+        const coupled = hasPeak && Math.abs(a.detuneHz - a.breathDetuneHz) <= 0.012;
 
-        // Coupling tether between Breath & Heart Peak
-        if (st.peakHz > 0) {
-          const px = xOf(a.peakHz);
-          ctx.strokeStyle = Math.abs(a.peakHz - a.breathHz) <= 0.015 ? pal.lock : pal.violet;
-          ctx.lineWidth = 2;
-          ctx.globalAlpha = 0.7;
+        if (hasPeak) {
+          const px = xOfDelta(clamp(a.detuneHz, -DETUNE_MAX_HZ, DETUNE_MAX_HZ));
+          ctx.save();
+          ctx.strokeStyle = coupled ? pal.lock : pal.violet;
+          if (coupled) {
+            ctx.shadowColor = pal.lock;
+            ctx.shadowBlur = 8;
+          }
+          ctx.lineWidth = 2.2;
+          ctx.globalAlpha = coupled ? 0.9 : 0.72;
           ctx.beginPath();
           ctx.moveTo(Math.min(px, bx), railY - 1);
           ctx.lineTo(Math.max(px, bx), railY - 1);
           ctx.stroke();
-          ctx.globalAlpha = 1;
+          ctx.restore();
         }
+
+        ctx.save();
+        ctx.fillStyle = coupled ? pal.lock : pal.violet;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 5.5);
+        ctx.lineTo(bx + 5, by);
+        ctx.lineTo(bx, by + 5.5);
+        ctx.lineTo(bx - 5, by);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
 
-      // 6. Interactive Crosshair Probe on Hover
+      // 6. Interactive Hover Probe (exact ΔHz, absolute Hz, and breaths/min)
       const hx = tunerHoverRef.current;
       if (hx !== null && hx >= 0 && hx <= 1) {
-        const f = FREQ_MIN + hx * (FREQ_MAX - FREQ_MIN);
-        const px = xOf(f);
+        const df = -DETUNE_MAX_HZ + hx * (2 * DETUNE_MAX_HZ);
+        const absHz = Math.max(0.01, st.targetHz + df);
+        const px = xOfDelta(df);
         ctx.save();
         ctx.strokeStyle = pal.gridStrong;
         ctx.setLineDash([2, 2]);
         ctx.beginPath();
-        ctx.moveTo(px, 10);
+        ctx.moveTo(px, bandTop - 2);
         ctx.lineTo(px, railY + 6);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const label = `${f.toFixed(3)} Hz · ${(1 / f).toFixed(1)}s · ${(f * 60).toFixed(1)}/m`;
+        const sign = df >= 0 ? '+' : '';
+        const label = st.plain
+          ? `${sign}${(df * 60).toFixed(1)}/m (${(absHz * 60).toFixed(1)}/m)`
+          : `${sign}${(df * 1000).toFixed(0)} mHz · ${absHz.toFixed(3)} Hz (${(absHz * 60).toFixed(1)}/m)`;
         const tw = ctx.measureText(label).width + 10;
         const bx = clamp(px - tw / 2, padL, padL + w - tw);
         ctx.fillStyle = pal.probeBg;
         ctx.strokeStyle = pal.probeBorder;
-        ctx.fillRect(bx, 2, tw, 15);
-        ctx.strokeRect(bx, 2, tw, 15);
+        ctx.fillRect(bx, 2, tw, 16);
+        ctx.strokeRect(bx, 2, tw, 16);
         ctx.fillStyle = pal.textStrong;
         ctx.textAlign = 'left';
-        ctx.fillText(label, bx + 5, 12);
+        ctx.fillText(label, bx + 5, 13);
         ctx.restore();
       }
     },
-    [pal]
+    [pal, isDarkMode]
   );
 
   // =========================================================================
@@ -734,17 +893,30 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
   const bandLabel = `${bandBounds[0].toFixed(2)}–${bandBounds[1].toFixed(2)} Hz`;
   const phaseReadout =
     phaseDeg === null
-      ? breathSource
+      ? breathSource === 'CHEST_ACC'
+        ? 'chest ACC'
+        : breathSource
         ? 'syncing…'
         : 'quadrature'
       : `${phaseDeg > 0 ? '+' : ''}${phaseDeg.toFixed(0)}°`;
+
+  const detuneHz = peakHz > 0 ? peakHz - targetHz : 0;
+  const detuneBpm = detuneHz * 60;
+  const detuneHeaderLabel =
+    peakHz <= 0
+      ? '--'
+      : plain
+      ? Math.abs(detuneBpm) < 0.25
+        ? 'On target'
+        : `${detuneBpm > 0 ? '+' : ''}${detuneBpm.toFixed(1)}/m`
+      : `${detuneHz >= 0 ? '+' : ''}${Math.round(detuneHz * 1000)} mHz`;
 
   return (
     <div className={`rounded-xl border overflow-hidden ${borderClass}`}>
       <div className={`grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x ${dividerClass}`}>
         {/* Bay 1: Polar Phase-Lock & Lissajous Scope */}
-        <div className="p-3 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-3 flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <span className={`text-[11px] font-semibold ${heading}`}>
               {plain ? 'Wave Harmony & Phase' : 'Phase-Lock Polar Scope'}
             </span>
@@ -768,7 +940,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             />
           </div>
 
-          <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtle}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${subtle}`}>
             <span>
               Q <strong className={heading}>{q.toFixed(1)}</strong>
               {isWarmingUp ? ` · ${warmupLeftSec}s cal` : ` · ${welchSegments} seg`}
@@ -779,14 +951,17 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
           </div>
         </div>
 
-        {/* Bay 2: Shared Frequency Vernier Tuner (Heart Peak vs Breath Rate) */}
-        <div className="p-3 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-[11px] font-semibold ${heading}`}>
-              {plain ? 'Heart vs. Breath Tuning' : 'Frequency Vernier Rail'}
+        {/* Bay 2: Center-Zero Resonance Detuning Vernier (Δf / Δbpm Guitar-Tuner Gauge) */}
+        <div className="p-3 flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+            <span
+              className={`text-[11px] font-semibold ${heading}`}
+              title="Center-zero detuning gauge showing how far your dominant heart peak and breath pace sit from your target resonance frequency, plus measured FWHM bandwidth spread"
+            >
+              {plain ? 'Resonance Tuning Gauge' : 'Resonance Detuning Vernier'}
             </span>
             <span className={`text-[10px] font-mono tabular-nums ${isPeakInBand ? 'text-emerald-500 font-semibold' : subtle}`}>
-              {peakHz > 0 ? (plain ? `${(1 / peakHz).toFixed(1)}s wave` : `${peakHz.toFixed(3)} Hz`) : '--'}
+              {detuneHeaderLabel}
             </span>
           </div>
 
@@ -803,29 +978,31 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
           >
             <CanvasStage
               mode="continuous"
-              maxFps={30}
+              maxFps={60}
               onDraw={drawFrequencyTuner}
               isMinimized={isMinimized}
               isPowered={isPowered}
-              ariaLabel="Frequency vernier rail showing heart dominant peak and breathing rate relative to target Mayer corridor"
+              ariaLabel="Center-zero resonance detuning vernier showing heart peak offset, FWHM spread bracket, and breath rate relative to target resonance"
             />
           </div>
 
-          <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtle}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${subtle}`}>
             <span>
               <span className={isPeakInBand ? 'text-emerald-500' : isDarkMode ? 'text-sky-400' : 'text-sky-700'}>● Heart</span>
               {' · '}
               <span className={isDarkMode ? 'text-violet-400' : 'text-violet-700'}>
-                ◆ {breathBpm > 0 ? `${breathBpm.toFixed(1)}/m` : 'Free'}
+                ◆ {breathBpm > 0 ? `${breathBpm.toFixed(1)}/m${breathSource === 'CHEST_ACC' ? ' (chest)' : ''}` : 'Free'}
               </span>
             </span>
-            <span>{bandLabel}</span>
+            <span>
+              {plain ? `Target ${(targetHz * 60).toFixed(1)}/m` : `0 = ${targetHz.toFixed(3)} Hz (${(targetHz * 60).toFixed(1)}/m)`}
+            </span>
           </div>
         </div>
 
         {/* Bay 3: Swing Amplitude + Log Power VU + 2-Min Sparkline */}
-        <div className="p-3 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
+        <div className="p-3 flex flex-col justify-between gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
             <span className={`text-[11px] font-semibold ${heading}`}>
               {plain ? 'Wave Depth & Energy' : 'Amplitude & Power Telemetry'}
             </span>
@@ -855,7 +1032,7 @@ export const MayerResonanceDeck: React.FC<MayerResonanceDeckProps> = ({
             />
           </div>
 
-          <div className={`flex items-center justify-between text-[10px] font-mono tabular-nums ${subtle}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums ${subtle}`}>
             <span>
               Swing <strong className={heading}>{swing > 0 ? `${swing.toFixed(1)} bpm` : '--'}</strong>
             </span>

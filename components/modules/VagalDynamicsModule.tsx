@@ -3,6 +3,7 @@ import {
   Activity,
   Bell,
   BellOff,
+  Check,
   ChevronDown,
   ChevronUp,
   Download,
@@ -14,28 +15,43 @@ import {
   Save,
   Square,
   Trophy,
-  Volume2,
-  VolumeX,
-  Check,
+  Wind,
   X
 } from 'lucide-react';
-import { ModuleWrapper } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
+import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
+import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
+import { DualLensPanel, MetricReadout, useLens } from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
-import { moduleAudioEngine, ModuleAudioState } from '../../services/moduleAudioEngine';
+import { audioArbiter } from '../../services/audioArbiter';
+import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
 import {
+  getPersonalResonanceProfile,
+  subscribePersonalResonanceProfile
+} from '../../services/resonanceProfileStore';
+import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { vagalDynamicsAudio } from '../../services/vagal_dynamicsAudio';
+import {
+  BreathConfigInput,
+  LinkedPacerState,
+  PacerStateInput,
+  VAGAL_WARMUP_BEATS,
+  countNewBeats,
+  evaluateVagalGate,
+  resolveBreathRateSource,
+  resolveLinkedPacerState
+} from '../../services/vagal_dynamicsDsp';
+import {
+  PRSA_HALF_WINDOW,
+  PRSA_PROVISIONAL_ANCHORS,
+  PRSA_SETTLED_ANCHORS,
+  RSA_MIN_CYCLES_FOR_SLOPE,
   cleanBeats,
   computeCoherence,
   computeLiveBrakeState,
   computePrsa,
   computeRmssd,
-  computeRsa,
-  PRSA_HALF_WINDOW,
-  PRSA_PROVISIONAL_ANCHORS,
-  PRSA_SETTLED_ANCHORS,
-  RSA_MIN_CYCLES_FOR_SLOPE
+  computeRsa
 } from './vagalDynamicsAnalytics';
 import {
   DRILL_CONFIGS,
@@ -49,11 +65,10 @@ import {
   createWaveSurferAnimState,
   drawWaveSurferCanvas,
   loadPersonalBests,
-  playWaveCatchChime,
+  resetWaveSurferAnimState,
   savePersonalBests,
   scoreBreathCatch
 } from './vagal/waveSurferEngine';
-import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import type { BerntsonAutonomicMetrics } from '../../types';
 
 interface VagalDynamicsModuleProps {
@@ -68,11 +83,30 @@ interface VagalDynamicsModuleProps {
   lastBeatTime?: number;
   resonantFreq?: number;
   rmssd: number;
+  rmssd30s?: number;
+  isSimulating?: boolean;
+  /** Optional hardware connection flag; localStorage persistence is blocked when false or simulating. */
+  isConnected?: boolean;
+  /** Optional SQI epoch-rejection flag from sanitizer (>20% invalid beats / contact loss). */
+  epochRejected?: boolean;
+  /** Optional beat artifact fraction (0..1); >0.20 triggers SQI protection banner & pauses streaks/PRs. */
+  artifactRate?: number;
+  /** Optional Polar H10 chest accelerometer mechanical respiration rate (breaths/min). */
+  chestRespBpm?: number;
+  /** Optional Polar H10 accelerometer active flag. */
+  isAccActive?: boolean;
+  /** Optional unified Breath Pacer state & controls (never spawns a duplicate internal pacer). */
+  pacerState?: PacerStateInput;
+  breathConfig?: BreathConfigInput;
+  isPacerRunning?: boolean;
+  onSetPacerRate?: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  onStopPacer?: () => void;
+  onOpenBreathPacer?: () => void;
   brake: { dc: number; ac?: number };
   prsaCurve?: number[];
-  /** Engine "vagal index" = RMSSD / mean RR × 100 (%). */
+  /** Engine "vagal index" = RMSSD / mean RR * 100 (%). */
   vagalEfficiency: number;
-  /** Optional engine coherence / syntropy scores (0–100) used when saving to Coherence Memory. */
+  /** Optional engine coherence / syntropy scores (0-100) used when saving to Coherence Memory. */
   coherenceScore?: number;
   syntropyIndex?: number;
   isMinimized: boolean;
@@ -96,14 +130,15 @@ interface RoundSummary {
   approxBeats: number;
   score: number;
   isNewBest: boolean;
+  demoUnsaved: boolean;
   catches: number;
   bestStreak: number;
   maxDropBpm: number;
   meanDropBpm: number;
-  meanZoneLockPct: number;
+  meanZoneLockPct: number | null;
   meanRmssd: number;
-  meanDc: number;
-  meanAc: number;
+  meanDc: number | null;
+  meanAc: number | null;
   meanRsaMs: number;
   meanBreathRate: number;
   meanSmoothness: number;
@@ -129,7 +164,7 @@ interface CatchFeedback {
   dropBpm: number;
   targetDropBpm: number;
   smoothnessPct: number;
-  zoneLockPct: number;
+  zoneLockPct: number | null;
   inZoneBonus: boolean;
   atMs: number;
 }
@@ -144,16 +179,24 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 
 const formatSignedDelta = (delta: number, digits = 0, suffix = '') => {
   if (!Number.isFinite(delta) || Math.abs(delta) < Math.pow(10, -digits) * 0.5) return null;
-  const sign = delta > 0 ? '+' : '−';
+  const sign = delta > 0 ? '+' : '-';
   return `${sign}${Math.abs(delta).toFixed(digits)}${suffix}`;
 };
 
-const TIER_COLORS = {
-  STRONG: '#2dd4bf',
-  CATCHING: '#38bdf8',
-  WARMING: '#94a3b8',
-  LIGHT: '#d9b26a'
-} as const;
+const getTierColors = (isDarkMode: boolean) =>
+  isDarkMode
+    ? ({
+        STRONG: '#2dd4bf',
+        CATCHING: '#38bdf8',
+        WARMING: '#94a3b8',
+        LIGHT: '#d9b26a'
+      } as const)
+    : ({
+        STRONG: '#0f766e',
+        CATCHING: '#0369a1',
+        WARMING: '#64748b',
+        LIGHT: '#b45309'
+      } as const);
 
 export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   id,
@@ -164,6 +207,19 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   lastBeatTime = 0,
   resonantFreq = 6.0,
   rmssd,
+  rmssd30s,
+  isSimulating = false,
+  isConnected,
+  epochRejected = false,
+  artifactRate = 0,
+  chestRespBpm,
+  isAccActive = false,
+  pacerState,
+  breathConfig,
+  isPacerRunning = false,
+  onSetPacerRate,
+  onStopPacer,
+  onOpenBreathPacer,
   brake,
   prsaCurve = [],
   vagalEfficiency,
@@ -179,11 +235,51 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   onDrop,
   isDragOver,
   mode,
+  theme,
   isDarkMode = true
 }) => {
-  const { globalLens } = useContext(GlobalLensContext);
-  const lens: ScienceLens = globalLens || 'CLASSICAL';
-  const isIntuitive = lens === 'INTUITIVE';
+  const { isIntuitive, t } = useLens();
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = isMinimized && focusedModuleId !== id;
+
+  // ---- Shared Personal Resonance Profile sync ----
+  const [profileRateBpm, setProfileRateBpm] = useState<number | null>(
+    () => getPersonalResonanceProfile()?.rateBpm ?? null
+  );
+  useEffect(() => {
+    return subscribePersonalResonanceProfile(next => {
+      setProfileRateBpm(next ? next.rateBpm : null);
+    });
+  }, []);
+
+  // ---- Unified Breath Pacer state refs (read at 60 FPS without React re-render churn) ----
+  const pacerStateRef = useRef(pacerState);
+  pacerStateRef.current = pacerState;
+  const breathConfigRef = useRef(breathConfig);
+  breathConfigRef.current = breathConfig;
+  const isPacerRunningRef = useRef(isPacerRunning);
+  isPacerRunningRef.current = isPacerRunning;
+  const onSetPacerRateRef = useRef(onSetPacerRate);
+  onSetPacerRateRef.current = onSetPacerRate;
+  const onStopPacerRef = useRef(onStopPacer);
+  onStopPacerRef.current = onStopPacer;
+
+  const [bridgeRunning, setBridgeRunning] = useState<boolean>(() =>
+    Boolean(breathSessionBridge.getSnapshot()?.isRunning)
+  );
+  const [bridgeRateBpm, setBridgeRateBpm] = useState<number>(() => {
+    const r = breathSessionBridge.getSnapshot()?.rateBpm;
+    return typeof r === 'number' && Number.isFinite(r) ? r : 0;
+  });
+
+  useEffect(() => {
+    return breathSessionBridge.subscribe(snap => {
+      const running = Boolean(snap?.isRunning);
+      setBridgeRunning(prev => (prev === running ? prev : running));
+      const r = typeof snap?.rateBpm === 'number' && Number.isFinite(snap.rateBpm) ? snap.rateBpm : 0;
+      setBridgeRateBpm(prev => (Math.abs(prev - r) < 0.05 ? prev : r));
+    });
+  }, []);
 
   // ---- Wave Surfer Game State Machine ----
   const [drillId, setDrillId] = useState<DrillId>('RESONANCE');
@@ -207,8 +303,39 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const [labOpen, setLabOpen] = useState(false);
   const [baselineRmssd, setBaselineRmssd] = useState<number | null>(null);
 
-  // Independent catch chimes toggle (decoupled from ambient module audio drone)
+  // ---- Strictly Opt-In Native Audio (OFF on mount, Arbiter-governed, mute-hygienic) ----
   const [chimesOn, setChimesOn] = useState(false);
+  const [isDroneOn, setIsDroneOn] = useState<boolean>(() => vagalDynamicsAudio.isDroneActive());
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const audioNoticeTimerRef = useRef<number | null>(null);
+
+  const flashAudioNotice = useCallback((msg: string) => {
+    setAudioNotice(msg);
+    if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
+    audioNoticeTimerRef.current = window.setTimeout(() => setAudioNotice(null), 4000);
+  }, []);
+
+  useEffect(() => vagalDynamicsAudio.subscribeDrone(setIsDroneOn), []);
+
+  useEffect(() => {
+    return audioArbiter.subscribeMute(muted => {
+      if (muted) {
+        setChimesOn(false);
+        setIsDroneOn(false);
+      }
+    });
+  }, []);
+
+  // Pause & suspend audio cleanly whenever hidden, powered off, or unmounted
+  useEffect(() => {
+    if (isHidden || !isPowered) {
+      vagalDynamicsAudio.stopAll();
+    }
+    return () => {
+      vagalDynamicsAudio.stopAll();
+      if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
+    };
+  }, [isHidden, isPowered]);
 
   // Reduced motion preference
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -221,62 +348,280 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     return () => mq.removeEventListener?.('change', handler);
   }, []);
 
-  // ---- Ambient Module Drone (arbiter-registered, OFF by default, independent of Chimes) ----
-  const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
-  useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
-  const isDroneOn = audioState.activeModuleId === id && !audioState.isNativeOverride;
-
   // ---- Active Drill Config ----
   const activeDrill = DRILL_CONFIGS[drillId];
-  const defaultDrillCadence =
-    drillId === 'RESONANCE' && resonantFreq >= 4 && resonantFreq <= 8
-      ? Math.round(resonantFreq * 2) / 2
-      : activeDrill.defaultCadenceBpm;
+  const defaultDrillCadence = useMemo(() => {
+    if (drillId === 'RESONANCE') {
+      if (profileRateBpm !== null && profileRateBpm >= 4 && profileRateBpm <= 8) {
+        return Math.round(profileRateBpm * 2) / 2;
+      }
+      if (resonantFreq >= 4 && resonantFreq <= 8) {
+        return Math.round(resonantFreq * 2) / 2;
+      }
+    }
+    return activeDrill.defaultCadenceBpm;
+  }, [drillId, profileRateBpm, resonantFreq, activeDrill.defaultCadenceBpm]);
   const targetCadenceBpm = customCadenceBpm ?? defaultDrillCadence;
 
-  // ---- Analytics on True Beat-to-Beat RR ----
+  const targetCadenceRef = useRef(targetCadenceBpm);
+  targetCadenceRef.current = targetCadenceBpm;
+  const activeDrillRef = useRef(activeDrill);
+  activeDrillRef.current = activeDrill;
+
+  const readLinkedPacer = useCallback((): LinkedPacerState | null => {
+    return resolveLinkedPacerState({
+      bridgeSnap: breathSessionBridge.getSnapshot(),
+      isPacerRunning: isPacerRunningRef.current,
+      pacerState: pacerStateRef.current,
+      breathConfig: breathConfigRef.current,
+      fallbackCadenceBpm: targetCadenceRef.current,
+      fallbackInhaleRatio: activeDrillRef.current.inhaleRatio
+    });
+  }, []);
+
+  const pacerOwnedByDrillRef = useRef(false);
+
+  const driveLinkedPacer = useCallback((rateBpm: number, startIfStopped: boolean, inhaleRatio: number): boolean => {
+    const clampedRate = Math.max(3.5, Math.min(12, rateBpm));
+    if (onSetPacerRateRef.current) {
+      onSetPacerRateRef.current(clampedRate, startIfStopped, inhaleRatio);
+      return true;
+    }
+    const snap = breathSessionBridge.getSnapshot();
+    if (snap?.onSetRateBpm) {
+      snap.onSetRateBpm(clampedRate, startIfStopped, inhaleRatio);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const stopLinkedPacer = useCallback(() => {
+    if (onStopPacerRef.current) {
+      onStopPacerRef.current();
+      return;
+    }
+    const snap = breathSessionBridge.getSnapshot();
+    if (snap && snap.isRunning && snap.onToggleRun) {
+      snap.onToggleRun();
+    }
+  }, []);
+
+  // Never leave a drill-launched Breath Pacer orphaned on power-off or unmount
+  useEffect(() => {
+    if (!isPowered && pacerOwnedByDrillRef.current) {
+      pacerOwnedByDrillRef.current = false;
+      stopLinkedPacer();
+    }
+  }, [isPowered, stopLinkedPacer]);
+
+  useEffect(() => {
+    return () => {
+      if (pacerOwnedByDrillRef.current) {
+        pacerOwnedByDrillRef.current = false;
+        stopLinkedPacer();
+      }
+    };
+  }, [stopLinkedPacer]);
+
+  const isLinkedPacerActive = Boolean(isPacerRunning || bridgeRunning);
+
+  // ---- Live Hardware / SQI / Freshness Refs ----
+  const isSimulatingRef = useRef(isSimulating);
+  isSimulatingRef.current = isSimulating;
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
+  const gameModeRef = useRef<GameMode>(gameMode);
+  gameModeRef.current = gameMode;
+  const isDarkModeRef = useRef(isDarkMode);
+  isDarkModeRef.current = isDarkMode;
+
   const sourceRr = rrIntervals && rrIntervals.length ? rrIntervals : rrHistory;
   const beats = useMemo(() => cleanBeats(sourceRr || [], 300), [sourceRr]);
-  const prsa = useMemo(() => computePrsa(beats), [beats]);
-  const rsa = useMemo(() => computeRsa(beats), [beats]);
-  const coherence = useMemo(() => computeCoherence(beats), [beats]);
-  const localRmssd = useMemo(() => computeRmssd(beats.slice(-60)), [beats]);
-  const liveBrake = useMemo(
-    () => computeLiveBrakeState(beats, rsa, targetCadenceBpm),
-    [beats, rsa, targetCadenceBpm]
-  );
 
-  const liveRmssd = rmssd > 0 ? rmssd : localRmssd;
-  const dc = prsa ? prsa.dc : brake?.dc || 0;
-  const ac = prsa ? prsa.ac : -(brake?.ac ?? 0);
-  const anchors = prsa?.dcAnchors ?? 0;
-  const prsaStage = prsa?.stage ?? 'CALIBRATING';
-  const prsaReady = prsaStage !== 'CALIBRATING';
-  const hrNow = liveBrake.currentHr;
-  const liveCoherence = coherenceScore ?? coherence?.coherencePct ?? 0;
-  const isPacedBreathing = rsa.breathRateBpm > 0 && rsa.breathRateBpm < 9.0;
+  // StrictMode-safe monotonic beat counter + freshness wall-clock tracker (mutates refs ONLY in useEffect)
+  const prevBeatsRef = useRef<number[]>([]);
+  const totalBeatsSeenRef = useRef<number>(0);
+  const drillBeatsRef = useRef<number[]>([]);
+  const lastBeatWallMsRef = useRef<number>(0);
+  const [totalBeatsSeen, setTotalBeatsSeen] = useState<number>(0);
+  const [elapsedSinceLastBeatMs, setElapsedSinceLastBeatMs] = useState<number>(0);
 
-  // Capture quiet starting RMSSD baseline once ~15 beats have arrived
-  useEffect(() => {
-    if (baselineRmssd === null && beats.length >= 15 && liveRmssd > 4) {
-      setBaselineRmssd(Math.round(liveRmssd));
-    } else if (beats.length < 5 && baselineRmssd !== null) {
-      setBaselineRmssd(null);
-    }
-  }, [beats.length, liveRmssd, baselineRmssd]);
-
-  const statusColor = TIER_COLORS[liveBrake.tier];
-  const currentBest = bests[drillId];
-
-  // ---- Hero Wave Surfer Animation State (hoisted so catch detector reads live zone-lock ratio) ----
+  // Hero & PRSA animation states (hoisted so empty-buffer reset clears all stale caches)
   const surferAnimRef = useRef(createWaveSurferAnimState());
-
-  // ---- Floating Catch Callouts & Instant Exhale-Trough Catch Detector ----
+  const prsaFluidRef = useRef({
+    dc: new SpectrumFluid({ omega: 4.8 }),
+    ac: new SpectrumFluid({ omega: 4.8 }),
+    minC: NaN,
+    maxC: NaN,
+    xs: new Float32Array(0),
+    ys: new Float32Array(0),
+    grid: new Float32Array(0)
+  });
   const calloutsRef = useRef<FloatingCallout[]>([]);
   const lastTroughSigRef = useRef<string>('');
   const lastCatchTimeRef = useRef<number>(0);
   const zoneLockSamplesRef = useRef<number[]>([]);
 
+  const gate = useMemo(
+    () =>
+      evaluateVagalGate({
+        beatCount: beats.length,
+        isSimulating,
+        isConnected,
+        epochRejected,
+        artifactRate,
+        elapsedSinceLastBeatMs
+      }),
+    [beats.length, isSimulating, isConnected, epochRejected, artifactRate, elapsedSinceLastBeatMs]
+  );
+
+  const gateRef = useRef(gate);
+  gateRef.current = gate;
+
+  // Deterministic beat-arrival tracking + empty-buffer full cache reset
+  useEffect(() => {
+    if (beats.length === 0) {
+      prevBeatsRef.current = [];
+      totalBeatsSeenRef.current = 0;
+      drillBeatsRef.current = [];
+      lastBeatWallMsRef.current = 0;
+      lastTroughSigRef.current = '';
+      lastCatchTimeRef.current = 0;
+      zoneLockSamplesRef.current = [];
+      calloutsRef.current = [];
+      resetWaveSurferAnimState(surferAnimRef.current);
+      prsaFluidRef.current.dc.reset();
+      prsaFluidRef.current.ac.reset();
+      prsaFluidRef.current.minC = NaN;
+      prsaFluidRef.current.maxC = NaN;
+      setTotalBeatsSeen(0);
+      setElapsedSinceLastBeatMs(0);
+      setBaselineRmssd(null);
+      setLastZoneLockPct(null);
+      setLastCatchFeedback(null);
+      return;
+    }
+
+    const delta = countNewBeats(prevBeatsRef.current, beats);
+    prevBeatsRef.current = beats;
+    if (delta > 0) {
+      totalBeatsSeenRef.current += delta;
+      lastBeatWallMsRef.current = performance.now();
+      setTotalBeatsSeen(totalBeatsSeenRef.current);
+      setElapsedSinceLastBeatMs(0);
+      if (gameModeRef.current === 'PLAYING' && !gateRef.current.signalNoisy) {
+        const arrived = beats.slice(-Math.min(delta, 12));
+        for (let i = 0; i < arrived.length; i++) drillBeatsRef.current.push(arrived[i]);
+      }
+    }
+  }, [beats]);
+
+  // Also clear volatile baselines/caches when toggling between hardware and simulator
+  useEffect(() => {
+    setBaselineRmssd(null);
+    setLastZoneLockPct(null);
+    setLastCatchFeedback(null);
+    lastTroughSigRef.current = '';
+    calloutsRef.current = [];
+  }, [isSimulating]);
+
+  // Lightweight 1 Hz freshness watchdog (paused when hidden or powered off)
+  useEffect(() => {
+    if (isHidden || !isPowered) return;
+    const iv = window.setInterval(() => {
+      if (lastBeatWallMsRef.current > 0) {
+        setElapsedSinceLastBeatMs(Math.max(0, performance.now() - lastBeatWallMsRef.current));
+      }
+    }, 1000);
+    return () => window.clearInterval(iv);
+  }, [isHidden, isPowered]);
+
+  // ---- Analytics on True Beat-to-Beat RR (cached outside 60 FPS canvas loop) ----
+  const rsa = useMemo(() => computeRsa(beats), [beats]);
+  const linkedPacerUi = useMemo(
+    () =>
+      resolveLinkedPacerState({
+        bridgeSnap: breathSessionBridge.getSnapshot(),
+        isPacerRunning,
+        pacerState,
+        breathConfig,
+        fallbackCadenceBpm: targetCadenceBpm,
+        fallbackInhaleRatio: activeDrill.inhaleRatio
+      }),
+    [isPacerRunning, bridgeRunning, bridgeRateBpm, pacerState?.phase, breathConfig, targetCadenceBpm, activeDrill.inhaleRatio]
+  );
+
+  const breathRateMeta = useMemo(
+    () =>
+      resolveBreathRateSource({
+        linkedPacer: linkedPacerUi,
+        chestRespBpm,
+        isAccActive,
+        rsaBreathRateBpm: rsa.breathRateBpm
+      }),
+    [linkedPacerUi, chestRespBpm, isAccActive, rsa.breathRateBpm]
+  );
+
+  const isPacedBreathing =
+    (breathRateMeta.breathRateBpm > 0 && breathRateMeta.breathRateBpm < 9.0) ||
+    (isLinkedPacerActive && targetCadenceBpm < 9.0);
+  const prsa = useMemo(() => computePrsa(beats, isPacedBreathing), [beats, isPacedBreathing]);
+  // Skip expensive fallback DFT when App already supplies coherenceScore
+  const fallbackCoherence = useMemo(
+    () => (typeof coherenceScore === 'number' && Number.isFinite(coherenceScore) ? null : computeCoherence(beats)),
+    [beats, coherenceScore]
+  );
+  const localRmssd = useMemo(() => computeRmssd(beats.slice(-60)), [beats]);
+  const liveBrake = useMemo(
+    () => computeLiveBrakeState(beats, rsa, targetCadenceBpm, totalBeatsSeen),
+    [beats, rsa, targetCadenceBpm, totalBeatsSeen]
+  );
+
+  // Feed live vagal brake dynamics to opt-in tonic drone when active
+  useEffect(() => {
+    if (!isDroneOn || isHidden || !isPowered) return;
+    const brakePower = gate.canScoreCatch ? liveBrake.brakeIntensity : 0;
+    const smoothVal = gate.hasFreshSignal ? liveBrake.smoothnessPct : 50;
+    vagalDynamicsAudio.updateDrone(brakePower, smoothVal);
+  }, [isDroneOn, isHidden, isPowered, gate.canScoreCatch, gate.hasFreshSignal, liveBrake.brakeIntensity, liveBrake.smoothnessPct]);
+
+  // Never show stale engine fallback values when buffer is empty or signal is stalled
+  const liveRmssd = !gate.hasFreshSignal
+    ? 0
+    : beats.length >= 12 && localRmssd > 0
+      ? localRmssd
+      : rmssd30s && rmssd30s > 0
+        ? rmssd30s
+        : rmssd;
+  const dc = !gate.hasFreshSignal ? 0 : prsa ? prsa.dc : brake?.dc || 0;
+  const ac = !gate.hasFreshSignal ? 0 : prsa ? prsa.ac : -(brake?.ac ?? 0);
+  const anchors = prsa?.dcAnchors ?? 0;
+  const prsaStage = prsa?.stage ?? 'CALIBRATING';
+  const prsaReady = gate.hasFreshSignal && prsaStage !== 'CALIBRATING';
+  const hrNow = gate.hasFreshSignal ? liveBrake.currentHr : 0;
+  const liveCoherence =
+    typeof coherenceScore === 'number' && Number.isFinite(coherenceScore)
+      ? coherenceScore
+      : fallbackCoherence?.coherencePct ?? 0;
+
+  // Capture quiet starting RMSSD baseline once warmup beats arrive on clean SQI
+  useEffect(() => {
+    if (baselineRmssd === null && beats.length >= VAGAL_WARMUP_BEATS && liveRmssd > 4 && gate.canScoreCatch) {
+      setBaselineRmssd(Math.round(liveRmssd));
+    } else if (beats.length < 5 && baselineRmssd !== null) {
+      setBaselineRmssd(null);
+    }
+  }, [beats.length, liveRmssd, baselineRmssd, gate.canScoreCatch]);
+
+  const tierColors = useMemo(() => getTierColors(isDarkMode), [isDarkMode]);
+  const statusColor = gate.signalNoisy
+    ? isDarkMode
+      ? '#fbbf24'
+      : '#b45309'
+    : tierColors[liveBrake.tier];
+  const currentBest = bests[drillId];
+
+  // ---- Floating Catch Callouts & Instant Exhale-Trough Catch Detector ----
   const pushCallout = useCallback((text: string, color: string) => {
     const now = performance.now();
     calloutsRef.current = [
@@ -285,7 +630,6 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     ];
   }, []);
 
-  // Score refs so timer/catch callbacks always see fresh values
   const runStatsRef = useRef({
     score: 0,
     streak: 0,
@@ -303,8 +647,9 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     maxDrop: maxDropRun
   };
 
-  // Detect each newly completed EXHALE TROUGH within 1-2 beats of the bottom (instant feedback!)
+  // Detect each newly completed EXHALE TROUGH within 1-2 beats of the bottom (SQI & freshness gated)
   useEffect(() => {
+    if (!gate.canScoreCatch) return;
     const trough = liveBrake.latestExhaleTrough;
     if (!trough) return;
     if (trough.signature === lastTroughSigRef.current) return;
@@ -320,17 +665,31 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     if (isFirstSeen) return;
     lastCatchTimeRef.current = now;
 
-    const zoneLockPct = consumeBreathZoneLockPct(surferAnimRef.current);
-    setLastZoneLockPct(zoneLockPct);
+    const linkedNow = readLinkedPacer();
+    const hasZoneGuide = linkedNow !== null;
+    const rawZoneLockPct = hasZoneGuide ? consumeBreathZoneLockPct(surferAnimRef.current) : null;
+    if (rawZoneLockPct !== null) {
+      setLastZoneLockPct(rawZoneLockPct);
+    }
+
+    const dark = isDarkModeRef.current;
+    const colGold = dark ? '#fbbf24' : '#b45309';
+    const colTeal = dark ? '#5eead4' : '#0f766e';
+    const colMuted = dark ? '#cbd5e1' : '#475569';
+    const colMiss = dark ? '#94a3b8' : '#64748b';
 
     if (gameMode === 'PLAYING') {
-      zoneLockSamplesRef.current.push(zoneLockPct);
+      if (rawZoneLockPct !== null) {
+        zoneLockSamplesRef.current.push(rawZoneLockPct);
+      }
+      // Neutral 50% when unguided so users without an active pacer neither get a fake Zone Lock bonus nor an unfair penalty
+      const effectiveZonePct = rawZoneLockPct ?? 50;
       const res = scoreBreathCatch({
         dropBpm: trough.dropBpm,
         drill: activeDrill,
         smoothnessPct: liveBrake.smoothnessPct,
         cadenceLockPct: liveBrake.cadenceLockPct,
-        zoneLockPct,
+        zoneLockPct: effectiveZonePct,
         currentStreak: runStatsRef.current.streak
       });
 
@@ -349,7 +708,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         dropBpm: trough.dropBpm,
         targetDropBpm: activeDrill.minDropBpm,
         smoothnessPct: liveBrake.smoothnessPct,
-        zoneLockPct: res.zoneLockPct,
+        zoneLockPct: rawZoneLockPct,
         inZoneBonus: res.inZoneBonus,
         atMs: Date.now()
       });
@@ -366,49 +725,53 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         setMaxDropRun(nextMaxDrop);
         pushCallout(
           res.nextCombo > 1 && res.missReason !== 'OFF_ZONE'
-            ? `${res.label} · ×${res.nextCombo}`
+            ? `${res.label} · x${res.nextCombo}`
             : res.label,
           res.missReason === 'OFF_ZONE'
-            ? '#cbd5e1'
+            ? colMuted
             : res.tier === 'DEEP' || res.inZoneBonus
-              ? '#fbbf24'
-              : '#5eead4'
+              ? colGold
+              : colTeal
         );
-        if (chimesOn) {
-          playWaveCatchChime(res.nextCombo, res.tier === 'DEEP' || res.inZoneBonus);
+        if (chimesOn && !isHidden && isPowered) {
+          vagalDynamicsAudio.playCatchChime(res.nextCombo, res.tier === 'DEEP' || res.inZoneBonus);
         }
       } else {
         setStreak(0);
         setCombo(1);
-        pushCallout(res.label, '#94a3b8');
+        pushCallout(res.label, colMiss);
       }
     } else if (gameMode === 'FREE_SURF' && trough.dropBpm >= activeDrill.minDropBpm) {
-      const inZone = zoneLockPct >= 55;
+      const inZone = rawZoneLockPct !== null && rawZoneLockPct >= 55;
       const isDeep = trough.dropBpm >= activeDrill.deepDropBpm;
       const label = isDeep
-        ? `Deep Brake · −${trough.dropBpm.toFixed(0)} bpm${inZone ? ' · Zone Lock' : ''}`
-        : `Smooth Drop · −${trough.dropBpm.toFixed(0)} bpm${inZone ? ' · Zone Lock' : ''}`;
-      pushCallout(label, isDeep || inZone ? '#fbbf24' : '#5eead4');
+        ? `Deep Brake · -${trough.dropBpm.toFixed(0)} bpm${inZone ? ' · Zone Lock' : ''}`
+        : `Smooth Drop · -${trough.dropBpm.toFixed(0)} bpm${inZone ? ' · Zone Lock' : ''}`;
+      pushCallout(label, isDeep || inZone ? colGold : colTeal);
       setLastCatchFeedback({
         kind: isDeep ? 'DEEP' : 'CATCH',
         dropBpm: trough.dropBpm,
         targetDropBpm: activeDrill.minDropBpm,
         smoothnessPct: liveBrake.smoothnessPct,
-        zoneLockPct,
+        zoneLockPct: rawZoneLockPct,
         inZoneBonus: inZone,
         atMs: Date.now()
       });
-      if (chimesOn) {
-        playWaveCatchChime(isDeep ? 3 : 1, isDeep || inZone);
+      if (chimesOn && !isHidden && isPowered) {
+        vagalDynamicsAudio.playCatchChime(isDeep ? 3 : 1, isDeep || inZone);
       }
     }
   }, [
+    gate.canScoreCatch,
     liveBrake.latestExhaleTrough,
     liveBrake.smoothnessPct,
     liveBrake.cadenceLockPct,
     gameMode,
     activeDrill,
     chimesOn,
+    isHidden,
+    isPowered,
+    readLinkedPacer,
     pushCallout
   ]);
 
@@ -430,7 +793,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     ac,
     rsaMs: rsa.amplitudeMs,
     dropBpm: liveBrake.brakeDropBpm,
-    breathRate: rsa.breathRateBpm,
+    breathRate: breathRateMeta.breathRateBpm,
     smoothness: liveBrake.smoothnessPct,
     coherence: liveCoherence,
     hr: hrNow
@@ -438,9 +801,15 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
 
   const samplesRef = useRef<RoundSample[]>([]);
   const drillStartMsRef = useRef<number>(0);
+  const pausedAtMsRef = useRef<number | null>(null);
 
   const finalizeDrill = useCallback(
     (selectedDrill: DrillId) => {
+      if (pacerOwnedByDrillRef.current) {
+        pacerOwnedByDrillRef.current = false;
+        stopLinkedPacer();
+      }
+
       const cfg = DRILL_CONFIGS[selectedDrill];
       const buf = samplesRef.current.filter(s => s.hr > 0);
       const durationSec = Math.max(1, Math.round((Date.now() - drillStartMsRef.current) / 1000));
@@ -448,39 +817,53 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       const stats = runStatsRef.current;
       const meanDrop = avg(buf.map(s => s.dropBpm).filter(v => v > 0));
       const peakDrop = Math.max(stats.maxDrop, ...buf.map(s => s.dropBpm), 0);
-      const meanZoneLockPct = avg(zoneLockSamplesRef.current);
+      const meanZoneLockPct = zoneLockSamplesRef.current.length ? avg(zoneLockSamplesRef.current) : null;
 
-      const isNewBest = stats.score > 0 && stats.score > bests[selectedDrill].bestScore;
-      setBests(prev => {
-        const cur = prev[selectedDrill];
-        const updated: PersonalBestsMap = {
-          ...prev,
-          [selectedDrill]: {
-            bestScore: Math.max(cur.bestScore, stats.score),
-            bestStreak: Math.max(cur.bestStreak, stats.bestStreak),
-            maxDropBpm: Math.max(cur.maxDropBpm, Number(peakDrop.toFixed(1))),
-            sessionsCompleted: cur.sessionsCompleted + 1
-          }
-        };
-        savePersonalBests(updated);
-        return updated;
-      });
+      // Real-Hardware-Only Persistence: NEVER save localStorage PRs while simulating or disconnected
+      const canSaveHardware =
+        !isSimulatingRef.current && isConnectedRef.current !== false && !gateRef.current.signalNoisy;
+      const isNewBest =
+        canSaveHardware && stats.score > 0 && stats.score > bests[selectedDrill].bestScore;
+
+      if (canSaveHardware && buf.length > 0) {
+        setBests(prev => {
+          const cur = prev[selectedDrill];
+          const updated: PersonalBestsMap = {
+            ...prev,
+            [selectedDrill]: {
+              bestScore: Math.max(cur.bestScore, stats.score),
+              bestStreak: Math.max(cur.bestStreak, stats.bestStreak),
+              maxDropBpm: Math.max(cur.maxDropBpm, Number(peakDrop.toFixed(1))),
+              sessionsCompleted: cur.sessionsCompleted + 1
+            }
+          };
+          savePersonalBests(updated);
+          return updated;
+        });
+      }
+
+      // Compute round PRSA DC/AC strictly from clean beats acquired during this drill
+      const drillBeats = drillBeatsRef.current;
+      const drillPrsa = computePrsa(drillBeats, true);
+      const drillMeanDc = drillPrsa && drillPrsa.dcAnchors >= 5 ? drillPrsa.dc : null;
+      const drillMeanAc = drillPrsa && drillPrsa.acAnchors >= 5 ? drillPrsa.ac : null;
 
       const nextSummary: RoundSummary = {
         drillId: selectedDrill,
         drillLabel: cfg.label,
         durationSec,
-        approxBeats: Math.round((durationSec * meanHr) / 60),
+        approxBeats: drillBeats.length > 0 ? drillBeats.length : Math.round((durationSec * meanHr) / 60),
         score: stats.score,
         isNewBest,
+        demoUnsaved: !canSaveHardware,
         catches: stats.catches,
         bestStreak: stats.bestStreak,
         maxDropBpm: peakDrop,
         meanDropBpm: meanDrop,
         meanZoneLockPct,
         meanRmssd: avg(buf.map(s => s.rmssd)),
-        meanDc: avg(buf.map(s => s.dc)),
-        meanAc: avg(buf.map(s => s.ac)),
+        meanDc: drillMeanDc,
+        meanAc: drillMeanAc,
         meanRsaMs: avg(buf.map(s => s.rsaMs)),
         meanBreathRate: avg(buf.map(s => s.breathRate).filter(v => v > 0)),
         meanSmoothness: avg(buf.map(s => s.smoothness)),
@@ -495,31 +878,63 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       });
       setGameMode('SUMMARY');
     },
-    [bests]
+    [bests, stopLinkedPacer]
   );
 
-  // 3-2-1 Countdown synced directly to the first opening inhale + approaching brake zone
+  // Shift drill start anchor forward while paused by isHidden || !isPowered so remainingSec never skips
   useEffect(() => {
-    if (gameMode !== 'COUNTDOWN') return;
+    if (gameMode !== 'PLAYING') {
+      pausedAtMsRef.current = null;
+      return;
+    }
+    if (isHidden || !isPowered) {
+      if (pausedAtMsRef.current === null) {
+        pausedAtMsRef.current = Date.now();
+      }
+      return;
+    }
+    if (pausedAtMsRef.current !== null) {
+      const pausedDelta = Math.max(0, Date.now() - pausedAtMsRef.current);
+      drillStartMsRef.current += pausedDelta;
+      pausedAtMsRef.current = null;
+    }
+  }, [isHidden, isPowered, gameMode]);
+
+  // 3-2-1 Countdown (paused when isHidden || !isPowered) -> launches unified Breath Pacer at Go!
+  useEffect(() => {
+    if (gameMode !== 'COUNTDOWN' || isHidden || !isPowered) return;
     if (countdownSec <= 0) {
-      samplesRef.current = [{ ...liveSampleRef.current }];
+      const wasRunning = Boolean(readLinkedPacer());
+      const linkedOk = driveLinkedPacer(targetCadenceRef.current, true, activeDrillRef.current.inhaleRatio);
+      if (linkedOk && !wasRunning) {
+        pacerOwnedByDrillRef.current = true;
+      }
+      samplesRef.current = gateRef.current.canScoreCatch ? [{ ...liveSampleRef.current }] : [];
       zoneLockSamplesRef.current = [];
+      drillBeatsRef.current = [];
       drillStartMsRef.current = Date.now();
+      pausedAtMsRef.current = null;
       setRemainingSec(drillDurationSec);
       setGameMode('PLAYING');
-      pushCallout(`${activeDrill.label} · Go!`, '#5eead4');
+      pushCallout(
+        `${activeDrill.label} · Go`,
+        isDarkModeRef.current ? '#5eead4' : '#0f766e'
+      );
       return;
     }
     const timer = window.setTimeout(() => {
       setCountdownSec(c => c - 1);
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [gameMode, countdownSec, drillDurationSec, activeDrill.label, pushCallout]);
+  }, [gameMode, countdownSec, drillDurationSec, activeDrill.label, isHidden, isPowered, driveLinkedPacer, readLinkedPacer, pushCallout]);
 
+  // Active Drill 1 Hz Ticker (paused when isHidden || !isPowered)
   useEffect(() => {
-    if (gameMode !== 'PLAYING') return;
+    if (gameMode !== 'PLAYING' || isHidden || !isPowered) return;
     const interval = window.setInterval(() => {
-      samplesRef.current.push({ ...liveSampleRef.current });
+      if (gateRef.current.canScoreCatch) {
+        samplesRef.current.push({ ...liveSampleRef.current });
+      }
       const elapsed = Math.floor((Date.now() - drillStartMsRef.current) / 1000);
       const left = Math.max(0, drillDurationSec - elapsed);
       setRemainingSec(left);
@@ -529,18 +944,22 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       }
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [gameMode, drillDurationSec, drillId, finalizeDrill]);
+  }, [gameMode, drillDurationSec, drillId, isHidden, isPowered, finalizeDrill]);
 
   const startDrill = (targetDrill: DrillId = drillId) => {
     setDrillId(targetDrill);
     const nextCadence =
       customCadenceBpm ??
-      (targetDrill === 'RESONANCE' && resonantFreq >= 4 && resonantFreq <= 8
-        ? Math.round(resonantFreq * 2) / 2
-        : DRILL_CONFIGS[targetDrill].defaultCadenceBpm);
+      (targetDrill === 'RESONANCE' && profileRateBpm !== null && profileRateBpm >= 4 && profileRateBpm <= 8
+        ? Math.round(profileRateBpm * 2) / 2
+        : targetDrill === 'RESONANCE' && resonantFreq >= 4 && resonantFreq <= 8
+          ? Math.round(resonantFreq * 2) / 2
+          : DRILL_CONFIGS[targetDrill].defaultCadenceBpm);
     alignPacerForCountdown(surferAnimRef.current, nextCadence, 3);
     samplesRef.current = [];
     zoneLockSamplesRef.current = [];
+    drillBeatsRef.current = [];
+    pausedAtMsRef.current = null;
     setRemainingSec(drillDurationSec);
     setScore(0);
     setStreak(0);
@@ -567,9 +986,20 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const handleSelectDrill = (nextId: DrillId) => {
     setDrillId(nextId);
     setCustomCadenceBpm(null);
+    const nextCfg = DRILL_CONFIGS[nextId];
+    const nextRate =
+      nextId === 'RESONANCE' && profileRateBpm !== null && profileRateBpm >= 4 && profileRateBpm <= 8
+        ? Math.round(profileRateBpm * 2) / 2
+        : nextId === 'RESONANCE' && resonantFreq >= 4 && resonantFreq <= 8
+          ? Math.round(resonantFreq * 2) / 2
+          : nextCfg.defaultCadenceBpm;
+
     if (gameMode === 'PLAYING' || gameMode === 'COUNTDOWN') {
       startDrill(nextId);
     } else {
+      if (isLinkedPacerActive) {
+        driveLinkedPacer(nextRate, false, nextCfg.inhaleRatio);
+      }
       setRemainingSec(drillDurationSec);
       if (gameMode === 'SUMMARY') setGameMode('FREE_SURF');
     }
@@ -578,6 +1008,28 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const handleNudgeCadence = (delta: number) => {
     const next = Math.max(4.5, Math.min(7.5, Math.round((targetCadenceBpm + delta) * 2) / 2));
     setCustomCadenceBpm(next);
+    if (isLinkedPacerActive || gameMode === 'PLAYING') {
+      driveLinkedPacer(next, false, activeDrill.inhaleRatio);
+    }
+  };
+
+  const handleResetCadence = () => {
+    setCustomCadenceBpm(null);
+    if (isLinkedPacerActive || gameMode === 'PLAYING') {
+      driveLinkedPacer(defaultDrillCadence, false, activeDrill.inhaleRatio);
+    }
+  };
+
+  const handleToggleLinkedPacer = () => {
+    if (isLinkedPacerActive) {
+      pacerOwnedByDrillRef.current = false;
+      stopLinkedPacer();
+      return;
+    }
+    const ok = driveLinkedPacer(targetCadenceBpm, true, activeDrill.inhaleRatio);
+    if (!ok && onOpenBreathPacer) {
+      onOpenBreathPacer();
+    }
   };
 
   const handleSelectDuration = (sec: number) => {
@@ -586,6 +1038,30 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       setRemainingSec(sec);
     }
   };
+
+  const handleToggleChimes = () => {
+    if (chimesOn) {
+      setChimesOn(false);
+      return;
+    }
+    if (audioArbiter.isMuted()) {
+      flashAudioNotice('Master audio is muted - unmute app audio to enable catch chimes.');
+      return;
+    }
+    setChimesOn(true);
+    vagalDynamicsAudio.playCatchChime(2, false);
+  };
+
+  const handleToggleDrone = useCallback(() => {
+    if (vagalDynamicsAudio.isDroneActive()) {
+      vagalDynamicsAudio.stopDrone();
+      return;
+    }
+    const started = vagalDynamicsAudio.startDrone();
+    if (!started) {
+      flashAudioNotice('Master audio is muted - unmute app audio to enable the Vagal Tonic Drone.');
+    }
+  }, [flashAudioNotice]);
 
   // ---- Export & Coherence Memory ----
   const download = (content: string, type: string, ext: string) => {
@@ -607,26 +1083,44 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     const rows = [summary, prevSummary].filter(Boolean) as RoundSummary[];
     const csv = [
       keys.join(','),
-      ...rows.map(r => keys.map(k => (typeof r[k] === 'number' ? (r[k] as number).toFixed(2) : String(r[k]))).join(','))
+      ...rows.map(r =>
+        keys
+          .map(k => {
+            const val = r[k];
+            if (val === null || val === undefined) return '';
+            return typeof val === 'number' ? val.toFixed(2) : String(val);
+          })
+          .join(',')
+      )
     ].join('\n');
     download(csv, 'text/csv', 'csv');
   };
 
+  const canSaveHardwareNow = !isSimulating && isConnected !== false;
+
   const saveToMemory = () => {
-    if (!summary || savedToMemory) return;
+    if (!summary || savedToMemory || !canSaveHardwareNow || summary.demoUnsaved) return;
+    const pacedCadence =
+      summary.meanBreathRate >= 3.5 && summary.meanBreathRate <= 8.5
+        ? Math.round(summary.meanBreathRate * 10) / 10
+        : targetCadenceBpm >= 3.5 && targetCadenceBpm <= 8.5
+          ? targetCadenceBpm
+          : null;
+    const dcStr = summary.meanDc !== null ? `${summary.meanDc.toFixed(1)} ms` : 'prelim';
     appendCoherenceSession({
       bpm: Math.round(summary.meanHr),
       rmssd: Math.round(summary.meanRmssd),
       coherenceScore: Math.round(summary.meanCoherence),
       syntropyIndex: Math.round(syntropyIndex ?? summary.meanCoherence),
-      breathCadenceBpm: summary.meanBreathRate > 0 ? Math.round(summary.meanBreathRate * 10) / 10 : resonantFreq,
+      breathCadenceBpm: pacedCadence,
+      sourceMetricType: 'SPECTRAL',
       captureMode: 'settled',
-      note: `Wave Surfer (${summary.drillLabel}) · ${summary.score} pts · ${summary.bestStreak} streak · avg brake −${summary.meanDropBpm.toFixed(1)} bpm · DC ${summary.meanDc.toFixed(1)} ms`
+      note: `Wave Surfer (${summary.drillLabel}) · ${summary.score} pts · ${summary.bestStreak} streak · avg brake -${summary.meanDropBpm.toFixed(1)} bpm · DC ${dcStr}`
     });
     setSavedToMemory(true);
   };
 
-  // ---- Hero Wave Surfer Canvas Renderer ----
+  // ---- Hero Wave Surfer 60 FPS Canvas Renderer ----
   const surferDrawRef = useRef({
     beats,
     lastBeatTime,
@@ -641,7 +1135,10 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     remainingSec,
     bestScore: currentBest.bestScore,
     isDarkMode,
-    reducedMotion
+    reducedMotion,
+    signalNoisy: gate.signalNoisy,
+    isSignalStale: gate.isSignalStale,
+    isIntuitive
   });
   surferDrawRef.current = {
     beats,
@@ -657,65 +1154,68 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     remainingSec,
     bestScore: currentBest.bestScore,
     isDarkMode,
-    reducedMotion
+    reducedMotion,
+    signalNoisy: gate.signalNoisy,
+    isSignalStale: gate.isSignalStale,
+    isIntuitive
   };
 
-  const handleDrawWaveSurfer = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
-    const s = surferDrawRef.current;
-    drawWaveSurferCanvas({
-      ctx,
-      width,
-      height,
-      dt,
-      beats: s.beats,
-      lastBeatTime: s.lastBeatTime,
-      liveBrake: s.liveBrake,
-      drill: s.activeDrill,
-      targetCadenceBpm: s.targetCadenceBpm,
-      gameMode: s.gameMode,
-      countdownSec: s.countdownSec,
-      score: s.score,
-      streak: s.streak,
-      combo: s.combo,
-      remainingSec: s.remainingSec,
-      bestScore: s.bestScore,
-      callouts: calloutsRef.current,
-      isDarkMode: s.isDarkMode,
-      reducedMotion: s.reducedMotion,
-      anim: surferAnimRef.current
-    });
-  }, []);
+  const handleDrawWaveSurfer = useCallback(
+    ({ ctx, width, height, dt }: CanvasDrawContext) => {
+      const s = surferDrawRef.current;
+      drawWaveSurferCanvas({
+        ctx,
+        width,
+        height,
+        dt,
+        beats: s.beats,
+        lastBeatTime: s.lastBeatTime,
+        liveBrake: s.liveBrake,
+        drill: s.activeDrill,
+        targetCadenceBpm: s.targetCadenceBpm,
+        gameMode: s.gameMode,
+        countdownSec: s.countdownSec,
+        score: s.score,
+        streak: s.streak,
+        combo: s.combo,
+        remainingSec: s.remainingSec,
+        bestScore: s.bestScore,
+        callouts: calloutsRef.current,
+        isDarkMode: s.isDarkMode,
+        reducedMotion: s.reducedMotion,
+        anim: surferAnimRef.current,
+        linkedPacer: readLinkedPacer(),
+        signalNoisy: s.signalNoisy,
+        isSignalStale: s.isSignalStale,
+        isIntuitive: s.isIntuitive
+      });
+    },
+    [readLinkedPacer]
+  );
 
-  // ---- Lab Drawer PRSA DC/AC Canvas Renderer ----
-  const prsaFluidRef = useRef({
-    dc: new SpectrumFluid({ omega: 4.8 }),
-    ac: new SpectrumFluid({ omega: 4.8 }),
-    minC: NaN,
-    maxC: NaN,
-    xs: new Float32Array(0),
-    ys: new Float32Array(0),
-    grid: new Float32Array(0)
-  });
-  const prsaDrawRef = useRef({ prsa, prsaCurve, anchors, prsaStage, isDarkMode });
-  prsaDrawRef.current = { prsa, prsaCurve, anchors, prsaStage, isDarkMode };
+  // ---- Lab Drawer PRSA DC/AC 60 FPS Canvas Renderer (zero overlapping text; legend in HTML strips) ----
+  const prsaDrawRef = useRef({ prsa, prsaCurve, anchors, prsaStage, isDarkMode, isIntuitive, hasFreshSignal: gate.hasFreshSignal });
+  prsaDrawRef.current = { prsa, prsaCurve, anchors, prsaStage, isDarkMode, isIntuitive, hasFreshSignal: gate.hasFreshSignal };
 
   const handleDrawPrsa = useCallback(({ ctx, width, height, dt }: CanvasDrawContext) => {
     const d = prsaDrawRef.current;
     const fl = prsaFluidRef.current;
     const dark = d.isDarkMode;
-    const muted = dark ? '#7b8798' : '#64748b';
-    const text = dark ? '#a3adbb' : '#475569';
+    const muted = dark ? '#94a3b8' : '#64748b';
+    const text = dark ? '#94a3b8' : '#475569';
+    const dcColor = dark ? '#2dd4bf' : '#0f766e';
+    const acColor = dark ? '#d9b26a' : '#b45309';
     ctx.clearRect(0, 0, width, height);
 
     const padL = 38;
     const padR = 14;
-    const padT = 20;
-    const padB = 22;
-    const plotW = width - padL - padR;
-    const plotH = height - padT - padB;
+    const padT = 12;
+    const padB = 20;
+    const plotW = Math.max(40, width - padL - padR);
+    const plotH = Math.max(40, height - padT - padB);
     const baseY = padT + plotH;
 
-    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.09)' : 'rgba(15,23,42,0.07)';
+    ctx.strokeStyle = dark ? 'rgba(148,163,184,0.09)' : 'rgba(15,23,42,0.08)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 3; i++) {
       const y = padT + (plotH * i) / 3;
@@ -725,15 +1225,23 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       ctx.stroke();
     }
 
-    const dcCurve = d.prsa?.dcCurve?.length ? d.prsa.dcCurve : d.prsaCurve;
-    const acCurve = d.prsa?.acCurve ?? [];
+    const dcCurve = d.hasFreshSignal ? (d.prsa?.dcCurve?.length ? d.prsa.dcCurve : d.prsaCurve) : [];
+    const acCurve = d.hasFreshSignal ? (d.prsa?.acCurve ?? []) : [];
     if (!dcCurve || dcCurve.length < 5) {
       fl.dc.reset();
       fl.ac.reset();
+      fl.minC = NaN;
+      fl.maxC = NaN;
       ctx.fillStyle = muted;
       ctx.font = '11px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('Collecting deceleration anchors for PRSA…', width / 2, height / 2);
+      ctx.fillText(
+        d.isIntuitive
+          ? 'Collecting heartbeats for your braking curve...'
+          : 'Collecting deceleration anchors for PRSA...',
+        width / 2,
+        height / 2
+      );
       ctx.textAlign = 'left';
       return;
     }
@@ -775,7 +1283,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       const winX0 = mapX(L - 2);
       const winX1 = mapX(L + 1);
       ctx.save();
-      ctx.fillStyle = dark ? 'rgba(45,212,191,0.08)' : 'rgba(13,148,136,0.08)';
+      ctx.fillStyle = dark ? 'rgba(45,212,191,0.09)' : 'rgba(13,148,136,0.10)';
       ctx.fillRect(winX0, padT, Math.max(4, winX1 - winX0), plotH);
       ctx.restore();
     }
@@ -783,7 +1291,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     const anchorX = mapX(L);
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(217,178,106,0.55)';
+    ctx.strokeStyle = dark ? 'rgba(217,178,106,0.58)' : 'rgba(180,83,9,0.55)';
     ctx.beginPath();
     ctx.moveTo(anchorX, padT);
     ctx.lineTo(anchorX, baseY);
@@ -802,11 +1310,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         fl.ys[i] = mapY(vals[i]);
       }
       ctx.save();
-      ctx.globalAlpha = d.prsaStage === 'CALIBRATING' ? 0.5 : 1;
+      ctx.globalAlpha = d.prsaStage === 'CALIBRATING' ? 0.52 : 1;
 
       if (withFill) {
         const grad = ctx.createLinearGradient(0, padT, 0, baseY);
-        grad.addColorStop(0, `${color}${dark ? '30' : '20'}`);
+        grad.addColorStop(0, `${color}${dark ? '30' : '22'}`);
         grad.addColorStop(1, `${color}02`);
         ctx.beginPath();
         ctx.moveTo(fl.xs[0], baseY);
@@ -821,7 +1329,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       ctx.beginPath();
       traceMonotoneSpline(ctx, fl.xs, fl.ys, n);
       ctx.strokeStyle = color;
-      ctx.lineWidth = dashed ? 1.8 : 2.1;
+      ctx.lineWidth = dashed ? 1.8 : 2.2;
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -846,75 +1354,102 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       ctx.restore();
     };
 
-    if (fl.ac.values.length >= 5) drawCurve(fl.ac.values, '#d9b26a', true, false);
-    drawCurve(fl.dc.values, '#2dd4bf', false, true);
+    if (fl.ac.values.length >= 5) drawCurve(fl.ac.values, acColor, true, false);
+    drawCurve(fl.dc.values, dcColor, false, true);
 
-    // Explicit on-chart calibration notice while collecting the first 20 anchors
-    if (d.prsaStage === 'CALIBRATING') {
-      const remainingAnchors = Math.max(0, PRSA_PROVISIONAL_ANCHORS - d.anchors);
-      const estSecLeft = Math.max(2, Math.round(remainingAnchors * 2.1));
-      ctx.save();
-      ctx.font = '600 10px ui-monospace, monospace';
-      ctx.fillStyle = dark ? '#94a3b8' : '#475569';
-      ctx.textAlign = 'right';
-      ctx.fillText(
-        `Calibrating · ${d.anchors}/${PRSA_PROVISIONAL_ANCHORS} anchors (~${estSecLeft}s)`,
-        width - padR,
-        padT - 6
-      );
-      ctx.restore();
-    }
-
+    // Clean, minimal axis ticks only (zero overlap at any viewport width)
     ctx.font = '10px ui-monospace, monospace';
     ctx.fillStyle = text;
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(maxC)}`, padL - 5, padT + 9);
     ctx.fillText(`${Math.round(minC)}`, padL - 5, baseY);
+
     ctx.textAlign = 'left';
-    ctx.fillText('PRSA RR average · shaded = Bauer 4-beat window (−2..+1)', padL + 4, padT - 6);
-    ctx.fillStyle = '#2dd4bf';
-    ctx.fillText('— DC (deceleration)', padL + 4, height - 6);
-    ctx.fillStyle = '#d9b26a';
-    ctx.fillText('- - AC (acceleration)', padL + 132, height - 6);
-    ctx.fillStyle = text;
+    ctx.fillText(`-${PRSA_HALF_WINDOW}b`, padL, height - 5);
+    ctx.textAlign = 'center';
+    ctx.fillText('t = 0', anchorX, height - 5);
     ctx.textAlign = 'right';
-    ctx.fillText(
-      `t = 0 (±${PRSA_HALF_WINDOW} beats) · ${d.anchors} anchors (${d.prsaStage.toLowerCase()})`,
-      width - padR,
-      height - 6
-    );
+    ctx.fillText(`+${PRSA_HALF_WINDOW}b`, width - padR, height - 5);
     ctx.textAlign = 'left';
   }, []);
 
-  // ---- Actionable Diagnostic Coaching Cue ----
+  // ---- Actionable Tri-Lens Coaching Cue ----
   const coachingCue = useMemo(() => {
+    if (gate.signalNoisy) {
+      return t(
+        'Signal noise detected - adjust your chest strap and stay still briefly. Streaks and bests are paused until beats settle.',
+        'Signal quality gate active (>20% beat artifacts or contact drop) - exhale catch streaks and PR recording paused until clean NN returns.',
+        'Artifact perturbation exceeds 20% threshold - gating PRSA anchors and ventral brake scoring until clean sinus dynamics resume.'
+      );
+    }
+    if (gate.isSignalStale) {
+      return t(
+        'Heartbeat feed paused - waiting for your sensor to send the next beats.',
+        'Beat stream stalled (>8 s without RR update) - pausing brake dynamics and drill scoring until live packets resume.',
+        'Sinoatrial packet stream quiescent - holding attractor state until live cardiac impulses resume.'
+      );
+    }
     if (gameMode === 'COUNTDOWN') {
-      return `Aligning the first brake zone (${countdownSec}s). Take a relaxed breath in on Go, then exhale smoothly as the glowing teal band arrives.`;
+      return t(
+        `Starting the Breath Pacer in ${countdownSec}s. Take a gentle breath in on Go, then exhale smoothly through the glowing zone.`,
+        `Aligning the unified Breath Pacer (${countdownSec}s). Inhale gently on Go, then exhale smoothly through the glowing deceleration zone.`,
+        `Synchronizing respiratory carrier to ventral vagal gate (${countdownSec}s). Initiate smooth inspiratory crest on Go, then engage cholinergic exhale braking.`
+      );
     }
     if (lastCatchFeedback && Date.now() - lastCatchFeedback.atMs < 16000) {
       if (lastCatchFeedback.kind === 'MISS_DROP') {
-        return `Last exhale dropped −${lastCatchFeedback.dropBpm.toFixed(1)} bpm (target −${lastCatchFeedback.targetDropBpm.toFixed(1)} bpm). Relax your shoulders and lengthen the exhale by ~1 second.`;
+        return `Last exhale dropped -${lastCatchFeedback.dropBpm.toFixed(1)} bpm (target -${lastCatchFeedback.targetDropBpm.toFixed(1)} bpm). Relax your shoulders and lengthen the exhale by ~1 second.`;
       }
       if (lastCatchFeedback.kind === 'MISS_JITTER') {
-        return `Good −${lastCatchFeedback.dropBpm.toFixed(1)} bpm drop, but wave jitter (${lastCatchFeedback.smoothnessPct}% smooth) broke your streak. Keep your inhale gentle and unhurried.`;
+        return `Good -${lastCatchFeedback.dropBpm.toFixed(1)} bpm drop, but wave jitter (${lastCatchFeedback.smoothnessPct}% smooth) broke your streak. Keep your inhale gentle and unhurried.`;
       }
       if (lastCatchFeedback.kind === 'OFF_ZONE') {
-        return `Strong −${lastCatchFeedback.dropBpm.toFixed(1)} bpm drop, but it landed outside the glowing brake zone (${lastCatchFeedback.zoneLockPct}% aligned). Start exhaling as the teal band reaches your glider.`;
+        return `Strong -${lastCatchFeedback.dropBpm.toFixed(1)} bpm drop, but it landed outside the glowing exhale zone${lastCatchFeedback.zoneLockPct !== null ? ` (${lastCatchFeedback.zoneLockPct}% aligned)` : ''}. Start exhaling as the teal band reaches your glider.`;
       }
       if (gameMode === 'PLAYING' && streak >= 3) {
-        return `${streak}-breath streak locked in (×${combo}${lastCatchFeedback.zoneLockPct > 0 ? ` · ${lastCatchFeedback.zoneLockPct}% zone lock` : ''}). Keep riding each glowing exhale slope smoothly.`;
+        return `${streak}-breath streak locked in (x${combo}${lastCatchFeedback.zoneLockPct !== null && lastCatchFeedback.zoneLockPct > 0 ? ` · ${lastCatchFeedback.zoneLockPct}% zone lock` : ''}). Keep riding each glowing exhale slope smoothly.`;
       }
     }
     if (gameMode === 'PLAYING') {
-      return `${activeDrill.label}: ${activeDrill.shortDesc}. Carve down inside each glowing brake zone for a Zone Lock bonus.`;
+      return `${activeDrill.label}: ${activeDrill.shortDesc}. ${isLinkedPacerActive ? 'Carve down inside each glowing exhale zone for a Zone Lock bonus.' : 'Link the Breath Pacer to unlock scrolling Zone Lock corridors.'}`;
+    }
+    if (!gate.hasFreshSignal || gate.isWarmingUp) {
+      return t(
+        'Warming up your calming wave - breathe naturally for a few seconds while we establish your rhythm.',
+        `Collecting initial beat-to-beat RR buffer (${beats.length}/${VAGAL_WARMUP_BEATS} beats) before locking baseline RMSSD and brake drop.`,
+        `Initializing sinoatrial RR manifold (${beats.length}/${VAGAL_WARMUP_BEATS} beats) to calibrate ventral vagal damping depth.`
+      );
     }
     if (liveBrake.tier === 'STRONG') {
-      return `Strong vagal brake (−${liveBrake.brakeDropBpm.toFixed(1)} bpm drop, ${liveBrake.smoothnessPct}% smooth). Start a drill to test your streak and lock in a personal best.`;
+      return t(
+        `Strong calming brake (-${liveBrake.brakeDropBpm.toFixed(1)} bpm drop, ${liveBrake.smoothnessPct}% smooth). Start a drill or link the Breath Pacer to build a streak.`,
+        `Strong vagal brake (-${liveBrake.brakeDropBpm.toFixed(1)} bpm exhale drop, ${liveBrake.smoothnessPct}% smooth). Start a drill to drive the unified Breath Pacer and log a personal best.`,
+        `High-gain ventral vagal damping (-${liveBrake.brakeDropBpm.toFixed(1)} bpm, ${liveBrake.smoothnessPct}% coherence). Engage a paced drill to test cholinergic braking endurance.`
+      );
     }
-    return isIntuitive
-      ? 'Watch the glowing brake zones glide in from the right. Inhale gently up the crest, then exhale slowly to carve your surfer smoothly down inside the glow.'
-      : `Live exhale deceleration −${liveBrake.brakeDropBpm.toFixed(1)} bpm (${liveBrake.smoothnessPct}% wave smoothness). Open Lab Telemetry below for Bauer PRSA, V_index, and ATREC.`;
-  }, [gameMode, countdownSec, lastCatchFeedback, streak, combo, activeDrill, liveBrake, isIntuitive]);
+    return t(
+      isLinkedPacerActive
+        ? 'Follow the glowing exhale zones from the linked Breath Pacer: breathe in gently, then exhale slowly to carve your glider down.'
+        : 'Link the Breath Pacer or start a drill to project glowing exhale zones onto your live heart-rate wave.',
+      `Live exhale deceleration -${liveBrake.brakeDropBpm.toFixed(1)} bpm (${liveBrake.smoothnessPct}% wave smoothness). Open Lab Telemetry below for Bauer PRSA, Kiviniemi V_index, and ATREC.`,
+      `Exhale cholinergic deceleration -${liveBrake.brakeDropBpm.toFixed(1)} bpm (${liveBrake.smoothnessPct}% smoothness). Inspect Lab Telemetry for Bauer PRSA DC/AC, ACh saturation ratio, and ATREC oscillations.`
+    );
+  }, [
+    gate.signalNoisy,
+    gate.isSignalStale,
+    gate.hasFreshSignal,
+    gate.isWarmingUp,
+    beats.length,
+    gameMode,
+    countdownSec,
+    lastCatchFeedback,
+    streak,
+    combo,
+    activeDrill,
+    liveBrake,
+    isLinkedPacerActive,
+    t
+  ]);
 
   const minsLeft = Math.floor(remainingSec / 60);
   const secsLeft = String(remainingSec % 60).padStart(2, '0');
@@ -924,18 +1459,37 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     : 12;
   const dcMarkerPct = Math.max(1.5, Math.min(98.5, (Math.max(0, dc) / dcScaleMax) * 100));
   const calibPct = Math.max(0, Math.min(100, (anchors / PRSA_PROVISIONAL_ANCHORS) * 100));
-  const hasPreliminaryDc = anchors >= 3 && Number.isFinite(dc) && dc > 0;
+  const hasPreliminaryDc = gate.hasFreshSignal && anchors >= 3 && Number.isFinite(dc) && dc > 0;
   const satRatio = bivariateAutonomic?.ready ? bivariateAutonomic.vagalSaturationRatio : 0;
+  const remainingAnchors = Math.max(0, PRSA_PROVISIONAL_ANCHORS - anchors);
+  const estPrsaSecLeft = Math.max(2, Math.round(remainingAnchors * 2.1));
+
+  // Provenance: NEVER label simulated or disconnected data as MEASURED
+  const directProvenance = gate.liveProvenance;
+
+  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={{ intuitive: 'Vagal Brake · Wave Surfer', empirical: 'Vagal Brake · Wave Surfer & PRSA' }}
+      title={{
+        intuitive: 'Vagal Brake · Wave Surfer',
+        empirical: 'Vagal Brake · Wave Surfer & PRSA',
+        frontier: 'Ventral Vagal Damping Gate & PRSA'
+      }}
       subtitle={
         gameMode === 'PLAYING'
           ? `${activeDrill.label} · ${score} pts · ${streak} streak`
-          : `${liveBrake.tierLabel} · Exhale drop ${liveBrake.brakeDropBpm > 0 ? `−${liveBrake.brakeDropBpm.toFixed(1)} bpm` : 'warming up'}`
+          : gate.signalNoisy
+            ? t('Signal noise - adjust strap', 'SQI gate active - clean NN required', 'Artifact gate active')
+            : gate.isSignalStale
+              ? t('Waiting for heartbeat stream', 'Heartbeat feed paused', 'Sinoatrial stream paused')
+              : `${liveBrake.tierLabel} · ${t('Exhale drop', 'Exhale deceleration', 'Cholinergic drop')} ${
+                  gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
+                    ? `-${liveBrake.brakeDropBpm.toFixed(1)} bpm`
+                    : 'warming up'
+                }`
       }
       icon={<Activity className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
@@ -948,39 +1502,161 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       onDrop={onDrop}
       isDragOver={isDragOver}
       mode={mode}
+      theme={theme}
       isDarkMode={isDarkMode}
+      audioOverride={{
+        active: isDroneOn,
+        onToggle: handleToggleDrone,
+        onStop: () => vagalDynamicsAudio.stopDrone(),
+        onPreempt: () => vagalDynamicsAudio.stopDrone(),
+        profileLabel: t(
+          'Calm Brake Hum (128 Hz)',
+          'Vagal Brake Tonic Drone (128 Hz)',
+          'Cholinergic Ventral Resonance Bed (128 Hz)'
+        ),
+        tuningSummary:
+          gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
+            ? `Drop -${liveBrake.brakeDropBpm.toFixed(1)} bpm · ${liveBrake.smoothnessPct}% smooth`
+            : 'Warming up'
+      }}
       headerContent={
         <HeaderStatusReadout
-          label={gameMode === 'PLAYING' ? 'Score' : 'Brake Drop'}
+          label={gameMode === 'PLAYING' ? 'Score' : t('Calming Drop', 'Brake Drop', 'Vagal Drop')}
           value={
             gameMode === 'PLAYING'
               ? `${score}`
-              : liveBrake.brakeDropBpm > 0
-                ? `−${liveBrake.brakeDropBpm.toFixed(1)}`
+              : gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
+                ? `-${liveBrake.brakeDropBpm.toFixed(1)}`
                 : '--'
           }
           unit={gameMode === 'PLAYING' ? 'pts' : 'bpm'}
-          accentColor={gameMode === 'PLAYING' && combo >= 3 ? '#fbbf24' : statusColor}
+          accentColor={
+            gameMode === 'PLAYING' && combo >= 3
+              ? isDarkMode
+                ? '#fbbf24'
+                : '#b45309'
+              : statusColor
+          }
         />
       }
       coachingPrefix={
-        gameMode === 'COUNTDOWN'
-          ? `Starting (${countdownSec}s)`
-          : gameMode === 'PLAYING'
-            ? `${activeDrill.label} (${minsLeft}:${secsLeft})`
-            : liveBrake.tierLabel
+        gate.signalNoisy
+          ? t('Signal Noise', 'SQI Gate', 'Artifact Gate')
+          : gate.isSignalStale
+            ? t('Paused', 'Feed Stalled', 'Quiescent')
+            : gameMode === 'COUNTDOWN'
+              ? `Starting (${countdownSec}s)`
+              : gameMode === 'PLAYING'
+                ? `${activeDrill.label} (${minsLeft}:${secsLeft})`
+                : liveBrake.tierLabel
       }
       coachingAccentColor={statusColor}
       coachingCue={coachingCue}
     >
-      <div className="flex flex-col gap-4">
-        {/* Row 1: Action Bar (Drills + Pace/Duration + Separate Chimes/Drone + Start CTA) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-3.5 min-w-0">
+        {/* Signal Quality Gate / Stale Feed / Master-Mute Notice Banners */}
+        {gate.signalNoisy && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
+                : 'border-amber-400 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <span className="font-medium leading-snug break-words min-w-0">
+              {t(
+                'Signal noise detected - adjust your chest strap and stay still briefly. Streaks and bests are paused until beats settle.',
+                'Signal quality gate active (>20% beat artifacts or contact drop) - exhale catch streaks, baseline capture, and PR recording paused.',
+                'Ectopic/motion artifact rate exceeds 20% - PRSA anchors and ventral brake scoring gated until clean sinus rhythm resumes.'
+              )}
+            </span>
+            <span className="font-mono text-[10px] shrink-0 tabular-nums">
+              {artifactRate > 0 ? `${Math.round(artifactRate * 100)}% artifacts` : 'Epoch gated'}
+            </span>
+          </div>
+        )}
+
+        {!gate.signalNoisy && gate.isSignalStale && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-slate-700 bg-slate-900/70 text-slate-300'
+                : 'border-slate-300 bg-slate-100 text-slate-700'
+            }`}
+          >
+            <span className="font-medium leading-snug break-words min-w-0">
+              {t(
+                'Heartbeat feed paused - waiting for new pulses from your sensor.',
+                'RR interval feed stalled (>8 s without update) - live brake telemetry paused.',
+                'Cardiac impulse stream stalled - holding phase manifold until packets resume.'
+              )}
+            </span>
+            <span className="font-mono text-[10px] shrink-0 tabular-nums">
+              {Math.round(elapsedSinceLastBeatMs / 1000)}s idle
+            </span>
+          </div>
+        )}
+
+        {audioNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <span className="leading-snug break-words min-w-0">{audioNotice}</span>
+            <button
+              type="button"
+              onClick={() => setAudioNotice(null)}
+              className="text-[10px] font-mono shrink-0 hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Warmup Progress Strip (prevents misleading zeros during first 15 beats) */}
+        {gate.isWarmingUp && !gate.signalNoisy && (
+          <div
+            className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 ${
+              isDarkMode ? 'border-slate-800/80 bg-slate-900/50' : 'border-slate-200 bg-slate-50'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className={`font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
+                {beats.length < 3
+                  ? t('Waiting for your heartbeat...', 'Waiting for initial RR intervals...', 'Awaiting sinoatrial beats...')
+                  : t(
+                      'Calibrating your calming baseline - breathe comfortably...',
+                      'Warming up beat-to-beat vagal brake & RMSSD baseline...',
+                      'Initializing ventral vagal baseline manifold...'
+                    )}
+              </span>
+              <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
+                {beats.length} / {VAGAL_WARMUP_BEATS} beats
+              </span>
+            </div>
+            <div className={`h-1 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
+              <div
+                className="h-full bg-teal-500 transition-all duration-500"
+                style={{ width: `${Math.max(4, gate.warmupPct)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Row 1: Action Bar (Drills + Pace/Duration + Unified Breath Pacer Linkage + Opt-in Chimes + Start CTA) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <div
               role="tablist"
               aria-label="Select vagal brake drill"
-              className={`inline-flex items-center p-1 rounded-lg border ${
+              className={`inline-flex flex-wrap items-center p-1 rounded-lg border max-w-full ${
                 isDarkMode ? 'bg-[#0b101b] border-slate-800/90' : 'bg-slate-100 border-slate-200'
               }`}
             >
@@ -1010,12 +1686,12 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               })}
             </div>
 
-            {/* Compact Pace Stepper (4.5 - 7.5 br/min) */}
+            {/* Compact Pace Stepper (syncs unified Breath Pacer 4.5 - 7.5 br/min) */}
             <div
               className={`inline-flex items-center rounded-lg border text-xs font-mono tabular-nums ${
                 isDarkMode ? 'bg-[#0b101b] border-slate-800/90 text-slate-300' : 'bg-white border-slate-200 text-slate-700'
               }`}
-              title="Adjust target breathing pace (breaths per minute)"
+              title="Adjust target breathing pace synced to the unified Breath Pacer (breaths per minute)"
             >
               <button
                 type="button"
@@ -1028,7 +1704,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setCustomCadenceBpm(null)}
+                onClick={handleResetCadence}
                 title={customCadenceBpm !== null ? 'Click to reset to drill default pace' : 'Target breathing pace'}
                 className="px-1 text-[11px] whitespace-nowrap"
               >
@@ -1049,7 +1725,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             <div
               role="group"
               aria-label="Drill duration"
-              className={`inline-flex items-center p-0.5 rounded-lg border ${
+              className={`inline-flex flex-wrap items-center p-0.5 rounded-lg border max-w-full ${
                 isDarkMode ? 'bg-[#0b101b] border-slate-800/90' : 'bg-slate-100 border-slate-200'
               }`}
             >
@@ -1079,17 +1755,52 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Independent Catch Chimes Toggle */}
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {/* Single Unified Breath Pacer Linkage Toggle (never runs a duplicate pacer) */}
             <button
               type="button"
-              onClick={() => {
-                const next = !chimesOn;
-                setChimesOn(next);
-                if (next) playWaveCatchChime(2, false);
-              }}
+              onClick={handleToggleLinkedPacer}
+              aria-pressed={isLinkedPacerActive}
+              title={
+                isLinkedPacerActive
+                  ? 'Linked to unified Breath Pacer - click to stop pacer'
+                  : 'Start the unified Breath Pacer at this drill pace to project glowing exhale zones'
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                isLinkedPacerActive
+                  ? isDarkMode
+                    ? 'bg-violet-500/15 border-violet-500/45 text-violet-200'
+                    : 'bg-violet-50 border-violet-400 text-violet-800'
+                  : isDarkMode
+                    ? 'bg-[#0b101b] border-slate-800 text-slate-300 hover:text-white'
+                    : 'bg-white border-slate-300 text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <Wind size={12} />
+              <span>{isLinkedPacerActive ? 'Pacer Linked' : 'Link Pacer'}</span>
+            </button>
+
+            {onOpenBreathPacer && (
+              <button
+                type="button"
+                onClick={onOpenBreathPacer}
+                title="Open Breath Pacer Studio"
+                className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isDarkMode
+                    ? 'bg-[#0b101b] border-slate-800 text-slate-400 hover:text-slate-200'
+                    : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Studio
+              </button>
+            )}
+
+            {/* Independent Opt-In Catch Chimes Toggle (OFF on mount, AudioArbiter mute-hygienic) */}
+            <button
+              type="button"
+              onClick={handleToggleChimes}
               aria-pressed={chimesOn}
-              title={chimesOn ? 'Mute Wave Surfer catch chimes' : 'Enable crisp pentatonic catch chimes (no drone)'}
+              title={chimesOn ? 'Mute Wave Surfer catch chimes' : 'Enable crisp pentatonic catch chimes'}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 chimesOn
                   ? isDarkMode
@@ -1104,31 +1815,15 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               <span>Chimes</span>
             </button>
 
-            {/* Separate Ambient Drone Toggle */}
-            <button
-              type="button"
-              onClick={() => moduleAudioEngine.toggle(id)}
-              aria-pressed={isDroneOn}
-              title={isDroneOn ? 'Turn off ambient vagal drone' : 'Enable continuous ambient vagal audio drone'}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                isDroneOn
-                  ? isDarkMode
-                    ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
-                    : 'bg-cyan-50 border-cyan-400 text-cyan-800'
-                  : isDarkMode
-                    ? 'bg-[#0b101b] border-slate-800 text-slate-400 hover:text-slate-200'
-                    : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {isDroneOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              <span>Drone</span>
-            </button>
-
             {gameMode === 'PLAYING' || gameMode === 'COUNTDOWN' ? (
               <button
                 type="button"
                 onClick={stopDrillEarly}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-rose-500/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 text-xs font-medium transition-colors whitespace-nowrap shrink-0 font-mono tabular-nums"
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 font-mono tabular-nums ${
+                  isDarkMode
+                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                    : 'border-rose-400 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                }`}
               >
                 <Square size={11} fill="currentColor" />
                 <span>
@@ -1148,7 +1843,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
           </div>
         </div>
 
-        {/* Row 2: Hero Wave Surfer Arena (Single Dominant Focal Anchor) */}
+        {/* Row 2: Hero Wave Surfer Arena (60 FPS, Focus Theater isHidden-aware) */}
         <div
           className={`w-full h-[300px] rounded-xl border overflow-hidden ${
             isDarkMode ? 'bg-[#070b14] border-slate-800/80' : 'bg-slate-50 border-slate-200'
@@ -1157,34 +1852,49 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
           <CanvasStage
             mode="continuous"
             maxFps={60}
-            redrawKey={`${drillId}-${gameMode}-${countdownSec}-${score}-${streak}-${remainingSec}-${beats.length}-${isDarkMode}`}
             onDraw={handleDrawWaveSurfer}
-            isMinimized={isMinimized}
+            isMinimized={isHidden}
             isPowered={isPowered}
-            ariaLabel="Wave Surfer vagal brake arena showing your live heart rate wave and approaching exhale brake zones"
+            ariaLabel="Wave Surfer vagal brake arena showing your live heart rate wave and unified Breath Pacer exhale zones"
           />
         </div>
 
-        {/* Row 3: 3 Clean Headline Readouts (Upgraded with Target Ticks, RMSSD Trend & Zone Lock) */}
+        {/* Row 3: 3 Clean Tri-Lens Headline Readouts (zero overlap, warmup-safe, provenance-transparent) */}
         {(() => {
           const dropScaleMax = Math.max(18, activeDrill.deepDropBpm + 4);
           const minTickPct = Math.min(92, (activeDrill.minDropBpm / dropScaleMax) * 100);
           const deepTickPct = Math.min(96, (activeDrill.deepDropBpm / dropScaleMax) * 100);
-          const displayedDrop = liveBrake.brakeDropBpm;
-          const rmssdTrendLabel =
-            liveBrake.rmssdDeltaPct === null
-              ? 'Warming up'
-              : liveBrake.rmssdTrend === 'RISING'
-                ? `↑ +${liveBrake.rmssdDeltaPct}%`
-                : liveBrake.rmssdTrend === 'DIPPING'
-                  ? `↓ ${liveBrake.rmssdDeltaPct}%`
-                  : '→ Steady';
-          const rmssdTrendColor =
-            liveBrake.rmssdTrend === 'RISING'
-              ? isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
+          const displayedDrop = gate.hasFreshSignal ? liveBrake.brakeDropBpm : 0;
+          const rmssdTrendLabel = !gate.hasFreshSignal || liveBrake.rmssdDeltaPct === null
+            ? 'Warming up'
+            : liveBrake.rmssdTrend === 'RISING'
+              ? `Rising +${liveBrake.rmssdDeltaPct}%`
               : liveBrake.rmssdTrend === 'DIPPING'
-                ? isDarkMode ? 'text-amber-400' : 'text-amber-700'
-                : 'text-slate-400';
+                ? `Dipping ${liveBrake.rmssdDeltaPct}%`
+                : 'Steady';
+          const rmssdTrendColor =
+            !gate.hasFreshSignal || liveBrake.rmssdDeltaPct === null
+              ? subtle
+              : liveBrake.rmssdTrend === 'RISING'
+                ? isDarkMode
+                  ? 'text-emerald-400'
+                  : 'text-emerald-700'
+                : liveBrake.rmssdTrend === 'DIPPING'
+                  ? isDarkMode
+                    ? 'text-amber-400'
+                    : 'text-amber-700'
+                  : subtle;
+
+          const breathSourceTag =
+            breathRateMeta.source === 'PACER'
+              ? 'Unified Pacer'
+              : breathRateMeta.source === 'CHEST_ACC'
+                ? isSimulating
+                  ? 'Sim Chest ACC'
+                  : 'Polar Chest ACC'
+                : breathRateMeta.source === 'RSA'
+                  ? t('Heart Wave', 'RSA Cycles', 'RSA Carrier')
+                  : null;
 
           return (
             <div
@@ -1195,28 +1905,30 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
               }`}
             >
               {/* 1. Brake Drop with Live Active Drop + Catch/Deep Target Ticks */}
-              <div className="px-4 py-3.5 flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className={`text-xs font-medium ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Brake Drop
+              <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
+                  <span className={`text-xs font-medium ${subtle}`}>
+                    {t('Calming Drop', 'Brake Drop', 'Vagal Decel Drop')}
                   </span>
                   <span className="text-[11px] font-medium font-mono tabular-nums" style={{ color: statusColor }}>
-                    {liveBrake.isBraking && liveBrake.activeDropBpm > 1
-                      ? `Now −${liveBrake.activeDropBpm.toFixed(1)}`
-                      : liveBrake.tierLabel}
+                    {gate.canScoreCatch && liveBrake.isBraking && liveBrake.activeDropBpm > 1
+                      ? `Now -${liveBrake.activeDropBpm.toFixed(1)}`
+                      : gate.hasFreshSignal
+                        ? liveBrake.tierLabel
+                        : 'Waiting'}
                   </span>
                 </div>
-                <div className="flex items-baseline gap-1.5">
+                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                   <span className={`text-2xl font-mono font-semibold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                    {displayedDrop > 0 ? `−${displayedDrop.toFixed(1)}` : '--'}
+                    {displayedDrop > 0 ? `-${displayedDrop.toFixed(1)}` : '--'}
                   </span>
-                  <span className="text-xs font-mono text-slate-400">bpm avg</span>
+                  <span className={`text-xs font-mono ${subtle}`}>bpm avg</span>
                 </div>
                 <div className={`relative mt-1 h-1.5 w-full rounded-full ${isDarkMode ? 'bg-slate-800/70' : 'bg-slate-200'}`}>
                   <div
                     className="h-full rounded-full transition-transform duration-300 origin-left"
                     style={{
-                      transform: `scaleX(${Math.max(0.04, Math.min(1, displayedDrop / dropScaleMax))})`,
+                      transform: `scaleX(${displayedDrop > 0 ? Math.max(0.04, Math.min(1, displayedDrop / dropScaleMax)) : 0})`,
                       backgroundColor: statusColor
                     }}
                   />
@@ -1224,75 +1936,89 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                   <span
                     className={`absolute -top-0.5 h-2.5 w-[1.5px] ${isDarkMode ? 'bg-slate-300/75' : 'bg-slate-600/75'}`}
                     style={{ left: `${minTickPct}%` }}
-                    title={`Catch target: −${activeDrill.minDropBpm} bpm`}
+                    title={`Catch target: -${activeDrill.minDropBpm} bpm`}
                   />
                   {/* Deep brake bonus tick */}
                   <span
-                    className="absolute -top-0.5 h-2.5 w-[1.5px] bg-amber-400/90"
+                    className={`absolute -top-0.5 h-2.5 w-[1.5px] ${isDarkMode ? 'bg-amber-400/90' : 'bg-amber-600/90'}`}
                     style={{ left: `${deepTickPct}%` }}
-                    title={`Deep brake bonus: −${activeDrill.deepDropBpm} bpm`}
+                    title={`Deep brake bonus: -${activeDrill.deepDropBpm} bpm`}
                   />
                 </div>
-                <div className="flex justify-between text-[10px] font-mono text-slate-500 tabular-nums mt-0.5">
-                  <span>catch −{activeDrill.minDropBpm.toFixed(0)}</span>
-                  <span className="text-amber-400/80">deep −{activeDrill.deepDropBpm.toFixed(0)} bpm</span>
+                <div className={`flex flex-wrap justify-between gap-x-2 text-[10px] font-mono tabular-nums mt-0.5 ${subtle}`}>
+                  <span>catch -{activeDrill.minDropBpm.toFixed(0)}</span>
+                  <span className={isDarkMode ? 'text-amber-400/85' : 'text-amber-700'}>
+                    deep -{activeDrill.deepDropBpm.toFixed(0)} bpm
+                  </span>
                 </div>
               </div>
 
               {/* 2. Calm Reserve (RMSSD + Trend + Session Start Baseline + Saturation guard) */}
-              <div className="px-4 py-3.5 flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className={`text-xs font-medium ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Calm Reserve
+              <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
+                  <span className={`text-xs font-medium ${subtle}`}>
+                    {t('Calm Reserve', 'Calm Reserve (RMSSD)', 'Vagal Capacitance')}
                   </span>
                   <span className={`text-[11px] font-mono tabular-nums ${rmssdTrendColor}`}>
                     {rmssdTrendLabel}
                   </span>
                 </div>
-                <div className="flex items-baseline gap-1.5">
+                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                   <span className={`text-2xl font-mono font-semibold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                     {liveRmssd > 0 ? liveRmssd.toFixed(0) : '--'}
                   </span>
-                  <span className="text-xs font-mono text-slate-400">ms RMSSD</span>
+                  <span className={`text-xs font-mono ${subtle}`}>
+                    {t('ms reserve', 'ms RMSSD', 'ms RMSSD')}
+                  </span>
                 </div>
-                <span className={`text-[11px] font-mono tabular-nums ${satRatio > 0.7 ? 'text-amber-400' : 'text-slate-400'}`}>
+                <span className={`text-[11px] font-mono tabular-nums leading-snug break-words ${satRatio > 0.7 ? (isDarkMode ? 'text-amber-400' : 'text-amber-700') : subtle}`}>
                   {satRatio > 0.7
-                    ? `High-tone plateau (${Math.round(satRatio * 100)}%) · see Lab`
-                    : baselineRmssd !== null
-                      ? `Start baseline ${baselineRmssd} ms (${liveRmssd - baselineRmssd >= 0 ? '+' : '−'}${Math.abs(Math.round(liveRmssd - baselineRmssd))} ms)`
-                      : 'Beat-to-beat vagal flexibility'}
+                    ? t(
+                        `Very high calm plateau (${Math.round(satRatio * 100)}%) · see Deep Details`,
+                        `High-tone plateau (${Math.round(satRatio * 100)}%) · see Lab`,
+                        `ACh receptor plateau (${Math.round(satRatio * 100)}%) · use V_index`
+                      )
+                    : baselineRmssd !== null && liveRmssd > 0
+                      ? `Start ${baselineRmssd} ms (${liveRmssd - baselineRmssd >= 0 ? '+' : '-'}${Math.abs(Math.round(liveRmssd - baselineRmssd))} ms)`
+                      : isSimulating
+                        ? 'Simulated model stream'
+                        : t('Beat-to-beat calming flexibility', 'Beat-to-beat vagal flexibility', 'Fast cholinergic modulation')}
                 </span>
               </div>
 
-              {/* 3. Breath Rhythm, Smoothness & Live Zone Lock */}
-              <div className="px-4 py-3.5 flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className={`text-xs font-medium ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Breath Rhythm
+              {/* 3. Breath Rhythm, Smoothness & Unified Pacer Zone Lock */}
+              <div className="px-4 py-3.5 flex flex-col gap-1 min-w-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
+                  <span className={`text-xs font-medium ${subtle}`}>
+                    {t('Breath Rhythm', 'Breath Rhythm', 'Respiratory Carrier')}
                   </span>
-                  <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                    {liveBrake.smoothnessPct}% smooth
+                  <span className={`text-[11px] font-mono tabular-nums ${subtle}`}>
+                    {gate.hasFreshSignal && beats.length >= 8
+                      ? `${liveBrake.smoothnessPct}% smooth`
+                      : 'Warming up'}
                   </span>
                 </div>
-                <div className="flex items-baseline gap-1.5">
+                <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                   <span className={`text-2xl font-mono font-semibold tabular-nums ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                    {rsa.breathRateBpm > 0 ? rsa.breathRateBpm.toFixed(1) : '--'}
+                    {breathRateMeta.breathRateBpm > 0 ? breathRateMeta.breathRateBpm.toFixed(1) : '--'}
                   </span>
-                  <span className="text-xs font-mono text-slate-400">br/min</span>
+                  <span className={`text-xs font-mono ${subtle}`}>br/min</span>
                 </div>
-                <span className="text-[11px] text-slate-400 font-mono tabular-nums">
-                  {lastZoneLockPct !== null
-                    ? `Zone lock ${lastZoneLockPct}% · Target ${targetCadenceBpm.toFixed(1)}`
-                    : currentBest.bestScore > 0
-                      ? `Best ${currentBest.bestScore} pts · ${currentBest.bestStreak} streak`
-                      : `Target ${targetCadenceBpm.toFixed(1)} br/min`}
+                <span className={`text-[11px] font-mono tabular-nums leading-snug break-words ${subtle}`}>
+                  {lastZoneLockPct !== null && isLinkedPacerActive
+                    ? `Zone lock ${lastZoneLockPct}% · ${breathSourceTag ?? `Target ${targetCadenceBpm.toFixed(1)}`}`
+                    : breathSourceTag
+                      ? `${breathSourceTag} · Target ${targetCadenceBpm.toFixed(1)}`
+                      : currentBest.bestScore > 0
+                        ? `Best ${currentBest.bestScore} pts · ${currentBest.bestStreak} streak`
+                        : `Target ${targetCadenceBpm.toFixed(1)} br/min`}
                 </span>
               </div>
             </div>
           );
         })()}
 
-        {/* Row 4: End-of-Round Summary Panel with Previous-Round Deltas */}
+        {/* Row 4: End-of-Round Summary Panel with Previous-Round Deltas & Hardware Persistence Status */}
         {gameMode === 'SUMMARY' && summary && (() => {
           const scoreDelta = prevSummary ? formatSignedDelta(summary.score - prevSummary.score, 0, ' pts') : null;
           const dropDelta = prevSummary ? formatSignedDelta(summary.meanDropBpm - prevSummary.meanDropBpm, 1, ' bpm') : null;
@@ -1301,21 +2027,28 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
 
           return (
             <div
-              className={`rounded-xl border p-4 flex flex-col gap-3 ${
+              className={`rounded-xl border p-4 flex flex-col gap-3 min-w-0 ${
                 isDarkMode ? 'bg-[#0b1320] border-teal-500/35' : 'bg-teal-50/70 border-teal-200'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <Trophy size={15} className={summary.isNewBest ? 'text-amber-400' : 'text-teal-400'} />
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold min-w-0">
+                  <Trophy size={15} className={summary.isNewBest ? (isDarkMode ? 'text-amber-400' : 'text-amber-600') : (isDarkMode ? 'text-teal-400' : 'text-teal-700')} />
                   <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
                     {summary.drillLabel} Complete
                   </span>
-                  <span className="text-xs font-normal text-slate-400">
+                  <span className={`text-xs font-normal ${subtle}`}>
                     · {summary.durationSec}s · ~{summary.approxBeats} beats
                   </span>
                   {summary.isNewBest && (
-                    <span className="text-xs font-semibold text-amber-400">· New Personal Best</span>
+                    <span className={`text-xs font-semibold ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                      · New Personal Best
+                    </span>
+                  )}
+                  {summary.demoUnsaved && (
+                    <span className={`text-[11px] font-mono font-normal ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                      · {isSimulating ? 'Demo mode (PR not saved)' : isConnected === false ? 'Sensor disconnected (PR not saved)' : 'SQI gated (PR not saved)'}
+                    </span>
                   )}
                 </div>
 
@@ -1331,15 +2064,26 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                   <button
                     type="button"
                     onClick={saveToMemory}
-                    disabled={savedToMemory}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs transition-colors whitespace-nowrap disabled:opacity-60 ${
+                    disabled={savedToMemory || !canSaveHardwareNow || summary.demoUnsaved}
+                    title={
+                      !canSaveHardwareNow || summary.demoUnsaved
+                        ? 'Connect a live hardware sensor with clean signal quality to save to Coherence Memory'
+                        : 'Save round to Coherence Memory'
+                    }
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
                       isDarkMode
                         ? 'border-slate-700 text-slate-200 hover:border-teal-500/50'
                         : 'border-slate-300 text-slate-700 hover:border-teal-500'
                     }`}
                   >
                     {savedToMemory ? <Check size={12} /> : <Save size={12} />}
-                    <span>{savedToMemory ? 'Saved' : 'Save'}</span>
+                    <span>
+                      {savedToMemory
+                        ? 'Saved'
+                        : !canSaveHardwareNow || summary.demoUnsaved
+                          ? 'Live Sensor Only'
+                          : 'Save'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1364,7 +2108,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setGameMode('FREE_SURF')}
-                    className="p-1 text-slate-400 hover:text-slate-200"
+                    className={`p-1 ${subtle} hover:text-slate-200`}
                     aria-label="Close round summary"
                   >
                     <X size={14} />
@@ -1372,53 +2116,53 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                 </div>
               </div>
 
-              <div className={`grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t text-xs font-mono tabular-nums ${isDarkMode ? 'border-slate-800/60' : 'border-teal-200/80'}`}>
-                <div>
-                  <span className="text-slate-400 block font-sans text-[11px]">Final Score</span>
-                  <span className={`text-base font-semibold ${summary.isNewBest ? 'text-amber-400' : isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
+              <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-2 border-t text-xs font-mono tabular-nums ${isDarkMode ? 'border-slate-800/60' : 'border-teal-200/80'}`}>
+                <div className="min-w-0">
+                  <span className={`${subtle} block font-sans text-[11px]`}>Final Score</span>
+                  <span className={`text-base font-semibold ${summary.isNewBest ? (isDarkMode ? 'text-amber-400' : 'text-amber-700') : isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
                     {summary.score} pts
                   </span>
                   {scoreDelta && (
-                    <span className={`block text-[10px] ${summary.score >= (prevSummary?.score ?? 0) ? 'text-emerald-400' : 'text-slate-400'}`}>
+                    <span className={`block text-[10px] ${summary.score >= (prevSummary?.score ?? 0) ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700') : subtle}`}>
                       {scoreDelta} vs last
                     </span>
                   )}
                 </div>
-                <div>
-                  <span className="text-slate-400 block font-sans text-[11px]">Catches · Zone Lock</span>
+                <div className="min-w-0">
+                  <span className={`${subtle} block font-sans text-[11px]`}>Catches · Zone Lock</span>
                   <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
-                    {summary.catches} ({summary.bestStreak}×) · {Math.round(summary.meanZoneLockPct)}%
+                    {summary.catches} ({summary.bestStreak}x) · {summary.meanZoneLockPct !== null ? `${Math.round(summary.meanZoneLockPct)}%` : 'unguided'}
                   </span>
                 </div>
-                <div>
-                  <span className="text-slate-400 block font-sans text-[11px]">Avg / Peak Brake Drop</span>
+                <div className="min-w-0">
+                  <span className={`${subtle} block font-sans text-[11px]`}>Avg / Peak Drop</span>
                   <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
-                    −{summary.meanDropBpm.toFixed(1)} / −{summary.maxDropBpm.toFixed(1)} bpm
+                    -{summary.meanDropBpm.toFixed(1)} / -{summary.maxDropBpm.toFixed(1)} bpm
                   </span>
                   {dropDelta && (
-                    <span className={`block text-[10px] ${summary.meanDropBpm >= (prevSummary?.meanDropBpm ?? 0) ? 'text-emerald-400' : 'text-slate-400'}`}>
+                    <span className={`block text-[10px] ${summary.meanDropBpm >= (prevSummary?.meanDropBpm ?? 0) ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700') : subtle}`}>
                       {dropDelta} vs last
                     </span>
                   )}
                 </div>
-                <div>
-                  <span className="text-slate-400 block font-sans text-[11px]">Avg Calm Reserve</span>
+                <div className="min-w-0">
+                  <span className={`${subtle} block font-sans text-[11px]`}>Avg Calm Reserve</span>
                   <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
-                    {summary.meanRmssd.toFixed(0)} ms
+                    {summary.meanRmssd > 0 ? `${summary.meanRmssd.toFixed(0)} ms` : '--'}
                   </span>
                   {rmssdDelta && (
-                    <span className={`block text-[10px] ${summary.meanRmssd >= (prevSummary?.meanRmssd ?? 0) ? 'text-emerald-400' : 'text-slate-400'}`}>
+                    <span className={`block text-[10px] ${summary.meanRmssd >= (prevSummary?.meanRmssd ?? 0) ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700') : subtle}`}>
                       {rmssdDelta} vs last
                     </span>
                   )}
                 </div>
-                <div>
-                  <span className="text-slate-400 block font-sans text-[11px]">Smoothness · Rhythm</span>
+                <div className="min-w-0">
+                  <span className={`${subtle} block font-sans text-[11px]`}>Smoothness · Rhythm</span>
                   <span className={isDarkMode ? 'text-slate-100' : 'text-slate-900'}>
                     {summary.meanSmoothness.toFixed(0)}% · {summary.meanBreathRate > 0 ? `${summary.meanBreathRate.toFixed(1)} br/m` : '--'}
                   </span>
                   {smoothDelta && (
-                    <span className={`block text-[10px] ${summary.meanSmoothness >= (prevSummary?.meanSmoothness ?? 0) ? 'text-emerald-400' : 'text-slate-400'}`}>
+                    <span className={`block text-[10px] ${summary.meanSmoothness >= (prevSummary?.meanSmoothness ?? 0) ? (isDarkMode ? 'text-emerald-400' : 'text-emerald-700') : subtle}`}>
                       {smoothDelta} smooth vs last
                     </span>
                   )}
@@ -1428,9 +2172,9 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
           );
         })()}
 
-        {/* Row 5: Collapsible Lab Telemetry Drawer (Collapsed by default — zero clutter on Play surface) */}
+        {/* Row 5: Collapsible Lab Telemetry Drawer (Collapsed by default - zero clutter on Play surface) */}
         <div
-          className={`rounded-xl border transition-colors ${
+          className={`rounded-xl border transition-colors min-w-0 ${
             isDarkMode ? 'bg-[#080d16] border-slate-800/80' : 'bg-slate-50 border-slate-200'
           }`}
         >
@@ -1438,51 +2182,96 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
             type="button"
             onClick={() => setLabOpen(o => !o)}
             aria-expanded={labOpen}
-            className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors rounded-xl ${
+            className={`w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-left transition-colors rounded-xl ${
               isDarkMode ? 'hover:bg-slate-800/30' : 'hover:bg-slate-100/80'
             }`}
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
               <span className={`inline-flex items-center gap-1.5 text-xs font-medium shrink-0 ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-                <FlaskConical size={13} className="text-teal-400" />
-                <span>Lab Telemetry</span>
+                <FlaskConical size={13} className={isDarkMode ? 'text-teal-400' : 'text-teal-700'} />
+                <span>{t('Deep Calming Details', 'Lab Telemetry', 'Ventral Gate & PRSA Lab')}</span>
               </span>
               <span className="text-slate-500" aria-hidden="true">·</span>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400 truncate">
-                DC {prsaReady ? `${dc.toFixed(1)} ms` : `calibrating ${anchors}/${PRSA_PROVISIONAL_ANCHORS}`}
-                {' · '}AC {prsaReady ? `${ac.toFixed(1)} ms` : '--'}
-                {bivariateAutonomic?.ready ? ` · V_index ${bivariateAutonomic.vIndex.toFixed(2)}` : ''}
-                {prsaStage === 'PROVISIONAL' ? ' (provisional)' : ''}
+              <span className={`text-[11px] font-mono tabular-nums leading-snug break-words ${subtle}`}>
+                {isIntuitive ? (
+                  <>
+                    Braking Power {prsaReady ? `${dc.toFixed(1)} ms` : `calibrating ${anchors}/${PRSA_PROVISIONAL_ANCHORS}`}
+                    {' · '}Speed-Up Pull {prsaReady ? `${ac.toFixed(1)} ms` : '--'}
+                  </>
+                ) : (
+                  <>
+                    DC {prsaReady ? `${dc.toFixed(1)} ms` : `calibrating ${anchors}/${PRSA_PROVISIONAL_ANCHORS}`}
+                    {' · '}AC {prsaReady ? `${ac.toFixed(1)} ms` : '--'}
+                    {bivariateAutonomic?.ready ? ` · V_index ${bivariateAutonomic.vIndex.toFixed(2)}` : ''}
+                    {prsaStage === 'PROVISIONAL' ? ' (provisional)' : ''}
+                  </>
+                )}
               </span>
             </div>
-            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
+            <span className={`inline-flex items-center gap-1 text-[11px] shrink-0 ${subtle}`}>
               <span>{labOpen ? 'Hide' : 'Inspect'}</span>
               {labOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </span>
           </button>
 
           {labOpen && (
-            <div className={`px-4 pb-4 pt-3 flex flex-col gap-4 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
-              {/* Interactive PRSA DC / AC Waveform */}
-              <div className={`w-full h-44 rounded-lg border overflow-hidden ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'}`}>
-                <CanvasStage
-                  mode="continuous"
-                  maxFps={45}
-                  redrawKey={`prsa-${anchors}-${prsaStage}-${isDarkMode}`}
-                  onDraw={handleDrawPrsa}
-                  isMinimized={isMinimized || !labOpen}
-                  isPowered={isPowered}
-                  ariaLabel="PRSA deceleration and acceleration capacity curves"
-                />
+            <div className={`px-4 pb-4 pt-3 flex flex-col gap-4 border-t min-w-0 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
+              {/* PRSA DC / AC Waveform with Zero-Overlap HTML Header & Footer Legend */}
+              <div className="flex flex-col gap-1.5 min-w-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-[11px] font-mono">
+                  <span className={`font-medium ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                    {t(
+                      'Average Heartbeat Slowing vs Speed-Up Curve',
+                      'PRSA RR Average · Shaded = Bauer 4-Beat Window (-2..+1)',
+                      'Phase-Rectified Ventral Deceleration vs Sympathetic Acceleration'
+                    )}
+                  </span>
+                  <span className={`tabular-nums text-[10px] ${subtle}`}>
+                    {prsaStage === 'CALIBRATING'
+                      ? `Calibrating · ${anchors}/${PRSA_PROVISIONAL_ANCHORS} anchors (~${estPrsaSecLeft}s)`
+                      : `${anchors} anchors (${prsaStage.toLowerCase()})`}
+                  </span>
+                </div>
+
+                <div className={`w-full h-44 rounded-lg border overflow-hidden ${isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'}`}>
+                  <CanvasStage
+                    mode="continuous"
+                    maxFps={60}
+                    onDraw={handleDrawPrsa}
+                    isMinimized={isHidden || !labOpen}
+                    isPowered={isPowered}
+                    ariaLabel="PRSA deceleration and acceleration capacity curves"
+                  />
+                </div>
+
+                <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10px] font-mono ${subtle}`}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>
+                      -- {t('Slowing (Calming Brake)', 'DC (Deceleration)', 'DC (Ventral Brake)')}
+                    </span>
+                    <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
+                      - - {t('Speed-Up (Rev Pull)', 'AC (Acceleration)', 'AC (Sympathetic Pull)')}
+                    </span>
+                  </div>
+                  <span>t = 0 (+/-{PRSA_HALF_WINDOW} beats)</span>
+                </div>
               </div>
 
               {/* Context-Aware Bauer Resting vs. Paced Calibration Gauge */}
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 text-[11px] font-mono text-slate-400">
+              <div className="flex flex-col gap-2 min-w-0">
+                <div className={`flex flex-wrap items-baseline justify-between gap-2 text-[11px] font-mono ${subtle}`}>
                   <span>
                     {usePacedDcScale
-                      ? `Deceleration Capacity · Paced Breathing Scale (0–${dcScaleMax} ms)`
-                      : 'Bauer 2006 Resting Reference (0–12 ms)'}
+                      ? t(
+                          `Calming Brake Scale · Slow Breathing (0-${dcScaleMax} ms)`,
+                          `Deceleration Capacity · Paced Breathing Scale (0-${dcScaleMax} ms)`,
+                          `Paced Cholinergic DC Scale (0-${dcScaleMax} ms)`
+                        )
+                      : t(
+                          'Resting Calming Brake Reference (0-12 ms)',
+                          'Bauer 2006 Resting Reference (0-12 ms)',
+                          'Bauer Resting Risk Stratification (0-12 ms)'
+                        )}
                   </span>
                   <span className="tabular-nums">
                     {prsaReady ? (
@@ -1490,7 +2279,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                         {dc.toFixed(1)} ms
                       </span>
                     ) : hasPreliminaryDc ? (
-                      <span className="text-slate-300">est. {dc.toFixed(1)} ms</span>
+                      <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>est. {dc.toFixed(1)} ms</span>
                     ) : (
                       <span>-- ms</span>
                     )}
@@ -1513,31 +2302,10 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                   >
                     {usePacedDcScale ? (
                       <>
-                        {/* Resting Bauer threshold zone (0..4.5ms), Light Paced (4.5..25ms), Strong (25..60ms), Deep (60..max) */}
-                        <div
-                          style={{
-                            width: `${(4.5 / dcScaleMax) * 100}%`,
-                            background: 'rgba(224,122,138,0.42)'
-                          }}
-                        />
-                        <div
-                          style={{
-                            width: `${(20.5 / dcScaleMax) * 100}%`,
-                            background: 'rgba(217,178,106,0.42)'
-                          }}
-                        />
-                        <div
-                          style={{
-                            width: `${(35 / dcScaleMax) * 100}%`,
-                            background: 'rgba(56,189,248,0.36)'
-                          }}
-                        />
-                        <div
-                          style={{
-                            flex: 1,
-                            background: 'rgba(45,212,191,0.44)'
-                          }}
-                        />
+                        <div style={{ width: `${(4.5 / dcScaleMax) * 100}%`, background: 'rgba(224,122,138,0.42)' }} />
+                        <div style={{ width: `${(20.5 / dcScaleMax) * 100}%`, background: 'rgba(217,178,106,0.42)' }} />
+                        <div style={{ width: `${(35 / dcScaleMax) * 100}%`, background: 'rgba(56,189,248,0.36)' }} />
+                        <div style={{ flex: 1, background: 'rgba(45,212,191,0.44)' }} />
                       </>
                     ) : (
                       <>
@@ -1547,7 +2315,6 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                       </>
                     )}
 
-                    {/* While calibrating (<20 anchors), show live anchor fill progress along the bottom edge */}
                     {!prsaReady && (
                       <div
                         className="absolute bottom-0 left-0 h-[2px] bg-teal-400/90 transition-[width] duration-300"
@@ -1556,7 +2323,6 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                     )}
                   </div>
 
-                  {/* Live unclipped DC indicator thumb */}
                   {(prsaReady || hasPreliminaryDc) && (
                     <div
                       className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
@@ -1580,140 +2346,154 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
                   )}
                 </div>
 
-                {/* Matching Scale Legend */}
+                {/* Wrapping Zero-Overlap Scale Legend */}
                 {usePacedDcScale ? (
-                  <div className="flex justify-between text-[10px] font-mono text-slate-500 tabular-nums">
-                    <span>0 · 4.5 ms resting ref</span>
+                  <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums ${subtle}`}>
+                    <span>0 - 4.5 ms resting ref</span>
                     <span>25 ms moderate</span>
                     <span>60 ms strong</span>
-                    <span>{dcScaleMax} ms</span>
+                    <span>{dcScaleMax} ms max</span>
                   </div>
                 ) : (
-                  <div className="flex text-[10px] font-mono text-slate-500 tabular-nums">
-                    <span style={{ width: `${(2.5 / 12) * 100}%` }}>0 (high risk)</span>
-                    <span style={{ width: `${(2.0 / 12) * 100}%` }}>2.5 ms</span>
-                    <span className="flex-1 flex justify-between">
-                      <span>4.5 ms (healthy resting)</span>
-                      <span>12 ms</span>
-                    </span>
+                  <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums ${subtle}`}>
+                    <span>0 - 2.5 ms low</span>
+                    <span>2.5 - 4.5 ms moderate</span>
+                    <span>4.5 - 12 ms healthy resting</span>
                   </div>
                 )}
               </div>
 
-              {/* ACh Receptor Saturation Warning (when high vagal tone plateaus raw RMSSD) */}
+              {/* ACh Receptor Saturation Warning */}
               {bivariateAutonomic?.ready && satRatio > 0.7 && (
                 <div
-                  className={`rounded-lg border px-3 py-2 text-xs ${
+                  className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${
                     isDarkMode ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-amber-300 bg-amber-50 text-amber-900'
                   }`}
                 >
-                  <strong>ACh Receptor Saturation Plateau ({Math.round(satRatio * 100)}%):</strong>{' '}
-                  Very high resting vagal tone can flatten raw RMSSD; rely on Kiviniemi V_index (82%–92% linear RR window) below.
+                  <strong>
+                    {t(
+                      `High Resting Calm Plateau (${Math.round(satRatio * 100)}%):`,
+                      `ACh Receptor Saturation Plateau (${Math.round(satRatio * 100)}%):`,
+                      `Sinoatrial Muscarinic Saturation (${Math.round(satRatio * 100)}%):`
+                    )}
+                  </strong>{' '}
+                  {t(
+                    'Very strong resting relaxation can flatten raw beat-to-beat numbers; rely on the Linear Calm Reserve reading below.',
+                    'Very high resting vagal tone can flatten raw RMSSD; rely on Kiviniemi V_index (82%-92% linear RR window) below.',
+                    'High tonic acetylcholine saturates sinoatrial M2 receptors and compresses raw RMSSD; evaluate Kiviniemi V_index inside the unsaturated 82%-92% RR regime.'
+                  )}
                 </div>
               )}
 
-              {/* Clinical & Research Metrics Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+              {/* Clinical & Research Metrics Grid (Honest Provenance + Full Tri-Lens Parity) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <MetricReadout
-                  label="Decel Capacity (DC)"
+                  label={t('Calming Brake Power', 'Decel Capacity (DC)', 'Ventral DC (Bauer)')}
                   value={prsaReady ? dc.toFixed(1) : '--'}
                   unit="ms"
                   sublabel={prsaReady ? `${anchors} anchors · ${prsaStage.toLowerCase()}` : `needs ${PRSA_PROVISIONAL_ANCHORS} anchors`}
-                  provenance="MEASURED"
-                  accentColor="#2dd4bf"
+                  provenance={directProvenance}
+                  accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="Accel Capacity (AC)"
+                  label={t('Speed-Up Pull', 'Accel Capacity (AC)', 'Sympathetic AC')}
                   value={prsaReady ? ac.toFixed(1) : '--'}
                   unit="ms"
-                  sublabel="sympathetic pull (normally < 0)"
-                  provenance="MEASURED"
-                  accentColor="#d9b26a"
+                  sublabel={t('heart speed-up pull (< 0)', 'sympathetic pull (normally < 0)', 'acceleratory capacity (< 0)')}
+                  provenance={directProvenance}
+                  accentColor={isDarkMode ? '#d9b26a' : '#b45309'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="RSA Amplitude"
-                  value={rsa.amplitudeMs > 0 ? rsa.amplitudeMs.toFixed(0) : '--'}
+                  label={t('Breath Wave Size', 'RSA Amplitude', 'RSA Modulation Depth')}
+                  value={gate.hasFreshSignal && rsa.amplitudeMs > 0 ? rsa.amplitudeMs.toFixed(0) : '--'}
                   unit="ms"
-                  sublabel={`${rsa.amplitudeBpm.toFixed(1)} bpm · ${rsa.cycles.length} cycles`}
-                  provenance="MEASURED"
-                  accentColor="#38bdf8"
+                  sublabel={
+                    gate.hasFreshSignal && rsa.cycles.length > 0
+                      ? `${rsa.amplitudeBpm.toFixed(1)} bpm · ${rsa.cycles.length} cycles`
+                      : 'warming up · awaiting first breath cycle'
+                  }
+                  provenance={directProvenance}
+                  accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="Vagal Index"
-                  value={vagalEfficiency.toFixed(1)}
+                  label={t('Relative Flexibility', 'Vagal Index', 'Normalized Vagal Gain')}
+                  value={gate.hasFreshSignal && beats.length >= 10 && vagalEfficiency > 0 ? vagalEfficiency.toFixed(1) : '--'}
                   unit="%"
-                  sublabel="RMSSD ÷ mean RR"
-                  provenance="MEASURED"
-                  accentColor="#8fa6d8"
+                  sublabel={t('calm reserve vs beat spacing', 'RMSSD / mean RR', 'CV-normalized vagal reserve')}
+                  provenance={directProvenance}
+                  accentColor={isDarkMode ? '#8fa6d8' : '#3b5998'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="RSA–RR Slope"
-                  value={rsa.couplingSlope !== null ? rsa.couplingSlope.toFixed(2) : '--'}
+                  label={t('Breath-Heart Sensitivity', 'RSA-RR Slope', 'Porges Vagal Efficiency')}
+                  value={gate.hasFreshSignal && rsa.couplingSlope !== null ? rsa.couplingSlope.toFixed(2) : '--'}
                   unit="ms/ms"
                   sublabel={
-                    rsa.couplingSlope !== null
-                      ? `R² ${(rsa.couplingR2 ?? 0).toFixed(2)} · ${rsa.cycles.length} breaths`
+                    gate.hasFreshSignal && rsa.couplingSlope !== null
+                      ? `R^2 ${(rsa.couplingR2 ?? 0).toFixed(2)} · ${rsa.cycles.length} breaths`
                       : `needs ${RSA_MIN_CYCLES_FOR_SLOPE} breaths`
                   }
-                  provenance="MEASURED"
-                  accentColor="#a78bcf"
+                  provenance="MODEL"
+                  accentColor={isDarkMode ? '#a78bcf' : '#6d28d9'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="Kiviniemi V_index"
-                  value={bivariateAutonomic?.ready ? bivariateAutonomic.vIndex.toFixed(2) : '--'}
+                  label={t('Linear Calm Reserve', 'Kiviniemi V_index', 'Unsaturated V_index')}
+                  value={gate.hasFreshSignal && bivariateAutonomic?.ready ? bivariateAutonomic.vIndex.toFixed(2) : '--'}
                   unit="ln"
                   sublabel={
-                    bivariateAutonomic?.ready
+                    gate.hasFreshSignal && bivariateAutonomic?.ready
                       ? `PLF ${bivariateAutonomic.plfHz.toFixed(3)} Hz · sat ${Math.round(satRatio * 100)}%`
                       : 'calibrating · needs ~60 beats'
                   }
-                  provenance="MEASURED"
-                  accentColor="#2dd4bf"
+                  provenance="MODEL"
+                  accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="Coumel Harmony"
-                  value={bivariateAutonomic?.ready ? bivariateAutonomic.coumelHarmonyR.toFixed(2) : '--'}
+                  label={t('Rhythm Harmony', 'Coumel Harmony', 'Coumel HR-HRV Coupling')}
+                  value={gate.hasFreshSignal && bivariateAutonomic?.ready ? bivariateAutonomic.coumelHarmonyR.toFixed(2) : '--'}
                   unit="r"
                   sublabel={
-                    bivariateAutonomic?.ready
+                    gate.hasFreshSignal && bivariateAutonomic?.ready
                       ? `slope ${bivariateAutonomic.coumelHarmonySlope.toFixed(2)} · CV ${bivariateAutonomic.coumelCvPct.toFixed(1)}%`
                       : 'calibrating · needs ~60 beats'
                   }
-                  provenance="MEASURED"
-                  accentColor="#38bdf8"
+                  provenance="MODEL"
+                  accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
                   isDarkMode={isDarkMode}
                 />
                 <MetricReadout
-                  label="ATREC SO / LO"
+                  label={t('Fast vs Slow Sway', 'ATREC SO / LO', 'ATREC Beat-Domain Ratio')}
                   value={
-                    bivariateAutonomic?.ready
+                    gate.hasFreshSignal && bivariateAutonomic?.ready
                       ? `${bivariateAutonomic.atrecSoMs.toFixed(0)} / ${bivariateAutonomic.atrecLoMs.toFixed(0)}`
                       : '-- / --'
                   }
                   unit="ms"
                   sublabel={
-                    bivariateAutonomic?.ready
+                    gate.hasFreshSignal && bivariateAutonomic?.ready
                       ? `ratio ${bivariateAutonomic.atrecRatio.toFixed(2)}`
                       : 'calibrating · needs ~60 beats'
                   }
-                  provenance="MEASURED"
-                  accentColor="#a78bcf"
+                  provenance="EXPLORATORY"
+                  accentColor={isDarkMode ? '#a78bcf' : '#6d28d9'}
                   isDarkMode={isDarkMode}
                 />
               </div>
 
               <DualLensPanel
+                laymanTitle="Testing Your Body's Built-In Calming Brake Pedal"
+                laymanBody="Your vagus nerve acts like a fast, gentle brake pedal that slows your heart down on every exhale so you do not stay stuck in fight-or-flight. Linking the Breath Pacer projects each exhale window directly onto your live heart wave so you can train smooth, effortless slowing."
+                laymanTakeaway="Intuitive cue: Smooth, slightly longer exhales create deeper, cleaner waves and stronger recovery."
                 classicalTitle="Bauer PRSA, Kiviniemi V_index, Coumel Harmony & ATREC"
-                classicalBody="PRSA separates vagal deceleration (DC) from sympathetic acceleration (AC). Provisional live estimates unlock at 20 deceleration anchors (~45 s) and settle at 60+ anchors. Note that Bauer's 2.5 / 4.5 ms clinical thresholds were calibrated on 24-hour resting Holter recordings—slow paced breathing (<9 br/min) naturally elevates DC well above 10 ms. At very high resting vagal tone, sinoatrial ACh receptors saturate so raw RMSSD flattens; Kiviniemi's V_index evaluates vagal modulation inside the linear 82%–92% max RR window."
-                classicalFormula="DC = [X(0)+X(1)−X(−1)−X(−2)]/4 · V_index = ln(HF_linear_window) · ATREC SO(2–4b) vs LO(8–15b)"
+                classicalBody="PRSA separates vagal deceleration (DC) from sympathetic acceleration (AC). Provisional live estimates unlock at 20 deceleration anchors (~45 s) and settle at 60+ anchors. Bauer's 2.5 / 4.5 ms clinical thresholds were calibrated on 24-hour resting Holter recordings - slow paced breathing (<9 br/min) naturally elevates DC well above 10 ms. At very high resting vagal tone, sinoatrial ACh receptors saturate so raw RMSSD flattens; Kiviniemi's V_index evaluates vagal modulation inside the linear 82%-92% max RR window."
+                classicalFormula="DC = [X(0)+X(1)-X(-1)-X(-2)]/4 · V_index = ln(HF_linear_window) · ATREC SO(2-4b) vs LO(8-15b)"
                 frontierTitle="Cholinergic Anti-Inflammatory Reflex & Ventral Damping Gate"
-                frontierBody="Efferent vagus fibers modulate both the sinoatrial node and splenic α7nAChR macrophage receptors (Tracey's Cholinergic Anti-Inflammatory Reflex), dampening systemic cytokine cascades. Smooth exhale deceleration and unsaturated V_index reflect an agile ventral vagal brake."
+                frontierBody="Efferent vagus fibers modulate both the sinoatrial node and splenic alpha-7 nAChR macrophage receptors (Tracey's Cholinergic Anti-Inflammatory Reflex), dampening systemic cytokine cascades. Smooth exhale deceleration and unsaturated V_index reflect an agile ventral vagal brake."
                 frontierCitation="Bauer et al. (2006) Lancet · Kiviniemi et al. (2004) · Coumel (1995) · Tracey (2002) Nature"
                 isDarkMode={isDarkMode}
               />

@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
 import { Volume2, VolumeX, Headphones, Lock, Unlock, Save, Trash2, Play } from 'lucide-react';
+import type { ScienceLens } from '../../shared/DualLensCard';
+import {
+  BINAURAL_MAX_BEAT_HZ,
+  apertureCutoffHz,
+  octaveFoldCarrier
+} from '../../../services/tunerDsp';
 import {
   CHANNELS_BY_TYPE,
   DEFAULT_KICK_PRESETS,
@@ -37,10 +43,12 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
   isDarkMode,
   onChange
 }) => (
-  <div className={disabled ? 'opacity-45 pointer-events-none' : ''}>
-    <div className="flex items-center justify-between text-[11px] mb-1">
-      <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>{label}</span>
-      <span className={`font-mono tabular-nums font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-900'}`}>
+  <div className={`min-w-0 ${disabled ? 'opacity-45 pointer-events-none' : ''}`}>
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] mb-1 min-w-0">
+      <span className={`min-w-0 break-words leading-snug ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+        {label}
+      </span>
+      <span className={`font-mono tabular-nums font-medium shrink-0 ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
         {valueLabel}
       </span>
     </div>
@@ -51,6 +59,7 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
       step={step}
       value={value}
       disabled={disabled}
+      aria-label={label}
       onChange={(e) => onChange(parseFloat(e.target.value))}
       className={`w-full h-1.5 rounded-lg appearance-none cursor-pointer ${
         isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
@@ -75,8 +84,10 @@ interface LatticeStackPanelProps {
   onBinauralChange: (type: string, val: number) => void;
   onToggleBinauralLock: (type: string) => void;
   isDarkMode: boolean;
-  /** Intuitive lens: plain-language labels. */
+  /** Intuitive lens fallback when `lens` is omitted. */
   plain?: boolean;
+  /** Full tri-lens mode selector. */
+  lens?: ScienceLens;
 }
 
 export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
@@ -94,18 +105,24 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
   onBinauralChange,
   onToggleBinauralLock,
   isDarkMode,
-  plain = false
+  plain = false,
+  lens: lensProp
 }) => {
-  const p = (a: string, b: string) => (plain ? a : b);
+  const isIntuitive = lensProp ? lensProp === 'INTUITIVE' : plain;
+  const p = (intuitive: string, empirical: string) =>
+    isIntuitive ? intuitive : empirical;
+
   const latticeKeys: Exclude<LatticeType, 'HEART'>[] = ['EARTH', 'COSMIC', 'FLOW', 'INSIGHT'];
   const meta = LATTICE_META[selectedLattice];
   const channels = CHANNELS_BY_TYPE[selectedLattice];
   const isStackMuted = !!stackMutes[selectedLattice];
   const isBinauralLocked = !!binauralLocks[selectedLattice];
   const beatHz = binauralFreqs[selectedLattice] ?? meta.defaultBeat;
+  const isIsochronic = beatHz > BINAURAL_MAX_BEAT_HZ;
+  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 min-w-0">
       {/* Lattice Selector Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         {latticeKeys.map((key) => {
@@ -117,26 +134,30 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
               key={key}
               type="button"
               onClick={() => onSelectLattice(key)}
-              className={`px-2.5 py-2 rounded-lg border text-left transition-colors ${
+              className={`px-2.5 py-2 rounded-lg border text-left transition-colors min-w-0 ${
                 active
                   ? isDarkMode
                     ? 'bg-slate-800 border-slate-600 text-slate-100'
                     : 'bg-white border-slate-300 text-slate-900 shadow-sm'
                   : isDarkMode
                     ? 'bg-slate-900/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:text-slate-900'
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-semibold truncate">{item.label.split(' ')[0]}</span>
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold leading-snug break-words">
+                  {item.label.split(' ')[0]}
+                </span>
                 <span
-                  className="text-[10px] font-mono"
-                  style={{ color: muted ? '#64748b' : item.color }}
+                  className="text-[10px] font-mono shrink-0"
+                  style={{ color: muted ? (isDarkMode ? '#64748b' : '#475569') : item.color }}
                 >
                   {muted ? 'Off' : 'On'}
                 </span>
               </div>
-              <div className="text-[10px] font-mono text-slate-500 truncate mt-0.5">{item.band}</div>
+              <div className={`text-[10px] font-mono leading-snug break-words mt-0.5 ${subtle}`}>
+                {item.band}
+              </div>
             </button>
           );
         })}
@@ -144,17 +165,21 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
 
       {/* Active Lattice Header & Binaural Beat Control */}
       <div
-        className={`rounded-lg border p-3 space-y-3 ${
+        className={`rounded-lg border p-3 space-y-3 min-w-0 ${
           isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className={`text-xs font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+        <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
               {meta.label}
             </div>
-            <div className="text-[11px] font-mono text-slate-500">
-              {plain ? `${meta.band} · a slightly different note in each ear` : `${meta.band} · Stereo Binaural Pair (L carrier / R carrier + Δf)`}
+            <div className={`text-[11px] font-mono leading-snug break-words mt-0.5 ${subtle}`}>
+              {isIntuitive
+                ? isIsochronic
+                  ? `${meta.band} · gentle volume pulsing (too fast for ear-to-ear beats)`
+                  : `${meta.band} · slightly different soft tone in each ear (use headphones)`
+                : `${meta.band} · ${meta.auditoryNote}`}
             </div>
           </div>
           <button
@@ -162,45 +187,64 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
             onClick={() => onToggleStackMute(selectedLattice)}
             className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
               isStackMuted
-                ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
+                ? isDarkMode
+                  ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
+                  : 'border-rose-400 text-rose-700 bg-rose-50'
                 : isDarkMode
                   ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10'
-                  : 'border-emerald-300 text-emerald-700 bg-emerald-50'
+                  : 'border-emerald-400 text-emerald-800 bg-emerald-50'
             }`}
           >
             {isStackMuted ? p('Group off', 'Stack Muted') : p('Group on', 'Stack Active')}
           </button>
         </div>
 
-        {/* Binaural Beat Row */}
+        {/* Binaural / Isochronic Beat Row */}
         <div
-          className={`rounded-md border p-2.5 space-y-2 ${
+          className={`rounded-md border p-2.5 space-y-2 min-w-0 ${
             isDarkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-white border-slate-200'
           }`}
         >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-              <Headphones size={12} />
-              {p('Ear-to-ear beat', 'Binaural Entrainment Offset')}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={`inline-flex flex-wrap items-center gap-1.5 text-[11px] font-medium ${subtle}`}>
+              <Headphones size={12} className="shrink-0" />
+              <span>{p('Ear-to-ear beat', 'Binaural / AM Offset')}</span>
+              <span
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                  isIsochronic
+                    ? isDarkMode
+                      ? 'border-amber-500/35 text-amber-300 bg-amber-500/10'
+                      : 'border-amber-400 text-amber-800 bg-amber-50'
+                    : isDarkMode
+                      ? 'border-cyan-500/35 text-cyan-300 bg-cyan-500/10'
+                      : 'border-cyan-400 text-cyan-800 bg-cyan-50'
+                }`}
+              >
+                {isIsochronic
+                  ? p('Pulse AM', 'Isochronic AM (>30 Hz)')
+                  : p('Stereo L/R', 'Binaural L/R (<=30 Hz)')}
+              </span>
             </span>
             <button
               type="button"
               onClick={() => onToggleBinauralLock(selectedLattice)}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 isBinauralLocked
                   ? isDarkMode
-                    ? 'border-slate-700 text-slate-400'
-                    : 'border-slate-300 text-slate-500'
-                  : 'border-cyan-500/40 text-cyan-400 bg-cyan-500/10'
+                    ? 'border-slate-700 text-slate-300'
+                    : 'border-slate-300 text-slate-700'
+                  : isDarkMode
+                    ? 'border-cyan-500/40 text-cyan-300 bg-cyan-500/10'
+                    : 'border-cyan-400 text-cyan-800 bg-cyan-50'
               }`}
             >
               {isBinauralLocked ? <Lock size={10} /> : <Unlock size={10} />}
-              {isBinauralLocked ? p('Locked', 'Locked') : p('Unlocked', 'Unlock Tuning')}
+              {isBinauralLocked ? 'Locked' : p('Unlocked', 'Tuning Unlocked')}
             </button>
           </div>
           <PrecisionSlider
-            label={p('Beat speed', 'Interaural Beat Δf')}
-            valueLabel={plain ? `${beatHz.toFixed(1)} per sec` : `${beatHz.toFixed(2)} Hz`}
+            label={p('Beat speed', 'Modulation / Interaural df')}
+            valueLabel={isIntuitive ? `${beatHz.toFixed(1)} per sec` : `${beatHz.toFixed(2)} Hz`}
             value={beatHz}
             min={0.5}
             max={40}
@@ -218,14 +262,15 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
             const vol = volumes[ch.id] ?? ch.defaultVol;
             const muted = !!mutes[ch.id];
             const isLocked = activeChannelId === ch.id;
+            const carrierHz = octaveFoldCarrier(ch.freq);
             return (
               <div
                 key={ch.id}
-                className={`flex items-center gap-3 p-2 rounded-md border transition-colors ${
+                className={`flex items-center gap-2.5 sm:gap-3 p-2 rounded-md border transition-colors min-w-0 ${
                   isLocked
                     ? isDarkMode
                       ? 'bg-cyan-500/10 border-cyan-500/40'
-                      : 'bg-cyan-50 border-cyan-300'
+                      : 'bg-cyan-50 border-cyan-400'
                     : isDarkMode
                       ? 'bg-slate-950/40 border-slate-800/70'
                       : 'bg-white border-slate-200'
@@ -236,18 +281,25 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
                   onClick={() => onMuteToggle(ch.id)}
                   className={`p-1.5 rounded-md border shrink-0 transition-colors ${
                     muted
-                      ? 'border-rose-500/30 text-rose-400 bg-rose-500/10'
+                      ? isDarkMode
+                        ? 'border-rose-500/30 text-rose-400 bg-rose-500/10'
+                        : 'border-rose-300 text-rose-700 bg-rose-50'
                       : isDarkMode
                         ? 'border-slate-700 text-slate-300 hover:text-white'
-                        : 'border-slate-200 text-slate-600 hover:text-slate-900'
+                        : 'border-slate-300 text-slate-700 hover:text-slate-950'
                   }`}
                   title={muted ? p('Turn this note on', 'Unmute mode') : p('Turn this note off', 'Mute mode')}
+                  aria-label={muted ? `Unmute ${ch.name}` : `Mute ${ch.name}`}
                 >
                   {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
                 </button>
                 <div className="flex-1 min-w-0">
                   <PrecisionSlider
-                    label={plain ? `${ch.name}${isLocked ? ' · in tune' : ''}` : `${ch.name} (${ch.freq.toFixed(2)} Hz${isLocked ? ' · Locked' : ''})`}
+                    label={
+                      isIntuitive
+                        ? `${ch.name}${isLocked ? ' · in tune' : ''}`
+                        : `${ch.name} (${ch.freq.toFixed(2)} Hz · carrier ${carrierHz.toFixed(0)} Hz${isLocked ? ' · Locked' : ''})`
+                    }
                     valueLabel={`${Math.round(vol * 100)}%`}
                     value={vol}
                     min={0}
@@ -276,6 +328,7 @@ interface KickDesignerPanelProps {
   isMuted: boolean;
   onMuteToggle: () => void;
   onTestKick: () => void;
+  masterMuted?: boolean;
   presets: KickPreset[];
   activePresetId: string;
   onSelectPreset: (p: KickPreset) => void;
@@ -283,6 +336,7 @@ interface KickDesignerPanelProps {
   onDeletePreset: (id: string) => void;
   isDarkMode: boolean;
   plain?: boolean;
+  lens?: ScienceLens;
 }
 
 export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
@@ -293,15 +347,18 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
   isMuted,
   onMuteToggle,
   onTestKick,
+  masterMuted = false,
   presets,
   activePresetId,
   onSelectPreset,
   onSavePreset,
   onDeletePreset,
   isDarkMode,
-  plain = false
+  plain = false,
+  lens: lensProp
 }) => {
-  const p = (a: string, b: string) => (plain ? a : b);
+  const isIntuitive = lensProp ? lensProp === 'INTUITIVE' : plain;
+  const p = (a: string, b: string) => (isIntuitive ? a : b);
   const [draftName, setDraftName] = useState('');
   const [showSave, setShowSave] = useState(false);
 
@@ -309,43 +366,44 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
     onChange({ ...config, [key]: val });
   };
 
-  const isFactory = DEFAULT_KICK_PRESETS.some((p) => p.id === activePresetId);
+  const isFactory = DEFAULT_KICK_PRESETS.some((item) => item.id === activePresetId);
 
   return (
     <div
-      className={`rounded-lg border p-3 space-y-3 ${
+      className={`rounded-lg border p-3 space-y-3 min-w-0 ${
         isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-2 flex-1 min-w-[160px]">
           <select
             value={activePresetId}
             onChange={(e) => {
-              const found = presets.find((p) => p.id === e.target.value);
+              const found = presets.find((item) => item.id === e.target.value);
               if (found) onSelectPreset(found);
             }}
-            className={`flex-1 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
+            aria-label={p('Heartbeat thump patch', 'Cardiac kick synth patch')}
+            className={`flex-1 min-w-0 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
               isDarkMode
                 ? 'bg-slate-950 border-slate-700 text-slate-200'
                 : 'bg-white border-slate-300 text-slate-900'
             }`}
           >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+            {presets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
               </option>
             ))}
           </select>
           <button
             type="button"
             onClick={() => setShowSave((s) => !s)}
-            className={`p-1.5 rounded-md border transition-colors ${
+            className={`p-1.5 rounded-md border shrink-0 transition-colors ${
               isDarkMode
                 ? 'border-slate-700 text-slate-300 hover:border-cyan-500/50'
-                : 'border-slate-300 text-slate-600 hover:border-slate-400'
+                : 'border-slate-300 text-slate-700 hover:border-slate-400'
             }`}
-            title={p('Save this heartbeat sound', 'Save kick preset')}
+            title={p('Save this heartbeat sound patch', 'Save kick sound patch')}
           >
             <Save size={13} />
           </button>
@@ -353,21 +411,27 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
             <button
               type="button"
               onClick={() => onDeletePreset(activePresetId)}
-              className="p-1.5 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-              title={p('Delete this saved sound', 'Delete custom preset')}
+              className={`p-1.5 rounded-md border shrink-0 ${
+                isDarkMode
+                  ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
+                  : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+              }`}
+              title={p('Delete this saved sound patch', 'Delete custom kick patch')}
             >
               <Trash2 size={13} />
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onMuteToggle}
-            className={`px-2.5 py-1.5 rounded-md border text-[11px] font-medium ${
+            className={`px-2.5 py-1.5 rounded-md border text-[11px] font-medium whitespace-nowrap ${
               isMuted
-                ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
+                ? isDarkMode
+                  ? 'border-rose-500/40 text-rose-400 bg-rose-500/10'
+                  : 'border-rose-400 text-rose-700 bg-rose-50'
                 : isDarkMode
                   ? 'border-slate-700 text-slate-300'
                   : 'border-slate-300 text-slate-700'
@@ -378,22 +442,28 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           <button
             type="button"
             onClick={onTestKick}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-medium transition-colors"
+            disabled={masterMuted}
+            title={
+              masterMuted
+                ? 'Global master audio is muted'
+                : p('Preview one heartbeat thump without starting the continuous hum', 'Play one-shot kick preview')
+            }
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-[11px] font-medium transition-colors whitespace-nowrap"
           >
             <Play size={11} />
-            {p('Play once', 'Trigger')}
+            {masterMuted ? 'Master Muted' : p('Play once', 'Preview Kick')}
           </button>
         </div>
       </div>
 
       {showSave && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <input
             type="text"
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
-            placeholder={p('Name this sound...', 'Preset name...')}
-            className={`flex-1 rounded-md border px-2.5 py-1 text-xs ${
+            placeholder={p('Name this sound patch...', 'Kick patch name...')}
+            className={`flex-1 min-w-[140px] rounded-md border px-2.5 py-1 text-xs ${
               isDarkMode
                 ? 'bg-slate-950 border-slate-700 text-slate-100'
                 : 'bg-white border-slate-300 text-slate-900'
@@ -407,7 +477,7 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
               setDraftName('');
               setShowSave(false);
             }}
-            className="px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium"
+            className="px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium shrink-0"
           >
             Save
           </button>
@@ -427,9 +497,15 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
           isDarkMode={isDarkMode}
           onChange={onVolumeChange}
         />
-        <div className="flex items-end justify-between gap-2">
-          <span className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>{p('Tone', 'Waveform')}</span>
-          <div className="inline-flex rounded-md border border-slate-700/60 overflow-hidden">
+        <div className="flex flex-wrap items-end justify-between gap-2 min-w-0">
+          <span className={`text-[11px] ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+            {p('Tone', 'Waveform')}
+          </span>
+          <div
+            className={`inline-flex rounded-md border overflow-hidden shrink-0 ${
+              isDarkMode ? 'border-slate-700/80' : 'border-slate-300'
+            }`}
+          >
             {(['sine', 'triangle'] as const).map((wf) => (
               <button
                 key={wf}
@@ -440,10 +516,10 @@ export const KickDesignerPanel: React.FC<KickDesignerPanelProps> = ({
                     ? 'bg-rose-600 text-white'
                     : isDarkMode
                       ? 'bg-slate-900 text-slate-400 hover:text-slate-200'
-                      : 'bg-white text-slate-600 hover:text-slate-900'
+                      : 'bg-white text-slate-700 hover:text-slate-900'
                 }`}
               >
-                {plain ? (wf === 'sine' ? 'smooth' : 'brighter') : wf}
+                {isIntuitive ? (wf === 'sine' ? 'smooth' : 'brighter') : wf}
               </button>
             ))}
           </div>
@@ -536,6 +612,7 @@ interface ReverbDesignerPanelProps {
   coherence: number;
   isDarkMode: boolean;
   plain?: boolean;
+  lens?: ScienceLens;
 }
 
 export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
@@ -554,9 +631,11 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
   onToggleAperture,
   coherence,
   isDarkMode,
-  plain = false
+  plain = false,
+  lens: lensProp
 }) => {
-  const p = (a: string, b: string) => (plain ? a : b);
+  const isIntuitive = lensProp ? lensProp === 'INTUITIVE' : plain;
+  const p = (a: string, b: string) => (isIntuitive ? a : b);
   const [draftName, setDraftName] = useState('');
   const [showSave, setShowSave] = useState(false);
 
@@ -564,24 +643,30 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
     onChange({ ...config, [key]: val });
   };
 
-  const isFactory = DEFAULT_REVERB_PRESETS.some((p) => p.id === activePresetId);
+  const isFactory = DEFAULT_REVERB_PRESETS.some((item) => item.id === activePresetId);
   const aperturePct = isApertureActive ? Math.round(Math.max(0, Math.min(100, coherence))) : 100;
+  const liveCutoffHz = apertureCutoffHz(coherence, isApertureActive);
+  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 min-w-0">
       {/* Coherence Aperture & ADSR */}
       <div
-        className={`rounded-lg border p-3 space-y-3 ${
+        className={`rounded-lg border p-3 space-y-3 min-w-0 ${
           isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className={`text-xs font-semibold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
+        <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
               {p('Calm opens the sound', 'Coherence Aperture & Envelope')}
             </div>
-            <div className="text-[11px] font-mono text-slate-500">
-              {p('The calmer and steadier your heart, the clearer and brighter the sound gets', 'Lowpass gate opens smoothly from 300 Hz to 15 kHz as HRV coherence rises')}
+            <div className={`text-[11px] font-mono leading-snug break-words mt-0.5 ${subtle}`}>
+              {isIntuitive
+                ? 'The calmer and steadier your heart, the clearer and brighter the sound gets'
+                : `Lowpass gate scales 300 Hz -> 15 kHz with HRV coherence (live f_c: ${
+                    liveCutoffHz >= 1000 ? `${(liveCutoffHz / 1000).toFixed(2)} kHz` : `${Math.round(liveCutoffHz)} Hz`
+                  })`}
             </div>
           </div>
           <button
@@ -589,10 +674,12 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             onClick={onToggleAperture}
             className={`px-2.5 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap shrink-0 ${
               isApertureActive
-                ? 'border-cyan-500/40 text-cyan-400 bg-cyan-500/10'
+                ? isDarkMode
+                  ? 'border-cyan-500/40 text-cyan-300 bg-cyan-500/10'
+                  : 'border-cyan-400 text-cyan-800 bg-cyan-50'
                 : isDarkMode
-                  ? 'border-slate-700 text-slate-400'
-                  : 'border-slate-300 text-slate-600'
+                  ? 'border-slate-700 text-slate-300'
+                  : 'border-slate-300 text-slate-700'
             }`}
           >
             {isApertureActive ? `${p('Following your calm', 'Auto Gate')} · ${aperturePct}%` : p('Always fully open', 'Bypassed (100%)')}
@@ -606,7 +693,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <PrecisionSlider
             label={p('Fade in', 'Voice Attack')}
             valueLabel={`${attackTime.toFixed(2)} s`}
@@ -634,36 +721,37 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
 
       {/* Reverb Impulse Designer */}
       <div
-        className={`rounded-lg border p-3 space-y-3 ${
+        className={`rounded-lg border p-3 space-y-3 min-w-0 ${
           isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'
         }`}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
           <select
             value={activePresetId}
             onChange={(e) => {
-              const found = presets.find((p) => p.id === e.target.value);
+              const found = presets.find((item) => item.id === e.target.value);
               if (found) onSelectPreset(found);
             }}
-            className={`flex-1 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
+            aria-label={p('Room sound patch', 'Acoustic reverb patch')}
+            className={`flex-1 min-w-0 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
               isDarkMode
                 ? 'bg-slate-950 border-slate-700 text-slate-200'
                 : 'bg-white border-slate-300 text-slate-900'
             }`}
           >
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+            {presets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
               </option>
             ))}
           </select>
           <button
             type="button"
             onClick={() => setShowSave((s) => !s)}
-            className={`p-1.5 rounded-md border ${
-              isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-600'
+            className={`p-1.5 rounded-md border shrink-0 ${
+              isDarkMode ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-700'
             }`}
-            title={p('Save this room sound', 'Save space preset')}
+            title={p('Save this room sound patch', 'Save acoustic space patch')}
           >
             <Save size={13} />
           </button>
@@ -671,8 +759,12 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
             <button
               type="button"
               onClick={() => onDeletePreset(activePresetId)}
-              className="p-1.5 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-              title={p('Delete this saved room', 'Delete custom space')}
+              className={`p-1.5 rounded-md border shrink-0 ${
+                isDarkMode
+                  ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
+                  : 'border-rose-300 text-rose-700 hover:bg-rose-50'
+              }`}
+              title={p('Delete this saved room patch', 'Delete custom space patch')}
             >
               <Trash2 size={13} />
             </button>
@@ -680,13 +772,13 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
         </div>
 
         {showSave && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <input
               type="text"
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
-              placeholder={p('Name this room...', 'Acoustic space name...')}
-              className={`flex-1 rounded-md border px-2.5 py-1 text-xs ${
+              placeholder={p('Name this room patch...', 'Acoustic space patch name...')}
+              className={`flex-1 min-w-[140px] rounded-md border px-2.5 py-1 text-xs ${
                 isDarkMode
                   ? 'bg-slate-950 border-slate-700 text-slate-100'
                   : 'bg-white border-slate-300 text-slate-900'
@@ -700,7 +792,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
                 setDraftName('');
                 setShowSave(false);
               }}
-              className="px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium"
+              className="px-3 py-1 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium shrink-0"
             >
               Save
             </button>

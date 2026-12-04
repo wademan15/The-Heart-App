@@ -184,7 +184,7 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
 
       {/* Floating Bottom Breath Pill */}
       <div
-        className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 rounded-full border shadow-2xl transition-colors ${
+        className={`flex flex-wrap items-center justify-center gap-x-2 sm:gap-x-3 gap-y-1.5 px-3 sm:px-4 py-2 rounded-2xl sm:rounded-full border shadow-2xl transition-colors ${
           isDarkMode
             ? 'bg-[#090e1a] border-slate-700/90 text-slate-100'
             : 'bg-white border-slate-200 text-slate-900'
