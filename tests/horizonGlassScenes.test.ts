@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { AlienLookIndex, AlienRenderFrame } from '../components/alien/alienTypes.ts';
+import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from '../components/alien/alienTypes.ts';
+import { ALIEN_CHAMBERS } from '../components/alien/alienTypes.ts';
 import { HorizonGlassController } from '../components/alien/horizonGlassScenes.ts';
+import { getLookDataStreamReport, LOOK_DATA_STREAMS } from '../components/alien/alienDataStreams.ts';
+import { MODULE_CATALOG } from '../config/moduleCatalog.ts';
 
 function makeTestFrame(overrides?: Partial<AlienRenderFrame>): AlienRenderFrame {
   const wf = new Float64Array(160);
@@ -128,4 +131,121 @@ test('HorizonGlassController updates all 5 Chamber I looks with finite geometry 
   }
 
   ctrl.dispose();
+});
+
+test('Chamber I visuals actively differentiate low scattered vs high locked coherence & breath tide', () => {
+  const ctrl = new HorizonGlassController(16 / 9);
+
+  const collectUniforms = (uniformName: string): number[] => {
+    const vals: number[] = [];
+    ctrl.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
+        let vis = true;
+        let cur: THREE.Object3D | null = obj;
+        while (cur) {
+          if (!cur.visible) {
+            vis = false;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!vis) return;
+        const u = obj.material.uniforms[uniformName];
+        if (u && typeof u.value === 'number') vals.push(u.value);
+      }
+    });
+    return vals;
+  };
+
+  // Look I-A & I-E: uGoldBlend transitions from cool cyan (~0) to molten gold (~1)
+  for (const look of [0, 4] as AlienLookIndex[]) {
+    ctrl.update(look, makeTestFrame({ coherence: 0.1, mayerLock: 0.1 }), 16 / 9);
+    const lowMax = Math.max(...collectUniforms('uGoldBlend'));
+    ctrl.update(look, makeTestFrame({ coherence: 0.94, mayerLock: 0.95 }), 16 / 9);
+    const highMax = Math.max(...collectUniforms('uGoldBlend'));
+    assert.ok(highMax - lowMax > 0.7, `Look ${look} uGoldBlend should span cyan->gold (${lowMax} vs ${highMax})`);
+  }
+
+  // Look I-C: outer string uEnergy drops when spectral power concentrates at 0.10 Hz
+  ctrl.update(
+    2,
+    makeTestFrame({
+      coherence: 0.12,
+      mayerLock: 0.1,
+      spectrum: [
+        { f: 0.05, p: 450 },
+        { f: 0.1, p: 90 },
+        { f: 0.24, p: 460 },
+        { f: 0.34, p: 480 }
+      ]
+    }),
+    16 / 9
+  );
+  const lowHarpEnergies = collectUniforms('uEnergy');
+  const lowOuterAvg = lowHarpEnergies.slice(0, 10).reduce((a, b) => a + b, 0) / 10;
+
+  ctrl.update(
+    2,
+    makeTestFrame({
+      coherence: 0.95,
+      mayerLock: 0.96,
+      spectrum: [
+        { f: 0.05, p: 20 },
+        { f: 0.1, p: 960 },
+        { f: 0.24, p: 15 },
+        { f: 0.34, p: 15 }
+      ]
+    }),
+    16 / 9
+  );
+  const highHarpEnergies = collectUniforms('uEnergy');
+  const highOuterAvg = highHarpEnergies.slice(0, 10).reduce((a, b) => a + b, 0) / 10;
+  assert.ok(
+    lowOuterAvg > highOuterAvg + 0.25,
+    `Look I-C outer strings must energize under stress (${lowOuterAvg.toFixed(2)}) and quiet on 0.10 Hz lock (${highOuterAvg.toFixed(2)})`
+  );
+
+  // Look I-D: breath tide lifts strata uBreath & camera elevation, coherence warms uCoherence
+  ctrl.update(3, makeTestFrame({ breathVal: 0.05, coherence: 0.1, mayerLock: 0.1 }), 16 / 9);
+  const exhaleCamY = ctrl.camera.position.y;
+  const exhaleBreathU = collectUniforms('uBreath')[0];
+  const lowCohU = Math.max(...collectUniforms('uCoherence'));
+
+  ctrl.update(3, makeTestFrame({ breathVal: 0.95, coherence: 0.94, mayerLock: 0.95 }), 16 / 9);
+  const inhaleCamY = ctrl.camera.position.y;
+  const inhaleBreathU = collectUniforms('uBreath')[0];
+  const highCohU = Math.max(...collectUniforms('uCoherence'));
+
+  assert.ok(inhaleBreathU - exhaleBreathU > 0.8, 'Look I-D strata uBreath must follow live breathVal');
+  assert.ok(inhaleCamY > exhaleCamY + 0.15, 'Look I-D camera height must gently rise on inhale');
+  assert.ok(highCohU - lowCohU > 0.75, 'Look I-D uCoherence must warm canyon & eclipse ring');
+
+  ctrl.dispose();
+});
+
+test('44-Module Data Stream Registry maps every MODULE_CATALOG entry cleanly across all 25 looks', () => {
+  assert.equal(MODULE_CATALOG.length, 44, 'MODULE_CATALOG must contain exactly 44 instruments');
+  const validIds = new Set(MODULE_CATALOG.map((m) => m.id));
+  const chambers: AlienChamberId[] = ALIEN_CHAMBERS.map((c) => c.id);
+
+  for (const ch of chambers) {
+    assert.equal(LOOK_DATA_STREAMS[ch].length, 5, `Chamber ${ch} must define 5 looks`);
+    for (let lk = 0; lk < 5; lk++) {
+      const bindings = LOOK_DATA_STREAMS[ch][lk as AlienLookIndex];
+      assert.ok(bindings.length >= 4, `${ch} look ${lk} should declare at least 4 active data streams`);
+      for (const b of bindings) {
+        assert.ok(validIds.has(b.moduleId), `Unknown moduleId "${b.moduleId}" in ${ch} look ${lk}`);
+        assert.ok(b.signal.trim().length > 10, `Empty signal description for ${b.moduleId}`);
+      }
+
+      const report = getLookDataStreamReport(ch, lk as AlienLookIndex);
+      assert.equal(report.totalModules, 44);
+      assert.equal(report.entries.length, 44);
+      assert.equal(report.activeInLookCount, bindings.length);
+      assert.ok(report.activeInChamberCount >= report.activeInLookCount);
+
+      const seen = new Set(report.entries.map((e) => e.module.id));
+      assert.equal(seen.size, 44, 'Report must contain all 44 unique modules without duplicates');
+    }
+  }
 });

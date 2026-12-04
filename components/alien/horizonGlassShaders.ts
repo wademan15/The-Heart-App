@@ -246,7 +246,8 @@ export function createLiquidCoreMaterial(opts?: {
       uHeadU: { value: 0.0 },
       uMaskStart: { value: 0.0 },
       uMaskEnd: { value: 1.0 },
-      uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 }
+      uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 },
+      uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -273,6 +274,7 @@ export function createLiquidCoreMaterial(opts?: {
       uniform float uMaskStart;
       uniform float uMaskEnd;
       uniform float uRingBands;
+      uniform float uGoldBlend;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
@@ -316,7 +318,8 @@ export function createLiquidCoreMaterial(opts?: {
         sapCol = mix(sapCol, sHot, clamp(hotSpine * (0.42 + 0.58 * veinA), 0.0, 0.86));
         sapCol += vec3(0.06, 0.34, 0.82) * rimEdge * 0.42;
 
-        vec3 col = uPaletteMode > 0.5 ? sapCol : goldCol;
+        // Smooth biofeedback color morph: cool sapphire-cyan (scattered) <-> blazing 24k molten gold (coherent lock!)
+        vec3 col = uPaletteMode > 0.5 ? sapCol : mix(sapCol, goldCol, clamp(uGoldBlend, 0.0, 1.0));
 
         // SEAMLESS C-infinity periodic comet wake (zero wrap cut seam!)
         float wakeMul = 1.0;
@@ -388,8 +391,9 @@ export function createCanyonRiverMaterial(isGold: boolean, hdrBoost = 2.65): THR
         float hotCore     = pow(ndotv, 3.2);
         float flowPulse   = 0.84 + 0.16 * sin(vUv.x * 54.0 - uTime * 4.2);
 
-        vec3 auraC = uIsGold > 0.5 ? vec3(0.95, 0.40, 0.018) : vec3(0.03, 0.56, 1.15);
-        vec3 coreC = uIsGold > 0.5 ? vec3(2.45, 1.95, 1.05)  : vec3(1.55, 2.05, 2.45);
+        float gMix = clamp(uIsGold, 0.0, 1.0);
+        vec3 auraC = mix(vec3(0.03, 0.56, 1.15), vec3(0.95, 0.40, 0.018), gMix);
+        vec3 coreC = mix(vec3(1.55, 2.05, 2.45), vec3(2.45, 1.95, 1.05), gMix);
         vec3 col = mix(auraC, coreC, hotCore);
 
         float farFade = 1.0 - smoothstep(0.84, 1.0, vUv.x);
@@ -498,21 +502,76 @@ export function createHarpRibbonMaterial(isGold: boolean): THREE.ShaderMaterial 
 }
 
 /**
- * 16-Layer Sculpted 3D Smoked Blown-Glass Wave Strata Sheet Shader (Look I-D Pass 6).
- * Each stratum is a real overlapping undulating blown-glass wave wall flowing toward the camera:
- *  - Translucent glossy dark-obsidian crystal body (`alpha` rich dark obsidian -> crisp translucent silhouette)
- *  - Razor-crisp bright silver-sapphire blown-glass top lip (`uv.y -> 1`) + curved studio reflection bands
- *  - Subtle warm 24k golden reflection bounce along the lowest inner canyon glass waves facing the river!
+ * Live Oscillating HRV Frequency Filament Material (Look I-C outer 10 spectral strings).
+ * Vibrates in a standing wave and brightens in luminous electric sapphire-cyan whenever
+ * stress or non-resonant HRV frequencies carry power in that string's Hz bin!
+ */
+export function createHarpOuterStringMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0.0 },
+      uEnergy: { value: 0.12 },
+      uFreqSeed: { value: 1.0 }
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uEnergy;
+      uniform float uFreqSeed;
+      varying vec2 vUv;
+      varying float vDisp;
+      void main() {
+        vUv = uv;
+        // Standing wave envelope pinned cleanly at top (uv.y=1) & bottom (uv.y=0) crystal anchor beads!
+        float env = sin(uv.y * 3.14159265);
+        float harmonic = sin(uv.y * 3.14159265 * (2.0 + floor(mod(uFreqSeed, 3.0))));
+        float wave = sin(uTime * (6.5 + uFreqSeed * 1.4) + uFreqSeed * 2.1);
+        float dispX = env * harmonic * wave * (0.012 + uEnergy * 0.14);
+        vDisp = abs(dispX);
+        vec3 p = position;
+        p.x += dispX;
+        // Slightly thicken luminous filament belly when carrying active HRV band power
+        p.x += (p.x - position.x) * 0.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uEnergy;
+      varying vec2 vUv;
+      varying float vDisp;
+      void main() {
+        float midGlow = sin(vUv.y * 3.14159265);
+        vec3 quietCol = vec3(0.018, 0.055, 0.135);
+        vec3 activeCol = vec3(0.14, 0.62, 1.15);
+        vec3 hotCol = vec3(0.75, 0.94, 1.35);
+        float act = clamp(uEnergy * 1.15, 0.0, 1.0);
+        vec3 col = mix(quietCol, activeCol, act * (0.45 + 0.55 * midGlow));
+        col = mix(col, hotCol, clamp(act * act * midGlow * 0.65, 0.0, 0.8));
+        float alpha = clamp(0.55 + act * 0.42, 0.45, 0.96);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false
+  });
+}
+
+/**
+ * 16-Layer Sculpted 3D Smoked Blown-Glass Wave Strata Sheet Shader (Look I-D Pass 7 + Live Breath Tide & Coherence).
+ *  - uBreath (0..1) smoothly lifts & widens the obsidian wave tide on inhale and settles it on exhale
+ *  - uCoherence (0..1) smooths out choppy stress ripples into glassy serenity & bathes the canyon in liquid gold!
  */
 export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uFlowZ: { value: 0.0 },
+      uBreath: { value: 0.55 },
       uPulse: { value: 0.45 },
       uCoherence: { value: 0.85 }
     },
     vertexShader: /* glsl */ `
       uniform float uFlowZ;
+      uniform float uBreath;
+      uniform float uCoherence;
       attribute float aLayerIdx; // 0 (innermost low) .. 1 (outermost tall)
       attribute float aSide;     // -1 left, +1 right
       varying vec2 vUv;
@@ -532,18 +591,22 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         float zScroll = z + uFlowZ * 2.2;
         float farAtten = 1.0 - smoothstep(-23.0, -34.5, z);
         float nearEase = 0.56 + 0.44 * smoothstep(2.8, -5.0, z);
-        float baseH = (0.28 + pow(layerIdx, 1.22) * 3.95) * nearEase;
-        // Coherent gentle phase progression across neighboring layers -> rolling blown-glass wave strata (ZERO jagged shark fins!)
+        // Live breath tide smoothly lifts the canyon walls on inhale & settles them on exhale!
+        float breathLift = 0.84 + uBreath * 0.30;
+        float baseH = (0.28 + pow(layerIdx, 1.22) * 3.95) * nearEase * breathLift;
         float ph = layerIdx * 1.15 + side * 0.65;
         float swell = sin(zScroll * 0.30 + ph) * (0.22 + layerIdx * 0.68)
                     + cos(zScroll * 0.60 - ph * 0.85) * (0.10 + layerIdx * 0.26);
-        return max(0.05, (baseH + swell * nearEase) * farAtten);
+        // Low coherence adds choppy higher-frequency wave turbulence; high coherence smooths it to pure glass!
+        float chopAmp = (1.0 - clamp(uCoherence, 0.0, 1.0)) * (0.18 + layerIdx * 0.32);
+        float chop = sin(zScroll * 1.85 + layerIdx * 7.4) * cos(zScroll * 1.15 - side * 2.2) * chopAmp;
+        return max(0.05, (baseH + (swell + chop) * nearEase) * farAtten);
       }
 
       float waveLatX(float z, float layerIdx, float side) {
         float rcx = riverCenterX(z);
         float zNorm = clamp((-z) / 34.0, 0.0, 1.0);
-        float gapHalf = mix(1.92, 0.80, zNorm);
+        float gapHalf = mix(1.92, 0.80, zNorm) + (uBreath - 0.5) * 0.28;
         float zScroll = z + uFlowZ * 2.2;
         float sway = sin(zScroll * 0.26 + layerIdx * 0.95 + side) * (0.14 + layerIdx * 0.16);
         return rcx + side * (gapHalf + pow(layerIdx, 1.14) * 7.2 + sway);
@@ -605,9 +668,10 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         vec3 toEclipse = normalize(vec3(0.0, 2.0, -31.5) - vWorldPos);
         float eclipseCatch = pow(clamp(abs(dot(N, normalize(toEclipse + V))), 0.0, 1.0), 48.0);
 
-        // Warm 24k molten-gold reflection gleaming along the innermost lowest canyon glass ribs!
-        float innerGoldZone = (1.0 - smoothstep(0.0, 0.40, vLayerIdx)) * smoothstep(-30.0, -2.0, vWorldPos.z);
-        float goldEdge = innerGoldZone * (topLip * 0.95 + subRib * 0.85 + lowerRib * 0.50) * (0.75 + uPulse * 0.22);
+        // Warm 24k molten-gold reflection gleaming along the innermost canyon glass ribs — scales with live coherence!
+        float cohWarm = smoothstep(0.25, 0.88, uCoherence);
+        float innerGoldZone = (1.0 - smoothstep(0.0, 0.42 + cohWarm * 0.16, vLayerIdx)) * smoothstep(-30.0, -2.0, vWorldPos.z);
+        float goldEdge = innerGoldZone * (topLip * 0.95 + subRib * 0.85 + lowerRib * 0.50) * (0.15 + cohWarm * 0.85) * (0.75 + uPulse * 0.22);
 
         // TRUE LINEAR-sRGB VENETIAN DARK OBSIDIAN GLASS (deep smoky crystal with refined silver/sapphire lips!)
         vec3 jetGlass    = vec3(0.0007, 0.0014, 0.0030);
@@ -620,10 +684,10 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         col += steelSlate  * (fresnel * 0.58 + skySheen * 0.42 + lowerRib * 0.45);
         col += silverIce   * (topLip * 0.65 + subRib * 0.55 + eclipseCatch * 0.55);
         col += hotPlatinum * (topRazor * 0.78 + topLip * eclipseCatch * 0.85);
-        col += moltenGold  * goldEdge * 0.62;
+        col += moltenGold  * goldEdge * 0.68;
 
         float distFog = smoothstep(-20.0, -34.2, vWorldPos.z);
-        vec3 mistCol = vec3(0.028, 0.054, 0.092);
+        vec3 mistCol = mix(vec3(0.018, 0.044, 0.088), vec3(0.045, 0.058, 0.082), cohWarm);
         col = mix(col, mistCol, distFog * 0.88);
 
         float farFade = 1.0 - smoothstep(0.90, 1.0, vUv.x);
@@ -677,13 +741,16 @@ export function createCanyonMirrorFloorMaterial(): THREE.ShaderMaterial {
         float riverGlow = exp(-dx * dx * 4.5);
 
         vec3 jetBlack = vec3(0.0005, 0.0010, 0.0022);
+        float cohWarm = smoothstep(0.25, 0.88, uCoherence);
+        vec3 eclipseTint = mix(vec3(0.08, 0.18, 0.32), vec3(0.36, 0.25, 0.12), cohWarm);
         vec3 col = jetBlack;
-        col += vec3(0.32, 0.24, 0.13) * eclipseRefl * (0.62 + uCoherence * 0.24);
-        col += mix(vec3(0.85, 0.34, 0.015), vec3(0.03, 0.42, 0.88), smoothstep(-0.3, 0.3, vWorldPos.x - rcx)) * riverGlow * 0.18;
+        col += eclipseTint * eclipseRefl * (0.55 + uCoherence * 0.30);
+        vec3 riverLeft = mix(vec3(0.04, 0.44, 0.88), vec3(0.88, 0.36, 0.015), cohWarm);
+        col += mix(riverLeft, vec3(0.03, 0.42, 0.88), smoothstep(-0.3, 0.3, vWorldPos.x - rcx)) * riverGlow * 0.18;
 
-        // Melt far floor into soft blue-silver eclipse mist basin
+        // Melt far floor into soft blue-silver/warm-gold eclipse mist basin
         float distFog = smoothstep(-22.0, -35.0, vWorldPos.z);
-        vec3 basinMist = mix(vec3(0.0006, 0.0014, 0.0036), vec3(0.068, 0.125, 0.205), exp(-vWorldPos.x * vWorldPos.x * 0.10));
+        vec3 basinMist = mix(vec3(0.0006, 0.0014, 0.0036), mix(vec3(0.04, 0.10, 0.20), vec3(0.085, 0.115, 0.165), cohWarm), exp(-vWorldPos.x * vWorldPos.x * 0.10));
         col = mix(col, basinMist, distFog * 0.92);
 
         gl_FragColor = vec4(col, 1.0);
@@ -898,7 +965,8 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
     uniforms: {
       uIsGold: { value: isGold ? 1.0 : 0.0 },
       uIncandescent: { value: incandescent ? 1.0 : 0.0 },
-      uPulse: { value: 0.45 }
+      uPulse: { value: 0.45 },
+      uGoldBlend: { value: isGold ? 1.0 : 0.0 }
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormalView;
@@ -914,6 +982,7 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
       uniform float uIsGold;
       uniform float uIncandescent;
       uniform float uPulse;
+      uniform float uGoldBlend;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       void main() {
@@ -924,9 +993,10 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
         float rim  = pow(1.0 - ndotv, 2.6) * smoothstep(0.04, 0.18, ndotv);
 
         if (uIncandescent > 0.5) {
-          vec3 edgeGold = vec3(1.25, 0.44, 0.015);
-          vec3 hotWhite = vec3(2.55, 2.15, 1.25);
-          vec3 col = mix(edgeGold, hotWhite, smoothstep(0.10, 0.68, ndotv));
+          float g = clamp(uGoldBlend, 0.0, 1.0);
+          vec3 edgeCol = mix(vec3(0.04, 0.48, 1.15), vec3(1.25, 0.44, 0.015), g);
+          vec3 hotCol  = mix(vec3(1.15, 1.95, 2.55), vec3(2.55, 2.15, 1.25), g);
+          vec3 col = mix(edgeCol, hotCol, smoothstep(0.10, 0.68, ndotv));
           gl_FragColor = vec4(col * (1.05 + uPulse * 0.20), smoothstep(0.0, 0.24, ndotv) * 0.98);
           return;
         }

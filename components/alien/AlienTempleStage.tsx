@@ -1456,12 +1456,13 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           </div>
         </div>
       </div>
-      {/* 5x5 Poetic Alien Biofeedback Codex Modal (Visual & Eyes-Closed Audio Guide) */}
+      {/* 5x5 Poetic Alien Biofeedback Codex Modal (Visual, Eyes-Closed Audio & 44 Data Streams) */}
       <AlienCodexModal
         isOpen={showCodex}
         activeChamber={activeChamber}
         activeLook={activeLook}
         onClose={() => setShowCodex(false)}
+        onOpenModuleInTheater={props.onOpenModuleInTheater}
         onJumpToLook={(ch, lk) => {
           if (ch !== activeChamber) selectChamber(ch);
           setLookByChamber((prev) => ({ ...prev, [ch]: lk }));

@@ -1,12 +1,18 @@
 /**
- * The Alien Codex — Translucent Smoked-Obsidian Info & Cosmic Translation Overlay
- * Explains all 5 Chambers x 5 Visualizers (25 modes) visually and audibly, with a
- * poetic Alien Script <-> English live decode toggle.
+ * The Alien Codex — Translucent Smoked-Obsidian Info, Cosmic Translation & 44-Module Data-Stream Overlay
+ * Explains all 5 Chambers x 5 Visualizers (25 modes) visually and audibly, and provides a live
+ * 44-Module Data Streams inspector showing exactly which instruments feed each visualizer.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ALIEN_CHAMBERS, type AlienChamberId, type AlienLookIndex } from './alienTypes';
 import { ALIEN_CODEX } from './alienCodexData';
+import {
+  getLookDataStreamReport,
+  type DataStreamRole,
+  type ModuleDataStreamEntry
+} from './alienDataStreams';
+import { CHAPTER_META } from '../../config/moduleCatalog';
 
 export interface AlienCodexModalProps {
   isOpen: boolean;
@@ -14,20 +20,53 @@ export interface AlienCodexModalProps {
   activeLook: AlienLookIndex;
   onClose: () => void;
   onJumpToLook: (chamber: AlienChamberId, look: AlienLookIndex) => void;
+  onOpenModuleInTheater?: (moduleId: string) => void;
 }
 
 const LOOK_LETTERS = ['A', 'B', 'C', 'D', 'E'] as const;
+type CodexMenuTab = 'guide' | 'streams';
+type StreamFilter = 'look' | 'chamber' | 'all';
+
+const CHAPTER_SHORT: Record<string, string> = CHAPTER_META.reduce(
+  (acc, item) => {
+    acc[item.id] = item.label.replace(/^\d+\.\s*/, '');
+    return acc;
+  },
+  {} as Record<string, string>
+);
+
+function roleBadgeStyle(role: DataStreamRole): { label: string; cls: string } {
+  if (role === 'both') {
+    return {
+      label: 'Visual + Audio',
+      cls: 'border-amber-300/50 bg-amber-400/15 text-amber-100'
+    };
+  }
+  if (role === 'visual') {
+    return {
+      label: 'Visual',
+      cls: 'border-cyan-300/45 bg-cyan-400/15 text-cyan-100'
+    };
+  }
+  return {
+    label: 'Audio',
+    cls: 'border-violet-300/45 bg-violet-400/15 text-violet-100'
+  };
+}
 
 export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
   isOpen,
   activeChamber,
   activeLook,
   onClose,
-  onJumpToLook
+  onJumpToLook,
+  onOpenModuleInTheater
 }) => {
   const [viewChamber, setViewChamber] = useState<AlienChamberId>(activeChamber);
   const [viewLook, setViewLook] = useState<AlienLookIndex>(activeLook);
   const [alienScriptOnly, setAlienScriptOnly] = useState(false);
+  const [menuTab, setMenuTab] = useState<CodexMenuTab>('guide');
+  const [streamFilter, setStreamFilter] = useState<StreamFilter>('look');
 
   // Sync to user's currently active chamber & look whenever opened
   useEffect(() => {
@@ -49,6 +88,23 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
     return () => window.removeEventListener('keydown', onKey, true);
   }, [isOpen, onClose]);
 
+  const streamReport = useMemo(
+    () => getLookDataStreamReport(viewChamber, viewLook),
+    [viewChamber, viewLook]
+  );
+
+  const visibleEntries = useMemo<ModuleDataStreamEntry[]>(() => {
+    if (streamFilter === 'look') {
+      return streamReport.entries.filter((e) => e.status === 'active_look');
+    }
+    if (streamFilter === 'chamber') {
+      return streamReport.entries.filter(
+        (e) => e.status === 'active_look' || e.status === 'chamber_family'
+      );
+    }
+    return streamReport.entries;
+  }, [streamReport, streamFilter]);
+
   if (!isOpen) return null;
 
   const chamberCodex = ALIEN_CODEX[viewChamber];
@@ -64,7 +120,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
       aria-label="Alien Biofeedback Codex"
     >
       <div
-        className="relative w-full max-w-xl max-h-[84dvh] flex flex-col rounded-2xl border border-amber-300/25 bg-[#040710]/94 backdrop-blur-2xl shadow-[0_0_60px_rgba(0,0,0,0.9)] text-slate-100 overflow-hidden"
+        className="relative w-full max-w-2xl max-h-[86dvh] flex flex-col rounded-2xl border border-amber-300/25 bg-[#040710]/95 backdrop-blur-2xl shadow-[0_0_60px_rgba(0,0,0,0.9)] text-slate-100 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}
@@ -79,18 +135,20 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setAlienScriptOnly((v) => !v)}
-              className={`px-2.5 py-1 rounded-full border text-[10px] uppercase tracking-[0.16em] transition-colors ${
-                alienScriptOnly
-                  ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
-                  : 'border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:border-cyan-300/60'
-              }`}
-              title="Toggle Alien Script vs Translated English"
-            >
-              {alienScriptOnly ? 'Decode English' : 'Alien Script'}
-            </button>
+            {menuTab === 'guide' && (
+              <button
+                type="button"
+                onClick={() => setAlienScriptOnly((v) => !v)}
+                className={`px-2.5 py-1 rounded-full border text-[10px] uppercase tracking-[0.16em] transition-colors ${
+                  alienScriptOnly
+                    ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
+                    : 'border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:border-cyan-300/60'
+                }`}
+                title="Toggle Alien Script vs Translated English"
+              >
+                {alienScriptOnly ? 'Decode English' : 'Alien Script'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -103,8 +161,8 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
           </div>
         </div>
 
-        {/* Chamber I–V Selector Row */}
-        <div className="px-4 sm:px-5 pt-3 pb-2 border-b border-slate-800/70 shrink-0 space-y-2">
+        {/* Chamber I–V + Look A–E + Primary Menu Switch */}
+        <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-slate-800/70 shrink-0 space-y-2.5">
           <div className="grid grid-cols-5 gap-1.5">
             {ALIEN_CHAMBERS.map((ch) => {
               const sel = ch.id === viewChamber;
@@ -163,91 +221,269 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
               </button>
             )}
           </div>
+
+          {/* Primary Menu Option: Codex Guide vs 44 Module Data Streams */}
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5" role="tablist" aria-label="Codex Sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={menuTab === 'guide'}
+              onClick={() => setMenuTab('guide')}
+              className={`py-1.5 px-3 rounded-lg border text-[10px] uppercase tracking-[0.16em] transition-colors ${
+                menuTab === 'guide'
+                  ? 'border-amber-300/60 bg-amber-400/14 text-amber-100'
+                  : 'border-slate-700/45 bg-slate-900/45 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Visual &amp; Audio Guide
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={menuTab === 'streams'}
+              onClick={() => setMenuTab('streams')}
+              className={`py-1.5 px-3 rounded-lg border text-[10px] uppercase tracking-[0.16em] transition-colors flex items-center justify-center gap-2 ${
+                menuTab === 'streams'
+                  ? 'border-cyan-300/60 bg-cyan-400/15 text-cyan-100'
+                  : 'border-slate-700/45 bg-slate-900/45 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>44 Data Streams</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-slate-950/70 border border-cyan-300/35 text-[9px] text-cyan-200 tabular-nums">
+                {streamReport.activeInLookCount}/{streamReport.totalModules}
+              </span>
+            </button>
+          </div>
         </div>
 
-        {/* Scrollable Poetic Transmission + Visual & Audio Guide Body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
-          {/* Chamber Cosmic Purpose */}
-          <div className="rounded-xl border border-amber-300/18 bg-amber-500/[0.04] p-3.5">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/85">
-                Goal · {chamberCodex.goal}
-              </span>
-              <span className="text-xs tracking-[0.25em] text-amber-300/75 font-light">
-                {lookCodex.alienGlyphs}
-              </span>
-            </div>
-            {alienScriptOnly ? (
-              <p className="text-sm leading-relaxed tracking-[0.22em] text-amber-100/90 font-light">
-                {chamberCodex.alienTitle} 〰 {lookCodex.alienGlyphs} ⊹ ◎ ⟐ ◈ ❖ ∞ ⟁ ◌ ⟡
-              </p>
-            ) : (
-              <p className="text-xs sm:text-[13px] leading-relaxed text-amber-50/90 italic font-light">
-                “{chamberCodex.chamberTransmission}”
-              </p>
-            )}
-          </div>
-
-          {/* Active Look Header & Poetic Whisper */}
-          <div>
-            <div className="flex items-baseline justify-between gap-2 mb-1">
-              <h3 className="text-sm sm:text-base font-medium text-slate-100 tracking-wide">
-                {lookCodex.code} · {lookCodex.name}
-              </h3>
-              {isCurrentActive && (
-                <span className="text-[9px] uppercase tracking-[0.2em] text-emerald-300/90">
-                  Active Now
+        {/* Scrollable Body */}
+        {menuTab === 'guide' ? (
+          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+            {/* Chamber Cosmic Purpose */}
+            <div className="rounded-xl border border-amber-300/18 bg-amber-500/[0.04] p-3.5">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/85">
+                  Goal · {chamberCodex.goal}
                 </span>
+                <span className="text-xs tracking-[0.25em] text-amber-300/75 font-light">
+                  {lookCodex.alienGlyphs}
+                </span>
+              </div>
+              {alienScriptOnly ? (
+                <p className="text-sm leading-relaxed tracking-[0.22em] text-amber-100/90 font-light">
+                  {chamberCodex.alienTitle} 〰 {lookCodex.alienGlyphs} ⊹ ◎ ⟐ ◈ ❖ ∞ ⟁ ◌ ⟡
+                </p>
+              ) : (
+                <p className="text-xs sm:text-[13px] leading-relaxed text-amber-50/90 italic font-light">
+                  “{chamberCodex.chamberTransmission}”
+                </p>
               )}
             </div>
-            <p className="text-xs sm:text-[13px] leading-relaxed text-cyan-100/85 italic font-light">
-              {alienScriptOnly
-                ? `${lookCodex.alienGlyphs} · ◈ ⊹ ⟐ 〰 ⟡ ◌`
-                : `“${lookCodex.transmission}”`}
-            </p>
+
+            {/* Active Look Header & Poetic Whisper */}
+            <div>
+              <div className="flex items-baseline justify-between gap-2 mb-1">
+                <h3 className="text-sm sm:text-base font-medium text-slate-100 tracking-wide">
+                  {lookCodex.code} · {lookCodex.name}
+                </h3>
+                {isCurrentActive && (
+                  <span className="text-[9px] uppercase tracking-[0.2em] text-emerald-300/90">
+                    Active Now
+                  </span>
+                )}
+              </div>
+              <p className="text-xs sm:text-[13px] leading-relaxed text-cyan-100/85 italic font-light">
+                {alienScriptOnly
+                  ? `${lookCodex.alienGlyphs} · ◈ ⊹ ⟐ 〰 ⟡ ◌`
+                  : `“${lookCodex.transmission}”`}
+              </p>
+            </div>
+
+            {/* Visual & Audio Biofeedback Breakdown */}
+            {!alienScriptOnly && (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-slate-700/45 bg-slate-900/45 p-3.5">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-300/90 mb-1.5">
+                    What You See (Visual Biofeedback)
+                  </div>
+                  <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light">
+                    {lookCodex.visualGuide}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-700/45 bg-slate-900/45 p-3.5">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300/90 mb-1.5">
+                    What You Hear (Eyes-Closed Audio Biofeedback)
+                  </div>
+                  <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light mb-2">
+                    {lookCodex.audioGuide}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-slate-400 font-light border-t border-slate-800/80 pt-2">
+                    {chamberCodex.chamberAudioOverview}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] p-3.5">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/90 mb-1">
+                    How To Practice
+                  </div>
+                  <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light">
+                    {lookCodex.practiceCue}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Quick Universal Controls Footer */}
+            <div className="pt-2 border-t border-slate-800/80 text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+              <span>Keys: 1–5 Looks · P Breath · A Audio · F Zen · I Codex</span>
+              <span>Dock: 5 Chambers · Aperture · Soundwave · Live BPM</span>
+            </div>
           </div>
-
-          {/* Visual & Audio Biofeedback Breakdown */}
-          {!alienScriptOnly && (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-slate-700/45 bg-slate-900/45 p-3.5">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-300/90 mb-1.5">
-                  What You See (Visual Biofeedback)
+        ) : (
+          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5">
+            {/* Stream Telemetry Summary Banner */}
+            <div className="rounded-xl border border-cyan-400/22 bg-cyan-500/[0.05] p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-200/90">
+                  Live Module Data Streams · {lookCodex.code}
                 </div>
-                <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light">
-                  {lookCodex.visualGuide}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-700/45 bg-slate-900/45 p-3.5">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300/90 mb-1.5">
-                  What You Hear (Eyes-Closed Audio Biofeedback)
+                <div className="text-xs sm:text-[13px] text-slate-100 font-light mt-0.5">
+                  {lookCodex.name} draws live telemetry from{' '}
+                  <span className="text-amber-200 font-medium tabular-nums">
+                    {streamReport.activeInLookCount}
+                  </span>{' '}
+                  of{' '}
+                  <span className="text-slate-200 font-medium tabular-nums">
+                    {streamReport.totalModules}
+                  </span>{' '}
+                  instruments ({streamReport.activeInChamberCount} active across Chamber {chamberCodex.roman}).
                 </div>
-                <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light mb-2">
-                  {lookCodex.audioGuide}
-                </p>
-                <p className="text-[11px] leading-relaxed text-slate-400 font-light border-t border-slate-800/80 pt-2">
-                  {chamberCodex.chamberAudioOverview}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] p-3.5">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/90 mb-1">
-                  How To Practice
-                </div>
-                <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light">
-                  {lookCodex.practiceCue}
-                </p>
               </div>
             </div>
-          )}
 
-          {/* Quick Universal Controls Footer */}
-          <div className="pt-2 border-t border-slate-800/80 text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
-            <span>Keys: 1–5 Looks · P Breath · A Audio · F Zen · I Codex</span>
-            <span>Dock: 5 Chambers · Aperture · Soundwave · Live BPM</span>
+            {/* Filter Pills: Active in Look / Chamber Family / All 44 Modules */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    id: 'look' as const,
+                    label: `Active in ${lookCodex.code}`,
+                    count: streamReport.activeInLookCount
+                  },
+                  {
+                    id: 'chamber' as const,
+                    label: `Chamber ${chamberCodex.roman}`,
+                    count: streamReport.activeInChamberCount
+                  },
+                  {
+                    id: 'all' as const,
+                    label: 'All 44 Modules',
+                    count: streamReport.totalModules
+                  }
+                ] as const
+              ).map((f) => {
+                const active = streamFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setStreamFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-full border text-[10px] uppercase tracking-[0.14em] transition-colors flex items-center gap-1.5 ${
+                      active
+                        ? 'border-amber-300/60 bg-amber-400/15 text-amber-100'
+                        : 'border-slate-700/50 bg-slate-900/50 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span className="text-[9px] opacity-80 tabular-nums">{f.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Module Stream Cards */}
+            <div className="space-y-2">
+              {visibleEntries.map((entry) => {
+                const isLookActive = entry.status === 'active_look';
+                const isChamber = entry.status === 'chamber_family';
+                const roleBadge = entry.binding ? roleBadgeStyle(entry.binding.role) : null;
+
+                return (
+                  <div
+                    key={entry.module.id}
+                    className={`rounded-xl border p-3 transition-colors ${
+                      isLookActive
+                        ? 'border-amber-300/28 bg-slate-900/65'
+                        : isChamber
+                          ? 'border-cyan-400/20 bg-slate-900/45'
+                          : 'border-slate-800/80 bg-slate-950/45 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              isLookActive
+                                ? 'bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                                : isChamber
+                                  ? 'bg-cyan-400/80'
+                                  : 'bg-slate-600'
+                            }`}
+                          />
+                          <span className="text-xs sm:text-[13px] font-medium text-slate-100">
+                            {entry.module.shortTitle}
+                          </span>
+                          <span className="text-[9px] uppercase tracking-[0.14em] text-slate-400 px-1.5 py-0.5 rounded bg-slate-800/70">
+                            {CHAPTER_SHORT[entry.module.chapter] ?? entry.module.chapter}
+                          </span>
+                          {roleBadge && (
+                            <span
+                              className={`text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded-full border ${roleBadge.cls}`}
+                            >
+                              {roleBadge.label}
+                            </span>
+                          )}
+                          {!isLookActive && (
+                            <span className="text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded-full border border-slate-700/60 text-slate-400">
+                              {isChamber
+                                ? `Chamber ${chamberCodex.roman} Feed`
+                                : `Chamber ${entry.homeChamber.roman}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-light mt-0.5">
+                          {entry.module.title}
+                        </div>
+                      </div>
+
+                      {onOpenModuleInTheater && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenModuleInTheater(entry.module.id);
+                            onClose();
+                          }}
+                          className="px-2.5 py-1 rounded-full border border-slate-600/50 bg-slate-900/75 text-[9px] uppercase tracking-[0.16em] text-slate-200 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors shrink-0"
+                          title={`Open ${entry.module.title}`}
+                        >
+                          Open Lab
+                        </button>
+                      )}
+                    </div>
+
+                    {entry.binding && (
+                      <p className="mt-2 pt-2 border-t border-slate-800/80 text-[11px] sm:text-xs leading-relaxed text-cyan-100/85 font-light">
+                        {entry.binding.signal}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
