@@ -74,7 +74,7 @@ export function createSmokedGlassTubeMaterial(opts?: {
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
 
         // Silky anti-aliased silhouette rolloff -> ZERO dotted grazing pixel stippling or harsh specular hooks!
-        float aaEdge = smoothstep(0.11, 0.34, ndotv);
+        float aaEdge = smoothstep(0.14, 0.38, ndotv);
         float fresnelMid   = pow(1.0 - ndotv, 2.8) * smoothstep(0.06, 0.24, ndotv);
         float fresnelRim   = pow(1.0 - ndotv, 4.4) * aaEdge;
         float fresnelRazor = pow(1.0 - ndotv, 7.6) * smoothstep(0.14, 0.38, ndotv);
@@ -83,18 +83,18 @@ export function createSmokedGlassTubeMaterial(opts?: {
         float innerWallBand = exp(-pow((ndotv - 0.54) / 0.072, 2.0)) * 0.44;
 
         vec3 R = reflect(-V, N);
-        float stripFade = smoothstep(0.16, 0.42, ndotv);
+        float stripFade = smoothstep(0.22, 0.52, ndotv);
 
         // Soft-feathered Venetian studio softbox highlight arcs (zero sharp box-clipping kinks on tight curves)
-        float topArc    = studioStrip(R, 0.00, 0.74, 0.76, 0.082, 0.048);
-        float topHot    = studioStrip(R, 0.00, 0.75, 0.62, 0.032, 0.024);
-        float botArc    = studioStrip(R, 0.00, -0.76, 0.70, 0.072, 0.044);
-        float leftArc   = studioStrip(R, -0.75, 0.10, 0.078, 0.72, 0.046);
-        float leftHot   = studioStrip(R, -0.76, 0.12, 0.030, 0.58, 0.022);
-        float rightArc  = studioStrip(R, 0.75, 0.06, 0.074, 0.68, 0.044);
-        float rightHot  = studioStrip(R, 0.76, 0.08, 0.028, 0.54, 0.022);
-        float diagArc1  = studioStrip(R, -0.54, 0.54, 0.20, 0.062, 0.040) * 0.60;
-        float diagArc2  = studioStrip(R, 0.54, -0.52, 0.20, 0.062, 0.040) * 0.48;
+        float topArc    = studioStrip(R, 0.00, 0.74, 0.76, 0.082, 0.064);
+        float topHot    = studioStrip(R, 0.00, 0.75, 0.62, 0.032, 0.038);
+        float botArc    = studioStrip(R, 0.00, -0.76, 0.70, 0.072, 0.060);
+        float leftArc   = studioStrip(R, -0.75, 0.10, 0.078, 0.72, 0.064);
+        float leftHot   = studioStrip(R, -0.76, 0.12, 0.030, 0.58, 0.036);
+        float rightArc  = studioStrip(R, 0.75, 0.06, 0.074, 0.68, 0.062);
+        float rightHot  = studioStrip(R, 0.76, 0.08, 0.028, 0.54, 0.035);
+        float diagArc1  = studioStrip(R, -0.54, 0.54, 0.20, 0.062, 0.058) * 0.60;
+        float diagArc2  = studioStrip(R, 0.54, -0.52, 0.20, 0.062, 0.058) * 0.48;
 
         float stripBroad = clamp((topArc * 0.62 + botArc * 0.38 + leftArc * 0.56 + rightArc * 0.52 + diagArc1 + diagArc2) * uStripBoost * stripFade, 0.0, 1.05);
         float stripHot   = clamp((topHot * 0.88 + leftHot * 0.76 + rightHot * 0.70 + diagArc1 * 0.42) * uStripBoost * stripFade, 0.0, 1.05);
@@ -491,7 +491,7 @@ export function createHarpRibbonMaterial(isGold: boolean): THREE.ShaderMaterial 
 
         if (uIsGold > 0.5) {
           vec3 gDeep = vec3(0.004, 0.0006, 0.0001);
-          vec3 gMid  = vec3(0.56, 0.12, 0.0012);
+          vec3 gMid  = vec3(0.68, 0.18, 0.002);
           vec3 gHi   = vec3(1.32, 0.46, 0.008);
           vec3 gSpec = vec3(1.85, 1.18, 0.28);
           vec3 coolMuted = vec3(0.04, 0.10, 0.22);
@@ -499,7 +499,7 @@ export function createHarpRibbonMaterial(isGold: boolean): THREE.ShaderMaterial 
           col = mix(gDeep, gMid, smoothstep(0.14, 0.56, tone));
           col = mix(col, gHi, smoothstep(0.54, 1.02, tone));
           col += gSpec * (spec1 * 0.95 + spec2 * 0.42 + fresnel * 0.32 + widthEdge * 0.48);
-          col = mix(coolMuted * (0.50 + tone * 0.82) + vec3(0.24, 0.44, 0.76) * spec1 * 0.45, col, smoothstep(0.16, 0.78, uEnergy));
+          col = mix(coolMuted * (0.50 + tone * 0.82) + vec3(0.24, 0.44, 0.76) * spec1 * 0.45, col, smoothstep(0.10, 0.66, uEnergy));
           alpha = clamp((0.68 + fresnel * 0.26 + widthEdge * 0.22) * endTaper, 0.0, 0.98);
         } else {
           vec3 sDeep = vec3(0.0008, 0.006, 0.032);
@@ -620,7 +620,7 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         // Live breath tide smoothly lifts the canyon walls on inhale & settles them on exhale!
         float breathLift = 0.82 + uBreath * 0.34;
         // Organic non-uniform mountain-swell modulation breaks architectural contour uniformity into liquid blown glass!
-        float layerJitter = 0.88 + 0.24 * sin(layerIdx * 11.3 + side * 1.7);
+        float layerJitter = 0.93 + 0.14 * sin(layerIdx * 11.3 + side * 1.7);
         float baseH = (0.24 + pow(layerIdx, 1.28) * 4.15 * layerJitter) * nearEase * breathLift;
         float ph = layerIdx * 1.45 + side * 0.85;
         float swell = sin(zScroll * 0.27 + ph) * (0.28 + layerIdx * 0.88)
@@ -648,10 +648,10 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         float h = waveCrestY(z, aLayerIdx, aSide);
         float xBase = waveLatX(z, aLayerIdx, aSide);
 
-        // Smooth organic blown-glass crest arch (graceful rolling liquid-obsidian wave crest, zero terrace steps!)
-        float archOut = sin(uv.y * 2.45) * (0.34 + aLayerIdx * 0.26) * aSide;
+        // Smooth organic blown-glass crest arch (strictly monotonic Y so ridge lip never folds into depth-fighting stitches)
+        float archOut = sin(uv.y * 2.05) * (0.34 + aLayerIdx * 0.26) * aSide;
         float x = xBase + archOut;
-        float lipRoll = sin(uv.y * 1.78) / sin(1.78);
+        float lipRoll = sin(uv.y * 1.48) / sin(1.48);
         float y = h * lipRoll;
         vCrestH = h;
 
@@ -659,7 +659,7 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         float hNext = waveCrestY(z - eps, aLayerIdx, aSide);
         float xNext = waveLatX(z - eps, aLayerIdx, aSide) + archOut;
         vec3 tanZ = normalize(vec3(xNext - x, (hNext - h) * lipRoll, -eps));
-        vec3 tanY = normalize(vec3(aSide * 0.38 * cos(uv.y * 2.45), max(0.06, h * cos(uv.y * 1.78) * 1.78), 0.0));
+        vec3 tanY = normalize(vec3(aSide * 0.38 * cos(uv.y * 2.05), max(0.06, h * cos(uv.y * 1.48) * 1.48), 0.0));
         vec3 nWorld = normalize(cross(tanY, tanZ)) * aSide;
         if (nWorld.y < 0.0) nWorld = -nWorld;
 
@@ -688,10 +688,10 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         vec3 R = reflect(-V, N);
 
         // Organic blown-glass ridge sheen: softer broad crystal roll + deep mirror-black troughs between crests!
-        float edgeFeather = smoothstep(1.0, 0.91, vUv.y);
+        float edgeFeather = smoothstep(1.0, 0.88, vUv.y);
         float ridgeMod = 0.68 + 0.32 * sin(vWorldPos.z * 0.35 + vLayerIdx * 7.2);
-        float topLip   = exp(-pow((vUv.y - 0.85) / 0.085, 2.0)) * edgeFeather * ridgeMod;
-        float topRazor = exp(-pow((vUv.y - 0.88) / 0.032, 2.0)) * edgeFeather * ridgeMod;
+        float topLip   = exp(-pow((vUv.y - 0.90) / 0.085, 2.0)) * edgeFeather * ridgeMod;
+        float topRazor = exp(-pow((vUv.y - 0.92) / 0.048, 2.0)) * edgeFeather * ridgeMod;
         float subRib   = exp(-pow((vUv.y - 0.64) / 0.085, 2.0)) * 0.34;
         float lowerRib = exp(-pow((vUv.y - 0.38) / 0.090, 2.0)) * 0.14;
         float troughShadow = smoothstep(0.0, 0.48, vUv.y);
@@ -724,7 +724,7 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         col = mix(col, mistCol, distFog * 0.88);
 
         float farFade = 1.0 - smoothstep(0.90, 1.0, vUv.x);
-        float alpha = clamp((0.88 + topLip * 0.10) * farFade * smoothstep(1.0, 0.975, vUv.y), 0.0, 0.98);
+        float alpha = clamp((0.88 + topLip * 0.10) * farFade * smoothstep(1.0, 0.93, vUv.y), 0.0, 0.98);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -1029,10 +1029,12 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
 
         if (uIncandescent > 0.5) {
           float g = clamp(uGoldBlend, 0.0, 1.0);
-          vec3 edgeCol = mix(vec3(0.04, 0.48, 1.15), vec3(1.25, 0.44, 0.015), g);
-          vec3 hotCol  = mix(vec3(1.15, 1.95, 2.55), vec3(2.55, 2.15, 1.25), g);
-          vec3 col = mix(edgeCol, hotCol, smoothstep(0.10, 0.68, ndotv));
-          gl_FragColor = vec4(col * (1.05 + uPulse * 0.20), smoothstep(0.0, 0.24, ndotv) * 0.98);
+          vec3 edgeCol = mix(vec3(0.04, 0.42, 1.05), vec3(1.12, 0.36, 0.012), g);
+          vec3 midCol  = mix(vec3(0.32, 0.82, 1.48), vec3(1.48, 0.86, 0.14), g);
+          vec3 hotCol  = mix(vec3(0.95, 1.38, 1.85), vec3(1.88, 1.48, 0.68), g);
+          vec3 col = mix(edgeCol, midCol, smoothstep(0.12, 0.62, ndotv));
+          col = mix(col, hotCol, pow(ndotv, 4.4) * 0.82);
+          gl_FragColor = vec4(col * (0.96 + uPulse * 0.16), smoothstep(0.02, 0.34, ndotv) * 0.96);
           return;
         }
 

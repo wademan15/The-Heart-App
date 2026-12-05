@@ -565,7 +565,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
       const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 5.0 - f.nowSec * 0.90) * 0.14;
       const rawY = normHr * ampY * 0.94 + scatterWobble;
       const guideY = breathYAt(x);
-      const tipPull = u > 0.74 ? Math.pow((u - 0.74) / 0.26, 1.35) : 0;
+      const tipPull = Math.pow(smoothstep(0.60, 1.0, u), 1.4);
       const lockGain = smoothstep(0.28, 0.86, goldBlend);
       const organicBlend = clamp(0.02 + Math.pow(goldBlend, 1.7) * 0.76 + tipPull * lockGain * 0.82, 0, 1);
       // Wide diverging separation when scattered -> tight phase-locked twin-tube braid when accomplished!
@@ -872,7 +872,7 @@ function buildLook1BAstrolabe(
   group.add(bridgeCore, bridgeHalo, sparkSpike);
 
   // Subtle flanking harmonic radial plasma bridges that ignite at peak tandem lock
-  const sideBridgeGeo = new THREE.CylinderGeometry(0.011, 0.011, OUTER_R - INNER_R, 8, 1, true);
+  const sideBridgeGeo = new THREE.CylinderGeometry(0.010, 0.010, (OUTER_R - INNER_R) * 0.42, 8, 1, true);
   const sideBridgeMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(1.9, 1.25, 0.28),
     transparent: true,
@@ -999,14 +999,14 @@ function buildLook1BAstrolabe(
     bridgeHaloMat.opacity = bridgeIgnition * (0.42 + f.beatPulse * 0.14 + reward * 0.16);
 
     // Spark needle radiates just past the outer breath marble without obscuring the translucent marble face!
-    const outerTip = pOut.clone().addScaledVector(unitDir, 0.30 + bridgeIgnition * 0.10);
+    const outerTip = pOut.clone().addScaledVector(unitDir, 0.21 + bridgeIgnition * 0.04);
     sparkSpike.position.copy(outerTip).setZ(0.32);
     const spSz = (0.42 + bridgeIgnition * 0.62 + reward * 0.28) + f.beatPulse * 0.22 * bridgeIgnition;
     sparkSpike.scale.set(spSz, spSz, 1);
     (sparkSpike.material as THREE.SpriteMaterial).opacity = bridgeIgnition;
 
     // Flanking secondary radial bridges bloom cleanly during strong tandem lock
-    const sideOp = smoothstep(0.55, 0.92, bridgeIgnition) * (0.32 + reward * 0.24 + f.beatPulse * 0.16);
+    const sideOp = smoothstep(0.55, 0.92, bridgeIgnition) * (0.20 + reward * 0.16 + f.beatPulse * 0.10);
     sideBridgeMat.opacity = sideOp;
     const midR = (OUTER_R + INNER_R) * 0.5;
     for (const [mesh, sign] of [[sideBridgeA, -1], [sideBridgeB, 1]] as const) {
@@ -1560,15 +1560,42 @@ function buildLook1DWaveCanyon(
   eclipseRing.renderOrder = 4;
   eclipseGroup.add(eclipseRing);
 
-  // Bold live breath-pacing aperture ring clearly outside the eclipse rim (exhale r~2.55 -> inhale r~3.95)
-  const eclipseBreathMat = new THREE.MeshBasicMaterial({
-    color: 0xfde68a,
+  // Gaussian-feathered live breath-pacing aperture halo around the eclipse rim (exhale -> inhale)
+  const eclipseBreathMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uRadius: { value: 0.62 },
+      uColor: { value: new THREE.Color(0xfde68a) },
+      uOpacity: { value: 0.45 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uRadius;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float d = r - uRadius;
+        float spine = exp(-(d * d) / 0.00055);
+        float halo = exp(-(d * d) / 0.0075) * 0.36;
+        float mask = smoothstep(1.0, 0.92, r);
+        float a = (spine + halo) * uOpacity * mask;
+        vec3 col = uColor * (0.85 + spine * 0.65);
+        gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+      }
+    `,
     transparent: true,
-    opacity: 0.45,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
-  const eclipseBreathRing = new THREE.Mesh(new THREE.TorusGeometry(2.75, 0.125, 16, 108), eclipseBreathMat);
+  const eclipseBreathRing = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 9.6), eclipseBreathMat);
   eclipseBreathRing.position.z = 0.28;
   eclipseBreathRing.renderOrder = 7;
   eclipseGroup.add(eclipseBreathRing);
@@ -1659,11 +1686,10 @@ function buildLook1DWaveCanyon(
     const coronaSz = 7.4 + f.breathVal * 1.6 + reward * 2.8;
     eclipseCorona.scale.set(coronaSz, coronaSz, 1);
 
-    // Bold live visual breath-pace aperture around the horizon eclipse!
-    const breathScale = 0.92 + f.breathVal * 0.48;
-    eclipseBreathRing.scale.setScalar(breathScale);
-    eclipseBreathMat.color.copy(cCoronaCool).lerp(cCoronaGold, goldBlend);
-    eclipseBreathMat.opacity = 0.34 + f.breathVal * 0.46 + reward * 0.16;
+    // Live Gaussian-softened visual breath-pace aperture around the horizon eclipse
+    eclipseBreathMat.uniforms.uRadius.value = 0.50 + f.breathVal * 0.28;
+    eclipseBreathMat.uniforms.uColor.value.copy(cCoronaCool).lerp(cCoronaGold, goldBlend);
+    eclipseBreathMat.uniforms.uOpacity.value = 0.38 + f.breathVal * 0.44 + reward * 0.16;
 
     (mistCloud.material as THREE.SpriteMaterial).color.copy(cMistCool).lerp(cMistGold, goldBlend);
     eclipseGroup.position.y = 1.92 + f.breathVal * 0.26;
@@ -1712,7 +1738,7 @@ function buildLook1DWaveCanyon(
       st.mat.uniforms.uTime.value = f.nowSec;
       // Scattered: all-cyan river; Approaching: twin gold+sapphire; Accomplished: unified blazing molten gold with diamond-ice sparkle!
       if (isGoldStrand) {
-        st.mat.uniforms.uIsGold.value = goldBlend;
+        st.mat.uniforms.uIsGold.value = s === 0 ? Math.max(goldBlend, smoothstep(0.16, 0.72, lock)) : goldBlend;
       } else {
         st.mat.uniforms.uIsGold.value = reward * 0.68;
       }
