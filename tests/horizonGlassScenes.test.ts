@@ -328,3 +328,150 @@ test('All 5 Chamber I looks deliver clear 3-stage scattered -> approaching -> ac
 
   ctrl.dispose();
 });
+
+test('All 5 Chamber I looks animate smoothly across 180 consecutive 60fps frames without discrete jumps', () => {
+  const ctrl = new HorizonGlassController(16 / 9);
+  const vTmp = new THREE.Vector3();
+
+  for (let lk = 0 as AlienLookIndex; lk < 5; lk = (lk + 1) as AlienLookIndex) {
+    ctrl.setLook(lk, 16 / 9);
+
+    const wfLen = 160;
+    const wf = new Float64Array(wfLen);
+    const bh = new Float32Array(wfLen);
+    const periodSec = 60 / 5.5;
+    const wfStepSec = (periodSec * 1.82) / wfLen;
+    let scrollAcc = 0;
+    let bhPushAcc = 0;
+
+    for (let i = 0; i < wfLen; i++) {
+      const backSec = ((wfLen - 1 - i) / wfLen) * periodSec * 1.82;
+      const ph = 1.0 - (backSec / periodSec) * Math.PI * 2;
+      wf[i] = 65 + Math.sin(ph - 0.15) * 8.0;
+      bh[i] = 0.5 + 0.45 * Math.sin(ph);
+    }
+
+    let prevVerts: Float32Array | null = null;
+    const prevUniforms = new Map<string, number>();
+
+    for (let step = 0; step < 180; step++) {
+      const dt = 1 / 60;
+      const nowSec = 10.0 + step * dt;
+      const breathPhaseRad = ((1.0 + (step * dt / periodSec) * Math.PI * 2) % (Math.PI * 2));
+      const breathVal = 0.5 - 0.5 * Math.cos(breathPhaseRad);
+
+      const hrPos = 65 + Math.sin(breathPhaseRad + Math.sin(step * 0.05) * 0.6) * 8.0;
+      scrollAcc += dt;
+      while (scrollAcc >= wfStepSec) {
+        scrollAcc -= wfStepSec;
+        wf.copyWithin(0, 1);
+        wf[wfLen - 1] = hrPos;
+      }
+      wf[wfLen - 1] = hrPos;
+      const hrScrollFrac = scrollAcc / wfStepSec;
+
+      bhPushAcc += dt;
+      if (bhPushAcc >= 0.1) {
+        bhPushAcc -= 0.1;
+        bh.copyWithin(0, 1);
+        bh[wfLen - 1] = breathVal;
+      }
+
+      const uT = step / 179;
+      const lock =
+        uT < 0.35
+          ? 0.14 + (uT / 0.35) * 0.78
+          : uT < 0.70
+            ? 0.92 - ((uT - 0.35) / 0.35) * 0.24
+            : 0.68 + Math.sin((uT - 0.70) * 12.0) * 0.08;
+      const specCenter = step % 120 < 60 ? 0.10 : 0.24;
+      const spectrum = Array.from({ length: 48 }, (_, si) => {
+        const f = 0.02 + (si / 47) * 0.40;
+        const p = Math.exp(-Math.pow((f - specCenter) / 0.03, 2)) * 800 + 25;
+        return { f, p };
+      });
+
+      const frame = makeTestFrame({
+        nowSec,
+        dt,
+        breathVal,
+        breathPhaseRad,
+        coherence: lock,
+        mayerLock: lock,
+        streakCount: lock > 0.7 ? 8 : 0,
+        waveformSmooth: wf,
+        hrScrollFrac,
+        breathHistory: bh,
+        breathHistoryCount: wfLen,
+        spectrum
+      });
+
+      ctrl.update(lk, frame, 16 / 9);
+      ctrl.scene.updateMatrixWorld(true);
+
+      const samples: number[] = [];
+      let idx = 0;
+      ctrl.scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          let vis = true;
+          let cur: THREE.Object3D | null = obj;
+          while (cur) {
+            if (!cur.visible) {
+              vis = false;
+              break;
+            }
+            cur = cur.parent;
+          }
+          if (!vis) return;
+
+          const pos = obj.geometry.getAttribute('position');
+          if (pos) {
+            const stride = Math.max(1, Math.floor(pos.count / 24));
+            for (let vi = 0; vi < pos.count; vi += stride) {
+              vTmp.set(pos.getX(vi), pos.getY(vi), pos.getZ(vi)).applyMatrix4(obj.matrixWorld);
+              samples.push(vTmp.x, vTmp.y, vTmp.z);
+            }
+          }
+
+          if (obj.material instanceof THREE.ShaderMaterial) {
+            for (const uName of ['uGoldBlend', 'uReward', 'uEnergy']) {
+              const u = obj.material.uniforms[uName];
+              if (u && typeof u.value === 'number') {
+                const key = `${idx}:${uName}`;
+                if (step > 0 && prevUniforms.has(key)) {
+                  const deltaU = Math.abs(u.value - prevUniforms.get(key)!);
+                  assert.ok(
+                    deltaU < 0.08,
+                    `Look ${lk} step ${step} uniform ${uName} jumped by ${deltaU.toFixed(4)}`
+                  );
+                }
+                prevUniforms.set(key, u.value);
+              }
+            }
+          }
+          idx++;
+        }
+      });
+
+      const curVerts = new Float32Array(samples);
+      if (prevVerts && prevVerts.length === curVerts.length && step > 0) {
+        let maxDisp = 0;
+        for (let k = 0; k < curVerts.length; k += 3) {
+          const d = Math.hypot(
+            curVerts[k] - prevVerts[k],
+            curVerts[k + 1] - prevVerts[k + 1],
+            curVerts[k + 2] - prevVerts[k + 2]
+          );
+          if (d > maxDisp) maxDisp = d;
+        }
+        assert.ok(
+          maxDisp < 0.22,
+          `Look ${lk} step ${step} had discrete vertex jump of ${maxDisp.toFixed(4)} units`
+        );
+      }
+      prevVerts = curVerts;
+    }
+  }
+
+  ctrl.dispose();
+});

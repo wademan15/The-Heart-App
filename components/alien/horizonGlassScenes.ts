@@ -34,49 +34,161 @@ const smoothstep = (e0: number, e1: number, x: number) => {
 };
 
 /**
+ * Monotonic frame-reference & timestamp clock for 60 fps shaders/scenes.
+ * Prevents double-stepping when WebGL RAF reads the same frame object twice,
+ * while snapping cleanly on first frame, tab resume (>250 ms), or static single-frame renders.
+ */
+function createFrameClock() {
+  let lastFrame: AlienRenderFrame | null = null;
+  let lastNowSec = -1;
+  return (f: AlienRenderFrame) => {
+    if (f === lastFrame) {
+      return { dt: 0, reset: false };
+    }
+    const rawDelta = f.nowSec - lastNowSec;
+    const reset = lastFrame === null || rawDelta <= 0 || rawDelta > 0.25;
+    lastFrame = f;
+    lastNowSec = f.nowSec;
+    return { dt: reset ? 0 : rawDelta, reset };
+  };
+}
+
+/**
  * Shared 3-stage intuitive biofeedback reward envelope across all 5 Chamber I looks:
  *  - Scattered (< 0.35): cool cyan/sapphire, visibly divergent/turbulent geometry
  *  - Approaching (0.35..0.75): aligning geometry, warm gold emerging at active contact point
  *  - Accomplished (> 0.75): unmistakable 24k molten-gold ignition + sustained resonance bloom
+ * Completely continuous everywhere on [0, 1] with zero threshold knees or 72% flicker.
  */
 function createResonanceTracker() {
-  let sustain = 0;
+  const clock = createFrameClock();
+  let smoothLock = 0;
+  let smoothGold = 0;
+  let smoothReward = 0;
+
   return (f: AlienRenderFrame) => {
-    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
-    const goldBlend = smoothstep(0.24, 0.84, lock);
-    const accomplished = smoothstep(0.72, 0.92, lock);
-    const dt = clamp(f.dt || 0.016, 0.001, 0.1);
-    if (lock >= 0.72) {
-      const targetSustain = clamp(0.68 + Math.min(0.32, (f.streakCount || 0) * 0.06), 0.68, 1.0);
-      sustain = Math.min(1, sustain + dt * 0.28 * (0.6 + accomplished));
-      if (sustain < accomplished * targetSustain) {
-        sustain = accomplished * targetSustain;
-      }
-    } else {
-      sustain = Math.max(0, sustain - dt * 0.65);
+    const { dt, reset } = clock(f);
+    const rawLock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
+    const goldTarget = smoothstep(0.24, 0.84, rawLock);
+    const accomplishedTarget = smoothstep(0.68, 0.90, rawLock);
+    const streakBoost = clamp(0.76 + Math.min(0.24, (f.streakCount || 0) * 0.04), 0.76, 1.0);
+    const rewardTarget = accomplishedTarget * streakBoost;
+
+    if (reset) {
+      smoothLock = rawLock;
+      smoothGold = goldTarget;
+      smoothReward = rewardTarget;
+    } else if (dt > 0) {
+      smoothLock += (rawLock - smoothLock) * (1 - Math.exp(-dt * 3.2));
+      smoothGold += (goldTarget - smoothGold) * (1 - Math.exp(-dt * 2.8));
+      const rRate = rewardTarget > smoothReward ? 2.2 : 1.8;
+      smoothReward += (rewardTarget - smoothReward) * (1 - Math.exp(-dt * rRate));
     }
-    const reward = clamp(Math.max(accomplished * 0.76, sustain * accomplished), 0, 1);
-    return { lock, goldBlend, accomplished, reward };
+
+    return {
+      dt,
+      reset,
+      lock: smoothLock,
+      goldBlend: smoothGold,
+      accomplished: smoothstep(0.68, 0.90, smoothLock),
+      reward: smoothReward
+    };
   };
 }
 
-/** Computes normalized (-1..1) live HR waveform stats & tail excursion for real-signal coupling. */
-function computeHrSignalStats(wf: Float64Array | undefined) {
-  if (!wf || wf.length < 4) {
-    return { mean: 65, range: 6, curNorm: 0, slope: 0, len: 0 };
-  }
-  const len = wf.length;
-  let mean = 0;
-  for (let i = 0; i < len; i++) mean += wf[i];
-  mean /= len;
-  let range = 4.5;
-  for (let i = 0; i < len; i++) range = Math.max(range, Math.abs(wf[i] - mean));
-  range = clamp(range, 4.5, 22);
-  const curNorm = clamp((wf[len - 1] - mean) / range, -1, 1);
-  const prevIdx = Math.max(0, len - 5);
-  const prevNorm = clamp((wf[prevIdx] - mean) / range, -1, 1);
-  const slope = clamp((curNorm - prevNorm) * 2.2, -1.5, 1.5);
-  return { mean, range, curNorm, slope, len };
+/**
+ * Continuous sub-sample HR waveform reader with 3-pass spatial smoothing + damped mean/range.
+ * Eliminates 10 Hz stair-step snaps when `waveformSmooth` shifts every ~100 ms.
+ */
+function createSmoothWaveformReader() {
+  let wfA: Float64Array | null = null;
+  let wfB: Float64Array | null = null;
+  let curLen = 0;
+  let curSubFrac = 0;
+  let smoothMean = 65;
+  let smoothRange = 6;
+  let curNorm = 0;
+  let slope = 0;
+
+  const sampleNorm = (u: number): number => {
+    if (!wfA || curLen < 2) return 0;
+    const fIdx = clamp(clamp(u, 0, 1) * (curLen - 2) + curSubFrac, 0, curLen - 1);
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(curLen - 1, i0 + 1);
+    const frac = fIdx - i0;
+    const val = wfA[i0] * (1 - frac) + wfA[i1] * frac;
+    return clamp((val - smoothMean) / Math.max(4.5, smoothRange), -1, 1);
+  };
+
+  const update = (wf: Float64Array | undefined, hrScrollFrac: number | undefined, dt: number, reset: boolean) => {
+    if (!wf || wf.length < 4) {
+      curLen = 0;
+      curNorm = 0;
+      slope = 0;
+      return;
+    }
+    const len = wf.length;
+    curLen = len;
+    curSubFrac = clamp(hrScrollFrac ?? 0, 0, 0.999);
+    if (!wfA || wfA.length !== len) {
+      wfA = new Float64Array(len);
+      wfB = new Float64Array(len);
+    }
+    for (let i = 0; i < len; i++) wfA[i] = wf[i];
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < len; i++) {
+        let sum = 0;
+        let wSum = 0;
+        for (let d = -4; d <= 4; d++) {
+          const idx = clamp(i + d, 0, len - 1);
+          const w = 5 - Math.abs(d);
+          sum += wfA[idx] * w;
+          wSum += w;
+        }
+        wfB![i] = sum / wSum;
+      }
+      wfA.set(wfB!);
+    }
+
+    let rawMean = 0;
+    for (let i = 0; i < len; i++) rawMean += wfA[i];
+    rawMean /= len;
+    let rawRange = 4.5;
+    for (let i = 0; i < len; i++) rawRange = Math.max(rawRange, Math.abs(wfA[i] - rawMean));
+    rawRange = clamp(rawRange, 4.5, 22);
+
+    if (reset) {
+      smoothMean = rawMean;
+      smoothRange = rawRange;
+    } else if (dt > 0) {
+      const k = 1 - Math.exp(-dt * 2.4);
+      smoothMean += (rawMean - smoothMean) * k;
+      smoothRange += (rawRange - smoothRange) * k;
+    }
+
+    curNorm = sampleNorm(0.98);
+    slope = clamp((sampleNorm(0.99) - sampleNorm(0.94)) * 2.4, -1.5, 1.5);
+  };
+
+  return {
+    update,
+    sampleNorm,
+    get len() {
+      return curLen;
+    },
+    get range() {
+      return smoothRange;
+    },
+    get mean() {
+      return smoothMean;
+    },
+    get curNorm() {
+      return curNorm;
+    },
+    get slope() {
+      return slope;
+    }
+  };
 }
 
 // Reusable scratch vectors for zero-GC 60fps Bishop parallel-transport tube sweeps
@@ -130,7 +242,8 @@ function updateDynamicTubeGeometry(
   samplePos: (u: number, out: THREE.Vector3) => void,
   sampleRadius: (u: number) => number,
   ovalScaleN = 1.0,
-  ovalScaleB = 1.0
+  ovalScaleB = 1.0,
+  preferUpY = false
 ) {
   const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
   const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
@@ -157,8 +270,13 @@ function updateDynamicTubeGeometry(
     else _tan.normalize();
 
     if (i === 0) {
-      _norm.set(0, 0, 1);
-      if (Math.abs(_tan.dot(_norm)) > 0.92) _norm.set(0, 1, 0);
+      if (preferUpY) {
+        _norm.set(0, 1, 0);
+        if (Math.abs(_tan.dot(_norm)) > 0.92) _norm.set(0, 0, 1);
+      } else {
+        _norm.set(0, 0, 1);
+        if (Math.abs(_tan.dot(_norm)) > 0.92) _norm.set(0, 1, 0);
+      }
       _binorm.crossVectors(_tan, _norm).normalize();
       _norm.crossVectors(_binorm, _tan).normalize();
       firstNorm.copy(_norm);
@@ -314,19 +432,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     fadeEnds: true,
     cometMode: false
   });
-  // Real rolling 1D coherence history texture scrolling leftward along the HR ribbon as beats lock!
-  const HIST_LEN = 128;
-  const histFloat = new Float32Array(HIST_LEN);
-  const histData = new Uint8Array(HIST_LEN * 4);
-  const histTex = new THREE.DataTexture(histData, HIST_LEN, 1, THREE.RGBAFormat);
-  histTex.minFilter = THREE.LinearFilter;
-  histTex.magFilter = THREE.LinearFilter;
-  histTex.wrapS = THREE.ClampToEdgeWrapping;
-  histTex.wrapT = THREE.ClampToEdgeWrapping;
-  hrCoreMat.uniforms.uUseHistoryTex.value = 1.0;
-  hrCoreMat.uniforms.uHistoryTex.value = histTex;
-  let lastSeedGold = -1;
-  let histScrollCarry = 0;
+  hrCoreMat.uniforms.uUseHistoryTex.value = 0.0;
 
   const hrBackMesh = new THREE.Mesh(hrGlassGeo, hrBackMat);
   hrBackMesh.renderOrder = 1;
@@ -414,8 +520,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   dashLines.renderOrder = 4;
   group.add(dashLines);
 
-  let wfA: Float64Array | null = null;
-  let wfB: Float64Array | null = null;
+  const wfReader = createSmoothWaveformReader();
+  let smoothRmssd = 56;
 
   const anchors: Record<string, THREE.Vector3> = {
     future_arc: new THREE.Vector3(4.2, 0, 0.02),
@@ -426,17 +532,21 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const _anchorTmp = new THREE.Vector3();
 
   const update = (f: AlienRenderFrame) => {
-    const { goldBlend, reward } = trackResonance(f);
+    const { dt, reset, goldBlend, reward } = trackResonance(f);
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
     // ~2.28 serene sculptural wave cycles across full viewport (matches I-A Concept 1 exact silhouette!)
     const windowSec = periodSec * 2.28;
 
+    const targetRmssd = clamp(f.rmssd || 56, 15, 110);
+    if (reset) smoothRmssd = targetRmssd;
+    else if (dt > 0) smoothRmssd += (targetRmssd - smoothRmssd) * (1 - Math.exp(-dt * 2.5));
+
     const leftX = -6.35;
     const nowX = 2.18; // ~67.5% across 16:9 viewport
     const rightX = 6.35;
     const spanFull = rightX - leftX;
-    const ampY = 1.24 * (0.86 + 0.16 * clamp(f.rmssd / 70, 0.3, 1.1));
+    const ampY = 1.24 * (0.86 + 0.16 * clamp(smoothRmssd / 70, 0.3, 1.1));
 
     const breathYAt = (x: number) => {
       const dtFromNow = ((x - nowX) / spanFull) * windowSec;
@@ -445,51 +555,19 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
       return -Math.cos(ph) * ampY;
     };
 
-    // Smooth live HR river
-    const wf = f.waveformSmooth;
-    const wfLen = wf.length;
-    if (!wfA || wfA.length !== wfLen) {
-      wfA = new Float64Array(wfLen);
-      wfB = new Float64Array(wfLen);
-    }
-    for (let i = 0; i < wfLen; i++) wfA[i] = wf[i];
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 0; i < wfLen; i++) {
-        let sum = 0;
-        let wSum = 0;
-        for (let d = -4; d <= 4; d++) {
-          const idx = clamp(i + d, 0, wfLen - 1);
-          const w = 5 - Math.abs(d);
-          sum += wfA[idx] * w;
-          wSum += w;
-        }
-        wfB![i] = sum / wSum;
-      }
-      wfA.set(wfB!);
-    }
-
-    let mean = 0;
-    for (let i = 0; i < wfLen; i++) mean += wfA[i];
-    mean /= Math.max(1, wfLen);
-    let range = 6.0;
-    for (let i = 0; i < wfLen; i++) range = Math.max(range, Math.abs(wfA[i] - mean));
-    range = clamp(range, 6.0, 22);
-    const subFrac = clamp(f.hrScrollFrac ?? 0, 0, 0.999);
+    // Smooth continuous sub-pixel HR river (zero 10 Hz steps)
+    wfReader.update(f.waveformSmooth, f.hrScrollFrac, dt, reset);
 
     const sampleHrY = (u: number) => {
       const x = leftX + u * (nowX - leftX);
-      const fIdx = clamp(u * (wfLen - 2) + subFrac, 0, wfLen - 1);
-      const i0 = Math.floor(fIdx);
-      const i1 = Math.min(wfLen - 1, i0 + 1);
-      const val = wfA![i0] * (1 - (fIdx - i0)) + wfA![i1] * (fIdx - i0);
-      const normHr = clamp((val - mean) / range, -1, 1);
-      // Honest live HR divergence at low/mid coherence; tight sculptural braid on true phase lock!
-      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 6.0 - f.nowSec * 1.45) * 0.18;
+      const normHr = wfReader.sampleNorm(u);
+      // Serene fluid HR divergence at low/mid coherence; tight sculptural braid on true phase lock!
+      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 5.0 - f.nowSec * 0.90) * 0.14;
       const rawY = normHr * ampY * 0.94 + scatterWobble;
       const guideY = breathYAt(x);
       const tipPull = u > 0.74 ? Math.pow((u - 0.74) / 0.26, 1.35) : 0;
-      const lockGain = smoothstep(0.32, 0.85, goldBlend);
-      const organicBlend = clamp(0.02 + Math.pow(goldBlend, 1.8) * 0.76 + tipPull * lockGain * 0.82, 0, 1);
+      const lockGain = smoothstep(0.28, 0.86, goldBlend);
+      const organicBlend = clamp(0.02 + Math.pow(goldBlend, 1.7) * 0.76 + tipPull * lockGain * 0.82, 0, 1);
       // Wide diverging separation when scattered -> tight phase-locked twin-tube braid when accomplished!
       const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.38 - goldBlend * 0.28 - reward * 0.04) * (1 - tipPull);
       return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
@@ -508,8 +586,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const sampleHrPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.2);
-      // Honest tip catch: physically misses above/below NOW star when scattered, kisses cleanly into the star on lock!
-      const tipSnap = Math.pow(u, 4.5) * smoothstep(0.32, 0.85, goldBlend);
+      // Smooth continuous tip catch: gently misses NOW star when scattered, kisses into star on lock!
+      const tipSnap = Math.pow(u, 4.2) * (0.14 + goldBlend * 0.86);
       const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
       const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.28 * tipPinch;
       out.set(x, y, z);
@@ -549,47 +627,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
       1.0
     );
 
-    // Update scrolling 1D golden coherence history along the trailing HR ribbon!
-    if (lastSeedGold < 0 || Math.abs(goldBlend - lastSeedGold) > 0.35) {
-      const fillStart = goldBlend < 0.08 ? 1.0 : clamp(0.62 - goldBlend * 0.32 - reward * 0.14, 0.14, 0.62);
-      for (let i = 0; i < HIST_LEN; i++) {
-        const hu = i / (HIST_LEN - 1);
-        histFloat[i] = goldBlend * smoothstep(fillStart - 0.14, fillStart + 0.12, hu);
-      }
-      lastSeedGold = goldBlend;
-      histScrollCarry = 0;
-    } else {
-      const dt = clamp(f.dt || 0.016, 0.001, 0.1);
-      histScrollCarry += (dt * HIST_LEN) / Math.max(1.0, windowSec * 0.68);
-      const shift = Math.min(HIST_LEN - 1, Math.floor(histScrollCarry));
-      if (shift > 0) {
-        histScrollCarry -= shift;
-        for (let i = 0; i < HIST_LEN - shift; i++) {
-          histFloat[i] = histFloat[i + shift];
-        }
-        for (let i = HIST_LEN - shift; i < HIST_LEN; i++) {
-          histFloat[i] = goldBlend;
-        }
-      }
-      // Keep leading tail near NOW star responsive to live coherence shifts
-      const headRate = clamp(dt * 4.5, 0, 1);
-      for (let i = Math.max(0, HIST_LEN - 18); i < HIST_LEN; i++) {
-        histFloat[i] += (goldBlend - histFloat[i]) * headRate;
-      }
-      lastSeedGold += (goldBlend - lastSeedGold) * clamp(dt * 2.0, 0, 1);
-    }
-    for (let i = 0; i < HIST_LEN; i++) {
-      const b = Math.round(clamp(histFloat[i], 0, 1) * 255);
-      const p = i * 4;
-      histData[p] = b;
-      histData[p + 1] = b;
-      histData[p + 2] = b;
-      histData[p + 3] = 255;
-    }
-    histTex.needsUpdate = true;
-
-    // Scattered rhythm stays full dual cool-cyan ribbons; approaching ignites gold behind NOW;
-    // accomplished resonance floods rich 24k molten gold backward along the braided crystal ribbon!
+    // Smooth continuous phase-advancing gold front (C-infinity smooth over [0, 1] with zero integer jumps!)
     breathCoreMat.uniforms.uHeadU.value = 0.28;
     breathCoreMat.uniforms.uTime.value = f.nowSec;
     breathCoreMat.uniforms.uPulse.value = f.beatPulse;
@@ -603,7 +641,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
     hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
     hrCoreMat.uniforms.uReward.value = reward;
-    hrCoreMat.uniforms.uMaskStart.value = 0.0;
+    hrCoreMat.uniforms.uMaskStart.value = goldBlend * (0.50 - reward * 0.28);
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
     hrFrontMat.uniforms.uGoldMix.value = 0.02 + goldBlend * 0.72 + reward * 0.22;
     hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, goldBlend);
@@ -854,6 +892,10 @@ function buildLook1BAstrolabe(
   const bridgeDir = new THREE.Vector3();
   const bridgeMid = new THREE.Vector3();
   const sideDir = new THREE.Vector3();
+  const wfReader = createSmoothWaveformReader();
+  let smoothHrAng = -Math.PI * 0.5;
+  let smoothBridge = 0;
+  let smoothPreGlow = 0;
   const anchors: Record<string, THREE.Vector3> = {
     ib_breath_pearl: new THREE.Vector3(0, -OUTER_R, 0.24),
     ib_hr_pearl: new THREE.Vector3(0, -INNER_R, 0.24),
@@ -862,26 +904,31 @@ function buildLook1BAstrolabe(
   };
 
   const update = (f: AlienRenderFrame) => {
-    const { lock, goldBlend, reward } = trackResonance(f);
+    const { dt, reset, lock, goldBlend, reward } = trackResonance(f);
 
     // True 360-deg breath cycle: 6 o'clock (0 rad, start inhale) -> clockwise up to 12 o'clock (PI, peak inhale) -> down to 6 o'clock (2*PI, exhale)
     const breathAng = -Math.PI * 0.5 - f.breathPhaseRad;
 
-    // Derive honest live heart-rate cycle phase from trailing waveformSmooth position + slope!
-    const wf = f.waveformSmooth;
-    let rawHrAng = breathAng + 1.85;
-    if (wf && wf.length >= 12) {
-      const stats = computeHrSignalStats(wf.subarray(Math.max(0, wf.length - 48)));
-      const hrCyclePhase = Math.atan2(stats.slope, -stats.curNorm);
-      rawHrAng = -Math.PI * 0.5 - hrCyclePhase;
+    // Continuous sub-sample HR phase from smoothed waveform (zero 10 Hz steps or ±97 deg teleports!)
+    wfReader.update(f.waveformSmooth, f.hrScrollFrac, dt, reset);
+    let targetHrAng = breathAng - 0.72 * Math.pow(1 - lock, 1.3);
+    if (wfReader.len >= 12) {
+      const hrCyclePhase = Math.atan2(wfReader.slope, -wfReader.curNorm);
+      const rawHrAng = -Math.PI * 0.5 - hrCyclePhase;
+      const phaseDiff = Math.atan2(Math.sin(rawHrAng - breathAng), Math.cos(rawHrAng - breathAng));
+      const lagBias = -0.72 * Math.pow(1 - lock, 1.3);
+      const targetOffset =
+        (phaseDiff * 0.55 + lagBias + 0.12 * Math.sin(f.nowSec * 0.55)) * Math.pow(1 - lock, 1.05);
+      targetHrAng = breathAng + targetOffset;
     }
 
-    // Shortest signed phase discrepancy between live HR orbit and breath orbit (honest tracking, gentle scatter floor only on flat telemetry)
-    const phaseDiff = Math.atan2(Math.sin(rawHrAng - breathAng), Math.cos(rawHrAng - breathAng));
-    const minScatteredSep = (1 - smoothstep(0.15, 0.62, lock)) * 0.85 * (phaseDiff >= 0 ? 1 : -1);
-    const liveGap = Math.abs(phaseDiff) > Math.abs(minScatteredSep) ? phaseDiff : minScatteredSep;
-    const scatterDrift = (1 - Math.pow(lock, 1.10)) * (liveGap + 0.14 * Math.sin(f.nowSec * 0.72 + 0.6));
-    const hrAng = breathAng + scatterDrift;
+    if (reset) {
+      smoothHrAng = targetHrAng;
+    } else if (dt > 0) {
+      const dAng = Math.atan2(Math.sin(targetHrAng - smoothHrAng), Math.cos(targetHrAng - smoothHrAng));
+      smoothHrAng += dAng * (1 - Math.exp(-dt * 3.8));
+    }
+    const hrAng = smoothHrAng;
 
     const bx = Math.cos(breathAng) * OUTER_R;
     const by = Math.sin(breathAng) * OUTER_R;
@@ -901,11 +948,23 @@ function buildLook1BAstrolabe(
     outerPearlMat.uniforms.uPulse.value = f.beatPulse;
     innerPearlMat.uniforms.uPulse.value = f.beatPulse;
 
-    // Radial tandem alignment: golden radial bridge IGNITES strictly when beads travel in radial tandem (< ~35 deg)!
+    // Radial tandem alignment: smoothly damped plasma bridge ignition (zero grazing flicker)
     const angErr = Math.atan2(Math.sin(hrAng - breathAng), Math.cos(hrAng - breathAng));
     const cosErr = clamp(Math.cos(angErr), 0, 1);
     const radialAlign = Math.pow(cosErr, 8.0) * smoothstep(0.76, 0.96, cosErr);
-    const bridgeIgnition = clamp(radialAlign * smoothstep(0.32, 0.86, lock), 0, 1);
+    const rawBridge = clamp(radialAlign * smoothstep(0.32, 0.86, lock), 0, 1);
+    const rawPreGlow = smoothstep(0.55, 0.88, cosErr) * (1 - rawBridge) * smoothstep(0.22, 0.72, lock);
+
+    if (reset) {
+      smoothBridge = rawBridge;
+      smoothPreGlow = rawPreGlow;
+    } else if (dt > 0) {
+      const kB = 1 - Math.exp(-dt * 5.5);
+      smoothBridge += (rawBridge - smoothBridge) * kB;
+      smoothPreGlow += (rawPreGlow - smoothPreGlow) * kB;
+    }
+    const bridgeIgnition = smoothBridge;
+    const preGlow = smoothPreGlow;
 
     // Inner HR pearl stays cool translucent sapphire-cyan when out of phase -> blooms rich 24k amber-gold in tandem lock!
     const innerPearlGold = clamp(goldBlend * 0.62 + bridgeIgnition * 0.45, 0, 1);
@@ -917,8 +976,6 @@ function buildLook1BAstrolabe(
     bridgeDir.subVectors(pOut, pIn);
     const dist = bridgeDir.length();
     const unitDir = bridgeDir.clone().divideScalar(Math.max(1e-5, dist));
-    // Pre-ignition magnetic shimmer between pearl surfaces as phase closes from ~55 deg -> ~25 deg
-    const preGlow = smoothstep(0.55, 0.88, cosErr) * (1 - bridgeIgnition) * smoothstep(0.22, 0.72, lock);
     const surfIn = pIn.clone().addScaledVector(unitDir, 0.21);
     const surfOut = pOut.clone().addScaledVector(unitDir, -0.25);
     const surfLen = Math.max(0.15, surfOut.distanceTo(surfIn));
@@ -1231,6 +1288,9 @@ function buildLook1CSpectralHarp(
     return bestP;
   };
 
+  const smoothBands = new Float64Array(N_STRINGS);
+  let smoothMaxP = 350;
+  let smoothResFocus = 0.5;
   const anchors: Record<string, THREE.Vector3> = {
     ic_outer_strings: new THREE.Vector3(stringX(1), 0.35, 0),
     ic_gold_pillar: new THREE.Vector3(stringX(GOLD_IDX), 0.15, 0.1),
@@ -1239,29 +1299,45 @@ function buildLook1CSpectralHarp(
   };
 
   const update = (f: AlienRenderFrame) => {
-    const { lock, reward } = trackResonance(f);
+    const { dt, reset, lock, reward } = trackResonance(f);
     const spec = f.spectrum || [];
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 10.0);
     const targetResHz = clamp(rateBpm / 60, 0.065, 0.14);
 
     // Sample all 12 clinical HRV spectral bands plus active pacer resonant target Hz
-    let totalP = 1e-4;
-    let maxP = 1e-4;
+    let rawTotalP = 1e-4;
+    let rawMaxP = 1e-4;
     const bandRaw: number[] = new Array(N_STRINGS);
     for (let i = 0; i < N_STRINGS; i++) {
       const p = Math.max(0, sampleSpectrumHz(spec, STRING_FREQS_HZ[i]));
       bandRaw[i] = p;
-      totalP += p;
-      if (p > maxP) maxP = p;
+      rawTotalP += p;
+      if (p > rawMaxP) rawMaxP = p;
     }
     const goldP = Math.max(bandRaw[GOLD_IDX], sampleSpectrumHz(spec, targetResHz));
     const sapP = Math.max(bandRaw[SAPPHIRE_IDX], sampleSpectrumHz(spec, targetResHz + 0.015));
-    const hasSpecPower = spec.length > 0 && totalP > 1.0;
-    const centralShare = hasSpecPower ? (goldP + sapP) / totalP : lock;
-    const resFocus = hasSpecPower
+    const hasSpecPower = spec.length > 0 && rawTotalP > 1.0;
+    const centralShare = hasSpecPower ? (goldP + sapP) / rawTotalP : lock;
+    const rawResFocus = hasSpecPower
       ? clamp(clamp(centralShare * 2.15, 0, 1) * 0.55 + lock * 0.45, 0.06, 1.0)
       : clamp(lock, 0.06, 1.0);
-    const harpReward = clamp(Math.max(reward * 0.85, smoothstep(0.72, 0.94, resFocus)), 0, 1);
+
+    // Exponentially smooth 1-2 Hz FFT band steps so harp ribbons & strings sustain smoothly without snapping
+    if (reset) {
+      for (let i = 0; i < N_STRINGS; i++) smoothBands[i] = bandRaw[i];
+      smoothMaxP = rawMaxP;
+      smoothResFocus = rawResFocus;
+    } else if (dt > 0) {
+      const kBand = 1 - Math.exp(-dt * 3.0);
+      const kMax = 1 - Math.exp(-dt * 2.5);
+      for (let i = 0; i < N_STRINGS; i++) {
+        smoothBands[i] += (bandRaw[i] - smoothBands[i]) * kBand;
+      }
+      smoothMaxP += (rawMaxP - smoothMaxP) * kMax;
+      smoothResFocus += (rawResFocus - smoothResFocus) * kBand;
+    }
+    const resFocus = smoothResFocus;
+    const harpReward = clamp(Math.max(reward * 0.85, smoothstep(0.68, 0.92, resFocus)), 0, 1);
 
     // Live breath tide gently swells & breathes through both central resonant pillars!
     const breathSwell = 0.88 + f.breathVal * 0.24;
@@ -1287,12 +1363,12 @@ function buildLook1CSpectralHarp(
     sapRibbonMat.uniforms.uPulse.value = f.beatPulse;
     sapRibbonMat.uniforms.uEnergy.value = clamp(resFocus + harpReward * 0.15, 0, 1.12);
 
-    // Outer strings track true HRV band energy without synthetic noise injection when real bins are quiet!
+    // Outer strings track smoothed true HRV band energy without synthetic noise injection when real bins are quiet!
     for (let k = 0; k < outerStrings.length; k++) {
       const sObj = outerStrings[k];
-      const specNorm = clamp(bandRaw[sObj.idx] / Math.max(maxP, 350), 0, 1);
+      const specNorm = clamp(smoothBands[sObj.idx] / Math.max(smoothMaxP, 350), 0, 1);
       const fallbackMotion = !hasSpecPower
-        ? (1 - resFocus) * (0.30 + 0.22 * Math.abs(Math.sin(f.nowSec * 1.3 + sObj.idx * 1.1)))
+        ? (1 - resFocus) * (0.30 + 0.22 * Math.abs(Math.sin(f.nowSec * 1.1 + sObj.idx * 1.1)))
         : 0;
       const rawEnergy = hasSpecPower ? specNorm * (1.05 - resFocus * 0.72) : fallbackMotion;
       const strEnergy = clamp(rawEnergy * (1 - harpReward * 0.55), 0.02, 1.0);
@@ -1553,6 +1629,7 @@ function buildLook1DWaveCanyon(
   const cMistCool = new THREE.Color(0x93c5fd);
   const cMistGold = new THREE.Color(0xfef3c7);
   const trackResonance = createResonanceTracker();
+  const wfReader = createSmoothWaveformReader();
   const anchors: Record<string, THREE.Vector3> = {
     id_eclipse_breath: new THREE.Vector3(0, 3.8, -31.2),
     id_river_stream: new THREE.Vector3(0, 0.15, -7.5),
@@ -1561,10 +1638,9 @@ function buildLook1DWaveCanyon(
   };
 
   const update = (f: AlienRenderFrame) => {
-    const { lock, goldBlend, reward } = trackResonance(f);
+    const { dt, reset, lock, goldBlend, reward } = trackResonance(f);
     const flowZ = f.nowSec * 0.82;
-    const wf = f.waveformSmooth;
-    const hrStats = computeHrSignalStats(wf);
+    wfReader.update(f.waveformSmooth, f.hrScrollFrac, dt, reset);
 
     floorMat.uniforms.uFlowZ.value = flowZ;
     floorMat.uniforms.uCoherence.value = lock;
@@ -1621,20 +1697,17 @@ function buildLook1DWaveCanyon(
         (u, out) => {
           const z = zStart + u * (zEnd - zStart);
           const cx = riverCenterX(z);
-          // Couple real live HR waveform undulations into the flowing river!
-          let hrWave = 0;
-          if (hrStats.len > 4) {
-            const idx = clamp(Math.floor((1 - u) * (hrStats.len - 1)), 0, hrStats.len - 1);
-            const hrNorm = clamp((wf[idx] - hrStats.mean) / hrStats.range, -1, 1);
-            hrWave = hrNorm * (0.36 * (1 - lock) + 0.08) * (1 - u * 0.65);
-          }
+          // Continuous sub-sample HR waveform coupling into the flowing river (zero 10 Hz steps)
+          const hrNorm = wfReader.len > 4 ? wfReader.sampleNorm(1 - u) : 0;
+          const hrWave = hrNorm * (0.36 * (1 - lock) + 0.08) * (1 - u * 0.65);
           const braid = Math.sin(u * Math.PI * (6.5 + (1 - lock) * 4.0) - flowZ * 1.4 + st.ph) * chopAmp;
           const sep = sepBase * (1 - u * 0.74);
           out.set(cx + st.lat * sep + braid + hrWave * (isGoldStrand ? 1 : -0.6), st.y, z);
         },
         (u) => (isRefl ? 0.025 : 0.009) + (1 - u) * st.rad * (1 + reward * 0.15),
         isRefl ? 0.12 : 0.42,
-        isRefl ? 2.4 : 1.5
+        isRefl ? 2.4 : 1.5,
+        true
       );
       st.mat.uniforms.uTime.value = f.nowSec;
       // Scattered: all-cyan river; Approaching: twin gold+sapphire; Accomplished: unified blazing molten gold with diamond-ice sparkle!
@@ -1789,6 +1862,7 @@ function buildLook1ELissajousKnot(
   group.add(crossStar);
 
   const trackResonance = createResonanceTracker();
+  const wfReader = createSmoothWaveformReader();
   const cHaloCool = new THREE.Color(0x38bdf8);
   const cHaloGold = new THREE.Color(0xfde68a);
   const cGhostCool = new THREE.Color(0x38bdf8);
@@ -1796,8 +1870,14 @@ function buildLook1ELissajousKnot(
   const PHASE_BUF_LEN = 128;
   const phasePortraitX = new Float32Array(PHASE_BUF_LEN);
   const phasePortraitY = new Float32Array(PHASE_BUF_LEN);
+  const targetPortraitX = new Float32Array(PHASE_BUF_LEN);
+  const targetPortraitY = new Float32Array(PHASE_BUF_LEN);
   const phaseSmoothTmpX = new Float32Array(PHASE_BUF_LEN);
   const phaseSmoothTmpY = new Float32Array(PHASE_BUF_LEN);
+  let smoothMinB = 0.05;
+  let smoothMaxB = 0.95;
+  let smoothRealWeight = 0;
+  let smoothMismatch = 0;
   const anchors: Record<string, THREE.Vector3> = {
     ie_orbiter_pearl: new THREE.Vector3(-2.2, -1.0, 0),
     ie_knot_loop: new THREE.Vector3(RX, 0, 0),
@@ -1806,15 +1886,14 @@ function buildLook1ELissajousKnot(
   };
   const _loopTmp = new THREE.Vector3();
 
-  // Parametric figure-8 coupled to real (breathHistory, waveformSmooth) phase portrait:
-  // When heart & breath diverge, real phase-portrait discord warps the crystal knot;
-  // when synchronized, it snaps cleanly into the exact symmetrical golden infinity knot!
+  // Parametric figure-8 coupled smoothly to real (breathHistory, waveformSmooth) phase portrait:
+  // Zero 10 Hz jolts or mode-flip teleports; discord warps cleanly -> synchrony snaps into golden symmetry!
   const knotPoint = (
     u: number,
     phaseDrift: number,
     chaos: number,
     hrSkew: number,
-    hasRealPhase: boolean,
+    realWeight: number,
     phaseBlend: number,
     tSec: number,
     out: THREE.Vector3
@@ -1822,22 +1901,20 @@ function buildLook1ELissajousKnot(
     const a = u * Math.PI * 2;
     const sa = Math.sin(a);
     const crossFocus = Math.exp(-(sa * sa) / 0.28);
-    let tx = 0;
-    let ty = 0;
-    if (hasRealPhase) {
-      const fIdx = (((u % 1) + 1) % 1) * PHASE_BUF_LEN;
-      const i0 = Math.floor(fIdx) % PHASE_BUF_LEN;
-      const i1 = (i0 + 1) % PHASE_BUF_LEN;
-      const frac = fIdx - Math.floor(fIdx);
-      const px = phasePortraitX[i0] * (1 - frac) + phasePortraitX[i1] * frac;
-      const py = phasePortraitY[i0] * (1 - frac) + phasePortraitY[i1] * frac;
-      tx = px * phaseBlend;
-      ty = py * phaseBlend;
-    } else {
-      tx = (Math.sin(a * 3 + tSec * 0.85) * 0.36 + hrSkew * 0.34 * Math.cos(a)) * chaos;
-      ty = (Math.cos(a * 3 - tSec * 0.72) * 0.34 + hrSkew * 0.30 * Math.sin(a)) * chaos;
-    }
-    const tz = Math.sin(a * 3 + tSec * 0.5) * 0.30 * chaos;
+
+    const fIdx = (((u % 1) + 1) % 1) * PHASE_BUF_LEN;
+    const i0 = Math.floor(fIdx) % PHASE_BUF_LEN;
+    const i1 = (i0 + 1) % PHASE_BUF_LEN;
+    const frac = fIdx - Math.floor(fIdx);
+    const realTx = (phasePortraitX[i0] * (1 - frac) + phasePortraitX[i1] * frac) * phaseBlend;
+    const realTy = (phasePortraitY[i0] * (1 - frac) + phasePortraitY[i1] * frac) * phaseBlend;
+
+    const fbTx = (Math.sin(a * 3 + tSec * 0.72) * 0.34 + hrSkew * 0.32 * Math.cos(a)) * chaos;
+    const fbTy = (Math.cos(a * 3 - tSec * 0.62) * 0.32 + hrSkew * 0.28 * Math.sin(a)) * chaos;
+
+    const tx = realTx * realWeight + fbTx * (1 - realWeight);
+    const ty = realTy * realWeight + fbTy * (1 - realWeight);
+    const tz = Math.sin(a * 3 + tSec * 0.45) * 0.28 * chaos;
     out.set(
       sa * RX + tx,
       Math.sin(a * 2 + phaseDrift) * RY + ty,
@@ -1846,66 +1923,102 @@ function buildLook1ELissajousKnot(
   };
 
   const update = (f: AlienRenderFrame) => {
-    const { lock, goldBlend, reward } = trackResonance(f);
+    const { dt, reset, lock, goldBlend, reward } = trackResonance(f);
     const wf = f.waveformSmooth;
     const bh = f.breathHistory;
     const bhCount = Math.min(f.breathHistoryCount || 0, bh ? bh.length : 0);
-    const hrStats = computeHrSignalStats(wf);
+    wfReader.update(wf, f.hrScrollFrac, dt, reset);
 
-    // Build smooth real phase-portrait discord offsets from live (breathHistory, waveformSmooth)
-    let hasRealPhase = false;
-    if (wf && wf.length >= 16 && bh && bhCount >= 16) {
-      let minB = Infinity;
-      let maxB = -Infinity;
+    let rawMinB = 0.2;
+    let rawMaxB = 0.8;
+    if (bh && bhCount >= 16) {
+      rawMinB = Infinity;
+      rawMaxB = -Infinity;
       for (let i = 0; i < bhCount; i++) {
-        if (bh[i] < minB) minB = bh[i];
-        if (bh[i] > maxB) maxB = bh[i];
+        if (bh[i] < rawMinB) rawMinB = bh[i];
+        if (bh[i] > rawMaxB) rawMaxB = bh[i];
       }
-      const bSpan = maxB - minB;
-      if (bSpan > 0.05 && hrStats.range > 0.5) {
-        hasRealPhase = true;
+    }
+    if (reset) {
+      smoothMinB = rawMinB;
+      smoothMaxB = rawMaxB;
+    } else if (dt > 0) {
+      const kB = 1 - Math.exp(-dt * 2.2);
+      smoothMinB += (rawMinB - smoothMinB) * kB;
+      smoothMaxB += (rawMaxB - smoothMaxB) * kB;
+    }
+
+    const bSpan = Math.max(1e-4, smoothMaxB - smoothMinB);
+    const rawRealWeight =
+      bhCount >= 16 && wfReader.len >= 16
+        ? smoothstep(0.03, 0.14, bSpan) * smoothstep(0.4, 2.0, wfReader.range)
+        : 0;
+    if (reset) {
+      smoothRealWeight = rawRealWeight;
+    } else if (dt > 0) {
+      smoothRealWeight += (rawRealWeight - smoothRealWeight) * (1 - Math.exp(-dt * 2.5));
+    }
+
+    if (wf && wf.length >= 16 && bh && bhCount >= 16) {
+      for (let k = 0; k < PHASE_BUF_LEN; k++) {
+        const frac = k / (PHASE_BUF_LEN - 1);
+        const bf = frac * (bhCount - 1);
+        const bi0 = Math.floor(bf);
+        const bi1 = Math.min(bhCount - 1, bi0 + 1);
+        const bVal = bh[bi0] * (1 - (bf - bi0)) + bh[bi1] * (bf - bi0);
+        const bNorm = clamp(((bVal - smoothMinB) / bSpan) * 2 - 1, -1, 1);
+        const hNorm = wfReader.sampleNorm(frac);
+        const discord = hNorm - bNorm;
+        const a = frac * Math.PI * 2;
+        const seam = 0.5 - 0.5 * Math.cos(a);
+        const cycDiscord = discord * (0.35 + 0.65 * seam);
+        targetPortraitX[k] = cycDiscord * Math.cos(a * 2) * 0.42;
+        targetPortraitY[k] =
+          ((hNorm * 0.34 - Math.sin(a * 2) * 0.20) * (0.35 + 0.65 * seam) + cycDiscord * 0.24 * Math.sin(a)) * 0.85;
+      }
+      // 3-pass cyclic Gaussian spatial smoothing
+      for (let pass = 0; pass < 3; pass++) {
         for (let k = 0; k < PHASE_BUF_LEN; k++) {
-          const frac = k / (PHASE_BUF_LEN - 1);
-          const bIdx = Math.min(bhCount - 1, Math.floor(frac * (bhCount - 1)));
-          const wIdx = Math.min(wf.length - 1, Math.floor(frac * (wf.length - 1)));
-          const bNorm = clamp(((bh[bIdx] - minB) / bSpan) * 2 - 1, -1, 1);
-          const hNorm = clamp((wf[wIdx] - hrStats.mean) / hrStats.range, -1, 1);
-          const discord = hNorm - bNorm;
-          const a = frac * Math.PI * 2;
-          // Multiply seam taper sin(a*0.5)^2 or smooth cyclic blend so k=0 and k=N-1 join C2-continuously!
-          const seam = 0.5 - 0.5 * Math.cos(a);
-          const cycDiscord = discord * (0.35 + 0.65 * seam);
-          phasePortraitX[k] = cycDiscord * Math.cos(a * 2) * 0.42;
-          phasePortraitY[k] = ((hNorm * 0.34 - Math.sin(a * 2) * 0.20) * (0.35 + 0.65 * seam) + cycDiscord * 0.24 * Math.sin(a)) * 0.85;
-        }
-        // 3-pass cyclic Gaussian-like smoothing so closed blown-glass tube never develops sharp kinks
-        for (let pass = 0; pass < 3; pass++) {
-          for (let k = 0; k < PHASE_BUF_LEN; k++) {
-            let sx = 0;
-            let sy = 0;
-            let wSum = 0;
-            for (let d = -6; d <= 6; d++) {
-              const idx = (k + d + PHASE_BUF_LEN) % PHASE_BUF_LEN;
-              const w = 7 - Math.abs(d);
-              sx += phasePortraitX[idx] * w;
-              sy += phasePortraitY[idx] * w;
-              wSum += w;
-            }
-            phaseSmoothTmpX[k] = sx / wSum;
-            phaseSmoothTmpY[k] = sy / wSum;
+          let sx = 0;
+          let sy = 0;
+          let wSum = 0;
+          for (let d = -6; d <= 6; d++) {
+            const idx = (k + d + PHASE_BUF_LEN) % PHASE_BUF_LEN;
+            const w = 7 - Math.abs(d);
+            sx += targetPortraitX[idx] * w;
+            sy += targetPortraitY[idx] * w;
+            wSum += w;
           }
-          phasePortraitX.set(phaseSmoothTmpX);
-          phasePortraitY.set(phaseSmoothTmpY);
+          phaseSmoothTmpX[k] = sx / wSum;
+          phaseSmoothTmpY[k] = sy / wSum;
+        }
+        targetPortraitX.set(phaseSmoothTmpX);
+        targetPortraitY.set(phaseSmoothTmpY);
+      }
+      // Frame-to-frame temporal EMA across portrait buffer so 10 Hz shifts stay completely silky
+      if (reset) {
+        phasePortraitX.set(targetPortraitX);
+        phasePortraitY.set(targetPortraitY);
+      } else if (dt > 0) {
+        const kPort = 1 - Math.exp(-dt * 2.8);
+        for (let k = 0; k < PHASE_BUF_LEN; k++) {
+          phasePortraitX[k] += (targetPortraitX[k] - phasePortraitX[k]) * kPort;
+          phasePortraitY[k] += (targetPortraitY[k] - phasePortraitY[k]) * kPort;
         }
       }
     }
 
-    // Real instantaneous breath-vs-HR mismatch drives authentic loop skew when out of sync!
+    // Damped live breath-vs-HR mismatch drives authentic loop skew when out of sync!
     const breathIdeal = -Math.cos(f.breathPhaseRad);
-    const liveMismatch = clamp(hrStats.curNorm - breathIdeal, -1.5, 1.5);
+    const rawMismatch = clamp(wfReader.curNorm - breathIdeal, -1.5, 1.5);
+    if (reset) {
+      smoothMismatch = rawMismatch;
+    } else if (dt > 0) {
+      smoothMismatch += (rawMismatch - smoothMismatch) * (1 - Math.exp(-dt * 2.8));
+    }
     const chaos = Math.pow(1 - lock, 1.45);
     const phaseBlend = clamp(1 - smoothstep(0.18, 0.88, goldBlend) * 0.88, 0, 1);
-    const phaseDrift = Math.pow(1 - lock, 1.30) * (0.42 * liveMismatch + 0.28 * Math.sin(f.nowSec * 0.55));
+    const phaseDrift = Math.pow(1 - lock, 1.30) * (0.42 * smoothMismatch + 0.28 * Math.sin(f.nowSec * 0.55));
 
     for (let g = 0; g < ghostLines.length; g++) {
       const gl = ghostLines[g];
@@ -1914,8 +2027,8 @@ function buildLook1ELissajousKnot(
       const gChaos = chaos * (1.0 + Math.abs(gl.phaseOff) * 7.5);
       for (let i = 0; i <= 180; i++) {
         const a = (i / 180) * Math.PI * 2;
-        const tx = (Math.sin(a * 3 + f.nowSec * 0.85 + gl.phaseOff * 14) * 0.48 + Math.cos(a * 5 - f.nowSec * 0.62) * 0.24) * gChaos;
-        const ty = (Math.cos(a * 3 - f.nowSec * 0.72 - gl.phaseOff * 14) * 0.44 + Math.sin(a * 4 + f.nowSec * 1.05) * 0.26) * gChaos;
+        const tx = (Math.sin(a * 3 + f.nowSec * 0.72 + gl.phaseOff * 14) * 0.44 + Math.cos(a * 5 - f.nowSec * 0.55) * 0.22) * gChaos;
+        const ty = (Math.cos(a * 3 - f.nowSec * 0.62 - gl.phaseOff * 14) * 0.40 + Math.sin(a * 4 + f.nowSec * 0.85) * 0.24) * gChaos;
         arr[i * 3] = Math.sin(a) * RX * gl.scale + tx;
         arr[i * 3 + 1] = Math.sin(a * 2 + phaseDrift + gl.phaseOff) * RY * gl.scale + ty;
         arr[i * 3 + 2] = 0;
@@ -1930,7 +2043,7 @@ function buildLook1ELissajousKnot(
       SEGS,
       RAD,
       true,
-      (u, out) => knotPoint(u, phaseDrift, chaos, liveMismatch, hasRealPhase, phaseBlend, f.nowSec, out),
+      (u, out) => knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out),
       () => 0.54 - chaos * 0.10,
       0.95,
       1.05
@@ -1943,7 +2056,7 @@ function buildLook1ELissajousKnot(
       18,
       true,
       (u, out) => {
-        knotPoint(u, phaseDrift, chaos, liveMismatch, hasRealPhase, phaseBlend, f.nowSec, out);
+        knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out);
         const sw = u * Math.PI * 4 + swirlBase;
         out.y += Math.sin(sw) * 0.11;
         out.z += Math.cos(sw) * 0.11;
@@ -1959,7 +2072,7 @@ function buildLook1ELissajousKnot(
       18,
       true,
       (u, out) => {
-        knotPoint(u, phaseDrift, chaos, liveMismatch, hasRealPhase, phaseBlend, f.nowSec, out);
+        knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out);
         const sw = u * Math.PI * 4 + swirlBase + Math.PI;
         out.y += Math.sin(sw) * 0.11;
         out.z += Math.cos(sw) * 0.11;
@@ -1971,7 +2084,7 @@ function buildLook1ELissajousKnot(
 
     // Lower-left curve sits cleanly at u = 0.875 (front-facing ascending sweep into center crossover!)
     const cometU = (((f.breathPhaseRad / (Math.PI * 2)) + 0.0) % 1 + 1) % 1;
-    knotPoint(cometU, phaseDrift, chaos, liveMismatch, hasRealPhase, phaseBlend, f.nowSec, pearlMesh.position);
+    knotPoint(cometU, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, pearlMesh.position);
     pearlHalo.position.copy(pearlMesh.position);
     pearlSpark.position.copy(pearlMesh.position);
 
@@ -2015,7 +2128,7 @@ function buildLook1ELissajousKnot(
     crossStar.scale.set(cs, cs, 1);
 
     anchors.ie_orbiter_pearl.copy(pearlMesh.position);
-    knotPoint(0.25, phaseDrift, chaos, liveMismatch, hasRealPhase, phaseBlend, f.nowSec, _loopTmp);
+    knotPoint(0.25, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, _loopTmp);
     anchors.ie_knot_loop.copy(_loopTmp);
 
     // Level gallery framing with imperceptible living studio shimmer

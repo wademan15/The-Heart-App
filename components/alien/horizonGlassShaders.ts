@@ -360,8 +360,8 @@ export function createLiquidCoreMaterial(opts?: {
 
         // Optional smooth U-range mask (for crisp sapphire-left -> molten-gold-right color choreography on I-A!)
         float rangeMask = 1.0;
-        if (uMaskStart > 0.001) rangeMask *= smoothstep(uMaskStart - 0.10, uMaskStart + 0.10, vUv.x);
-        if (uMaskEnd < 0.999)   rangeMask *= 1.0 - smoothstep(uMaskEnd - 0.10, uMaskEnd + 0.10, vUv.x);
+        if (uMaskStart > 0.001) rangeMask *= smoothstep(uMaskStart - 0.14, uMaskStart + 0.14, vUv.x);
+        if (uMaskEnd < 0.999)   rangeMask *= 1.0 - smoothstep(uMaskEnd - 0.14, uMaskEnd + 0.14, vUv.x);
 
         float endFade = uFadeEnds > 0.5
           ? smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.975, vUv.x)
@@ -547,12 +547,12 @@ export function createHarpOuterStringMaterial(): THREE.ShaderMaterial {
       varying float vDisp;
       void main() {
         vUv = uv;
-        // Taut multi-harmonic harp string vibration pinned cleanly at top & bottom crystal anchor beads (zero worm bend!)
+        // Serene taut multi-harmonic harp string shimmer pinned cleanly at top & bottom crystal anchor beads (zero strobing)
         float env = pow(sin(uv.y * 3.14159265), 0.85);
         float h1 = sin(uv.y * 3.14159265 * (3.0 + floor(mod(uFreqSeed, 3.0))));
         float h2 = sin(uv.y * 3.14159265 * (6.0 + floor(mod(uFreqSeed, 2.0)))) * 0.38;
-        float wave = sin(uTime * (11.5 + uFreqSeed * 2.2) + uFreqSeed * 2.1);
-        float dispX = env * (h1 + h2) * wave * (0.004 + uEnergy * 0.044);
+        float wave = sin(uTime * (3.6 + uFreqSeed * 0.55) + uFreqSeed * 2.1);
+        float dispX = env * (h1 + h2) * wave * (0.003 + uEnergy * 0.036);
         vDisp = abs(dispX);
         vec3 p = position;
         p.x += dispX;
