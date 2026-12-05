@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from '../components/alien/alienTypes.ts';
-import { ALIEN_CHAMBERS } from '../components/alien/alienTypes.ts';
+import {
+  ALIEN_CHAMBERS,
+  DEFAULT_HORIZON_1A_TUNING,
+  type AlienChamberId,
+  type AlienLookIndex,
+  type AlienRenderFrame
+} from '../components/alien/alienTypes.ts';
 import { HorizonGlassController } from '../components/alien/horizonGlassScenes.ts';
 import { getLookDataStreamReport, LOOK_DATA_STREAMS } from '../components/alien/alienDataStreams.ts';
 import { getTutorialForLook } from '../components/alien/alienTutorialData.ts';
@@ -368,62 +373,98 @@ test('Chamber I-A Alien-to-English visual tutorial defines 5 valid cinematic bea
   }
 });
 
-test('I-A secondary glass wall dissolves cleanly, Birkeland plasma diffuses on merge, and projectAnchors tracks breath vertically', () => {
+test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z-planes, propagates tuning, and tracks breath', () => {
   const ctrl = new HorizonGlassController(1.0);
 
-  const avgSecondaryWall = (): number => {
-    let sum = 0;
-    let cnt = 0;
+  const findSdfUniforms = () => {
+    let backUniforms: Record<string, THREE.IUniform> | null = null;
+    let frontUniforms: Record<string, THREE.IUniform> | null = null;
+    let filUniforms: Record<string, THREE.IUniform> | null = null;
     ctrl.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
-        if (obj.material.uniforms.uUseWallAlpha?.value > 0.5 && obj.material.uniforms.uUseVertexGold?.value > 0.5) {
-          const attr = obj.geometry.getAttribute('aWallAlpha');
-          if (attr) {
-            for (let i = 0; i < attr.count; i += Math.max(1, Math.floor(attr.count / 120))) {
-              sum += attr.getX(i);
-              cnt++;
-            }
+        let vis = true;
+        let cur: THREE.Object3D | null = obj;
+        while (cur) {
+          if (!cur.visible) {
+            vis = false;
+            break;
           }
+          cur = cur.parent;
         }
+        if (!vis) return;
+        const u = obj.material.uniforms;
+        if (u.uPlasmaSpillReach) backUniforms = u;
+        else if (u.uStripBoost && u.uMeniscusWidth) frontUniforms = u;
+        else if (u.uFlowSpeed && u.uPhaseOff) filUniforms = u;
       }
     });
-    return cnt > 0 ? sum / cnt : 1;
+    return { backUniforms, frontUniforms, filUniforms };
   };
 
-  const avgPlasmaMantleAlpha = (): number => {
-    let sum = 0;
-    let cnt = 0;
-    ctrl.scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
-        if (obj.material.uniforms.uIsMantle?.value > 0.5) {
-          const attr = obj.geometry.getAttribute('aWallAlpha');
-          if (attr) {
-            for (let i = 0; i < attr.count; i += Math.max(1, Math.floor(attr.count / 120))) {
-              sum += attr.getX(i);
-              cnt++;
-            }
-          }
-        }
-      }
-    });
-    return cnt > 0 ? sum / cnt : 0;
-  };
-
-  // Scattered state keeps two separate glass vessels visible and plasma constricted
+  // Scattered crossing waveform: verify finite curveData & Z-collapse at XY crossing vs separated points
   const wfScat = new Float64Array(160);
   for (let i = 0; i < wfScat.length; i++) wfScat[i] = 68 + Math.sin(i * 0.45) * 14;
-  ctrl.update(0, makeTestFrame({ coherence: 0.1, mayerLock: 0.1, waveformSmooth: wfScat }), 1.0);
-  const scatteredWall = avgSecondaryWall();
-  const scatteredMantle = avgPlasmaMantleAlpha();
-  assert.ok(scatteredWall > 0.85, `Scattered state must keep separate secondary glass shell (${scatteredWall})`);
-  assert.ok(scatteredMantle < 0.35, `Scattered state keeps plasma mantle constricted (${scatteredMantle})`);
+  ctrl.update(0, makeTestFrame({ coherence: 0.12, mayerLock: 0.10, waveformSmooth: wfScat }), 1.0);
 
-  // Merged coherent state dissolves secondary wall and diffuses Birkeland plasma into unified chamber!
-  ctrl.update(0, makeTestFrame({ coherence: 0.95, mayerLock: 0.96, pastGoldOverride: 1 }), 1.0);
-  const mergedWall = avgSecondaryWall();
-  const mergedMantle = avgPlasmaMantleAlpha();
-  assert.ok(mergedWall < 0.05, `Merged state must dissolve secondary dividing wall (${mergedWall})`);
-  assert.ok(mergedMantle > 0.90, `Merged state must diffuse Birkeland plasma mantle across chamber (${mergedMantle})`);
+  const { backUniforms, frontUniforms, filUniforms } = findSdfUniforms();
+  assert.ok(backUniforms && frontUniforms && filUniforms, 'Look I-A SDF & Birkeland shaders must be mounted');
+
+  const tex = backUniforms!.uCurveTex.value as THREE.DataTexture;
+  assert.ok(tex instanceof THREE.DataTexture);
+  const w = tex.image.width;
+  const data = tex.image.data as Float32Array;
+  assert.equal(data.length, w * 2 * 4);
+  for (let i = 0; i < data.length; i++) {
+    assert.ok(Number.isFinite(data[i]), `curveData[${i}] must be finite`);
+  }
+
+  let crossingZDiffSum = 0;
+  let crossingCount = 0;
+  let farZDiffSum = 0;
+  let farCount = 0;
+  for (let i = 8; i < w - 16; i++) {
+    const by = data[i * 4];
+    const bz = data[i * 4 + 1];
+    const hy = data[(w + i) * 4];
+    const hz = data[(w + i) * 4 + 1];
+    const sep = Math.abs(hy - by);
+    if (sep < 0.14) {
+      crossingZDiffSum += Math.abs(bz - hz);
+      crossingCount++;
+    } else if (sep > 1.05) {
+      farZDiffSum += Math.abs(bz - hz);
+      farCount++;
+    }
+  }
+  if (crossingCount > 0) {
+    assert.ok(
+      crossingZDiffSum / crossingCount < 0.08,
+      `Scattered XY crossing segments must collapse Z-planes cleanly (${(crossingZDiffSum / crossingCount).toFixed(3)})`
+    );
+  }
+  if (farCount > 0 && crossingCount > 0) {
+    assert.ok(
+      farZDiffSum / farCount > crossingZDiffSum / crossingCount,
+      'Far separated segments retain subtle Z depth relative to crossing merges'
+    );
+  }
+
+  // Verify custom look1ATuning propagates straight into SDF + filament uniforms
+  const customTuning = {
+    ...DEFAULT_HORIZON_1A_TUNING,
+    meniscusWidth: 0.77,
+    plasmaSpillReach: 1.35,
+    plasmaDensity: 1.25,
+    glassRimIntensity: 1.64,
+    filamentFlowSpeed: 8.6
+  };
+  ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, look1ATuning: customTuning }), 1.0);
+  assert.ok(Math.abs(backUniforms!.uMeniscusWidth.value - 0.77) < 1e-4);
+  assert.ok(Math.abs(frontUniforms!.uMeniscusWidth.value - 0.77) < 1e-4);
+  assert.ok(Math.abs(backUniforms!.uPlasmaSpillReach.value - 1.35) < 1e-4);
+  assert.ok(backUniforms!.uPlasmaDensity.value >= 1.24);
+  assert.ok(Math.abs(frontUniforms!.uRimBoost.value - 1.64) < 1e-4);
+  assert.ok(Math.abs(filUniforms!.uFlowSpeed.value - 8.6) < 1e-4);
 
   // Verify live 3D projection tracks NOW star vertically across breath phases & aspect ratios
   const outTrough: Record<string, { xPct: number; yPct: number }> = {};

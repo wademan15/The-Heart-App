@@ -1088,7 +1088,8 @@ export function createBirkelandPlasmaMaterial(opts?: {
       uHdrScale: { value: opts?.hdrScale ?? 1.0 },
       uPhaseOff: { value: opts?.phaseOffset ?? 0.0 },
       uIsMantle: { value: opts?.isDiffuseMantle ? 1.0 : 0.0 },
-      uFlowSpeed: { value: 5.2 }
+      uFlowSpeed: { value: 5.2 },
+      uUseVertexGold: { value: 1.0 }
     },
     vertexShader: /* glsl */ `
       attribute float aGoldHist;
@@ -1159,5 +1160,407 @@ export function createBirkelandPlasmaMaterial(opts?: {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.FrontSide
+  });
+}
+
+// Shared GLSL Ray-Box + C2-Smooth Cubic `smin` Double-Curve SDF Primitives for Look I-A
+const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
+  uniform sampler2D uCurveTex;
+  uniform float uCurveW;
+  uniform float uLeftX;
+  uniform float uNowX;
+  uniform vec3 uBoxMin;
+  uniform vec3 uBoxMax;
+  uniform float uMeniscusWidth;
+
+  vec2 intersectBox(vec3 ro, vec3 rd, vec3 bMin, vec3 bMax) {
+    vec3 invD = 1.0 / rd;
+    vec3 t0 = (bMin - ro) * invD;
+    vec3 t1 = (bMax - ro) * invD;
+    vec3 tsmall = min(t0, t1);
+    vec3 tbig = max(t0, t1);
+    float tNear = max(max(tsmall.x, tsmall.y), tsmall.z);
+    float tFar = min(min(tbig.x, tbig.y), tbig.z);
+    return vec2(max(tNear, 0.001), tFar);
+  }
+
+  vec4 sampleRow(float u, float rowV) {
+    float maxIdx = uCurveW - 1.0;
+    float fx = clamp(u, 0.0, 1.0) * maxIdx;
+    float i1 = floor(fx);
+    float t = fx - i1;
+    float i0 = max(0.0, i1 - 1.0);
+    float i2 = min(maxIdx, i1 + 1.0);
+    float i3 = min(maxIdx, i1 + 2.0);
+
+    vec4 p0 = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, rowV));
+    vec4 p1 = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, rowV));
+    vec4 p2 = texture2D(uCurveTex, vec2((i2 + 0.5) / uCurveW, rowV));
+    vec4 p3 = texture2D(uCurveTex, vec2((i3 + 0.5) / uCurveW, rowV));
+
+    float t2 = t * t;
+    float t3 = t2 * t;
+    vec4 res = 0.5 * (
+      (2.0 * p1) +
+      (-p0 + p2) * t +
+      (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+      (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+    );
+    res.z = max(0.012, res.z);
+    res.w = clamp(res.w, 0.0, 1.0);
+    return res;
+  }
+
+  // Computes exact closest point on 3D C1-smooth Catmull-Rom spline with 4 Newton-Raphson iterations
+  vec3 sdCurveTube(vec3 p, float rowV) {
+    float spanX = max(1e-4, uNowX - uLeftX);
+    float u = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
+    float du = 0.5 / max(16.0, uCurveW - 1.0);
+
+    for (int iter = 0; iter < 4; iter++) {
+      float uM = max(0.0, u - du);
+      float uP = min(1.0, u + du);
+      float uSpan = max(1e-5, uP - uM);
+      vec4 c = sampleRow(u, rowV);
+      vec4 cM = sampleRow(uM, rowV);
+      vec4 cP = sampleRow(uP, rowV);
+      vec3 C = vec3(uLeftX + u * spanX, c.x, c.y);
+      vec3 dCdu = vec3(uSpan * spanX, cP.x - cM.x, cP.y - cM.y) / uSpan;
+      float stepU = dot(p - C, dCdu) / max(dot(dCdu, dCdu), 1e-5);
+      u = clamp(u + stepU * 0.90, 0.0, 1.0);
+    }
+
+    vec4 c = sampleRow(u, rowV);
+    vec3 delta = p - vec3(uLeftX + u * spanX, c.x, c.y);
+    // Subtle Venetian ribbon oval cross-section (thicker in Y, slightly flatter in Z)
+    vec3 scaledDelta = vec3(delta.x, delta.y * 0.94, delta.z * 1.18);
+    float d = (length(scaledDelta) - c.z) * 0.78;
+    return vec3(d, u, c.w);
+  }
+
+  // C2-continuous cubic polynomial smooth minimum: zero curvature creases in glass highlights!
+  vec2 sminCubic(float a, float b, float k) {
+    float hk = max(k, 1e-4);
+    float h = max(hk - abs(a - b), 0.0) / hk;
+    float m = h * h * h * 0.5;
+    float s = m * hk * (1.0 / 3.0);
+    return (a < b) ? vec2(a - s, m) : vec2(b - s, 1.0 - m);
+  }
+
+  vec4 mapGlass(vec3 p) {
+    vec3 resB = sdCurveTube(p, 0.25);
+    vec3 resH = sdCurveTube(p, 0.75);
+    float uNorm = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
+    // Meniscus tapers gracefully toward the converging NOW star tip
+    float kEff = max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36), 0.025);
+    vec2 sm = sminCubic(resB.x, resH.x, kEff);
+    return vec4(sm.x, sm.y, resB.x, resH.x);
+  }
+
+  vec3 calcGlassNormal(vec3 p) {
+    const float e = 0.0075;
+    const vec2 k = vec2(1.0, -1.0);
+    return normalize(
+      k.xyy * mapGlass(p + k.xyy * e).x +
+      k.yyx * mapGlass(p + k.yyx * e).x +
+      k.yxy * mapGlass(p + k.yxy * e).x +
+      k.xxx * mapGlass(p + k.xxx * e).x
+    );
+  }
+`;
+
+const RIBBON_SDF_VERTEX_GLSL = /* glsl */ `
+  varying vec3 vWorldPos;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+/**
+ * Look I-A Pass 1: C2-Smooth Fluid-Coalescing Smoked Glass Back Wall + Cavity-Confined Diffused Plasma.
+ * Separate bubbles confine ionized plasma strictly inside Heart while keeping Breath hollow sapphire;
+ * any touch, crossing, or lock opens a seamless smin meniscus so plasma bills across the merged void!
+ */
+export function createRibbonSdfBackPlasmaMaterial(
+  curveTex: THREE.DataTexture,
+  curveWidth: number
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uCurveTex: { value: curveTex },
+      uCurveW: { value: curveWidth },
+      uLeftX: { value: -6.35 },
+      uNowX: { value: 2.18 },
+      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.55) },
+      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.55) },
+      uTime: { value: 0.0 },
+      uPulse: { value: 0.45 },
+      uMeniscusWidth: { value: 0.42 },
+      uPlasmaSpillReach: { value: 0.78 },
+      uPlasmaDiffusionSoftness: { value: 0.62 },
+      uPlasmaDensity: { value: 0.76 },
+      uPlasmaWallInset: { value: 0.08 },
+      uFlowSpeed: { value: 5.2 },
+      uGoldMix: { value: 0.25 },
+      uBackTint: { value: new THREE.Color(0x0c3468) },
+      uBackOpacity: { value: 0.58 }
+    },
+    vertexShader: RIBBON_SDF_VERTEX_GLSL,
+    fragmentShader: /* glsl */ `
+      ${RIBBON_SDF_COMMON_GLSL}
+      uniform float uTime;
+      uniform float uPulse;
+      uniform float uPlasmaSpillReach;
+      uniform float uPlasmaDiffusionSoftness;
+      uniform float uPlasmaDensity;
+      uniform float uPlasmaWallInset;
+      uniform float uFlowSpeed;
+      uniform float uGoldMix;
+      uniform vec3 uBackTint;
+      uniform float uBackOpacity;
+      varying vec3 vWorldPos;
+
+      void main() {
+        vec3 ro = cameraPosition;
+        vec3 rd = normalize(vWorldPos - cameraPosition);
+        vec2 boxHit = intersectBox(ro, rd, uBoxMin, uBoxMax);
+        if (boxHit.y <= boxHit.x) discard;
+
+        // 1. Forward sphere trace to front glass hit
+        float tFront = boxHit.x;
+        bool hitFront = false;
+        for (int i = 0; i < 64; i++) {
+          float d = mapGlass(ro + rd * tFront).x;
+          if (d < 0.0012) {
+            tFront += d;
+            hitFront = true;
+            break;
+          }
+          tFront += max(d, 0.0015);
+          if (tFront > boxHit.y) break;
+        }
+        if (!hitFront) discard;
+
+        // 2. Backward sphere trace from far box exit to exact far inner wall
+        float tBack = boxHit.y;
+        for (int i = 0; i < 48; i++) {
+          float d = mapGlass(ro + rd * tBack).x;
+          if (d < 0.0015 || tBack <= tFront) {
+            tBack -= d;
+            break;
+          }
+          tBack -= max(d, 0.002);
+        }
+        tBack = max(tBack, tFront + 0.003);
+
+        vec3 pBack = ro + rd * tBack;
+        float uBack = clamp((pBack.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
+        float leftEdgeFade = smoothstep(0.0, 0.025, uBack);
+
+        // Shade smoked-obsidian back wall
+        vec3 Nw = calcGlassNormal(pBack);
+        vec3 Nview = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
+        vec3 Vview = normalize(-(viewMatrix * vec4(pBack, 1.0)).xyz);
+        float ndotvBack = clamp(abs(dot(Nview, Vview)), 0.0, 1.0);
+        float aaBack = smoothstep(0.06, 0.22, ndotvBack);
+        float rimBack = pow(1.0 - ndotvBack, 3.6) * aaBack;
+        vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
+        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade;
+
+        // 3. Volumetric diffused plasma gas integrated strictly inside the unified SDF cavity
+        float chordLen = clamp(tBack - tFront, 0.0, 2.2);
+        vec3 plasmaAccum = vec3(0.0);
+        const int SAMPLES = 8;
+        float invS = 1.0 / float(SAMPLES);
+
+        for (int i = 0; i < SAMPLES; i++) {
+          float frac = (float(i) + 0.5) * invS;
+          vec3 p = ro + rd * (tFront + chordLen * frac);
+          vec4 res = mapGlass(p);
+          float dGlass = res.x;
+          if (dGlass >= 0.0) continue;
+
+          float u = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
+          vec4 cB = sampleRow(u, 0.25);
+          vec4 cH = sampleRow(u, 0.75);
+
+          float centerSep = length(cH.xy - cB.xy);
+          float gap = centerSep - (cB.z + cH.z);
+          float kLocal = max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
+          float kReach = max(0.05, kLocal * (0.30 + uPlasmaSpillReach * 0.95));
+          // Driven purely by physical bubble gap -> merges seamlessly at crossings too!
+          float bridgeOpen = 1.0 - smoothstep(-0.04, kReach, gap);
+
+          // Core Heart containment + diffusive meniscus spill into newly opened space
+          float dHr = res.w;
+          float inHr = smoothstep(0.04, -max(0.06, cH.z * 0.58), dHr);
+          float dFromHrWall = max(0.0, dHr);
+          float spillSpan = max(0.10, uPlasmaDiffusionSoftness * (0.42 + uPlasmaSpillReach * 1.15) * (0.30 + 0.70 * bridgeOpen));
+          float spillField = exp(-pow(dFromHrWall / spillSpan, 1.55)) * bridgeOpen;
+
+          float fillFactor = max(inHr * (0.58 + 0.42 * bridgeOpen), spillField * 0.92);
+          float wallMask = smoothstep(-0.001, max(0.015, uPlasmaWallInset + 0.03), -dGlass);
+
+          float shimmer = 0.76 + 0.24 * sin(u * 20.0 - uTime * (uFlowSpeed * 0.58) + p.y * 2.4 + p.z * 2.2);
+          float g = clamp(cH.w, 0.0, 1.0);
+          // True linear-sRGB ionized cyan -> calibrated 24k amber-gold gas (zero background haze!)
+          vec3 cGas = vec3(0.014, 0.175, 0.56);
+          vec3 gGas = vec3(0.19, 0.052, 0.0015);
+          float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u);
+
+          plasmaAccum += mix(cGas, gGas, g)
+            * fillFactor
+            * wallMask
+            * shimmer
+            * edgeFade
+            * (0.90 + uPulse * 0.14)
+            * chordLen
+            * invS
+            * uPlasmaDensity;
+        }
+
+        // Premultiplied output (CustomBlending: One, OneMinusSrcAlpha)
+        gl_FragColor = vec4(backCol * backAlpha + plasmaAccum, backAlpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    side: THREE.BackSide
+  });
+}
+
+/**
+ * Look I-A Pass 2: C2-Smooth Fluid-Coalescing Venetian Double-Wall Smoked Blown-Glass Outer Shell.
+ * Renders crisp studio softbox highlights, inner refraction band, anti-aliased Fresnel rim, and
+ * liquid sapphire->molten-gold caustics over one continuous watertight membrane with ZERO inner walls!
+ */
+export function createRibbonSdfFrontGlassMaterial(
+  curveTex: THREE.DataTexture,
+  curveWidth: number
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uCurveTex: { value: curveTex },
+      uCurveW: { value: curveWidth },
+      uLeftX: { value: -6.35 },
+      uNowX: { value: 2.18 },
+      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.55) },
+      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.55) },
+      uMeniscusWidth: { value: 0.42 },
+      uCausticTint: { value: new THREE.Color(0x0c68c0) },
+      uCausticStrength: { value: 0.52 },
+      uBaseAlpha: { value: 0.042 },
+      uRimBoost: { value: 1.12 },
+      uStripBoost: { value: 1.16 },
+      uGoldMix: { value: 0.25 },
+      uPulse: { value: 0.45 }
+    },
+    vertexShader: RIBBON_SDF_VERTEX_GLSL,
+    fragmentShader: /* glsl */ `
+      ${RIBBON_SDF_COMMON_GLSL}
+      uniform vec3 uCausticTint;
+      uniform float uCausticStrength;
+      uniform float uBaseAlpha;
+      uniform float uRimBoost;
+      uniform float uStripBoost;
+      uniform float uGoldMix;
+      uniform float uPulse;
+      varying vec3 vWorldPos;
+
+      float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
+        float dx = abs(R.x - cx);
+        float dy = abs(R.y - cy);
+        float bx = 1.0 - smoothstep(halfW - soft, halfW + soft, dx);
+        float by = 1.0 - smoothstep(halfH - soft, halfH + soft, dy);
+        float frontFacing = smoothstep(-0.20, 0.25, R.z);
+        return bx * by * frontFacing;
+      }
+
+      void main() {
+        vec3 ro = cameraPosition;
+        vec3 rd = normalize(vWorldPos - cameraPosition);
+        vec2 boxHit = intersectBox(ro, rd, uBoxMin, uBoxMax);
+        if (boxHit.y <= boxHit.x) discard;
+
+        float t = boxHit.x;
+        bool hit = false;
+        for (int i = 0; i < 64; i++) {
+          float d = mapGlass(ro + rd * t).x;
+          if (d < 0.0012) {
+            t += d;
+            hit = true;
+            break;
+          }
+          t += max(d, 0.0015);
+          if (t > boxHit.y) break;
+        }
+        if (!hit) discard;
+
+        vec3 p = ro + rd * t;
+        vec4 res = mapGlass(p);
+        float u = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
+        float leftEdgeFade = smoothstep(0.0, 0.025, u);
+
+        vec3 Nw = calcGlassNormal(p);
+        vec3 N = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
+        vec3 V = normalize(-(viewMatrix * vec4(p, 1.0)).xyz);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+        float aaEdge = smoothstep(0.085, 0.28, ndotv);
+        float fresnelMid   = pow(1.0 - ndotv, 3.0) * smoothstep(0.05, 0.20, ndotv);
+        float fresnelRim   = pow(1.0 - ndotv, 4.6) * aaEdge;
+        float fresnelRazor = pow(1.0 - ndotv, 8.0) * aaEdge;
+
+        // Thick Venetian blown-crystal secondary inner-wall refraction band
+        float innerWallBand = exp(-pow((ndotv - 0.52) / 0.068, 2.0)) * 0.48;
+
+        vec3 R = reflect(-V, N);
+        float topArc   = studioStrip(R, 0.00, 0.74, 0.78, 0.070, 0.035);
+        float topHot   = studioStrip(R, 0.00, 0.75, 0.68, 0.026, 0.015);
+        float botArc   = studioStrip(R, 0.00, -0.76, 0.72, 0.060, 0.032);
+        float leftArc  = studioStrip(R, -0.75, 0.10, 0.068, 0.74, 0.032);
+        float leftHot  = studioStrip(R, -0.76, 0.12, 0.026, 0.64, 0.015);
+        float rightArc = studioStrip(R, 0.75, 0.06, 0.064, 0.70, 0.030);
+        float rightHot = studioStrip(R, 0.76, 0.08, 0.024, 0.60, 0.015);
+        float diagArc1 = studioStrip(R, -0.54, 0.54, 0.18, 0.052, 0.030) * 0.68;
+        float diagArc2 = studioStrip(R, 0.54, -0.52, 0.18, 0.052, 0.030) * 0.55;
+
+        float stripBroad = clamp((topArc * 0.70 + botArc * 0.42 + leftArc * 0.65 + rightArc * 0.60 + diagArc1 + diagArc2) * uStripBoost, 0.0, 1.25);
+        float stripHot   = clamp((topHot * 1.15 + leftHot * 1.00 + rightHot * 0.92 + diagArc1 * 0.55) * uStripBoost, 0.0, 1.45);
+
+        vec4 cB = sampleRow(u, 0.25);
+        vec4 cH = sampleRow(u, 0.75);
+        float vertexGold = mix(cB.w, cH.w, res.y);
+        float gm = clamp(vertexGold * uGoldMix, 0.0, 1.0);
+
+        vec3 jetObsidian = vec3(0.0005, 0.0010, 0.0022);
+        vec3 coolSteel   = vec3(0.085, 0.175, 0.30);
+        vec3 platinum    = vec3(0.82, 0.91, 1.02);
+        vec3 warmGold    = vec3(0.92, 0.34, 0.012);
+        vec3 causticCol  = mix(uCausticTint, warmGold, gm);
+
+        vec3 col = jetObsidian;
+        col += coolSteel * (fresnelRim * 0.85 * uRimBoost + innerWallBand * 0.72 + stripBroad * 0.55);
+        col += platinum * (fresnelRazor * 1.20 * uRimBoost + stripHot * 1.05 + innerWallBand * stripBroad * 0.68);
+        col += causticCol * (fresnelMid * 0.36 + fresnelRim * 0.64 + innerWallBand * 0.50) * uCausticStrength * (0.86 + uPulse * 0.20);
+
+        float alpha = clamp(
+          uBaseAlpha + fresnelMid * 0.14 + fresnelRim * 0.58 * uRimBoost + innerWallBand * 0.26 + stripBroad * 0.28 + stripHot * 0.54,
+          0.02,
+          0.94
+        ) * leftEdgeFade;
+
+        gl_FragColor = vec4(col * leftEdgeFade, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide
   });
 }
