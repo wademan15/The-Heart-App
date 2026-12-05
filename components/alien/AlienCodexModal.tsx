@@ -117,13 +117,8 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
     return streamReport.entries;
   }, [streamReport, streamFilter]);
 
-  if (!isOpen) return null;
-
   const chamberCodex = ALIEN_CODEX[viewChamber];
   const lookCodex = chamberCodex.looks[viewLook];
-  const isCurrentActive = viewChamber === activeChamber && viewLook === activeLook;
-  const hasTutorial = Boolean(getTutorialForLook(viewChamber, viewLook));
-
   const chamberShagan = useMemo(
     () => translateToShagan(chamberCodex.chamberTransmission),
     [chamberCodex.chamberTransmission]
@@ -136,6 +131,11 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
     () => translateToShagan(translatorInput),
     [translatorInput]
   );
+
+  if (!isOpen) return null;
+
+  const isCurrentActive = viewChamber === activeChamber && viewLook === activeLook;
+  const hasTutorial = Boolean(getTutorialForLook(viewChamber, viewLook));
 
   return (
     <div

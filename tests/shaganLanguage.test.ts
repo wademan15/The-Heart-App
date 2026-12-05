@@ -151,7 +151,7 @@ test('Shag-An translator produces deterministic Neo-Sumerian inscriptions and pr
   }
 });
 
-test('Alien text modules contain zero legacy wingding symbols', () => {
+test('Alien text modules contain zero legacy wingding symbols and obey Rules of Hooks', () => {
   const wingdingRe = /[◈⟐◌⊹⟡⟁⫼◎∿⌬⟠⌖◬⬡❖〰⚡]/;
   const files = [
     'components/alien/alienCodexData.ts',
@@ -163,4 +163,13 @@ test('Alien text modules contain zero legacy wingding symbols', () => {
     const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.ok(!wingdingRe.test(content), `Found legacy wingding character in ${rel}`);
   }
+
+  const modalSrc = fs.readFileSync(path.join(ROOT, 'components/alien/AlienCodexModal.tsx'), 'utf8');
+  const earlyReturnIdx = modalSrc.indexOf('if (!isOpen) return null;');
+  assert.ok(earlyReturnIdx > 0, 'Expected early return in AlienCodexModal');
+  const afterReturn = modalSrc.slice(earlyReturnIdx);
+  assert.ok(
+    !/\buse(State|Effect|Memo|Callback|Ref)\s*\(/.test(afterReturn),
+    'AlienCodexModal must not invoke React hooks after early return'
+  );
 });
