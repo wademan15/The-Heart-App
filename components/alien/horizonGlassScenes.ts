@@ -9,14 +9,8 @@
  */
 
 import * as THREE from 'three';
+import type { AlienLookIndex, AlienRenderFrame } from './alienTypes';
 import {
-  DEFAULT_HORIZON_1A_TUNING,
-  type AlienLookIndex,
-  type AlienRenderFrame,
-  type ResolvedAlienQuality
-} from './alienTypes.ts';
-import {
-  createBirkelandPlasmaMaterial,
   createCanyonMirrorFloorMaterial,
   createCanyonRiverMaterial,
   createConcentricHairlineRings,
@@ -26,21 +20,16 @@ import {
   createHarpRibbonMaterial,
   createLiquidCoreMaterial,
   createPhasePearlMaterial,
-  createRibbonSdfBackPlasmaMaterial,
-  createRibbonSdfFrontGlassMaterial,
   createSmokedGlassBackMaterial,
   createSmokedGlassTubeMaterial,
   createSoftGlowTexture,
   createStarLensTexture,
-  createSuperfluidBaoMaterial,
   createVerticalLightBladeTexture
 } from './horizonGlassShaders.ts';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const smoothstep = (e0: number, e1: number, x: number) => {
-  const diff = e1 - e0;
-  const denom = Math.abs(diff) < 1e-6 ? (diff < 0 ? -1e-6 : 1e-6) : diff;
-  const t = clamp((x - e0) / denom, 0, 1);
+  const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
@@ -83,54 +72,8 @@ function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THR
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  const goldHist = new Float32Array(vertCount);
-  goldHist.fill(1.0);
-  geo.setAttribute('aGoldHist', new THREE.BufferAttribute(goldHist, 1));
-  const wallAlpha = new Float32Array(vertCount);
-  wallAlpha.fill(1.0);
-  geo.setAttribute('aWallAlpha', new THREE.BufferAttribute(wallAlpha, 1));
   geo.setIndex(indices);
   return geo;
-}
-
-function updateTubeGoldHistory(
-  geo: THREE.BufferGeometry,
-  tubularSegs: number,
-  radialSegs: number,
-  segGold: Float32Array
-) {
-  const attr = geo.getAttribute('aGoldHist') as THREE.BufferAttribute | undefined;
-  if (!attr) return;
-  const arr = attr.array as Float32Array;
-  const ringVerts = radialSegs + 1;
-  for (let i = 0; i <= tubularSegs; i++) {
-    const g = segGold[i] ?? 0;
-    const base = i * ringVerts;
-    for (let j = 0; j < ringVerts; j++) {
-      arr[base + j] = g;
-    }
-  }
-  attr.needsUpdate = true;
-}
-
-function updateTubeWallAlpha(
-  geo: THREE.BufferGeometry,
-  tubularSegs: number,
-  radialSegs: number,
-  segAlpha: Float32Array
-) {
-  const attr = geo.getAttribute('aWallAlpha') as THREE.BufferAttribute | undefined;
-  if (!attr) return;
-  const arr = attr.array as Float32Array;
-  const ringVerts = radialSegs + 1;
-  for (let i = 0; i <= tubularSegs; i++) {
-    const a = segAlpha[i] ?? 1;
-    const base = i * ringVerts;
-    for (let j = 0; j < ringVerts; j++) {
-      arr[base + j] = a;
-    }
-  }
-  attr.needsUpdate = true;
 }
 
 function updateDynamicTubeGeometry(
@@ -141,8 +84,7 @@ function updateDynamicTubeGeometry(
   samplePos: (u: number, out: THREE.Vector3) => void,
   sampleRadius: (u: number) => number,
   ovalScaleN = 1.0,
-  ovalScaleB = 1.0,
-  skipBoundingSphere = false
+  ovalScaleB = 1.0
 ) {
   const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
   const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
@@ -262,7 +204,7 @@ function updateDynamicTubeGeometry(
 
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
-  if (!skipBoundingSphere) geo.computeBoundingSphere();
+  geo.computeBoundingSphere();
 }
 
 // ============================================================================
@@ -272,77 +214,95 @@ function updateDynamicTubeGeometry(
 interface LookBundle {
   group: THREE.Group;
   update: (f: AlienRenderFrame) => void;
-  anchors?: Record<string, THREE.Vector3>;
-  setQuality?: (marchSteps: number, plasmaSamples: number) => void;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const group = new THREE.Group();
   const SEGS = 156;
-  const CURVE_W = SEGS + 1;
-  const INV_PHI = 0.61803398875;
-  const LN_PHI = 0.48121182506;
+  const RAD = 30;
 
-  // Dynamic Curve Telemetry DataTexture (Row 0 = Breath, Row 1 = Heart, Row 2 = Conservative Bounding Envelope)
-  const curveData = new Float32Array(CURVE_W * 3 * 4);
-  const curveTex = new THREE.DataTexture(curveData, CURVE_W, 3, THREE.RGBAFormat, THREE.FloatType);
-  curveTex.minFilter = THREE.NearestFilter;
-  curveTex.magFilter = THREE.NearestFilter;
-  curveTex.wrapS = THREE.ClampToEdgeWrapping;
-  curveTex.wrapT = THREE.ClampToEdgeWrapping;
-  curveTex.generateMipmaps = false;
+  // Breath Smoked Blown-Glass Ribbon (pure deep sapphire crystal glow across left wave crest!)
+  const breathGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
+  const breathCoreGeo = createDynamicTubeGeometry(SEGS, 16);
+  const breathBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.56 });
+  const breathFrontMat = createSmokedGlassTubeMaterial({
+    causticTint: new THREE.Color(0x0a5ea8),
+    causticStrength: 0.44,
+    baseAlpha: 0.03,
+    rimBoost: 1.08,
+    stripBoost: 1.10
+  });
+  const breathCoreMat = createLiquidCoreMaterial({
+    palette: 'sapphire',
+    hdrScale: 1.14,
+    fadeEnds: true,
+    cometMode: false
+  });
+  breathCoreMat.uniforms.uMaskEnd.value = 0.44;
 
-  const sdfPlaneGeo = new THREE.PlaneGeometry(10.0, 5.6);
-  const sdfBackPlasmaMat = createRibbonSdfBackPlasmaMaterial(curveTex, CURVE_W);
-  const sdfBackPlasmaMesh = new THREE.Mesh(sdfPlaneGeo, sdfBackPlasmaMat);
-  sdfBackPlasmaMesh.position.set(-2.175, 0, 0);
-  sdfBackPlasmaMesh.frustumCulled = false;
-  sdfBackPlasmaMesh.renderOrder = 1;
+  const breathBackMesh = new THREE.Mesh(breathGlassGeo, breathBackMat);
+  breathBackMesh.renderOrder = 1;
+  const breathCoreMesh = new THREE.Mesh(breathCoreGeo, breathCoreMat);
+  breathCoreMesh.renderOrder = 2;
+  const breathFrontMesh = new THREE.Mesh(breathGlassGeo, breathFrontMat);
+  breathFrontMesh.renderOrder = 5;
+  group.add(breathBackMesh, breathCoreMesh, breathFrontMesh);
 
-  const sdfFrontGlassMat = createRibbonSdfFrontGlassMaterial(curveTex, CURVE_W);
-  const sdfFrontGlassMesh = new THREE.Mesh(sdfPlaneGeo, sdfFrontGlassMat);
-  sdfFrontGlassMesh.position.set(-2.175, 0, 0);
-  sdfFrontGlassMesh.frustumCulled = false;
-  sdfFrontGlassMesh.renderOrder = 5;
+  // Heart-Rate Smoked Blown-Glass Ribbon (rich liquid 24k molten-gold core blazing across trough & right arch!)
+  const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
+  const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
+  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x3a1803, opacity: 0.54 });
+  const hrFrontMat = createSmokedGlassTubeMaterial({
+    causticTint: new THREE.Color(0x9a4006),
+    causticStrength: 0.50,
+    baseAlpha: 0.03,
+    rimBoost: 1.08,
+    stripBoost: 1.14
+  });
+  hrFrontMat.uniforms.uGoldMix.value = 0.72;
+  const hrCoreMat = createLiquidCoreMaterial({
+    palette: 'gold',
+    hdrScale: 1.24,
+    fadeEnds: true,
+    cometMode: false
+  });
+  hrCoreMat.uniforms.uMaskStart.value = 0.34;
 
-  group.add(sdfBackPlasmaMesh, sdfFrontGlassMesh);
+  const hrBackMesh = new THREE.Mesh(hrGlassGeo, hrBackMat);
+  hrBackMesh.renderOrder = 1;
+  const hrCoreMesh = new THREE.Mesh(hrCoreGeo, hrCoreMat);
+  hrCoreMesh.renderOrder = 3;
+  const hrFrontMesh = new THREE.Mesh(hrGlassGeo, hrFrontMat);
+  hrFrontMesh.renderOrder = 6;
+  group.add(hrBackMesh, hrCoreMesh, hrFrontMesh);
 
-  // Superfluid Baryon Acoustic Oscillations (BAO) Void Backdrop (replaces static CAD wireframe star rings!)
-  const baoMat = createSuperfluidBaoMaterial();
-  const baoPlaneMesh = new THREE.Mesh(new THREE.PlaneGeometry(26, 16), baoMat);
-  baoPlaneMesh.position.set(0, 0, -2.2);
-  baoPlaneMesh.renderOrder = 0;
-  group.add(baoPlaneMesh);
-
-  // YOUR HEART — Additive Helical Birkeland Current Filaments & Axial Z-Pinch Spine inside the SDF glass cavity
-  const FILAMENT_SEGS = 120;
-  const FILAMENT_RAD = 10;
-  const filGoldTmp = new Float32Array(FILAMENT_SEGS + 1);
-  const filVisTmp = new Float32Array(FILAMENT_SEGS + 1);
-  const spineVisTmp = new Float32Array(FILAMENT_SEGS + 1);
-
-  const birkelandAGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
-  const birkelandAMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: 0.0 });
-  const birkelandAMesh = new THREE.Mesh(birkelandAGeo, birkelandAMat);
-  birkelandAMesh.frustumCulled = false;
-  birkelandAMesh.renderOrder = 3;
-
-  const birkelandBGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
-  const birkelandBMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: Math.PI });
-  const birkelandBMesh = new THREE.Mesh(birkelandBGeo, birkelandBMat);
-  birkelandBMesh.frustumCulled = false;
-  birkelandBMesh.renderOrder = 3;
-
-  const birkelandSpineGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
-  const birkelandSpineMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 1.08, phaseOffset: 1.57 });
-  const birkelandSpineMesh = new THREE.Mesh(birkelandSpineGeo, birkelandSpineMat);
-  birkelandSpineMesh.frustumCulled = false;
-  birkelandSpineMesh.renderOrder = 4;
-
-  group.add(birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
-
-  // Convergence Crest Group (razor 4-point star-lens at NOW)
+  // Convergence Crest Group (razor 4-point star-lens + 4 continuously launching antique-gold resonance rings)
   const crestGroup = new THREE.Group();
+  const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
+  const ringSegs = 128;
+  const ringUnitPts = new Float32Array((ringSegs + 1) * 3);
+  for (let i = 0; i <= ringSegs; i++) {
+    const a = (i / ringSegs) * Math.PI * 2;
+    ringUnitPts[i * 3] = Math.cos(a);
+    ringUnitPts[i * 3 + 1] = Math.sin(a);
+    ringUnitPts[i * 3 + 2] = 0;
+  }
+  for (let k = 0; k < 4; k++) {
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.BufferAttribute(ringUnitPts.slice(), 3));
+    const rMat = new THREE.LineBasicMaterial({
+      color: 0xd4a448,
+      transparent: true,
+      opacity: 0.25,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const rLine = new THREE.Line(rGeo, rMat);
+    rLine.position.z = 0.08;
+    crestGroup.add(rLine);
+    launchedRings.push({ line: rLine, mat: rMat, phaseOff: k * 0.25 });
+  }
+
   const starMat = new THREE.SpriteMaterial({
     map: starTex,
     color: 0xffffff,
@@ -353,14 +313,15 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   });
   const starSprite = new THREE.Sprite(starMat);
   starSprite.position.z = 0.18;
-  starSprite.renderOrder = 8;
   starSprite.scale.set(3.25, 3.45, 1);
   crestGroup.add(starSprite);
   group.add(crestGroup);
 
   const cSapBack = new THREE.Color(0x0c3468);
   const cGoldBack = new THREE.Color(0x3a1803);
-  const cStarCool = new THREE.Color(0x7dd3fc);
+  const cRingCool = new THREE.Color(0x38bdf8);
+  const cRingGold = new THREE.Color(0xd4a448);
+  const cStarCool = new THREE.Color(0xbae6fd);
   const cStarGold = new THREE.Color(0xffffff);
 
   // Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
@@ -381,53 +342,10 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
 
   let wfA: Float64Array | null = null;
   let wfB: Float64Array | null = null;
-  const segGold = new Float32Array(SEGS + 1);
-  const segGoldTmp = new Float32Array(SEGS + 1);
-  const segBreathY = new Float32Array(SEGS + 1);
-  const segBreathZ = new Float32Array(SEGS + 1);
-  const segHrY = new Float32Array(SEGS + 1);
-  const segHrZ = new Float32Array(SEGS + 1);
-  const segRadB = new Float32Array(SEGS + 1);
-  const segRadH = new Float32Array(SEGS + 1);
-  const segFuse = new Float32Array(SEGS + 1);
-  const segFuseTmp = new Float32Array(SEGS + 1);
-  const segUnifiedGold = new Float32Array(SEGS + 1);
-  const segFilamentVis = new Float32Array(SEGS + 1);
-  const segSpineVis = new Float32Array(SEGS + 1);
-  const anchors: Record<string, THREE.Vector3> = {
-    future_arc: new THREE.Vector3(3.6, 0, 0.02),
-    hr_scattered: new THREE.Vector3(-2.5, 0, 0),
-    now_star: new THREE.Vector3(2.18, 0, 0.18),
-    past_gold: new THREE.Vector3(-0.9, 0, 0)
-  };
-  let histInitialized = false;
-  let ignited = false;
-  let ignitionFlash = 0;
-  let ignitionShock = 0;
-
-  const sampleBuf = (arr: Float32Array, u: number) => {
-    const f = clamp(u, 0, 1) * SEGS;
-    const i0 = Math.floor(f);
-    const i1 = Math.min(SEGS, i0 + 1);
-    return arr[i0] * (1 - (f - i0)) + arr[i1] * (f - i0);
-  };
 
   const update = (f: AlienRenderFrame) => {
     const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
     const goldBlend = smoothstep(0.28, 0.84, lock);
-    const approachBlend = smoothstep(0.36, 0.78, lock);
-    const dtSafe = clamp(f.dt || 0.016, 0.001, 0.1);
-
-    // Threshold hysteresis for unambiguous dramatic ignition (0.78 lock to ignite, 0.62 to release)
-    const wasIgnited = ignited;
-    ignited = ignited ? lock >= 0.62 : lock >= 0.78;
-    if (!wasIgnited && ignited && histInitialized) {
-      ignitionFlash = 1.0;
-      ignitionShock = 1.0;
-    }
-    ignitionFlash = Math.max(0, ignitionFlash - dtSafe * 1.15);
-    ignitionShock = Math.max(0, ignitionShock - dtSafe * 0.34);
-
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
     // ~2.28 serene sculptural wave cycles across full viewport (matches I-A Concept 1 exact silhouette!)
@@ -438,64 +356,6 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const rightX = 6.35;
     const spanFull = rightX - leftX;
     const ampY = 1.24 * (0.86 + 0.16 * clamp(f.rmssd / 70, 0.3, 1.1));
-
-    // Update rolling past-transmutation molten gold buffer along the glass ribbon!
-    if (typeof f.pastGoldOverride === 'number') {
-      const targetFill = clamp(f.pastGoldOverride, 0, 1);
-      const edgeU = 1 - targetFill;
-      for (let i = 0; i <= SEGS; i++) {
-        const u = i / SEGS;
-        if (targetFill <= 0.005) {
-          segGold[i] = 0;
-        } else if (targetFill >= 0.995) {
-          segGold[i] = 1;
-        } else {
-          segGold[i] = smoothstep(edgeU - 0.14, edgeU + 0.06, u);
-        }
-      }
-      ignited = lock >= 0.78;
-    } else if (!histInitialized) {
-      histInitialized = true;
-      for (let i = 0; i <= SEGS; i++) {
-        const u = i / SEGS;
-        // Start with classic sapphire-left -> molten-gold-right silhouette when already coherent; cyan when scattered
-        segGold[i] = goldBlend * smoothstep(0.24, 0.56, u);
-      }
-    } else {
-      // 1. Advect recent history leftward as time progresses forward at NOW
-      const shiftSegs = clamp((dtSafe / (windowSec * 0.68)) * SEGS, 0.02, 4.0);
-      for (let i = 0; i <= SEGS; i++) {
-        const src = i + shiftSegs;
-        if (src >= SEGS) {
-          segGoldTmp[i] = ignited ? 1.0 : smoothstep(0.42, 0.80, lock) * 0.58;
-        } else {
-          const i0 = Math.floor(src);
-          const i1 = Math.min(SEGS, i0 + 1);
-          const frac = src - i0;
-          segGoldTmp[i] = segGold[i0] * (1 - frac) + segGold[i1] * frac;
-        }
-      }
-      segGold.set(segGoldTmp);
-
-      // 2. When locked / ignited, pour a luminous molten-gold wave backward to transmute the past!
-      if (ignited) {
-        let goldCount = 0;
-        for (let i = 0; i <= SEGS; i++) goldCount += segGold[i];
-        const curFill = goldCount / (SEGS + 1);
-        const targetEdgeU = clamp(1.0 - curFill - dtSafe * 0.16, -0.18, 0.92);
-        for (let i = 0; i <= SEGS; i++) {
-          const u = i / SEGS;
-          const wave = smoothstep(targetEdgeU - 0.16, targetEdgeU + 0.06, u);
-          if (wave > segGold[i]) {
-            segGold[i] += (wave - segGold[i]) * clamp(dtSafe * 2.4, 0.02, 0.35);
-          }
-        }
-      }
-    }
-
-    let pastGoldSum = 0;
-    for (let i = 0; i <= SEGS; i++) pastGoldSum += segGold[i];
-    const pastGoldFill = pastGoldSum / (SEGS + 1);
 
     const breathYAt = (x: number) => {
       const dtFromNow = ((x - nowX) / spanFull) * windowSec;
@@ -535,348 +395,109 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     range = clamp(range, 6.0, 22);
     const subFrac = clamp(f.hrScrollFrac ?? 0, 0, 0.999);
 
-    const lockFuse = smoothstep(0.20, 0.74, lock);
-    const pillarBreak = smoothstep(0.28, 0.76, lock);
-    const sparkY = breathYAt(nowX);
-    const tune = f.look1ATuning ?? DEFAULT_HORIZON_1A_TUNING;
-    const wellStr = tune.starGravityWell;
-    const phiDamp = tune.phiDampingDepth;
-    const coriolisStr = tune.coriolisSpiral;
-
-    let dampedEnergySum = 0;
-    let dampedEnergyCount = 0;
-
-    const rawHrYAt = (u: number, trackEnergy = false) => {
+    const sampleHrY = (u: number) => {
       const x = leftX + u * (nowX - leftX);
       const fIdx = clamp(u * (wfLen - 2) + subFrac, 0, wfLen - 1);
       const i0 = Math.floor(fIdx);
       const i1 = Math.min(wfLen - 1, i0 + 1);
       const val = wfA![i0] * (1 - (fIdx - i0)) + wfA![i1] * (fIdx - i0);
       const normHr = clamp((val - mean) / range, -1, 1);
-
+      // When scattered (low lock), show authentic live HR divergence + erratic micro-flutter!
+      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.24;
+      const rawY = normHr * ampY * 0.92 + scatterWobble;
       const guideY = breathYAt(x);
-      const rawBaseY = normHr * ampY * 0.92;
-      const rawScatter = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.28;
-      const dxStar = nowX - x;
-      const rStar = Math.hypot(dxStar, rawBaseY + rawScatter - guideY);
-      const rNorm = rStar / 2.65;
-
-      // First-derivative Gaussian damping-well envelope & Phi-damping of enharmonic scatter
-      const gaussEnv = Math.exp(-0.5 * rNorm * rNorm * 2.15);
-      const scatterDamp = clamp(gaussEnv * phiDamp * (0.35 + 0.65 * pillarBreak), 0, 0.96);
-      const dampedScatter = rawScatter * (1 - scatterDamp);
-      if (trackEnergy && u > 0.65) {
-        dampedEnergySum += Math.abs(rawScatter) * scatterDamp;
-        dampedEnergyCount++;
-      }
-
-      // Harmonic capture inside Landau eigengap + Fibonacci convergence inflection
-      const wellPull = clamp(gaussEnv * wellStr * (0.18 + 0.82 * pillarBreak), 0, 0.94);
-      const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.35) * (0.18 + 0.82 * pillarBreak) : 0;
-      const organicBlend = clamp(
-        0.08 + goldBlend * 0.86 + wellPull * 0.45 + tipPull * (0.26 + goldBlend * 0.56),
-        0,
-        0.995
-      );
-      const fibRing =
-        Math.sin((Math.log(Math.max(0.08, rNorm)) / LN_PHI) * Math.PI) *
-        gaussEnv *
-        (1 - lockFuse) *
-        0.055 *
-        wellStr;
-      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * 0.34 * (1 - lockFuse) * (1 - tipPull);
-      const yPulled = (rawBaseY + dampedScatter) * (1 - organicBlend) + (guideY + braidOffset + fibRing) * organicBlend;
-
-      // Avoided-crossing outer Phi-barrier deflection when rhythm is scattered / enharmonic
-      const dyNow = yPulled - guideY;
-      const barrierBand = Math.exp(-Math.pow((rNorm - INV_PHI) / 0.24, 2.0));
-      const deflectSign = dyNow >= 0 ? 1 : -1;
-      const barrierDeflect =
-        deflectSign *
-        barrierBand *
-        (1 - pillarBreak) *
-        wellStr *
-        0.20 *
-        smoothstep(0.04, 0.25, Math.abs(dyNow));
-
-      return yPulled + barrierDeflect;
+      const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.3) : 0;
+      const organicBlend = clamp(0.10 + goldBlend * 0.85 + tipPull * (0.28 + goldBlend * 0.55), 0, 1);
+      // Tight sculptural twin-tube braid on lock; wider diverging separation when scattered!
+      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.34 - goldBlend * 0.24) * (1 - tipPull);
+      return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
     };
 
-    // Pack live Breath (Row 0) & Heart (Row 1) SDF telemetry with Perfect Damping Well capture/deflection
-    for (let i = 0; i <= SEGS; i++) {
-      const u = i / SEGS;
+    const sparkY = breathYAt(nowX);
+
+    const sampleBreathPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.6);
-      const by = breathYAt(x) + Math.sin(u * Math.PI * 2.5) * 0.05 * tipPinch * (1 - lockFuse);
-      const tipSnap = Math.pow(u, 5.5) * (0.14 + 0.86 * pillarBreak) * (1 - lockFuse * 0.35);
-      const hy = rawHrYAt(u, true) * (1 - tipSnap) + sparkY * tipSnap;
-      segBreathY[i] = by;
-      segHrY[i] = hy;
-
-      const pinchB = Math.pow(1 - u, 0.48);
-      const pinchH = Math.pow(1 - u, 0.44);
-      const rBaseB = 0.022 + tune.breathRadius * pinchB * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55));
-      const rBaseH = 0.020 + tune.heartRadius * pinchH * (0.78 + 0.22 * Math.sin(u * Math.PI * 0.85));
-
-      const sep = Math.abs(hy - by);
-      const localTouchMerge =
-        1 - smoothstep(0.05, Math.max(0.20, rBaseB + rBaseH + tune.meniscusWidth * 0.90), sep);
-      const tipFuse = smoothstep(0.76, 0.96, u) * smoothstep(0.24, 0.72, lock);
-      segFuse[i] = clamp(Math.max(localTouchMerge, Math.max(lockFuse, tipFuse)), 0, 1);
-    }
-
-    const dampedEnergyAvg = dampedEnergySum / Math.max(1, dampedEnergyCount);
-    const adiabaticBoost = clamp(dampedEnergyAvg * pillarBreak * phiDamp * 1.4, 0, 0.35);
-
-    // Smooth crossing merge envelope along u (2 light [1,2,1]/4 passes) so crossing flares & filaments stay silky
-    for (let pass = 0; pass < 2; pass++) {
-      segFuseTmp[0] = (segFuse[0] * 3 + segFuse[1]) * 0.25;
-      segFuseTmp[SEGS] = (segFuse[SEGS - 1] + segFuse[SEGS] * 3) * 0.25;
-      for (let i = 1; i < SEGS; i++) {
-        segFuseTmp[i] = (segFuse[i - 1] + segFuse[i] * 2 + segFuse[i + 1]) * 0.25;
-      }
-      segFuse.set(segFuseTmp);
-    }
-
-    for (let i = 0; i <= SEGS; i++) {
-      const u = i / SEGS;
-      const tipPinch = 1 - Math.pow(u, 4.6);
-      const pinchB = Math.pow(1 - u, 0.48);
-      const pinchH = Math.pow(1 - u, 0.44);
-      const rBaseB = 0.022 + tune.breathRadius * pinchB * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55));
-      const rBaseH = 0.020 + tune.heartRadius * pinchH * (0.78 + 0.22 * Math.sin(u * Math.PI * 0.85));
-      const fuse = segFuse[i];
-
-      const zCollapse = clamp(fuse * tune.zMergeCollapse, 0, 1);
-      const bz = Math.sin(u * Math.PI * 3.0 + 0.5) * 0.26 * (1 - zCollapse) * tipPinch;
-      const hz = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.22 * (1 - zCollapse) * tipPinch;
-      segBreathZ[i] = bz;
-      segHrZ[i] = hz;
-
-      const rB = rBaseB * (1 + tune.bubbleMergeSwell * fuse);
-      const rH = rBaseH * (1 - 0.10 * lockFuse);
-      segRadB[i] = rB;
-      segRadH[i] = rH;
-
-      segUnifiedGold[i] = segGold[i] * fuse;
-      segFilamentVis[i] = 0.80 + 0.20 * fuse;
-      segSpineVis[i] = 0.14 + 0.86 * fuse * (0.42 + 0.58 * segGold[i]);
-
-      const idx0 = i * 4;
-      curveData[idx0] = segBreathY[i];
-      curveData[idx0 + 1] = bz;
-      curveData[idx0 + 2] = rB;
-      curveData[idx0 + 3] = segUnifiedGold[i];
-
-      const idx1 = (CURVE_W + i) * 4;
-      curveData[idx1] = segHrY[i];
-      curveData[idx1 + 1] = hz;
-      curveData[idx1 + 2] = rH;
-      curveData[idx1 + 3] = segGold[i];
-    }
-
-    // Row 2: Tight combined sky bound (R,G) + generous Heart spill bound (B,A) over +-24 samples
-    const SKY_PAD = tune.meniscusWidth + 0.28;
-    const HEART_SPILL_PAD = tune.meniscusWidth + tune.plasmaSpillReach * 1.45 + 0.65;
-    for (let i = 0; i <= SEGS; i++) {
-      const jLo = Math.max(0, i - 24);
-      const jHi = Math.min(SEGS, i + 24);
-      let minYB = 1e9;
-      let maxYB = -1e9;
-      let minYH = 1e9;
-      let maxYH = -1e9;
-      for (let j = jLo; j <= jHi; j++) {
-        const bLo = segBreathY[j] - segRadB[j];
-        const bHi = segBreathY[j] + segRadB[j];
-        const hLo = segHrY[j] - segRadH[j];
-        const hHi = segHrY[j] + segRadH[j];
-        if (bLo < minYB) minYB = bLo;
-        if (bHi > maxYB) maxYB = bHi;
-        if (hLo < minYH) minYH = hLo;
-        if (hHi > maxYH) maxYH = hHi;
-      }
-      const idx2 = (CURVE_W * 2 + i) * 4;
-      curveData[idx2] = Math.min(minYB, minYH) - SKY_PAD;
-      curveData[idx2 + 1] = Math.max(maxYB, maxYH) + SKY_PAD;
-      curveData[idx2 + 2] = minYH - HEART_SPILL_PAD;
-      curveData[idx2 + 3] = maxYH + HEART_SPILL_PAD;
-    }
-    curveTex.needsUpdate = true;
-
-    // Heart plasma filament axis glides smoothly along HR peak/trough and centers cleanly into unified vessel on lock
-    const samplePlasmaAxisPos = (u: number, out: THREE.Vector3) => {
-      const x = leftX + u * (nowX - leftX);
-      const by = sampleBuf(segBreathY, u);
-      const bz = sampleBuf(segBreathZ, u);
-      const hy = sampleBuf(segHrY, u);
-      const hz = sampleBuf(segHrZ, u);
-      const fuse = sampleBuf(segFuse, u);
-      const pull = clamp(lockFuse * 0.50 + fuse * 0.18, 0, 0.50);
-      const y = hy * (1 - pull) + by * pull;
-      const z = hz * (1 - 0.50 * fuse) + bz * (0.50 * fuse);
+      const y = breathYAt(x) + Math.sin(u * Math.PI * 2.5) * 0.06 * tipPinch;
+      const z = Math.sin(u * Math.PI * 3.0 + 0.5) * 0.32 * tipPinch;
       out.set(x, y, z);
     };
 
-    const activeContainerRad = (u: number) => {
-      const fuse = sampleBuf(segFuse, u);
-      return sampleBuf(segRadH, u) * (1 - fuse) + sampleBuf(segRadB, u) * fuse;
+    const sampleHrPos = (u: number, out: THREE.Vector3) => {
+      const x = leftX + u * (nowX - leftX);
+      const tipPinch = 1 - Math.pow(u, 4.2);
+      const tipSnap = Math.pow(u, 5.0) * (0.30 + goldBlend * 0.70);
+      const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
+      const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.28 * tipPinch;
+      out.set(x, y, z);
     };
 
-    // Counter-wound helical Birkeland currents unfurl radially & tighten into a Coriolis half-twist vortex inside the well
-    const helixTwist = (u: number) => {
-      const wellProx = smoothstep(0.58, 0.99, u);
-      const coriolisPinch =
-        coriolisStr * wellProx * Math.pow(wellProx, INV_PHI) * Math.PI * (2.6 + 2.2 * pillarBreak);
-      return u * Math.PI * tune.helixTwistFreq - f.nowSec * (tune.filamentFlowSpeed * 0.46) + coriolisPinch;
+    // Sculptural Venetian glass swell -> graceful pinch straight into the golden star-lens!
+    const breathGlassRad = (u: number) => {
+      const pinch = Math.pow(1 - u, 0.52);
+      return 0.018 + 0.48 * pinch * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55));
     };
-    const sampleHelixOffset = (u: number, phaseOff: number, out: THREE.Vector3) => {
-      samplePlasmaAxisPos(u, out);
-      const fuse = sampleBuf(segFuse, u);
-      const theta = helixTwist(u) + phaseOff;
-      const tipTaper = 1 - Math.pow(u, 3.2);
-      const unfurl = Math.max(lockFuse, fuse * 0.65);
-      const helixR = (0.024 + tune.helixUnfurl * unfurl * activeContainerRad(u)) * tipTaper;
-      const moatCalm = 1 - clamp(smoothstep(0.68, 0.96, u) * phiDamp * (0.45 + 0.55 * pillarBreak), 0, 0.95);
-      const kinkJitter = (1 - lockFuse) * moatCalm * Math.sin(u * 28.0 - f.nowSec * 5.0 + phaseOff) * 0.042;
-      out.y += Math.cos(theta) * helixR + kinkJitter;
-      out.z += Math.sin(theta) * helixR;
+    const hrGlassRad = (u: number) => {
+      const pinch = Math.pow(1 - u, 0.42);
+      return 0.018 + 0.46 * pinch * (0.76 + 0.24 * Math.sin(u * Math.PI * 0.85));
     };
 
-    // Twin counter-wound helical Birkeland current filaments + Z-pinch spine inside the SDF glass shell
-    const filamentRad = (u: number) => {
-      const pinch = Math.pow(1 - u, 0.45);
-      const fuse = sampleBuf(segFuse, u);
-      return (0.011 + 0.046 * pinch) * (0.85 + 0.15 * fuse);
-    };
-    for (let i = 0; i <= FILAMENT_SEGS; i++) {
-      const u = i / FILAMENT_SEGS;
-      filGoldTmp[i] = sampleBuf(segGold, u);
-      filVisTmp[i] = sampleBuf(segFilamentVis, u);
-      spineVisTmp[i] = sampleBuf(segSpineVis, u);
-    }
-
+    updateDynamicTubeGeometry(breathGlassGeo, SEGS, RAD, false, sampleBreathPos, breathGlassRad, 0.85, 1.15);
     updateDynamicTubeGeometry(
-      birkelandAGeo,
-      FILAMENT_SEGS,
-      FILAMENT_RAD,
+      breathCoreGeo,
+      SEGS,
+      16,
       false,
-      (u, out) => sampleHelixOffset(u, 0, out),
-      filamentRad,
-      1.0,
-      1.0,
-      true
+      sampleBreathPos,
+      (u) => breathGlassRad(u) * (0.46 * (1 - u * 0.45)),
+      0.85,
+      1.0
     );
-    updateTubeGoldHistory(birkelandAGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
-    updateTubeWallAlpha(birkelandAGeo, FILAMENT_SEGS, FILAMENT_RAD, filVisTmp);
 
+    updateDynamicTubeGeometry(hrGlassGeo, SEGS, RAD, false, sampleHrPos, hrGlassRad, 0.85, 1.15);
     updateDynamicTubeGeometry(
-      birkelandBGeo,
-      FILAMENT_SEGS,
-      FILAMENT_RAD,
+      hrCoreGeo,
+      SEGS,
+      16,
       false,
-      (u, out) => sampleHelixOffset(u, Math.PI, out),
-      filamentRad,
-      1.0,
-      1.0,
-      true
+      sampleHrPos,
+      (u) => hrGlassRad(u) * (0.44 + 0.14 * Math.sin(u * Math.PI)),
+      0.85,
+      1.0
     );
-    updateTubeGoldHistory(birkelandBGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
-    updateTubeWallAlpha(birkelandBGeo, FILAMENT_SEGS, FILAMENT_RAD, filVisTmp);
 
-    updateDynamicTubeGeometry(
-      birkelandSpineGeo,
-      FILAMENT_SEGS,
-      FILAMENT_RAD,
-      false,
-      samplePlasmaAxisPos,
-      (u) => 0.010 + 0.040 * Math.pow(1 - u, 0.45),
-      1.0,
-      1.0,
-      true
-    );
-    updateTubeGoldHistory(birkelandSpineGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
-    updateTubeWallAlpha(birkelandSpineGeo, FILAMENT_SEGS, FILAMENT_RAD, spineVisTmp);
+    // Scattered rhythm stays cool cyan; locked coherence warms the HR ribbon to liquid 24k molten gold!
+    breathCoreMat.uniforms.uHeadU.value = 0.28;
+    breathCoreMat.uniforms.uTime.value = f.nowSec;
+    breathCoreMat.uniforms.uPulse.value = f.beatPulse;
+    breathFrontMat.uniforms.uPulse.value = f.beatPulse;
 
-    const glassGoldMix = 0.14 + goldBlend * 0.68;
-    const flashBoost = 1.0 + ignitionFlash * 0.20 + pastGoldFill * 0.02;
-    const filScale = (tune.filamentBrightness / 0.72) * flashBoost;
+    hrCoreMat.uniforms.uHeadU.value = 0.90;
+    hrCoreMat.uniforms.uTime.value = f.nowSec;
+    hrCoreMat.uniforms.uPulse.value = f.beatPulse;
+    hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
+    hrCoreMat.uniforms.uMaskStart.value = 0.34 * goldBlend;
+    hrFrontMat.uniforms.uPulse.value = f.beatPulse;
+    hrFrontMat.uniforms.uGoldMix.value = 0.05 + goldBlend * 0.67;
+    hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, goldBlend);
 
-    sdfBackPlasmaMat.uniforms.uTime.value = f.nowSec;
-    sdfBackPlasmaMat.uniforms.uPulse.value = f.beatPulse;
-    sdfBackPlasmaMat.uniforms.uMeniscusWidth.value = tune.meniscusWidth;
-    sdfBackPlasmaMat.uniforms.uPlasmaSpillReach.value = tune.plasmaSpillReach;
-    sdfBackPlasmaMat.uniforms.uPlasmaDiffusionSoftness.value = tune.plasmaDiffusionSoftness;
-    sdfBackPlasmaMat.uniforms.uPlasmaDensity.value = tune.plasmaDensity * flashBoost;
-    sdfBackPlasmaMat.uniforms.uPlasmaWallInset.value = tune.plasmaWallInset;
-    sdfBackPlasmaMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
-    sdfBackPlasmaMat.uniforms.uGoldMix.value = glassGoldMix;
-    sdfBackPlasmaMat.uniforms.uBackTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 0.85, 0, 1));
-
-    sdfFrontGlassMat.uniforms.uMeniscusWidth.value = tune.meniscusWidth;
-    sdfFrontGlassMat.uniforms.uRimBoost.value = tune.glassRimIntensity;
-    sdfFrontGlassMat.uniforms.uCausticStrength.value = tune.glassCausticStrength;
-    sdfFrontGlassMat.uniforms.uGoldMix.value = glassGoldMix;
-    sdfFrontGlassMat.uniforms.uPulse.value = f.beatPulse;
-
-    birkelandAMat.uniforms.uTime.value = f.nowSec;
-    birkelandAMat.uniforms.uPulse.value = f.beatPulse;
-    birkelandAMat.uniforms.uHdrScale.value = 0.72 * filScale;
-    birkelandAMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
-
-    birkelandBMat.uniforms.uTime.value = f.nowSec;
-    birkelandBMat.uniforms.uPulse.value = f.beatPulse;
-    birkelandBMat.uniforms.uHdrScale.value = 0.72 * filScale;
-    birkelandBMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
-
-    birkelandSpineMat.uniforms.uTime.value = f.nowSec;
-    birkelandSpineMat.uniforms.uPulse.value = f.beatPulse;
-    birkelandSpineMat.uniforms.uHdrScale.value = 0.78 * filScale;
-    birkelandSpineMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
-
-    // Update exact live 3D projection landmarks for visual tutorial reticles!
-    const futX = nowX + (rightX - nowX) * 0.22;
-    anchors.future_arc.set(futX, breathYAt(futX), 0.02);
-    samplePlasmaAxisPos(0.58, anchors.hr_scattered);
-    anchors.now_star.set(nowX, sparkY, 0.18);
-    samplePlasmaAxisPos(0.66, anchors.past_gold);
-
-    // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare fed by adiabatic Landau capture
     crestGroup.position.set(nowX, sparkY, 0);
-    const ignitedBoost = ignited ? 1.0 : approachBlend * 0.52;
-    const starScale =
-      1.38 +
-      ignitedBoost * 1.88 +
-      ignitionFlash * 0.72 +
-      adiabaticBoost * 0.45 +
-      f.beatPulse * (0.18 + 0.26 * goldBlend);
+    const starScale = (1.85 + goldBlend * 1.40) + f.beatPulse * 0.42;
     starSprite.scale.set(starScale, starScale * 1.12, 1);
-    starMat.opacity = 0.32 + goldBlend * 0.68;
+    starMat.opacity = 0.35 + goldBlend * 0.65;
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
-    // Superfluid BAO Backdrop + Perfect Damping Well around NOW Star
-    const effectiveShock =
-      typeof f.pastGoldOverride === 'number'
-        ? ignited && f.pastGoldOverride < 0.75
-          ? 0.58
-          : 0.0
-        : ignitionShock;
-    baoMat.uniforms.uOrigin.value.set(nowX, sparkY);
-    baoMat.uniforms.uTime.value = f.nowSec;
-    baoMat.uniforms.uLock.value = lock;
-    baoMat.uniforms.uApproach.value = approachBlend;
-    baoMat.uniforms.uIgnited.value = ignited ? 1.0 : 0.0;
-    baoMat.uniforms.uIgnitionShock.value = effectiveShock;
-    baoMat.uniforms.uPastGoldFill.value = pastGoldFill;
-    baoMat.uniforms.uBeatPulse.value = f.beatPulse;
-    baoMat.uniforms.uBreathVal.value = f.breathVal;
-    baoMat.uniforms.uBaoIntensity.value = tune.baoIntensity;
-    baoMat.uniforms.uBaoSpeed.value = tune.baoWaveSpeed;
-    baoMat.uniforms.uBaoDensity.value = tune.baoHarmonicDensity;
-    baoMat.uniforms.uBaoTurbulence.value = tune.baoTurbulence;
-    baoMat.uniforms.uWellStrength.value = wellStr;
-    baoMat.uniforms.uPhiDamping.value = phiDamp;
-    baoMat.uniforms.uCoriolisSpiral.value = coriolisStr;
-    baoMat.uniforms.uWellCapture.value = adiabaticBoost;
+    // Continuously launch expanding concentric golden resonance rings from the NOW crest when locked!
+    const launchSpeed = 0.34 + goldBlend * 0.26;
+    for (let k = 0; k < launchedRings.length; k++) {
+      const lr = launchedRings[k];
+      const t = ((f.nowSec * launchSpeed + lr.phaseOff) % 1 + 1) % 1;
+      const rad = 0.24 + t * (0.58 + goldBlend * 0.56);
+      lr.line.scale.setScalar(rad);
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.42);
+      lr.mat.opacity = env * (0.04 + goldBlend * 0.36 + f.beatPulse * 0.08 * goldBlend);
+      lr.mat.color.copy(cRingCool).lerp(cRingGold, goldBlend);
+    }
 
     const dAttr = dashGeo.getAttribute('position') as THREE.BufferAttribute;
     const dArr = dAttr.array as Float32Array;
@@ -898,16 +519,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     dAttr.needsUpdate = true;
   };
 
-  const setQuality = (marchSteps: number, plasmaSamples: number) => {
-    sdfBackPlasmaMat.uniforms.uMarchSteps.value = marchSteps;
-    sdfBackPlasmaMat.uniforms.uPlasmaSamples.value = plasmaSamples;
-    sdfFrontGlassMat.uniforms.uMarchSteps.value = marchSteps;
-    const tier = marchSteps <= 22 ? 0 : marchSteps <= 30 ? 1 : marchSteps >= 44 ? 3 : 2;
-    if (sdfBackPlasmaMat.uniforms.uQualityTier) sdfBackPlasmaMat.uniforms.uQualityTier.value = tier;
-    if (sdfFrontGlassMat.uniforms.uQualityTier) sdfFrontGlassMat.uniforms.uQualityTier.value = tier;
-  };
-
-  return { group, update, anchors, setQuality };
+  return { group, update };
 }
 
 // ============================================================================
@@ -2020,10 +1632,7 @@ export class HorizonGlassController {
   public readonly camera: THREE.PerspectiveCamera;
   private readonly lookGroups: THREE.Group[];
   private readonly lookUpdaters: ((f: AlienRenderFrame) => void)[];
-  private readonly lookAnchors: (Record<string, THREE.Vector3> | undefined)[];
-  private readonly lookQualitySetters: (((marchSteps: number, plasmaSamples: number) => void) | undefined)[];
   private readonly sharedTextures: THREE.Texture[];
-  private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
 
   constructor(aspect = 16 / 9) {
@@ -2055,8 +1664,6 @@ export class HorizonGlassController {
 
     this.lookGroups = [l0.group, l1.group, l2.group, l3.group, l4.group];
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
-    this.lookAnchors = [l0.anchors, l1.anchors, l2.anchors, l3.anchors, l4.anchors];
-    this.lookQualitySetters = [l0.setQuality, l1.setQuality, l2.setQuality, l3.setQuality, l4.setQuality];
 
     for (let i = 0; i < this.lookGroups.length; i++) {
       this.lookGroups[i].visible = i === 0;
@@ -2072,20 +1679,6 @@ export class HorizonGlassController {
       this.lookGroups[i].visible = i === look;
     }
     this.applyCameraForLook(look, aspect, 0, 0);
-  }
-
-  public setQuality(preset: ResolvedAlienQuality) {
-    const cfg =
-      preset === 'performance'
-        ? { steps: 20, samples: 3 }
-        : preset === 'balanced'
-          ? { steps: 28, samples: 4 }
-          : preset === 'ultra'
-            ? { steps: 48, samples: 6 }
-            : { steps: 36, samples: 5 };
-    for (const setter of this.lookQualitySetters) {
-      setter?.(cfg.steps, cfg.samples);
-    }
   }
 
   public applyCameraForLook(look: AlienLookIndex, aspect: number, pointerX = 0, pointerY = 0, breathVal = 0.5) {
@@ -2116,21 +1709,12 @@ export class HorizonGlassController {
     this.lookUpdaters[look](frame);
   }
 
-  public projectAnchors(look: AlienLookIndex, out: Record<string, { xPct: number; yPct: number }>) {
-    const map = this.lookAnchors[look];
-    if (!map) return;
-    this.camera.updateMatrixWorld();
-    for (const key in map) {
-      this._proj.copy(map[key]).project(this.camera);
-      const xPct = clamp((this._proj.x * 0.5 + 0.5) * 100, 2, 98);
-      const yPct = clamp((-this._proj.y * 0.5 + 0.5) * 100, 4, 96);
-      if (out[key]) {
-        out[key].xPct = xPct;
-        out[key].yPct = yPct;
-      } else {
-        out[key] = { xPct, yPct };
-      }
-    }
+  public setQuality(_quality: string) {
+    // 366c9a0 blown-glass tube visuals are already ultra-lightweight across all quality tiers
+  }
+
+  public projectAnchors(_look: AlienLookIndex, _out: Record<string, { xPct: number; yPct: number }>) {
+    // Reticle anchors fall back cleanly to static tutorial coordinates when not dynamically projected
   }
 
   public dispose() {
@@ -2139,17 +1723,8 @@ export class HorizonGlassController {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments || obj instanceof THREE.Points) {
         obj.geometry?.dispose();
         const m = obj.material;
-        const disposeUniformTextures = (mat: THREE.Material) => {
-          if (mat instanceof THREE.ShaderMaterial && mat.uniforms) {
-            for (const key in mat.uniforms) {
-              const val = mat.uniforms[key]?.value;
-              if (val instanceof THREE.DataTexture) val.dispose();
-            }
-          }
-          mat.dispose();
-        };
-        if (Array.isArray(m)) m.forEach(disposeUniformTextures);
-        else if (m) disposeUniformTextures(m);
+        if (Array.isArray(m)) m.forEach((mat) => mat.dispose());
+        else m?.dispose();
       } else if (obj instanceof THREE.Sprite) {
         obj.material.dispose();
       }

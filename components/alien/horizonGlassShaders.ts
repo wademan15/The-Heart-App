@@ -19,8 +19,6 @@ export function createSmokedGlassTubeMaterial(opts?: {
   baseAlpha?: number;
   rimBoost?: number;
   stripBoost?: number;
-  useVertexGold?: boolean;
-  useWallAlpha?: boolean;
 }): THREE.ShaderMaterial {
   const causticTint = opts?.causticTint ?? new THREE.Color(0x0a5ea8);
   return new THREE.ShaderMaterial({
@@ -31,23 +29,15 @@ export function createSmokedGlassTubeMaterial(opts?: {
       uRimBoost: { value: opts?.rimBoost ?? 1.0 },
       uStripBoost: { value: opts?.stripBoost ?? 1.0 },
       uGoldMix: { value: 0.0 },
-      uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 },
-      uUseWallAlpha: { value: opts?.useWallAlpha ? 1.0 : 0.0 },
       uPulse: { value: 0.4 }
     },
     vertexShader: /* glsl */ `
-      attribute float aGoldHist;
-      attribute float aWallAlpha;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec2 vUv;
       varying vec3 vWorldPos;
-      varying float vGoldHist;
-      varying float vWallAlpha;
       void main() {
         vUv = uv;
-        vGoldHist = aGoldHist;
-        vWallAlpha = aWallAlpha;
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vWorldPos = worldPos.xyz;
         vec4 mvPos = viewMatrix * worldPos;
@@ -63,15 +53,11 @@ export function createSmokedGlassTubeMaterial(opts?: {
       uniform float uRimBoost;
       uniform float uStripBoost;
       uniform float uGoldMix;
-      uniform float uUseVertexGold;
-      uniform float uUseWallAlpha;
       uniform float uPulse;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec2 vUv;
       varying vec3 vWorldPos;
-      varying float vGoldHist;
-      varying float vWallAlpha;
 
       float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
         float dx = abs(R.x - cx);
@@ -117,10 +103,7 @@ export function createSmokedGlassTubeMaterial(opts?: {
         vec3 platinum    = vec3(0.82, 0.91, 1.02);
         vec3 warmGold    = vec3(0.92, 0.34, 0.012);
 
-        float gm = uUseVertexGold > 0.5
-          ? clamp(vGoldHist * uGoldMix, 0.0, 1.0)
-          : clamp(uGoldMix, 0.0, 1.0);
-        vec3 causticCol = mix(uCausticTint, warmGold, gm);
+        vec3 causticCol = mix(uCausticTint, warmGold, clamp(uGoldMix, 0.0, 1.0));
 
         vec3 col = jetObsidian;
         col += coolSteel * (fresnelRim * 0.85 * uRimBoost + innerWallBand * 0.72 + stripBroad * 0.55);
@@ -132,9 +115,7 @@ export function createSmokedGlassTubeMaterial(opts?: {
           0.02,
           0.94
         );
-        float wallVis = uUseWallAlpha > 0.5 ? clamp(vWallAlpha, 0.0, 1.0) : 1.0;
-        float colFade = smoothstep(0.0, 0.14, wallVis);
-        gl_FragColor = vec4(col * colFade, alpha * wallVis);
+        gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
@@ -149,22 +130,17 @@ export function createSmokedGlassTubeMaterial(opts?: {
 export function createSmokedGlassBackMaterial(opts?: {
   tintHex?: number;
   opacity?: number;
-  useWallAlpha?: boolean;
 }): THREE.ShaderMaterial {
   const tint = new THREE.Color(opts?.tintHex ?? 0x0b2545);
   return new THREE.ShaderMaterial({
     uniforms: {
       uTint: { value: tint },
-      uOpacity: { value: opts?.opacity ?? 0.50 },
-      uUseWallAlpha: { value: opts?.useWallAlpha ? 1.0 : 0.0 }
+      uOpacity: { value: opts?.opacity ?? 0.50 }
     },
     vertexShader: /* glsl */ `
-      attribute float aWallAlpha;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
-      varying float vWallAlpha;
       void main() {
-        vWallAlpha = aWallAlpha;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
@@ -174,10 +150,8 @@ export function createSmokedGlassBackMaterial(opts?: {
     fragmentShader: /* glsl */ `
       uniform vec3 uTint;
       uniform float uOpacity;
-      uniform float uUseWallAlpha;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
-      varying float vWallAlpha;
       void main() {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewDir);
@@ -186,9 +160,7 @@ export function createSmokedGlassBackMaterial(opts?: {
         float rim = pow(1.0 - ndotv, 3.6) * aa;
         vec3 base = vec3(0.0006, 0.0012, 0.0024);
         vec3 col = base + uTint * rim * 0.48;
-        float wallVis = uUseWallAlpha > 0.5 ? clamp(vWallAlpha, 0.0, 1.0) : 1.0;
-        float colFade = smoothstep(0.0, 0.14, wallVis);
-        gl_FragColor = vec4(col * colFade, clamp((0.10 + rim * 0.46) * uOpacity, 0.0, 0.68) * wallVis);
+        gl_FragColor = vec4(col, clamp((0.10 + rim * 0.46) * uOpacity, 0.0, 0.68));
       }
     `,
     transparent: true,
@@ -259,8 +231,6 @@ export function createLiquidCoreMaterial(opts?: {
   cometSharpness?: number;
   cometBaseFloor?: number;
   ringBands?: boolean;
-  useVertexGold?: boolean;
-  useWallAlpha?: boolean;
 }): THREE.ShaderMaterial {
   const palMode = opts?.palette === 'sapphire' ? 1.0 : opts?.palette === 'dual' ? 2.0 : 0.0;
   return new THREE.ShaderMaterial({
@@ -277,22 +247,14 @@ export function createLiquidCoreMaterial(opts?: {
       uMaskStart: { value: 0.0 },
       uMaskEnd: { value: 1.0 },
       uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 },
-      uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 },
-      uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 },
-      uUseWallAlpha: { value: opts?.useWallAlpha ? 1.0 : 0.0 }
+      uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 }
     },
     vertexShader: /* glsl */ `
-      attribute float aGoldHist;
-      attribute float aWallAlpha;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
-      varying float vGoldHist;
-      varying float vWallAlpha;
       void main() {
         vUv = uv;
-        vGoldHist = aGoldHist;
-        vWallAlpha = aWallAlpha;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
@@ -313,13 +275,9 @@ export function createLiquidCoreMaterial(opts?: {
       uniform float uMaskEnd;
       uniform float uRingBands;
       uniform float uGoldBlend;
-      uniform float uUseVertexGold;
-      uniform float uUseWallAlpha;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
-      varying float vGoldHist;
-      varying float vWallAlpha;
 
       void main() {
         vec3 N = normalize(vNormalView);
@@ -360,9 +318,8 @@ export function createLiquidCoreMaterial(opts?: {
         sapCol = mix(sapCol, sHot, clamp(hotSpine * (0.42 + 0.58 * veinA), 0.0, 0.86));
         sapCol += vec3(0.06, 0.34, 0.82) * rimEdge * 0.42;
 
-        // Smooth biofeedback color morph: per-segment past-transmutation or global gold blend!
-        float goldFactor = uUseVertexGold > 0.5 ? clamp(vGoldHist, 0.0, 1.0) : clamp(uGoldBlend, 0.0, 1.0);
-        vec3 col = uPaletteMode > 0.5 ? sapCol : mix(sapCol, goldCol, goldFactor);
+        // Smooth biofeedback color morph: cool sapphire-cyan (scattered) <-> blazing 24k molten gold (coherent lock!)
+        vec3 col = uPaletteMode > 0.5 ? sapCol : mix(sapCol, goldCol, clamp(uGoldBlend, 0.0, 1.0));
 
         // SEAMLESS C-infinity periodic comet wake (zero wrap cut seam!)
         float wakeMul = 1.0;
@@ -389,9 +346,7 @@ export function createLiquidCoreMaterial(opts?: {
 
         float hdr = (0.80 + hotSpine * 0.45 + uPulse * 0.12) * uHdrScale * wakeMul * rangeMask;
         float alpha = clamp((0.58 + midBody * 0.36) * endFade * rangeMask * clamp(wakeMul * 1.45, 0.03, 0.96), 0.0, 0.96);
-        float wallVis = uUseWallAlpha > 0.5 ? clamp(vWallAlpha, 0.0, 1.0) : 1.0;
-        float colFade = smoothstep(0.0, 0.16, wallVis);
-        gl_FragColor = vec4(col * hdr * colFade, alpha * wallVis);
+        gl_FragColor = vec4(col * hdr, alpha);
       }
     `,
     transparent: true,
@@ -1068,811 +1023,5 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
     `,
     transparent: true,
     depthWrite: false
-  });
-}
-
-/**
- * Physical Additive Birkeland Current & Diffused Plasma Mantle Shader (Look I-A).
- * Crossing 3D helical magnetic strands sum physically via AdditiveBlending into bright Z-pinch nodes
- * with zero muddy alpha overlap, morphing smoothly from electric cyan to 24k molten gold via aGoldHist.
- */
-export function createBirkelandPlasmaMaterial(opts?: {
-  isDiffuseMantle?: boolean;
-  hdrScale?: number;
-  phaseOffset?: number;
-}): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0.0 },
-      uPulse: { value: 0.45 },
-      uHdrScale: { value: opts?.hdrScale ?? 1.0 },
-      uPhaseOff: { value: opts?.phaseOffset ?? 0.0 },
-      uIsMantle: { value: opts?.isDiffuseMantle ? 1.0 : 0.0 },
-      uFlowSpeed: { value: 5.2 },
-      uUseVertexGold: { value: 1.0 }
-    },
-    vertexShader: /* glsl */ `
-      attribute float aGoldHist;
-      attribute float aWallAlpha;
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewDir;
-      varying float vGoldHist;
-      varying float vWallAlpha;
-      void main() {
-        vUv = uv;
-        vGoldHist = aGoldHist;
-        vWallAlpha = aWallAlpha;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewDir = normalize(-mvPos.xyz);
-        vNormalView = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uPulse;
-      uniform float uHdrScale;
-      uniform float uPhaseOff;
-      uniform float uIsMantle;
-      uniform float uFlowSpeed;
-      varying vec2 vUv;
-      varying vec3 vNormalView;
-      varying vec3 vViewDir;
-      varying float vGoldHist;
-      varying float vWallAlpha;
-
-      void main() {
-        vec3 N = normalize(vNormalView);
-        vec3 V = normalize(vViewDir);
-        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float endFade = smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.992, vUv.x);
-        float vis = clamp(vWallAlpha, 0.0, 1.0);
-        float g = clamp(vGoldHist, 0.0, 1.0);
-
-        vec3 col;
-        if (uIsMantle > 0.5) {
-          float vol = pow(ndotv, 2.8);
-          float shimmer = 0.72 + 0.28 * sin(vUv.x * 16.0 - uTime * 2.8 + vUv.y * 12.5663);
-          vec3 cGas = vec3(0.008, 0.11, 0.38);
-          vec3 gGas = vec3(0.18, 0.048, 0.001);
-          col = mix(cGas, gGas, g) * vol * shimmer * (0.90 + uPulse * 0.14);
-        } else {
-          float core = pow(ndotv, 5.4);
-          float sheath = pow(ndotv, 2.2);
-          float wave1 = pow(0.5 + 0.5 * sin(vUv.x * 24.0 - uTime * uFlowSpeed + uPhaseOff), 2.2);
-          float wave2 = pow(0.5 + 0.5 * sin(vUv.x * 48.0 - uTime * (uFlowSpeed * 1.6) - vUv.y * 6.28318 + uPhaseOff), 3.0);
-          float flow = 0.66 + 0.34 * wave1 + 0.24 * wave2;
-
-          vec3 cSheath = vec3(0.015, 0.28, 0.96);
-          vec3 cCore = vec3(0.65, 1.38, 2.05);
-          vec3 gSheath = vec3(0.68, 0.18, 0.004);
-          vec3 gCore = vec3(1.52, 0.86, 0.09);
-
-          col = (mix(cSheath, gSheath, g) * sheath * 0.85 + mix(cCore, gCore, g) * core * 1.15)
-            * flow * (0.92 + uPulse * 0.18);
-        }
-
-        gl_FragColor = vec4(col * uHdrScale * endFade * vis, 1.0);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.FrontSide
-  });
-}
-
-// Shared GLSL 2.5D Analytical Closest-Point + C2 Cubic `smin` Primitives for Look I-A (Zero Raymarch Loops)
-const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
-  uniform sampler2D uCurveTex;
-  uniform float uCurveW;
-  uniform float uLeftX;
-  uniform float uNowX;
-  uniform vec3 uBoxMin;
-  uniform vec3 uBoxMax;
-  uniform float uMeniscusWidth;
-  uniform float uQualityTier;
-
-  const float ROW_BREATH = 0.1666667;
-  const float ROW_HEART  = 0.50;
-  const float ROW_ENV    = 0.8333333;
-
-  vec4 sampleRowFast(float u, float rowV) {
-    float maxIdx = uCurveW - 1.0;
-    float idx = floor(clamp(u, 0.0, 1.0) * maxIdx + 0.5);
-    return texture2D(uCurveTex, vec2((idx + 0.5) / uCurveW, rowV));
-  }
-
-  vec4 sampleRowLin(float u, float rowV) {
-    float maxIdx = uCurveW - 1.0;
-    float fx = clamp(u, 0.0, 1.0) * maxIdx;
-    float i0 = floor(fx);
-    float i1 = min(maxIdx, i0 + 1.0);
-    float f = fx - i0;
-    vec4 a = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, rowV));
-    vec4 b = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, rowV));
-    vec4 res = mix(a, b, f);
-    res.z = max(0.012, res.z);
-    res.w = clamp(res.w, 0.0, 1.0);
-    return res;
-  }
-
-  void sampleRowWithDeriv(float u, float rowV, out vec4 val, out vec4 dValDu) {
-    float maxIdx = uCurveW - 1.0;
-    float fx = clamp(u, 0.0, 1.0) * maxIdx;
-    float i1 = floor(fx);
-    float t = fx - i1;
-    float i0 = max(0.0, i1 - 1.0);
-    float i2 = min(maxIdx, i1 + 1.0);
-    float i3 = min(maxIdx, i1 + 2.0);
-
-    vec4 p0 = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, rowV));
-    vec4 p1 = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, rowV));
-    vec4 p2 = texture2D(uCurveTex, vec2((i2 + 0.5) / uCurveW, rowV));
-    vec4 p3 = texture2D(uCurveTex, vec2((i3 + 0.5) / uCurveW, rowV));
-
-    vec4 cA = 2.0 * p1;
-    vec4 cB = -p0 + p2;
-    vec4 cC = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
-    vec4 cD = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
-
-    float t2 = t * t;
-    float t3 = t2 * t;
-    vec4 res = 0.5 * (cA + cB * t + cC * t2 + cD * t3);
-    dValDu = 0.5 * (cB + 2.0 * cC * t + 3.0 * cD * t2) * maxIdx;
-    res.z = max(0.012, res.z);
-    res.w = clamp(res.w, 0.0, 1.0);
-    val = res;
-  }
-
-  vec4 sampleRow(float u, float rowV) {
-    float maxIdx = uCurveW - 1.0;
-    float fx = clamp(u, 0.0, 1.0) * maxIdx;
-    float i1 = floor(fx);
-    float t = fx - i1;
-    float i0 = max(0.0, i1 - 1.0);
-    float i2 = min(maxIdx, i1 + 1.0);
-    float i3 = min(maxIdx, i1 + 2.0);
-
-    vec4 p0 = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, rowV));
-    vec4 p1 = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, rowV));
-    vec4 p2 = texture2D(uCurveTex, vec2((i2 + 0.5) / uCurveW, rowV));
-    vec4 p3 = texture2D(uCurveTex, vec2((i3 + 0.5) / uCurveW, rowV));
-
-    float t2 = t * t;
-    float t3 = t2 * t;
-    vec4 res = 0.5 * (
-      (2.0 * p1) +
-      (-p0 + p2) * t +
-      (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
-      (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
-    );
-    res.z = max(0.012, res.z);
-    res.w = clamp(res.w, 0.0, 1.0);
-    return res;
-  }
-
-  struct CurveEval2D {
-    float d2;
-    float u;
-    vec2 grad2;
-    float radialDist;
-    vec4 rowVal;
-  };
-
-  // Analytical 2.5D closest-point on Catmull-Rom curve: continuous 8-seg bracket + 1 exact analytical polish + exact on-curve sample
-  CurveEval2D sdCurve2D(vec2 p2, float rowV) {
-    float spanX = max(1e-4, uNowX - uLeftX);
-    float uCenter = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-    const float duStep = 0.28 / 8.0;
-
-    float uPrev = clamp(uCenter - 0.14, 0.0, 1.0);
-    vec4 cPrev = sampleRowFast(uPrev, rowV);
-    vec2 PPrev = vec2(uLeftX + uPrev * spanX, cPrev.x);
-
-    float uBest = uCenter;
-    float bestScore = 1e9;
-    vec2 pS = vec2(p2.x, p2.y * 0.94);
-    for (int k = 1; k <= 8; k++) {
-      float uCurr = clamp(uCenter - 0.14 + float(k) * duStep, 0.0, 1.0);
-      vec4 cCurr = sampleRowFast(uCurr, rowV);
-      vec2 PCurr = vec2(uLeftX + uCurr * spanX, cCurr.x);
-
-      vec2 seg = PCurr - PPrev;
-      vec2 segS = vec2(seg.x, seg.y * 0.94);
-      vec2 relS = vec2(p2.x - PPrev.x, (p2.y - PPrev.y) * 0.94);
-      float h = clamp(dot(relS, segS) / max(dot(segS, segS), 1e-6), 0.0, 1.0);
-      vec2 qS = vec2(PPrev.x, PPrev.y * 0.94) + segS * h;
-      float rad = mix(cPrev.z, cCurr.z, h);
-      float score = length(pS - qS) - rad;
-      if (score < bestScore) {
-        bestScore = score;
-        uBest = mix(uPrev, uCurr, h);
-      }
-
-      uPrev = uCurr;
-      cPrev = cCurr;
-      PPrev = PCurr;
-    }
-
-    vec4 c;
-    vec4 dc;
-    sampleRowWithDeriv(uBest, rowV, c, dc);
-    vec2 diffS = vec2(p2.x - (uLeftX + uBest * spanX), (p2.y - c.x) * 0.94);
-    vec2 dCS = vec2(spanX, dc.x * 0.94);
-    float stepU = dot(diffS, dCS) / max(dot(dCS, dCS), 1e-5);
-    float u = clamp(uBest + clamp(stepU, -0.035, 0.035) * 0.90, 0.0, 1.0);
-
-    vec4 cFinal = sampleRow(u, rowV);
-    vec2 delta = p2 - vec2(uLeftX + u * spanX, cFinal.x);
-    vec2 sDelta = vec2(delta.x, delta.y * 0.94);
-    float distEllip = length(sDelta);
-    float d2 = (distEllip - cFinal.z) * 0.78;
-    // Uniform-length C1-smooth 2D outward normal direction that vanishes smoothly at centerline
-    vec2 gRaw = vec2(sDelta.x, sDelta.y * 0.94);
-    vec2 grad2 = gRaw * inversesqrt(dot(gRaw, gRaw) + 0.00035);
-
-    CurveEval2D outEval;
-    outEval.d2 = d2;
-    outEval.u = u;
-    outEval.grad2 = grad2;
-    outEval.radialDist = distEllip;
-    outEval.rowVal = cFinal;
-    return outEval;
-  }
-
-  // C2-continuous cubic polynomial smooth minimum + analytical C1 gradient blend weight
-  // Returns vec3(sminDist, colorBlendM, gradWeightA)
-  vec3 sminCubicGrad(float a, float b, float k) {
-    float hk = max(k, 1e-4);
-    float h = max(hk - abs(a - b), 0.0) / hk;
-    float m = h * h * h * 0.5;
-    float s = m * hk * (1.0 / 3.0);
-    float dm = h * h * 0.5;
-    if (a < b) {
-      return vec3(a - s, m, 1.0 - dm);
-    }
-    return vec3(b - s, 1.0 - m, dm);
-  }
-
-  float computeLocalK(float uNorm, vec4 cB, vec4 cH) {
-    float zGap = max(0.0, abs(cH.y - cB.y) - (cB.z + cH.z));
-    float zFade = clamp(1.0 - zGap / 0.25, 0.25, 1.0);
-    return max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36) * zFade, 0.025);
-  }
-`;
-
-const RIBBON_SDF_VERTEX_GLSL = /* glsl */ `
-  varying vec3 vWorldPos;
-  void main() {
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vWorldPos = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-/**
- * Look I-A Pass 1: 2.5D Analytical C2-Smooth Smoked Glass Back Wall + Cavity-Confined Volumetric Plasma.
- * Replaces 48-step sphere tracing with exact Catmull-Rom closest-point + analytical Z-chord integration.
- */
-export function createRibbonSdfBackPlasmaMaterial(
-  curveTex: THREE.DataTexture,
-  curveWidth: number
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uCurveTex: { value: curveTex },
-      uCurveW: { value: curveWidth },
-      uLeftX: { value: -6.35 },
-      uNowX: { value: 2.18 },
-      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
-      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
-      uMarchSteps: { value: 36 },
-      uPlasmaSamples: { value: 5 },
-      uQualityTier: { value: 2.0 },
-      uTime: { value: 0.0 },
-      uPulse: { value: 0.45 },
-      uMeniscusWidth: { value: 0.42 },
-      uPlasmaSpillReach: { value: 0.78 },
-      uPlasmaDiffusionSoftness: { value: 0.62 },
-      uPlasmaDensity: { value: 0.76 },
-      uPlasmaWallInset: { value: 0.08 },
-      uFlowSpeed: { value: 5.2 },
-      uGoldMix: { value: 0.25 },
-      uBackTint: { value: new THREE.Color(0x0c3468) },
-      uBackOpacity: { value: 0.58 }
-    },
-    vertexShader: RIBBON_SDF_VERTEX_GLSL,
-    fragmentShader: /* glsl */ `
-      ${RIBBON_SDF_COMMON_GLSL}
-      uniform float uMarchSteps;
-      uniform float uPlasmaSamples;
-      uniform float uTime;
-      uniform float uPulse;
-      uniform float uPlasmaSpillReach;
-      uniform float uPlasmaDiffusionSoftness;
-      uniform float uPlasmaDensity;
-      uniform float uPlasmaWallInset;
-      uniform float uFlowSpeed;
-      uniform float uGoldMix;
-      uniform vec3 uBackTint;
-      uniform float uBackOpacity;
-      varying vec3 vWorldPos;
-
-      void main() {
-        vec2 p2 = vWorldPos.xy;
-        float spanX = max(1e-4, uNowX - uLeftX);
-        if (p2.x < uBoxMin.x || p2.x > uBoxMax.x || p2.y < uBoxMin.y || p2.y > uBoxMax.y) discard;
-
-        // 1-fetch tight combined sky cull + generous Heart spill bound
-        float uGuess = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-        vec4 env = sampleRowFast(uGuess, ROW_ENV);
-        if (p2.y < env.x || p2.y > env.y) discard;
-        bool nearH = (p2.y >= env.z && p2.y <= env.w);
-
-        CurveEval2D evB = sdCurve2D(p2, ROW_BREATH);
-        CurveEval2D evH;
-        if (nearH) {
-          evH = sdCurve2D(p2, ROW_HEART);
-        } else {
-          evH.d2 = 4.0;
-          evH.u = uGuess;
-          evH.grad2 = vec2(0.0, 1.0);
-          evH.radialDist = 4.0;
-          evH.rowVal = vec4(0.0, 0.0, 0.1, 0.0);
-        }
-
-        vec4 cB = evB.rowVal;
-        vec4 cH = evH.rowVal;
-        float u = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-        vec4 cBAtU = nearH ? sampleRowLin(u, ROW_BREATH) : cB;
-        vec4 cHAtU = nearH ? sampleRowLin(u, ROW_HEART) : cH;
-        float kEff = nearH
-          ? computeLocalK(u, cBAtU, cHAtU)
-          : max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
-
-        vec3 sm = sminCubicGrad(evB.d2, evH.d2, kEff);
-        float d2 = sm.x;
-        float fw = max(fwidth(d2), 0.0025);
-        float insideAA = 1.0 - smoothstep(-fw * 1.15, fw * 0.65, d2);
-        if (insideAA <= 0.001) discard;
-
-        float blendM = sm.y;
-        float rEff = max(0.025, mix(cB.z, cH.z, blendM) * 0.78);
-        float depthFrac = clamp(-d2 / rEff, 0.0, 1.0);
-        float rho = clamp(1.0 - depthFrac, 0.0, 1.0);
-        float sqrtTerm = sqrt(max(0.0, 1.0 - rho * rho));
-        float chordLen = clamp(2.15 * rEff * sqrtTerm, 0.02, 2.0);
-
-        float leftEdgeFade = smoothstep(0.0, 0.025, u);
-        float chordFade = smoothstep(0.0, 0.04, chordLen);
-
-        vec2 g2 = evB.grad2 * sm.z + evH.grad2 * (1.0 - sm.z);
-        vec2 gSafe = g2 / max(length(g2), 0.14);
-        vec3 Nw = normalize(vec3(gSafe * rho, -max(0.05, sqrtTerm) * 1.06));
-        vec3 Nview = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
-        vec3 pBack = vec3(p2, mix(cB.y, cH.y, blendM) - chordLen * 0.5);
-        vec3 Vview = normalize(-(viewMatrix * vec4(pBack, 1.0)).xyz);
-        float ndotvBack = clamp(abs(dot(Nview, Vview)), 0.0, 1.0);
-        float aaBack = smoothstep(0.08, 0.26, ndotvBack) * insideAA;
-        float rimBack = pow(1.0 - ndotvBack, 3.6) * aaBack;
-        vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
-        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * chordFade * insideAA;
-
-        // C0-continuous signed wall gap across crossing merges (zero medial-axis jumps)
-        float zSep = nearH ? max(0.0, abs(cHAtU.y - cBAtU.y) - 0.16) : 0.0;
-        float gap = (evB.d2 + evH.d2) / 0.78 + zSep * 0.65;
-        float kReach = max(0.05, kEff * (0.30 + uPlasmaSpillReach * 0.95));
-        float bridgeOpen = 1.0 - smoothstep(-0.04, kReach, gap);
-        float spillSpan = max(0.10, uPlasmaDiffusionSoftness * (0.42 + uPlasmaSpillReach * 1.15) * (0.30 + 0.70 * bridgeOpen));
-
-        float dHrXY = max(0.0, evH.d2 / 0.78 + cH.z);
-        float dBXY  = max(0.0, evB.d2 / 0.78 + cB.z);
-        float zMid = mix(cB.y, cH.y, blendM);
-        float halfZ = chordLen * 0.5;
-        float wallMask = smoothstep(-0.001, max(0.015, uPlasmaWallInset + 0.03), -d2) * insideAA;
-
-        float g = clamp(cH.w, 0.0, 1.0);
-        vec3 cGas = vec3(0.014, 0.175, 0.56);
-        vec3 gGas = vec3(0.19, 0.052, 0.0015);
-        vec3 baseGas = mix(cGas, gGas, g);
-        float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u);
-
-        vec3 plasmaAccum = vec3(0.0);
-        int zSamples = (uQualityTier < 0.5) ? 2 : 3;
-        float invS = 1.0 / float(zSamples);
-        for (int i = 0; i < 3; i++) {
-          if (i >= zSamples) break;
-          float frac = (float(i) + 0.5) * invS;
-          float zCurr = zMid + (frac * 2.0 - 1.0) * halfZ;
-          float dzH = (zCurr - cH.y) * 1.18;
-          float dHr3 = (sqrt(dHrXY * dHrXY + dzH * dzH) - cH.z) * 0.78;
-          float dzB = (zCurr - cB.y) * 1.18;
-          float dBr3 = (sqrt(dBXY * dBXY + dzB * dzB) - cB.z) * 0.78;
-          float dGlass3 = min(d2, sminCubicGrad(dBr3, dHr3, kEff).x);
-          if (dGlass3 >= 0.0) continue;
-
-          float inHr = smoothstep(0.04, -max(0.06, cH.z * 0.58), dHr3);
-          float dFromHrWall = max(0.0, dHr3);
-          float spillField = exp(-pow(dFromHrWall / spillSpan, 1.55)) * bridgeOpen;
-          float fillFactor = max(inHr * (0.58 + 0.42 * bridgeOpen), spillField * 0.92);
-          float shimmer = 0.76 + 0.24 * sin(u * 20.0 - uTime * (uFlowSpeed * 0.58) + p2.y * 2.4 + zCurr * 2.2);
-
-          plasmaAccum += baseGas
-            * fillFactor
-            * wallMask
-            * shimmer
-            * edgeFade
-            * (0.90 + uPulse * 0.14)
-            * chordLen
-            * invS
-            * uPlasmaDensity;
-        }
-
-        // Premultiplied output (CustomBlending: One, OneMinusSrcAlpha)
-        gl_FragColor = vec4(backCol * backAlpha + plasmaAccum, backAlpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendEquation: THREE.AddEquation,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
-    side: THREE.FrontSide
-  });
-}
-
-/**
- * Look I-A Pass 2: 2.5D Analytical C2-Smooth Venetian Double-Wall Smoked Blown-Glass Outer Shell.
- * Computes exact closest-point `smin`, spherical-dome C1 normals, Venetian softboxes, and fwidth AA with zero raymarch loops.
- */
-export function createRibbonSdfFrontGlassMaterial(
-  curveTex: THREE.DataTexture,
-  curveWidth: number
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uCurveTex: { value: curveTex },
-      uCurveW: { value: curveWidth },
-      uLeftX: { value: -6.35 },
-      uNowX: { value: 2.18 },
-      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
-      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
-      uMarchSteps: { value: 36 },
-      uQualityTier: { value: 2.0 },
-      uMeniscusWidth: { value: 0.42 },
-      uCausticTint: { value: new THREE.Color(0x0c68c0) },
-      uCausticStrength: { value: 0.52 },
-      uBaseAlpha: { value: 0.042 },
-      uRimBoost: { value: 1.12 },
-      uStripBoost: { value: 1.16 },
-      uGoldMix: { value: 0.25 },
-      uPulse: { value: 0.45 }
-    },
-    vertexShader: RIBBON_SDF_VERTEX_GLSL,
-    fragmentShader: /* glsl */ `
-      ${RIBBON_SDF_COMMON_GLSL}
-      uniform float uMarchSteps;
-      uniform vec3 uCausticTint;
-      uniform float uCausticStrength;
-      uniform float uBaseAlpha;
-      uniform float uRimBoost;
-      uniform float uStripBoost;
-      uniform float uGoldMix;
-      uniform float uPulse;
-      varying vec3 vWorldPos;
-
-      float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
-        float dx = abs(R.x - cx);
-        float dy = abs(R.y - cy);
-        float bx = 1.0 - smoothstep(halfW - soft, halfW + soft, dx);
-        float by = 1.0 - smoothstep(halfH - soft, halfH + soft, dy);
-        float frontFacing = smoothstep(-0.20, 0.25, R.z);
-        return bx * by * frontFacing;
-      }
-
-      void main() {
-        vec2 p2 = vWorldPos.xy;
-        float spanX = max(1e-4, uNowX - uLeftX);
-        if (p2.x < uBoxMin.x || p2.x > uBoxMax.x || p2.y < uBoxMin.y || p2.y > uBoxMax.y) discard;
-
-        // 1-fetch tight combined sky cull + generous Heart spill bound (Front Glass pass)
-        float uGuess = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-        vec4 env = sampleRowFast(uGuess, ROW_ENV);
-        if (p2.y < env.x || p2.y > env.y) discard;
-        bool nearH = (p2.y >= env.z && p2.y <= env.w);
-
-        CurveEval2D evB = sdCurve2D(p2, ROW_BREATH);
-        CurveEval2D evH;
-        if (nearH) {
-          evH = sdCurve2D(p2, ROW_HEART);
-        } else {
-          evH.d2 = 4.0;
-          evH.u = uGuess;
-          evH.grad2 = vec2(0.0, 1.0);
-          evH.radialDist = 4.0;
-          evH.rowVal = vec4(0.0, 0.0, 0.1, 0.0);
-        }
-
-        vec4 cB = evB.rowVal;
-        vec4 cH = evH.rowVal;
-        float u = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-        vec4 cBAtU = nearH ? sampleRowLin(u, ROW_BREATH) : cB;
-        vec4 cHAtU = nearH ? sampleRowLin(u, ROW_HEART) : cH;
-        float kEff = nearH
-          ? computeLocalK(u, cBAtU, cHAtU)
-          : max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
-
-        vec3 sm = sminCubicGrad(evB.d2, evH.d2, kEff);
-        float d2 = sm.x;
-        float fw = max(fwidth(d2), 0.0025);
-        float insideAA = 1.0 - smoothstep(-fw * 1.15, fw * 0.65, d2);
-        if (insideAA <= 0.001) discard;
-
-        float blendM = sm.y;
-        float leftEdgeFade = smoothstep(0.0, 0.025, u);
-
-        float rEff = max(0.025, mix(cB.z, cH.z, blendM) * 0.78);
-        float depthFrac = clamp(-d2 / rEff, 0.0, 1.0);
-        float rho = clamp(1.0 - depthFrac, 0.0, 1.0);
-        float nZ = sqrt(max(0.0, 1.0 - rho * rho));
-
-        vec2 g2 = evB.grad2 * sm.z + evH.grad2 * (1.0 - sm.z);
-        vec2 gSafe = g2 / max(length(g2), 0.14);
-        vec3 Nw = normalize(vec3(gSafe * rho, max(0.02, nZ) * 1.06));
-        vec3 pFront = vec3(p2, mix(cB.y, cH.y, blendM) + rEff * nZ * 1.06);
-
-        vec3 N = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
-        vec3 V = normalize(-(viewMatrix * vec4(pFront, 1.0)).xyz);
-        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-
-        float aaEdge = smoothstep(0.04, 0.22, ndotv) * insideAA;
-        float fresnelMid   = pow(1.0 - ndotv, 3.0) * smoothstep(0.03, 0.16, ndotv) * insideAA;
-        float fresnelRim   = pow(1.0 - ndotv, 4.6) * aaEdge;
-        float fresnelRazor = pow(1.0 - ndotv, 8.0) * aaEdge;
-
-        // Thick Venetian blown-crystal secondary inner-wall refraction band
-        float innerWallBand = exp(-pow((ndotv - 0.52) / 0.068, 2.0)) * 0.48 * insideAA;
-
-        vec3 R = reflect(-V, N);
-        float topArc   = studioStrip(R, 0.00, 0.74, 0.78, 0.070, 0.035);
-        float topHot   = studioStrip(R, 0.00, 0.75, 0.68, 0.026, 0.015);
-        float botArc   = studioStrip(R, 0.00, -0.76, 0.72, 0.060, 0.032);
-        float leftArc  = studioStrip(R, -0.75, 0.10, 0.068, 0.74, 0.032);
-        float leftHot  = studioStrip(R, -0.76, 0.12, 0.026, 0.64, 0.015);
-        float rightArc = studioStrip(R, 0.75, 0.06, 0.064, 0.70, 0.030);
-        float rightHot = studioStrip(R, 0.76, 0.08, 0.024, 0.60, 0.015);
-        float diagArc1 = studioStrip(R, -0.54, 0.54, 0.18, 0.052, 0.030) * 0.68;
-        float diagArc2 = studioStrip(R, 0.54, -0.52, 0.18, 0.052, 0.030) * 0.55;
-
-        float stripBroad = clamp((topArc * 0.70 + botArc * 0.42 + leftArc * 0.65 + rightArc * 0.60 + diagArc1 + diagArc2) * uStripBoost, 0.0, 1.25) * insideAA;
-        float stripHot   = clamp((topHot * 1.15 + leftHot * 1.00 + rightHot * 0.92 + diagArc1 * 0.55) * uStripBoost, 0.0, 1.45) * insideAA;
-
-        float vertexGold = mix(cB.w, cH.w, blendM);
-        float gm = clamp(vertexGold * uGoldMix, 0.0, 1.0);
-
-        vec3 jetObsidian = vec3(0.0005, 0.0010, 0.0022);
-        vec3 coolSteel   = vec3(0.085, 0.175, 0.30);
-        vec3 platinum    = vec3(0.82, 0.91, 1.02);
-        vec3 warmGold    = vec3(0.92, 0.34, 0.012);
-        vec3 causticCol  = mix(uCausticTint, warmGold, gm);
-
-        vec3 col = jetObsidian;
-        col += coolSteel * (fresnelRim * 0.85 * uRimBoost + innerWallBand * 0.72 + stripBroad * 0.55);
-        col += platinum * (fresnelRazor * 1.20 * uRimBoost + stripHot * 1.05 + innerWallBand * stripBroad * 0.68);
-        col += causticCol * (fresnelMid * 0.36 + fresnelRim * 0.64 + innerWallBand * 0.50) * uCausticStrength * (0.86 + uPulse * 0.20);
-
-        float alpha = clamp(
-          uBaseAlpha + fresnelMid * 0.14 + fresnelRim * 0.58 * uRimBoost + innerWallBand * 0.26 + stripBroad * 0.28 + stripHot * 0.54,
-          0.02,
-          0.94
-        ) * leftEdgeFade * insideAA;
-
-        gl_FragColor = vec4(col * leftEdgeFade * insideAA, alpha);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.FrontSide
-  });
-}
-
-/**
- * Superfluid Baryon Acoustic Oscillations (BAO) Backdrop Shader (Look I-A).
- * Closed-form (<0.15ms) physical acoustic compression shells, rarefaction troughs, superfluid dispersion warp,
- * cosmic-web filament caustics, and Ignition shockfront radiating from the live NOW Star through obsidian space.
- */
-export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uOrigin: { value: new THREE.Vector2(2.18, 0.0) },
-      uTime: { value: 0.0 },
-      uLock: { value: 0.5 },
-      uApproach: { value: 0.3 },
-      uIgnited: { value: 0.0 },
-      uIgnitionShock: { value: 0.0 },
-      uPastGoldFill: { value: 0.0 },
-      uBeatPulse: { value: 0.4 },
-      uBreathVal: { value: 0.5 },
-      uBaoIntensity: { value: 0.78 },
-      uBaoSpeed: { value: 1.0 },
-      uBaoDensity: { value: 1.0 },
-      uBaoTurbulence: { value: 0.55 },
-      uWellStrength: { value: 0.85 },
-      uPhiDamping: { value: 0.78 },
-      uCoriolisSpiral: { value: 0.68 },
-      uWellCapture: { value: 0.0 }
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vWorldXY;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldXY = wp.xy;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec2 uOrigin;
-      uniform float uTime;
-      uniform float uLock;
-      uniform float uApproach;
-      uniform float uIgnited;
-      uniform float uIgnitionShock;
-      uniform float uPastGoldFill;
-      uniform float uBeatPulse;
-      uniform float uBreathVal;
-      uniform float uBaoIntensity;
-      uniform float uBaoSpeed;
-      uniform float uBaoDensity;
-      uniform float uBaoTurbulence;
-      uniform float uWellStrength;
-      uniform float uPhiDamping;
-      uniform float uCoriolisSpiral;
-      uniform float uWellCapture;
-      varying vec2 vWorldXY;
-
-      void main() {
-        if (uBaoIntensity <= 0.004) discard;
-
-        // Project NOW Star (uOrigin.x, uOrigin.y, 0.18) along camera ray onto BAO plane (z = -2.2)
-        float tPlane = (-2.2 - cameraPosition.z) / min(-0.1, 0.18 - cameraPosition.z);
-        vec2 starOnPlane = cameraPosition.xy + (uOrigin - cameraPosition.xy) * tPlane;
-        vec2 delta = vWorldXY - starOnPlane;
-        float r = length(delta);
-
-        // Expanding acoustic horizon through dark obsidian superfluid space (checked BEFORE trigonometry)
-        float rHorizon = mix(1.45, 8.2, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 3.0 + uBreathVal * 0.5;
-        if (r > max(rHorizon * 2.65, 3.3) && uIgnitionShock < 0.005) discard;
-
-        float ang = atan(delta.y, delta.x);
-
-        // Organic superfluid dispersion + Twin Counter-Rotating Golden-Spiral Coriolis Vortices + Calm Inner Eye
-        float tFlow = uTime * uBaoSpeed;
-        float nearSmooth = smoothstep(0.18, 1.65, r);
-        const float INV_LN_PHI = 2.07808692;
-        float logPhiR = log(max(r, 0.08)) * INV_LN_PHI;
-        float rAxis = 1.45 + uPastGoldFill * 0.55;
-
-        float phiWave = cos((logPhiR - 0.18) * 6.2831853);
-        float phiMoatMask = mix(1.0, 0.45 + 0.55 * smoothstep(-0.75, 0.55, phiWave), clamp(uPhiDamping * 0.75, 0.0, 1.0) * smoothstep(0.18, 0.72, r));
-        float eyeDiff = (r - 0.48) / 0.24;
-        float innerEyeCalm = 1.0 - clamp(uPhiDamping * 0.56, 0.0, 0.76) * exp(-eyeDiff * eyeDiff);
-        float mercDiff = (r - 0.82) / 0.115;
-        float mercuryRing = exp(-mercDiff * mercDiff) * clamp(uWellStrength, 0.0, 1.6) * (0.12 + 0.30 * uApproach + 0.26 * uLock + uWellCapture * 0.45);
-
-        float wellZone = exp(-r / max(0.65, rAxis * 1.15));
-        float spA = sin(ang * 2.0 - logPhiR * 3.14159265 + tFlow * 0.42);
-        float spB = cos(ang * 3.0 + logPhiR * 3.14159265 - tFlow * 0.34);
-        float spiralWarp = (spA * 0.11 + spB * 0.08) * uCoriolisSpiral * wellZone * nearSmooth;
-
-        float warp1 = sin(ang * 3.0 - r * 0.68 + tFlow * 0.36);
-        float warp2 = cos(ang * 5.0 + r * 0.44 - tFlow * 0.25);
-        float warp3 = sin(ang * 2.0 + tFlow * 0.18 - r * 0.26);
-        float fluidWarp = ((warp1 * 0.10 + warp2 * 0.07 + warp3 * 0.08) * uBaoTurbulence * nearSmooth + spiralWarp) * innerEyeCalm;
-
-        float spBase = clamp(0.5 + 0.5 * (spA * 0.58 + spB * 0.42), 0.0, 1.0);
-        float sp2 = spBase * spBase;
-        float coriolisGlow = (sp2 * sp2 * sp2) * wellZone * smoothstep(0.24, 0.72, r) * uCoriolisSpiral * (0.05 + 0.16 * uLock + 0.11 * uApproach);
-
-        float fluidField = 0.5 + 0.5 * (
-          sin(delta.x * 1.35 + sin(delta.y * 1.15 - tFlow * 0.25)) *
-          cos(delta.y * 1.25 - cos(delta.x * 1.05 + tFlow * 0.20))
-        );
-
-        float rEnvScaled = max(0.0, r - 0.10) / max(0.85, rHorizon);
-        float radialEnv = exp(-rEnvScaled * rEnvScaled * 0.92);
-
-        // Dual incommensurate BAO waves (1 : 1.618 phi harmonic) + leading compression-slope specular glint
-        float kFreq = (2.85 + uPastGoldFill * 0.40) * uBaoDensity;
-        float ph1 = r * kFreq - tFlow * (1.85 + uIgnited * 0.65) + fluidWarp * 2.2;
-        float ph2 = r * (kFreq * 1.618) - tFlow * 2.45 - fluidWarp * 1.2;
-
-        float w1 = sin(ph1 + 0.62 * sin(ph1));
-        float w1Lead = cos(ph1 + 0.62 * sin(ph1));
-        // Sharp asymmetric leading-slope glint catching oblique NOW Star light over pitch-black rarefaction troughs
-        float w1Pos = clamp(w1 * 0.5 + 0.5, 0.0, 1.0);
-        float w2 = w1Pos * w1Pos;
-        float w4 = w2 * w2;
-        float w8 = w4 * w4;
-        float w12 = w8 * w4;
-        float w14 = w12 * w2;
-        float leadGlint = w14 * (0.45 + 0.55 * clamp(w1Lead, 0.0, 1.0));
-        float crestWake = w4 * sqrt(w1Pos) * 0.14;
-        float p1 = clamp(sin(ph2) * 0.5 + 0.5, 0.0, 1.0);
-        float p2p = p1 * p1;
-        float p4p = p2p * p2p;
-        float phiHarm   = p4p * p4p * p4p * 0.30;
-
-        float webBase = clamp(0.5 + 0.5 * (warp1 * 0.55 + warp2 * 0.45), 0.0, 1.0);
-        float webCaustic = webBase * webBase;
-        float crestMod = mix(1.0, 0.36 + 0.42 * webCaustic + 0.22 * fluidField, nearSmooth);
-        float waveField = ((leadGlint + crestWake) * crestMod + phiHarm * (0.45 + 0.55 * fluidField)) * radialEnv;
-
-        // Dual-Zone Equilibrium: inward Fibonacci gravity pull inside rAxis vs outward BAO waves outside rAxis
-        float inWellBlend = (1.0 - smoothstep(rAxis * 0.55, rAxis * 1.38, r)) * clamp(uWellStrength * 0.85, 0.0, 1.0);
-        float phIn = logPhiR * 6.2831853 * uBaoDensity + tFlow * (1.25 + uIgnited * 0.40) + fluidWarp * 1.8;
-        float inPos = clamp(0.5 + 0.5 * sin(phIn), 0.0, 1.0);
-        float in2 = inPos * inPos;
-        float in4 = in2 * in2;
-        float in8 = in4 * in4;
-        float wellInWave = (in8 * in2 * 0.82 + in4 * 0.14) * wellZone * smoothstep(0.16, 0.50, r);
-        waveField = waveField * (1.0 - 0.48 * inWellBlend) * phiMoatMask + wellInWave * inWellBlend * (0.28 + 0.72 * uLock + 0.35 * uApproach);
-
-        // Subtle 5-fold pentagonal cymatic caliper shimmer emerging on deep resonance lock
-        float pentaGate = smoothstep(0.68, 0.94, uLock) * clamp(uPhiDamping, 0.0, 1.5);
-        float pRingDiff = (r - 1.05) / 0.25;
-        float pentaRing = exp(-pRingDiff * pRingDiff);
-        float pCos = clamp(0.5 + 0.5 * cos(ang * 5.0 - tFlow * 0.18 + logPhiR * 1.618), 0.0, 1.0);
-        float pCos2 = pCos * pCos;
-        float pentaCaustic = (pCos2 * pCos2 * pCos2) * pentaRing * pentaGate * 0.20;
-
-        // Stage 2: quiet cold-sapphire -> warm champagne standing convergence ripples around NOW
-        float standPh = r * 4.8 * uBaoDensity + tFlow * 0.85 + fluidWarp;
-        float s1 = clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0);
-        float s2 = s1 * s1;
-        float s4 = s2 * s2;
-        float approachWave = (s4 * s4 * s2)
-          * exp(-r * 0.78) * uApproach * (1.0 - 0.65 * uIgnited) * 0.38;
-
-        // Stage 3: razor-crisp BAO Ignition shockfront sweeping cleanly outward across the superfluid
-        float shockR = 0.25 + (1.0 - uIgnitionShock) * 8.2;
-        float shockDist = r - (shockR + fluidWarp * 0.26);
-        float shockFront = exp(-(shockDist * shockDist) / 0.042) * uIgnitionShock * (0.65 + 0.35 * fluidField);
-
-        // Crisp live-heartbeat acoustic ripple launching outward from Star
-        float beatRingR = 0.18 + (1.0 - uBeatPulse) * 2.6;
-        float beatDist = r - (beatRingR + fluidWarp * 0.10);
-        float beatWave = exp(-(beatDist * beatDist) / 0.036) * uBeatPulse * smoothstep(0.18, 0.80, uLock) * 0.48;
-
-        // Calibrated obsidian contrast palette so glass foreground pops cleanly over cosmic soundwaves
-        float cohAmp = smoothstep(0.08, 0.86, uLock) * (0.24 + 0.76 * uPastGoldFill);
-        float goldMix = smoothstep(0.32, 0.80, max(uLock * 0.86, uPastGoldFill));
-
-        vec3 cCool  = vec3(0.035, 0.38, 1.05);
-        vec3 cAmber = vec3(0.88, 0.32, 0.012);
-        vec3 cChamp = vec3(1.38, 0.94, 0.28);
-
-        vec3 baseTone = mix(cCool, cAmber, goldMix);
-        float amp = waveField * (0.04 + cohAmp * 0.28)
-                  + approachWave * 0.24
-                  + beatWave * 0.18
-                  + mercuryRing * 0.30
-                  + coriolisGlow * 0.34
-                  + pentaCaustic * 0.35;
-
-        float wellChamp = (mercuryRing * 0.14 + pentaCaustic * 0.22 + coriolisGlow * 0.10) * (0.25 + 0.75 * goldMix);
-        vec3 col = baseTone * amp + cChamp * (leadGlint * crestMod * radialEnv * cohAmp * 0.18 + shockFront * 0.42 + beatWave * 0.12 + wellChamp);
-
-        // Smooth border vignette fade so acoustic crests never clip at viewport edges
-        float edgeScreenFade = smoothstep(10.8, 5.8, abs(vWorldXY.x)) * smoothstep(4.6, 2.3, abs(vWorldXY.y));
-        gl_FragColor = vec4(col * uBaoIntensity * edgeScreenFade, 1.0);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.FrontSide
   });
 }
