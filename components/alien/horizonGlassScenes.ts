@@ -437,6 +437,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const segRadB = new Float32Array(SEGS + 1);
   const segRadH = new Float32Array(SEGS + 1);
   const segFuse = new Float32Array(SEGS + 1);
+  const segFuseTmp = new Float32Array(SEGS + 1);
   const segUnifiedGold = new Float32Array(SEGS + 1);
   const segFilamentVis = new Float32Array(SEGS + 1);
   const segSpineVis = new Float32Array(SEGS + 1);
@@ -620,8 +621,27 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const localTouchMerge =
         1 - smoothstep(0.05, Math.max(0.20, rBaseB + rBaseH + tune.meniscusWidth * 0.90), sep);
       const tipFuse = smoothstep(0.76, 0.96, u) * smoothstep(0.24, 0.72, lock);
-      const fuse = clamp(Math.max(localTouchMerge, Math.max(lockFuse, tipFuse)), 0, 1);
-      segFuse[i] = fuse;
+      segFuse[i] = clamp(Math.max(localTouchMerge, Math.max(lockFuse, tipFuse)), 0, 1);
+    }
+
+    // Smooth crossing merge envelope along u (2 light [1,2,1]/4 passes) so crossing flares & filaments stay silky
+    for (let pass = 0; pass < 2; pass++) {
+      segFuseTmp[0] = (segFuse[0] * 3 + segFuse[1]) * 0.25;
+      segFuseTmp[SEGS] = (segFuse[SEGS - 1] + segFuse[SEGS] * 3) * 0.25;
+      for (let i = 1; i < SEGS; i++) {
+        segFuseTmp[i] = (segFuse[i - 1] + segFuse[i] * 2 + segFuse[i + 1]) * 0.25;
+      }
+      segFuse.set(segFuseTmp);
+    }
+
+    for (let i = 0; i <= SEGS; i++) {
+      const u = i / SEGS;
+      const tipPinch = 1 - Math.pow(u, 4.6);
+      const pinchB = Math.pow(1 - u, 0.48);
+      const pinchH = Math.pow(1 - u, 0.44);
+      const rBaseB = 0.022 + tune.breathRadius * pinchB * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55));
+      const rBaseH = 0.020 + tune.heartRadius * pinchH * (0.78 + 0.22 * Math.sin(u * Math.PI * 0.85));
+      const fuse = segFuse[i];
 
       const zCollapse = clamp(fuse * tune.zMergeCollapse, 0, 1);
       const bz = Math.sin(u * Math.PI * 3.0 + 0.5) * 0.26 * (1 - zCollapse) * tipPinch;
@@ -639,20 +659,20 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       segSpineVis[i] = 0.14 + 0.86 * fuse * (0.42 + 0.58 * segGold[i]);
 
       const idx0 = i * 4;
-      curveData[idx0] = by;
+      curveData[idx0] = segBreathY[i];
       curveData[idx0 + 1] = bz;
       curveData[idx0 + 2] = rB;
       curveData[idx0 + 3] = segUnifiedGold[i];
 
       const idx1 = (CURVE_W + i) * 4;
-      curveData[idx1] = hy;
+      curveData[idx1] = segHrY[i];
       curveData[idx1 + 1] = hz;
       curveData[idx1 + 2] = rH;
       curveData[idx1 + 3] = segGold[i];
     }
     curveTex.needsUpdate = true;
 
-    // Heart plasma filament axis follows HR bubble when separate -> pulls cleanly into merged center on touch/lock
+    // Heart plasma filament axis glides smoothly along HR peak/trough and centers cleanly into unified vessel on lock
     const samplePlasmaAxisPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const by = sampleBuf(segBreathY, u);
@@ -660,7 +680,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const hy = sampleBuf(segHrY, u);
       const hz = sampleBuf(segHrZ, u);
       const fuse = sampleBuf(segFuse, u);
-      const y = hy * (1 - 0.48 * fuse) + by * (0.48 * fuse);
+      const pull = clamp(lockFuse * 0.50 + fuse * 0.18, 0, 0.50);
+      const y = hy * (1 - pull) + by * pull;
       const z = hz * (1 - 0.50 * fuse) + bz * (0.50 * fuse);
       out.set(x, y, z);
     };

@@ -1184,6 +1184,12 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     return vec2(max(tNear, 0.001), tFar);
   }
 
+  vec4 sampleRowFast(float u, float rowV) {
+    float maxIdx = uCurveW - 1.0;
+    float idx = floor(clamp(u, 0.0, 1.0) * maxIdx + 0.5);
+    return texture2D(uCurveTex, vec2((idx + 0.5) / uCurveW, rowV));
+  }
+
   vec4 sampleRow(float u, float rowV) {
     float maxIdx = uCurveW - 1.0;
     float fx = clamp(u, 0.0, 1.0) * maxIdx;
@@ -1211,13 +1217,43 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     return res;
   }
 
-  // Computes exact closest point on 3D C1-smooth Catmull-Rom spline with 4 Newton-Raphson iterations
+  // Global closest-point 7-sample polyline bracket (escapes peak/trough stationary points!) + 2 Catmull-Rom Newton steps
   vec3 sdCurveTube(vec3 p, float rowV) {
     float spanX = max(1e-4, uNowX - uLeftX);
-    float u = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
-    float du = 0.5 / max(16.0, uCurveW - 1.0);
+    float uCenter = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
+    const float duStep = 0.22 / 6.0;
 
-    for (int iter = 0; iter < 4; iter++) {
+    float uPrev = clamp(uCenter - 0.11, 0.0, 1.0);
+    vec4 cPrev = sampleRowFast(uPrev, rowV);
+    vec3 PPrev = vec3(uLeftX + uPrev * spanX, cPrev.x, cPrev.y);
+
+    float uBest = uCenter;
+    float bestScore = 1e9;
+
+    for (int k = 1; k <= 6; k++) {
+      float uCurr = clamp(uCenter + (float(k) - 3.0) * duStep, 0.0, 1.0);
+      vec4 cCurr = sampleRowFast(uCurr, rowV);
+      vec3 PCurr = vec3(uLeftX + uCurr * spanX, cCurr.x, cCurr.y);
+
+      vec3 seg = PCurr - PPrev;
+      float h = clamp(dot(p - PPrev, seg) / max(dot(seg, seg), 1e-6), 0.0, 1.0);
+      vec3 q = PPrev + seg * h;
+      vec3 dScaled = (p - q) * vec3(1.0, 0.94, 1.18);
+      float rad = mix(cPrev.z, cCurr.z, h);
+      float score = length(dScaled) - rad;
+      if (score < bestScore) {
+        bestScore = score;
+        uBest = mix(uPrev, uCurr, h);
+      }
+
+      uPrev = uCurr;
+      cPrev = cCurr;
+      PPrev = PCurr;
+    }
+
+    float u = uBest;
+    float du = 0.5 / max(16.0, uCurveW - 1.0);
+    for (int iter = 0; iter < 2; iter++) {
       float uM = max(0.0, u - du);
       float uP = min(1.0, u + du);
       float uSpan = max(1e-5, uP - uM);
@@ -1232,7 +1268,6 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
 
     vec4 c = sampleRow(u, rowV);
     vec3 delta = p - vec3(uLeftX + u * spanX, c.x, c.y);
-    // Subtle Venetian ribbon oval cross-section (thicker in Y, slightly flatter in Z)
     vec3 scaledDelta = vec3(delta.x, delta.y * 0.94, delta.z * 1.18);
     float d = (length(scaledDelta) - c.z) * 0.78;
     return vec3(d, u, c.w);
