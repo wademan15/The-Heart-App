@@ -20,6 +20,7 @@ export function createSmokedGlassTubeMaterial(opts?: {
   rimBoost?: number;
   stripBoost?: number;
   useVertexGold?: boolean;
+  useWallAlpha?: boolean;
 }): THREE.ShaderMaterial {
   const causticTint = opts?.causticTint ?? new THREE.Color(0x0a5ea8);
   return new THREE.ShaderMaterial({
@@ -31,18 +32,22 @@ export function createSmokedGlassTubeMaterial(opts?: {
       uStripBoost: { value: opts?.stripBoost ?? 1.0 },
       uGoldMix: { value: 0.0 },
       uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 },
+      uUseWallAlpha: { value: opts?.useWallAlpha ? 1.0 : 0.0 },
       uPulse: { value: 0.4 }
     },
     vertexShader: /* glsl */ `
       attribute float aGoldHist;
+      attribute float aWallAlpha;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec2 vUv;
       varying vec3 vWorldPos;
       varying float vGoldHist;
+      varying float vWallAlpha;
       void main() {
         vUv = uv;
         vGoldHist = aGoldHist;
+        vWallAlpha = aWallAlpha;
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vWorldPos = worldPos.xyz;
         vec4 mvPos = viewMatrix * worldPos;
@@ -59,12 +64,14 @@ export function createSmokedGlassTubeMaterial(opts?: {
       uniform float uStripBoost;
       uniform float uGoldMix;
       uniform float uUseVertexGold;
+      uniform float uUseWallAlpha;
       uniform float uPulse;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec2 vUv;
       varying vec3 vWorldPos;
       varying float vGoldHist;
+      varying float vWallAlpha;
 
       float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
         float dx = abs(R.x - cx);
@@ -125,7 +132,9 @@ export function createSmokedGlassTubeMaterial(opts?: {
           0.02,
           0.94
         );
-        gl_FragColor = vec4(col, alpha);
+        float wallVis = uUseWallAlpha > 0.5 ? clamp(vWallAlpha, 0.0, 1.0) : 1.0;
+        float colFade = smoothstep(0.0, 0.14, wallVis);
+        gl_FragColor = vec4(col * colFade, alpha * wallVis);
       }
     `,
     transparent: true,
@@ -140,17 +149,22 @@ export function createSmokedGlassTubeMaterial(opts?: {
 export function createSmokedGlassBackMaterial(opts?: {
   tintHex?: number;
   opacity?: number;
+  useWallAlpha?: boolean;
 }): THREE.ShaderMaterial {
   const tint = new THREE.Color(opts?.tintHex ?? 0x0b2545);
   return new THREE.ShaderMaterial({
     uniforms: {
       uTint: { value: tint },
-      uOpacity: { value: opts?.opacity ?? 0.50 }
+      uOpacity: { value: opts?.opacity ?? 0.50 },
+      uUseWallAlpha: { value: opts?.useWallAlpha ? 1.0 : 0.0 }
     },
     vertexShader: /* glsl */ `
+      attribute float aWallAlpha;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying float vWallAlpha;
       void main() {
+        vWallAlpha = aWallAlpha;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
@@ -160,8 +174,10 @@ export function createSmokedGlassBackMaterial(opts?: {
     fragmentShader: /* glsl */ `
       uniform vec3 uTint;
       uniform float uOpacity;
+      uniform float uUseWallAlpha;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying float vWallAlpha;
       void main() {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewDir);
@@ -170,7 +186,9 @@ export function createSmokedGlassBackMaterial(opts?: {
         float rim = pow(1.0 - ndotv, 3.6) * aa;
         vec3 base = vec3(0.0006, 0.0012, 0.0024);
         vec3 col = base + uTint * rim * 0.48;
-        gl_FragColor = vec4(col, clamp((0.10 + rim * 0.46) * uOpacity, 0.0, 0.68));
+        float wallVis = uUseWallAlpha > 0.5 ? clamp(vWallAlpha, 0.0, 1.0) : 1.0;
+        float colFade = smoothstep(0.0, 0.14, wallVis);
+        gl_FragColor = vec4(col * colFade, clamp((0.10 + rim * 0.46) * uOpacity, 0.0, 0.68) * wallVis);
       }
     `,
     transparent: true,
@@ -242,6 +260,7 @@ export function createLiquidCoreMaterial(opts?: {
   cometBaseFloor?: number;
   ringBands?: boolean;
   useVertexGold?: boolean;
+  useWallAlpha?: boolean;
 }): THREE.ShaderMaterial {
   const palMode = opts?.palette === 'sapphire' ? 1.0 : opts?.palette === 'dual' ? 2.0 : 0.0;
   return new THREE.ShaderMaterial({
@@ -259,17 +278,21 @@ export function createLiquidCoreMaterial(opts?: {
       uMaskEnd: { value: 1.0 },
       uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 },
       uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 },
-      uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 }
+      uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 },
+      uUseWallAlpha: { value: opts?.useWallAlpha ? 1.0 : 0.0 }
     },
     vertexShader: /* glsl */ `
       attribute float aGoldHist;
+      attribute float aWallAlpha;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying float vGoldHist;
+      varying float vWallAlpha;
       void main() {
         vUv = uv;
         vGoldHist = aGoldHist;
+        vWallAlpha = aWallAlpha;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
@@ -291,10 +314,12 @@ export function createLiquidCoreMaterial(opts?: {
       uniform float uRingBands;
       uniform float uGoldBlend;
       uniform float uUseVertexGold;
+      uniform float uUseWallAlpha;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying float vGoldHist;
+      varying float vWallAlpha;
 
       void main() {
         vec3 N = normalize(vNormalView);
@@ -364,7 +389,9 @@ export function createLiquidCoreMaterial(opts?: {
 
         float hdr = (0.80 + hotSpine * 0.45 + uPulse * 0.12) * uHdrScale * wakeMul * rangeMask;
         float alpha = clamp((0.58 + midBody * 0.36) * endFade * rangeMask * clamp(wakeMul * 1.45, 0.03, 0.96), 0.0, 0.96);
-        gl_FragColor = vec4(col * hdr, alpha);
+        float wallVis = uUseWallAlpha > 0.5 ? clamp(vWallAlpha, 0.0, 1.0) : 1.0;
+        float colFade = smoothstep(0.0, 0.16, wallVis);
+        gl_FragColor = vec4(col * hdr * colFade, alpha * wallVis);
       }
     `,
     transparent: true,

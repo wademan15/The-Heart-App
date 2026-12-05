@@ -1,12 +1,21 @@
 /**
  * Curated Cinematic Alien-to-English Visual Tutorial Beats
- * Explains live instruments directly over the running 3D stage with guided visual & audio demos.
+ * Explains live instruments directly over the running 3D stage with guided visual & audio demos
+ * and exact 60 fps 3D/DOM-projected target reticles.
  */
 
 import type { AlienChamberId, AlienLookIndex } from './alienTypes.ts';
 
+export type AlienTutorialTargetKey =
+  | 'future_arc'
+  | 'hr_scattered'
+  | 'now_star'
+  | 'past_gold'
+  | 'audio_btn';
+
 export interface AlienTutorialBeat {
   id: string;
+  targetKey: AlienTutorialTargetKey;
   transmissionTag: string;
   alienGlyphs: string;
   label: string;
@@ -30,6 +39,7 @@ export const ALIEN_TUTORIALS: Partial<
     0: [
       {
         id: 'ia_future_arc',
+        targetKey: 'future_arc',
         transmissionTag: 'TRANSMISSION 01 / 05',
         alienGlyphs: '⟐ 〰 ◌ ⟡ ◈',
         label: 'FUTURE BREATH ARC',
@@ -47,6 +57,7 @@ export const ALIEN_TUTORIALS: Partial<
       },
       {
         id: 'ia_scattered',
+        targetKey: 'hr_scattered',
         transmissionTag: 'TRANSMISSION 02 / 05',
         alienGlyphs: '∿ ⌬ ⫼ ◌ ⟁',
         label: 'SCATTERED RHYTHM',
@@ -64,6 +75,7 @@ export const ALIEN_TUTORIALS: Partial<
       },
       {
         id: 'ia_crucible',
+        targetKey: 'now_star',
         transmissionTag: 'TRANSMISSION 03 / 05',
         alienGlyphs: '◈ ⊹ ◎ ⟐ ⟡',
         label: 'THE PRESENT CRUCIBLE · NOW',
@@ -81,6 +93,7 @@ export const ALIEN_TUTORIALS: Partial<
       },
       {
         id: 'ia_transmutation',
+        targetKey: 'past_gold',
         transmissionTag: 'TRANSMISSION 04 / 05',
         alienGlyphs: '◈ ⟡ ∞ ⟐ ◈',
         label: 'GOLDEN PAST TRANSMUTATION',
@@ -100,6 +113,7 @@ export const ALIEN_TUTORIALS: Partial<
       },
       {
         id: 'ia_eyes_closed',
+        targetKey: 'audio_btn',
         transmissionTag: 'TRANSMISSION 05 / 05',
         alienGlyphs: '◎ 〰 ⊹ ⟡ ◌',
         label: 'EYES-CLOSED AUDIO & PACE',

@@ -17,18 +17,21 @@ import type { AlienLookIndex, AlienRenderFrame } from './alienTypes';
 export interface AlienHorizonGlass3DProps {
   look: AlienLookIndex;
   frameRef: React.MutableRefObject<AlienRenderFrame | null>;
+  anchorsRef?: React.MutableRefObject<Record<string, { xPct: number; yPct: number }>>;
   onFallbackChange?: (usingFallback: boolean) => void;
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.memo(
-  ({ look, frameRef, onFallbackChange }) => {
+  ({ look, frameRef, anchorsRef, onFallbackChange }) => {
     const mountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
 
     const lookRef = useRef<AlienLookIndex>(look);
     lookRef.current = look;
+    const anchorsOutRef = useRef(anchorsRef);
+    anchorsOutRef.current = anchorsRef;
     const fallbackCbRef = useRef(onFallbackChange);
     fallbackCbRef.current = onFallbackChange;
 
@@ -142,6 +145,9 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
         const w = Math.max(1, container.clientWidth);
         const h = Math.max(1, container.clientHeight);
         controller.update(lookRef.current, f, w / h, smoothPtrX, smoothPtrY);
+        if (anchorsOutRef.current) {
+          controller.projectAnchors(lookRef.current, anchorsOutRef.current.current);
+        }
 
         if (composer) {
           composer.render();

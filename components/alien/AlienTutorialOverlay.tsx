@@ -1,10 +1,10 @@
 /**
  * Cinematic Non-Blocking Visual Tutorial Overlay
- * Locks delicate laser target reticles onto live moving 3D stage zones while
- * decoding Alien glyph transmissions into crisp English subtitles.
+ * Locks delicate 60 fps 3D/DOM-projected laser target reticles onto live moving stage elements
+ * while decoding Alien glyph transmissions into crisp English subtitles.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AlienChamberId, AlienLookIndex } from './alienTypes';
 import type { AlienTutorialBeat } from './alienTutorialData';
 import { AlienDecodeText } from './AlienDecodeText';
@@ -15,9 +15,12 @@ export interface AlienTutorialOverlayProps {
   look: AlienLookIndex;
   beats: AlienTutorialBeat[];
   beatIndex: number;
+  anchorsRef?: React.MutableRefObject<Record<string, { xPct: number; yPct: number }>>;
   onChangeBeat: (nextIndex: number) => void;
   onClose: () => void;
 }
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
   isOpen,
@@ -25,25 +28,116 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
   look,
   beats,
   beatIndex,
+  anchorsRef,
   onChangeBeat,
   onClose
 }) => {
   const [paused, setPaused] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
 
-  useEffect(() => {
-    const check = () => setIsMobile(typeof window !== 'undefined' && window.innerWidth < 640);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen) setPaused(false);
-  }, [isOpen]);
+  const reticleRef = useRef<HTMLDivElement | null>(null);
+  const tagRef = useRef<HTMLDivElement | null>(null);
+  const lineRef = useRef<SVGLineElement | null>(null);
 
   const safeIdx = Math.max(0, Math.min(beats.length - 1, beatIndex));
   const beat = beats[safeIdx];
+
+  const trackingPosRef = useRef<{ x: number; y: number; initialized: boolean; switchAtMs: number }>({
+    x: beat?.anchorDesktop.xPct ?? 50,
+    y: beat?.anchorDesktop.yPct ?? 50,
+    initialized: false,
+    switchAtMs: 0
+  });
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPaused(false);
+      trackingPosRef.current.initialized = false;
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
+      trackingPosRef.current.switchAtMs = performance.now();
+    }
+  }, [isOpen, safeIdx]);
+
+  // Live 60 fps reticle + leader line + label tracking (ZERO React re-renders!)
+  useEffect(() => {
+    if (!isOpen || !beat) return;
+    let rafId = 0;
+    let prevMs = performance.now();
+
+    const updatePosition = (nowMs: number) => {
+      rafId = requestAnimationFrame(updatePosition);
+      const dt = clamp((nowMs - prevMs) / 1000, 0.001, 0.05);
+      prevMs = nowMs;
+
+      const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+      let tx = isMobile ? beat.anchorMobile.xPct : beat.anchorDesktop.xPct;
+      let ty = isMobile ? beat.anchorMobile.yPct : beat.anchorDesktop.yPct;
+
+      if (beat.targetKey === 'audio_btn' && typeof document !== 'undefined') {
+        const el = document.querySelector('[data-tutorial-target="audio-btn"]');
+        if (el) {
+          const rect = el.getBoundingClientRect();
+          const vw = Math.max(1, window.innerWidth);
+          const vh = Math.max(1, window.innerHeight);
+          tx = clamp(((rect.left + rect.width * 0.5) / vw) * 100, 4, 96);
+          ty = clamp(((rect.top + rect.height * 0.5) / vh) * 100, 4, 96);
+        }
+      } else {
+        const liveAnchor = anchorsRef?.current?.[beat.targetKey];
+        if (liveAnchor && Number.isFinite(liveAnchor.xPct) && Number.isFinite(liveAnchor.yPct)) {
+          tx = liveAnchor.xPct;
+          ty = liveAnchor.yPct;
+        }
+      }
+
+      const st = trackingPosRef.current;
+      if (!st.initialized) {
+        st.x = tx;
+        st.y = ty;
+        st.initialized = true;
+      } else {
+        const sinceSwitch = nowMs - st.switchAtMs;
+        // Glide smoothly during first 320ms on beat switch, then lock tightly onto moving target!
+        const rate = sinceSwitch < 320 ? 14 : 48;
+        const k = 1 - Math.exp(-dt * rate);
+        st.x += (tx - st.x) * k;
+        st.y += (ty - st.y) * k;
+      }
+
+      const cx = st.x;
+      const cy = st.y;
+      const labelLeft = cx > 52;
+      const lx = labelLeft ? clamp(cx - 9, 22, 82) : clamp(cx + 9, 18, 78);
+      const ly =
+        cy > 64
+          ? clamp(cy - 12, 14, 58)
+          : cy < 26
+            ? cy + 12
+            : clamp(cy - 10, 14, 62);
+
+      if (reticleRef.current) {
+        reticleRef.current.style.left = `${cx.toFixed(2)}%`;
+        reticleRef.current.style.top = `${cy.toFixed(2)}%`;
+      }
+      if (tagRef.current) {
+        tagRef.current.style.left = `${lx.toFixed(2)}%`;
+        tagRef.current.style.top = `${ly.toFixed(2)}%`;
+        tagRef.current.style.transform = labelLeft ? 'translate(-100%, -50%)' : 'translate(0%, -50%)';
+      }
+      if (lineRef.current) {
+        lineRef.current.setAttribute('x1', cx.toFixed(2));
+        lineRef.current.setAttribute('y1', cy.toFixed(2));
+        lineRef.current.setAttribute('x2', lx.toFixed(2));
+        lineRef.current.setAttribute('y2', ly.toFixed(2));
+      }
+    };
+
+    rafId = requestAnimationFrame(updatePosition);
+    return () => cancelAnimationFrame(rafId);
+  }, [isOpen, beat, anchorsRef]);
 
   // Auto-advance timer (paused when user toggles Pause)
   useEffect(() => {
@@ -82,10 +176,11 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
 
   if (!isOpen || !beat) return null;
 
-  const anchor = isMobile ? beat.anchorMobile : beat.anchorDesktop;
-  const labelLeft = anchor.xPct > 55;
-  const leaderEndX = labelLeft ? Math.max(10, anchor.xPct - 10) : Math.min(90, anchor.xPct + 10);
-  const leaderEndY = anchor.yPct > 72 ? anchor.yPct - 12 : Math.max(18, anchor.yPct - 11);
+  const initX = beat.anchorDesktop.xPct;
+  const initY = beat.anchorDesktop.yPct;
+  const initLeft = initX > 52;
+  const initLx = initLeft ? clamp(initX - 9, 22, 82) : clamp(initX + 9, 18, 78);
+  const initLy = initY > 64 ? clamp(initY - 12, 14, 58) : clamp(initY - 10, 14, 62);
   const isLast = safeIdx >= beats.length - 1;
 
   return (
@@ -102,11 +197,12 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
         aria-hidden="true"
       >
         <line
-          x1={anchor.xPct}
-          y1={anchor.yPct}
-          x2={leaderEndX}
-          y2={leaderEndY}
-          stroke="rgba(251, 191, 36, 0.55)"
+          ref={lineRef}
+          x1={initX}
+          y1={initY}
+          x2={initLx}
+          y2={initLy}
+          stroke="rgba(251, 191, 36, 0.58)"
           strokeWidth="0.16"
           strokeDasharray="0.7 0.55"
         />
@@ -114,23 +210,27 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
 
       {/* Concentric Pulsing Target Reticle */}
       <div
-        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-700 ease-out"
-        style={{ left: `${anchor.xPct}%`, top: `${anchor.yPct}%` }}
+        ref={reticleRef}
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 will-change-transform"
+        style={{ left: `${initX}%`, top: `${initY}%` }}
         aria-hidden="true"
       >
         <div className="relative w-12 h-12 flex items-center justify-center">
           <span className="absolute inset-0 rounded-full border border-amber-300/55 animate-ping opacity-40" />
-          <span className="absolute inset-1.5 rounded-full border border-cyan-300/65" />
+          <span className="absolute inset-1.5 rounded-full border border-cyan-300/70" />
           <span className="w-1.5 h-1.5 rounded-full bg-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.95)]" />
         </div>
       </div>
 
       {/* Sleek Target Tag at Leader End */}
       <div
-        className={`pointer-events-none absolute -translate-y-1/2 transition-all duration-700 ease-out ${
-          labelLeft ? '-translate-x-full' : ''
-        }`}
-        style={{ left: `${leaderEndX}%`, top: `${leaderEndY}%` }}
+        ref={tagRef}
+        className="pointer-events-none absolute will-change-transform"
+        style={{
+          left: `${initLx}%`,
+          top: `${initLy}%`,
+          transform: initLeft ? 'translate(-100%, -50%)' : 'translate(0%, -50%)'
+        }}
       >
         <div className="px-2.5 py-1 rounded-full border border-amber-300/40 bg-[#03060f]/82 backdrop-blur-md text-[9px] sm:text-[10px] uppercase tracking-[0.2em] text-amber-100 whitespace-nowrap shadow-[0_0_24px_rgba(0,0,0,0.75)]">
           {beat.label}

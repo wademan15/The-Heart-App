@@ -130,6 +130,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     [activeChamber]
   );
   const lookSpec = chamberSpec.looks[activeLook];
+  const tutorialAnchorsRef = useRef<Record<string, { xPct: number; yPct: number }>>({});
   const activeTutorialBeats = useMemo(
     () => getTutorialForLook(activeChamber, activeLook),
     [activeChamber, activeLook]
@@ -983,6 +984,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <AlienHorizonGlass3D
             look={activeLook}
             frameRef={latestFrameRef}
+            anchorsRef={tutorialAnchorsRef}
             onFallbackChange={setHorizon3DFallback}
           />
         </Suspense>
@@ -1521,6 +1523,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={handleToggleAudio}
+              data-tutorial-target="audio-btn"
               title={audioOn ? 'Pause Meditative Audio Biofeedback (A)' : 'Start Meditative Eyes-Closed Audio Biofeedback (A)'}
               aria-label="Toggle Meditative Audio Biofeedback"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
@@ -1579,6 +1582,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           look={activeLook}
           beats={activeTutorialBeats}
           beatIndex={tutorialBeatIdx}
+          anchorsRef={tutorialAnchorsRef}
           onChangeBeat={handleTutorialBeatChange}
           onClose={() => setShowTutorial(false)}
         />

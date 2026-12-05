@@ -29,7 +29,9 @@ import {
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const smoothstep = (e0: number, e1: number, x: number) => {
-  const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
+  const diff = e1 - e0;
+  const denom = Math.abs(diff) < 1e-6 ? (diff < 0 ? -1e-6 : 1e-6) : diff;
+  const t = clamp((x - e0) / denom, 0, 1);
   return t * t * (3 - 2 * t);
 };
 
@@ -75,6 +77,9 @@ function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THR
   const goldHist = new Float32Array(vertCount);
   goldHist.fill(1.0);
   geo.setAttribute('aGoldHist', new THREE.BufferAttribute(goldHist, 1));
+  const wallAlpha = new Float32Array(vertCount);
+  wallAlpha.fill(1.0);
+  geo.setAttribute('aWallAlpha', new THREE.BufferAttribute(wallAlpha, 1));
   geo.setIndex(indices);
   return geo;
 }
@@ -94,6 +99,26 @@ function updateTubeGoldHistory(
     const base = i * ringVerts;
     for (let j = 0; j < ringVerts; j++) {
       arr[base + j] = g;
+    }
+  }
+  attr.needsUpdate = true;
+}
+
+function updateTubeWallAlpha(
+  geo: THREE.BufferGeometry,
+  tubularSegs: number,
+  radialSegs: number,
+  segAlpha: Float32Array
+) {
+  const attr = geo.getAttribute('aWallAlpha') as THREE.BufferAttribute | undefined;
+  if (!attr) return;
+  const arr = attr.array as Float32Array;
+  const ringVerts = radialSegs + 1;
+  for (let i = 0; i <= tubularSegs; i++) {
+    const a = segAlpha[i] ?? 1;
+    const base = i * ringVerts;
+    for (let j = 0; j < ringVerts; j++) {
+      arr[base + j] = a;
     }
   }
   attr.needsUpdate = true;
@@ -237,6 +262,7 @@ function updateDynamicTubeGeometry(
 interface LookBundle {
   group: THREE.Group;
   update: (f: AlienRenderFrame) => void;
+  anchors?: Record<string, THREE.Vector3>;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
@@ -244,24 +270,27 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const SEGS = 156;
   const RAD = 30;
 
-  // Breath Smoked Blown-Glass Ribbon (pure deep sapphire crystal glow across left wave crest!)
+  // Primary Smoked Blown-Glass Vessel (independent Breath stream when scattered -> unified fluid vessel when merged!)
   const breathGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
   const breathCoreGeo = createDynamicTubeGeometry(SEGS, 16);
   const breathBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.56 });
   const breathFrontMat = createSmokedGlassTubeMaterial({
     causticTint: new THREE.Color(0x0a5ea8),
-    causticStrength: 0.44,
+    causticStrength: 0.48,
     baseAlpha: 0.03,
     rimBoost: 1.08,
-    stripBoost: 1.10
+    stripBoost: 1.12,
+    useVertexGold: true
   });
+  breathFrontMat.uniforms.uGoldMix.value = 0.78;
   const breathCoreMat = createLiquidCoreMaterial({
     palette: 'sapphire',
     hdrScale: 1.14,
     fadeEnds: true,
-    cometMode: false
+    cometMode: false,
+    useWallAlpha: true
   });
-  breathCoreMat.uniforms.uMaskEnd.value = 0.44;
+  breathCoreMat.uniforms.uMaskEnd.value = 1.0;
 
   const breathBackMesh = new THREE.Mesh(breathGlassGeo, breathBackMat);
   breathBackMesh.renderOrder = 1;
@@ -271,17 +300,18 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   breathFrontMesh.renderOrder = 5;
   group.add(breathBackMesh, breathCoreMesh, breathFrontMesh);
 
-  // Heart-Rate Smoked Blown-Glass Ribbon (cool cyan when scattered -> liquid 24k molten gold flowing backward from NOW!)
+  // Secondary Heart-Rate Vessel (cool cyan shell when separate -> dissolves its dividing wall seamlessly into Shell 1 on merge!)
   const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
   const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
-  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x3a1803, opacity: 0.54 });
+  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.54, useWallAlpha: true });
   const hrFrontMat = createSmokedGlassTubeMaterial({
     causticTint: new THREE.Color(0x0a5ea8),
-    causticStrength: 0.52,
+    causticStrength: 0.50,
     baseAlpha: 0.03,
     rimBoost: 1.08,
     stripBoost: 1.14,
-    useVertexGold: true
+    useVertexGold: true,
+    useWallAlpha: true
   });
   hrFrontMat.uniforms.uGoldMix.value = 0.78;
   const hrCoreMat = createLiquidCoreMaterial({
@@ -410,9 +440,28 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   let wfB: Float64Array | null = null;
   const segGold = new Float32Array(SEGS + 1);
   const segGoldTmp = new Float32Array(SEGS + 1);
+  const segBreathY = new Float32Array(SEGS + 1);
+  const segHrY = new Float32Array(SEGS + 1);
+  const segFuse = new Float32Array(SEGS + 1);
+  const segHrWall = new Float32Array(SEGS + 1);
+  const segUnifiedGold = new Float32Array(SEGS + 1);
+  const segBreathCoreVis = new Float32Array(SEGS + 1);
+  const anchors: Record<string, THREE.Vector3> = {
+    future_arc: new THREE.Vector3(3.6, 0, 0.02),
+    hr_scattered: new THREE.Vector3(-2.5, 0, 0),
+    now_star: new THREE.Vector3(2.18, 0, 0.18),
+    past_gold: new THREE.Vector3(-0.9, 0, 0)
+  };
   let histInitialized = false;
   let ignited = false;
   let ignitionFlash = 0;
+
+  const sampleBuf = (arr: Float32Array, u: number) => {
+    const f = clamp(u, 0, 1) * SEGS;
+    const i0 = Math.floor(f);
+    const i1 = Math.min(SEGS, i0 + 1);
+    return arr[i0] * (1 - (f - i0)) + arr[i1] * (f - i0);
+  };
 
   const update = (f: AlienRenderFrame) => {
     const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
@@ -535,96 +584,163 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     range = clamp(range, 6.0, 22);
     const subFrac = clamp(f.hrScrollFrac ?? 0, 0, 0.999);
 
-    const sampleHrY = (u: number) => {
+    const lockFuse = smoothstep(0.20, 0.74, lock);
+    const rawHrYAt = (u: number) => {
       const x = leftX + u * (nowX - leftX);
       const fIdx = clamp(u * (wfLen - 2) + subFrac, 0, wfLen - 1);
       const i0 = Math.floor(fIdx);
       const i1 = Math.min(wfLen - 1, i0 + 1);
       const val = wfA![i0] * (1 - (fIdx - i0)) + wfA![i1] * (fIdx - i0);
       const normHr = clamp((val - mean) / range, -1, 1);
-      // Stage 1 Scattered diverges clearly with jittery HR trace; Stage 2 magnetizes in; Stage 3/4 locks cleanly!
+      // Stage 1 Scattered diverges clearly with jittery HR trace; Stage 2 magnetizes in; Stage 3/4 coalesces cleanly!
       const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.28;
       const rawY = normHr * ampY * 0.92 + scatterWobble;
       const guideY = breathYAt(x);
       const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.3) : 0;
       const organicBlend = clamp(0.10 + goldBlend * 0.86 + tipPull * (0.28 + goldBlend * 0.56), 0, 1);
-      // Tight sculptural twin-tube braid on lock; clearly separate cyan ribbons when scattered!
-      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.38 - goldBlend * 0.28) * (1 - tipPull);
+      // Smoothly collapses braid separation as streams coalesce like merging liquid bubbles!
+      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * 0.34 * (1 - lockFuse) * (1 - tipPull);
       return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
     };
 
     const sparkY = breathYAt(nowX);
 
-    const sampleBreathPos = (u: number, out: THREE.Vector3) => {
+    // Precompute per-segment fluid coalescence fields along 0..SEGS -> zero glass-on-glass double walls!
+    let maxHrWall = 0;
+    for (let i = 0; i <= SEGS; i++) {
+      const u = i / SEGS;
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.6);
-      const y = breathYAt(x) + Math.sin(u * Math.PI * 2.5) * 0.06 * tipPinch;
-      const z = Math.sin(u * Math.PI * 3.0 + 0.5) * 0.32 * tipPinch;
+      const by = breathYAt(x) + Math.sin(u * Math.PI * 2.5) * 0.05 * tipPinch * (1 - lockFuse);
+      const tipSnap = Math.pow(u, 5.0) * (1 - lockFuse) * 0.35;
+      const hy = rawHrYAt(u) * (1 - tipSnap) + sparkY * tipSnap;
+      segBreathY[i] = by;
+      segHrY[i] = hy;
+
+      const sep = Math.abs(hy - by);
+      const proxFuse = 1 - smoothstep(0.16, 0.72, sep);
+      const tipFuse = smoothstep(0.74, 0.96, u);
+      const fuse = clamp(Math.max(proxFuse * lockFuse, tipFuse * smoothstep(0.28, 0.78, lock)), 0, 1);
+      segFuse[i] = fuse;
+
+      const wallVis = Math.pow(1 - fuse, 1.85);
+      segHrWall[i] = wallVis;
+      if (wallVis > maxHrWall) maxHrWall = wallVis;
+
+      // In unified fluid vessel, sapphire core yields seamlessly to molten gold as gold fills the ribbon!
+      segUnifiedGold[i] = segGold[i] * fuse;
+      segBreathCoreVis[i] = clamp(1.0 - smoothstep(0.22, 0.76, segGold[i]) * fuse, 0, 1);
+    }
+
+    // Unified primary glass vessel position & swollen merged-bubble radius
+    const sampleUnifiedPos = (u: number, out: THREE.Vector3) => {
+      const x = leftX + u * (nowX - leftX);
+      const tipPinch = 1 - Math.pow(u, 4.6);
+      const by = sampleBuf(segBreathY, u);
+      const hy = sampleBuf(segHrY, u);
+      const fuse = sampleBuf(segFuse, u);
+      const y = by * (1 - 0.5 * fuse) + hy * (0.5 * fuse);
+      const z = Math.sin(u * Math.PI * 3.0 + 0.5) * 0.28 * (1 - fuse * 0.78) * tipPinch;
       out.set(x, y, z);
     };
 
-    const sampleHrPos = (u: number, out: THREE.Vector3) => {
+    // Secondary HR glass vessel recedes smoothly inside the merged bubble wall as segHrWall -> 0
+    const sampleHrShellPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.2);
-      const tipSnap = Math.pow(u, 5.0) * (0.25 + goldBlend * 0.75);
-      const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
-      const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.28 * tipPinch;
+      const by = sampleBuf(segBreathY, u);
+      const hy = sampleBuf(segHrY, u);
+      const fuse = sampleBuf(segFuse, u);
+      const y = hy * (1 - 0.5 * fuse) + by * (0.5 * fuse);
+      const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.24 * (1 - fuse * 0.84) * tipPinch;
       out.set(x, y, z);
     };
 
-    // Sculptural Venetian glass swell -> graceful pinch straight into the golden star-lens!
+    // Internal liquid core swirls slightly inside the single blown-glass vessel without poking outside!
+    const sampleUnifiedSapphireCorePos = (u: number, out: THREE.Vector3) => {
+      sampleUnifiedPos(u, out);
+      const fuse = sampleBuf(segFuse, u);
+      out.y += Math.sin(u * Math.PI * 3.0 + 0.4) * 0.045 * fuse;
+      out.z += Math.cos(u * Math.PI * 3.0 + 0.4) * 0.04 * fuse;
+    };
+
+    const sampleHrCorePos = (u: number, out: THREE.Vector3) => {
+      sampleHrShellPos(u, out);
+      const fuse = sampleBuf(segFuse, u);
+      out.y -= Math.sin(u * Math.PI * 3.0 + 0.4) * 0.035 * fuse;
+      out.z -= Math.cos(u * Math.PI * 3.0 + 0.4) * 0.035 * fuse;
+    };
+
+    // Sculptural Venetian glass swell -> gentle +13% fluid volume swell where merged -> graceful pinch into NOW!
     const breathGlassRad = (u: number) => {
       const pinch = Math.pow(1 - u, 0.52);
-      return 0.018 + 0.48 * pinch * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55));
+      const fuse = sampleBuf(segFuse, u);
+      return (0.018 + 0.46 * pinch * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55))) * (1 + 0.13 * fuse);
     };
     const hrGlassRad = (u: number) => {
       const pinch = Math.pow(1 - u, 0.42);
-      return 0.018 + 0.46 * pinch * (0.76 + 0.24 * Math.sin(u * Math.PI * 0.85));
+      const fuse = sampleBuf(segFuse, u);
+      return (0.018 + 0.44 * pinch * (0.76 + 0.24 * Math.sin(u * Math.PI * 0.85))) * (1 - 0.14 * fuse);
     };
 
-    updateDynamicTubeGeometry(breathGlassGeo, SEGS, RAD, false, sampleBreathPos, breathGlassRad, 0.85, 1.15);
+    updateDynamicTubeGeometry(breathGlassGeo, SEGS, RAD, false, sampleUnifiedPos, breathGlassRad, 0.85, 1.15);
     updateDynamicTubeGeometry(
       breathCoreGeo,
       SEGS,
       16,
       false,
-      sampleBreathPos,
-      (u) => breathGlassRad(u) * (0.46 * (1 - u * 0.45)),
+      sampleUnifiedSapphireCorePos,
+      (u) => breathGlassRad(u) * (0.44 * (1 - u * 0.45)),
       0.85,
       1.0
     );
+    updateTubeGoldHistory(breathGlassGeo, SEGS, RAD, segUnifiedGold);
+    updateTubeWallAlpha(breathCoreGeo, SEGS, 16, segBreathCoreVis);
 
-    updateDynamicTubeGeometry(hrGlassGeo, SEGS, RAD, false, sampleHrPos, hrGlassRad, 0.85, 1.15);
+    updateDynamicTubeGeometry(hrGlassGeo, SEGS, RAD, false, sampleHrShellPos, hrGlassRad, 0.85, 1.15);
     updateDynamicTubeGeometry(
       hrCoreGeo,
       SEGS,
       16,
       false,
-      sampleHrPos,
-      (u) => hrGlassRad(u) * (0.44 + 0.14 * Math.sin(u * Math.PI)),
+      sampleHrCorePos,
+      (u) => hrGlassRad(u) * (0.46 + 0.12 * Math.sin(u * Math.PI)),
       0.85,
       1.0
     );
     updateTubeGoldHistory(hrGlassGeo, SEGS, RAD, segGold);
+    updateTubeWallAlpha(hrGlassGeo, SEGS, RAD, segHrWall);
     updateTubeGoldHistory(hrCoreGeo, SEGS, 16, segGold);
 
-    // Keep subtle sapphire glass veil on left crest, shifting emphasis to molten gold as the past transmutes!
-    const breathMaskEnd = 0.44 - clamp((pastGoldFill - 0.55) / 0.45, 0, 1) * 0.14;
+    const showSecondaryGlass = maxHrWall > 0.015;
+    hrFrontMesh.visible = showSecondaryGlass;
+    hrBackMesh.visible = showSecondaryGlass;
+
+    // Unified glass shell carries sapphire on cool stretches & warm 24k gold caustics wherever merged gold flows!
     breathCoreMat.uniforms.uHeadU.value = 0.28;
     breathCoreMat.uniforms.uTime.value = f.nowSec;
     breathCoreMat.uniforms.uPulse.value = f.beatPulse;
-    breathCoreMat.uniforms.uMaskEnd.value = breathMaskEnd;
-    breathCoreMat.uniforms.uHdrScale.value = 1.14 - clamp((pastGoldFill - 0.55) / 0.45, 0, 1) * 0.22;
+    breathCoreMat.uniforms.uMaskEnd.value = 1.0;
+    breathCoreMat.uniforms.uHdrScale.value = 1.14 - clamp((pastGoldFill - 0.55) / 0.45, 0, 1) * 0.18;
     breathFrontMat.uniforms.uPulse.value = f.beatPulse;
+    breathFrontMat.uniforms.uGoldMix.value = 0.12 + goldBlend * 0.68;
+    breathBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 0.85, 0, 1));
 
     hrCoreMat.uniforms.uHeadU.value = 0.90;
     hrCoreMat.uniforms.uTime.value = f.nowSec;
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
-    hrCoreMat.uniforms.uHdrScale.value = 1.18 + ignitionFlash * 0.28 + pastGoldFill * 0.12;
+    hrCoreMat.uniforms.uHdrScale.value = 1.18 + ignitionFlash * 0.28 + pastGoldFill * 0.14;
     hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
     hrFrontMat.uniforms.uGoldMix.value = 0.18 + goldBlend * 0.62;
     hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 1.15, 0, 1));
+
+    // Update exact live 3D projection landmarks for visual tutorial reticles!
+    const futX = nowX + (rightX - nowX) * 0.22;
+    anchors.future_arc.set(futX, breathYAt(futX), 0.02);
+    sampleHrShellPos(0.58, anchors.hr_scattered);
+    anchors.now_star.set(nowX, sparkY, 0.18);
+    sampleUnifiedPos(0.66, anchors.past_gold);
 
     // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare on ignition!
     crestGroup.position.set(nowX, sparkY, 0);
@@ -689,7 +805,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     dAttr.needsUpdate = true;
   };
 
-  return { group, update };
+  return { group, update, anchors };
 }
 
 // ============================================================================
@@ -1802,7 +1918,9 @@ export class HorizonGlassController {
   public readonly camera: THREE.PerspectiveCamera;
   private readonly lookGroups: THREE.Group[];
   private readonly lookUpdaters: ((f: AlienRenderFrame) => void)[];
+  private readonly lookAnchors: (Record<string, THREE.Vector3> | undefined)[];
   private readonly sharedTextures: THREE.Texture[];
+  private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
 
   constructor(aspect = 16 / 9) {
@@ -1834,6 +1952,7 @@ export class HorizonGlassController {
 
     this.lookGroups = [l0.group, l1.group, l2.group, l3.group, l4.group];
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
+    this.lookAnchors = [l0.anchors, l1.anchors, l2.anchors, l3.anchors, l4.anchors];
 
     for (let i = 0; i < this.lookGroups.length; i++) {
       this.lookGroups[i].visible = i === 0;
@@ -1877,6 +1996,23 @@ export class HorizonGlassController {
     }
     this.applyCameraForLook(look, aspect, pointerX, pointerY, frame.breathVal);
     this.lookUpdaters[look](frame);
+  }
+
+  public projectAnchors(look: AlienLookIndex, out: Record<string, { xPct: number; yPct: number }>) {
+    const map = this.lookAnchors[look];
+    if (!map) return;
+    this.camera.updateMatrixWorld();
+    for (const key in map) {
+      this._proj.copy(map[key]).project(this.camera);
+      const xPct = clamp((this._proj.x * 0.5 + 0.5) * 100, 2, 98);
+      const yPct = clamp((-this._proj.y * 0.5 + 0.5) * 100, 4, 96);
+      if (out[key]) {
+        out[key].xPct = xPct;
+        out[key].yPct = yPct;
+      } else {
+        out[key] = { xPct, yPct };
+      }
+    }
   }
 
   public dispose() {

@@ -346,8 +346,10 @@ test('evaluateHorizonAudioState enforces ignition hysteresis and mono-safe midra
 
 test('Chamber I-A Alien-to-English visual tutorial defines 5 valid cinematic beats', () => {
   const beats = getTutorialForLook('horizon', 0);
+  const validTargets = new Set(['future_arc', 'hr_scattered', 'now_star', 'past_gold', 'audio_btn']);
   assert.ok(beats && beats.length === 5, 'I-A should provide 5 tutorial beats');
   for (const beat of beats!) {
+    assert.ok(validTargets.has(beat.targetKey), `Invalid targetKey ${beat.targetKey}`);
     assert.ok(beat.alienGlyphs.trim().length >= 3);
     assert.ok(beat.decodedText.trim().length > 15);
     assert.ok(beat.anchorDesktop.xPct >= 0 && beat.anchorDesktop.xPct <= 100);
@@ -355,4 +357,65 @@ test('Chamber I-A Alien-to-English visual tutorial defines 5 valid cinematic bea
     assert.ok(beat.anchorMobile.xPct >= 0 && beat.anchorMobile.xPct <= 100);
     assert.ok(beat.anchorMobile.yPct >= 0 && beat.anchorMobile.yPct <= 100);
   }
+});
+
+test('I-A secondary glass wall dissolves cleanly on bubble coalescence and projectAnchors tracks breath vertically', () => {
+  const ctrl = new HorizonGlassController(1.0);
+
+  const avgSecondaryWall = (): number => {
+    let sum = 0;
+    let cnt = 0;
+    ctrl.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
+        if (obj.material.uniforms.uUseWallAlpha?.value > 0.5 && obj.material.uniforms.uUseVertexGold?.value > 0.5) {
+          const attr = obj.geometry.getAttribute('aWallAlpha');
+          if (attr) {
+            for (let i = 0; i < attr.count; i += Math.max(1, Math.floor(attr.count / 120))) {
+              sum += attr.getX(i);
+              cnt++;
+            }
+          }
+        }
+      }
+    });
+    return cnt > 0 ? sum / cnt : 1;
+  };
+
+  // Scattered state keeps two separate glass vessels visible
+  const wfScat = new Float64Array(160);
+  for (let i = 0; i < wfScat.length; i++) wfScat[i] = 68 + Math.sin(i * 0.45) * 14;
+  ctrl.update(0, makeTestFrame({ coherence: 0.1, mayerLock: 0.1, waveformSmooth: wfScat }), 1.0);
+  const scatteredWall = avgSecondaryWall();
+  assert.ok(scatteredWall > 0.85, `Scattered state must keep separate secondary glass shell (${scatteredWall})`);
+
+  // Merged coherent state dissolves secondary wall (zero glass-on-glass overlay!)
+  ctrl.update(0, makeTestFrame({ coherence: 0.95, mayerLock: 0.96, pastGoldOverride: 1 }), 1.0);
+  const mergedWall = avgSecondaryWall();
+  assert.ok(mergedWall < 0.05, `Merged state must dissolve secondary dividing wall (${mergedWall})`);
+
+  // Verify live 3D projection tracks NOW star vertically across breath phases & aspect ratios
+  const outTrough: Record<string, { xPct: number; yPct: number }> = {};
+  ctrl.update(0, makeTestFrame({ breathPhaseRad: 0.0, coherence: 0.88, mayerLock: 0.9 }), 1.0);
+  ctrl.projectAnchors(0, outTrough);
+
+  const outPeak: Record<string, { xPct: number; yPct: number }> = {};
+  ctrl.update(0, makeTestFrame({ breathPhaseRad: Math.PI, coherence: 0.88, mayerLock: 0.9 }), 1.0);
+  ctrl.projectAnchors(0, outPeak);
+
+  for (const key of ['future_arc', 'hr_scattered', 'now_star', 'past_gold']) {
+    assert.ok(Number.isFinite(outPeak[key]?.xPct) && Number.isFinite(outPeak[key]?.yPct));
+    assert.ok(outPeak[key].xPct >= 2 && outPeak[key].xPct <= 98);
+  }
+  assert.ok(
+    outPeak.now_star.yPct < outTrough.now_star.yPct - 15,
+    `Peak inhale NOW yPct (${outPeak.now_star.yPct}) should sit higher on screen than exhale trough (${outTrough.now_star.yPct})`
+  );
+
+  // Portrait mobile aspect projection check
+  const outMobile: Record<string, { xPct: number; yPct: number }> = {};
+  ctrl.update(0, makeTestFrame({ breathPhaseRad: Math.PI * 0.5 }), 9 / 16);
+  ctrl.projectAnchors(0, outMobile);
+  assert.ok(outMobile.now_star.xPct > 55 && outMobile.now_star.xPct < 90);
+
+  ctrl.dispose();
 });
