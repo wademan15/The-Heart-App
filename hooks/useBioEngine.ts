@@ -259,6 +259,8 @@ export const useBioEngine = ({
   poweredModulesRef.current = poweredModules;
   const activeVisualTabsRef = useRef(activeVisualTabs);
   activeVisualTabsRef.current = activeVisualTabs;
+  const cachedContextTagsRef = useRef(loadContextTags());
+  const cachedContextTagsAtRef = useRef(0);
 
   const workerRef = useRef<Worker | null>(null);
   const isWorkerBusyRef = useRef<boolean>(false);
@@ -530,7 +532,14 @@ export const useBioEngine = ({
       activeVisualTabs: activeVisualTabsRef.current,
       telemetryMeta: buildTelemetryMeta(),
       cimvaBaseline: cimvaBaselineRef.current,
-      contextTags: loadContextTags()
+      contextTags: (() => {
+        const now = performance.now();
+        if (now - cachedContextTagsAtRef.current >= 3000) {
+          cachedContextTagsRef.current = loadContextTags();
+          cachedContextTagsAtRef.current = now;
+        }
+        return cachedContextTagsRef.current;
+      })()
     };
 
     if (mode === 'WORKER' && workerRef.current) {

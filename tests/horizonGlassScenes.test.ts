@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from '../components/alien/alienTypes.ts';
-import { ALIEN_CHAMBERS } from '../components/alien/alienTypes.ts';
+import { ALIEN_CHAMBERS, AdaptiveQualityGovernor } from '../components/alien/alienTypes.ts';
 import { HorizonGlassController } from '../components/alien/horizonGlassScenes.ts';
 import { getLookDataStreamReport, LOOK_DATA_STREAMS } from '../components/alien/alienDataStreams.ts';
 import { ALIEN_TUTORIALS } from '../components/alien/alienTutorialData.ts';
@@ -532,6 +532,67 @@ test('Look I-E Lissajous Knot fits inside viewport without clipping across aspec
       }
     }
   }
+
+  ctrl.dispose();
+});
+
+test('AdaptiveQualityGovernor steps down after 3 low FPS samples and steps up with hysteresis', () => {
+  const gov = new AdaptiveQualityGovernor('high');
+  assert.equal(gov.getTier(), 'high');
+
+  // Step down requires 3 consecutive samples < 50 FPS
+  assert.equal(gov.sample(42, 3000, 500), 'high');
+  assert.equal(gov.sample(45, 3500, 500), 'high');
+  assert.equal(gov.sample(44, 4000, 500), 'balanced');
+
+  // Cooldown (2.5s) prevents immediate second drop
+  assert.equal(gov.sample(35, 4500, 500), 'balanced');
+  assert.equal(gov.sample(35, 5000, 500), 'balanced');
+  assert.equal(gov.sample(35, 5500, 500), 'balanced');
+  assert.equal(gov.sample(35, 6600, 500), 'performance');
+
+  // Step up requires 6s cooldown and 10 consecutive samples >= 58 FPS
+  let t = 7100;
+  for (let i = 0; i < 9; i++) {
+    t += 500;
+    assert.equal(gov.sample(60, t, 500), 'performance');
+  }
+  t += 500;
+  assert.equal(gov.sample(60, t, 500), 'performance'); // 10th sample before 6600+6000=12600ms blocked by cooldown
+  t = 13000;
+  for (let i = 0; i < 10; i++) {
+    gov.sample(60, t + i * 500, 500);
+  }
+  assert.equal(gov.getTier(), 'balanced');
+});
+
+test('HorizonGlassController setQuality scales Look I-D strand visibility without NaN geometry', () => {
+  const ctrl = new HorizonGlassController(16 / 9);
+  const frame = makeTestFrame();
+  const lookGroups = ctrl.scene.children.filter((c): c is THREE.Group => c instanceof THREE.Group);
+  const lookDGroup = lookGroups[3];
+  assert.ok(lookDGroup);
+
+  for (const tier of ['performance', 'balanced', 'high', 'ultra'] as const) {
+    ctrl.setQuality(tier);
+    for (let i = 0; i < 5; i++) {
+      ctrl.update(i as AlienLookIndex, frame, 16 / 9, 0.1, -0.05);
+    }
+    const visibleMeshes = lookDGroup.children.filter((c) => c.visible && (c as THREE.Mesh).isMesh) as THREE.Mesh[];
+    assert.ok(visibleMeshes.length >= 4);
+    for (const m of visibleMeshes) {
+      const pos = m.geometry.getAttribute('position');
+      assert.ok(pos && Number.isFinite(pos.getX(0)) && Number.isFinite(pos.getY(0)) && Number.isFinite(pos.getZ(0)));
+    }
+  }
+
+  ctrl.setQuality('performance');
+  const perfCount = lookDGroup.children.filter((c) => c.visible).length;
+  ctrl.setQuality('balanced');
+  const balCount = lookDGroup.children.filter((c) => c.visible).length;
+  ctrl.setQuality('high');
+  const highCount = lookDGroup.children.filter((c) => c.visible).length;
+  assert.ok(perfCount < balCount && balCount < highCount, `Expected Look I-D strand tiering: ${perfCount} < ${balCount} < ${highCount}`);
 
   ctrl.dispose();
 });

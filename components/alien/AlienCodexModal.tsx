@@ -117,14 +117,14 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/80"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Alien Biofeedback Codex"
     >
       <div
-        className="relative w-full max-w-2xl max-h-[86dvh] flex flex-col rounded-2xl border border-amber-300/25 bg-[#040710]/95 backdrop-blur-2xl shadow-[0_0_60px_rgba(0,0,0,0.9)] text-slate-100 overflow-hidden"
+        className="relative w-full max-w-2xl max-h-[86dvh] flex flex-col rounded-2xl border border-amber-300/25 bg-[#040710]/[0.97] shadow-[0_0_60px_rgba(0,0,0,0.9)] text-slate-100 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Header */}

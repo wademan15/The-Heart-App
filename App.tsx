@@ -46,6 +46,7 @@ import { InstrumentRail } from './components/shell/InstrumentRail';
 import { CommandPalette } from './components/shell/CommandPalette';
 import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
 import { BreathPacerDockPill } from './components/shared/BreathPacerDockPill';
+import { ALIEN_CHAMBERS, type AlienChamberId } from './components/alien/alienTypes';
 
 // Lazy-loaded Alien Temple Stage, Suites, Documentation Modal & 44 Specialized Labs (P1-5 Code-Splitting)
 const AlienTempleStage = lazy(() =>
@@ -260,6 +261,7 @@ export const App: React.FC = () => {
   // Workspace Shell & Layout State (Alien Temple 5-Chamber Flagship default)
   const [activeModal, setActiveModal] = useState<string | null>(null);
   const [activeLayoutId, setActiveLayoutId] = useState<string>('alien_temple');
+  const [activeAlienChamber, setActiveAlienChamber] = useState<AlienChamberId>('horizon');
   const [suiteActiveTabs, setSuiteActiveTabs] = useState<Record<TabbedSuiteId, string>>({
     master_vagal_hub: 'vagal_dynamics',
     resonance_suite: 'mayer',
@@ -888,6 +890,16 @@ export const App: React.FC = () => {
           setIsConnecting(false);
       }
   };
+  const connectBluetoothRef = useRef(connectBluetooth);
+  connectBluetoothRef.current = connectBluetooth;
+  const handleConnectBluetooth = useCallback(() => {
+      void connectBluetoothRef.current();
+  }, []);
+  const handleToggleSim = useCallback(() => setIsSimulating(s => !s), []);
+  const handleSwitchToLabWorkspace = useCallback(() => {
+      setActiveLayoutId('holistic_biofeedback');
+      setFocusedModuleId(null);
+  }, []);
 
   const retryLastBluetoothDevice = async () => {
       const device = deviceRef.current || heartLinkRef.current?.getDevice();
@@ -1207,21 +1219,16 @@ export const App: React.FC = () => {
               newPowered[m] = activeSet.has(m);
           });
           if (activeLayout.id === 'alien_temple') {
-              // Power all 5 Alien Chamber physics streams seamlessly in the Web Worker
-              const alienSuites = [
-                'holistic_dashboard',
-                'master_vagal_hub',
-                'resonance_suite',
-                'nonlinear_suite',
-                'mechanics_somatic_suite',
-                'acoustic_harmonic_suite',
-                'contemplative_lab_suite',
-                'frontier_3d_suite',
-                'dyadic_memory_suite'
-              ];
-              alienSuites.forEach(s => {
-                  newPowered[s] = true;
+              // Power only the active Alien Chamber's underlying DSP modules in the Web Worker
+              const chamberSpec = ALIEN_CHAMBERS.find(c => c.id === activeAlienChamber);
+              const focused = focusedModuleIdRef.current;
+              (chamberSpec?.underlyingModules ?? []).forEach(modId => {
+                  if (modId === 'bentov_wave' && focused !== 'bentov_wave') return;
+                  newPowered[modId] = true;
               });
+              if (focused) {
+                  newPowered[focused] = true;
+              }
               setRailOpen(false);
           }
           activeLayout.modules.forEach(m => {
@@ -1231,7 +1238,7 @@ export const App: React.FC = () => {
           setPoweredModules(newPowered);
           setMinimizedModules(newMinimized);
       }
-  }, [activeLayout]);
+  }, [activeLayout, activeAlienChamber]);
 
   const resetSession = useCallback(() => {
       disconnectBluetooth();
@@ -1973,15 +1980,13 @@ export const App: React.FC = () => {
                       onSetPacerRate={setGlobalPacerRate}
                       onStopPacer={stopGlobalPacer}
                       onOpenModuleInTheater={handleFocusModule}
-                      onSwitchToLabWorkspace={() => {
-                        setActiveLayoutId('holistic_biofeedback');
-                        setFocusedModuleId(null);
-                      }}
+                      onSwitchToLabWorkspace={handleSwitchToLabWorkspace}
+                      onActiveChamberChange={setActiveAlienChamber}
                       chestRespBpm={diagnosticsMetrics.mechRespRate || diagnosticsMetrics.respRate}
                       isConnected={isConnected}
                       isSimulating={isSimulating}
-                      onToggleSim={() => setIsSimulating(s => !s)}
-                      onConnectBluetooth={connectBluetooth}
+                      onToggleSim={handleToggleSim}
+                      onConnectBluetooth={handleConnectBluetooth}
                     />
                   </Suspense>
                 </div>

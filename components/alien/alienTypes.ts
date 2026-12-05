@@ -152,6 +152,41 @@ export const ALIEN_CHAMBERS: AlienChamberSpec[] = [
 export type AlienQualityPreset = 'auto' | 'performance' | 'balanced' | 'high' | 'ultra';
 export type ResolvedAlienQuality = 'performance' | 'balanced' | 'high' | 'ultra';
 
+const TIER_ORDER: readonly ResolvedAlienQuality[] = ['performance', 'balanced', 'high', 'ultra'];
+
+let cachedConstrainedGpu: boolean | null = null;
+
+/**
+ * Cached one-time WebGL probe for integrated or software GPUs where high-DPR
+ * HalfFloat post-processing saturates fill-rate. Returns `false` in Node/SSR.
+ */
+export function detectIntegratedOrConstrainedGpu(): boolean {
+  if (cachedConstrainedGpu !== null) return cachedConstrainedGpu;
+  if (typeof document === 'undefined') {
+    cachedConstrainedGpu = false;
+    return false;
+  }
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) {
+      cachedConstrainedGpu = true;
+      return true;
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedConstrainedGpu = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|UHD Graphics|Iris\(R\) Xe|HD Graphics|Mali-|Adreno \(TM\) [1-5]/i.test(
+      gpu
+    );
+    return cachedConstrainedGpu;
+  } catch {
+    cachedConstrainedGpu = true;
+    return true;
+  }
+}
+
 export function resolveAlienQuality(preset: AlienQualityPreset): ResolvedAlienQuality {
   if (preset !== 'auto') return preset;
   const hasWindow = typeof window !== 'undefined';
@@ -162,7 +197,76 @@ export function resolveAlienQuality(preset: AlienQualityPreset): ResolvedAlienQu
       'ontouchstart' in window ||
       (hasNav && navigator.maxTouchPoints > 0));
   const lowCores = hasNav && typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
-  return narrowOrTouch || lowCores ? 'balanced' : 'high';
+  const highPixelViewport =
+    hasWindow &&
+    Math.min(window.devicePixelRatio || 1, 2) * window.innerWidth * window.innerHeight > 3_200_000;
+  return narrowOrTouch || lowCores || highPixelViewport || detectIntegratedOrConstrainedGpu()
+    ? 'balanced'
+    : 'high';
+}
+
+/**
+ * Hysteresis-guarded runtime FPS governor for `preset === 'auto'`.
+ * Steps down after 3 consecutive 500ms samples < 50 FPS; steps up (up to ceiling)
+ * only after 10 consecutive 500ms samples >= 58 FPS with cooldown protection.
+ */
+export class AdaptiveQualityGovernor {
+  private ceiling: ResolvedAlienQuality;
+  private tier: ResolvedAlienQuality;
+  private lowStreak = 0;
+  private highStreak = 0;
+  private lastTransitionMs = -Infinity;
+
+  constructor(baseTier: ResolvedAlienQuality = 'high') {
+    this.ceiling = baseTier;
+    this.tier = baseTier;
+  }
+
+  public getTier(): ResolvedAlienQuality {
+    return this.tier;
+  }
+
+  public reset(baseTier: ResolvedAlienQuality) {
+    this.ceiling = baseTier;
+    this.tier = baseTier;
+    this.lowStreak = 0;
+    this.highStreak = 0;
+    this.lastTransitionMs = -Infinity;
+  }
+
+  public sample(fps: number, nowMs: number, elapsedMs = 500): ResolvedAlienQuality {
+    if (!Number.isFinite(fps) || elapsedMs > 2000 || elapsedMs < 150) {
+      this.lowStreak = 0;
+      this.highStreak = 0;
+      return this.tier;
+    }
+
+    const idx = TIER_ORDER.indexOf(this.tier);
+    const ceilingIdx = TIER_ORDER.indexOf(this.ceiling);
+
+    if (fps < 50) {
+      this.lowStreak++;
+      this.highStreak = 0;
+      if (this.lowStreak >= 3 && idx > 0 && nowMs - this.lastTransitionMs >= 2500) {
+        this.tier = TIER_ORDER[idx - 1];
+        this.lowStreak = 0;
+        this.lastTransitionMs = nowMs;
+      }
+    } else if (fps >= 58) {
+      this.lowStreak = 0;
+      this.highStreak++;
+      if (this.highStreak >= 10 && idx < ceilingIdx && nowMs - this.lastTransitionMs >= 6000) {
+        this.tier = TIER_ORDER[idx + 1];
+        this.highStreak = 0;
+        this.lastTransitionMs = nowMs;
+      }
+    } else {
+      this.lowStreak = 0;
+      this.highStreak = 0;
+    }
+
+    return this.tier;
+  }
 }
 
 export interface PeaceStarNode {
@@ -274,4 +378,5 @@ export interface AlienStageProps {
   isSimulating: boolean;
   onToggleSim: () => void;
   onConnectBluetooth: () => void;
+  onActiveChamberChange?: (chamber: AlienChamberId) => void;
 }

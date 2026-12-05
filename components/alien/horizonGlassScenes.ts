@@ -9,7 +9,7 @@
  */
 
 import * as THREE from 'three';
-import type { AlienLookIndex, AlienRenderFrame } from './alienTypes';
+import type { AlienLookIndex, AlienRenderFrame, ResolvedAlienQuality } from './alienTypes';
 import {
   createAstrolabeDialMaterial,
   createCanyonMirrorFloorMaterial,
@@ -193,7 +193,7 @@ function createSmoothWaveformReader() {
   };
 }
 
-// Reusable scratch vectors for zero-GC 60fps Bishop parallel-transport tube sweeps
+// Reusable scratch vectors & typed buffers for zero-GC 60fps Bishop parallel-transport tube sweeps
 const _pPrev = new THREE.Vector3();
 const _pCurr = new THREE.Vector3();
 const _pNext = new THREE.Vector3();
@@ -203,6 +203,21 @@ const _norm = new THREE.Vector3();
 const _binorm = new THREE.Vector3();
 const _rotAxis = new THREE.Vector3();
 const _rotQuat = new THREE.Quaternion();
+const _firstNorm = new THREE.Vector3();
+const _endN = new THREE.Vector3();
+const _endBi = new THREE.Vector3();
+let _tubeCap = 0;
+let _tubeCenters = new Float32Array(0);
+let _tubeNorms = new Float32Array(0);
+let _tubeBinorms = new Float32Array(0);
+
+function ensureTubeScratch(neededFloats: number) {
+  if (_tubeCap >= neededFloats) return;
+  _tubeCap = neededFloats;
+  _tubeCenters = new Float32Array(neededFloats);
+  _tubeNorms = new Float32Array(neededFloats);
+  _tubeBinorms = new Float32Array(neededFloats);
+}
 
 function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THREE.BufferGeometry {
   const ringVerts = radialSegs + 1;
@@ -233,6 +248,7 @@ function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THR
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 40);
   return geo;
 }
 
@@ -253,10 +269,10 @@ function updateDynamicTubeGeometry(
   const normArr = normAttr.array as Float32Array;
   const ringVerts = radialSegs + 1;
 
-  const firstNorm = new THREE.Vector3();
-  const centers: number[] = new Array((tubularSegs + 1) * 3);
-  const norms: number[] = new Array((tubularSegs + 1) * 3);
-  const binorms: number[] = new Array((tubularSegs + 1) * 3);
+  ensureTubeScratch((tubularSegs + 1) * 3);
+  const centers = _tubeCenters;
+  const norms = _tubeNorms;
+  const binorms = _tubeBinorms;
 
   const du = 1 / tubularSegs;
   for (let i = 0; i <= tubularSegs; i++) {
@@ -281,7 +297,7 @@ function updateDynamicTubeGeometry(
       }
       _binorm.crossVectors(_tan, _norm).normalize();
       _norm.crossVectors(_binorm, _tan).normalize();
-      firstNorm.copy(_norm);
+      _firstNorm.copy(_norm);
       _prevTan.copy(_tan);
     } else {
       _rotAxis.crossVectors(_prevTan, _tan);
@@ -311,10 +327,10 @@ function updateDynamicTubeGeometry(
   let twistFix = 0;
   if (closed) {
     const endB = tubularSegs * 3;
-    const endN = new THREE.Vector3(norms[endB], norms[endB + 1], norms[endB + 2]);
-    const endBi = new THREE.Vector3(binorms[endB], binorms[endB + 1], binorms[endB + 2]);
-    const cosA = clamp(endN.dot(firstNorm), -1, 1);
-    const sinA = endBi.dot(firstNorm);
+    _endN.set(norms[endB], norms[endB + 1], norms[endB + 2]);
+    _endBi.set(binorms[endB], binorms[endB + 1], binorms[endB + 2]);
+    const cosA = clamp(_endN.dot(_firstNorm), -1, 1);
+    const sinA = _endBi.dot(_firstNorm);
     twistFix = Math.atan2(sinA, cosA);
   }
 
@@ -370,7 +386,6 @@ function updateDynamicTubeGeometry(
 
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
-  geo.computeBoundingSphere();
 }
 
 // ============================================================================
@@ -381,6 +396,7 @@ interface LookBundle {
   group: THREE.Group;
   update: (f: AlienRenderFrame) => void;
   anchors?: Record<string, THREE.Vector3>;
+  setQuality?: (q: ResolvedAlienQuality) => void;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Texture): LookBundle {
@@ -789,7 +805,7 @@ function buildLook1BAstrolabe(
 
   // 4. Calibrated Horological Dial (360-deg etched scale, cardinal fiducials, live phase-delta arc, single vernier lock sightline)
   const dialMat = createAstrolabeDialMaterial(3.2);
-  const dialMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), dialMat);
+  const dialMesh = new THREE.Mesh(new THREE.RingGeometry(0.55, 2.56, 96, 1), dialMat);
   dialMesh.position.z = 0.08;
   dialMesh.renderOrder = 6;
   group.add(dialMesh);
@@ -966,6 +982,7 @@ function createTwistedHarpRibbonGeometry(lenSegs: number, widthSegs: number): TH
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 10);
   return geo;
 }
 
@@ -985,7 +1002,9 @@ function updateTwistedHarpRibbon(
   twistDir: number
 ) {
   const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
   const posArr = posAttr.array as Float32Array;
+  const normArr = normAttr.array as Float32Array;
   const rowVerts = widthSegs + 1;
 
   for (let i = 0; i <= lenSegs; i++) {
@@ -1021,9 +1040,45 @@ function updateTwistedHarpRibbon(
     }
   }
 
+  // Analytical finite-difference grid normals (zero triangle index traversal)
+  for (let i = 0; i <= lenSegs; i++) {
+    const iPrev = i > 0 ? i - 1 : 0;
+    const iNext = i < lenSegs ? i + 1 : lenSegs;
+    for (let j = 0; j < rowVerts; j++) {
+      const jPrev = j > 0 ? j - 1 : 0;
+      const jNext = j < widthSegs ? j + 1 : widthSegs;
+      const idx = (i * rowVerts + j) * 3;
+      const idxL = (i * rowVerts + jPrev) * 3;
+      const idxR = (i * rowVerts + jNext) * 3;
+      const idxD = (iPrev * rowVerts + j) * 3;
+      const idxU = (iNext * rowVerts + j) * 3;
+
+      const tx = posArr[idxR] - posArr[idxL];
+      const ty = posArr[idxR + 1] - posArr[idxL + 1];
+      const tz = posArr[idxR + 2] - posArr[idxL + 2];
+      const ux = posArr[idxU] - posArr[idxD];
+      const uy = posArr[idxU + 1] - posArr[idxD + 1];
+      const uz = posArr[idxU + 2] - posArr[idxD + 2];
+
+      let nx = ty * uz - tz * uy;
+      let ny = tz * ux - tx * uz;
+      let nz = tx * uy - ty * ux;
+      const len = Math.hypot(nx, ny, nz);
+      if (len > 1e-8) {
+        const inv = 1 / len;
+        normArr[idx] = nx * inv;
+        normArr[idx + 1] = ny * inv;
+        normArr[idx + 2] = nz * inv;
+      } else {
+        normArr[idx] = 0;
+        normArr[idx + 1] = 0;
+        normArr[idx + 2] = 1;
+      }
+    }
+  }
+
   posAttr.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.computeBoundingSphere();
+  normAttr.needsUpdate = true;
 }
 
 function buildLook1CSpectralHarp(
@@ -1513,22 +1568,35 @@ function buildLook1DWaveCanyon(
   // 5. Blazing 6-Strand Additive Fiber-Optic Molten-Gold & Electric Ice-Sapphire Valley River (+ mirror reflection!)
   const RIVER_SEGS = 152;
   const strands = [
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 10), mat: createCanyonRiverMaterial(true, 2.75), lat: -0.95, ph: 0.0, y: 0.06, rad: 0.032 },
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(true, 2.10), lat: -0.42, ph: 1.2, y: 0.055, rad: 0.018 },
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(true, 1.65), lat: -0.05, ph: 2.5, y: 0.052, rad: 0.012 },
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 10), mat: createCanyonRiverMaterial(false, 2.85), lat: 1.00, ph: 2.1, y: 0.06, rad: 0.030 },
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(false, 2.15), lat: 0.48, ph: 3.4, y: 0.055, rad: 0.018 },
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(false, 1.60), lat: 0.12, ph: 4.7, y: 0.052, rad: 0.012 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 10), mat: createCanyonRiverMaterial(true, 2.75), mesh: null as unknown as THREE.Mesh, lat: -0.95, ph: 0.0, y: 0.06, rad: 0.032 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(true, 2.10), mesh: null as unknown as THREE.Mesh, lat: -0.42, ph: 1.2, y: 0.055, rad: 0.018 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(true, 1.65), mesh: null as unknown as THREE.Mesh, lat: -0.05, ph: 2.5, y: 0.052, rad: 0.012 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 10), mat: createCanyonRiverMaterial(false, 2.85), mesh: null as unknown as THREE.Mesh, lat: 1.00, ph: 2.1, y: 0.06, rad: 0.030 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(false, 2.15), mesh: null as unknown as THREE.Mesh, lat: 0.48, ph: 3.4, y: 0.055, rad: 0.018 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(false, 1.60), mesh: null as unknown as THREE.Mesh, lat: 0.12, ph: 4.7, y: 0.052, rad: 0.012 },
     // Soft twin mirror floor reflection streams right beneath!
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(true, 0.52), lat: -0.68, ph: 0.0, y: 0.012, rad: 0.095 },
-    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(false, 0.48), lat: 0.72, ph: 2.1, y: 0.012, rad: 0.095 }
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(true, 0.52), mesh: null as unknown as THREE.Mesh, lat: -0.68, ph: 0.0, y: 0.012, rad: 0.095 },
+    { geo: createDynamicTubeGeometry(RIVER_SEGS, 8), mat: createCanyonRiverMaterial(false, 0.48), mesh: null as unknown as THREE.Mesh, lat: 0.72, ph: 2.1, y: 0.012, rad: 0.095 }
   ];
 
   for (let i = 0; i < strands.length; i++) {
     const m = new THREE.Mesh(strands[i].geo, strands[i].mat);
     m.renderOrder = i < 6 ? 6 : 2;
+    strands[i].mesh = m;
     group.add(m);
   }
+
+  const setQuality = (q: ResolvedAlienQuality) => {
+    for (let i = 0; i < strands.length; i++) {
+      if (q === 'performance') {
+        strands[i].mesh.visible = i === 0 || i === 1 || i === 3 || i === 4;
+      } else if (q === 'balanced') {
+        strands[i].mesh.visible = i < 6;
+      } else {
+        strands[i].mesh.visible = true;
+      }
+    }
+  };
 
   const cCoronaCool = new THREE.Color(0x38bdf8);
   const cCoronaGold = new THREE.Color(0xfde68a);
@@ -1591,6 +1659,7 @@ function buildLook1DWaveCanyon(
 
     for (let s = 0; s < strands.length; s++) {
       const st = strands[s];
+      if (!st.mesh.visible) continue;
       const isRefl = s >= 6;
       const isGoldStrand = s < 3 || s === 6;
       const radSegs = s === 0 || s === 3 ? 10 : 8;
@@ -1628,7 +1697,7 @@ function buildLook1DWaveCanyon(
     anchors.id_golden_highway.set(riverCenterX(-14.0), 0.18, -14.0);
   };
 
-  return { group, update, anchors };
+  return { group, update, anchors, setQuality };
 }
 
 // ============================================================================
@@ -2018,9 +2087,12 @@ export class HorizonGlassController {
   private readonly lookGroups: THREE.Group[];
   private readonly lookUpdaters: ((f: AlienRenderFrame) => void)[];
   private readonly lookAnchors: (Record<string, THREE.Vector3> | undefined)[];
+  private readonly lookQualitySetters: (((q: ResolvedAlienQuality) => void) | undefined)[];
   private readonly sharedTextures: THREE.Texture[];
   private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
+  private lastCamLook: AlienLookIndex | -1 = -1;
+  private lastCamAspect = -1;
 
   constructor(aspect = 16 / 9) {
     this.scene = new THREE.Scene();
@@ -2052,6 +2124,7 @@ export class HorizonGlassController {
     this.lookGroups = [l0.group, l1.group, l2.group, l3.group, l4.group];
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
     this.lookAnchors = [l0.anchors, l1.anchors, l2.anchors, l3.anchors, l4.anchors];
+    this.lookQualitySetters = [undefined, undefined, undefined, l3.setQuality, undefined];
 
     for (let i = 0; i < this.lookGroups.length; i++) {
       this.lookGroups[i].visible = i === 0;
@@ -2071,16 +2144,21 @@ export class HorizonGlassController {
 
   public applyCameraForLook(look: AlienLookIndex, aspect: number, pointerX = 0, pointerY = 0, breathVal = 0.5) {
     const safeAspect = Math.max(0.35, aspect);
-    this.camera.aspect = safeAspect;
+    const projDirty = look !== this.lastCamLook || Math.abs(safeAspect - this.lastCamAspect) > 1e-5;
+    if (projDirty) {
+      this.camera.aspect = safeAspect;
+      this.lastCamLook = look;
+      this.lastCamAspect = safeAspect;
+    }
 
     if (look === 3) {
       // Look I-D: First-person elevated obsidian glass wave-canyon glide with gentle breath-tide elevation!
-      this.camera.fov = safeAspect < 0.85 ? 54 : 44;
+      if (projDirty) this.camera.fov = safeAspect < 0.85 ? 54 : 44;
       this.camera.position.set(pointerX * 0.45, 1.92 + breathVal * 0.24 + pointerY * 0.25, 4.6);
       this.camera.lookAt(0, 1.02 + (breathVal - 0.5) * 0.10, -24.0);
     } else {
       // Gallery-calibrated distances so each sculpture commands the frame just like Concept 1 mockups!
-      this.camera.fov = 36;
+      if (projDirty) this.camera.fov = 36;
       if (look === 4) {
         const halfTanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
         const requiredHalfW = 5.35;
@@ -2093,7 +2171,9 @@ export class HorizonGlassController {
       }
       this.camera.lookAt(0, 0, 0);
     }
-    this.camera.updateProjectionMatrix();
+    if (projDirty) {
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   public update(look: AlienLookIndex, frame: AlienRenderFrame, aspect: number, pointerX = 0, pointerY = 0) {
@@ -2104,8 +2184,10 @@ export class HorizonGlassController {
     this.lookUpdaters[look](frame);
   }
 
-  public setQuality(_quality: string) {
-    // 366c9a0 blown-glass tube visuals are already ultra-lightweight across all quality tiers
+  public setQuality(quality: ResolvedAlienQuality) {
+    for (let i = 0; i < this.lookQualitySetters.length; i++) {
+      this.lookQualitySetters[i]?.(quality);
+    }
   }
 
   public projectAnchors(look: AlienLookIndex, out: Record<string, { xPct: number; yPct: number }>) {

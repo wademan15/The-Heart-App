@@ -153,24 +153,38 @@ export function clearChronobiologyEpochs(): void {
   safeStorageSet(EPOCHS_KEY, JSON.stringify([]));
 }
 
+let lastRawContextJson: string | null | undefined;
+let cachedContextTags: ContextTagsState | null = null;
+
 export function loadContextTags(): ContextTagsState {
   const raw = safeStorageGet(CONTEXT_KEY);
+  if (raw === lastRawContextJson && cachedContextTags) {
+    return cachedContextTags;
+  }
   const fallback: ContextTagsState = {
     lastExercise: null,
     speechActive: false,
     dyadicContext: 'CO_BREATHING',
     thermalContext: 'NEUTRAL'
   };
-  if (!raw) return fallback;
-  try {
-    return { ...fallback, ...JSON.parse(raw) };
-  } catch {
-    return fallback;
+  let parsed = fallback;
+  if (raw) {
+    try {
+      parsed = { ...fallback, ...JSON.parse(raw) };
+    } catch {
+      parsed = fallback;
+    }
   }
+  lastRawContextJson = raw;
+  cachedContextTags = parsed;
+  return parsed;
 }
 
 export function saveContextTags(tags: ContextTagsState): void {
-  safeStorageSet(CONTEXT_KEY, JSON.stringify(tags));
+  const serialized = JSON.stringify(tags);
+  lastRawContextJson = serialized;
+  cachedContextTags = { ...tags };
+  safeStorageSet(CONTEXT_KEY, serialized);
 }
 
 /**

@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALIEN_CHAMBERS,
+  AdaptiveQualityGovernor,
   resolveAlienQuality,
   type AlienChamberId,
   type AlienLookIndex,
@@ -8,7 +9,8 @@ import {
   type AlienRenderFrame,
   type AlienStageProps,
   type InteroStarNode,
-  type PeaceStarNode
+  type PeaceStarNode,
+  type ResolvedAlienQuality
 } from './alienTypes';
 import {
   BlindFeelEyeGlyph,
@@ -68,6 +70,13 @@ function loadSavedQuality(): AlienQualityPreset {
 
 const LOOK_CODES = ['A', 'B', 'C', 'D', 'E'] as const;
 const QUICK_BREATH_RATES = [4.5, 5.0, 5.5, 6.0, 6.5] as const;
+const EMPTY_ECG_TAIL: number[] = [];
+const CANVAS_2D_MAX_DPR: Record<ResolvedAlienQuality, number> = {
+  performance: 1.0,
+  balanced: 1.25,
+  high: 1.5,
+  ultra: 2.0
+};
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -136,13 +145,20 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [tutorialBeatIdx, setTutorialBeatIdx] = useState(0);
   const [qualityPreset, setQualityPreset] = useState<AlienQualityPreset>(() => loadSavedQuality());
   const resolvedQuality = useMemo(() => resolveAlienQuality(qualityPreset), [qualityPreset]);
+  const [autoTier, setAutoTier] = useState<ResolvedAlienQuality>(() => resolveAlienQuality('auto'));
+  const effectiveQuality: ResolvedAlienQuality = qualityPreset === 'auto' ? autoTier : resolvedQuality;
+  const effectiveQualityRef = useRef<ResolvedAlienQuality>(effectiveQuality);
+  effectiveQualityRef.current = effectiveQuality;
+  const qualityPresetRef = useRef<AlienQualityPreset>(qualityPreset);
+  qualityPresetRef.current = qualityPreset;
+  const governorRef = useRef<AdaptiveQualityGovernor | null>(null);
+  if (!governorRef.current) {
+    governorRef.current = new AdaptiveQualityGovernor(resolveAlienQuality('auto'));
+  }
   const [liveFps, setLiveFps] = useState<number | null>(null);
   const fpsListenRef = useRef(false);
   const canvasClearedFor3DRef = useRef(false);
   fpsListenRef.current = showIrisDrawer;
-  const handleFpsSample = useCallback((fps: number) => {
-    if (fpsListenRef.current) setLiveFps(fps);
-  }, []);
   const [zenMode, setZenMode] = useState(false);
   const [blindFeelMode, setBlindFeelMode] = useState(false);
   const [hudDimmed, setHudDimmed] = useState(false);
@@ -176,6 +192,23 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     showTutorial && activeTutorialBeats
       ? activeTutorialBeats[Math.max(0, Math.min(activeTutorialBeats.length - 1, tutorialBeatIdx))]
       : null;
+
+  const showTutorialRef = useRef(false);
+  showTutorialRef.current = showTutorial && !zenMode;
+  const onActiveChamberChangeRef = useRef(props.onActiveChamberChange);
+  onActiveChamberChangeRef.current = props.onActiveChamberChange;
+
+  useEffect(() => {
+    onActiveChamberChangeRef.current?.(activeChamber);
+  }, [activeChamber]);
+
+  useEffect(() => {
+    const base = resolveAlienQuality('auto');
+    governorRef.current?.reset(base);
+    if (qualityPreset === 'auto') {
+      setAutoTier(base);
+    }
+  }, [qualityPreset]);
 
   const tutorialTargetRef = useRef<{
     active: boolean;
@@ -697,11 +730,18 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
     let rafId = 0;
     const bloomPass = new OpticalBloomPass();
+    let fpsFrames = 0;
+    let fpsWindowStart = performance.now();
+    let last2dDpr = 0;
+    let lastIrisRotDeg = -999;
+    let lastIrisRingR = -999;
+    let irisOriginSet = false;
 
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, CANVAS_2D_MAX_DPR[effectiveQualityRef.current]);
+      last2dDpr = dpr;
       const w = Math.max(320, parent.clientWidth);
       const h = Math.max(360, parent.clientHeight);
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
@@ -721,11 +761,31 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const p = propsRef.current;
       const { chamber, look, blindFeelMode: blind, peaceStars: stars, spaceWeather: sw } = activeStateRef.current;
 
+      fpsFrames++;
+      const fpsElapsed = nowMs - fpsWindowStart;
+      if (fpsElapsed >= 500) {
+        const fps = (fpsFrames * 1000) / fpsElapsed;
+        fpsFrames = 0;
+        fpsWindowStart = nowMs;
+        if (fpsListenRef.current) {
+          setLiveFps(Math.round(fps));
+        }
+        if (qualityPresetRef.current === 'auto' && governorRef.current) {
+          const nextTier = governorRef.current.sample(fps, nowMs, fpsElapsed);
+          if (nextTier !== effectiveQualityRef.current) {
+            setAutoTier(nextTier);
+          }
+        }
+      }
+
       const dt = clamp((nowMs - st.lastTimeMs) / 1000, 0.001, 0.033);
       st.lastTimeMs = nowMs;
       const nowSec = nowMs / 1000;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, CANVAS_2D_MAX_DPR[effectiveQualityRef.current]);
+      if (dpr !== last2dDpr) {
+        resize();
+      }
       const W = canvas.width / dpr;
       const H = canvas.height / dpr;
 
@@ -968,11 +1028,22 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       // 5. Direct 60 FPS DOM Mutation for Breath Aperture Iris & Whisper BPM (ZERO React Re-Renders!)
       if (irisBladesRef.current) {
         const rotDeg = st.smoothBreath * 42;
-        irisBladesRef.current.setAttribute('transform', `rotate(${rotDeg.toFixed(2)} 14 14)`);
+        if (!irisOriginSet) {
+          irisBladesRef.current.style.transformOrigin = '14px 14px';
+          irisBladesRef.current.removeAttribute('transform');
+          irisOriginSet = true;
+        }
+        if (Math.abs(rotDeg - lastIrisRotDeg) >= 0.25) {
+          lastIrisRotDeg = rotDeg;
+          irisBladesRef.current.style.transform = `rotate(${rotDeg.toFixed(1)}deg)`;
+        }
       }
       if (irisRingRef.current) {
         const openR = 3.2 + clamp(st.smoothBreath, 0, 1) * 4.4;
-        irisRingRef.current.setAttribute('r', openR.toFixed(2));
+        if (Math.abs(openR - lastIrisRingR) >= 0.04) {
+          lastIrisRingR = openR;
+          irisRingRef.current.setAttribute('r', openR.toFixed(2));
+        }
       }
       const roundedBpm = Math.round(st.smoothBpm);
       if (bpmTextRef.current && roundedBpm !== lastBpmDomRef.current) {
@@ -1020,7 +1091,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         postureAngleDeg: st.smoothPosture,
         stillness: st.smoothStillness,
         pttMs: p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 215,
-        rawEcgTail: p.rawEcg.length > 20 ? p.rawEcg.slice(-260) : [],
+        rawEcgTail: EMPTY_ECG_TAIL,
         harmonicRatio: st.smoothHarmonicRatio,
         consonance: st.smoothConsonance,
         voiceLevel: st.smoothVoiceLevel,
@@ -1050,7 +1121,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const is3DGlassHeartActive = chamber === 'vessel' && (look === 0 || look === 4);
       const is3DHorizonActive = chamber === 'horizon' && !horizon3DFallbackRef.current;
 
-      if (chamber === 'horizon' && is3DHorizonActive) {
+      if (is3DHorizonActive || is3DGlassHeartActive) {
         if (!canvasClearedFor3DRef.current) {
           ctx.save();
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1068,12 +1139,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
       switch (chamber) {
         case 'horizon':
-          if (is3DHorizonActive) {
-            ctx.fillStyle = '#010205';
-            ctx.fillRect(0, 0, W, H);
-          } else {
-            renderChamber1Horizon(ctx, look, frame);
-          }
+          renderChamber1Horizon(ctx, look, frame);
           break;
         case 'cymatic':
           renderChamber2Cymatic(ctx, look, frame);
@@ -1089,8 +1155,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           break;
       }
 
-      // Apply authentic HDR optical glow bloom pass on 2D chambers (3D glass WebGL has native HDR tone-mapping)
-      if (!is3DGlassHeartActive && !is3DHorizonActive) {
+      // Apply authentic HDR optical glow bloom pass on 2D chambers (skipped in performance tier)
+      if (!is3DGlassHeartActive && !is3DHorizonActive && effectiveQualityRef.current !== 'performance') {
         const bloomStrength =
           chamber === 'vessel' && look === 1
             ? 0.28 // keep obsidian water mirror crisp
@@ -1118,12 +1184,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
   return (
     <div className="relative w-full h-[100dvh] bg-[#02040a] select-none overflow-hidden touch-none">
-      {/* Full-bleed 60 fps live physics canvas */}
+      {/* Full-bleed 60 fps live physics canvas (hidden behind opaque 3D stages to avoid dual-canvas compositing) */}
       <canvas
         ref={canvasRef}
         onPointerDown={handleCanvasPointerDown}
         onPointerUp={handleCanvasPointerUp}
         onPointerCancel={handleCanvasPointerUp}
+        style={{
+          visibility: (show3DHorizon && !horizon3DFallback) || show3DGlassHeart ? 'hidden' : 'visible'
+        }}
         className={`block w-full h-full ${
           activeChamber === 'mind' || activeChamber === 'peace' ? 'cursor-pointer' : 'cursor-default'
         }`}
@@ -1136,8 +1205,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             look={activeLook}
             frameRef={latestFrameRef}
             anchorsRef={tutorialAnchorsRef}
-            quality={resolvedQuality}
-            onFpsSample={handleFpsSample}
+            projectAnchorsEnabled={showTutorial && !zenMode}
+            quality={effectiveQuality}
             onFallbackChange={setHorizon3DFallback}
           />
         </Suspense>
@@ -1149,6 +1218,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <AlienGlassHeart3D
             mode={activeLook === 0 ? 'torus' : 'aorta'}
             frameRef={latestFrameRef}
+            quality={effectiveQuality}
             unfoldHelix={unfoldHelix}
             emphasizeFibers={emphasizeFibers}
             onUserInteract={() => setHudDimmed(false)}
@@ -1177,7 +1247,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <button
             type="button"
             onClick={props.onSwitchToLabWorkspace}
-            className="shrink-0 inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/80 backdrop-blur-md text-[10px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
+            className="shrink-0 inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/[0.90] text-[10px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
             title="Return to Main Setup (Holistic Biofeedback Console)"
           >
             <span aria-hidden="true">&#8592;</span>
@@ -1185,7 +1255,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           </button>
 
           <div
-            className="min-w-0 truncate px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/25 bg-[#040814]/75 backdrop-blur-md text-[10px] font-light tracking-[0.12em] sm:tracking-[0.2em] uppercase text-slate-200/90"
+            className="min-w-0 truncate px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/25 bg-[#040814]/[0.88] text-[10px] font-light tracking-[0.12em] sm:tracking-[0.2em] uppercase text-slate-200/90"
             title={`Chamber ${chamberSpec.roman}: ${chamberSpec.name} — ${chamberSpec.goal}`}
           >
             {chamberSpec.roman} · {chamberSpec.name}
@@ -1197,10 +1267,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <button
             type="button"
             onClick={props.isConnected ? undefined : props.onConnectBluetooth}
-            className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+            className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
               props.isConnected
-                ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
-                : 'border-cyan-400/35 bg-[#040814]/80 text-cyan-200/90 hover:bg-cyan-500/15 hover:border-cyan-300/60'
+                ? 'border-emerald-400/45 bg-emerald-950/90 text-emerald-200'
+                : 'border-cyan-400/35 bg-[#040814]/[0.90] text-cyan-200/90 hover:bg-cyan-500/15 hover:border-cyan-300/60'
             }`}
             title={props.isConnected ? 'Polar H10 connected live' : 'Connect Polar H10 Bluetooth sensor'}
           >
@@ -1211,10 +1281,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={props.onToggleSim}
-              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                 props.isSimulating
-                  ? 'border-amber-300/40 bg-amber-500/15 text-amber-100/95 hover:bg-amber-500/25'
-                  : 'border-slate-500/30 bg-[#040814]/80 text-slate-300/80 hover:text-amber-200'
+                  ? 'border-amber-300/40 bg-amber-950/75 text-amber-100/95 hover:bg-amber-900/80'
+                  : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-300/80 hover:text-amber-200'
               }`}
               title={props.isSimulating ? 'Pause live demo signal' : 'Start live physiological demo signal'}
             >
@@ -1233,10 +1303,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   startTutorialFor(activeChamber, activeLook);
                 }
               }}
-              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                 showTutorial
-                  ? 'border-cyan-300/65 bg-cyan-400/20 text-cyan-100'
-                  : 'border-amber-300/35 bg-[#040814]/80 text-amber-100/90 hover:border-amber-300/65 hover:bg-amber-400/15'
+                  ? 'border-cyan-300/65 bg-cyan-950/85 text-cyan-100'
+                  : 'border-amber-300/35 bg-[#040814]/[0.90] text-amber-100/90 hover:border-amber-300/65 hover:bg-amber-400/15'
               }`}
               title={`Watch Alien-to-English Visual Tutorial for ${lookSpec.code}`}
               aria-label="Open Visual Tutorial"
@@ -1254,10 +1324,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               closeDockPopover();
               setShowCodex((v) => !v);
             }}
-            className={`shrink-0 w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full border backdrop-blur-md text-[11px] font-serif italic transition-colors ${
+            className={`shrink-0 w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full border text-[11px] font-serif italic transition-colors ${
               showCodex
-                ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-                : 'border-slate-500/30 bg-[#040814]/80 text-slate-200/85 hover:border-amber-300/55 hover:text-amber-100'
+                ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
+                : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-amber-300/55 hover:text-amber-100'
             }`}
             title="Alien Biofeedback Codex — How all 5x5 visual & audio modes work (I)"
             aria-label="Open 5x5 Alien Biofeedback Info Guide"
@@ -1279,10 +1349,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 return next;
               });
             }}
-            className={`shrink-0 p-1.5 sm:p-2 rounded-full border backdrop-blur-md transition-colors ${
+            className={`shrink-0 p-1.5 sm:p-2 rounded-full border transition-colors ${
               showIrisDrawer
-                ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-                : 'border-slate-500/30 bg-[#040814]/80 text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
+                ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
+                : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
             }`}
             title={`Looks & Instruments for ${chamberSpec.name}`}
             aria-label="Open Chamber Looks and Instruments"
@@ -1294,7 +1364,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <button
             type="button"
             onClick={toggleZenMode}
-            className="hidden sm:inline-flex shrink-0 p-2 rounded-full border border-slate-500/30 bg-[#040814]/80 backdrop-blur-md text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
+            className="hidden sm:inline-flex shrink-0 p-2 rounded-full border border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
             title={zenMode ? 'Exit Zen Void (Esc)' : 'Pure Zen Void (F)'}
             aria-label="Toggle Pure Zen Void"
           >
@@ -1326,10 +1396,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                     return next;
                   });
                 }}
-                className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                className={`px-2.5 py-1 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                   unfoldHelix
-                    ? 'border-amber-300/65 bg-amber-400/20 text-amber-100'
-                    : 'border-slate-500/35 bg-[#040814]/80 text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
+                    ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
+                    : 'border-slate-500/35 bg-[#040814]/[0.90] text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
                 }`}
                 title="Smoothly unfold Torrent-Guasp / Buckberg continuous myocardial band (drag 3D to inspect)"
               >
@@ -1349,10 +1419,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                     return next;
                   });
                 }}
-                className={`px-2.5 py-1 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                className={`px-2.5 py-1 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
                   emphasizeFibers
-                    ? 'border-cyan-300/65 bg-cyan-400/20 text-cyan-100'
-                    : 'border-slate-500/35 bg-[#040814]/80 text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
+                    ? 'border-cyan-300/65 bg-cyan-950/85 text-cyan-100'
+                    : 'border-slate-500/35 bg-[#040814]/[0.90] text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100'
                 }`}
                 title="Highlight internal ±60° Buckberg transmural fiber weave & His-Purkinje lightning"
               >
@@ -1371,10 +1441,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   return next;
                 });
               }}
-              className={`p-2 rounded-full border backdrop-blur-md transition-all ${
+              className={`p-2 rounded-full border transition-all ${
                 blindFeelMode
-                  ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
-                  : 'border-slate-500/30 bg-[#040814]/75 text-slate-200/85 hover:text-cyan-200 hover:border-cyan-300/50'
+                  ? 'border-amber-300/60 bg-amber-950/85 text-amber-100'
+                  : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:text-cyan-200 hover:border-cyan-300/50'
               }`}
               title="Toggle Blind-Feel Interoception (B) — tap Space or sphere on your heartbeat"
               aria-label="Toggle Blind-Feel Interoception"
@@ -1387,10 +1457,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={handleAnchorPeaceStar}
-              className={`p-2 rounded-full border backdrop-blur-md transition-all ${
+              className={`p-2 rounded-full border transition-all ${
                 starAnchoredPulse
-                  ? 'border-amber-300 bg-amber-400/25 text-amber-100 scale-110'
-                  : 'border-amber-300/40 bg-[#040814]/75 text-amber-200/90 hover:border-amber-300/70 hover:text-amber-100'
+                  ? 'border-amber-300 bg-amber-950/90 text-amber-100 scale-110'
+                  : 'border-amber-300/40 bg-[#040814]/[0.90] text-amber-200/90 hover:border-amber-300/70 hover:text-amber-100'
               }`}
               title="Anchor current calm state as a permanent star in your Peace Constellation"
               aria-label="Anchor Peace Star"
@@ -1402,25 +1472,25 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       )}
 
       {/* Auto-fading whisper caption cleanly spaced below contextual bar so zero elements ever overlap */}
-      <div
-        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 max-w-[82vw] sm:max-w-[56vw] transition-opacity duration-700 ${
-          whisperVisible && !zenMode ? 'opacity-85' : 'opacity-0'
-        }`}
-        style={{
-          top: hasContextualActions
-            ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.35rem)'
-            : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)'
-        }}
-      >
-        <div className="px-3.5 py-1 rounded-full bg-[#040814]/75 backdrop-blur-md border border-slate-500/25 text-[10px] sm:text-[11px] font-extralight tracking-[0.18em] sm:tracking-[0.22em] uppercase text-amber-100/95 truncate">
-          {whisperText}
+      {whisperVisible && !zenMode && (
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 max-w-[82vw] sm:max-w-[56vw] transition-opacity duration-700 opacity-90"
+          style={{
+            top: hasContextualActions
+              ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.35rem)'
+              : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)'
+          }}
+        >
+          <div className="px-3.5 py-1 rounded-full bg-[#040814]/[0.90] border border-slate-500/25 text-[10px] sm:text-[11px] font-extralight tracking-[0.18em] sm:tracking-[0.22em] uppercase text-amber-100/95 truncate">
+            {whisperText}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Subtle Slide-Over Constellation Iris Drawer (All Underlying Modules Wired In) */}
       {!zenMode && showIrisDrawer && (
         <div
-          className="absolute right-3 sm:right-5 w-[min(19.5rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-10.5rem)] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/92 backdrop-blur-xl p-4 shadow-2xl z-30"
+          className="absolute right-3 sm:right-5 w-[min(19.5rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-10.5rem)] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/[0.95] p-4 shadow-2xl z-30"
           style={{
             top: hasContextualActions
               ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.4rem)'
@@ -1505,7 +1575,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <div className="mt-3 pt-2.5 border-t border-slate-700/40">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="text-[9px] uppercase tracking-[0.18em] text-slate-400">
-                Graphics {qualityPreset === 'auto' ? `(${resolvedQuality})` : ''}
+                Graphics {qualityPreset === 'auto' ? `(${effectiveQuality})` : ''}
               </span>
               <span className="text-[9px] font-mono tabular-nums text-cyan-200/85">
                 {liveFps !== null ? `${liveFps} FPS` : '-- FPS'}
@@ -1635,7 +1705,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   aria-label={`Chamber ${ch.roman}: ${ch.name}`}
                   className={`relative p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                     isAct
-                      ? 'text-amber-200 scale-115 drop-shadow-[0_0_12px_rgba(251,191,36,0.75)]'
+                      ? 'text-amber-200 scale-115 bg-amber-400/10 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
                       : 'text-slate-400/60 hover:text-cyan-200/90 hover:scale-105'
                   }`}
                 >
@@ -1664,7 +1734,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               aria-label="Toggle Breath Horizon Pacer"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                 props.isPacerRunning
-                  ? 'text-cyan-200 drop-shadow-[0_0_10px_rgba(56,189,248,0.6)]'
+                  ? 'text-cyan-200 bg-cyan-400/10 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
                   : 'text-slate-400/65 hover:text-cyan-200'
               }`}
             >
@@ -1678,7 +1748,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
             {activeDockPopover === 'breath' && (
               <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-3 z-[35]">
-                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
+                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl whitespace-nowrap">
                   <button
                     type="button"
                     onClick={handleTogglePacer}
@@ -1740,7 +1810,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               aria-label="Toggle Meditative Audio Biofeedback"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                 audioOn
-                  ? 'text-amber-200 drop-shadow-[0_0_12px_rgba(251,191,36,0.75)]'
+                  ? 'text-amber-200 bg-amber-400/10 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
                   : 'text-slate-400/65 hover:text-amber-200/90'
               }`}
             >
@@ -1749,7 +1819,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
             {activeDockPopover === 'audio' && (
               <div className="absolute bottom-full right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
-                <div className="flex flex-col gap-1.5 px-3 py-2 rounded-2xl bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
+                <div className="flex flex-col gap-1.5 px-3 py-2 rounded-2xl bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl whitespace-nowrap">
                   <div className="flex items-center gap-2.5">
                     <button
                       type="button"

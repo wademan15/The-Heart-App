@@ -37,20 +37,30 @@ import {
   createSmokedObsidianShaderMaterial,
   createVesselRimCollars,
   updateMoltenAorticGlow,
-  updateMoltenBuckbergHelix,
-  updateSeamlessHeartMechanics
+  updateMoltenBuckbergHelix
 } from './glassHeartAnatomy';
-import type { AlienRenderFrame } from './alienTypes';
+import type { AlienRenderFrame, ResolvedAlienQuality } from './alienTypes';
 
 export type GlassHeartMode = 'aorta' | 'torus';
 
 export interface AlienGlassHeart3DProps {
   mode: GlassHeartMode;
   frameRef: React.MutableRefObject<AlienRenderFrame | null>;
+  quality?: ResolvedAlienQuality;
   unfoldHelix: boolean;
   emphasizeFibers: boolean;
   onUserInteract?: () => void;
 }
+
+const QUALITY_CONFIG: Record<
+  ResolvedAlienQuality,
+  { maxDpr: number; maxPixels: number; useBloom: boolean; bloomScale: number }
+> = {
+  performance: { maxDpr: 1.0, maxPixels: 1_050_000, useBloom: false, bloomScale: 0.25 },
+  balanced: { maxDpr: 1.15, maxPixels: 1_450_000, useBloom: true, bloomScale: 0.30 },
+  high: { maxDpr: 1.35, maxPixels: 2_000_000, useBloom: true, bloomScale: 0.38 },
+  ultra: { maxDpr: 1.75, maxPixels: 3_200_000, useBloom: true, bloomScale: 0.50 }
+};
 
 const DEFAULT_PHASE_BOUNDS: CyclePhaseBounds = {
   qrsEnd: 0.11,
@@ -63,19 +73,26 @@ const DEFAULT_PHASE_BOUNDS: CyclePhaseBounds = {
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
-  ({ mode, frameRef, unfoldHelix, emphasizeFibers, onUserInteract }) => {
+  ({ mode, frameRef, quality = 'high', unfoldHelix, emphasizeFibers, onUserInteract }) => {
     const mountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
 
     const modeRef = useRef<GlassHeartMode>(mode);
     const unfoldRef = useRef<boolean>(unfoldHelix);
     const fibersRef = useRef<boolean>(emphasizeFibers);
+    const qualityRef = useRef<ResolvedAlienQuality>(quality);
+    const applyQualityRef = useRef<((q: ResolvedAlienQuality) => void) | null>(null);
     const interactCbRef = useRef(onUserInteract);
 
     modeRef.current = mode;
     unfoldRef.current = unfoldHelix;
     fibersRef.current = emphasizeFibers;
+    qualityRef.current = quality;
     interactCbRef.current = onUserInteract;
+
+    useEffect(() => {
+      applyQualityRef.current?.(quality);
+    }, [quality]);
 
     useEffect(() => {
       const container = mountRef.current;
@@ -96,16 +113,14 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
         return;
       }
 
-      const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.10;
-      renderer.setPixelRatio(dpr);
       renderer.setClearColor(0x02040a, 1);
 
-      const initW = Math.max(1, container.clientWidth);
-      const initH = Math.max(1, container.clientHeight);
-      renderer.setSize(initW, initH);
+      let viewW = Math.max(1, container.clientWidth);
+      let viewH = Math.max(1, container.clientHeight);
+      renderer.setSize(viewW, viewH);
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
@@ -120,7 +135,7 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
       const envRT = createGlassStudioEnvironment(renderer);
       scene.environment = envRT.texture;
 
-      const camera = new THREE.PerspectiveCamera(36, initW / initH, 0.1, 80);
+      const camera = new THREE.PerspectiveCamera(36, viewW / viewH, 0.1, 80);
       const computeIdealCamera = (w: number, h: number, m: GlassHeartMode) => {
         const aspect = Math.max(0.45, w / Math.max(1, h));
         if (m === 'torus') {
@@ -132,7 +147,7 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
         return { pos: new THREE.Vector3(0.14, 0.28, d), target: new THREE.Vector3(0.02, 0.16, 0.0) };
       };
 
-      const initCam = computeIdealCamera(initW, initH, modeRef.current);
+      const initCam = computeIdealCamera(viewW, viewH, modeRef.current);
       camera.position.copy(initCam.pos);
 
       const controls = new OrbitControls(camera, renderer.domElement);
@@ -164,9 +179,7 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
       controls.addEventListener('end', handleControlEnd);
 
       const handleDblClick = () => {
-        const w = Math.max(1, container.clientWidth);
-        const h = Math.max(1, container.clientHeight);
-        const ideal = computeIdealCamera(w, h, modeRef.current);
+        const ideal = computeIdealCamera(viewW, viewH, modeRef.current);
         camera.position.copy(ideal.pos);
         controls.target.copy(ideal.target);
         controls.autoRotate = true;
@@ -174,23 +187,61 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
       };
       renderer.domElement.addEventListener('dblclick', handleDblClick);
 
-      // Post-processing HDR Bloom Composer (HalfFloatType -> velvety cinema halation on molten gold + glass highlights!)
+      // Post-processing HDR Bloom Composer (HalfFloatType, pixel-budget DPR & scaled bloom for locked 60fps)
       let composer: EffectComposer | null = null;
       let bloomPass: UnrealBloomPass | null = null;
       let composerRT: THREE.WebGLRenderTarget | null = null;
-      if (!isSoftwareGl) {
-        composerRT = new THREE.WebGLRenderTarget(initW * dpr, initH * dpr, {
-          type: THREE.HalfFloatType,
-          samples: 4
-        });
-        composer = new EffectComposer(renderer, composerRT);
-        composer.setPixelRatio(dpr);
-        composer.setSize(initW, initH);
-        composer.addPass(new RenderPass(scene, camera));
-        bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.22, 0.36, 0.90);
-        composer.addPass(bloomPass);
-        composer.addPass(new OutputPass());
-      }
+      let activeBloomScale = 0.38;
+
+      const rebuildQualityPipeline = (q: ResolvedAlienQuality) => {
+        const cfg = QUALITY_CONFIG[q] ?? QUALITY_CONFIG.high;
+        activeBloomScale = cfg.bloomScale;
+        const w = viewW;
+        const h = viewH;
+        const pixelBudgetDpr = Math.sqrt(cfg.maxPixels / Math.max(1, w * h));
+        const effDpr = isSoftwareGl
+          ? 1
+          : Math.min(window.devicePixelRatio || 1, cfg.maxDpr, Math.max(1.0, pixelBudgetDpr));
+        renderer.setPixelRatio(effDpr);
+        renderer.setSize(w, h, false);
+
+        composerRT?.dispose();
+        composer?.dispose();
+        composerRT = null;
+        composer = null;
+        bloomPass = null;
+
+        if (!isSoftwareGl && cfg.useBloom) {
+          composerRT = new THREE.WebGLRenderTarget(
+            Math.max(1, Math.floor(w * effDpr)),
+            Math.max(1, Math.floor(h * effDpr)),
+            {
+              type: THREE.HalfFloatType,
+              samples: 0
+            }
+          );
+          composer = new EffectComposer(renderer, composerRT);
+          composer.setPixelRatio(effDpr);
+          composer.addPass(new RenderPass(scene, camera));
+          const bloomW = Math.max(1, Math.floor(w * cfg.bloomScale));
+          const bloomH = Math.max(1, Math.floor(h * cfg.bloomScale));
+          const pass = new UnrealBloomPass(new THREE.Vector2(bloomW, bloomH), 0.22, 0.36, 0.90);
+          const origBloomSetSize = pass.setSize.bind(pass);
+          pass.setSize = (width: number, height: number) => {
+            origBloomSetSize(
+              Math.max(1, Math.floor(width * activeBloomScale)),
+              Math.max(1, Math.floor(height * activeBloomScale))
+            );
+          };
+          bloomPass = pass;
+          composer.addPass(pass);
+          composer.addPass(new OutputPass());
+          composer.setSize(w, h);
+        }
+      };
+
+      applyQualityRef.current = rebuildQualityPipeline;
+      rebuildQualityPipeline(qualityRef.current);
 
       // Refined dark-studio lighting rig (highlights hairline 24k gold coronaries + smoked glass PBR sheen)
       const hemi = new THREE.HemisphereLight(0xdbeafe, 0x050914, 0.55);
@@ -282,12 +333,21 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
         for (const entry of entries) {
           const w = Math.max(1, Math.floor(entry.contentRect.width));
           const h = Math.max(1, Math.floor(entry.contentRect.height));
+          if (w === viewW && h === viewH) continue;
+          viewW = w;
+          viewH = h;
+          const cfg = QUALITY_CONFIG[qualityRef.current] ?? QUALITY_CONFIG.high;
+          const pixelBudgetDpr = Math.sqrt(cfg.maxPixels / Math.max(1, w * h));
+          const effDpr = isSoftwareGl
+            ? 1
+            : Math.min(window.devicePixelRatio || 1, cfg.maxDpr, Math.max(1.0, pixelBudgetDpr));
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
+          renderer.setPixelRatio(effDpr);
           renderer.setSize(w, h, false);
           if (composer && bloomPass) {
+            composer.setPixelRatio(effDpr);
             composer.setSize(w, h);
-            bloomPass.setSize(w, h);
           }
         }
       });
@@ -316,9 +376,7 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
         const curMode = modeRef.current;
         if (curMode !== lastMode) {
           lastMode = curMode;
-          const w = Math.max(1, container.clientWidth);
-          const h = Math.max(1, container.clientHeight);
-          const ideal = computeIdealCamera(w, h, curMode);
+          const ideal = computeIdealCamera(viewW, viewH, curMode);
           camera.position.copy(ideal.pos);
           controls.target.copy(ideal.target);
           controls.update();
@@ -376,11 +434,14 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
         coronaryFiligree.group.visible = shellVis > 0.02;
 
         if (shellVis > 0.02) {
-          updateSeamlessHeartMechanics(heartMeshData, netTwistRad, systolicEnv);
           frontGlassMat.uniforms.uPulse.value = beatPulse;
           frontGlassMat.uniforms.uOpacity.value = shellVis;
+          frontGlassMat.uniforms.uNetTwistRad.value = netTwistRad;
+          frontGlassMat.uniforms.uSystolicEnv.value = systolicEnv;
           backGlassMat.uniforms.uPulse.value = beatPulse;
           backGlassMat.uniforms.uOpacity.value = shellVis;
+          backGlassMat.uniforms.uNetTwistRad.value = netTwistRad;
+          backGlassMat.uniforms.uSystolicEnv.value = systolicEnv;
           vesselCollars.lipMats.forEach((lm) => {
             lm.uniforms.uOpacity.value = shellVis;
           });
@@ -407,7 +468,7 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
         }
 
         // Responsive scale & serene breathing motion
-        const aspect = Math.max(0.45, container.clientWidth / Math.max(1, container.clientHeight));
+        const aspect = Math.max(0.45, viewW / Math.max(1, viewH));
         const unfoldFit = 1 - smoothExplode * (aspect < 0.85 ? 0.32 : 0.14);
         const modeScale = (curMode === 'torus' ? 0.72 : 1.06) * unfoldFit;
         const breathScale = 1 + (breathVal - 0.5) * 0.024;
@@ -441,6 +502,7 @@ export const AlienGlassHeart3D: React.FC<AlienGlassHeart3DProps> = React.memo(
       rafId = requestAnimationFrame(animate);
 
       return () => {
+        applyQualityRef.current = null;
         cancelAnimationFrame(rafId);
         if (resumeAutoTimer) clearTimeout(resumeAutoTimer);
         ro.disconnect();

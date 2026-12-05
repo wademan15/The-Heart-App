@@ -77,17 +77,38 @@ export function createSmokedObsidianShaderMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uPulse: { value: 0.45 },
-      uOpacity: { value: 1.0 }
+      uOpacity: { value: 1.0 },
+      uNetTwistRad: { value: 0.0 },
+      uSystolicEnv: { value: 0.0 }
     },
     vertexShader: /* glsl */ `
+      uniform float uNetTwistRad;
+      uniform float uSystolicEnv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
       void main() {
-        vLocalPos = position;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        float ventMask = clamp((0.95 - position.y) / 0.72, 0.04, 1.0);
+        float apexDepth = clamp((0.48 - position.y) / 2.02, 0.0, 1.0);
+        float localTwist = uNetTwistRad * (apexDepth - 0.24) * ventMask;
+        float cosTw = cos(localTwist);
+        float sinTw = sin(localTwist);
+        float dx = position.x - 0.08;
+        float dz = position.z - 0.02;
+        float rx = dx * cosTw - dz * sinTw;
+        float rz = dx * sinTw + dz * cosTw;
+        float rScale = 1.0 - uSystolicEnv * 0.044 * sin(apexDepth * 2.7646) * ventMask;
+        float baseDescent = uSystolicEnv * (1.0 - apexDepth) * 0.068 * ventMask;
+        vec3 defPos = vec3(0.08 + rx * rScale, position.y - baseDescent, 0.02 + rz * rScale);
+        vec3 defNorm = normalize(vec3(
+          normal.x * cosTw - normal.z * sinTw,
+          normal.y,
+          normal.x * sinTw + normal.z * cosTw
+        ));
+        vLocalPos = defPos;
+        vec4 mvPos = modelViewMatrix * vec4(defPos, 1.0);
         vViewDir = normalize(-mvPos.xyz);
-        vNormalView = normalize(normalMatrix * normal);
+        vNormalView = normalize(normalMatrix * defNorm);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -169,17 +190,38 @@ export function createSmokedBackWallMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uPulse: { value: 0.45 },
-      uOpacity: { value: 1.0 }
+      uOpacity: { value: 1.0 },
+      uNetTwistRad: { value: 0.0 },
+      uSystolicEnv: { value: 0.0 }
     },
     vertexShader: /* glsl */ `
+      uniform float uNetTwistRad;
+      uniform float uSystolicEnv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
       void main() {
-        vLocalPos = position;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        float ventMask = clamp((0.95 - position.y) / 0.72, 0.04, 1.0);
+        float apexDepth = clamp((0.48 - position.y) / 2.02, 0.0, 1.0);
+        float localTwist = uNetTwistRad * (apexDepth - 0.24) * ventMask;
+        float cosTw = cos(localTwist);
+        float sinTw = sin(localTwist);
+        float dx = position.x - 0.08;
+        float dz = position.z - 0.02;
+        float rx = dx * cosTw - dz * sinTw;
+        float rz = dx * sinTw + dz * cosTw;
+        float rScale = 1.0 - uSystolicEnv * 0.044 * sin(apexDepth * 2.7646) * ventMask;
+        float baseDescent = uSystolicEnv * (1.0 - apexDepth) * 0.068 * ventMask;
+        vec3 defPos = vec3(0.08 + rx * rScale, position.y - baseDescent, 0.02 + rz * rScale);
+        vec3 defNorm = normalize(vec3(
+          normal.x * cosTw - normal.z * sinTw,
+          normal.y,
+          normal.x * sinTw + normal.z * cosTw
+        ));
+        vLocalPos = defPos;
+        vec4 mvPos = modelViewMatrix * vec4(defPos, 1.0);
         vViewDir = normalize(-mvPos.xyz);
-        vNormalView = normalize(normalMatrix * normal);
+        vNormalView = normalize(normalMatrix * defNorm);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -497,12 +539,14 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 8);
 
   const auraGeometry = new THREE.BufferGeometry();
   auraGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
   auraGeometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
   auraGeometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
   auraGeometry.setIndex(indices);
+  auraGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 8);
 
   // Rich Saturated Translucent Liquid-Gold Glass-Conduit Shader (deep honey-gold saturation, NEVER beige clay!)
   const material = new THREE.ShaderMaterial({
@@ -710,11 +754,9 @@ export function updateMoltenBuckbergHelix(
 
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
-  bundle.geometry.computeBoundingSphere();
 
   auraPosAttr.needsUpdate = true;
   auraNormAttr.needsUpdate = true;
-  bundle.auraGeometry.computeBoundingSphere();
 
   bundle.material.uniforms.uBeatPhase.value = beatPhase;
   bundle.material.uniforms.uPulse.value = beatPulse;

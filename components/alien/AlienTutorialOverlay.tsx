@@ -272,14 +272,14 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
         className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 transition-opacity duration-300"
         style={{ left: `${tagPos.xPct}%`, top: `${tagPos.yPct}%` }}
       >
-        <div className="px-3 py-1 rounded-full border border-amber-300/45 bg-[#03060f]/86 backdrop-blur-md text-[9px] sm:text-[10px] uppercase tracking-[0.2em] text-amber-100 whitespace-nowrap shadow-[0_0_24px_rgba(0,0,0,0.8)]">
+        <div className="px-3 py-1 rounded-full border border-amber-300/45 bg-[#03060f]/[0.94] text-[9px] sm:text-[10px] uppercase tracking-[0.2em] text-amber-100 whitespace-nowrap shadow-[0_0_24px_rgba(0,0,0,0.8)]">
           {beat.label}
         </div>
       </div>
 
       {/* Bottom Cinematic Alien-to-English Subtitle Card */}
       <div className="pointer-events-none absolute inset-x-0 bottom-[6.25rem] sm:bottom-28 flex justify-center px-3 sm:px-6">
-        <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-300/28 bg-[#03060f]/84 backdrop-blur-xl shadow-[0_0_50px_rgba(0,0,0,0.88)] px-3.5 sm:px-5 py-2.5 sm:py-4 text-slate-100">
+        <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-300/28 bg-[#03060f]/[0.94] shadow-[0_0_50px_rgba(0,0,0,0.88)] px-3.5 sm:px-5 py-2.5 sm:py-4 text-slate-100">
           {/* Top Alien Glyph Header & Progress Dots */}
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 min-w-0">

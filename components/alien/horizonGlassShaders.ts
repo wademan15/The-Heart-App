@@ -75,12 +75,16 @@ export function createSmokedGlassTubeMaterial(opts?: {
 
         // Silky anti-aliased silhouette rolloff -> ZERO dotted grazing pixel stippling or harsh specular hooks!
         float aaEdge = smoothstep(0.14, 0.38, ndotv);
-        float fresnelMid   = pow(1.0 - ndotv, 2.8) * smoothstep(0.06, 0.24, ndotv);
-        float fresnelRim   = pow(1.0 - ndotv, 4.4) * aaEdge;
-        float fresnelRazor = pow(1.0 - ndotv, 7.6) * smoothstep(0.14, 0.38, ndotv);
+        float om = 1.0 - ndotv;
+        float om2 = om * om;
+        float om4 = om2 * om2;
+        float fresnelMid   = om2 * sqrt(max(om, 0.0001)) * smoothstep(0.06, 0.24, ndotv);
+        float fresnelRim   = om4 * aaEdge;
+        float fresnelRazor = om4 * om4 * aaEdge;
 
         // Thick blown-crystal secondary inner-wall refraction ribbon
-        float innerWallBand = exp(-pow((ndotv - 0.54) / 0.072, 2.0)) * 0.44;
+        float iw = (ndotv - 0.54) * 13.8889;
+        float innerWallBand = exp(-(iw * iw)) * 0.44;
 
         vec3 R = reflect(-V, N);
         float stripFade = smoothstep(0.22, 0.52, ndotv);
@@ -161,7 +165,9 @@ export function createSmokedGlassBackMaterial(opts?: {
         vec3 V = normalize(vViewDir);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float aa = smoothstep(0.06, 0.22, ndotv);
-        float rim = pow(1.0 - ndotv, 3.6) * aa;
+        float om = 1.0 - ndotv;
+        float om2 = om * om;
+        float rim = om2 * om2 * aa;
         vec3 base = vec3(0.0006, 0.0012, 0.0024);
         vec3 col = base + uTint * rim * 0.48;
         gl_FragColor = vec4(col, clamp((0.10 + rim * 0.46) * uOpacity, 0.0, 0.68));
@@ -294,14 +300,21 @@ export function createLiquidCoreMaterial(opts?: {
         vec3 V = normalize(vViewDir);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
 
-        float midBody  = pow(ndotv, 1.85);
-        float hotSpine = pow(ndotv, 8.2);
-        float rimEdge  = pow(1.0 - ndotv, 2.8) * smoothstep(0.06, 0.22, ndotv);
+        float n2 = ndotv * ndotv;
+        float n4 = n2 * n2;
+        float midBody  = n2;
+        float hotSpine = n4 * n4;
+        float om = 1.0 - ndotv;
+        float rimEdge  = om * om * om * smoothstep(0.06, 0.22, ndotv);
 
         // Deeply sculpted liquid-metal veins (dark obsidian-bronze valleys -> razor liquid 24k gold crests!)
         float wPhase = vUv.y * 18.8495 + sin(vUv.x * 12.5663 - uTime * 0.85) * 1.15;
-        float veinA  = pow(0.5 + 0.5 * sin(wPhase), 4.6);
-        float veinB  = pow(0.5 + 0.5 * sin(wPhase * 2.0 + vUv.x * 25.1327 + uTime * 1.15), 5.2);
+        float sA = 0.5 + 0.5 * sin(wPhase);
+        float sA2 = sA * sA;
+        float veinA = sA2 * sA2 * sqrt(max(sA, 0.0001));
+        float sB = 0.5 + 0.5 * sin(wPhase * 2.0 + vUv.x * 25.1327 + uTime * 1.15);
+        float sB2 = sB * sB;
+        float veinB = sB2 * sB2 * sB;
         // Optional crisp concentric dark-glass refraction bands (gives I-B tori true blown-crystal depth!)
         float bandCut = uRingBands > 0.5
           ? (0.04 + 0.96 * pow(0.5 + 0.5 * cos((ndotv * 3.14159) * 3.4), 3.4))
@@ -684,16 +697,21 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
 
-        float fresnel = pow(1.0 - ndotv, 3.2);
+        float om = 1.0 - ndotv;
+        float fresnel = om * om * om;
         vec3 R = reflect(-V, N);
 
         // Organic blown-glass ridge sheen: softer broad crystal roll + deep mirror-black troughs between crests!
         float edgeFeather = smoothstep(1.0, 0.88, vUv.y);
         float ridgeMod = 0.68 + 0.32 * sin(vWorldPos.z * 0.35 + vLayerIdx * 7.2);
-        float topLip   = exp(-pow((vUv.y - 0.90) / 0.085, 2.0)) * edgeFeather * ridgeMod;
-        float topRazor = exp(-pow((vUv.y - 0.92) / 0.048, 2.0)) * edgeFeather * ridgeMod;
-        float subRib   = exp(-pow((vUv.y - 0.64) / 0.085, 2.0)) * 0.34;
-        float lowerRib = exp(-pow((vUv.y - 0.38) / 0.090, 2.0)) * 0.14;
+        float dTop = (vUv.y - 0.90) * 11.7647;
+        float dRaz = (vUv.y - 0.92) * 20.8333;
+        float dSub = (vUv.y - 0.64) * 11.7647;
+        float dLow = (vUv.y - 0.38) * 11.1111;
+        float topLip   = exp(-(dTop * dTop)) * edgeFeather * ridgeMod;
+        float topRazor = exp(-(dRaz * dRaz)) * edgeFeather * ridgeMod;
+        float subRib   = exp(-(dSub * dSub)) * 0.34;
+        float lowerRib = exp(-(dLow * dLow)) * 0.14;
         float troughShadow = smoothstep(0.0, 0.48, vUv.y);
 
         float skySheen = pow(clamp(R.y, 0.0, 1.0), 4.2);
@@ -1269,10 +1287,9 @@ export function createAstrolabeDialMaterial(halfSize = 3.2): THREE.ShaderMateria
       uPulse: { value: 0.35 }
     },
     vertexShader: /* glsl */ `
-      uniform float uHalfSize;
       varying vec2 vWorldXY;
       void main() {
-        vWorldXY = (uv * 2.0 - 1.0) * uHalfSize;
+        vWorldXY = position.xy;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -1296,6 +1313,7 @@ export function createAstrolabeDialMaterial(halfSize = 3.2): THREE.ShaderMateria
       void main() {
         vec2 p = vWorldXY;
         float r = length(p);
+        if (r < 0.56 || r > 2.55) discard;
         float ang = atan(p.y, p.x);
 
         float g = clamp(uGoldBlend, 0.0, 1.0);
