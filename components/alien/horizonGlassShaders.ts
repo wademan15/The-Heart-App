@@ -1089,7 +1089,10 @@ export function createBirkelandPlasmaMaterial(opts?: {
       uPhaseOff: { value: opts?.phaseOffset ?? 0.0 },
       uIsMantle: { value: opts?.isDiffuseMantle ? 1.0 : 0.0 },
       uFlowSpeed: { value: 5.2 },
-      uUseVertexGold: { value: 1.0 }
+      uUseVertexGold: { value: 1.0 },
+      uBhWorld: { value: new THREE.Vector3(2.38, 0.06, -1.18) },
+      uBhRad: { value: 0.62 },
+      uBhActive: { value: 1.0 }
     },
     vertexShader: /* glsl */ `
       attribute float aGoldHist;
@@ -1097,13 +1100,16 @@ export function createBirkelandPlasmaMaterial(opts?: {
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying vec3 vWorldPos;
       varying float vGoldHist;
       varying float vWallAlpha;
       void main() {
         vUv = uv;
         vGoldHist = aGoldHist;
         vWallAlpha = aWallAlpha;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vec4 mvPos = viewMatrix * wp;
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mvPos;
@@ -1116,9 +1122,13 @@ export function createBirkelandPlasmaMaterial(opts?: {
       uniform float uPhaseOff;
       uniform float uIsMantle;
       uniform float uFlowSpeed;
+      uniform vec3 uBhWorld;
+      uniform float uBhRad;
+      uniform float uBhActive;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying vec3 vWorldPos;
       varying float vGoldHist;
       varying float vWallAlpha;
 
@@ -1126,9 +1136,27 @@ export function createBirkelandPlasmaMaterial(opts?: {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewDir);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float endFade = smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.992, vUv.x);
+        float endFade = smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.96, vUv.x);
         float vis = clamp(vWallAlpha, 0.0, 1.85);
         float g = clamp(vGoldHist, 0.0, 1.0);
+
+        // Smooth relativistic limb-darkening behind the stationary Black Hole shadow:
+        // Replaces blunt Pac-Man wire chopping with natural optical horizon fading on far-side arcs!
+        float bhFade = 1.0;
+        if (uBhActive > 0.05) {
+          vec3 rayDir = normalize(vWorldPos - cameraPosition);
+          vec3 toBh = uBhWorld - cameraPosition;
+          float tBh = dot(toBh, rayDir);
+          float tFrag = length(vWorldPos - cameraPosition);
+          // Only attenuate fragments actually BEHIND the black hole sphere along the camera ray
+          if (tFrag > tBh) {
+            vec3 closest = cameraPosition + rayDir * tBh;
+            float dRay = length(closest - uBhWorld);
+            float behindSoft = smoothstep(uBhRad * 0.94, uBhRad * 1.30, dRay);
+            float depthRamp = smoothstep(0.0, uBhRad * 0.45, tFrag - tBh);
+            bhFade = mix(1.0, behindSoft, depthRamp * uBhActive);
+          }
+        }
 
         vec3 col;
         if (uIsMantle > 0.5) {
@@ -1140,8 +1168,8 @@ export function createBirkelandPlasmaMaterial(opts?: {
         } else {
           float core = pow(ndotv, 5.4);
           float sheath = pow(ndotv, 2.2);
-          float wave1 = pow(0.5 + 0.5 * sin(vUv.x * 24.0 - uTime * uFlowSpeed + uPhaseOff), 2.2);
-          float wave2 = pow(0.5 + 0.5 * sin(vUv.x * 48.0 - uTime * (uFlowSpeed * 1.6) - vUv.y * 6.28318 + uPhaseOff), 3.0);
+          float wave1 = pow(0.5 + 0.5 * sin(vUv.x * 26.0 - uTime * uFlowSpeed + uPhaseOff), 2.2);
+          float wave2 = pow(0.5 + 0.5 * sin(vUv.x * 52.0 - uTime * (uFlowSpeed * 1.6) - vUv.y * 6.28318 + uPhaseOff), 3.0);
           float flow = 0.66 + 0.34 * wave1 + 0.24 * wave2;
 
           vec3 cSheath = vec3(0.015, 0.28, 0.96);
@@ -1153,7 +1181,7 @@ export function createBirkelandPlasmaMaterial(opts?: {
             * flow * (0.92 + uPulse * 0.18);
         }
 
-        gl_FragColor = vec4(col * uHdrScale * endFade * vis, 1.0);
+        gl_FragColor = vec4(col * uHdrScale * endFade * vis * bhFade, 1.0);
       }
     `,
     transparent: true,
@@ -1182,6 +1210,17 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     float maxIdx = uCurveW - 1.0;
     float idx = floor(clamp(u, 0.0, 1.0) * maxIdx + 0.5);
     return texture2D(uCurveTex, vec2((idx + 0.5) / uCurveW, rowV));
+  }
+
+  vec4 sampleRowEnv(float u) {
+    float maxIdx = uCurveW - 1.0;
+    float fx = clamp(u, 0.0, 1.0) * maxIdx;
+    float i0 = floor(fx);
+    float i1 = min(maxIdx, i0 + 1.0);
+    float f = fx - i0;
+    vec4 a = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, ROW_ENV));
+    vec4 b = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, ROW_ENV));
+    return mix(a, b, f);
   }
 
   vec4 sampleRowLin(float u, float rowV) {
@@ -1261,22 +1300,23 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     vec4 rowVal;
   };
 
-  // Analytical 2.5D closest-point on Catmull-Rom curve: continuous 8-seg bracket + 1 exact analytical polish + exact on-curve sample
+  // Analytical 2.5D closest-point on Catmull-Rom curve: continuous linearly-interpolated bracket (ZERO texel sawtooth!)
+  // + exact analytical Newton polish + exact Catmull-Rom on-curve sample
   CurveEval2D sdCurve2D(vec2 p2, float rowV) {
     float spanX = max(1e-4, uNowX - uLeftX);
     float uCenter = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-    const float duStep = 0.28 / 8.0;
+    const float duStep = 0.32 / 10.0;
 
-    float uPrev = clamp(uCenter - 0.14, 0.0, 1.0);
-    vec4 cPrev = sampleRowFast(uPrev, rowV);
+    float uPrev = clamp(uCenter - 0.16, 0.0, 1.0);
+    vec4 cPrev = sampleRowLin(uPrev, rowV);
     vec2 PPrev = vec2(uLeftX + uPrev * spanX, cPrev.x);
 
     float uBest = uCenter;
     float bestScore = 1e9;
     vec2 pS = vec2(p2.x, p2.y * 0.94);
-    for (int k = 1; k <= 8; k++) {
-      float uCurr = clamp(uCenter - 0.14 + float(k) * duStep, 0.0, 1.0);
-      vec4 cCurr = sampleRowFast(uCurr, rowV);
+    for (int k = 1; k <= 10; k++) {
+      float uCurr = clamp(uCenter - 0.16 + float(k) * duStep, 0.0, 1.0);
+      vec4 cCurr = sampleRowLin(uCurr, rowV);
       vec2 PCurr = vec2(uLeftX + uCurr * spanX, cCurr.x);
 
       vec2 seg = PCurr - PPrev;
@@ -1376,8 +1416,8 @@ export function createRibbonSdfBackPlasmaMaterial(
       uPlaneOffset: { value: new THREE.Vector2(-2.175, 0.0) },
       uLeftX: { value: -6.35 },
       uNowX: { value: 2.18 },
-      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
-      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
+      uBoxMin: { value: new THREE.Vector3(-7.1, -3.45, -1.18) },
+      uBoxMax: { value: new THREE.Vector3(2.75, 3.45, 1.18) },
       uMarchSteps: { value: 36 },
       uPlasmaSamples: { value: 5 },
       uQualityTier: { value: 2.0 },
@@ -1421,9 +1461,9 @@ export function createRibbonSdfBackPlasmaMaterial(
         float spanX = max(1e-4, uNowX - uLeftX);
         if (p2.x < uBoxMin.x || p2.x > uBoxMax.x || p2.y < uBoxMin.y || p2.y > uBoxMax.y) discard;
 
-        // 1-fetch tight combined sky cull + generous Heart spill bound
+        // Smooth linearly-interpolated sky cull envelope (unclamped ROW_ENV — ZERO edge tearing or Y-band cuts!)
         float uGuess = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-        vec4 env = sampleRowFast(uGuess, ROW_ENV);
+        vec4 env = sampleRowEnv(uGuess);
         if (p2.y < env.x || p2.y > env.y) discard;
         bool nearH = (p2.y >= env.z && p2.y <= env.w);
 
@@ -1462,7 +1502,8 @@ export function createRibbonSdfBackPlasmaMaterial(
         float chordLen = clamp(2.15 * rEff * sqrtTerm, 0.02, 2.0);
 
         float leftEdgeFade = smoothstep(0.0, 0.025, u);
-        float mouthOpenFade = 1.0 - smoothstep(0.84, 1.0, u) * clamp(uMouthFade, 0.0, 1.0);
+        // Option A: Smooth smoked-glass dissolve right before uPeelMain (0.80) so naked braided Birkeland ropes emerge cleanly!
+        float mouthOpenFade = 1.0 - smoothstep(0.52, 0.82, u) * clamp(uMouthFade, 0.0, 1.0);
         float chordFade = smoothstep(0.0, 0.04, chordLen);
 
         vec2 g2 = evB.grad2 * sm.z + evH.grad2 * (1.0 - sm.z);
@@ -1473,8 +1514,9 @@ export function createRibbonSdfBackPlasmaMaterial(
         float ndotvBack = clamp(abs(dot(Nview, Vview)), 0.0, 1.0);
         float aaBack = smoothstep(0.08, 0.26, ndotvBack) * insideAA;
         float rimBack = pow(1.0 - ndotvBack, 3.6) * aaBack;
-        vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
-        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * mouthOpenFade * chordFade * insideAA;
+        // Deep jet-obsidian crystal backing (NEVER milky baby-blue slime!)
+        vec3 backCol = (vec3(0.0004, 0.0009, 0.0020) + uBackTint * rimBack * 0.28);
+        float backAlpha = clamp((0.12 + rimBack * 0.36) * uBackOpacity, 0.0, 0.54) * leftEdgeFade * mouthOpenFade * chordFade * insideAA;
 
         // C0-continuous signed wall gap across crossing merges (zero medial-axis jumps)
         float zSep = nearH ? max(0.0, abs(cHAtU.y - cBAtU.y) - 0.16) : 0.0;
@@ -1490,8 +1532,9 @@ export function createRibbonSdfBackPlasmaMaterial(
         float wallMask = smoothstep(-0.001, max(0.015, uPlasmaWallInset + 0.03), -d2) * insideAA;
 
         float g = clamp(cH.w, 0.0, 1.0);
-        vec3 cGas = vec3(0.014, 0.175, 0.56);
-        vec3 gGas = vec3(0.19, 0.052, 0.0015);
+        // Restraint: delicate smoky sapphire/amber internal plasma veil instead of opaque blue milk
+        vec3 cGas = vec3(0.005, 0.072, 0.25);
+        vec3 gGas = vec3(0.16, 0.042, 0.0012);
         vec3 baseGas = mix(cGas, gGas, g);
         float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u) * mouthOpenFade;
 
@@ -1555,8 +1598,8 @@ export function createRibbonSdfFrontGlassMaterial(
       uPlaneOffset: { value: new THREE.Vector2(-2.175, 0.0) },
       uLeftX: { value: -6.35 },
       uNowX: { value: 2.18 },
-      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
-      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
+      uBoxMin: { value: new THREE.Vector3(-7.1, -3.45, -1.18) },
+      uBoxMax: { value: new THREE.Vector3(2.75, 3.45, 1.18) },
       uMarchSteps: { value: 36 },
       uQualityTier: { value: 2.0 },
       uMeniscusWidth: { value: 0.42 },
@@ -1601,9 +1644,9 @@ export function createRibbonSdfFrontGlassMaterial(
         float spanX = max(1e-4, uNowX - uLeftX);
         if (p2.x < uBoxMin.x || p2.x > uBoxMax.x || p2.y < uBoxMin.y || p2.y > uBoxMax.y) discard;
 
-        // 1-fetch tight combined sky cull + generous Heart spill bound (Front Glass pass)
+        // Smooth linearly-interpolated sky cull envelope (unclamped ROW_ENV Front Glass pass — ZERO edge tearing or Y-band cuts!)
         float uGuess = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
-        vec4 env = sampleRowFast(uGuess, ROW_ENV);
+        vec4 env = sampleRowEnv(uGuess);
         if (p2.y < env.x || p2.y > env.y) discard;
         bool nearH = (p2.y >= env.z && p2.y <= env.w);
 
@@ -1635,7 +1678,7 @@ export function createRibbonSdfFrontGlassMaterial(
         if (insideAA <= 0.001) discard;
 
         float blendM = sm.y;
-        float leftEdgeFade = smoothstep(0.0, 0.025, u) * (1.0 - smoothstep(0.84, 1.0, u) * clamp(uMouthFade, 0.0, 1.0));
+        float leftEdgeFade = smoothstep(0.0, 0.025, u) * (1.0 - smoothstep(0.52, 0.82, u) * clamp(uMouthFade, 0.0, 1.0));
 
         float rEff = max(0.025, mix(cB.z, cH.z, blendM) * 0.78);
         float depthFrac = clamp(-d2 / rEff, 0.0, 1.0);
@@ -1860,10 +1903,10 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
 
         // ======================================================================
         // 1. EXACT GENERAL RELATIVITY SCHWARZSCHILD NULL-GEODESIC RK4 RAYTRACER
-        //    d^2u / dphi^2 + u = 3 * u^2   (runs ONLY inside tight disk b < 21.5M!)
+        //    Unmistakable brooding sapphire relativistic silhouette even in Stage 1!
         // ======================================================================
         vec3 diskHdr = vec3(0.0);
-        float diskPower = (0.14 + 0.46 * uApproach + 0.82 * lockVis) * (0.86 + 0.18 * uBeatPulse + 0.20 * uWellCapture);
+        float diskPower = (0.38 + 0.34 * uApproach + 0.68 * lockVis) * (0.86 + 0.18 * uBeatPulse + 0.20 * uWellCapture);
         float spiralTwist = 0.78 + 0.65 * clamp(uCoriolisSpiral, 0.0, 1.4);
         float canyonPow = mix(0.85, 1.75, clamp(uPhiDamping, 0.0, 1.4) * 0.75);
 
@@ -1951,7 +1994,7 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
                   float hotT = clamp((beaming - 0.90) / 1.45, 0.0, 1.0);
                   float coolT = clamp((0.88 - beaming) / 0.68, 0.0, 1.0);
                   vec3 goldTone = cGold * (1.0 - hotT - 0.52 * coolT) + cHot * hotT + cCopper * (0.65 * coolT);
-                  vec3 sapTone = cSapphire * (0.75 + 0.65 * hotT) + vec3(0.45, 0.85, 1.35) * hotT;
+                  vec3 sapTone = cSapphire * (0.68 + 0.62 * hotT) + vec3(0.62, 0.92, 1.48) * hotT;
                   diskHdr += mix(sapTone, goldTone, goldMix) * lum * 1.18;
                 }
                 hits++;
@@ -2001,7 +2044,7 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
           float outEH = smoothstep(rEH * 1.08, rEH * 1.55, r);
           float drSf = max(0.0, r - rEH) / 2.45;
           float sfEnv = outEH * exp(-drSf * drSf * 1.05) * smoothstep(4.25, 2.85, r);
-          float sfVis = (0.14 + 0.86 * smoothstep(0.18, 0.86, max(uLock, uPastGoldFill))) * (0.86 + 0.16 * uBeatPulse);
+          float sfVis = (0.28 + 0.72 * smoothstep(0.18, 0.86, max(uLock, uPastGoldFill))) * (0.86 + 0.16 * uBeatPulse);
 
           vec3 cGlint = mix(vec3(0.24, 0.62, 1.22), vec3(1.18, 0.52, 0.09), goldMix);
           vec3 cSilk = mix(vec3(0.06, 0.28, 0.72), vec3(0.70, 0.26, 0.025), goldMix);
@@ -2020,7 +2063,7 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
         float photonDiff = (b - B_CRIT * 1.006) / 0.082;
         float photonRing = exp(-photonDiff * photonDiff);
         float dopRim = 0.66 + 0.58 * clamp(-sxy.x / max(b, 0.4), -1.0, 1.0);
-        vec3 cPhoton = mix(vec3(0.36, 0.84, 1.38), vec3(2.45, 1.98, 1.24), goldMix);
+        vec3 cPhoton = mix(vec3(0.55, 0.95, 1.58), vec3(2.45, 1.98, 1.24), goldMix);
 
         // Delicate razor acoustic pulse on Stage 3 lock ignition (NO thick cream hula-hoop!)
         float shockR = rEH * 1.18 + (1.0 - uIgnitionShock) * 4.0;
@@ -2030,7 +2073,7 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
 
         vec3 col = superfluidCol;
         col += diskHdr * diskPower;
-        col += cPhoton * photonRing * dopRim * (0.28 + 0.84 * diskPower);
+        col += cPhoton * photonRing * dopRim * (0.58 + 0.62 * diskPower);
         col += cHot * shockWave * 0.055;
 
         float edgeFade = smoothstep(14.5, 8.2, abs(vWorldXY.x)) * smoothstep(9.0, 4.5, abs(vWorldXY.y));
