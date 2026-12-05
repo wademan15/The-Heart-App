@@ -61,8 +61,8 @@ const makeEyesClosedBeat = (id: string, subHint?: string): AlienTutorialBeat => 
   subHint:
     subHint ??
     'Tap the Soundwave glyph below for mono- and headphone-ready audio; tap the Aperture to tune pace.',
-  tagDesktop: { xPct: 80, yPct: 84 },
-  tagMobile: { xPct: 76, yPct: 80 },
+  tagDesktop: { xPct: 74, yPct: 54 },
+  tagMobile: { xPct: 68, yPct: 50 },
   anchorDesktop: { xPct: 58, yPct: 91 },
   anchorMobile: { xPct: 66, yPct: 91 },
   demoState: {
@@ -222,8 +222,8 @@ export const ALIEN_TUTORIALS: Partial<
           'ALIGN BOTH PEARLS SIDE-BY-SIDE ON THE SAME RADIUS TO IGNITE THE MOLTEN PLASMA BRIDGE.',
         subHint:
           'A faint filament shimmers as phase closes inside 45° — full alignment locks the golden beam.',
-        tagDesktop: { xPct: 77, yPct: 68 },
-        tagMobile: { xPct: 68, yPct: 74 },
+        tagDesktop: { xPct: 77, yPct: 56 },
+        tagMobile: { xPct: 68, yPct: 52 },
         anchorDesktop: { xPct: 56, yPct: 64 },
         anchorMobile: { xPct: 56, yPct: 64 },
         demoState: {
@@ -244,8 +244,8 @@ export const ALIEN_TUTORIALS: Partial<
           'HOLD TANDEM LOCK TO SEND GOLDEN BEAT WAVES RIPPLING OUT THROUGH ALL NINE ASTROLABE RINGS.',
         subHint:
           'Outer hairline halos warm from slate-blue to radiant 24k gold on sustained resonance.',
-        tagDesktop: { xPct: 22, yPct: 74 },
-        tagMobile: { xPct: 34, yPct: 76 },
+        tagDesktop: { xPct: 22, yPct: 56 },
+        tagMobile: { xPct: 34, yPct: 50 },
         anchorDesktop: { xPct: 50, yPct: 16 },
         anchorMobile: { xPct: 50, yPct: 20 },
         demoState: {
@@ -291,8 +291,8 @@ export const ALIEN_TUTORIALS: Partial<
           'AS BREATH SETTLES NEAR 5.5–6 BPM, ALL SPECTRAL POWER DRAINS INWARD TO SWELL THE TWIN GLASS PILLARS.',
         subHint:
           'Outer strings go obsidian-still while the molten-gold and sapphire helixes expand with every breath.',
-        tagDesktop: { xPct: 22, yPct: 70 },
-        tagMobile: { xPct: 36, yPct: 74 },
+        tagDesktop: { xPct: 22, yPct: 56 },
+        tagMobile: { xPct: 36, yPct: 52 },
         anchorDesktop: { xPct: 47, yPct: 48 },
         anchorMobile: { xPct: 46, yPct: 48 },
         demoState: {
@@ -335,8 +335,8 @@ export const ALIEN_TUTORIALS: Partial<
           'WHEN NOISE COLLAPSES INTO ONE GOLDEN CHORD, ALL FIFTEEN BACKGROUND RINGS WARM AND PULSE OUTWARD.',
         subHint:
           'The quiet obsidian outer harp lets you confirm pure 0.10 Hz focus in half a glance.',
-        tagDesktop: { xPct: 78, yPct: 70 },
-        tagMobile: { xPct: 68, yPct: 74 },
+        tagDesktop: { xPct: 78, yPct: 56 },
+        tagMobile: { xPct: 68, yPct: 52 },
         anchorDesktop: { xPct: 67, yPct: 36 },
         anchorMobile: { xPct: 66, yPct: 36 },
         demoState: {
@@ -404,8 +404,8 @@ export const ALIEN_TUTORIALS: Partial<
           'TWENTY-EIGHT OBSIDIAN WAVE WALLS SWELL WITH YOUR BREATH AND CATCH WARM GOLD AS LOCK BUILDS.',
         subHint:
           'Notice jagged ripples smoothing into sleek, mirror-like dark crystal ridges.',
-        tagDesktop: { xPct: 21, yPct: 68 },
-        tagMobile: { xPct: 34, yPct: 74 },
+        tagDesktop: { xPct: 21, yPct: 56 },
+        tagMobile: { xPct: 34, yPct: 52 },
         anchorDesktop: { xPct: 28, yPct: 54 },
         anchorMobile: { xPct: 26, yPct: 56 },
         demoState: {
@@ -426,8 +426,8 @@ export const ALIEN_TUTORIALS: Partial<
           'AT SUSTAINED COHERENCE, ALL SIX RIVER THREADS FUSE INTO A BLAZING MOLTEN-GOLD HIGHWAY TO THE SUN.',
         subHint:
           'The eclipse corona opens wide and bathes every inner obsidian canyon ridge in 24k gold.',
-        tagDesktop: { xPct: 78, yPct: 64 },
-        tagMobile: { xPct: 66, yPct: 72 },
+        tagDesktop: { xPct: 78, yPct: 54 },
+        tagMobile: { xPct: 66, yPct: 50 },
         anchorDesktop: { xPct: 50, yPct: 56 },
         anchorMobile: { xPct: 50, yPct: 56 },
         demoState: {
@@ -451,8 +451,8 @@ export const ALIEN_TUTORIALS: Partial<
           'THIS INCANDESCENT ORB TRAVELS THE FIGURE-8 IN PHASE WITH EVERY INHALE AND EXHALE.',
         subHint:
           'Follow its smooth figure-8 cadence — rising through the crossover and gliding through each loop.',
-        tagDesktop: { xPct: 23, yPct: 72 },
-        tagMobile: { xPct: 36, yPct: 76 },
+        tagDesktop: { xPct: 23, yPct: 56 },
+        tagMobile: { xPct: 36, yPct: 52 },
         anchorDesktop: { xPct: 30, yPct: 68 },
         anchorMobile: { xPct: 30, yPct: 68 },
         demoState: {

@@ -2482,7 +2482,7 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
                           <p className={`text-[10px] ${mode.muted} uppercase tracking-wider`}>The he'ART Protocol v2.0</p>
                       </div>
                   </div>
-                  <button onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted} hover:${mode.text} transition-colors`}><X size={20}/></button>
+                  <button type="button" aria-label="Close System Guide" onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted} hover:${mode.text} transition-colors`}><X size={20}/></button>
               </div>
               
               <div className="flex-1 overflow-y-auto p-6">
@@ -2497,8 +2497,8 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
                               <div className={`p-3 rounded-lg shrink-0`} style={{ backgroundColor: `${data.color}15`, color: data.color }}>
                                   <data.icon size={20} />
                               </div>
-                              <div>
-                                  <h3 className={`text-sm font-bold ${mode.text} group-hover:text-${data.color} transition-colors uppercase tracking-wider`}>{data.title}</h3>
+                              <div className="min-w-0 flex-1">
+                                  <h3 className={`text-sm font-bold ${mode.text} group-hover:text-${data.color} transition-colors uppercase tracking-wider break-words`}>{data.title}</h3>
                                   <p className={`text-[10px] ${mode.muted} mt-1 leading-relaxed break-words`}>{data.subtitle}</p>
                               </div>
                           </button>
@@ -2520,7 +2520,7 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
           <div className={`p-8 space-y-4 ${mode.modalBg}`}>
               <div className="flex items-center justify-between">
                   <h2 className={`text-lg font-bold uppercase tracking-wider ${mode.text}`}>{currentId}</h2>
-                  <button onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted}`}>
+                  <button type="button" aria-label="Close System Guide" onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted}`}>
                       <X size={20} />
                   </button>
               </div>
@@ -2559,7 +2559,7 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
                       <span className={`text-xs font-bold uppercase tracking-widest ${mode.muted}`}>{isIntuitive ? getModuleLaymanExplanation(currentId).title : data.subtitle}</span>
                   </div>
               </div>
-              <button onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted} hover:${mode.text} transition-colors`}>
+              <button type="button" aria-label="Close System Guide" onClick={onClose} className={`p-2 rounded-full hover:bg-slate-500/10 ${mode.muted} hover:${mode.text} transition-colors`}>
                   <X size={24} />
               </button>
           </div>

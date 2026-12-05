@@ -307,7 +307,7 @@ export const StyleEditor: React.FC<Props> = ({
     const labelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
     return (
-        <div className={`fixed bottom-3 left-3 right-3 sm:bottom-4 sm:left-auto sm:right-4 z-[190] sm:w-80 border rounded-2xl shadow-2xl animate-in slide-in-from-right-10 duration-300 overflow-hidden flex flex-col max-h-[82vh] ${panelCls}`}>
+        <div className={`fixed bottom-3 left-3 right-3 sm:bottom-4 sm:left-auto sm:right-4 z-[80] sm:w-80 border rounded-2xl shadow-2xl animate-in slide-in-from-right-10 duration-300 overflow-hidden flex flex-col max-h-[82vh] ${panelCls}`}>
             <div className={`flex items-center justify-between p-3.5 border-b shrink-0 ${headerCls}`}>
                 <div className="flex items-center gap-2" style={{ color: config.primaryColor }}>
                     <Sliders size={15} />
@@ -326,6 +326,7 @@ export const StyleEditor: React.FC<Props> = ({
                         type="button"
                         onClick={onClose}
                         title="Close UI Console"
+                        aria-label="Close UI Console"
                         className={`p-1 rounded transition-colors ${isDarkMode ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'}`}
                     >
                         <X size={14} />

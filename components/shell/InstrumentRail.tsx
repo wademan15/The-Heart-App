@@ -171,7 +171,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
     : 'border-slate-200 bg-slate-50 text-slate-700 hover:text-slate-950 hover:border-slate-300';
 
   const content = (
-    <div className={`flex flex-col h-full ${railBg}`}>
+    <div className={`flex flex-col h-full overflow-hidden ${railBg}`}>
       {/* Drawer Header / Search Filter */}
       <div className={`p-3 border-b ${borderCls} flex items-center gap-2 shrink-0`}>
         <div className="relative flex-1 min-w-0">
@@ -203,7 +203,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
       </div>
 
       {/* Scrollable Body: Mobile Studio Controls + 5-Chapter 44-Instrument Navigator */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4">
         {/* MOBILE-ONLY STUDIO CONTROL CENTER (Replaces cluttered mobile top toolbar!) */}
         <div className={`md:hidden space-y-3 pb-4 border-b ${borderCls}`}>
           {/* Workspaces */}
@@ -731,7 +731,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
       </aside>
 
       {/* Mobile / Tablet Slide-Over Drawer */}
-      <div className="lg:hidden fixed inset-0 z-50 flex">
+      <div className="lg:hidden fixed inset-0 z-[70] flex">
         <div className="fixed inset-0 bg-black/70" onClick={onCloseMobile} />
         <aside className={`relative z-10 w-[300px] max-w-[86vw] h-full border-r shadow-2xl ${borderCls}`}>
           {content}

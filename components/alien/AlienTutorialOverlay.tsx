@@ -278,8 +278,8 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
       </div>
 
       {/* Bottom Cinematic Alien-to-English Subtitle Card */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-24 sm:bottom-28 flex justify-center px-3 sm:px-6">
-        <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-300/28 bg-[#03060f]/84 backdrop-blur-xl shadow-[0_0_50px_rgba(0,0,0,0.88)] px-4 sm:px-5 py-3.5 sm:py-4 text-slate-100">
+      <div className="pointer-events-none absolute inset-x-0 bottom-[6.25rem] sm:bottom-28 flex justify-center px-3 sm:px-6">
+        <div className="pointer-events-auto w-full max-w-xl rounded-2xl border border-amber-300/28 bg-[#03060f]/84 backdrop-blur-xl shadow-[0_0_50px_rgba(0,0,0,0.88)] px-3.5 sm:px-5 py-2.5 sm:py-4 text-slate-100">
           {/* Top Alien Glyph Header & Progress Dots */}
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 min-w-0">

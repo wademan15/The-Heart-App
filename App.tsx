@@ -512,8 +512,35 @@ export const App: React.FC = () => {
   }, [poweredModules]);
 
   const openModuleInfo = useCallback((id: string) => {
+      setShowStyleEditor(false);
       setActiveModal(id);
   }, []);
+
+  const toggleStyleEditor = useCallback(() => {
+      if (!showStyleEditor) {
+          setActiveModal(null);
+      }
+      setShowStyleEditor(s => !s);
+  }, [showStyleEditor]);
+
+  // Global Escape key coordination (capture phase so top-most modal/console closes first without dismissing lower popovers)
+  useEffect(() => {
+      if (!activeModal && !showStyleEditor) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+          if (e.key !== 'Escape' || searchOpen) return;
+          if (activeModal) {
+              e.preventDefault();
+              e.stopPropagation();
+              setActiveModal(null);
+          } else if (!focusedModuleId && showStyleEditor) {
+              e.preventDefault();
+              e.stopPropagation();
+              setShowStyleEditor(false);
+          }
+      };
+      window.addEventListener('keydown', onKeyDown, true);
+      return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activeModal, showStyleEditor, searchOpen, focusedModuleId]);
 
   // --- DRAG AND DROP ---
   const handleDragStart = useCallback((e: React.DragEvent, index: number) => {
@@ -1870,9 +1897,10 @@ export const App: React.FC = () => {
               onToggleRail={() => setRailOpen(o => !o)}
               onOpenSearch={() => setSearchOpen(true)}
               onExportSessionPng={handleExportSessionPng}
-              onToggleStyleEditor={() => setShowStyleEditor(s => !s)}
+              onToggleStyleEditor={toggleStyleEditor}
+              onCloseStyleEditor={() => setShowStyleEditor(false)}
               showStyleEditor={showStyleEditor}
-              onOpenGuide={() => setActiveModal('info')}
+              onOpenGuide={() => openModuleInfo('info')}
               primaryColor={uiConfig.primaryColor}
               isDarkMode={isDarkMode}
             />
@@ -1907,8 +1935,8 @@ export const App: React.FC = () => {
                 themeMode={themeMode}
                 onToggleDayNight={handleToggleDayNight}
                 onExportSessionPng={handleExportSessionPng}
-                onToggleStyleEditor={() => setShowStyleEditor(s => !s)}
-                onOpenGuide={() => setActiveModal('info')}
+                onToggleStyleEditor={toggleStyleEditor}
+                onOpenGuide={() => openModuleInfo('info')}
                 primaryColor={uiConfig.primaryColor}
                 isDarkMode={isDarkMode}
               />

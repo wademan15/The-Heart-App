@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Play,
   Square,
@@ -70,7 +70,28 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
 }) => {
   const [noiseMenuOpen, setNoiseMenuOpen] = useState(false);
   const lastToneVolRef = useRef<number>(0.28);
+  const containerRef = useRef<HTMLDivElement>(null);
   const bridgeSnap = useDockedBreathSnapshot();
+
+  useEffect(() => {
+    if (!noiseMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setNoiseMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNoiseMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [noiseMenuOpen]);
 
   // Compute Standard Pacer fallback values
   const cycleSec =
@@ -136,11 +157,11 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
   };
 
   return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[80] max-w-[calc(100vw-1rem)]">
+    <div ref={containerRef} className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[45] max-w-[calc(100vw-1rem)]">
       {/* Compact noise color popover above the pill */}
       {noiseMenuOpen && (
         <div
-          className={`mb-2 p-2 rounded-2xl border shadow-2xl flex flex-wrap items-center justify-center gap-1.5 ${
+          className={`mb-2 max-h-[30vh] overflow-y-auto px-2 py-1.5 sm:p-2 rounded-2xl border shadow-2xl flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 ${
             isDarkMode
               ? 'bg-[#0b1120] border-slate-700/90 text-slate-200'
               : 'bg-white border-slate-200 text-slate-800'
@@ -153,7 +174,7 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
                 key={n.id}
                 type="button"
                 onClick={() => selectNoise(n.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[11px] font-medium border transition-colors ${
                   active
                     ? isDarkMode
                       ? 'bg-slate-800 border-cyan-400/60 text-white'
@@ -184,7 +205,7 @@ export const BreathPacerDockPill: React.FC<BreathPacerDockPillProps> = ({
 
       {/* Floating Bottom Breath Pill */}
       <div
-        className={`flex flex-wrap items-center justify-center gap-x-2 sm:gap-x-3 gap-y-1.5 px-3 sm:px-4 py-2 rounded-2xl sm:rounded-full border shadow-2xl transition-colors ${
+        className={`flex flex-wrap items-center justify-center gap-x-1.5 sm:gap-x-3 gap-y-1 sm:gap-y-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl sm:rounded-full border shadow-2xl transition-colors ${
           isDarkMode
             ? 'bg-[#090e1a] border-slate-700/90 text-slate-100'
             : 'bg-white border-slate-200 text-slate-900'

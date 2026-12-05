@@ -124,8 +124,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
   const [audioOn, setAudioOn] = useState<boolean>(() => alienAudioEngine.isActive());
   const [audioVolume, setAudioVolume] = useState<number>(() => alienAudioEngine.getVolume());
-  const [showAudioPopover, setShowAudioPopover] = useState(false);
-  const [showBreathPopover, setShowBreathPopover] = useState(false);
+  const [activeDockPopover, setActiveDockPopover] = useState<'none' | 'breath' | 'audio'>('none');
+  const breathDockRef = useRef<HTMLDivElement | null>(null);
+  const audioDockRef = useRef<HTMLDivElement | null>(null);
+  const popoverCloseTimerRef = useRef<number | null>(null);
+  const isDraggingAudioRef = useRef(false);
   const [showIrisDrawer, setShowIrisDrawer] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -189,6 +192,82 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
     : { active: false, coherence: 0.7, mayerLock: 0.7, pastGoldFill: 0.3 };
 
+  const closeDockPopover = useCallback(() => {
+    if (popoverCloseTimerRef.current) {
+      window.clearTimeout(popoverCloseTimerRef.current);
+      popoverCloseTimerRef.current = null;
+    }
+    isDraggingAudioRef.current = false;
+    setActiveDockPopover('none');
+  }, []);
+
+  const openDockPopover = useCallback((which: 'breath' | 'audio') => {
+    if (popoverCloseTimerRef.current) {
+      window.clearTimeout(popoverCloseTimerRef.current);
+      popoverCloseTimerRef.current = null;
+    }
+    setActiveDockPopover(which);
+  }, []);
+
+  const scheduleDockPopoverClose = useCallback(() => {
+    if (isDraggingAudioRef.current) return;
+    if (popoverCloseTimerRef.current) window.clearTimeout(popoverCloseTimerRef.current);
+    popoverCloseTimerRef.current = window.setTimeout(() => {
+      popoverCloseTimerRef.current = null;
+      if (!isDraggingAudioRef.current) {
+        setActiveDockPopover('none');
+      }
+    }, 260);
+  }, []);
+
+  const toggleZenMode = useCallback(() => {
+    setZenMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setShowIrisDrawer(false);
+        setShowTutorial(false);
+        setShowCodex(false);
+        closeDockPopover();
+      }
+      return next;
+    });
+  }, [closeDockPopover]);
+
+  useEffect(() => {
+    if (activeDockPopover === 'none') return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (breathDockRef.current?.contains(target) || audioDockRef.current?.contains(target)) {
+        return;
+      }
+      closeDockPopover();
+    };
+    const onPointerUpGlobal = () => {
+      isDraggingAudioRef.current = false;
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUpGlobal);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUpGlobal);
+    };
+  }, [activeDockPopover, closeDockPopover]);
+
+  useEffect(() => {
+    if (showIrisDrawer || showTutorial || showCodex || activeDockPopover !== 'none') {
+      setHudDimmed(false);
+    }
+  }, [showIrisDrawer, showTutorial, showCodex, activeDockPopover]);
+
+  useEffect(() => {
+    return () => {
+      if (popoverCloseTimerRef.current) {
+        window.clearTimeout(popoverCloseTimerRef.current);
+      }
+    };
+  }, []);
+
   const startTutorialFor = useCallback(
     (ch: AlienChamberId, lk: AlienLookIndex) => {
       const beats = getTutorialForLook(ch, lk);
@@ -201,9 +280,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       setShowTutorial(true);
       setShowCodex(false);
       setShowIrisDrawer(false);
+      closeDockPopover();
       alienAudioEngine.triggerDecodeTick(0);
     },
-    [activeChamber, lookByChamber]
+    [activeChamber, lookByChamber, closeDockPopover]
   );
 
   const handleTutorialBeatChange = useCallback((nextIdx: number) => {
@@ -533,7 +613,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       if (e.key === 'Escape') {
-        if (showIrisDrawer) setShowIrisDrawer(false);
+        if (activeDockPopover !== 'none') closeDockPopover();
+        else if (showIrisDrawer) setShowIrisDrawer(false);
         else if (zenMode) setZenMode(false);
         return;
       }
@@ -572,11 +653,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       } else if (e.key === 'p' || e.key === 'P') {
         handleTogglePacer();
       } else if (e.key === 'f' || e.key === 'F') {
-        setZenMode((z) => !z);
+        toggleZenMode();
       } else if ((e.key === 'b' || e.key === 'B') && activeChamber === 'mind') {
         setBlindFeelMode((b) => !b);
       } else if (e.key === 'i' || e.key === 'I' || e.key === '?') {
-        setShowCodex((c) => !c);
+        setShowCodex((c) => {
+          const next = !c;
+          if (next) {
+            setShowIrisDrawer(false);
+            setShowTutorial(false);
+            closeDockPopover();
+          }
+          return next;
+        });
       }
     };
 
@@ -585,12 +674,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   }, [
     activeChamber,
     activeLook,
+    activeDockPopover,
+    closeDockPopover,
     handleInteroTap,
     handleToggleAudio,
     handleTogglePacer,
     selectChamber,
     selectLook,
     showIrisDrawer,
+    toggleZenMode,
     zenMode
   ]);
 
@@ -1019,6 +1111,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const displayBpm = props.bpm > 25 ? Math.round(props.bpm) : 62;
   const show3DGlassHeart = activeChamber === 'vessel' && (activeLook === 0 || activeLook === 4);
   const show3DHorizon = activeChamber === 'horizon';
+  const hasContextualActions =
+    show3DGlassHeart || (activeChamber === 'mind' && activeLook === 0) || activeChamber === 'peace';
 
   return (
     <div className="relative w-full h-[100dvh] bg-[#02040a] select-none overflow-hidden touch-none">
@@ -1068,20 +1162,20 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
       {/* Single Unified Non-Overlapping Top Bar (Flexbox guarantees zero button collision at any viewport width) */}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 px-3 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-700 ${
+        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-700 ${
           zenMode
             ? 'opacity-0 hover:opacity-85'
-            : hudDimmed && !showIrisDrawer
+            : hudDimmed && !showIrisDrawer && !showTutorial && !showCodex && activeDockPopover === 'none'
               ? 'opacity-45 hover:opacity-100'
               : 'opacity-95 hover:opacity-100'
         }`}
       >
         {/* Left: Easy 1-tap return to Main Setup + truncating Chamber badge */}
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={props.onSwitchToLabWorkspace}
-            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/80 backdrop-blur-md text-[10px] font-medium tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
+            className="shrink-0 inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/35 bg-[#040814]/80 backdrop-blur-md text-[10px] font-medium tracking-[0.14em] sm:tracking-[0.16em] uppercase text-slate-200/90 hover:border-cyan-300/60 hover:text-cyan-100 transition-colors"
             title="Return to Main Setup (Holistic Biofeedback Console)"
           >
             <span aria-hidden="true">&#8592;</span>
@@ -1089,7 +1183,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           </button>
 
           <div
-            className="min-w-0 truncate px-2.5 sm:px-3 py-1.5 rounded-full border border-slate-500/25 bg-[#040814]/75 backdrop-blur-md text-[10px] font-light tracking-[0.16em] sm:tracking-[0.2em] uppercase text-slate-200/90"
+            className="min-w-0 truncate px-2 sm:px-3 py-1.5 rounded-full border border-slate-500/25 bg-[#040814]/75 backdrop-blur-md text-[10px] font-light tracking-[0.12em] sm:tracking-[0.2em] uppercase text-slate-200/90"
             title={`Chamber ${chamberSpec.roman}: ${chamberSpec.name} — ${chamberSpec.goal}`}
           >
             {chamberSpec.roman} · {chamberSpec.name}
@@ -1097,7 +1191,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
 
         {/* Right: Sensor, Demo, Constellation Iris, Desktop Zen */}
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={props.isConnected ? undefined : props.onConnectBluetooth}
@@ -1155,6 +1249,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             onClick={() => {
               setShowIrisDrawer(false);
               setShowTutorial(false);
+              closeDockPopover();
               setShowCodex((v) => !v);
             }}
             className={`shrink-0 w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full border backdrop-blur-md text-[11px] font-serif italic transition-colors ${
@@ -1172,7 +1267,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <button
             type="button"
             onClick={() => {
-              setShowIrisDrawer((v) => !v);
+              setShowIrisDrawer((v) => {
+                const next = !v;
+                if (next) {
+                  setShowTutorial(false);
+                  setShowCodex(false);
+                  closeDockPopover();
+                }
+                return next;
+              });
             }}
             className={`shrink-0 p-1.5 sm:p-2 rounded-full border backdrop-blur-md transition-colors ${
               showIrisDrawer
@@ -1188,7 +1291,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           {/* Zen Pure Void Toggle (Desktop; on mobile available cleanly inside Iris Drawer) */}
           <button
             type="button"
-            onClick={() => setZenMode((z) => !z)}
+            onClick={toggleZenMode}
             className="hidden sm:inline-flex shrink-0 p-2 rounded-full border border-slate-500/30 bg-[#040814]/80 backdrop-blur-md text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
             title={zenMode ? 'Exit Zen Void (Esc)' : 'Pure Zen Void (F)'}
             aria-label="Toggle Pure Zen Void"
@@ -1199,8 +1302,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       </div>
 
       {/* Contextual Chamber Actions cleanly below Top-Right (zero overlap with top bar or whisper) */}
-      {!zenMode &&
-        (show3DGlassHeart || (activeChamber === 'mind' && activeLook === 0) || activeChamber === 'peace') && (
+      {!zenMode && hasContextualActions && (
         <div
           className={`absolute right-3 sm:right-5 z-20 flex items-center gap-1.5 transition-opacity duration-700 ${
             hudDimmed && !showIrisDrawer ? 'opacity-45 hover:opacity-100' : 'opacity-95'
@@ -1303,7 +1405,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           whisperVisible && !zenMode ? 'opacity-85' : 'opacity-0'
         }`}
         style={{
-          top: show3DGlassHeart
+          top: hasContextualActions
             ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.35rem)'
             : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)'
         }}
@@ -1314,11 +1416,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       </div>
 
       {/* Subtle Slide-Over Constellation Iris Drawer (All Underlying Modules Wired In) */}
-      {showIrisDrawer && (
+      {!zenMode && showIrisDrawer && (
         <div
-          className="absolute right-3 sm:right-5 w-[min(18rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-10.5rem)] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/92 backdrop-blur-xl p-4 shadow-2xl z-30"
+          className="absolute right-3 sm:right-5 w-[min(19.5rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-10.5rem)] overflow-y-auto rounded-2xl border border-slate-500/25 bg-[#040814]/92 backdrop-blur-xl p-4 shadow-2xl z-30"
           style={{
-            top: show3DGlassHeart
+            top: hasContextualActions
               ? 'calc(max(0.75rem, env(safe-area-inset-top)) + 5.4rem)'
               : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.9rem)'
           }}
@@ -1407,13 +1509,13 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 {liveFps !== null ? `${liveFps} FPS` : '-- FPS'}
               </span>
             </div>
-            <div className="grid grid-cols-5 gap-1">
+            <div className="flex flex-wrap gap-1">
               {QUALITY_PILLS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setQualityPreset(opt.id)}
-                  className={`py-1 px-1 rounded-md border text-[9px] uppercase tracking-[0.06em] transition-colors truncate ${
+                  className={`py-1 px-2 rounded-md border text-[9px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap ${
                     qualityPreset === opt.id
                       ? 'border-cyan-300/70 bg-cyan-400/20 text-cyan-100'
                       : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
@@ -1429,10 +1531,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <div className="mt-3 pt-2.5 border-t border-slate-700/40 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setShowIrisDrawer(false);
-                setZenMode((z) => !z);
-              }}
+              onClick={toggleZenMode}
               className="flex-1 py-1.5 rounded-lg border border-slate-600/40 bg-slate-800/50 text-[10px] uppercase tracking-[0.16em] text-slate-200 hover:border-cyan-400/40 transition-colors"
             >
               {zenMode ? 'Exit Zen' : 'Pure Zen Void'}
@@ -1457,7 +1556,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
       {/* Exact Mockup Sweeping Bottom Hairline Orbital Arc & Minimalist Glyph Dock (Locked to 100dvh, zero scroll) */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center justify-end pt-2"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center justify-end pt-2 ${
+          activeDockPopover !== 'none' ? 'z-[35]' : 'z-20'
+        }`}
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
         {/* Sweeping hairline orbital arc SVG */}
@@ -1507,9 +1608,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                       : 'w-1.5 h-1.5 border border-slate-400/50 bg-transparent group-hover:border-cyan-300/90 group-hover:scale-125'
                   }`}
                 />
-                <span className="pointer-events-none hidden sm:block absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity px-2 py-0.5 rounded bg-[#040814]/90 border border-slate-600/30 text-[9px] tracking-[0.15em] text-slate-200 whitespace-nowrap">
-                  {LOOK_CODES[idx]} · {lk.name}
-                </span>
+                {activeDockPopover === 'none' && (
+                  <span className="pointer-events-none hidden sm:block absolute -top-7 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity px-2 py-0.5 rounded bg-[#040814]/90 border border-slate-600/30 text-[9px] tracking-[0.15em] text-slate-200 whitespace-nowrap">
+                    {LOOK_CODES[idx]} · {lk.name}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1542,15 +1645,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
           <span className="h-3.5 w-px bg-slate-500/25 shrink-0" aria-hidden="true" />
 
-          {/* Breath Aperture Glyph + Floating Pace Selector */}
+          {/* Breath Aperture Glyph + Floating Pace Selector (zero-gap hover bridge + click pin) */}
           <div
+            ref={breathDockRef}
             className="relative flex items-center"
-            onMouseEnter={() => setShowBreathPopover(true)}
-            onMouseLeave={() => setShowBreathPopover(false)}
+            onMouseEnter={() => openDockPopover('breath')}
+            onMouseLeave={scheduleDockPopoverClose}
           >
             <button
               type="button"
-              onClick={handleTogglePacer}
+              onClick={() => {
+                handleTogglePacer();
+                openDockPopover('breath');
+              }}
               title={props.isPacerRunning ? 'Pause Breath Horizon (P)' : 'Start Guided Breath Horizon (P)'}
               aria-label="Toggle Breath Horizon Pacer"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
@@ -1567,9 +1674,21 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               />
             </button>
 
-            {showBreathPopover && (
-              <div className="absolute bottom-11 left-1/2 -translate-x-1/2 pb-2">
-                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl">
+            {activeDockPopover === 'breath' && (
+              <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-3 z-[35]">
+                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={handleTogglePacer}
+                    className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border transition-colors ${
+                      props.isPacerRunning
+                        ? 'bg-cyan-400/20 text-cyan-100 border-cyan-300/40'
+                        : 'border-slate-600/45 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {props.isPacerRunning ? 'On' : 'Off'}
+                  </button>
+                  <span className="h-3 w-px bg-slate-600/40 shrink-0" aria-hidden="true" />
                   {QUICK_BREATH_RATES.map((rate) => {
                     const totalSec =
                       (props.breathConfig.inhale || 4.5) +
@@ -1601,15 +1720,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             )}
           </div>
 
-          {/* Meditative Audio Biofeedback Soundwave Glyph + Volume Popover */}
+          {/* Meditative Audio Biofeedback Soundwave Glyph + Volume Popover (zero-gap hover bridge + drag lock) */}
           <div
+            ref={audioDockRef}
             className="relative flex items-center"
-            onMouseEnter={() => setShowAudioPopover(true)}
-            onMouseLeave={() => setShowAudioPopover(false)}
+            onMouseEnter={() => openDockPopover('audio')}
+            onMouseLeave={scheduleDockPopoverClose}
           >
             <button
               type="button"
-              onClick={handleToggleAudio}
+              onClick={() => {
+                handleToggleAudio();
+                openDockPopover('audio');
+              }}
               data-tutorial-target="audio-btn"
               title={audioOn ? 'Pause Meditative Audio Biofeedback (A)' : 'Start Meditative Eyes-Closed Audio Biofeedback (A)'}
               aria-label="Toggle Meditative Audio Biofeedback"
@@ -1622,18 +1745,39 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               <SoundwaveGlyph active={audioOn} className="w-6 h-4 sm:w-7 sm:h-5" />
             </button>
 
-            {showAudioPopover && (
-              <div className="absolute bottom-11 right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-2">
+            {activeDockPopover === 'audio' && (
+              <div className="absolute bottom-full right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
                 <div className="flex items-center gap-2.5 px-3 py-2 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
-                  <span className="text-[9px] uppercase tracking-[0.18em] text-amber-200/80 font-light">
-                    {audioOn ? 'Audio On' : 'Eyes-Closed Audio'}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleAudio}
+                    className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.16em] font-light border transition-colors ${
+                      audioOn
+                        ? 'bg-amber-400/20 border-amber-300/45 text-amber-100'
+                        : 'border-slate-600/45 text-slate-300 hover:text-amber-100'
+                    }`}
+                  >
+                    {audioOn ? 'Audio On' : 'Audio Off'}
+                  </button>
                   <input
                     type="range"
                     min={0.05}
                     max={1}
                     step={0.02}
                     value={audioVolume}
+                    onPointerDown={() => {
+                      isDraggingAudioRef.current = true;
+                      if (popoverCloseTimerRef.current) {
+                        window.clearTimeout(popoverCloseTimerRef.current);
+                        popoverCloseTimerRef.current = null;
+                      }
+                    }}
+                    onPointerUp={() => {
+                      isDraggingAudioRef.current = false;
+                    }}
+                    onPointerCancel={() => {
+                      isDraggingAudioRef.current = false;
+                    }}
                     onChange={(e) => {
                       const v = parseFloat(e.target.value);
                       alienAudioEngine.setVolume(v);
@@ -1664,7 +1808,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       {/* Cinematic Alien-to-English Visual Tutorial Overlay */}
       {activeTutorialBeats && (
         <AlienTutorialOverlay
-          isOpen={showTutorial}
+          isOpen={showTutorial && !zenMode}
           chamber={activeChamber}
           look={activeLook}
           beats={activeTutorialBeats}

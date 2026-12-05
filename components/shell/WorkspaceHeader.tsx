@@ -74,6 +74,7 @@ interface WorkspaceHeaderProps {
   onOpenSearch: () => void;
   onExportSessionPng: () => void;
   onToggleStyleEditor: () => void;
+  onCloseStyleEditor?: () => void;
   showStyleEditor: boolean;
   onOpenGuide: () => void;
   primaryColor: string;
@@ -117,6 +118,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onOpenSearch,
   onExportSessionPng,
   onToggleStyleEditor,
+  onCloseStyleEditor,
   showStyleEditor,
   onOpenGuide,
   primaryColor,
@@ -200,6 +202,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     };
   }, [audioPopoverOpen, voicePopoverOpen, heartbeatPopoverOpen]);
 
+  const closeAllPopovers = () => {
+    setAudioPopoverOpen(false);
+    setVoicePopoverOpen(false);
+    setHeartbeatPopoverOpen(false);
+  };
+
   const surfaceBg = isDarkMode
     ? 'bg-[#070a11]/95 border-slate-800/80'
     : 'bg-white/95 border-slate-200';
@@ -215,7 +223,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   }`;
 
   return (
-    <div ref={shellHeaderRef} className="sticky top-0 z-40 w-full">
+    <div ref={shellHeaderRef} className="sticky top-0 z-[60] w-full">
       {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
         <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2.5 md:gap-4 lg:gap-6">
@@ -568,6 +576,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const opening = !heartbeatPopoverOpen;
+                  if (opening) onCloseStyleEditor?.();
                   setAudioPopoverOpen(false);
                   setVoicePopoverOpen(false);
                   setHeartbeatPopoverOpen(o => !o);
@@ -633,6 +643,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const opening = !voicePopoverOpen;
+                  if (opening) onCloseStyleEditor?.();
                   setAudioPopoverOpen(false);
                   setHeartbeatPopoverOpen(false);
                   setVoicePopoverOpen(o => !o);
@@ -658,7 +670,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
               {voicePopoverOpen && (
                 <div
-                  className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] rounded-xl border p-3.5 shadow-2xl z-50 ${
+                  className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
                     isDarkMode
                       ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
                       : 'bg-white border-slate-200 text-slate-800'
@@ -714,6 +726,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const opening = !audioPopoverOpen;
+                  if (opening) onCloseStyleEditor?.();
                   setVoicePopoverOpen(false);
                   setHeartbeatPopoverOpen(false);
                   setAudioPopoverOpen(o => !o);
@@ -733,7 +747,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
               {audioPopoverOpen && (
                 <div
-                  className={`absolute right-0 top-full mt-2 w-64 rounded-xl border p-3.5 shadow-2xl z-50 ${
+                  className={`absolute right-0 top-full mt-2 w-64 max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
                     isDarkMode
                       ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
                       : 'bg-white border-slate-200 text-slate-800'
@@ -839,6 +853,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          onCloseStyleEditor?.();
                           setAudioPopoverOpen(false);
                           setHeartbeatPopoverOpen(true);
                         }}
@@ -859,6 +874,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          onCloseStyleEditor?.();
                           setAudioPopoverOpen(false);
                           setVoicePopoverOpen(true);
                         }}
@@ -909,7 +925,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
             <button
               type="button"
-              onClick={onToggleStyleEditor}
+              onClick={() => {
+                closeAllPopovers();
+                onToggleStyleEditor();
+              }}
               className={`${iconBtn} ${
                 showStyleEditor
                   ? isDarkMode
@@ -925,7 +944,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
             <button
               type="button"
-              onClick={onOpenGuide}
+              onClick={() => {
+                closeAllPopovers();
+                onOpenGuide();
+              }}
               className={iconBtn}
               title="Scientific User Guide"
               aria-label="Scientific User Guide"

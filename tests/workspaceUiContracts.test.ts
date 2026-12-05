@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+function readRepoFile(relPath: string): string {
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+}
+
+function extractZIndex(source: string, pattern: RegExp, label: string): number {
+  const match = source.match(pattern);
+  assert.ok(match, `Expected z-index pattern for ${label}`);
+  const value = Number(match[1]);
+  assert.ok(Number.isFinite(value), `Expected finite z-index for ${label}, got ${match[1]}`);
+  return value;
+}
+
+test('Main Workspace Z-index hierarchy maintains strict monotonic stacking order', () => {
+  const breathPill = readRepoFile('components/shared/BreathPacerDockPill.tsx');
+  const header = readRepoFile('components/shell/WorkspaceHeader.tsx');
+  const rail = readRepoFile('components/shell/InstrumentRail.tsx');
+  const styleEditor = readRepoFile('components/system/StyleEditor.tsx');
+  const focusTheater = readRepoFile('components/shell/FocusTheaterOverlay.tsx');
+  const app = readRepoFile('App.tsx');
+  const commandPalette = readRepoFile('components/shell/CommandPalette.tsx');
+
+  const zBreathPill = extractZIndex(
+    breathPill,
+    /ref=\{containerRef\}\s+className="fixed bottom-4[^"]*?\bz-\[(\d+)\]/,
+    'BreathPacerDockPill'
+  );
+  const zHeader = extractZIndex(
+    header,
+    /className="sticky top-0\s+z-\[(\d+)\]\s+w-full"/,
+    'WorkspaceHeader'
+  );
+  const zMobileRail = extractZIndex(
+    rail,
+    /className="lg:hidden fixed inset-0\s+z-\[(\d+)\]\s+flex"/,
+    'InstrumentRail mobile drawer'
+  );
+  const zStyleEditor = extractZIndex(
+    styleEditor,
+    /className=\{`fixed bottom-3[^"]*?\bz-\[(\d+)\]/,
+    'StyleEditor'
+  );
+  const zFocusTheater = extractZIndex(
+    focusTheater,
+    /className=\{`fixed inset-0\s+z-\[(\d+)\]/,
+    'FocusTheaterOverlay'
+  );
+  const zModuleInfo = extractZIndex(
+    app,
+    /\{activeModal && \(\s*<div\s+className="fixed inset-0\s+z-\[(\d+)\]/,
+    'ModuleInfo modal backdrop'
+  );
+  const zCommandPalette = extractZIndex(
+    commandPalette,
+    /className="fixed inset-0\s+z-\[(\d+)\]/,
+    'CommandPalette'
+  );
+
+  assert.equal(zBreathPill, 45);
+  assert.equal(zHeader, 60);
+  assert.equal(zMobileRail, 70);
+  assert.equal(zStyleEditor, 80);
+  assert.equal(zFocusTheater, 90);
+  assert.equal(zModuleInfo, 110);
+  assert.equal(zCommandPalette, 120);
+
+  assert.ok(
+    zBreathPill < zHeader &&
+      zHeader < zMobileRail &&
+      zMobileRail < zStyleEditor &&
+      zStyleEditor < zFocusTheater &&
+      zFocusTheater < zModuleInfo &&
+      zModuleInfo < zCommandPalette,
+    `Expected strict order 45 < 60 < 70 < 80 < 90 < 110 < 120, got ${[
+      zBreathPill,
+      zHeader,
+      zMobileRail,
+      zStyleEditor,
+      zFocusTheater,
+      zModuleInfo,
+      zCommandPalette
+    ].join(' < ')}`
+  );
+});
+
+test('WorkspaceHeader enforces optional onCloseStyleEditor, scrollable popovers, and coordination', () => {
+  const header = readRepoFile('components/shell/WorkspaceHeader.tsx');
+
+  assert.match(
+    header,
+    /onCloseStyleEditor\?:\s*\(\)\s*=>\s*void/,
+    'WorkspaceHeaderProps.onCloseStyleEditor must be optional'
+  );
+
+  const scrollablePopoverMatches = header.match(/max-h-\[min\(78vh,calc\(100dvh-6rem\)\)\]\s+overflow-y-auto/g) ?? [];
+  assert.ok(
+    scrollablePopoverMatches.length >= 2,
+    `Expected Voice Studio and Audio Mixer popovers to use max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto, found ${scrollablePopoverMatches.length}`
+  );
+
+  assert.match(header, /const closeAllPopovers = \(\) => \{/);
+
+  const closeStyleCalls = header.match(/onCloseStyleEditor\?\.\(\)/g) ?? [];
+  assert.ok(
+    closeStyleCalls.length >= 5,
+    `Expected onCloseStyleEditor?.() on popover triggers and inner shortcuts, found ${closeStyleCalls.length}`
+  );
+
+  const closeAllCalls = header.match(/closeAllPopovers\(\)/g) ?? [];
+  assert.ok(
+    closeAllCalls.length >= 2,
+    `Expected closeAllPopovers() when opening Style Editor and System Guide, found ${closeAllCalls.length}`
+  );
+});
+
+test('InstrumentRail mobile sidebar contains overflow within viewport height', () => {
+  const rail = readRepoFile('components/shell/InstrumentRail.tsx');
+
+  assert.match(
+    rail,
+    /className=\{`flex flex-col h-full overflow-hidden \$\{railBg\}`\}/,
+    'InstrumentRail root wrapper must include flex flex-col h-full overflow-hidden'
+  );
+  assert.match(
+    rail,
+    /className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4"/,
+    'InstrumentRail scrollable body must include min-h-0 overflow-y-auto'
+  );
+});
+
+test('BreathPacerDockPill supports outside-click and Escape dismissal plus compact mobile sizing', () => {
+  const pill = readRepoFile('components/shared/BreathPacerDockPill.tsx');
+
+  assert.match(pill, /const containerRef = useRef<HTMLDivElement>\(null\);/);
+  assert.match(pill, /if \(!noiseMenuOpen\) return;/);
+  assert.match(pill, /document\.addEventListener\('mousedown',/);
+  assert.match(pill, /document\.addEventListener\('keydown',/);
+  assert.match(pill, /e\.key === 'Escape'/);
+  assert.match(pill, /max-h-\[30vh\]\s+overflow-y-auto\s+px-2\s+py-1\.5\s+sm:p-2/);
+  assert.match(pill, /px-2\s+py-0\.5\s+sm:px-2\.5\s+sm:py-1/);
+  assert.match(pill, /gap-x-1\.5\s+sm:gap-x-3\s+gap-y-1\s+sm:gap-y-1\.5\s+px-2\.5\s+sm:px-4\s+py-1\.5\s+sm:py-2/);
+});
+
+test('StyleEditor and ModuleInfo satisfy accessible close buttons and wrapping contracts', () => {
+  const styleEditor = readRepoFile('components/system/StyleEditor.tsx');
+  const moduleInfo = readRepoFile('components/info/ModuleInfo.tsx');
+
+  assert.match(
+    styleEditor,
+    /aria-label="Close UI Console"/,
+    'StyleEditor close button must expose aria-label="Close UI Console"'
+  );
+
+  const guideCloseLabels = moduleInfo.match(/aria-label="Close System Guide"/g) ?? [];
+  assert.equal(
+    guideCloseLabels.length,
+    3,
+    `Expected all 3 ModuleInfo close buttons to have aria-label="Close System Guide", found ${guideCloseLabels.length}`
+  );
+
+  assert.match(
+    moduleInfo,
+    /<div className="min-w-0 flex-1">\s*<h3 className=\{`text-sm font-bold[^`]*\bbreak-words\b[^`]*`\}>\{data\.title\}<\/h3>/,
+    'ModuleInfo suite card title container must use min-w-0 flex-1 and break-words on <h3>'
+  );
+});
+
+test('App.tsx coordinates Escape priority, mutual exclusion, and WorkspaceHeader wiring', () => {
+  const app = readRepoFile('App.tsx');
+
+  assert.match(app, /window\.addEventListener\('keydown', onKeyDown, true\)/);
+  assert.match(app, /window\.removeEventListener\('keydown', onKeyDown, true\)/);
+  assert.match(app, /if \(e\.key !== 'Escape' \|\| searchOpen\) return;/);
+  assert.match(app, /if \(activeModal\) \{\s*e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*setActiveModal\(null\);/);
+  assert.match(app, /else if \(!focusedModuleId && showStyleEditor\) \{\s*e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*setShowStyleEditor\(false\);/);
+
+  assert.match(
+    app,
+    /const openModuleInfo = useCallback\(\(id: string\) => \{\s*setShowStyleEditor\(false\);\s*setActiveModal\(id\);\s*\}, \[\]\);/
+  );
+  assert.match(
+    app,
+    /const toggleStyleEditor = useCallback\(\(\) => \{\s*if \(!showStyleEditor\) \{?\s*setActiveModal\(null\);\s*\}?\s*setShowStyleEditor\(s => !s\);\s*\}, \[showStyleEditor\]\);/
+  );
+  assert.match(app, /onCloseStyleEditor=\{\(\) => setShowStyleEditor\(false\)\}/);
+  assert.match(app, /onToggleStyleEditor=\{toggleStyleEditor\}/);
+  assert.match(app, /onOpenGuide=\{\(\) => openModuleInfo\('info'\)\}/);
+});
+
+test('AlienTempleStage enforces zero-gap dock popover bridges, overlay mutual exclusion, and non-overlapping Iris Drawer', () => {
+  const stage = readRepoFile('components/alien/AlienTempleStage.tsx');
+  const tutorialData = readRepoFile('components/alien/alienTutorialData.ts');
+
+  const zeroGapBridges = stage.match(/className="absolute bottom-full[^"]*?\bpb-3\s+z-\[35\]"/g) ?? [];
+  assert.equal(
+    zeroGapBridges.length,
+    2,
+    `Expected Breath and Audio dock popovers to use bottom-full pb-3 z-[35] zero-gap hover bridges, found ${zeroGapBridges.length}`
+  );
+
+  assert.match(
+    stage,
+    /const hasContextualActions =\s*show3DGlassHeart \|\| \(activeChamber === 'mind' && activeLook === 0\) \|\| activeChamber === 'peace';/
+  );
+  assert.match(stage, /top: hasContextualActions\s*\?\s*'calc\(max\(0\.75rem, env\(safe-area-inset-top\)\) \+ 5\.4rem\)'/);
+  assert.match(stage, /whitespace-nowrap[\s\S]{0,450}\{opt\.label\}/);
+  assert.match(tutorialData, /tagDesktop:\s*\{\s*xPct:\s*74,\s*yPct:\s*54\s*\}/);
+  assert.match(tutorialData, /tagMobile:\s*\{\s*xPct:\s*68,\s*yPct:\s*50\s*\}/);
+});
