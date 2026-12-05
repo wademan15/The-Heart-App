@@ -64,11 +64,11 @@ export const ALIEN_TUTORIALS: Partial<
         targetKey: 'hr_scattered',
         transmissionTag: 'TRANSMISSION 02 / 05',
         alienGlyphs: '∿ ⌬ ⫼ ◌ ⟁',
-        label: 'YOUR HEART · PLASMA CURRENT',
+        label: 'YOUR HEART · SCATTERED',
         decodedText:
-          'YOU ARE THE PLASMA CURRENT. WHEN THOUGHT SCATTERS, YOUR STREAM DRIFTS OUTSIDE THE BREATH IN COLD CYAN.',
+          'YOU ARE THE HEART WAVE. WHEN THOUGHT SCATTERS, YOUR STREAM DRIFTS OUTSIDE THE BREATH IN COLD CYAN.',
         subHint:
-          'A cramped cyan current outside the hollow sapphire breath channel reveals rhythm fighting your breath.',
+          'A fluttering cyan ribbon outside the sapphire breath glass reveals rhythm fighting your breath.',
         tagDesktop: { xPct: 26, yPct: 19 },
         tagMobile: { xPct: 38, yPct: 20 },
         anchorDesktop: { xPct: 33, yPct: 50 },
@@ -90,7 +90,7 @@ export const ALIEN_TUTORIALS: Partial<
         decodedText:
           'THIS STAR IS NOW — YOUR BREATH IN THE PRESENT MOMENT. CHASE IT SMOOTHLY.',
         subHint:
-          'As your plasma current approaches the breath conduit, gravity gathers around the Star.',
+          'As your heart ribbon approaches the breath wave, light gathers around the Star.',
         tagDesktop: { xPct: 58, yPct: 18 },
         tagMobile: { xPct: 52, yPct: 19 },
         anchorDesktop: { xPct: 68, yPct: 50 },
@@ -108,11 +108,11 @@ export const ALIEN_TUTORIALS: Partial<
         targetKey: 'past_gold',
         transmissionTag: 'TRANSMISSION 04 / 05',
         alienGlyphs: '◈ ⟡ ∞ ⟐ ◈',
-        label: 'PLASMA DIFFUSION & GOLD',
+        label: 'BRAIDED GOLD & RESONANCE',
         decodedText:
-          'WHEN YOUR CURRENT MERGES INTO THE BREATH, PLASMA DIFFUSES INTO THE OPEN SPACE AND IGNITES — POURING MOLTEN GOLD BACKWARD TO HEAL YOUR PAST.',
+          'WHEN HEART AND BREATH BRAID TOGETHER, YOUR STREAM IGNITES INTO LIQUID GOLD AND RINGS RADIATE OUTWARD.',
         subHint:
-          'Double-helix Birkeland currents fill the unified glass chamber and awaken the void.',
+          'Twin blown-glass ribbons lock in phase and launch expanding golden resonance rings.',
         tagDesktop: { xPct: 38, yPct: 18 },
         tagMobile: { xPct: 44, yPct: 19 },
         anchorDesktop: { xPct: 48, yPct: 47 },

@@ -214,6 +214,7 @@ function updateDynamicTubeGeometry(
 interface LookBundle {
   group: THREE.Group;
   update: (f: AlienRenderFrame) => void;
+  anchors?: Record<string, THREE.Vector3>;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
@@ -342,6 +343,14 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
 
   let wfA: Float64Array | null = null;
   let wfB: Float64Array | null = null;
+
+  const anchors: Record<string, THREE.Vector3> = {
+    future_arc: new THREE.Vector3(4.2, 0, 0.02),
+    hr_scattered: new THREE.Vector3(-3.3, 0, 0),
+    now_star: new THREE.Vector3(2.18, 0, 0.18),
+    past_gold: new THREE.Vector3(-1.2, 0, 0)
+  };
+  const _anchorTmp = new THREE.Vector3();
 
   const update = (f: AlienRenderFrame) => {
     const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
@@ -517,9 +526,17 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       dArr[idx + 5] = 0.02;
     }
     dAttr.needsUpdate = true;
+
+    const futureX = nowX + futureSpan * 0.42;
+    anchors.future_arc.set(futureX, breathYAt(futureX), 0.02);
+    sampleHrPos(0.35, _anchorTmp);
+    anchors.hr_scattered.copy(_anchorTmp);
+    anchors.now_star.set(nowX, sparkY, 0.18);
+    sampleHrPos(0.62, _anchorTmp);
+    anchors.past_gold.copy(_anchorTmp);
   };
 
-  return { group, update };
+  return { group, update, anchors };
 }
 
 // ============================================================================
@@ -1632,7 +1649,9 @@ export class HorizonGlassController {
   public readonly camera: THREE.PerspectiveCamera;
   private readonly lookGroups: THREE.Group[];
   private readonly lookUpdaters: ((f: AlienRenderFrame) => void)[];
+  private readonly lookAnchors: (Record<string, THREE.Vector3> | undefined)[];
   private readonly sharedTextures: THREE.Texture[];
+  private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
 
   constructor(aspect = 16 / 9) {
@@ -1664,6 +1683,7 @@ export class HorizonGlassController {
 
     this.lookGroups = [l0.group, l1.group, l2.group, l3.group, l4.group];
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
+    this.lookAnchors = [l0.anchors, undefined, undefined, undefined, undefined];
 
     for (let i = 0; i < this.lookGroups.length; i++) {
       this.lookGroups[i].visible = i === 0;
@@ -1713,8 +1733,21 @@ export class HorizonGlassController {
     // 366c9a0 blown-glass tube visuals are already ultra-lightweight across all quality tiers
   }
 
-  public projectAnchors(_look: AlienLookIndex, _out: Record<string, { xPct: number; yPct: number }>) {
-    // Reticle anchors fall back cleanly to static tutorial coordinates when not dynamically projected
+  public projectAnchors(look: AlienLookIndex, out: Record<string, { xPct: number; yPct: number }>) {
+    const map = this.lookAnchors[look];
+    if (!map) return;
+    this.camera.updateMatrixWorld();
+    for (const key in map) {
+      this._proj.copy(map[key]).project(this.camera);
+      const xPct = clamp((this._proj.x * 0.5 + 0.5) * 100, 2, 98);
+      const yPct = clamp((-this._proj.y * 0.5 + 0.5) * 100, 4, 96);
+      if (out[key]) {
+        out[key].xPct = xPct;
+        out[key].yPct = yPct;
+      } else {
+        out[key] = { xPct, yPct };
+      }
+    }
   }
 
   public dispose() {

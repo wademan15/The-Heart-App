@@ -249,3 +249,30 @@ test('44-Module Data Stream Registry maps every MODULE_CATALOG entry cleanly acr
     }
   }
 });
+
+test('Look I-A projectAnchors tracks live 3D tutorial targets across breath phases', () => {
+  const ctrl = new HorizonGlassController(16 / 9);
+  const anchorsA: Record<string, { xPct: number; yPct: number }> = {};
+  const anchorsB: Record<string, { xPct: number; yPct: number }> = {};
+
+  ctrl.update(0, makeTestFrame({ breathPhaseRad: 0, coherence: 0.2, mayerLock: 0.2 }), 16 / 9);
+  ctrl.projectAnchors(0, anchorsA);
+
+  ctrl.update(0, makeTestFrame({ breathPhaseRad: Math.PI, coherence: 0.9, mayerLock: 0.9 }), 16 / 9);
+  ctrl.projectAnchors(0, anchorsB);
+
+  for (const key of ['future_arc', 'hr_scattered', 'now_star', 'past_gold']) {
+    assert.ok(anchorsA[key], `Missing anchor ${key} at breathPhaseRad=0`);
+    assert.ok(anchorsB[key], `Missing anchor ${key} at breathPhaseRad=PI`);
+    assert.ok(
+      anchorsA[key].xPct >= 2 && anchorsA[key].xPct <= 98 && anchorsA[key].yPct >= 4 && anchorsA[key].yPct <= 96,
+      `Anchor ${key} out of viewport bounds`
+    );
+  }
+  assert.ok(
+    Math.abs(anchorsA.now_star.yPct - anchorsB.now_star.yPct) > 5,
+    'NOW star anchor should track live breath wave elevation'
+  );
+
+  ctrl.dispose();
+});

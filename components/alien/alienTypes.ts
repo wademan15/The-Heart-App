@@ -181,61 +181,6 @@ export interface InteroStarNode {
   accuracy: number; // 0..1
 }
 
-export interface HorizonLook1ATuning {
-  // Bubble Coalescence & Glass Shell
-  meniscusWidth: number;
-  bubbleMergeSwell: number;
-  breathRadius: number;
-  heartRadius: number;
-  glassRimIntensity: number;
-  glassCausticStrength: number;
-  zMergeCollapse: number;
-  // Plasma Diffusion & Spill Physics
-  plasmaSpillReach: number;
-  plasmaDiffusionSoftness: number;
-  plasmaDensity: number;
-  plasmaWallInset: number;
-  // Birkeland Current Filaments
-  helixUnfurl: number;
-  helixTwistFreq: number;
-  filamentBrightness: number;
-  filamentFlowSpeed: number;
-  // Superfluid Baryon Acoustic Oscillations (BAO)
-  baoIntensity: number;
-  baoWaveSpeed: number;
-  baoHarmonicDensity: number;
-  baoTurbulence: number;
-  // NOW Star Perfect Damping Well & Coriolis Gravity
-  starGravityWell: number;
-  phiDampingDepth: number;
-  coriolisSpiral: number;
-}
-
-export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
-  meniscusWidth: 0.42,
-  bubbleMergeSwell: 0.15,
-  breathRadius: 0.44,
-  heartRadius: 0.33,
-  glassRimIntensity: 1.12,
-  glassCausticStrength: 0.52,
-  zMergeCollapse: 0.94,
-  plasmaSpillReach: 0.78,
-  plasmaDiffusionSoftness: 0.62,
-  plasmaDensity: 0.76,
-  plasmaWallInset: 0.08,
-  helixUnfurl: 0.28,
-  helixTwistFreq: 10.0,
-  filamentBrightness: 0.72,
-  filamentFlowSpeed: 5.2,
-  baoIntensity: 0.78,
-  baoWaveSpeed: 1.0,
-  baoHarmonicDensity: 1.0,
-  baoTurbulence: 0.55,
-  starGravityWell: 0.85,
-  phiDampingDepth: 0.78,
-  coriolisSpiral: 0.68
-};
-
 export interface AlienRenderFrame {
   nowSec: number;
   dt: number;
@@ -260,8 +205,6 @@ export interface AlienRenderFrame {
   streakCount: number;
   waveformSmooth: Float64Array;
   hrScrollFrac?: number; // 0..1 exact sub-pixel fractional scroll between ring samples
-  pastGoldOverride?: number; // 0..1 deterministic override of transmuted gold along trailing glass ribbon (tutorials/verification)
-  look1ATuning?: HorizonLook1ATuning;
   breathHistory: Float32Array;
   breathHistoryCount: number;
   spectrum: { f: number; p: number }[];
