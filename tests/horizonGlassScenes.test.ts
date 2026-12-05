@@ -553,14 +553,20 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
   assert.equal(resolveAlienQuality('performance'), 'performance');
   assert.ok(['balanced', 'high'].includes(resolveAlienQuality('auto')));
 
-  // Verify live 3D projection tracks NOW star vertically across breath phases & aspect ratios
+  // Verify live 3D projection tracks NOW mouth vertically while the Cinematic 3D Black Hole stays STATIONARY
   const outTrough: Record<string, { xPct: number; yPct: number }> = {};
   ctrl.update(0, makeTestFrame({ breathPhaseRad: 0.0, coherence: 0.88, mayerLock: 0.9 }), 1.0);
   ctrl.projectAnchors(0, outTrough);
+  const bhTroughX = baoUniforms!.uOrigin.value.x;
+  const bhTroughY = baoUniforms!.uOrigin.value.y;
+  const bhTroughZ = baoUniforms!.uOriginZ.value;
 
   const outPeak: Record<string, { xPct: number; yPct: number }> = {};
   ctrl.update(0, makeTestFrame({ breathPhaseRad: Math.PI, coherence: 0.88, mayerLock: 0.9 }), 1.0);
   ctrl.projectAnchors(0, outPeak);
+  const bhPeakX = baoUniforms!.uOrigin.value.x;
+  const bhPeakY = baoUniforms!.uOrigin.value.y;
+  const bhPeakZ = baoUniforms!.uOriginZ.value;
 
   for (const key of ['future_arc', 'hr_scattered', 'now_star', 'past_gold']) {
     assert.ok(Number.isFinite(outPeak[key]?.xPct) && Number.isFinite(outPeak[key]?.yPct));
@@ -570,13 +576,20 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     outPeak.now_star.yPct < outTrough.now_star.yPct - 15,
     `Peak inhale NOW yPct (${outPeak.now_star.yPct}) should sit higher on screen than exhale trough (${outTrough.now_star.yPct})`
   );
+  assert.ok(
+    Math.abs(bhPeakX - bhTroughX) < 1e-5 &&
+      Math.abs(bhPeakY - bhTroughY) < 1e-5 &&
+      Math.abs(bhPeakZ - bhTroughZ) < 1e-5,
+    `Cinematic 3D Black Hole must stay stationary across inhale/exhale (trough=(${bhTroughX},${bhTroughY},${bhTroughZ}), peak=(${bhPeakX},${bhPeakY},${bhPeakZ}))`
+  );
+  assert.equal(baoUniforms!.uQualityTier.value, 3, 'Ultra quality syncs Schwarzschild RK4 uQualityTier');
 
   // Portrait mobile aspect projection check (Cinematic 3D default + Classic Flat toggle)
   const outMobile: Record<string, { xPct: number; yPct: number }> = {};
   ctrl.update(0, makeTestFrame({ breathPhaseRad: Math.PI * 0.5 }), 9 / 16);
   ctrl.projectAnchors(0, outMobile);
-  assert.ok(outMobile.now_star.xPct > 55 && outMobile.now_star.xPct < 90);
-  assert.ok(Number.isFinite(baoUniforms!.uOriginZ.value) && baoUniforms!.uOriginZ.value < 0, 'Cinematic 3D projects NOW deeper into -Z');
+  assert.ok(outMobile.now_star.xPct > 50 && outMobile.now_star.xPct < 90, `Mobile now_star.xPct=${outMobile.now_star.xPct}`);
+  assert.ok(Number.isFinite(baoUniforms!.uOriginZ.value) && baoUniforms!.uOriginZ.value < 0, 'Cinematic 3D projects stationary Black Hole deeper into -Z');
 
   // Classic Flat toggle restores zero-Z depth and gallery front-on framing
   const outClassic: Record<string, { xPct: number; yPct: number }> = {};

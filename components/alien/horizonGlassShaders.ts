@@ -1127,7 +1127,7 @@ export function createBirkelandPlasmaMaterial(opts?: {
         vec3 V = normalize(vViewDir);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
         float endFade = smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.992, vUv.x);
-        float vis = clamp(vWallAlpha, 0.0, 1.0);
+        float vis = clamp(vWallAlpha, 0.0, 1.85);
         float g = clamp(vGoldHist, 0.0, 1.0);
 
         vec3 col;
@@ -1391,7 +1391,8 @@ export function createRibbonSdfBackPlasmaMaterial(
       uFlowSpeed: { value: 5.2 },
       uGoldMix: { value: 0.25 },
       uBackTint: { value: new THREE.Color(0x0c3468) },
-      uBackOpacity: { value: 0.58 }
+      uBackOpacity: { value: 0.58 },
+      uMouthFade: { value: 1.0 }
     },
     vertexShader: RIBBON_SDF_VERTEX_GLSL,
     fragmentShader: /* glsl */ `
@@ -1408,6 +1409,7 @@ export function createRibbonSdfBackPlasmaMaterial(
       uniform float uGoldMix;
       uniform vec3 uBackTint;
       uniform float uBackOpacity;
+      uniform float uMouthFade;
       varying vec3 vViewPos;
       varying vec2 vLocalXY;
       varying vec3 vViewX;
@@ -1460,6 +1462,7 @@ export function createRibbonSdfBackPlasmaMaterial(
         float chordLen = clamp(2.15 * rEff * sqrtTerm, 0.02, 2.0);
 
         float leftEdgeFade = smoothstep(0.0, 0.025, u);
+        float mouthOpenFade = 1.0 - smoothstep(0.84, 1.0, u) * clamp(uMouthFade, 0.0, 1.0);
         float chordFade = smoothstep(0.0, 0.04, chordLen);
 
         vec2 g2 = evB.grad2 * sm.z + evH.grad2 * (1.0 - sm.z);
@@ -1471,7 +1474,7 @@ export function createRibbonSdfBackPlasmaMaterial(
         float aaBack = smoothstep(0.08, 0.26, ndotvBack) * insideAA;
         float rimBack = pow(1.0 - ndotvBack, 3.6) * aaBack;
         vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
-        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * chordFade * insideAA;
+        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * mouthOpenFade * chordFade * insideAA;
 
         // C0-continuous signed wall gap across crossing merges (zero medial-axis jumps)
         float zSep = nearH ? max(0.0, abs(cHAtU.y - cBAtU.y) - 0.16) : 0.0;
@@ -1490,7 +1493,7 @@ export function createRibbonSdfBackPlasmaMaterial(
         vec3 cGas = vec3(0.014, 0.175, 0.56);
         vec3 gGas = vec3(0.19, 0.052, 0.0015);
         vec3 baseGas = mix(cGas, gGas, g);
-        float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u);
+        float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u) * mouthOpenFade;
 
         vec3 plasmaAccum = vec3(0.0);
         int zSamples = (uQualityTier < 0.5) ? 2 : 3;
@@ -1563,7 +1566,8 @@ export function createRibbonSdfFrontGlassMaterial(
       uRimBoost: { value: 1.12 },
       uStripBoost: { value: 1.16 },
       uGoldMix: { value: 0.25 },
-      uPulse: { value: 0.45 }
+      uPulse: { value: 0.45 },
+      uMouthFade: { value: 1.0 }
     },
     vertexShader: RIBBON_SDF_VERTEX_GLSL,
     fragmentShader: /* glsl */ `
@@ -1576,6 +1580,7 @@ export function createRibbonSdfFrontGlassMaterial(
       uniform float uStripBoost;
       uniform float uGoldMix;
       uniform float uPulse;
+      uniform float uMouthFade;
       varying vec3 vViewPos;
       varying vec2 vLocalXY;
       varying vec3 vViewX;
@@ -1630,7 +1635,7 @@ export function createRibbonSdfFrontGlassMaterial(
         if (insideAA <= 0.001) discard;
 
         float blendM = sm.y;
-        float leftEdgeFade = smoothstep(0.0, 0.025, u);
+        float leftEdgeFade = smoothstep(0.0, 0.025, u) * (1.0 - smoothstep(0.84, 1.0, u) * clamp(uMouthFade, 0.0, 1.0));
 
         float rEff = max(0.025, mix(cB.z, cH.z, blendM) * 0.78);
         float depthFrac = clamp(-d2 / rEff, 0.0, 1.0);
@@ -1696,15 +1701,18 @@ export function createRibbonSdfFrontGlassMaterial(
 }
 
 /**
- * Merrick Interference Black-Hole Hurricane & Superfluid BAO Backdrop Shader (Look I-A, Mock 3A + Interference Theory).
- * Models the Phi-singularity shadow eye, pi-resonant Einstein photon ring, relativistic lensing arch/bar,
- * carved 24k golden-spiral Coriolis hurricane arms with obsidian Phi-damping dark lanes, and outer BAO ripples.
+ * Pure-Math Schwarzschild Relativistic Damping Well & Grazing-Lit Superfluid BAO Backdrop (Look I-A, Study V3-2).
+ * Evaluates exact General Relativity null geodesics (RK4 on d^2u/dphi^2 + u = 3u^2) sampling
+ * Richard Merrick's Interference Eq. (1.5) I(x) = sqrt(5) * x^2 * Phi^(-|x|) + counter-rotating
+ * Fibonacci Spira Mirabilis harmonics (2,3)..(21,34) + Keplerian Doppler beaming g^2.35, surrounded
+ * by a physical dark cosmic superfluid standing-wave surface (Helmholtz BAO + J_5/J_12 cymatics)
+ * illuminated by grazing golden light from the stationary black hole + pixel-exact 1/Phi^n hairlines.
  */
 export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uOrigin: { value: new THREE.Vector2(2.18, 0.0) },
-      uOriginZ: { value: -0.85 },
+      uOrigin: { value: new THREE.Vector2(2.55, 0.06) },
+      uOriginZ: { value: -1.32 },
       uTime: { value: 0.0 },
       uLock: { value: 0.5 },
       uApproach: { value: 0.3 },
@@ -1720,7 +1728,9 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
       uWellStrength: { value: 0.85 },
       uPhiDamping: { value: 0.78 },
       uCoriolisSpiral: { value: 0.68 },
-      uWellCapture: { value: 0.0 }
+      uWellCapture: { value: 0.0 },
+      uCinematic: { value: 1.0 },
+      uQualityTier: { value: 2.0 }
     },
     vertexShader: /* glsl */ `
       varying vec2 vWorldXY;
@@ -1749,140 +1759,282 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
       uniform float uPhiDamping;
       uniform float uCoriolisSpiral;
       uniform float uWellCapture;
+      uniform float uCinematic;
+      uniform float uQualityTier;
       varying vec2 vWorldXY;
+
+      const float PI = 3.14159265;
+      const float LN_PHI = 0.481211825;
+      const float INV_LN_PHI = 2.07808692;
+      const float B_CRIT = 5.19615242; // 3 * sqrt(3) * M (exact Schwarzschild shadow radius)
+
+      // Exact peak-normalized Merrick Interference Eq. (1.5): I(x) = sqrt(5) * x^2 * Phi^(-|x|)
+      float merrickInterference(float x) {
+        float ax = abs(x);
+        return (ax * ax * exp(-ax * LN_PHI)) * 0.42776;
+      }
+
+      // Fast analytic cylindrical Bessel J_m(z) for Helmholtz superfluid cymatics (Merrick Fig. 106 & p. 322)
+      float besselJ(float m, float z) {
+        float zs = max(z, 0.08);
+        float env = smoothstep(0.0, max(0.35, m * 0.72), zs) * inversesqrt(0.65 + 1.570796 * zs);
+        return env * cos(zs - m * 1.5707963 - 0.7853982);
+      }
+
+      // Single-pass analytical gradient (dh/dr, dh/dth) of the dark superfluid BAO standing-wave field:
+      // 3x faster than 3-tap finite differences with zero banding and exact radial+angular wave relief!
+      vec2 superfluidGradPolar(float r, float th, float logPhi, float rEH, float tSlow, float dens, float turb) {
+        float rs = max(r - rEH * 0.76, 0.04);
+        float kB = 2.55 * dens;
+        float invR = inversesqrt(r + 0.55);
+
+        // Exact radial slope of Merrick-weighted harmonic BAO standing waves (n=1,2,3,5,8)
+        float dhDr = (
+            0.34 * cos(kB * 1.00 * rs - tSlow * 0.85)
+          + 0.74 * cos(kB * 2.00 * rs - tSlow * 1.15)
+          + 0.96 * cos(kB * 3.00 * rs - tSlow * 1.40)
+          + 0.88 * cos(kB * 4.80 * rs - tSlow * 1.65)
+          + 0.42 * cos(kB * 7.20 * rs - tSlow * 1.90)
+        ) * 0.42 * invR;
+
+        // Fine acoustic superfluid ripples + Phi-nested harmonic wave slopes
+        float p1 = 13.5 * dens * r - tSlow * 1.25 - 0.48 * turb * sin(5.0 * th);
+        float p2 = 22.0 * dens * r - tSlow * 1.60 + 0.30 * turb * cos(12.0 * th);
+        float pPhi = PI * 4.0 * logPhi - tSlow * 0.50;
+        dhDr += (-0.42 * 13.5 * sin(p1) - 0.24 * 22.0 * sin(p2)) * 0.14 * invR;
+        dhDr += (-0.22 * (PI * 4.0 * INV_LN_PHI / max(r, 0.25)) * sin(pPhi)) * 0.12 * invR;
+
+        // Hans-Jenny / Merrick Fig. 106 5-fold pentagonal & 12-fold Chromatic Dual Ring Bessel cymatics
+        float ph5 = 5.0 * th - 0.85 * logPhi - tSlow * 0.22;
+        float ph12 = 12.0 * th + 0.52 * logPhi + tSlow * 0.18;
+        float j5 = besselJ(5.0, 6.2 * r);
+        float j12 = besselJ(12.0, 9.8 * r);
+        float cymScale = 0.46 * (0.55 + 0.45 * turb);
+        dhDr += (-0.50 * 6.2 * sin(6.2 * r - 8.639) * cos(ph5) - 0.32 * 9.8 * sin(9.8 * r - 19.635) * cos(ph12))
+          * 0.10 * cymScale * invR;
+        float dhDth = (-0.50 * 5.0 * j5 * sin(ph5) - 0.32 * 12.0 * j12 * sin(ph12)) * cymScale / max(r, 0.35);
+
+        return vec2(dhDr, dhDth);
+      }
 
       void main() {
         if (uBaoIntensity <= 0.004) discard;
 
-        // Project NOW Singularity (uOrigin.x, uOrigin.y, uOriginZ) along camera ray onto backdrop plane (z = -4.4)
+        // Project stationary Black Hole (uOrigin, uOriginZ) along camera ray onto backdrop plane (z = -4.4)
         float tPlane = (-4.4 - cameraPosition.z) / min(-0.1, uOriginZ - cameraPosition.z);
-        vec2 starOnPlane = cameraPosition.xy + (uOrigin - cameraPosition.xy) * tPlane;
-        vec2 delta = (vWorldXY - starOnPlane) / max(0.85, tPlane);
+        vec2 bhOnPlane = cameraPosition.xy + (uOrigin - cameraPosition.xy) * tPlane;
+        vec2 delta = (vWorldXY - bhOnPlane) / max(0.85, tPlane);
         float r = length(delta);
 
-        // Expanding acoustic & hurricane horizon around the Singularity (early radial discard before trig)
-        float rHorizon = mix(2.15, 7.2, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 2.2 + uBreathVal * 0.35;
-        if (r > max(rHorizon * 2.35, 4.4) && uIgnitionShock < 0.005) discard;
+        // Early radial discard outside the superfluid acoustic horizon (keeps SwiftShader fast!)
+        float rOuterCut = mix(3.2, 4.35, smoothstep(0.15, 0.90, uLock));
+        if (r > rOuterCut && uIgnitionShock < 0.005) discard;
 
-        float ang = atan(delta.y, delta.x);
-        float tFlow = uTime * uBaoSpeed;
-        float nearSmooth = smoothstep(0.22, 1.50, r);
-        const float INV_LN_PHI = 2.07808692;
+        float cin = clamp(uCinematic, 0.0, 1.0);
+        // Stationary event horizon shadow radius in world units at z = uOriginZ (matches 3D occluder sphere!)
+        float rEH = mix(0.38, 0.64, cin) * (0.90 + 0.12 * clamp(uWellStrength, 0.0, 1.5));
+        float scaleBH = B_CRIT / max(rEH, 0.22);
 
-        // 1. Merrick's Silent Black Hole at Phi (event horizon shadow + pi-resonant Einstein photon ring)
-        float rEH = (0.50 + 0.08 * uLock + 0.10 * uWellCapture) * (0.86 + 0.16 * clamp(uWellStrength, 0.0, 1.6));
-        float horizonShadow = smoothstep(rEH * 0.90, rEH * 1.03, r);
+        // V3-2 orientation: -20 deg roll, 54 deg observer inclination (opens the full golden-spiral well!)
+        float cr = 0.93969;
+        float sr = -0.34202;
+        vec2 sxy = vec2(delta.x * cr + delta.y * sr, -delta.x * sr + delta.y * cr) * scaleBH;
+        float b = length(sxy);
+        float alphaSc = atan(sxy.y, sxy.x);
 
-        // Oblique tilted relativistic reference frame (-23.5 deg like Mock 3A)
-        vec2 dTilt = vec2(delta.x * 0.9171 + delta.y * 0.3987, -delta.x * 0.3987 + delta.y * 0.9171);
+        float sinO = 0.80902; // sin(54 deg)
+        float cosO = 0.58779; // cos(54 deg)
+        float sinA = sin(alphaSc);
+        float cosA = cos(alphaSc);
 
-        // Sharp white-gold pi-resonant Einstein photon hairline & top/bottom gravitational lensing halo
-        float rPhotonDiff = (r - rEH * 1.02) / max(0.025, rEH * 0.068);
-        float photonRing = exp(-rPhotonDiff * rPhotonDiff);
+        float lockVis = smoothstep(0.18, 0.88, uLock);
+        float goldMix = smoothstep(0.22, 0.78, max(uLock * 0.92, uPastGoldFill));
+        // Subtle living standing-wave drift (BLACK HOLE STAYS STILL — zero tacky pinwheel rotation!)
+        float tStill = uTime * 0.065 * uBaoSpeed;
+        float tSuper = uTime * 0.34 * uBaoSpeed;
 
-        float lensHaloDiff = (r - rEH * 1.16) / max(0.04, rEH * 0.18);
-        float verticalLensWeight = 0.44 + 0.56 * abs(dTilt.y) / max(r, 0.08);
-        float lensHalo = exp(-lensHaloDiff * lensHaloDiff) * verticalLensWeight;
+        vec3 cSapphire = vec3(0.055, 0.44, 1.15);
+        vec3 cGold = vec3(1.28, 0.44, 0.018);
+        vec3 cHot = vec3(2.32, 1.74, 0.88);
+        vec3 cCopper = vec3(0.54, 0.11, 0.005);
 
-        // Tilted relativistic equatorial accretion bar crossing softly in front of the dark event horizon
-        float barHalfW = rEH * (0.11 + 0.08 * smoothstep(rEH, rEH * 2.6, abs(dTilt.x)));
-        float barY = dTilt.y / max(0.03, barHalfW);
-        float barXFade = (1.0 - smoothstep(rEH * 1.35, rEH * 2.9, abs(dTilt.x))) * smoothstep(-rEH * 2.75, -rEH * 0.15, dTilt.x + rEH * 1.9);
-        float relBar = exp(-barY * barY) * barXFade * smoothstep(rEH * 0.25, rEH * 0.95, r);
+        // ======================================================================
+        // 1. EXACT GENERAL RELATIVITY SCHWARZSCHILD NULL-GEODESIC RK4 RAYTRACER
+        //    d^2u / dphi^2 + u = 3 * u^2   (runs ONLY inside tight disk b < 21.5M!)
+        // ======================================================================
+        vec3 diskHdr = vec3(0.0);
+        float diskPower = (0.14 + 0.46 * uApproach + 0.82 * lockVis) * (0.86 + 0.18 * uBeatPulse + 0.20 * uWellCapture);
+        float spiralTwist = 0.78 + 0.65 * clamp(uCoriolisSpiral, 0.0, 1.4);
+        float canyonPow = mix(0.85, 1.75, clamp(uPhiDamping, 0.0, 1.4) * 0.75);
 
-        // Inner quiet damping ring just outside photon halo
-        float innerMoat = smoothstep(rEH * 0.92, rEH * 1.15, r);
-        float mercDiff = (r - rEH * 1.48) / max(0.05, rEH * 0.20);
-        float mercuryRing = exp(-mercDiff * mercDiff) * clamp(uWellStrength, 0.0, 1.5) * (0.16 + 0.28 * uApproach + 0.22 * uLock);
+        if (b < 21.5 && diskPower > 0.01) {
+          float u = 1.0 / 34.0;
+          float invB2 = 1.0 / max(b * b, 0.01);
+          float du = sqrt(max(invB2 - u * u * (1.0 - 2.0 * u), 0.0));
+          float phi = 0.0;
+          float prevCt = cosO;
+          int maxSteps = (uQualityTier < 0.5) ? 24 : (uQualityTier < 1.5) ? 30 : (uQualityTier > 2.5) ? 44 : 36;
+          int hits = 0;
 
-        // 2. Carved Double-Torus Fibonacci Golden-Spiral Hurricane Arms (Spira Mirabilis) & Obsidian Dark Lanes
-        vec2 dDisk = vec2(dTilt.x * 0.94, dTilt.y * 1.12);
-        float rDisk = length(dDisk);
-        float angDisk = atan(dDisk.y, dDisk.x);
-        float logDiskPhi = log(max(rDisk / max(rEH, 0.22), 0.30)) * INV_LN_PHI;
+          for (int st = 0; st < 44; st++) {
+            if (st >= maxSteps) break;
+            float dphi = mix(0.185, 0.076, smoothstep(0.08, 0.34, u));
 
-        float spiralRate = 0.54 + 0.20 * uIgnited;
-        float twistMul = 0.62 + 0.50 * clamp(uCoriolisSpiral, 0.0, 1.4);
-        float shearWarp = 0.55 * sin(angDisk * 2.0 - rDisk * 1.65 + tFlow * 0.24);
-        float spPh1 = angDisk * 3.0 - logDiskPhi * (7.40 * twistMul) + tFlow * spiralRate + shearWarp;
-        float spPh2 = angDisk * 5.0 - logDiskPhi * (12.8 * twistMul) + tFlow * 0.72 + 0.80 * sin(spPh1);
-        float streakPh = angDisk * 11.0 - logDiskPhi * (26.5 * twistMul) + tFlow * 1.08 + 0.55 * sin(spPh2);
+            // RK4 step on exact Schwarzschild photon orbit equation: du/dphi = v, dv/dphi = 3u^2 - u
+            float k1u = du;
+            float k1v = 3.0 * u * u - u;
+            float u2 = u + 0.5 * dphi * k1u;
+            float v2 = du + 0.5 * dphi * k1v;
+            float k2u = v2;
+            float k2v = 3.0 * u2 * u2 - u2;
+            float u3 = u + 0.5 * dphi * k2u;
+            float v3 = du + 0.5 * dphi * k2v;
+            float k3u = v3;
+            float k3v = 3.0 * u3 * u3 - u3;
+            float u4 = u + dphi * k3u;
+            float v4 = du + dphi * k3v;
+            float k4u = v4;
+            float k4v = 3.0 * u4 * u4 - u4;
 
-        float armPrimary = 0.5 + 0.5 * cos(spPh1);
-        float armFilaments = 0.5 + 0.5 * cos(spPh2);
-        float wispGrain = 0.5 + 0.5 * cos(streakPh);
-        float armRaw = armPrimary * 0.42 + armFilaments * 0.34 + wispGrain * 0.24;
+            float uNext = u + (dphi * 0.1666667) * (k1u + 2.0 * k2u + 2.0 * k3u + k4u);
+            float vNext = du + (dphi * 0.1666667) * (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
+            float phiNext = phi + dphi;
+            float curCt = cosO * cos(phiNext) + sinO * sinA * sin(phiNext);
 
-        // Anti-harmonic Phi-damping dark-lane carving: silky brushed 24k gold filament arms separated by deep black lanes
-        float laneCut = mix(0.46, 0.72, clamp(uPhiDamping * 0.68, 0.0, 1.0));
-        float armCarved = smoothstep(laneCut, 0.94, armRaw) * smoothstep(0.24, 0.88, armPrimary * 0.60 + armFilaments * 0.40);
-        float armRidge = armCarved * armCarved;
+            // Exact equatorial plane crossing (primary disk + secondary Einstein arch + photon ring echo)
+            if (prevCt * curCt <= 0.0 && uNext > 0.045 && uNext < 0.45) {
+              float frac = abs(prevCt) / max(abs(prevCt) + abs(curCt), 1e-5);
+              float phiHit = mix(phi, phiNext, frac);
+              float uHit = mix(u, uNext, frac);
+              float rh = 1.0 / max(uHit, 0.028);
 
-        float rStormNorm = max(0.0, (rDisk - rEH * 1.04) / max(0.55, rEH * 1.75 + uLock * 0.42));
-        float stormEnv = smoothstep(rEH * 0.98, rEH * 1.24, rDisk) * exp(-rStormNorm * rStormNorm * 1.25);
-        float stormStrength = stormEnv * (0.04 + 0.44 * uApproach + 0.85 * smoothstep(0.22, 0.86, uLock)) * clamp(uCoriolisSpiral + 0.25, 0.25, 1.5);
-        float carvedArms = (armCarved * 0.46 + armRidge * 0.96) * stormStrength;
+              if (rh >= 3.04 && rh <= 21.0) {
+                float rho = log(max(rh / 3.04, 1.001)) * INV_LN_PHI;
+                float drNorm = (rh - 3.04) / 9.2;
+                float outerFade = exp(-drNorm * drNorm * 1.25) * smoothstep(21.0, 14.5, rh);
+                float innerRise = smoothstep(3.04, 3.32, rh);
+                float env = merrickInterference(rho * 1.82 + 0.42) * innerRise * outerFade;
 
-        // 3. Outer Superfluid BAO Acoustic Ripples + 5-Fold Pentagonal Caliper on Deep Lock
-        float logPhiR = log(max(r, 0.08)) * INV_LN_PHI;
-        float warp1 = sin(ang * 3.0 - r * 0.68 + tFlow * 0.36);
-        float warp2 = cos(ang * 5.0 + r * 0.44 - tFlow * 0.25);
-        float warp3 = sin(ang * 2.0 + tFlow * 0.18 - r * 0.26);
-        float fluidWarp = (warp1 * 0.09 + warp2 * 0.06 + warp3 * 0.07) * uBaoTurbulence * nearSmooth;
+                if (env > 0.004) {
+                  float cPh = cos(phiHit);
+                  float sPh = sin(phiHit);
+                  float xEq = sinO * cPh - cosO * sinA * sPh;
+                  float yEq = cosA * sPh;
+                  float az = atan(yEq, xEq);
 
-        float rOuterScaled = max(0.0, r - rEH * 1.2) / max(0.85, rHorizon);
-        float outerEnv = smoothstep(rEH * 1.45, rEH * 2.65, r) * exp(-rOuterScaled * rOuterScaled * 0.88);
-        float kFreq = (3.15 + uPastGoldFill * 0.40) * uBaoDensity;
-        float ph1 = r * kFreq - tFlow * (1.75 + uIgnited * 0.55) + fluidWarp * 1.8;
-        float w1 = sin(ph1 + 0.56 * sin(ph1));
-        float w1Pos = clamp(w1 * 0.5 + 0.5, 0.0, 1.0);
-        float w2 = w1Pos * w1Pos;
-        float w4 = w2 * w2;
-        float w8 = w4 * w4;
-        float w12 = w8 * w4;
-        float outerBao = (w12 * 0.82 + w4 * 0.14) * outerEnv * smoothstep(0.16, 0.84, uLock) * 0.44;
+                  // Counter-rotating multi-scale Fibonacci Spira Mirabilis filaments (still monument, quiet breath)
+                  float s23 = cos(2.0 * az - 3.0 * 1.44 * spiralTwist * rho + tStill);
+                  float s35 = cos(3.0 * az - 5.0 * 1.44 * spiralTwist * rho + 0.35 * s23 + tStill * 1.15);
+                  float s58ccw = cos(5.0 * az + 8.0 * 1.44 * spiralTwist * rho - tStill * 0.90);
+                  float s813 = cos(8.0 * az - 13.0 * 1.44 * spiralTwist * rho + 0.45 * s35 + tStill * 1.35);
+                  float s1321 = cos(13.0 * az - 21.0 * 1.52 * spiralTwist * rho + 0.55 * s813 + tStill * 1.50);
+                  float s2134 = cos(21.0 * az - 34.0 * 1.62 * spiralTwist * rho + tStill * 1.70);
 
-        // Deep-lock 5-fold pentagonal cymatic caliper subtly tracing the outer well ring
-        float pentaGate = smoothstep(0.68, 0.94, uLock) * clamp(uPhiDamping, 0.0, 1.4);
-        float pRingDiff = (r - rEH * 1.85) / max(0.08, rEH * 0.38);
-        float pCos = clamp(0.5 + 0.5 * cos(ang * 5.0 - tFlow * 0.18 + logPhiR * 1.618), 0.0, 1.0);
-        float pCos2 = pCos * pCos;
-        float pentaCaustic = (pCos2 * pCos2 * pCos2) * exp(-pRingDiff * pRingDiff) * pentaGate * 0.22;
+                  // Concentric acoustic Bessel J_0 groove etched into the relativistic superfluid disk
+                  float j0Disk = 0.5 + 0.5 * besselJ(0.0, 2.85 * (rh - 3.04));
 
-        // Live heartbeat & Stage 3 Ignition shockfront
-        float beatRingR = rEH * 1.05 + (1.0 - uBeatPulse) * 2.4;
-        float beatDiff = (r - beatRingR) / 0.19;
-        float beatWave = exp(-beatDiff * beatDiff) * uBeatPulse * smoothstep(0.18, 0.80, uLock) * 0.42;
+                  float canyonGate = pow(clamp(0.5 + 0.5 * s35, 0.0, 1.0), canyonPow);
+                  float f1 = pow(clamp(0.5 + 0.5 * s813, 0.0, 1.0), 3.3) * (0.22 + 0.78 * canyonGate);
+                  float f2 = pow(clamp(0.5 + 0.5 * s1321, 0.0, 1.0), 5.0);
+                  float f3 = pow(clamp(0.5 + 0.5 * s2134, 0.0, 1.0), 6.2) * 0.62;
+                  float fCcw = pow(clamp(0.5 + 0.5 * s58ccw, 0.0, 1.0), 4.5) * 0.22;
 
-        float shockR = rEH * 1.15 + (1.0 - uIgnitionShock) * 7.8;
-        float shockDiff = (r - (shockR + fluidWarp * 0.22)) / 0.22;
-        float shockFront = exp(-shockDiff * shockDiff) * uIgnitionShock;
+                  // Exact gravitational redshift + Keplerian relativistic Doppler beaming g^2.35
+                  float omega = inversesqrt(rh) / rh;
+                  float vLos = -omega * b * sinO * cosA;
+                  float gFac = sqrt(max(1.0 - 3.0 / rh, 0.035)) / max(1.0 - vLos, 0.36);
+                  float beaming = clamp(pow(gFac, 2.35), 0.14, 3.6);
 
-        // 4. Color Palette: Stage 1 cool abyssal silhouette -> Stage 2-4 rich 24k molten gold & incandescent champagne
-        float goldMix = smoothstep(0.24, 0.78, max(uLock * 0.90, uPastGoldFill));
-        vec3 cSapphireGlow = vec3(0.055, 0.44, 1.08);
-        vec3 cBurnishedGold = vec3(1.16, 0.45, 0.024);
-        vec3 cChampagneCore = vec3(1.62, 1.18, 0.46);
-        vec3 cPhotonWhite = vec3(1.85, 1.52, 0.98);
+                  float orderW = (phiHit < 3.60) ? 1.0 : (phiHit < 6.50) ? 0.86 : 0.62;
+                  float lum = (f1 * 0.90 + f2 * 0.72 + f3 + fCcw + 0.16 * j0Disk * canyonGate) * env * beaming * orderW;
 
-        vec3 armTone = mix(cSapphireGlow, cBurnishedGold, goldMix);
-        vec3 lensTone = mix(cSapphireGlow * 0.85, cChampagneCore, goldMix);
-        float lensPower = (0.14 + 0.42 * uApproach + 0.68 * smoothstep(0.20, 0.86, uLock)) * (0.78 + 0.22 * uBeatPulse);
+                  float hotT = clamp((beaming - 0.90) / 1.45, 0.0, 1.0);
+                  float coolT = clamp((0.88 - beaming) / 0.68, 0.0, 1.0);
+                  vec3 goldTone = cGold * (1.0 - hotT - 0.52 * coolT) + cHot * hotT + cCopper * (0.65 * coolT);
+                  vec3 sapTone = cSapphire * (0.75 + 0.65 * hotT) + vec3(0.45, 0.85, 1.35) * hotT;
+                  diskHdr += mix(sapTone, goldTone, goldMix) * lum * 1.18;
+                }
+                hits++;
+                if (hits >= 3 || (hits >= 1 && b < B_CRIT * 0.985)) break;
+              }
+            }
 
-        vec3 col = vec3(0.0);
-        // Hurricane carved 24k gold arms + outer BAO + mercury ring masked strictly outside horizon shadow
-        col += armTone * (carvedArms * 0.76 + outerBao * (0.28 + 0.72 * uPastGoldFill) + mercuryRing * 0.28) * horizonShadow;
-        col += cChampagneCore * (armRidge * stormStrength * goldMix * 0.48 + pentaCaustic * 0.45 + beatWave * 0.34) * horizonShadow;
-        // Relativistic photon ring & top/bottom lensing arch around the event horizon
-        col += lensTone * (lensHalo * 0.68 + mercuryRing * 0.18) * lensPower * innerMoat;
-        col += mix(vec3(0.32, 0.78, 1.25), cPhotonWhite, goldMix) * (photonRing * (0.22 + 0.95 * lensPower)) * smoothstep(rEH * 0.88, rEH * 0.98, r);
-        // Diagonal relativistic equatorial accretion bridge foreground crossing over the shadow
-        col += mix(cSapphireGlow * 0.65, cPhotonWhite * 0.92, goldMix) * relBar * (0.16 + 0.88 * lensPower);
-        // Stage 3 Ignition shockfront
-        col += cChampagneCore * shockFront * 0.56 * horizonShadow;
+            u = uNext;
+            du = vNext;
+            phi = phiNext;
+            prevCt = curCt;
+            if (u >= 0.495 || u <= 0.010) break;
+          }
+        }
 
-        float edgeScreenFade = smoothstep(14.5, 8.2, abs(vWorldXY.x)) * smoothstep(9.0, 4.5, abs(vWorldXY.y));
-        gl_FragColor = vec4(col * uBaoIntensity * edgeScreenFade, 1.0);
+        // ======================================================================
+        // 2. WHISPER-DELICATE GRAZING-LIT SUPERFLUID BAO STANDING WAVES & 1/Phi^n
+        //    Single-pass analytical polar gradient (3x faster, zero flat halo!)
+        // ======================================================================
+        float shadowMask = smoothstep(B_CRIT * 0.992, B_CRIT * 1.022, b);
+        vec3 superfluidCol = vec3(0.0);
+
+        if (shadowMask > 0.001) {
+          float th = atan(delta.y, delta.x);
+          float logPhiR = log(max(r / max(rEH, 0.2), 0.25)) * INV_LN_PHI;
+          vec2 gradP = superfluidGradPolar(r, th, logPhiR, rEH, tSuper, uBaoDensity, uBaoTurbulence);
+          vec2 eR = delta / max(r, 0.001);
+          vec2 eT = vec2(-eR.y, eR.x);
+          vec2 gradH = eR * gradP.x + eT * gradP.y;
+
+          // Physical obsidian liquid mirror normal N lit by grazing light L from the Black Hole
+          vec3 N = normalize(vec3(-gradH * 0.22, 1.0));
+          vec3 L = normalize(vec3(-delta, 0.52));
+          vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+          float relief = clamp((dot(N, H) - H.z) * 4.2, 0.0, 1.0);
+          float specSharp = pow(relief, 2.3);
+          float specSilk = pow(clamp((dot(N, H) - H.z) * 2.5, 0.0, 1.0), 1.4) * 0.30;
+          float rimRel = clamp((dot(N, normalize(vec3(delta, 0.42))) - 0.38) * 2.2, 0.0, 1.0);
+          float rimCool = pow(rimRel, 2.8) * 0.16;
+
+          // Pixel-exact analytical 1/Phi^n Merrick recursive harmonic hairlines (subtle silk threads!)
+          float phiS = sin(PI * 2.0 * logPhiR);
+          float dPhiWorld = abs(phiS) * (r * LN_PHI) / (PI * 2.0);
+          float phiHair = exp(-pow(dPhiWorld / 0.010, 2.0)) * 0.22;
+
+          // Restrained cosmic fade into pure #010205 void so the Black Hole & 3D Birkeland spiral own the frame!
+          float outEH = smoothstep(rEH * 1.08, rEH * 1.55, r);
+          float drSf = max(0.0, r - rEH) / 2.45;
+          float sfEnv = outEH * exp(-drSf * drSf * 1.05) * smoothstep(4.25, 2.85, r);
+          float sfVis = (0.14 + 0.86 * smoothstep(0.18, 0.86, max(uLock, uPastGoldFill))) * (0.86 + 0.16 * uBeatPulse);
+
+          vec3 cGlint = mix(vec3(0.24, 0.62, 1.22), vec3(1.18, 0.52, 0.09), goldMix);
+          vec3 cSilk = mix(vec3(0.06, 0.28, 0.72), vec3(0.70, 0.26, 0.025), goldMix);
+          vec3 cIce = vec3(0.24, 0.52, 0.90);
+
+          superfluidCol = (
+            cGlint * (specSharp * 0.36 + phiHair * 0.36)
+            + cSilk * (specSilk * 0.24)
+            + cIce * (rimCool * 0.26)
+          ) * sfEnv * sfVis * shadowMask;
+        }
+
+        // ======================================================================
+        // 3. RAZOR 1-2 PX EINSTEIN PHOTON HAIRLINE & SUBTLE IGNITION RIPPLE
+        // ======================================================================
+        float photonDiff = (b - B_CRIT * 1.006) / 0.082;
+        float photonRing = exp(-photonDiff * photonDiff);
+        float dopRim = 0.66 + 0.58 * clamp(-sxy.x / max(b, 0.4), -1.0, 1.0);
+        vec3 cPhoton = mix(vec3(0.36, 0.84, 1.38), vec3(2.45, 1.98, 1.24), goldMix);
+
+        // Delicate razor acoustic pulse on Stage 3 lock ignition (NO thick cream hula-hoop!)
+        float shockR = rEH * 1.18 + (1.0 - uIgnitionShock) * 4.0;
+        float shockDiff = (r - shockR) / 0.038;
+        float shockEnv = sin(clamp(uIgnitionShock, 0.0, 1.0) * PI);
+        float shockWave = exp(-shockDiff * shockDiff) * shockEnv * shadowMask;
+
+        vec3 col = superfluidCol;
+        col += diskHdr * diskPower;
+        col += cPhoton * photonRing * dopRim * (0.28 + 0.84 * diskPower);
+        col += cHot * shockWave * 0.055;
+
+        float edgeFade = smoothstep(14.5, 8.2, abs(vWorldXY.x)) * smoothstep(9.0, 4.5, abs(vWorldXY.y));
+        gl_FragColor = vec4(col * uBaoIntensity * edgeFade, 1.0);
       }
     `,
     transparent: true,

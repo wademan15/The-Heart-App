@@ -318,12 +318,31 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   baoPlaneMesh.renderOrder = 0;
   group.add(baoPlaneMesh);
 
-  // YOUR HEART — Additive Helical Birkeland Current Filaments & Axial Z-Pinch Spine inside the SDF glass cavity
-  const FILAMENT_SEGS = 120;
-  const FILAMENT_RAD = 10;
+  // Stationary 3D Event-Horizon Depth-Only Occluder Sphere (colorWrite: false, depthWrite: true)
+  // Stamps exact event-horizon depth so far-side 3D Birkeland spiral turns are physically occluded while
+  // preserving the RK4 Schwarzschild near-side accretion sheet already drawn on baoPlaneMesh!
+  const horizonDepthMat = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    colorWrite: false,
+    depthWrite: true,
+    depthTest: true
+  });
+  const horizonDepthSphere = new THREE.Mesh(new THREE.SphereGeometry(1.0, 28, 20), horizonDepthMat);
+  horizonDepthSphere.frustumCulled = false;
+  horizonDepthSphere.renderOrder = 1;
+  group.add(horizonDepthSphere);
+
+  // YOUR HEART — Additive Helical Birkeland Current Filaments & Axial Z-Pinch Spine
+  // Extending seamlessly from inside the blown-glass cavity into a C1 3D Spira Mirabilis vortex around the still Black Hole
+  const FILAMENT_SEGS = 200;
+  const FILAMENT_RAD = 8;
   const filGoldTmp = new Float32Array(FILAMENT_SEGS + 1);
   const filVisTmp = new Float32Array(FILAMENT_SEGS + 1);
   const spineVisTmp = new Float32Array(FILAMENT_SEGS + 1);
+  const TENDRIL_SEGS = 128;
+  const TENDRIL_RAD = 6;
+  const tendrilGoldTmp = new Float32Array(TENDRIL_SEGS + 1);
+  const tendrilVisTmp = new Float32Array(TENDRIL_SEGS + 1);
 
   const birkelandAGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
   const birkelandAMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: 0.0 });
@@ -343,7 +362,25 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   birkelandSpineMesh.frustumCulled = false;
   birkelandSpineMesh.renderOrder = 4;
 
-  ribbonStage.add(birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
+  const birkelandTendrilAGeo = createDynamicTubeGeometry(TENDRIL_SEGS, TENDRIL_RAD);
+  const birkelandTendrilAMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.56, phaseOffset: 0.72 });
+  const birkelandTendrilAMesh = new THREE.Mesh(birkelandTendrilAGeo, birkelandTendrilAMat);
+  birkelandTendrilAMesh.frustumCulled = false;
+  birkelandTendrilAMesh.renderOrder = 3;
+
+  const birkelandTendrilBGeo = createDynamicTubeGeometry(TENDRIL_SEGS, TENDRIL_RAD);
+  const birkelandTendrilBMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.56, phaseOffset: 2.38 });
+  const birkelandTendrilBMesh = new THREE.Mesh(birkelandTendrilBGeo, birkelandTendrilBMat);
+  birkelandTendrilBMesh.frustumCulled = false;
+  birkelandTendrilBMesh.renderOrder = 3;
+
+  ribbonStage.add(
+    birkelandAMesh,
+    birkelandBMesh,
+    birkelandSpineMesh,
+    birkelandTendrilAMesh,
+    birkelandTendrilBMesh
+  );
 
   // Convergence Crest Group (razor 4-point star glint at NOW horizon entry)
   const crestGroup = new THREE.Group();
@@ -367,8 +404,29 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const cStarCool = new THREE.Color(0x7dd3fc);
   const cStarGold = new THREE.Color(0xffffff);
   const nowStarWorld = new THREE.Vector3();
+  const bhFixedWorld = new THREE.Vector3(2.74, 0.08, -1.26);
+  const bhPosWorld = new THREE.Vector3();
+  const bhLocal = new THREE.Vector3();
+  const invRibbonMat = new THREE.Matrix4();
+  const invRibbonQuat = new THREE.Quaternion();
+  // Exact V3-2 Schwarzschild equatorial disk basis in world space (-20 deg roll, 54 deg inclination)
+  const uHatWorld = new THREE.Vector3(0.93969, -0.34202, 0.0);
+  const vHatWorld = new THREE.Vector3(0.34202 * 0.58779, 0.93969 * 0.58779, -0.80902);
+  const nHatWorld = new THREE.Vector3().crossVectors(uHatWorld, vHatWorld).normalize();
+  const uHatLocal = new THREE.Vector3();
+  const vHatLocal = new THREE.Vector3();
+  const nHatLocal = new THREE.Vector3();
+  const pExitLocal = new THREE.Vector3();
+  const tExitLocal = new THREE.Vector3();
+  const pCapLocal = new THREE.Vector3();
+  const tCapLocal = new THREE.Vector3();
+  const pEndGlassA = new THREE.Vector3();
+  const pEndGlassB = new THREE.Vector3();
+  const pEndGlassS = new THREE.Vector3();
+  const tmpVecA = new THREE.Vector3();
+  const tmpVecB = new THREE.Vector3();
 
-  // Crisp dashed ice-platinum future breath guide curve (right of NOW singularity)
+  // Crisp dashed ice-platinum future breath guide curve (depth-tested so it passes cleanly behind the event horizon)
   const DASH_COUNT = 38;
   const dashPositions = new Float32Array(DASH_COUNT * 2 * 3);
   const dashGeo = new THREE.BufferGeometry();
@@ -376,10 +434,10 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const dashMat = new THREE.LineBasicMaterial({
     color: 0xcbd5f5,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.34,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
-    depthTest: false
+    depthTest: true
   });
   const dashLines = new THREE.LineSegments(dashGeo, dashMat);
   dashLines.frustumCulled = false;
@@ -440,8 +498,13 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     // ~2.28 serene sculptural wave cycles across full viewport (matches I-A Concept 1 exact silhouette!)
     const windowSec = periodSec * 2.28;
 
+    const tune = f.look1ATuning ?? DEFAULT_HORIZON_1A_TUNING;
+    const cin = clamp(tune.cinematicPerspective ?? 1.0, 0, 1);
+
     const leftX = -6.35;
-    const nowX = 2.18; // ~67.5% across 16:9 viewport
+    // In Cinematic 3D, glass corridor ends gracefully at x = 1.12 so open space hosts the stationary Black Hole + 3D spiral!
+    // In Classic Flat (cin = 0), restores full x = 2.18 front-on profile.
+    const nowX = 2.18 - 1.06 * cin;
     const rightX = 6.35;
     const spanFull = rightX - leftX;
     const ampY = 1.24 * (0.86 + 0.16 * clamp(f.rmssd / 70, 0.3, 1.1));
@@ -545,7 +608,6 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const lockFuse = smoothstep(0.20, 0.74, lock);
     const pillarBreak = smoothstep(0.28, 0.76, lock);
     const sparkY = breathYAt(nowX);
-    const tune = f.look1ATuning ?? DEFAULT_HORIZON_1A_TUNING;
     const wellStr = tune.starGravityWell;
     const phiDamp = tune.phiDampingDepth;
     const coriolisStr = tune.coriolisSpiral;
@@ -749,25 +811,225 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       out.z += Math.sin(theta) * helixR;
     };
 
-    // Twin counter-wound helical Birkeland current filaments + Z-pinch spine inside the SDF glass shell
-    const filamentRad = (u: number) => {
-      const pinch = Math.pow(1 - u, 0.45);
-      const fuse = sampleBuf(segFuse, u);
-      return (0.011 + 0.046 * pinch) * (0.85 + 0.15 * fuse);
-    };
-    for (let i = 0; i <= FILAMENT_SEGS; i++) {
-      const u = i / FILAMENT_SEGS;
-      filGoldTmp[i] = sampleBuf(segGold, u);
-      filVisTmp[i] = sampleBuf(segFilamentVis, u);
-      spineVisTmp[i] = sampleBuf(segSpineVis, u);
-    }
+    // Mock 3A / V3-2 Oblique Z-Tunnel Staging (updated before Birkeland spiral so local <-> world basis is exact!)
+    ribbonStage.rotation.set(-0.07 * cin, 0.52 * cin, 0.05 * cin);
+    ribbonStage.position.set(0.30 * cin, -0.10 * cin, 0.24 * cin);
+    crestGroup.position.set(nowX, sparkY, 0);
+    ribbonStage.updateMatrixWorld(true);
+    crestGroup.getWorldPosition(nowStarWorld);
 
+    // Stationary Black Hole anchor in Cinematic 3D (ZERO bobbing with breath!); blends to nowStarWorld in Classic Flat
+    bhPosWorld.copy(nowStarWorld).lerp(bhFixedWorld, cin);
+    const rEH = (0.38 * (1 - cin) + 0.64 * cin) * (0.90 + 0.12 * clamp(wellStr, 0, 1.5));
+    horizonDepthSphere.position.copy(bhPosWorld);
+    horizonDepthSphere.scale.setScalar(rEH * 0.94);
+    horizonDepthSphere.visible = cin > 0.05;
+
+    // Transform stationary Black Hole center & V3-2 equatorial disk frame into ribbonStage local space
+    invRibbonMat.copy(ribbonStage.matrixWorld).invert();
+    bhLocal.copy(bhPosWorld).applyMatrix4(invRibbonMat);
+    invRibbonQuat.copy(ribbonStage.quaternion).invert();
+    uHatLocal.copy(uHatWorld).applyQuaternion(invRibbonQuat).normalize();
+    vHatLocal.copy(vHatWorld).applyQuaternion(invRibbonQuat).normalize();
+    nHatLocal.copy(nHatWorld).applyQuaternion(invRibbonQuat).normalize();
+
+    // Live exit position & tangent of the plasma axis at the glass mouth (x = nowX)
+    samplePlasmaAxisPos(1.0, pExitLocal);
+    samplePlasmaAxisPos(0.985, tmpVecA);
+    tExitLocal.subVectors(pExitLocal, tmpVecA);
+    if (tExitLocal.lengthSq() < 1e-8) tExitLocal.set(1, 0, 0);
+    tExitLocal.normalize();
+
+    // Merrick Interference vortex capture parameters:
+    // Scattered (low lock): outer Phi-barrier deflects plasma onto a wide cool halo orbit (rEnd ~= 1.62 * rEH)
+    // Locked (high lock): gravity captures plasma into blazing molten-gold Spira Mirabilis plunging to rEH * 1.02!
+    const captureDepth = smoothstep(0.24, 0.86, lock);
+    const spiralTurnsBase = (1.40 + 1.30 * captureDepth) * (0.72 + 0.45 * clamp(coriolisStr, 0, 1.4));
+    const spiralDecayBase = 2.1 + 2.5 * captureDepth;
+    // Breath-matched capture azimuth computed directly from the glass exit's exact angle in the BH disk frame (ZERO kink!)
+    tmpVecA.subVectors(pExitLocal, bhLocal);
+    const exU = tmpVecA.dot(uHatLocal);
+    const exV = tmpVecA.dot(vHatLocal);
+    const exRadial = Math.hypot(exU, exV);
+    const spiralRStart = clamp(exRadial * 1.02, rEH * 2.38, 2.62);
+    const spiralREnd = rEH * (1.62 - 0.60 * captureDepth);
+    const angCapture = Math.atan2(exV, exU) + 0.42;
+
+    const evalSpiralLocal = (
+      s: number,
+      r0: number,
+      turns: number,
+      kDec: number,
+      outPos: THREE.Vector3,
+      outTan?: THREE.Vector3
+    ) => {
+      const ang = angCapture + turns * Math.PI * 2 * s;
+      const phiPow = Math.exp(-kDec * LN_PHI * s);
+      const rS = spiralREnd + (r0 - spiralREnd) * phiPow;
+      const cA = Math.cos(ang);
+      const sA = Math.sin(ang);
+      outPos
+        .copy(bhLocal)
+        .addScaledVector(uHatLocal, rS * cA)
+        .addScaledVector(vHatLocal, rS * sA);
+      if (outTan) {
+        const drDs = (r0 - spiralREnd) * phiPow * (-kDec * LN_PHI);
+        const daDs = turns * Math.PI * 2;
+        outTan
+          .set(0, 0, 0)
+          .addScaledVector(uHatLocal, drDs * cA - rS * sA * daDs)
+          .addScaledVector(vHatLocal, drDs * sA + rS * cA * daDs)
+          .normalize();
+      }
+    };
+
+    // Split parameter uTotal in [0, 1]:
+    //   In Cinematic 3D (cin = 1): [0, 0.50] glass corridor -> [0.50, 0.62] C1 Hermite bridge -> [0.62, 1.0] Spira Mirabilis plunge!
+    //   In Classic Flat (cin = 0): [0, 1.0] stays cleanly inside glass corridor.
+    const uGlassEnd = 1.0 - 0.50 * cin;
+    const uBridgeEnd = 1.0 - 0.38 * cin;
+    const helixTwistEnd = helixTwist(1.0);
+    sampleHelixOffset(1.0, 0, pEndGlassA);
+    sampleHelixOffset(1.0, Math.PI, pEndGlassB);
+    samplePlasmaAxisPos(1.0, pEndGlassS);
+
+    const sampleFullBirkeland = (
+      uTotal: number,
+      phaseOff: number,
+      isSpine: boolean,
+      rOff: number,
+      turnsScale: number,
+      helixScale: number,
+      out: THREE.Vector3
+    ) => {
+      if (cin <= 0.02 || uTotal <= uGlassEnd) {
+        const uG = clamp(uTotal / Math.max(1e-4, uGlassEnd), 0, 1);
+        if (isSpine) {
+          samplePlasmaAxisPos(uG, out);
+        } else {
+          sampleHelixOffset(uG, phaseOff, out);
+          if (helixScale !== 1.0) {
+            samplePlasmaAxisPos(uG, tmpVecA);
+            out.sub(tmpVecA).multiplyScalar(helixScale).add(tmpVecA);
+          }
+        }
+        return;
+      }
+
+      const r0 = Math.max(rEH * 1.85, spiralRStart + rOff);
+      const turns = spiralTurnsBase * turnsScale;
+      const kDec = spiralDecayBase * (0.92 + 0.16 * turnsScale);
+      evalSpiralLocal(0.0, r0, turns, kDec, pCapLocal, tCapLocal);
+      const bridgeDist = Math.max(0.25, pCapLocal.distanceTo(pExitLocal));
+
+      if (uTotal <= uBridgeEnd) {
+        const tb = clamp((uTotal - uGlassEnd) / Math.max(1e-4, uBridgeEnd - uGlassEnd), 0, 1);
+        const tb2 = tb * tb;
+        const tb3 = tb2 * tb;
+        const h00 = 2 * tb3 - 3 * tb2 + 1;
+        const h10 = tb3 - 2 * tb2 + tb;
+        const h01 = -2 * tb3 + 3 * tb2;
+        const h11 = tb3 - tb2;
+        const handle = bridgeDist * 0.62;
+        out
+          .copy(pExitLocal)
+          .multiplyScalar(h00)
+          .addScaledVector(tExitLocal, h10 * handle)
+          .addScaledVector(pCapLocal, h01)
+          .addScaledVector(tCapLocal, h11 * handle);
+
+        // Smooth braided helical carry-over from glass mouth onto the disk plane (zero discontinuity!)
+        if (!isSpine) {
+          const twistB = helixTwistEnd + tb * Math.PI * 3.2 + phaseOff;
+          const rBraid = (0.024 + 0.045 * (1 - tb)) * helixScale;
+          const pGlassTip = phaseOff === 0 ? pEndGlassA : pEndGlassB;
+          tmpVecA.subVectors(pGlassTip, pExitLocal).multiplyScalar(helixScale);
+          tmpVecB
+            .set(0, 0, 0)
+            .addScaledVector(nHatLocal, Math.cos(twistB) * rBraid)
+            .addScaledVector(uHatLocal, Math.sin(twistB) * rBraid * 0.65);
+          const blend = Math.pow(tb, 0.70);
+          out.addScaledVector(tmpVecA, 1 - blend).addScaledVector(tmpVecB, blend);
+        }
+        return;
+      }
+
+      // Logarithmic golden-spiral Spira Mirabilis plunge INTO the stationary Black Hole
+      const s = clamp((uTotal - uBridgeEnd) / Math.max(1e-4, 1.0 - uBridgeEnd), 0, 1);
+      evalSpiralLocal(s, r0, turns, kDec, out);
+      if (!isSpine) {
+        const twistS = helixTwistEnd + Math.PI * 3.2 + s * turns * Math.PI * 2 * 3.8 + phaseOff;
+        // Subtle scattered kink jitter if outside barrier; silky damped braid when captured!
+        const jitter = (1 - captureDepth) * Math.sin(s * 18.0 - f.nowSec * 4.2 + phaseOff) * 0.042;
+        const rBraid = (0.026 * Math.pow(1 - s, 1.25) + 0.004) * helixScale;
+        out
+          .addScaledVector(nHatLocal, Math.cos(twistS) * rBraid + jitter)
+          .addScaledVector(uHatLocal, Math.sin(twistS) * rBraid * 0.65);
+      }
+    };
+
+    // Compute per-segment gold history & relativistic Doppler luminance along the full corridor + spiral!
+    const fillBirkelandAttrs = (
+      segs: number,
+      goldOut: Float32Array,
+      visOut: Float32Array,
+      isSpine: boolean,
+      isTendril: boolean,
+      turnsScale: number,
+      rOff: number
+    ) => {
+      const tipGold = Math.max(segGold[SEGS], goldBlend * 0.92);
+      const r0 = Math.max(rEH * 1.85, spiralRStart + rOff);
+      const turns = spiralTurnsBase * turnsScale;
+      const kDec = spiralDecayBase * (0.92 + 0.16 * turnsScale);
+      for (let i = 0; i <= segs; i++) {
+        const uRaw = i / segs;
+        // Tendrils run 0..1 smoothly out of the Z-pinch core and unfurl ONLY into the open vortex (zero stray tip in glass!)
+        const uTot = uRaw;
+        if (cin <= 0.02 || uTot <= uGlassEnd) {
+          const uG = clamp(uTot / Math.max(1e-4, uGlassEnd), 0, 1);
+          goldOut[i] = sampleBuf(segGold, uG);
+          const baseV = isSpine ? sampleBuf(segSpineVis, uG) : sampleBuf(segFilamentVis, uG);
+          visOut[i] = isTendril ? baseV * smoothstep(0.38, 0.50, uTot) * 0.72 : baseV;
+        } else if (uTot <= uBridgeEnd) {
+          const tb = (uTot - uGlassEnd) / Math.max(1e-4, uBridgeEnd - uGlassEnd);
+          goldOut[i] = clamp(tipGold + (goldBlend - tipGold) * tb * 0.5 + captureDepth * 0.15 * tb, 0, 1);
+          const bridgeBoost = 1.0 + 0.25 * tb * captureDepth;
+          visOut[i] = (isTendril ? 0.76 : 1.08) * bridgeBoost;
+        } else {
+          const s = (uTot - uBridgeEnd) / Math.max(1e-4, 1.0 - uBridgeEnd);
+          goldOut[i] = clamp(Math.max(tipGold, goldBlend) + captureDepth * 0.22 * s, 0, 1);
+          // Relativistic Doppler boost along spiral: approaching left rim (+Z world tangent) flares incandescent white-gold!
+          evalSpiralLocal(s, r0, turns, kDec, tmpVecA, tmpVecB);
+          tmpVecB.applyQuaternion(ribbonStage.quaternion);
+          const doppler = clamp(tmpVecB.z, -1, 1);
+          const dopBoost = 1.0 + 0.56 * doppler * (0.45 + 0.55 * captureDepth);
+          const plungeFade = smoothstep(1.0, 0.90, s);
+          const scatterDim = 0.56 + 0.62 * captureDepth;
+          visOut[i] = (isTendril ? 0.76 : 1.24) * dopBoost * plungeFade * scatterDim;
+        }
+      }
+    };
+
+    const filamentRad = (uTot: number) => {
+      if (cin <= 0.02 || uTot <= uGlassEnd) {
+        const uG = clamp(uTot / Math.max(1e-4, uGlassEnd), 0, 1);
+        const pinch = Math.pow(1 - uG, 0.45);
+        const fuse = sampleBuf(segFuse, uG);
+        return (0.015 + 0.044 * pinch) * (0.85 + 0.15 * fuse);
+      }
+      const sAll = (uTot - uGlassEnd) / Math.max(1e-4, 1.0 - uGlassEnd);
+      // Taper gracefully from mouth plasma stream into razor-silky threads plunging into the photon sphere
+      return 0.017 * (1.0 - 0.58 * Math.pow(sAll, 0.85));
+    };
+
+    fillBirkelandAttrs(FILAMENT_SEGS, filGoldTmp, filVisTmp, false, false, 1.0, 0.0);
     updateDynamicTubeGeometry(
       birkelandAGeo,
       FILAMENT_SEGS,
       FILAMENT_RAD,
       false,
-      (u, out) => sampleHelixOffset(u, 0, out),
+      (u, out) => sampleFullBirkeland(u, 0, false, 0.0, 1.0, 1.0, out),
       filamentRad,
       1.0,
       1.0,
@@ -781,7 +1043,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       FILAMENT_SEGS,
       FILAMENT_RAD,
       false,
-      (u, out) => sampleHelixOffset(u, Math.PI, out),
+      (u, out) => sampleFullBirkeland(u, Math.PI, false, 0.0, 1.0, 1.0, out),
       filamentRad,
       1.0,
       1.0,
@@ -790,13 +1052,21 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     updateTubeGoldHistory(birkelandBGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
     updateTubeWallAlpha(birkelandBGeo, FILAMENT_SEGS, FILAMENT_RAD, filVisTmp);
 
+    fillBirkelandAttrs(FILAMENT_SEGS, filGoldTmp, spineVisTmp, true, false, 1.04, 0.0);
     updateDynamicTubeGeometry(
       birkelandSpineGeo,
       FILAMENT_SEGS,
       FILAMENT_RAD,
       false,
-      samplePlasmaAxisPos,
-      (u) => 0.010 + 0.040 * Math.pow(1 - u, 0.45),
+      (u, out) => sampleFullBirkeland(u, 0, true, 0.0, 1.04, 1.0, out),
+      (u) => {
+        if (cin <= 0.02 || u <= uGlassEnd) {
+          const uG = clamp(u / Math.max(1e-4, uGlassEnd), 0, 1);
+          return 0.013 + 0.038 * Math.pow(1 - uG, 0.45);
+        }
+        const sAll = (u - uGlassEnd) / Math.max(1e-4, 1.0 - uGlassEnd);
+        return 0.014 * (1.0 - 0.62 * Math.pow(sAll, 0.85));
+      },
       1.0,
       1.0,
       true
@@ -804,10 +1074,48 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     updateTubeGoldHistory(birkelandSpineGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
     updateTubeWallAlpha(birkelandSpineGeo, FILAMENT_SEGS, FILAMENT_RAD, spineVisTmp);
 
+    // Companion silky Birkeland vortex tendrils (visible in Cinematic 3D, widening the golden plasma stream!)
+    birkelandTendrilAMesh.visible = cin > 0.05;
+    birkelandTendrilBMesh.visible = cin > 0.05;
+    if (cin > 0.05) {
+      fillBirkelandAttrs(TENDRIL_SEGS, tendrilGoldTmp, tendrilVisTmp, false, true, 0.90, 0.26);
+      updateDynamicTubeGeometry(
+        birkelandTendrilAGeo,
+        TENDRIL_SEGS,
+        TENDRIL_RAD,
+        false,
+        (u, out) => sampleFullBirkeland(u, 0.72, false, 0.26, 0.90, smoothstep(0.42, 0.64, u) * 1.15, out),
+        (u) => 0.0095 * (1.15 - 0.55 * u) * smoothstep(0.38, 0.54, u),
+        1.0,
+        1.0,
+        true
+      );
+      updateTubeGoldHistory(birkelandTendrilAGeo, TENDRIL_SEGS, TENDRIL_RAD, tendrilGoldTmp);
+      updateTubeWallAlpha(birkelandTendrilAGeo, TENDRIL_SEGS, TENDRIL_RAD, tendrilVisTmp);
+
+      fillBirkelandAttrs(TENDRIL_SEGS, tendrilGoldTmp, tendrilVisTmp, false, true, 1.12, -0.22);
+      updateDynamicTubeGeometry(
+        birkelandTendrilBGeo,
+        TENDRIL_SEGS,
+        TENDRIL_RAD,
+        false,
+        (u, out) => sampleFullBirkeland(u, 2.38, false, -0.22, 1.12, smoothstep(0.42, 0.64, u) * 1.15, out),
+        (u) => 0.0095 * (1.15 - 0.55 * u) * smoothstep(0.38, 0.54, u),
+        1.0,
+        1.0,
+        true
+      );
+      updateTubeGoldHistory(birkelandTendrilBGeo, TENDRIL_SEGS, TENDRIL_RAD, tendrilGoldTmp);
+      updateTubeWallAlpha(birkelandTendrilBGeo, TENDRIL_SEGS, TENDRIL_RAD, tendrilVisTmp);
+    }
+
     const glassGoldMix = 0.14 + goldBlend * 0.68;
     const flashBoost = 1.0 + ignitionFlash * 0.20 + pastGoldFill * 0.02;
     const filScale = (tune.filamentBrightness / 0.72) * flashBoost;
 
+    sdfBackPlasmaMat.uniforms.uNowX.value = nowX;
+    sdfBackPlasmaMat.uniforms.uBoxMax.value.x = nowX + 0.45;
+    sdfBackPlasmaMat.uniforms.uMouthFade.value = cin;
     sdfBackPlasmaMat.uniforms.uTime.value = f.nowSec;
     sdfBackPlasmaMat.uniforms.uPulse.value = f.beatPulse;
     sdfBackPlasmaMat.uniforms.uMeniscusWidth.value = tune.meniscusWidth;
@@ -819,6 +1127,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     sdfBackPlasmaMat.uniforms.uGoldMix.value = glassGoldMix;
     sdfBackPlasmaMat.uniforms.uBackTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 0.85, 0, 1));
 
+    sdfFrontGlassMat.uniforms.uNowX.value = nowX;
+    sdfFrontGlassMat.uniforms.uBoxMax.value.x = nowX + 0.45;
+    sdfFrontGlassMat.uniforms.uMouthFade.value = cin;
     sdfFrontGlassMat.uniforms.uMeniscusWidth.value = tune.meniscusWidth;
     sdfFrontGlassMat.uniforms.uRimBoost.value = tune.glassRimIntensity;
     sdfFrontGlassMat.uniforms.uCausticStrength.value = tune.glassCausticStrength;
@@ -840,16 +1151,17 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     birkelandSpineMat.uniforms.uHdrScale.value = 0.78 * filScale;
     birkelandSpineMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
 
-    // Mock 3A Oblique Z-Tunnel Staging (left foreground swirls deep toward right Black-Hole Singularity)
-    const cin = clamp(tune.cinematicPerspective ?? 1.0, 0, 1);
-    ribbonStage.rotation.set(-0.07 * cin, 0.52 * cin, 0.05 * cin);
-    ribbonStage.position.set(0.30 * cin, -0.10 * cin, 0.24 * cin);
+    birkelandTendrilAMat.uniforms.uTime.value = f.nowSec;
+    birkelandTendrilAMat.uniforms.uPulse.value = f.beatPulse;
+    birkelandTendrilAMat.uniforms.uHdrScale.value = 0.56 * filScale;
+    birkelandTendrilAMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
 
-    // NOW Horizon-Entry Glint (compact & sharp in Cinematic mode so the black-hole shadow eye stays clear)
-    crestGroup.position.set(nowX, sparkY, 0);
-    ribbonStage.updateMatrixWorld(true);
-    crestGroup.getWorldPosition(nowStarWorld);
+    birkelandTendrilBMat.uniforms.uTime.value = f.nowSec;
+    birkelandTendrilBMat.uniforms.uPulse.value = f.beatPulse;
+    birkelandTendrilBMat.uniforms.uHdrScale.value = 0.56 * filScale;
+    birkelandTendrilBMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
 
+    // Subtle compact plasma-pinch glint at the glass mouth (NEVER sitting inside the dead-black event horizon!)
     const ignitedBoost = ignited ? 1.0 : approachBlend * 0.52;
     const starScaleBase =
       1.38 +
@@ -857,9 +1169,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       ignitionFlash * 0.72 +
       adiabaticBoost * 0.45 +
       f.beatPulse * (0.18 + 0.26 * goldBlend);
-    const starScale = starScaleBase * (1.0 - 0.54 * cin);
+    const starScale = starScaleBase * (1.0 - 0.76 * cin);
     starSprite.scale.set(starScale, starScale * 1.12, 1);
-    starMat.opacity = (0.32 + goldBlend * 0.68) * (1.0 - 0.22 * cin);
+    starMat.opacity = (0.32 + goldBlend * 0.68) * (1.0 - 0.62 * cin);
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
     // Update exact live 3D projection landmarks transformed to world space for tutorial reticles
@@ -871,15 +1183,16 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     samplePlasmaAxisPos(0.66, anchors.past_gold);
     anchors.past_gold.applyMatrix4(ribbonStage.matrixWorld);
 
-    // Merrick Black-Hole Hurricane & Superfluid BAO Backdrop anchored cleanly behind the world-space NOW singularity
+    // Pure-Math Schwarzschild Damping Well & Grazing-Lit Superfluid BAO Backdrop anchored at STATIONARY bhPosWorld!
     const effectiveShock =
       typeof f.pastGoldOverride === 'number'
         ? ignited && f.pastGoldOverride < 0.75
           ? 0.58
           : 0.0
         : ignitionShock;
-    baoMat.uniforms.uOrigin.value.set(nowStarWorld.x, nowStarWorld.y);
-    baoMat.uniforms.uOriginZ.value = nowStarWorld.z;
+    baoMat.uniforms.uOrigin.value.set(bhPosWorld.x, bhPosWorld.y);
+    baoMat.uniforms.uOriginZ.value = bhPosWorld.z;
+    baoMat.uniforms.uCinematic.value = cin;
     baoMat.uniforms.uTime.value = f.nowSec;
     baoMat.uniforms.uLock.value = lock;
     baoMat.uniforms.uApproach.value = approachBlend;
@@ -924,6 +1237,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const tier = marchSteps <= 22 ? 0 : marchSteps <= 30 ? 1 : marchSteps >= 44 ? 3 : 2;
     if (sdfBackPlasmaMat.uniforms.uQualityTier) sdfBackPlasmaMat.uniforms.uQualityTier.value = tier;
     if (sdfFrontGlassMat.uniforms.uQualityTier) sdfFrontGlassMat.uniforms.uQualityTier.value = tier;
+    if (baoMat.uniforms.uQualityTier) baoMat.uniforms.uQualityTier.value = tier;
   };
 
   return { group, update, anchors, setQuality };
@@ -2119,9 +2433,10 @@ export class HorizonGlassController {
       const cinZ = safeAspect < 1.0 ? 8.8 / Math.max(0.56, safeAspect * 1.06) : 8.2;
       const camXOff = safeAspect < 1.0 ? -1.15 : -1.65;
       this.camera.fov = 36 + (safeAspect < 0.85 ? 14 : 8) * cin;
+      // Keep camera vertically rock-still (zero breath bobbing) so the stationary Black Hole stays monumental!
       this.camera.position.set(
         camXOff * cin + pointerX * 0.42,
-        -0.55 * cin + pointerY * 0.30 + (breathVal - 0.5) * 0.12 * cin,
+        -0.55 * cin + pointerY * 0.30,
         classicZ * (1 - cin) + cinZ * cin
       );
       this.camera.lookAt(0.35 * cin, 0.02 * cin, -0.60 * cin);
