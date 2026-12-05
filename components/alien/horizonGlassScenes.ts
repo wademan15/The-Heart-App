@@ -33,6 +33,52 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * Shared 3-stage intuitive biofeedback reward envelope across all 5 Chamber I looks:
+ *  - Scattered (< 0.35): cool cyan/sapphire, visibly divergent/turbulent geometry
+ *  - Approaching (0.35..0.75): aligning geometry, warm gold emerging at active contact point
+ *  - Accomplished (> 0.75): unmistakable 24k molten-gold ignition + sustained resonance bloom
+ */
+function createResonanceTracker() {
+  let sustain = 0;
+  return (f: AlienRenderFrame) => {
+    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
+    const goldBlend = smoothstep(0.24, 0.84, lock);
+    const accomplished = smoothstep(0.72, 0.92, lock);
+    const dt = clamp(f.dt || 0.016, 0.001, 0.1);
+    if (lock >= 0.72) {
+      const targetSustain = clamp(0.68 + Math.min(0.32, (f.streakCount || 0) * 0.06), 0.68, 1.0);
+      sustain = Math.min(1, sustain + dt * 0.28 * (0.6 + accomplished));
+      if (sustain < accomplished * targetSustain) {
+        sustain = accomplished * targetSustain;
+      }
+    } else {
+      sustain = Math.max(0, sustain - dt * 0.65);
+    }
+    const reward = clamp(Math.max(accomplished * 0.76, sustain * accomplished), 0, 1);
+    return { lock, goldBlend, accomplished, reward };
+  };
+}
+
+/** Computes normalized (-1..1) live HR waveform stats & tail excursion for real-signal coupling. */
+function computeHrSignalStats(wf: Float64Array | undefined) {
+  if (!wf || wf.length < 4) {
+    return { mean: 65, range: 6, curNorm: 0, slope: 0, len: 0 };
+  }
+  const len = wf.length;
+  let mean = 0;
+  for (let i = 0; i < len; i++) mean += wf[i];
+  mean /= len;
+  let range = 4.5;
+  for (let i = 0; i < len; i++) range = Math.max(range, Math.abs(wf[i] - mean));
+  range = clamp(range, 4.5, 22);
+  const curNorm = clamp((wf[len - 1] - mean) / range, -1, 1);
+  const prevIdx = Math.max(0, len - 5);
+  const prevNorm = clamp((wf[prevIdx] - mean) / range, -1, 1);
+  const slope = clamp((curNorm - prevNorm) * 2.2, -1.5, 1.5);
+  return { mean, range, curNorm, slope, len };
+}
+
 // Reusable scratch vectors for zero-GC 60fps Bishop parallel-transport tube sweeps
 const _pPrev = new THREE.Vector3();
 const _pCurr = new THREE.Vector3();
@@ -217,10 +263,11 @@ interface LookBundle {
   anchors?: Record<string, THREE.Vector3>;
 }
 
-function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
+function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Texture): LookBundle {
   const group = new THREE.Group();
   const SEGS = 156;
   const RAD = 30;
+  const trackResonance = createResonanceTracker();
 
   // Breath Smoked Blown-Glass Ribbon (pure deep sapphire crystal glow across left wave crest!)
   const breathGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
@@ -277,7 +324,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   hrFrontMesh.renderOrder = 6;
   group.add(hrBackMesh, hrCoreMesh, hrFrontMesh);
 
-  // Convergence Crest Group (razor 4-point star-lens + 4 continuously launching antique-gold resonance rings)
+  // Convergence Crest Group (razor 4-point star-lens + warm reward aura + 5 launching antique-gold resonance rings)
   const crestGroup = new THREE.Group();
   const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
   const ringSegs = 128;
@@ -288,7 +335,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     ringUnitPts[i * 3 + 1] = Math.sin(a);
     ringUnitPts[i * 3 + 2] = 0;
   }
-  for (let k = 0; k < 4; k++) {
+  const RING_COUNT = 5;
+  for (let k = 0; k < RING_COUNT; k++) {
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(ringUnitPts.slice(), 3));
     const rMat = new THREE.LineBasicMaterial({
@@ -301,8 +349,21 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const rLine = new THREE.Line(rGeo, rMat);
     rLine.position.z = 0.08;
     crestGroup.add(rLine);
-    launchedRings.push({ line: rLine, mat: rMat, phaseOff: k * 0.25 });
+    launchedRings.push({ line: rLine, mat: rMat, phaseOff: k / RING_COUNT });
   }
+
+  const starRewardHaloMat = new THREE.SpriteMaterial({
+    map: goldGlowTex,
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const starRewardHalo = new THREE.Sprite(starRewardHaloMat);
+  starRewardHalo.position.z = 0.12;
+  starRewardHalo.scale.set(2.8, 2.8, 1);
+  crestGroup.add(starRewardHalo);
 
   const starMat = new THREE.SpriteMaterial({
     map: starTex,
@@ -353,8 +414,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const _anchorTmp = new THREE.Vector3();
 
   const update = (f: AlienRenderFrame) => {
-    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
-    const goldBlend = smoothstep(0.28, 0.84, lock);
+    const { goldBlend, reward } = trackResonance(f);
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
     // ~2.28 serene sculptural wave cycles across full viewport (matches I-A Concept 1 exact silhouette!)
@@ -411,14 +471,14 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const i1 = Math.min(wfLen - 1, i0 + 1);
       const val = wfA![i0] * (1 - (fIdx - i0)) + wfA![i1] * (fIdx - i0);
       const normHr = clamp((val - mean) / range, -1, 1);
-      // When scattered (low lock), show authentic live HR divergence + erratic micro-flutter!
-      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.24;
-      const rawY = normHr * ampY * 0.92 + scatterWobble;
+      // Honest live HR divergence at low/mid coherence; tight sculptural braid on true phase lock!
+      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 6.0 - f.nowSec * 1.45) * 0.18;
+      const rawY = normHr * ampY * 0.94 + scatterWobble;
       const guideY = breathYAt(x);
-      const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.3) : 0;
-      const organicBlend = clamp(0.10 + goldBlend * 0.85 + tipPull * (0.28 + goldBlend * 0.55), 0, 1);
-      // Tight sculptural twin-tube braid on lock; wider diverging separation when scattered!
-      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.34 - goldBlend * 0.24) * (1 - tipPull);
+      const tipPull = u > 0.74 ? Math.pow((u - 0.74) / 0.26, 1.35) : 0;
+      const organicBlend = clamp(0.04 + Math.pow(goldBlend, 1.45) * 0.88 + tipPull * (0.18 + goldBlend * 0.68), 0, 1);
+      // Wide diverging separation when scattered -> tight phase-locked twin-tube braid when accomplished!
+      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.38 - goldBlend * 0.28 - reward * 0.04) * (1 - tipPull);
       return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
     };
 
@@ -475,36 +535,46 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       1.0
     );
 
-    // Scattered rhythm stays cool cyan; locked coherence warms the HR ribbon to liquid 24k molten gold!
+    // Scattered rhythm stays full dual cool-cyan ribbons; approaching ignites gold behind NOW;
+    // accomplished resonance floods rich 24k molten gold backward along the braided crystal ribbon!
     breathCoreMat.uniforms.uHeadU.value = 0.28;
     breathCoreMat.uniforms.uTime.value = f.nowSec;
     breathCoreMat.uniforms.uPulse.value = f.beatPulse;
+    breathCoreMat.uniforms.uMaskEnd.value = 1.0 - goldBlend * 0.56 - reward * 0.14;
+    breathCoreMat.uniforms.uReward.value = reward * 0.35;
     breathFrontMat.uniforms.uPulse.value = f.beatPulse;
+    breathFrontMat.uniforms.uGoldMix.value = reward * 0.38;
 
     hrCoreMat.uniforms.uHeadU.value = 0.90;
     hrCoreMat.uniforms.uTime.value = f.nowSec;
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
     hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
-    hrCoreMat.uniforms.uMaskStart.value = 0.34 * goldBlend;
+    hrCoreMat.uniforms.uReward.value = reward;
+    // Scattered: 0.0 (full cyan HR wave visible); Approaching: ~0.52 (gold starts near NOW); Accomplished: floods back to ~0.22!
+    hrCoreMat.uniforms.uMaskStart.value = goldBlend < 0.08 ? 0.0 : clamp(0.62 - goldBlend * 0.26 - reward * 0.14, 0.20, 0.62);
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
-    hrFrontMat.uniforms.uGoldMix.value = 0.05 + goldBlend * 0.67;
+    hrFrontMat.uniforms.uGoldMix.value = 0.02 + goldBlend * 0.72 + reward * 0.22;
     hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, goldBlend);
 
     crestGroup.position.set(nowX, sparkY, 0);
-    const starScale = (1.85 + goldBlend * 1.40) + f.beatPulse * 0.42;
+    const starScale = (1.55 + goldBlend * 1.65 + reward * 0.65) + f.beatPulse * (0.28 + reward * 0.32);
     starSprite.scale.set(starScale, starScale * 1.12, 1);
-    starMat.opacity = 0.35 + goldBlend * 0.65;
+    starMat.opacity = 0.28 + goldBlend * 0.62 + reward * 0.10;
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
+    const haloSz = 1.8 + reward * 2.4 + f.beatPulse * 0.45 * reward;
+    starRewardHalo.scale.set(haloSz, haloSz, 1);
+    starRewardHaloMat.opacity = reward * (0.28 + f.beatPulse * 0.18);
+
     // Continuously launch expanding concentric golden resonance rings from the NOW crest when locked!
-    const launchSpeed = 0.34 + goldBlend * 0.26;
+    const launchSpeed = 0.30 + goldBlend * 0.26 + reward * 0.10;
     for (let k = 0; k < launchedRings.length; k++) {
       const lr = launchedRings[k];
       const t = ((f.nowSec * launchSpeed + lr.phaseOff) % 1 + 1) % 1;
-      const rad = 0.24 + t * (0.58 + goldBlend * 0.56);
+      const rad = 0.22 + t * (0.55 + goldBlend * 0.68 + reward * 0.38);
       lr.line.scale.setScalar(rad);
-      const env = Math.sin(t * Math.PI) * (1 - t * 0.42);
-      lr.mat.opacity = env * (0.04 + goldBlend * 0.36 + f.beatPulse * 0.08 * goldBlend);
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.38);
+      lr.mat.opacity = env * (0.02 + goldBlend * 0.36 + reward * 0.24 + f.beatPulse * 0.12 * reward);
       lr.mat.color.copy(cRingCool).lerp(cRingGold, goldBlend);
     }
 
@@ -555,12 +625,20 @@ function buildLook1BAstrolabe(
   const INNER_R = 1.02;
   const INNER_TUBE = 0.30;
 
-  // 1. 9 Razor-Thin Concentric Brushed-Gold Hairline Halo Rings outside the glass astrolabe
+  // 1. 9 Razor-Thin Concentric Astrolabe Halo Rings (cool muted slate when scattered -> radiant rippled gold on tandem lock!)
   const haloRadii = [2.36, 2.55, 2.75, 2.96, 3.18, 3.41, 3.65, 3.90, 4.16];
   const haloOpacities = [0.38, 0.31, 0.25, 0.20, 0.16, 0.12, 0.09, 0.06, 0.04];
   const outerHairlines = createConcentricHairlineRings(haloRadii, 0xd4a448, haloOpacities, 160);
   outerHairlines.position.z = -0.25;
   group.add(outerHairlines);
+  const outerHaloMats = outerHairlines.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
+  const trackResonance = createResonanceTracker();
+  const cHaloCool = new THREE.Color(0x38bdf8);
+  const cHaloGold = new THREE.Color(0xf5b942);
+  const cInnerCool = new THREE.Color(0x0c3468);
+  const cInnerGold = new THREE.Color(0x421a03);
+  const cPearlHaloCool = new THREE.Color(0x38bdf8);
+  const cPearlHaloGold = new THREE.Color(0xfbbf24);
 
   // 2. Outer Smoked Blown-Glass Torus (Breath Phase — Jet-Obsidian Glass + Slim Layered Sapphire Crystal Arcs)
   const outerGlassGeo = new THREE.TorusGeometry(OUTER_R, OUTER_TUBE, 44, 150);
@@ -714,34 +792,25 @@ function buildLook1BAstrolabe(
   const sideDir = new THREE.Vector3();
 
   const update = (f: AlienRenderFrame) => {
-    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
-    const goldBlend = smoothstep(0.24, 0.82, lock);
+    const { lock, goldBlend, reward } = trackResonance(f);
 
     // True 360-deg breath cycle: 6 o'clock (0 rad, start inhale) -> clockwise up to 12 o'clock (PI, peak inhale) -> down to 6 o'clock (2*PI, exhale)
     const breathAng = -Math.PI * 0.5 - f.breathPhaseRad;
 
-    // Derive live heart-rate cycle phase from trailing waveformSmooth position + slope!
+    // Derive honest live heart-rate cycle phase from trailing waveformSmooth position + slope!
     const wf = f.waveformSmooth;
-    let rawHrAng = breathAng + Math.sin(f.nowSec * 0.95) * 1.45;
+    let rawHrAng = breathAng + 1.85;
     if (wf && wf.length >= 12) {
-      const tailN = Math.min(wf.length, 48);
-      const start = wf.length - tailN;
-      let mean = 0;
-      for (let i = start; i < wf.length; i++) mean += wf[i];
-      mean /= tailN;
-      let maxDev = 2.0;
-      for (let i = start; i < wf.length; i++) maxDev = Math.max(maxDev, Math.abs(wf[i] - mean));
-      const cur = (wf[wf.length - 1] - mean) / maxDev;
-      const prev = (wf[wf.length - 5] - mean) / maxDev;
-      const slope = clamp((cur - prev) * 2.2, -1.5, 1.5);
-      // Map live HR phase into same clockwise coordinate frame as breathAng
-      const hrCyclePhase = Math.atan2(slope, -cur);
+      const stats = computeHrSignalStats(wf.subarray(Math.max(0, wf.length - 48)));
+      const hrCyclePhase = Math.atan2(stats.slope, -stats.curNorm);
       rawHrAng = -Math.PI * 0.5 - hrCyclePhase;
     }
 
-    // Shortest signed phase discrepancy between live HR orbit and breath orbit
+    // Shortest signed phase discrepancy between live HR orbit and breath orbit — keep genuinely wide when scattered!
     const phaseDiff = Math.atan2(Math.sin(rawHrAng - breathAng), Math.cos(rawHrAng - breathAng));
-    const scatterDrift = (1 - lock) * (0.85 * phaseDiff + 0.55 * Math.sin(f.nowSec * 0.85 + 0.9));
+    const minScatteredSep = (1 - smoothstep(0.18, 0.72, lock)) * 1.15 * (phaseDiff >= 0 ? 1 : -1);
+    const liveGap = Math.abs(phaseDiff) > Math.abs(minScatteredSep) ? phaseDiff : minScatteredSep;
+    const scatterDrift = (1 - Math.pow(lock, 1.15)) * (liveGap + 0.18 * Math.sin(f.nowSec * 0.75 + 0.6));
     const hrAng = breathAng + scatterDrift;
 
     const bx = Math.cos(breathAng) * OUTER_R;
@@ -762,14 +831,22 @@ function buildLook1BAstrolabe(
     outerPearlMat.uniforms.uPulse.value = f.beatPulse;
     innerPearlMat.uniforms.uPulse.value = f.beatPulse;
 
-    // Radial tandem alignment: golden radial bridge IGNITES only when beads travel in tandem lock!
+    // Radial tandem alignment: golden radial bridge IGNITES strictly when beads travel in radial tandem (< ~35 deg)!
     const angErr = Math.atan2(Math.sin(hrAng - breathAng), Math.cos(hrAng - breathAng));
-    const radialAlign = Math.pow(clamp(Math.cos(angErr), 0, 1), 4.0);
-    const bridgeIgnition = clamp(radialAlign * smoothstep(0.22, 0.88, lock), 0, 1);
+    const cosErr = clamp(Math.cos(angErr), 0, 1);
+    const radialAlign = Math.pow(cosErr, 8.0) * smoothstep(0.76, 0.96, cosErr);
+    const bridgeIgnition = clamp(radialAlign * smoothstep(0.32, 0.86, lock), 0, 1);
+
+    // Inner HR pearl stays cool translucent sapphire-cyan when out of phase -> blooms rich 24k amber-gold in tandem lock!
+    const innerPearlGold = clamp(goldBlend * 0.62 + bridgeIgnition * 0.45, 0, 1);
+    innerPearlMat.uniforms.uGoldBlend.value = innerPearlGold;
+    const innerHaloMat = innerPearlHalo.material as THREE.SpriteMaterial;
+    innerHaloMat.color.copy(cPearlHaloCool).lerp(cPearlHaloGold, innerPearlGold);
+    innerHaloMat.opacity = 0.08 + bridgeIgnition * 0.26 + reward * 0.14;
 
     bridgeDir.subVectors(pOut, pIn);
     const dist = bridgeDir.length();
-    const extend = 0.30 * bridgeIgnition;
+    const extend = 0.34 * bridgeIgnition + 0.10 * reward;
     const unitDir = bridgeDir.clone().divideScalar(Math.max(1e-5, dist));
     const endTip = pOut.clone().addScaledVector(unitDir, extend);
     const totalLen = dist + extend;
@@ -777,22 +854,22 @@ function buildLook1BAstrolabe(
 
     bridgeCore.position.copy(bridgeMid);
     bridgeCore.quaternion.setFromUnitVectors(upAxis, unitDir);
-    bridgeCore.scale.set(0.75 + bridgeIgnition * 0.35, totalLen, 0.75 + bridgeIgnition * 0.35);
+    bridgeCore.scale.set(0.72 + bridgeIgnition * 0.42 + reward * 0.16, totalLen, 0.72 + bridgeIgnition * 0.42 + reward * 0.16);
 
     bridgeHalo.position.copy(bridgeMid);
     bridgeHalo.quaternion.copy(bridgeCore.quaternion);
-    bridgeHalo.scale.set(0.70 + bridgeIgnition * 0.50, totalLen, 0.70 + bridgeIgnition * 0.50);
+    bridgeHalo.scale.set(0.68 + bridgeIgnition * 0.56 + reward * 0.25, totalLen, 0.68 + bridgeIgnition * 0.56 + reward * 0.25);
 
     bridgeMat.opacity = bridgeIgnition * 1.0;
-    bridgeHaloMat.opacity = bridgeIgnition * (0.48 + f.beatPulse * 0.14);
+    bridgeHaloMat.opacity = bridgeIgnition * (0.48 + f.beatPulse * 0.16 + reward * 0.20);
 
     sparkSpike.position.copy(endTip).setZ(0.32);
-    const spSz = (0.52 + bridgeIgnition * 0.58) + f.beatPulse * 0.22 * bridgeIgnition;
+    const spSz = (0.45 + bridgeIgnition * 0.68 + reward * 0.35) + f.beatPulse * 0.26 * bridgeIgnition;
     sparkSpike.scale.set(spSz, spSz, 1);
     (sparkSpike.material as THREE.SpriteMaterial).opacity = bridgeIgnition;
 
-    // Flanking secondary radial bridges bloom softly only during strong tandem lock
-    const sideOp = smoothstep(0.62, 0.94, bridgeIgnition) * (0.28 + f.beatPulse * 0.14);
+    // Flanking secondary radial bridges bloom cleanly during strong tandem lock
+    const sideOp = smoothstep(0.55, 0.92, bridgeIgnition) * (0.32 + reward * 0.24 + f.beatPulse * 0.16);
     sideBridgeMat.opacity = sideOp;
     const midR = (OUTER_R + INNER_R) * 0.5;
     for (const [mesh, sign] of [[sideBridgeA, -1], [sideBridgeB, 1]] as const) {
@@ -808,16 +885,29 @@ function buildLook1BAstrolabe(
     outerCoreMat.uniforms.uHeadU.value = normAng(breathAng + 0.16);
     outerCoreMat.uniforms.uTime.value = f.nowSec;
     outerCoreMat.uniforms.uPulse.value = f.beatPulse;
+    outerCoreMat.uniforms.uReward.value = reward * 0.45;
     outerFrontMat.uniforms.uPulse.value = f.beatPulse;
+    outerFrontMat.uniforms.uGoldMix.value = reward * 0.34;
 
     innerCoreMat.uniforms.uHeadU.value = normAng(hrAng + 0.22);
     innerCoreMat.uniforms.uTime.value = f.nowSec;
     innerCoreMat.uniforms.uPulse.value = f.beatPulse;
-    innerCoreMat.uniforms.uGoldBlend.value = 0.20 + goldBlend * 0.80;
+    innerCoreMat.uniforms.uGoldBlend.value = goldBlend;
+    innerCoreMat.uniforms.uReward.value = reward;
     innerFrontMat.uniforms.uPulse.value = f.beatPulse;
-    innerFrontMat.uniforms.uGoldMix.value = 0.22 + goldBlend * 0.64;
+    innerFrontMat.uniforms.uGoldMix.value = 0.04 + goldBlend * 0.84;
+    innerBackMat.uniforms.uTint.value.copy(cInnerCool).lerp(cInnerGold, goldBlend);
 
-    outerHairlines.scale.setScalar(0.98 + f.breathVal * 0.03);
+    // 9 concentric astrolabe rings: dim slate-cyan when scattered -> radiant brushed gold with outward beat wave on tandem lock!
+    const ringWavePhase = ((f.nowSec * 0.65) % 1 + 1) % 1;
+    for (let r = 0; r < outerHaloMats.length; r++) {
+      const frac = r / Math.max(1, outerHaloMats.length - 1);
+      const distWave = Math.abs(frac - ringWavePhase);
+      const ripple = Math.exp(-(distWave * distWave) * 24.0) * reward * (0.55 + f.beatPulse * 0.35);
+      outerHaloMats[r].color.copy(cHaloCool).lerp(cHaloGold, goldBlend);
+      outerHaloMats[r].opacity = clamp(haloOpacities[r] * (0.26 + goldBlend * 0.78 + reward * 0.45) + ripple * 0.28, 0.015, 0.88);
+    }
+    outerHairlines.scale.setScalar(0.97 + f.breathVal * 0.04 + reward * 0.02);
   };
 
   return { group, update };
@@ -932,7 +1022,7 @@ function buildLook1CSpectralHarp(
     return 2.18 + norm * norm * 0.34;
   };
 
-  // 1. 15 Crisp Concentric Brushed-Gold Acoustic Ripple Rings with smooth vertical vignette!
+  // 1. 15 Crisp Concentric Acoustic Ripple Rings (cool slate when scattered -> radiant rippled brushed gold at 0.10 Hz lock!)
   const rippleRadii: number[] = [];
   const rippleAlphas: number[] = [];
   for (let r = 0; r < 15; r++) {
@@ -943,6 +1033,10 @@ function buildLook1CSpectralHarp(
   const acousticRings = createConcentricHairlineRings(rippleRadii, 0xd4a448, rippleAlphas, 160, 2.08);
   acousticRings.position.set(0, 0, -0.35);
   group.add(acousticRings);
+  const acousticRingMats = acousticRings.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
+  const trackResonance = createResonanceTracker();
+  const cAcousticCool = new THREE.Color(0x38bdf8);
+  const cAcousticGold = new THREE.Color(0xf5b942);
 
   // 2. Curved Smoked-Platinum Top & Bottom Anchor Rail Arcs
   const railMat = new THREE.LineBasicMaterial({
@@ -1054,10 +1148,10 @@ function buildLook1CSpectralHarp(
   };
 
   const update = (f: AlienRenderFrame) => {
-    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
+    const { lock, reward } = trackResonance(f);
     const spec = f.spectrum || [];
 
-    // Sample all 12 clinical HRV spectral bands and compute resonant 0.10 Hz concentration
+    // Sample all 12 clinical HRV spectral bands and compute genuine 0.10 Hz concentration
     let totalP = 1e-4;
     let maxP = 1e-4;
     const bandRaw: number[] = new Array(N_STRINGS);
@@ -1067,14 +1161,19 @@ function buildLook1CSpectralHarp(
       totalP += p;
       if (p > maxP) maxP = p;
     }
-    const centralShare = (bandRaw[GOLD_IDX] + bandRaw[SAPPHIRE_IDX]) / totalP;
-    const resFocus = clamp(lock * 0.72 + clamp(centralShare * 1.8, 0, 1) * 0.34, 0.08, 1.0);
+    const hasSpecPower = spec.length > 0 && totalP > 1.0;
+    const centralShare = hasSpecPower ? (bandRaw[GOLD_IDX] + bandRaw[SAPPHIRE_IDX]) / totalP : lock;
+    const resFocus = hasSpecPower
+      ? clamp(clamp(centralShare * 2.15, 0, 1) * 0.55 + lock * 0.45, 0.06, 1.0)
+      : clamp(lock, 0.06, 1.0);
+    const harpReward = clamp(Math.max(reward * 0.85, smoothstep(0.72, 0.94, resFocus)), 0, 1);
 
-    // Subtle pace-tuned dominance between 0.10 Hz gold pillar (5.5-6.0 bpm) & 0.115 Hz sapphire companion
+    // Live breath tide gently swells & breathes through both central resonant pillars!
+    const breathSwell = 0.88 + f.breathVal * 0.24;
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 10.0);
     const paceBias = clamp((rateBpm - 5.5) / 1.5, -0.25, 0.25);
-    const goldHalfW = (0.06 + resFocus * 0.285 + f.beatPulse * 0.02) * (1 - paceBias * 0.18);
-    const sapHalfW = (0.06 + resFocus * 0.285 + f.beatPulse * 0.02) * (1 + paceBias * 0.18);
+    const goldHalfW = (0.048 + resFocus * 0.285 + harpReward * 0.045 + f.beatPulse * 0.024 * resFocus) * breathSwell * (1 - paceBias * 0.16);
+    const sapHalfW = (0.048 + resFocus * 0.285 + harpReward * 0.045 + f.beatPulse * 0.024 * resFocus) * breathSwell * (1 + paceBias * 0.16);
 
     const gx = stringX(GOLD_IDX);
     const sx = stringX(SAPPHIRE_IDX);
@@ -1082,35 +1181,46 @@ function buildLook1CSpectralHarp(
     const sy = anchorY(SAPPHIRE_IDX);
 
     // Perfectly mirrored standing-wave phase so both ribbons swell harmoniously side-by-side!
-    const symTwistPhase = Math.sin(f.nowSec * 0.55) * (0.22 + (1 - resFocus) * 0.35);
+    const symTwistPhase = Math.sin(f.nowSec * 0.55) * (0.20 + (1 - resFocus) * 0.38) + (f.breathVal - 0.5) * 0.18;
     updateTwistedHarpRibbon(goldRibbonGeo, RIB_LEN, RIB_W, gx, gy, -gy, goldHalfW, symTwistPhase, 1);
     updateTwistedHarpRibbon(sapRibbonGeo, RIB_LEN, RIB_W, sx, sy, -sy, sapHalfW, symTwistPhase, -1);
 
     goldRibbonMat.uniforms.uTime.value = f.nowSec;
     goldRibbonMat.uniforms.uPulse.value = f.beatPulse;
-    goldRibbonMat.uniforms.uEnergy.value = resFocus;
+    goldRibbonMat.uniforms.uEnergy.value = clamp(resFocus + harpReward * 0.18, 0, 1.15);
 
     sapRibbonMat.uniforms.uTime.value = f.nowSec;
     sapRibbonMat.uniforms.uPulse.value = f.beatPulse;
-    sapRibbonMat.uniforms.uEnergy.value = resFocus;
+    sapRibbonMat.uniforms.uEnergy.value = clamp(resFocus + harpReward * 0.15, 0, 1.12);
 
-    // Stress spreads luminous standing-wave vibration across outer high & low strings; resonance quiets them!
+    // Stress spreads luminous standing-wave vibration across outer high & low strings; 0.10 Hz lock drains them silent!
     for (let k = 0; k < outerStrings.length; k++) {
       const sObj = outerStrings[k];
       const specNorm = clamp(bandRaw[sObj.idx] / Math.max(maxP, 350), 0, 1);
-      const scatterFloor = (1 - resFocus) * (0.38 + 0.32 * Math.abs(Math.sin(f.nowSec * 1.4 + sObj.idx * 1.1)));
-      const strEnergy = clamp(Math.max(specNorm * (1.05 - resFocus * 0.65), scatterFloor), 0.04, 1.0);
+      const scatterFloor = (1 - resFocus) * (0.34 + 0.26 * Math.abs(Math.sin(f.nowSec * 1.3 + sObj.idx * 1.1)));
+      const strEnergy = clamp(Math.max(specNorm * (1.05 - resFocus * 0.78), scatterFloor) * (1 - harpReward * 0.55), 0.02, 1.0);
       sObj.mat.uniforms.uTime.value = f.nowSec;
       sObj.mat.uniforms.uEnergy.value = strEnergy;
-      const thick = 0.95 + strEnergy * 0.95;
+      const thick = 0.85 + strEnergy * 0.95;
       sObj.mesh.scale.set(thick, 1.0, thick);
     }
 
-    const flareScale = (0.45 + resFocus * 0.65) + f.beatPulse * 0.20 * resFocus;
-    kissNeedle.scale.set(0.72 * flareScale, 3.85 * flareScale, 1);
-    (kissNeedle.material as THREE.SpriteMaterial).opacity = 0.14 + resFocus * 0.84;
-    (kissHalo.material as THREE.SpriteMaterial).opacity = 0.05 + resFocus * 0.29 + f.beatPulse * 0.08 * resFocus;
-    acousticRings.scale.setScalar(0.95 + f.breathVal * 0.05 + resFocus * 0.02);
+    const flareScale = (0.32 + resFocus * 0.62 + harpReward * 0.26) + f.beatPulse * 0.20 * resFocus;
+    kissNeedle.scale.set(0.68 * flareScale, (3.25 + f.breathVal * 0.70) * flareScale, 1);
+    (kissNeedle.material as THREE.SpriteMaterial).opacity = 0.05 + resFocus * 0.72 + harpReward * 0.16;
+    (kissHalo.material as THREE.SpriteMaterial).opacity = 0.02 + resFocus * 0.20 + harpReward * 0.16 + f.beatPulse * 0.08 * resFocus;
+
+    // 15 concentric acoustic rings: cool dim slate when scattered -> radiant golden chord with outward harmonic pulse on lock!
+    const ringWave = ((f.nowSec * 0.58) % 1 + 1) % 1;
+    const goldTint = smoothstep(0.28, 0.82, resFocus);
+    for (let r = 0; r < acousticRingMats.length; r++) {
+      const frac = r / Math.max(1, acousticRingMats.length - 1);
+      const d = Math.abs(frac - ringWave);
+      const wavePulse = Math.exp(-(d * d) * 28.0) * harpReward * (0.45 + f.beatPulse * 0.30);
+      acousticRingMats[r].color.copy(cAcousticCool).lerp(cAcousticGold, goldTint);
+      acousticRingMats[r].opacity = clamp(rippleAlphas[r] * (0.24 + goldTint * 0.76 + harpReward * 0.45) + wavePulse * 0.24, 0.012, 0.92);
+    }
+    acousticRings.scale.setScalar(0.92 + f.breathVal * 0.10 + harpReward * 0.04);
   };
 
   return { group, update };
@@ -1277,6 +1387,19 @@ function buildLook1DWaveCanyon(
   eclipseRing.renderOrder = 4;
   eclipseGroup.add(eclipseRing);
 
+  // Live breath-pacing aperture halo hugging the horizon eclipse (inhale expands cleanly, exhale softens!)
+  const eclipseBreathMat = new THREE.MeshBasicMaterial({
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0.28,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const eclipseBreathRing = new THREE.Mesh(new THREE.TorusGeometry(2.58, 0.024, 12, 96), eclipseBreathMat);
+  eclipseBreathRing.position.z = 0.04;
+  eclipseBreathRing.renderOrder = 4;
+  eclipseGroup.add(eclipseBreathRing);
+
   const eclipseCorona = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: goldGlowTex,
@@ -1332,11 +1455,13 @@ function buildLook1DWaveCanyon(
   const cCoronaGold = new THREE.Color(0xfde68a);
   const cMistCool = new THREE.Color(0x93c5fd);
   const cMistGold = new THREE.Color(0xfef3c7);
+  const trackResonance = createResonanceTracker();
 
   const update = (f: AlienRenderFrame) => {
-    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
-    const goldBlend = smoothstep(0.24, 0.86, lock);
+    const { lock, goldBlend, reward } = trackResonance(f);
     const flowZ = f.nowSec * 0.82;
+    const wf = f.waveformSmooth;
+    const hrStats = computeHrSignalStats(wf);
 
     floorMat.uniforms.uFlowZ.value = flowZ;
     floorMat.uniforms.uCoherence.value = lock;
@@ -1345,14 +1470,24 @@ function buildLook1DWaveCanyon(
     strataMat.uniforms.uBreath.value = f.breathVal;
     strataMat.uniforms.uCoherence.value = lock;
     strataMat.uniforms.uPulse.value = f.beatPulse;
+    strataMat.uniforms.uReward.value = reward;
 
     eclipseRingMat.uniforms.uPulse.value = f.beatPulse;
     eclipseRingMat.uniforms.uCoherence.value = lock;
     const coronaMat = eclipseCorona.material as THREE.SpriteMaterial;
-    coronaMat.opacity = 0.22 + goldBlend * 0.18 + f.beatPulse * 0.08;
+    coronaMat.opacity = 0.16 + goldBlend * 0.24 + reward * 0.28 + f.beatPulse * 0.10;
     coronaMat.color.copy(cCoronaCool).lerp(cCoronaGold, goldBlend);
+    const coronaSz = 7.4 + f.breathVal * 1.6 + reward * 2.8;
+    eclipseCorona.scale.set(coronaSz, coronaSz, 1);
+
+    // Clear visual breath-pace aperture halo around the horizon eclipse!
+    const breathScale = 0.88 + f.breathVal * 0.26;
+    eclipseBreathRing.scale.setScalar(breathScale);
+    eclipseBreathMat.color.copy(cCoronaCool).lerp(cCoronaGold, goldBlend);
+    eclipseBreathMat.opacity = 0.16 + f.breathVal * 0.24 + reward * 0.28;
+
     (mistCloud.material as THREE.SpriteMaterial).color.copy(cMistCool).lerp(cMistGold, goldBlend);
-    eclipseGroup.position.y = 1.94 + f.breathVal * 0.16;
+    eclipseGroup.position.y = 1.92 + f.breathVal * 0.26;
 
     const riverCenterX = (z: number) => {
       const t = clamp((-z - 2.0) / 34.0, 0.0, 1.0);
@@ -1366,8 +1501,9 @@ function buildLook1DWaveCanyon(
 
     const zStart = 3.2;
     const zEnd = -30.2;
-    const sepBase = 0.22 + (1 - lock) * 0.24;
-    const chopAmp = 0.04 + (1 - lock) * 0.085;
+    // Scattered: wide separated turbulent strands; Locked: tight unified golden river highway!
+    const sepBase = 0.16 + (1 - lock) * 0.32 - reward * 0.04;
+    const chopAmp = 0.025 + (1 - lock) * 0.11;
 
     for (let s = 0; s < strands.length; s++) {
       const st = strands[s];
@@ -1382,17 +1518,27 @@ function buildLook1DWaveCanyon(
         (u, out) => {
           const z = zStart + u * (zEnd - zStart);
           const cx = riverCenterX(z);
+          // Couple real live HR waveform undulations into the flowing river!
+          let hrWave = 0;
+          if (hrStats.len > 4) {
+            const idx = clamp(Math.floor((1 - u) * (hrStats.len - 1)), 0, hrStats.len - 1);
+            const hrNorm = clamp((wf[idx] - hrStats.mean) / hrStats.range, -1, 1);
+            hrWave = hrNorm * (0.36 * (1 - lock) + 0.08) * (1 - u * 0.65);
+          }
           const braid = Math.sin(u * Math.PI * (6.5 + (1 - lock) * 4.0) - flowZ * 1.4 + st.ph) * chopAmp;
           const sep = sepBase * (1 - u * 0.74);
-          out.set(cx + st.lat * sep + braid, st.y, z);
+          out.set(cx + st.lat * sep + braid + hrWave * (isGoldStrand ? 1 : -0.6), st.y, z);
         },
-        (u) => (isRefl ? 0.025 : 0.008) + (1 - u) * st.rad,
+        (u) => (isRefl ? 0.025 : 0.009) + (1 - u) * st.rad * (1 + reward * 0.15),
         isRefl ? 0.12 : 0.42,
         isRefl ? 2.4 : 1.5
       );
       st.mat.uniforms.uTime.value = f.nowSec;
+      // Scattered: all-cyan river; Approaching: twin gold+sapphire; Accomplished: unified blazing molten gold with diamond-ice sparkle!
       if (isGoldStrand) {
         st.mat.uniforms.uIsGold.value = goldBlend;
+      } else {
+        st.mat.uniforms.uIsGold.value = reward * 0.68;
       }
     }
   };
@@ -1515,21 +1661,49 @@ function buildLook1ELissajousKnot(
 
   group.add(pearlMesh, pearlHalo, pearlSpark);
 
+  // 5. Central Crossover Harmonic Resonance Halo (blooms into crisp golden rings + diamond flare when figure-8 locks clean!)
+  const crossRings = createConcentricHairlineRings([0.48, 0.78, 1.12, 1.50], 0xf5b942, [0.46, 0.34, 0.22, 0.12], 128);
+  crossRings.position.set(0, 0, -0.18);
+  group.add(crossRings);
+  const crossRingMats = crossRings.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
+
+  const crossStarMat = new THREE.SpriteMaterial({
+    map: starTex,
+    color: 0xfff8dc,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const crossStar = new THREE.Sprite(crossStarMat);
+  crossStar.position.set(0, 0, 0.55);
+  crossStar.scale.set(1.6, 1.6, 1);
+  crossStar.renderOrder = 8;
+  group.add(crossStar);
+
+  const trackResonance = createResonanceTracker();
   const cHaloCool = new THREE.Color(0x38bdf8);
   const cHaloGold = new THREE.Color(0xfde68a);
   const cGhostCool = new THREE.Color(0x38bdf8);
-  const cGhostGold = new THREE.Color(0xd4a448);
+  const cGhostGold = new THREE.Color(0xf5b942);
 
   // Parametric figure-8 keeping BOTH left & right outer lobes at exact z=0 (100% perspective symmetry!)
-  // At low coherence (chaos > 0), multi-harmonic cardio-pulmonary discord tangles the loop into scattered cyan scribbles;
-  // at high coherence (chaos -> 0), it snaps into the exact symmetrical glowing golden figure-8 infinity knot!
-  const knotPoint = (u: number, phaseDrift: number, chaos: number, tSec: number, out: THREE.Vector3) => {
+  // At low coherence, real breath-vs-HR discrepancy warps the loop into an asymmetric scattered cyan tangle;
+  // at high coherence, it snaps into the exact symmetrical glowing golden figure-8 infinity knot!
+  const knotPoint = (
+    u: number,
+    phaseDrift: number,
+    chaos: number,
+    hrSkew: number,
+    tSec: number,
+    out: THREE.Vector3
+  ) => {
     const a = u * Math.PI * 2;
     const sa = Math.sin(a);
     const crossFocus = Math.exp(-(sa * sa) / 0.28);
-    const tx = (Math.sin(a * 3 + tSec * 0.85) * 0.56 + Math.cos(a * 5 - tSec * 0.62) * 0.28) * chaos;
-    const ty = (Math.cos(a * 3 - tSec * 0.72) * 0.52 + Math.sin(a * 4 + tSec * 1.05) * 0.30) * chaos;
-    const tz = Math.sin(a * 3 + tSec * 0.5) * 0.42 * chaos;
+    const tx = (Math.sin(a * 3 + tSec * 0.85) * 0.44 + Math.cos(a * 5 - tSec * 0.62) * 0.22 + hrSkew * 0.36 * Math.cos(a)) * chaos;
+    const ty = (Math.cos(a * 3 - tSec * 0.72) * 0.42 + Math.sin(a * 4 + tSec * 1.05) * 0.24 + hrSkew * 0.32 * Math.sin(a)) * chaos;
+    const tz = Math.sin(a * 3 + tSec * 0.5) * 0.36 * chaos;
     out.set(
       sa * RX + tx,
       Math.sin(a * 2 + phaseDrift) * RY + ty,
@@ -1538,10 +1712,13 @@ function buildLook1ELissajousKnot(
   };
 
   const update = (f: AlienRenderFrame) => {
-    const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
-    const goldBlend = smoothstep(0.28, 0.84, lock);
+    const { lock, goldBlend, reward } = trackResonance(f);
+    const hrStats = computeHrSignalStats(f.waveformSmooth);
+    // Real instantaneous breath-vs-HR mismatch drives authentic loop skew when out of sync!
+    const breathIdeal = -Math.cos(f.breathPhaseRad);
+    const liveMismatch = clamp(hrStats.curNorm - breathIdeal, -1.5, 1.5);
     const chaos = Math.pow(1 - lock, 1.45);
-    const phaseDrift = Math.pow(1 - lock, 1.35) * 0.68 * Math.sin(f.nowSec * 0.55);
+    const phaseDrift = Math.pow(1 - lock, 1.30) * (0.45 * liveMismatch + 0.35 * Math.sin(f.nowSec * 0.55));
 
     for (let g = 0; g < ghostLines.length; g++) {
       const gl = ghostLines[g];
@@ -1550,16 +1727,15 @@ function buildLook1ELissajousKnot(
       const gChaos = chaos * (1.0 + Math.abs(gl.phaseOff) * 7.5);
       for (let i = 0; i <= 180; i++) {
         const a = (i / 180) * Math.PI * 2;
-        const tx = (Math.sin(a * 3 + f.nowSec * 0.85 + gl.phaseOff * 14) * 0.62 + Math.cos(a * 5 - f.nowSec * 0.62) * 0.32) * gChaos;
-        const ty = (Math.cos(a * 3 - f.nowSec * 0.72 - gl.phaseOff * 14) * 0.56 + Math.sin(a * 4 + f.nowSec * 1.05) * 0.34) * gChaos;
+        const tx = (Math.sin(a * 3 + f.nowSec * 0.85 + gl.phaseOff * 14) * 0.52 + Math.cos(a * 5 - f.nowSec * 0.62) * 0.26) * gChaos;
+        const ty = (Math.cos(a * 3 - f.nowSec * 0.72 - gl.phaseOff * 14) * 0.48 + Math.sin(a * 4 + f.nowSec * 1.05) * 0.28) * gChaos;
         arr[i * 3] = Math.sin(a) * RX * gl.scale + tx;
         arr[i * 3 + 1] = Math.sin(a * 2 + phaseDrift + gl.phaseOff) * RY * gl.scale + ty;
         arr[i * 3 + 2] = 0;
       }
       posAttr.needsUpdate = true;
-      if (gl.isGold) {
-        gl.mat.color.copy(cGhostCool).lerp(cGhostGold, goldBlend);
-      }
+      gl.mat.color.copy(cGhostCool).lerp(cGhostGold, gl.isGold ? goldBlend : reward * 0.65);
+      gl.mat.opacity = clamp((0.045 - Math.abs(gl.phaseOff) * 0.35) * (0.55 + goldBlend * 0.65 + reward * 0.65), 0.012, 0.14);
     }
 
     updateDynamicTubeGeometry(
@@ -1567,7 +1743,7 @@ function buildLook1ELissajousKnot(
       SEGS,
       RAD,
       true,
-      (u, out) => knotPoint(u, phaseDrift, chaos, f.nowSec, out),
+      (u, out) => knotPoint(u, phaseDrift, chaos, liveMismatch, f.nowSec, out),
       () => 0.52 - chaos * 0.12,
       0.95,
       1.05
@@ -1580,7 +1756,7 @@ function buildLook1ELissajousKnot(
       18,
       true,
       (u, out) => {
-        knotPoint(u, phaseDrift, chaos, f.nowSec, out);
+        knotPoint(u, phaseDrift, chaos, liveMismatch, f.nowSec, out);
         const sw = u * Math.PI * 4 + swirlBase;
         out.y += Math.sin(sw) * 0.12;
         out.z += Math.cos(sw) * 0.12;
@@ -1596,7 +1772,7 @@ function buildLook1ELissajousKnot(
       18,
       true,
       (u, out) => {
-        knotPoint(u, phaseDrift, chaos, f.nowSec, out);
+        knotPoint(u, phaseDrift, chaos, liveMismatch, f.nowSec, out);
         const sw = u * Math.PI * 4 + swirlBase + Math.PI;
         out.y += Math.sin(sw) * 0.12;
         out.z += Math.cos(sw) * 0.12;
@@ -1608,13 +1784,13 @@ function buildLook1ELissajousKnot(
 
     // Lower-left curve sits cleanly at u = 0.875 (front-facing ascending sweep into center crossover!)
     const cometU = (((f.breathPhaseRad / (Math.PI * 2)) + 0.0) % 1 + 1) % 1;
-    knotPoint(cometU, phaseDrift, chaos, f.nowSec, pearlMesh.position);
+    knotPoint(cometU, phaseDrift, chaos, liveMismatch, f.nowSec, pearlMesh.position);
     pearlHalo.position.copy(pearlMesh.position);
     pearlSpark.position.copy(pearlMesh.position);
 
-    const pScale = 1.0 + f.beatPulse * 0.10;
+    const pScale = 1.0 + f.beatPulse * 0.12 + reward * 0.08;
     pearlMesh.scale.setScalar(pScale);
-    pearlHalo.scale.set(2.15 * pScale, 2.15 * pScale, 1);
+    pearlHalo.scale.set((2.15 + reward * 0.45) * pScale, (2.15 + reward * 0.45) * pScale, 1);
     (pearlHalo.material as THREE.SpriteMaterial).color.copy(cHaloCool).lerp(cHaloGold, goldBlend);
 
     // Seamless C-infinity molten gold on lock -> cools to electric cyan when scattered/tangled!
@@ -1622,16 +1798,34 @@ function buildLook1ELissajousKnot(
     goldCoreMat.uniforms.uTime.value = f.nowSec;
     goldCoreMat.uniforms.uPulse.value = f.beatPulse;
     goldCoreMat.uniforms.uGoldBlend.value = goldBlend;
+    goldCoreMat.uniforms.uReward.value = reward;
 
     // Seamless C-infinity ice-sapphire sweeps across upper-right lobe leaving outer lower-right dark crystal!
     cyanCoreMat.uniforms.uHeadU.value = (cometU + 0.36) % 1;
     cyanCoreMat.uniforms.uTime.value = f.nowSec;
     cyanCoreMat.uniforms.uPulse.value = f.beatPulse;
+    cyanCoreMat.uniforms.uReward.value = reward * 0.55;
 
     frontMat.uniforms.uPulse.value = f.beatPulse;
-    frontMat.uniforms.uGoldMix.value = 0.04 + goldBlend * 0.26;
+    frontMat.uniforms.uGoldMix.value = 0.04 + goldBlend * 0.34 + reward * 0.22;
     pearlMat.uniforms.uPulse.value = f.beatPulse;
     pearlMat.uniforms.uGoldBlend.value = goldBlend;
+
+    // Crossover resonance reward halo: invisible when scattered -> blooms golden rings + center star pulse when locked!
+    const distToCross = Math.min(Math.abs(pearlMesh.position.x), 3.0) / 3.0;
+    const crossTransit = Math.exp(-(distToCross * distToCross) * 6.5);
+    const crossBoost = reward * (0.65 + 0.35 * crossTransit + f.beatPulse * 0.20);
+    const crossPulse = ((f.nowSec * 0.55) % 1 + 1) % 1;
+    for (let r = 0; r < crossRingMats.length; r++) {
+      const frac = r / Math.max(1, crossRingMats.length - 1);
+      const d = Math.abs(frac - crossPulse);
+      const ringWave = Math.exp(-(d * d) * 20.0) * 0.35;
+      crossRingMats[r].opacity = clamp(reward * ([0.44, 0.32, 0.20, 0.11][r] + ringWave * 0.28), 0, 0.72);
+    }
+    crossRings.scale.setScalar(0.90 + reward * 0.16 + f.breathVal * 0.08);
+    crossStarMat.opacity = clamp(crossBoost * 0.88, 0, 0.95);
+    const cs = 0.85 + crossBoost * 1.45;
+    crossStar.scale.set(cs, cs, 1);
 
     // Level gallery framing with imperceptible living studio shimmer
     group.rotation.x = Math.sin(f.nowSec * 0.35) * 0.012;
@@ -1675,7 +1869,7 @@ export class HorizonGlassController {
     const cyanGlowTex = createSoftGlowTexture('rgba(215, 242, 255, 0.82)', 'rgba(37, 150, 230, 0.24)', 256);
     this.sharedTextures = [starTex, bladeTex, goldGlowTex, cyanGlowTex];
 
-    const l0 = buildLook1ARibbonSurfer(starTex);
+    const l0 = buildLook1ARibbonSurfer(starTex, goldGlowTex);
     const l1 = buildLook1BAstrolabe(starTex, goldGlowTex, cyanGlowTex);
     const l2 = buildLook1CSpectralHarp(bladeTex, goldGlowTex);
     const l3 = buildLook1DWaveCanyon(goldGlowTex, cyanGlowTex);

@@ -276,3 +276,40 @@ test('Look I-A projectAnchors tracks live 3D tutorial targets across breath phas
 
   ctrl.dispose();
 });
+
+test('All 5 Chamber I looks deliver clear 3-stage scattered -> approaching -> accomplished reward progression', () => {
+  const ctrl = new HorizonGlassController(16 / 9);
+
+  const maxVisibleUniform = (name: string): number => {
+    let best = 0;
+    ctrl.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
+        let vis = true;
+        let cur: THREE.Object3D | null = obj;
+        while (cur) {
+          if (!cur.visible) {
+            vis = false;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!vis) return;
+        const u = obj.material.uniforms[name];
+        if (u && typeof u.value === 'number') best = Math.max(best, u.value);
+      }
+    });
+    return best;
+  };
+
+  // Looks I-A, I-B, I-D, I-E expose uReward ramping cleanly from 0 (scattered) -> high (>0.7) when accomplished
+  for (const look of [0, 1, 3, 4] as AlienLookIndex[]) {
+    ctrl.update(look, makeTestFrame({ coherence: 0.14, mayerLock: 0.12, streakCount: 0 }), 16 / 9);
+    const lowR = maxVisibleUniform('uReward');
+    ctrl.update(look, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, streakCount: 12 }), 16 / 9);
+    const highR = maxVisibleUniform('uReward');
+    assert.ok(lowR < 0.05, `Look ${look} uReward should stay near 0 when scattered (got ${lowR})`);
+    assert.ok(highR > 0.7, `Look ${look} uReward should ignite >0.7 when accomplished (got ${highR})`);
+  }
+
+  ctrl.dispose();
+});
