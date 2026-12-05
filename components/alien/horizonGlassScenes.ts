@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import {
   DEFAULT_HORIZON_1A_TUNING,
   type AlienLookIndex,
-  type AlienRenderFrame
+  type AlienRenderFrame,
+  type ResolvedAlienQuality
 } from './alienTypes.ts';
 import {
   createBirkelandPlasmaMaterial,
@@ -31,6 +32,7 @@ import {
   createSmokedGlassTubeMaterial,
   createSoftGlowTexture,
   createStarLensTexture,
+  createSuperfluidBaoMaterial,
   createVerticalLightBladeTexture
 } from './horizonGlassShaders.ts';
 
@@ -270,6 +272,7 @@ interface LookBundle {
   group: THREE.Group;
   update: (f: AlienRenderFrame) => void;
   anchors?: Record<string, THREE.Vector3>;
+  setQuality?: (marchSteps: number, plasmaSamples: number) => void;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
@@ -277,16 +280,16 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const SEGS = 156;
   const CURVE_W = SEGS + 1;
 
-  // Dynamic Curve Telemetry DataTexture (Row 0 = Breath, Row 1 = Heart) for C2 cubic-smin fluid glass SDF
-  const curveData = new Float32Array(CURVE_W * 2 * 4);
-  const curveTex = new THREE.DataTexture(curveData, CURVE_W, 2, THREE.RGBAFormat, THREE.FloatType);
+  // Dynamic Curve Telemetry DataTexture (Row 0 = Breath, Row 1 = Heart, Row 2 = Conservative Bounding Envelope)
+  const curveData = new Float32Array(CURVE_W * 3 * 4);
+  const curveTex = new THREE.DataTexture(curveData, CURVE_W, 3, THREE.RGBAFormat, THREE.FloatType);
   curveTex.minFilter = THREE.NearestFilter;
   curveTex.magFilter = THREE.NearestFilter;
   curveTex.wrapS = THREE.ClampToEdgeWrapping;
   curveTex.wrapT = THREE.ClampToEdgeWrapping;
   curveTex.generateMipmaps = false;
 
-  const sdfBoxGeo = new THREE.BoxGeometry(9.85, 5.5, 3.1);
+  const sdfBoxGeo = new THREE.BoxGeometry(9.85, 5.5, 2.36);
   const sdfBackPlasmaMat = createRibbonSdfBackPlasmaMaterial(curveTex, CURVE_W);
   const sdfBackPlasmaMesh = new THREE.Mesh(sdfBoxGeo, sdfBackPlasmaMat);
   sdfBackPlasmaMesh.position.set(-2.175, 0, 0);
@@ -298,6 +301,13 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   sdfFrontGlassMesh.renderOrder = 5;
 
   group.add(sdfBackPlasmaMesh, sdfFrontGlassMesh);
+
+  // Superfluid Baryon Acoustic Oscillations (BAO) Void Backdrop (replaces static CAD wireframe star rings!)
+  const baoMat = createSuperfluidBaoMaterial();
+  const baoPlaneMesh = new THREE.Mesh(new THREE.PlaneGeometry(26, 16), baoMat);
+  baoPlaneMesh.position.set(0, 0, -2.2);
+  baoPlaneMesh.renderOrder = 0;
+  group.add(baoPlaneMesh);
 
   // YOUR HEART — Additive Helical Birkeland Current Filaments & Axial Z-Pinch Spine inside the SDF glass cavity
   const FILAMENT_RAD = 12;
@@ -318,74 +328,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
 
   group.add(birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
 
-  // Subtle Sacred Void Awakening Backdrop (stays invisible until sustained lock transmutes the past!)
-  const sacredVoidGroup = new THREE.Group();
-  sacredVoidGroup.position.set(2.18, 0, -2.2);
-  const sacredArcs = createConcentricHairlineRings(
-    [2.4, 3.3, 4.3, 5.4, 6.6],
-    0xd4a448,
-    [0.0, 0.0, 0.0, 0.0, 0.0],
-    144,
-    3.2
-  );
-  const sacredBaseWeights = [0.16, 0.13, 0.10, 0.075, 0.05];
-  const horizonAxisGeo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-9.5, 0, 0),
-    new THREE.Vector3(5.5, 0, 0)
-  ]);
-  const horizonAxisMat = new THREE.LineBasicMaterial({
-    color: 0xd4a448,
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  sacredVoidGroup.add(sacredArcs, new THREE.Line(horizonAxisGeo, horizonAxisMat));
-  group.add(sacredVoidGroup);
-
-  // Convergence Crest Group (razor 4-point star-lens + Stage 2 gravity reticle + 4 launching resonance rings)
+  // Convergence Crest Group (razor 4-point star-lens at NOW)
   const crestGroup = new THREE.Group();
-  const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
-  const ringSegs = 128;
-  const ringUnitPts = new Float32Array((ringSegs + 1) * 3);
-  for (let i = 0; i <= ringSegs; i++) {
-    const a = (i / ringSegs) * Math.PI * 2;
-    ringUnitPts[i * 3] = Math.cos(a);
-    ringUnitPts[i * 3 + 1] = Math.sin(a);
-    ringUnitPts[i * 3 + 2] = 0;
-  }
-  for (let k = 0; k < 4; k++) {
-    const rGeo = new THREE.BufferGeometry();
-    rGeo.setAttribute('position', new THREE.BufferAttribute(ringUnitPts.slice(), 3));
-    const rMat = new THREE.LineBasicMaterial({
-      color: 0xd4a448,
-      transparent: true,
-      opacity: 0.0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const rLine = new THREE.Line(rGeo, rMat);
-    rLine.position.z = 0.08;
-    rLine.renderOrder = 7;
-    crestGroup.add(rLine);
-    launchedRings.push({ line: rLine, mat: rMat, phaseOff: k * 0.25 });
-  }
-
-  // Stage 2 Approaching Gravity Reticle around NOW
-  const reticleGeo = new THREE.BufferGeometry();
-  reticleGeo.setAttribute('position', new THREE.BufferAttribute(ringUnitPts.slice(), 3));
-  const reticleMat = new THREE.LineBasicMaterial({
-    color: 0xfbbf24,
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const reticleLine = new THREE.Line(reticleGeo, reticleMat);
-  reticleLine.position.z = 0.12;
-  reticleLine.renderOrder = 7;
-  crestGroup.add(reticleLine);
-
   const starMat = new THREE.SpriteMaterial({
     map: starTex,
     color: 0xffffff,
@@ -403,10 +347,6 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
 
   const cSapBack = new THREE.Color(0x0c3468);
   const cGoldBack = new THREE.Color(0x3a1803);
-  const cRingCool = new THREE.Color(0x38bdf8);
-  const cRingGold = new THREE.Color(0xd4a448);
-  const cReticleCool = new THREE.Color(0x38bdf8);
-  const cReticleWarm = new THREE.Color(0xfbbf24);
   const cStarCool = new THREE.Color(0x7dd3fc);
   const cStarGold = new THREE.Color(0xffffff);
 
@@ -450,6 +390,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   let histInitialized = false;
   let ignited = false;
   let ignitionFlash = 0;
+  let ignitionShock = 0;
 
   const sampleBuf = (arr: Float32Array, u: number) => {
     const f = clamp(u, 0, 1) * SEGS;
@@ -469,8 +410,10 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     ignited = ignited ? lock >= 0.62 : lock >= 0.78;
     if (!wasIgnited && ignited && histInitialized) {
       ignitionFlash = 1.0;
+      ignitionShock = 1.0;
     }
     ignitionFlash = Math.max(0, ignitionFlash - dtSafe * 1.15);
+    ignitionShock = Math.max(0, ignitionShock - dtSafe * 0.34);
 
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
@@ -670,6 +613,35 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       curveData[idx1 + 2] = rH;
       curveData[idx1 + 3] = segGold[i];
     }
+
+    // Row 2: Conservative sliding spatial bounding envelope (+-22 samples) for 1-tap empty void early-out
+    const ENV_PAD = tune.meniscusWidth + 0.24;
+    for (let i = 0; i <= SEGS; i++) {
+      const jLo = Math.max(0, i - 22);
+      const jHi = Math.min(SEGS, i + 22);
+      let minY = 1e9;
+      let maxY = -1e9;
+      let maxZ = 0.0;
+      for (let j = jLo; j <= jHi; j++) {
+        const bLo = segBreathY[j] - segRadB[j];
+        const bHi = segBreathY[j] + segRadB[j];
+        const hLo = segHrY[j] - segRadH[j];
+        const hHi = segHrY[j] + segRadH[j];
+        if (bLo < minY) minY = bLo;
+        if (hLo < minY) minY = hLo;
+        if (bHi > maxY) maxY = bHi;
+        if (hHi > maxY) maxY = hHi;
+        const azB = Math.abs(segBreathZ[j]) + segRadB[j];
+        const azH = Math.abs(segHrZ[j]) + segRadH[j];
+        if (azB > maxZ) maxZ = azB;
+        if (azH > maxZ) maxZ = azH;
+      }
+      const idx2 = (CURVE_W * 2 + i) * 4;
+      curveData[idx2] = minY - ENV_PAD;
+      curveData[idx2 + 1] = maxY + ENV_PAD;
+      curveData[idx2 + 2] = maxZ + 0.15;
+      curveData[idx2 + 3] = 0.0;
+    }
     curveTex.needsUpdate = true;
 
     // Heart plasma filament axis glides smoothly along HR peak/trough and centers cleanly into unified vessel on lock
@@ -802,40 +774,26 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     starMat.opacity = 0.32 + goldBlend * 0.68;
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
-    // Stage 2 Gravity Reticle: gathers as you approach lock (0.36..0.78), dissolves on Ignition!
-    const reticleVis = approachBlend * (1 - (ignited ? 1.0 : smoothstep(0.74, 0.88, lock)));
-    reticleLine.visible = reticleVis > 0.02;
-    reticleLine.scale.setScalar(0.64 - approachBlend * 0.36);
-    reticleMat.opacity = reticleVis * 0.42;
-    reticleMat.color.copy(cReticleCool).lerp(cReticleWarm, approachBlend);
-
-    // Stage 3/4 Resonance Rings: hidden when scattered -> continuously launch outward when ignited!
-    const exhaleBoost = 1 + (1 - f.breathVal) * 0.18;
-    const launchSpeed = 0.32 + goldBlend * 0.26;
-    const ringPower = ignited ? 1.0 : smoothstep(0.58, 0.78, lock) * 0.42;
-    for (let k = 0; k < launchedRings.length; k++) {
-      const lr = launchedRings[k];
-      const t = ((f.nowSec * launchSpeed + lr.phaseOff) % 1 + 1) % 1;
-      const rad = 0.24 + t * (0.64 + goldBlend * 0.56);
-      lr.line.scale.setScalar(rad);
-      const env = Math.sin(t * Math.PI) * (1 - t * 0.40);
-      lr.mat.opacity = env * ringPower * (0.34 * exhaleBoost + f.beatPulse * 0.08 + ignitionFlash * 0.18);
-      lr.mat.color.copy(cRingCool).lerp(cRingGold, goldBlend);
-    }
-
-    // Stage 4 Sacred Void Awakening: subtle whisper-faint gold geometry awakens only as the past fills with gold!
-    const voidAwaken = smoothstep(0.54, 0.96, pastGoldFill);
-    sacredVoidGroup.visible = voidAwaken > 0.01;
-    if (sacredVoidGroup.visible) {
-      sacredVoidGroup.position.y = sparkY * 0.18;
-      horizonAxisMat.opacity = voidAwaken * 0.095;
-      for (let r = 0; r < sacredArcs.children.length; r++) {
-        const arcLine = sacredArcs.children[r] as THREE.Line;
-        const arcMat = arcLine.material as THREE.LineBasicMaterial;
-        arcMat.opacity = voidAwaken * (sacredBaseWeights[r] ?? 0.06);
-      }
-      sacredArcs.scale.setScalar(0.98 + f.breathVal * 0.035);
-    }
+    // Superfluid BAO Backdrop: live acoustic soundwave field radiating from NOW (replaces rigid wireframe rings!)
+    const effectiveShock =
+      typeof f.pastGoldOverride === 'number'
+        ? ignited && f.pastGoldOverride < 0.75
+          ? 0.58
+          : 0.0
+        : ignitionShock;
+    baoMat.uniforms.uOrigin.value.set(nowX, sparkY);
+    baoMat.uniforms.uTime.value = f.nowSec;
+    baoMat.uniforms.uLock.value = lock;
+    baoMat.uniforms.uApproach.value = approachBlend;
+    baoMat.uniforms.uIgnited.value = ignited ? 1.0 : 0.0;
+    baoMat.uniforms.uIgnitionShock.value = effectiveShock;
+    baoMat.uniforms.uPastGoldFill.value = pastGoldFill;
+    baoMat.uniforms.uBeatPulse.value = f.beatPulse;
+    baoMat.uniforms.uBreathVal.value = f.breathVal;
+    baoMat.uniforms.uBaoIntensity.value = tune.baoIntensity;
+    baoMat.uniforms.uBaoSpeed.value = tune.baoWaveSpeed;
+    baoMat.uniforms.uBaoDensity.value = tune.baoHarmonicDensity;
+    baoMat.uniforms.uBaoTurbulence.value = tune.baoTurbulence;
 
     const dAttr = dashGeo.getAttribute('position') as THREE.BufferAttribute;
     const dArr = dAttr.array as Float32Array;
@@ -857,7 +815,13 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     dAttr.needsUpdate = true;
   };
 
-  return { group, update, anchors };
+  const setQuality = (marchSteps: number, plasmaSamples: number) => {
+    sdfBackPlasmaMat.uniforms.uMarchSteps.value = marchSteps;
+    sdfBackPlasmaMat.uniforms.uPlasmaSamples.value = plasmaSamples;
+    sdfFrontGlassMat.uniforms.uMarchSteps.value = marchSteps;
+  };
+
+  return { group, update, anchors, setQuality };
 }
 
 // ============================================================================
@@ -1971,6 +1935,7 @@ export class HorizonGlassController {
   private readonly lookGroups: THREE.Group[];
   private readonly lookUpdaters: ((f: AlienRenderFrame) => void)[];
   private readonly lookAnchors: (Record<string, THREE.Vector3> | undefined)[];
+  private readonly lookQualitySetters: (((marchSteps: number, plasmaSamples: number) => void) | undefined)[];
   private readonly sharedTextures: THREE.Texture[];
   private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
@@ -2005,6 +1970,7 @@ export class HorizonGlassController {
     this.lookGroups = [l0.group, l1.group, l2.group, l3.group, l4.group];
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
     this.lookAnchors = [l0.anchors, l1.anchors, l2.anchors, l3.anchors, l4.anchors];
+    this.lookQualitySetters = [l0.setQuality, l1.setQuality, l2.setQuality, l3.setQuality, l4.setQuality];
 
     for (let i = 0; i < this.lookGroups.length; i++) {
       this.lookGroups[i].visible = i === 0;
@@ -2020,6 +1986,20 @@ export class HorizonGlassController {
       this.lookGroups[i].visible = i === look;
     }
     this.applyCameraForLook(look, aspect, 0, 0);
+  }
+
+  public setQuality(preset: ResolvedAlienQuality) {
+    const cfg =
+      preset === 'performance'
+        ? { steps: 20, samples: 3 }
+        : preset === 'balanced'
+          ? { steps: 28, samples: 4 }
+          : preset === 'ultra'
+            ? { steps: 48, samples: 6 }
+            : { steps: 36, samples: 5 };
+    for (const setter of this.lookQualitySetters) {
+      setter?.(cfg.steps, cfg.samples);
+    }
   }
 
   public applyCameraForLook(look: AlienLookIndex, aspect: number, pointerX = 0, pointerY = 0, breathVal = 0.5) {

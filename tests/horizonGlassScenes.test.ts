@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   ALIEN_CHAMBERS,
   DEFAULT_HORIZON_1A_TUNING,
+  resolveAlienQuality,
   type AlienChamberId,
   type AlienLookIndex,
   type AlienRenderFrame
@@ -380,6 +381,7 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     let backUniforms: Record<string, THREE.IUniform> | null = null;
     let frontUniforms: Record<string, THREE.IUniform> | null = null;
     let filUniforms: Record<string, THREE.IUniform> | null = null;
+    let baoUniforms: Record<string, THREE.IUniform> | null = null;
     ctrl.scene.traverse((obj) => {
       if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
         let vis = true;
@@ -396,26 +398,44 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
         if (u.uPlasmaSpillReach) backUniforms = u;
         else if (u.uStripBoost && u.uMeniscusWidth) frontUniforms = u;
         else if (u.uFlowSpeed && u.uPhaseOff) filUniforms = u;
+        else if (u.uBaoIntensity) baoUniforms = u;
       }
     });
-    return { backUniforms, frontUniforms, filUniforms };
+    return { backUniforms, frontUniforms, filUniforms, baoUniforms };
   };
 
-  // Scattered crossing waveform: verify finite curveData & Z-collapse at XY crossing vs separated points
+  // Scattered crossing waveform: verify finite 3-row curveData, Row 2 envelope bounds & Z-collapse at XY crossing
   const wfScat = new Float64Array(160);
   for (let i = 0; i < wfScat.length; i++) wfScat[i] = 68 + Math.sin(i * 0.45) * 14;
   ctrl.update(0, makeTestFrame({ coherence: 0.12, mayerLock: 0.10, waveformSmooth: wfScat }), 1.0);
 
-  const { backUniforms, frontUniforms, filUniforms } = findSdfUniforms();
-  assert.ok(backUniforms && frontUniforms && filUniforms, 'Look I-A SDF & Birkeland shaders must be mounted');
+  const { backUniforms, frontUniforms, filUniforms, baoUniforms } = findSdfUniforms();
+  assert.ok(
+    backUniforms && frontUniforms && filUniforms && baoUniforms,
+    'Look I-A SDF, Birkeland filaments, and Superfluid BAO shaders must be mounted'
+  );
 
   const tex = backUniforms!.uCurveTex.value as THREE.DataTexture;
   assert.ok(tex instanceof THREE.DataTexture);
   const w = tex.image.width;
+  const h = tex.image.height;
+  assert.equal(h, 3, 'curveTex must pack 3 rows (Breath, Heart, Conservative Envelope)');
   const data = tex.image.data as Float32Array;
-  assert.equal(data.length, w * 2 * 4);
+  assert.equal(data.length, w * 3 * 4);
   for (let i = 0; i < data.length; i++) {
     assert.ok(Number.isFinite(data[i]), `curveData[${i}] must be finite`);
+  }
+
+  // Row 2 conservative envelope must strictly enclose both Breath & Heart vertical bounds
+  for (let i = 0; i < w; i++) {
+    const by = data[i * 4];
+    const rB = data[i * 4 + 2];
+    const hy = data[(w + i) * 4];
+    const rH = data[(w + i) * 4 + 2];
+    const envMinY = data[(w * 2 + i) * 4];
+    const envMaxY = data[(w * 2 + i) * 4 + 1];
+    assert.ok(envMinY <= Math.min(by - rB, hy - rH), `Row 2 envMinY[${i}] must bound curves`);
+    assert.ok(envMaxY >= Math.max(by + rB, hy + rH), `Row 2 envMaxY[${i}] must bound curves`);
   }
 
   let crossingZDiffSum = 0;
@@ -449,22 +469,36 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     );
   }
 
-  // Verify custom look1ATuning propagates straight into SDF + filament uniforms
+  // Verify custom look1ATuning (including BAO sliders) + adaptive quality tiers
   const customTuning = {
     ...DEFAULT_HORIZON_1A_TUNING,
     meniscusWidth: 0.77,
     plasmaSpillReach: 1.35,
     plasmaDensity: 1.25,
     glassRimIntensity: 1.64,
-    filamentFlowSpeed: 8.6
+    filamentFlowSpeed: 8.6,
+    baoIntensity: 1.32,
+    baoWaveSpeed: 1.75
   };
-  ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, look1ATuning: customTuning }), 1.0);
+  ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, pastGoldOverride: 0.42, look1ATuning: customTuning }), 1.0);
   assert.ok(Math.abs(backUniforms!.uMeniscusWidth.value - 0.77) < 1e-4);
   assert.ok(Math.abs(frontUniforms!.uMeniscusWidth.value - 0.77) < 1e-4);
   assert.ok(Math.abs(backUniforms!.uPlasmaSpillReach.value - 1.35) < 1e-4);
   assert.ok(backUniforms!.uPlasmaDensity.value >= 1.24);
   assert.ok(Math.abs(frontUniforms!.uRimBoost.value - 1.64) < 1e-4);
   assert.ok(Math.abs(filUniforms!.uFlowSpeed.value - 8.6) < 1e-4);
+  assert.ok(Math.abs(baoUniforms!.uBaoIntensity.value - 1.32) < 1e-4);
+  assert.ok(Math.abs(baoUniforms!.uBaoSpeed.value - 1.75) < 1e-4);
+  assert.ok(baoUniforms!.uIgnitionShock.value > 0.4, 'Stage 3 ignited override must emit BAO shockfront');
+
+  ctrl.setQuality('performance');
+  assert.equal(frontUniforms!.uMarchSteps.value, 20);
+  assert.equal(backUniforms!.uPlasmaSamples.value, 3);
+  ctrl.setQuality('ultra');
+  assert.equal(frontUniforms!.uMarchSteps.value, 48);
+  assert.equal(backUniforms!.uPlasmaSamples.value, 6);
+  assert.equal(resolveAlienQuality('performance'), 'performance');
+  assert.ok(['balanced', 'high'].includes(resolveAlienQuality('auto')));
 
   // Verify live 3D projection tracks NOW star vertically across breath phases & aspect ratios
   const outTrough: Record<string, { xPct: number; yPct: number }> = {};

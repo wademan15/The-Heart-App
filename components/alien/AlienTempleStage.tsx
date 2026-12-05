@@ -2,8 +2,10 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import {
   ALIEN_CHAMBERS,
   DEFAULT_HORIZON_1A_TUNING,
+  resolveAlienQuality,
   type AlienChamberId,
   type AlienLookIndex,
+  type AlienQualityPreset,
   type AlienRenderFrame,
   type AlienStageProps,
   type HorizonLook1ATuning,
@@ -49,6 +51,27 @@ import { MODULE_MAP } from '../../config/moduleCatalog';
 
 const CHAMBER_STORAGE_KEY = 'heartapp_alien_temple_state_v2';
 const HORIZON_1A_TUNING_KEY = 'heartapp_horizon_1a_tuning_v1';
+const ALIEN_QUALITY_KEY = 'heartapp_alien_quality_v1';
+
+const QUALITY_PILLS: { id: AlienQualityPreset; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'performance', label: 'Perf' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'high', label: 'High' },
+  { id: 'ultra', label: 'Ultra' }
+];
+
+function loadSavedQuality(): AlienQualityPreset {
+  try {
+    const raw = localStorage.getItem(ALIEN_QUALITY_KEY);
+    if (raw === 'auto' || raw === 'performance' || raw === 'balanced' || raw === 'high' || raw === 'ultra') {
+      return raw;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 
 function loadSaved1ATuning(): HorizonLook1ATuning {
   try {
@@ -136,6 +159,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [look1ATuning, setLook1ATuning] = useState<HorizonLook1ATuning>(() => loadSaved1ATuning());
   const look1ATuningRef = useRef<HorizonLook1ATuning>(look1ATuning);
   look1ATuningRef.current = look1ATuning;
+  const [qualityPreset, setQualityPreset] = useState<AlienQualityPreset>(() => loadSavedQuality());
+  const resolvedQuality = useMemo(() => resolveAlienQuality(qualityPreset), [qualityPreset]);
+  const [liveFps, setLiveFps] = useState<number | null>(null);
+  const fpsListenRef = useRef(false);
+  fpsListenRef.current = showHorizonTuner || showIrisDrawer;
+  const handleFpsSample = useCallback((fps: number) => {
+    if (fpsListenRef.current) setLiveFps(fps);
+  }, []);
   const [zenMode, setZenMode] = useState(false);
   const [blindFeelMode, setBlindFeelMode] = useState(false);
   const [hudDimmed, setHudDimmed] = useState(false);
@@ -249,6 +280,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       // ignore storage errors
     }
   }, [look1ATuning]);
+
+  // Persist adaptive 3D graphics quality preset
+  useEffect(() => {
+    try {
+      localStorage.setItem(ALIEN_QUALITY_KEY, qualityPreset);
+    } catch {
+      // ignore storage errors
+    }
+  }, [qualityPreset]);
 
   // Sync audio running state from singleton
   useEffect(() => {
@@ -1048,6 +1088,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             look={activeLook}
             frameRef={latestFrameRef}
             anchorsRef={tutorialAnchorsRef}
+            quality={resolvedQuality}
+            onFpsSample={handleFpsSample}
             onFallbackChange={setHorizon3DFallback}
           />
         </Suspense>
@@ -1430,6 +1472,34 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </div>
           </div>
 
+          {/* Graphics Quality Preset (Mobile/Laptop Adaptive Tiering) */}
+          <div className="mt-3 pt-2.5 border-t border-slate-700/40">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-[9px] uppercase tracking-[0.18em] text-slate-400">
+                Graphics {qualityPreset === 'auto' ? `(${resolvedQuality})` : ''}
+              </span>
+              <span className="text-[9px] font-mono tabular-nums text-cyan-200/85">
+                {liveFps !== null ? `${liveFps} FPS` : '-- FPS'}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {QUALITY_PILLS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setQualityPreset(opt.id)}
+                  className={`py-1 px-1 rounded-md border text-[9px] uppercase tracking-[0.06em] transition-colors truncate ${
+                    qualityPreset === opt.id
+                      ? 'border-cyan-300/70 bg-cyan-400/20 text-cyan-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Quick View Actions inside Iris Drawer (handy on mobile too) */}
           <div className="mt-3 pt-2.5 border-t border-slate-700/40 flex items-center gap-2">
             <button
@@ -1686,8 +1756,12 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           isOpen={true}
           tuning={look1ATuning}
           previewMode={tunerPreviewMode}
+          qualityPreset={qualityPreset}
+          resolvedQuality={resolvedQuality}
+          liveFps={liveFps}
           onChangeTuning={setLook1ATuning}
           onChangePreviewMode={setTunerPreviewMode}
+          onChangeQualityPreset={setQualityPreset}
           onReset={() => setLook1ATuning({ ...DEFAULT_HORIZON_1A_TUNING })}
           onClose={() => {
             setShowHorizonTuner(false);

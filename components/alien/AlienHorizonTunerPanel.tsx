@@ -5,16 +5,33 @@
  */
 
 import React, { useState } from 'react';
-import { DEFAULT_HORIZON_1A_TUNING, type HorizonLook1ATuning } from './alienTypes';
+import {
+  DEFAULT_HORIZON_1A_TUNING,
+  type AlienQualityPreset,
+  type HorizonLook1ATuning,
+  type ResolvedAlienQuality
+} from './alienTypes';
 
 export type HorizonTunerPreviewMode = 'live' | 'scattered' | 'approach' | 'ignition' | 'locked';
+
+const QUALITY_OPTIONS: { id: AlienQualityPreset; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'performance', label: 'Perf' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'high', label: 'High' },
+  { id: 'ultra', label: 'Ultra' }
+];
 
 export interface AlienHorizonTunerPanelProps {
   isOpen: boolean;
   tuning: HorizonLook1ATuning;
   previewMode: HorizonTunerPreviewMode;
+  qualityPreset: AlienQualityPreset;
+  resolvedQuality: ResolvedAlienQuality;
+  liveFps: number | null;
   onChangeTuning: (next: HorizonLook1ATuning) => void;
   onChangePreviewMode: (mode: HorizonTunerPreviewMode) => void;
+  onChangeQualityPreset: (next: AlienQualityPreset) => void;
   onReset: () => void;
   onClose: () => void;
 }
@@ -168,16 +185,55 @@ const FILAMENT_SLIDERS: SliderSpec[] = [
   }
 ];
 
+const BAO_SLIDERS: SliderSpec[] = [
+  {
+    key: 'baoIntensity',
+    label: 'BAO Intensity',
+    hint: 'Radiating acoustic pressure shells across the obsidian superfluid',
+    min: 0.0,
+    max: 1.6,
+    step: 0.02
+  },
+  {
+    key: 'baoWaveSpeed',
+    label: 'Acoustic Wave Speed',
+    hint: 'Propagation speed of baryon acoustic waves from NOW',
+    min: 0.3,
+    max: 2.2,
+    step: 0.05
+  },
+  {
+    key: 'baoHarmonicDensity',
+    label: 'Harmonic Shell Density',
+    hint: 'Spatial wavelength compression between successive acoustic shells',
+    min: 0.4,
+    max: 2.0,
+    step: 0.05
+  },
+  {
+    key: 'baoTurbulence',
+    label: 'Superfluid Turbulence',
+    hint: 'Organic azimuthal dispersion and cosmic-web phase modulation',
+    min: 0.0,
+    max: 1.4,
+    step: 0.02
+  }
+];
+
 export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
   isOpen,
   tuning,
   previewMode,
+  qualityPreset,
+  resolvedQuality,
+  liveFps,
   onChangeTuning,
   onChangePreviewMode,
+  onChangeQualityPreset,
   onReset,
   onClose
 }) => {
-  const [openGroup, setOpenGroup] = useState<'bubble' | 'plasma' | 'filament' | 'all'>('all');
+  const [openGroup, setOpenGroup] = useState<'bubble' | 'plasma' | 'filament' | 'bao' | 'all'>('all');
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
@@ -197,7 +253,7 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
   };
 
   const renderGroup = (
-    id: 'bubble' | 'plasma' | 'filament',
+    id: 'bubble' | 'plasma' | 'filament' | 'bao',
     title: string,
     sliders: SliderSpec[]
   ) => {
@@ -273,6 +329,37 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
         </button>
       </div>
 
+      {/* Graphics Quality Tier + Live FPS Telemetry */}
+      <div className="px-3 py-2 border-b border-slate-800/75 shrink-0">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-[9px] uppercase tracking-[0.18em] text-slate-400">
+            Graphics Quality {qualityPreset === 'auto' ? `(${resolvedQuality})` : ''}
+          </span>
+          <span className="text-[9px] font-mono tabular-nums text-cyan-200/85">
+            {liveFps !== null ? `${liveFps} FPS` : '-- FPS'}
+          </span>
+        </div>
+        <div className="grid grid-cols-5 gap-1">
+          {QUALITY_OPTIONS.map((opt) => {
+            const active = qualityPreset === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeQualityPreset(opt.id)}
+                className={`py-1 px-1 rounded-lg border text-[9px] uppercase tracking-[0.06em] transition-colors truncate ${
+                  active
+                    ? 'border-cyan-300/70 bg-cyan-400/20 text-cyan-100'
+                    : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Deterministic State Preview Strip */}
       <div className="px-3 py-2 border-b border-slate-800/75 shrink-0">
         <div className="text-[9px] uppercase tracking-[0.18em] text-slate-400 mb-1.5">
@@ -304,6 +391,7 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
         {renderGroup('bubble', 'Bubble Coalescence & Glass', BUBBLE_SLIDERS)}
         {renderGroup('plasma', 'Plasma Diffusion & Spill', PLASMA_SLIDERS)}
         {renderGroup('filament', 'Birkeland Current Filaments', FILAMENT_SLIDERS)}
+        {renderGroup('bao', 'Superfluid BAO Soundwaves', BAO_SLIDERS)}
       </div>
 
       {/* Footer Actions */}

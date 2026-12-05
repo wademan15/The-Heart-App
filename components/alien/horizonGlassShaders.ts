@@ -1184,6 +1184,10 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     return vec2(max(tNear, 0.001), tFar);
   }
 
+  const float ROW_BREATH = 0.1666667;
+  const float ROW_HEART  = 0.50;
+  const float ROW_ENV    = 0.8333333;
+
   vec4 sampleRowFast(float u, float rowV) {
     float maxIdx = uCurveW - 1.0;
     float idx = floor(clamp(u, 0.0, 1.0) * maxIdx + 0.5);
@@ -1217,7 +1221,36 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     return res;
   }
 
-  // Global closest-point 7-sample polyline bracket (escapes peak/trough stationary points!) + 2 Catmull-Rom Newton steps
+  // Fast 5-sample closest-point polyline bracket (5 fetches/curve) for rapid sphere-tracing & back/plasma chord
+  float sdCurveTubeFast(vec3 p, float rowV) {
+    float spanX = max(1e-4, uNowX - uLeftX);
+    float uCenter = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
+    const float duStep = 0.22 / 4.0;
+
+    float uPrev = clamp(uCenter - 0.11, 0.0, 1.0);
+    vec4 cPrev = sampleRowFast(uPrev, rowV);
+    vec3 PPrev = vec3(uLeftX + uPrev * spanX, cPrev.x, cPrev.y);
+
+    float bestScore = 1e9;
+    for (int k = 1; k <= 4; k++) {
+      float uCurr = clamp(uCenter + (float(k) - 2.0) * duStep, 0.0, 1.0);
+      vec4 cCurr = sampleRowFast(uCurr, rowV);
+      vec3 PCurr = vec3(uLeftX + uCurr * spanX, cCurr.x, cCurr.y);
+
+      vec3 seg = PCurr - PPrev;
+      float h = clamp(dot(p - PPrev, seg) / max(dot(seg, seg), 1e-6), 0.0, 1.0);
+      vec3 q = PPrev + seg * h;
+      vec3 dScaled = (p - q) * vec3(1.0, 0.94, 1.18);
+      float rad = mix(cPrev.z, cCurr.z, h);
+      bestScore = min(bestScore, length(dScaled) - rad);
+
+      cPrev = cCurr;
+      PPrev = PCurr;
+    }
+    return bestScore * 0.78;
+  }
+
+  // High-precision 7-sample bracket + 2 Catmull-Rom Newton steps for exact C1 surface & glass normals
   vec3 sdCurveTube(vec3 p, float rowV) {
     float spanX = max(1e-4, uNowX - uLeftX);
     float uCenter = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
@@ -1282,14 +1315,34 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     return (a < b) ? vec2(a - s, m) : vec2(b - s, 1.0 - m);
   }
 
+  vec4 mapGlassFast(vec3 p) {
+    float dB = sdCurveTubeFast(p, ROW_BREATH);
+    float dH = sdCurveTubeFast(p, ROW_HEART);
+    float uNorm = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
+    float kEff = max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36), 0.025);
+    vec2 sm = sminCubic(dB, dH, kEff);
+    return vec4(sm.x, sm.y, dB, dH);
+  }
+
   vec4 mapGlass(vec3 p) {
-    vec3 resB = sdCurveTube(p, 0.25);
-    vec3 resH = sdCurveTube(p, 0.75);
+    vec3 resB = sdCurveTube(p, ROW_BREATH);
+    vec3 resH = sdCurveTube(p, ROW_HEART);
     float uNorm = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
     // Meniscus tapers gracefully toward the converging NOW star tip
     float kEff = max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36), 0.025);
     vec2 sm = sminCubic(resB.x, resH.x, kEff);
     return vec4(sm.x, sm.y, resB.x, resH.x);
+  }
+
+  vec3 calcGlassNormalFast(vec3 p) {
+    const float e = 0.009;
+    const vec2 k = vec2(1.0, -1.0);
+    return normalize(
+      k.xyy * mapGlassFast(p + k.xyy * e).x +
+      k.yyx * mapGlassFast(p + k.yyx * e).x +
+      k.yxy * mapGlassFast(p + k.yxy * e).x +
+      k.xxx * mapGlassFast(p + k.xxx * e).x
+    );
   }
 
   vec3 calcGlassNormal(vec3 p) {
@@ -1301,6 +1354,21 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
       k.yxy * mapGlass(p + k.yxy * e).x +
       k.xxx * mapGlass(p + k.xxx * e).x
     );
+  }
+
+  bool rayMissesEnvelope(vec3 ro, vec3 rd, vec2 boxHit) {
+    vec3 pNear = ro + rd * boxHit.x;
+    vec3 pFar  = ro + rd * boxHit.y;
+    float rayMinY = min(pNear.y, pFar.y);
+    float rayMaxY = max(pNear.y, pFar.y);
+    float spanX = max(1e-4, uNowX - uLeftX);
+    float uNear = clamp((pNear.x - uLeftX) / spanX, 0.0, 1.0);
+    float uFar  = clamp((pFar.x - uLeftX) / spanX, 0.0, 1.0);
+    vec4 env0 = sampleRowFast(uNear, ROW_ENV);
+    vec4 env1 = sampleRowFast(uFar, ROW_ENV);
+    float envMinY = min(env0.x, env1.x);
+    float envMaxY = max(env0.y, env1.y);
+    return (rayMaxY < envMinY || rayMinY > envMaxY);
   }
 `;
 
@@ -1328,8 +1396,10 @@ export function createRibbonSdfBackPlasmaMaterial(
       uCurveW: { value: curveWidth },
       uLeftX: { value: -6.35 },
       uNowX: { value: 2.18 },
-      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.55) },
-      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.55) },
+      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
+      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
+      uMarchSteps: { value: 36 },
+      uPlasmaSamples: { value: 5 },
       uTime: { value: 0.0 },
       uPulse: { value: 0.45 },
       uMeniscusWidth: { value: 0.42 },
@@ -1345,6 +1415,8 @@ export function createRibbonSdfBackPlasmaMaterial(
     vertexShader: RIBBON_SDF_VERTEX_GLSL,
     fragmentShader: /* glsl */ `
       ${RIBBON_SDF_COMMON_GLSL}
+      uniform float uMarchSteps;
+      uniform float uPlasmaSamples;
       uniform float uTime;
       uniform float uPulse;
       uniform float uPlasmaSpillReach;
@@ -1362,40 +1434,43 @@ export function createRibbonSdfBackPlasmaMaterial(
         vec3 rd = normalize(vWorldPos - cameraPosition);
         vec2 boxHit = intersectBox(ro, rd, uBoxMin, uBoxMax);
         if (boxHit.y <= boxHit.x) discard;
+        if (rayMissesEnvelope(ro, rd, boxHit)) discard;
 
-        // 1. Forward sphere trace to front glass hit
+        // 1. Rapid sphere trace via mapGlassFast (7x fewer texture reads per step!)
         float tFront = boxHit.x;
         bool hitFront = false;
-        for (int i = 0; i < 64; i++) {
-          float d = mapGlass(ro + rd * tFront).x;
-          if (d < 0.0012) {
+        int maxSteps = int(clamp(uMarchSteps, 12.0, 48.0));
+        for (int i = 0; i < 48; i++) {
+          if (i >= maxSteps) break;
+          float d = mapGlassFast(ro + rd * tFront).x;
+          if (d < 0.0045) {
             tFront += d;
             hitFront = true;
             break;
           }
-          tFront += max(d, 0.0015);
+          tFront += max(d, 0.004);
           if (tFront > boxHit.y) break;
         }
         if (!hitFront) discard;
 
-        // 2. Backward sphere trace from far box exit to exact far inner wall
-        float tBack = boxHit.y;
-        for (int i = 0; i < 48; i++) {
-          float d = mapGlass(ro + rd * tBack).x;
-          if (d < 0.0015 || tBack <= tFront) {
+        // 2. Bounded backward sphere trace to exact far inner wall
+        float tBack = min(boxHit.y, tFront + 2.05);
+        for (int i = 0; i < 28; i++) {
+          float d = mapGlassFast(ro + rd * tBack).x;
+          if (d < 0.0045 || tBack <= tFront) {
             tBack -= d;
             break;
           }
-          tBack -= max(d, 0.002);
+          tBack -= max(d, 0.005);
         }
-        tBack = max(tBack, tFront + 0.003);
+        tBack = max(tBack, tFront + 0.004);
 
         vec3 pBack = ro + rd * tBack;
         float uBack = clamp((pBack.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
         float leftEdgeFade = smoothstep(0.0, 0.025, uBack);
 
         // Shade smoked-obsidian back wall
-        vec3 Nw = calcGlassNormal(pBack);
+        vec3 Nw = calcGlassNormalFast(pBack);
         vec3 Nview = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
         vec3 Vview = normalize(-(viewMatrix * vec4(pBack, 1.0)).xyz);
         float ndotvBack = clamp(abs(dot(Nview, Vview)), 0.0, 1.0);
@@ -1404,31 +1479,30 @@ export function createRibbonSdfBackPlasmaMaterial(
         vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
         float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade;
 
-        // 3. Volumetric diffused plasma gas integrated strictly inside the unified SDF cavity
-        float chordLen = clamp(tBack - tFront, 0.0, 2.2);
+        // 3. Adaptive volumetric diffused plasma integration inside unified SDF cavity
+        float chordLen = clamp(tBack - tFront, 0.0, 2.0);
         vec3 plasmaAccum = vec3(0.0);
-        const int SAMPLES = 8;
-        float invS = 1.0 / float(SAMPLES);
+        int sampleCount = int(clamp(uPlasmaSamples, 2.0, 6.0));
+        float invS = 1.0 / float(sampleCount);
 
-        for (int i = 0; i < SAMPLES; i++) {
+        for (int i = 0; i < 6; i++) {
+          if (i >= sampleCount) break;
           float frac = (float(i) + 0.5) * invS;
           vec3 p = ro + rd * (tFront + chordLen * frac);
-          vec4 res = mapGlass(p);
+          vec4 res = mapGlassFast(p);
           float dGlass = res.x;
           if (dGlass >= 0.0) continue;
 
           float u = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
-          vec4 cB = sampleRow(u, 0.25);
-          vec4 cH = sampleRow(u, 0.75);
+          vec4 cB = sampleRowFast(u, ROW_BREATH);
+          vec4 cH = sampleRowFast(u, ROW_HEART);
 
           float centerSep = length(cH.xy - cB.xy);
           float gap = centerSep - (cB.z + cH.z);
           float kLocal = max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
           float kReach = max(0.05, kLocal * (0.30 + uPlasmaSpillReach * 0.95));
-          // Driven purely by physical bubble gap -> merges seamlessly at crossings too!
           float bridgeOpen = 1.0 - smoothstep(-0.04, kReach, gap);
 
-          // Core Heart containment + diffusive meniscus spill into newly opened space
           float dHr = res.w;
           float inHr = smoothstep(0.04, -max(0.06, cH.z * 0.58), dHr);
           float dFromHrWall = max(0.0, dHr);
@@ -1440,7 +1514,6 @@ export function createRibbonSdfBackPlasmaMaterial(
 
           float shimmer = 0.76 + 0.24 * sin(u * 20.0 - uTime * (uFlowSpeed * 0.58) + p.y * 2.4 + p.z * 2.2);
           float g = clamp(cH.w, 0.0, 1.0);
-          // True linear-sRGB ionized cyan -> calibrated 24k amber-gold gas (zero background haze!)
           vec3 cGas = vec3(0.014, 0.175, 0.56);
           vec3 gGas = vec3(0.19, 0.052, 0.0015);
           float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u);
@@ -1472,8 +1545,7 @@ export function createRibbonSdfBackPlasmaMaterial(
 
 /**
  * Look I-A Pass 2: C2-Smooth Fluid-Coalescing Venetian Double-Wall Smoked Blown-Glass Outer Shell.
- * Renders crisp studio softbox highlights, inner refraction band, anti-aliased Fresnel rim, and
- * liquid sapphire->molten-gold caustics over one continuous watertight membrane with ZERO inner walls!
+ * Uses fast envelope-culled sphere-tracing + exact Catmull-Rom surface polish and C1 normals on hit!
  */
 export function createRibbonSdfFrontGlassMaterial(
   curveTex: THREE.DataTexture,
@@ -1485,8 +1557,9 @@ export function createRibbonSdfFrontGlassMaterial(
       uCurveW: { value: curveWidth },
       uLeftX: { value: -6.35 },
       uNowX: { value: 2.18 },
-      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.55) },
-      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.55) },
+      uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
+      uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
+      uMarchSteps: { value: 36 },
       uMeniscusWidth: { value: 0.42 },
       uCausticTint: { value: new THREE.Color(0x0c68c0) },
       uCausticStrength: { value: 0.52 },
@@ -1499,6 +1572,7 @@ export function createRibbonSdfFrontGlassMaterial(
     vertexShader: RIBBON_SDF_VERTEX_GLSL,
     fragmentShader: /* glsl */ `
       ${RIBBON_SDF_COMMON_GLSL}
+      uniform float uMarchSteps;
       uniform vec3 uCausticTint;
       uniform float uCausticStrength;
       uniform float uBaseAlpha;
@@ -1522,17 +1596,36 @@ export function createRibbonSdfFrontGlassMaterial(
         vec3 rd = normalize(vWorldPos - cameraPosition);
         vec2 boxHit = intersectBox(ro, rd, uBoxMin, uBoxMax);
         if (boxHit.y <= boxHit.x) discard;
+        if (rayMissesEnvelope(ro, rd, boxHit)) discard;
 
         float t = boxHit.x;
         bool hit = false;
-        for (int i = 0; i < 64; i++) {
-          float d = mapGlass(ro + rd * t).x;
-          if (d < 0.0012) {
-            t += d;
-            hit = true;
-            break;
+        int maxSteps = int(clamp(uMarchSteps, 12.0, 48.0));
+        for (int i = 0; i < 48; i++) {
+          if (i >= maxSteps) break;
+          float dFast = mapGlassFast(ro + rd * t).x;
+          if (dFast < 0.032) {
+            float tCand = t;
+            for (int p = 0; p < 3; p++) {
+              float dExact = mapGlass(ro + rd * tCand).x;
+              if (abs(dExact) < 0.0012) {
+                tCand += dExact;
+                hit = true;
+                break;
+              }
+              tCand += dExact * 0.92;
+            }
+            if (hit) {
+              t = tCand;
+              break;
+            }
+            if (abs(mapGlass(ro + rd * tCand).x) < 0.006) {
+              t = tCand;
+              hit = true;
+              break;
+            }
           }
-          t += max(d, 0.0015);
+          t += max(dFast, 0.005);
           if (t > boxHit.y) break;
         }
         if (!hit) discard;
@@ -1569,8 +1662,8 @@ export function createRibbonSdfFrontGlassMaterial(
         float stripBroad = clamp((topArc * 0.70 + botArc * 0.42 + leftArc * 0.65 + rightArc * 0.60 + diagArc1 + diagArc2) * uStripBoost, 0.0, 1.25);
         float stripHot   = clamp((topHot * 1.15 + leftHot * 1.00 + rightHot * 0.92 + diagArc1 * 0.55) * uStripBoost, 0.0, 1.45);
 
-        vec4 cB = sampleRow(u, 0.25);
-        vec4 cH = sampleRow(u, 0.75);
+        vec4 cB = sampleRow(u, ROW_BREATH);
+        vec4 cH = sampleRow(u, ROW_HEART);
         float vertexGold = mix(cB.w, cH.w, res.y);
         float gm = clamp(vertexGold * uGoldMix, 0.0, 1.0);
 
@@ -1597,5 +1690,127 @@ export function createRibbonSdfFrontGlassMaterial(
     transparent: true,
     depthWrite: false,
     side: THREE.BackSide
+  });
+}
+
+/**
+ * Superfluid Baryon Acoustic Oscillations (BAO) Backdrop Shader (Look I-A).
+ * Closed-form (<0.15ms) physical acoustic compression shells, rarefaction troughs, superfluid dispersion warp,
+ * cosmic-web filament caustics, and Ignition shockfront radiating from the live NOW Star through obsidian space.
+ */
+export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uOrigin: { value: new THREE.Vector2(2.18, 0.0) },
+      uTime: { value: 0.0 },
+      uLock: { value: 0.5 },
+      uApproach: { value: 0.3 },
+      uIgnited: { value: 0.0 },
+      uIgnitionShock: { value: 0.0 },
+      uPastGoldFill: { value: 0.0 },
+      uBeatPulse: { value: 0.4 },
+      uBreathVal: { value: 0.5 },
+      uBaoIntensity: { value: 0.78 },
+      uBaoSpeed: { value: 1.0 },
+      uBaoDensity: { value: 1.0 },
+      uBaoTurbulence: { value: 0.55 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vWorldXY;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldXY = wp.xy;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec2 uOrigin;
+      uniform float uTime;
+      uniform float uLock;
+      uniform float uApproach;
+      uniform float uIgnited;
+      uniform float uIgnitionShock;
+      uniform float uPastGoldFill;
+      uniform float uBeatPulse;
+      uniform float uBreathVal;
+      uniform float uBaoIntensity;
+      uniform float uBaoSpeed;
+      uniform float uBaoDensity;
+      uniform float uBaoTurbulence;
+      varying vec2 vWorldXY;
+
+      void main() {
+        vec2 delta = vWorldXY - uOrigin;
+        float r = length(delta);
+        float ang = atan(delta.y, delta.x);
+
+        // Organic fluid phase dispersion (zero central pinch hole & zero 4-fold boxy axis symmetry)
+        float tFlow = uTime * uBaoSpeed;
+        float nearSmooth = smoothstep(0.15, 1.55, r);
+        float warp1 = sin(ang * 3.0 - r * 0.72 + tFlow * 0.38);
+        float warp2 = cos(ang * 5.0 + r * 0.48 - tFlow * 0.27);
+        float warp3 = sin(ang * 2.0 + tFlow * 0.19 - r * 0.28);
+        float fluidWarp = (warp1 * 0.11 + warp2 * 0.075 + warp3 * 0.085) * uBaoTurbulence * nearSmooth;
+
+        // Expanding acoustic horizon through dark superfluid obsidian space
+        float rHorizon = mix(1.45, 7.6, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 2.8 + uBreathVal * 0.45;
+        float radialEnv = exp(-pow(max(0.0, r - 0.12) / max(0.85, rHorizon), 1.85));
+
+        // Nonlinear steepened baryon acoustic wave -> crisp glowing compression shells + pitch-black troughs!
+        float kFreq = (2.85 + uPastGoldFill * 0.45) * uBaoDensity;
+        float ph = r * kFreq - tFlow * (1.85 + uIgnited * 0.65) + fluidWarp * 2.1;
+        float sSteep = sin(ph + 0.52 * sin(ph));
+        float crestNorm = clamp(sSteep * 0.5 + 0.5, 0.0, 1.0);
+        float sharpShell = pow(crestNorm, 11.0);
+        float softWake   = pow(crestNorm, 3.6) * 0.18;
+        float fineRipple = pow(clamp(sin(ph * 2.0 + 0.5 + fluidWarp) * 0.5 + 0.5, 0.0, 1.0), 10.0) * 0.26;
+
+        // Prime-harmonic azimuthal quantum interference filaments along wave crests
+        float webCaustic = pow(
+          clamp(0.5 + 0.5 * (warp1 * 0.55 + warp2 * 0.45), 0.0, 1.0),
+          1.8
+        );
+        float crestMod = mix(1.0, 0.42 + 0.58 * webCaustic, nearSmooth);
+        float waveField = ((sharpShell + softWake) * crestMod + fineRipple * 0.65) * radialEnv;
+
+        // Stage 2: quiet sapphire->warm gathering acoustic envelope around NOW prior to Ignition
+        float standPh = r * 4.6 * uBaoDensity + tFlow * 0.85 + fluidWarp;
+        float approachWave = pow(clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0), 7.5)
+          * exp(-r * 0.82) * uApproach * (1.0 - 0.65 * uIgnited) * 0.34;
+
+        // Stage 3: luminous BAO shockfront sweeping smoothly outward on Ignition
+        float shockR = 0.25 + (1.0 - uIgnitionShock) * 7.8;
+        float shockDist = r - (shockR + fluidWarp * 0.30);
+        float shockFront = exp(-(shockDist * shockDist) / 0.075) * uIgnitionShock * (0.65 + 0.35 * webCaustic);
+
+        // Subtle cardiac acoustic ripple on live heartbeat
+        float beatRingR = 0.20 + (1.0 - uBeatPulse) * 2.4;
+        float beatDist = r - (beatRingR + fluidWarp * 0.12);
+        float beatWave = exp(-(beatDist * beatDist) / 0.055) * uBeatPulse * smoothstep(0.18, 0.80, uLock) * 0.42;
+
+        // Crisp electric-cyan -> obsidian-gold acoustic palette preserving deep #010205 contrast
+        float cohAmp = smoothstep(0.08, 0.86, uLock) * (0.24 + 0.76 * uPastGoldFill);
+        float goldMix = smoothstep(0.32, 0.80, max(uLock * 0.86, uPastGoldFill));
+
+        vec3 cCool  = vec3(0.035, 0.38, 1.05);
+        vec3 cAmber = vec3(0.92, 0.34, 0.014);
+        vec3 cChamp = vec3(1.32, 0.88, 0.24);
+
+        vec3 baseTone = mix(cCool, cAmber, goldMix);
+        float amp = waveField * (0.04 + cohAmp * 0.26)
+                  + approachWave * 0.24
+                  + beatWave * 0.18;
+
+        vec3 col = baseTone * amp + cChamp * (sharpShell * radialEnv * cohAmp * 0.14 + shockFront * 0.36 + beatWave * 0.10);
+
+        // Smooth wide vignette fade so acoustic waves never clip abruptly at viewport borders
+        float edgeScreenFade = smoothstep(10.8, 5.8, abs(vWorldXY.x)) * smoothstep(4.6, 2.3, abs(vWorldXY.y));
+        gl_FragColor = vec4(col * uBaoIntensity * edgeScreenFade, 1.0);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide
   });
 }

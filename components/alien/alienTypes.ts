@@ -149,6 +149,22 @@ export const ALIEN_CHAMBERS: AlienChamberSpec[] = [
   }
 ];
 
+export type AlienQualityPreset = 'auto' | 'performance' | 'balanced' | 'high' | 'ultra';
+export type ResolvedAlienQuality = 'performance' | 'balanced' | 'high' | 'ultra';
+
+export function resolveAlienQuality(preset: AlienQualityPreset): ResolvedAlienQuality {
+  if (preset !== 'auto') return preset;
+  const hasWindow = typeof window !== 'undefined';
+  const hasNav = typeof navigator !== 'undefined';
+  const narrowOrTouch =
+    hasWindow &&
+    (window.innerWidth < 820 ||
+      'ontouchstart' in window ||
+      (hasNav && navigator.maxTouchPoints > 0));
+  const lowCores = hasNav && typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
+  return narrowOrTouch || lowCores ? 'balanced' : 'high';
+}
+
 export interface PeaceStarNode {
   id: string;
   hourAngleRad: number; // 0..2*PI circadian angle
@@ -184,6 +200,11 @@ export interface HorizonLook1ATuning {
   helixTwistFreq: number;
   filamentBrightness: number;
   filamentFlowSpeed: number;
+  // Superfluid Baryon Acoustic Oscillations (BAO)
+  baoIntensity: number;
+  baoWaveSpeed: number;
+  baoHarmonicDensity: number;
+  baoTurbulence: number;
 }
 
 export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
@@ -201,7 +222,11 @@ export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
   helixUnfurl: 0.28,
   helixTwistFreq: 10.0,
   filamentBrightness: 0.72,
-  filamentFlowSpeed: 5.2
+  filamentFlowSpeed: 5.2,
+  baoIntensity: 0.78,
+  baoWaveSpeed: 1.0,
+  baoHarmonicDensity: 1.0,
+  baoTurbulence: 0.55
 };
 
 export interface AlienRenderFrame {
