@@ -72,8 +72,31 @@ function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THR
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  const goldHist = new Float32Array(vertCount);
+  goldHist.fill(1.0);
+  geo.setAttribute('aGoldHist', new THREE.BufferAttribute(goldHist, 1));
   geo.setIndex(indices);
   return geo;
+}
+
+function updateTubeGoldHistory(
+  geo: THREE.BufferGeometry,
+  tubularSegs: number,
+  radialSegs: number,
+  segGold: Float32Array
+) {
+  const attr = geo.getAttribute('aGoldHist') as THREE.BufferAttribute | undefined;
+  if (!attr) return;
+  const arr = attr.array as Float32Array;
+  const ringVerts = radialSegs + 1;
+  for (let i = 0; i <= tubularSegs; i++) {
+    const g = segGold[i] ?? 0;
+    const base = i * ringVerts;
+    for (let j = 0; j < ringVerts; j++) {
+      arr[base + j] = g;
+    }
+  }
+  attr.needsUpdate = true;
 }
 
 function updateDynamicTubeGeometry(
@@ -248,25 +271,27 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   breathFrontMesh.renderOrder = 5;
   group.add(breathBackMesh, breathCoreMesh, breathFrontMesh);
 
-  // Heart-Rate Smoked Blown-Glass Ribbon (rich liquid 24k molten-gold core blazing across trough & right arch!)
+  // Heart-Rate Smoked Blown-Glass Ribbon (cool cyan when scattered -> liquid 24k molten gold flowing backward from NOW!)
   const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
   const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
   const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x3a1803, opacity: 0.54 });
   const hrFrontMat = createSmokedGlassTubeMaterial({
-    causticTint: new THREE.Color(0x9a4006),
-    causticStrength: 0.50,
+    causticTint: new THREE.Color(0x0a5ea8),
+    causticStrength: 0.52,
     baseAlpha: 0.03,
     rimBoost: 1.08,
-    stripBoost: 1.14
+    stripBoost: 1.14,
+    useVertexGold: true
   });
-  hrFrontMat.uniforms.uGoldMix.value = 0.72;
+  hrFrontMat.uniforms.uGoldMix.value = 0.78;
   const hrCoreMat = createLiquidCoreMaterial({
     palette: 'gold',
-    hdrScale: 1.24,
+    hdrScale: 1.26,
     fadeEnds: true,
-    cometMode: false
+    cometMode: false,
+    useVertexGold: true
   });
-  hrCoreMat.uniforms.uMaskStart.value = 0.34;
+  hrCoreMat.uniforms.uMaskStart.value = 0.0;
 
   const hrBackMesh = new THREE.Mesh(hrGlassGeo, hrBackMat);
   hrBackMesh.renderOrder = 1;
@@ -276,7 +301,32 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   hrFrontMesh.renderOrder = 6;
   group.add(hrBackMesh, hrCoreMesh, hrFrontMesh);
 
-  // Convergence Crest Group (razor 4-point star-lens + 4 continuously launching antique-gold resonance rings)
+  // Subtle Sacred Void Awakening Backdrop (stays invisible until sustained lock transmutes the past!)
+  const sacredVoidGroup = new THREE.Group();
+  sacredVoidGroup.position.set(2.18, 0, -2.2);
+  const sacredArcs = createConcentricHairlineRings(
+    [2.4, 3.3, 4.3, 5.4, 6.6],
+    0xd4a448,
+    [0.0, 0.0, 0.0, 0.0, 0.0],
+    144,
+    3.2
+  );
+  const sacredBaseWeights = [0.16, 0.13, 0.10, 0.075, 0.05];
+  const horizonAxisGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-9.5, 0, 0),
+    new THREE.Vector3(5.5, 0, 0)
+  ]);
+  const horizonAxisMat = new THREE.LineBasicMaterial({
+    color: 0xd4a448,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  sacredVoidGroup.add(sacredArcs, new THREE.Line(horizonAxisGeo, horizonAxisMat));
+  group.add(sacredVoidGroup);
+
+  // Convergence Crest Group (razor 4-point star-lens + Stage 2 gravity reticle + 4 launching resonance rings)
   const crestGroup = new THREE.Group();
   const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
   const ringSegs = 128;
@@ -293,7 +343,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const rMat = new THREE.LineBasicMaterial({
       color: 0xd4a448,
       transparent: true,
-      opacity: 0.25,
+      opacity: 0.0,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
@@ -302,6 +352,20 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     crestGroup.add(rLine);
     launchedRings.push({ line: rLine, mat: rMat, phaseOff: k * 0.25 });
   }
+
+  // Stage 2 Approaching Gravity Reticle around NOW
+  const reticleGeo = new THREE.BufferGeometry();
+  reticleGeo.setAttribute('position', new THREE.BufferAttribute(ringUnitPts.slice(), 3));
+  const reticleMat = new THREE.LineBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const reticleLine = new THREE.Line(reticleGeo, reticleMat);
+  reticleLine.position.z = 0.12;
+  crestGroup.add(reticleLine);
 
   const starMat = new THREE.SpriteMaterial({
     map: starTex,
@@ -321,7 +385,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const cGoldBack = new THREE.Color(0x3a1803);
   const cRingCool = new THREE.Color(0x38bdf8);
   const cRingGold = new THREE.Color(0xd4a448);
-  const cStarCool = new THREE.Color(0xbae6fd);
+  const cReticleCool = new THREE.Color(0x38bdf8);
+  const cReticleWarm = new THREE.Color(0xfbbf24);
+  const cStarCool = new THREE.Color(0x7dd3fc);
   const cStarGold = new THREE.Color(0xffffff);
 
   // Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
@@ -342,10 +408,26 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
 
   let wfA: Float64Array | null = null;
   let wfB: Float64Array | null = null;
+  const segGold = new Float32Array(SEGS + 1);
+  const segGoldTmp = new Float32Array(SEGS + 1);
+  let histInitialized = false;
+  let ignited = false;
+  let ignitionFlash = 0;
 
   const update = (f: AlienRenderFrame) => {
     const lock = clamp(Math.max(f.mayerLock, f.coherence), 0, 1);
     const goldBlend = smoothstep(0.28, 0.84, lock);
+    const approachBlend = smoothstep(0.36, 0.78, lock);
+    const dtSafe = clamp(f.dt || 0.016, 0.001, 0.1);
+
+    // Threshold hysteresis for unambiguous dramatic ignition (0.78 lock to ignite, 0.62 to release)
+    const wasIgnited = ignited;
+    ignited = ignited ? lock >= 0.62 : lock >= 0.78;
+    if (!wasIgnited && ignited && histInitialized) {
+      ignitionFlash = 1.0;
+    }
+    ignitionFlash = Math.max(0, ignitionFlash - dtSafe * 1.15);
+
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
     // ~2.28 serene sculptural wave cycles across full viewport (matches I-A Concept 1 exact silhouette!)
@@ -356,6 +438,64 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const rightX = 6.35;
     const spanFull = rightX - leftX;
     const ampY = 1.24 * (0.86 + 0.16 * clamp(f.rmssd / 70, 0.3, 1.1));
+
+    // Update rolling past-transmutation molten gold buffer along the glass ribbon!
+    if (typeof f.pastGoldOverride === 'number') {
+      const targetFill = clamp(f.pastGoldOverride, 0, 1);
+      const edgeU = 1 - targetFill;
+      for (let i = 0; i <= SEGS; i++) {
+        const u = i / SEGS;
+        if (targetFill <= 0.005) {
+          segGold[i] = 0;
+        } else if (targetFill >= 0.995) {
+          segGold[i] = 1;
+        } else {
+          segGold[i] = smoothstep(edgeU - 0.14, edgeU + 0.06, u);
+        }
+      }
+      ignited = lock >= 0.78;
+    } else if (!histInitialized) {
+      histInitialized = true;
+      for (let i = 0; i <= SEGS; i++) {
+        const u = i / SEGS;
+        // Start with classic sapphire-left -> molten-gold-right silhouette when already coherent; cyan when scattered
+        segGold[i] = goldBlend * smoothstep(0.24, 0.56, u);
+      }
+    } else {
+      // 1. Advect recent history leftward as time progresses forward at NOW
+      const shiftSegs = clamp((dtSafe / (windowSec * 0.68)) * SEGS, 0.02, 4.0);
+      for (let i = 0; i <= SEGS; i++) {
+        const src = i + shiftSegs;
+        if (src >= SEGS) {
+          segGoldTmp[i] = ignited ? 1.0 : smoothstep(0.42, 0.80, lock) * 0.58;
+        } else {
+          const i0 = Math.floor(src);
+          const i1 = Math.min(SEGS, i0 + 1);
+          const frac = src - i0;
+          segGoldTmp[i] = segGold[i0] * (1 - frac) + segGold[i1] * frac;
+        }
+      }
+      segGold.set(segGoldTmp);
+
+      // 2. When locked / ignited, pour a luminous molten-gold wave backward to transmute the past!
+      if (ignited) {
+        let goldCount = 0;
+        for (let i = 0; i <= SEGS; i++) goldCount += segGold[i];
+        const curFill = goldCount / (SEGS + 1);
+        const targetEdgeU = clamp(1.0 - curFill - dtSafe * 0.16, -0.18, 0.92);
+        for (let i = 0; i <= SEGS; i++) {
+          const u = i / SEGS;
+          const wave = smoothstep(targetEdgeU - 0.16, targetEdgeU + 0.06, u);
+          if (wave > segGold[i]) {
+            segGold[i] += (wave - segGold[i]) * clamp(dtSafe * 2.4, 0.02, 0.35);
+          }
+        }
+      }
+    }
+
+    let pastGoldSum = 0;
+    for (let i = 0; i <= SEGS; i++) pastGoldSum += segGold[i];
+    const pastGoldFill = pastGoldSum / (SEGS + 1);
 
     const breathYAt = (x: number) => {
       const dtFromNow = ((x - nowX) / spanFull) * windowSec;
@@ -402,14 +542,14 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const i1 = Math.min(wfLen - 1, i0 + 1);
       const val = wfA![i0] * (1 - (fIdx - i0)) + wfA![i1] * (fIdx - i0);
       const normHr = clamp((val - mean) / range, -1, 1);
-      // When scattered (low lock), show authentic live HR divergence + erratic micro-flutter!
-      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.24;
+      // Stage 1 Scattered diverges clearly with jittery HR trace; Stage 2 magnetizes in; Stage 3/4 locks cleanly!
+      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.28;
       const rawY = normHr * ampY * 0.92 + scatterWobble;
       const guideY = breathYAt(x);
       const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.3) : 0;
-      const organicBlend = clamp(0.10 + goldBlend * 0.85 + tipPull * (0.28 + goldBlend * 0.55), 0, 1);
-      // Tight sculptural twin-tube braid on lock; wider diverging separation when scattered!
-      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.34 - goldBlend * 0.24) * (1 - tipPull);
+      const organicBlend = clamp(0.10 + goldBlend * 0.86 + tipPull * (0.28 + goldBlend * 0.56), 0, 1);
+      // Tight sculptural twin-tube braid on lock; clearly separate cyan ribbons when scattered!
+      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.38 - goldBlend * 0.28) * (1 - tipPull);
       return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
     };
 
@@ -426,7 +566,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const sampleHrPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.2);
-      const tipSnap = Math.pow(u, 5.0) * (0.30 + goldBlend * 0.70);
+      const tipSnap = Math.pow(u, 5.0) * (0.25 + goldBlend * 0.75);
       const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
       const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.28 * tipPinch;
       out.set(x, y, z);
@@ -465,38 +605,68 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       0.85,
       1.0
     );
+    updateTubeGoldHistory(hrGlassGeo, SEGS, RAD, segGold);
+    updateTubeGoldHistory(hrCoreGeo, SEGS, 16, segGold);
 
-    // Scattered rhythm stays cool cyan; locked coherence warms the HR ribbon to liquid 24k molten gold!
+    // Keep subtle sapphire glass veil on left crest, shifting emphasis to molten gold as the past transmutes!
+    const breathMaskEnd = 0.44 - clamp((pastGoldFill - 0.55) / 0.45, 0, 1) * 0.14;
     breathCoreMat.uniforms.uHeadU.value = 0.28;
     breathCoreMat.uniforms.uTime.value = f.nowSec;
     breathCoreMat.uniforms.uPulse.value = f.beatPulse;
+    breathCoreMat.uniforms.uMaskEnd.value = breathMaskEnd;
+    breathCoreMat.uniforms.uHdrScale.value = 1.14 - clamp((pastGoldFill - 0.55) / 0.45, 0, 1) * 0.22;
     breathFrontMat.uniforms.uPulse.value = f.beatPulse;
 
     hrCoreMat.uniforms.uHeadU.value = 0.90;
     hrCoreMat.uniforms.uTime.value = f.nowSec;
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
+    hrCoreMat.uniforms.uHdrScale.value = 1.18 + ignitionFlash * 0.28 + pastGoldFill * 0.12;
     hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
-    hrCoreMat.uniforms.uMaskStart.value = 0.34 * goldBlend;
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
-    hrFrontMat.uniforms.uGoldMix.value = 0.05 + goldBlend * 0.67;
-    hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, goldBlend);
+    hrFrontMat.uniforms.uGoldMix.value = 0.18 + goldBlend * 0.62;
+    hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 1.15, 0, 1));
 
+    // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare on ignition!
     crestGroup.position.set(nowX, sparkY, 0);
-    const starScale = (1.85 + goldBlend * 1.40) + f.beatPulse * 0.42;
+    const ignitedBoost = ignited ? 1.0 : approachBlend * 0.52;
+    const starScale = 1.38 + ignitedBoost * 1.88 + ignitionFlash * 0.72 + f.beatPulse * (0.18 + 0.26 * goldBlend);
     starSprite.scale.set(starScale, starScale * 1.12, 1);
-    starMat.opacity = 0.35 + goldBlend * 0.65;
+    starMat.opacity = 0.32 + goldBlend * 0.68;
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
-    // Continuously launch expanding concentric golden resonance rings from the NOW crest when locked!
-    const launchSpeed = 0.34 + goldBlend * 0.26;
+    // Stage 2 Gravity Reticle: gathers as you approach lock (0.36..0.78), dissolves on Ignition!
+    const reticleVis = approachBlend * (1 - (ignited ? 1.0 : smoothstep(0.74, 0.88, lock)));
+    reticleLine.visible = reticleVis > 0.02;
+    reticleLine.scale.setScalar(0.64 - approachBlend * 0.36);
+    reticleMat.opacity = reticleVis * 0.42;
+    reticleMat.color.copy(cReticleCool).lerp(cReticleWarm, approachBlend);
+
+    // Stage 3/4 Resonance Rings: hidden when scattered -> continuously launch outward when ignited!
+    const exhaleBoost = 1 + (1 - f.breathVal) * 0.18;
+    const launchSpeed = 0.32 + goldBlend * 0.26;
+    const ringPower = ignited ? 1.0 : smoothstep(0.58, 0.78, lock) * 0.42;
     for (let k = 0; k < launchedRings.length; k++) {
       const lr = launchedRings[k];
       const t = ((f.nowSec * launchSpeed + lr.phaseOff) % 1 + 1) % 1;
-      const rad = 0.24 + t * (0.58 + goldBlend * 0.56);
+      const rad = 0.24 + t * (0.64 + goldBlend * 0.56);
       lr.line.scale.setScalar(rad);
-      const env = Math.sin(t * Math.PI) * (1 - t * 0.42);
-      lr.mat.opacity = env * (0.04 + goldBlend * 0.36 + f.beatPulse * 0.08 * goldBlend);
+      const env = Math.sin(t * Math.PI) * (1 - t * 0.40);
+      lr.mat.opacity = env * ringPower * (0.34 * exhaleBoost + f.beatPulse * 0.08 + ignitionFlash * 0.18);
       lr.mat.color.copy(cRingCool).lerp(cRingGold, goldBlend);
+    }
+
+    // Stage 4 Sacred Void Awakening: subtle whisper-faint gold geometry awakens only as the past fills with gold!
+    const voidAwaken = smoothstep(0.54, 0.96, pastGoldFill);
+    sacredVoidGroup.visible = voidAwaken > 0.01;
+    if (sacredVoidGroup.visible) {
+      sacredVoidGroup.position.y = sparkY * 0.18;
+      horizonAxisMat.opacity = voidAwaken * 0.095;
+      for (let r = 0; r < sacredArcs.children.length; r++) {
+        const arcLine = sacredArcs.children[r] as THREE.Line;
+        const arcMat = arcLine.material as THREE.LineBasicMaterial;
+        arcMat.opacity = voidAwaken * (sacredBaseWeights[r] ?? 0.06);
+      }
+      sacredArcs.scale.setScalar(0.98 + f.breathVal * 0.035);
     }
 
     const dAttr = dashGeo.getAttribute('position') as THREE.BufferAttribute;

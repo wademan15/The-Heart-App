@@ -5,6 +5,8 @@ import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from '../compon
 import { ALIEN_CHAMBERS } from '../components/alien/alienTypes.ts';
 import { HorizonGlassController } from '../components/alien/horizonGlassScenes.ts';
 import { getLookDataStreamReport, LOOK_DATA_STREAMS } from '../components/alien/alienDataStreams.ts';
+import { getTutorialForLook } from '../components/alien/alienTutorialData.ts';
+import { evaluateHorizonAudioState } from '../services/alienAudioEngine.ts';
 import { MODULE_CATALOG } from '../config/moduleCatalog.ts';
 
 function makeTestFrame(overrides?: Partial<AlienRenderFrame>): AlienRenderFrame {
@@ -247,5 +249,110 @@ test('44-Module Data Stream Registry maps every MODULE_CATALOG entry cleanly acr
       const seen = new Set(report.entries.map((e) => e.module.id));
       assert.equal(seen.size, 44, 'Report must contain all 44 unique modules without duplicates');
     }
+  }
+});
+
+test('I-A 4-stage rolling gold history & pastGoldOverride drive aGoldHist cleanly', () => {
+  const ctrl = new HorizonGlassController(16 / 9);
+
+  const avgGoldHist = (): number => {
+    let sum = 0;
+    let cnt = 0;
+    ctrl.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.visible && obj.material instanceof THREE.ShaderMaterial) {
+        if (obj.material.uniforms.uUseVertexGold?.value > 0.5) {
+          const attr = obj.geometry.getAttribute('aGoldHist');
+          if (attr) {
+            for (let i = 0; i < attr.count; i += Math.max(1, Math.floor(attr.count / 120))) {
+              sum += attr.getX(i);
+              cnt++;
+            }
+          }
+        }
+      }
+    });
+    return cnt > 0 ? sum / cnt : 0;
+  };
+
+  ctrl.update(0, makeTestFrame({ coherence: 0.14, mayerLock: 0.12, pastGoldOverride: 0 }), 16 / 9);
+  const lowGold = avgGoldHist();
+  ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, pastGoldOverride: 1 }), 16 / 9);
+  const fullGold = avgGoldHist();
+  assert.ok(lowGold < 0.05, `Stage 1 scattered should have near-zero gold history (${lowGold})`);
+  assert.ok(fullGold > 0.95, `Stage 4 transmuted should saturate past gold history (${fullGold})`);
+
+  // Verify sustained high lock accumulates molten gold backward without overrides
+  const liveCtrl = new HorizonGlassController(16 / 9);
+  liveCtrl.update(0, makeTestFrame({ coherence: 0.25, mayerLock: 0.25 }), 16 / 9);
+  const readLiveAvg = () => {
+    let s = 0;
+    let n = 0;
+    liveCtrl.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial && obj.material.uniforms.uUseVertexGold?.value > 0.5) {
+        const attr = obj.geometry.getAttribute('aGoldHist');
+        if (attr) {
+          for (let i = 0; i < attr.count; i += Math.max(1, Math.floor(attr.count / 120))) {
+            s += attr.getX(i);
+            n++;
+          }
+        }
+      }
+    });
+    return n > 0 ? s / n : 0;
+  };
+  const initialLow = readLiveAvg();
+  for (let step = 0; step < 25; step++) {
+    liveCtrl.update(
+      0,
+      makeTestFrame({ nowSec: 12.5 + step * 0.1, dt: 0.1, coherence: 0.94, mayerLock: 0.95 }),
+      16 / 9
+    );
+  }
+  const sustainedGold = readLiveAvg();
+  assert.ok(
+    sustainedGold > initialLow + 0.45,
+    `Sustained lock should pour gold backward (${initialLow.toFixed(2)} -> ${sustainedGold.toFixed(2)})`
+  );
+
+  liveCtrl.dispose();
+  ctrl.dispose();
+});
+
+test('evaluateHorizonAudioState enforces ignition hysteresis and mono-safe midrange harmonics', () => {
+  const pre = evaluateHorizonAudioState(0.77, false, 0.5);
+  assert.equal(pre.ignited, false);
+  assert.equal(pre.justIgnited, false);
+
+  const hit = evaluateHorizonAudioState(0.8, false, 0.8);
+  assert.equal(hit.ignited, true);
+  assert.equal(hit.justIgnited, true);
+
+  const hold = evaluateHorizonAudioState(0.65, true, 0.4);
+  assert.equal(hold.ignited, true);
+  assert.equal(hold.justIgnited, false);
+
+  const drop = evaluateHorizonAudioState(0.6, true, 0.4);
+  assert.equal(drop.ignited, false);
+
+  // Midrange harmonics for phone/laptop speaker audibility (136.1 Hz * 2..4.5 = 272..612 Hz)
+  assert.deepEqual(hit.ratios, [1.0, 2.0, 3.0, 4.0, 4.5]);
+  assert.ok(hit.lpfHz > 1200, `Locked LPF should open bright (> 1200 Hz), got ${hit.lpfHz}`);
+  assert.ok(pre.lpfHz < hit.lpfHz, 'LPF brightness should increase with coherence');
+  const exhaleState = evaluateHorizonAudioState(0.9, true, 0.05);
+  const inhaleState = evaluateHorizonAudioState(0.9, true, 0.95);
+  assert.ok(inhaleState.noiseFreqHz > exhaleState.noiseFreqHz, 'Breath noise center frequency rises on inhale');
+  assert.ok(inhaleState.padBreathGain > exhaleState.padBreathGain, 'Pad gain swells subtly on inhale');
+});
+
+test('Chamber I-A Alien-to-English visual tutorial defines 5 valid cinematic beats', () => {
+  const beats = getTutorialForLook('horizon', 0);
+  assert.ok(beats && beats.length === 5, 'I-A should provide 5 tutorial beats');
+  for (const beat of beats!) {
+    assert.ok(beat.alienGlyphs.trim().length >= 3);
+    assert.ok(beat.decodedText.trim().length > 15);
+    assert.ok(beat.anchorDesktop.xPct >= 0 && beat.anchorDesktop.xPct <= 100);
+    assert.ok(beat.anchorDesktop.yPct >= 0 && beat.anchorDesktop.yPct <= 100);
+    assert.ok(beat.anchorMobile.xPct >= 0 && beat.anchorMobile.xPct <= 100);
+    assert.ok(beat.anchorMobile.yPct >= 0 && beat.anchorMobile.yPct <= 100);
   }
 });

@@ -24,6 +24,8 @@ import { renderChamber4Mind } from './renderers/renderChamber4Mind';
 import { renderChamber5Peace } from './renderers/renderChamber5Peace';
 import { OpticalBloomPass } from './renderers/alienBloom';
 import { AlienCodexModal } from './AlienCodexModal';
+import { AlienTutorialOverlay } from './AlienTutorialOverlay';
+import { getTutorialForLook } from './alienTutorialData';
 
 const AlienGlassHeart3D = React.lazy(() => import('./AlienGlassHeart3D'));
 const AlienHorizonGlass3D = React.lazy(() => import('./AlienHorizonGlass3D'));
@@ -102,6 +104,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [showBreathPopover, setShowBreathPopover] = useState(false);
   const [showIrisDrawer, setShowIrisDrawer] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialBeatIdx, setTutorialBeatIdx] = useState(0);
   const [zenMode, setZenMode] = useState(false);
   const [blindFeelMode, setBlindFeelMode] = useState(false);
   const [hudDimmed, setHudDimmed] = useState(false);
@@ -126,6 +130,51 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     [activeChamber]
   );
   const lookSpec = chamberSpec.looks[activeLook];
+  const activeTutorialBeats = useMemo(
+    () => getTutorialForLook(activeChamber, activeLook),
+    [activeChamber, activeLook]
+  );
+  const tutorialBeat =
+    showTutorial && activeTutorialBeats
+      ? activeTutorialBeats[Math.max(0, Math.min(activeTutorialBeats.length - 1, tutorialBeatIdx))]
+      : null;
+
+  const tutorialTargetRef = useRef<{
+    active: boolean;
+    coherence: number;
+    mayerLock: number;
+    pastGoldFill: number;
+  }>({ active: false, coherence: 0.7, mayerLock: 0.7, pastGoldFill: 0.3 });
+  tutorialTargetRef.current = tutorialBeat
+    ? {
+        active: true,
+        coherence: tutorialBeat.demoState.coherence,
+        mayerLock: tutorialBeat.demoState.mayerLock,
+        pastGoldFill: tutorialBeat.demoState.pastGoldFill
+      }
+    : { active: false, coherence: 0.7, mayerLock: 0.7, pastGoldFill: 0.3 };
+
+  const startTutorialFor = useCallback(
+    (ch: AlienChamberId, lk: AlienLookIndex) => {
+      const beats = getTutorialForLook(ch, lk);
+      if (!beats) return;
+      if (ch !== activeChamber) setActiveChamber(ch);
+      if (lk !== lookByChamber[ch]) {
+        setLookByChamber((prev) => ({ ...prev, [ch]: lk }));
+      }
+      setTutorialBeatIdx(0);
+      setShowTutorial(true);
+      setShowCodex(false);
+      setShowIrisDrawer(false);
+      alienAudioEngine.triggerDecodeTick(0);
+    },
+    [activeChamber, lookByChamber]
+  );
+
+  const handleTutorialBeatChange = useCallback((nextIdx: number) => {
+    setTutorialBeatIdx(nextIdx);
+    alienAudioEngine.triggerDecodeTick(nextIdx);
+  }, []);
 
   const personalOpt = useMemo(() => computeOptimalResonance(peaceRecords), [peaceRecords]);
   const peaceStars = useMemo(() => recordsToPeaceStars(peaceRecords), [peaceRecords]);
@@ -195,6 +244,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const selectChamber = useCallback(
     (id: AlienChamberId) => {
       if (id === activeChamber) return;
+      setShowTutorial(false);
       triggerTransitionVeil();
       setActiveChamber(id);
       const spec = ALIEN_CHAMBERS.find((c) => c.id === id);
@@ -209,6 +259,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const selectLook = useCallback(
     (idx: AlienLookIndex) => {
       if (idx === activeLook) return;
+      setShowTutorial(false);
       triggerTransitionVeil();
       setLookByChamber((prev) => ({ ...prev, [activeChamber]: idx }));
       const lk = chamberSpec.looks[idx];
@@ -298,6 +349,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     smoothDyadicPlv: 0.72,
     smoothMde: [0.84, 0.81, 0.78, 0.75, 0.72],
     waveformSmooth: new Float64Array(160),
+    tutorialWaveform: new Float64Array(160),
+    demoCoh: 0.68,
+    demoMayer: 0.68,
+    demoPastGold: 0.24,
+    demoWasActive: false,
     breathHistory: new Float32Array(260),
     breathHistoryCount: 0,
     lastSamplePushSec: 0,
@@ -716,6 +772,40 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         st.breathHistoryCount = Math.min(bh.length, st.breathHistoryCount + 1);
       }
 
+      // Smoothly interpolate tutorial demo preview when active
+      const tut = tutorialTargetRef.current;
+      if (tut.active) {
+        if (!st.demoWasActive) {
+          st.demoWasActive = true;
+          st.demoCoh = tut.coherence;
+          st.demoMayer = tut.mayerLock;
+          st.demoPastGold = tut.pastGoldFill;
+        } else {
+          const kTut = 1 - Math.exp(-dt * 2.2);
+          st.demoCoh += (tut.coherence - st.demoCoh) * kTut;
+          st.demoMayer += (tut.mayerLock - st.demoMayer) * kTut;
+          st.demoPastGold += (tut.pastGoldFill - st.demoPastGold) * kTut;
+        }
+      } else {
+        st.demoWasActive = false;
+      }
+
+      const effectiveCoh = tut.active ? st.demoCoh : st.smoothCoh;
+      const effectiveMayer = tut.active ? st.demoMayer : st.smoothMayer;
+      let frameWaveform = st.waveformSmooth;
+      if (tut.active && effectiveCoh < 0.48) {
+        const scatterMix = clamp((0.48 - effectiveCoh) / 0.34, 0, 1);
+        for (let wi = 0; wi < frameWaveform.length; wi++) {
+          const u = wi / frameWaveform.length;
+          const chaoticVal =
+            st.smoothBpm +
+            Math.sin(u * Math.PI * 9.5 + nowSec * 1.4) * 8.5 +
+            Math.cos(u * Math.PI * 5.2 - nowSec * 0.9) * 5.0;
+          st.tutorialWaveform[wi] = frameWaveform[wi] * (1 - scatterMix) + chaoticVal * scatterMix;
+        }
+        frameWaveform = st.tutorialWaveform;
+      }
+
       // Continuous meditative audio update (~15 Hz)
       if (nowSec - st.lastAudioPushSec >= 0.065) {
         st.lastAudioPushSec = nowSec;
@@ -723,8 +813,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           chamber,
           bpm: st.smoothBpm,
           breathVal: st.smoothBreath,
-          coherence: st.smoothCoh,
-          mayerLock: st.smoothMayer,
+          coherence: effectiveCoh,
+          mayerLock: effectiveMayer,
           alphaT: st.smoothAlphaT,
           distEn: st.smoothDistEn,
           pip: p.diagnostics.costaHrf?.pip ?? 36,
@@ -769,13 +859,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         breathPhase: p.pacerState.phase,
         breathRateBpm,
         pacerActive: p.isPacerRunning,
-        coherence: st.smoothCoh,
-        mayerLock: st.smoothMayer,
+        coherence: effectiveCoh,
+        mayerLock: effectiveMayer,
         rmssd: st.smoothRmssd,
         pbRsa: p.diagnostics.porgesBohrerRsa?.pbRsaLnMs2 ?? 6.2,
         streakCount: st.streakCount,
-        waveformSmooth: st.waveformSmooth,
+        waveformSmooth: frameWaveform,
         hrScrollFrac,
+        pastGoldOverride: tut.active ? st.demoPastGold : undefined,
         breathHistory: st.breathHistory,
         breathHistoryCount: st.breathHistoryCount,
         spectrum: p.spectrum,
@@ -976,11 +1067,35 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
           )}
 
+          {/* Cinematic Alien-to-English Live Visual Tutorial Trigger */}
+          {activeTutorialBeats && (
+            <button
+              type="button"
+              onClick={() => {
+                if (showTutorial) {
+                  setShowTutorial(false);
+                } else {
+                  startTutorialFor(activeChamber, activeLook);
+                }
+              }}
+              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                showTutorial
+                  ? 'border-cyan-300/65 bg-cyan-400/20 text-cyan-100'
+                  : 'border-amber-300/35 bg-[#040814]/80 text-amber-100/90 hover:border-amber-300/65 hover:bg-amber-400/15'
+              }`}
+              title={`Watch Alien-to-English Visual Tutorial for ${lookSpec.code}`}
+              aria-label="Open Visual Tutorial"
+            >
+              Guide
+            </button>
+          )}
+
           {/* Alien Biofeedback 5x5 Codex Info Button */}
           <button
             type="button"
             onClick={() => {
               setShowIrisDrawer(false);
+              setShowTutorial(false);
               setShowCodex((v) => !v);
             }}
             className={`shrink-0 w-7 h-7 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full border backdrop-blur-md text-[11px] font-serif italic transition-colors ${
@@ -1456,6 +1571,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           </div>
         </div>
       </div>
+      {/* Cinematic Alien-to-English Visual Tutorial Overlay */}
+      {activeTutorialBeats && (
+        <AlienTutorialOverlay
+          isOpen={showTutorial}
+          chamber={activeChamber}
+          look={activeLook}
+          beats={activeTutorialBeats}
+          beatIndex={tutorialBeatIdx}
+          onChangeBeat={handleTutorialBeatChange}
+          onClose={() => setShowTutorial(false)}
+        />
+      )}
+
       {/* 5x5 Poetic Alien Biofeedback Codex Modal (Visual, Eyes-Closed Audio & 44 Data Streams) */}
       <AlienCodexModal
         isOpen={showCodex}
@@ -1463,7 +1591,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         activeLook={activeLook}
         onClose={() => setShowCodex(false)}
         onOpenModuleInTheater={props.onOpenModuleInTheater}
+        onStartTutorial={startTutorialFor}
         onJumpToLook={(ch, lk) => {
+          setShowTutorial(false);
           if (ch !== activeChamber) selectChamber(ch);
           setLookByChamber((prev) => ({ ...prev, [ch]: lk }));
           const spec = ALIEN_CHAMBERS.find((c) => c.id === ch);

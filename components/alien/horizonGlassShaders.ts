@@ -19,6 +19,7 @@ export function createSmokedGlassTubeMaterial(opts?: {
   baseAlpha?: number;
   rimBoost?: number;
   stripBoost?: number;
+  useVertexGold?: boolean;
 }): THREE.ShaderMaterial {
   const causticTint = opts?.causticTint ?? new THREE.Color(0x0a5ea8);
   return new THREE.ShaderMaterial({
@@ -29,15 +30,19 @@ export function createSmokedGlassTubeMaterial(opts?: {
       uRimBoost: { value: opts?.rimBoost ?? 1.0 },
       uStripBoost: { value: opts?.stripBoost ?? 1.0 },
       uGoldMix: { value: 0.0 },
+      uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 },
       uPulse: { value: 0.4 }
     },
     vertexShader: /* glsl */ `
+      attribute float aGoldHist;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying float vGoldHist;
       void main() {
         vUv = uv;
+        vGoldHist = aGoldHist;
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vWorldPos = worldPos.xyz;
         vec4 mvPos = viewMatrix * worldPos;
@@ -53,11 +58,13 @@ export function createSmokedGlassTubeMaterial(opts?: {
       uniform float uRimBoost;
       uniform float uStripBoost;
       uniform float uGoldMix;
+      uniform float uUseVertexGold;
       uniform float uPulse;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec2 vUv;
       varying vec3 vWorldPos;
+      varying float vGoldHist;
 
       float studioStrip(vec3 R, float cx, float cy, float halfW, float halfH, float soft) {
         float dx = abs(R.x - cx);
@@ -103,7 +110,10 @@ export function createSmokedGlassTubeMaterial(opts?: {
         vec3 platinum    = vec3(0.82, 0.91, 1.02);
         vec3 warmGold    = vec3(0.92, 0.34, 0.012);
 
-        vec3 causticCol = mix(uCausticTint, warmGold, clamp(uGoldMix, 0.0, 1.0));
+        float gm = uUseVertexGold > 0.5
+          ? clamp(vGoldHist * uGoldMix, 0.0, 1.0)
+          : clamp(uGoldMix, 0.0, 1.0);
+        vec3 causticCol = mix(uCausticTint, warmGold, gm);
 
         vec3 col = jetObsidian;
         col += coolSteel * (fresnelRim * 0.85 * uRimBoost + innerWallBand * 0.72 + stripBroad * 0.55);
@@ -231,6 +241,7 @@ export function createLiquidCoreMaterial(opts?: {
   cometSharpness?: number;
   cometBaseFloor?: number;
   ringBands?: boolean;
+  useVertexGold?: boolean;
 }): THREE.ShaderMaterial {
   const palMode = opts?.palette === 'sapphire' ? 1.0 : opts?.palette === 'dual' ? 2.0 : 0.0;
   return new THREE.ShaderMaterial({
@@ -247,14 +258,18 @@ export function createLiquidCoreMaterial(opts?: {
       uMaskStart: { value: 0.0 },
       uMaskEnd: { value: 1.0 },
       uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 },
-      uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 }
+      uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 },
+      uUseVertexGold: { value: opts?.useVertexGold ? 1.0 : 0.0 }
     },
     vertexShader: /* glsl */ `
+      attribute float aGoldHist;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying float vGoldHist;
       void main() {
         vUv = uv;
+        vGoldHist = aGoldHist;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
@@ -275,9 +290,11 @@ export function createLiquidCoreMaterial(opts?: {
       uniform float uMaskEnd;
       uniform float uRingBands;
       uniform float uGoldBlend;
+      uniform float uUseVertexGold;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
+      varying float vGoldHist;
 
       void main() {
         vec3 N = normalize(vNormalView);
@@ -318,8 +335,9 @@ export function createLiquidCoreMaterial(opts?: {
         sapCol = mix(sapCol, sHot, clamp(hotSpine * (0.42 + 0.58 * veinA), 0.0, 0.86));
         sapCol += vec3(0.06, 0.34, 0.82) * rimEdge * 0.42;
 
-        // Smooth biofeedback color morph: cool sapphire-cyan (scattered) <-> blazing 24k molten gold (coherent lock!)
-        vec3 col = uPaletteMode > 0.5 ? sapCol : mix(sapCol, goldCol, clamp(uGoldBlend, 0.0, 1.0));
+        // Smooth biofeedback color morph: per-segment past-transmutation or global gold blend!
+        float goldFactor = uUseVertexGold > 0.5 ? clamp(vGoldHist, 0.0, 1.0) : clamp(uGoldBlend, 0.0, 1.0);
+        vec3 col = uPaletteMode > 0.5 ? sapCol : mix(sapCol, goldCol, goldFactor);
 
         // SEAMLESS C-infinity periodic comet wake (zero wrap cut seam!)
         float wakeMul = 1.0;

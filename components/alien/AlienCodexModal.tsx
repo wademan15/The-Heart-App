@@ -13,6 +13,7 @@ import {
   type ModuleDataStreamEntry
 } from './alienDataStreams';
 import { CHAPTER_META } from '../../config/moduleCatalog';
+import { getTutorialForLook } from './alienTutorialData';
 
 export interface AlienCodexModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export interface AlienCodexModalProps {
   onClose: () => void;
   onJumpToLook: (chamber: AlienChamberId, look: AlienLookIndex) => void;
   onOpenModuleInTheater?: (moduleId: string) => void;
+  onStartTutorial?: (chamber: AlienChamberId, look: AlienLookIndex) => void;
 }
 
 const LOOK_LETTERS = ['A', 'B', 'C', 'D', 'E'] as const;
@@ -60,7 +62,8 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
   activeLook,
   onClose,
   onJumpToLook,
-  onOpenModuleInTheater
+  onOpenModuleInTheater,
+  onStartTutorial
 }) => {
   const [viewChamber, setViewChamber] = useState<AlienChamberId>(activeChamber);
   const [viewLook, setViewLook] = useState<AlienLookIndex>(activeLook);
@@ -110,6 +113,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
   const chamberCodex = ALIEN_CODEX[viewChamber];
   const lookCodex = chamberCodex.looks[viewLook];
   const isCurrentActive = viewChamber === activeChamber && viewLook === activeLook;
+  const hasTutorial = Boolean(getTutorialForLook(viewChamber, viewLook));
 
   return (
     <div
@@ -208,18 +212,32 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
               })}
             </div>
 
-            {!isCurrentActive && (
-              <button
-                type="button"
-                onClick={() => {
-                  onJumpToLook(viewChamber, viewLook);
-                  onClose();
-                }}
-                className="px-3 py-1 rounded-full border border-amber-300/55 bg-amber-400/18 text-[10px] uppercase tracking-[0.16em] text-amber-100 hover:bg-amber-400/28 transition-colors shrink-0"
-              >
-                Enter {lookCodex.code}
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {hasTutorial && onStartTutorial && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onStartTutorial(viewChamber, viewLook);
+                    onClose();
+                  }}
+                  className="px-2.5 py-1 rounded-full border border-cyan-300/50 bg-cyan-400/15 text-[10px] uppercase tracking-[0.15em] text-cyan-100 hover:bg-cyan-400/25 transition-colors shrink-0"
+                >
+                  Visual Tutorial
+                </button>
+              )}
+              {!isCurrentActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onJumpToLook(viewChamber, viewLook);
+                    onClose();
+                  }}
+                  className="px-3 py-1 rounded-full border border-amber-300/55 bg-amber-400/18 text-[10px] uppercase tracking-[0.16em] text-amber-100 hover:bg-amber-400/28 transition-colors shrink-0"
+                >
+                  Enter {lookCodex.code}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Primary Menu Option: Codex Guide vs 44 Module Data Streams */}

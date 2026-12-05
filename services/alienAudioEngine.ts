@@ -11,8 +11,8 @@
  *  - Zero-click exponential parameter smoothing (setTargetAtTime) & full AudioArbiter coordination
  */
 
-import { audioArbiter, createAudioContext } from './audioArbiter';
-import type { AlienChamberId } from '../components/alien/alienTypes';
+import { audioArbiter, createAudioContext } from './audioArbiter.ts';
+import type { AlienChamberId } from '../components/alien/alienTypes.ts';
 
 export interface AlienAudioTelemetry {
   chamber: AlienChamberId;
@@ -46,6 +46,75 @@ const CHAMBER_ROOT_HZ: Record<AlienChamberId, number> = {
 
 const clamp = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+export interface HorizonAudioState {
+  ignited: boolean;
+  justIgnited: boolean;
+  ratios: [number, number, number, number, number];
+  amps: [number, number, number, number, number];
+  detuneSpread: number;
+  lpfHz: number;
+  noiseFreqHz: number;
+  noiseGain: number;
+  padBreathGain: number;
+  binBeatHz: number;
+  binAmp: number;
+}
+
+/**
+ * Computes Chamber I (The Horizon Harp) mono-safe + small-speaker-audible biofeedback voicing
+ * paired cleanly with headphone stereo widening and 7.83 Hz binaural resonance.
+ */
+export function evaluateHorizonAudioState(
+  lockInput: number,
+  prevIgnited: boolean,
+  breathInput: number
+): HorizonAudioState {
+  const lock = clamp(lockInput, 0, 1);
+  const breath = clamp(breathInput, 0, 1);
+  const smoothLock = smoothstep(0.24, 0.86, lock);
+  const ignited = prevIgnited ? lock >= 0.62 : lock >= 0.78;
+  const justIgnited = !prevIgnited && ignited;
+
+  // Midrange harmonics (136.1, 272.2, 408.3, 544.4, 612.45 Hz) cut through phone & laptop speakers cleanly!
+  const ratios: [number, number, number, number, number] = [1.0, 2.0, 3.0, 4.0, 4.5];
+  const approach = smoothstep(0.32, 0.78, lock);
+  const amps: [number, number, number, number, number] = [
+    0.24 - smoothLock * 0.02,
+    0.24 + smoothLock * 0.04,
+    0.04 + approach * 0.12 + smoothLock * 0.08,
+    0.015 + smoothLock * 0.145,
+    0.005 + (ignited ? 0.115 : smoothLock * 0.045)
+  ];
+
+  const detuneSpread = 9.5 - smoothLock * 8.9;
+  const lpfHz = 340 + breath * 260 + smoothLock * 1150;
+  const noiseFreqHz = 260 + breath * 640 + smoothLock * 140;
+  const noiseGain = 0.055 + breath * 0.105;
+  const padBreathGain = 0.46 + breath * 0.16;
+  const binBeatHz = 4.5 + lock * 3.33;
+  // Gentle binaural amplitude so headphone listeners feel spatial depth while mono sums cleanly
+  const binAmp = 0.03 + lock * 0.035;
+
+  return {
+    ignited,
+    justIgnited,
+    ratios,
+    amps,
+    detuneSpread,
+    lpfHz,
+    noiseFreqHz,
+    noiseGain,
+    padBreathGain,
+    binBeatHz,
+    binAmp
+  };
+}
 
 /**
  * Generates an organic stereo hall impulse response with smooth high-frequency air damping
@@ -146,6 +215,8 @@ class AlienMeditativeAudioEngine {
 
   private lastHarpIndex = 0;
   private lastBeatToneAt = 0;
+  private horizonIgnited = false;
+  private horizonDropletStep = 0;
 
   isActive(): boolean {
     return this.running;
@@ -374,6 +445,8 @@ class AlienMeditativeAudioEngine {
     this.noiseSrc = null;
     this.noiseFilter = null;
     this.noiseGain = null;
+    this.horizonIgnited = false;
+    this.horizonDropletStep = 0;
     this.emit();
   }
 
@@ -403,11 +476,30 @@ class AlienMeditativeAudioEngine {
     const still = clamp(t.stillness, 0, 1);
 
     // 1. Breath Ocean Tide: rises warmly on inhale, exhales into velvet calm
+    let horizonState: HorizonAudioState | null = null;
+    if (t.chamber === 'horizon') {
+      horizonState = evaluateHorizonAudioState(Math.max(lock, coh), this.horizonIgnited, breath);
+      this.horizonIgnited = horizonState.ignited;
+    } else {
+      this.horizonIgnited = false;
+    }
+
     if (this.noiseFilter && this.noiseGain) {
-      const targetFreq = 190 + breath * 430 + coh * 120;
-      const tideBase = t.chamber === 'vessel' ? 0.045 + (1 - still) * 0.07 : 0.06 + breath * 0.10;
+      const targetFreq = horizonState
+        ? horizonState.noiseFreqHz
+        : 190 + breath * 430 + coh * 120;
+      const tideBase = horizonState
+        ? horizonState.noiseGain
+        : t.chamber === 'vessel'
+          ? 0.045 + (1 - still) * 0.07
+          : 0.06 + breath * 0.10;
       this.noiseFilter.frequency.setTargetAtTime(targetFreq, now, 0.16);
       this.noiseGain.gain.setTargetAtTime(tideBase, now, 0.18);
+    }
+
+    if (this.padBus) {
+      const targetBusGain = horizonState ? horizonState.padBreathGain : 0.55;
+      this.padBus.gain.setTargetAtTime(targetBusGain, now, 0.18);
     }
 
     // 2. Chamber-specific harmonic voicing & biofeedback mapping
@@ -418,20 +510,32 @@ class AlienMeditativeAudioEngine {
     let binBeatHz = 7.83;
     let binAmp = 0.06;
 
-    if (t.chamber === 'horizon') {
-      // Coherence: golden 5th + major 9th bloom as heart & breath lock
-      ratios = [0.5, 1.0, 1.5, 2.0, 2.25];
-      amps = [
-        0.22,
-        0.34,
-        0.10 + lock * 0.22,
-        0.06 + coh * 0.18,
-        0.015 + Math.pow(Math.max(lock, coh), 1.6) * 0.14
-      ];
-      detuneSpread = 0.8 + (1 - lock) * 7.0;
-      lpfHz = 320 + breath * 480 + lock * 620;
-      binBeatHz = 4.5 + lock * 3.33; // glides smoothly into 7.83 Hz resonance
-      binAmp = 0.05 + lock * 0.06;
+    if (horizonState) {
+      ratios = horizonState.ratios;
+      amps = horizonState.amps;
+      detuneSpread = horizonState.detuneSpread;
+      lpfHz = horizonState.lpfHz;
+      binBeatHz = horizonState.binBeatHz;
+      binAmp = horizonState.binAmp;
+
+      if (horizonState.justIgnited) {
+        // Unmistakable mono- and small-speaker-audible Golden Ignition Crystal Bowl Chord!
+        const chord = [
+          { hz: 272.2, delayMs: 0, gain: 0.15 },
+          { hz: 408.3, delayMs: 85, gain: 0.12 },
+          { hz: 544.4, delayMs: 175, gain: 0.10 },
+          { hz: 816.6, delayMs: 270, gain: 0.07 }
+        ];
+        for (const note of chord) {
+          if (note.delayMs === 0) {
+            this.triggerBowlBloom(note.hz, note.gain, 3.4);
+          } else {
+            setTimeout(() => {
+              this.triggerBowlBloom(note.hz, note.gain, 3.4);
+            }, note.delayMs);
+          }
+        }
+      }
     } else if (t.chamber === 'cymatic') {
       // 1/f Pink Fractality: inverted-U balance!
       // Rigid (alphaT > 1.25) -> sparse thin drone; Erratic (alphaT < 0.65) -> mild detune;
@@ -536,11 +640,23 @@ class AlienMeditativeAudioEngine {
       this.lastHarpIndex = clamp(stepIdx, 0, JI_PENTATONIC_RATIOS.length - 1);
       const freq = root * 2 * JI_PENTATONIC_RATIOS[this.lastHarpIndex];
       this.triggerHarpPluck(freq, 0.11 + coherence * 0.08, 2.2);
+    } else if (chamber === 'horizon' && coherence >= 0.76) {
+      // Phone-audible water-glass harmonic droplet synced to expanding NOW resonance rings
+      const freq = this.horizonDropletStep++ % 2 === 0 ? 544.4 : 612.45;
+      this.triggerHarpPluck(freq, 0.045 * coherence, 1.6);
     } else if (coherence > 0.65) {
       // Whisper-quiet harmonic droplet pulse during deep flow
       const freq = root * (chamber === 'peace' ? 3 : 4);
       this.triggerHarpPluck(freq, 0.035 * coherence, 1.4);
     }
+  }
+
+  /** Plays a gentle crystal decode harmonic ping when a visual tutorial beat starts decoding. */
+  triggerDecodeTick(beatIndex: number) {
+    if (!this.running || !this.ctx) return;
+    const intervals = [1, 1.125, 1.25, 1.5, 1.875];
+    const mult = intervals[((beatIndex % intervals.length) + intervals.length) % intervals.length];
+    this.triggerHarpPluck(680.5 * mult, 0.045, 0.95);
   }
 
   /** Called when a synchronized breath cycle locks or an interoceptive hit lands. */

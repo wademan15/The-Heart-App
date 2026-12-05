@@ -189,6 +189,7 @@ export interface AlienRenderFrame {
   streakCount: number;
   waveformSmooth: Float64Array;
   hrScrollFrac?: number; // 0..1 exact sub-pixel fractional scroll between ring samples
+  pastGoldOverride?: number; // 0..1 deterministic override of transmuted gold along trailing glass ribbon (tutorials/verification)
   breathHistory: Float32Array;
   breathHistoryCount: number;
   spectrum: { f: number; p: number }[];
