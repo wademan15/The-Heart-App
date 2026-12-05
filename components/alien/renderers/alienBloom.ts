@@ -107,19 +107,22 @@ export class OpticalBloomPass {
     w: number,
     h: number
   ): [HTMLCanvasElement | null, CanvasRenderingContext2D | null] {
+    // Keep every offscreen canvas >= 264x264 (> 65,792 px) so Chromium Blink stays GPU-resident without glReadPixels.
+    const allocW = Math.max(264, w);
+    const allocH = Math.max(264, h);
     let el = cur;
     let ctx = curCtx;
     if (!el) {
       el = document.createElement('canvas');
       ctx = el.getContext('2d', { alpha: false });
     }
-    if (el && (el.width !== w || el.height !== h)) {
-      el.width = w;
-      el.height = h;
+    if (el && (el.width !== allocW || el.height !== allocH)) {
+      el.width = allocW;
+      el.height = allocH;
     }
     if (ctx) {
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingQuality = 'low';
     }
     return [el, ctx];
   }
@@ -146,6 +149,14 @@ export class OpticalBloomPass {
 
     if (!this.buf1 || !this.ctx1 || !this.buf2 || !this.ctx2 || !this.buf3 || !this.ctx3) return;
 
+    // Clear subtle 2px gutter to pure black so bilinear filtering never samples stale border pixels under screen blend.
+    this.ctx1.fillStyle = '#000000';
+    this.ctx1.fillRect(0, 0, Math.min(this.buf1.width, w1 + 2), Math.min(this.buf1.height, h1 + 2));
+    this.ctx2.fillStyle = '#000000';
+    this.ctx2.fillRect(0, 0, Math.min(this.buf2.width, w2 + 2), Math.min(this.buf2.height, h2 + 2));
+    this.ctx3.fillStyle = '#000000';
+    this.ctx3.fillRect(0, 0, Math.min(this.buf3.width, w3 + 2), Math.min(this.buf3.height, h3 + 2));
+
     // 3-step hardware bilinear pyramid downsample (naturally approximates Gaussian blur with zero filter stall)
     this.ctx1.drawImage(mainCanvas, 0, 0, mainCanvas.width, mainCanvas.height, 0, 0, w1, h1);
     this.ctx2.drawImage(this.buf1, 0, 0, w1, h1, 0, 0, w2, h2);
@@ -155,7 +166,7 @@ export class OpticalBloomPass {
     const s = clamp(strength, 0, 1);
     mainCtx.save();
     mainCtx.imageSmoothingEnabled = true;
-    mainCtx.imageSmoothingQuality = 'high';
+    mainCtx.imageSmoothingQuality = 'low';
     mainCtx.globalCompositeOperation = 'screen';
 
     mainCtx.globalAlpha = s * 0.52;

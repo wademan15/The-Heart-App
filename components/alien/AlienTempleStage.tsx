@@ -155,10 +155,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const governorRef = useRef<AdaptiveQualityGovernor | null>(null);
   if (!governorRef.current) {
     governorRef.current = new AdaptiveQualityGovernor(resolveAlienQuality('auto'));
+    if (typeof performance !== 'undefined') {
+      governorRef.current.setWarmup(performance.now() + 2000);
+    }
   }
   const [liveFps, setLiveFps] = useState<number | null>(null);
+  const [liveFrameMs, setLiveFrameMs] = useState<number>(0);
   const fpsListenRef = useRef(false);
-  const canvasClearedFor3DRef = useRef(false);
+  const stage3DRenderRef = useRef<((nowMs: number) => void) | null>(null);
   fpsListenRef.current = showIrisDrawer;
   const [zenMode, setZenMode] = useState(false);
   const [blindFeelMode, setBlindFeelMode] = useState(false);
@@ -205,7 +209,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
   useEffect(() => {
     const base = resolveAlienQuality('auto');
-    governorRef.current?.reset(base);
+    governorRef.current?.reset(
+      base,
+      typeof performance !== 'undefined' ? performance.now() + 1200 : 0
+    );
     if (qualityPreset === 'auto') {
       setAutoTier(base);
     }
@@ -404,6 +411,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const selectChamber = useCallback(
     (id: AlienChamberId) => {
       if (id === activeChamber) return;
+      if (typeof performance !== 'undefined') {
+        governorRef.current?.setWarmup(performance.now() + 1200);
+      }
       setShowTutorial(false);
       triggerTransitionVeil();
       setActiveChamber(id);
@@ -419,6 +429,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const selectLook = useCallback(
     (idx: AlienLookIndex) => {
       if (idx === activeLook) return;
+      if (typeof performance !== 'undefined') {
+        governorRef.current?.setWarmup(performance.now() + 1200);
+      }
       setShowTutorial(false);
       triggerTransitionVeil();
       setLookByChamber((prev) => ({ ...prev, [activeChamber]: idx }));
@@ -431,8 +444,12 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   // Auto-dim top micro-HUD after 4.5 s of pointer stillness so the cosmic void stays serene
   useEffect(() => {
     let idleTimer: number | null = null;
+    let lastWakeMs = -Infinity;
     const wake = () => {
-      setHudDimmed(false);
+      const now = performance.now();
+      if (now - lastWakeMs < 250) return;
+      lastWakeMs = now;
+      setHudDimmed((prev) => (prev ? false : prev));
       if (idleTimer) window.clearTimeout(idleTimer);
       idleTimer = window.setTimeout(() => setHudDimmed(true), 4500);
     };
@@ -731,16 +748,57 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
     let rafId = 0;
     const bloomPass = new OpticalBloomPass();
+    const MIN_FRAME_INTERVAL_MS = 6.2; // Skip odd 240 Hz vblanks cleanly (~120 FPS lock) while allowing 120/144 Hz jitter-free
+    let lastTickMs = -Infinity;
     let fpsFrames = 0;
     let fpsWindowStart = performance.now();
+    let workMsAccum = 0;
+
+    const recordFrameTiming = (nowMs: number, frameWorkStart: number) => {
+      workMsAccum += performance.now() - frameWorkStart;
+      fpsFrames++;
+      const fpsElapsed = nowMs - fpsWindowStart;
+      if (fpsElapsed >= 500) {
+        const fps = (fpsFrames * 1000) / fpsElapsed;
+        const avgWorkMs = workMsAccum / Math.max(1, fpsFrames);
+        fpsFrames = 0;
+        workMsAccum = 0;
+        fpsWindowStart = nowMs;
+        if (fpsListenRef.current) {
+          setLiveFps(Math.round(fps));
+          setLiveFrameMs(Math.round(avgWorkMs * 10) / 10);
+        }
+        if (qualityPresetRef.current === 'auto' && governorRef.current) {
+          const nextTier = governorRef.current.sample(fps, nowMs, fpsElapsed);
+          if (nextTier !== effectiveQualityRef.current) {
+            setAutoTier(nextTier);
+          }
+        }
+      }
+    };
     let last2dDpr = 0;
+    let last2dIs3D = false;
     let lastIrisRotDeg = -999;
-    let lastIrisRingR = -999;
+    let lastIrisRingScale = -999;
     let irisOriginSet = false;
+    let irisRingOriginSet = false;
 
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
+      const stState = activeStateRef.current;
+      const is3DNow =
+        (stState.chamber === 'vessel' && (stState.look === 0 || stState.look === 4)) ||
+        (stState.chamber === 'horizon' && !horizon3DFallbackRef.current);
+      if (is3DNow) {
+        if (canvas.width !== 1 || canvas.height !== 1) {
+          canvas.width = 1;
+          canvas.height = 1;
+        }
+        last2dIs3D = true;
+        return;
+      }
+      last2dIs3D = false;
       const dpr = Math.min(window.devicePixelRatio || 1, CANVAS_2D_MAX_DPR[effectiveQualityRef.current]);
       last2dDpr = dpr;
       const w = Math.max(320, parent.clientWidth);
@@ -758,37 +816,33 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
     const tick = (nowMs: number) => {
       rafId = requestAnimationFrame(tick);
+      if (nowMs - lastTickMs < MIN_FRAME_INTERVAL_MS) {
+        return;
+      }
+      lastTickMs = nowMs;
+      const frameWorkStart = performance.now();
       const st = animStateRef.current;
       const p = propsRef.current;
       const { chamber, look, blindFeelMode: blind, peaceStars: stars, spaceWeather: sw } = activeStateRef.current;
-
-      fpsFrames++;
-      const fpsElapsed = nowMs - fpsWindowStart;
-      if (fpsElapsed >= 500) {
-        const fps = (fpsFrames * 1000) / fpsElapsed;
-        fpsFrames = 0;
-        fpsWindowStart = nowMs;
-        if (fpsListenRef.current) {
-          setLiveFps(Math.round(fps));
-        }
-        if (qualityPresetRef.current === 'auto' && governorRef.current) {
-          const nextTier = governorRef.current.sample(fps, nowMs, fpsElapsed);
-          if (nextTier !== effectiveQualityRef.current) {
-            setAutoTier(nextTier);
-          }
-        }
-      }
+      const is3DGlassHeartActive = chamber === 'vessel' && (look === 0 || look === 4);
+      const is3DHorizonActive = chamber === 'horizon' && !horizon3DFallbackRef.current;
+      const is3DActive = is3DHorizonActive || is3DGlassHeartActive;
 
       const dt = clamp((nowMs - st.lastTimeMs) / 1000, 0.001, 0.033);
       st.lastTimeMs = nowMs;
       const nowSec = nowMs / 1000;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, CANVAS_2D_MAX_DPR[effectiveQualityRef.current]);
-      if (dpr !== last2dDpr) {
-        resize();
+      let dpr = last2dDpr || 1;
+      let W = canvas.parentElement?.clientWidth || window.innerWidth || 1280;
+      let H = canvas.parentElement?.clientHeight || window.innerHeight || 720;
+      if (!is3DActive) {
+        dpr = Math.min(window.devicePixelRatio || 1, CANVAS_2D_MAX_DPR[effectiveQualityRef.current]);
+        if (last2dIs3D || canvas.width <= 2 || dpr !== last2dDpr) {
+          resize();
+        }
+        W = canvas.width / dpr;
+        H = canvas.height / dpr;
       }
-      const W = canvas.width / dpr;
-      const H = canvas.height / dpr;
 
       const hasLiveSignal = (p.isConnected || p.isSimulating) && p.bpm > 25;
 
@@ -1040,10 +1094,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         }
       }
       if (irisRingRef.current) {
-        const openR = 3.2 + clamp(st.smoothBreath, 0, 1) * 4.4;
-        if (Math.abs(openR - lastIrisRingR) >= 0.04) {
-          lastIrisRingR = openR;
-          irisRingRef.current.setAttribute('r', openR.toFixed(2));
+        if (!irisRingOriginSet) {
+          irisRingRef.current.style.transformOrigin = '14px 14px';
+          irisRingOriginSet = true;
+        }
+        const openScale = (3.2 + clamp(st.smoothBreath, 0, 1) * 4.4) / 5.4;
+        if (Math.abs(openScale - lastIrisRingScale) >= 0.008) {
+          lastIrisRingScale = openScale;
+          irisRingRef.current.style.transform = `scale(${openScale.toFixed(3)})`;
         }
       }
       const roundedBpm = Math.round(st.smoothBpm);
@@ -1052,88 +1110,144 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         bpmTextRef.current.textContent = String(roundedBpm);
       }
 
-      // Assemble complete AlienRenderFrame with smoothed live DSP
-      const frame: AlienRenderFrame = {
-        nowSec,
-        dt,
-        width: W,
-        height: H,
-        hasLiveSignal,
-        bpm: st.smoothBpm,
-        rrMs,
-        beatPulse: st.beatPulse,
-        beatPhase: st.beatPhase,
-        beatCount: st.beatCount,
-        breathVal: st.smoothBreath,
-        breathPhaseRad,
-        breathPhase: p.pacerState.phase,
-        breathRateBpm,
-        pacerActive: p.isPacerRunning,
-        coherence: effectiveCoh,
-        mayerLock: effectiveMayer,
-        rmssd: st.smoothRmssd,
-        pbRsa: p.diagnostics.porgesBohrerRsa?.pbRsaLnMs2 ?? 6.2,
-        streakCount: st.streakCount,
-        waveformSmooth: frameWaveform,
-        hrScrollFrac,
-        breathHistory: st.breathHistory,
-        breathHistoryCount: st.breathHistoryCount,
-        spectrum: p.spectrum,
-        alphaT: st.smoothAlphaT,
-        spectralBeta: p.diagnostics.cgsa?.spectralBeta ?? -1.0,
-        fractalPct: clamp((p.diagnostics.cgsa?.fractalPowerPct ?? 82) / 100, 0, 1),
-        distEn: st.smoothDistEn,
-        mdeScales: st.smoothMde,
-        pip: hasLiveSignal && p.diagnostics.costaHrf?.ready ? p.diagnostics.costaHrf.pip : 34,
-        rqaDet: clamp((p.diagnostics.rqa?.det ?? 72) / 100, 0, 1),
-        lorenzPoints: p.lorenz.points,
-        hvmbTwistDeg: st.smoothHvmbTwist + st.beatPulse * 5.0,
-        valveCrispness: st.smoothValveCrisp,
-        postureAngleDeg: st.smoothPosture,
-        stillness: st.smoothStillness,
-        pttMs: p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 215,
-        rawEcgTail: EMPTY_ECG_TAIL,
-        harmonicRatio: st.smoothHarmonicRatio,
-        consonance: st.smoothConsonance,
-        voiceLevel: st.smoothVoiceLevel,
-        voiceFormant: st.smoothVoiceFormant,
-        oraclePhase: clamp(
+      // Mutate stable AlienRenderFrame in place (zero per-frame object churn)
+      let frame = latestFrameRef.current;
+      if (!frame) {
+        frame = {
+          nowSec,
+          dt,
+          width: W,
+          height: H,
+          hasLiveSignal,
+          bpm: st.smoothBpm,
+          rrMs,
+          beatPulse: st.beatPulse,
+          beatPhase: st.beatPhase,
+          beatCount: st.beatCount,
+          breathVal: st.smoothBreath,
+          breathPhaseRad,
+          breathPhase: p.pacerState.phase,
+          breathRateBpm,
+          pacerActive: p.isPacerRunning,
+          coherence: effectiveCoh,
+          mayerLock: effectiveMayer,
+          rmssd: st.smoothRmssd,
+          pbRsa: p.diagnostics.porgesBohrerRsa?.pbRsaLnMs2 ?? 6.2,
+          streakCount: st.streakCount,
+          waveformSmooth: frameWaveform,
+          hrScrollFrac,
+          breathHistory: st.breathHistory,
+          breathHistoryCount: st.breathHistoryCount,
+          spectrum: p.spectrum,
+          alphaT: st.smoothAlphaT,
+          spectralBeta: p.diagnostics.cgsa?.spectralBeta ?? -1.0,
+          fractalPct: clamp((p.diagnostics.cgsa?.fractalPowerPct ?? 82) / 100, 0, 1),
+          distEn: st.smoothDistEn,
+          mdeScales: st.smoothMde,
+          pip: hasLiveSignal && p.diagnostics.costaHrf?.ready ? p.diagnostics.costaHrf.pip : 34,
+          rqaDet: clamp((p.diagnostics.rqa?.det ?? 72) / 100, 0, 1),
+          lorenzPoints: p.lorenz.points,
+          hvmbTwistDeg: st.smoothHvmbTwist + st.beatPulse * 5.0,
+          valveCrispness: st.smoothValveCrisp,
+          postureAngleDeg: st.smoothPosture,
+          stillness: st.smoothStillness,
+          pttMs: p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 215,
+          rawEcgTail: EMPTY_ECG_TAIL,
+          harmonicRatio: st.smoothHarmonicRatio,
+          consonance: st.smoothConsonance,
+          voiceLevel: st.smoothVoiceLevel,
+          voiceFormant: st.smoothVoiceFormant,
+          oraclePhase: clamp(
+            p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5 + Math.sin(nowSec * 0.8) * 0.25,
+            0,
+            1
+          ),
+          neuroCap: st.smoothNeuroCap,
+          interoStars: st.interoStars,
+          interoArcFlash: st.interoArcFlash,
+          interoArcAngle: st.interoArcAngle,
+          blindFeelMode: blind,
+          holdDurationSec: st.holdDurationSec,
+          lastHoldRatio: st.lastHoldRatio,
+          dyadicPlv: st.smoothDyadicPlv,
+          kpIndex: sw.kp,
+          solarWindKms: sw.wind,
+          peaceStars: stars,
+          peaceRipples: st.peaceRipples,
+          syntropy: clamp((p.syntropy.syntropyIndex ?? 70) / 100, 0, 1)
+        };
+        latestFrameRef.current = frame;
+      } else {
+        frame.nowSec = nowSec;
+        frame.dt = dt;
+        frame.width = W;
+        frame.height = H;
+        frame.hasLiveSignal = hasLiveSignal;
+        frame.bpm = st.smoothBpm;
+        frame.rrMs = rrMs;
+        frame.beatPulse = st.beatPulse;
+        frame.beatPhase = st.beatPhase;
+        frame.beatCount = st.beatCount;
+        frame.breathVal = st.smoothBreath;
+        frame.breathPhaseRad = breathPhaseRad;
+        frame.breathPhase = p.pacerState.phase;
+        frame.breathRateBpm = breathRateBpm;
+        frame.pacerActive = p.isPacerRunning;
+        frame.coherence = effectiveCoh;
+        frame.mayerLock = effectiveMayer;
+        frame.rmssd = st.smoothRmssd;
+        frame.pbRsa = p.diagnostics.porgesBohrerRsa?.pbRsaLnMs2 ?? 6.2;
+        frame.streakCount = st.streakCount;
+        frame.waveformSmooth = frameWaveform;
+        frame.hrScrollFrac = hrScrollFrac;
+        frame.breathHistory = st.breathHistory;
+        frame.breathHistoryCount = st.breathHistoryCount;
+        frame.spectrum = p.spectrum;
+        frame.alphaT = st.smoothAlphaT;
+        frame.spectralBeta = p.diagnostics.cgsa?.spectralBeta ?? -1.0;
+        frame.fractalPct = clamp((p.diagnostics.cgsa?.fractalPowerPct ?? 82) / 100, 0, 1);
+        frame.distEn = st.smoothDistEn;
+        frame.mdeScales = st.smoothMde;
+        frame.pip = hasLiveSignal && p.diagnostics.costaHrf?.ready ? p.diagnostics.costaHrf.pip : 34;
+        frame.rqaDet = clamp((p.diagnostics.rqa?.det ?? 72) / 100, 0, 1);
+        frame.lorenzPoints = p.lorenz.points;
+        frame.hvmbTwistDeg = st.smoothHvmbTwist + st.beatPulse * 5.0;
+        frame.valveCrispness = st.smoothValveCrisp;
+        frame.postureAngleDeg = st.smoothPosture;
+        frame.stillness = st.smoothStillness;
+        frame.pttMs = p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 215;
+        frame.harmonicRatio = st.smoothHarmonicRatio;
+        frame.consonance = st.smoothConsonance;
+        frame.voiceLevel = st.smoothVoiceLevel;
+        frame.voiceFormant = st.smoothVoiceFormant;
+        frame.oraclePhase = clamp(
           p.oracle.nextBeatMs > 0 ? st.beatPhase : 0.5 + Math.sin(nowSec * 0.8) * 0.25,
           0,
           1
-        ),
-        neuroCap: st.smoothNeuroCap,
-        interoStars: st.interoStars,
-        interoArcFlash: st.interoArcFlash,
-        interoArcAngle: st.interoArcAngle,
-        blindFeelMode: blind,
-        holdDurationSec: st.holdDurationSec,
-        lastHoldRatio: st.lastHoldRatio,
-        dyadicPlv: st.smoothDyadicPlv,
-        kpIndex: sw.kp,
-        solarWindKms: sw.wind,
-        peaceStars: stars,
-        peaceRipples: st.peaceRipples,
-        syntropy: clamp((p.syntropy.syntropyIndex ?? 70) / 100, 0, 1)
-      };
+        );
+        frame.neuroCap = st.smoothNeuroCap;
+        frame.interoStars = st.interoStars;
+        frame.interoArcFlash = st.interoArcFlash;
+        frame.interoArcAngle = st.interoArcAngle;
+        frame.blindFeelMode = blind;
+        frame.holdDurationSec = st.holdDurationSec;
+        frame.lastHoldRatio = st.lastHoldRatio;
+        frame.dyadicPlv = st.smoothDyadicPlv;
+        frame.kpIndex = sw.kp;
+        frame.solarWindKms = sw.wind;
+        frame.peaceStars = stars;
+        frame.peaceRipples = st.peaceRipples;
+        frame.syntropy = clamp((p.syntropy.syntropyIndex ?? 70) / 100, 0, 1);
+      }
 
-      latestFrameRef.current = frame;
-
-      const is3DGlassHeartActive = chamber === 'vessel' && (look === 0 || look === 4);
-      const is3DHorizonActive = chamber === 'horizon' && !horizon3DFallbackRef.current;
-
-      if (is3DHorizonActive || is3DGlassHeartActive) {
-        if (!canvasClearedFor3DRef.current) {
-          ctx.save();
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.fillStyle = '#010205';
-          ctx.fillRect(0, 0, W, H);
-          ctx.restore();
-          canvasClearedFor3DRef.current = true;
+      if (is3DActive) {
+        if (!last2dIs3D) {
+          resize();
         }
+        stage3DRenderRef.current?.(nowMs);
+        recordFrameTiming(nowMs, frameWorkStart);
         return;
       }
-      canvasClearedFor3DRef.current = false;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1168,6 +1282,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       ctx.restore();
+      recordFrameTiming(nowMs, frameWorkStart);
     };
 
     rafId = requestAnimationFrame(tick);
@@ -1209,6 +1324,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             projectAnchorsEnabled={showTutorial && !zenMode}
             quality={effectiveQuality}
             onFallbackChange={setHorizon3DFallback}
+            renderStepRef={stage3DRenderRef}
           />
         </Suspense>
       )}
@@ -1223,6 +1339,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             unfoldHelix={unfoldHelix}
             emphasizeFibers={emphasizeFibers}
             onUserInteract={() => setHudDimmed(false)}
+            renderStepRef={stage3DRenderRef}
           />
         </Suspense>
       )}
@@ -1582,7 +1699,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 Graphics {qualityPreset === 'auto' ? `(${effectiveQuality})` : ''}
               </span>
               <span className="text-[9px] font-mono tabular-nums text-cyan-200/85">
-                {liveFps !== null ? `${liveFps} FPS` : '-- FPS'}
+                {liveFps !== null ? `${liveFps} FPS · ${liveFrameMs.toFixed(1)}ms` : '-- FPS'}
               </span>
             </div>
             <div className="flex flex-wrap gap-1">

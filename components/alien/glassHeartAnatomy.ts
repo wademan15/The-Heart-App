@@ -535,18 +535,11 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
   }
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 8);
-
-  const auraGeometry = new THREE.BufferGeometry();
-  auraGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
-  auraGeometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(vertexCount * 3), 3));
-  auraGeometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
-  auraGeometry.setIndex(indices);
-  auraGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 8);
 
   // Rich Saturated Translucent Liquid-Gold Glass-Conduit Shader (deep honey-gold saturation, NEVER beige clay!)
   const material = new THREE.ShaderMaterial({
@@ -629,17 +622,20 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
   const auraMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uPulse: { value: 0.45 },
-      uExplode: { value: 0.0 }
+      uExplode: { value: 0.0 },
+      uAuraExpand: { value: 0.032 }
     },
     vertexShader: /* glsl */ `
+      uniform float uAuraExpand;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
       varying vec3 vLocalPos;
       void main() {
         vUv = uv;
-        vLocalPos = position;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vec3 expanded = position + normal * uAuraExpand;
+        vLocalPos = expanded;
+        vec4 mvPos = modelViewMatrix * vec4(expanded, 1.0);
         vViewDir = normalize(-mvPos.xyz);
         vNormalView = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * mvPos;
@@ -670,9 +666,9 @@ export function createMoltenBuckbergHelix(): MoltenHelixBundle {
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 2;
-  const auraMesh = new THREE.Mesh(auraGeometry, auraMaterial);
+  const auraMesh = new THREE.Mesh(geometry, auraMaterial);
   auraMesh.renderOrder = 3;
-  return { mesh, auraMesh, geometry, auraGeometry, material, auraMaterial };
+  return { mesh, auraMesh, geometry, auraGeometry: geometry, material, auraMaterial };
 }
 
 export function updateMoltenBuckbergHelix(
@@ -688,11 +684,6 @@ export function updateMoltenBuckbergHelix(
   const normAttr = bundle.geometry.getAttribute('normal') as THREE.BufferAttribute;
   const posArr = posAttr.array as Float32Array;
   const normArr = normAttr.array as Float32Array;
-
-  const auraPosAttr = bundle.auraGeometry.getAttribute('position') as THREE.BufferAttribute;
-  const auraNormAttr = bundle.auraGeometry.getAttribute('normal') as THREE.BufferAttribute;
-  const auraPosArr = auraPosAttr.array as Float32Array;
-  const auraNormArr = auraNormAttr.array as Float32Array;
 
   for (let i = 0; i <= HELIX_SEGS; i++) {
     const u = i / HELIX_SEGS;
@@ -724,7 +715,6 @@ export function updateMoltenBuckbergHelix(
     const vortexPinch = 1 - 0.44 * Math.exp(-Math.pow((u - 0.66) / 0.08, 2));
     const endTaper = 0.80 + 0.20 * Math.sin(u * Math.PI);
     const rad = 0.088 * vortexPinch * endTaper * (1 + systolicEnv * 0.05);
-    const auraRad = rad * 1.38;
 
     const ringBase = i * HELIX_RING;
     for (let j = 0; j < HELIX_RING; j++) {
@@ -742,21 +732,11 @@ export function updateMoltenBuckbergHelix(
       normArr[idx] = nx;
       normArr[idx + 1] = ny;
       normArr[idx + 2] = nz;
-
-      auraPosArr[idx] = _pCurr.x + nx * auraRad;
-      auraPosArr[idx + 1] = _pCurr.y + ny * auraRad;
-      auraPosArr[idx + 2] = _pCurr.z + nz * auraRad;
-      auraNormArr[idx] = nx;
-      auraNormArr[idx + 1] = ny;
-      auraNormArr[idx + 2] = nz;
     }
   }
 
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
-
-  auraPosAttr.needsUpdate = true;
-  auraNormAttr.needsUpdate = true;
 
   bundle.material.uniforms.uBeatPhase.value = beatPhase;
   bundle.material.uniforms.uPulse.value = beatPulse;
@@ -765,6 +745,7 @@ export function updateMoltenBuckbergHelix(
 
   bundle.auraMaterial.uniforms.uPulse.value = beatPulse;
   bundle.auraMaterial.uniforms.uExplode.value = explode;
+  bundle.auraMaterial.uniforms.uAuraExpand.value = 0.030 * (1 + systolicEnv * 0.05);
 }
 
 // ============================================================================

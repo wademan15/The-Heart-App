@@ -191,16 +191,14 @@ export function resolveAlienQuality(preset: AlienQualityPreset): ResolvedAlienQu
   if (preset !== 'auto') return preset;
   const hasWindow = typeof window !== 'undefined';
   const hasNav = typeof navigator !== 'undefined';
-  const narrowOrTouch =
+  const coarsePointer =
     hasWindow &&
-    (window.innerWidth < 820 ||
-      'ontouchstart' in window ||
-      (hasNav && navigator.maxTouchPoints > 0));
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const narrowPhone = hasWindow && window.innerWidth < 820;
+  const narrowTouchscreen = hasWindow && coarsePointer && window.innerWidth < 1024;
   const lowCores = hasNav && typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
-  const highPixelViewport =
-    hasWindow &&
-    Math.min(window.devicePixelRatio || 1, 2) * window.innerWidth * window.innerHeight > 3_200_000;
-  return narrowOrTouch || lowCores || highPixelViewport || detectIntegratedOrConstrainedGpu()
+  return narrowPhone || narrowTouchscreen || lowCores || detectIntegratedOrConstrainedGpu()
     ? 'balanced'
     : 'high';
 }
@@ -216,6 +214,7 @@ export class AdaptiveQualityGovernor {
   private lowStreak = 0;
   private highStreak = 0;
   private lastTransitionMs = -Infinity;
+  private warmupUntilMs = 0;
 
   constructor(baseTier: ResolvedAlienQuality = 'high') {
     this.ceiling = baseTier;
@@ -226,16 +225,25 @@ export class AdaptiveQualityGovernor {
     return this.tier;
   }
 
-  public reset(baseTier: ResolvedAlienQuality) {
+  public setWarmup(untilMs: number) {
+    if (Number.isFinite(untilMs)) {
+      this.warmupUntilMs = Math.max(this.warmupUntilMs, untilMs);
+      this.lowStreak = 0;
+      this.highStreak = 0;
+    }
+  }
+
+  public reset(baseTier: ResolvedAlienQuality, warmupUntilMs = 0) {
     this.ceiling = baseTier;
     this.tier = baseTier;
     this.lowStreak = 0;
     this.highStreak = 0;
     this.lastTransitionMs = -Infinity;
+    this.warmupUntilMs = warmupUntilMs;
   }
 
   public sample(fps: number, nowMs: number, elapsedMs = 500): ResolvedAlienQuality {
-    if (!Number.isFinite(fps) || elapsedMs > 2000 || elapsedMs < 150) {
+    if (nowMs < this.warmupUntilMs || !Number.isFinite(fps) || elapsedMs > 2000 || elapsedMs < 150) {
       this.lowStreak = 0;
       this.highStreak = 0;
       return this.tier;

@@ -365,9 +365,13 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     if (state.hysteresis.length > 180) state.hysteresis.shift();
   }
 
+  // Stationary nonlinear & entropy solvers operate on a 5-minute physiological window (<= 360 NN beats)
+  // to guarantee O(1) bounded Worker frame time regardless of multi-hour buffer length.
+  const stationaryNn = cleanNn.length > 360 ? cleanNn.slice(-360) : cleanNn;
+
   // Refined Composite MSE on Kamath-cleaned NN intervals (throttled internally)
-  if (caps.mse && cleanNn.length >= 60) {
-    const mseResults = computeResilienceMSE(cleanNn);
+  if (caps.mse && stationaryNn.length >= 60) {
+    const mseResults = computeResilienceMSE(stationaryNn);
     if (results.diagnostics) {
       results.diagnostics.mse = mseResults;
       results.diagnostics.multiscaleEntropy = mseResults.complexityIndex;
@@ -596,30 +600,30 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     });
   }
 
-  // Throttled Heavy Solvers (~2.6 s cadence)
+  // Throttled Heavy Solvers (~2.6 s cadence on bounded <= 360-beat stationary NN window)
   const nowMs = Date.now();
   const shouldRunHeavy = state.lastHeavySolveAt === 0 || nowMs - state.lastHeavySolveAt >= 2600;
-  if (shouldRunHeavy && cleanNn.length >= 24) {
+  if (shouldRunHeavy && stationaryNn.length >= 24) {
     state.lastHeavySolveAt = nowMs;
     if (caps.mbdAndIci) {
-      state.cachedMbdCpl = computeMbdCplFromRr(cleanNn);
-      state.cachedIciPrecision = computeIciPrecisionTfd(cleanNn, { mode: 'CPL_LIVE' });
+      state.cachedMbdCpl = computeMbdCplFromRr(stationaryNn);
+      state.cachedIciPrecision = computeIciPrecisionTfd(stationaryNn, { mode: 'CPL_LIVE' });
     }
     if (caps.cgsa) {
-      state.cachedCgsa = computeCgsa(cleanNn, 4);
+      state.cachedCgsa = computeCgsa(stationaryNn, 4);
     }
     if (caps.nonlinearHeavy) {
-      state.cachedAdvComplexity = computeAdvancedComplexity(cleanNn, results.spectrum);
-      state.cachedMaestri = computeMaestriNonlinear(cleanNn, results.diagnostics.rqa?.lam ?? 0, 12);
+      state.cachedAdvComplexity = computeAdvancedComplexity(stationaryNn, results.spectrum);
+      state.cachedMaestri = computeMaestriNonlinear(stationaryNn, results.diagnostics.rqa?.lam ?? 0, 12);
       state.cachedDistEntropy = computeDistAndRateEntropy(
-        cleanNn,
+        stationaryNn,
         results.diagnostics.sampEn,
         5,
         results.diagnostics.alpha1Ready ? results.diagnostics.alpha1 : undefined
       );
     }
     if (caps.takensInfoFlow) {
-      state.cachedTakensInfo = computeTakensInfoFlow(cleanNn, 1, 40);
+      state.cachedTakensInfo = computeTakensInfoFlow(stationaryNn, 1, 40);
     }
   }
   if (state.cachedMbdCpl) results.diagnostics.mbdCpl = state.cachedMbdCpl;
@@ -647,8 +651,11 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     };
   }
 
-  // P1-5: Strip heavy 2D/3D display-only matrices across postMessage when their tab is not visible
+  // P1-5: Strip heavy 2D/3D display-only matrices & redundant raw arrays across postMessage when their tab is not visible
   let outLorenz = results.lorenz;
+  let outVagalVisuals = results.vagalVisuals;
+  let outSignal = results.signal;
+  let outRawSignal = results.rawSignal;
   if (payload.slimVisualArrays) {
     const vis = new Set(payload.activeVisualTabs ?? []);
     if (!vis.has('recurrence') && results.diagnostics.rqa) {
@@ -677,10 +684,21 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
         points: []
       };
     }
+    if (!vis.has('vagal_age') && !vis.has('master_vagal_hub') && outVagalVisuals) {
+      outVagalVisuals = { rsaWave: [], poincare: [], avgRr: outVagalVisuals.avgRr ?? 0 };
+    }
+    outRawSignal = [];
+    const maxSigLen = vis.has('strata') ? 1200 : vis.has('holistic_dashboard') || vis.has('mayer') ? 260 : 0;
+    if (outSignal && outSignal.length > maxSigLen) {
+      outSignal = maxSigLen === 0 ? [] : outSignal.slice(-maxSigLen);
+    }
   }
 
   return {
     ...results,
+    signal: outSignal,
+    rawSignal: outRawSignal,
+    vagalVisuals: outVagalVisuals,
     lorenz: outLorenz,
     syntropy,
     hvmb,

@@ -44,7 +44,7 @@ function createFrameClock() {
   let lastFrame: AlienRenderFrame | null = null;
   let lastNowSec = -1;
   return (f: AlienRenderFrame) => {
-    if (f === lastFrame) {
+    if (f === lastFrame && f.nowSec === lastNowSec) {
       return { dt: 0, reset: false };
     }
     const rawDelta = f.nowSec - lastNowSec;
@@ -244,31 +244,20 @@ function createDynamicTubeGeometry(tubularSegs: number, radialSegs: number): THR
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 40);
   return geo;
 }
 
-function updateDynamicTubeGeometry(
-  geo: THREE.BufferGeometry,
+function computeBishopTubeFrames(
   tubularSegs: number,
-  radialSegs: number,
   closed: boolean,
   samplePos: (u: number, out: THREE.Vector3) => void,
-  sampleRadius: (u: number) => number,
-  ovalScaleN = 1.0,
-  ovalScaleB = 1.0,
   preferUpY = false
-) {
-  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
-  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
-  const posArr = posAttr.array as Float32Array;
-  const normArr = normAttr.array as Float32Array;
-  const ringVerts = radialSegs + 1;
-
+): number {
   ensureTubeScratch((tubularSegs + 1) * 3);
   const centers = _tubeCenters;
   const norms = _tubeNorms;
@@ -334,6 +323,28 @@ function updateDynamicTubeGeometry(
     twistFix = Math.atan2(sinA, cosA);
   }
 
+  return twistFix;
+}
+
+function writeTubeGeometryFromFrames(
+  geo: THREE.BufferGeometry,
+  tubularSegs: number,
+  radialSegs: number,
+  closed: boolean,
+  twistFix: number,
+  sampleRadius: (u: number) => number,
+  ovalScaleN = 1.0,
+  ovalScaleB = 1.0
+) {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
+  const posArr = posAttr.array as Float32Array;
+  const normArr = normAttr.array as Float32Array;
+  const ringVerts = radialSegs + 1;
+  const centers = _tubeCenters;
+  const norms = _tubeNorms;
+  const binorms = _tubeBinorms;
+
   for (let i = 0; i <= tubularSegs; i++) {
     const u = i / tubularSegs;
     const r = sampleRadius(u);
@@ -386,6 +397,21 @@ function updateDynamicTubeGeometry(
 
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
+}
+
+function updateDynamicTubeGeometry(
+  geo: THREE.BufferGeometry,
+  tubularSegs: number,
+  radialSegs: number,
+  closed: boolean,
+  samplePos: (u: number, out: THREE.Vector3) => void,
+  sampleRadius: (u: number) => number,
+  ovalScaleN = 1.0,
+  ovalScaleB = 1.0,
+  preferUpY = false
+) {
+  const twistFix = computeBishopTubeFrames(tubularSegs, closed, samplePos, preferUpY);
+  writeTubeGeometryFromFrames(geo, tubularSegs, radialSegs, closed, twistFix, sampleRadius, ovalScaleN, ovalScaleB);
 }
 
 // ============================================================================
@@ -526,7 +552,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const DASH_COUNT = 38;
   const dashPositions = new Float32Array(DASH_COUNT * 2 * 3);
   const dashGeo = new THREE.BufferGeometry();
-  dashGeo.setAttribute('position', new THREE.BufferAttribute(dashPositions, 3));
+  dashGeo.setAttribute('position', new THREE.BufferAttribute(dashPositions, 3).setUsage(THREE.DynamicDrawUsage));
   const dashMat = new THREE.LineBasicMaterial({
     color: 0xa5b4fc,
     transparent: true,
@@ -621,25 +647,27 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
       return 0.018 + 0.46 * pinch * (0.76 + 0.24 * Math.sin(u * Math.PI * 0.85));
     };
 
-    updateDynamicTubeGeometry(breathGlassGeo, SEGS, RAD, false, sampleBreathPos, breathGlassRad, 0.85, 1.15);
-    updateDynamicTubeGeometry(
+    const breathTwistFix = computeBishopTubeFrames(SEGS, false, sampleBreathPos, false);
+    writeTubeGeometryFromFrames(breathGlassGeo, SEGS, RAD, false, breathTwistFix, breathGlassRad, 0.85, 1.15);
+    writeTubeGeometryFromFrames(
       breathCoreGeo,
       SEGS,
       16,
       false,
-      sampleBreathPos,
+      breathTwistFix,
       (u) => breathGlassRad(u) * (0.36 * (1 - u * 0.42)),
       0.85,
       1.0
     );
 
-    updateDynamicTubeGeometry(hrGlassGeo, SEGS, RAD, false, sampleHrPos, hrGlassRad, 0.85, 1.15);
-    updateDynamicTubeGeometry(
+    const hrTwistFix = computeBishopTubeFrames(SEGS, false, sampleHrPos, false);
+    writeTubeGeometryFromFrames(hrGlassGeo, SEGS, RAD, false, hrTwistFix, hrGlassRad, 0.85, 1.15);
+    writeTubeGeometryFromFrames(
       hrCoreGeo,
       SEGS,
       16,
       false,
-      sampleHrPos,
+      hrTwistFix,
       (u) => hrGlassRad(u) * (0.33 + 0.08 * Math.sin(u * Math.PI)),
       0.85,
       1.0
@@ -978,8 +1006,8 @@ function createTwistedHarpRibbonGeometry(lenSegs: number, widthSegs: number): TH
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 10);
@@ -1724,7 +1752,7 @@ function buildLook1ELissajousKnot(
     const scale = 1.0 + frac * 0.25;
     const pts = new Float32Array(181 * 3);
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(pts, 3).setUsage(THREE.DynamicDrawUsage));
     const isGold = g % 2 !== 0;
     const mat = new THREE.LineBasicMaterial({
       color: isGold ? 0xd4a448 : 0x94a3b8,
@@ -1984,12 +2012,18 @@ function buildLook1ELissajousKnot(
       gl.mat.opacity = clamp((0.045 - Math.abs(gl.phaseOff) * 0.35) * (0.55 + goldBlend * 0.65 + reward * 0.65), 0.012, 0.14);
     }
 
-    updateDynamicTubeGeometry(
+    const glassTwistFix = computeBishopTubeFrames(
+      SEGS,
+      true,
+      (u, out) => knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out),
+      false
+    );
+    writeTubeGeometryFromFrames(
       glassGeo,
       SEGS,
       RAD,
       true,
-      (u, out) => knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out),
+      glassTwistFix,
       () => 0.54 - chaos * 0.10,
       0.95,
       1.05

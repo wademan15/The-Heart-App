@@ -50,6 +50,9 @@ import {
   SensorSource
 } from '../types';
 
+const EMPTY_WAVEFORM: { i: number; v: number }[] = [];
+const EMPTY_VAGAL_VISUALS: VagalVisuals = { rsaWave: [], poincare: [], avgRr: 0 };
+
 interface BioEngineProps {
   hrmData: HRMData;
   userAge: number;
@@ -114,11 +117,7 @@ export const useBioEngine = ({
     chronologicalAge: 30,
     state: 'Calibrating...'
   });
-  const [vagalVisuals, setVagalVisuals] = useState<VagalVisuals>({
-    rsaWave: [],
-    poincare: [],
-    avgRr: 0
-  });
+  const [vagalVisuals, setVagalVisuals] = useState<VagalVisuals>(EMPTY_VAGAL_VISUALS);
   const [readinessMetrics, setReadinessMetrics] = useState<ReadinessMetrics>({
     alpha1: 0,
     readinessScore: 0,
@@ -220,7 +219,7 @@ export const useBioEngine = ({
   const [hysteresisHistory, setHysteresisHistory] = useState<{ hr: number; hrv: number }[]>([]);
 
   const [signalHistory, setSignalHistory] = useState<number[]>([]);
-  const [waveform, setWaveform] = useState<{ i: number; v: number }[]>([]);
+  const [waveform, setWaveform] = useState<{ i: number; v: number }[]>(EMPTY_WAVEFORM);
   const [mlConfidence, setMlConfidence] = useState(0);
   const [status, setStatus] = useState<'IDLE' | 'CALIBRATING' | 'ACTIVE' | 'ERROR'>('IDLE');
   const [mode, setMode] = useState<'WORKER' | 'FALLBACK'>('WORKER');
@@ -359,15 +358,25 @@ export const useBioEngine = ({
     setMayerMetrics(r.mayerWave);
     setRecursionMetrics(r.recursion);
     setVagalMetrics(r.vagal);
-    setVagalVisuals(r.vagalVisuals);
+    const nextVisuals: VagalVisuals | undefined = r.vagalVisuals;
+    if (!nextVisuals || (nextVisuals.rsaWave.length === 0 && nextVisuals.poincare.length === 0)) {
+      setVagalVisuals((prev) => (prev.rsaWave.length === 0 && prev.poincare.length === 0 ? prev : EMPTY_VAGAL_VISUALS));
+    } else {
+      setVagalVisuals(nextVisuals);
+    }
     setReadinessMetrics(r.readiness);
     setSpectralMetrics(r.spectral);
     setAlphaMetrics(r.alpha);
     setBaevskyMetrics(r.baevsky);
     setLorenzMetrics(r.lorenz);
     setHarmonicMetrics(r.harmonics);
-    setSignalHistory(r.signal);
-    setWaveform(r.signal.map((v: number, i: number) => ({ i, v: Math.round(v) })));
+    const nextSig: number[] = Array.isArray(r.signal) ? r.signal : [];
+    setSignalHistory((prev) => (nextSig.length === 0 && prev.length === 0 ? prev : nextSig));
+    if (nextSig.length === 0) {
+      setWaveform((prev) => (prev.length === 0 ? prev : EMPTY_WAVEFORM));
+    } else {
+      setWaveform(nextSig.map((v: number, i: number) => ({ i, v: Math.round(v) })));
+    }
     setMlConfidence(r.mlConfidence);
     setZeroPointMetrics(r.zeroPoint);
     setCarrierWaveMetrics(r.carrier);

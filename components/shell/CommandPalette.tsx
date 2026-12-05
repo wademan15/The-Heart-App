@@ -59,6 +59,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [isOpen]);
 
   const items = useMemo<CommandItem[]>(() => {
+    if (!isOpen) return [];
     const q = query.trim().toLowerCase();
     const list: CommandItem[] = [];
 
@@ -225,6 +226,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     return list.slice(0, 18);
   }, [
+    isOpen,
     query,
     themeMode,
     globalLens,

@@ -105,7 +105,7 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        powerPreference: 'default',
         alpha: false
       });
     } catch {

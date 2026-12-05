@@ -48,6 +48,9 @@ import { FocusTheaterOverlay } from './components/shell/FocusTheaterOverlay';
 import { BreathPacerDockPill } from './components/shared/BreathPacerDockPill';
 import { ALIEN_CHAMBERS, type AlienChamberId } from './components/alien/alienTypes';
 
+const EMPTY_WAVEFORM: { i: number; v: number }[] = [];
+const EMPTY_RAW_ECG: number[] = [];
+
 // Lazy-loaded Alien Temple Stage, Suites, Documentation Modal & 44 Specialized Labs (P1-5 Code-Splitting)
 const AlienTempleStage = lazy(() =>
   import('./components/alien/AlienTempleStage').then(m => ({ default: m.AlienTempleStage }))
@@ -308,16 +311,22 @@ export const App: React.FC = () => {
     }
     for (const id of moduleOrder) {
       if (minimizedModules[id]) continue;
-      if (id === 'holistic_dashboard' || id === 'alien_temple') continue;
+      if (id === 'alien_temple') continue;
       if (isConsolidatedSuiteId(id)) {
-        const activeTab = suiteActiveTabs[id as TabbedSuiteId];
-        if (activeTab) tabs.push(activeTab);
+        if (id === 'holistic_dashboard') {
+          tabs.push('holistic_dashboard');
+        } else {
+          const activeTab = suiteActiveTabs[id as TabbedSuiteId];
+          if (activeTab) tabs.push(activeTab);
+        }
       } else {
         tabs.push(id);
       }
     }
     if (focusedModuleId) {
-      if (isConsolidatedSuiteId(focusedModuleId) && focusedModuleId !== 'holistic_dashboard') {
+      if (focusedModuleId === 'holistic_dashboard') {
+        tabs.push('holistic_dashboard');
+      } else if (isConsolidatedSuiteId(focusedModuleId)) {
         const activeTab = suiteActiveTabs[focusedModuleId as TabbedSuiteId];
         if (activeTab) tabs.push(activeTab);
       } else {
@@ -1961,9 +1970,9 @@ export const App: React.FC = () => {
                     <AlienTempleStage
                       bpm={hrmData.bpm}
                       rrIntervals={hrmData.rrIntervals}
-                      waveform={waveform}
+                      waveform={EMPTY_WAVEFORM}
                       spectrum={spectrum}
-                      rawEcg={rawEcgBufferRef.current}
+                      rawEcg={EMPTY_RAW_ECG}
                       diagnostics={diagnosticsMetrics}
                       vagal={vagalMetrics}
                       spectral={spectralMetrics}

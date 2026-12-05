@@ -146,7 +146,8 @@ export const BreathApertureGlyph: React.FC<{
         ref={ringRef}
         cx="14"
         cy="14"
-        r={openR}
+        r="5.4"
+        style={{ transform: `scale(${(openR / 5.4).toFixed(3)})`, transformOrigin: '14px 14px' }}
         stroke={active ? '#fde68a' : stroke}
         strokeWidth={1.25}
         fill={active ? 'rgba(125, 211, 252, 0.14)' : 'none'}

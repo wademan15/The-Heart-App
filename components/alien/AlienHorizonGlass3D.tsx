@@ -1,16 +1,13 @@
 /**
  * Chamber I (The Horizon Harp) — Live 60fps Smoked Blown-Glass & Molten-Gold 3D Stage
  * Renders all 5 Concept 1 visualizers (I-A through I-E) inside a single persistent Three.js
- * WebGL context with ACES Filmic tone-mapping + HDR UnrealBloomPass for zero-lag look switching.
+ * WebGL context with ACES Filmic tone-mapping + Dual-Kawase FastHdrBloomPipeline for zero-lag look switching.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { detectSoftwareWebGL } from '../shared/ThreeStage';
+import { FastHdrBloomPipeline } from './fastHdrBloom';
 import { HorizonGlassController } from './horizonGlassScenes';
 import type { AlienLookIndex, AlienRenderFrame, ResolvedAlienQuality } from './alienTypes';
 
@@ -22,6 +19,7 @@ export interface AlienHorizonGlass3DProps {
   quality?: ResolvedAlienQuality;
   onFpsSample?: (fps: number) => void;
   onFallbackChange?: (usingFallback: boolean) => void;
+  renderStepRef?: React.MutableRefObject<((nowMs: number) => void) | null>;
 }
 
 const QUALITY_CONFIG: Record<
@@ -37,7 +35,7 @@ const QUALITY_CONFIG: Record<
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.memo(
-  ({ look, frameRef, anchorsRef, projectAnchorsEnabled = false, quality = 'high', onFpsSample, onFallbackChange }) => {
+  ({ look, frameRef, anchorsRef, projectAnchorsEnabled = false, quality = 'high', onFpsSample, onFallbackChange, renderStepRef }) => {
     const mountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
 
@@ -54,6 +52,8 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
     onFpsSampleRef.current = onFpsSample;
     const fallbackCbRef = useRef(onFallbackChange);
     fallbackCbRef.current = onFallbackChange;
+    const stepTargetRef = useRef(renderStepRef);
+    stepTargetRef.current = renderStepRef;
 
     useEffect(() => {
       applyQualityRef.current?.(quality);
@@ -70,8 +70,8 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
       let renderer: THREE.WebGLRenderer;
       try {
         renderer = new THREE.WebGLRenderer({
-          antialias: !isSoftwareGl,
-          powerPreference: 'high-performance',
+          antialias: false,
+          powerPreference: 'default',
           alpha: false
         });
       } catch {
@@ -96,15 +96,20 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
 
       const controller = new HorizonGlassController(viewW / viewH);
       controller.setLook(lookRef.current, viewW / viewH);
+      if (!isSoftwareGl) {
+        renderer.compile(controller.scene, controller.camera);
+      }
 
-      let composer: EffectComposer | null = null;
-      let bloomPass: UnrealBloomPass | null = null;
-      let composerRT: THREE.WebGLRenderTarget | null = null;
-      let activeBloomScale = 0.38;
+      const bloomPipeline = new FastHdrBloomPipeline(renderer, {
+        strength: 0.24,
+        radius: 0.38,
+        threshold: 0.86,
+        exposure: 1.08,
+        enabled: !isSoftwareGl
+      });
 
       const rebuildQualityPipeline = (q: ResolvedAlienQuality) => {
         const cfg = QUALITY_CONFIG[q] ?? QUALITY_CONFIG.high;
-        activeBloomScale = cfg.bloomScale;
         const w = viewW;
         const h = viewH;
         const pixelBudgetDpr = Math.sqrt(cfg.maxPixels / Math.max(1, w * h));
@@ -115,39 +120,8 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
         renderer.setSize(w, h, false);
         controller.setQuality(q);
 
-        composerRT?.dispose();
-        composer?.dispose();
-        composerRT = null;
-        composer = null;
-        bloomPass = null;
-
-        if (!isSoftwareGl && cfg.useBloom) {
-          composerRT = new THREE.WebGLRenderTarget(
-            Math.max(1, Math.floor(w * effDpr)),
-            Math.max(1, Math.floor(h * effDpr)),
-            {
-              type: THREE.HalfFloatType,
-              samples: cfg.samples
-            }
-          );
-          composer = new EffectComposer(renderer, composerRT);
-          composer.setPixelRatio(effDpr);
-          composer.addPass(new RenderPass(controller.scene, controller.camera));
-          const bloomW = Math.max(1, Math.floor(w * cfg.bloomScale));
-          const bloomH = Math.max(1, Math.floor(h * cfg.bloomScale));
-          const pass = new UnrealBloomPass(new THREE.Vector2(bloomW, bloomH), 0.24, 0.38, 0.86);
-          const origBloomSetSize = pass.setSize.bind(pass);
-          pass.setSize = (width: number, height: number) => {
-            origBloomSetSize(
-              Math.max(1, Math.floor(width * activeBloomScale)),
-              Math.max(1, Math.floor(height * activeBloomScale))
-            );
-          };
-          bloomPass = pass;
-          composer.addPass(pass);
-          composer.addPass(new OutputPass());
-          composer.setSize(w, h);
-        }
+        bloomPipeline.setBloomParams({ enabled: !isSoftwareGl && cfg.useBloom, exposure: 1.08 });
+        bloomPipeline.setSize(w, h, effDpr);
       };
 
       applyQualityRef.current = rebuildQualityPipeline;
@@ -181,10 +155,7 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
           renderer.setPixelRatio(effDpr);
           renderer.setSize(w, h, false);
           controller.applyCameraForLook(lookRef.current, w / h, smoothPtrX, smoothPtrY);
-          if (composer && bloomPass) {
-            composer.setPixelRatio(effDpr);
-            composer.setSize(w, h);
-          }
+          bloomPipeline.setSize(w, h, effDpr);
         }
       });
       ro.observe(container);
@@ -200,19 +171,21 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
       let prevMs = performance.now();
       let fpsFrames = 0;
       let fpsWindowStart = prevMs;
+      const drivenExternally = Boolean(stepTargetRef.current);
 
-      const animate = (nowMs: number) => {
-        rafId = requestAnimationFrame(animate);
+      const renderFrame = (nowMs: number) => {
         const dt = clamp((nowMs - prevMs) / 1000, 0.001, 0.05);
         prevMs = nowMs;
 
-        fpsFrames++;
-        const fpsElapsed = nowMs - fpsWindowStart;
-        if (fpsElapsed >= 500) {
-          const fps = (fpsFrames * 1000) / fpsElapsed;
-          onFpsSampleRef.current?.(Math.round(fps));
-          fpsFrames = 0;
-          fpsWindowStart = nowMs;
+        if (!drivenExternally && onFpsSampleRef.current) {
+          fpsFrames++;
+          const fpsElapsed = nowMs - fpsWindowStart;
+          if (fpsElapsed >= 500) {
+            const fps = (fpsFrames * 1000) / fpsElapsed;
+            onFpsSampleRef.current(Math.round(fps));
+            fpsFrames = 0;
+            fpsWindowStart = nowMs;
+          }
         }
 
         const smoothK = 1 - Math.exp(-dt * 3.0);
@@ -227,23 +200,32 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
           controller.projectAnchors(lookRef.current, anchorsOutRef.current.current);
         }
 
-        if (composer) {
-          composer.render();
-        } else {
-          renderer.render(controller.scene, controller.camera);
-        }
+        bloomPipeline.render(controller.scene, controller.camera);
       };
 
-      rafId = requestAnimationFrame(animate);
+      if (stepTargetRef.current) {
+        stepTargetRef.current.current = renderFrame;
+      }
+
+      const animate = (nowMs: number) => {
+        rafId = requestAnimationFrame(animate);
+        renderFrame(nowMs);
+      };
+
+      if (!drivenExternally) {
+        rafId = requestAnimationFrame(animate);
+      }
 
       return () => {
         applyQualityRef.current = null;
-        cancelAnimationFrame(rafId);
+        if (stepTargetRef.current && stepTargetRef.current.current === renderFrame) {
+          stepTargetRef.current.current = null;
+        }
+        if (rafId) cancelAnimationFrame(rafId);
         window.removeEventListener('pointermove', onPointerMove);
         ro.disconnect();
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-        composerRT?.dispose();
-        composer?.dispose();
+        bloomPipeline.dispose();
         controller.dispose();
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
