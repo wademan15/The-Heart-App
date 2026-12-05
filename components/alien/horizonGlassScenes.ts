@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { AlienLookIndex, AlienRenderFrame } from './alienTypes';
 import {
+  createAstrolabeDialMaterial,
   createCanyonMirrorFloorMaterial,
   createCanyonRiverMaterial,
   createConcentricHairlineRings,
@@ -18,6 +19,7 @@ import {
   createGlassStrataSheetMaterial,
   createHarpOuterStringMaterial,
   createHarpRibbonMaterial,
+  createHorologicalBezelMaterial,
   createLiquidCoreMaterial,
   createPhasePearlMaterial,
   createSmokedGlassBackMaterial,
@@ -723,12 +725,10 @@ function buildLook1BAstrolabe(
   group.add(outerHairlines);
   const outerHaloMats = outerHairlines.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
   const trackResonance = createResonanceTracker();
-  const cHaloCool = new THREE.Color(0x38bdf8);
+  const cHaloCool = new THREE.Color(0x475569);
   const cHaloGold = new THREE.Color(0xf5b942);
-  const cInnerCool = new THREE.Color(0x0c3468);
-  const cInnerGold = new THREE.Color(0x421a03);
-  const cPearlHaloCool = new THREE.Color(0x38bdf8);
-  const cPearlHaloGold = new THREE.Color(0xfbbf24);
+  const cInnerCool = new THREE.Color(0x081529);
+  const cInnerGold = new THREE.Color(0x4a1d03);
 
   // 2. Outer Smoked Blown-Glass Torus (Breath Phase — Jet-Obsidian Glass + Slim Layered Sapphire Crystal Arcs)
   const outerGlassGeo = new THREE.TorusGeometry(OUTER_R, OUTER_TUBE, 44, 150);
@@ -787,119 +787,34 @@ function buildLook1BAstrolabe(
   innerFront.renderOrder = 5;
   group.add(innerBack, innerCore, innerFront);
 
-  // 4. Translucent Glass Phase Pearls (Opalescent Ice-Sapphire Outer Pearl + Deep Amber-Gold Inner Pearl)
-  const outerPearlMat = createPhasePearlMaterial(false, false);
-  const outerPearl = new THREE.Mesh(new THREE.SphereGeometry(0.28, 32, 24), outerPearlMat);
-  outerPearl.renderOrder = 7;
-  const outerPearlHalo = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: cyanGlowTex,
-      color: 0xbae6fd,
-      transparent: true,
-      opacity: 0.11,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    })
-  );
-  outerPearlHalo.scale.set(0.68, 0.68, 1);
-  outerPearlHalo.renderOrder = 8;
-  group.add(outerPearl, outerPearlHalo);
+  // 4. Calibrated Horological Dial (360-deg etched scale, cardinal fiducials, live phase-delta arc, single vernier lock sightline)
+  const dialMat = createAstrolabeDialMaterial(3.2);
+  const dialMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), dialMat);
+  dialMesh.position.z = 0.08;
+  dialMesh.renderOrder = 6;
+  group.add(dialMesh);
 
-  const innerPearlMat = createPhasePearlMaterial(true, false);
-  const innerPearl = new THREE.Mesh(new THREE.SphereGeometry(0.23, 32, 24), innerPearlMat);
-  innerPearl.renderOrder = 7;
-  const innerPearlHalo = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: goldGlowTex,
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.06,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    })
-  );
-  innerPearlHalo.scale.set(0.48, 0.48, 1);
-  innerPearlHalo.renderOrder = 8;
-  group.add(innerPearl, innerPearlHalo);
+  // 5. Seated Precision Horological Jewel Bezels (Titanium + Smoked Sapphire Breath / Gunmetal->24k Bronze + Faceted Heart Jewel)
+  const outerBezelMat = createHorologicalBezelMaterial(false);
+  const outerCursor = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.84), outerBezelMat);
+  outerCursor.renderOrder = 8;
 
-  // Subtle magnetic pre-ignition filament as angular phase error closes from ~55 deg -> ~25 deg
-  const preBridgeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0.55, 0.85, 1.15),
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const preBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.0, 8, 1, true), preBridgeMat);
-  preBridge.renderOrder = 6;
-  group.add(preBridge);
+  const innerBezelMat = createHorologicalBezelMaterial(true);
+  const innerCursor = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), innerBezelMat);
+  innerCursor.renderOrder = 8;
 
-  // 5. Blazing Incandescent Molten-Gold Radial Plasma Laser Bridge (+ crisp outer spark needle!)
-  const bridgeGeo = new THREE.CylinderGeometry(0.026, 0.026, 1.0, 12, 1, true);
-  const bridgeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(2.4, 1.9, 0.9),
-    transparent: true,
-    opacity: 1.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const bridgeCore = new THREE.Mesh(bridgeGeo, bridgeMat);
-  bridgeCore.renderOrder = 9;
+  group.add(outerCursor, innerCursor);
 
-  const bridgeHaloGeo = new THREE.CylinderGeometry(0.095, 0.095, 1.0, 12, 1, true);
-  const bridgeHaloMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(1.4, 0.58, 0.04),
-    transparent: true,
-    opacity: 0.58,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const bridgeHalo = new THREE.Mesh(bridgeHaloGeo, bridgeHaloMat);
-  bridgeHalo.renderOrder = 8;
-
-  const sparkSpike = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: starTex,
-      color: 0xfff8dc,
-      transparent: true,
-      opacity: 1.0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    })
-  );
-  sparkSpike.scale.set(1.05, 1.05, 1);
-  sparkSpike.renderOrder = 10;
-  group.add(bridgeCore, bridgeHalo, sparkSpike);
-
-  // Subtle flanking harmonic radial plasma bridges that ignite at peak tandem lock
-  const sideBridgeGeo = new THREE.CylinderGeometry(0.010, 0.010, (OUTER_R - INNER_R) * 0.42, 8, 1, true);
-  const sideBridgeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(1.9, 1.25, 0.28),
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const sideBridgeA = new THREE.Mesh(sideBridgeGeo, sideBridgeMat);
-  const sideBridgeB = new THREE.Mesh(sideBridgeGeo, sideBridgeMat);
-  sideBridgeA.renderOrder = 8;
-  sideBridgeB.renderOrder = 8;
-  group.add(sideBridgeA, sideBridgeB);
-
-  const upAxis = new THREE.Vector3(0, 1, 0);
   const pIn = new THREE.Vector3();
   const pOut = new THREE.Vector3();
-  const bridgeDir = new THREE.Vector3();
   const bridgeMid = new THREE.Vector3();
-  const sideDir = new THREE.Vector3();
   const wfReader = createSmoothWaveformReader();
   let smoothHrAng = -Math.PI * 0.5;
   let smoothBridge = 0;
-  let smoothPreGlow = 0;
   const anchors: Record<string, THREE.Vector3> = {
-    ib_breath_pearl: new THREE.Vector3(0, -OUTER_R, 0.24),
-    ib_hr_pearl: new THREE.Vector3(0, -INNER_R, 0.24),
-    ib_bridge: new THREE.Vector3(0, -(OUTER_R + INNER_R) * 0.5, 0.24),
+    ib_breath_pearl: new THREE.Vector3(0, -OUTER_R, 0.28),
+    ib_hr_pearl: new THREE.Vector3(0, -INNER_R, 0.28),
+    ib_bridge: new THREE.Vector3(0, -(OUTER_R + INNER_R) * 0.5, 0.14),
     ib_halo_rings: new THREE.Vector3(0, 2.75, -0.25)
   };
 
@@ -935,104 +850,69 @@ function buildLook1BAstrolabe(
     const hx = Math.cos(hrAng) * INNER_R;
     const hy = Math.sin(hrAng) * INNER_R;
 
-    pOut.set(bx, by, 0.24);
-    pIn.set(hx, hy, 0.24);
+    pOut.set(bx, by, 0.28);
+    pIn.set(hx, hy, 0.28);
 
-    outerPearl.position.copy(pOut);
-    outerPearlHalo.position.set(bx, by, 0.30);
-    innerPearl.position.copy(pIn);
-    innerPearlHalo.position.set(hx, hy, 0.30);
+    outerCursor.position.copy(pOut);
+    innerCursor.position.copy(pIn);
 
-    outerPearl.scale.setScalar(1 + f.breathVal * 0.08);
-    innerPearl.scale.setScalar(1 + f.beatPulse * 0.10);
-    outerPearlMat.uniforms.uPulse.value = f.beatPulse;
-    innerPearlMat.uniforms.uPulse.value = f.beatPulse;
+    // Subtle mechanical breath/beat breathing without distorting crisp horological geometry
+    outerCursor.scale.setScalar(1 + f.breathVal * 0.025);
+    innerCursor.scale.setScalar(1 + f.beatPulse * 0.028);
 
-    // Radial tandem alignment: smoothly damped plasma bridge ignition (zero grazing flicker)
+    // Radial tandem alignment: smoothly damped optical lock engagement (zero grazing flicker)
     const angErr = Math.atan2(Math.sin(hrAng - breathAng), Math.cos(hrAng - breathAng));
     const cosErr = clamp(Math.cos(angErr), 0, 1);
     const radialAlign = Math.pow(cosErr, 8.0) * smoothstep(0.76, 0.96, cosErr);
     const rawBridge = clamp(radialAlign * smoothstep(0.32, 0.86, lock), 0, 1);
-    const rawPreGlow = smoothstep(0.55, 0.88, cosErr) * (1 - rawBridge) * smoothstep(0.22, 0.72, lock);
 
     if (reset) {
       smoothBridge = rawBridge;
-      smoothPreGlow = rawPreGlow;
     } else if (dt > 0) {
       const kB = 1 - Math.exp(-dt * 5.5);
       smoothBridge += (rawBridge - smoothBridge) * kB;
-      smoothPreGlow += (rawPreGlow - smoothPreGlow) * kB;
     }
     const bridgeIgnition = smoothBridge;
-    const preGlow = smoothPreGlow;
 
-    // Inner HR pearl stays cool translucent sapphire-cyan when out of phase -> blooms rich 24k amber-gold in tandem lock!
-    const innerPearlGold = clamp(goldBlend * 0.62 + bridgeIgnition * 0.45, 0, 1);
-    innerPearlMat.uniforms.uGoldBlend.value = innerPearlGold;
-    const innerHaloMat = innerPearlHalo.material as THREE.SpriteMaterial;
-    innerHaloMat.color.copy(cPearlHaloCool).lerp(cPearlHaloGold, innerPearlGold);
-    innerHaloMat.opacity = 0.06 + bridgeIgnition * 0.14 + reward * 0.08;
+    // Inner HR bezel/jewel stays cool gunmetal/smoked-teal when out of phase -> fiery 24k amber-gold in tandem lock!
+    const innerJewelGold = clamp(goldBlend * 0.62 + bridgeIgnition * 0.45, 0, 1);
+    bridgeMid.addVectors(pIn, pOut).multiplyScalar(0.5);
 
-    bridgeDir.subVectors(pOut, pIn);
-    const dist = bridgeDir.length();
-    const unitDir = bridgeDir.clone().divideScalar(Math.max(1e-5, dist));
-    const surfIn = pIn.clone().addScaledVector(unitDir, 0.21);
-    const surfOut = pOut.clone().addScaledVector(unitDir, -0.25);
-    const surfLen = Math.max(0.15, surfOut.distanceTo(surfIn));
-    bridgeMid.addVectors(surfIn, surfOut).multiplyScalar(0.5);
+    dialMat.uniforms.uBreathAng.value = breathAng;
+    dialMat.uniforms.uHrAng.value = hrAng;
+    dialMat.uniforms.uPhaseErr.value = angErr;
+    dialMat.uniforms.uGoldBlend.value = goldBlend;
+    dialMat.uniforms.uLock.value = bridgeIgnition;
+    dialMat.uniforms.uReward.value = reward;
+    dialMat.uniforms.uPulse.value = f.beatPulse;
 
-    preBridge.position.copy(bridgeMid);
-    preBridge.quaternion.setFromUnitVectors(upAxis, unitDir);
-    preBridge.scale.set(1, surfLen, 1);
-    preBridgeMat.opacity = preGlow * 0.55;
-    preBridge.visible = preGlow > 0.01;
+    outerBezelMat.uniforms.uAngle.value = breathAng;
+    outerBezelMat.uniforms.uLock.value = bridgeIgnition;
+    outerBezelMat.uniforms.uPulse.value = f.beatPulse;
 
-    bridgeCore.position.copy(bridgeMid);
-    bridgeCore.quaternion.setFromUnitVectors(upAxis, unitDir);
-    bridgeCore.scale.set(0.66 + bridgeIgnition * 0.34 + reward * 0.14, surfLen, 0.66 + bridgeIgnition * 0.34 + reward * 0.14);
-
-    bridgeHalo.position.copy(bridgeMid);
-    bridgeHalo.quaternion.copy(bridgeCore.quaternion);
-    bridgeHalo.scale.set(0.58 + bridgeIgnition * 0.44 + reward * 0.18, surfLen, 0.58 + bridgeIgnition * 0.44 + reward * 0.18);
-
-    bridgeMat.opacity = bridgeIgnition * 0.96;
-    bridgeHaloMat.opacity = bridgeIgnition * (0.42 + f.beatPulse * 0.14 + reward * 0.16);
-
-    // Spark needle radiates just past the outer breath marble without obscuring the translucent marble face!
-    const outerTip = pOut.clone().addScaledVector(unitDir, 0.21 + bridgeIgnition * 0.04);
-    sparkSpike.position.copy(outerTip).setZ(0.32);
-    const spSz = (0.42 + bridgeIgnition * 0.62 + reward * 0.28) + f.beatPulse * 0.22 * bridgeIgnition;
-    sparkSpike.scale.set(spSz, spSz, 1);
-    (sparkSpike.material as THREE.SpriteMaterial).opacity = bridgeIgnition;
-
-    // Flanking secondary radial bridges bloom cleanly during strong tandem lock
-    const sideOp = smoothstep(0.55, 0.92, bridgeIgnition) * (0.20 + reward * 0.16 + f.beatPulse * 0.10);
-    sideBridgeMat.opacity = sideOp;
-    const midR = (OUTER_R + INNER_R) * 0.5;
-    for (const [mesh, sign] of [[sideBridgeA, -1], [sideBridgeB, 1]] as const) {
-      const a = breathAng + sign * 0.22;
-      sideDir.set(Math.cos(a), Math.sin(a), 0);
-      mesh.position.set(sideDir.x * midR, sideDir.y * midR, 0.20);
-      mesh.quaternion.setFromUnitVectors(upAxis, sideDir);
-      mesh.visible = sideOp > 0.01;
-    }
+    innerBezelMat.uniforms.uAngle.value = hrAng;
+    innerBezelMat.uniforms.uGoldBlend.value = innerJewelGold;
+    innerBezelMat.uniforms.uLock.value = bridgeIgnition;
+    innerBezelMat.uniforms.uPulse.value = f.beatPulse;
 
     const normAng = (a: number) => ((a / (Math.PI * 2)) % 1 + 1) % 1;
-    // Align seamless C-infinity comet wake right behind each pearl!
+    // Align seamless C-infinity comet wake right behind each cursor!
     outerCoreMat.uniforms.uHeadU.value = normAng(breathAng + 0.16);
     outerCoreMat.uniforms.uTime.value = f.nowSec;
     outerCoreMat.uniforms.uPulse.value = f.beatPulse;
     outerCoreMat.uniforms.uReward.value = reward * 0.45;
     outerFrontMat.uniforms.uPulse.value = f.beatPulse;
-    outerFrontMat.uniforms.uGoldMix.value = reward * 0.34;
+    outerFrontMat.uniforms.uGoldMix.value = goldBlend * 0.14 + reward * 0.36;
 
     innerCoreMat.uniforms.uHeadU.value = normAng(hrAng + 0.22);
     innerCoreMat.uniforms.uTime.value = f.nowSec;
     innerCoreMat.uniforms.uPulse.value = f.beatPulse;
     innerCoreMat.uniforms.uGoldBlend.value = goldBlend;
     innerCoreMat.uniforms.uReward.value = reward;
+    innerCoreMat.uniforms.uHdrScale.value = 0.24 + goldBlend * 1.18 + reward * 0.26;
     innerFrontMat.uniforms.uPulse.value = f.beatPulse;
-    innerFrontMat.uniforms.uGoldMix.value = 0.04 + goldBlend * 0.84;
+    innerFrontMat.uniforms.uGoldMix.value = goldBlend * 0.92;
+    innerFrontMat.uniforms.uCausticStrength.value = 0.18 + goldBlend * 0.34;
     innerBackMat.uniforms.uTint.value.copy(cInnerCool).lerp(cInnerGold, goldBlend);
 
     // 9 concentric astrolabe rings: dim slate-cyan when scattered -> radiant brushed gold with outward beat wave on tandem lock!
@@ -1757,8 +1637,7 @@ function buildLook1DWaveCanyon(
 // Target mockup: c1_ie_1_smoked_glass_knot_1796424328134.jpg
 // ============================================================================
 function buildLook1ELissajousKnot(
-  goldGlowTex: THREE.Texture,
-  starTex: THREE.Texture
+  goldGlowTex: THREE.Texture
 ): LookBundle {
   const group = new THREE.Group();
   const SEGS = 228;
@@ -1852,40 +1731,13 @@ function buildLook1ELissajousKnot(
   pearlHalo.scale.set(2.15, 2.15, 1);
   pearlHalo.renderOrder = 5;
 
-  const pearlSpark = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: starTex,
-      color: 0xfffdf2,
-      transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    })
-  );
-  pearlSpark.scale.set(1.25, 1.25, 1);
-  pearlSpark.renderOrder = 7;
+  group.add(pearlMesh, pearlHalo);
 
-  group.add(pearlMesh, pearlHalo, pearlSpark);
-
-  // 5. Central Crossover Harmonic Resonance Halo (blooms into crisp golden rings + diamond flare when figure-8 locks clean!)
+  // 5. Central Crossover Harmonic Resonance Halo (blooms into crisp golden rings when figure-8 locks clean!)
   const crossRings = createConcentricHairlineRings([0.48, 0.78, 1.12, 1.50], 0xf5b942, [0.46, 0.34, 0.22, 0.12], 128);
   crossRings.position.set(0, 0, -0.18);
   group.add(crossRings);
   const crossRingMats = crossRings.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
-
-  const crossStarMat = new THREE.SpriteMaterial({
-    map: starTex,
-    color: 0xfff8dc,
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const crossStar = new THREE.Sprite(crossStarMat);
-  crossStar.position.set(0, 0, 0.72);
-  crossStar.scale.set(1.6, 1.6, 1);
-  crossStar.renderOrder = 9;
-  group.add(crossStar);
 
   const trackResonance = createResonanceTracker();
   const wfReader = createSmoothWaveformReader();
@@ -2112,7 +1964,6 @@ function buildLook1ELissajousKnot(
     const cometU = (((f.breathPhaseRad / (Math.PI * 2)) + 0.0) % 1 + 1) % 1;
     knotPoint(cometU, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, pearlMesh.position);
     pearlHalo.position.copy(pearlMesh.position);
-    pearlSpark.position.copy(pearlMesh.position);
 
     const pScale = 1.0 + f.beatPulse * 0.12 + reward * 0.08;
     pearlMesh.scale.setScalar(pScale);
@@ -2137,10 +1988,7 @@ function buildLook1ELissajousKnot(
     pearlMat.uniforms.uPulse.value = f.beatPulse;
     pearlMat.uniforms.uGoldBlend.value = goldBlend;
 
-    // Crossover resonance reward halo: invisible when scattered -> blooms golden rings + center star pulse when locked!
-    const distToCross = Math.min(Math.abs(pearlMesh.position.x), 3.0) / 3.0;
-    const crossTransit = Math.exp(-(distToCross * distToCross) * 6.5);
-    const crossBoost = reward * (0.65 + 0.35 * crossTransit + f.beatPulse * 0.20);
+    // Crossover resonance reward halo: invisible when scattered -> blooms golden rings when locked!
     const crossPulse = ((f.nowSec * 0.55) % 1 + 1) % 1;
     for (let r = 0; r < crossRingMats.length; r++) {
       const frac = r / Math.max(1, crossRingMats.length - 1);
@@ -2149,9 +1997,6 @@ function buildLook1ELissajousKnot(
       crossRingMats[r].opacity = clamp(reward * ([0.44, 0.32, 0.20, 0.11][r] + ringWave * 0.28), 0, 0.72);
     }
     crossRings.scale.setScalar(0.90 + reward * 0.16 + f.breathVal * 0.08);
-    crossStarMat.opacity = clamp(crossBoost * 0.88, 0, 0.95);
-    const cs = 0.85 + crossBoost * 1.45;
-    crossStar.scale.set(cs, cs, 1);
 
     anchors.ie_orbiter_pearl.copy(pearlMesh.position);
     knotPoint(0.25, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, _loopTmp);
@@ -2203,7 +2048,7 @@ export class HorizonGlassController {
     const l1 = buildLook1BAstrolabe(starTex, goldGlowTex, cyanGlowTex);
     const l2 = buildLook1CSpectralHarp(bladeTex, goldGlowTex);
     const l3 = buildLook1DWaveCanyon(goldGlowTex, cyanGlowTex);
-    const l4 = buildLook1ELissajousKnot(goldGlowTex, starTex);
+    const l4 = buildLook1ELissajousKnot(goldGlowTex);
 
     this.lookGroups = [l0.group, l1.group, l2.group, l3.group, l4.group];
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
@@ -2226,7 +2071,7 @@ export class HorizonGlassController {
   }
 
   public applyCameraForLook(look: AlienLookIndex, aspect: number, pointerX = 0, pointerY = 0, breathVal = 0.5) {
-    const safeAspect = Math.max(0.45, aspect);
+    const safeAspect = Math.max(0.35, aspect);
     this.camera.aspect = safeAspect;
 
     if (look === 3) {
@@ -2237,9 +2082,16 @@ export class HorizonGlassController {
     } else {
       // Gallery-calibrated distances so each sculpture commands the frame just like Concept 1 mockups!
       this.camera.fov = 36;
-      const baseZ = look === 1 ? 8.1 : look === 2 ? 9.2 : look === 4 ? 8.3 : 10.6;
-      const zDist = safeAspect < 1.0 ? baseZ / Math.max(0.56, safeAspect * 1.08) : baseZ;
-      this.camera.position.set(pointerX * 0.45, pointerY * 0.35, zDist);
+      if (look === 4) {
+        const halfTanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+        const requiredHalfW = 5.35;
+        const zDist = Math.max(10.2, requiredHalfW / (halfTanV * safeAspect));
+        this.camera.position.set(pointerX * 0.25, pointerY * 0.25, zDist);
+      } else {
+        const baseZ = look === 1 ? 8.1 : look === 2 ? 9.2 : 10.6;
+        const zDist = safeAspect < 1.0 ? baseZ / Math.max(0.56, safeAspect * 1.08) : baseZ;
+        this.camera.position.set(pointerX * 0.45, pointerY * 0.35, zDist);
+      }
       this.camera.lookAt(0, 0, 0);
     }
     this.camera.updateProjectionMatrix();

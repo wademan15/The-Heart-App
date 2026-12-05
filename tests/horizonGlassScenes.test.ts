@@ -475,3 +475,63 @@ test('All 5 Chamber I looks animate smoothly across 180 consecutive 60fps frames
 
   ctrl.dispose();
 });
+
+test('Look I-E Lissajous Knot fits inside viewport without clipping across aspect ratios and has no star-sprite overlays', () => {
+  const ctrl = new HorizonGlassController(747 / 1024);
+  const aspects = [390 / 844, 747 / 1024, 1.0, 16 / 9];
+  const coherences = [0.1, 0.96];
+  const pointers: [number, number][] = [
+    [0, 0],
+    [-1, 1],
+    [1, -1]
+  ];
+  const vTmp = new THREE.Vector3();
+
+  for (const aspect of aspects) {
+    for (const coh of coherences) {
+      for (const [px, py] of pointers) {
+        ctrl.update(
+          4,
+          makeTestFrame({ coherence: coh, mayerLock: coh, streakCount: coh > 0.7 ? 8 : 0 }),
+          aspect,
+          px,
+          py
+        );
+        ctrl.scene.updateMatrixWorld(true);
+        ctrl.camera.updateMatrixWorld(true);
+
+        let visibleSprites = 0;
+        ctrl.scene.traverse((obj) => {
+          let vis = true;
+          let cur: THREE.Object3D | null = obj;
+          while (cur) {
+            if (!cur.visible) {
+              vis = false;
+              break;
+            }
+            cur = cur.parent;
+          }
+          if (!vis) return;
+
+          if (obj instanceof THREE.Sprite) {
+            visibleSprites++;
+          } else if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
+            const pos = obj.geometry.getAttribute('position');
+            if (!pos) return;
+            for (let i = 0; i < pos.count; i++) {
+              vTmp.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(obj.matrixWorld).project(ctrl.camera);
+              assert.ok(
+                Math.abs(vTmp.x) <= 0.98 && Math.abs(vTmp.y) <= 0.96,
+                `Look I-E vertex clipped at aspect=${aspect.toFixed(3)} coh=${coh} ptr=(${px},${py}): ndc=(${vTmp.x.toFixed(3)}, ${vTmp.y.toFixed(3)})`
+              );
+            }
+          }
+        });
+
+        assert.equal(visibleSprites, 1, 'Look I-E should only retain the single soft radial pearlHalo sprite (no star sprites)');
+      }
+    }
+  }
+
+  ctrl.dispose();
+});
