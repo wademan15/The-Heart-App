@@ -4,13 +4,15 @@
  * with its poetic English translation plus exact Visual, Eyes-Closed Audio, and Practice guides.
  */
 
-import type { AlienChamberId, AlienLookIndex } from './alienTypes';
+import type { AlienChamberId, AlienLookIndex } from './alienTypes.ts';
+import { shaganSeal } from './shaganLanguage.ts';
 
 export interface AlienLookCodex {
   index: AlienLookIndex;
   code: string;
   name: string;
   alienGlyphs: string;
+  alienReading: string;
   transmission: string;
   visualGuide: string;
   audioGuide: string;
@@ -23,10 +25,46 @@ export interface AlienChamberCodex {
   name: string;
   goal: string;
   alienTitle: string;
+  alienReading: string;
   chamberTransmission: string;
   chamberAudioOverview: string;
   looks: [AlienLookCodex, AlienLookCodex, AlienLookCodex, AlienLookCodex, AlienLookCodex];
 }
+
+const SEAL_H = shaganSeal([['KUR', 'AN'], ['ZI', 'SHAG', 'KU']]);
+const SEAL_H_A = shaganSeal([['A', 'ZI'], ['SHAG', 'KU', 'GUR']]);
+const SEAL_H_B = shaganSeal([['GUR', 'ZI'], ['SHAG', 'KU']]);
+const SEAL_H_C = shaganSeal([['SHIR', 'DIM'], ['GAL', 'KU']]);
+const SEAL_H_D = shaganSeal([['KUR', 'A'], ['ZI', 'KU']]);
+const SEAL_H_E = shaganSeal([['GUR', 'ME'], ['ZI', 'SHAG', 'KU']]);
+
+const SEAL_C = shaganSeal([['ME', 'DIM'], ['SHIR', 'KU']]);
+const SEAL_C_A = shaganSeal([['SHIR', 'ME'], ['DIM', 'KU']]);
+const SEAL_C_B = shaganSeal([['DIM', 'ZI'], ['ME', 'GAL']]);
+const SEAL_C_C = shaganSeal([['GUR', 'NE'], ['ME', 'KU']]);
+const SEAL_C_D = shaganSeal([['U', 'ME'], ['GUR', 'IGI']]);
+const SEAL_C_E = shaganSeal([['KUR', 'ME'], ['SILIM', 'KU']]);
+
+const SEAL_V = shaganSeal([['KI', 'SHAG'], ['SILIM', 'NE', 'KU']]);
+const SEAL_V_A = shaganSeal([['KI', 'KU'], ['GUR', 'DIM']]);
+const SEAL_V_B = shaganSeal([['A', 'SILIM'], ['IGI', 'AN']]);
+const SEAL_V_C = shaganSeal([['NE', 'DIM'], ['SHIR', 'A']]);
+const SEAL_V_D = shaganSeal([['KI', 'GUR'], ['SILIM', 'U']]);
+const SEAL_V_E = shaganSeal([['SHAG', 'KU'], ['NE', 'GAL']]);
+
+const SEAL_M = shaganSeal([['IGI', 'SHIR'], ['U', 'GUR']]);
+const SEAL_M_A = shaganSeal([['IGI', 'SHAG'], ['AN', 'KU']]);
+const SEAL_M_B = shaganSeal([['SHIR', 'ME'], ['NE', 'KU']]);
+const SEAL_M_C = shaganSeal([['U', 'GAL'], ['IGI', 'ZI']]);
+const SEAL_M_D = shaganSeal([['SHIR', 'ZI'], ['GUR', 'SHAG']]);
+const SEAL_M_E = shaganSeal([['GUR', 'ME'], ['SILIM', 'KU']]);
+
+const SEAL_P = shaganSeal([['KI', 'SILIM'], ['AN', 'GUR']]);
+const SEAL_P_A = shaganSeal([['GUR', 'AN'], ['KI', 'SILIM']]);
+const SEAL_P_B = shaganSeal([['U', 'GUR'], ['IGI', 'AN']]);
+const SEAL_P_C = shaganSeal([['SHAG', 'DIM'], ['KUR', 'SHIR']]);
+const SEAL_P_D = shaganSeal([['KI', 'KUR'], ['AN', 'SHIR']]);
+const SEAL_P_E = shaganSeal([['ZI', 'A'], ['GUR', 'SILIM']]);
 
 export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
   horizon: {
@@ -34,7 +72,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     roman: 'I',
     name: 'The Horizon Harp',
     goal: 'Coherence & Breath Lock',
-    alienTitle: '◈ ⟐ ◌ ⊹ ⟡ ⟁',
+    alienTitle: SEAL_H.glyphs,
+    alienReading: SEAL_H.reading,
     chamberTransmission:
       'Before a star can sing to another star, its tide and its pulse must remember they are one wave. Breathe slowly until your heart rides the crest of your lungs, and the void will answer in gold.',
     chamberAudioOverview:
@@ -44,7 +83,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 0,
         code: 'I-A',
         name: 'Phase-Lock Ribbon Surfer',
-        alienGlyphs: '⟐ 〰 ◈ ◌ ⟡',
+        alienGlyphs: SEAL_H_A.glyphs,
+        alienReading: SEAL_H_A.reading,
         transmission:
           'Watch the silver tide of air meet the electric river of blood. Where their crests embrace, rings of light are born.',
         visualGuide:
@@ -58,7 +98,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 1,
         code: 'I-B',
         name: 'Orbital Phase-Sync Astrolabe',
-        alienGlyphs: '◎ ⊹ ⟐ ◌ ◈',
+        alienGlyphs: SEAL_H_B.glyphs,
+        alienReading: SEAL_H_B.reading,
         transmission:
           'Two moons share one gravity: the lung turns the outer ring, the heart turns the inner jewel.',
         visualGuide:
@@ -72,7 +113,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 2,
         code: 'I-C',
         name: 'Resonant Spectral Harp',
-        alienGlyphs: '⫼ ⟡ ◈ ⊹ ⫼',
+        alienGlyphs: SEAL_H_C.glyphs,
+        alienReading: SEAL_H_C.reading,
         transmission:
           'Every scattered thought plucks a different string. Gather your breath into one frequency and all twelve strings bow to a single golden pillar.',
         visualGuide:
@@ -86,7 +128,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 3,
         code: 'I-D',
         name: 'Tidal Wave-Canyon',
-        alienGlyphs: '⟁ 〰 ◌ 〰 ⟁',
+        alienGlyphs: SEAL_H_D.glyphs,
+        alienReading: SEAL_H_D.reading,
         transmission:
           'Step inside the wave itself. Calmness is not standing still—it is gliding through infinite water without friction.',
         visualGuide:
@@ -100,7 +143,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 4,
         code: 'I-E',
         name: 'Harmonic Lissajous Knot',
-        alienGlyphs: '∞ ◈ ⟐ ⊹ ∞',
+        alienGlyphs: SEAL_H_E.glyphs,
+        alienReading: SEAL_H_E.reading,
         transmission:
           'When breath and heart speak the same geometry, chaos folds itself into a single unbroken golden loop.',
         visualGuide:
@@ -118,7 +162,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     roman: 'II',
     name: 'The Cymatic Loom',
     goal: '1/f Pink Fractality',
-    alienTitle: '❖ ◈ ⊹ ⟐ ◌ ❖',
+    alienTitle: SEAL_C.glyphs,
+    alienReading: SEAL_C.reading,
     chamberTransmission:
       'Life is neither frozen crystal nor shattered dust—it blooms at the razor-thin golden shore between order and wildness. Neither force your heart into a metronome nor surrender it to static; become a living fractal.',
     chamberAudioOverview:
@@ -128,7 +173,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 0,
         code: 'II-A',
         name: 'Chladni Standing-Wave Plate',
-        alienGlyphs: '◎ ❖ ◈ ⊹ ◎',
+        alienGlyphs: SEAL_C_A.glyphs,
+        alienReading: SEAL_C_A.reading,
         transmission:
           'Sound carves sand into sacred architecture. Let your heart find the 1/f golden mean and watch the geometry awaken.',
         visualGuide:
@@ -142,7 +188,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 1,
         code: 'II-B',
         name: 'Living 1/f Dendritic Tree',
-        alienGlyphs: '⟁ ⊹ ❖ ⟡ ⟁',
+        alienGlyphs: SEAL_C_B.glyphs,
+        alienReading: SEAL_C_B.reading,
         transmission:
           'Rivers, lightning, lungs, and star-clusters share one secret law: the small branch mirrors the great trunk.',
         visualGuide:
@@ -156,7 +203,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 2,
         code: 'II-C',
         name: '3D Strange Attractor Loom',
-        alienGlyphs: '∞ ⟐ ❖ ◌ ∞',
+        alienGlyphs: SEAL_C_C.glyphs,
+        alienReading: SEAL_C_C.reading,
         transmission:
           'A healthy heart never repeats the exact same path twice, yet never loses its home. Behold the orbit of living freedom.',
         visualGuide:
@@ -170,7 +218,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 3,
         code: 'II-D',
         name: 'Multiscale Entropy Iris',
-        alienGlyphs: '◎ ◌ ◈ ◌ ◎',
+        alienGlyphs: SEAL_C_D.glyphs,
+        alienReading: SEAL_C_D.reading,
         transmission:
           'Time speaks in five concentric echoes—from a single heartbeat to the arc of many breaths.',
         visualGuide:
@@ -184,7 +233,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 4,
         code: 'II-E',
         name: 'Edge-of-Chaos Horizon',
-        alienGlyphs: '⟐ ◈ ❖ ◈ ⟐',
+        alienGlyphs: SEAL_C_E.glyphs,
+        alienReading: SEAL_C_E.reading,
         transmission:
           'To the left lies frozen stone; to the right lies howling storm. Walk the luminous golden ridge between them.',
         visualGuide:
@@ -202,7 +252,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     roman: 'III',
     name: 'The Living Vessel',
     goal: 'Somatic Stillness & Heart-Body Unity',
-    alienTitle: '⟁ ◈ ◎ ⊹ ⟡ ⟁',
+    alienTitle: SEAL_V.glyphs,
+    alienReading: SEAL_V.reading,
     chamberTransmission:
       'Your heart is not a simple pump—it is a single continuous helical ribbon folded into a vortex of living torsion. Quiet the outer body until the smoked crystal turns mirror-still and every beat rings like a temple bell.',
     chamberAudioOverview:
@@ -212,7 +263,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 0,
         code: 'III-A',
         name: 'Crystal Heart & Double-Torus',
-        alienGlyphs: '◎ ⟁ ◈ ⟁ ◎',
+        alienGlyphs: SEAL_V_A.glyphs,
+        alienReading: SEAL_V_A.reading,
         transmission:
           'Around the twisting helix of flesh spins an invisible double-torus of light. Still the body, and turbulence becomes glass.',
         visualGuide:
@@ -226,7 +278,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 1,
         code: 'III-B',
         name: 'Mirror-Still Liquid Pool',
-        alienGlyphs: '〰 ◌ ◎ ◌ 〰',
+        alienGlyphs: SEAL_V_B.glyphs,
+        alienReading: SEAL_V_B.reading,
         transmission:
           'Only when the pond forgets the wind can it reflect the stars—and the quiet 7 Hz hum of your resting heart.',
         visualGuide:
@@ -240,7 +293,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 2,
         code: 'III-C',
         name: 'Four-Wave Cascade Totem',
-        alienGlyphs: '⫼ ◈ ⟐ ◈ ⫼',
+        alienGlyphs: SEAL_V_C.glyphs,
+        alienReading: SEAL_V_C.reading,
         transmission:
           'First comes the spark, then the twist, then the valve’s whisper, then the river’s tide—four octaves of one heartbeat.',
         visualGuide:
@@ -254,7 +308,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 3,
         code: 'III-D',
         name: 'Precision Somatic Gyroscope',
-        alienGlyphs: '◎ ⊹ ⟐ ⊹ ◎',
+        alienGlyphs: SEAL_V_D.glyphs,
+        alienReading: SEAL_V_D.reading,
         transmission:
           'Balance the three axes of the vessel and the horizon locks into zero-point grace.',
         visualGuide:
@@ -268,7 +323,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 4,
         code: 'III-E',
         name: 'Glassmorphic Heart-Aorta',
-        alienGlyphs: '◈ ⟁ ⟡ ⟁ ◈',
+        alienGlyphs: SEAL_V_E.glyphs,
+        alienReading: SEAL_V_E.reading,
         transmission:
           'Inside dark smoked crystal coils liquid gold: the basal collar narrows, the apical vortex wrings, and sunlight ascends the arch.',
         visualGuide:
@@ -286,7 +342,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     roman: 'IV',
     name: 'The Harmonic Mind Sphere',
     goal: 'Inner Sense & Acoustic Flow',
-    alienTitle: '◌ ◈ ⟡ ⊹ ◎ ◌',
+    alienTitle: SEAL_M.glyphs,
+    alienReading: SEAL_M.reading,
     chamberTransmission:
       'Turn your gaze inward until you can hear the silent drum inside your own chest without looking. When inner perception, voice, and heartbeat tune to just ratios, time itself expands.',
     chamberAudioOverview:
@@ -296,7 +353,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 0,
         code: 'IV-A',
         name: 'Interoceptive Liquid Sphere',
-        alienGlyphs: '◎ ⊹ ◈ ⊹ ◎',
+        alienGlyphs: SEAL_M_A.glyphs,
+        alienReading: SEAL_M_A.reading,
         transmission:
           'Close your eyes or dim the ripples, feel the quiet knock within your ribs, and strike a star into orbit.',
         visualGuide:
@@ -310,7 +368,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 1,
         code: 'IV-B',
         name: 'Radial Just-Intonation Harp',
-        alienGlyphs: '❖ ⟡ ◈ ⟡ ❖',
+        alienGlyphs: SEAL_M_B.glyphs,
+        alienReading: SEAL_M_B.reading,
         transmission:
           'Beat-to-beat intervals are secret music—small whole-number ratios weave geometric chords of laser light.',
         visualGuide:
@@ -324,7 +383,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 2,
         code: 'IV-C',
         name: 'Time-Horizon Aperture',
-        alienGlyphs: '◌ ⟐ ∞ ⟐ ◌',
+        alienGlyphs: SEAL_M_C.glyphs,
+        alienReading: SEAL_M_C.reading,
         transmission:
           'A hurried mind shrinks the second; a calm heart stretches a single breath into eternity.',
         visualGuide:
@@ -338,7 +398,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 3,
         code: 'IV-D',
         name: 'Dual-Halo Voice Interferometer',
-        alienGlyphs: '〰 ◈ ◎ ◈ 〰',
+        alienGlyphs: SEAL_M_D.glyphs,
+        alienReading: SEAL_M_D.reading,
         transmission:
           'Humming awakens the vagus nerve from within. Weave the ring of your voice into the ring of your heart.',
         visualGuide:
@@ -352,7 +413,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 4,
         code: 'IV-E',
         name: 'Photonic Reserve Core',
-        alienGlyphs: '◎ ◈ ❖ ◈ ◎',
+        alienGlyphs: SEAL_M_E.glyphs,
+        alienReading: SEAL_M_E.reading,
         transmission:
           'Calm is not emptiness—it is stored radiance, five nested shells of nervous-system reserve.',
         visualGuide:
@@ -370,7 +432,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     roman: 'V',
     name: 'The Planetary Peace Loom',
     goal: 'Shared Sync & World Peace',
-    alienTitle: '⟡ ◎ ◈ ⟐ ◎ ⟡',
+    alienTitle: SEAL_P.glyphs,
+    alienReading: SEAL_P.reading,
     chamberTransmission:
       'No heart beats alone. Every moment of quiet coherence you anchor writes a permanent star into the sky and ripples gently across the living magnetic field of Earth.',
     chamberAudioOverview:
@@ -380,7 +443,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 0,
         code: 'V-A',
         name: 'Twin-Torus & Peace Constellation',
-        alienGlyphs: '∞ ◎ ⊹ ◈ ∞',
+        alienGlyphs: SEAL_P_A.glyphs,
+        alienReading: SEAL_P_A.reading,
         transmission:
           'Two interlocking tori weave around the blue-gold planet, surrounded by every moment of peace you have ever kept.',
         visualGuide:
@@ -394,7 +458,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 1,
         code: 'V-B',
         name: 'Circadian Peace Galaxy',
-        alienGlyphs: '◎ ⊹ ◌ ⊹ ◎',
+        alienGlyphs: SEAL_P_B.glyphs,
+        alienReading: SEAL_P_B.reading,
         transmission:
           'Across the 24-hour wheel of day and night, your calmest hours gather into a spiral galaxy of memory.',
         visualGuide:
@@ -408,7 +473,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 2,
         code: 'V-C',
         name: 'Two-Heart Interference Bridge',
-        alienGlyphs: '◎ 〰 ◈ 〰 ◎',
+        alienGlyphs: SEAL_P_C.glyphs,
+        alienReading: SEAL_P_C.reading,
         transmission:
           'When two hearts share one calm rhythm, the space between them stops dividing and begins to sing.',
         visualGuide:
@@ -422,7 +488,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 3,
         code: 'V-D',
         name: 'Planetary Schumann Horizon',
-        alienGlyphs: '⟐ 〰 ◎ 〰 ⟐',
+        alienGlyphs: SEAL_P_D.glyphs,
+        alienReading: SEAL_P_D.reading,
         transmission:
           'Above the dark limb of Earth, solar wind paints the polar aurora while the ionosphere hums in silent resonance.',
         visualGuide:
@@ -436,7 +503,8 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         index: 4,
         code: 'V-E',
         name: 'Global Peace Ripple Dome',
-        alienGlyphs: '◎ ⟁ ⟡ ⟁ ◎',
+        alienGlyphs: SEAL_P_E.glyphs,
+        alienReading: SEAL_P_E.reading,
         transmission:
           'One steady exhale is a stone dropped into the planetary sea; its golden rings travel farther than sight.',
         visualGuide:

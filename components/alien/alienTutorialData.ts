@@ -5,6 +5,7 @@
  */
 
 import type { AlienChamberId, AlienLookIndex } from './alienTypes.ts';
+import { shaganSeal } from './shaganLanguage.ts';
 
 export type AlienTutorialTargetKey =
   | 'future_arc'
@@ -34,6 +35,7 @@ export interface AlienTutorialBeat {
   targetKey: AlienTutorialTargetKey;
   transmissionTag: string;
   alienGlyphs: string;
+  alienReading: string;
   label: string;
   decodedText: string;
   subHint: string;
@@ -50,11 +52,38 @@ export interface AlienTutorialBeat {
   durationMs: number;
 }
 
+const BEAT_SEAL_AUDIO = shaganSeal([['IGI', 'SILIM'], ['SHIR', 'ZI']]);
+const BEAT_SEAL_IA_1 = shaganSeal([['U', 'KUR'], ['ZI', 'AN']]);
+const BEAT_SEAL_IA_2 = shaganSeal([['SHAG', 'A'], ['KUR', 'NE']]);
+const BEAT_SEAL_IA_3 = shaganSeal([['AN', 'U'], ['SHAG', 'KU']]);
+const BEAT_SEAL_IA_4 = shaganSeal([['KU', 'A'], ['GUR', 'GAL']]);
+
+const BEAT_SEAL_IB_1 = shaganSeal([['GUR', 'ZI'], ['KI', 'KU']]);
+const BEAT_SEAL_IB_2 = shaganSeal([['SHAG', 'NE'], ['A', 'KUR']]);
+const BEAT_SEAL_IB_3 = shaganSeal([['DIM', 'KUR'], ['NE', 'KU']]);
+const BEAT_SEAL_IB_4 = shaganSeal([['GUR', 'AN'], ['KU', 'GAL']]);
+
+const BEAT_SEAL_IC_1 = shaganSeal([['SHIR', 'DIM'], ['KUR', 'NE']]);
+const BEAT_SEAL_IC_2 = shaganSeal([['DIM', 'GAL'], ['ZI', 'KU']]);
+const BEAT_SEAL_IC_3 = shaganSeal([['NE', 'KU'], ['SHIR', 'AN']]);
+const BEAT_SEAL_IC_4 = shaganSeal([['GUR', 'SHIR'], ['GAL', 'KU']]);
+
+const BEAT_SEAL_ID_1 = shaganSeal([['KUR', 'AN'], ['ZI', 'GUR']]);
+const BEAT_SEAL_ID_2 = shaganSeal([['SHAG', 'A'], ['KUR', 'SHIR']]);
+const BEAT_SEAL_ID_3 = shaganSeal([['KUR', 'KI'], ['A', 'KU']]);
+const BEAT_SEAL_ID_4 = shaganSeal([['AN', 'U'], ['A', 'KU']]);
+
+const BEAT_SEAL_IE_1 = shaganSeal([['GUR', 'ZI'], ['NE', 'KU']]);
+const BEAT_SEAL_IE_2 = shaganSeal([['ME', 'GUR'], ['ZI', 'SHAG']]);
+const BEAT_SEAL_IE_3 = shaganSeal([['KU', 'GUR'], ['AN', 'NE']]);
+const BEAT_SEAL_IE_4 = shaganSeal([['SHIR', 'U'], ['GUR', 'SILIM']]);
+
 const makeEyesClosedBeat = (id: string, subHint?: string): AlienTutorialBeat => ({
   id,
   targetKey: 'audio_btn',
   transmissionTag: 'TRANSMISSION 05 / 05',
-  alienGlyphs: '◎ 〰 ⊹ ⟡ ◌',
+  alienGlyphs: BEAT_SEAL_AUDIO.glyphs,
+  alienReading: BEAT_SEAL_AUDIO.reading,
   label: 'EYES-CLOSED AUDIO & PACE',
   decodedText:
     'WHEN THE GOLDEN CHORD OPENS, CLOSE YOUR EYES. THE TIDE AND CHIME WILL GUIDE YOU ON ANY SPEAKER.',
@@ -83,7 +112,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ia_future_arc',
         targetKey: 'future_arc',
         transmissionTag: 'TRANSMISSION 01 / 05',
-        alienGlyphs: '⟐ 〰 ◌ ⟡ ◈',
+        alienGlyphs: BEAT_SEAL_IA_1.glyphs,
+        alienReading: BEAT_SEAL_IA_1.reading,
         label: 'FUTURE BREATH ARC',
         decodedText: 'THE DOTTED ARC IS THE BREATH TO COME — THE PATH OF THE STAR.',
         subHint: 'Inhale gently as the wave climbs. Soften into exhale as it descends.',
@@ -103,7 +133,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ia_scattered',
         targetKey: 'hr_scattered',
         transmissionTag: 'TRANSMISSION 02 / 05',
-        alienGlyphs: '∿ ⌬ ⫼ ◌ ⟁',
+        alienGlyphs: BEAT_SEAL_IA_2.glyphs,
+        alienReading: BEAT_SEAL_IA_2.reading,
         label: 'YOUR HEART · SCATTERED',
         decodedText:
           'YOU ARE THE HEART WAVE. WHEN OFF-PACE, YOUR CYAN RIBBON MISSES THE STAR.',
@@ -125,7 +156,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ia_crucible',
         targetKey: 'now_star',
         transmissionTag: 'TRANSMISSION 03 / 05',
-        alienGlyphs: '◈ ⊹ ◎ ⟐ ⟡',
+        alienGlyphs: BEAT_SEAL_IA_3.glyphs,
+        alienReading: BEAT_SEAL_IA_3.reading,
         label: 'THE STAR · NOW',
         decodedText:
           'WHEN YOUR HEART WAVE CATCHES THIS STAR IN THE PRESENT MOMENT, GOLD IGNITES.',
@@ -147,7 +179,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ia_transmutation',
         targetKey: 'past_gold',
         transmissionTag: 'TRANSMISSION 04 / 05',
-        alienGlyphs: '◈ ⟡ ∞ ⟐ ◈',
+        alienGlyphs: BEAT_SEAL_IA_4.glyphs,
+        alienReading: BEAT_SEAL_IA_4.reading,
         label: 'BRAIDED GOLD & RESONANCE',
         decodedText:
           'SUSTAIN PHASE LOCK TO POUR LIQUID GOLD BACKWARD ALONG THE RIBBON AND LAUNCH RINGS.',
@@ -172,7 +205,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ib_breath_pearl',
         targetKey: 'ib_breath_pearl',
         transmissionTag: 'TRANSMISSION 01 / 05',
-        alienGlyphs: '◎ ◌ ⟐ ⊹',
+        alienGlyphs: BEAT_SEAL_IB_1.glyphs,
+        alienReading: BEAT_SEAL_IB_1.reading,
         label: 'OUTER BREATH PEARL',
         decodedText:
           'THE SAPPHIRE CRYSTAL ORBS THE OUTER RING IN TIME WITH YOUR BREATH CYCLE.',
@@ -194,7 +228,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ib_hr_pearl',
         targetKey: 'ib_hr_pearl',
         transmissionTag: 'TRANSMISSION 02 / 05',
-        alienGlyphs: '∿ ◈ ◌ ⫼',
+        alienGlyphs: BEAT_SEAL_IB_2.glyphs,
+        alienReading: BEAT_SEAL_IB_2.reading,
         label: 'INNER HEART MARBLE',
         decodedText:
           'THE INNER JEWEL TRACKS YOUR HEARTBEAT ACCELERATION. SCATTERED BREATH LEAVES IT IN COLD CYAN.',
@@ -216,7 +251,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ib_bridge',
         targetKey: 'ib_bridge',
         transmissionTag: 'TRANSMISSION 03 / 05',
-        alienGlyphs: '⊹ ⟡ ◈ ⚡',
+        alienGlyphs: BEAT_SEAL_IB_3.glyphs,
+        alienReading: BEAT_SEAL_IB_3.reading,
         label: 'RADIAL TANDEM BRIDGE',
         decodedText:
           'ALIGN BOTH PEARLS SIDE-BY-SIDE ON THE SAME RADIUS TO IGNITE THE MOLTEN PLASMA BRIDGE.',
@@ -238,7 +274,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ib_halo_rings',
         targetKey: 'ib_halo_rings',
         transmissionTag: 'TRANSMISSION 04 / 05',
-        alienGlyphs: '◎ ⟡ ∞ ◈',
+        alienGlyphs: BEAT_SEAL_IB_4.glyphs,
+        alienReading: BEAT_SEAL_IB_4.reading,
         label: 'GOLDEN ASTROLABE BLOOM',
         decodedText:
           'HOLD TANDEM LOCK TO SEND GOLDEN BEAT WAVES RIPPLING OUT THROUGH ALL NINE ASTROLABE RINGS.',
@@ -263,7 +300,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ic_outer_strings',
         targetKey: 'ic_outer_strings',
         transmissionTag: 'TRANSMISSION 01 / 05',
-        alienGlyphs: '⫼ ∿ ⌬ ◌',
+        alienGlyphs: BEAT_SEAL_IC_1.glyphs,
+        alienReading: BEAT_SEAL_IC_1.reading,
         label: 'SPECTRUM STRESS STRINGS',
         decodedText:
           'EACH OUTER FILAMENT MAPS A REAL HRV FREQUENCY BAND. SCATTERED BREATH EXCITES THE SIDE STRINGS.',
@@ -285,7 +323,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ic_gold_pillar',
         targetKey: 'ic_gold_pillar',
         transmissionTag: 'TRANSMISSION 02 / 05',
-        alienGlyphs: '⟐ ◈ 〰 ⟡',
+        alienGlyphs: BEAT_SEAL_IC_2.glyphs,
+        alienReading: BEAT_SEAL_IC_2.reading,
         label: 'RESONANCE PILLARS · 0.10 HZ',
         decodedText:
           'AS BREATH SETTLES NEAR 5.5–6 BPM, ALL SPECTRAL POWER DRAINS INWARD TO SWELL THE TWIN GLASS PILLARS.',
@@ -307,7 +346,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ic_kiss_blade',
         targetKey: 'ic_kiss_blade',
         transmissionTag: 'TRANSMISSION 03 / 05',
-        alienGlyphs: '⊹ ⟡ ◈ ⊹',
+        alienGlyphs: BEAT_SEAL_IC_3.glyphs,
+        alienReading: BEAT_SEAL_IC_3.reading,
         label: 'HARMONIC KISS NEEDLE',
         decodedText:
           'AT PURE RESONANCE, A VERTICAL WHITE-GOLD LIGHT BLADE IGNITES BETWEEN THE TWO PILLARS.',
@@ -329,7 +369,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ic_acoustic_rings',
         targetKey: 'ic_acoustic_rings',
         transmissionTag: 'TRANSMISSION 04 / 05',
-        alienGlyphs: '◎ ⟡ 〰 ◈',
+        alienGlyphs: BEAT_SEAL_IC_4.glyphs,
+        alienReading: BEAT_SEAL_IC_4.reading,
         label: 'FIFTEEN ACOUSTIC RINGS',
         decodedText:
           'WHEN NOISE COLLAPSES INTO ONE GOLDEN CHORD, ALL FIFTEEN BACKGROUND RINGS WARM AND PULSE OUTWARD.',
@@ -354,7 +395,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'id_eclipse_breath',
         targetKey: 'id_eclipse_breath',
         transmissionTag: 'TRANSMISSION 01 / 05',
-        alienGlyphs: '◎ ⟐ ◌ ⊹',
+        alienGlyphs: BEAT_SEAL_ID_1.glyphs,
+        alienReading: BEAT_SEAL_ID_1.reading,
         label: 'HORIZON BREATH APERTURE',
         decodedText:
           'FOLLOW THE LUMINOUS RING AROUND THE ECLIPSE — IT EXPANDS AS YOU INHALE AND SOFTENS AS YOU EXHALE.',
@@ -376,7 +418,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'id_river_stream',
         targetKey: 'id_river_stream',
         transmissionTag: 'TRANSMISSION 02 / 05',
-        alienGlyphs: '∿ ⌬ ⫼ ◌',
+        alienGlyphs: BEAT_SEAL_ID_2.glyphs,
+        alienReading: BEAT_SEAL_ID_2.reading,
         label: 'TURBULENT HEART STREAM',
         decodedText:
           'WHEN OUT OF SYNC, YOUR HEART SPLITS THE RIVER INTO CHOPPY COLD-CYAN THREADS.',
@@ -398,7 +441,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'id_canyon_strata',
         targetKey: 'id_canyon_strata',
         transmissionTag: 'TRANSMISSION 03 / 05',
-        alienGlyphs: '〰 ⟐ ◈ ◌',
+        alienGlyphs: BEAT_SEAL_ID_3.glyphs,
+        alienReading: BEAT_SEAL_ID_3.reading,
         label: 'BLOWN-GLASS CANYON STRATA',
         decodedText:
           'TWENTY-EIGHT OBSIDIAN WAVE WALLS SWELL WITH YOUR BREATH AND CATCH WARM GOLD AS LOCK BUILDS.',
@@ -420,7 +464,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'id_golden_highway',
         targetKey: 'id_golden_highway',
         transmissionTag: 'TRANSMISSION 04 / 05',
-        alienGlyphs: '◈ ⟡ ⊹ ◎',
+        alienGlyphs: BEAT_SEAL_ID_4.glyphs,
+        alienReading: BEAT_SEAL_ID_4.reading,
         label: 'UNIFIED GOLDEN HORIZON',
         decodedText:
           'AT SUSTAINED COHERENCE, ALL SIX RIVER THREADS FUSE INTO A BLAZING MOLTEN-GOLD HIGHWAY TO THE SUN.',
@@ -445,7 +490,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ie_orbiter_pearl',
         targetKey: 'ie_orbiter_pearl',
         transmissionTag: 'TRANSMISSION 01 / 05',
-        alienGlyphs: '◎ ⟐ ⊹ ◌',
+        alienGlyphs: BEAT_SEAL_IE_1.glyphs,
+        alienReading: BEAT_SEAL_IE_1.reading,
         label: 'MOLTEN BREATH ORBITER',
         decodedText:
           'THIS INCANDESCENT ORB TRAVELS THE FIGURE-8 IN PHASE WITH EVERY INHALE AND EXHALE.',
@@ -467,7 +513,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ie_knot_loop',
         targetKey: 'ie_knot_loop',
         transmissionTag: 'TRANSMISSION 02 / 05',
-        alienGlyphs: '∿ ∞ ⌬ ◌',
+        alienGlyphs: BEAT_SEAL_IE_2.glyphs,
+        alienReading: BEAT_SEAL_IE_2.reading,
         label: 'PHASE-PORTRAIT KNOT',
         decodedText:
           'YOUR LIVE BREATH-TO-HEART RATIO SCULPTS THIS TUBE. DISCORD WARPS THE LOOP IN COOL CYAN.',
@@ -489,7 +536,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ie_crossover_heart',
         targetKey: 'ie_crossover_heart',
         transmissionTag: 'TRANSMISSION 03 / 05',
-        alienGlyphs: '∞ ⊹ ◈ ⟡',
+        alienGlyphs: BEAT_SEAL_IE_3.glyphs,
+        alienReading: BEAT_SEAL_IE_3.reading,
         label: 'CROSSOVER RESONANCE LOCK',
         decodedText:
           'WHEN THE LOOP SNAPS CLEAN, GOLDEN RINGS AND A STAR FLARE BLOOM AT THE CENTER CROSSING.',
@@ -511,7 +559,8 @@ export const ALIEN_TUTORIALS: Partial<
         id: 'ie_ghost_echoes',
         targetKey: 'ie_ghost_echoes',
         transmissionTag: 'TRANSMISSION 04 / 05',
-        alienGlyphs: '〰 ∞ ◎ ⟡',
+        alienGlyphs: BEAT_SEAL_IE_4.glyphs,
+        alienReading: BEAT_SEAL_IE_4.reading,
         label: 'HARMONIC GHOST ECHOES',
         decodedText:
           'BEHIND THE GLASS KNOT, NINE HAIRLINE HARMONICS ALIGN INTO RADIANT GOLD AS YOUR STILLNESS DEEPENS.',

@@ -1,12 +1,11 @@
 /**
  * Alien-to-English Live Decode Text Engine
- * Characters enter as shimmering extraterrestrial geometric glyphs, then lock
- * left-to-right behind an incandescent amber-gold decode wavefront.
+ * Characters enter as Neo-Sumerian Shag-An cuneiform wedges, shimmer through
+ * an amber-gold wavefront, and lock left-to-right into crisp English.
  */
 
-import React, { useEffect, useState } from 'react';
-
-const ALIEN_GLYPHS = ['◈', '⟐', '◌', '⊹', '⟡', '⟁', '⫼', '◎', '∿', '⌬', '⟠', '⌖', '◬', '⬡'];
+import React, { useEffect, useMemo, useState } from 'react';
+import { encodeDecodeBuffer, getWavefrontShaganGlyph } from './shaganLanguage.ts';
 
 export interface AlienDecodeTextProps {
   text: string;
@@ -22,11 +21,6 @@ interface GlyphSlot {
   state: 'decoded' | 'wavefront' | 'glyph';
 }
 
-function deterministicGlyph(pos: number, tick: number): string {
-  const idx = Math.abs((pos * 7 + tick * 5 + 3) % ALIEN_GLYPHS.length);
-  return ALIEN_GLYPHS[idx];
-}
-
 export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
   text,
   activeKey,
@@ -37,6 +31,8 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
 }) => {
   const [progress, setProgress] = useState<number>(0);
   const [cycleTick, setCycleTick] = useState<number>(0);
+
+  const encodedGlyphs = useMemo(() => encodeDecodeBuffer(text), [text]);
 
   useEffect(() => {
     const prefersReduced =
@@ -97,12 +93,12 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
       slots.push({ ch: src, state: 'decoded' });
     } else if (i < cursor) {
       slots.push({
-        ch: deterministicGlyph(i, cycleTick + Math.floor(cursor)),
+        ch: getWavefrontShaganGlyph(i, cycleTick + Math.floor(cursor)),
         state: 'wavefront'
       });
     } else {
       slots.push({
-        ch: deterministicGlyph(i, Math.floor(cycleTick / 2)),
+        ch: encodedGlyphs[i] ?? getWavefrontShaganGlyph(i, Math.floor(cycleTick / 2)),
         state: 'glyph'
       });
     }
@@ -123,14 +119,14 @@ export const AlienDecodeText: React.FC<AlienDecodeTextProps> = ({
             <span
               key={idx}
               aria-hidden="true"
-              className="text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.92)]"
+              className="font-shagan text-amber-200 [text-shadow:0_0_10px_rgba(251,191,36,0.92)]"
             >
               {slot.ch}
             </span>
           );
         }
         return (
-          <span key={idx} aria-hidden="true" className="text-cyan-300/60">
+          <span key={idx} aria-hidden="true" className="font-shagan text-cyan-300/70">
             {slot.ch}
           </span>
         );
