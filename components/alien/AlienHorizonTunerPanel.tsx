@@ -220,6 +220,33 @@ const BAO_SLIDERS: SliderSpec[] = [
   }
 ];
 
+const GRAVITY_SLIDERS: SliderSpec[] = [
+  {
+    key: 'starGravityWell',
+    label: 'Star Gravity Well',
+    hint: 'Gaussian attraction pull and outer harmonic barrier deflection',
+    min: 0.0,
+    max: 1.6,
+    step: 0.02
+  },
+  {
+    key: 'phiDampingDepth',
+    label: 'Phi Damping Depth',
+    hint: 'Calm inner nodal eye stillness and chaotic scatter suppression',
+    min: 0.0,
+    max: 1.5,
+    step: 0.02
+  },
+  {
+    key: 'coriolisSpiral',
+    label: 'Coriolis Spiral',
+    hint: 'Counter-rotating golden-spiral vortex pinch around the Star',
+    min: 0.0,
+    max: 1.4,
+    step: 0.02
+  }
+];
+
 export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
   isOpen,
   tuning,
@@ -233,7 +260,7 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
   onReset,
   onClose
 }) => {
-  const [openGroup, setOpenGroup] = useState<'bubble' | 'plasma' | 'filament' | 'bao' | 'all'>('all');
+  const [openGroup, setOpenGroup] = useState<'bubble' | 'plasma' | 'filament' | 'bao' | 'gravity' | 'all'>('all');
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
@@ -253,7 +280,7 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
   };
 
   const renderGroup = (
-    id: 'bubble' | 'plasma' | 'filament' | 'bao',
+    id: 'bubble' | 'plasma' | 'filament' | 'bao' | 'gravity',
     title: string,
     sliders: SliderSpec[]
   ) => {
@@ -392,6 +419,7 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
         {renderGroup('plasma', 'Plasma Diffusion & Spill', PLASMA_SLIDERS)}
         {renderGroup('filament', 'Birkeland Current Filaments', FILAMENT_SLIDERS)}
         {renderGroup('bao', 'Superfluid BAO Soundwaves', BAO_SLIDERS)}
+        {renderGroup('gravity', 'Star Gravity & Damping Well', GRAVITY_SLIDERS)}
       </div>
 
       {/* Footer Actions */}

@@ -205,6 +205,10 @@ export interface HorizonLook1ATuning {
   baoWaveSpeed: number;
   baoHarmonicDensity: number;
   baoTurbulence: number;
+  // NOW Star Perfect Damping Well & Coriolis Gravity
+  starGravityWell: number;
+  phiDampingDepth: number;
+  coriolisSpiral: number;
 }
 
 export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
@@ -226,7 +230,10 @@ export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
   baoIntensity: 0.78,
   baoWaveSpeed: 1.0,
   baoHarmonicDensity: 1.0,
-  baoTurbulence: 0.55
+  baoTurbulence: 0.55,
+  starGravityWell: 0.85,
+  phiDampingDepth: 0.78,
+  coriolisSpiral: 0.68
 };
 
 export interface AlienRenderFrame {

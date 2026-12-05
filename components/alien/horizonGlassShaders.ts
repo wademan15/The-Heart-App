@@ -1699,7 +1699,11 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
       uBaoIntensity: { value: 0.78 },
       uBaoSpeed: { value: 1.0 },
       uBaoDensity: { value: 1.0 },
-      uBaoTurbulence: { value: 0.55 }
+      uBaoTurbulence: { value: 0.55 },
+      uWellStrength: { value: 0.85 },
+      uPhiDamping: { value: 0.78 },
+      uCoriolisSpiral: { value: 0.68 },
+      uWellCapture: { value: 0.0 }
     },
     vertexShader: /* glsl */ `
       varying vec2 vWorldXY;
@@ -1723,6 +1727,10 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
       uniform float uBaoSpeed;
       uniform float uBaoDensity;
       uniform float uBaoTurbulence;
+      uniform float uWellStrength;
+      uniform float uPhiDamping;
+      uniform float uCoriolisSpiral;
+      uniform float uWellCapture;
       varying vec2 vWorldXY;
 
       void main() {
@@ -1740,13 +1748,33 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
 
         float ang = atan(delta.y, delta.x);
 
-        // Organic superfluid dispersion & soft 2D interference shimmer
+        // Organic superfluid dispersion + Twin Counter-Rotating Golden-Spiral Coriolis Vortices + Calm Inner Eye
         float tFlow = uTime * uBaoSpeed;
         float nearSmooth = smoothstep(0.18, 1.65, r);
+        const float INV_LN_PHI = 2.07808692;
+        float logPhiR = log(max(r, 0.08)) * INV_LN_PHI;
+        float rAxis = 1.45 + uPastGoldFill * 0.55;
+
+        float phiWave = cos((logPhiR - 0.18) * 6.2831853);
+        float phiMoatMask = mix(1.0, 0.45 + 0.55 * smoothstep(-0.75, 0.55, phiWave), clamp(uPhiDamping * 0.75, 0.0, 1.0) * smoothstep(0.18, 0.72, r));
+        float eyeDiff = (r - 0.48) / 0.24;
+        float innerEyeCalm = 1.0 - clamp(uPhiDamping * 0.56, 0.0, 0.76) * exp(-eyeDiff * eyeDiff);
+        float mercDiff = (r - 0.82) / 0.115;
+        float mercuryRing = exp(-mercDiff * mercDiff) * clamp(uWellStrength, 0.0, 1.6) * (0.12 + 0.30 * uApproach + 0.26 * uLock + uWellCapture * 0.45);
+
+        float wellZone = exp(-r / max(0.65, rAxis * 1.15));
+        float spA = sin(ang * 2.0 - logPhiR * 3.14159265 + tFlow * 0.42);
+        float spB = cos(ang * 3.0 + logPhiR * 3.14159265 - tFlow * 0.34);
+        float spiralWarp = (spA * 0.11 + spB * 0.08) * uCoriolisSpiral * wellZone * nearSmooth;
+
         float warp1 = sin(ang * 3.0 - r * 0.68 + tFlow * 0.36);
         float warp2 = cos(ang * 5.0 + r * 0.44 - tFlow * 0.25);
         float warp3 = sin(ang * 2.0 + tFlow * 0.18 - r * 0.26);
-        float fluidWarp = (warp1 * 0.10 + warp2 * 0.07 + warp3 * 0.08) * uBaoTurbulence * nearSmooth;
+        float fluidWarp = ((warp1 * 0.10 + warp2 * 0.07 + warp3 * 0.08) * uBaoTurbulence * nearSmooth + spiralWarp) * innerEyeCalm;
+
+        float spBase = clamp(0.5 + 0.5 * (spA * 0.58 + spB * 0.42), 0.0, 1.0);
+        float sp2 = spBase * spBase;
+        float coriolisGlow = (sp2 * sp2 * sp2) * wellZone * smoothstep(0.24, 0.72, r) * uCoriolisSpiral * (0.05 + 0.16 * uLock + 0.11 * uApproach);
 
         float fluidField = 0.5 + 0.5 * (
           sin(delta.x * 1.35 + sin(delta.y * 1.15 - tFlow * 0.25)) *
@@ -1782,6 +1810,24 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
         float crestMod = mix(1.0, 0.36 + 0.42 * webCaustic + 0.22 * fluidField, nearSmooth);
         float waveField = ((leadGlint + crestWake) * crestMod + phiHarm * (0.45 + 0.55 * fluidField)) * radialEnv;
 
+        // Dual-Zone Equilibrium: inward Fibonacci gravity pull inside rAxis vs outward BAO waves outside rAxis
+        float inWellBlend = (1.0 - smoothstep(rAxis * 0.55, rAxis * 1.38, r)) * clamp(uWellStrength * 0.85, 0.0, 1.0);
+        float phIn = logPhiR * 6.2831853 * uBaoDensity + tFlow * (1.25 + uIgnited * 0.40) + fluidWarp * 1.8;
+        float inPos = clamp(0.5 + 0.5 * sin(phIn), 0.0, 1.0);
+        float in2 = inPos * inPos;
+        float in4 = in2 * in2;
+        float in8 = in4 * in4;
+        float wellInWave = (in8 * in2 * 0.82 + in4 * 0.14) * wellZone * smoothstep(0.16, 0.50, r);
+        waveField = waveField * (1.0 - 0.48 * inWellBlend) * phiMoatMask + wellInWave * inWellBlend * (0.28 + 0.72 * uLock + 0.35 * uApproach);
+
+        // Subtle 5-fold pentagonal cymatic caliper shimmer emerging on deep resonance lock
+        float pentaGate = smoothstep(0.68, 0.94, uLock) * clamp(uPhiDamping, 0.0, 1.5);
+        float pRingDiff = (r - 1.05) / 0.25;
+        float pentaRing = exp(-pRingDiff * pRingDiff);
+        float pCos = clamp(0.5 + 0.5 * cos(ang * 5.0 - tFlow * 0.18 + logPhiR * 1.618), 0.0, 1.0);
+        float pCos2 = pCos * pCos;
+        float pentaCaustic = (pCos2 * pCos2 * pCos2) * pentaRing * pentaGate * 0.20;
+
         // Stage 2: quiet cold-sapphire -> warm champagne standing convergence ripples around NOW
         float standPh = r * 4.8 * uBaoDensity + tFlow * 0.85 + fluidWarp;
         float s1 = clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0);
@@ -1811,9 +1857,13 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
         vec3 baseTone = mix(cCool, cAmber, goldMix);
         float amp = waveField * (0.04 + cohAmp * 0.28)
                   + approachWave * 0.24
-                  + beatWave * 0.18;
+                  + beatWave * 0.18
+                  + mercuryRing * 0.30
+                  + coriolisGlow * 0.34
+                  + pentaCaustic * 0.35;
 
-        vec3 col = baseTone * amp + cChamp * (leadGlint * crestMod * radialEnv * cohAmp * 0.18 + shockFront * 0.42 + beatWave * 0.12);
+        float wellChamp = (mercuryRing * 0.14 + pentaCaustic * 0.22 + coriolisGlow * 0.10) * (0.25 + 0.75 * goldMix);
+        vec3 col = baseTone * amp + cChamp * (leadGlint * crestMod * radialEnv * cohAmp * 0.18 + shockFront * 0.42 + beatWave * 0.12 + wellChamp);
 
         // Smooth border vignette fade so acoustic crests never clip at viewport edges
         float edgeScreenFade = smoothstep(10.8, 5.8, abs(vWorldXY.x)) * smoothstep(4.6, 2.3, abs(vWorldXY.y));

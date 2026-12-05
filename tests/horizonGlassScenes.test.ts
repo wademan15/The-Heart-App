@@ -473,7 +473,7 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     );
   }
 
-  // Verify custom look1ATuning (including BAO sliders) + adaptive quality tiers
+  // Verify custom look1ATuning (including BAO & Perfect Damping Well sliders) + adaptive quality tiers
   const customTuning = {
     ...DEFAULT_HORIZON_1A_TUNING,
     meniscusWidth: 0.77,
@@ -482,7 +482,10 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     glassRimIntensity: 1.64,
     filamentFlowSpeed: 8.6,
     baoIntensity: 1.32,
-    baoWaveSpeed: 1.75
+    baoWaveSpeed: 1.75,
+    starGravityWell: 1.25,
+    phiDampingDepth: 1.15,
+    coriolisSpiral: 1.05
   };
   ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, pastGoldOverride: 0.42, look1ATuning: customTuning }), 1.0);
   assert.ok(Math.abs(backUniforms!.uMeniscusWidth.value - 0.77) < 1e-4);
@@ -493,7 +496,45 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
   assert.ok(Math.abs(filUniforms!.uFlowSpeed.value - 8.6) < 1e-4);
   assert.ok(Math.abs(baoUniforms!.uBaoIntensity.value - 1.32) < 1e-4);
   assert.ok(Math.abs(baoUniforms!.uBaoSpeed.value - 1.75) < 1e-4);
+  assert.ok(Math.abs(baoUniforms!.uWellStrength.value - 1.25) < 1e-4);
+  assert.ok(Math.abs(baoUniforms!.uPhiDamping.value - 1.15) < 1e-4);
+  assert.ok(Math.abs(baoUniforms!.uCoriolisSpiral.value - 1.05) < 1e-4);
+  assert.ok(
+    Number.isFinite(baoUniforms!.uWellCapture.value) && baoUniforms!.uWellCapture.value >= 0,
+    'uWellCapture must be finite and non-negative'
+  );
   assert.ok(baoUniforms!.uIgnitionShock.value > 0.4, 'Stage 3 ignited override must emit BAO shockfront');
+
+  // Perfect Damping Well behavior: scattered deflects at outer Phi barrier vs locked capture inside inner well
+  const innerStart = Math.floor(w * 0.78);
+  const measureInnerSep = () => {
+    let sum = 0;
+    let cnt = 0;
+    for (let i = innerStart; i < w - 1; i++) {
+      sum += Math.abs(data[(w + i) * 4] - data[i * 4]);
+      cnt++;
+    }
+    return sum / Math.max(1, cnt);
+  };
+  ctrl.update(0, makeTestFrame({ coherence: 0.12, mayerLock: 0.10, waveformSmooth: wfScat }), 1.0);
+  const scatteredInnerSep = measureInnerSep();
+  ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95, waveformSmooth: wfScat }), 1.0);
+  const lockedInnerSep = measureInnerSep();
+  assert.ok(
+    lockedInnerSep < scatteredInnerSep,
+    `Locked inner-well separation (${lockedInnerSep.toFixed(4)}) must be strictly smaller than scattered outer-barrier deflection (${scatteredInnerSep.toFixed(4)})`
+  );
+
+  // Zero-NaN invariant at extreme gravity/damping tuning bounds
+  for (const extreme of [
+    { ...DEFAULT_HORIZON_1A_TUNING, starGravityWell: 0, phiDampingDepth: 0, coriolisSpiral: 0 },
+    { ...DEFAULT_HORIZON_1A_TUNING, starGravityWell: 1.6, phiDampingDepth: 1.5, coriolisSpiral: 1.4 }
+  ]) {
+    ctrl.update(0, makeTestFrame({ coherence: 0.12, mayerLock: 0.10, waveformSmooth: wfScat, look1ATuning: extreme }), 1.0);
+    for (let i = 0; i < data.length; i++) {
+      assert.ok(Number.isFinite(data[i]), `Extreme well tuning produced non-finite curveData[${i}]`);
+    }
+  }
 
   ctrl.setQuality('performance');
   assert.equal(frontUniforms!.uMarchSteps.value, 20);

@@ -280,6 +280,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const group = new THREE.Group();
   const SEGS = 156;
   const CURVE_W = SEGS + 1;
+  const INV_PHI = 0.61803398875;
+  const LN_PHI = 0.48121182506;
 
   // Dynamic Curve Telemetry DataTexture (Row 0 = Breath, Row 1 = Heart, Row 2 = Conservative Bounding Envelope)
   const curveData = new Float32Array(CURVE_W * 3 * 4);
@@ -534,35 +536,80 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     const subFrac = clamp(f.hrScrollFrac ?? 0, 0, 0.999);
 
     const lockFuse = smoothstep(0.20, 0.74, lock);
-    const rawHrYAt = (u: number) => {
+    const pillarBreak = smoothstep(0.28, 0.76, lock);
+    const sparkY = breathYAt(nowX);
+    const tune = f.look1ATuning ?? DEFAULT_HORIZON_1A_TUNING;
+    const wellStr = tune.starGravityWell;
+    const phiDamp = tune.phiDampingDepth;
+    const coriolisStr = tune.coriolisSpiral;
+
+    let dampedEnergySum = 0;
+    let dampedEnergyCount = 0;
+
+    const rawHrYAt = (u: number, trackEnergy = false) => {
       const x = leftX + u * (nowX - leftX);
       const fIdx = clamp(u * (wfLen - 2) + subFrac, 0, wfLen - 1);
       const i0 = Math.floor(fIdx);
       const i1 = Math.min(wfLen - 1, i0 + 1);
       const val = wfA![i0] * (1 - (fIdx - i0)) + wfA![i1] * (fIdx - i0);
       const normHr = clamp((val - mean) / range, -1, 1);
-      // Stage 1 Scattered diverges clearly with jittery HR trace; Stage 2 magnetizes in; Stage 3/4 coalesces cleanly!
-      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.28;
-      const rawY = normHr * ampY * 0.92 + scatterWobble;
+
       const guideY = breathYAt(x);
-      const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.3) : 0;
-      const organicBlend = clamp(0.10 + goldBlend * 0.86 + tipPull * (0.28 + goldBlend * 0.56), 0, 1);
-      // Smoothly collapses braid separation as streams coalesce like merging liquid bubbles!
+      const rawBaseY = normHr * ampY * 0.92;
+      const rawScatter = (1 - goldBlend) * Math.sin(u * Math.PI * 7.0 - f.nowSec * 1.6) * 0.28;
+      const dxStar = nowX - x;
+      const rStar = Math.hypot(dxStar, rawBaseY + rawScatter - guideY);
+      const rNorm = rStar / 2.65;
+
+      // First-derivative Gaussian damping-well envelope & Phi-damping of enharmonic scatter
+      const gaussEnv = Math.exp(-0.5 * rNorm * rNorm * 2.15);
+      const scatterDamp = clamp(gaussEnv * phiDamp * (0.35 + 0.65 * pillarBreak), 0, 0.96);
+      const dampedScatter = rawScatter * (1 - scatterDamp);
+      if (trackEnergy && u > 0.65) {
+        dampedEnergySum += Math.abs(rawScatter) * scatterDamp;
+        dampedEnergyCount++;
+      }
+
+      // Harmonic capture inside Landau eigengap + Fibonacci convergence inflection
+      const wellPull = clamp(gaussEnv * wellStr * (0.18 + 0.82 * pillarBreak), 0, 0.94);
+      const tipPull = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 1.35) * (0.18 + 0.82 * pillarBreak) : 0;
+      const organicBlend = clamp(
+        0.08 + goldBlend * 0.86 + wellPull * 0.45 + tipPull * (0.26 + goldBlend * 0.56),
+        0,
+        0.995
+      );
+      const fibRing =
+        Math.sin((Math.log(Math.max(0.08, rNorm)) / LN_PHI) * Math.PI) *
+        gaussEnv *
+        (1 - lockFuse) *
+        0.055 *
+        wellStr;
       const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * 0.34 * (1 - lockFuse) * (1 - tipPull);
-      return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
+      const yPulled = (rawBaseY + dampedScatter) * (1 - organicBlend) + (guideY + braidOffset + fibRing) * organicBlend;
+
+      // Avoided-crossing outer Phi-barrier deflection when rhythm is scattered / enharmonic
+      const dyNow = yPulled - guideY;
+      const barrierBand = Math.exp(-Math.pow((rNorm - INV_PHI) / 0.24, 2.0));
+      const deflectSign = dyNow >= 0 ? 1 : -1;
+      const barrierDeflect =
+        deflectSign *
+        barrierBand *
+        (1 - pillarBreak) *
+        wellStr *
+        0.20 *
+        smoothstep(0.04, 0.25, Math.abs(dyNow));
+
+      return yPulled + barrierDeflect;
     };
 
-    const sparkY = breathYAt(nowX);
-    const tune = f.look1ATuning ?? DEFAULT_HORIZON_1A_TUNING;
-
-    // Pack live Breath (Row 0) & Heart (Row 1) SDF telemetry with physical crossing Z-collapse (ZERO * lockFuse gate!)
+    // Pack live Breath (Row 0) & Heart (Row 1) SDF telemetry with Perfect Damping Well capture/deflection
     for (let i = 0; i <= SEGS; i++) {
       const u = i / SEGS;
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.6);
       const by = breathYAt(x) + Math.sin(u * Math.PI * 2.5) * 0.05 * tipPinch * (1 - lockFuse);
-      const tipSnap = Math.pow(u, 5.0) * (1 - lockFuse) * 0.35;
-      const hy = rawHrYAt(u) * (1 - tipSnap) + sparkY * tipSnap;
+      const tipSnap = Math.pow(u, 5.5) * (0.14 + 0.86 * pillarBreak) * (1 - lockFuse * 0.35);
+      const hy = rawHrYAt(u, true) * (1 - tipSnap) + sparkY * tipSnap;
       segBreathY[i] = by;
       segHrY[i] = hy;
 
@@ -577,6 +624,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const tipFuse = smoothstep(0.76, 0.96, u) * smoothstep(0.24, 0.72, lock);
       segFuse[i] = clamp(Math.max(localTouchMerge, Math.max(lockFuse, tipFuse)), 0, 1);
     }
+
+    const dampedEnergyAvg = dampedEnergySum / Math.max(1, dampedEnergyCount);
+    const adiabaticBoost = clamp(dampedEnergyAvg * pillarBreak * phiDamp * 1.4, 0, 0.35);
 
     // Smooth crossing merge envelope along u (2 light [1,2,1]/4 passes) so crossing flares & filaments stay silky
     for (let pass = 0; pass < 2; pass++) {
@@ -672,9 +722,13 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       return sampleBuf(segRadH, u) * (1 - fuse) + sampleBuf(segRadB, u) * fuse;
     };
 
-    // Counter-wound helical Birkeland currents unfurl radially as plasma diffuses into the open glass space!
-    const helixTwist = (u: number) =>
-      u * Math.PI * tune.helixTwistFreq - f.nowSec * (tune.filamentFlowSpeed * 0.46);
+    // Counter-wound helical Birkeland currents unfurl radially & tighten into a Coriolis half-twist vortex inside the well
+    const helixTwist = (u: number) => {
+      const wellProx = smoothstep(0.58, 0.99, u);
+      const coriolisPinch =
+        coriolisStr * wellProx * Math.pow(wellProx, INV_PHI) * Math.PI * (2.6 + 2.2 * pillarBreak);
+      return u * Math.PI * tune.helixTwistFreq - f.nowSec * (tune.filamentFlowSpeed * 0.46) + coriolisPinch;
+    };
     const sampleHelixOffset = (u: number, phaseOff: number, out: THREE.Vector3) => {
       samplePlasmaAxisPos(u, out);
       const fuse = sampleBuf(segFuse, u);
@@ -682,7 +736,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const tipTaper = 1 - Math.pow(u, 3.2);
       const unfurl = Math.max(lockFuse, fuse * 0.65);
       const helixR = (0.024 + tune.helixUnfurl * unfurl * activeContainerRad(u)) * tipTaper;
-      const kinkJitter = (1 - lockFuse) * Math.sin(u * 28.0 - f.nowSec * 5.0 + phaseOff) * 0.042;
+      const moatCalm = 1 - clamp(smoothstep(0.68, 0.96, u) * phiDamp * (0.45 + 0.55 * pillarBreak), 0, 0.95);
+      const kinkJitter = (1 - lockFuse) * moatCalm * Math.sin(u * 28.0 - f.nowSec * 5.0 + phaseOff) * 0.042;
       out.y += Math.cos(theta) * helixR + kinkJitter;
       out.z += Math.sin(theta) * helixR;
     };
@@ -785,15 +840,20 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     anchors.now_star.set(nowX, sparkY, 0.18);
     samplePlasmaAxisPos(0.66, anchors.past_gold);
 
-    // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare on ignition!
+    // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare fed by adiabatic Landau capture
     crestGroup.position.set(nowX, sparkY, 0);
     const ignitedBoost = ignited ? 1.0 : approachBlend * 0.52;
-    const starScale = 1.38 + ignitedBoost * 1.88 + ignitionFlash * 0.72 + f.beatPulse * (0.18 + 0.26 * goldBlend);
+    const starScale =
+      1.38 +
+      ignitedBoost * 1.88 +
+      ignitionFlash * 0.72 +
+      adiabaticBoost * 0.45 +
+      f.beatPulse * (0.18 + 0.26 * goldBlend);
     starSprite.scale.set(starScale, starScale * 1.12, 1);
     starMat.opacity = 0.32 + goldBlend * 0.68;
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
-    // Superfluid BAO Backdrop: live acoustic soundwave field radiating from NOW (replaces rigid wireframe rings!)
+    // Superfluid BAO Backdrop + Perfect Damping Well around NOW Star
     const effectiveShock =
       typeof f.pastGoldOverride === 'number'
         ? ignited && f.pastGoldOverride < 0.75
@@ -813,6 +873,10 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     baoMat.uniforms.uBaoSpeed.value = tune.baoWaveSpeed;
     baoMat.uniforms.uBaoDensity.value = tune.baoHarmonicDensity;
     baoMat.uniforms.uBaoTurbulence.value = tune.baoTurbulence;
+    baoMat.uniforms.uWellStrength.value = wellStr;
+    baoMat.uniforms.uPhiDamping.value = phiDamp;
+    baoMat.uniforms.uCoriolisSpiral.value = coriolisStr;
+    baoMat.uniforms.uWellCapture.value = adiabaticBoost;
 
     const dAttr = dashGeo.getAttribute('position') as THREE.BufferAttribute;
     const dArr = dAttr.array as Float32Array;
