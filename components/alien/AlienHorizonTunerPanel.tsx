@@ -413,6 +413,36 @@ export const AlienHorizonTunerPanel: React.FC<AlienHorizonTunerPanelProps> = ({
         </div>
       </div>
 
+      {/* Camera View Perspective Toggle */}
+      <div className="px-3 py-2 border-b border-slate-800/75 shrink-0">
+        <div className="text-[9px] uppercase tracking-[0.18em] text-slate-400 mb-1.5">
+          Camera View
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {[
+            { val: 1, label: 'Cinematic 3D' },
+            { val: 0, label: 'Classic Flat' }
+          ].map((opt) => {
+            const isCin = (tuning.cinematicPerspective ?? 1) >= 0.5;
+            const active = opt.val === 1 ? isCin : !isCin;
+            return (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setField('cinematicPerspective', opt.val)}
+                className={`py-1 px-2 rounded-lg border text-[9px] uppercase tracking-[0.10em] transition-colors truncate ${
+                  active
+                    ? 'border-amber-300/75 bg-amber-400/20 text-amber-100'
+                    : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-cyan-400/40'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Scrollable Physics & Optics Controls */}
       <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2.5">
         {renderGroup('bubble', 'Bubble Coalescence & Glass', BUBBLE_SLIDERS)}

@@ -292,6 +292,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   curveTex.wrapT = THREE.ClampToEdgeWrapping;
   curveTex.generateMipmaps = false;
 
+  const ribbonStage = new THREE.Group();
+  group.add(ribbonStage);
+
   const sdfPlaneGeo = new THREE.PlaneGeometry(10.0, 5.6);
   const sdfBackPlasmaMat = createRibbonSdfBackPlasmaMaterial(curveTex, CURVE_W);
   const sdfBackPlasmaMesh = new THREE.Mesh(sdfPlaneGeo, sdfBackPlasmaMat);
@@ -305,12 +308,13 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   sdfFrontGlassMesh.frustumCulled = false;
   sdfFrontGlassMesh.renderOrder = 5;
 
-  group.add(sdfBackPlasmaMesh, sdfFrontGlassMesh);
+  ribbonStage.add(sdfBackPlasmaMesh, sdfFrontGlassMesh);
 
-  // Superfluid Baryon Acoustic Oscillations (BAO) Void Backdrop (replaces static CAD wireframe star rings!)
+  // Merrick Interference Black-Hole Hurricane & Superfluid BAO Void Backdrop at deep z = -4.4
   const baoMat = createSuperfluidBaoMaterial();
-  const baoPlaneMesh = new THREE.Mesh(new THREE.PlaneGeometry(26, 16), baoMat);
-  baoPlaneMesh.position.set(0, 0, -2.2);
+  const baoPlaneMesh = new THREE.Mesh(new THREE.PlaneGeometry(42, 26), baoMat);
+  baoPlaneMesh.position.set(0, 0, -4.4);
+  baoPlaneMesh.frustumCulled = false;
   baoPlaneMesh.renderOrder = 0;
   group.add(baoPlaneMesh);
 
@@ -339,9 +343,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   birkelandSpineMesh.frustumCulled = false;
   birkelandSpineMesh.renderOrder = 4;
 
-  group.add(birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
+  ribbonStage.add(birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
 
-  // Convergence Crest Group (razor 4-point star-lens at NOW)
+  // Convergence Crest Group (razor 4-point star glint at NOW horizon entry)
   const crestGroup = new THREE.Group();
   const starMat = new THREE.SpriteMaterial({
     map: starTex,
@@ -352,32 +356,35 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     depthWrite: false
   });
   const starSprite = new THREE.Sprite(starMat);
-  starSprite.position.z = 0.18;
+  starSprite.position.z = 0.14;
   starSprite.renderOrder = 8;
-  starSprite.scale.set(3.25, 3.45, 1);
+  starSprite.scale.set(2.25, 2.4, 1);
   crestGroup.add(starSprite);
-  group.add(crestGroup);
+  ribbonStage.add(crestGroup);
 
   const cSapBack = new THREE.Color(0x0c3468);
   const cGoldBack = new THREE.Color(0x3a1803);
   const cStarCool = new THREE.Color(0x7dd3fc);
   const cStarGold = new THREE.Color(0xffffff);
+  const nowStarWorld = new THREE.Vector3();
 
-  // Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
+  // Crisp dashed ice-platinum future breath guide curve (right of NOW singularity)
   const DASH_COUNT = 38;
   const dashPositions = new Float32Array(DASH_COUNT * 2 * 3);
   const dashGeo = new THREE.BufferGeometry();
   dashGeo.setAttribute('position', new THREE.BufferAttribute(dashPositions, 3));
   const dashMat = new THREE.LineBasicMaterial({
-    color: 0xa5b4fc,
+    color: 0xcbd5f5,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.52,
     blending: THREE.AdditiveBlending,
-    depthWrite: false
+    depthWrite: false,
+    depthTest: false
   });
   const dashLines = new THREE.LineSegments(dashGeo, dashMat);
-  dashLines.renderOrder = 4;
-  group.add(dashLines);
+  dashLines.frustumCulled = false;
+  dashLines.renderOrder = 7;
+  ribbonStage.add(dashLines);
 
   let wfA: Float64Array | null = null;
   let wfB: Float64Array | null = null;
@@ -833,34 +840,46 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     birkelandSpineMat.uniforms.uHdrScale.value = 0.78 * filScale;
     birkelandSpineMat.uniforms.uFlowSpeed.value = tune.filamentFlowSpeed;
 
-    // Update exact live 3D projection landmarks for visual tutorial reticles!
-    const futX = nowX + (rightX - nowX) * 0.22;
-    anchors.future_arc.set(futX, breathYAt(futX), 0.02);
-    samplePlasmaAxisPos(0.58, anchors.hr_scattered);
-    anchors.now_star.set(nowX, sparkY, 0.18);
-    samplePlasmaAxisPos(0.66, anchors.past_gold);
+    // Mock 3A Oblique Z-Tunnel Staging (left foreground swirls deep toward right Black-Hole Singularity)
+    const cin = clamp(tune.cinematicPerspective ?? 1.0, 0, 1);
+    ribbonStage.rotation.set(-0.07 * cin, 0.52 * cin, 0.05 * cin);
+    ribbonStage.position.set(0.30 * cin, -0.10 * cin, 0.24 * cin);
 
-    // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare fed by adiabatic Landau capture
+    // NOW Horizon-Entry Glint (compact & sharp in Cinematic mode so the black-hole shadow eye stays clear)
     crestGroup.position.set(nowX, sparkY, 0);
+    ribbonStage.updateMatrixWorld(true);
+    crestGroup.getWorldPosition(nowStarWorld);
+
     const ignitedBoost = ignited ? 1.0 : approachBlend * 0.52;
-    const starScale =
+    const starScaleBase =
       1.38 +
       ignitedBoost * 1.88 +
       ignitionFlash * 0.72 +
       adiabaticBoost * 0.45 +
       f.beatPulse * (0.18 + 0.26 * goldBlend);
+    const starScale = starScaleBase * (1.0 - 0.54 * cin);
     starSprite.scale.set(starScale, starScale * 1.12, 1);
-    starMat.opacity = 0.32 + goldBlend * 0.68;
+    starMat.opacity = (0.32 + goldBlend * 0.68) * (1.0 - 0.22 * cin);
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
-    // Superfluid BAO Backdrop + Perfect Damping Well around NOW Star
+    // Update exact live 3D projection landmarks transformed to world space for tutorial reticles
+    const futX = nowX + (rightX - nowX) * 0.22;
+    anchors.future_arc.set(futX, breathYAt(futX), 0.02).applyMatrix4(ribbonStage.matrixWorld);
+    samplePlasmaAxisPos(0.58, anchors.hr_scattered);
+    anchors.hr_scattered.applyMatrix4(ribbonStage.matrixWorld);
+    anchors.now_star.copy(nowStarWorld);
+    samplePlasmaAxisPos(0.66, anchors.past_gold);
+    anchors.past_gold.applyMatrix4(ribbonStage.matrixWorld);
+
+    // Merrick Black-Hole Hurricane & Superfluid BAO Backdrop anchored cleanly behind the world-space NOW singularity
     const effectiveShock =
       typeof f.pastGoldOverride === 'number'
         ? ignited && f.pastGoldOverride < 0.75
           ? 0.58
           : 0.0
         : ignitionShock;
-    baoMat.uniforms.uOrigin.value.set(nowX, sparkY);
+    baoMat.uniforms.uOrigin.value.set(nowStarWorld.x, nowStarWorld.y);
+    baoMat.uniforms.uOriginZ.value = nowStarWorld.z;
     baoMat.uniforms.uTime.value = f.nowSec;
     baoMat.uniforms.uLock.value = lock;
     baoMat.uniforms.uApproach.value = approachBlend;
@@ -2025,6 +2044,7 @@ export class HorizonGlassController {
   private readonly sharedTextures: THREE.Texture[];
   private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
+  private look0Cinematic = DEFAULT_HORIZON_1A_TUNING.cinematicPerspective;
 
   constructor(aspect = 16 / 9) {
     this.scene = new THREE.Scene();
@@ -2092,7 +2112,20 @@ export class HorizonGlassController {
     const safeAspect = Math.max(0.45, aspect);
     this.camera.aspect = safeAspect;
 
-    if (look === 3) {
+    if (look === 0) {
+      // Look I-A: Mock 3A low oblique Z-tunnel perspective (blends smoothly to Classic flat profile when cin = 0)
+      const cin = clamp(this.look0Cinematic, 0, 1);
+      const classicZ = safeAspect < 1.0 ? 10.6 / Math.max(0.56, safeAspect * 1.08) : 10.6;
+      const cinZ = safeAspect < 1.0 ? 8.8 / Math.max(0.56, safeAspect * 1.06) : 8.2;
+      const camXOff = safeAspect < 1.0 ? -1.15 : -1.65;
+      this.camera.fov = 36 + (safeAspect < 0.85 ? 14 : 8) * cin;
+      this.camera.position.set(
+        camXOff * cin + pointerX * 0.42,
+        -0.55 * cin + pointerY * 0.30 + (breathVal - 0.5) * 0.12 * cin,
+        classicZ * (1 - cin) + cinZ * cin
+      );
+      this.camera.lookAt(0.35 * cin, 0.02 * cin, -0.60 * cin);
+    } else if (look === 3) {
       // Look I-D: First-person elevated obsidian glass wave-canyon glide with gentle breath-tide elevation!
       this.camera.fov = safeAspect < 0.85 ? 54 : 44;
       this.camera.position.set(pointerX * 0.45, 1.92 + breathVal * 0.24 + pointerY * 0.25, 4.6);
@@ -2100,7 +2133,7 @@ export class HorizonGlassController {
     } else {
       // Gallery-calibrated distances so each sculpture commands the frame just like Concept 1 mockups!
       this.camera.fov = 36;
-      const baseZ = look === 1 ? 8.1 : look === 2 ? 9.2 : look === 4 ? 8.3 : 10.6;
+      const baseZ = look === 1 ? 8.1 : look === 2 ? 9.2 : 8.3;
       const zDist = safeAspect < 1.0 ? baseZ / Math.max(0.56, safeAspect * 1.08) : baseZ;
       this.camera.position.set(pointerX * 0.45, pointerY * 0.35, zDist);
       this.camera.lookAt(0, 0, 0);
@@ -2111,6 +2144,10 @@ export class HorizonGlassController {
   public update(look: AlienLookIndex, frame: AlienRenderFrame, aspect: number, pointerX = 0, pointerY = 0) {
     if (look !== this.activeLook) {
       this.setLook(look, aspect);
+    }
+    if (look === 0) {
+      this.look0Cinematic =
+        frame.look1ATuning?.cinematicPerspective ?? DEFAULT_HORIZON_1A_TUNING.cinematicPerspective;
     }
     this.applyCameraForLook(look, aspect, pointerX, pointerY, frame.breathVal);
     this.lookUpdaters[look](frame);

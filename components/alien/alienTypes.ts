@@ -209,6 +209,8 @@ export interface HorizonLook1ATuning {
   starGravityWell: number;
   phiDampingDepth: number;
   coriolisSpiral: number;
+  // Perspective Staging
+  cinematicPerspective: number;
 }
 
 export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
@@ -233,7 +235,8 @@ export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
   baoTurbulence: 0.55,
   starGravityWell: 0.85,
   phiDampingDepth: 0.78,
-  coriolisSpiral: 0.68
+  coriolisSpiral: 0.68,
+  cinematicPerspective: 1.0
 };
 
 export interface AlienRenderFrame {

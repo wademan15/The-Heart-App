@@ -571,11 +571,26 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     `Peak inhale NOW yPct (${outPeak.now_star.yPct}) should sit higher on screen than exhale trough (${outTrough.now_star.yPct})`
   );
 
-  // Portrait mobile aspect projection check
+  // Portrait mobile aspect projection check (Cinematic 3D default + Classic Flat toggle)
   const outMobile: Record<string, { xPct: number; yPct: number }> = {};
   ctrl.update(0, makeTestFrame({ breathPhaseRad: Math.PI * 0.5 }), 9 / 16);
   ctrl.projectAnchors(0, outMobile);
   assert.ok(outMobile.now_star.xPct > 55 && outMobile.now_star.xPct < 90);
+  assert.ok(Number.isFinite(baoUniforms!.uOriginZ.value) && baoUniforms!.uOriginZ.value < 0, 'Cinematic 3D projects NOW deeper into -Z');
+
+  // Classic Flat toggle restores zero-Z depth and gallery front-on framing
+  const outClassic: Record<string, { xPct: number; yPct: number }> = {};
+  ctrl.update(
+    0,
+    makeTestFrame({
+      breathPhaseRad: Math.PI * 0.5,
+      look1ATuning: { ...DEFAULT_HORIZON_1A_TUNING, cinematicPerspective: 0 }
+    }),
+    16 / 9
+  );
+  ctrl.projectAnchors(0, outClassic);
+  assert.ok(Math.abs(baoUniforms!.uOriginZ.value) < 1e-4, 'Classic Flat places NOW at z = 0');
+  assert.ok(outClassic.now_star.xPct >= 55 && outClassic.now_star.xPct <= 85);
 
   ctrl.dispose();
 });
