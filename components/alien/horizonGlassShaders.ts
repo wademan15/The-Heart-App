@@ -1469,18 +1469,20 @@ export function createRibbonSdfBackPlasmaMaterial(
         float uBack = clamp((pBack.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
         float leftEdgeFade = smoothstep(0.0, 0.025, uBack);
 
-        // Shade smoked-obsidian back wall
+        float chordLen = clamp(tBack - tFront, 0.0, 2.0);
+        float chordFade = smoothstep(0.0, 0.04, chordLen);
+
+        // Shade smoked-obsidian back wall (soft outer aaBack eliminates any 1px fast-march fringe!)
         vec3 Nw = calcGlassNormalFast(pBack);
         vec3 Nview = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
         vec3 Vview = normalize(-(viewMatrix * vec4(pBack, 1.0)).xyz);
         float ndotvBack = clamp(abs(dot(Nview, Vview)), 0.0, 1.0);
-        float aaBack = smoothstep(0.06, 0.22, ndotvBack);
+        float aaBack = smoothstep(0.14, 0.34, ndotvBack);
         float rimBack = pow(1.0 - ndotvBack, 3.6) * aaBack;
         vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
-        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade;
+        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * chordFade;
 
         // 3. Adaptive volumetric diffused plasma integration inside unified SDF cavity
-        float chordLen = clamp(tBack - tFront, 0.0, 2.0);
         vec3 plasmaAccum = vec3(0.0);
         int sampleCount = int(clamp(uPlasmaSamples, 2.0, 6.0));
         float invS = 1.0 / float(sampleCount);
@@ -1740,70 +1742,77 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
       varying vec2 vWorldXY;
 
       void main() {
-        vec2 delta = vWorldXY - uOrigin;
+        // Project NOW Star (uOrigin.x, uOrigin.y, 0.18) along camera ray onto BAO plane (z = -2.2)
+        float tPlane = (-2.2 - cameraPosition.z) / min(-0.1, 0.18 - cameraPosition.z);
+        vec2 starOnPlane = cameraPosition.xy + (uOrigin - cameraPosition.xy) * tPlane;
+        vec2 delta = vWorldXY - starOnPlane;
         float r = length(delta);
         float ang = atan(delta.y, delta.x);
 
-        // Organic fluid phase dispersion (zero central pinch hole & zero 4-fold boxy axis symmetry)
+        // Organic superfluid dispersion & soft 2D interference shimmer
         float tFlow = uTime * uBaoSpeed;
-        float nearSmooth = smoothstep(0.15, 1.55, r);
-        float warp1 = sin(ang * 3.0 - r * 0.72 + tFlow * 0.38);
-        float warp2 = cos(ang * 5.0 + r * 0.48 - tFlow * 0.27);
-        float warp3 = sin(ang * 2.0 + tFlow * 0.19 - r * 0.28);
-        float fluidWarp = (warp1 * 0.11 + warp2 * 0.075 + warp3 * 0.085) * uBaoTurbulence * nearSmooth;
+        float nearSmooth = smoothstep(0.18, 1.65, r);
+        float warp1 = sin(ang * 3.0 - r * 0.68 + tFlow * 0.36);
+        float warp2 = cos(ang * 5.0 + r * 0.44 - tFlow * 0.25);
+        float warp3 = sin(ang * 2.0 + tFlow * 0.18 - r * 0.26);
+        float fluidWarp = (warp1 * 0.10 + warp2 * 0.07 + warp3 * 0.08) * uBaoTurbulence * nearSmooth;
 
-        // Expanding acoustic horizon through dark superfluid obsidian space
-        float rHorizon = mix(1.45, 7.6, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 2.8 + uBreathVal * 0.45;
-        float radialEnv = exp(-pow(max(0.0, r - 0.12) / max(0.85, rHorizon), 1.85));
-
-        // Nonlinear steepened baryon acoustic wave -> crisp glowing compression shells + pitch-black troughs!
-        float kFreq = (2.85 + uPastGoldFill * 0.45) * uBaoDensity;
-        float ph = r * kFreq - tFlow * (1.85 + uIgnited * 0.65) + fluidWarp * 2.1;
-        float sSteep = sin(ph + 0.52 * sin(ph));
-        float crestNorm = clamp(sSteep * 0.5 + 0.5, 0.0, 1.0);
-        float sharpShell = pow(crestNorm, 11.0);
-        float softWake   = pow(crestNorm, 3.6) * 0.18;
-        float fineRipple = pow(clamp(sin(ph * 2.0 + 0.5 + fluidWarp) * 0.5 + 0.5, 0.0, 1.0), 10.0) * 0.26;
-
-        // Prime-harmonic azimuthal quantum interference filaments along wave crests
-        float webCaustic = pow(
-          clamp(0.5 + 0.5 * (warp1 * 0.55 + warp2 * 0.45), 0.0, 1.0),
-          1.8
+        float fluidField = 0.5 + 0.5 * (
+          sin(delta.x * 1.35 + sin(delta.y * 1.15 - tFlow * 0.25)) *
+          cos(delta.y * 1.25 - cos(delta.x * 1.05 + tFlow * 0.20))
         );
-        float crestMod = mix(1.0, 0.42 + 0.58 * webCaustic, nearSmooth);
-        float waveField = ((sharpShell + softWake) * crestMod + fineRipple * 0.65) * radialEnv;
 
-        // Stage 2: quiet sapphire->warm gathering acoustic envelope around NOW prior to Ignition
-        float standPh = r * 4.6 * uBaoDensity + tFlow * 0.85 + fluidWarp;
-        float approachWave = pow(clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0), 7.5)
-          * exp(-r * 0.82) * uApproach * (1.0 - 0.65 * uIgnited) * 0.34;
+        // Expanding acoustic horizon through dark obsidian superfluid space
+        float rHorizon = mix(1.45, 8.2, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 3.0 + uBreathVal * 0.5;
+        float radialEnv = exp(-pow(max(0.0, r - 0.10) / max(0.85, rHorizon), 1.75));
 
-        // Stage 3: luminous BAO shockfront sweeping smoothly outward on Ignition
-        float shockR = 0.25 + (1.0 - uIgnitionShock) * 7.8;
-        float shockDist = r - (shockR + fluidWarp * 0.30);
-        float shockFront = exp(-(shockDist * shockDist) / 0.075) * uIgnitionShock * (0.65 + 0.35 * webCaustic);
+        // Dual incommensurate BAO waves (1 : 1.618 phi harmonic) + leading compression-slope specular glint
+        float kFreq = (2.85 + uPastGoldFill * 0.40) * uBaoDensity;
+        float ph1 = r * kFreq - tFlow * (1.85 + uIgnited * 0.65) + fluidWarp * 2.2;
+        float ph2 = r * (kFreq * 1.618) - tFlow * 2.45 - fluidWarp * 1.2;
 
-        // Subtle cardiac acoustic ripple on live heartbeat
-        float beatRingR = 0.20 + (1.0 - uBeatPulse) * 2.4;
-        float beatDist = r - (beatRingR + fluidWarp * 0.12);
-        float beatWave = exp(-(beatDist * beatDist) / 0.055) * uBeatPulse * smoothstep(0.18, 0.80, uLock) * 0.42;
+        float w1 = sin(ph1 + 0.62 * sin(ph1));
+        float w1Lead = cos(ph1 + 0.62 * sin(ph1));
+        // Sharp asymmetric leading-slope glint catching oblique NOW Star light over pitch-black rarefaction troughs
+        float leadGlint = pow(clamp(w1 * 0.5 + 0.5, 0.0, 1.0), 14.0) * (0.45 + 0.55 * clamp(w1Lead, 0.0, 1.0));
+        float crestWake = pow(clamp(w1 * 0.5 + 0.5, 0.0, 1.0), 4.8) * 0.14;
+        float phiHarm   = pow(clamp(sin(ph2) * 0.5 + 0.5, 0.0, 1.0), 12.0) * 0.30;
 
-        // Crisp electric-cyan -> obsidian-gold acoustic palette preserving deep #010205 contrast
+        float webCaustic = pow(clamp(0.5 + 0.5 * (warp1 * 0.55 + warp2 * 0.45), 0.0, 1.0), 1.8);
+        float crestMod = mix(1.0, 0.36 + 0.42 * webCaustic + 0.22 * fluidField, nearSmooth);
+        float waveField = ((leadGlint + crestWake) * crestMod + phiHarm * (0.45 + 0.55 * fluidField)) * radialEnv;
+
+        // Stage 2: quiet cold-sapphire -> warm champagne standing convergence ripples around NOW
+        float standPh = r * 4.8 * uBaoDensity + tFlow * 0.85 + fluidWarp;
+        float approachWave = pow(clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0), 10.0)
+          * exp(-r * 0.78) * uApproach * (1.0 - 0.65 * uIgnited) * 0.38;
+
+        // Stage 3: razor-crisp BAO Ignition shockfront sweeping cleanly outward across the superfluid
+        float shockR = 0.25 + (1.0 - uIgnitionShock) * 8.2;
+        float shockDist = r - (shockR + fluidWarp * 0.26);
+        float shockFront = exp(-(shockDist * shockDist) / 0.042) * uIgnitionShock * (0.65 + 0.35 * fluidField);
+
+        // Crisp live-heartbeat acoustic ripple launching outward from Star
+        float beatRingR = 0.18 + (1.0 - uBeatPulse) * 2.6;
+        float beatDist = r - (beatRingR + fluidWarp * 0.10);
+        float beatWave = exp(-(beatDist * beatDist) / 0.036) * uBeatPulse * smoothstep(0.18, 0.80, uLock) * 0.48;
+
+        // Calibrated obsidian contrast palette so glass foreground pops cleanly over cosmic soundwaves
         float cohAmp = smoothstep(0.08, 0.86, uLock) * (0.24 + 0.76 * uPastGoldFill);
         float goldMix = smoothstep(0.32, 0.80, max(uLock * 0.86, uPastGoldFill));
 
         vec3 cCool  = vec3(0.035, 0.38, 1.05);
-        vec3 cAmber = vec3(0.92, 0.34, 0.014);
-        vec3 cChamp = vec3(1.32, 0.88, 0.24);
+        vec3 cAmber = vec3(0.88, 0.32, 0.012);
+        vec3 cChamp = vec3(1.38, 0.94, 0.28);
 
         vec3 baseTone = mix(cCool, cAmber, goldMix);
-        float amp = waveField * (0.04 + cohAmp * 0.26)
+        float amp = waveField * (0.04 + cohAmp * 0.28)
                   + approachWave * 0.24
                   + beatWave * 0.18;
 
-        vec3 col = baseTone * amp + cChamp * (sharpShell * radialEnv * cohAmp * 0.14 + shockFront * 0.36 + beatWave * 0.10);
+        vec3 col = baseTone * amp + cChamp * (leadGlint * crestMod * radialEnv * cohAmp * 0.18 + shockFront * 0.42 + beatWave * 0.12);
 
-        // Smooth wide vignette fade so acoustic waves never clip abruptly at viewport borders
+        // Smooth border vignette fade so acoustic crests never clip at viewport edges
         float edgeScreenFade = smoothstep(10.8, 5.8, abs(vWorldXY.x)) * smoothstep(4.6, 2.3, abs(vWorldXY.y));
         gl_FragColor = vec4(col * uBaoIntensity * edgeScreenFade, 1.0);
       }
