@@ -159,14 +159,19 @@ test('Chamber I visuals actively differentiate low scattered vs high locked cohe
     return vals;
   };
 
-  // Look I-A & I-E: uGoldBlend transitions from cool cyan (~0) to molten gold (~1)
-  for (const look of [0, 4] as AlienLookIndex[]) {
-    ctrl.update(look, makeTestFrame({ coherence: 0.1, mayerLock: 0.1 }), 16 / 9);
-    const lowMax = Math.max(...collectUniforms('uGoldBlend'));
-    ctrl.update(look, makeTestFrame({ coherence: 0.94, mayerLock: 0.95 }), 16 / 9);
-    const highMax = Math.max(...collectUniforms('uGoldBlend'));
-    assert.ok(highMax - lowMax > 0.7, `Look ${look} uGoldBlend should span cyan->gold (${lowMax} vs ${highMax})`);
-  }
+  // Look I-A: uGoldMix on smoked glass warms strongly from cool cyan/sapphire (~0.16) to molten gold (~0.82)
+  ctrl.update(0, makeTestFrame({ coherence: 0.1, mayerLock: 0.1 }), 16 / 9);
+  const iaLowMix = Math.max(...collectUniforms('uGoldMix'));
+  ctrl.update(0, makeTestFrame({ coherence: 0.94, mayerLock: 0.95 }), 16 / 9);
+  const iaHighMix = Math.max(...collectUniforms('uGoldMix'));
+  assert.ok(iaHighMix - iaLowMix > 0.5, `Look 0 uGoldMix should warm sapphire->gold (${iaLowMix} vs ${iaHighMix})`);
+
+  // Look I-E: uGoldBlend transitions from cool cyan (~0) to molten gold (~1)
+  ctrl.update(4, makeTestFrame({ coherence: 0.1, mayerLock: 0.1 }), 16 / 9);
+  const ieLowMax = Math.max(...collectUniforms('uGoldBlend'));
+  ctrl.update(4, makeTestFrame({ coherence: 0.94, mayerLock: 0.95 }), 16 / 9);
+  const ieHighMax = Math.max(...collectUniforms('uGoldBlend'));
+  assert.ok(ieHighMax - ieLowMax > 0.7, `Look 4 uGoldBlend should span cyan->gold (${ieLowMax} vs ${ieHighMax})`);
 
   // Look I-C: outer string uEnergy drops when spectral power concentrates at 0.10 Hz
   ctrl.update(
@@ -352,6 +357,10 @@ test('Chamber I-A Alien-to-English visual tutorial defines 5 valid cinematic bea
     assert.ok(validTargets.has(beat.targetKey), `Invalid targetKey ${beat.targetKey}`);
     assert.ok(beat.alienGlyphs.trim().length >= 3);
     assert.ok(beat.decodedText.trim().length > 15);
+    assert.ok(beat.tagDesktop.xPct >= 10 && beat.tagDesktop.xPct <= 90);
+    assert.ok(beat.tagDesktop.yPct >= 10 && beat.tagDesktop.yPct <= 92);
+    assert.ok(beat.tagMobile.xPct >= 10 && beat.tagMobile.xPct <= 90);
+    assert.ok(beat.tagMobile.yPct >= 10 && beat.tagMobile.yPct <= 92);
     assert.ok(beat.anchorDesktop.xPct >= 0 && beat.anchorDesktop.xPct <= 100);
     assert.ok(beat.anchorDesktop.yPct >= 0 && beat.anchorDesktop.yPct <= 100);
     assert.ok(beat.anchorMobile.xPct >= 0 && beat.anchorMobile.xPct <= 100);
@@ -359,7 +368,7 @@ test('Chamber I-A Alien-to-English visual tutorial defines 5 valid cinematic bea
   }
 });
 
-test('I-A secondary glass wall dissolves cleanly on bubble coalescence and projectAnchors tracks breath vertically', () => {
+test('I-A secondary glass wall dissolves cleanly, Birkeland plasma diffuses on merge, and projectAnchors tracks breath vertically', () => {
   const ctrl = new HorizonGlassController(1.0);
 
   const avgSecondaryWall = (): number => {
@@ -381,17 +390,40 @@ test('I-A secondary glass wall dissolves cleanly on bubble coalescence and proje
     return cnt > 0 ? sum / cnt : 1;
   };
 
-  // Scattered state keeps two separate glass vessels visible
+  const avgPlasmaMantleAlpha = (): number => {
+    let sum = 0;
+    let cnt = 0;
+    ctrl.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.ShaderMaterial) {
+        if (obj.material.uniforms.uIsMantle?.value > 0.5) {
+          const attr = obj.geometry.getAttribute('aWallAlpha');
+          if (attr) {
+            for (let i = 0; i < attr.count; i += Math.max(1, Math.floor(attr.count / 120))) {
+              sum += attr.getX(i);
+              cnt++;
+            }
+          }
+        }
+      }
+    });
+    return cnt > 0 ? sum / cnt : 0;
+  };
+
+  // Scattered state keeps two separate glass vessels visible and plasma constricted
   const wfScat = new Float64Array(160);
   for (let i = 0; i < wfScat.length; i++) wfScat[i] = 68 + Math.sin(i * 0.45) * 14;
   ctrl.update(0, makeTestFrame({ coherence: 0.1, mayerLock: 0.1, waveformSmooth: wfScat }), 1.0);
   const scatteredWall = avgSecondaryWall();
+  const scatteredMantle = avgPlasmaMantleAlpha();
   assert.ok(scatteredWall > 0.85, `Scattered state must keep separate secondary glass shell (${scatteredWall})`);
+  assert.ok(scatteredMantle < 0.35, `Scattered state keeps plasma mantle constricted (${scatteredMantle})`);
 
-  // Merged coherent state dissolves secondary wall (zero glass-on-glass overlay!)
+  // Merged coherent state dissolves secondary wall and diffuses Birkeland plasma into unified chamber!
   ctrl.update(0, makeTestFrame({ coherence: 0.95, mayerLock: 0.96, pastGoldOverride: 1 }), 1.0);
   const mergedWall = avgSecondaryWall();
+  const mergedMantle = avgPlasmaMantleAlpha();
   assert.ok(mergedWall < 0.05, `Merged state must dissolve secondary dividing wall (${mergedWall})`);
+  assert.ok(mergedMantle > 0.90, `Merged state must diffuse Birkeland plasma mantle across chamber (${mergedMantle})`);
 
   // Verify live 3D projection tracks NOW star vertically across breath phases & aspect ratios
   const outTrough: Record<string, { xPct: number; yPct: number }> = {};

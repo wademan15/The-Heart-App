@@ -1,7 +1,7 @@
 /**
  * Curated Cinematic Alien-to-English Visual Tutorial Beats
- * Explains live instruments directly over the running 3D stage with guided visual & audio demos
- * and exact 60 fps 3D/DOM-projected target reticles.
+ * Steady rock-solid label anchors paired with 60 fps 3D/DOM-projected moving laser beams
+ * and directional arrowheads tracking every live element.
  */
 
 import type { AlienChamberId, AlienLookIndex } from './alienTypes.ts';
@@ -21,6 +21,8 @@ export interface AlienTutorialBeat {
   label: string;
   decodedText: string;
   subHint: string;
+  tagDesktop: { xPct: number; yPct: number };
+  tagMobile: { xPct: number; yPct: number };
   anchorDesktop: { xPct: number; yPct: number };
   anchorMobile: { xPct: number; yPct: number };
   demoState: {
@@ -43,8 +45,10 @@ export const ALIEN_TUTORIALS: Partial<
         transmissionTag: 'TRANSMISSION 01 / 05',
         alienGlyphs: '⟐ 〰 ◌ ⟡ ◈',
         label: 'FUTURE BREATH ARC',
-        decodedText: 'THE DOTTED ARC IS THE BREATH TO COME. FOLLOW ITS RISE AND FALL.',
+        decodedText: 'THE DOTTED ARC IS THE BREATH TO COME — THE PATH OF THE STAR.',
         subHint: 'Inhale gently as the wave climbs. Soften into exhale as it descends.',
+        tagDesktop: { xPct: 76, yPct: 19 },
+        tagMobile: { xPct: 68, yPct: 20 },
         anchorDesktop: { xPct: 83, yPct: 48 },
         anchorMobile: { xPct: 79, yPct: 48 },
         demoState: {
@@ -60,9 +64,13 @@ export const ALIEN_TUTORIALS: Partial<
         targetKey: 'hr_scattered',
         transmissionTag: 'TRANSMISSION 02 / 05',
         alienGlyphs: '∿ ⌬ ⫼ ◌ ⟁',
-        label: 'SCATTERED RHYTHM',
-        decodedText: 'WHEN THE MIND SCATTERS, HEART AND BREATH DRIFT APART IN COLD BLUE.',
-        subHint: 'Separate cyan ribbons reveal heart rhythm fighting against your breath.',
+        label: 'YOUR HEART · PLASMA CURRENT',
+        decodedText:
+          'YOU ARE THE PLASMA CURRENT. WHEN THOUGHT SCATTERS, YOUR STREAM DRIFTS OUTSIDE THE BREATH IN COLD CYAN.',
+        subHint:
+          'A cramped cyan current outside the hollow sapphire breath channel reveals rhythm fighting your breath.',
+        tagDesktop: { xPct: 26, yPct: 19 },
+        tagMobile: { xPct: 38, yPct: 20 },
         anchorDesktop: { xPct: 33, yPct: 50 },
         anchorMobile: { xPct: 30, yPct: 50 },
         demoState: {
@@ -71,16 +79,20 @@ export const ALIEN_TUTORIALS: Partial<
           pastGoldFill: 0.0,
           breathRateBpm: 5.5
         },
-        durationMs: 7000
+        durationMs: 7500
       },
       {
         id: 'ia_crucible',
         targetKey: 'now_star',
         transmissionTag: 'TRANSMISSION 03 / 05',
         alienGlyphs: '◈ ⊹ ◎ ⟐ ⟡',
-        label: 'THE PRESENT CRUCIBLE · NOW',
-        decodedText: 'THIS STAR IS NOW — THE POINT WHERE CHAOS CAN BE REWRITTEN.',
-        subHint: 'As heart and breath draw close, a gravity reticle gathers around the present moment.',
+        label: 'THE STAR · NOW',
+        decodedText:
+          'THIS STAR IS NOW — YOUR BREATH IN THE PRESENT MOMENT. CHASE IT SMOOTHLY.',
+        subHint:
+          'As your plasma current approaches the breath conduit, gravity gathers around the Star.',
+        tagDesktop: { xPct: 58, yPct: 18 },
+        tagMobile: { xPct: 52, yPct: 19 },
         anchorDesktop: { xPct: 68, yPct: 50 },
         anchorMobile: { xPct: 68, yPct: 50 },
         demoState: {
@@ -96,11 +108,13 @@ export const ALIEN_TUTORIALS: Partial<
         targetKey: 'past_gold',
         transmissionTag: 'TRANSMISSION 04 / 05',
         alienGlyphs: '◈ ⟡ ∞ ⟐ ◈',
-        label: 'GOLDEN PAST TRANSMUTATION',
+        label: 'PLASMA DIFFUSION & GOLD',
         decodedText:
-          'RIDE THE RISE AND FALL UNTIL THE STAR IGNITES. HOLD IT — AND MOLTEN GOLD FLOWS BACKWARD, HEALING YOUR PAST INTO COHERENCE.',
+          'WHEN YOUR CURRENT MERGES INTO THE BREATH, PLASMA DIFFUSES INTO THE OPEN SPACE AND IGNITES — POURING MOLTEN GOLD BACKWARD TO HEAL YOUR PAST.',
         subHint:
-          'Sustained lock pours molten gold backward down the glass ribbon and softly awakens the chamber.',
+          'Double-helix Birkeland currents fill the unified glass chamber and awaken the void.',
+        tagDesktop: { xPct: 38, yPct: 18 },
+        tagMobile: { xPct: 44, yPct: 19 },
         anchorDesktop: { xPct: 48, yPct: 47 },
         anchorMobile: { xPct: 46, yPct: 47 },
         demoState: {
@@ -121,6 +135,8 @@ export const ALIEN_TUTORIALS: Partial<
           'WHEN THE GOLDEN CHORD OPENS, CLOSE YOUR EYES. THE TIDE AND CHIME WILL GUIDE YOU ON ANY SPEAKER.',
         subHint:
           'Tap the Soundwave glyph below for mono- and headphone-ready audio; tap the Aperture to tune pace.',
+        tagDesktop: { xPct: 80, yPct: 84 },
+        tagMobile: { xPct: 76, yPct: 80 },
         anchorDesktop: { xPct: 58, yPct: 91 },
         anchorMobile: { xPct: 66, yPct: 91 },
         demoState: {

@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { AlienLookIndex, AlienRenderFrame } from './alienTypes';
 import {
+  createBirkelandPlasmaMaterial,
   createCanyonMirrorFloorMaterial,
   createCanyonRiverMaterial,
   createConcentricHairlineRings,
@@ -270,66 +271,69 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const SEGS = 156;
   const RAD = 30;
 
-  // Primary Smoked Blown-Glass Vessel (independent Breath stream when scattered -> unified fluid vessel when merged!)
+  // Primary Smoked Blown-Glass Vessel (hollow Breath conduit when scattered -> unified merged chamber when locked!)
   const breathGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
-  const breathCoreGeo = createDynamicTubeGeometry(SEGS, 16);
-  const breathBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.56 });
+  const breathBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.58 });
   const breathFrontMat = createSmokedGlassTubeMaterial({
-    causticTint: new THREE.Color(0x0a5ea8),
-    causticStrength: 0.48,
-    baseAlpha: 0.03,
-    rimBoost: 1.08,
-    stripBoost: 1.12,
+    causticTint: new THREE.Color(0x0c68c0),
+    causticStrength: 0.52,
+    baseAlpha: 0.045,
+    rimBoost: 1.14,
+    stripBoost: 1.16,
     useVertexGold: true
   });
   breathFrontMat.uniforms.uGoldMix.value = 0.78;
-  const breathCoreMat = createLiquidCoreMaterial({
-    palette: 'sapphire',
-    hdrScale: 1.14,
-    fadeEnds: true,
-    cometMode: false,
-    useWallAlpha: true
-  });
-  breathCoreMat.uniforms.uMaskEnd.value = 1.0;
 
   const breathBackMesh = new THREE.Mesh(breathGlassGeo, breathBackMat);
   breathBackMesh.renderOrder = 1;
-  const breathCoreMesh = new THREE.Mesh(breathCoreGeo, breathCoreMat);
-  breathCoreMesh.renderOrder = 2;
   const breathFrontMesh = new THREE.Mesh(breathGlassGeo, breathFrontMat);
   breathFrontMesh.renderOrder = 5;
-  group.add(breathBackMesh, breathCoreMesh, breathFrontMesh);
+  group.add(breathBackMesh, breathFrontMesh);
 
-  // Secondary Heart-Rate Vessel (cool cyan shell when separate -> dissolves its dividing wall seamlessly into Shell 1 on merge!)
+  // Secondary Constrained Heart-Rate Glass Bubble (dissolves its dividing wall seamlessly into Shell 1 on merge!)
   const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
-  const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
   const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.54, useWallAlpha: true });
   const hrFrontMat = createSmokedGlassTubeMaterial({
     causticTint: new THREE.Color(0x0a5ea8),
     causticStrength: 0.50,
-    baseAlpha: 0.03,
+    baseAlpha: 0.035,
     rimBoost: 1.08,
     stripBoost: 1.14,
     useVertexGold: true,
     useWallAlpha: true
   });
   hrFrontMat.uniforms.uGoldMix.value = 0.78;
-  const hrCoreMat = createLiquidCoreMaterial({
-    palette: 'gold',
-    hdrScale: 1.26,
-    fadeEnds: true,
-    cometMode: false,
-    useVertexGold: true
-  });
-  hrCoreMat.uniforms.uMaskStart.value = 0.0;
 
   const hrBackMesh = new THREE.Mesh(hrGlassGeo, hrBackMat);
   hrBackMesh.renderOrder = 1;
-  const hrCoreMesh = new THREE.Mesh(hrCoreGeo, hrCoreMat);
-  hrCoreMesh.renderOrder = 3;
   const hrFrontMesh = new THREE.Mesh(hrGlassGeo, hrFrontMat);
   hrFrontMesh.renderOrder = 6;
-  group.add(hrBackMesh, hrCoreMesh, hrFrontMesh);
+  group.add(hrBackMesh, hrFrontMesh);
+
+  // YOUR HEART — 3-Element Additive Birkeland Current Plasma System (diffuses smoothly into merged glass space!)
+  const FILAMENT_RAD = 12;
+  const MANTLE_RAD = 18;
+  const plasmaMantleGeo = createDynamicTubeGeometry(SEGS, MANTLE_RAD);
+  const plasmaMantleMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: true, hdrScale: 1.06 });
+  const plasmaMantleMesh = new THREE.Mesh(plasmaMantleGeo, plasmaMantleMat);
+  plasmaMantleMesh.renderOrder = 2;
+
+  const birkelandAGeo = createDynamicTubeGeometry(SEGS, FILAMENT_RAD);
+  const birkelandAMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: 0.0 });
+  const birkelandAMesh = new THREE.Mesh(birkelandAGeo, birkelandAMat);
+  birkelandAMesh.renderOrder = 3;
+
+  const birkelandBGeo = createDynamicTubeGeometry(SEGS, FILAMENT_RAD);
+  const birkelandBMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: Math.PI });
+  const birkelandBMesh = new THREE.Mesh(birkelandBGeo, birkelandBMat);
+  birkelandBMesh.renderOrder = 3;
+
+  const birkelandSpineGeo = createDynamicTubeGeometry(SEGS, FILAMENT_RAD);
+  const birkelandSpineMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 1.08, phaseOffset: 1.57 });
+  const birkelandSpineMesh = new THREE.Mesh(birkelandSpineGeo, birkelandSpineMat);
+  birkelandSpineMesh.renderOrder = 4;
+
+  group.add(plasmaMantleMesh, birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
 
   // Subtle Sacred Void Awakening Backdrop (stays invisible until sustained lock transmutes the past!)
   const sacredVoidGroup = new THREE.Group();
@@ -445,7 +449,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   const segFuse = new Float32Array(SEGS + 1);
   const segHrWall = new Float32Array(SEGS + 1);
   const segUnifiedGold = new Float32Array(SEGS + 1);
-  const segBreathCoreVis = new Float32Array(SEGS + 1);
+  const segMantleVis = new Float32Array(SEGS + 1);
+  const segFilamentVis = new Float32Array(SEGS + 1);
+  const segSpineVis = new Float32Array(SEGS + 1);
   const anchors: Record<string, THREE.Vector3> = {
     future_arc: new THREE.Vector3(3.6, 0, 0.02),
     hr_scattered: new THREE.Vector3(-2.5, 0, 0),
@@ -627,9 +633,11 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       segHrWall[i] = wallVis;
       if (wallVis > maxHrWall) maxHrWall = wallVis;
 
-      // In unified fluid vessel, sapphire core yields seamlessly to molten gold as gold fills the ribbon!
+      // Plasma diffusion visibility profiles inside the coalescing glass vessel
       segUnifiedGold[i] = segGold[i] * fuse;
-      segBreathCoreVis[i] = clamp(1.0 - smoothstep(0.22, 0.76, segGold[i]) * fuse, 0, 1);
+      segMantleVis[i] = 0.22 + 0.78 * fuse;
+      segFilamentVis[i] = 0.80 + 0.20 * fuse;
+      segSpineVis[i] = 0.14 + 0.86 * fuse * (0.42 + 0.58 * segGold[i]);
     }
 
     // Unified primary glass vessel position & swollen merged-bubble radius
@@ -644,103 +652,149 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       out.set(x, y, z);
     };
 
-    // Secondary HR glass vessel recedes smoothly inside the merged bubble wall as segHrWall -> 0
-    const sampleHrShellPos = (u: number, out: THREE.Vector3) => {
+    // Heart plasma axis follows the secondary HR stream when scattered -> centers inside unified glass when merged
+    const samplePlasmaAxisPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const tipPinch = 1 - Math.pow(u, 4.2);
       const by = sampleBuf(segBreathY, u);
       const hy = sampleBuf(segHrY, u);
       const fuse = sampleBuf(segFuse, u);
       const y = hy * (1 - 0.5 * fuse) + by * (0.5 * fuse);
-      const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.24 * (1 - fuse * 0.84) * tipPinch;
+      const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.22 * (1 - fuse * 0.86) * tipPinch;
       out.set(x, y, z);
     };
 
-    // Internal liquid core swirls slightly inside the single blown-glass vessel without poking outside!
-    const sampleUnifiedSapphireCorePos = (u: number, out: THREE.Vector3) => {
-      sampleUnifiedPos(u, out);
-      const fuse = sampleBuf(segFuse, u);
-      out.y += Math.sin(u * Math.PI * 3.0 + 0.4) * 0.045 * fuse;
-      out.z += Math.cos(u * Math.PI * 3.0 + 0.4) * 0.04 * fuse;
-    };
-
-    const sampleHrCorePos = (u: number, out: THREE.Vector3) => {
-      sampleHrShellPos(u, out);
-      const fuse = sampleBuf(segFuse, u);
-      out.y -= Math.sin(u * Math.PI * 3.0 + 0.4) * 0.035 * fuse;
-      out.z -= Math.cos(u * Math.PI * 3.0 + 0.4) * 0.035 * fuse;
-    };
-
-    // Sculptural Venetian glass swell -> gentle +13% fluid volume swell where merged -> graceful pinch into NOW!
+    // Sculptural Venetian glass swell -> cramped secondary HR bubble -> +16% merged fluid volume swell!
     const breathGlassRad = (u: number) => {
       const pinch = Math.pow(1 - u, 0.52);
       const fuse = sampleBuf(segFuse, u);
-      return (0.018 + 0.46 * pinch * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55))) * (1 + 0.13 * fuse);
+      return (0.018 + 0.44 * pinch * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55))) * (1 + 0.16 * fuse);
     };
     const hrGlassRad = (u: number) => {
-      const pinch = Math.pow(1 - u, 0.42);
+      const pinch = Math.pow(1 - u, 0.44);
       const fuse = sampleBuf(segFuse, u);
-      return (0.018 + 0.44 * pinch * (0.76 + 0.24 * Math.sin(u * Math.PI * 0.85))) * (1 - 0.14 * fuse);
+      return (0.016 + 0.34 * pinch * (0.78 + 0.22 * Math.sin(u * Math.PI * 0.85))) * (1 - 0.14 * fuse);
+    };
+    const activeContainerRad = (u: number) => {
+      const fuse = sampleBuf(segFuse, u);
+      return hrGlassRad(u) * (1 - fuse) + breathGlassRad(u) * fuse;
+    };
+
+    // Counter-wound helical Birkeland currents unfurl radially as plasma diffuses into the open glass space!
+    const helixTwist = (u: number) => u * Math.PI * 10.0 - f.nowSec * 2.4;
+    const sampleHelixOffset = (u: number, phaseOff: number, out: THREE.Vector3) => {
+      samplePlasmaAxisPos(u, out);
+      const fuse = sampleBuf(segFuse, u);
+      const theta = helixTwist(u) + phaseOff;
+      const tipTaper = 1 - Math.pow(u, 3.2);
+      const helixR = (0.028 + 0.25 * fuse * activeContainerRad(u)) * tipTaper;
+      const kinkJitter = (1 - lockFuse) * Math.sin(u * 28.0 - f.nowSec * 5.0 + phaseOff) * 0.045;
+      out.y += Math.cos(theta) * helixR + kinkJitter;
+      out.z += Math.sin(theta) * helixR;
     };
 
     updateDynamicTubeGeometry(breathGlassGeo, SEGS, RAD, false, sampleUnifiedPos, breathGlassRad, 0.85, 1.15);
-    updateDynamicTubeGeometry(
-      breathCoreGeo,
-      SEGS,
-      16,
-      false,
-      sampleUnifiedSapphireCorePos,
-      (u) => breathGlassRad(u) * (0.44 * (1 - u * 0.45)),
-      0.85,
-      1.0
-    );
     updateTubeGoldHistory(breathGlassGeo, SEGS, RAD, segUnifiedGold);
-    updateTubeWallAlpha(breathCoreGeo, SEGS, 16, segBreathCoreVis);
 
-    updateDynamicTubeGeometry(hrGlassGeo, SEGS, RAD, false, sampleHrShellPos, hrGlassRad, 0.85, 1.15);
-    updateDynamicTubeGeometry(
-      hrCoreGeo,
-      SEGS,
-      16,
-      false,
-      sampleHrCorePos,
-      (u) => hrGlassRad(u) * (0.46 + 0.12 * Math.sin(u * Math.PI)),
-      0.85,
-      1.0
-    );
+    updateDynamicTubeGeometry(hrGlassGeo, SEGS, RAD, false, samplePlasmaAxisPos, hrGlassRad, 0.85, 1.15);
     updateTubeGoldHistory(hrGlassGeo, SEGS, RAD, segGold);
     updateTubeWallAlpha(hrGlassGeo, SEGS, RAD, segHrWall);
-    updateTubeGoldHistory(hrCoreGeo, SEGS, 16, segGold);
+
+    // 1. Diffused ionized plasma mantle expanding from cramped 34% -> 78% of merged glass cavity
+    updateDynamicTubeGeometry(
+      plasmaMantleGeo,
+      SEGS,
+      MANTLE_RAD,
+      false,
+      samplePlasmaAxisPos,
+      (u) => activeContainerRad(u) * (0.34 + 0.44 * sampleBuf(segFuse, u)),
+      0.85,
+      1.08
+    );
+    updateTubeGoldHistory(plasmaMantleGeo, SEGS, MANTLE_RAD, segGold);
+    updateTubeWallAlpha(plasmaMantleGeo, SEGS, MANTLE_RAD, segMantleVis);
+
+    // 2. Twin counter-wound helical Birkeland current filaments chasing forward toward the Star
+    const filamentRad = (u: number) => {
+      const pinch = Math.pow(1 - u, 0.45);
+      const fuse = sampleBuf(segFuse, u);
+      return (0.011 + 0.048 * pinch) * (0.85 + 0.15 * fuse);
+    };
+    updateDynamicTubeGeometry(
+      birkelandAGeo,
+      SEGS,
+      FILAMENT_RAD,
+      false,
+      (u, out) => sampleHelixOffset(u, 0, out),
+      filamentRad,
+      1.0,
+      1.0
+    );
+    updateTubeGoldHistory(birkelandAGeo, SEGS, FILAMENT_RAD, segGold);
+    updateTubeWallAlpha(birkelandAGeo, SEGS, FILAMENT_RAD, segFilamentVis);
+
+    updateDynamicTubeGeometry(
+      birkelandBGeo,
+      SEGS,
+      FILAMENT_RAD,
+      false,
+      (u, out) => sampleHelixOffset(u, Math.PI, out),
+      filamentRad,
+      1.0,
+      1.0
+    );
+    updateTubeGoldHistory(birkelandBGeo, SEGS, FILAMENT_RAD, segGold);
+    updateTubeWallAlpha(birkelandBGeo, SEGS, FILAMENT_RAD, segFilamentVis);
+
+    // 3. Axial magnetic Z-pinch spine igniting inside the double helix on merge & gold transmutation
+    updateDynamicTubeGeometry(
+      birkelandSpineGeo,
+      SEGS,
+      FILAMENT_RAD,
+      false,
+      samplePlasmaAxisPos,
+      (u) => 0.010 + 0.042 * Math.pow(1 - u, 0.45),
+      1.0,
+      1.0
+    );
+    updateTubeGoldHistory(birkelandSpineGeo, SEGS, FILAMENT_RAD, segGold);
+    updateTubeWallAlpha(birkelandSpineGeo, SEGS, FILAMENT_RAD, segSpineVis);
 
     const showSecondaryGlass = maxHrWall > 0.015;
     hrFrontMesh.visible = showSecondaryGlass;
     hrBackMesh.visible = showSecondaryGlass;
 
-    // Unified glass shell carries sapphire on cool stretches & warm 24k gold caustics wherever merged gold flows!
-    breathCoreMat.uniforms.uHeadU.value = 0.28;
-    breathCoreMat.uniforms.uTime.value = f.nowSec;
-    breathCoreMat.uniforms.uPulse.value = f.beatPulse;
-    breathCoreMat.uniforms.uMaskEnd.value = 1.0;
-    breathCoreMat.uniforms.uHdrScale.value = 1.14 - clamp((pastGoldFill - 0.55) / 0.45, 0, 1) * 0.18;
     breathFrontMat.uniforms.uPulse.value = f.beatPulse;
-    breathFrontMat.uniforms.uGoldMix.value = 0.12 + goldBlend * 0.68;
+    breathFrontMat.uniforms.uGoldMix.value = 0.14 + goldBlend * 0.68;
     breathBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 0.85, 0, 1));
 
-    hrCoreMat.uniforms.uHeadU.value = 0.90;
-    hrCoreMat.uniforms.uTime.value = f.nowSec;
-    hrCoreMat.uniforms.uPulse.value = f.beatPulse;
-    hrCoreMat.uniforms.uHdrScale.value = 1.18 + ignitionFlash * 0.28 + pastGoldFill * 0.14;
-    hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
-    hrFrontMat.uniforms.uGoldMix.value = 0.18 + goldBlend * 0.62;
+    hrFrontMat.uniforms.uGoldMix.value = 0.16 + goldBlend * 0.62;
     hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, clamp(pastGoldFill * 1.15, 0, 1));
+
+    const flashBoost = 1.0 + ignitionFlash * 0.20 + pastGoldFill * 0.02;
+    plasmaMantleMat.uniforms.uTime.value = f.nowSec;
+    plasmaMantleMat.uniforms.uPulse.value = f.beatPulse;
+    plasmaMantleMat.uniforms.uHdrScale.value = 0.54 * flashBoost;
+
+    birkelandAMat.uniforms.uTime.value = f.nowSec;
+    birkelandAMat.uniforms.uPulse.value = f.beatPulse;
+    birkelandAMat.uniforms.uHdrScale.value = 0.72 * flashBoost;
+
+    birkelandBMat.uniforms.uTime.value = f.nowSec;
+    birkelandBMat.uniforms.uPulse.value = f.beatPulse;
+    birkelandBMat.uniforms.uHdrScale.value = 0.72 * flashBoost;
+
+    birkelandSpineMat.uniforms.uTime.value = f.nowSec;
+    birkelandSpineMat.uniforms.uPulse.value = f.beatPulse;
+    birkelandSpineMat.uniforms.uHdrScale.value = 0.78 * flashBoost;
 
     // Update exact live 3D projection landmarks for visual tutorial reticles!
     const futX = nowX + (rightX - nowX) * 0.22;
     anchors.future_arc.set(futX, breathYAt(futX), 0.02);
-    sampleHrShellPos(0.58, anchors.hr_scattered);
+    samplePlasmaAxisPos(0.58, anchors.hr_scattered);
     anchors.now_star.set(nowX, sparkY, 0.18);
-    sampleUnifiedPos(0.66, anchors.past_gold);
+    samplePlasmaAxisPos(0.66, anchors.past_gold);
 
     // NOW Star-Lens: small cool spark when scattered -> incandescent 4-point flare on ignition!
     crestGroup.position.set(nowX, sparkY, 0);

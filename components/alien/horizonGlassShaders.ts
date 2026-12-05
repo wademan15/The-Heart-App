@@ -1070,3 +1070,94 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
     depthWrite: false
   });
 }
+
+/**
+ * Physical Additive Birkeland Current & Diffused Plasma Mantle Shader (Look I-A).
+ * Crossing 3D helical magnetic strands sum physically via AdditiveBlending into bright Z-pinch nodes
+ * with zero muddy alpha overlap, morphing smoothly from electric cyan to 24k molten gold via aGoldHist.
+ */
+export function createBirkelandPlasmaMaterial(opts?: {
+  isDiffuseMantle?: boolean;
+  hdrScale?: number;
+  phaseOffset?: number;
+}): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0.0 },
+      uPulse: { value: 0.45 },
+      uHdrScale: { value: opts?.hdrScale ?? 1.0 },
+      uPhaseOff: { value: opts?.phaseOffset ?? 0.0 },
+      uIsMantle: { value: opts?.isDiffuseMantle ? 1.0 : 0.0 },
+      uFlowSpeed: { value: 5.2 }
+    },
+    vertexShader: /* glsl */ `
+      attribute float aGoldHist;
+      attribute float aWallAlpha;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying float vGoldHist;
+      varying float vWallAlpha;
+      void main() {
+        vUv = uv;
+        vGoldHist = aGoldHist;
+        vWallAlpha = aWallAlpha;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewDir = normalize(-mvPos.xyz);
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uPulse;
+      uniform float uHdrScale;
+      uniform float uPhaseOff;
+      uniform float uIsMantle;
+      uniform float uFlowSpeed;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      varying float vGoldHist;
+      varying float vWallAlpha;
+
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewDir);
+        float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float endFade = smoothstep(0.0, 0.025, vUv.x) * smoothstep(1.0, 0.992, vUv.x);
+        float vis = clamp(vWallAlpha, 0.0, 1.0);
+        float g = clamp(vGoldHist, 0.0, 1.0);
+
+        vec3 col;
+        if (uIsMantle > 0.5) {
+          float vol = pow(ndotv, 2.8);
+          float shimmer = 0.72 + 0.28 * sin(vUv.x * 16.0 - uTime * 2.8 + vUv.y * 12.5663);
+          vec3 cGas = vec3(0.008, 0.11, 0.38);
+          vec3 gGas = vec3(0.18, 0.048, 0.001);
+          col = mix(cGas, gGas, g) * vol * shimmer * (0.90 + uPulse * 0.14);
+        } else {
+          float core = pow(ndotv, 5.4);
+          float sheath = pow(ndotv, 2.2);
+          float wave1 = pow(0.5 + 0.5 * sin(vUv.x * 24.0 - uTime * uFlowSpeed + uPhaseOff), 2.2);
+          float wave2 = pow(0.5 + 0.5 * sin(vUv.x * 48.0 - uTime * (uFlowSpeed * 1.6) - vUv.y * 6.28318 + uPhaseOff), 3.0);
+          float flow = 0.66 + 0.34 * wave1 + 0.24 * wave2;
+
+          vec3 cSheath = vec3(0.015, 0.28, 0.96);
+          vec3 cCore = vec3(0.65, 1.38, 2.05);
+          vec3 gSheath = vec3(0.68, 0.18, 0.004);
+          vec3 gCore = vec3(1.52, 0.86, 0.09);
+
+          col = (mix(cSheath, gSheath, g) * sheath * 0.85 + mix(cCore, gCore, g) * core * 1.15)
+            * flow * (0.92 + uPulse * 0.18);
+        }
+
+        gl_FragColor = vec4(col * uHdrScale * endFade * vis, 1.0);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide
+  });
+}
