@@ -725,10 +725,10 @@ function buildLook1BAstrolabe(
   group.add(outerHairlines);
   const outerHaloMats = outerHairlines.children.map((c) => (c as THREE.Line).material as THREE.LineBasicMaterial);
   const trackResonance = createResonanceTracker();
-  const cHaloCool = new THREE.Color(0x475569);
+  const cHaloCool = new THREE.Color(0x64748b);
   const cHaloGold = new THREE.Color(0xf5b942);
-  const cInnerCool = new THREE.Color(0x081529);
-  const cInnerGold = new THREE.Color(0x4a1d03);
+  const cInnerCool = new THREE.Color(0x050e1c);
+  const cInnerGold = new THREE.Color(0x5c2102);
 
   // 2. Outer Smoked Blown-Glass Torus (Breath Phase — Jet-Obsidian Glass + Slim Layered Sapphire Crystal Arcs)
   const outerGlassGeo = new THREE.TorusGeometry(OUTER_R, OUTER_TUBE, 44, 150);
@@ -796,11 +796,11 @@ function buildLook1BAstrolabe(
 
   // 5. Seated Precision Horological Jewel Bezels (Titanium + Smoked Sapphire Breath / Gunmetal->24k Bronze + Faceted Heart Jewel)
   const outerBezelMat = createHorologicalBezelMaterial(false);
-  const outerCursor = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.84), outerBezelMat);
+  const outerCursor = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.78), outerBezelMat);
   outerCursor.renderOrder = 8;
 
   const innerBezelMat = createHorologicalBezelMaterial(true);
-  const innerCursor = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), innerBezelMat);
+  const innerCursor = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.58), innerBezelMat);
   innerCursor.renderOrder = 8;
 
   group.add(outerCursor, innerCursor);
@@ -809,7 +809,7 @@ function buildLook1BAstrolabe(
   const pOut = new THREE.Vector3();
   const bridgeMid = new THREE.Vector3();
   const wfReader = createSmoothWaveformReader();
-  let smoothHrAng = -Math.PI * 0.5;
+  let smoothHrOffset = -0.72;
   let smoothBridge = 0;
   const anchors: Record<string, THREE.Vector3> = {
     ib_breath_pearl: new THREE.Vector3(0, -OUTER_R, 0.28),
@@ -824,26 +824,25 @@ function buildLook1BAstrolabe(
     // True 360-deg breath cycle: 6 o'clock (0 rad, start inhale) -> clockwise up to 12 o'clock (PI, peak inhale) -> down to 6 o'clock (2*PI, exhale)
     const breathAng = -Math.PI * 0.5 - f.breathPhaseRad;
 
-    // Continuous sub-sample HR phase from smoothed waveform (zero 10 Hz steps or ±97 deg teleports!)
+    // Filter relative HR-to-Breath phase offset (eliminates steady-state rotational tracking lag so lock aligns to 0 deg!)
     wfReader.update(f.waveformSmooth, f.hrScrollFrac, dt, reset);
-    let targetHrAng = breathAng - 0.72 * Math.pow(1 - lock, 1.3);
+    const scatterEnvelope = Math.pow(1 - lock, 1.25);
+    let targetOffset = -0.86 * scatterEnvelope;
     if (wfReader.len >= 12) {
       const hrCyclePhase = Math.atan2(wfReader.slope, -wfReader.curNorm);
       const rawHrAng = -Math.PI * 0.5 - hrCyclePhase;
       const phaseDiff = Math.atan2(Math.sin(rawHrAng - breathAng), Math.cos(rawHrAng - breathAng));
-      const lagBias = -0.72 * Math.pow(1 - lock, 1.3);
-      const targetOffset =
-        (phaseDiff * 0.55 + lagBias + 0.12 * Math.sin(f.nowSec * 0.55)) * Math.pow(1 - lock, 1.05);
-      targetHrAng = breathAng + targetOffset;
+      // Guarantee non-canceling angular separation during low coherence (never accidentally 0 deg at 14% lock)
+      targetOffset = (-0.86 - 0.24 * Math.sin(phaseDiff * 0.7) + 0.14 * Math.sin(f.nowSec * 0.55)) * scatterEnvelope;
     }
 
     if (reset) {
-      smoothHrAng = targetHrAng;
+      smoothHrOffset = targetOffset;
     } else if (dt > 0) {
-      const dAng = Math.atan2(Math.sin(targetHrAng - smoothHrAng), Math.cos(targetHrAng - smoothHrAng));
-      smoothHrAng += dAng * (1 - Math.exp(-dt * 3.8));
+      const dOff = Math.atan2(Math.sin(targetOffset - smoothHrOffset), Math.cos(targetOffset - smoothHrOffset));
+      smoothHrOffset += dOff * (1 - Math.exp(-dt * 4.4));
     }
-    const hrAng = smoothHrAng;
+    const hrAng = breathAng + smoothHrOffset;
 
     const bx = Math.cos(breathAng) * OUTER_R;
     const by = Math.sin(breathAng) * OUTER_R;
@@ -900,29 +899,29 @@ function buildLook1BAstrolabe(
     outerCoreMat.uniforms.uHeadU.value = normAng(breathAng + 0.16);
     outerCoreMat.uniforms.uTime.value = f.nowSec;
     outerCoreMat.uniforms.uPulse.value = f.beatPulse;
-    outerCoreMat.uniforms.uReward.value = reward * 0.45;
+    outerCoreMat.uniforms.uReward.value = reward * 0.25;
     outerFrontMat.uniforms.uPulse.value = f.beatPulse;
-    outerFrontMat.uniforms.uGoldMix.value = goldBlend * 0.14 + reward * 0.36;
+    outerFrontMat.uniforms.uGoldMix.value = goldBlend * 0.08 + reward * 0.12;
 
     innerCoreMat.uniforms.uHeadU.value = normAng(hrAng + 0.22);
     innerCoreMat.uniforms.uTime.value = f.nowSec;
     innerCoreMat.uniforms.uPulse.value = f.beatPulse;
     innerCoreMat.uniforms.uGoldBlend.value = goldBlend;
     innerCoreMat.uniforms.uReward.value = reward;
-    innerCoreMat.uniforms.uHdrScale.value = 0.24 + goldBlend * 1.18 + reward * 0.26;
+    innerCoreMat.uniforms.uHdrScale.value = 0.12 + goldBlend * 0.86 + reward * 0.22;
     innerFrontMat.uniforms.uPulse.value = f.beatPulse;
-    innerFrontMat.uniforms.uGoldMix.value = goldBlend * 0.92;
-    innerFrontMat.uniforms.uCausticStrength.value = 0.18 + goldBlend * 0.34;
+    innerFrontMat.uniforms.uGoldMix.value = goldBlend * 0.94;
+    innerFrontMat.uniforms.uCausticStrength.value = 0.14 + goldBlend * 0.36;
     innerBackMat.uniforms.uTint.value.copy(cInnerCool).lerp(cInnerGold, goldBlend);
 
-    // 9 concentric astrolabe rings: dim slate-cyan when scattered -> radiant brushed gold with outward beat wave on tandem lock!
+    // 9 concentric astrolabe rings: subtle slate etching in Regular -> radiant brushed gold with outward beat wave on tandem lock
     const ringWavePhase = ((f.nowSec * 0.65) % 1 + 1) % 1;
     for (let r = 0; r < outerHaloMats.length; r++) {
       const frac = r / Math.max(1, outerHaloMats.length - 1);
       const distWave = Math.abs(frac - ringWavePhase);
       const ripple = Math.exp(-(distWave * distWave) * 24.0) * reward * (0.55 + f.beatPulse * 0.35);
       outerHaloMats[r].color.copy(cHaloCool).lerp(cHaloGold, goldBlend);
-      outerHaloMats[r].opacity = clamp(haloOpacities[r] * (0.26 + goldBlend * 0.78 + reward * 0.45) + ripple * 0.28, 0.015, 0.88);
+      outerHaloMats[r].opacity = clamp(haloOpacities[r] * (0.48 + goldBlend * 0.56 + reward * 0.42) + ripple * 0.26, 0.025, 0.88);
     }
     outerHairlines.scale.setScalar(0.97 + f.breathVal * 0.04 + reward * 0.02);
 

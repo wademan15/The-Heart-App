@@ -1063,3 +1063,354 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
     depthWrite: false
   });
 }
+
+/**
+ * Precision Horological Machined Bezel & Optical Jewel Cursor Shader (Look I-B).
+ * - Outer Breath Cursor (`isInner = false`): brushed dark-titanium chamfered bezel housing a deep
+ *   refractive smoked-sapphire dome lens + razor-sharp inward white-ice vernier index hairline.
+ * - Inner Heart Cursor (`isInner = true`): brushed gunmetal -> 24k bronze-gold chamfered bezel housing
+ *   an 8-facet cut crystal jewel morphing smoothly from smoked teal-cyan to fiery cognac-amber gold.
+ */
+export function createHorologicalBezelMaterial(isInner: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uIsInner: { value: isInner ? 1.0 : 0.0 },
+      uAngle: { value: Math.PI * 0.5 },
+      uGoldBlend: { value: 0.0 },
+      uLock: { value: 0.0 },
+      uPulse: { value: 0.35 }
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vLocal;
+      void main() {
+        vLocal = uv * 2.0 - 1.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIsInner;
+      uniform float uAngle;
+      uniform float uGoldBlend;
+      uniform float uLock;
+      uniform float uPulse;
+      varying vec2 vLocal;
+
+      const float PI = 3.14159265359;
+
+      void main() {
+        vec2 p = vLocal;
+        float r = length(p);
+        if (r > 1.0) discard;
+
+        float aa = max(fwidth(r), 0.008);
+        float outerMask = 1.0 - smoothstep(0.945 - aa, 0.985, r);
+        float g = clamp(uGoldBlend, 0.0, 1.0);
+        float lk = clamp(uLock, 0.0, 1.0);
+        float ang = atan(p.y, p.x);
+
+        // Soft ambient drop-shadow seating the bezel naturally onto the glass torus
+        float outerShadowRing = smoothstep(1.0, 0.93, r) * (1.0 - smoothstep(0.93, 0.88, r));
+
+        float innerR = uIsInner > 0.5 ? 0.66 : 0.71;
+        float bezelMask = smoothstep(innerR - aa, innerR + aa, r) * outerMask;
+        float lensMask = 1.0 - smoothstep(innerR - aa, innerR + aa, r);
+
+        // --- 1. ANISOTROPIC RADIAL BRUSHED WATCH BEZEL ---
+        float lobeA = pow(0.5 + 0.5 * cos(2.0 * (ang - 0.74)), 2.6);
+        float lobeB = pow(0.5 + 0.5 * cos(2.0 * (ang + 0.85)), 4.5) * 0.36;
+        float radialGrain = 0.96 + 0.03 * sin(ang * 190.0 + r * 14.0) + 0.025 * sin(r * 130.0);
+        float bezelT = clamp((r - innerR) / max(0.01, 0.955 - innerR), 0.0, 1.0);
+        float outerRimCatch = exp(-pow((bezelT - 0.88) / 0.06, 2.0));
+        float innerRimCatch = exp(-pow((bezelT - 0.08) / 0.06, 2.0));
+        float topKey = clamp(dot(normalize(p + vec2(1e-5)), normalize(vec2(-0.52, 0.85))), 0.0, 1.0);
+
+        vec3 tiDark   = vec3(0.014, 0.018, 0.024);
+        vec3 tiMid    = vec3(0.092, 0.112, 0.142);
+        vec3 tiBright = vec3(0.54, 0.60, 0.70);
+
+        vec3 auDark   = vec3(0.052, 0.026, 0.006);
+        vec3 auMid    = vec3(0.26, 0.15, 0.038);
+        vec3 auBright = vec3(1.05, 0.72, 0.25);
+
+        float bezelGold = uIsInner > 0.5 ? g : lk * 0.14;
+        vec3 mDark   = mix(tiDark, auDark, bezelGold);
+        vec3 mMid    = mix(tiMid, auMid, bezelGold);
+        vec3 mBright = mix(tiBright, auBright, bezelGold);
+
+        float metalShade = clamp(0.12 + lobeA * 0.52 + lobeB * 0.24 + topKey * 0.20, 0.0, 1.10) * radialGrain;
+        vec3 bezelCol = mix(mDark, mMid, smoothstep(0.10, 0.58, metalShade));
+        bezelCol = mix(bezelCol, mBright, smoothstep(0.58, 1.04, metalShade));
+        bezelCol += mBright * (outerRimCatch * (0.24 + topKey * 0.44) + innerRimCatch * (0.18 + (1.0 - topKey) * 0.24));
+        bezelCol *= (0.64 + 0.36 * smoothstep(0.0, 0.16, bezelT));
+        bezelCol *= (1.0 - smoothstep(0.84, 1.0, bezelT) * 0.38);
+
+        // --- 2. OPTICAL LENS OR FACETED HOROLOGICAL JEWEL ---
+        vec3 lensCol = vec3(0.0);
+        vec2 lp = p / max(0.001, innerR);
+        float lr = clamp(length(lp), 0.0, 1.0);
+
+        if (uIsInner < 0.5) {
+          // OUTER BREATH CURSOR: Deep Coated Smoked-Sapphire Optical Dome Lens
+          float lz = sqrt(max(0.02, 1.0 - lr * lr * 0.88));
+          vec3 N = normalize(vec3(lp * 0.92, lz));
+          vec3 V = vec3(0.0, 0.0, 1.0);
+          float ndotv = clamp(dot(N, V), 0.0, 1.0);
+          float fres = pow(1.0 - ndotv, 3.0);
+
+          vec3 sapDeep = vec3(0.005, 0.013, 0.036);
+          vec3 sapMid  = vec3(0.036, 0.108, 0.26);
+          vec3 sapIce  = vec3(0.45, 0.70, 0.98);
+
+          float innerCaustic = exp(-pow(length(lp - vec2(0.08, -0.22)) / 0.48, 2.0));
+          float upperDome = exp(-pow(length(lp - vec2(-0.22, 0.32)) / 0.34, 2.0));
+          vec3 L1 = normalize(vec3(-0.44, 0.72, 0.54));
+          float specArc = pow(clamp(dot(N, normalize(L1 + V)), 0.0, 1.0), 54.0);
+          float crescent = smoothstep(0.54, 0.80, lr) * smoothstep(0.96, 0.84, lr) *
+                           pow(clamp(dot(normalize(lp + vec2(1e-5)), normalize(vec2(-0.40, 0.91))), 0.0, 1.0), 2.8);
+
+          lensCol = mix(sapDeep, sapMid, clamp(innerCaustic * 0.65 + upperDome * 0.42 + fres * 0.28, 0.0, 1.0));
+          lensCol += sapIce * (upperDome * 0.26 + specArc * 0.85 + crescent * 0.58);
+          lensCol += vec3(1.10, 0.68, 0.20) * exp(-pow(length(lp - vec2(0.0, -0.58)) / 0.38, 2.0)) * lk * 0.16;
+          lensCol *= (1.0 - smoothstep(0.68, 1.0, lr) * 0.70);
+
+          // Razor-sharp inward white-ice vernier hairline from lens center toward dial center
+          vec2 inwardDir = vec2(-cos(uAngle), -sin(uAngle));
+          float proj = dot(lp, inwardDir);
+          float perp = abs(lp.x * (-inwardDir.y) + lp.y * inwardDir.x);
+          float needleMask = smoothstep(-0.01, 0.03, proj) * (1.0 - smoothstep(0.97, 1.02, proj));
+          float needleCore = (1.0 - smoothstep(0.008, 0.024, perp)) * needleMask;
+          float needleGlow = exp(-pow(perp / 0.044, 2.0)) * needleMask * 0.28;
+          vec3 needleCol = mix(vec3(0.95, 1.08, 1.25), vec3(1.26, 1.15, 0.90), lk * 0.72);
+          lensCol += needleCol * (needleCore * 1.15 + needleGlow * (0.65 + lk * 0.55));
+        } else {
+          // INNER HEART CURSOR: Multi-Tier Brilliant-Cut Horological Crystal Jewel (deep internal pavilion contrast, zero flat lines)
+          float rawAng = atan(lp.y, lp.x) + PI;
+          float fIdx = floor(rawAng / (PI * 0.25));
+          float fMid = (fIdx + 0.5) * (PI * 0.25) - PI;
+          float fSub = fract(rawAng / (PI * 0.25)) - 0.5;
+
+          // Star/pavilion sub-triangular bevel split across each of 8 crown sectors + rotated inner pavilion star
+          float rotAng = rawAng + PI * 0.125;
+          float sIdx = floor(rotAng / (PI * 0.25));
+          float sSub = fract(rotAng / (PI * 0.25)) - 0.5;
+          float octR = lr / max(0.80, cos(abs(fSub) * PI * 0.25));
+
+          vec3 N;
+          float tierSeed;
+          if (octR < 0.34) {
+            // Crisp pavilion star depth inside center culet
+            float starTilt = 0.28;
+            float starAng = sIdx * (PI * 0.25) + sign(sSub) * 0.35;
+            N = normalize(vec3(cos(starAng) * starTilt, sin(starAng) * starTilt, 0.94));
+            tierSeed = fract(sin(sIdx * 19.31 + step(0.0, sSub) * 7.13) * 43758.5453);
+          } else if (octR < 0.62) {
+            // Alternating kite/bezel mid-crown triangular facets
+            float midTilt = 0.54 + 0.14 * step(0.0, sSub);
+            float midAng = fMid + sign(sSub) * 0.42;
+            N = normalize(vec3(cos(midAng) * midTilt, sin(midAng) * midTilt, 0.78));
+            tierSeed = fract(sin((fIdx * 3.0 + sIdx) * 14.77) * 43758.5453);
+          } else {
+            // Steep outer girdle facets with crisp pavilion dark-shadow pockets
+            float outerTilt = 0.82;
+            float outerAng = fMid + sign(fSub) * 0.34;
+            N = normalize(vec3(cos(outerAng) * outerTilt, sin(outerAng) * outerTilt, 0.56));
+            tierSeed = fract(sin((fIdx * 5.0 + step(0.0, fSub)) * 21.19) * 43758.5453);
+          }
+
+          vec3 V = vec3(0.0, 0.0, 1.0);
+          vec3 L1 = normalize(vec3(-0.54, 0.72, 0.43));
+          vec3 L2 = normalize(vec3(0.68, -0.44, 0.58));
+          vec3 L3 = normalize(vec3(-0.18, -0.84, 0.51));
+          float d1 = clamp(dot(N, L1), 0.0, 1.0);
+          float d2 = clamp(dot(N, L2), 0.0, 1.0);
+          float s1 = pow(clamp(dot(N, normalize(L1 + V)), 0.0, 1.0), 56.0);
+          float s2 = pow(clamp(dot(N, normalize(L2 + V)), 0.0, 1.0), 34.0);
+          float s3 = pow(clamp(dot(N, normalize(L3 + V)), 0.0, 1.0), 24.0);
+
+          // Internal crystal caustic depth + high-contrast dark pavilion shadows
+          float internalFire = pow(clamp(d1 * 0.66 + d2 * 0.34 + tierSeed * 0.34 - 0.14, 0.0, 1.15), 1.65);
+          float rimShadow = 1.0 - smoothstep(0.68, 0.99, lr) * 0.72;
+
+          vec3 jDeep = mix(vec3(0.003, 0.028, 0.056), vec3(0.055, 0.010, 0.001), g);
+          vec3 jMid  = mix(vec3(0.025, 0.21, 0.34),   vec3(0.58, 0.18, 0.006),  g);
+          vec3 jFire = mix(vec3(0.18, 0.64, 0.84),    vec3(1.26, 0.62, 0.05),   g);
+          vec3 jSpec = mix(vec3(0.88, 1.18, 1.38),    vec3(2.10, 1.54, 0.66),   g);
+
+          lensCol = mix(jDeep, jMid, smoothstep(0.16, 0.58, internalFire));
+          lensCol = mix(lensCol, jFire, smoothstep(0.54, 0.98, internalFire));
+          lensCol += jSpec * (s1 * 1.15 + s2 * 0.58 + s3 * 0.28);
+          lensCol *= (0.94 + uPulse * (0.06 + g * 0.10)) * rimShadow;
+        }
+
+        vec3 col = bezelCol * bezelMask + lensCol * lensMask;
+        float alpha = clamp(max(bezelMask, lensMask) + outerShadowRing * 0.25, 0.0, 1.0);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false
+  });
+}
+
+/**
+ * Calibrated Horological Dial, 360-Degree Etched Scale, Live Phase-Delta Arc & Vernier Sightline Shader (Look I-B).
+ * Rendered on a static PlaneGeometry (zero vertex displacement) in exact world coordinates.
+ */
+export function createAstrolabeDialMaterial(halfSize = 3.2): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uHalfSize: { value: halfSize },
+      uBreathAng: { value: Math.PI * 0.5 },
+      uHrAng: { value: Math.PI * 0.25 },
+      uPhaseErr: { value: -0.75 },
+      uGoldBlend: { value: 0.0 },
+      uLock: { value: 0.0 },
+      uReward: { value: 0.0 },
+      uPulse: { value: 0.35 }
+    },
+    vertexShader: /* glsl */ `
+      uniform float uHalfSize;
+      varying vec2 vWorldXY;
+      void main() {
+        vWorldXY = (uv * 2.0 - 1.0) * uHalfSize;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uBreathAng;
+      uniform float uHrAng;
+      uniform float uPhaseErr;
+      uniform float uGoldBlend;
+      uniform float uLock;
+      uniform float uReward;
+      uniform float uPulse;
+      varying vec2 vWorldXY;
+
+      const float PI = 3.14159265359;
+      const float TAU = 6.28318530718;
+
+      float wrapSigned(float a) {
+        return mod(a + PI, TAU) - PI;
+      }
+
+      void main() {
+        vec2 p = vWorldXY;
+        float r = length(p);
+        float ang = atan(p.y, p.x);
+
+        float g = clamp(uGoldBlend, 0.0, 1.0);
+        float lk = clamp(uLock, 0.0, 1.0);
+        float rw = clamp(uReward, 0.0, 1.0);
+        float px = max(fwidth(r), 0.0045);
+
+        vec3 col = vec3(0.0);
+        float alpha = 0.0;
+
+        // --- 1. INNER VOID RAZOR-HOT GOLD RIM + WARM CENTER KISS (PEAK LOCKED-IN SIGNATURE) ---
+        float innerRimR = 0.725;
+        float dInnerRim = abs(r - innerRimR);
+        float innerRimLine = exp(-pow(dInnerRim / 0.013, 2.0));
+        float innerRimHalo = exp(-pow((r - innerRimR) / 0.068, 2.0)) * smoothstep(0.58, 0.72, r);
+        vec3 rimCol = mix(vec3(0.22, 0.34, 0.50), vec3(1.38, 0.86, 0.22), g);
+        float rimStrength = (0.05 + g * 0.60 + rw * 0.24 + uPulse * 0.10 * g);
+        col += rimCol * (innerRimLine * 0.88 + innerRimHalo * 0.20 * g) * rimStrength;
+        alpha = max(alpha, (innerRimLine * 0.82 + innerRimHalo * 0.18 * g) * clamp(rimStrength, 0.0, 1.0));
+
+        // --- 2. 360-DEGREE ETCHED HOROLOGICAL DEGREE SCALE (r = 1.335..1.435) ---
+        float scaleIn = 1.335;
+        float scaleOut = 1.435;
+        float innerCircle = 1.0 - smoothstep(px * 0.45, px * 1.35, abs(r - scaleIn));
+        float outerCircle = 1.0 - smoothstep(px * 0.45, px * 1.35, abs(r - scaleOut));
+
+        float angPos = mod(ang + TAU, TAU);
+        float dAngMinor = abs(fract(angPos / (TAU / 240.0) + 0.5) - 0.5) * (TAU / 240.0) * r;
+        float dAngMed   = abs(fract(angPos / (TAU / 48.0) + 0.5) - 0.5) * (TAU / 48.0) * r;
+        float dAngMajor = abs(fract(angPos / (TAU / 12.0) + 0.5) - 0.5) * (TAU / 12.0) * r;
+
+        float minorTick = (1.0 - smoothstep(px * 0.35, px * 1.05, dAngMinor)) *
+                          step(scaleIn, r) * step(r, scaleIn + 0.036);
+        float medTick   = (1.0 - smoothstep(px * 0.42, px * 1.15, dAngMed)) *
+                          step(scaleIn, r) * step(r, scaleIn + 0.066);
+        float majorTick = (1.0 - smoothstep(px * 0.48, px * 1.25, dAngMajor)) *
+                          step(scaleIn, r) * step(r, scaleOut);
+
+        float scaleMask = clamp(innerCircle * 0.48 + outerCircle * 0.52 + minorTick * 0.42 + medTick * 0.68 + majorTick * 0.92, 0.0, 1.0);
+        float dFromBreath = abs(wrapSigned(ang - uBreathAng));
+        float lockScaleBloom = exp(-pow(dFromBreath / 0.54, 2.0)) * (0.20 + lk * 0.92 + rw * 0.42);
+        vec3 scaleCool = vec3(0.42, 0.52, 0.64);
+        vec3 scaleGold = vec3(1.24, 0.86, 0.30);
+        vec3 scaleCol = mix(scaleCool, scaleGold, g);
+        float scaleOp = (0.34 + g * 0.32 + lockScaleBloom * g * 0.52);
+        col += scaleCol * scaleMask * scaleOp;
+        alpha = max(alpha, scaleMask * clamp(scaleOp, 0.0, 0.95));
+
+        // --- 3. WARM GOLDEN CHANNEL CAUSTIC REFLECTION (PEAK LOCKED-IN) ---
+        float causticRing = exp(-pow((r - 1.50) / 0.12, 2.0)) * (0.62 + 0.38 * exp(-pow(dFromBreath / 1.35, 2.0)));
+        float causticStr = g * (0.20 + lk * 0.34 + rw * 0.22 + uPulse * 0.08);
+        col += vec3(1.02, 0.54, 0.08) * causticRing * causticStr;
+        alpha = max(alpha, causticRing * causticStr * 0.62);
+
+        // --- 4. CARDINAL PERIMETER FIDUCIALS (12 / 3 / 6 / 9 O'CLOCK OUTSIDE OUTER RING) ---
+        float cardIn = 2.34;
+        float cardOut = 2.52;
+        float dAngCard = abs(fract(angPos / (TAU / 4.0) + 0.5) - 0.5) * (TAU / 4.0) * r;
+        float cardTick = (1.0 - smoothstep(px * 0.48, px * 1.35, dAngCard)) *
+                         step(cardIn, r) * step(r, cardOut);
+        float cardOuterRing = (1.0 - smoothstep(px * 0.45, px * 1.35, abs(r - cardIn))) * 0.30;
+        float cardMask = clamp(cardTick + cardOuterRing, 0.0, 1.0);
+        vec3 cardCol = mix(vec3(0.46, 0.54, 0.64), vec3(1.08, 0.80, 0.34), g);
+        float cardOp = 0.42 + g * 0.34;
+        col += cardCol * cardMask * cardOp;
+        alpha = max(alpha, cardMask * cardOp);
+
+        // --- 5. LIVE CURVED ICE-BLUE PHASE-DELTA ARC (REGULAR / OUT-OF-SYNC TRACKING) ---
+        float errAbs = abs(uPhaseErr);
+        float arcVis = smoothstep(0.05, 0.22, errAbs) * (1.0 - smoothstep(0.56, 0.92, lk));
+        if (arcVis > 0.005) {
+          float arcR = 1.485;
+          float relFromBreath = wrapSigned(ang - uBreathAng);
+          float tArc = relFromBreath / (uPhaseErr + (uPhaseErr >= 0.0 ? 1e-5 : -1e-5));
+          float inArc = smoothstep(-0.008, 0.008, tArc) * (1.0 - smoothstep(0.992, 1.008, tArc));
+          float arcCore = exp(-pow((r - arcR) / 0.0075, 2.0)) * inArc;
+          float arcGlow = exp(-pow((r - arcR) / 0.024, 2.0)) * inArc * 0.28;
+
+          float dPerpBreath = abs(wrapSigned(ang - uBreathAng)) * r;
+          float dPerpHr     = abs(wrapSigned(ang - uHrAng)) * r;
+          float leadOuter = (1.0 - smoothstep(px * 0.45, px * 1.30, dPerpBreath)) *
+                            step(arcR - 0.006, r) * step(r, 1.555);
+          float leadInner = (1.0 - smoothstep(px * 0.45, px * 1.30, dPerpHr)) *
+                            step(1.305, r) * step(r, arcR + 0.006);
+
+          vec3 arcCol = vec3(0.56, 0.88, 1.34);
+          vec3 leadCol = vec3(0.80, 0.94, 1.14);
+          col += arcCol * (arcCore * 1.15 + arcGlow) * arcVis;
+          col += leadCol * clamp(leadOuter + leadInner, 0.0, 1.0) * 0.88 * arcVis;
+          alpha = max(alpha, clamp((arcCore + arcGlow * 0.65 + leadOuter * 0.88 + leadInner * 0.88) * arcVis, 0.0, 0.98));
+        }
+
+        // --- 6. SINGLE RAZOR-THIN CHAMPAGNE-GOLD OPTICAL VERNIER SIGHTLINE (PEAK LOCKED-IN) ---
+        float sightVis = smoothstep(0.18, 0.90, lk);
+        if (sightVis > 0.005) {
+          float sightAng = uBreathAng + uPhaseErr * 0.5;
+          float dPerpSight = abs(wrapSigned(ang - sightAng)) * r;
+          float inSightR = smoothstep(1.16, 1.20, r) * (1.0 - smoothstep(1.58, 1.62, r));
+          float sightCore = exp(-pow(dPerpSight / 0.007, 2.0)) * inSightR;
+          float sightGlow = exp(-pow(dPerpSight / 0.026, 2.0)) * inSightR * 0.40;
+          vec2 notchPos = vec2(cos(sightAng), sin(sightAng)) * scaleOut;
+          float dNotch = length(p - notchPos);
+          float notchPin = exp(-pow(dNotch / 0.024, 2.0)) * 0.88 + exp(-pow(dNotch / 0.072, 2.0)) * 0.24;
+
+          vec3 sightCol = vec3(1.52, 1.24, 0.68);
+          vec3 sightHaloCol = vec3(1.18, 0.72, 0.16);
+          col += (sightCol * sightCore + sightHaloCol * sightGlow + sightCol * notchPin) * sightVis;
+          alpha = max(alpha, clamp((sightCore * 0.98 + sightGlow * 0.6 + notchPin * 0.75) * sightVis, 0.0, 0.98));
+        }
+
+        if (alpha < 0.003) discard;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+      }
+    `,
+    transparent: true,
+    depthWrite: false
+  });
+}

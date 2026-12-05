@@ -31,7 +31,7 @@ import { getTutorialForLook } from './alienTutorialData';
 
 const AlienGlassHeart3D = React.lazy(() => import('./AlienGlassHeart3D'));
 const AlienHorizonGlass3D = React.lazy(() => import('./AlienHorizonGlass3D'));
-import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { alienAudioEngine, type AlienAudioMode } from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
   appendCoherenceSession,
@@ -124,6 +124,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
   const [audioOn, setAudioOn] = useState<boolean>(() => alienAudioEngine.isActive());
   const [audioVolume, setAudioVolume] = useState<number>(() => alienAudioEngine.getVolume());
+  const [audioMode, setAudioMode] = useState<AlienAudioMode>(() => alienAudioEngine.getMode());
   const [activeDockPopover, setActiveDockPopover] = useState<'none' | 'breath' | 'audio'>('none');
   const breathDockRef = useRef<HTMLDivElement | null>(null);
   const audioDockRef = useRef<HTMLDivElement | null>(null);
@@ -317,9 +318,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
   // Sync audio running state from singleton
   useEffect(() => {
-    return alienAudioEngine.subscribe((active, vol) => {
+    return alienAudioEngine.subscribe((active, vol, mode) => {
       setAudioOn(active);
       setAudioVolume(vol);
+      setAudioMode(mode);
     });
   }, []);
 
@@ -1747,49 +1749,83 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
             {activeDockPopover === 'audio' && (
               <div className="absolute bottom-full right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
-                <div className="flex items-center gap-2.5 px-3 py-2 rounded-full bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
-                  <button
-                    type="button"
-                    onClick={handleToggleAudio}
-                    className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.16em] font-light border transition-colors ${
-                      audioOn
-                        ? 'bg-amber-400/20 border-amber-300/45 text-amber-100'
-                        : 'border-slate-600/45 text-slate-300 hover:text-amber-100'
-                    }`}
-                  >
-                    {audioOn ? 'Audio On' : 'Audio Off'}
-                  </button>
-                  <input
-                    type="range"
-                    min={0.05}
-                    max={1}
-                    step={0.02}
-                    value={audioVolume}
-                    onPointerDown={() => {
-                      isDraggingAudioRef.current = true;
-                      if (popoverCloseTimerRef.current) {
-                        window.clearTimeout(popoverCloseTimerRef.current);
-                        popoverCloseTimerRef.current = null;
-                      }
-                    }}
-                    onPointerUp={() => {
-                      isDraggingAudioRef.current = false;
-                    }}
-                    onPointerCancel={() => {
-                      isDraggingAudioRef.current = false;
-                    }}
-                    onChange={(e) => {
-                      const v = parseFloat(e.target.value);
-                      alienAudioEngine.setVolume(v);
-                      setAudioVolume(v);
-                      if (!audioOn) {
-                        alienAudioEngine.start(activeChamber);
-                        setAudioOn(true);
-                      }
-                    }}
-                    aria-label="Meditative Audio Biofeedback Volume"
-                    className="w-20 accent-amber-300 cursor-pointer h-1"
-                  />
+                <div className="flex flex-col gap-1.5 px-3 py-2 rounded-2xl bg-[#040814]/92 border border-slate-600/35 backdrop-blur-xl shadow-2xl whitespace-nowrap">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleToggleAudio}
+                      className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.16em] font-light border transition-colors ${
+                        audioOn
+                          ? 'bg-amber-400/20 border-amber-300/45 text-amber-100'
+                          : 'border-slate-600/45 text-slate-300 hover:text-amber-100'
+                      }`}
+                    >
+                      {audioOn ? 'Audio On' : 'Audio Off'}
+                    </button>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.02}
+                      value={audioVolume}
+                      onPointerDown={() => {
+                        isDraggingAudioRef.current = true;
+                        if (popoverCloseTimerRef.current) {
+                          window.clearTimeout(popoverCloseTimerRef.current);
+                          popoverCloseTimerRef.current = null;
+                        }
+                      }}
+                      onPointerUp={() => {
+                        isDraggingAudioRef.current = false;
+                      }}
+                      onPointerCancel={() => {
+                        isDraggingAudioRef.current = false;
+                      }}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        alienAudioEngine.setVolume(v);
+                        setAudioVolume(v);
+                        if (!audioOn) {
+                          alienAudioEngine.start(activeChamber);
+                          setAudioOn(true);
+                        }
+                      }}
+                      aria-label="Meditative Audio Biofeedback Volume"
+                      className="w-20 accent-amber-300 cursor-pointer h-1"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-700/40" role="group" aria-label="Alien Audio Sound Mode">
+                    {(
+                      [
+                        { id: 'chimes', label: 'Chimes' },
+                        { id: 'air', label: 'Air' },
+                        { id: 'pulse', label: 'Pulse' }
+                      ] as const
+                    ).map((opt) => {
+                      const active = audioMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            alienAudioEngine.setMode(opt.id);
+                            if (!audioOn) {
+                              alienAudioEngine.start(activeChamber);
+                              setAudioOn(true);
+                            }
+                            flashWhisper(`Sound · ${opt.label}`);
+                          }}
+                          className={`flex-1 px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border transition-colors ${
+                            active
+                              ? 'bg-amber-400/20 border-amber-300/50 text-amber-100'
+                              : 'border-transparent text-slate-400 hover:text-slate-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
