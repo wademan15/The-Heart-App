@@ -163,6 +163,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const resolvedQuality = useMemo(() => resolveAlienQuality(qualityPreset), [qualityPreset]);
   const [liveFps, setLiveFps] = useState<number | null>(null);
   const fpsListenRef = useRef(false);
+  const canvasClearedFor3DRef = useRef(false);
   fpsListenRef.current = showHorizonTuner || showIrisDrawer;
   const handleFpsSample = useCallback((fps: number) => {
     if (fpsListenRef.current) setLiveFps(fps);
@@ -1016,6 +1017,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
       const is3DGlassHeartActive = chamber === 'vessel' && (look === 0 || look === 4);
       const is3DHorizonActive = chamber === 'horizon' && !horizon3DFallbackRef.current;
+
+      if (chamber === 'horizon' && is3DHorizonActive) {
+        if (!canvasClearedFor3DRef.current) {
+          ctx.save();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.fillStyle = '#010205';
+          ctx.fillRect(0, 0, W, H);
+          ctx.restore();
+          canvasClearedFor3DRef.current = true;
+        }
+        return;
+      }
+      canvasClearedFor3DRef.current = false;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

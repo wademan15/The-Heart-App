@@ -141,7 +141,8 @@ function updateDynamicTubeGeometry(
   samplePos: (u: number, out: THREE.Vector3) => void,
   sampleRadius: (u: number) => number,
   ovalScaleN = 1.0,
-  ovalScaleB = 1.0
+  ovalScaleB = 1.0,
+  skipBoundingSphere = false
 ) {
   const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
   const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
@@ -261,7 +262,7 @@ function updateDynamicTubeGeometry(
 
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
-  geo.computeBoundingSphere();
+  if (!skipBoundingSphere) geo.computeBoundingSphere();
 }
 
 // ============================================================================
@@ -289,15 +290,17 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   curveTex.wrapT = THREE.ClampToEdgeWrapping;
   curveTex.generateMipmaps = false;
 
-  const sdfBoxGeo = new THREE.BoxGeometry(9.85, 5.5, 2.36);
+  const sdfPlaneGeo = new THREE.PlaneGeometry(10.0, 5.6);
   const sdfBackPlasmaMat = createRibbonSdfBackPlasmaMaterial(curveTex, CURVE_W);
-  const sdfBackPlasmaMesh = new THREE.Mesh(sdfBoxGeo, sdfBackPlasmaMat);
+  const sdfBackPlasmaMesh = new THREE.Mesh(sdfPlaneGeo, sdfBackPlasmaMat);
   sdfBackPlasmaMesh.position.set(-2.175, 0, 0);
+  sdfBackPlasmaMesh.frustumCulled = false;
   sdfBackPlasmaMesh.renderOrder = 1;
 
   const sdfFrontGlassMat = createRibbonSdfFrontGlassMaterial(curveTex, CURVE_W);
-  const sdfFrontGlassMesh = new THREE.Mesh(sdfBoxGeo, sdfFrontGlassMat);
+  const sdfFrontGlassMesh = new THREE.Mesh(sdfPlaneGeo, sdfFrontGlassMat);
   sdfFrontGlassMesh.position.set(-2.175, 0, 0);
+  sdfFrontGlassMesh.frustumCulled = false;
   sdfFrontGlassMesh.renderOrder = 5;
 
   group.add(sdfBackPlasmaMesh, sdfFrontGlassMesh);
@@ -310,20 +313,28 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
   group.add(baoPlaneMesh);
 
   // YOUR HEART — Additive Helical Birkeland Current Filaments & Axial Z-Pinch Spine inside the SDF glass cavity
-  const FILAMENT_RAD = 12;
-  const birkelandAGeo = createDynamicTubeGeometry(SEGS, FILAMENT_RAD);
+  const FILAMENT_SEGS = 120;
+  const FILAMENT_RAD = 10;
+  const filGoldTmp = new Float32Array(FILAMENT_SEGS + 1);
+  const filVisTmp = new Float32Array(FILAMENT_SEGS + 1);
+  const spineVisTmp = new Float32Array(FILAMENT_SEGS + 1);
+
+  const birkelandAGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
   const birkelandAMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: 0.0 });
   const birkelandAMesh = new THREE.Mesh(birkelandAGeo, birkelandAMat);
+  birkelandAMesh.frustumCulled = false;
   birkelandAMesh.renderOrder = 3;
 
-  const birkelandBGeo = createDynamicTubeGeometry(SEGS, FILAMENT_RAD);
+  const birkelandBGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
   const birkelandBMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 0.94, phaseOffset: Math.PI });
   const birkelandBMesh = new THREE.Mesh(birkelandBGeo, birkelandBMat);
+  birkelandBMesh.frustumCulled = false;
   birkelandBMesh.renderOrder = 3;
 
-  const birkelandSpineGeo = createDynamicTubeGeometry(SEGS, FILAMENT_RAD);
+  const birkelandSpineGeo = createDynamicTubeGeometry(FILAMENT_SEGS, FILAMENT_RAD);
   const birkelandSpineMat = createBirkelandPlasmaMaterial({ isDiffuseMantle: false, hdrScale: 1.08, phaseOffset: 1.57 });
   const birkelandSpineMesh = new THREE.Mesh(birkelandSpineGeo, birkelandSpineMat);
+  birkelandSpineMesh.frustumCulled = false;
   birkelandSpineMesh.renderOrder = 4;
 
   group.add(birkelandAMesh, birkelandBMesh, birkelandSpineMesh);
@@ -614,33 +625,31 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       curveData[idx1 + 3] = segGold[i];
     }
 
-    // Row 2: Conservative sliding spatial bounding envelope (+-22 samples) for 1-tap empty void early-out
-    const ENV_PAD = tune.meniscusWidth + 0.24;
+    // Row 2: Tight combined sky bound (R,G) + generous Heart spill bound (B,A) over +-24 samples
+    const SKY_PAD = tune.meniscusWidth + 0.28;
+    const HEART_SPILL_PAD = tune.meniscusWidth + tune.plasmaSpillReach * 1.45 + 0.65;
     for (let i = 0; i <= SEGS; i++) {
-      const jLo = Math.max(0, i - 22);
-      const jHi = Math.min(SEGS, i + 22);
-      let minY = 1e9;
-      let maxY = -1e9;
-      let maxZ = 0.0;
+      const jLo = Math.max(0, i - 24);
+      const jHi = Math.min(SEGS, i + 24);
+      let minYB = 1e9;
+      let maxYB = -1e9;
+      let minYH = 1e9;
+      let maxYH = -1e9;
       for (let j = jLo; j <= jHi; j++) {
         const bLo = segBreathY[j] - segRadB[j];
         const bHi = segBreathY[j] + segRadB[j];
         const hLo = segHrY[j] - segRadH[j];
         const hHi = segHrY[j] + segRadH[j];
-        if (bLo < minY) minY = bLo;
-        if (hLo < minY) minY = hLo;
-        if (bHi > maxY) maxY = bHi;
-        if (hHi > maxY) maxY = hHi;
-        const azB = Math.abs(segBreathZ[j]) + segRadB[j];
-        const azH = Math.abs(segHrZ[j]) + segRadH[j];
-        if (azB > maxZ) maxZ = azB;
-        if (azH > maxZ) maxZ = azH;
+        if (bLo < minYB) minYB = bLo;
+        if (bHi > maxYB) maxYB = bHi;
+        if (hLo < minYH) minYH = hLo;
+        if (hHi > maxYH) maxYH = hHi;
       }
       const idx2 = (CURVE_W * 2 + i) * 4;
-      curveData[idx2] = minY - ENV_PAD;
-      curveData[idx2 + 1] = maxY + ENV_PAD;
-      curveData[idx2 + 2] = maxZ + 0.15;
-      curveData[idx2 + 3] = 0.0;
+      curveData[idx2] = Math.min(minYB, minYH) - SKY_PAD;
+      curveData[idx2 + 1] = Math.max(maxYB, maxYH) + SKY_PAD;
+      curveData[idx2 + 2] = minYH - HEART_SPILL_PAD;
+      curveData[idx2 + 3] = maxYH + HEART_SPILL_PAD;
     }
     curveTex.needsUpdate = true;
 
@@ -684,44 +693,54 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
       const fuse = sampleBuf(segFuse, u);
       return (0.011 + 0.046 * pinch) * (0.85 + 0.15 * fuse);
     };
+    for (let i = 0; i <= FILAMENT_SEGS; i++) {
+      const u = i / FILAMENT_SEGS;
+      filGoldTmp[i] = sampleBuf(segGold, u);
+      filVisTmp[i] = sampleBuf(segFilamentVis, u);
+      spineVisTmp[i] = sampleBuf(segSpineVis, u);
+    }
+
     updateDynamicTubeGeometry(
       birkelandAGeo,
-      SEGS,
+      FILAMENT_SEGS,
       FILAMENT_RAD,
       false,
       (u, out) => sampleHelixOffset(u, 0, out),
       filamentRad,
       1.0,
-      1.0
+      1.0,
+      true
     );
-    updateTubeGoldHistory(birkelandAGeo, SEGS, FILAMENT_RAD, segGold);
-    updateTubeWallAlpha(birkelandAGeo, SEGS, FILAMENT_RAD, segFilamentVis);
+    updateTubeGoldHistory(birkelandAGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
+    updateTubeWallAlpha(birkelandAGeo, FILAMENT_SEGS, FILAMENT_RAD, filVisTmp);
 
     updateDynamicTubeGeometry(
       birkelandBGeo,
-      SEGS,
+      FILAMENT_SEGS,
       FILAMENT_RAD,
       false,
       (u, out) => sampleHelixOffset(u, Math.PI, out),
       filamentRad,
       1.0,
-      1.0
+      1.0,
+      true
     );
-    updateTubeGoldHistory(birkelandBGeo, SEGS, FILAMENT_RAD, segGold);
-    updateTubeWallAlpha(birkelandBGeo, SEGS, FILAMENT_RAD, segFilamentVis);
+    updateTubeGoldHistory(birkelandBGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
+    updateTubeWallAlpha(birkelandBGeo, FILAMENT_SEGS, FILAMENT_RAD, filVisTmp);
 
     updateDynamicTubeGeometry(
       birkelandSpineGeo,
-      SEGS,
+      FILAMENT_SEGS,
       FILAMENT_RAD,
       false,
       samplePlasmaAxisPos,
       (u) => 0.010 + 0.040 * Math.pow(1 - u, 0.45),
       1.0,
-      1.0
+      1.0,
+      true
     );
-    updateTubeGoldHistory(birkelandSpineGeo, SEGS, FILAMENT_RAD, segGold);
-    updateTubeWallAlpha(birkelandSpineGeo, SEGS, FILAMENT_RAD, segSpineVis);
+    updateTubeGoldHistory(birkelandSpineGeo, FILAMENT_SEGS, FILAMENT_RAD, filGoldTmp);
+    updateTubeWallAlpha(birkelandSpineGeo, FILAMENT_SEGS, FILAMENT_RAD, spineVisTmp);
 
     const glassGoldMix = 0.14 + goldBlend * 0.68;
     const flashBoost = 1.0 + ignitionFlash * 0.20 + pastGoldFill * 0.02;
@@ -819,6 +838,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture): LookBundle {
     sdfBackPlasmaMat.uniforms.uMarchSteps.value = marchSteps;
     sdfBackPlasmaMat.uniforms.uPlasmaSamples.value = plasmaSamples;
     sdfFrontGlassMat.uniforms.uMarchSteps.value = marchSteps;
+    const tier = marchSteps <= 22 ? 0 : marchSteps <= 30 ? 1 : marchSteps >= 44 ? 3 : 2;
+    if (sdfBackPlasmaMat.uniforms.uQualityTier) sdfBackPlasmaMat.uniforms.uQualityTier.value = tier;
+    if (sdfFrontGlassMat.uniforms.uQualityTier) sdfFrontGlassMat.uniforms.uQualityTier.value = tier;
   };
 
   return { group, update, anchors, setQuality };

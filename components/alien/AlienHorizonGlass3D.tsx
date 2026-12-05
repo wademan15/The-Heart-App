@@ -25,12 +25,12 @@ export interface AlienHorizonGlass3DProps {
 
 const QUALITY_CONFIG: Record<
   ResolvedAlienQuality,
-  { maxDpr: number; useBloom: boolean; samples: number }
+  { maxDpr: number; maxPixels: number; useBloom: boolean; bloomScale: number; samples: number }
 > = {
-  performance: { maxDpr: 1.0, useBloom: false, samples: 0 },
-  balanced: { maxDpr: 1.35, useBloom: true, samples: 0 },
-  high: { maxDpr: 1.75, useBloom: true, samples: 2 },
-  ultra: { maxDpr: 2.0, useBloom: true, samples: 4 }
+  performance: { maxDpr: 1.0, maxPixels: 1_100_000, useBloom: false, bloomScale: 0.5, samples: 0 },
+  balanced: { maxDpr: 1.25, maxPixels: 1_800_000, useBloom: true, bloomScale: 0.5, samples: 0 },
+  high: { maxDpr: 1.5, maxPixels: 2_800_000, useBloom: true, bloomScale: 0.5, samples: 0 },
+  ultra: { maxDpr: 2.0, maxPixels: 6_000_000, useBloom: true, bloomScale: 1.0, samples: 2 }
 };
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -97,12 +97,17 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
       let composer: EffectComposer | null = null;
       let bloomPass: UnrealBloomPass | null = null;
       let composerRT: THREE.WebGLRenderTarget | null = null;
+      let activeBloomScale = 0.5;
 
       const rebuildQualityPipeline = (q: ResolvedAlienQuality) => {
         const cfg = QUALITY_CONFIG[q] ?? QUALITY_CONFIG.high;
+        activeBloomScale = cfg.bloomScale;
         const w = Math.max(1, container.clientWidth);
         const h = Math.max(1, container.clientHeight);
-        const effDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
+        const pixelBudgetDpr = Math.sqrt(cfg.maxPixels / Math.max(1, w * h));
+        const effDpr = isSoftwareGl
+          ? 1
+          : Math.min(window.devicePixelRatio || 1, cfg.maxDpr, Math.max(1.0, pixelBudgetDpr));
         renderer.setPixelRatio(effDpr);
         renderer.setSize(w, h, false);
         controller.setQuality(q);
@@ -126,8 +131,11 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
           composer.setPixelRatio(effDpr);
           composer.setSize(w, h);
           composer.addPass(new RenderPass(controller.scene, controller.camera));
-          bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.38, 0.86);
+          const bloomW = Math.max(1, Math.floor(w * cfg.bloomScale));
+          const bloomH = Math.max(1, Math.floor(h * cfg.bloomScale));
+          bloomPass = new UnrealBloomPass(new THREE.Vector2(bloomW, bloomH), 0.24, 0.38, 0.86);
           composer.addPass(bloomPass);
+          bloomPass.setSize(bloomW, bloomH);
           composer.addPass(new OutputPass());
         }
       };
@@ -152,11 +160,21 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
         for (const entry of entries) {
           const w = Math.max(1, Math.floor(entry.contentRect.width));
           const h = Math.max(1, Math.floor(entry.contentRect.height));
+          const cfg = QUALITY_CONFIG[qualityRef.current] ?? QUALITY_CONFIG.high;
+          const pixelBudgetDpr = Math.sqrt(cfg.maxPixels / Math.max(1, w * h));
+          const effDpr = isSoftwareGl
+            ? 1
+            : Math.min(window.devicePixelRatio || 1, cfg.maxDpr, Math.max(1.0, pixelBudgetDpr));
+          renderer.setPixelRatio(effDpr);
           renderer.setSize(w, h, false);
           controller.applyCameraForLook(lookRef.current, w / h, smoothPtrX, smoothPtrY);
           if (composer && bloomPass) {
+            composer.setPixelRatio(effDpr);
             composer.setSize(w, h);
-            bloomPass.setSize(w, h);
+            bloomPass.setSize(
+              Math.max(1, Math.floor(w * activeBloomScale)),
+              Math.max(1, Math.floor(h * activeBloomScale))
+            );
           }
         }
       });

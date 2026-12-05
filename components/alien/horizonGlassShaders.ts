@@ -1163,7 +1163,7 @@ export function createBirkelandPlasmaMaterial(opts?: {
   });
 }
 
-// Shared GLSL Ray-Box + C2-Smooth Cubic `smin` Double-Curve SDF Primitives for Look I-A
+// Shared GLSL 2.5D Analytical Closest-Point + C2 Cubic `smin` Primitives for Look I-A (Zero Raymarch Loops)
 const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
   uniform sampler2D uCurveTex;
   uniform float uCurveW;
@@ -1172,17 +1172,7 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
   uniform vec3 uBoxMin;
   uniform vec3 uBoxMax;
   uniform float uMeniscusWidth;
-
-  vec2 intersectBox(vec3 ro, vec3 rd, vec3 bMin, vec3 bMax) {
-    vec3 invD = 1.0 / rd;
-    vec3 t0 = (bMin - ro) * invD;
-    vec3 t1 = (bMax - ro) * invD;
-    vec3 tsmall = min(t0, t1);
-    vec3 tbig = max(t0, t1);
-    float tNear = max(max(tsmall.x, tsmall.y), tsmall.z);
-    float tFar = min(min(tbig.x, tbig.y), tbig.z);
-    return vec2(max(tNear, 0.001), tFar);
-  }
+  uniform float uQualityTier;
 
   const float ROW_BREATH = 0.1666667;
   const float ROW_HEART  = 0.50;
@@ -1192,6 +1182,48 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     float maxIdx = uCurveW - 1.0;
     float idx = floor(clamp(u, 0.0, 1.0) * maxIdx + 0.5);
     return texture2D(uCurveTex, vec2((idx + 0.5) / uCurveW, rowV));
+  }
+
+  vec4 sampleRowLin(float u, float rowV) {
+    float maxIdx = uCurveW - 1.0;
+    float fx = clamp(u, 0.0, 1.0) * maxIdx;
+    float i0 = floor(fx);
+    float i1 = min(maxIdx, i0 + 1.0);
+    float f = fx - i0;
+    vec4 a = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, rowV));
+    vec4 b = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, rowV));
+    vec4 res = mix(a, b, f);
+    res.z = max(0.012, res.z);
+    res.w = clamp(res.w, 0.0, 1.0);
+    return res;
+  }
+
+  void sampleRowWithDeriv(float u, float rowV, out vec4 val, out vec4 dValDu) {
+    float maxIdx = uCurveW - 1.0;
+    float fx = clamp(u, 0.0, 1.0) * maxIdx;
+    float i1 = floor(fx);
+    float t = fx - i1;
+    float i0 = max(0.0, i1 - 1.0);
+    float i2 = min(maxIdx, i1 + 1.0);
+    float i3 = min(maxIdx, i1 + 2.0);
+
+    vec4 p0 = texture2D(uCurveTex, vec2((i0 + 0.5) / uCurveW, rowV));
+    vec4 p1 = texture2D(uCurveTex, vec2((i1 + 0.5) / uCurveW, rowV));
+    vec4 p2 = texture2D(uCurveTex, vec2((i2 + 0.5) / uCurveW, rowV));
+    vec4 p3 = texture2D(uCurveTex, vec2((i3 + 0.5) / uCurveW, rowV));
+
+    vec4 cA = 2.0 * p1;
+    vec4 cB = -p0 + p2;
+    vec4 cC = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
+    vec4 cD = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
+
+    float t2 = t * t;
+    float t3 = t2 * t;
+    vec4 res = 0.5 * (cA + cB * t + cC * t2 + cD * t3);
+    dValDu = 0.5 * (cB + 2.0 * cC * t + 3.0 * cD * t2) * maxIdx;
+    res.z = max(0.012, res.z);
+    res.w = clamp(res.w, 0.0, 1.0);
+    val = res;
   }
 
   vec4 sampleRow(float u, float rowV) {
@@ -1221,59 +1253,39 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
     return res;
   }
 
-  // Fast 5-sample closest-point polyline bracket (5 fetches/curve) for rapid sphere-tracing & back/plasma chord
-  float sdCurveTubeFast(vec3 p, float rowV) {
+  struct CurveEval2D {
+    float d2;
+    float u;
+    vec2 grad2;
+    float radialDist;
+    vec4 rowVal;
+  };
+
+  // Analytical 2.5D closest-point on Catmull-Rom curve: continuous 8-seg bracket + 1 exact analytical polish + exact on-curve sample
+  CurveEval2D sdCurve2D(vec2 p2, float rowV) {
     float spanX = max(1e-4, uNowX - uLeftX);
-    float uCenter = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
-    const float duStep = 0.22 / 4.0;
+    float uCenter = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
+    const float duStep = 0.28 / 8.0;
 
-    float uPrev = clamp(uCenter - 0.11, 0.0, 1.0);
+    float uPrev = clamp(uCenter - 0.14, 0.0, 1.0);
     vec4 cPrev = sampleRowFast(uPrev, rowV);
-    vec3 PPrev = vec3(uLeftX + uPrev * spanX, cPrev.x, cPrev.y);
-
-    float bestScore = 1e9;
-    for (int k = 1; k <= 4; k++) {
-      float uCurr = clamp(uCenter + (float(k) - 2.0) * duStep, 0.0, 1.0);
-      vec4 cCurr = sampleRowFast(uCurr, rowV);
-      vec3 PCurr = vec3(uLeftX + uCurr * spanX, cCurr.x, cCurr.y);
-
-      vec3 seg = PCurr - PPrev;
-      float h = clamp(dot(p - PPrev, seg) / max(dot(seg, seg), 1e-6), 0.0, 1.0);
-      vec3 q = PPrev + seg * h;
-      vec3 dScaled = (p - q) * vec3(1.0, 0.94, 1.18);
-      float rad = mix(cPrev.z, cCurr.z, h);
-      bestScore = min(bestScore, length(dScaled) - rad);
-
-      cPrev = cCurr;
-      PPrev = PCurr;
-    }
-    return bestScore * 0.78;
-  }
-
-  // High-precision 7-sample bracket + 2 Catmull-Rom Newton steps for exact C1 surface & glass normals
-  vec3 sdCurveTube(vec3 p, float rowV) {
-    float spanX = max(1e-4, uNowX - uLeftX);
-    float uCenter = clamp((p.x - uLeftX) / spanX, 0.0, 1.0);
-    const float duStep = 0.22 / 6.0;
-
-    float uPrev = clamp(uCenter - 0.11, 0.0, 1.0);
-    vec4 cPrev = sampleRowFast(uPrev, rowV);
-    vec3 PPrev = vec3(uLeftX + uPrev * spanX, cPrev.x, cPrev.y);
+    vec2 PPrev = vec2(uLeftX + uPrev * spanX, cPrev.x);
 
     float uBest = uCenter;
     float bestScore = 1e9;
-
-    for (int k = 1; k <= 6; k++) {
-      float uCurr = clamp(uCenter + (float(k) - 3.0) * duStep, 0.0, 1.0);
+    vec2 pS = vec2(p2.x, p2.y * 0.94);
+    for (int k = 1; k <= 8; k++) {
+      float uCurr = clamp(uCenter - 0.14 + float(k) * duStep, 0.0, 1.0);
       vec4 cCurr = sampleRowFast(uCurr, rowV);
-      vec3 PCurr = vec3(uLeftX + uCurr * spanX, cCurr.x, cCurr.y);
+      vec2 PCurr = vec2(uLeftX + uCurr * spanX, cCurr.x);
 
-      vec3 seg = PCurr - PPrev;
-      float h = clamp(dot(p - PPrev, seg) / max(dot(seg, seg), 1e-6), 0.0, 1.0);
-      vec3 q = PPrev + seg * h;
-      vec3 dScaled = (p - q) * vec3(1.0, 0.94, 1.18);
+      vec2 seg = PCurr - PPrev;
+      vec2 segS = vec2(seg.x, seg.y * 0.94);
+      vec2 relS = vec2(p2.x - PPrev.x, (p2.y - PPrev.y) * 0.94);
+      float h = clamp(dot(relS, segS) / max(dot(segS, segS), 1e-6), 0.0, 1.0);
+      vec2 qS = vec2(PPrev.x, PPrev.y * 0.94) + segS * h;
       float rad = mix(cPrev.z, cCurr.z, h);
-      float score = length(dScaled) - rad;
+      float score = length(pS - qS) - rad;
       if (score < bestScore) {
         bestScore = score;
         uBest = mix(uPrev, uCurr, h);
@@ -1284,91 +1296,50 @@ const RIBBON_SDF_COMMON_GLSL = /* glsl */ `
       PPrev = PCurr;
     }
 
-    float u = uBest;
-    float du = 0.5 / max(16.0, uCurveW - 1.0);
-    for (int iter = 0; iter < 2; iter++) {
-      float uM = max(0.0, u - du);
-      float uP = min(1.0, u + du);
-      float uSpan = max(1e-5, uP - uM);
-      vec4 c = sampleRow(u, rowV);
-      vec4 cM = sampleRow(uM, rowV);
-      vec4 cP = sampleRow(uP, rowV);
-      vec3 C = vec3(uLeftX + u * spanX, c.x, c.y);
-      vec3 dCdu = vec3(uSpan * spanX, cP.x - cM.x, cP.y - cM.y) / uSpan;
-      float stepU = dot(p - C, dCdu) / max(dot(dCdu, dCdu), 1e-5);
-      u = clamp(u + stepU * 0.90, 0.0, 1.0);
-    }
+    vec4 c;
+    vec4 dc;
+    sampleRowWithDeriv(uBest, rowV, c, dc);
+    vec2 diffS = vec2(p2.x - (uLeftX + uBest * spanX), (p2.y - c.x) * 0.94);
+    vec2 dCS = vec2(spanX, dc.x * 0.94);
+    float stepU = dot(diffS, dCS) / max(dot(dCS, dCS), 1e-5);
+    float u = clamp(uBest + clamp(stepU, -0.035, 0.035) * 0.90, 0.0, 1.0);
 
-    vec4 c = sampleRow(u, rowV);
-    vec3 delta = p - vec3(uLeftX + u * spanX, c.x, c.y);
-    vec3 scaledDelta = vec3(delta.x, delta.y * 0.94, delta.z * 1.18);
-    float d = (length(scaledDelta) - c.z) * 0.78;
-    return vec3(d, u, c.w);
+    vec4 cFinal = sampleRow(u, rowV);
+    vec2 delta = p2 - vec2(uLeftX + u * spanX, cFinal.x);
+    vec2 sDelta = vec2(delta.x, delta.y * 0.94);
+    float distEllip = length(sDelta);
+    float d2 = (distEllip - cFinal.z) * 0.78;
+    // Uniform-length C1-smooth 2D outward normal direction that vanishes smoothly at centerline
+    vec2 gRaw = vec2(sDelta.x, sDelta.y * 0.94);
+    vec2 grad2 = gRaw * inversesqrt(dot(gRaw, gRaw) + 0.00035);
+
+    CurveEval2D outEval;
+    outEval.d2 = d2;
+    outEval.u = u;
+    outEval.grad2 = grad2;
+    outEval.radialDist = distEllip;
+    outEval.rowVal = cFinal;
+    return outEval;
   }
 
-  // C2-continuous cubic polynomial smooth minimum: zero curvature creases in glass highlights!
-  vec2 sminCubic(float a, float b, float k) {
+  // C2-continuous cubic polynomial smooth minimum + analytical C1 gradient blend weight
+  // Returns vec3(sminDist, colorBlendM, gradWeightA)
+  vec3 sminCubicGrad(float a, float b, float k) {
     float hk = max(k, 1e-4);
     float h = max(hk - abs(a - b), 0.0) / hk;
     float m = h * h * h * 0.5;
     float s = m * hk * (1.0 / 3.0);
-    return (a < b) ? vec2(a - s, m) : vec2(b - s, 1.0 - m);
+    float dm = h * h * 0.5;
+    if (a < b) {
+      return vec3(a - s, m, 1.0 - dm);
+    }
+    return vec3(b - s, 1.0 - m, dm);
   }
 
-  vec4 mapGlassFast(vec3 p) {
-    float dB = sdCurveTubeFast(p, ROW_BREATH);
-    float dH = sdCurveTubeFast(p, ROW_HEART);
-    float uNorm = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
-    float kEff = max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36), 0.025);
-    vec2 sm = sminCubic(dB, dH, kEff);
-    return vec4(sm.x, sm.y, dB, dH);
-  }
-
-  vec4 mapGlass(vec3 p) {
-    vec3 resB = sdCurveTube(p, ROW_BREATH);
-    vec3 resH = sdCurveTube(p, ROW_HEART);
-    float uNorm = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
-    // Meniscus tapers gracefully toward the converging NOW star tip
-    float kEff = max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36), 0.025);
-    vec2 sm = sminCubic(resB.x, resH.x, kEff);
-    return vec4(sm.x, sm.y, resB.x, resH.x);
-  }
-
-  vec3 calcGlassNormalFast(vec3 p) {
-    const float e = 0.009;
-    const vec2 k = vec2(1.0, -1.0);
-    return normalize(
-      k.xyy * mapGlassFast(p + k.xyy * e).x +
-      k.yyx * mapGlassFast(p + k.yyx * e).x +
-      k.yxy * mapGlassFast(p + k.yxy * e).x +
-      k.xxx * mapGlassFast(p + k.xxx * e).x
-    );
-  }
-
-  vec3 calcGlassNormal(vec3 p) {
-    const float e = 0.0075;
-    const vec2 k = vec2(1.0, -1.0);
-    return normalize(
-      k.xyy * mapGlass(p + k.xyy * e).x +
-      k.yyx * mapGlass(p + k.yyx * e).x +
-      k.yxy * mapGlass(p + k.yxy * e).x +
-      k.xxx * mapGlass(p + k.xxx * e).x
-    );
-  }
-
-  bool rayMissesEnvelope(vec3 ro, vec3 rd, vec2 boxHit) {
-    vec3 pNear = ro + rd * boxHit.x;
-    vec3 pFar  = ro + rd * boxHit.y;
-    float rayMinY = min(pNear.y, pFar.y);
-    float rayMaxY = max(pNear.y, pFar.y);
-    float spanX = max(1e-4, uNowX - uLeftX);
-    float uNear = clamp((pNear.x - uLeftX) / spanX, 0.0, 1.0);
-    float uFar  = clamp((pFar.x - uLeftX) / spanX, 0.0, 1.0);
-    vec4 env0 = sampleRowFast(uNear, ROW_ENV);
-    vec4 env1 = sampleRowFast(uFar, ROW_ENV);
-    float envMinY = min(env0.x, env1.x);
-    float envMaxY = max(env0.y, env1.y);
-    return (rayMaxY < envMinY || rayMinY > envMaxY);
+  float computeLocalK(float uNorm, vec4 cB, vec4 cH) {
+    float zGap = max(0.0, abs(cH.y - cB.y) - (cB.z + cH.z));
+    float zFade = clamp(1.0 - zGap / 0.25, 0.25, 1.0);
+    return max(uMeniscusWidth * pow(max(0.0, 1.0 - uNorm * 0.94), 0.36) * zFade, 0.025);
   }
 `;
 
@@ -1382,9 +1353,8 @@ const RIBBON_SDF_VERTEX_GLSL = /* glsl */ `
 `;
 
 /**
- * Look I-A Pass 1: C2-Smooth Fluid-Coalescing Smoked Glass Back Wall + Cavity-Confined Diffused Plasma.
- * Separate bubbles confine ionized plasma strictly inside Heart while keeping Breath hollow sapphire;
- * any touch, crossing, or lock opens a seamless smin meniscus so plasma bills across the merged void!
+ * Look I-A Pass 1: 2.5D Analytical C2-Smooth Smoked Glass Back Wall + Cavity-Confined Volumetric Plasma.
+ * Replaces 48-step sphere tracing with exact Catmull-Rom closest-point + analytical Z-chord integration.
  */
 export function createRibbonSdfBackPlasmaMaterial(
   curveTex: THREE.DataTexture,
@@ -1400,6 +1370,7 @@ export function createRibbonSdfBackPlasmaMaterial(
       uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
       uMarchSteps: { value: 36 },
       uPlasmaSamples: { value: 5 },
+      uQualityTier: { value: 2.0 },
       uTime: { value: 0.0 },
       uPulse: { value: 0.45 },
       uMeniscusWidth: { value: 0.42 },
@@ -1430,97 +1401,105 @@ export function createRibbonSdfBackPlasmaMaterial(
       varying vec3 vWorldPos;
 
       void main() {
-        vec3 ro = cameraPosition;
-        vec3 rd = normalize(vWorldPos - cameraPosition);
-        vec2 boxHit = intersectBox(ro, rd, uBoxMin, uBoxMax);
-        if (boxHit.y <= boxHit.x) discard;
-        if (rayMissesEnvelope(ro, rd, boxHit)) discard;
+        vec2 p2 = vWorldPos.xy;
+        float spanX = max(1e-4, uNowX - uLeftX);
+        if (p2.x < uBoxMin.x || p2.x > uBoxMax.x || p2.y < uBoxMin.y || p2.y > uBoxMax.y) discard;
 
-        // 1. Rapid sphere trace via mapGlassFast (7x fewer texture reads per step!)
-        float tFront = boxHit.x;
-        bool hitFront = false;
-        int maxSteps = int(clamp(uMarchSteps, 12.0, 48.0));
-        for (int i = 0; i < 48; i++) {
-          if (i >= maxSteps) break;
-          float d = mapGlassFast(ro + rd * tFront).x;
-          if (d < 0.0045) {
-            tFront += d;
-            hitFront = true;
-            break;
-          }
-          tFront += max(d, 0.004);
-          if (tFront > boxHit.y) break;
+        // 1-fetch tight combined sky cull + generous Heart spill bound
+        float uGuess = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
+        vec4 env = sampleRowFast(uGuess, ROW_ENV);
+        if (p2.y < env.x || p2.y > env.y) discard;
+        bool nearH = (p2.y >= env.z && p2.y <= env.w);
+
+        CurveEval2D evB = sdCurve2D(p2, ROW_BREATH);
+        CurveEval2D evH;
+        if (nearH) {
+          evH = sdCurve2D(p2, ROW_HEART);
+        } else {
+          evH.d2 = 4.0;
+          evH.u = uGuess;
+          evH.grad2 = vec2(0.0, 1.0);
+          evH.radialDist = 4.0;
+          evH.rowVal = vec4(0.0, 0.0, 0.1, 0.0);
         }
-        if (!hitFront) discard;
 
-        // 2. Bounded backward sphere trace to exact far inner wall
-        float tBack = min(boxHit.y, tFront + 2.05);
-        for (int i = 0; i < 28; i++) {
-          float d = mapGlassFast(ro + rd * tBack).x;
-          if (d < 0.0045 || tBack <= tFront) {
-            tBack -= d;
-            break;
-          }
-          tBack -= max(d, 0.005);
-        }
-        tBack = max(tBack, tFront + 0.004);
+        vec4 cB = evB.rowVal;
+        vec4 cH = evH.rowVal;
+        float u = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
+        vec4 cBAtU = nearH ? sampleRowLin(u, ROW_BREATH) : cB;
+        vec4 cHAtU = nearH ? sampleRowLin(u, ROW_HEART) : cH;
+        float kEff = nearH
+          ? computeLocalK(u, cBAtU, cHAtU)
+          : max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
 
-        vec3 pBack = ro + rd * tBack;
-        float uBack = clamp((pBack.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
-        float leftEdgeFade = smoothstep(0.0, 0.025, uBack);
+        vec3 sm = sminCubicGrad(evB.d2, evH.d2, kEff);
+        float d2 = sm.x;
+        float fw = max(fwidth(d2), 0.0025);
+        float insideAA = 1.0 - smoothstep(-fw * 1.15, fw * 0.65, d2);
+        if (insideAA <= 0.001) discard;
 
-        float chordLen = clamp(tBack - tFront, 0.0, 2.0);
+        float blendM = sm.y;
+        float rEff = max(0.025, mix(cB.z, cH.z, blendM) * 0.78);
+        float depthFrac = clamp(-d2 / rEff, 0.0, 1.0);
+        float rho = clamp(1.0 - depthFrac, 0.0, 1.0);
+        float sqrtTerm = sqrt(max(0.0, 1.0 - rho * rho));
+        float chordLen = clamp(2.15 * rEff * sqrtTerm, 0.02, 2.0);
+
+        float leftEdgeFade = smoothstep(0.0, 0.025, u);
         float chordFade = smoothstep(0.0, 0.04, chordLen);
 
-        // Shade smoked-obsidian back wall (soft outer aaBack eliminates any 1px fast-march fringe!)
-        vec3 Nw = calcGlassNormalFast(pBack);
+        vec2 g2 = evB.grad2 * sm.z + evH.grad2 * (1.0 - sm.z);
+        vec2 gSafe = g2 / max(length(g2), 0.14);
+        vec3 Nw = normalize(vec3(gSafe * rho, -max(0.05, sqrtTerm) * 1.06));
         vec3 Nview = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
+        vec3 pBack = vec3(p2, mix(cB.y, cH.y, blendM) - chordLen * 0.5);
         vec3 Vview = normalize(-(viewMatrix * vec4(pBack, 1.0)).xyz);
         float ndotvBack = clamp(abs(dot(Nview, Vview)), 0.0, 1.0);
-        float aaBack = smoothstep(0.14, 0.34, ndotvBack);
+        float aaBack = smoothstep(0.08, 0.26, ndotvBack) * insideAA;
         float rimBack = pow(1.0 - ndotvBack, 3.6) * aaBack;
         vec3 backCol = (vec3(0.0005, 0.0010, 0.0022) + uBackTint * rimBack * 0.50);
-        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * chordFade;
+        float backAlpha = clamp((0.10 + rimBack * 0.48) * uBackOpacity, 0.0, 0.68) * leftEdgeFade * chordFade * insideAA;
 
-        // 3. Adaptive volumetric diffused plasma integration inside unified SDF cavity
+        // C0-continuous signed wall gap across crossing merges (zero medial-axis jumps)
+        float zSep = nearH ? max(0.0, abs(cHAtU.y - cBAtU.y) - 0.16) : 0.0;
+        float gap = (evB.d2 + evH.d2) / 0.78 + zSep * 0.65;
+        float kReach = max(0.05, kEff * (0.30 + uPlasmaSpillReach * 0.95));
+        float bridgeOpen = 1.0 - smoothstep(-0.04, kReach, gap);
+        float spillSpan = max(0.10, uPlasmaDiffusionSoftness * (0.42 + uPlasmaSpillReach * 1.15) * (0.30 + 0.70 * bridgeOpen));
+
+        float dHrXY = max(0.0, evH.d2 / 0.78 + cH.z);
+        float dBXY  = max(0.0, evB.d2 / 0.78 + cB.z);
+        float zMid = mix(cB.y, cH.y, blendM);
+        float halfZ = chordLen * 0.5;
+        float wallMask = smoothstep(-0.001, max(0.015, uPlasmaWallInset + 0.03), -d2) * insideAA;
+
+        float g = clamp(cH.w, 0.0, 1.0);
+        vec3 cGas = vec3(0.014, 0.175, 0.56);
+        vec3 gGas = vec3(0.19, 0.052, 0.0015);
+        vec3 baseGas = mix(cGas, gGas, g);
+        float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u);
+
         vec3 plasmaAccum = vec3(0.0);
-        int sampleCount = int(clamp(uPlasmaSamples, 2.0, 6.0));
-        float invS = 1.0 / float(sampleCount);
-
-        for (int i = 0; i < 6; i++) {
-          if (i >= sampleCount) break;
+        int zSamples = (uQualityTier < 0.5) ? 2 : 3;
+        float invS = 1.0 / float(zSamples);
+        for (int i = 0; i < 3; i++) {
+          if (i >= zSamples) break;
           float frac = (float(i) + 0.5) * invS;
-          vec3 p = ro + rd * (tFront + chordLen * frac);
-          vec4 res = mapGlassFast(p);
-          float dGlass = res.x;
-          if (dGlass >= 0.0) continue;
+          float zCurr = zMid + (frac * 2.0 - 1.0) * halfZ;
+          float dzH = (zCurr - cH.y) * 1.18;
+          float dHr3 = (sqrt(dHrXY * dHrXY + dzH * dzH) - cH.z) * 0.78;
+          float dzB = (zCurr - cB.y) * 1.18;
+          float dBr3 = (sqrt(dBXY * dBXY + dzB * dzB) - cB.z) * 0.78;
+          float dGlass3 = min(d2, sminCubicGrad(dBr3, dHr3, kEff).x);
+          if (dGlass3 >= 0.0) continue;
 
-          float u = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
-          vec4 cB = sampleRowFast(u, ROW_BREATH);
-          vec4 cH = sampleRowFast(u, ROW_HEART);
-
-          float centerSep = length(cH.xy - cB.xy);
-          float gap = centerSep - (cB.z + cH.z);
-          float kLocal = max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
-          float kReach = max(0.05, kLocal * (0.30 + uPlasmaSpillReach * 0.95));
-          float bridgeOpen = 1.0 - smoothstep(-0.04, kReach, gap);
-
-          float dHr = res.w;
-          float inHr = smoothstep(0.04, -max(0.06, cH.z * 0.58), dHr);
-          float dFromHrWall = max(0.0, dHr);
-          float spillSpan = max(0.10, uPlasmaDiffusionSoftness * (0.42 + uPlasmaSpillReach * 1.15) * (0.30 + 0.70 * bridgeOpen));
+          float inHr = smoothstep(0.04, -max(0.06, cH.z * 0.58), dHr3);
+          float dFromHrWall = max(0.0, dHr3);
           float spillField = exp(-pow(dFromHrWall / spillSpan, 1.55)) * bridgeOpen;
-
           float fillFactor = max(inHr * (0.58 + 0.42 * bridgeOpen), spillField * 0.92);
-          float wallMask = smoothstep(-0.001, max(0.015, uPlasmaWallInset + 0.03), -dGlass);
+          float shimmer = 0.76 + 0.24 * sin(u * 20.0 - uTime * (uFlowSpeed * 0.58) + p2.y * 2.4 + zCurr * 2.2);
 
-          float shimmer = 0.76 + 0.24 * sin(u * 20.0 - uTime * (uFlowSpeed * 0.58) + p.y * 2.4 + p.z * 2.2);
-          float g = clamp(cH.w, 0.0, 1.0);
-          vec3 cGas = vec3(0.014, 0.175, 0.56);
-          vec3 gGas = vec3(0.19, 0.052, 0.0015);
-          float edgeFade = smoothstep(0.0, 0.025, u) * smoothstep(1.0, 0.985, u);
-
-          plasmaAccum += mix(cGas, gGas, g)
+          plasmaAccum += baseGas
             * fillFactor
             * wallMask
             * shimmer
@@ -1541,13 +1520,13 @@ export function createRibbonSdfBackPlasmaMaterial(
     blendEquation: THREE.AddEquation,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneMinusSrcAlphaFactor,
-    side: THREE.BackSide
+    side: THREE.FrontSide
   });
 }
 
 /**
- * Look I-A Pass 2: C2-Smooth Fluid-Coalescing Venetian Double-Wall Smoked Blown-Glass Outer Shell.
- * Uses fast envelope-culled sphere-tracing + exact Catmull-Rom surface polish and C1 normals on hit!
+ * Look I-A Pass 2: 2.5D Analytical C2-Smooth Venetian Double-Wall Smoked Blown-Glass Outer Shell.
+ * Computes exact closest-point `smin`, spherical-dome C1 normals, Venetian softboxes, and fwidth AA with zero raymarch loops.
  */
 export function createRibbonSdfFrontGlassMaterial(
   curveTex: THREE.DataTexture,
@@ -1562,6 +1541,7 @@ export function createRibbonSdfFrontGlassMaterial(
       uBoxMin: { value: new THREE.Vector3(-7.1, -2.75, -1.18) },
       uBoxMax: { value: new THREE.Vector3(2.75, 2.75, 1.18) },
       uMarchSteps: { value: 36 },
+      uQualityTier: { value: 2.0 },
       uMeniscusWidth: { value: 0.42 },
       uCausticTint: { value: new THREE.Color(0x0c68c0) },
       uCausticStrength: { value: 0.52 },
@@ -1594,61 +1574,67 @@ export function createRibbonSdfFrontGlassMaterial(
       }
 
       void main() {
-        vec3 ro = cameraPosition;
-        vec3 rd = normalize(vWorldPos - cameraPosition);
-        vec2 boxHit = intersectBox(ro, rd, uBoxMin, uBoxMax);
-        if (boxHit.y <= boxHit.x) discard;
-        if (rayMissesEnvelope(ro, rd, boxHit)) discard;
+        vec2 p2 = vWorldPos.xy;
+        float spanX = max(1e-4, uNowX - uLeftX);
+        if (p2.x < uBoxMin.x || p2.x > uBoxMax.x || p2.y < uBoxMin.y || p2.y > uBoxMax.y) discard;
 
-        float t = boxHit.x;
-        bool hit = false;
-        int maxSteps = int(clamp(uMarchSteps, 12.0, 48.0));
-        for (int i = 0; i < 48; i++) {
-          if (i >= maxSteps) break;
-          float dFast = mapGlassFast(ro + rd * t).x;
-          if (dFast < 0.032) {
-            float tCand = t;
-            for (int p = 0; p < 3; p++) {
-              float dExact = mapGlass(ro + rd * tCand).x;
-              if (abs(dExact) < 0.0012) {
-                tCand += dExact;
-                hit = true;
-                break;
-              }
-              tCand += dExact * 0.92;
-            }
-            if (hit) {
-              t = tCand;
-              break;
-            }
-            if (abs(mapGlass(ro + rd * tCand).x) < 0.006) {
-              t = tCand;
-              hit = true;
-              break;
-            }
-          }
-          t += max(dFast, 0.005);
-          if (t > boxHit.y) break;
+        // 1-fetch tight combined sky cull + generous Heart spill bound (Front Glass pass)
+        float uGuess = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
+        vec4 env = sampleRowFast(uGuess, ROW_ENV);
+        if (p2.y < env.x || p2.y > env.y) discard;
+        bool nearH = (p2.y >= env.z && p2.y <= env.w);
+
+        CurveEval2D evB = sdCurve2D(p2, ROW_BREATH);
+        CurveEval2D evH;
+        if (nearH) {
+          evH = sdCurve2D(p2, ROW_HEART);
+        } else {
+          evH.d2 = 4.0;
+          evH.u = uGuess;
+          evH.grad2 = vec2(0.0, 1.0);
+          evH.radialDist = 4.0;
+          evH.rowVal = vec4(0.0, 0.0, 0.1, 0.0);
         }
-        if (!hit) discard;
 
-        vec3 p = ro + rd * t;
-        vec4 res = mapGlass(p);
-        float u = clamp((p.x - uLeftX) / max(1e-4, uNowX - uLeftX), 0.0, 1.0);
+        vec4 cB = evB.rowVal;
+        vec4 cH = evH.rowVal;
+        float u = clamp((p2.x - uLeftX) / spanX, 0.0, 1.0);
+        vec4 cBAtU = nearH ? sampleRowLin(u, ROW_BREATH) : cB;
+        vec4 cHAtU = nearH ? sampleRowLin(u, ROW_HEART) : cH;
+        float kEff = nearH
+          ? computeLocalK(u, cBAtU, cHAtU)
+          : max(uMeniscusWidth * pow(max(0.0, 1.0 - u * 0.94), 0.36), 0.025);
+
+        vec3 sm = sminCubicGrad(evB.d2, evH.d2, kEff);
+        float d2 = sm.x;
+        float fw = max(fwidth(d2), 0.0025);
+        float insideAA = 1.0 - smoothstep(-fw * 1.15, fw * 0.65, d2);
+        if (insideAA <= 0.001) discard;
+
+        float blendM = sm.y;
         float leftEdgeFade = smoothstep(0.0, 0.025, u);
 
-        vec3 Nw = calcGlassNormal(p);
+        float rEff = max(0.025, mix(cB.z, cH.z, blendM) * 0.78);
+        float depthFrac = clamp(-d2 / rEff, 0.0, 1.0);
+        float rho = clamp(1.0 - depthFrac, 0.0, 1.0);
+        float nZ = sqrt(max(0.0, 1.0 - rho * rho));
+
+        vec2 g2 = evB.grad2 * sm.z + evH.grad2 * (1.0 - sm.z);
+        vec2 gSafe = g2 / max(length(g2), 0.14);
+        vec3 Nw = normalize(vec3(gSafe * rho, max(0.02, nZ) * 1.06));
+        vec3 pFront = vec3(p2, mix(cB.y, cH.y, blendM) + rEff * nZ * 1.06);
+
         vec3 N = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
-        vec3 V = normalize(-(viewMatrix * vec4(p, 1.0)).xyz);
+        vec3 V = normalize(-(viewMatrix * vec4(pFront, 1.0)).xyz);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
 
-        float aaEdge = smoothstep(0.085, 0.28, ndotv);
-        float fresnelMid   = pow(1.0 - ndotv, 3.0) * smoothstep(0.05, 0.20, ndotv);
+        float aaEdge = smoothstep(0.04, 0.22, ndotv) * insideAA;
+        float fresnelMid   = pow(1.0 - ndotv, 3.0) * smoothstep(0.03, 0.16, ndotv) * insideAA;
         float fresnelRim   = pow(1.0 - ndotv, 4.6) * aaEdge;
         float fresnelRazor = pow(1.0 - ndotv, 8.0) * aaEdge;
 
         // Thick Venetian blown-crystal secondary inner-wall refraction band
-        float innerWallBand = exp(-pow((ndotv - 0.52) / 0.068, 2.0)) * 0.48;
+        float innerWallBand = exp(-pow((ndotv - 0.52) / 0.068, 2.0)) * 0.48 * insideAA;
 
         vec3 R = reflect(-V, N);
         float topArc   = studioStrip(R, 0.00, 0.74, 0.78, 0.070, 0.035);
@@ -1661,12 +1647,10 @@ export function createRibbonSdfFrontGlassMaterial(
         float diagArc1 = studioStrip(R, -0.54, 0.54, 0.18, 0.052, 0.030) * 0.68;
         float diagArc2 = studioStrip(R, 0.54, -0.52, 0.18, 0.052, 0.030) * 0.55;
 
-        float stripBroad = clamp((topArc * 0.70 + botArc * 0.42 + leftArc * 0.65 + rightArc * 0.60 + diagArc1 + diagArc2) * uStripBoost, 0.0, 1.25);
-        float stripHot   = clamp((topHot * 1.15 + leftHot * 1.00 + rightHot * 0.92 + diagArc1 * 0.55) * uStripBoost, 0.0, 1.45);
+        float stripBroad = clamp((topArc * 0.70 + botArc * 0.42 + leftArc * 0.65 + rightArc * 0.60 + diagArc1 + diagArc2) * uStripBoost, 0.0, 1.25) * insideAA;
+        float stripHot   = clamp((topHot * 1.15 + leftHot * 1.00 + rightHot * 0.92 + diagArc1 * 0.55) * uStripBoost, 0.0, 1.45) * insideAA;
 
-        vec4 cB = sampleRow(u, ROW_BREATH);
-        vec4 cH = sampleRow(u, ROW_HEART);
-        float vertexGold = mix(cB.w, cH.w, res.y);
+        float vertexGold = mix(cB.w, cH.w, blendM);
         float gm = clamp(vertexGold * uGoldMix, 0.0, 1.0);
 
         vec3 jetObsidian = vec3(0.0005, 0.0010, 0.0022);
@@ -1684,14 +1668,14 @@ export function createRibbonSdfFrontGlassMaterial(
           uBaseAlpha + fresnelMid * 0.14 + fresnelRim * 0.58 * uRimBoost + innerWallBand * 0.26 + stripBroad * 0.28 + stripHot * 0.54,
           0.02,
           0.94
-        ) * leftEdgeFade;
+        ) * leftEdgeFade * insideAA;
 
-        gl_FragColor = vec4(col * leftEdgeFade, alpha);
+        gl_FragColor = vec4(col * leftEdgeFade * insideAA, alpha);
       }
     `,
     transparent: true,
     depthWrite: false,
-    side: THREE.BackSide
+    side: THREE.FrontSide
   });
 }
 
@@ -1742,11 +1726,18 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
       varying vec2 vWorldXY;
 
       void main() {
+        if (uBaoIntensity <= 0.004) discard;
+
         // Project NOW Star (uOrigin.x, uOrigin.y, 0.18) along camera ray onto BAO plane (z = -2.2)
         float tPlane = (-2.2 - cameraPosition.z) / min(-0.1, 0.18 - cameraPosition.z);
         vec2 starOnPlane = cameraPosition.xy + (uOrigin - cameraPosition.xy) * tPlane;
         vec2 delta = vWorldXY - starOnPlane;
         float r = length(delta);
+
+        // Expanding acoustic horizon through dark obsidian superfluid space (checked BEFORE trigonometry)
+        float rHorizon = mix(1.45, 8.2, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 3.0 + uBreathVal * 0.5;
+        if (r > max(rHorizon * 2.65, 3.3) && uIgnitionShock < 0.005) discard;
+
         float ang = atan(delta.y, delta.x);
 
         // Organic superfluid dispersion & soft 2D interference shimmer
@@ -1762,9 +1753,8 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
           cos(delta.y * 1.25 - cos(delta.x * 1.05 + tFlow * 0.20))
         );
 
-        // Expanding acoustic horizon through dark obsidian superfluid space
-        float rHorizon = mix(1.45, 8.2, smoothstep(0.18, 0.92, uLock)) + uPastGoldFill * 3.0 + uBreathVal * 0.5;
-        float radialEnv = exp(-pow(max(0.0, r - 0.10) / max(0.85, rHorizon), 1.75));
+        float rEnvScaled = max(0.0, r - 0.10) / max(0.85, rHorizon);
+        float radialEnv = exp(-rEnvScaled * rEnvScaled * 0.92);
 
         // Dual incommensurate BAO waves (1 : 1.618 phi harmonic) + leading compression-slope specular glint
         float kFreq = (2.85 + uPastGoldFill * 0.40) * uBaoDensity;
@@ -1774,17 +1764,30 @@ export function createSuperfluidBaoMaterial(): THREE.ShaderMaterial {
         float w1 = sin(ph1 + 0.62 * sin(ph1));
         float w1Lead = cos(ph1 + 0.62 * sin(ph1));
         // Sharp asymmetric leading-slope glint catching oblique NOW Star light over pitch-black rarefaction troughs
-        float leadGlint = pow(clamp(w1 * 0.5 + 0.5, 0.0, 1.0), 14.0) * (0.45 + 0.55 * clamp(w1Lead, 0.0, 1.0));
-        float crestWake = pow(clamp(w1 * 0.5 + 0.5, 0.0, 1.0), 4.8) * 0.14;
-        float phiHarm   = pow(clamp(sin(ph2) * 0.5 + 0.5, 0.0, 1.0), 12.0) * 0.30;
+        float w1Pos = clamp(w1 * 0.5 + 0.5, 0.0, 1.0);
+        float w2 = w1Pos * w1Pos;
+        float w4 = w2 * w2;
+        float w8 = w4 * w4;
+        float w12 = w8 * w4;
+        float w14 = w12 * w2;
+        float leadGlint = w14 * (0.45 + 0.55 * clamp(w1Lead, 0.0, 1.0));
+        float crestWake = w4 * sqrt(w1Pos) * 0.14;
+        float p1 = clamp(sin(ph2) * 0.5 + 0.5, 0.0, 1.0);
+        float p2p = p1 * p1;
+        float p4p = p2p * p2p;
+        float phiHarm   = p4p * p4p * p4p * 0.30;
 
-        float webCaustic = pow(clamp(0.5 + 0.5 * (warp1 * 0.55 + warp2 * 0.45), 0.0, 1.0), 1.8);
+        float webBase = clamp(0.5 + 0.5 * (warp1 * 0.55 + warp2 * 0.45), 0.0, 1.0);
+        float webCaustic = webBase * webBase;
         float crestMod = mix(1.0, 0.36 + 0.42 * webCaustic + 0.22 * fluidField, nearSmooth);
         float waveField = ((leadGlint + crestWake) * crestMod + phiHarm * (0.45 + 0.55 * fluidField)) * radialEnv;
 
         // Stage 2: quiet cold-sapphire -> warm champagne standing convergence ripples around NOW
         float standPh = r * 4.8 * uBaoDensity + tFlow * 0.85 + fluidWarp;
-        float approachWave = pow(clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0), 10.0)
+        float s1 = clamp(0.5 + 0.5 * cos(standPh), 0.0, 1.0);
+        float s2 = s1 * s1;
+        float s4 = s2 * s2;
+        float approachWave = (s4 * s4 * s2)
           * exp(-r * 0.78) * uApproach * (1.0 - 0.65 * uIgnited) * 0.38;
 
         // Stage 3: razor-crisp BAO Ignition shockfront sweeping cleanly outward across the superfluid

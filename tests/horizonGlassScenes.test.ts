@@ -426,16 +426,20 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
     assert.ok(Number.isFinite(data[i]), `curveData[${i}] must be finite`);
   }
 
-  // Row 2 conservative envelope must strictly enclose both Breath & Heart vertical bounds
+  // Row 2 envelope must strictly enclose combined sky bounds (R,G) and Heart spill bounds (B,A)
   for (let i = 0; i < w; i++) {
     const by = data[i * 4];
     const rB = data[i * 4 + 2];
     const hy = data[(w + i) * 4];
     const rH = data[(w + i) * 4 + 2];
-    const envMinY = data[(w * 2 + i) * 4];
-    const envMaxY = data[(w * 2 + i) * 4 + 1];
-    assert.ok(envMinY <= Math.min(by - rB, hy - rH), `Row 2 envMinY[${i}] must bound curves`);
-    assert.ok(envMaxY >= Math.max(by + rB, hy + rH), `Row 2 envMaxY[${i}] must bound curves`);
+    const envMinYAll = data[(w * 2 + i) * 4];
+    const envMaxYAll = data[(w * 2 + i) * 4 + 1];
+    const envMinYH = data[(w * 2 + i) * 4 + 2];
+    const envMaxYH = data[(w * 2 + i) * 4 + 3];
+    assert.ok(envMinYAll <= Math.min(by - rB, hy - rH), `Row 2 envMinYAll[${i}] must bound curves`);
+    assert.ok(envMaxYAll >= Math.max(by + rB, hy + rH), `Row 2 envMaxYAll[${i}] must bound curves`);
+    assert.ok(envMinYH <= hy - rH, `Row 2 envMinYH[${i}] must bound Heart`);
+    assert.ok(envMaxYH >= hy + rH, `Row 2 envMaxYH[${i}] must bound Heart`);
   }
 
   let crossingZDiffSum = 0;
@@ -494,9 +498,17 @@ test('I-A C2 smin SDF curve texture packs finite telemetry, collapses crossing Z
   ctrl.setQuality('performance');
   assert.equal(frontUniforms!.uMarchSteps.value, 20);
   assert.equal(backUniforms!.uPlasmaSamples.value, 3);
+  assert.equal(frontUniforms!.uQualityTier.value, 0);
+  assert.equal(backUniforms!.uQualityTier.value, 0);
+  ctrl.setQuality('balanced');
+  assert.equal(frontUniforms!.uQualityTier.value, 1);
+  ctrl.setQuality('high');
+  assert.equal(frontUniforms!.uQualityTier.value, 2);
   ctrl.setQuality('ultra');
   assert.equal(frontUniforms!.uMarchSteps.value, 48);
   assert.equal(backUniforms!.uPlasmaSamples.value, 6);
+  assert.equal(frontUniforms!.uQualityTier.value, 3);
+  assert.equal(backUniforms!.uQualityTier.value, 3);
   assert.equal(resolveAlienQuality('performance'), 'performance');
   assert.ok(['balanced', 'high'].includes(resolveAlienQuality('auto')));
 
