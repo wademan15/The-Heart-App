@@ -108,14 +108,16 @@ export function createSmokedGlassTubeMaterial(opts?: {
         vec3 rimSpecCol = mix(platinum, vec3(1.02, 0.84, 0.52), clamp(uGoldMix * 0.45, 0.0, 0.45));
 
         vec3 col = jetObsidian;
-        col += coolSteel * (fresnelRim * 0.78 * uRimBoost + innerWallBand * 0.64 + stripBroad * 0.46);
-        col += rimSpecCol * (fresnelRazor * 0.96 * uRimBoost + stripHot * 0.88 + innerWallBand * stripBroad * 0.56);
-        col += causticCol * (fresnelMid * 0.42 + fresnelRim * 0.74 + innerWallBand * 0.58) * uCausticStrength * (0.86 + uPulse * 0.22);
+        col += coolSteel * (fresnelRim * 0.82 * uRimBoost + innerWallBand * 0.70 + stripBroad * 0.44);
+        col += rimSpecCol * (fresnelRazor * 0.92 * uRimBoost + stripHot * 0.84 + innerWallBand * stripBroad * 0.52);
+        col += causticCol * (fresnelMid * 0.44 + fresnelRim * 0.78 + innerWallBand * 0.62) * uCausticStrength * (0.86 + uPulse * 0.22);
 
+        // Smoked dark-crystal wall density gives thick Venetian glass depth around suspended liquid-metal cores
+        float wallShadow = smoothstep(0.65, 0.15, ndotv) * 0.16;
         float alpha = clamp(
-          uBaseAlpha + fresnelMid * 0.13 + fresnelRim * 0.54 * uRimBoost + innerWallBand * 0.24 + stripBroad * 0.24 + stripHot * 0.46,
-          0.02,
-          0.92
+          uBaseAlpha + wallShadow + fresnelMid * 0.14 + fresnelRim * 0.58 * uRimBoost + innerWallBand * 0.26 + stripBroad * 0.24 + stripHot * 0.44,
+          0.03,
+          0.94
         );
         gl_FragColor = vec4(col, alpha);
       }
@@ -250,7 +252,9 @@ export function createLiquidCoreMaterial(opts?: {
       uMaskEnd: { value: 1.0 },
       uRingBands: { value: opts?.ringBands ? 1.0 : 0.0 },
       uGoldBlend: { value: opts?.palette === 'sapphire' ? 0.0 : 1.0 },
-      uReward: { value: 0.0 }
+      uReward: { value: 0.0 },
+      uUseHistoryTex: { value: 0.0 },
+      uHistoryTex: { value: createFallbackDataTexture() }
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -279,6 +283,8 @@ export function createLiquidCoreMaterial(opts?: {
       uniform float uRingBands;
       uniform float uGoldBlend;
       uniform float uReward;
+      uniform float uUseHistoryTex;
+      uniform sampler2D uHistoryTex;
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewDir;
@@ -288,54 +294,55 @@ export function createLiquidCoreMaterial(opts?: {
         vec3 V = normalize(vViewDir);
         float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
 
-        float midBody  = pow(ndotv, 1.65);
-        float hotSpine = pow(ndotv, 6.8);
-        float rimEdge  = pow(1.0 - ndotv, 2.8) * smoothstep(0.05, 0.20, ndotv);
+        float midBody  = pow(ndotv, 1.85);
+        float hotSpine = pow(ndotv, 8.2);
+        float rimEdge  = pow(1.0 - ndotv, 2.8) * smoothstep(0.06, 0.22, ndotv);
 
-        // High-contrast molten-glass concentric & twisted filament veins (sculptural dark valleys -> bright liquid crests!)
+        // Deeply sculpted liquid-metal veins (dark obsidian-bronze valleys -> razor liquid 24k gold crests!)
         float wPhase = vUv.y * 18.8495 + sin(vUv.x * 12.5663 - uTime * 0.85) * 1.15;
-        float veinA  = pow(0.5 + 0.5 * sin(wPhase), 4.0);
-        float veinB  = pow(0.5 + 0.5 * sin(wPhase * 2.0 + vUv.x * 25.1327 + uTime * 1.15), 4.6);
+        float veinA  = pow(0.5 + 0.5 * sin(wPhase), 4.6);
+        float veinB  = pow(0.5 + 0.5 * sin(wPhase * 2.0 + vUv.x * 25.1327 + uTime * 1.15), 5.2);
         // Optional crisp concentric dark-glass refraction bands (gives I-B tori true blown-crystal depth!)
         float bandCut = uRingBands > 0.5
-          ? (0.05 + 0.95 * pow(0.5 + 0.5 * cos((ndotv * 3.14159) * 3.4), 3.2))
+          ? (0.04 + 0.96 * pow(0.5 + 0.5 * cos((ndotv * 3.14159) * 3.4), 3.4))
           : 1.0;
-        float liquidMix = clamp((0.06 + 0.96 * veinA + 0.44 * veinB) * bandCut, 0.02, 1.38);
+        float liquidMix = clamp((0.04 + 0.98 * veinA + 0.42 * veinB) * bandCut, 0.015, 1.36);
 
-        // TRUE LINEAR-sRGB 24k Molten Gold (deep obsidian-bronze troughs -> blazing saturated 24k gold -> tight champagne crest)
-        vec3 gDeep = vec3(0.005, 0.0008, 0.0001);
-        vec3 gMid  = vec3(0.72, 0.16, 0.0014);
-        vec3 gHi   = vec3(1.38, 0.48, 0.008);
-        vec3 gHot  = vec3(2.05, 1.24, 0.26);
-        vec3 goldCol = mix(gDeep, gMid, smoothstep(0.08, 0.52, ndotv) * liquidMix);
+        // TRUE LINEAR-sRGB 24k Molten Gold (ink-bronze valleys -> rich 24k liquid gold -> focused champagne glint)
+        vec3 gDeep = vec3(0.003, 0.0005, 0.0001);
+        vec3 gMid  = vec3(0.66, 0.14, 0.0012);
+        vec3 gHi   = vec3(1.36, 0.44, 0.007);
+        vec3 gHot  = vec3(2.00, 1.22, 0.24);
+        vec3 goldCol = mix(gDeep, gMid, smoothstep(0.10, 0.54, ndotv) * liquidMix);
         goldCol = mix(goldCol, gHi, clamp(midBody * liquidMix, 0.0, 1.0));
-        goldCol = mix(goldCol, gHot, clamp(hotSpine * (0.45 + 0.55 * veinA), 0.0, 0.88));
-        goldCol += vec3(0.85, 0.24, 0.004) * rimEdge * (0.44 + uReward * 0.28);
+        goldCol = mix(goldCol, gHot, clamp(hotSpine * (0.45 + 0.55 * veinA), 0.0, 0.86));
+        goldCol += vec3(0.82, 0.22, 0.003) * rimEdge * (0.40 + uReward * 0.26);
 
         // TRUE LINEAR-sRGB Electric Ice-Sapphire Crystal (deep midnight navy -> rich cobalt-sapphire -> crisp icy ridge)
-        vec3 sDeep = vec3(0.0003, 0.003, 0.018);
-        vec3 sMid  = vec3(0.006, 0.16, 0.62);
-        vec3 sHi   = vec3(0.12, 0.54, 1.22);
-        vec3 sHot  = vec3(0.78, 0.98, 1.52);
-        vec3 sapCol = mix(sDeep, sMid, smoothstep(0.08, 0.52, ndotv) * liquidMix);
+        vec3 sDeep = vec3(0.0002, 0.0025, 0.016);
+        vec3 sMid  = vec3(0.005, 0.15, 0.60);
+        vec3 sHi   = vec3(0.10, 0.52, 1.20);
+        vec3 sHot  = vec3(0.76, 0.96, 1.50);
+        vec3 sapCol = mix(sDeep, sMid, smoothstep(0.10, 0.54, ndotv) * liquidMix);
         sapCol = mix(sapCol, sHi, clamp(midBody * liquidMix, 0.0, 1.0));
-        sapCol = mix(sapCol, sHot, clamp(hotSpine * (0.45 + 0.55 * veinA), 0.0, 0.82));
-        sapCol += vec3(0.05, 0.34, 0.88) * rimEdge * 0.44;
+        sapCol = mix(sapCol, sHot, clamp(hotSpine * (0.45 + 0.55 * veinA), 0.0, 0.80));
+        sapCol += vec3(0.05, 0.34, 0.88) * rimEdge * 0.42;
 
-        // Smooth biofeedback color morph via silver-champagne transition (eliminates muddy peach midpoint at ~50% lock!)
-        float gb = clamp(uGoldBlend, 0.0, 1.0);
+        // Per-segment earned scrolling golden history when enabled (I-A), otherwise smooth live uGoldBlend
+        float histVal = uUseHistoryTex > 0.5 ? texture2D(uHistoryTex, vec2(clamp(vUv.x, 0.01, 0.99), 0.5)).r : uGoldBlend;
+        float gb = clamp(uUseHistoryTex > 0.5 ? histVal : uGoldBlend, 0.0, 1.0);
         vec3 midChampagne = mix(
-          vec3(0.004, 0.005, 0.010),
-          vec3(1.18, 0.96, 0.62),
-          smoothstep(0.08, 0.78, ndotv) * liquidMix
-        ) + vec3(0.85, 0.78, 0.64) * hotSpine * 0.45;
+          vec3(0.003, 0.004, 0.008),
+          vec3(1.14, 0.92, 0.58),
+          smoothstep(0.10, 0.78, ndotv) * liquidMix
+        ) + vec3(0.84, 0.76, 0.62) * hotSpine * 0.42;
         vec3 morphedCol = gb < 0.5
           ? mix(sapCol, midChampagne, smoothstep(0.0, 0.5, gb))
           : mix(midChampagne, goldCol, smoothstep(0.5, 1.0, gb));
         vec3 col = uPaletteMode > 0.5 ? sapCol : morphedCol;
         // Living golden resonance wave traveling smoothly along locked liquid-gold conduits
         float rewardWave = 0.5 + 0.5 * sin(vUv.x * 18.8495 - uTime * 2.4);
-        col += vec3(0.95, 0.44, 0.03) * clamp(uReward, 0.0, 1.0) * clamp(uGoldBlend, 0.0, 1.0) * (0.12 + 0.18 * rewardWave) * midBody;
+        col += vec3(0.92, 0.40, 0.025) * clamp(uReward, 0.0, 1.0) * gb * (0.10 + 0.16 * rewardWave) * midBody;
 
         // SEAMLESS C-infinity periodic comet wake (zero wrap cut seam!)
         float wakeMul = 1.0;
@@ -472,46 +479,46 @@ export function createHarpRibbonMaterial(isGold: boolean): THREE.ShaderMaterial 
         vec3 L2 = normalize(vec3(0.68, -0.25, 0.62));
         vec3 H1 = normalize(L1 + V);
         vec3 H2 = normalize(L2 + V);
-        float spec1 = pow(clamp(abs(dot(N, H1)), 0.0, 1.0), 36.0);
-        float spec2 = pow(clamp(abs(dot(N, H2)), 0.0, 1.0), 22.0);
-        float diff  = clamp(abs(dot(N, L1)) * 0.58 + abs(dot(N, L2)) * 0.42, 0.0, 1.0);
+        float spec1 = pow(clamp(abs(dot(N, H1)), 0.0, 1.0), 56.0);
+        float spec2 = pow(clamp(abs(dot(N, H2)), 0.0, 1.0), 30.0);
+        float diff  = clamp(abs(dot(N, L1)) * 0.56 + abs(dot(N, L2)) * 0.44, 0.0, 1.0);
 
-        float widthEdge = pow(abs(vUv.y * 2.0 - 1.0), 3.4);
+        float widthEdge = pow(abs(vUv.y * 2.0 - 1.0), 3.8);
 
         vec3 col;
         float alpha;
         float endTaper = smoothstep(0.0, 0.02, vUv.x) * smoothstep(1.0, 0.98, vUv.x);
 
         if (uIsGold > 0.5) {
-          vec3 gDeep = vec3(0.008, 0.0012, 0.0001);
-          vec3 gMid  = vec3(0.62, 0.15, 0.002);
-          vec3 gHi   = vec3(1.36, 0.52, 0.012);
-          vec3 gSpec = vec3(1.85, 1.24, 0.36);
-          vec3 coolMuted = vec3(0.05, 0.12, 0.24);
-          float tone = clamp(diff * 0.42 + ridgeA * 0.62 + ridgeB * 0.28, 0.0, 1.18);
-          col = mix(gDeep, gMid, smoothstep(0.10, 0.54, tone));
-          col = mix(col, gHi, smoothstep(0.50, 1.02, tone));
-          col += gSpec * (spec1 * 0.92 + spec2 * 0.42 + fresnel * 0.40 + widthEdge * 0.54);
-          col = mix(coolMuted * (0.55 + tone * 0.85) + vec3(0.28, 0.48, 0.78) * spec1 * 0.5, col, smoothstep(0.16, 0.78, uEnergy));
-          alpha = clamp((0.62 + fresnel * 0.30 + widthEdge * 0.24) * endTaper, 0.0, 0.98);
+          vec3 gDeep = vec3(0.004, 0.0006, 0.0001);
+          vec3 gMid  = vec3(0.56, 0.12, 0.0012);
+          vec3 gHi   = vec3(1.32, 0.46, 0.008);
+          vec3 gSpec = vec3(1.85, 1.18, 0.28);
+          vec3 coolMuted = vec3(0.04, 0.10, 0.22);
+          float tone = clamp(diff * 0.34 + ridgeA * 0.68 + ridgeB * 0.30, 0.0, 1.18);
+          col = mix(gDeep, gMid, smoothstep(0.14, 0.56, tone));
+          col = mix(col, gHi, smoothstep(0.54, 1.02, tone));
+          col += gSpec * (spec1 * 0.95 + spec2 * 0.42 + fresnel * 0.32 + widthEdge * 0.48);
+          col = mix(coolMuted * (0.50 + tone * 0.82) + vec3(0.24, 0.44, 0.76) * spec1 * 0.45, col, smoothstep(0.16, 0.78, uEnergy));
+          alpha = clamp((0.68 + fresnel * 0.26 + widthEdge * 0.22) * endTaper, 0.0, 0.98);
         } else {
-          vec3 sDeep = vec3(0.001, 0.008, 0.036);
-          vec3 sMid  = vec3(0.018, 0.15, 0.54);
-          vec3 sHi   = vec3(0.22, 0.64, 1.28);
-          vec3 sSpec = vec3(0.95, 1.16, 1.56);
-          float tone = clamp(diff * 0.34 + ridgeA * 0.52 + ridgeB * 0.24, 0.0, 1.14);
-          col = mix(sDeep, sMid, smoothstep(0.10, 0.56, tone));
-          col = mix(col, sHi, smoothstep(0.54, 1.02, tone));
-          col += sSpec * (spec1 * 0.98 + spec2 * 0.46 + fresnel * 0.76 + widthEdge * 0.78);
-          alpha = clamp((0.36 + fresnel * 0.54 + widthEdge * 0.46 + ridgeA * 0.22) * endTaper, 0.0, 0.96);
+          vec3 sDeep = vec3(0.0008, 0.006, 0.032);
+          vec3 sMid  = vec3(0.012, 0.14, 0.56);
+          vec3 sHi   = vec3(0.16, 0.58, 1.28);
+          vec3 sSpec = vec3(0.88, 1.12, 1.54);
+          float tone = clamp(diff * 0.28 + ridgeA * 0.58 + ridgeB * 0.26, 0.0, 1.14);
+          col = mix(sDeep, sMid, smoothstep(0.14, 0.58, tone));
+          col = mix(col, sHi, smoothstep(0.56, 1.02, tone));
+          col += sSpec * (spec1 * 0.96 + spec2 * 0.44 + fresnel * 0.62 + widthEdge * 0.68);
+          alpha = clamp((0.40 + fresnel * 0.50 + widthEdge * 0.44 + ridgeA * 0.22) * endTaper, 0.0, 0.96);
         }
 
-        // Warm champagne kiss illumination on inner center belly facing the vertical light blade — crisp ridges preserved!
+        // Warm champagne kiss illumination on inner center belly facing the vertical light blade — razor ridges preserved!
         float resGlow = smoothstep(0.25, 0.92, uEnergy);
-        float midWarm = exp(-vLocalPos.y * vLocalPos.y * 2.4) * (0.08 + resGlow * 0.36 + uPulse * 0.14 * resGlow);
-        col += vec3(1.15, 0.70, 0.18) * midWarm * (uIsGold > 0.5 ? 0.28 : 0.18);
+        float midWarm = exp(-vLocalPos.y * vLocalPos.y * 2.6) * (0.06 + resGlow * 0.28 + uPulse * 0.12 * resGlow);
+        col += vec3(1.12, 0.66, 0.14) * midWarm * (uIsGold > 0.5 ? 0.24 : 0.16);
 
-        gl_FragColor = vec4(col * (0.44 + uEnergy * 0.58), alpha);
+        gl_FragColor = vec4(col * (0.42 + uEnergy * 0.54), alpha);
       }
     `,
     transparent: true,
@@ -540,16 +547,15 @@ export function createHarpOuterStringMaterial(): THREE.ShaderMaterial {
       varying float vDisp;
       void main() {
         vUv = uv;
-        // Standing wave envelope pinned cleanly at top (uv.y=1) & bottom (uv.y=0) crystal anchor beads!
-        float env = sin(uv.y * 3.14159265);
-        float harmonic = sin(uv.y * 3.14159265 * (2.0 + floor(mod(uFreqSeed, 3.0))));
-        float wave = sin(uTime * (6.5 + uFreqSeed * 1.4) + uFreqSeed * 2.1);
-        float dispX = env * harmonic * wave * (0.012 + uEnergy * 0.14);
+        // Taut multi-harmonic harp string vibration pinned cleanly at top & bottom crystal anchor beads (zero worm bend!)
+        float env = pow(sin(uv.y * 3.14159265), 0.85);
+        float h1 = sin(uv.y * 3.14159265 * (3.0 + floor(mod(uFreqSeed, 3.0))));
+        float h2 = sin(uv.y * 3.14159265 * (6.0 + floor(mod(uFreqSeed, 2.0)))) * 0.38;
+        float wave = sin(uTime * (11.5 + uFreqSeed * 2.2) + uFreqSeed * 2.1);
+        float dispX = env * (h1 + h2) * wave * (0.004 + uEnergy * 0.044);
         vDisp = abs(dispX);
         vec3 p = position;
         p.x += dispX;
-        // Slightly thicken luminous filament belly when carrying active HRV band power
-        p.x += (p.x - position.x) * 0.0;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
@@ -610,15 +616,17 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
       float waveCrestY(float z, float layerIdx, float side) {
         float zScroll = z + uFlowZ * 2.2;
         float farAtten = 1.0 - smoothstep(-23.0, -34.5, z);
-        float nearEase = 0.56 + 0.44 * smoothstep(2.8, -5.0, z);
+        float nearEase = 0.54 + 0.46 * smoothstep(2.8, -5.0, z);
         // Live breath tide smoothly lifts the canyon walls on inhale & settles them on exhale!
-        float breathLift = 0.84 + uBreath * 0.30;
-        float baseH = (0.28 + pow(layerIdx, 1.22) * 3.95) * nearEase * breathLift;
-        float ph = layerIdx * 1.15 + side * 0.65;
-        float swell = sin(zScroll * 0.30 + ph) * (0.22 + layerIdx * 0.68)
-                    + cos(zScroll * 0.60 - ph * 0.85) * (0.10 + layerIdx * 0.26);
-        // Low coherence adds choppy higher-frequency wave turbulence; high coherence smooths it to pure glass!
-        float chopAmp = (1.0 - clamp(uCoherence, 0.0, 1.0)) * (0.18 + layerIdx * 0.32);
+        float breathLift = 0.82 + uBreath * 0.34;
+        // Organic non-uniform mountain-swell modulation breaks architectural contour uniformity into liquid blown glass!
+        float layerJitter = 0.88 + 0.24 * sin(layerIdx * 11.3 + side * 1.7);
+        float baseH = (0.24 + pow(layerIdx, 1.28) * 4.15 * layerJitter) * nearEase * breathLift;
+        float ph = layerIdx * 1.45 + side * 0.85;
+        float swell = sin(zScroll * 0.27 + ph) * (0.28 + layerIdx * 0.88)
+                    + cos(zScroll * 0.54 - ph * 0.92 + layerIdx * 2.1) * (0.14 + layerIdx * 0.36);
+        // Low coherence adds choppy higher-frequency wave turbulence; high coherence smooths it to pure blown glass!
+        float chopAmp = (1.0 - clamp(uCoherence, 0.0, 1.0)) * (0.20 + layerIdx * 0.34);
         float chop = sin(zScroll * 1.85 + layerIdx * 7.4) * cos(zScroll * 1.15 - side * 2.2) * chopAmp;
         return max(0.05, (baseH + (swell + chop) * nearEase) * farAtten);
       }
@@ -679,12 +687,14 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         float fresnel = pow(1.0 - ndotv, 3.2);
         vec3 R = reflect(-V, N);
 
-        // Anti-aliased rolled blown-glass ridge sheen peaking below the polygon edge -> ZERO white-dot edge stippling!
-        float edgeFeather = smoothstep(1.0, 0.92, vUv.y);
-        float topLip   = exp(-pow((vUv.y - 0.87) / 0.062, 2.0)) * edgeFeather;
-        float topRazor = exp(-pow((vUv.y - 0.89) / 0.026, 2.0)) * edgeFeather;
-        float subRib   = exp(-pow((vUv.y - 0.68) / 0.068, 2.0)) * 0.40;
-        float lowerRib = exp(-pow((vUv.y - 0.42) / 0.075, 2.0)) * 0.18;
+        // Organic blown-glass ridge sheen: softer broad crystal roll + deep mirror-black troughs between crests!
+        float edgeFeather = smoothstep(1.0, 0.91, vUv.y);
+        float ridgeMod = 0.68 + 0.32 * sin(vWorldPos.z * 0.35 + vLayerIdx * 7.2);
+        float topLip   = exp(-pow((vUv.y - 0.85) / 0.085, 2.0)) * edgeFeather * ridgeMod;
+        float topRazor = exp(-pow((vUv.y - 0.88) / 0.032, 2.0)) * edgeFeather * ridgeMod;
+        float subRib   = exp(-pow((vUv.y - 0.64) / 0.085, 2.0)) * 0.34;
+        float lowerRib = exp(-pow((vUv.y - 0.38) / 0.090, 2.0)) * 0.14;
+        float troughShadow = smoothstep(0.0, 0.48, vUv.y);
 
         float skySheen = pow(clamp(R.y, 0.0, 1.0), 4.2);
         vec3 toEclipse = normalize(vec3(0.0, 2.0, -31.5) - vWorldPos);
@@ -704,10 +714,10 @@ export function createGlassStrataSheetMaterial(): THREE.ShaderMaterial {
         vec3 moltenGold  = vec3(1.12, 0.44, 0.014);
 
         vec3 col = jetGlass;
-        col += steelSlate  * (fresnel * 0.62 + skySheen * 0.48 + lowerRib * 0.48);
-        col += silverIce   * (topLip * 0.62 + subRib * 0.52 + eclipseCatch * 0.58);
-        col += mix(hotPlatinum, vec3(1.15, 0.88, 0.46), cohWarm * 0.45 + reward * 0.25) * (topRazor * 0.74 + topLip * eclipseCatch * 0.82);
-        col += moltenGold  * goldEdge * 0.82;
+        col += steelSlate  * (fresnel * 0.56 + skySheen * 0.58 + lowerRib * 0.42) * (0.35 + 0.65 * troughShadow);
+        col += silverIce   * (topLip * 0.54 + subRib * 0.48 + eclipseCatch * 0.64);
+        col += mix(hotPlatinum, vec3(1.12, 0.86, 0.42), cohWarm * 0.45 + reward * 0.25) * (topRazor * 0.62 + topLip * eclipseCatch * 0.88);
+        col += moltenGold  * goldEdge * 0.78;
 
         float distFog = smoothstep(-20.0, -34.2, vWorldPos.z);
         vec3 mistCol = mix(vec3(0.016, 0.042, 0.088), vec3(0.072, 0.058, 0.038), cohWarm * 0.75 + reward * 0.25);
@@ -1028,23 +1038,23 @@ export function createPhasePearlMaterial(isGold: boolean, incandescent = false):
 
         // High-contrast translucent blown-crystal jewel orb (morphs cleanly cyan <-> deep 24k amber-gold via uGoldBlend!)
         float g = uIsGold > 0.5 ? clamp(uGoldBlend, 0.0, 1.0) : 0.0;
-        vec3 darkRim  = mix(vec3(0.004, 0.025, 0.12), vec3(0.06, 0.012, 0.0004), g);
-        vec3 midCol   = mix(vec3(0.06, 0.34, 0.84),   vec3(0.88, 0.28, 0.006),   g);
-        vec3 hotCol   = mix(vec3(0.76, 1.05, 1.42),   vec3(1.52, 0.96, 0.22),    g);
+        vec3 darkRim  = mix(vec3(0.003, 0.018, 0.10), vec3(0.045, 0.008, 0.0003), g);
+        vec3 midCol   = mix(vec3(0.05, 0.30, 0.82),   vec3(0.84, 0.24, 0.004),   g);
+        vec3 hotCol   = mix(vec3(0.62, 0.92, 1.30),   vec3(1.28, 0.78, 0.16),    g);
 
-        // Focused internal jewel core + crisp dark outer glass rim (never washes into flat white disc!)
-        float offCore = pow(clamp(dot(N, normalize(vec3(0.22, -0.22, 0.95))), 0.0, 1.0), 4.4);
-        vec3 col = mix(darkRim, midCol, smoothstep(0.14, 0.68, ndotv));
-        col = mix(col, hotCol, clamp(core * 0.36 + offCore * 0.56, 0.0, 0.84));
-        col += midCol * rim * 0.85;
+        // Deep jewel glass marble look: rich dark outer crystal rim + crisp glowing core + razor crescent glint!
+        float offCore = pow(clamp(dot(N, normalize(vec3(0.22, -0.22, 0.95))), 0.0, 1.0), 5.0);
+        vec3 col = mix(darkRim, midCol, smoothstep(0.18, 0.72, ndotv));
+        col = mix(col, hotCol, clamp(core * 0.30 + offCore * 0.48, 0.0, 0.78));
+        col += midCol * rim * 0.72;
 
         // Crisp upper-left glass studio crescent highlight
         vec3 L = normalize(vec3(-0.46, 0.66, 0.58));
-        float glint = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 72.0);
-        col += vec3(1.35, 1.38, 1.44) * glint * 1.10;
+        float glint = pow(clamp(dot(N, normalize(L + V)), 0.0, 1.0), 84.0);
+        col += vec3(1.25, 1.30, 1.38) * glint * 1.05;
 
-        float alpha = clamp(0.66 + rim * 0.32 + glint * 0.30 + offCore * 0.24, 0.0, 0.96);
-        gl_FragColor = vec4(col * (0.94 + uPulse * 0.14), alpha);
+        float alpha = clamp(0.74 + rim * 0.24 + glint * 0.26 + offCore * 0.20, 0.0, 0.98);
+        gl_FragColor = vec4(col * (0.90 + uPulse * 0.12), alpha);
       }
     `,
     transparent: true,

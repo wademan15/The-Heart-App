@@ -5,6 +5,7 @@ import type { AlienChamberId, AlienLookIndex, AlienRenderFrame } from '../compon
 import { ALIEN_CHAMBERS } from '../components/alien/alienTypes.ts';
 import { HorizonGlassController } from '../components/alien/horizonGlassScenes.ts';
 import { getLookDataStreamReport, LOOK_DATA_STREAMS } from '../components/alien/alienDataStreams.ts';
+import { ALIEN_TUTORIALS } from '../components/alien/alienTutorialData.ts';
 import { MODULE_CATALOG } from '../config/moduleCatalog.ts';
 
 function makeTestFrame(overrides?: Partial<AlienRenderFrame>): AlienRenderFrame {
@@ -250,7 +251,7 @@ test('44-Module Data Stream Registry maps every MODULE_CATALOG entry cleanly acr
   }
 });
 
-test('Look I-A projectAnchors tracks live 3D tutorial targets across breath phases', () => {
+test('All 5 Chamber I looks project live 3D tutorial target anchors within viewport bounds', () => {
   const ctrl = new HorizonGlassController(16 / 9);
   const anchorsA: Record<string, { xPct: number; yPct: number }> = {};
   const anchorsB: Record<string, { xPct: number; yPct: number }> = {};
@@ -264,15 +265,29 @@ test('Look I-A projectAnchors tracks live 3D tutorial targets across breath phas
   for (const key of ['future_arc', 'hr_scattered', 'now_star', 'past_gold']) {
     assert.ok(anchorsA[key], `Missing anchor ${key} at breathPhaseRad=0`);
     assert.ok(anchorsB[key], `Missing anchor ${key} at breathPhaseRad=PI`);
-    assert.ok(
-      anchorsA[key].xPct >= 2 && anchorsA[key].xPct <= 98 && anchorsA[key].yPct >= 4 && anchorsA[key].yPct <= 96,
-      `Anchor ${key} out of viewport bounds`
-    );
   }
   assert.ok(
     Math.abs(anchorsA.now_star.yPct - anchorsB.now_star.yPct) > 5,
     'NOW star anchor should track live breath wave elevation'
   );
+
+  for (let lk = 0 as AlienLookIndex; lk < 5; lk = (lk + 1) as AlienLookIndex) {
+    const beats = ALIEN_TUTORIALS.horizon?.[lk];
+    assert.ok(beats && beats.length === 5, `Chamber I look ${lk} must define 5 tutorial beats`);
+    const out: Record<string, { xPct: number; yPct: number }> = {};
+    ctrl.setLook(lk, 16 / 9);
+    ctrl.update(lk, makeTestFrame({ coherence: 0.72, mayerLock: 0.74, streakCount: 6 }), 16 / 9);
+    ctrl.projectAnchors(lk, out);
+    for (const beat of beats) {
+      if (beat.targetKey === 'audio_btn') continue;
+      const proj = out[beat.targetKey];
+      assert.ok(proj, `Missing 3D projected anchor "${beat.targetKey}" on look ${lk}`);
+      assert.ok(
+        proj.xPct >= 2 && proj.xPct <= 98 && proj.yPct >= 4 && proj.yPct <= 96,
+        `Anchor "${beat.targetKey}" on look ${lk} out of bounds: (${proj.xPct}, ${proj.yPct})`
+      );
+    }
+  }
 
   ctrl.dispose();
 });
