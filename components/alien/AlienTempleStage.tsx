@@ -35,12 +35,13 @@ import {
   type HorizonTunerPreviewMode
 } from './AlienHorizonTunerPanel';
 import { AlienTutorialOverlay } from './AlienTutorialOverlay';
+import { AlienAudioMixerPopover } from './AlienAudioMixerPopover';
 import { getTutorialForLook } from './alienTutorialData';
 import { lazyWithReload } from '../../utils/lazyWithReload';
 
 const AlienGlassHeart3D = lazyWithReload(() => import('./AlienGlassHeart3D'));
 const AlienHorizonGlass3D = lazyWithReload(() => import('./AlienHorizonGlass3D'));
-import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { alienAudioEngine, type AlienAudioMixerConfig } from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
   appendCoherenceSession,
@@ -158,12 +159,13 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [activeChamber, setActiveChamber] = useState<AlienChamberId>(initial.chamber);
   const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
   const [audioOn, setAudioOn] = useState<boolean>(() => alienAudioEngine.isActive());
-  const [audioVolume, setAudioVolume] = useState<number>(() => alienAudioEngine.getVolume());
+  const [audioConfig, setAudioConfig] = useState<AlienAudioMixerConfig>(() => alienAudioEngine.getConfig());
   const [activeDockPopover, setActiveDockPopover] = useState<'none' | 'breath' | 'audio'>('none');
   const breathDockRef = useRef<HTMLDivElement | null>(null);
   const audioDockRef = useRef<HTMLDivElement | null>(null);
   const popoverCloseTimerRef = useRef<number | null>(null);
   const isDraggingAudioRef = useRef(false);
+  const audioPopoverPinnedRef = useRef(false);
   const [showIrisDrawer, setShowIrisDrawer] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -280,6 +282,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       popoverCloseTimerRef.current = null;
     }
     isDraggingAudioRef.current = false;
+    audioPopoverPinnedRef.current = false;
     setActiveDockPopover('none');
   }, []);
 
@@ -288,15 +291,18 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       window.clearTimeout(popoverCloseTimerRef.current);
       popoverCloseTimerRef.current = null;
     }
+    if (which !== 'audio') {
+      audioPopoverPinnedRef.current = false;
+    }
     setActiveDockPopover(which);
   }, []);
 
   const scheduleDockPopoverClose = useCallback(() => {
-    if (isDraggingAudioRef.current) return;
+    if (isDraggingAudioRef.current || audioPopoverPinnedRef.current) return;
     if (popoverCloseTimerRef.current) window.clearTimeout(popoverCloseTimerRef.current);
     popoverCloseTimerRef.current = window.setTimeout(() => {
       popoverCloseTimerRef.current = null;
-      if (!isDraggingAudioRef.current) {
+      if (!isDraggingAudioRef.current && !audioPopoverPinnedRef.current) {
         setActiveDockPopover('none');
       }
     }, 260);
@@ -410,11 +416,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     }
   }, [look1ATuning]);
 
-  // Sync audio running state from singleton
+  // Sync audio running state & mixer config from singleton
   useEffect(() => {
-    return alienAudioEngine.subscribe((active, vol) => {
+    return alienAudioEngine.subscribeConfig((cfg, active) => {
+      setAudioConfig(cfg);
       setAudioOn(active);
-      setAudioVolume(vol);
     });
   }, []);
 
@@ -1984,7 +1990,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             )}
           </div>
 
-          {/* Meditative Audio Biofeedback Soundwave Glyph + Volume Popover (zero-gap hover bridge + drag lock) */}
+          {/* Meditative Audio Biofeedback Soundwave Glyph + Polyvagal Studio Mixer Popover (zero-gap hover bridge + click pin) */}
           <div
             ref={audioDockRef}
             className="relative flex items-center"
@@ -1994,11 +2000,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={() => {
-                handleToggleAudio();
-                openDockPopover('audio');
+                if (!audioOn) {
+                  handleToggleAudio();
+                  audioPopoverPinnedRef.current = true;
+                  openDockPopover('audio');
+                } else if (!audioPopoverPinnedRef.current || activeDockPopover !== 'audio') {
+                  audioPopoverPinnedRef.current = true;
+                  openDockPopover('audio');
+                } else {
+                  closeDockPopover();
+                }
               }}
               data-tutorial-target="audio-btn"
-              title={audioOn ? 'Pause Meditative Audio Biofeedback (A)' : 'Start Meditative Eyes-Closed Audio Biofeedback (A)'}
+              title={audioOn ? 'Open Polyvagal Audio Mixer (A to toggle audio)' : 'Start Audio & Open Polyvagal Mixer (A)'}
               aria-label="Toggle Meditative Audio Biofeedback"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                 audioOn
@@ -2011,52 +2025,35 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
             {activeDockPopover === 'audio' && (
               <div className="absolute bottom-full right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
-                <div className="flex flex-col gap-1.5 px-3 py-2 rounded-2xl bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl whitespace-nowrap">
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleToggleAudio}
-                      className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.16em] font-light border transition-colors ${
-                        audioOn
-                          ? 'bg-amber-400/20 border-amber-300/45 text-amber-100'
-                          : 'border-slate-600/45 text-slate-300 hover:text-amber-100'
-                      }`}
-                    >
-                      {audioOn ? 'Audio On' : 'Audio Off'}
-                    </button>
-                    <input
-                      type="range"
-                      min={0.05}
-                      max={1}
-                      step={0.02}
-                      value={audioVolume}
-                      onPointerDown={() => {
-                        isDraggingAudioRef.current = true;
-                        if (popoverCloseTimerRef.current) {
-                          window.clearTimeout(popoverCloseTimerRef.current);
-                          popoverCloseTimerRef.current = null;
-                        }
-                      }}
-                      onPointerUp={() => {
-                        isDraggingAudioRef.current = false;
-                      }}
-                      onPointerCancel={() => {
-                        isDraggingAudioRef.current = false;
-                      }}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        alienAudioEngine.setVolume(v);
-                        setAudioVolume(v);
-                        if (!audioOn) {
-                          alienAudioEngine.start(activeChamber);
-                          setAudioOn(true);
-                        }
-                      }}
-                      aria-label="Meditative Audio Biofeedback Volume"
-                      className="w-20 accent-amber-300 cursor-pointer h-1"
-                    />
-                  </div>
-                </div>
+                <AlienAudioMixerPopover
+                  active={audioOn}
+                  config={audioConfig}
+                  onToggleActive={handleToggleAudio}
+                  onUpdateConfig={(partial) => {
+                    alienAudioEngine.updateConfig(partial);
+                    audioPopoverPinnedRef.current = true;
+                  }}
+                  onReset={() => {
+                    alienAudioEngine.resetConfig();
+                    flashWhisper('Audio Mixer · Reset to Polyvagal Defaults');
+                  }}
+                  onAudition={(ch) => {
+                    alienAudioEngine.audition(ch);
+                    audioPopoverPinnedRef.current = true;
+                  }}
+                  onClose={closeDockPopover}
+                  onInteractStart={() => {
+                    isDraggingAudioRef.current = true;
+                    audioPopoverPinnedRef.current = true;
+                    if (popoverCloseTimerRef.current) {
+                      window.clearTimeout(popoverCloseTimerRef.current);
+                      popoverCloseTimerRef.current = null;
+                    }
+                  }}
+                  onInteractEnd={() => {
+                    isDraggingAudioRef.current = false;
+                  }}
+                />
               </div>
             )}
           </div>

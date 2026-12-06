@@ -1,18 +1,171 @@
 /**
- * Studio-Grade Generative Acoustic Biofeedback Engine
+ * Studio-Grade Polyvagal Acoustic Biofeedback Engine & Multi-Bus Mixer
  * for The he'ART App — Alien Mode (All 5 Chambers).
  *
- * Architecture (Zero Continuous Synth Drone):
- *  - Warm, clearly audible low-passed pink-noise breath ocean tide swelling with inhale and settling into rest at exhale
- *  - Expressive decaying felt-piano / singing-bowl notes triggered on start, breath turnarounds, heartbeats, and lock milestones
- *  - Warm dual-band cardiac pulse option (62 Hz body + 124 Hz speaker harmonic so small speakers reproduce it cleanly)
- *  - Warm acoustic room reverb + DynamicsCompressor & full AudioArbiter coordination
+ * Architecture:
+ *  - Zero-clipping RMS-normalized colored noise buffers (Brown / Pink / Green / White / Blue / Violet)
+ *  - Dedicated Breath Wave bus (38 Hz HPF + dual-pole smooth LPF, completely isolated from compressor pumping)
+ *  - Tunable Polyvagal Vagal-Humming Drone bus (80-340 Hz vocal range presets + formant/cello/tanpura/bowl timbres)
+ *  - Slow-attack Polyvagal indicator swells (Heart-Breath Sync, Breath Turnarounds, Optional Cardiac Pulse)
+ *  - Warm 3.2 s acoustic hall reverb + transparent peak safety limiter (-2.5 dB) & AudioArbiter coordination
  */
 
 import { audioArbiter, createAudioContext } from './audioArbiter.ts';
 import type { AlienChamberId } from '../components/alien/alienTypes.ts';
 
 export type AlienAudioMode = 'chimes' | 'air' | 'pulse';
+
+export type AlienNoiseModel = 'brown' | 'pink' | 'green' | 'white' | 'blue' | 'violet' | 'off';
+export type AlienVoiceRangeId = 'bass' | 'baritone' | 'tenor' | 'alto' | 'soprano' | 'custom';
+export type AlienDroneTimbre = 'off' | 'vocal_hum' | 'cello_fifth' | 'tanpura' | 'singing_bowl';
+export type AlienDroneBehavior = 'coherence_swell' | 'steady';
+export type AlienSyncTimbre = 'off' | 'cello_swell' | 'vocal_ooh' | 'tibetan_triad' | 'quartz_bloom';
+export type AlienTurnaroundTimbre =
+  | 'off'
+  | 'prosody_glide'
+  | 'tibetan_bowl'
+  | 'temple_gong'
+  | 'felt_chord'
+  | 'breath_swell';
+export type AlienHeartbeatTimbre = 'off' | 'stethoscope' | 'sub_pulse' | 'wood_tap' | 'felt_tap';
+
+export interface AlienAudioMixerConfig {
+  masterVolume: number;       // 0.05..1.0
+  reverbMix: number;          // 0.0..1.0
+  rootPitchHz: number;        // 80..340 Hz vocal humming & harmonic anchor
+  voiceRange: AlienVoiceRangeId;
+  noiseModel: AlienNoiseModel;
+  breathVolume: number;       // 0.0..1.0
+  breathBrightness: number;   // 0.0..1.0
+  breathDepth: number;        // 0.1..1.0
+  droneTimbre: AlienDroneTimbre;
+  droneBehavior: AlienDroneBehavior;
+  droneVolume: number;        // 0.0..1.0
+  syncTimbre: AlienSyncTimbre;
+  syncVolume: number;         // 0.0..1.0
+  turnaroundTimbre: AlienTurnaroundTimbre;
+  turnaroundVolume: number;   // 0.0..1.0
+  heartbeatTimbre: AlienHeartbeatTimbre;
+  heartbeatVolume: number;    // 0.0..1.0
+}
+
+export interface AlienNoiseProfileMeta {
+  id: AlienNoiseModel;
+  label: string;
+  shortLabel: string;
+  vibe: string;
+  minCutoffHz: number;
+  maxCutoffHz: number;
+  gainTrim: number;
+}
+
+export const ALIEN_NOISE_PROFILES: AlienNoiseProfileMeta[] = [
+  {
+    id: 'brown',
+    label: 'Brown Noise',
+    shortLabel: 'Brown',
+    vibe: 'Deep warm ocean tide',
+    minCutoffHz: 110,
+    maxCutoffHz: 1080,
+    gainTrim: 1.08
+  },
+  {
+    id: 'pink',
+    label: 'Pink Noise',
+    shortLabel: 'Pink',
+    vibe: 'Warm natural rain',
+    minCutoffHz: 150,
+    maxCutoffHz: 1420,
+    gainTrim: 0.94
+  },
+  {
+    id: 'green',
+    label: 'Green Noise',
+    shortLabel: 'Green',
+    vibe: 'Forest wind & surf',
+    minCutoffHz: 185,
+    maxCutoffHz: 1480,
+    gainTrim: 1.00
+  },
+  {
+    id: 'white',
+    label: 'White Noise',
+    shortLabel: 'White',
+    vibe: 'Open airy surf mist',
+    minCutoffHz: 210,
+    maxCutoffHz: 1800,
+    gainTrim: 0.72
+  },
+  {
+    id: 'blue',
+    label: 'Blue Noise',
+    shortLabel: 'Blue',
+    vibe: 'Soft shoreline shimmer',
+    minCutoffHz: 250,
+    maxCutoffHz: 2050,
+    gainTrim: 0.62
+  },
+  {
+    id: 'violet',
+    label: 'Violet Noise',
+    shortLabel: 'Violet',
+    vibe: 'Silky high mist',
+    minCutoffHz: 290,
+    maxCutoffHz: 2300,
+    gainTrim: 0.54
+  },
+  {
+    id: 'off',
+    label: 'Off',
+    shortLabel: 'Off',
+    vibe: 'Silence breath wave',
+    minCutoffHz: 180,
+    maxCutoffHz: 1000,
+    gainTrim: 0
+  }
+];
+
+export const ALIEN_NOISE_PROFILE_MAP: Record<AlienNoiseModel, AlienNoiseProfileMeta> =
+  ALIEN_NOISE_PROFILES.reduce(
+    (acc, item) => {
+      acc[item.id] = item;
+      return acc;
+    },
+    {} as Record<AlienNoiseModel, AlienNoiseProfileMeta>
+  );
+
+export const VOICE_RANGE_PRESETS: {
+  id: Exclude<AlienVoiceRangeId, 'custom'>;
+  label: string;
+  pitchHz: number;
+  note: string;
+}[] = [
+  { id: 'bass', label: 'Bass', pitchHz: 98, note: 'G2' },
+  { id: 'baritone', label: 'Baritone', pitchHz: 128, note: 'C3' },
+  { id: 'tenor', label: 'Tenor', pitchHz: 144, note: 'D3' },
+  { id: 'alto', label: 'Alto', pitchHz: 192, note: 'G3' },
+  { id: 'soprano', label: 'Soprano', pitchHz: 256, note: 'C4' }
+];
+
+export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
+  masterVolume: 0.78,
+  reverbMix: 0.42,
+  rootPitchHz: 128,
+  voiceRange: 'baritone',
+  noiseModel: 'brown',
+  breathVolume: 0.58,
+  breathBrightness: 0.46,
+  breathDepth: 0.80,
+  droneTimbre: 'vocal_hum',
+  droneBehavior: 'coherence_swell',
+  droneVolume: 0.46,
+  syncTimbre: 'cello_swell',
+  syncVolume: 0.58,
+  turnaroundTimbre: 'prosody_glide',
+  turnaroundVolume: 0.46,
+  heartbeatTimbre: 'off',
+  heartbeatVolume: 0.52
+};
 
 export interface AlienAudioTelemetry {
   chamber: AlienChamberId;
@@ -32,17 +185,21 @@ export interface AlienAudioTelemetry {
 }
 
 const CHANNEL_ID = 'alien_meditative_synth';
+const MIXER_STORAGE_KEY = 'heart_alien_audio_mixer_v1';
 
-// Just-Intonation meditative chord intervals (D-root / 136.1 Hz Om / 144 Hz / 128 Hz)
+// Just-Intonation meditative chord intervals anchored to user's vocal root pitch
 const JI_PENTATONIC_RATIOS = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3];
 
-const CHAMBER_ROOT_HZ: Record<AlienChamberId, number> = {
-  horizon: 136.1, // Om / Earth-Year warm C# fundamental
-  cymatic: 144.0, // Pure harmonic 144 Hz (phi-friendly shimmer)
-  vessel: 108.0, // Deep grounding somatic A-flat/A resonance
-  mind: 162.0, // Warm crystalline listening fundamental
-  peace: 128.0 // Philosophical C / planetary octave fundamental
+// Subtle chamber interval color offsets around user-selected vocal pitch (keeps humming comfortable!)
+const CHAMBER_PITCH_MUL: Record<AlienChamberId, number> = {
+  horizon: 1.0,
+  cymatic: 1.0625,
+  vessel: 0.944,
+  mind: 1.125,
+  peace: 1.0
 };
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
 
 const clamp = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
@@ -51,6 +208,100 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+export function detectVoiceRangePreset(hz: number): AlienVoiceRangeId {
+  const match = VOICE_RANGE_PRESETS.find((p) => Math.abs(p.pitchHz - hz) <= 1.5);
+  return match ? match.id : 'custom';
+}
+
+export function formatPitchNoteLabel(hz: number): string {
+  const safeHz = clamp(hz, 60, 880);
+  const midi = Math.round(69 + 12 * Math.log2(safeHz / 440));
+  const note = NOTE_NAMES[((midi % 12) + 12) % 12];
+  const octave = Math.floor(midi / 12) - 1;
+  return `${Math.round(safeHz)} Hz · ${note}${octave}`;
+}
+
+export function clampAlienAudioMixerConfig(
+  base: AlienAudioMixerConfig,
+  partial: Partial<AlienAudioMixerConfig>
+): AlienAudioMixerConfig {
+  const validNoise: AlienNoiseModel[] = ['brown', 'pink', 'green', 'white', 'blue', 'violet', 'off'];
+  const validDrone: AlienDroneTimbre[] = ['off', 'vocal_hum', 'cello_fifth', 'tanpura', 'singing_bowl'];
+  const validBehavior: AlienDroneBehavior[] = ['coherence_swell', 'steady'];
+  const validSync: AlienSyncTimbre[] = ['off', 'cello_swell', 'vocal_ooh', 'tibetan_triad', 'quartz_bloom'];
+  const validTurn: AlienTurnaroundTimbre[] = [
+    'off',
+    'prosody_glide',
+    'tibetan_bowl',
+    'temple_gong',
+    'felt_chord',
+    'breath_swell'
+  ];
+  const validHb: AlienHeartbeatTimbre[] = ['off', 'stethoscope', 'sub_pulse', 'wood_tap', 'felt_tap'];
+
+  const nextRoot = Math.round(clamp(partial.rootPitchHz ?? base.rootPitchHz, 80, 340));
+  const voiceRange =
+    partial.voiceRange && (partial.voiceRange === 'custom' || VOICE_RANGE_PRESETS.some((p) => p.id === partial.voiceRange))
+      ? partial.voiceRange
+      : partial.rootPitchHz !== undefined
+        ? detectVoiceRangePreset(nextRoot)
+        : base.voiceRange;
+
+  return {
+    masterVolume: clamp(partial.masterVolume ?? base.masterVolume, 0.05, 1.0),
+    reverbMix: clamp(partial.reverbMix ?? base.reverbMix, 0.0, 1.0),
+    rootPitchHz: nextRoot,
+    voiceRange,
+    noiseModel:
+      partial.noiseModel && validNoise.includes(partial.noiseModel) ? partial.noiseModel : base.noiseModel,
+    breathVolume: clamp(partial.breathVolume ?? base.breathVolume, 0.0, 1.0),
+    breathBrightness: clamp(partial.breathBrightness ?? base.breathBrightness, 0.0, 1.0),
+    breathDepth: clamp(partial.breathDepth ?? base.breathDepth, 0.1, 1.0),
+    droneTimbre:
+      partial.droneTimbre && validDrone.includes(partial.droneTimbre) ? partial.droneTimbre : base.droneTimbre,
+    droneBehavior:
+      partial.droneBehavior && validBehavior.includes(partial.droneBehavior)
+        ? partial.droneBehavior
+        : base.droneBehavior,
+    droneVolume: clamp(partial.droneVolume ?? base.droneVolume, 0.0, 1.0),
+    syncTimbre:
+      partial.syncTimbre && validSync.includes(partial.syncTimbre) ? partial.syncTimbre : base.syncTimbre,
+    syncVolume: clamp(partial.syncVolume ?? base.syncVolume, 0.0, 1.0),
+    turnaroundTimbre:
+      partial.turnaroundTimbre && validTurn.includes(partial.turnaroundTimbre)
+        ? partial.turnaroundTimbre
+        : base.turnaroundTimbre,
+    turnaroundVolume: clamp(partial.turnaroundVolume ?? base.turnaroundVolume, 0.0, 1.0),
+    heartbeatTimbre:
+      partial.heartbeatTimbre && validHb.includes(partial.heartbeatTimbre)
+        ? partial.heartbeatTimbre
+        : base.heartbeatTimbre,
+    heartbeatVolume: clamp(partial.heartbeatVolume ?? base.heartbeatVolume, 0.0, 1.0)
+  };
+}
+
+function loadSavedMixerConfig(): AlienAudioMixerConfig {
+  try {
+    if (typeof localStorage === 'undefined') return { ...DEFAULT_ALIEN_AUDIO_MIXER_CONFIG };
+    const raw = localStorage.getItem(MIXER_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_ALIEN_AUDIO_MIXER_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<AlienAudioMixerConfig>;
+    return clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, parsed);
+  } catch {
+    return { ...DEFAULT_ALIEN_AUDIO_MIXER_CONFIG };
+  }
+}
+
+function persistMixerConfig(cfg: AlienAudioMixerConfig) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MIXER_STORAGE_KEY, JSON.stringify(cfg));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface HorizonAudioState {
   ignited: boolean;
@@ -68,7 +319,7 @@ export interface HorizonAudioState {
 
 /**
  * Computes Chamber I (The Horizon Harp) non-droning dynamic breath air curve and
- * clean phase-lock ignition hysteresis for sparse acoustic chime rewards.
+ * clean phase-lock ignition hysteresis for smooth Polyvagal coherence rewards.
  */
 export function evaluateHorizonAudioState(
   lockInput: number,
@@ -82,8 +333,8 @@ export function evaluateHorizonAudioState(
   const justIgnited = !prevIgnited && ignited;
 
   const breathCurve = Math.pow(breath, 1.25);
-  const noiseFreqHz = 240 + Math.pow(breath, 1.2) * 980 + smoothLock * 180;
-  const noiseGain = 0.032 + breathCurve * 0.36;
+  const noiseFreqHz = 180 + Math.pow(breath, 1.2) * 860 + smoothLock * 140;
+  const noiseGain = 0.024 + breathCurve * 0.24;
 
   return {
     ignited,
@@ -101,10 +352,121 @@ export function evaluateHorizonAudioState(
 }
 
 /**
- * Generates an organic stereo hall impulse response with smooth high-frequency air damping
- * and zero metallic flutter, ideal for eyes-closed meditation.
+ * Pure deterministic stereo-capable noise synthesis with exact DC removal,
+ * zero hard clipping (peak <= 0.78, RMS ~0.18), and equal-power loop seam crossfade.
  */
-function buildHallReverbIR(ctx: AudioContext, durationSec = 4.2): AudioBuffer {
+export function generateNormalizedNoiseSamples(
+  color: Exclude<AlienNoiseModel, 'off'>,
+  sampleRate = 48000,
+  durationSec = 6.0,
+  seed = 0x13579bdf
+): Float32Array {
+  const sr = Math.max(8000, Math.round(sampleRate));
+  const length = Math.max(1024, Math.floor(sr * durationSec));
+  const out = new Float32Array(length);
+  const fadeSamples = Math.min(Math.floor(sr * 0.18), Math.floor(length / 8));
+
+  let s = seed >>> 0;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return (s / 4294967296) * 2 - 1;
+  };
+
+  if (color === 'white') {
+    for (let i = 0; i < length; i++) {
+      out[i] = rand();
+    }
+  } else if (color === 'brown') {
+    // -6 dB/oct leaky Brownian random walk with highpass settle so wind/surf sounds velvety
+    let last = 0;
+    let dc = 0;
+    for (let i = 0; i < length; i++) {
+      const w = rand();
+      last = (last + 0.024 * w) / 1.024;
+      dc += 0.0005 * (last - dc);
+      out[i] = last - dc;
+    }
+  } else if (color === 'violet') {
+    let prev = 0;
+    for (let i = 0; i < length; i++) {
+      const w = rand();
+      out[i] = (w - prev) * 0.55;
+      prev = w;
+    }
+  } else {
+    // Pink / Green / Blue via Paul Kellet's 7-stage -3 dB/oct pink filter
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    let prevPink = 0;
+    const f0 = 520;
+    const Q = 0.72;
+    const w0 = (2 * Math.PI * f0) / sr;
+    const alpha = Math.sin(w0) / (2 * Q);
+    const cosW0 = Math.cos(w0);
+    const a0 = 1 + alpha;
+    const bpB0 = alpha / a0;
+    const bpB2 = -alpha / a0;
+    const bpA1 = (-2 * cosW0) / a0;
+    const bpA2 = (1 - alpha) / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+
+    for (let i = 0; i < length; i++) {
+      const w = rand();
+      b0 = 0.99886 * b0 + w * 0.0555179;
+      b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522;
+      b5 = -0.7616 * b5 - w * 0.0168980;
+      const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+      b6 = w * 0.115926;
+
+      if (color === 'pink') {
+        out[i] = pink;
+      } else if (color === 'blue') {
+        out[i] = (pink - prevPink) * 2.2;
+        prevPink = pink;
+      } else {
+        // Green noise: natural mid-band wind & ocean texture (~520 Hz center)
+        const bp = bpB0 * pink + bpB2 * x2 - bpA1 * y1 - bpA2 * y2;
+        x2 = x1;
+        x1 = pink;
+        y2 = y1;
+        y1 = bp;
+        out[i] = bp * 2.2 + pink * 0.22;
+      }
+    }
+  }
+
+  // Exact DC removal + RMS & Peak normalization (guarantees ZERO digital clipping)
+  let mean = 0;
+  for (let i = 0; i < length; i++) mean += out[i];
+  mean /= length;
+  let sumSq = 0;
+  let maxAbs = 1e-6;
+  for (let i = 0; i < length; i++) {
+    const v = out[i] - mean;
+    out[i] = v;
+    sumSq += v * v;
+    const av = Math.abs(v);
+    if (av > maxAbs) maxAbs = av;
+  }
+  const rms = Math.sqrt(sumSq / length) || 1;
+  const scale = Math.min(0.18 / rms, 0.78 / maxAbs);
+  for (let i = 0; i < length; i++) {
+    out[i] *= scale;
+  }
+
+  // Equal-power loop boundary crossfade for seamless infinite cycling
+  for (let i = 0; i < fadeSamples; i++) {
+    const t = i / fadeSamples;
+    const tailIdx = length - fadeSamples + i;
+    out[i] = out[i] * Math.sin(t * Math.PI * 0.5) + out[tailIdx] * Math.cos(t * Math.PI * 0.5);
+  }
+
+  return out;
+}
+
+function buildHallReverbIR(ctx: AudioContext, durationSec = 3.2): AudioBuffer {
   const sr = ctx.sampleRate;
   const len = Math.floor(sr * durationSec);
   const buf = ctx.createBuffer(2, len, sr);
@@ -118,79 +480,75 @@ function buildHallReverbIR(ctx: AudioContext, durationSec = 4.2): AudioBuffer {
     };
     for (let i = 0; i < len; i++) {
       const t = i / len;
-      const attack = Math.min(1, i / (sr * 0.028));
-      const decay = 0.65 * Math.exp(-t * 4.4) + 0.35 * Math.exp(-t * 1.9);
-      const alpha = 0.08 + 0.24 * (1 - t);
+      const attack = Math.min(1, i / (sr * 0.032));
+      const decay = 0.62 * Math.exp(-t * 4.2) + 0.38 * Math.exp(-t * 1.8);
+      const alpha = 0.06 + 0.20 * (1 - t);
       lp += alpha * (rand() - lp);
-      data[i] = lp * attack * decay * 0.42;
+      data[i] = lp * attack * decay * 0.34;
     }
   }
   return buf;
 }
 
-/**
- * Generates seamless looping stereo Pink Noise (Paul Kellet's 3-pole filter)
- * normalized for clean, audible breath ocean tides on both speakers and headphones.
- */
-function buildStereoPinkNoise(ctx: AudioContext, durationSec = 8.0): AudioBuffer {
+function buildStereoNoiseBuffer(ctx: AudioContext, color: Exclude<AlienNoiseModel, 'off'>): AudioBuffer {
   const sr = ctx.sampleRate;
-  const len = Math.floor(sr * durationSec);
-  const buf = ctx.createBuffer(2, len, sr);
-  for (let ch = 0; ch < 2; ch++) {
-    const data = buf.getChannelData(ch);
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    let seed = ch === 0 ? 0x13579bdf : 0x2468ace1;
-    const rand = () => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return (seed / 4294967296) * 2 - 1;
-    };
-    for (let i = 0; i < len; i++) {
-      const white = rand();
-      b0 = 0.99886 * b0 + white * 0.0555179;
-      b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
-      const pink = clamp((b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.30, -0.95, 0.95);
-      b6 = white * 0.115926;
-      data[i] = pink;
-    }
-    // Crossfade last 0.25s into start for clickless loop
-    const xf = Math.floor(sr * 0.25);
-    for (let i = 0; i < xf; i++) {
-      const w = i / xf;
-      data[i] = data[i] * w + data[len - xf + i] * (1 - w);
-    }
-  }
+  const left = generateNormalizedNoiseSamples(color, sr, 6.0, 0x13579bdf);
+  const right = generateNormalizedNoiseSamples(color, sr, 6.0, 0x2468ace1);
+  const buf = ctx.createBuffer(2, left.length, sr);
+  buf.getChannelData(0).set(left);
+  buf.getChannelData(1).set(right);
   return buf;
 }
 
 class AlienMeditativeAudioEngine {
   private ctx: AudioContext | null = null;
   private running = false;
-  private volume = 0.78;
+  private config: AlienAudioMixerConfig = loadSavedMixerConfig();
   private mode: AlienAudioMode = 'chimes';
   private chamber: AlienChamberId = 'horizon';
   private unregisterArbiter: (() => void) | null = null;
-  private listeners = new Set<(active: boolean, volume: number, mode: AlienAudioMode) => void>();
 
-  // Master graph nodes (zero continuous oscillator pad or held drone!)
-  private compNode: DynamicsCompressorNode | null = null;
+  private legacyListeners = new Set<(active: boolean, volume: number, mode: AlienAudioMode) => void>();
+  private configListeners = new Set<(cfg: AlienAudioMixerConfig, active: boolean) => void>();
+
+  // Master safety stage (peak safety limiter — never pumps the breath wave)
+  private safetyBus: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private wetBus: GainNode | null = null;
+  private wetGain: GainNode | null = null;
 
-  // Pink-noise breath air tide
+  // Dedicated Breath Wave bus (38 Hz HPF + 2-pole LPF cascade)
+  private noiseCache = new Map<Exclude<AlienNoiseModel, 'off'>, AudioBuffer>();
+  private activeNoiseModel: AlienNoiseModel = 'off';
   private noiseSrc: AudioBufferSourceNode | null = null;
-  private noiseFilter: BiquadFilterNode | null = null;
-  private noiseGain: GainNode | null = null;
+  private breathHpf: BiquadFilterNode | null = null;
+  private breathLpf1: BiquadFilterNode | null = null;
+  private breathLpf2: BiquadFilterNode | null = null;
+  private breathGain: GainNode | null = null;
 
-  private lastHarpIndex = 0;
-  private lastBeatToneAt = 0;
+  // Dedicated Polyvagal Humming Drone bus
+  private droneOsc1: OscillatorNode | null = null;
+  private droneOsc2: OscillatorNode | null = null;
+  private droneOsc3: OscillatorNode | null = null;
+  private droneG1: GainNode | null = null;
+  private droneG2: GainNode | null = null;
+  private droneG3: GainNode | null = null;
+  private droneLfo: OscillatorNode | null = null;
+  private droneLfoGain: GainNode | null = null;
+  private droneFormant: BiquadFilterNode | null = null;
+  private droneLpf: BiquadFilterNode | null = null;
+  private droneGain: GainNode | null = null;
+
+  // Telemetry smoothing & cadence state
+  private smoothBreath = 0.5;
+  private smoothLock = 0.5;
   private horizonIgnited = false;
   private prevBreathVal = 0.5;
   private breathRising = true;
   private lastTurnChimeAt = 0;
+  private lastSyncSwellAt = 0;
+  private lastBeatToneAt = 0;
+  private lastHarpIndex = 0;
   private lastResumeTryAt = 0;
 
   isActive(): boolean {
@@ -198,7 +556,7 @@ class AlienMeditativeAudioEngine {
   }
 
   getVolume(): number {
-    return this.volume;
+    return this.config.masterVolume;
   }
 
   getMode(): AlienAudioMode {
@@ -211,29 +569,66 @@ class AlienMeditativeAudioEngine {
     this.emit();
   }
 
+  getConfig(): AlienAudioMixerConfig {
+    return { ...this.config };
+  }
+
   subscribe(fn: (active: boolean, volume: number, mode: AlienAudioMode) => void): () => void {
-    this.listeners.add(fn);
-    fn(this.running, this.volume, this.mode);
+    this.legacyListeners.add(fn);
+    fn(this.running, this.config.masterVolume, this.mode);
     return () => {
-      this.listeners.delete(fn);
+      this.legacyListeners.delete(fn);
+    };
+  }
+
+  subscribeConfig(fn: (cfg: AlienAudioMixerConfig, active: boolean) => void): () => void {
+    this.configListeners.add(fn);
+    fn({ ...this.config }, this.running);
+    return () => {
+      this.configListeners.delete(fn);
     };
   }
 
   private emit() {
-    this.listeners.forEach(fn => fn(this.running, this.volume, this.mode));
+    const snap = { ...this.config };
+    this.legacyListeners.forEach((fn) => fn(this.running, snap.masterVolume, this.mode));
+    this.configListeners.forEach((fn) => fn(snap, this.running));
   }
 
   setVolume(vol: number) {
-    this.volume = clamp(vol, 0, 1);
-    if (this.ctx && this.masterGain && this.running) {
-      this.masterGain.gain.setTargetAtTime(this.volume * 0.92, this.ctx.currentTime, 0.08);
+    this.updateConfig({ masterVolume: clamp(vol, 0.05, 1.0) });
+  }
+
+  updateConfig(partial: Partial<AlienAudioMixerConfig>): AlienAudioMixerConfig {
+    const prevNoise = this.config.noiseModel;
+    this.config = clampAlienAudioMixerConfig(this.config, partial);
+    persistMixerConfig(this.config);
+
+    if (this.running && this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(this.config.masterVolume * 0.88, now, 0.06);
+      }
+      if (this.wetGain) {
+        this.wetGain.gain.setTargetAtTime(this.config.reverbMix * 0.55, now, 0.08);
+      }
+      if (this.config.noiseModel !== prevNoise || this.config.noiseModel !== this.activeNoiseModel) {
+        this.applyNoiseModel(this.config.noiseModel);
+      }
+      this.applyDroneParameters(now);
+      this.applyBreathShape(now);
     }
+
     this.emit();
+    return { ...this.config };
+  }
+
+  resetConfig(): AlienAudioMixerConfig {
+    return this.updateConfig({ ...DEFAULT_ALIEN_AUDIO_MIXER_CONFIG });
   }
 
   start(chamber: AlienChamberId): boolean {
     this.chamber = chamber;
-    this.mode = 'chimes';
     if (audioArbiter.isMuted()) {
       audioArbiter.setMuted(false);
     }
@@ -245,7 +640,6 @@ class AlienMeditativeAudioEngine {
     const ctx = createAudioContext();
     if (!ctx) return false;
     this.ctx = ctx;
-    // Resume synchronously while inside the user click gesture
     ctx.resume().catch(() => {});
 
     if (!this.unregisterArbiter) {
@@ -255,69 +649,145 @@ class AlienMeditativeAudioEngine {
 
     const now = ctx.currentTime;
 
-    // Master Compressor -> Master Gain -> Destination
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.setValueAtTime(-14, now);
-    comp.knee.setValueAtTime(18, now);
-    comp.ratio.setValueAtTime(3.0, now);
-    comp.attack.setValueAtTime(0.015, now);
-    comp.release.setValueAtTime(0.22, now);
+    // 1. Transparent peak safety limiter (normal signals stay cleanly below -2.5 dB -> zero pumping!)
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.setValueAtTime(-2.5, now);
+    limiter.knee.setValueAtTime(6, now);
+    limiter.ratio.setValueAtTime(6.0, now);
+    limiter.attack.setValueAtTime(0.008, now);
+    limiter.release.setValueAtTime(0.18, now);
 
     const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(0.001, now);
-    masterGain.gain.setTargetAtTime(this.volume * 0.92, now, 0.05);
-    comp.connect(masterGain);
+    masterGain.gain.setValueAtTime(0.0005, now);
+    masterGain.gain.setTargetAtTime(this.config.masterVolume * 0.88, now, 0.08);
+    limiter.connect(masterGain);
     masterGain.connect(ctx.destination);
-    this.compNode = comp;
+    this.safetyBus = limiter;
     this.masterGain = masterGain;
 
-    // Warm 2.6 s Acoustic Room Reverb Bus for decaying notes & breath air
+    // 2. Warm Hall Reverb Bus (3.2 s stone room)
     const convolver = ctx.createConvolver();
-    convolver.buffer = buildHallReverbIR(ctx, 2.6);
+    convolver.buffer = buildHallReverbIR(ctx, 3.2);
     const wetGain = ctx.createGain();
-    wetGain.gain.setValueAtTime(0.48, now);
+    wetGain.gain.setValueAtTime(this.config.reverbMix * 0.55, now);
     convolver.connect(wetGain);
-    wetGain.connect(comp);
+    wetGain.connect(limiter);
+    this.wetGain = wetGain;
     this.wetBus = ctx.createGain();
     this.wetBus.gain.setValueAtTime(1.0, now);
     this.wetBus.connect(convolver);
 
-    // Warm Low-Passed Pink-Noise Breath Ocean Tide (swells cleanly on inhale -> settles on exhale)
-    const noiseSrc = ctx.createBufferSource();
-    noiseSrc.buffer = buildStereoPinkNoise(ctx, 8.0);
-    noiseSrc.loop = true;
+    // 3. Dedicated Breath Wave Bus (38 Hz HPF + smooth dual-pole LPF cascade)
+    const hpf = ctx.createBiquadFilter();
+    hpf.type = 'highpass';
+    hpf.frequency.setValueAtTime(38, now);
+    hpf.Q.setValueAtTime(0.7, now);
 
-    const noiseFilter = ctx.createBiquadFilter();
-    noiseFilter.type = 'lowpass';
-    noiseFilter.frequency.setValueAtTime(480, now);
-    noiseFilter.Q.setValueAtTime(0.7, now);
+    const lpf1 = ctx.createBiquadFilter();
+    lpf1.type = 'lowpass';
+    lpf1.frequency.setValueAtTime(380, now);
+    lpf1.Q.setValueAtTime(0.62, now);
 
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.14, now);
+    const lpf2 = ctx.createBiquadFilter();
+    lpf2.type = 'lowpass';
+    lpf2.frequency.setValueAtTime(380, now);
+    lpf2.Q.setValueAtTime(0.62, now);
 
-    noiseSrc.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(comp);
-    noiseGain.connect(this.wetBus);
-    noiseSrc.start(now);
+    const bGain = ctx.createGain();
+    bGain.gain.setValueAtTime(0.0001, now);
 
-    this.noiseSrc = noiseSrc;
-    this.noiseFilter = noiseFilter;
-    this.noiseGain = noiseGain;
+    const breathWetSend = ctx.createGain();
+    breathWetSend.gain.setValueAtTime(0.20, now);
+
+    hpf.connect(lpf1);
+    lpf1.connect(lpf2);
+    lpf2.connect(bGain);
+    bGain.connect(limiter);
+    bGain.connect(breathWetSend);
+    breathWetSend.connect(this.wetBus);
+
+    this.breathHpf = hpf;
+    this.breathLpf1 = lpf1;
+    this.breathLpf2 = lpf2;
+    this.breathGain = bGain;
+    this.activeNoiseModel = 'off';
+    this.applyNoiseModel(this.config.noiseModel);
+
+    // 4. Dedicated Tunable Polyvagal Vocal-Humming Drone Bus
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const osc3 = ctx.createOscillator();
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+    const g3 = ctx.createGain();
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'peaking';
+    formant.frequency.setValueAtTime(this.config.rootPitchHz * 2.2, now);
+    formant.Q.setValueAtTime(2.2, now);
+    formant.gain.setValueAtTime(4.5, now);
+
+    const dLpf = ctx.createBiquadFilter();
+    dLpf.type = 'lowpass';
+    dLpf.frequency.setValueAtTime(460, now);
+    dLpf.Q.setValueAtTime(0.68, now);
+
+    const dGain = ctx.createGain();
+    dGain.gain.setValueAtTime(0.0001, now);
+
+    const droneWetSend = ctx.createGain();
+    droneWetSend.gain.setValueAtTime(0.36, now);
+
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(0.15, now);
+    const lfoG = ctx.createGain();
+    lfoG.gain.setValueAtTime(0.35, now);
+    lfo.connect(lfoG);
+    lfoG.connect(osc1.frequency);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    osc3.connect(g3);
+    g1.connect(formant);
+    g2.connect(formant);
+    g3.connect(formant);
+    formant.connect(dLpf);
+    dLpf.connect(dGain);
+    dGain.connect(limiter);
+    dGain.connect(droneWetSend);
+    droneWetSend.connect(this.wetBus);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc3.start(now);
+    lfo.start(now);
+
+    this.droneOsc1 = osc1;
+    this.droneOsc2 = osc2;
+    this.droneOsc3 = osc3;
+    this.droneG1 = g1;
+    this.droneG2 = g2;
+    this.droneG3 = g3;
+    this.droneLfo = lfo;
+    this.droneLfoGain = lfoG;
+    this.droneFormant = formant;
+    this.droneLpf = dLpf;
+    this.droneGain = dGain;
 
     this.prevBreathVal = 0.5;
     this.breathRising = true;
-    this.lastTurnChimeAt = now - 1.5;
+    this.lastTurnChimeAt = now - 2.0;
+    this.lastSyncSwellAt = now - 3.0;
     this.lastBeatToneAt = now - 0.8;
     this.lastResumeTryAt = now;
 
     this.running = true;
+    this.applyDroneParameters(now);
+    this.applyBreathShape(now);
     ctx.resume().catch(() => {});
     this.emit();
 
-    const root = CHAMBER_ROOT_HZ[chamber];
-    this.triggerFeltTone(root * 2, 0.38, 2.4, 0.06);
-    this.triggerFeltTone(root * 3, 0.28, 2.5, 0.24);
     return true;
   }
 
@@ -330,29 +800,52 @@ class AlienMeditativeAudioEngine {
       const now = ctx.currentTime;
       try {
         this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setTargetAtTime(0.0001, now, 0.12);
+        this.masterGain.gain.setTargetAtTime(0.0001, now, 0.14);
       } catch {
         // ignore
       }
       const toClose = ctx;
       const nSrc = this.noiseSrc;
+      const dOscs = [this.droneOsc1, this.droneOsc2, this.droneOsc3, this.droneLfo].filter(Boolean) as OscillatorNode[];
       setTimeout(() => {
         try {
           nSrc?.stop();
         } catch {
           // ignore
         }
+        dOscs.forEach((o) => {
+          try {
+            o.stop();
+          } catch {
+            // ignore
+          }
+        });
         toClose.close().catch(() => {});
-      }, 420);
+      }, 450);
     }
 
     this.ctx = null;
-    this.compNode = null;
+    this.safetyBus = null;
     this.masterGain = null;
     this.wetBus = null;
+    this.wetGain = null;
     this.noiseSrc = null;
-    this.noiseFilter = null;
-    this.noiseGain = null;
+    this.breathHpf = null;
+    this.breathLpf1 = null;
+    this.breathLpf2 = null;
+    this.breathGain = null;
+    this.activeNoiseModel = 'off';
+    this.droneOsc1 = null;
+    this.droneOsc2 = null;
+    this.droneOsc3 = null;
+    this.droneG1 = null;
+    this.droneG2 = null;
+    this.droneG3 = null;
+    this.droneLfo = null;
+    this.droneLfoGain = null;
+    this.droneFormant = null;
+    this.droneLpf = null;
+    this.droneGain = null;
     this.horizonIgnited = false;
     this.emit();
   }
@@ -365,12 +858,196 @@ class AlienMeditativeAudioEngine {
     return this.start(chamber);
   }
 
+  private applyNoiseModel(model: AlienNoiseModel) {
+    if (!this.ctx || !this.breathHpf) return;
+    if (this.activeNoiseModel === model && (model === 'off' || this.noiseSrc)) return;
+
+    if (this.noiseSrc) {
+      try {
+        this.noiseSrc.stop();
+        this.noiseSrc.disconnect();
+      } catch {
+        // ignore
+      }
+      this.noiseSrc = null;
+    }
+
+    this.activeNoiseModel = model;
+    if (model === 'off') {
+      if (this.breathGain) {
+        this.breathGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.08);
+      }
+      return;
+    }
+
+    let buf = this.noiseCache.get(model);
+    if (!buf) {
+      buf = buildStereoNoiseBuffer(this.ctx, model);
+      this.noiseCache.set(model, buf);
+    }
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.connect(this.breathHpf);
+    src.start(this.ctx.currentTime);
+    this.noiseSrc = src;
+  }
+
+  private applyBreathShape(now: number) {
+    if (!this.breathLpf1 || !this.breathLpf2 || !this.breathGain) return;
+    if (this.config.noiseModel === 'off' || this.config.breathVolume <= 0.005) {
+      this.breathGain.gain.setTargetAtTime(0.0001, now, 0.12);
+      return;
+    }
+    const profile = ALIEN_NOISE_PROFILE_MAP[this.config.noiseModel] ?? ALIEN_NOISE_PROFILE_MAP.brown;
+    const env = Math.pow(clamp(this.smoothBreath, 0, 1), 1.18);
+    const bright = 0.24 + 0.76 * this.config.breathBrightness;
+    const cutoff =
+      profile.minCutoffHz +
+      env * (profile.maxCutoffHz - profile.minCutoffHz) * bright +
+      this.smoothLock * 75;
+    const floorFrac = Math.max(0.08, 1.0 - this.config.breathDepth * 0.88);
+    const targetGain =
+      this.config.breathVolume *
+      profile.gainTrim *
+      0.44 *
+      (floorFrac + (1 - floorFrac) * env);
+
+    this.breathLpf1.frequency.setTargetAtTime(cutoff, now, 0.14);
+    this.breathLpf2.frequency.setTargetAtTime(cutoff * 1.12, now, 0.14);
+    this.breathGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, 0.16);
+  }
+
+  private applyDroneParameters(now: number) {
+    if (
+      !this.droneOsc1 ||
+      !this.droneOsc2 ||
+      !this.droneOsc3 ||
+      !this.droneG1 ||
+      !this.droneG2 ||
+      !this.droneG3 ||
+      !this.droneFormant ||
+      !this.droneLpf ||
+      !this.droneGain ||
+      !this.droneLfoGain
+    ) {
+      return;
+    }
+
+    const root = clamp(this.config.rootPitchHz, 80, 340);
+    const timbre = this.config.droneTimbre;
+
+    if (timbre === 'off' || this.config.droneVolume <= 0.005) {
+      this.droneGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      return;
+    }
+
+    if (timbre === 'vocal_hum') {
+      this.droneOsc1.type = 'triangle';
+      this.droneOsc2.type = 'sine';
+      this.droneOsc3.type = 'sine';
+      this.droneOsc1.frequency.setTargetAtTime(root, now, 0.08);
+      this.droneOsc2.frequency.setTargetAtTime(root * 1.5, now, 0.08);
+      this.droneOsc3.frequency.setTargetAtTime(root * 2.0, now, 0.08);
+      this.droneG1.gain.setTargetAtTime(0.68, now, 0.1);
+      this.droneG2.gain.setTargetAtTime(0.24, now, 0.1);
+      this.droneG3.gain.setTargetAtTime(0.14, now, 0.1);
+      this.droneFormant.frequency.setTargetAtTime(clamp(root * 2.2, 220, 620), now, 0.1);
+      this.droneFormant.gain.setTargetAtTime(5.0, now, 0.1);
+      this.droneLpf.frequency.setTargetAtTime(clamp(root * 3.4 + this.smoothBreath * 90, 320, 980), now, 0.16);
+      this.droneLfoGain.gain.setTargetAtTime(0.32, now, 0.1);
+    } else if (timbre === 'cello_fifth') {
+      this.droneOsc1.type = 'sawtooth';
+      this.droneOsc2.type = 'sawtooth';
+      this.droneOsc3.type = 'triangle';
+      this.droneOsc1.frequency.setTargetAtTime(root, now, 0.08);
+      this.droneOsc2.frequency.setTargetAtTime(root * 1.5, now, 0.08);
+      this.droneOsc3.frequency.setTargetAtTime(root * 2.0, now, 0.08);
+      this.droneG1.gain.setTargetAtTime(0.46, now, 0.1);
+      this.droneG2.gain.setTargetAtTime(0.26, now, 0.1);
+      this.droneG3.gain.setTargetAtTime(0.16, now, 0.1);
+      this.droneFormant.frequency.setTargetAtTime(clamp(root * 2.0, 220, 560), now, 0.1);
+      this.droneFormant.gain.setTargetAtTime(2.0, now, 0.1);
+      this.droneLpf.frequency.setTargetAtTime(clamp(root * 2.8 + this.smoothBreath * 140, 260, 880), now, 0.16);
+      this.droneLfoGain.gain.setTargetAtTime(0.45, now, 0.1);
+    } else if (timbre === 'tanpura') {
+      this.droneOsc1.type = 'sawtooth';
+      this.droneOsc2.type = 'triangle';
+      this.droneOsc3.type = 'sine';
+      this.droneOsc1.frequency.setTargetAtTime(root, now, 0.08);
+      this.droneOsc2.frequency.setTargetAtTime(root * 1.5, now, 0.08);
+      this.droneOsc3.frequency.setTargetAtTime(root * 2.0, now, 0.08);
+      this.droneG1.gain.setTargetAtTime(0.38, now, 0.1);
+      this.droneG2.gain.setTargetAtTime(0.36, now, 0.1);
+      this.droneG3.gain.setTargetAtTime(0.24, now, 0.1);
+      this.droneFormant.frequency.setTargetAtTime(clamp(root * 3.0, 280, 900), now, 0.1);
+      this.droneFormant.gain.setTargetAtTime(3.2, now, 0.1);
+      this.droneLpf.frequency.setTargetAtTime(clamp(root * 4.2 + this.smoothLock * 160, 380, 1280), now, 0.16);
+      this.droneLfoGain.gain.setTargetAtTime(0.25, now, 0.1);
+    } else {
+      // singing_bowl
+      this.droneOsc1.type = 'sine';
+      this.droneOsc2.type = 'sine';
+      this.droneOsc3.type = 'sine';
+      this.droneOsc1.frequency.setTargetAtTime(root, now, 0.08);
+      this.droneOsc2.frequency.setTargetAtTime(root * 2.0, now, 0.08);
+      this.droneOsc3.frequency.setTargetAtTime(root * 2.756, now, 0.08);
+      this.droneG1.gain.setTargetAtTime(0.68, now, 0.1);
+      this.droneG2.gain.setTargetAtTime(0.22, now, 0.1);
+      this.droneG3.gain.setTargetAtTime(0.11, now, 0.1);
+      this.droneFormant.gain.setTargetAtTime(0.0, now, 0.1);
+      this.droneLpf.frequency.setTargetAtTime(clamp(root * 4.5, 420, 1400), now, 0.16);
+      this.droneLfoGain.gain.setTargetAtTime(0.18, now, 0.1);
+    }
+
+    const lockFactor =
+      this.config.droneBehavior === 'steady'
+        ? 0.72 + 0.28 * this.smoothLock
+        : smoothstep(0.28, 0.84, this.smoothLock);
+    const breathMod = 0.80 + 0.20 * this.smoothBreath;
+    const gainTarget = this.config.droneVolume * 0.28 * lockFactor * breathMod;
+    this.droneGain.gain.setTargetAtTime(Math.max(0.0001, gainTarget), now, 0.28);
+  }
+
   /**
-   * Continuously shapes the breath ocean tide (~15-20 Hz) and triggers sparse,
-   * naturally decaying felt-piano/singing-bowl notes on breath turnarounds and coherence ignition.
+   * Auditions any individual mixer channel immediately at the user's current pitch & timbre.
+   */
+  audition(channel: 'sync' | 'turnaround' | 'heartbeat' | 'drone') {
+    if (!this.running || !this.ctx) {
+      this.start(this.chamber);
+    }
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const pitch = this.getActiveRootPitch();
+    if (channel === 'sync') {
+      this.triggerSyncCue(pitch, Math.max(0.22, this.config.syncVolume));
+    } else if (channel === 'turnaround') {
+      this.triggerTurnaroundCue(pitch, true, Math.max(0.22, this.config.turnaroundVolume));
+    } else if (channel === 'heartbeat') {
+      this.triggerHeartbeatCue(Math.max(0.28, this.config.heartbeatVolume), 0.9);
+    } else {
+      // Drone audition: pulse drone bus briefly even in coherence_swell mode
+      this.applyDroneParameters(now);
+      if (this.droneGain && this.config.droneTimbre !== 'off') {
+        const vol = Math.max(0.25, this.config.droneVolume) * 0.28;
+        this.droneGain.gain.cancelScheduledValues(now);
+        this.droneGain.gain.setTargetAtTime(vol, now, 0.08);
+      }
+    }
+  }
+
+  private getActiveRootPitch(): number {
+    return clamp(this.config.rootPitchHz * CHAMBER_PITCH_MUL[this.chamber], 75, 420);
+  }
+
+  /**
+   * Continuously drives the zero-clipping breath wave, tunable vagal humming drone,
+   * and gentle Polyvagal phase-transition & coherence-sync swells.
    */
   update(t: AlienAudioTelemetry) {
-    if (!this.running || !this.ctx || !this.noiseFilter || !this.noiseGain) return;
+    if (!this.running || !this.ctx) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     if (ctx.state === 'suspended' && !audioArbiter.isMuted() && now - this.lastResumeTryAt > 1.0) {
@@ -378,99 +1055,85 @@ class AlienMeditativeAudioEngine {
       ctx.resume().catch(() => {});
     }
 
-    const prevChamber = this.chamber;
     this.chamber = t.chamber;
 
-    const root = CHAMBER_ROOT_HZ[t.chamber];
     const coh = clamp(t.coherence, 0, 1);
     const lock = clamp(t.mayerLock, 0, 1);
     const breath = clamp(t.breathVal, 0, 1);
-    const still = clamp(t.stillness, 0, 1);
+    const combinedLock = Math.max(coh, lock);
 
-    let horizonState: HorizonAudioState | null = null;
+    // Smooth telemetry so breath LPF and drone swelling never jitter
+    this.smoothBreath += (breath - this.smoothBreath) * 0.24;
+    this.smoothLock += (combinedLock - this.smoothLock) * 0.14;
+
     if (t.chamber === 'horizon') {
-      horizonState = evaluateHorizonAudioState(Math.max(lock, coh), this.horizonIgnited, breath);
-      this.horizonIgnited = horizonState.ignited;
+      const st = evaluateHorizonAudioState(combinedLock, this.horizonIgnited, breath);
+      this.horizonIgnited = st.ignited;
+      if (st.justIgnited && now - this.lastSyncSwellAt >= 3.0) {
+        this.lastSyncSwellAt = now;
+        this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
+      }
     } else {
-      this.horizonIgnited = false;
+      const prevIgnited = this.horizonIgnited;
+      this.horizonIgnited = prevIgnited ? combinedLock >= 0.62 : combinedLock >= 0.78;
+      if (!prevIgnited && this.horizonIgnited && now - this.lastSyncSwellAt >= 3.0) {
+        this.lastSyncSwellAt = now;
+        this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
+      }
     }
 
-    // 1. Dynamic Breath Ocean Tide: warm audible swell on inhale -> soft rest at bottom of exhale
-    const breathCurve = Math.pow(breath, 1.25);
-    const targetFreq = horizonState
-      ? horizonState.noiseFreqHz
-      : 240 + Math.pow(breath, 1.2) * 920 + Math.max(coh, still) * 160;
-    const targetGain = horizonState
-      ? horizonState.noiseGain
-      : t.chamber === 'vessel'
-        ? 0.032 + breathCurve * 0.26 + (1 - still) * 0.08
-        : 0.032 + breathCurve * 0.34;
-    this.noiseFilter.frequency.setTargetAtTime(targetFreq, now, 0.12);
-    this.noiseGain.gain.setTargetAtTime(targetGain, now, 0.14);
+    this.applyBreathShape(now);
+    this.applyDroneParameters(now);
 
     if (this.mode !== 'air') {
-      // 2. Acoustic Turnaround Notes (inhale peak & exhale trough -> decays cleanly into reverb tail)
+      // Soft Polyvagal turnaround cue at inhale peak / exhale bottom
       const deltaB = breath - this.prevBreathVal;
-      if (Math.abs(deltaB) > 0.003) {
+      if (Math.abs(deltaB) > 0.0025) {
         const nextRising = deltaB > 0;
-        const turnaround = nextRising !== this.breathRising && now - this.lastTurnChimeAt >= 2.2;
+        const turnaround = nextRising !== this.breathRising && now - this.lastTurnChimeAt >= 2.4;
         if (turnaround) {
-          const isCrest = !nextRising && breath > 0.70;
-          const isNadir = nextRising && breath < 0.30;
-          if (isCrest) {
+          const isCrest = !nextRising && breath > 0.68;
+          const isNadir = nextRising && breath < 0.32;
+          if (isCrest || isNadir) {
             this.lastTurnChimeAt = now;
-            const mult = lock >= 0.72 || coh >= 0.72 ? 3.0 : 2.5;
-            this.triggerFeltTone(root * mult, 0.26 + Math.max(lock, coh) * 0.14, 2.0);
-          } else if (isNadir) {
-            this.lastTurnChimeAt = now;
-            this.triggerFeltTone(root * 2.0, 0.22 + Math.max(lock, coh) * 0.12, 2.2);
+            this.triggerTurnaroundCue(
+              this.getActiveRootPitch(),
+              isCrest,
+              this.config.turnaroundVolume * (0.78 + 0.22 * this.smoothLock)
+            );
           }
         }
         this.breathRising = nextRising;
       }
 
-      // 3. Soft felt lock triad on first ignition
-      if (horizonState?.justIgnited) {
-        this.lastTurnChimeAt = now;
-        this.triggerFeltTone(root * 2, 0.32, 2.3, 0);
-        this.triggerFeltTone(root * 2.5, 0.24, 2.3, 0.14);
-        this.triggerFeltTone(root * 3, 0.28, 2.4, 0.28);
-      }
-
-      if (prevChamber !== t.chamber) {
-        this.triggerFeltTone(root * 2, 0.26, 2.0);
+      // Gentle reinforcing sync swell when sustained high coherence (~every 6.5s)
+      if (this.smoothLock >= 0.78 && now - this.lastSyncSwellAt >= 6.5) {
+        this.lastSyncSwellAt = now;
+        this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume * 0.85);
       }
     }
+
     this.prevBreathVal = breath;
   }
 
-  /**
-   * Called on live detected heartbeats across all 5 chambers.
-   */
   onHeartbeat(chamber: AlienChamberId, ratio = 1.0, coherence = 0.5, stillness = 0.8) {
-    if (!this.running || !this.ctx || !this.wetBus || !this.masterGain) return;
+    if (!this.running || !this.ctx || !this.safetyBus) return;
     if (this.mode === 'air') return;
 
     const now = this.ctx.currentTime;
-    const minInterval = this.mode === 'chimes' && chamber !== 'mind' && chamber !== 'vessel' ? 1.35 : 0.28;
+    const isPulseActive = this.config.heartbeatTimbre !== 'off' || this.mode === 'pulse';
+    const minInterval = isPulseActive ? 0.28 : 1.4;
     if (now - this.lastBeatToneAt < minInterval) return;
-    this.lastBeatToneAt = now;
 
-    const root = CHAMBER_ROOT_HZ[chamber];
-
-    if (this.mode === 'pulse') {
-      const amp = 0.34 * (0.6 + 0.4 * stillness);
-      this.triggerSubPulse(64, amp, 0.15, 0);
-      if (chamber === 'vessel') {
-        this.triggerSubPulse(82, amp * 0.65, 0.12, 0.22);
-      }
+    if (isPulseActive) {
+      this.lastBeatToneAt = now;
+      this.triggerHeartbeatCue(this.config.heartbeatVolume, stillness);
       return;
     }
 
-    if (chamber === 'vessel') {
-      this.triggerSubPulse(62, 0.34 * (0.6 + 0.4 * stillness), 0.15, 0);
-      this.triggerSubPulse(82, 0.22 * (0.6 + 0.4 * stillness), 0.12, 0.22);
-    } else if (chamber === 'mind') {
+    // Chamber IV Mind interoceptive harp response uses gentle filtered tone on root scale
+    if (chamber === 'mind' && this.config.turnaroundTimbre !== 'off') {
+      this.lastBeatToneAt = now;
       const norm = clamp((ratio - 0.85) / 0.35, 0, 1);
       const targetIdx = Math.round(norm * (JI_PENTATONIC_RATIOS.length - 1));
       const stepIdx =
@@ -478,109 +1141,281 @@ class AlienMeditativeAudioEngine {
           ? this.lastHarpIndex + Math.sign(targetIdx - this.lastHarpIndex) * 2
           : targetIdx;
       this.lastHarpIndex = clamp(stepIdx, 0, JI_PENTATONIC_RATIOS.length - 1);
-      const freq = root * 2 * JI_PENTATONIC_RATIOS[this.lastHarpIndex];
-      this.triggerFeltTone(freq, 0.24 + coherence * 0.14, 1.9);
-    } else {
-      const mult = coherence >= 0.75 ? (chamber === 'peace' ? 3.5 : 4.0) : coherence >= 0.45 ? 3.0 : 2.0;
-      this.triggerFeltTone(root * mult, 0.16 + coherence * 0.14, 1.65);
+      const freq = this.getActiveRootPitch() * 2 * JI_PENTATONIC_RATIOS[this.lastHarpIndex];
+      this.playSlowPadVoice(freq, 'sine', 0.04, 1.5, this.config.turnaroundVolume * (0.09 + coherence * 0.06), 950);
     }
   }
 
-  /** Plays a gentle crystal decode harmonic ping when a visual tutorial beat starts decoding. */
-  triggerDecodeTick(beatIndex: number) {
+  triggerDecodeTick(_beatIndex: number) {
+    // Keep tutorial transitions serene without sharp digital ticks
+  }
+
+  triggerResonanceBloom(chamber: AlienChamberId, _streak = 1) {
     if (!this.running || !this.ctx || this.mode === 'air') return;
-    const intervals = [1, 1.125, 1.25, 1.5, 1.875];
-    const mult = intervals[((beatIndex % intervals.length) + intervals.length) % intervals.length];
-    this.triggerFeltTone(544.4 * mult, 0.14, 0.9);
+    this.chamber = chamber;
+    const now = this.ctx.currentTime;
+    if (now - this.lastSyncSwellAt < 2.2) return;
+    this.lastSyncSwellAt = now;
+    this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
   }
 
-  /** Called when a synchronized breath cycle locks or an interoceptive hit lands. */
-  triggerResonanceBloom(chamber: AlienChamberId, streak = 1) {
-    if (!this.running || !this.ctx || this.mode !== 'chimes') return;
-    const root = CHAMBER_ROOT_HZ[chamber];
-    const scale = [2, 3, 2.5, 4, 3, 4.5];
-    const mult = scale[Math.max(0, (streak - 1) % scale.length)];
-    this.triggerFeltTone(root * mult, 0.30, 2.3, 0);
-    if (streak >= 3) {
-      this.triggerFeltTone(root * mult * 1.5, 0.22, 2.1, 0.18);
-    }
-  }
-
-  /** Called on accurate interoceptive Space/click hit in Chamber IV. */
   triggerInteroStarChime(accuracy: number) {
-    if (!this.running || !this.ctx) return;
-    if (this.mode === 'air') return;
-    if (this.mode === 'pulse') {
-      this.triggerSubPulse(72, 0.28 + accuracy * 0.14, 0.15, 0);
-      return;
-    }
-    const root = CHAMBER_ROOT_HZ.mind;
-    const freq = accuracy >= 0.75 ? root * 3 : root * 2.5;
-    this.triggerFeltTone(freq, 0.26 + accuracy * 0.14, 1.9);
+    if (!this.running || !this.ctx || this.mode === 'air') return;
+    const pitch = this.getActiveRootPitch() * (accuracy >= 0.75 ? 2.5 : 2.0);
+    this.playSlowPadVoice(pitch, 'sine', 0.04, 2.0, this.config.turnaroundVolume * (0.14 + accuracy * 0.08), 960);
   }
 
-  private triggerSubPulse(freqHz: number, peakGain: number, decaySec: number, delaySec: number) {
-    if (!this.ctx || !this.masterGain) return;
+  // ---- Mature Polyvagal Synthesis Primitives ----
+
+  private triggerSyncCue(rootHz: number, volume: number) {
+    const timbre = this.config.syncTimbre;
+    if (timbre === 'off' || volume <= 0.01) return;
+
+    const baseVol = clamp(volume, 0, 1);
+    if (timbre === 'cello_swell') {
+      this.playSlowPadVoice(rootHz, 'sawtooth', 0.55, 3.8, baseVol * 0.14, 520);
+      this.playSlowPadVoice(rootHz * 1.5, 'sawtooth', 0.65, 3.8, baseVol * 0.10, 620);
+      this.playSlowPadVoice(rootHz * 2.0, 'triangle', 0.72, 3.6, baseVol * 0.09, 860);
+    } else if (timbre === 'vocal_ooh') {
+      this.playVocalFormantVoice(rootHz, baseVol * 0.18, 0.65, 3.6);
+      this.playVocalFormantVoice(rootHz * 1.5, baseVol * 0.13, 0.75, 3.8);
+    } else if (timbre === 'tibetan_triad') {
+      this.playSlowPadVoice(rootHz * 2.0, 'sine', 0.12, 4.2, baseVol * 0.16, 1100);
+      this.playSlowPadVoice(rootHz * 2.0 * 2.756, 'sine', 0.14, 2.8, baseVol * 0.045, 1300);
+      this.playSlowPadVoice(rootHz * 3.0, 'sine', 0.24, 3.9, baseVol * 0.11, 1200);
+    } else {
+      // quartz_bloom
+      this.playSlowPadVoice(rootHz * 2.0, 'sine', 0.45, 3.6, baseVol * 0.15, 1200);
+      this.playSlowPadVoice(rootHz * 3.0, 'sine', 0.58, 3.6, baseVol * 0.11, 1350);
+    }
+  }
+
+  private triggerTurnaroundCue(rootHz: number, isCrest: boolean, volume: number) {
+    const timbre = this.config.turnaroundTimbre;
+    if (timbre === 'off' || volume <= 0.01) return;
+
+    const baseVol = clamp(volume, 0, 1);
+    if (timbre === 'prosody_glide') {
+      // Warm gentle inflection within Porges vocal prosody band (~200-800 Hz)
+      const fStart = isCrest ? rootHz * 2.0 : rootHz * 2.25;
+      const fEnd = isCrest ? rootHz * 2.5 : rootHz * 1.5;
+      this.playGlidePadVoice(fStart, fEnd, 0.28, 2.1, baseVol * 0.16, 860);
+    } else if (timbre === 'tibetan_bowl') {
+      const f = rootHz * (isCrest ? 2.5 : 2.0);
+      this.playSlowPadVoice(f, 'sine', 0.08, 3.2, baseVol * 0.17, 1050);
+      this.playSlowPadVoice(f * 2.756, 'sine', 0.09, 2.0, baseVol * 0.045, 1200);
+    } else if (timbre === 'temple_gong') {
+      const f = rootHz * (isCrest ? 1.5 : 1.0);
+      this.playSlowPadVoice(f, 'triangle', 0.14, 3.6, baseVol * 0.19, 640);
+      this.playSlowPadVoice(f * 2.42, 'sine', 0.16, 2.4, baseVol * 0.055, 820);
+    } else if (timbre === 'felt_chord') {
+      const f = rootHz * (isCrest ? 2.0 : 1.5);
+      this.playSlowPadVoice(f, 'triangle', 0.12, 2.2, baseVol * 0.15, 720);
+      this.playSlowPadVoice(f * 1.5, 'sine', 0.15, 2.2, baseVol * 0.10, 780);
+    } else {
+      // breath_swell: soft gentle mid-air harmonic whisper
+      const f = rootHz * (isCrest ? 2.5 : 2.0);
+      this.playSlowPadVoice(f, 'sine', 0.42, 1.8, baseVol * 0.13, 720);
+    }
+  }
+
+  private triggerHeartbeatCue(volume: number, stillness: number) {
+    const timbre =
+      this.config.heartbeatTimbre === 'off' && this.mode === 'pulse'
+        ? 'sub_pulse'
+        : this.config.heartbeatTimbre;
+    if (timbre === 'off' || volume <= 0.01) return;
+
+    const gain = clamp(volume, 0, 1) * (0.65 + 0.35 * stillness);
+    if (timbre === 'stethoscope') {
+      this.playCardiacThump(62, gain * 0.34, 0.13, 0, true);
+      this.playCardiacThump(78, gain * 0.22, 0.11, 0.235, true);
+    } else if (timbre === 'sub_pulse') {
+      this.playCardiacThump(68, gain * 0.30, 0.16, 0, false);
+    } else if (timbre === 'wood_tap') {
+      this.playSlowPadVoice(220, 'triangle', 0.012, 0.14, gain * 0.20, 620);
+    } else {
+      // felt_tap
+      this.playSlowPadVoice(this.getActiveRootPitch(), 'sine', 0.025, 0.26, gain * 0.18, 480);
+    }
+  }
+
+  private playSlowPadVoice(
+    freqHz: number,
+    type: OscillatorType,
+    attackSec: number,
+    decaySec: number,
+    peakGain: number,
+    lpfHz: number
+  ) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
     const ctx = this.ctx;
-    const outNode = this.compNode ?? this.masterGain;
+    const t0 = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(clamp(freqHz, 55, 1600), t0);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(clamp(lpfHz, 180, 1600), t0);
+    lpf.Q.setValueAtTime(0.65, t0);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
+
+    osc.connect(lpf);
+    lpf.connect(g);
+    g.connect(this.safetyBus);
+    g.connect(this.wetBus);
+
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        lpf.disconnect();
+        g.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    osc.start(t0);
+    osc.stop(t0 + attackSec + decaySec + 0.1);
+  }
+
+  private playGlidePadVoice(
+    startHz: number,
+    endHz: number,
+    attackSec: number,
+    decaySec: number,
+    peakGain: number,
+    lpfHz: number
+  ) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(clamp(startHz, 65, 1200), t0);
+    osc.frequency.exponentialRampToValueAtTime(clamp(endHz, 65, 1200), t0 + attackSec + decaySec * 0.55);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(clamp(lpfHz, 200, 1100), t0);
+    lpf.Q.setValueAtTime(0.65, t0);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
+
+    osc.connect(lpf);
+    lpf.connect(g);
+    g.connect(this.safetyBus);
+    g.connect(this.wetBus);
+
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        lpf.disconnect();
+        g.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    osc.start(t0);
+    osc.stop(t0 + attackSec + decaySec + 0.1);
+  }
+
+  private playVocalFormantVoice(freqHz: number, peakGain: number, attackSec: number, decaySec: number) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(clamp(freqHz, 65, 880), t0);
+
+    // Warm "Ooh" formant shaping (first formant ~340 Hz, dark silk LPF ~820 Hz)
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'peaking';
+    f1.frequency.setValueAtTime(340, t0);
+    f1.Q.setValueAtTime(2.4, t0);
+    f1.gain.setValueAtTime(6.0, t0);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(820, t0);
+    lpf.Q.setValueAtTime(0.68, t0);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
+
+    osc.connect(f1);
+    f1.connect(lpf);
+    lpf.connect(g);
+    g.connect(this.safetyBus);
+    g.connect(this.wetBus);
+
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        f1.disconnect();
+        lpf.disconnect();
+        g.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    osc.start(t0);
+    osc.stop(t0 + attackSec + decaySec + 0.1);
+  }
+
+  private playCardiacThump(
+    freqHz: number,
+    peakGain: number,
+    decaySec: number,
+    delaySec: number,
+    includeWarmHarmonic: boolean
+  ) {
+    if (!this.ctx || !this.safetyBus || peakGain <= 0.001) return;
+    const ctx = this.ctx;
     const t0 = ctx.currentTime + delaySec;
 
-    // Layer fundamental sub-thump + 2x warm body overtone so beats cut cleanly on laptop/phone speakers
-    const bands = [
-      { mult: 1.0, amp: peakGain },
-      { mult: 2.0, amp: peakGain * 0.55 }
-    ];
+    const bands = includeWarmHarmonic
+      ? [
+          { mult: 1.0, amp: peakGain },
+          { mult: 2.0, amp: peakGain * 0.42 }
+        ]
+      : [{ mult: 1.0, amp: peakGain }];
+
     for (const band of bands) {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freqHz * band.mult * 1.32, t0);
+      osc.frequency.setValueAtTime(freqHz * band.mult * 1.28, t0);
       osc.frequency.exponentialRampToValueAtTime(freqHz * band.mult, t0 + decaySec);
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(band.amp, t0 + 0.015);
+      g.gain.linearRampToValueAtTime(band.amp, t0 + 0.016);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + decaySec);
 
       osc.connect(g);
-      g.connect(outNode);
+      g.connect(this.safetyBus);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
       osc.start(t0);
-      osc.stop(t0 + decaySec + 0.05);
-    }
-  }
-
-  /** Warm damped felt-piano / wooden-marimba acoustic tone that decays cleanly into silence. */
-  private triggerFeltTone(freqHz: number, peakGain: number, decaySec: number, delaySec = 0) {
-    if (!this.ctx || !this.wetBus || !this.masterGain) return;
-    const ctx = this.ctx;
-    const outNode = this.compNode ?? this.masterGain;
-    const t0 = ctx.currentTime + delaySec;
-
-    const lpf = ctx.createBiquadFilter();
-    lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(clamp(freqHz * 4.5, 680, 2600), t0);
-    lpf.frequency.exponentialRampToValueAtTime(clamp(freqHz * 1.4, 340, 960), t0 + decaySec * 0.65);
-    lpf.connect(outNode);
-    lpf.connect(this.wetBus);
-
-    const partials = [
-      { mult: 1.0, amp: peakGain },
-      { mult: 2.0, amp: peakGain * 0.32 },
-      { mult: 3.0, amp: peakGain * 0.12 }
-    ];
-    for (const p of partials) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freqHz * p.mult, t0);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(p.amp, t0 + 0.016);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + decaySec / p.mult);
-
-      osc.connect(g);
-      g.connect(lpf);
-      osc.start(t0);
-      osc.stop(t0 + decaySec + 0.08);
+      osc.stop(t0 + decaySec + 0.06);
     }
   }
 }

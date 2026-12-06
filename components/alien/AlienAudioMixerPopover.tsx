@@ -1,0 +1,566 @@
+/**
+ * Polyvagal Studio Audio Mixer Popover (Alien Mode)
+ * Pop-up audio suite with independent zero-clipping Breath Wave noise model selection,
+ * vocal-range Pitch + Vagal Humming Drone controls, Heart-Breath Sync swells,
+ * Breath Turnaround cues, Optional Heartbeat Pulse, and Master / Hall Reverb controls.
+ */
+
+import React from 'react';
+import {
+  ALIEN_NOISE_PROFILES,
+  VOICE_RANGE_PRESETS,
+  formatPitchNoteLabel,
+  type AlienAudioMixerConfig,
+  type AlienDroneBehavior,
+  type AlienDroneTimbre,
+  type AlienHeartbeatTimbre,
+  type AlienSyncTimbre,
+  type AlienTurnaroundTimbre
+} from '../../services/alienAudioEngine';
+
+export interface AlienAudioMixerPopoverProps {
+  active: boolean;
+  config: AlienAudioMixerConfig;
+  onToggleActive: () => void;
+  onUpdateConfig: (partial: Partial<AlienAudioMixerConfig>) => void;
+  onReset: () => void;
+  onAudition: (channel: 'sync' | 'turnaround' | 'heartbeat' | 'drone') => void;
+  onClose: () => void;
+  onInteractStart: () => void;
+  onInteractEnd: () => void;
+}
+
+const DRONE_OPTIONS: { id: AlienDroneTimbre; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'vocal_hum', label: 'Vocal Hum' },
+  { id: 'cello_fifth', label: 'Cello 5th' },
+  { id: 'tanpura', label: 'Tanpura' },
+  { id: 'singing_bowl', label: 'Bowl' }
+];
+
+const SYNC_OPTIONS: { id: AlienSyncTimbre; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'cello_swell', label: 'Cello Swell' },
+  { id: 'vocal_ooh', label: 'Vocal Ooh' },
+  { id: 'tibetan_triad', label: 'Bowl Triad' },
+  { id: 'quartz_bloom', label: 'Quartz' }
+];
+
+const TURNAROUND_OPTIONS: { id: AlienTurnaroundTimbre; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'prosody_glide', label: 'Prosody' },
+  { id: 'tibetan_bowl', label: 'Bowl' },
+  { id: 'temple_gong', label: 'Gong' },
+  { id: 'felt_chord', label: 'Felt' },
+  { id: 'breath_swell', label: 'Air' }
+];
+
+const HEARTBEAT_OPTIONS: { id: AlienHeartbeatTimbre; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'stethoscope', label: 'Lub-Dub' },
+  { id: 'sub_pulse', label: 'Deep Sub' },
+  { id: 'wood_tap', label: 'Wood' },
+  { id: 'felt_tap', label: 'Felt' }
+];
+
+export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
+  active,
+  config,
+  onToggleActive,
+  onUpdateConfig,
+  onReset,
+  onAudition,
+  onClose,
+  onInteractStart,
+  onInteractEnd
+}) => {
+  const sliderHandlers = {
+    onPointerDown: onInteractStart,
+    onPointerUp: onInteractEnd,
+    onPointerCancel: onInteractEnd
+  };
+
+  return (
+    <div
+      className="w-[min(23.5rem,calc(100vw-1.25rem))] max-h-[min(74dvh,36rem)] flex flex-col rounded-2xl bg-[#040814]/[0.96] border border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.9)] text-slate-100"
+      role="dialog"
+      aria-label="Polyvagal Studio Audio Mixer"
+    >
+      {/* Header + Master & Reverb Bus */}
+      <div className="px-3.5 pt-3 pb-2.5 border-b border-slate-700/45 shrink-0 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[9px] uppercase tracking-[0.2em] text-cyan-300/80 font-light">
+              Polyvagal Soundscape
+            </div>
+            <div className="text-xs font-light tracking-wide text-amber-100 truncate">
+              Studio Audio Mixer
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleActive}
+              className={`px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.15em] border transition-colors ${
+                active
+                  ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
+                  : 'border-slate-600/50 bg-slate-900/70 text-slate-300 hover:border-amber-300/45 hover:text-amber-100'
+              }`}
+            >
+              {active ? 'Audio On' : 'Audio Off'}
+            </button>
+            <button
+              type="button"
+              onClick={onReset}
+              className="px-2 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors"
+              title="Reset Audio Mixer Defaults"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors"
+              aria-label="Close Audio Mixer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Master Volume</span>
+              <span className="font-mono text-amber-200/90 tabular-nums">
+                {Math.round(config.masterVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.01}
+              value={config.masterVolume}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ masterVolume: parseFloat(e.target.value) })}
+              aria-label="Master Volume"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            />
+          </label>
+
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Hall Reverb</span>
+              <span className="font-mono text-cyan-200/90 tabular-nums">
+                {Math.round(config.reverbMix * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.reverbMix}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ reverbMix: parseFloat(e.target.value) })}
+              aria-label="Hall Reverb"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Scrollable Channels */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-2.5">
+        {/* 1. Breath Wave & Noise Model */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-cyan-200/90 font-medium">
+              Breath Wave Model
+            </span>
+            <span className="text-[10px] text-slate-400">
+              {ALIEN_NOISE_PROFILES.find((p) => p.id === config.noiseModel)?.vibe}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1" role="group" aria-label="Breath Noise Model">
+            {ALIEN_NOISE_PROFILES.map((n) => {
+              const sel = config.noiseModel === n.id;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ noiseModel: n.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.06em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {n.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Level</span>
+                <span className="font-mono text-cyan-200 tabular-nums">
+                  {Math.round(config.breathVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.breathVolume}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ breathVolume: parseFloat(e.target.value) })}
+                aria-label="Breath Wave Volume"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+              />
+            </label>
+
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Warmth</span>
+                <span className="font-mono text-cyan-200 tabular-nums">
+                  {Math.round(config.breathBrightness * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.breathBrightness}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ breathBrightness: parseFloat(e.target.value) })}
+                aria-label="Breath Wave Brightness"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+              />
+            </label>
+
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Tide</span>
+                <span className="font-mono text-cyan-200 tabular-nums">
+                  {Math.round(config.breathDepth * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.02}
+                value={config.breathDepth}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ breathDepth: parseFloat(e.target.value) })}
+                aria-label="Breath Tide Depth"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* 2. Vocal Pitch & Polyvagal Humming Drone */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-amber-200/90 font-medium">
+              Vocal Pitch &amp; Humming Drone
+            </span>
+            <button
+              type="button"
+              onClick={() => onAudition('drone')}
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors"
+            >
+              Test
+            </button>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1" role="group" aria-label="Voice Range Presets">
+            {VOICE_RANGE_PRESETS.map((v) => {
+              const sel = config.voiceRange === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ voiceRange: v.id, rootPitchHz: v.pitchHz })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.06em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Humming Root Frequency</span>
+              <span className="font-mono text-amber-200 tabular-nums">
+                {formatPitchNoteLabel(config.rootPitchHz)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={80}
+              max={340}
+              step={1}
+              value={config.rootPitchHz}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ rootPitchHz: parseFloat(e.target.value) })}
+              aria-label="Humming Root Pitch"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            />
+          </label>
+
+          <div className="grid grid-cols-5 gap-1" role="group" aria-label="Drone Sound Type">
+            {DRONE_OPTIONS.map((opt) => {
+              const sel = config.droneTimbre === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ droneTimbre: opt.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.04em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 gap-1 flex-1">
+              {(
+                [
+                  { id: 'coherence_swell', label: 'Sync Swell' },
+                  { id: 'steady', label: 'Steady Hum' }
+                ] as { id: AlienDroneBehavior; label: string }[]
+              ).map((b) => {
+                const sel = config.droneBehavior === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ droneBehavior: b.id })}
+                    className={`py-1 px-1 rounded-md text-[9px] uppercase tracking-[0.06em] border transition-colors truncate ${
+                      sel
+                        ? 'bg-cyan-400/20 border-cyan-300/60 text-cyan-100'
+                        : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-cyan-400/45'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="w-28 block shrink-0">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Level</span>
+                <span className="font-mono text-amber-200 tabular-nums">
+                  {Math.round(config.droneVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.droneVolume}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ droneVolume: parseFloat(e.target.value) })}
+                aria-label="Humming Drone Volume"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* 3. Heart-Breath Sync Swell */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-amber-200/90 font-medium">
+              Heart-Breath Sync Swell
+            </span>
+            <button
+              type="button"
+              onClick={() => onAudition('sync')}
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors"
+            >
+              Test
+            </button>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1" role="group" aria-label="Coherence Sync Indicator Sound">
+            {SYNC_OPTIONS.map((opt) => {
+              const sel = config.syncTimbre === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ syncTimbre: opt.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.04em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Sync Swell Volume</span>
+              <span className="font-mono text-amber-200 tabular-nums">
+                {Math.round(config.syncVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.syncVolume}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ syncVolume: parseFloat(e.target.value) })}
+              aria-label="Coherence Sync Volume"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            />
+          </label>
+        </section>
+
+        {/* 4. Breath Turnarounds (Inhale Peak / Exhale Trough) */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-cyan-200/90 font-medium">
+              Breath Turnarounds
+            </span>
+            <button
+              type="button"
+              onClick={() => onAudition('turnaround')}
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors"
+            >
+              Test
+            </button>
+          </div>
+
+          <div className="grid grid-cols-6 gap-1" role="group" aria-label="Breath Turnaround Indicator Sound">
+            {TURNAROUND_OPTIONS.map((opt) => {
+              const sel = config.turnaroundTimbre === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ turnaroundTimbre: opt.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.04em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-cyan-400/45'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Turnaround Volume</span>
+              <span className="font-mono text-cyan-200 tabular-nums">
+                {Math.round(config.turnaroundVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.turnaroundVolume}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ turnaroundVolume: parseFloat(e.target.value) })}
+              aria-label="Breath Turnaround Volume"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+            />
+          </label>
+        </section>
+
+        {/* 5. Optional Heartbeat Pulse */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-slate-200/90 font-medium">
+              Heartbeat Pulse
+            </span>
+            <button
+              type="button"
+              onClick={() => onAudition('heartbeat')}
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-500/55 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
+            >
+              Test
+            </button>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1" role="group" aria-label="Heartbeat Pulse Sound">
+            {HEARTBEAT_OPTIONS.map((opt) => {
+              const sel = config.heartbeatTimbre === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ heartbeatTimbre: opt.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.04em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Pulse Volume</span>
+              <span className="font-mono text-slate-200 tabular-nums">
+                {Math.round(config.heartbeatVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.heartbeatVolume}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ heartbeatVolume: parseFloat(e.target.value) })}
+              aria-label="Heartbeat Pulse Volume"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            />
+          </label>
+        </section>
+      </div>
+    </div>
+  );
+};
+
+export default AlienAudioMixerPopover;

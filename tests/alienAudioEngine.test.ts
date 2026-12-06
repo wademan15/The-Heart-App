@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alienAudioEngine, evaluateHorizonAudioState } from '../services/alienAudioEngine.ts';
+import {
+  DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
+  alienAudioEngine,
+  clampAlienAudioMixerConfig,
+  detectVoiceRangePreset,
+  evaluateHorizonAudioState,
+  generateNormalizedNoiseSamples,
+  type AlienNoiseModel
+} from '../services/alienAudioEngine.ts';
 
 test('evaluateHorizonAudioState enforces zero held drone floor and dynamic breath air scaling', () => {
   const exhale = evaluateHorizonAudioState(0.92, true, 0.0);
@@ -47,4 +55,65 @@ test('alienAudioEngine mode switching notifies subscribers across chimes, air, a
   assert.ok(seen.includes('air'));
   assert.ok(seen.includes('pulse'));
   assert.ok(seen.includes('chimes'));
+});
+
+test('generateNormalizedNoiseSamples eliminates DC bias and hard clipping across all 6 colored noise models', () => {
+  const colors: Exclude<AlienNoiseModel, 'off'>[] = ['brown', 'pink', 'green', 'white', 'blue', 'violet'];
+
+  for (const color of colors) {
+    const samples = generateNormalizedNoiseSamples(color, 48000, 2.0, 0x1234567);
+    assert.ok(samples.length === 96000, `Expected 96000 samples for ${color}`);
+
+    let sum = 0;
+    let sumSq = 0;
+    let maxAbs = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const v = samples[i];
+      assert.ok(Number.isFinite(v), `${color} sample ${i} must be finite`);
+      sum += v;
+      sumSq += v * v;
+      const av = Math.abs(v);
+      if (av > maxAbs) maxAbs = av;
+    }
+
+    const mean = Math.abs(sum / samples.length);
+    const rms = Math.sqrt(sumSq / samples.length);
+
+    assert.ok(mean < 0.01, `${color} DC bias too high: ${mean}`);
+    assert.ok(maxAbs <= 0.80, `${color} peak exceeded 0.80 clipping ceiling: ${maxAbs}`);
+    assert.ok(rms >= 0.10 && rms <= 0.22, `${color} RMS out of calm studio band: ${rms}`);
+  }
+});
+
+test('clampAlienAudioMixerConfig, voice range presets, and updateConfig subscribeConfig work deterministically', () => {
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.noiseModel, 'brown');
+  assert.equal(detectVoiceRangePreset(98), 'bass');
+  assert.equal(detectVoiceRangePreset(128), 'baritone');
+  assert.equal(detectVoiceRangePreset(144), 'tenor');
+  assert.equal(detectVoiceRangePreset(192), 'alto');
+  assert.equal(detectVoiceRangePreset(256), 'soprano');
+  assert.equal(detectVoiceRangePreset(175), 'custom');
+
+  const clamped = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    rootPitchHz: 999,
+    masterVolume: -2,
+    breathVolume: 5,
+    noiseModel: 'green'
+  });
+  assert.equal(clamped.rootPitchHz, 340);
+  assert.equal(clamped.masterVolume, 0.05);
+  assert.equal(clamped.breathVolume, 1.0);
+  assert.equal(clamped.noiseModel, 'green');
+  assert.equal(clamped.voiceRange, 'custom');
+
+  const prevCfg = alienAudioEngine.getConfig();
+  const seenPitches: number[] = [];
+  const unsub = alienAudioEngine.subscribeConfig((cfg) => {
+    seenPitches.push(cfg.rootPitchHz);
+  });
+  alienAudioEngine.updateConfig({ voiceRange: 'soprano', rootPitchHz: 256 });
+  unsub();
+  alienAudioEngine.updateConfig(prevCfg);
+
+  assert.ok(seenPitches.includes(256));
 });
