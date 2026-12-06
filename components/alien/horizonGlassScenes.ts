@@ -427,66 +427,72 @@ interface LookBundle {
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Texture): LookBundle {
   const group = new THREE.Group();
-  const SEGS = 156;
-  const RAD = 30;
+  const SEGS = 128;
+  const RAD = 22;
   const trackResonance = createResonanceTracker();
 
-  // Breath Smoked Blown-Glass Ribbon (pure deep sapphire crystal glow across left wave crest!)
-  const breathGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
-  const breathCoreGeo = createDynamicTubeGeometry(SEGS, 16);
-  const breathBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.56 });
-  const breathFrontMat = createSmokedGlassTubeMaterial({
-    causticTint: new THREE.Color(0x0a5ea8),
-    causticStrength: 0.44,
-    baseAlpha: 0.03,
-    rimBoost: 1.08,
-    stripBoost: 1.10
-  });
-  const breathCoreMat = createLiquidCoreMaterial({
+  // 1. Breath Guide Track = Sleek Continuous Sapphire Guide Wire behind the Heart Conduit (never hollows out)
+  const breathRailGeo = createDynamicTubeGeometry(SEGS, 8);
+  const breathRailMat = createLiquidCoreMaterial({
     palette: 'sapphire',
-    hdrScale: 1.14,
+    hdrScale: 0.96,
     fadeEnds: true,
     cometMode: false
   });
-  breathCoreMat.uniforms.uMaskEnd.value = 0.44;
+  breathRailMat.uniforms.uMaskStart.value = 0.0;
+  breathRailMat.uniforms.uMaskEnd.value = 1.0;
+  const breathRailMesh = new THREE.Mesh(breathRailGeo, breathRailMat);
+  breathRailMesh.renderOrder = 1;
+  group.add(breathRailMesh);
 
-  const breathBackMesh = new THREE.Mesh(breathGlassGeo, breathBackMat);
-  breathBackMesh.renderOrder = 1;
-  const breathCoreMesh = new THREE.Mesh(breathCoreGeo, breathCoreMat);
-  breathCoreMesh.renderOrder = 2;
-  const breathFrontMesh = new THREE.Mesh(breathGlassGeo, breathFrontMat);
-  breathFrontMesh.renderOrder = 5;
-  group.add(breathBackMesh, breathCoreMesh, breathFrontMesh);
+  // 2. Heart-Rate = Single Continuous Blown-Glass Plasma Conduit + Real Scrolling Gold History
+  const HIST_LEN = 160;
+  const historyVals = new Float32Array(HIST_LEN);
+  const historyData = new Uint8Array(HIST_LEN * 4);
+  const historyTex = new THREE.DataTexture(historyData, HIST_LEN, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  historyTex.minFilter = THREE.LinearFilter;
+  historyTex.magFilter = THREE.LinearFilter;
+  historyTex.wrapS = THREE.ClampToEdgeWrapping;
+  historyTex.wrapT = THREE.ClampToEdgeWrapping;
+  let histScrollAcc = 0;
 
-  // Heart-Rate Smoked Blown-Glass Ribbon (rich liquid 24k molten-gold core blazing across trough & right arch!)
   const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
-  const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
-  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x3a1803, opacity: 0.54 });
+  const hrCoreGeo = createDynamicTubeGeometry(SEGS, 12);
+  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x162d4f, opacity: 0.52 });
   const hrFrontMat = createSmokedGlassTubeMaterial({
     causticTint: new THREE.Color(0x9a4006),
-    causticStrength: 0.50,
+    causticStrength: 0.48,
     baseAlpha: 0.03,
     rimBoost: 1.08,
-    stripBoost: 1.14
+    stripBoost: 1.12
   });
-  hrFrontMat.uniforms.uGoldMix.value = 0.72;
+  hrFrontMat.uniforms.uGoldMix.value = 0.5;
   const hrCoreMat = createLiquidCoreMaterial({
     palette: 'gold',
     hdrScale: 1.24,
-    fadeEnds: true,
+    fadeEnds: false,
     cometMode: false
   });
-  hrCoreMat.uniforms.uUseHistoryTex.value = 0.0;
+  hrCoreMat.uniforms.uMaskStart.value = 0.0;
+  hrCoreMat.uniforms.uMaskEnd.value = 1.0;
+  hrCoreMat.uniforms.uUseHistoryTex.value = 1.0;
+  hrCoreMat.uniforms.uHistoryTex.value = historyTex;
 
   const hrBackMesh = new THREE.Mesh(hrGlassGeo, hrBackMat);
-  hrBackMesh.renderOrder = 1;
+  hrBackMesh.renderOrder = 2;
   const hrCoreMesh = new THREE.Mesh(hrCoreGeo, hrCoreMat);
   hrCoreMesh.renderOrder = 3;
   const hrFrontMesh = new THREE.Mesh(hrGlassGeo, hrFrontMat);
   hrFrontMesh.renderOrder = 6;
   group.add(hrBackMesh, hrCoreMesh, hrFrontMesh);
 
-  // Convergence Crest Group (razor 4-point star-lens + warm reward aura + 5 launching antique-gold resonance rings)
+  // 3. Live Heart Cursor Orb seated at x = nowX (clearly shows above/below offset vs Star, fuses gold on lock)
+  const hrTipOrbMat = createPhasePearlMaterial(true, true);
+  const hrTipOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 16), hrTipOrbMat);
+  hrTipOrbMesh.renderOrder = 7;
+  group.add(hrTipOrbMesh);
+
+  // 4. Convergence Crest Group (razor 4-point star-lens + warm reward aura + 5 launching antique-gold resonance rings)
   const crestGroup = new THREE.Group();
   const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
   const ringSegs = 128;
@@ -548,7 +554,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const cStarCool = new THREE.Color(0xbae6fd);
   const cStarGold = new THREE.Color(0xffffff);
 
-  // Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
+  // 5. Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
   const DASH_COUNT = 38;
   const dashPositions = new Float32Array(DASH_COUNT * 2 * 3);
   const dashGeo = new THREE.BufferGeometry();
@@ -574,12 +580,12 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     past_gold: new THREE.Vector3(-1.2, 0, 0)
   };
   const _anchorTmp = new THREE.Vector3();
+  const _tipTmp = new THREE.Vector3();
 
   const update = (f: AlienRenderFrame) => {
     const { dt, reset, goldBlend, reward } = trackResonance(f);
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
-    // ~2.28 serene sculptural wave cycles across full viewport (matches I-A Concept 1 exact silhouette!)
     const windowSec = periodSec * 2.28;
 
     const targetRmssd = clamp(f.rmssd || 56, 15, 110);
@@ -587,110 +593,123 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     else if (dt > 0) smoothRmssd += (targetRmssd - smoothRmssd) * (1 - Math.exp(-dt * 2.5));
 
     const leftX = -6.35;
-    const nowX = 2.18; // ~67.5% across 16:9 viewport
+    const nowX = 2.18;
     const rightX = 6.35;
     const spanFull = rightX - leftX;
     const ampY = 1.24 * (0.86 + 0.16 * clamp(smoothRmssd / 70, 0.3, 1.1));
 
     const breathYAt = (x: number) => {
       const dtFromNow = ((x - nowX) / spanFull) * windowSec;
-      // -cos(ph) rises cleanly during inhale (0 -> PI) and settles during exhale (PI -> 2*PI)!
       const ph = f.breathPhaseRad + (dtFromNow / periodSec) * Math.PI * 2;
       return -Math.cos(ph) * ampY;
     };
 
-    // Smooth continuous sub-pixel HR river (zero 10 Hz steps)
     wfReader.update(f.waveformSmooth, f.hrScrollFrac, dt, reset);
+
+    // Update scrolling molten-gold history ring buffer matched to past timeline travel speed
+    const histSpanSec = windowSec * ((nowX - leftX) / spanFull);
+    const histStepSec = Math.max(0.02, histSpanSec / HIST_LEN);
+    if (reset) {
+      historyVals.fill(goldBlend);
+      histScrollAcc = 0;
+    } else if (dt > 0) {
+      histScrollAcc += dt;
+      const steps = Math.min(HIST_LEN, Math.floor(histScrollAcc / histStepSec));
+      if (steps > 0) {
+        histScrollAcc -= steps * histStepSec;
+        if (steps >= HIST_LEN) {
+          historyVals.fill(goldBlend);
+        } else {
+          historyVals.copyWithin(0, steps);
+          for (let i = HIST_LEN - steps; i < HIST_LEN; i++) {
+            historyVals[i] = goldBlend;
+          }
+        }
+      }
+      historyVals[HIST_LEN - 1] = goldBlend;
+      historyVals[HIST_LEN - 2] = historyVals[HIST_LEN - 2] * 0.5 + goldBlend * 0.5;
+    }
+    for (let i = 0; i < HIST_LEN; i++) {
+      const b = Math.round(clamp(historyVals[i], 0, 1) * 255);
+      const off = i * 4;
+      historyData[off] = b;
+      historyData[off + 1] = b;
+      historyData[off + 2] = b;
+      historyData[off + 3] = 255;
+    }
+    historyTex.needsUpdate = true;
 
     const sampleHrY = (u: number) => {
       const x = leftX + u * (nowX - leftX);
       const normHr = wfReader.sampleNorm(u);
-      // Serene fluid HR divergence at low/mid coherence; tight sculptural braid on true phase lock!
       const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 5.0 - f.nowSec * 0.90) * 0.14;
       const rawY = normHr * ampY * 0.94 + scatterWobble;
       const guideY = breathYAt(x);
-      const tipPull = Math.pow(smoothstep(0.60, 1.0, u), 1.4);
-      const lockGain = smoothstep(0.28, 0.86, goldBlend);
-      const organicBlend = clamp(0.02 + Math.pow(goldBlend, 1.7) * 0.76 + tipPull * lockGain * 0.82, 0, 1);
-      // Wide diverging separation when scattered -> tight phase-locked twin-tube braid when accomplished!
-      const braidOffset = Math.sin(u * Math.PI * 3.0 + 0.35) * (0.38 - goldBlend * 0.28 - reward * 0.04) * (1 - tipPull);
-      return rawY * (1 - organicBlend) + (guideY + braidOffset) * organicBlend;
+      const lockGain = smoothstep(0.24, 0.86, goldBlend);
+      const tipPull = Math.pow(smoothstep(0.55, 1.0, u), 1.4);
+      const organicBlend = clamp(Math.pow(goldBlend, 1.55) * 0.82 + tipPull * lockGain * 0.85, 0, 1);
+      return rawY * (1 - organicBlend) + guideY * organicBlend;
     };
 
     const sparkY = breathYAt(nowX);
 
     const sampleBreathPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
-      const tipPinch = 1 - Math.pow(u, 4.6);
-      const y = breathYAt(x) + Math.sin(u * Math.PI * 2.5) * 0.06 * tipPinch;
-      const z = Math.sin(u * Math.PI * 3.0 + 0.5) * 0.32 * tipPinch;
-      out.set(x, y, z);
+      out.set(x, breathYAt(x), -0.24);
     };
 
     const sampleHrPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
-      const tipPinch = 1 - Math.pow(u, 4.2);
-      // Smooth continuous tip catch: gently misses NOW star when scattered, kisses into star on lock!
-      const tipSnap = Math.pow(u, 4.2) * (0.14 + goldBlend * 0.86);
+      const tipSnap = Math.pow(u, 3.8) * Math.pow(goldBlend, 1.35);
       const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
-      const z = -Math.sin(u * Math.PI * 3.0 + 0.5) * 0.28 * tipPinch;
-      out.set(x, y, z);
+      out.set(x, y, 0.04);
     };
 
-    // Sculptural Venetian glass swell -> graceful pinch straight into the golden star-lens!
-    const breathGlassRad = (u: number) => {
-      const pinch = Math.pow(1 - u, 0.52);
-      return 0.018 + 0.48 * pinch * (0.78 + 0.22 * Math.cos(u * Math.PI * 0.55));
+    const breathRailRad = (u: number) => {
+      const fade = 0.45 + 0.55 * smoothstep(0.0, 0.06, u);
+      return 0.028 * (1 - u * 0.25) * fade;
     };
+
     const hrGlassRad = (u: number) => {
-      const pinch = Math.pow(1 - u, 0.42);
-      return 0.018 + 0.46 * pinch * (0.76 + 0.24 * Math.sin(u * Math.PI * 0.85));
+      const leftTaper = smoothstep(0.0, 0.06, u);
+      const swell = 0.115 + 0.225 * Math.sin(u * Math.PI * 0.88);
+      return 0.022 + swell * leftTaper * 0.92;
     };
 
-    const breathTwistFix = computeBishopTubeFrames(SEGS, false, sampleBreathPos, false);
-    writeTubeGeometryFromFrames(breathGlassGeo, SEGS, RAD, false, breathTwistFix, breathGlassRad, 0.85, 1.15);
-    writeTubeGeometryFromFrames(
-      breathCoreGeo,
-      SEGS,
-      16,
-      false,
-      breathTwistFix,
-      (u) => breathGlassRad(u) * (0.36 * (1 - u * 0.42)),
-      0.85,
-      1.0
-    );
+    const breathFrames = computeBishopTubeFrames(SEGS, false, sampleBreathPos, false);
+    writeTubeGeometryFromFrames(breathRailGeo, SEGS, 8, false, breathFrames, breathRailRad, 1.0, 1.0);
 
     const hrTwistFix = computeBishopTubeFrames(SEGS, false, sampleHrPos, false);
     writeTubeGeometryFromFrames(hrGlassGeo, SEGS, RAD, false, hrTwistFix, hrGlassRad, 0.85, 1.15);
     writeTubeGeometryFromFrames(
       hrCoreGeo,
       SEGS,
-      16,
+      12,
       false,
       hrTwistFix,
-      (u) => hrGlassRad(u) * (0.33 + 0.08 * Math.sin(u * Math.PI)),
+      (u) => hrGlassRad(u) * 0.46,
       0.85,
       1.0
     );
 
-    // Smooth continuous phase-advancing gold front (C-infinity smooth over [0, 1] with zero integer jumps!)
-    breathCoreMat.uniforms.uHeadU.value = 0.28;
-    breathCoreMat.uniforms.uTime.value = f.nowSec;
-    breathCoreMat.uniforms.uPulse.value = f.beatPulse;
-    breathCoreMat.uniforms.uMaskEnd.value = 1.0 - goldBlend * 0.54 - reward * 0.12;
-    breathCoreMat.uniforms.uReward.value = reward * 0.35;
-    breathFrontMat.uniforms.uPulse.value = f.beatPulse;
-    breathFrontMat.uniforms.uGoldMix.value = reward * 0.38;
+    breathRailMat.uniforms.uTime.value = f.nowSec;
+    breathRailMat.uniforms.uPulse.value = f.beatPulse;
+    breathRailMat.uniforms.uReward.value = reward * 0.35;
 
-    hrCoreMat.uniforms.uHeadU.value = 0.90;
     hrCoreMat.uniforms.uTime.value = f.nowSec;
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
     hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
     hrCoreMat.uniforms.uReward.value = reward;
-    hrCoreMat.uniforms.uMaskStart.value = goldBlend * (0.50 - reward * 0.28);
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
-    hrFrontMat.uniforms.uGoldMix.value = 0.02 + goldBlend * 0.72 + reward * 0.22;
+    hrFrontMat.uniforms.uGoldMix.value = 0.04 + goldBlend * 0.72 + reward * 0.20;
     hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, goldBlend);
+
+    // Position Heart Cursor Orb cleanly at leading tip of Heart Conduit
+    sampleHrPos(1.0, _tipTmp);
+    hrTipOrbMesh.position.set(_tipTmp.x, _tipTmp.y, 0.10);
+    hrTipOrbMesh.scale.setScalar(1.0 + f.beatPulse * 0.18 + reward * 0.12);
+    hrTipOrbMat.uniforms.uGoldBlend.value = goldBlend;
+    hrTipOrbMat.uniforms.uPulse.value = f.beatPulse;
 
     crestGroup.position.set(nowX, sparkY, 0);
     const starScale = (1.55 + goldBlend * 1.65 + reward * 0.65) + f.beatPulse * (0.28 + reward * 0.32);
