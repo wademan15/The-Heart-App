@@ -425,6 +425,27 @@ export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
   depthSwing: 0.14
 };
 
+/**
+ * Computes how far the real heartbeat trail falls back behind the NOW Star meridian
+ * when heart rate is decoherent with the breath wave, catching smoothly to 0 at full lock.
+ */
+export function computeHorizonChaseLagX(
+  goldBlend: number,
+  spanX: number,
+  chaseFactor: number
+): number {
+  const clampVal = (v: number, lo: number, hi: number) =>
+    Number.isFinite(v) ? (v < lo ? lo : v > hi ? hi : v) : lo;
+  const g = clampVal(goldBlend, 0, 1);
+  const span = Math.max(0, Number.isFinite(spanX) ? spanX : 0);
+  const cf = clampVal(chaseFactor, 0, 1);
+  if (cf <= 0.001 || span <= 0) return 0;
+  const t = clampVal((g - 0.18) / (0.88 - 0.18), 0, 1);
+  const lockEase = t * t * (3 - 2 * t);
+  const maxLag = span * (0.08 + cf * 0.22);
+  return (1 - lockEase) * maxLag;
+}
+
 export interface AlienStageProps {
   bpm: number;
   rrIntervals: number[];

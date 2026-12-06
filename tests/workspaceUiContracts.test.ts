@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { computeHorizonChaseLagX } from '../components/alien/alienTypes.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -311,4 +312,24 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   }
   assert.match(tutorial, /EYES-CLOSED AUDIO & PACE/);
   assert.match(tutorial, /WHEN HEART AND BREATH CONVERGE/);
+});
+
+test('Horizon Harp trail stays strictly driven by real heart rate and falls back chasing the Star when decoherent', () => {
+  assert.equal(computeHorizonChaseLagX(0.95, 8.0, 0.26), 0, 'At full coherence, heartbeat catches Star at nowX');
+  assert.equal(computeHorizonChaseLagX(0.10, 8.0, 0), 0, 'Zero chase factor disables horizontal trail lag');
+  const lagLow = computeHorizonChaseLagX(0.10, 8.0, 0.26);
+  const lagMid = computeHorizonChaseLagX(0.45, 8.0, 0.26);
+  const lagHigh = computeHorizonChaseLagX(0.75, 8.0, 0.26);
+  assert.ok(lagLow > 0.8, `Decoherent heartbeat should lag visibly behind Star, got ${lagLow}`);
+  assert.ok(lagLow > lagMid && lagMid > lagHigh && lagHigh > 0, 'Chase lag must shrink monotonically as coherence locks');
+
+  const scenes3d = readRepoFile('components/alien/horizonGlassScenes.ts');
+  assert.equal(scenes3d.includes('scatterWobble'), false, '3D Horizon trail must not inject artificial sine scatter wobble');
+  assert.equal(scenes3d.includes('organicBlend'), false, '3D Horizon trail must not override real HR trail with breath curve');
+  assert.equal(scenes3d.includes('tipSnap'), false, '3D Horizon trail must not pin lead tip rigidly onto Star Y');
+  assert.match(scenes3d, /computeHorizonChaseLagX\(/);
+
+  const renderer2d = readRepoFile('components/alien/renderers/renderChamber1Horizon.ts');
+  assert.equal(renderer2d.includes('rsaRibbon'), false, '2D Horizon trail must not inject fake RSA sine waves');
+  assert.match(renderer2d, /computeHorizonChaseLagX\(/);
 });

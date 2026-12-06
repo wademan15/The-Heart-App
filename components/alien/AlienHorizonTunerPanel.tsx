@@ -281,8 +281,8 @@ const WAVE_FLUIDITY_SLIDERS: SliderSpec[] = [
   },
   {
     key: 'scatteredDrift',
-    label: 'Out-of-Phase Drift',
-    hint: 'Gentle low-frequency harmonic drift when coherence is scattered',
+    label: 'Decoherent Chase Lag',
+    hint: 'How far the live heartbeat trail falls back behind the Star when decoherent',
     min: 0.00,
     max: 1.00,
     step: 0.02

@@ -8,7 +8,7 @@
  *   4 (I-E): Harmonic Lissajous Knot (delicate crosshair + luminous golden-cyan figure-8 ribbon + violet trails + comet head)
  */
 
-import type { AlienLookIndex, AlienRenderFrame } from '../alienTypes';
+import { computeHorizonChaseLagX, type AlienLookIndex, type AlienRenderFrame } from '../alienTypes';
 import { drawStarFlare, traceSmoothSpline, type Pt2 } from './alienBloom';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -190,9 +190,11 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
   const hrPts: Pt2[] = [];
   const hrControlCount = 42;
   const subFrac = clamp(f.hrScrollFrac ?? 0, 0, 0.999);
+  const lagX = computeHorizonChaseLagX(lock, nowX, 0.26);
+  const hrHeadX = Math.max(nowX * 0.55, nowX - lagX);
   for (let i = 0; i <= hrControlCount; i++) {
-    const u = i / hrControlCount; // 0 (left) -> 1 (NOW meridian)
-    const x = u * nowX;
+    const u = i / hrControlCount; // 0 (left) -> 1 (heartbeat tip chasing NOW Star)
+    const x = u * hrHeadX;
     // Exact sub-pixel fractional sampling across the continuous ring buffer -> butter-smooth 60-144 Hz glide!
     const fIdx = clamp(u * (wfLen - 2) + subFrac, 0, wfLen - 1);
     const i0 = Math.floor(fIdx);
@@ -201,25 +203,16 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
     const val = smoothBuf[i0] * (1 - frac) + smoothBuf[i1] * frac;
 
     const normHr = clamp((val - wfMean) / wfRange, -1.0, 1.0);
-    // Smooth sinusoidal-coupled organic HR undulation riding gently with the live respiratory envelope
-    const rawHrY = cy - normHr * ampY * 0.72;
-    const guideY = breathYAt(x);
-    const organicLock = clamp(0.42 + lock * 0.48, 0.35, 0.92);
-    const tipPull = u > 0.78 ? ((u - 0.78) / 0.22) * (0.45 + lock * 0.55) : 0;
-    const blend = clamp(organicLock * 0.55 + tipPull, 0, 0.98);
-    // Add delicate authentic RSA secondary modulation so curve breathes organically
-    const rsaRibbon = Math.sin(u * Math.PI * 5.2 - nowSec * 1.4) * ampY * (0.14 * (1 - tipPull * 0.8));
-    const y = rawHrY * (1 - blend) + (guideY + rsaRibbon) * blend;
+    // Pure unwarped live heart-rate ribbon (never synthetic waves)
+    const y = cy - normHr * ampY * 0.90;
     hrPts.push({ x, y });
   }
 
   const tip = hrPts[hrPts.length - 1];
-  const breathNowY = breathYAt(nowX);
-  const sparkY = tip.y * 0.65 + breathNowY * 0.35;
-  tip.y = sparkY;
+  const sparkY = breathYAt(nowX);
 
   // Cyan -> Liquid Gold plasma gradient along the HR ribbon
-  const hrGrad = ctx.createLinearGradient(0, cy, nowX, cy);
+  const hrGrad = ctx.createLinearGradient(0, cy, hrHeadX, cy);
   hrGrad.addColorStop(0.0, 'rgba(34, 211, 238, 0.92)');
   hrGrad.addColorStop(0.28, 'rgba(45, 212, 191, 0.95)');
   hrGrad.addColorStop(0.54, 'rgba(253, 224, 71, 0.96)');
@@ -246,6 +239,19 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
   ctx.strokeStyle = 'rgba(255, 253, 240, 0.92)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
+
+  if (tip) {
+    drawStarFlare(
+      ctx,
+      tip.x,
+      tip.y,
+      11 + f.beatPulse * 4 + lock * 3,
+      '224, 247, 255',
+      lock > 0.65 ? '251, 191, 36' : '34, 211, 238',
+      0.72 + f.beatPulse * 0.22,
+      0.9
+    );
+  }
 
   // 5. Concentric razor-crisp hairline resonance rings + golden stardust centered RIGHT on the convergence spark!
   const ringCount = 6;

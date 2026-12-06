@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import {
   DEFAULT_HORIZON_1A_TUNING,
+  computeHorizonChaseLagX,
   type AlienLookIndex,
   type AlienRenderFrame,
   type HorizonLook1ATuning,
@@ -216,6 +217,23 @@ let _tubeCap = 0;
 let _tubeCenters = new Float32Array(0);
 let _tubeNorms = new Float32Array(0);
 let _tubeBinorms = new Float32Array(0);
+const _ringTrigCache = new Map<number, { cos: Float32Array; sin: Float32Array }>();
+
+function getRingTrig(radialSegs: number): { cos: Float32Array; sin: Float32Array } {
+  let entry = _ringTrigCache.get(radialSegs);
+  if (entry) return entry;
+  const ringVerts = radialSegs + 1;
+  const cos = new Float32Array(ringVerts);
+  const sin = new Float32Array(ringVerts);
+  for (let j = 0; j < ringVerts; j++) {
+    const theta = (j / radialSegs) * Math.PI * 2;
+    cos[j] = Math.cos(theta);
+    sin[j] = Math.sin(theta);
+  }
+  entry = { cos, sin };
+  _ringTrigCache.set(radialSegs, entry);
+  return entry;
+}
 
 function ensureTubeScratch(neededFloats: number) {
   if (_tubeCap >= neededFloats) return;
@@ -269,16 +287,26 @@ function computeBishopTubeFrames(
   const norms = _tubeNorms;
   const binorms = _tubeBinorms;
 
-  const du = 1 / tubularSegs;
+  // Pass 1: Evaluate curve centerline once per station (67% fewer samplePos calls)
   for (let i = 0; i <= tubularSegs; i++) {
-    const u = i / tubularSegs;
-    const uPrev = closed ? (u - du + 1) % 1 : Math.max(0, u - du * 0.5);
-    const uNext = closed ? (u + du) % 1 : Math.min(1, u + du * 0.5);
-    samplePos(uPrev, _pPrev);
-    samplePos(u, _pCurr);
-    samplePos(uNext, _pNext);
+    samplePos(i / tubularSegs, _pCurr);
+    const base = i * 3;
+    centers[base] = _pCurr.x;
+    centers[base + 1] = _pCurr.y;
+    centers[base + 2] = _pCurr.z;
+  }
 
-    _tan.subVectors(_pNext, _pPrev);
+  // Pass 2: Parallel-transport Bishop frames across pre-sampled stations
+  for (let i = 0; i <= tubularSegs; i++) {
+    const prevIdx = i === 0 ? (closed ? tubularSegs - 1 : 0) : i - 1;
+    const nextIdx = i === tubularSegs ? (closed ? 1 : tubularSegs) : i + 1;
+    const pBase = prevIdx * 3;
+    const nBase = nextIdx * 3;
+    _tan.set(
+      centers[nBase] - centers[pBase],
+      centers[nBase + 1] - centers[pBase + 1],
+      centers[nBase + 2] - centers[pBase + 2]
+    );
     if (_tan.lengthSq() < 1e-10) _tan.set(1, 0, 0);
     else _tan.normalize();
 
@@ -308,9 +336,6 @@ function computeBishopTubeFrames(
     }
 
     const base = i * 3;
-    centers[base] = _pCurr.x;
-    centers[base + 1] = _pCurr.y;
-    centers[base + 2] = _pCurr.z;
     norms[base] = _norm.x;
     norms[base + 1] = _norm.y;
     norms[base + 2] = _norm.z;
@@ -350,6 +375,9 @@ function writeTubeGeometryFromFrames(
   const centers = _tubeCenters;
   const norms = _tubeNorms;
   const binorms = _tubeBinorms;
+  const trig = getRingTrig(radialSegs);
+  const cosArr = trig.cos;
+  const sinArr = trig.sin;
 
   for (let i = 0; i <= tubularSegs; i++) {
     const u = i / tubularSegs;
@@ -382,9 +410,8 @@ function writeTubeGeometryFromFrames(
 
     const ringBase = i * ringVerts;
     for (let j = 0; j < ringVerts; j++) {
-      const theta = (j / radialSegs) * Math.PI * 2;
-      const ca = Math.cos(theta) * ovalScaleB;
-      const sa = Math.sin(theta) * ovalScaleN;
+      const ca = cosArr[j] * ovalScaleB;
+      const sa = sinArr[j] * ovalScaleN;
       const vx = bx0 * ca + nx0 * sa;
       const vy = by0 * ca + ny0 * sa;
       const vz = bz0 * ca + nz0 * sa;
@@ -571,6 +598,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
   const wfReader = createSmoothWaveformReader();
   let smoothRmssd = 56;
+  let smoothLagX = 0;
 
   const anchors: Record<string, THREE.Vector3> = {
     future_arc: new THREE.Vector3(3.4, 0, 0.02),
@@ -640,18 +668,20 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     }
     historyTex.needsUpdate = true;
 
-    const sampleHrY = (u: number) => {
-      const x = leftX + u * (nowX - leftX);
-      const normHr = wfReader.sampleNorm(u);
-      // Smooth low-frequency physiological phase drift (zero high-frequency angular kinks)
-      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 2.0 - f.nowSec * 0.38) * 0.22 * clamp(tuning.scatteredDrift, 0, 1);
-      const rawY = normHr * ampY * 0.94 + scatterWobble;
-      const guideY = breathYAt(x);
-      const lockGain = smoothstep(0.24, 0.86, goldBlend);
-      const tipPull = Math.pow(smoothstep(0.55, 1.0, u), 1.4);
-      const organicBlend = clamp(Math.pow(goldBlend, 1.55) * 0.82 + tipPull * lockGain * 0.85, 0, 1);
-      return rawY * (1 - organicBlend) + guideY * organicBlend;
-    };
+    const targetLagX = computeHorizonChaseLagX(
+      goldBlend,
+      nowX - leftX,
+      clamp(tuning.scatteredDrift, 0, 1)
+    );
+    if (reset || !curveInited) {
+      smoothLagX = targetLagX;
+    } else if (dt > 0) {
+      smoothLagX += (targetLagX - smoothLagX) * (1 - Math.exp(-dt * 2.4));
+    }
+    const hrHeadX = nowX - smoothLagX;
+
+    // Pure, unwarped live heart-rate waveform trail (zero synthetic scatter wobble or forced override)
+    const sampleHrY = (u: number) => wfReader.sampleNorm(u) * ampY * 0.94;
 
     const sparkY = breathYAt(nowX);
 
@@ -661,8 +691,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const dampK = dt > 0 ? 1 - Math.exp(-dt * dampRate) : 1;
     for (let i = 0; i <= SEGS; i++) {
       const u = i / SEGS;
-      const tipSnap = Math.pow(u, 3.8) * Math.pow(goldBlend, 1.35);
-      const targetY = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
+      const targetY = sampleHrY(u);
       if (reset || !curveInited) {
         smoothCurveTmp[i] = targetY;
       } else {
@@ -684,7 +713,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
     const sampleHrPos = (u: number, out: THREE.Vector3) => {
       const uc = clamp(u, 0, 1);
-      const x = leftX + uc * (nowX - leftX);
+      const x = leftX + uc * (hrHeadX - leftX);
       const fIdx = uc * SEGS;
       const i0 = Math.floor(fIdx);
       const i1 = Math.min(SEGS, i0 + 1);

@@ -960,7 +960,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const breathPhaseRad = st.breathPhaseRad;
 
       // 2. Critically Damped Spring HR & Monotonic PLL Beat Phase (ZERO snapping backward!)
-      const targetBpm = hasLiveSignal ? clamp(p.bpm, 35, 195) : 62 + Math.sin(breathPhaseRad) * 4.5;
+      const targetBpm = hasLiveSignal ? clamp(p.bpm, 35, 195) : 62 - Math.cos(breathPhaseRad) * 4.5;
       st.smoothBpm += (targetBpm - st.smoothBpm) * (1 - Math.exp(-dt * 2.2));
       const rrMs = 60000 / Math.max(35, st.smoothBpm);
 
@@ -1091,7 +1091,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         for (let i = 0; i < wfLen; i++) {
           const backSec = ((wfLen - 1 - i) / wfLen) * (breathPeriodSec * 1.82);
           const pastPh = breathPhaseRad - (backSec / breathPeriodSec) * Math.PI * 2;
-          wfTarget[i] = st.smoothBpm + Math.sin(pastPh - 0.15) * 6.0;
+          wfTarget[i] = st.smoothBpm - Math.cos(pastPh) * 5.2;
         }
       } else {
         st.hrScrollAcc += dt;
