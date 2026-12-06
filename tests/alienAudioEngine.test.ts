@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
+  MUSICAL_ROOT_LADDER,
   alienAudioEngine,
   clampAlienAudioMixerConfig,
   detectVoiceRangePreset,
   evaluateHorizonAudioState,
   generateNormalizedNoiseSamples,
+  snapToMusicalRoot,
   type AlienNoiseModel
 } from '../services/alienAudioEngine.ts';
 import {
@@ -89,26 +91,41 @@ test('generateNormalizedNoiseSamples eliminates DC bias and hard clipping across
   }
 });
 
-test('clampAlienAudioMixerConfig, voice range presets, and updateConfig subscribeConfig work deterministically', () => {
+test('snapToMusicalRoot, voice presets, and legacy config migration enforce strict harmonic lattice alignment', () => {
   assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.noiseModel, 'brown');
-  assert.equal(detectVoiceRangePreset(98), 'bass');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.goldenChord, 'golden_69');
+  assert.equal(MUSICAL_ROOT_LADDER.length, 16);
+
+  assert.equal(snapToMusicalRoot(98).pitchHz, 96);
+  assert.equal(snapToMusicalRoot(137).pitchHz, 144);
+  assert.equal(snapToMusicalRoot(999).pitchHz, 320);
+  assert.equal(snapToMusicalRoot(10).pitchHz, 96);
+
+  assert.equal(detectVoiceRangePreset(96), 'bass');
   assert.equal(detectVoiceRangePreset(128), 'baritone');
   assert.equal(detectVoiceRangePreset(144), 'tenor');
   assert.equal(detectVoiceRangePreset(192), 'alto');
   assert.equal(detectVoiceRangePreset(256), 'soprano');
-  assert.equal(detectVoiceRangePreset(175), 'custom');
+  assert.equal(detectVoiceRangePreset(160), 'custom');
 
   const clamped = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
-    rootPitchHz: 999,
+    rootPitchHz: 162,
     masterVolume: -2,
     breathVolume: 5,
-    noiseModel: 'green'
+    noiseModel: 'green',
+    goldenChord: 'golden_add9' as unknown as GoldenChordVoicing
   });
-  assert.equal(clamped.rootPitchHz, 340);
+  assert.equal(clamped.rootPitchHz, 160);
   assert.equal(clamped.masterVolume, 0.05);
   assert.equal(clamped.breathVolume, 1.0);
   assert.equal(clamped.noiseModel, 'green');
   assert.equal(clamped.voiceRange, 'custom');
+  assert.equal(clamped.goldenChord, 'golden_69');
+
+  const migratedChapel = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    goldenChord: 'phi_halo' as unknown as GoldenChordVoicing
+  });
+  assert.equal(migratedChapel.goldenChord, 'chapel_81');
 
   const prevCfg = alienAudioEngine.getConfig();
   const seenPitches: number[] = [];
@@ -122,9 +139,9 @@ test('clampAlienAudioMixerConfig, voice range presets, and updateConfig subscrib
   assert.ok(seenPitches.includes(256));
 });
 
-test('FractalMusicComposer anchors all Golden Chord voicings on pure 3:2 fifth and generates non-repeating 1/f phrases', () => {
+test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET resonance without chromatic clashes or repeating phrases', () => {
   const composer = new FractalMusicComposer();
-  const voicings: GoldenChordVoicing[] = ['open_fifth', 'golden_add9', 'lydian_alien', 'phi_halo'];
+  const voicings: GoldenChordVoicing[] = ['open_fifth', 'golden_69', 'lydian_alien', 'chapel_81'];
 
   for (const voicing of voicings) {
     const lowBloom = composer.nextGoldenChord({
@@ -144,6 +161,20 @@ test('FractalMusicComposer anchors all Golden Chord voicings on pure 3:2 fifth a
     assert.ok(lowBloom.notes.some((n) => Math.abs(n.ratio - 1.0) < 1e-4), `${voicing} must include root 1:1`);
     assert.ok(lowBloom.notes.some((n) => Math.abs(n.ratio - 1.5) < 1e-4), `${voicing} must include pure 3:2 fifth`);
     assert.ok(highBloom.notes.length > lowBloom.notes.length, `${voicing} bloom must unfold additional voices`);
+
+    if (voicing === 'golden_69') {
+      assert.ok(highBloom.notes.some((n) => Math.abs(n.ratio - 5 / 3) < 1e-4), 'golden_69 must elevate non-damped 5:3 Major 6th');
+    }
+
+    // Ensure no 4/3 vs 45/32 (or <6.5% chromatic clash) within the same chord
+    for (let i = 0; i < highBloom.notes.length; i++) {
+      for (let j = i + 1; j < highBloom.notes.length; j++) {
+        const a = highBloom.notes[i].ratio;
+        const b = highBloom.notes[j].ratio;
+        const rel = Math.abs(a - b) / Math.max(a, b);
+        assert.ok(rel >= 0.06, `${voicing} emitted clashing ratios ${a} and ${b}`);
+      }
+    }
   }
 
   let prevEndHz = -1;
@@ -154,7 +185,7 @@ test('FractalMusicComposer anchors all Golden Chord voicings on pure 3:2 fifth a
       rootHz: 128,
       isCrest,
       scale: 'lydian',
-      voicing: 'golden_add9',
+      voicing: 'golden_69',
       bloom: 0.7,
       alphaT: 1.0
     });
@@ -171,15 +202,4 @@ test('FractalMusicComposer anchors all Golden Chord voicings on pure 3:2 fifth a
     seenBars.add(composer.advanceHarmony(0.72));
   }
   assert.ok(seenBars.size >= 3, 'Harmony must evolve through multiple voice-led modal centers');
-
-  const goldenCfg = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
-    goldenChord: 'phi_halo',
-    goldenBloom: 1.8,
-    musicScale: 'dorian',
-    musicStyle: 'fractal'
-  });
-  assert.equal(goldenCfg.goldenChord, 'phi_halo');
-  assert.equal(goldenCfg.goldenBloom, 1.0);
-  assert.equal(goldenCfg.musicScale, 'dorian');
-  assert.equal(goldenCfg.musicStyle, 'fractal');
 });

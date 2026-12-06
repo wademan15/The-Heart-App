@@ -1,22 +1,25 @@
 /**
- * 1/f Fractal & Golden Chord Polyvagal Composer
- * Generates non-repeating, self-similar Voss-McCartney 1/f melodies and slow voice-led
- * Just-Intonation modal chord progressions anchored on the user's vocal root + pure Perfect Fifth (3:2).
+ * 1/f Fractal & Golden Chord Polyvagal Composer (Interference Theory Edition)
+ * Grounded in Richard Merrick's Harmonic Interference Principles:
+ *  - Persistent single Harmonic Center + Root (1:1) & Pure Perfect Fifth (3:2) straddling the whole-tone divide
+ *  - Peak non-damped Major 6th (5:3) resonance surrounded by 81-AET (Chapel Temperament) halo proportions
+ *  - Even/Odd whole-tone anticipation (inhale) -> fifth-straddling resolution (exhale)
+ *  - Voss-McCartney 6-octave 1/f pink-noise walk for non-repeating, self-similar meditative phrasing
  */
 
-export type GoldenChordVoicing = 'open_fifth' | 'golden_add9' | 'lydian_alien' | 'phi_halo';
+export type GoldenChordVoicing = 'open_fifth' | 'golden_69' | 'lydian_alien' | 'chapel_81';
 export type FractalMusicScale = 'lydian' | 'pentatonic' | 'dorian' | 'overtone';
 export type FractalMusicStyle = 'fractal' | 'minimal';
 
 export const FRACTAL_SCALES: Record<FractalMusicScale, readonly number[]> = {
-  // Warm floating #11 (45/32) & luminous major 7th (15/8) over pure 5th (3/2)
-  lydian: [1, 9 / 8, 5 / 4, 45 / 32, 3 / 2, 27 / 16, 15 / 8, 2, 9 / 4, 5 / 2, 45 / 16, 3],
-  // Open, weightless pentatonic consonance
+  // Warm floating #11 (45/32) & luminous major 7th (15/8) over pure 5th (3/2) and 6th (5/3)
+  lydian: [1, 9 / 8, 5 / 4, 45 / 32, 3 / 2, 5 / 3, 15 / 8, 2, 9 / 4, 5 / 2, 3],
+  // Open, weightless pentatonic consonance anchored on 5:3 & 3:2
   pentatonic: [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3, 10 / 3],
   // Deep introspective warm cello mood
   dorian: [1, 9 / 8, 6 / 5, 4 / 3, 3 / 2, 5 / 3, 9 / 5, 2, 9 / 4, 12 / 5, 3],
   // Pure harmonic physics overtone series
-  overtone: [1, 9 / 8, 5 / 4, 11 / 8, 3 / 2, 7 / 4, 2, 9 / 4, 5 / 2, 3]
+  overtone: [1, 9 / 8, 5 / 4, 11 / 8, 3 / 2, 5 / 3, 7 / 4, 2, 9 / 4, 5 / 2, 3]
 };
 
 export interface GoldenVoicingSpec {
@@ -33,44 +36,47 @@ export const GOLDEN_CHORD_VOICINGS: Record<GoldenChordVoicing, GoldenVoicingSpec
     label: 'Open 5th',
     core: [1, 3 / 2],
     extensions: [2, 3, 9 / 4],
-    shimmerRatio: null
-  },
-  golden_add9: {
-    id: 'golden_add9',
-    label: 'Golden Add9',
-    core: [1, 3 / 2],
-    extensions: [9 / 8, 5 / 4, 2, 9 / 4, 5 / 2],
     shimmerRatio: 3.0
+  },
+  golden_69: {
+    id: 'golden_69',
+    label: 'Golden 6/9',
+    core: [1, 3 / 2],
+    // Merrick Principle 13/14/16 peak non-damped consonance: 5/3 (M6), 5/4 (M3), 9/8 (Harmonic Center)
+    extensions: [5 / 3, 5 / 4, 9 / 8, 2, 5 / 2],
+    shimmerRatio: 10 / 3
   },
   lydian_alien: {
     id: 'lydian_alien',
     label: 'Lydian Alien',
     core: [1, 3 / 2],
-    extensions: [5 / 4, 15 / 8, 45 / 32, 2, 15 / 4],
-    shimmerRatio: 45 / 16
+    extensions: [5 / 4, 15 / 8, 45 / 32, 2],
+    shimmerRatio: 15 / 4
   },
-  phi_halo: {
-    id: 'phi_halo',
-    label: 'Phi Halo',
+  chapel_81: {
+    id: 'chapel_81',
+    label: 'Chapel 81',
     core: [1, 3 / 2],
-    extensions: [9 / 8, 27 / 16, 2],
-    // Phi^2 golden-ratio crystal halo
-    shimmerRatio: 2.61803398875
+    // Merrick Appendix 5 (81-AET): Rosslyn Chapel harmonic lattice around 5/3 (135/81) & 5/4 (101/81)
+    extensions: [135 / 81, 101 / 81, 91 / 81, 2],
+    shimmerRatio: 270 / 81
   }
 };
 
-// Six voice-led modal centers sharing common-tone root (1) or pure Perfect Fifth (3/2)
+// Six voice-led modal centers organized by Merrick Even (tonic resolution) / Odd (anticipation) polarity,
+// zero 4/3 vs 45/32 semitone clashes
 const HARMONIC_CENTERS: readonly {
   name: string;
+  polarity: 'tonic_even' | 'dominant_odd';
   colorRatios: readonly number[];
   dorianAltRatio: number;
 }[] = [
-  { name: 'I(add9)', colorRatios: [9 / 8, 5 / 4, 2], dorianAltRatio: 6 / 5 },
-  { name: 'vi9', colorRatios: [5 / 3, 2, 9 / 4], dorianAltRatio: 5 / 3 },
-  { name: 'IV(maj7#11)', colorRatios: [4 / 3, 45 / 32, 5 / 2], dorianAltRatio: 4 / 3 },
-  { name: 'V(sus2)', colorRatios: [9 / 8, 27 / 16, 9 / 4], dorianAltRatio: 9 / 5 },
-  { name: 'iii7', colorRatios: [5 / 4, 15 / 8, 5 / 2], dorianAltRatio: 12 / 5 },
-  { name: 'IV(add9)', colorRatios: [5 / 3, 9 / 8, 2.5], dorianAltRatio: 4 / 3 }
+  { name: 'I 6/9', polarity: 'tonic_even', colorRatios: [9 / 8, 5 / 4, 5 / 3, 2], dorianAltRatio: 6 / 5 },
+  { name: 'vi 9', polarity: 'dominant_odd', colorRatios: [5 / 3, 9 / 8, 2, 5 / 2], dorianAltRatio: 5 / 3 },
+  { name: 'IV 6/9', polarity: 'dominant_odd', colorRatios: [4 / 3, 5 / 3, 2, 5 / 2], dorianAltRatio: 4 / 3 },
+  { name: 'V sus2', polarity: 'dominant_odd', colorRatios: [3 / 2, 9 / 8, 9 / 4, 3], dorianAltRatio: 9 / 5 },
+  { name: 'iii add9', polarity: 'tonic_even', colorRatios: [5 / 4, 3 / 2, 2, 5 / 2], dorianAltRatio: 12 / 5 },
+  { name: 'I open 6/9', polarity: 'tonic_even', colorRatios: [1, 3 / 2, 5 / 3, 9 / 8], dorianAltRatio: 6 / 5 }
 ];
 
 const clamp = (v: number, lo: number, hi: number) =>
@@ -111,9 +117,8 @@ export interface AmbientMotifOutput {
 
 /**
  * Self-similar Voss-McCartney 1/f pink-noise musical engine:
- *  - Zero repetitive fixed-loop phrasing
- *  - Every harmony stays grounded on Root (1.0) + Pure Perfect Fifth (3/2)
- *  - Common-tone voice-led harmonic bars evolve smoothly every few breath cycles
+ *  - Anchors every tone strictly to a single persistent Harmonic Center + Root (1:1) & Perfect Fifth (3:2)
+ *  - Balances anticipation and parasympathetic resolution via Merrick Even/Odd orbits & 5:3 resonance
  */
 export class FractalMusicComposer {
   private readonly octaves = new Float64Array([0.48, 0.52, 0.44, 0.56, 0.50, 0.49]);
@@ -129,9 +134,6 @@ export class FractalMusicComposer {
     return this.seed / 4294967296;
   }
 
-  /**
-   * 6-octave Voss-McCartney 1/f pink sequence blended subtly with live HRV alphaT.
-   */
   public nextPink(alphaT = 1.0): number {
     this.stepCount++;
     const prev = this.stepCount - 1;
@@ -146,7 +148,6 @@ export class FractalMusicComposer {
       sum += this.octaves[i];
     }
     const rawPink = sum / this.octaves.length;
-    // Slight excursion bias when HRV fractality deviates from pink ~1.0
     const alphaBias = clamp((alphaT - 1.0) * 0.14, -0.1, 0.1);
     return clamp(rawPink + alphaBias, 0.02, 0.98);
   }
@@ -155,14 +156,10 @@ export class FractalMusicComposer {
     return this.barIndex;
   }
 
-  /**
-   * Advances through the 6 common-tone voice-led harmonic centers without getting stuck.
-   */
   public advanceHarmony(coherence = 0.7): number {
     const p = this.nextPink();
     const len = HARMONIC_CENTERS.length;
     if (coherence >= 0.85 && p < 0.35 && this.barIndex !== 0) {
-      // Gently gravitate back home toward I(add9) or IV/V neighboring centers during deep lock
       this.barIndex = this.barIndex > 3 ? (this.barIndex + 1) % len : 0;
     } else {
       const step = p < 0.25 ? 2 : 1;
@@ -172,10 +169,6 @@ export class FractalMusicComposer {
     return this.barIndex;
   }
 
-  /**
-   * Emits a sweet, beatless Just-Intonation Golden Chord anchored strictly on Root (1.0) + Perfect Fifth (3/2),
-   * unfolding upper ninths/thirds/alien extensions via `bloom` (0..1) with staggered stereo entries.
-   */
   public nextGoldenChord(opts: {
     rootHz: number;
     voicing: GoldenChordVoicing;
@@ -186,7 +179,7 @@ export class FractalMusicComposer {
   }): GoldenChordOutput {
     const rootHz = clamp(opts.rootHz, 65, 420);
     const bloom = clamp(opts.bloom, 0, 1);
-    const spec = GOLDEN_CHORD_VOICINGS[opts.voicing] ?? GOLDEN_CHORD_VOICINGS.golden_add9;
+    const spec = GOLDEN_CHORD_VOICINGS[opts.voicing] ?? GOLDEN_CHORD_VOICINGS.golden_69;
     const bar = HARMONIC_CENTERS[this.barIndex] ?? HARMONIC_CENTERS[0];
     const p = this.nextPink(opts.alphaT ?? 1.0);
 
@@ -207,62 +200,81 @@ export class FractalMusicComposer {
       }
     ];
 
+    const hasConflict = (candidate: number) => {
+      for (const existing of notes) {
+        // Prevent 4/3 vs 45/32 (1.333 vs 1.406) or semitone beating inside the same chord
+        const ratioDist = Math.abs(existing.ratio - candidate) / Math.max(1e-4, candidate);
+        if (ratioDist < 0.065) return true;
+      }
+      return false;
+    };
+
     if (bloom > 0.12) {
-      // Primary sweet/alien extension chosen from current voicing + active modal bar
       const pool = spec.extensions;
       const barColor =
         opts.scale === 'dorian' && bar.dorianAltRatio !== bar.colorRatios[0]
           ? bar.dorianAltRatio
           : bar.colorRatios[Math.floor(p * bar.colorRatios.length) % bar.colorRatios.length];
 
-      const primaryExt =
-        opts.voicing === 'open_fifth'
-          ? pool[Math.floor(p * pool.length) % pool.length]
-          : opts.scale === 'dorian' && (barColor === 6 / 5 || barColor === 9 / 5)
+      // Golden 6/9 prioritizes Merrick's non-damped 5/3 Major 6th resonance first
+      let primaryExt =
+        opts.voicing === 'golden_69'
+          ? opts.scale === 'dorian' && (barColor === 6 / 5 || barColor === 9 / 5)
             ? barColor
-            : pool[Math.floor(p * Math.min(2, pool.length))];
+            : pool[0] // 5/3 Major 6th
+          : opts.voicing === 'chapel_81'
+            ? pool[0] // 135/81 Chapel Major 6th
+            : opts.scale === 'dorian' && (barColor === 6 / 5 || barColor === 9 / 5)
+              ? barColor
+              : pool[Math.floor(p * Math.min(2, pool.length))];
+
+      if (hasConflict(primaryExt)) {
+        primaryExt = pool.find((r) => !hasConflict(r)) ?? primaryExt;
+      }
 
       notes.push({
         freqHz: rootHz * primaryExt,
         ratio: primaryExt,
-        weight: 0.42 + bloom * 0.26,
-        pan: -0.44,
-        delaySec: 0.38
+        weight: 0.44 + bloom * 0.26,
+        pan: -0.42,
+        delaySec: 0.36
       });
 
-      if (bloom > 0.45 && pool.length >= 2) {
-        const secondIdx = (Math.floor(p * 7) + this.barIndex) % pool.length;
+      if (bloom > 0.42 && pool.length >= 2) {
+        let secondIdx = (Math.floor(p * 7) + 1) % pool.length;
         let secondExt = pool[secondIdx];
-        if (Math.abs(secondExt - primaryExt) < 1e-4) {
-          secondExt = pool[(secondIdx + 1) % pool.length];
+        if (hasConflict(secondExt)) {
+          const alt = pool.find((r) => !hasConflict(r));
+          if (alt !== undefined) secondExt = alt;
         }
-        notes.push({
-          freqHz: rootHz * secondExt,
-          ratio: secondExt,
-          weight: 0.28 + bloom * 0.24,
-          pan: 0.44,
-          delaySec: 0.64
-        });
+        if (!hasConflict(secondExt)) {
+          notes.push({
+            freqHz: rootHz * secondExt,
+            ratio: secondExt,
+            weight: 0.30 + bloom * 0.24,
+            pan: 0.42,
+            delaySec: 0.60
+          });
+        }
       }
 
-      if (bloom > 0.78 && bar.colorRatios.length >= 2) {
-        const thirdExt = bar.colorRatios[(this.barIndex + Math.floor(p * 3)) % bar.colorRatios.length];
-        notes.push({
-          freqHz: rootHz * thirdExt,
-          ratio: thirdExt,
-          weight: 0.20 + bloom * 0.14,
-          pan: -0.28,
-          delaySec: 0.92
-        });
+      if (bloom > 0.76) {
+        const candidatePool = opts.voicing === 'lydian_alien' ? pool : [...bar.colorRatios, ...pool];
+        const thirdExt = candidatePool.find((r) => !hasConflict(r));
+        if (thirdExt !== undefined) {
+          notes.push({
+            freqHz: rootHz * thirdExt,
+            ratio: thirdExt,
+            weight: 0.20 + bloom * 0.14,
+            pan: -0.26,
+            delaySec: 0.88
+          });
+        }
       }
     }
 
     const shimmerHz =
-      spec.shimmerRatio !== null && bloom >= 0.35
-        ? rootHz * spec.shimmerRatio
-        : bloom >= 0.75
-          ? rootHz * 3.0
-          : null;
+      spec.shimmerRatio !== null && bloom >= 0.42 ? rootHz * spec.shimmerRatio : null;
 
     return {
       notes,
@@ -272,9 +284,9 @@ export class FractalMusicComposer {
   }
 
   /**
-   * Produces non-repeating 1/f breath-boundary phrasing:
-   *  - Inhale crest rises organically into a upper extension (3rd, 5th, 9th, #11, 6th, octave...)
-   *  - Exhale trough glides softly downward toward grounded Root / Perfect Fifth calm
+   * Produces non-repeating 1/f breath-boundary phrasing organized by Even/Odd wave polarity:
+   *  - Inhale crest lifts upward into upper Odd Anticipation intervals (3/2, 5/3, 7th, 9th...)
+   *  - Exhale trough resolves downward into Even Tonic & straddling-Fifth calm (1, 9/8, 5/4, 3/2, 5/3)
    */
   public nextTurnaroundPhrase(opts: {
     rootHz: number;
@@ -291,17 +303,14 @@ export class FractalMusicComposer {
 
     let targetIdx: number;
     if (opts.isCrest) {
-      // Upper half of the scale (indices 4..len-1 -> 5th, 6th, 7th, 8va, 9th, 10th...)
       const lo = Math.min(len - 2, 4);
       const span = Math.max(2, len - lo);
       targetIdx = lo + (Math.floor(p * span * 1.99) % span);
     } else {
-      // Grounding lower half (indices 0..Math.min(5, len-1) -> Root, 9th, 3rd, 5th)
       const hi = Math.min(len - 1, 5);
       targetIdx = Math.floor(p * (hi + 1)) % (hi + 1);
     }
 
-    // Strictly guarantee non-repeating successive turnaround target pitches
     if (targetIdx === this.lastMelodicIdx) {
       if (opts.isCrest) {
         const lo = Math.min(len - 2, 4);
@@ -318,7 +327,7 @@ export class FractalMusicComposer {
       : Math.min(len - 1, targetIdx + (1 + (Math.floor(p * 3) % 2)));
     const startRatio = scaleArr[startIdx];
 
-    // Consonant accompanying interval biased strongly toward pure 3/2 Perfect Fifth or octave
+    // Accompanying standing-wave interval straddles on 3:2 Perfect Fifth (inhale) or resolves to 1:1 Root (exhale)
     const harmonyRatio = opts.isCrest ? 3 / 2 : 1.0;
 
     this.lastPanSign = -this.lastPanSign;
@@ -332,10 +341,6 @@ export class FractalMusicComposer {
     };
   }
 
-  /**
-   * Sparse golden-ratio-timed ambient 1/f motif voice for living meditative music
-   * without metronome loops.
-   */
   public nextAmbientMotif(opts: {
     rootHz: number;
     scale: FractalMusicScale;
@@ -370,12 +375,13 @@ export class FractalMusicComposer {
       }
     ];
 
-    // Add a soft second stereo answer note spaced organically when bloom/coherence allow
     if (opts.bloom >= 0.35 && p > 0.32) {
       const extRatio =
         opts.voicing === 'open_fifth'
           ? 3 / 2
-          : bar.colorRatios[(idx + this.barIndex) % bar.colorRatios.length];
+          : opts.voicing === 'chapel_81'
+            ? 135 / 81
+            : bar.colorRatios[(idx + this.barIndex) % bar.colorRatios.length];
       notes.push({
         freqHz: rootHz * extRatio * 2.0,
         pan: -pan1 * 0.85,
@@ -384,7 +390,6 @@ export class FractalMusicComposer {
       });
     }
 
-    // Golden-ratio derived breathy spacing between 3.4 s and 7.4 s (never a rigid clock)
     const nextWaitSec = 3.4 + ((p * 1.61803398875) % 1.0) * 4.0;
     return { notes, nextWaitSec };
   }

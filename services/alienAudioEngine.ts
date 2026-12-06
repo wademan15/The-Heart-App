@@ -146,13 +146,42 @@ export const ALIEN_NOISE_PROFILE_MAP: Record<AlienNoiseModel, AlienNoiseProfileM
     {} as Record<AlienNoiseModel, AlienNoiseProfileMeta>
   );
 
+export interface MusicalRootKey {
+  id: string;
+  note: string;
+  pitchHz: number;
+  ratioLabel: string;
+  voicePreset?: Exclude<AlienVoiceRangeId, 'custom'>;
+}
+
+// Unified pure Just-Intonation tonic ladder (scientific C3 = 128 Hz / C4 = 256 Hz lattice)
+// Guaranteeing every humming frequency stands in exact harmonic relation to the entire instrument.
+export const MUSICAL_ROOT_LADDER: readonly MusicalRootKey[] = [
+  { id: 'G2', note: 'G2', pitchHz: 96, ratioLabel: '3:4', voicePreset: 'bass' },
+  { id: 'A2', note: 'A2', pitchHz: 106.67, ratioLabel: '5:6' },
+  { id: 'Bb2', note: 'Bb2', pitchHz: 115.2, ratioLabel: '9:10' },
+  { id: 'B2', note: 'B2', pitchHz: 120, ratioLabel: '15:16' },
+  { id: 'C3', note: 'C3', pitchHz: 128, ratioLabel: '1:1', voicePreset: 'baritone' },
+  { id: 'D3', note: 'D3', pitchHz: 144, ratioLabel: '9:8', voicePreset: 'tenor' },
+  { id: 'Eb3', note: 'Eb3', pitchHz: 153.6, ratioLabel: '6:5' },
+  { id: 'E3', note: 'E3', pitchHz: 160, ratioLabel: '5:4' },
+  { id: 'F3', note: 'F3', pitchHz: 170.67, ratioLabel: '4:3' },
+  { id: 'G3', note: 'G3', pitchHz: 192, ratioLabel: '3:2', voicePreset: 'alto' },
+  { id: 'A3', note: 'A3', pitchHz: 213.33, ratioLabel: '5:3' },
+  { id: 'Bb3', note: 'Bb3', pitchHz: 230.4, ratioLabel: '9:5' },
+  { id: 'B3', note: 'B3', pitchHz: 240, ratioLabel: '15:8' },
+  { id: 'C4', note: 'C4', pitchHz: 256, ratioLabel: '2:1', voicePreset: 'soprano' },
+  { id: 'D4', note: 'D4', pitchHz: 288, ratioLabel: '9:4' },
+  { id: 'E4', note: 'E4', pitchHz: 320, ratioLabel: '5:2' }
+];
+
 export const VOICE_RANGE_PRESETS: {
   id: Exclude<AlienVoiceRangeId, 'custom'>;
   label: string;
   pitchHz: number;
   note: string;
 }[] = [
-  { id: 'bass', label: 'Bass', pitchHz: 98, note: 'G2' },
+  { id: 'bass', label: 'Bass', pitchHz: 96, note: 'G2' },
   { id: 'baritone', label: 'Baritone', pitchHz: 128, note: 'C3' },
   { id: 'tenor', label: 'Tenor', pitchHz: 144, note: 'D3' },
   { id: 'alto', label: 'Alto', pitchHz: 192, note: 'G3' },
@@ -177,7 +206,7 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   turnaroundVolume: 0.46,
   heartbeatTimbre: 'off',
   heartbeatVolume: 0.52,
-  goldenChord: 'golden_add9',
+  goldenChord: 'golden_69',
   goldenBloom: 0.68,
   musicScale: 'lydian',
   musicStyle: 'fractal'
@@ -203,20 +232,6 @@ export interface AlienAudioTelemetry {
 const CHANNEL_ID = 'alien_meditative_synth';
 const MIXER_STORAGE_KEY = 'heart_alien_audio_mixer_v1';
 
-// Just-Intonation meditative chord intervals anchored to user's vocal root pitch
-const JI_PENTATONIC_RATIOS = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3];
-
-// Subtle chamber interval color offsets around user-selected vocal pitch (keeps humming comfortable!)
-const CHAMBER_PITCH_MUL: Record<AlienChamberId, number> = {
-  horizon: 1.0,
-  cymatic: 1.0625,
-  vessel: 0.944,
-  mind: 1.125,
-  peace: 1.0
-};
-
-const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
-
 const clamp = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
 
@@ -225,17 +240,32 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+export function getMusicalRootIndex(hz: number): number {
+  const safeHz = Number.isFinite(hz) ? hz : 128;
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < MUSICAL_ROOT_LADDER.length; i++) {
+    const d = Math.abs(Math.log2(Math.max(20, safeHz) / MUSICAL_ROOT_LADDER[i].pitchHz));
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+export function snapToMusicalRoot(hz: number): MusicalRootKey {
+  return MUSICAL_ROOT_LADDER[getMusicalRootIndex(hz)];
+}
+
 export function detectVoiceRangePreset(hz: number): AlienVoiceRangeId {
-  const match = VOICE_RANGE_PRESETS.find((p) => Math.abs(p.pitchHz - hz) <= 1.5);
-  return match ? match.id : 'custom';
+  const snapped = snapToMusicalRoot(hz);
+  return snapped.voicePreset ?? 'custom';
 }
 
 export function formatPitchNoteLabel(hz: number): string {
-  const safeHz = clamp(hz, 60, 880);
-  const midi = Math.round(69 + 12 * Math.log2(safeHz / 440));
-  const note = NOTE_NAMES[((midi % 12) + 12) % 12];
-  const octave = Math.floor(midi / 12) - 1;
-  return `${Math.round(safeHz)} Hz · ${note}${octave}`;
+  const key = snapToMusicalRoot(hz);
+  return `${key.note} · ${Math.round(key.pitchHz)} Hz · ${key.ratioLabel}`;
 }
 
 export function clampAlienAudioMixerConfig(
@@ -255,17 +285,28 @@ export function clampAlienAudioMixerConfig(
     'breath_swell'
   ];
   const validHb: AlienHeartbeatTimbre[] = ['off', 'stethoscope', 'sub_pulse', 'wood_tap', 'felt_tap'];
-  const validGolden: GoldenChordVoicing[] = ['open_fifth', 'golden_add9', 'lydian_alien', 'phi_halo'];
+  const validGolden: GoldenChordVoicing[] = ['open_fifth', 'golden_69', 'lydian_alien', 'chapel_81'];
   const validScale: FractalMusicScale[] = ['lydian', 'pentatonic', 'dorian', 'overtone'];
   const validStyle: FractalMusicStyle[] = ['fractal', 'minimal'];
 
-  const nextRoot = Math.round(clamp(partial.rootPitchHz ?? base.rootPitchHz, 80, 340));
+  const rawGolden = partial.goldenChord as string | undefined;
+  const migratedGolden: GoldenChordVoicing | undefined =
+    rawGolden === 'golden_add9'
+      ? 'golden_69'
+      : rawGolden === 'phi_halo'
+        ? 'chapel_81'
+        : validGolden.includes(rawGolden as GoldenChordVoicing)
+          ? (rawGolden as GoldenChordVoicing)
+          : undefined;
+
+  const snappedKey = snapToMusicalRoot(partial.rootPitchHz ?? base.rootPitchHz);
+  const nextRoot = snappedKey.pitchHz;
   const voiceRange =
     partial.voiceRange && (partial.voiceRange === 'custom' || VOICE_RANGE_PRESETS.some((p) => p.id === partial.voiceRange))
       ? partial.voiceRange
       : partial.rootPitchHz !== undefined
         ? detectVoiceRangePreset(nextRoot)
-        : base.voiceRange;
+        : detectVoiceRangePreset(base.rootPitchHz);
 
   return {
     masterVolume: clamp(partial.masterVolume ?? base.masterVolume, 0.05, 1.0),
@@ -297,10 +338,7 @@ export function clampAlienAudioMixerConfig(
         ? partial.heartbeatTimbre
         : base.heartbeatTimbre,
     heartbeatVolume: clamp(partial.heartbeatVolume ?? base.heartbeatVolume, 0.0, 1.0),
-    goldenChord:
-      partial.goldenChord && validGolden.includes(partial.goldenChord)
-        ? partial.goldenChord
-        : base.goldenChord,
+    goldenChord: migratedGolden ?? base.goldenChord,
     goldenBloom: clamp(partial.goldenBloom ?? base.goldenBloom, 0.0, 1.0),
     musicScale:
       partial.musicScale && validScale.includes(partial.musicScale) ? partial.musicScale : base.musicScale,
@@ -1019,13 +1057,13 @@ class AlienMeditativeAudioEngine {
       this.droneLpf.frequency.setTargetAtTime(clamp(root * 4.2 + this.smoothLock * 160, 380, 1280), now, 0.16);
       this.droneLfoGain.gain.setTargetAtTime(0.25, now, 0.1);
     } else {
-      // singing_bowl
+      // singing_bowl (pure harmonic series 1 : 2 : 3 so overtones stay strictly aligned with root)
       this.droneOsc1.type = 'sine';
       this.droneOsc2.type = 'sine';
       this.droneOsc3.type = 'sine';
       this.droneOsc1.frequency.setTargetAtTime(root, now, 0.08);
       this.droneOsc2.frequency.setTargetAtTime(root * 2.0, now, 0.08);
-      this.droneOsc3.frequency.setTargetAtTime(root * 2.756, now, 0.08);
+      this.droneOsc3.frequency.setTargetAtTime(root * 3.0, now, 0.08);
       this.droneG1.gain.setTargetAtTime(0.68, now, 0.1);
       this.droneG2.gain.setTargetAtTime(0.22, now, 0.1);
       this.droneG3.gain.setTargetAtTime(0.11, now, 0.1);
@@ -1072,7 +1110,8 @@ class AlienMeditativeAudioEngine {
   }
 
   private getActiveRootPitch(): number {
-    return clamp(this.config.rootPitchHz * CHAMBER_PITCH_MUL[this.chamber], 75, 420);
+    // Axiom 9: Strict single persistent Harmonic Center across all 5 chambers (zero drift vs drone)
+    return snapToMusicalRoot(this.config.rootPitchHz).pitchHz;
   }
 
   /**
@@ -1275,19 +1314,20 @@ class AlienMeditativeAudioEngine {
           n.delaySec
         );
       } else if (timbre === 'tibetan_triad') {
+        // Rooted strictly on n.freqHz (zero fifth-transposition away from hum) with pure 3:1 overtone
         this.playStereoEnsembleVoice(
-          n.freqHz * 1.5,
+          n.freqHz,
           'sine',
           0.18,
           5.8,
-          baseVol * 0.08 * n.weight,
+          baseVol * 0.085 * n.weight,
           1150,
           n.pan,
           n.delaySec,
           2.0
         );
         if (n.ratio === 1) {
-          this.playCelestialGlassNote(n.freqHz * 2.756, baseVol * 0.032, -n.pan, n.delaySec + 0.08);
+          this.playCelestialGlassNote(n.freqHz * 3.0, baseVol * 0.032, -n.pan, n.delaySec + 0.08);
         }
       } else {
         // quartz_bloom

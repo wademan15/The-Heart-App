@@ -8,8 +8,10 @@
 import React from 'react';
 import {
   ALIEN_NOISE_PROFILES,
+  MUSICAL_ROOT_LADDER,
   VOICE_RANGE_PRESETS,
   formatPitchNoteLabel,
+  getMusicalRootIndex,
   type AlienAudioMixerConfig,
   type AlienDroneBehavior,
   type AlienDroneTimbre,
@@ -68,9 +70,9 @@ const HEARTBEAT_OPTIONS: { id: AlienHeartbeatTimbre; label: string }[] = [
 
 const GOLDEN_CHORD_OPTIONS: { id: GoldenChordVoicing; label: string }[] = [
   { id: 'open_fifth', label: 'Open 5th' },
-  { id: 'golden_add9', label: 'Golden Add9' },
+  { id: 'golden_69', label: 'Golden 6/9' },
   { id: 'lydian_alien', label: 'Lydian Alien' },
-  { id: 'phi_halo', label: 'Phi Halo' }
+  { id: 'chapel_81', label: 'Chapel 81' }
 ];
 
 const MUSIC_SCALE_OPTIONS: { id: FractalMusicScale; label: string }[] = [
@@ -322,19 +324,26 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
           <label className="block">
             <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-              <span>Humming Root Frequency</span>
+              <span>Musical Root Key (Unified Lattice)</span>
               <span className="font-mono text-amber-200 tabular-nums">
                 {formatPitchNoteLabel(config.rootPitchHz)}
               </span>
             </div>
             <input
               type="range"
-              min={80}
-              max={340}
+              min={0}
+              max={MUSICAL_ROOT_LADDER.length - 1}
               step={1}
-              value={config.rootPitchHz}
+              value={getMusicalRootIndex(config.rootPitchHz)}
               {...sliderHandlers}
-              onChange={(e) => onUpdateConfig({ rootPitchHz: parseFloat(e.target.value) })}
+              onChange={(e) => {
+                const idx = Math.max(
+                  0,
+                  Math.min(MUSICAL_ROOT_LADDER.length - 1, parseInt(e.target.value, 10) || 0)
+                );
+                const key = MUSICAL_ROOT_LADDER[idx];
+                onUpdateConfig({ rootPitchHz: key.pitchHz, voiceRange: key.voicePreset ?? 'custom' });
+              }}
               aria-label="Humming Root Pitch"
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
             />
