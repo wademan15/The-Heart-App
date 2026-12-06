@@ -283,14 +283,11 @@ export const AlienTutorialOverlay: React.FC<AlienTutorialOverlayProps> = ({
           {/* Top Alien Glyph Header & Progress Dots */}
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="font-shagan text-sm sm:text-base text-amber-300/95 leading-none shrink-0"
-                title={beat.alienReading}
-              >
+              <span className="font-shagan text-sm sm:text-base text-amber-300/95 leading-none shrink-0">
                 {beat.alienGlyphs}
               </span>
               <span className="text-[9px] uppercase tracking-[0.22em] text-cyan-200/75 truncate">
-                {beat.alienReading} · {beat.transmissionTag}
+                {beat.transmissionTag}
               </span>
             </div>
 

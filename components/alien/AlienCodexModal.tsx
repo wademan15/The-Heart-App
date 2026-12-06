@@ -14,12 +14,7 @@ import {
 } from './alienDataStreams';
 import { CHAPTER_META } from '../../config/moduleCatalog';
 import { getTutorialForLook } from './alienTutorialData';
-import {
-  SHAGAN_ALPHABET,
-  SHAGAN_LOGOGRAMS,
-  SHAGAN_NUMERALS,
-  translateToShagan
-} from './shaganLanguage.ts';
+import { translateToShagan } from './shaganLanguage.ts';
 
 export interface AlienCodexModalProps {
   isOpen: boolean;
@@ -32,7 +27,7 @@ export interface AlienCodexModalProps {
 }
 
 const LOOK_LETTERS = ['A', 'B', 'C', 'D', 'E'] as const;
-type CodexMenuTab = 'guide' | 'shagan' | 'streams';
+type CodexMenuTab = 'guide' | 'streams';
 type StreamFilter = 'look' | 'chamber' | 'all';
 
 const CHAPTER_SHORT: Record<string, string> = CHAPTER_META.reduce(
@@ -76,9 +71,6 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
   const [alienScriptOnly, setAlienScriptOnly] = useState(false);
   const [menuTab, setMenuTab] = useState<CodexMenuTab>('guide');
   const [streamFilter, setStreamFilter] = useState<StreamFilter>('look');
-  const [translatorInput, setTranslatorInput] = useState<string>(
-    'Breathe until heart and star sing as one golden wave of peace'
-  );
 
   // Sync to user's currently active chamber & look whenever opened
   useEffect(() => {
@@ -127,10 +119,6 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
     () => translateToShagan(lookCodex.transmission),
     [lookCodex.transmission]
   );
-  const liveTranslation = useMemo(
-    () => translateToShagan(translatorInput),
-    [translatorInput]
-  );
 
   if (!isOpen) return null;
 
@@ -152,17 +140,13 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
         {/* Top Header */}
         <div className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-4 pb-3 border-b border-slate-700/40 shrink-0">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[10px] tracking-[0.22em] uppercase text-amber-300/90 font-light">
-              <span
-                className="font-shagan text-sm sm:text-base text-amber-200 leading-none"
-                title={chamberCodex.alienReading}
-              >
+            <div className="flex items-center gap-2 text-[10px] tracking-[0.26em] uppercase text-amber-300/85 font-light">
+              <span className="font-shagan text-sm sm:text-base text-amber-200 leading-none">
                 {chamberCodex.alienTitle}
               </span>
-              <span className="text-slate-500">·</span>
-              <span className="truncate">{chamberCodex.alienReading}</span>
+              <span>· 5×5 Biofeedback Codex</span>
             </div>
-            <h2 className="text-sm sm:text-base font-light tracking-wide text-slate-100 truncate mt-0.5">
+            <h2 className="text-sm sm:text-base font-light tracking-wide text-slate-100 truncate">
               Chamber {chamberCodex.roman} · {chamberCodex.name}
             </h2>
           </div>
@@ -269,49 +253,33 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
             </div>
           </div>
 
-          {/* Primary Menu Option: Codex Guide vs Shagan Rosetta vs 44 Module Data Streams */}
-          <div className="grid grid-cols-3 gap-1.5 pt-0.5" role="tablist" aria-label="Codex Sections">
+          {/* Primary Menu Option: Codex Guide vs 44 Module Data Streams */}
+          <div className="grid grid-cols-2 gap-1.5 pt-0.5" role="tablist" aria-label="Codex Sections">
             <button
               type="button"
               role="tab"
               aria-selected={menuTab === 'guide'}
               onClick={() => setMenuTab('guide')}
-              className={`py-1.5 px-2 sm:px-3 rounded-lg border text-[10px] uppercase tracking-[0.14em] transition-colors truncate ${
+              className={`py-1.5 px-3 rounded-lg border text-[10px] uppercase tracking-[0.16em] transition-colors ${
                 menuTab === 'guide'
                   ? 'border-amber-300/60 bg-amber-400/14 text-amber-100'
                   : 'border-slate-700/45 bg-slate-900/45 text-slate-400 hover:text-slate-200'
               }`}
             >
-              Visual &amp; Audio
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={menuTab === 'shagan'}
-              onClick={() => setMenuTab('shagan')}
-              className={`py-1.5 px-2 sm:px-3 rounded-lg border text-[10px] uppercase tracking-[0.14em] transition-colors flex items-center justify-center gap-1.5 truncate ${
-                menuTab === 'shagan'
-                  ? 'border-amber-300/60 bg-amber-400/15 text-amber-100'
-                  : 'border-slate-700/45 bg-slate-900/45 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span className="font-shagan text-xs leading-none" aria-hidden="true">
-                {'\uE101\uE135\uE100'}
-              </span>
-              <span>Shagan Script</span>
+              Visual &amp; Audio Guide
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={menuTab === 'streams'}
               onClick={() => setMenuTab('streams')}
-              className={`py-1.5 px-2 sm:px-3 rounded-lg border text-[10px] uppercase tracking-[0.14em] transition-colors flex items-center justify-center gap-1.5 truncate ${
+              className={`py-1.5 px-3 rounded-lg border text-[10px] uppercase tracking-[0.16em] transition-colors flex items-center justify-center gap-2 ${
                 menuTab === 'streams'
                   ? 'border-cyan-300/60 bg-cyan-400/15 text-cyan-100'
                   : 'border-slate-700/45 bg-slate-900/45 text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span>44 Streams</span>
+              <span>44 Data Streams</span>
               <span className="px-1.5 py-0.5 rounded-full bg-slate-950/70 border border-cyan-300/35 text-[9px] text-cyan-200 tabular-nums">
                 {streamReport.activeInLookCount}/{streamReport.totalModules}
               </span>
@@ -328,22 +296,14 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                 <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/85">
                   Goal · {chamberCodex.goal}
                 </span>
-                <span
-                  className="font-shagan text-sm text-amber-300/90 leading-none"
-                  title={lookCodex.alienReading}
-                >
+                <span className="font-shagan text-sm text-amber-300/90 leading-none">
                   {lookCodex.alienGlyphs}
                 </span>
               </div>
               {alienScriptOnly ? (
-                <div className="space-y-1.5">
-                  <p className="font-shagan text-base sm:text-lg leading-loose text-amber-100/95 break-words">
-                    {chamberShagan.glyphs}
-                  </p>
-                  <p className="text-[10px] font-mono tracking-[0.12em] text-cyan-200/75 uppercase">
-                    {chamberShagan.transliteration}
-                  </p>
-                </div>
+                <p className="font-shagan text-base sm:text-lg leading-loose text-amber-100/95 break-words">
+                  {chamberShagan.glyphs}
+                </p>
               ) : (
                 <p className="text-xs sm:text-[13px] leading-relaxed text-amber-50/90 italic font-light">
                   “{chamberCodex.chamberTransmission}”
@@ -364,14 +324,9 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                 )}
               </div>
               {alienScriptOnly ? (
-                <div className="space-y-1.5 mt-1">
-                  <p className="font-shagan text-base sm:text-lg leading-loose text-cyan-100/95 break-words">
-                    {lookShagan.glyphs}
-                  </p>
-                  <p className="text-[10px] font-mono tracking-[0.12em] text-amber-200/75 uppercase">
-                    {lookShagan.transliteration}
-                  </p>
-                </div>
+                <p className="font-shagan text-base sm:text-lg leading-loose text-cyan-100/95 break-words mt-1">
+                  {lookShagan.glyphs}
+                </p>
               ) : (
                 <p className="text-xs sm:text-[13px] leading-relaxed text-cyan-100/85 italic font-light">
                   “{lookCodex.transmission}”
@@ -418,136 +373,6 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
             <div className="pt-2 border-t border-slate-800/80 text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
               <span>Keys: 1–5 Looks · P Breath · A Audio · F Zen · I Codex</span>
               <span>Dock: 5 Chambers · Aperture · Soundwave · Live BPM</span>
-            </div>
-          </div>
-        ) : menuTab === 'shagan' ? (
-          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
-            {/* Shag-An Origin & Grammar Note */}
-            <div className="rounded-xl border border-amber-300/22 bg-amber-500/[0.04] p-3.5">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/90">
-                  Shag-An (Šag-An · “Heart-Star”)
-                </span>
-                <span className="font-shagan text-base text-amber-200 leading-none">
-                  {'\uE101\uE135\uE100'}
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-200/85 font-light">
-                A Neo-Sumerian cuneiform script built from four Mesopotamian reed-stylus primitives
-                (vertical nail-wedge, horizontal reed-wedge, oblique blade, and tilted Winkelhaken).
-                Sacred roots pair Sumerian logograms with agglutinative case particles and a 26-glyph
-                phonetic syllabary.
-              </p>
-            </div>
-
-            {/* Live English -> Shag-An Translator */}
-            <div className="rounded-xl border border-cyan-400/25 bg-slate-900/60 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-[0.2em] text-cyan-200/90">
-                  Live English → Shag-An Translator
-                </span>
-                <span className="text-[9px] uppercase tracking-[0.16em] text-slate-400">
-                  Lexicon + Phonetic Wedges
-                </span>
-              </div>
-              <input
-                type="text"
-                value={translatorInput}
-                onChange={(e) => setTranslatorInput(e.target.value)}
-                placeholder="Type any phrase (e.g. heart breath star peace gold)..."
-                aria-label="Translate English text to Shag-An Cuneiform"
-                className="w-full rounded-lg border border-slate-700/60 bg-slate-950/80 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-300/60"
-              />
-              {liveTranslation.glyphs ? (
-                <div className="rounded-lg border border-amber-300/20 bg-[#02050d]/85 p-3 space-y-1.5">
-                  <div className="font-shagan text-lg sm:text-xl leading-loose text-amber-100 break-words">
-                    {liveTranslation.glyphs}
-                  </div>
-                  <div className="text-[10px] font-mono tracking-[0.12em] text-cyan-200/80 uppercase">
-                    {liveTranslation.transliteration}
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-light">
-                    Gloss: {liveTranslation.gloss}
-                  </div>
-                </div>
-              ) : (
-                <div className="text-[11px] text-slate-500 italic">
-                  Enter words above to inscribe in Shag-An cuneiform.
-                </div>
-              )}
-            </div>
-
-            {/* 16 Sacred Biofeedback Logograms */}
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.2em] text-amber-200/85 mb-2">
-                16 Sacred Biofeedback Logograms (U+E100–U+E10F)
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {SHAGAN_LOGOGRAMS.map((logo) => (
-                  <div
-                    key={logo.id}
-                    className="rounded-xl border border-slate-700/50 bg-slate-900/50 p-2.5 flex flex-col gap-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-shagan text-2xl text-amber-200 leading-none">
-                        {logo.glyph}
-                      </span>
-                      <span className="text-[10px] font-mono text-cyan-200/90 uppercase">
-                        {logo.reading}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-medium text-slate-100">{logo.meaning}</div>
-                    <div className="text-[9px] text-slate-400 font-light">
-                      Sumerian: <span className="italic text-slate-300">{logo.sumerianRoot}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 26 Phonetic Wedge Syllabary */}
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.2em] text-cyan-200/85 mb-2">
-                26 Phonetic Wedge Syllabary (A–Z)
-              </div>
-              <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                {SHAGAN_ALPHABET.map((item) => (
-                  <div
-                    key={item.letter}
-                    title={`${item.letter} (${item.syllable}) · ${item.wedgeClass}`}
-                    className="rounded-lg border border-slate-800/80 bg-slate-950/60 px-2 py-1.5 flex items-center justify-between"
-                  >
-                    <span className="font-shagan text-lg text-slate-100 leading-none">
-                      {item.glyph}
-                    </span>
-                    <div className="text-right">
-                      <div className="text-[10px] font-mono text-amber-200/90">{item.letter}</div>
-                      <div className="text-[8px] text-slate-400">{item.syllable}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Sexagesimal Wedge Numerals 0-9 */}
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.2em] text-emerald-200/85 mb-2">
-                Sumerian Nail-Wedge Numerals (0–9)
-              </div>
-              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
-                {SHAGAN_NUMERALS.map((num) => (
-                  <div
-                    key={num.digit}
-                    title={num.sumerianName}
-                    className="rounded-lg border border-slate-800/80 bg-slate-950/60 py-1.5 px-1 text-center"
-                  >
-                    <div className="font-shagan text-lg text-amber-200 leading-none">
-                      {num.glyph}
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-300 mt-1">{num.digit}</div>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         ) : (

@@ -28,7 +28,6 @@ import { renderChamber4Mind } from './renderers/renderChamber4Mind';
 import { renderChamber5Peace } from './renderers/renderChamber5Peace';
 import { OpticalBloomPass } from './renderers/alienBloom';
 import { AlienCodexModal } from './AlienCodexModal';
-import { ALIEN_CODEX } from './alienCodexData';
 import { AlienTutorialOverlay } from './AlienTutorialOverlay';
 import { getTutorialForLook } from './alienTutorialData';
 
@@ -1599,11 +1598,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               : 'calc(max(0.75rem, env(safe-area-inset-top)) + 2.85rem)'
           }}
         >
-          <div className="px-3.5 py-1 rounded-full bg-[#040814]/[0.90] border border-slate-500/25 text-[10px] sm:text-[11px] font-extralight tracking-[0.18em] sm:tracking-[0.22em] uppercase text-amber-100/95 truncate flex items-center gap-2">
-            <span className="font-shagan text-xs text-amber-300/90 leading-none shrink-0" aria-hidden="true">
-              {ALIEN_CODEX[activeChamber].alienTitle}
-            </span>
-            <span className="truncate">{whisperText}</span>
+          <div className="px-3.5 py-1 rounded-full bg-[#040814]/[0.90] border border-slate-500/25 text-[10px] sm:text-[11px] font-extralight tracking-[0.18em] sm:tracking-[0.22em] uppercase text-amber-100/95 truncate">
+            {whisperText}
           </div>
         </div>
       )}
