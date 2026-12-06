@@ -77,7 +77,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Before a star can sing to another star, its tide and its pulse must remember they are one wave. Breathe slowly until your heart rides the crest of your lungs, and the void will answer in gold.',
     chamberAudioOverview:
-      'Every sound in the Soundwave Mixer responds directly to your body: Breath Sound rises on inhale and softens on exhale, Breath Turnarounds mark each peak and valley, and both Coherence Bed and Sync Chime bloom warmer whenever heart rate locks rhythm with your breath so you can surf entirely with eyes closed.',
+      'Every sound in the Soundwave Mixer responds directly to your body: Breath Sound rises on inhale and softens on exhale, Breath Turnarounds mark breath transitions, and both Sync Background and Sync Chime bloom warmer whenever heart rate locks rhythm with your breath so you can practice completely eyes-closed.',
     looks: [
       {
         index: 0,
@@ -90,7 +90,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A translucent sapphire horizon rises on inhale and settles on exhale while your live heart-rate ribbon glides across it. Scattered rhythm stays cool cyan; when heart rate rises cleanly with each inhale and softens on each exhale, the ribbon turns liquid gold and launches concentric resonance rings.',
         audioGuide:
-          '136.1 Hz warm drone widens in stereo as phase lock climbs, while the soft ocean breath tide cues each inhale and exhale without needing to look at the screen.',
+          'Breath Sound rises as you inhale and softens as you exhale, Breath Turnarounds mark your turns, and Sync Background plus Sync Chime swell warmer whenever your heart rhythm matches the ribbon.',
         practiceCue:
           'Tap the Breath Aperture (P) to set a 5.5 bpm tide, then let your exhale lengthen until the cyan ribbon warms to continuous gold.'
       },
@@ -105,7 +105,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Concentric orbital rings map a full 360-degree breath cycle. Your breathing phase bead orbits the sapphire rim while your heart-rate phase bead orbits within. When both beads travel in tandem lock, golden radial bridges ignite between the rings.',
         audioGuide:
-          'Gentle harmonic fifth overtones shimmer brighter whenever the two orbital beads align, rewarding steady rhythmic coupling.',
+          'Sync Chime and Sync Background swell brighter whenever the two orbiting pearls travel together, while Breath Sound paces the outer orbit.',
         practiceCue:
           'Follow the sapphire bead smoothly around the circle; avoid holding rigidly at the top or bottom so the inner golden bead glides beside it.'
       },
@@ -120,7 +120,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Twelve suspended optical plasma filaments represent your live HRV frequency spectrum. Stress spreads energy thinly across noisy high and low strings; slow resonant breathing gathers the energy into one tall, incandescent golden filament near 0.10 Hz.',
         audioGuide:
-          'The 136.1 Hz harmonic bed shifts from diffuse shimmer to a focused, resonant cathedral chord as spectral coherence concentrates into the central peak.',
+          'Sync Background gathers from thin to rich as all frequency energy focuses into the center golden pillar, paired with your Breath Sound.',
         practiceCue:
           'Experiment with 5.0, 5.5, or 6.0 breaths/min via the Breath Aperture hover menu to discover which pace builds your tallest golden string.'
       },
@@ -135,7 +135,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A first-person optic-flow corridor of luminous horizon waves rolls calmly toward you. Your breath lifts and lowers the canyon tide, while rising vagal coherence smooths the wave geometry and bathes the distant horizon in warm liquid gold.',
         audioGuide:
-          'Stereo ocean breath noise blends deeply with the 136.1 Hz temple pad, creating an immersive eyes-closed floating sensation.',
+          'Choose Ocean Surf, Rain, or Soft Noise in Breath Sound with Sync Background swelling gently behind it for effortless eyes-closed wave surfing.',
         practiceCue:
           'Soften your gaze toward the center vanishing point, or close your eyes and let the audio tide carry your breathing effortlessly.'
       },
@@ -150,7 +150,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Plots live breath phase on one axis against live heart-rate oscillation on the other. Disjointed breathing scribbles tangled cyan loops; true cardio-pulmonary lock sculpts a clean, glowing golden figure-eight or ellipse repeating smoothly over itself.',
         audioGuide:
-          'Harmonic consonance swells as the Lissajous trace stabilizes, letting you hear when the knot closes into symmetry.',
+          'Harmonic richness and Sync Background swell smoothly whenever the Lissajous knot settles into a balanced figure-eight loop.',
         practiceCue:
           'Breathe evenly with soft, unforced turnarounds at peak inhale and empty exhale to open the knot into a wide, luminous loop.'
       }
@@ -167,7 +167,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Life is neither frozen crystal nor shattered dust—it blooms at the razor-thin golden shore between order and wildness. Neither force your heart into a metronome nor surrender it to static; become a living fractal.',
     chamberAudioOverview:
-      'Guided by the Soundwave Mixer in your chosen root key: Breath Sound paces your breathing, Coherence Bed rises with steadiness, and harmonic extensions unfold cleanly without jarring clashes inside healthy multi-scale 1/f rhythm.',
+      'Guided by the Soundwave Mixer in your chosen root key: Breath Sound paces your breathing, Sync Background rises with steadiness, and Musical Tuning unfolds calm intervals without jarring clashes inside healthy multi-scale 1/f rhythm.',
     looks: [
       {
         index: 0,
@@ -180,7 +180,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A circular Chladni light table reads your real-time fractal scaling (DDFA alpha and distribution entropy). Too rigid freezes into a stark cold-blue ring; too erratic scatters into jagged violet sparks; true 1/f criticality crystallizes into nested golden-turquoise geometric petals rotating in phi symmetry.',
         audioGuide:
-          '144 Hz crystalline shimmer morphs directly with the plate: thin when cold-blue, jagged when violet, and rich shimmering Just-Intonation chords when golden petals bloom.',
+          'Harmonic Richness and Sync Background shift from sparse when rhythm is rigid, to calmer and fuller as balanced 1/f golden petals open.',
         practiceCue:
           'Release micro-control—breathe naturally and effortlessly rather than forcing stiff mechanical breaths so healthy multi-scale variability returns.'
       },
@@ -195,7 +195,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A four-scale recursive light tree branches organically from your live fractal power. Rigid states stunt the canopy into sparse stiff lines; chaotic states twitch and fray; balanced 1/f fractality grows lush, self-similar golden-teal branches swaying gently with your breath.',
         audioGuide:
-          'Delicate modal singing-bowl chimes sparkle softly in the reverb tail as deeper fractal branches unfurl.',
+          'Delicate ambient chimes in Evolving Melody sparkle softly alongside Sync Background as deeper self-similar branches unfurl.',
         practiceCue:
           'Cultivate relaxed alertness—neither sleepy rigidity nor anxious tension—to watch all four recursive tiers illuminate together.'
       },
@@ -210,7 +210,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Projects your beat-to-beat Lorenz and Poincare phase-space trajectory in luminous 3D ribbons, threaded with subtle recurrence chords. High stress collapses or scatters the wings; resilient 1/f dynamics weave wide, silky butterfly orbits glowing warm gold at the core.',
         audioGuide:
-          'Polyphonic overtones glide smoothly as the attractor wings stay wide and unfragmented.',
+          'Sync Background and gentle Breath Turnarounds trace wide, unhurried loops as the butterfly wings open smoothly.',
         practiceCue:
           'Watch the wings open wider as your vagal tone deepens; gentle sighs or slow nasal exhales expand the attractor volume.'
       },
@@ -225,7 +225,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Five nested luminous rings encode complexity across five temporal scales (tau 1 through 5). When only one scale is active, outer rings dim; true 1/f pink fractality lights all five concentric iris rings in harmonious gold and aquamarine.',
         audioGuide:
-          'Five stacked harmonic voices mirror the five rings, filling out a complete resonant spectrum when multi-scale complexity is high.',
+          'Layered voices in Sync Background and Musical Tuning fill out naturally as all five temporal rings come into calm balance.',
         practiceCue:
           'Stay present across several minutes—multi-scale fractality deepens naturally after 2 to 3 minutes of unhurried breathing.'
       },
@@ -240,7 +240,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A spatial balance lens places cold rigidity on the left and scattered violet chaos on the right, with a golden 1/f criticality aperture at center. Your live complexity orb glides smoothly toward the center golden lens as your nervous system finds adaptive poise.',
         audioGuide:
-          'Stereo balance and harmonic purity center cleanly in your head when you hold the golden middle corridor.',
+          'Sync Background steadies and Sync Chime rewards you whenever the orb rests inside the calm golden center between rigidness and stress.',
         practiceCue:
           'Use this as a gentle compass: if the orb drifts left (too stiff), soften your shoulders; if right (too restless), lengthen your exhale.'
       }
@@ -257,7 +257,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Your heart is not a simple pump—it is a single continuous helical ribbon folded into a vortex of living torsion. Quiet the outer body until the smoked crystal turns mirror-still and every beat rings like a temple bell.',
     chamberAudioOverview:
-      'Pair your chosen Breath Sound and Coherence Bed with the optional Heartbeat Pulse in the Soundwave Mixer to feel and hear systolic rhythm, calm respiratory sinus arrhythmia, and deep physical stillness.',
+      'Pair your chosen Breath Sound and Sync Background with the optional Heartbeat Pulse in the Soundwave Mixer to feel and hear systolic rhythm, calm respiratory sinus arrhythmia, and deep physical stillness.',
     looks: [
       {
         index: 0,
@@ -270,7 +270,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Full 3D smoked obsidian-crystal Buckberg helical heart suspended inside a 3D aquamarine-and-gold double-torus plasma field and sapphire breath ring. Body tension ripples the torus; somatic stillness smooths the streamlines while the molten-gold double helix wrings and untwists with every real beat.',
         audioGuide:
-          '108 Hz grounding pad + cardiac sub-pulse + 7.83 Hz binaural stillness bed that clears into velvet silence as your chest steadies.',
+          'Pair Sync Background with optional Heartbeat Pulse in the Soundwave Mixer so you can both hear and feel beat-to-beat steadiness with eyes closed.',
         practiceCue:
           'Drag to orbit 360 degrees (double-tap to reset). Tap Unfold Helix to watch Torrent-Guasp’s single continuous band unroll, or ±60° Fibers to inspect internal tracts.'
       },
@@ -285,7 +285,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A dark obsidian water mirror responds to every heartbeat with 3D specular S1/S2 surface ripples while delicate 7 Hz aquamarine standing-wave cones hover and reflect in the glass surface as somatic stillness deepens.',
         audioGuide:
-          'Soft sub-harmonic lub-dub resonance drops gently into the 4.2-second hall reverb, letting you listen for the quiet pause between beats.',
+          'Turn on Heartbeat Pulse in the Soundwave Mixer with gentle Room Reverb to hear the quiet space between beats settle like still water.',
         practiceCue:
           'Rest your hands effortlessly and let your jaw and diaphragm soften until the hovering cyan reflections stand tall and steady.'
       },
@@ -300,7 +300,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Four stacked translucent glass bands align along a vertical golden beam: top ECG spark, aquamarine HVMB twist ribbon, emerald valve acoustic ring, and coral vascular pulse wave, cascading downward in real electromechanical timing.',
         audioGuide:
-          'Each beat triggers a warm grounded sub-pulse aligned with the vertical cascade while the 108 Hz drone anchors the body.',
+          'Each beat triggers your optional Heartbeat Pulse while Sync Background holds a steady somatic anchor beneath your breath.',
         practiceCue:
           'Watch the golden alignment orbs flow smoothly from top to bottom—steady, unhurried heart rates keep the electromechanical delay crisp.'
       },
@@ -315,7 +315,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Calibrated champagne-gold gimbal rings track your posture stability and somatic micro-motion around a glowing central crystal heart, flanked by twin stereo columns of 7 Hz aquamarine standing waves.',
         audioGuide:
-          'The 7.83 Hz binaural bed locks clearest when the inner gimbal hoops align smoothly with minimal wobble.',
+          'Sync Background grows clearest and calmest when your posture steadies and body motion fades around the center.',
         practiceCue:
           'Find an upright, effortless spine where your head floats lightly over your heart—notice the stereo standing waves brighten symmetrically.'
       },
@@ -330,7 +330,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Hero full-3D blown smoked-crystal anatomical heart modeled on Buckberg (2002) JTCVS: seamless ventricles, atria, SVC, Pulmonary Trunk, and 3-branch Aortic Arch enclosing the glowing molten champagne-gold double helix, open apical vortex curl, golden aortic surge, and 24k epicardial coronary filigree.',
         audioGuide:
-          'Deep 108 Hz somatic resonance + warm cardiac sub-pulse synced precisely to systolic wringing and diastolic recoil.',
+          'Sync Background and optional Heartbeat Pulse pair with the 3D glass heart motion to match systolic pulse and diastolic relaxation by ear.',
         practiceCue:
           'Drag 360° or pinch-zoom to inspect the apical vortex from below and the 3 aortic trunks above. Use Unfold Helix and ±60° Fibers below the top-right bar.'
       }
@@ -347,7 +347,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Turn your gaze inward until you can hear the silent drum inside your own chest without looking. When inner perception, voice, and heartbeat tune to just ratios, time itself expands.',
     chamberAudioOverview:
-      'Built for inward listening: Coherence Bed rewards steady lock, Sync Chime marks moments of resonance, and optional Heartbeat Pulse + interoceptive chimes respond directly to inner beat awareness and voice toning.',
+      'Built for inward listening: Sync Background rewards steady lock, Sync Chime marks moments of resonance, and optional Heartbeat Pulse + Musical Tuning chimes respond directly to inner beat awareness and voice toning.',
     looks: [
       {
         index: 0,
@@ -360,7 +360,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'An iridescent liquid-glass sphere radiates acoustic ripples on every heartbeat. Tap Space (or tap the sphere) the instant you feel your own beat—accurate timing ignites orbiting golden star-nodes around the glass orb. Use the Blind-Feel eye button to hide visual ripples for pure inner sensing.',
         audioGuide:
-          '162 Hz harmonic sphere hums softly; accurate felt-beat taps reward you with pure Just-Intonation singing-bowl chimes.',
+          'Sync Background holds steady while accurate felt-beat taps ignite delicate singing-bowl chimes so you can train blindfolded.',
         practiceCue:
           'Toggle the Blind-Feel eye icon, close your eyes, feel your pulse in your chest or fingertips, and tap Space to build a golden halo of stars.'
       },
@@ -375,7 +375,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Twelve harmonic ratio nodes encircle the sphere; each live heartbeat interval connects consonant ratios with luminous golden-cyan laser chords whose brightness tracks real-time harmonic consonance.',
         audioGuide:
-          'Translates your live beat-to-beat ratios into evolving Just-Intonation harmonic intervals suspended in cathedral reverb.',
+          'Musical Tuning shapes Sync Background and Sync Chime chords, swelling warmer whenever beat intervals align into consonant ratios.',
         practiceCue:
           'Listen with eyes closed as smooth, coherent heart rhythms naturally resolve into warmer, more consonant harmonic chords.'
       },
@@ -390,7 +390,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'An atmospheric oracle mist pulses softly with your predicted next-beat window. Press and hold the sphere for what feels like a calm interval, then release to see your felt-time expansion ripple outward.',
         audioGuide:
-          'Spacious 162 Hz pad slows subjective tempo, inviting deep present-moment stillness.',
+          'Spacious Sync Background and gentle Breath Sound help slow subjective pace as exhales lengthen during calm holds.',
         practiceCue:
           'Press and hold the center orb while exhaling slowly; notice how felt duration expands as your heart rate settles.'
       },
@@ -405,7 +405,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Two concentric luminous halos—your heartbeat harmonic ring and your live microphone vocal resonance ring—interlace into glowing interference petals when you hum or tone steadily.',
         audioGuide:
-          'Provides a steady 162 Hz reference drone you can comfortably hum with (or harmonize a fifth/octave above) during long exhales.',
+          'Provides a steady vocal-tuned root note in Sync Background (configurable in Musical Tuning) so you can effortlessly hum along on every exhale.',
         practiceCue:
           'Take a slow breath and hum gently on the exhale (like a soft bee hum); watch the vocal halo fuse seamlessly with your heart ring.'
       },
@@ -420,7 +420,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Five concentric translucent photonic shells expand and brighten with your live neuro-capacitance and autonomic reserve, glowing warmest pearl-gold when both vagal tone and stability are high.',
         audioGuide:
-          'Warm layered overtones thicken smoothly as inner reserve shells illuminate.',
+          'Sync Background and Musical Tuning thicken into a warmer chord bed as your vagal reserve and coherence grow across minutes.',
         practiceCue:
           'Rest quietly and observe how sustained 5-minute coherence sessions gradually inflate all five light shells.'
       }
@@ -437,7 +437,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'No heart beats alone. Every moment of quiet coherence you anchor writes a permanent star into the sky and ripples gently across the living magnetic field of Earth.',
     chamberAudioOverview:
-      'Open the Soundwave Mixer to pair Breath Sound, Coherence Bed, Sync Chime, and Breath Turnarounds across musical tones or natural ocean, rain, birdsong, and whale recordings while saving sessions to your sky map.',
+      'Open the Soundwave Mixer to pair Breath Sound, Sync Background, Sync Chime, and Breath Turnarounds across musical tones or natural ocean, rain, birdsong, and whale recordings while saving sessions to your sky map.',
     looks: [
       {
         index: 0,
@@ -450,7 +450,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Twin luminous toroidal rings orbit a planetary magnetosphere core framed by your persistent Peace Constellation—every saved coherent session glows as a star positioned by its 24-hour circadian angle (hardware-verified sessions gleam brightest gold).',
         audioGuide:
-          '128 Hz deep planetary chorus blooms warmer as coherence and shared phase-locking climb.',
+          'Choose any starting mix in the Soundwave Mixer — instruments, ocean & whales, or forest birds — while Sync Chime marks deep heart-breath lock.',
         practiceCue:
           'Once you settle into high coherence, tap the Star button below the top-right bar to anchor your current calm state permanently into the sky map.'
       },
@@ -465,7 +465,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Maps your entire local Coherence Memory archive onto a 360-degree 24-hour cosmic clock, letting you see at a glance which hours of the day your heart naturally enters its deepest coherence.',
         audioGuide:
-          'Serene 128 Hz cosmic bed with soft harmonic shimmer reflecting your live coherence against your personal archive.',
+          'Sync Background reflects your live coherence level calmly in the Soundwave Mixer as your 24-hour archive fills in.',
         practiceCue:
           'Anchor sessions across morning, afternoon, and night to watch your personal circadian galaxy fill in.'
       },
@@ -480,7 +480,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Two opposing luminous heart spheres radiate concentric waves toward one another; as phase-locking rises, a shimmering golden interference bridge weaves directly between the two spheres.',
         audioGuide:
-          'Twin harmonic voices converge toward pure unison as dyadic phase-locking strengthens.',
+          'Sync Chime and Sync Background converge into clear unison harmony whenever two rhythms or your breath-heart pair lock phase.',
         practiceCue:
           'Breathe alongside a partner—or align solo with the guided Breath Horizon—and watch the golden bridge solidify between both orbs.'
       },
@@ -495,7 +495,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Renders the curved dark-side Earth horizon bathed in live NOAA geomagnetic Kp index and solar-wind aurora ribbons, weaving your live heart coherence wave along the planetary atmosphere.',
         audioGuide:
-          'Deep 128 Hz Earth-octave harmonic chorus tuned for expansive, eyes-closed planetary meditation.',
+          'Pair wide Breath Sound and Sync Background in the Soundwave Mixer for expansive, eyes-closed coherence practice along the planetary rim.',
         practiceCue:
           'Breathe slowly with the aurora horizon—let your exhale feel as wide as the curved rim of the planet.'
       },
@@ -510,7 +510,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'A luminous Earth dome radiates expanding golden-aquamarine peace waves across the globe with every calm breath and every gentle tap on the canvas.',
         audioGuide:
-          'Warm 128 Hz harmonic choir with subtle singing-bowl overtones accompanying each outward peace ripple.',
+          'Every Breath Turnaround and calm exhale pairs softly with Sync Chime or wildlife calls as golden waves ripple outward.',
         practiceCue:
           'Tap the canvas on the peak of a calm exhale—or simply breathe steadily—to send concentric waves of stillness across the planet.'
       }

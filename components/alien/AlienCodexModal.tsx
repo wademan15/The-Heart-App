@@ -42,12 +42,12 @@ const SOUND_BIOFEEDBACK_MAP: readonly {
   },
   {
     name: 'Breath Turnarounds',
-    trigger: 'Plays gently at the top of your inhale and bottom of your exhale to mark each transition.',
+    trigger: 'Marks your breath transitions gently (musical cues on inhale/exhale turns; wildlife calls once per calm breath cycle).',
     accent: 'text-cyan-200'
   },
   {
-    name: 'Coherence Bed',
-    trigger: 'Continuous musical drone or living nature bed that swells louder as heart and breath lock into rhythm.',
+    name: 'Sync Background',
+    trigger: 'Continuous musical tone or living nature bed that swells louder as heart and breath lock into rhythm.',
     accent: 'text-amber-200'
   },
   {
@@ -57,12 +57,12 @@ const SOUND_BIOFEEDBACK_MAP: readonly {
   },
   {
     name: 'Heartbeat Pulse',
-    trigger: 'Optional soft pulse that plays in real time on each detected heartbeat so you hear natural rate variability.',
+    trigger: 'Optional soft pulse tucked in a collapsible drawer — plays in real time on each heartbeat.',
     accent: 'text-slate-200'
   },
   {
-    name: 'Harmonic Tuning',
-    trigger: 'Shapes the key, chord feel, scale, and evolving melody shared across all musical sounds.',
+    name: 'Musical Tuning',
+    trigger: 'Shapes the voice range, key, chords, scale, and evolving melody shared across all musical sounds.',
     accent: 'text-amber-200'
   }
 ];
@@ -414,7 +414,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                       ))}
                     </div>
                     <p className="text-[11px] text-slate-400 font-light">
-                      Open the Soundwave button in the bottom dock to customize instruments, soft noise, or non-repeating nature &amp; wildlife sounds. Tap any channel&apos;s <span className="font-serif italic text-cyan-200">i</span> button or Test button anytime.
+                      Click Soundwave below for the Sound Mixer: pick a 1-tap starting mix, watch live meters glow as each sound reacts to your body, and tap <span className="font-serif italic text-cyan-200">i</span> on any channel to see when it plays.
                     </p>
                   </div>
                 </div>

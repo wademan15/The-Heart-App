@@ -2001,13 +2001,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             )}
           </div>
 
-          {/* Meditative Audio Biofeedback Soundwave Glyph + Polyvagal Studio Mixer Popover (zero-gap hover bridge + click pin) */}
-          <div
-            ref={audioDockRef}
-            className="relative flex items-center"
-            onMouseEnter={() => openDockPopover('audio')}
-            onMouseLeave={scheduleDockPopoverClose}
-          >
+          {/* Meditative Audio Biofeedback Soundwave Glyph + Sound Mixer Popover (click-to-open) */}
+          <div ref={audioDockRef} className="relative flex items-center">
             <button
               type="button"
               onClick={() => {
@@ -2015,7 +2010,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   handleToggleAudio();
                   audioPopoverPinnedRef.current = true;
                   openDockPopover('audio');
-                } else if (!audioPopoverPinnedRef.current || activeDockPopover !== 'audio') {
+                } else if (activeDockPopover !== 'audio') {
                   audioPopoverPinnedRef.current = true;
                   openDockPopover('audio');
                 } else {

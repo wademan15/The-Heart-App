@@ -16,6 +16,8 @@ import {
   evaluateHorizonAudioState,
   foldHzToRange,
   generateNormalizedNoiseSamples,
+  resolveMusicalPreviewTimbre,
+  shouldFireWildlifeTurnaround,
   snapToMusicalRoot,
   type AlienNoiseModel
 } from '../services/alienAudioEngine.ts';
@@ -443,4 +445,25 @@ test('Non-repeating long-form loop offsets, shuffle bag selection, and silence-a
     3.2
   );
   assert.ok(chorusWindows.length >= 8, `Expected >= 8 chorus windows across 75s file, got ${chorusWindows.length}`);
+});
+
+test('Wildlife turnarounds space calmly once per breath cycle, Musical Tuning Test previews synthetic chords, and activity snapshot is bounded', () => {
+  assert.equal(shouldFireWildlifeTurnaround(true, 10, 0, true), true, 'Manual Test must always fire wildlife turnaround');
+  assert.equal(shouldFireWildlifeTurnaround(true, 20, 0, false), false, 'Live inhale crest must skip wildlife call to avoid over-triggering');
+  assert.equal(shouldFireWildlifeTurnaround(false, 12, 5, false), false, 'Live exhale turn inside 9.0s refractory window must stay silent');
+  assert.equal(shouldFireWildlifeTurnaround(false, 14.2, 5, false), true, 'Live exhale turn >= 9.0s after previous call must fire calmly');
+
+  assert.equal(resolveMusicalPreviewTimbre('whale_song'), 'cello_swell');
+  assert.equal(resolveMusicalPreviewTimbre('owl_hoot'), 'cello_swell');
+  assert.equal(resolveMusicalPreviewTimbre('off'), 'cello_swell');
+  assert.equal(resolveMusicalPreviewTimbre('quartz_bloom'), 'quartz_bloom');
+  assert.equal(resolveMusicalPreviewTimbre('tibetan_triad'), 'tibetan_triad');
+
+  const act = alienAudioEngine.getActivitySnapshot();
+  assert.equal(typeof act.running, 'boolean');
+  assert.ok(Number.isFinite(act.breathLevel) && act.breathLevel >= 0 && act.breathLevel <= 1);
+  assert.ok(Number.isFinite(act.coherenceLevel) && act.coherenceLevel >= 0 && act.coherenceLevel <= 1);
+  assert.ok(Number.isFinite(act.lastTurnaroundAtMs));
+  assert.ok(Number.isFinite(act.lastSyncAtMs));
+  assert.ok(Number.isFinite(act.lastHeartbeatAtMs));
 });

@@ -216,9 +216,11 @@ test('AlienTempleStage enforces zero-gap dock popover bridges, overlay mutual ex
   assert.match(tutorialData, /tagMobile:\s*\{\s*xPct:\s*68,\s*yPct:\s*50\s*\}/);
 });
 
-test('AlienAudioMixerPopover uses plain-English biofeedback labels, (i) info disclosures, categorized dropdowns, zero truncation, and synced guides', () => {
+test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, plain-English labels, (i) cards, zero truncation, click-to-open dock, and synced guides', () => {
   const mixer = readRepoFile('components/alien/AlienAudioMixerPopover.tsx');
+  const stage = readRepoFile('components/alien/AlienTempleStage.tsx');
   const codex = readRepoFile('components/alien/AlienCodexModal.tsx');
+  const codexData = readRepoFile('components/alien/alienCodexData.ts');
   const tutorial = readRepoFile('components/alien/alienTutorialData.ts');
 
   assert.equal(
@@ -227,7 +229,7 @@ test('AlienAudioMixerPopover uses plain-English biofeedback labels, (i) info dis
     'AlienAudioMixerPopover must never use truncate or text-ellipsis classes'
   );
   assert.equal(
-    /Nature Soundscape|Animal Companions|Breath Wave Model|Vocal Pitch & Humming Drone|Golden Chord \(3:2\)|Heart-Breath Sync Swell/.test(mixer),
+    /Nature Soundscape|Animal Companions|Breath Wave Model|Vocal Pitch & Humming Drone|Golden Chord \(3:2\)|Heart-Breath Sync Swell|Coherence Bed|Harmonic Tuning/.test(mixer),
     false,
     'AlienAudioMixerPopover must not render removed jargon headings or passive ambient panels'
   );
@@ -238,14 +240,22 @@ test('AlienAudioMixerPopover uses plain-English biofeedback labels, (i) info dis
   assert.match(mixer, /WILDLIFE_SYNC_META/);
   assert.match(mixer, /WILDLIFE_TURNAROUND_META/);
 
+  // 4 One-Tap Starting Mixes + Live meter refs
+  for (const preset of ['Instruments', 'Lake & Forest', 'Ocean & Whales', 'Breath Only']) {
+    assert.ok(mixer.includes(preset), `Mixer missing Starting Mix preset: ${preset}`);
+  }
+  for (const refName of ['breathBarRef', 'turnDotRef', 'syncBgBarRef', 'syncChimeDotRef', 'beatDotRef']) {
+    assert.ok(mixer.includes(refName), `Mixer missing live activity indicator ref: ${refName}`);
+  }
+
   assert.match(mixer, /aria-label=\{\`About \$\{channelTitle\}\`\}/);
   for (const channelTitle of [
     'Breath Sound',
     'Breath Turnarounds',
-    'Coherence Bed',
+    'Sync Background',
     'Sync Chime',
     'Heartbeat Pulse',
-    'Harmonic Tuning'
+    'Musical Tuning'
   ]) {
     assert.ok(mixer.includes(channelTitle), `Mixer missing plain-English channel title: ${channelTitle}`);
     assert.ok(
@@ -255,12 +265,26 @@ test('AlienAudioMixerPopover uses plain-English biofeedback labels, (i) info dis
   }
   assert.match(mixer, /aria-expanded=\{open\}/);
 
-  // Synced biofeedback sound mapping across Codex modal & Visual Guide tutorial
-  for (const ch of ['Breath Sound', 'Breath Turnarounds', 'Coherence Bed', 'Sync Chime', 'Heartbeat Pulse']) {
+  // Click-to-open audio dock (never hover-open Sound Mixer)
+  assert.equal(
+    /onMouseEnter=\{\(\) => openDockPopover\('audio'\)\}/.test(stage),
+    false,
+    'Audio dock must open on click, not accidental mouse hover'
+  );
+
+  // Synced biofeedback sound mapping across Codex modal, Codex look data & Visual Guide tutorial
+  for (const ch of ['Breath Sound', 'Breath Turnarounds', 'Sync Background', 'Sync Chime', 'Heartbeat Pulse', 'Musical Tuning']) {
     assert.ok(codex.includes(ch), `AlienCodexModal missing Sound-to-Biofeedback channel: ${ch}`);
   }
-  assert.match(tutorial, /BREATH SOUND/i);
-  assert.match(tutorial, /COHERENCE BED/i);
-  assert.match(tutorial, /SYNC CHIME/i);
-  assert.match(tutorial, /TURNAROUNDS/i);
+  const audioStrings = [...codexData.matchAll(/(?:audioGuide|chamberAudioOverview):\s*'([^']+)'/g)].map((m) => m[1]);
+  assert.equal(audioStrings.length, 30, `Expected 5 chamberAudioOverview + 25 audioGuide strings, found ${audioStrings.length}`);
+  for (const text of audioStrings) {
+    assert.equal(
+      /136\.1|144 Hz|108 Hz|162 Hz|128 Hz/.test(text),
+      false,
+      `Found stale fixed Hz contradiction in alienCodexData.ts: ${text}`
+    );
+  }
+  assert.match(tutorial, /HOW THE SOUNDS WORK/);
+  assert.match(tutorial, /EVERY SOUND TRACKS YOUR BREATH OR HEART LOCK/);
 });

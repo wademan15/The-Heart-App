@@ -111,6 +111,49 @@ export interface AlienAudioMixerConfig {
   musicStyle: FractalMusicStyle;
 }
 
+export interface AlienAudioActivitySnapshot {
+  running: boolean;
+  breathLevel: number;
+  coherenceLevel: number;
+  lastTurnaroundAtMs: number;
+  lastTurnaroundCrest: boolean;
+  lastSyncAtMs: number;
+  lastHeartbeatAtMs: number;
+}
+
+/**
+ * Wildlife turnaround pacing: plays calmly once per full breath cycle (exhale turnaround, >= 9.0 s apart)
+ * during live breathing so a 10-minute session feels tranquil rather than busy. Manual Test always fires.
+ */
+export function shouldFireWildlifeTurnaround(
+  isCrest: boolean,
+  nowSec: number,
+  lastFiredSec: number,
+  manual: boolean
+): boolean {
+  if (manual) return true;
+  if (isCrest) return false;
+  return nowSec - lastFiredSec >= 9.0;
+}
+
+/**
+ * Ensures Musical Tuning's Test button always previews an actual musical chord even when
+ * Sync Chime is set to Off or a wildlife recording.
+ */
+export function resolveMusicalPreviewTimbre(
+  syncTimbre: AlienSyncTimbre
+): Exclude<AlienSyncTimbre, 'off' | AlienWildlifeSyncTimbre> {
+  if (
+    syncTimbre === 'cello_swell' ||
+    syncTimbre === 'vocal_ooh' ||
+    syncTimbre === 'tibetan_triad' ||
+    syncTimbre === 'quartz_bloom'
+  ) {
+    return syncTimbre;
+  }
+  return 'cello_swell';
+}
+
 export interface AlienNoiseProfileMeta {
   id: AlienNoiseModel;
   label: string;
@@ -717,10 +760,15 @@ class AlienMeditativeAudioEngine {
   private prevBreathVal = 0.5;
   private breathRising = true;
   private lastTurnChimeAt = 0;
+  private lastWildlifeTurnAt = -100;
   private lastSyncSwellAt = 0;
   private lastBeatToneAt = 0;
   private lastResumeTryAt = 0;
   private droneAuditionUntil = 0;
+  private lastTurnaroundAtMs = 0;
+  private lastTurnaroundCrest = true;
+  private lastSyncAtMs = 0;
+  private lastHeartbeatAtMs = 0;
   private samples = new BiofeedbackSampleEngine();
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
   private unsubSamples: (() => void) | null = null;
@@ -770,6 +818,18 @@ class AlienMeditativeAudioEngine {
 
   getConfig(): AlienAudioMixerConfig {
     return { ...this.config };
+  }
+
+  getActivitySnapshot(): AlienAudioActivitySnapshot {
+    return {
+      running: this.running,
+      breathLevel: this.smoothBreath,
+      coherenceLevel: this.smoothLock,
+      lastTurnaroundAtMs: this.lastTurnaroundAtMs,
+      lastTurnaroundCrest: this.lastTurnaroundCrest,
+      lastSyncAtMs: this.lastSyncAtMs,
+      lastHeartbeatAtMs: this.lastHeartbeatAtMs
+    };
   }
 
   subscribe(fn: (active: boolean, volume: number, mode: AlienAudioMode) => void): () => void {
@@ -980,6 +1040,7 @@ class AlienMeditativeAudioEngine {
     this.breathRising = true;
     this.breathCycleCount = 0;
     this.lastTurnChimeAt = now - 2.0;
+    this.lastWildlifeTurnAt = now - 9.0;
     this.lastSyncSwellAt = now - 3.0;
     this.lastBeatToneAt = now - 0.8;
     this.nextMotifAt = now + 2.4;
@@ -1270,7 +1331,7 @@ class AlienMeditativeAudioEngine {
     } else if (channel === 'golden') {
       this.triggerSyncCue(pitch, Math.max(0.28, this.config.syncVolume), true);
     } else if (channel === 'turnaround') {
-      this.triggerTurnaroundCue(pitch, true, Math.max(0.22, this.config.turnaroundVolume));
+      this.triggerTurnaroundCue(pitch, true, Math.max(0.22, this.config.turnaroundVolume), true);
     } else if (channel === 'heartbeat') {
       this.triggerHeartbeatCue(Math.max(0.28, this.config.heartbeatVolume), 0.9);
     } else {
@@ -1450,9 +1511,15 @@ class AlienMeditativeAudioEngine {
   // ---- Mature Polyvagal Golden-Chord & 1/f Stereo Synthesis Primitives ----
 
   private triggerSyncCue(rootHz: number, volume: number, fallbackToCello = false) {
-    const timbre =
-      this.config.syncTimbre === 'off' && fallbackToCello ? 'cello_swell' : this.config.syncTimbre;
+    const timbre = fallbackToCello
+      ? resolveMusicalPreviewTimbre(this.config.syncTimbre)
+      : this.config.syncTimbre;
     if (timbre === 'off' || volume <= 0.01) return;
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!fallbackToCello) {
+      this.lastSyncAtMs = nowMs;
+    }
 
     const baseVol = clamp(volume, 0, 1);
     const wildlifeMeta = WILDLIFE_SYNC_MAP[timbre as AlienWildlifeSyncTimbre];
@@ -1539,21 +1606,32 @@ class AlienMeditativeAudioEngine {
     }
   }
 
-  private triggerTurnaroundCue(rootHz: number, isCrest: boolean, volume: number) {
+  private triggerTurnaroundCue(rootHz: number, isCrest: boolean, volume: number, manual = false) {
     const timbre = this.config.turnaroundTimbre;
     if (timbre === 'off' || volume <= 0.01) return;
 
+    const nowSec = this.ctx ? this.ctx.currentTime : 0;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const baseVol = clamp(volume, 0, 1);
     const wildlifeTurn = WILDLIFE_TURNAROUND_MAP[timbre as AlienWildlifeTurnaroundTimbre];
     if (wildlifeTurn) {
+      if (!shouldFireWildlifeTurnaround(isCrest, nowSec, this.lastWildlifeTurnAt, manual)) {
+        return;
+      }
+      this.lastWildlifeTurnAt = nowSec;
+      this.lastTurnaroundAtMs = nowMs;
+      this.lastTurnaroundCrest = isCrest;
       const lpfHz = isCrest ? wildlifeTurn.lpfHz : Math.min(wildlifeTurn.lpfHz, 5600);
-      this.samples.playOneShotCue('turnaround', wildlifeTurn.filename, baseVol * wildlifeTurn.gainTrim * 0.36, {
+      this.samples.playOneShotCue('turnaround', wildlifeTurn.filename, baseVol * wildlifeTurn.gainTrim * 0.34, {
         lpfHz,
-        wetSend: wildlifeTurn.wetSend,
+        wetSend: Math.min(0.46, wildlifeTurn.wetSend + 0.08),
         cueContext: isCrest ? 'crest' : 'trough'
       });
       return;
     }
+
+    this.lastTurnaroundAtMs = nowMs;
+    this.lastTurnaroundCrest = isCrest;
 
     const phrase = this.composer.nextTurnaroundPhrase({
       rootHz,
@@ -1619,6 +1697,7 @@ class AlienMeditativeAudioEngine {
         : this.config.heartbeatTimbre;
     if (timbre === 'off' || volume <= 0.01) return;
 
+    this.lastHeartbeatAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const gain = clamp(volume, 0, 1) * (0.65 + 0.35 * stillness);
     const root = this.getActiveRootPitch();
     const subRoot = foldHzToRange(root, 46, 92);

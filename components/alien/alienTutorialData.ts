@@ -86,10 +86,10 @@ const makeEyesClosedBeat = (id: string, subHint?: string): AlienTutorialBeat => 
   alienReading: BEAT_SEAL_AUDIO.reading,
   label: 'HOW THE SOUNDS WORK',
   decodedText:
-    'BREATH SOUND FOLLOWS INHALE & EXHALE. COHERENCE BED & SYNC CHIME SIGNAL HEART-BREATH LOCK. TURNAROUNDS MARK EACH BREATH PEAK.',
+    'EVERY SOUND TRACKS YOUR BREATH OR HEART LOCK — NEVER RANDOM NOISE.',
   subHint:
     subHint ??
-    'Tap Soundwave below to open the Sound Mixer: choose instruments, soft noise, or nature/wildlife for each signal, and tap (i) on any channel to see what triggers it.',
+    'Click Soundwave below for the Sound Mixer: pick a starting mix, watch live meters match each sound, and tap (i) on any channel to see when it plays.',
   tagDesktop: { xPct: 74, yPct: 54 },
   tagMobile: { xPct: 68, yPct: 50 },
   anchorDesktop: { xPct: 58, yPct: 91 },
