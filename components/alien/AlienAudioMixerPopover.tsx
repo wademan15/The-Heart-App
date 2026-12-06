@@ -27,6 +27,10 @@ import {
   type AlienSyncTimbre,
   type AlienTurnaroundTimbre,
   type AlienVoiceRangeId,
+  type AmbientBassLoopId,
+  type AmbientMelodyLoopId,
+  type AmbientPadLoopId,
+  type AmbientTextureLoopId,
   type FractalMusicScale,
   type FractalMusicStyle,
   type GoldenChordVoicing,
@@ -40,13 +44,13 @@ export interface AlienAudioMixerPopoverProps {
   onToggleActive: () => void;
   onUpdateConfig: (partial: Partial<AlienAudioMixerConfig>) => void;
   onReset: () => void;
-  onAudition: (channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone') => void;
+  onAudition: (channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone' | 'ambient') => void;
   onClose: () => void;
   onInteractStart: () => void;
   onInteractEnd: () => void;
 }
 
-type MixerChannelId = 'breath' | 'turnaround' | 'drone' | 'sync' | 'heartbeat' | 'tuning';
+type MixerChannelId = 'ambient' | 'breath' | 'turnaround' | 'drone' | 'sync' | 'heartbeat' | 'tuning';
 
 interface ChannelGuide {
   when: string;
@@ -55,6 +59,11 @@ interface ChannelGuide {
 }
 
 const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
+  ambient: {
+    when: 'Plays continuous 4-bar procedural music loops locked to one shared bar clock whenever Ambient Music is turned On.',
+    meaning: 'Shifts organically from floating psychedelic jazz when your heart rhythm scatters into luminous, resolving ambient harmony when heart and breath lock.',
+    controls: 'Mix and match Chords, Bass, Melody, and Space & Feel loops independently, or tap New Groove for a fresh harmonic progression.'
+  },
   breath: {
     when: 'Plays continuously whenever audio is on — lifting as you inhale and softening as you exhale.',
     meaning: 'Acts as an eyes-closed breathing pacer so you hear the rise and fall of every breath.',
@@ -90,7 +99,18 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
 interface QuickMixPreset {
   id: string;
   label: string;
-  patch: Pick<AlienAudioMixerConfig, 'noiseModel' | 'turnaroundTimbre' | 'droneTimbre' | 'syncTimbre'>;
+  patch: Pick<
+    AlienAudioMixerConfig,
+    | 'ambientMusicEnabled'
+    | 'ambientPadLoop'
+    | 'ambientBassLoop'
+    | 'ambientMelodyLoop'
+    | 'ambientTextureLoop'
+    | 'noiseModel'
+    | 'turnaroundTimbre'
+    | 'droneTimbre'
+    | 'syncTimbre'
+  >;
 }
 
 const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
@@ -98,6 +118,11 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
     id: 'instruments',
     label: 'Instruments',
     patch: {
+      ambientMusicEnabled: true,
+      ambientPadLoop: 'warm_pad',
+      ambientBassLoop: 'moving_bass',
+      ambientMelodyLoop: 'electric_piano',
+      ambientTextureLoop: 'cosmic_echo',
       noiseModel: 'brown',
       turnaroundTimbre: 'prosody_glide',
       droneTimbre: 'vocal_hum',
@@ -108,6 +133,11 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
     id: 'lake_forest',
     label: 'Lake & Forest',
     patch: {
+      ambientMusicEnabled: false,
+      ambientPadLoop: 'warm_pad',
+      ambientBassLoop: 'moving_bass',
+      ambientMelodyLoop: 'electric_piano',
+      ambientTextureLoop: 'cosmic_echo',
       noiseModel: 'forest_wind',
       turnaroundTimbre: 'loon_turn',
       droneTimbre: 'songbirds',
@@ -118,6 +148,11 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
     id: 'ocean_whales',
     label: 'Ocean & Whales',
     patch: {
+      ambientMusicEnabled: false,
+      ambientPadLoop: 'warm_pad',
+      ambientBassLoop: 'moving_bass',
+      ambientMelodyLoop: 'electric_piano',
+      ambientTextureLoop: 'cosmic_echo',
       noiseModel: 'ocean_surf',
       turnaroundTimbre: 'whale_call',
       droneTimbre: 'cat_purr',
@@ -128,12 +163,46 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
     id: 'breath_only',
     label: 'Breath Only',
     patch: {
+      ambientMusicEnabled: false,
+      ambientPadLoop: 'warm_pad',
+      ambientBassLoop: 'moving_bass',
+      ambientMelodyLoop: 'electric_piano',
+      ambientTextureLoop: 'cosmic_echo',
       noiseModel: 'gentle_rain',
       turnaroundTimbre: 'breath_swell',
       droneTimbre: 'off',
       syncTimbre: 'off'
     }
   }
+];
+
+const AMBIENT_PAD_OPTIONS: { id: AmbientPadLoopId; label: string }[] = [
+  { id: 'warm_pad', label: 'Warm Pad' },
+  { id: 'tape_strings', label: 'Tape Strings' },
+  { id: 'rhodes_cloud', label: 'Rhodes Cloud' },
+  { id: 'off', label: 'Off' }
+];
+
+const AMBIENT_BASS_OPTIONS: { id: AmbientBassLoopId; label: string }[] = [
+  { id: 'moving_bass', label: 'Moving Bass' },
+  { id: 'upright_jazz', label: 'Upright Jazz' },
+  { id: 'sub_pulse', label: 'Deep Pulse' },
+  { id: 'off', label: 'Off' }
+];
+
+const AMBIENT_MELODY_OPTIONS: { id: AmbientMelodyLoopId; label: string }[] = [
+  { id: 'electric_piano', label: 'Electric Piano' },
+  { id: 'harp_arp', label: 'Floating Harp' },
+  { id: 'vibraphone', label: 'Vibraphone' },
+  { id: 'glass_marimba', label: 'Glass Marimba' },
+  { id: 'off', label: 'Off' }
+];
+
+const AMBIENT_TEXTURE_OPTIONS: { id: AmbientTextureLoopId; label: string }[] = [
+  { id: 'cosmic_echo', label: 'Cosmic Echo' },
+  { id: 'shimmer_wash', label: 'Shimmer Wash' },
+  { id: 'vinyl_brush', label: 'Soft Jazz Brush' },
+  { id: 'off', label: 'Off' }
 ];
 
 const NOISE_DESCRIPTIVE_LABEL: Record<string, string> = {
@@ -269,11 +338,39 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const syncBgBarRef = useRef<HTMLDivElement | null>(null);
   const syncChimeDotRef = useRef<HTMLSpanElement | null>(null);
   const beatDotRef = useRef<HTMLSpanElement | null>(null);
+  const musicDotRef = useRef<HTMLSpanElement | null>(null);
+  const musicMoodRef = useRef<HTMLSpanElement | null>(null);
+  const musicChordRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     const updateMeters = () => {
       const snap = alienAudioEngine.getActivitySnapshot();
       const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+      if (musicDotRef.current) {
+        const age = nowMs - snap.lastMusicStepAtMs;
+        const lit =
+          snap.running && config.ambientMusicEnabled && snap.lastMusicStepAtMs > 0 && age >= 0 && age < 650;
+        const k = lit ? Math.max(0.28, 1 - age / 650) : config.ambientMusicEnabled ? 0.25 : 0.14;
+        musicDotRef.current.style.opacity = k.toFixed(2);
+        musicDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.4).toFixed(2)})` : 'scale(1)';
+      }
+
+      if (musicMoodRef.current) {
+        musicMoodRef.current.textContent = !config.ambientMusicEnabled
+          ? 'Off'
+          : snap.ambientMood === 'psychedelic_jazz'
+            ? 'Psychedelic Jazz'
+            : snap.ambientMood === 'blending'
+              ? 'Blending'
+              : 'Serene Ambient';
+      }
+
+      if (musicChordRef.current) {
+        musicChordRef.current.textContent = config.ambientMusicEnabled
+          ? snap.ambientChordName || 'I maj9'
+          : '';
+      }
 
       if (breathBarRef.current) {
         const lvl = snap.running && config.noiseModel !== 'off' ? 0.1 + snap.breathLevel * 0.9 : 0.08;
@@ -321,7 +418,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
     updateMeters();
     const id = window.setInterval(updateMeters, 80);
     return () => window.clearInterval(id);
-  }, [config.noiseModel, config.droneTimbre]);
+  }, [config.noiseModel, config.droneTimbre, config.ambientMusicEnabled]);
 
   const toggleInfo = (id: MixerChannelId) => {
     onInteractStart();
@@ -487,6 +584,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Starting Mixes">
             {QUICK_MIX_PRESETS.map((preset) => {
               const matched =
+                config.ambientMusicEnabled === preset.patch.ambientMusicEnabled &&
                 config.noiseModel === preset.patch.noiseModel &&
                 config.turnaroundTimbre === preset.patch.turnaroundTimbre &&
                 config.droneTimbre === preset.patch.droneTimbre &&
@@ -513,6 +611,180 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
       {/* Scrollable Core Biofeedback Channels + Collapsible Drawers */}
       <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
+        {/* 0. Mix-and-Match Procedural Ambient Music */}
+        <section className="rounded-xl border border-amber-300/30 bg-slate-950/70 p-3 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
+                  Ambient Music
+                </span>
+                <span
+                  ref={musicDotRef}
+                  title="Pulses softly on each procedural loop phrase"
+                  className="w-2 h-2 rounded-full bg-amber-300 shrink-0"
+                  style={{ opacity: config.ambientMusicEnabled ? 0.25 : 0.14 }}
+                />
+                <span
+                  ref={musicMoodRef}
+                  className="px-2 py-0.5 rounded-full text-[9px] border border-amber-300/30 bg-amber-400/10 text-amber-100 whitespace-nowrap"
+                >
+                  {config.ambientMusicEnabled ? 'Serene Ambient' : 'Off'}
+                </span>
+                <span
+                  ref={musicChordRef}
+                  className="font-mono text-[10px] text-cyan-200/90 whitespace-nowrap"
+                >
+                  {config.ambientMusicEnabled ? 'I maj9' : ''}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                {config.ambientMusicEnabled
+                  ? 'Psychedelic jazz loops when scattered — resolves into serene harmony in sync'
+                  : 'Off — pure breath or nature soundscape mix active'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              <InfoToggleButton
+                channelId="ambient"
+                channelTitle="Ambient Music"
+                open={openInfoId === 'ambient'}
+                onToggle={toggleInfo}
+              />
+              <button
+                type="button"
+                aria-pressed={config.ambientMusicEnabled}
+                onClick={() =>
+                  onUpdateConfig({ ambientMusicEnabled: !config.ambientMusicEnabled })
+                }
+                className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border transition-colors whitespace-nowrap ${
+                  config.ambientMusicEnabled
+                    ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
+                    : 'border-slate-600/55 bg-slate-900/70 text-slate-300 hover:border-amber-300/45 hover:text-amber-100'
+                }`}
+              >
+                {config.ambientMusicEnabled ? 'On' : 'Off'}
+              </button>
+              {config.ambientMusicEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onInteractStart();
+                    alienAudioEngine.shuffleAmbientGroove();
+                  }}
+                  title="Switch to the next 4-bar chord progression and melodic motif"
+                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.12em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
+                >
+                  New Groove
+                </button>
+              )}
+            </div>
+          </div>
+
+          {openInfoId === 'ambient' && <InfoDisclosureCard guide={CHANNEL_GUIDES.ambient} />}
+
+          <div className={config.ambientMusicEnabled ? 'space-y-2 pt-1 border-t border-slate-800/80' : 'hidden'}>
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Music Level</span>
+                <span className="font-mono text-amber-200 tabular-nums">
+                  {Math.round(config.ambientMusicVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.ambientMusicVolume}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ ambientMusicVolume: parseFloat(e.target.value) })}
+                aria-label="Ambient Music Level"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block">
+                <div className="text-[10px] text-slate-300 mb-0.5">Chords</div>
+                <select
+                  aria-label="Ambient Chords Loop"
+                  value={config.ambientPadLoop}
+                  {...selectHandlers}
+                  onChange={(e) =>
+                    onUpdateConfig({ ambientPadLoop: e.target.value as AmbientPadLoopId })
+                  }
+                  className={selectClassName}
+                >
+                  {AMBIENT_PAD_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <div className="text-[10px] text-slate-300 mb-0.5">Bass</div>
+                <select
+                  aria-label="Ambient Bass Loop"
+                  value={config.ambientBassLoop}
+                  {...selectHandlers}
+                  onChange={(e) =>
+                    onUpdateConfig({ ambientBassLoop: e.target.value as AmbientBassLoopId })
+                  }
+                  className={selectClassName}
+                >
+                  {AMBIENT_BASS_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <div className="text-[10px] text-slate-300 mb-0.5">Melody</div>
+                <select
+                  aria-label="Ambient Melody Loop"
+                  value={config.ambientMelodyLoop}
+                  {...selectHandlers}
+                  onChange={(e) =>
+                    onUpdateConfig({ ambientMelodyLoop: e.target.value as AmbientMelodyLoopId })
+                  }
+                  className={selectClassName}
+                >
+                  {AMBIENT_MELODY_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <div className="text-[10px] text-slate-300 mb-0.5">Space & Feel</div>
+                <select
+                  aria-label="Ambient Space and Feel Loop"
+                  value={config.ambientTextureLoop}
+                  {...selectHandlers}
+                  onChange={(e) =>
+                    onUpdateConfig({ ambientTextureLoop: e.target.value as AmbientTextureLoopId })
+                  }
+                  className={selectClassName}
+                >
+                  {AMBIENT_TEXTURE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        </section>
+
         {/* 1. Breath Sound */}
         <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-3 space-y-2">
           <div className="flex items-start justify-between gap-2">

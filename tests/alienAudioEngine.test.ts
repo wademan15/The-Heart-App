@@ -8,10 +8,13 @@ import {
   LIVING_DRONE_META,
   MUSICAL_ROOT_LADDER,
   NATURE_BREATH_META,
+  ProceduralAmbientLoopEngine,
   WILDLIFE_SYNC_META,
   WILDLIFE_TURNAROUND_META,
   alienAudioEngine,
   clampAlienAudioMixerConfig,
+  classifyAmbientMood,
+  computeJazzinessFactor,
   computePacerBreathPhaseRad,
   detectBreathPhaseTurnaround,
   detectVoiceRangePreset,
@@ -543,4 +546,144 @@ test('Breath turnarounds lock strictly to exact crest/nadir phase crossings with
   const stageSrc = fs.readFileSync(path.join(ROOT, 'components/alien/AlienTempleStage.tsx'), 'utf8');
   assert.match(stageSrc, /computePacerBreathPhaseRad\(/);
   assert.match(stageSrc, /alienAudioEngine\.update\(\{[\s\S]*?breathPhaseRad,/);
+});
+
+test('ProceduralAmbientLoopEngine advances real 4-bar progressions and morphs psychedelic jazz <-> serene ambient harmony', () => {
+  assert.equal(computeJazzinessFactor(0.85), 0);
+  assert.equal(computeJazzinessFactor(0.15), 1);
+  assert.equal(classifyAmbientMood(0), 'serene');
+  assert.equal(classifyAmbientMood(0.45), 'blending');
+  assert.equal(classifyAmbientMood(0.85), 'psychedelic_jazz');
+
+  const loop = new ProceduralAmbientLoopEngine();
+
+  // 1. Coherent (serene) 4-bar run = 32 steps
+  const sereneRoots = new Set<number>();
+  const sereneNames = new Set<string>();
+  const sereneMelodyFreqs: number[] = [];
+  for (let s = 0; s < 32; s++) {
+    const ev = loop.nextStep({
+      rootHz: 128,
+      coherence: 0.88,
+      bloom: 0.72,
+      padLoop: 'warm_pad',
+      bassLoop: 'moving_bass',
+      melodyLoop: 'electric_piano',
+      textureLoop: 'cosmic_echo'
+    });
+    assert.equal(ev.mood, 'serene');
+    assert.equal(ev.swingDelaySec, 0, 'Coherent mode uses straight, calm timing');
+    assert.ok(ev.tapeEchoFeedback < 0.25);
+    sereneRoots.add(Math.round(ev.chord.rootRatio * 1000));
+    sereneNames.add(ev.chord.name);
+    if (ev.bassFreqHz !== null) {
+      assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 165, `Out-of-band bass ${ev.bassFreqHz}`);
+    }
+    if (ev.padFreqsHz) {
+      for (const pf of ev.padFreqsHz) {
+        assert.ok(pf >= 120 && pf <= 760, `Out-of-band pad pitch ${pf}`);
+      }
+    }
+    if (ev.melodyFreqHz !== null) {
+      assert.ok(ev.melodyFreqHz >= 210 && ev.melodyFreqHz <= 1080, `Out-of-band melody ${ev.melodyFreqHz}`);
+      sereneMelodyFreqs.push(ev.melodyFreqHz);
+    }
+  }
+  assert.ok(sereneRoots.size >= 3, `Expected >= 3 distinct harmonic roots across 4 serene bars, got ${sereneRoots.size}`);
+  assert.ok(sereneNames.size >= 3, `Expected >= 3 distinct chord names across 4 serene bars, got ${sereneNames.size}`);
+  assert.ok(sereneMelodyFreqs.length >= 12, 'Expected structured motif notes across serene 4-bar cycle');
+
+  // 2. Scattered (psychedelic jazz) 4-bar run = 32 steps
+  loop.reset();
+  const jazzRoots = new Set<number>();
+  const jazzNames: string[] = [];
+  let sawSwing = false;
+  for (let s = 0; s < 32; s++) {
+    const ev = loop.nextStep({
+      rootHz: 128,
+      coherence: 0.16,
+      bloom: 0.75,
+      padLoop: 'rhodes_cloud',
+      bassLoop: 'upright_jazz',
+      melodyLoop: 'vibraphone',
+      textureLoop: 'vinyl_brush'
+    });
+    assert.equal(ev.mood, 'psychedelic_jazz');
+    assert.ok(ev.tapeEchoFeedback >= 0.42, 'Psychedelic jazz deepens stereo tape echo');
+    if (ev.stepInBar % 2 === 1 && ev.swingDelaySec > 0.03) sawSwing = true;
+    jazzRoots.add(Math.round(ev.chord.rootRatio * 1000));
+    jazzNames.push(ev.chord.name);
+    if (ev.bassFreqHz !== null) {
+      assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 165);
+    }
+    if (ev.padFreqsHz) {
+      for (const pf of ev.padFreqsHz) {
+        assert.ok(pf >= 120 && pf <= 760);
+      }
+    }
+  }
+  assert.equal(sawSwing, true, 'Psychedelic jazz must apply gentle swing on off-beats');
+  assert.ok(jazzRoots.size >= 3, 'Expected real chord movement in psychedelic jazz mode');
+  assert.ok(
+    jazzNames.some((n) => /min11|maj9#11|13|9sus4|maj7#11|min9/.test(n)),
+    `Expected jazz extensions in psychedelic jazz chords, got ${jazzNames.join(', ')}`
+  );
+
+  // 3. Shuffling pattern selects next progression bank & motif
+  const beforeShuffle = loop.nextStep({
+    rootHz: 128,
+    coherence: 0.85,
+    bloom: 0.68,
+    padLoop: 'warm_pad',
+    bassLoop: 'moving_bass',
+    melodyLoop: 'electric_piano',
+    textureLoop: 'cosmic_echo'
+  });
+  loop.shufflePattern();
+  const afterShuffle = loop.nextStep({
+    rootHz: 128,
+    coherence: 0.85,
+    bloom: 0.68,
+    padLoop: 'warm_pad',
+    bassLoop: 'moving_bass',
+    melodyLoop: 'electric_piano',
+    textureLoop: 'cosmic_echo'
+  });
+  assert.notEqual(
+    afterShuffle.chord.name,
+    beforeShuffle.chord.name,
+    'shufflePattern() must transition cleanly into next progression bank'
+  );
+
+  // 4. Config validation & migration
+  const customLoops = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    ambientMusicEnabled: false,
+    ambientMusicVolume: 0.72,
+    ambientPadLoop: 'rhodes_cloud',
+    ambientBassLoop: 'upright_jazz',
+    ambientMelodyLoop: 'vibraphone',
+    ambientTextureLoop: 'vinyl_brush'
+  });
+  assert.equal(customLoops.ambientMusicEnabled, false);
+  assert.equal(customLoops.ambientMusicVolume, 0.72);
+  assert.equal(customLoops.ambientPadLoop, 'rhodes_cloud');
+  assert.equal(customLoops.ambientBassLoop, 'upright_jazz');
+  assert.equal(customLoops.ambientMelodyLoop, 'vibraphone');
+  assert.equal(customLoops.ambientTextureLoop, 'vinyl_brush');
+
+  const fallbackLoops = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    ambientPadLoop: 'invalid_pad' as never,
+    ambientBassLoop: 'invalid_bass' as never,
+    ambientMelodyLoop: 'invalid_mel' as never,
+    ambientTextureLoop: 'invalid_tex' as never
+  });
+  assert.equal(fallbackLoops.ambientPadLoop, 'warm_pad');
+  assert.equal(fallbackLoops.ambientBassLoop, 'moving_bass');
+  assert.equal(fallbackLoops.ambientMelodyLoop, 'electric_piano');
+  assert.equal(fallbackLoops.ambientTextureLoop, 'cosmic_echo');
+
+  const snap = alienAudioEngine.getActivitySnapshot();
+  assert.ok(['serene', 'blending', 'psychedelic_jazz'].includes(snap.ambientMood));
+  assert.equal(typeof snap.ambientChordName, 'string');
+  assert.ok(Number.isFinite(snap.lastMusicStepAtMs));
 });

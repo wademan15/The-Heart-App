@@ -36,6 +36,11 @@ const SOUND_BIOFEEDBACK_MAP: readonly {
   accent: string;
 }[] = [
   {
+    name: 'Ambient Music',
+    trigger: 'Weaves 4-bar mix-and-match loops across floating psychedelic jazz when scattered into luminous ambient harmony in sync.',
+    accent: 'text-amber-200'
+  },
+  {
     name: 'Breath Sound',
     trigger: 'Follows your breath continuously — rises on inhale, softens on exhale (soft noise or nature beds).',
     accent: 'text-cyan-200'

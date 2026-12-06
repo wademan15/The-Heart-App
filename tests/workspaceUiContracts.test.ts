@@ -240,16 +240,32 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   assert.match(mixer, /WILDLIFE_SYNC_META/);
   assert.match(mixer, /WILDLIFE_TURNAROUND_META/);
 
-  // 4 One-Tap Starting Mixes + Live meter refs
+  // 4 One-Tap Starting Mixes + Mix-and-Match Ambient Loops + Live meter refs
   for (const preset of ['Instruments', 'Lake & Forest', 'Ocean & Whales', 'Breath Only']) {
     assert.ok(mixer.includes(preset), `Mixer missing Starting Mix preset: ${preset}`);
   }
-  for (const refName of ['breathBarRef', 'turnDotRef', 'syncBgBarRef', 'syncChimeDotRef', 'beatDotRef']) {
+  assert.match(mixer, /id:\s*'instruments'[\s\S]*?ambientMusicEnabled:\s*true/);
+  assert.match(mixer, /id:\s*'lake_forest'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'ocean_whales'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'breath_only'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /New Groove/);
+  for (const loopLabel of ['Chords', 'Bass', 'Melody', 'Space & Feel']) {
+    assert.ok(mixer.includes(loopLabel), `Mixer missing mix-and-match loop selector: ${loopLabel}`);
+  }
+  for (const refName of [
+    'musicDotRef',
+    'breathBarRef',
+    'turnDotRef',
+    'syncBgBarRef',
+    'syncChimeDotRef',
+    'beatDotRef'
+  ]) {
     assert.ok(mixer.includes(refName), `Mixer missing live activity indicator ref: ${refName}`);
   }
 
   assert.match(mixer, /aria-label=\{\`About \$\{channelTitle\}\`\}/);
   for (const channelTitle of [
+    'Ambient Music',
     'Breath Sound',
     'Breath Turnarounds',
     'Sync Background',
@@ -273,7 +289,15 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   );
 
   // Synced biofeedback sound mapping across Codex modal, Codex look data & Visual Guide tutorial
-  for (const ch of ['Breath Sound', 'Breath Turnarounds', 'Sync Background', 'Sync Chime', 'Heartbeat Pulse', 'Musical Tuning']) {
+  for (const ch of [
+    'Ambient Music',
+    'Breath Sound',
+    'Breath Turnarounds',
+    'Sync Background',
+    'Sync Chime',
+    'Heartbeat Pulse',
+    'Musical Tuning'
+  ]) {
     assert.ok(codex.includes(ch), `AlienCodexModal missing Sound-to-Biofeedback channel: ${ch}`);
   }
   const audioStrings = [...codexData.matchAll(/(?:audioGuide|chamberAudioOverview):\s*'([^']+)'/g)].map((m) => m[1]);
@@ -285,6 +309,6 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
       `Found stale fixed Hz contradiction in alienCodexData.ts: ${text}`
     );
   }
-  assert.match(tutorial, /HOW THE SOUNDS WORK/);
-  assert.match(tutorial, /EVERY SOUND TRACKS YOUR BREATH OR HEART LOCK/);
+  assert.match(tutorial, /EYES-CLOSED AUDIO & PACE/);
+  assert.match(tutorial, /WHEN HEART AND BREATH CONVERGE/);
 });

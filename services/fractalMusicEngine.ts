@@ -440,3 +440,332 @@ export class FractalMusicComposer {
     return { notes, nextWaitSec };
   }
 }
+
+export type AmbientPadLoopId = 'warm_pad' | 'tape_strings' | 'rhodes_cloud' | 'off';
+export type AmbientBassLoopId = 'moving_bass' | 'upright_jazz' | 'sub_pulse' | 'off';
+export type AmbientMelodyLoopId = 'electric_piano' | 'harp_arp' | 'vibraphone' | 'glass_marimba' | 'off';
+export type AmbientTextureLoopId = 'cosmic_echo' | 'shimmer_wash' | 'vinyl_brush' | 'off';
+export type AmbientMoodMode = 'serene' | 'blending' | 'psychedelic_jazz';
+
+export interface AmbientChordStep {
+  name: string;
+  rootRatio: number;
+  chordRatios: readonly number[];
+  jazzColorRatios: readonly number[];
+  mode: AmbientMoodMode;
+}
+
+export interface AmbientStepEvent {
+  barIndex: number;
+  stepInBar: number;
+  isBarStart: boolean;
+  chord: AmbientChordStep;
+  jazziness: number;
+  mood: AmbientMoodMode;
+  stepDurationSec: number;
+  bassFreqHz: number | null;
+  bassAccent: number;
+  padFreqsHz: number[] | null;
+  melodyFreqHz: number | null;
+  melodyVelocity: number;
+  melodyPan: number;
+  textureAccent: number;
+  swingDelaySec: number;
+  tapeEchoFeedback: number;
+}
+
+/**
+ * Maps live coherence [0..1] to psychedelic-jazz intensity [0..1]:
+ *  - Coherence >= 0.68 -> 0.0 (pure luminous serene ambient harmony)
+ *  - Coherence <= 0.24 -> 1.0 (lush psychedelic jazz extensions, swing, and stereo tape echo)
+ */
+export function computeJazzinessFactor(coherence: number): number {
+  return clamp((0.68 - clamp(coherence, 0, 1)) / 0.44, 0, 1);
+}
+
+export function classifyAmbientMood(jazziness: number): AmbientMoodMode {
+  const j = clamp(jazziness, 0, 1);
+  if (j <= 0.25) return 'serene';
+  if (j >= 0.62) return 'psychedelic_jazz';
+  return 'blending';
+}
+
+function foldRatioHzToBand(hz: number, minHz: number, maxHz: number): number {
+  if (!Number.isFinite(hz) || hz <= 0) return minHz;
+  let f = hz;
+  while (f > maxHz && f * 0.5 >= minHz) f *= 0.5;
+  while (f < minHz && f * 2.0 <= maxHz) f *= 2.0;
+  return clamp(f, minHz, maxHz);
+}
+
+function ratiosClashing(a: number, b: number): boolean {
+  return Math.abs(a - b) / Math.max(1e-5, a, b) < 0.055;
+}
+
+interface RawProgressionBar {
+  name: string;
+  rootRatio: number;
+  chordRatios: readonly number[];
+  jazzColorRatios: readonly number[];
+}
+
+const SERENE_PROGRESSIONS: readonly (readonly RawProgressionBar[])[] = [
+  [
+    { name: 'I maj9', rootRatio: 1, chordRatios: [1, 5 / 4, 3 / 2, 15 / 8, 9 / 4], jazzColorRatios: [5 / 3, 45 / 32] },
+    { name: 'vi 9', rootRatio: 5 / 6, chordRatios: [5 / 6, 1, 5 / 4, 3 / 2, 15 / 8], jazzColorRatios: [9 / 8, 5 / 3] },
+    { name: 'IV maj9', rootRatio: 2 / 3, chordRatios: [2 / 3, 1, 5 / 6, 5 / 4, 3 / 2], jazzColorRatios: [9 / 8, 15 / 8] },
+    { name: 'V add9', rootRatio: 3 / 4, chordRatios: [3 / 4, 9 / 8, 3 / 2, 15 / 8, 9 / 4], jazzColorRatios: [5 / 4, 5 / 3] }
+  ],
+  [
+    { name: 'I 6/9', rootRatio: 1, chordRatios: [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3], jazzColorRatios: [15 / 8, 9 / 4] },
+    { name: 'II maj7', rootRatio: 9 / 8, chordRatios: [9 / 8, 45 / 32, 5 / 3, 2, 9 / 4], jazzColorRatios: [3 / 2, 15 / 8] },
+    { name: 'iii 7', rootRatio: 5 / 4, chordRatios: [5 / 4, 3 / 2, 15 / 8, 9 / 4, 5 / 2], jazzColorRatios: [9 / 8, 5 / 3] },
+    { name: 'IV maj7#11', rootRatio: 2 / 3, chordRatios: [2 / 3, 5 / 6, 1, 45 / 32, 3 / 2], jazzColorRatios: [9 / 8, 15 / 8] }
+  ],
+  [
+    { name: 'I maj7', rootRatio: 1, chordRatios: [1, 5 / 4, 3 / 2, 15 / 8, 2], jazzColorRatios: [9 / 8, 5 / 3] },
+    { name: 'IV 6/9', rootRatio: 2 / 3, chordRatios: [2 / 3, 5 / 6, 1, 5 / 4, 5 / 3], jazzColorRatios: [9 / 8, 15 / 8] },
+    { name: 'vi 9', rootRatio: 5 / 6, chordRatios: [5 / 6, 1, 5 / 4, 3 / 2, 9 / 4], jazzColorRatios: [5 / 3, 15 / 8] },
+    { name: 'V sus4', rootRatio: 3 / 4, chordRatios: [3 / 4, 1, 9 / 8, 3 / 2, 2], jazzColorRatios: [5 / 3, 45 / 32] }
+  ]
+];
+
+const JAZZ_PROGRESSIONS: readonly (readonly RawProgressionBar[])[] = [
+  [
+    { name: 'i min11', rootRatio: 1, chordRatios: [1, 6 / 5, 3 / 2, 9 / 5, 8 / 3], jazzColorRatios: [9 / 8, 45 / 32] },
+    { name: 'bVII maj9#11', rootRatio: 8 / 9, chordRatios: [8 / 9, 10 / 9, 4 / 3, 5 / 3, 2], jazzColorRatios: [45 / 32, 9 / 5] },
+    { name: 'IV 13', rootRatio: 2 / 3, chordRatios: [2 / 3, 5 / 6, 1, 5 / 4, 15 / 8], jazzColorRatios: [9 / 8, 45 / 32] },
+    { name: 'bVI maj7#11', rootRatio: 4 / 5, chordRatios: [4 / 5, 1, 6 / 5, 3 / 2, 9 / 5], jazzColorRatios: [45 / 32, 9 / 4] }
+  ],
+  [
+    { name: 'i min9', rootRatio: 1, chordRatios: [1, 6 / 5, 3 / 2, 9 / 5, 9 / 4], jazzColorRatios: [4 / 3, 45 / 32] },
+    { name: 'iv 11', rootRatio: 2 / 3, chordRatios: [2 / 3, 4 / 5, 1, 6 / 5, 8 / 5], jazzColorRatios: [9 / 5, 9 / 4] },
+    { name: 'bII maj7#11', rootRatio: 16 / 15, chordRatios: [16 / 15, 4 / 3, 8 / 5, 2, 9 / 4], jazzColorRatios: [6 / 5, 9 / 5] },
+    { name: 'V 9sus4', rootRatio: 3 / 4, chordRatios: [3 / 4, 1, 9 / 8, 3 / 2, 15 / 8], jazzColorRatios: [45 / 32, 5 / 3] }
+  ],
+  [
+    { name: 'ii min11', rootRatio: 9 / 8, chordRatios: [9 / 8, 4 / 3, 5 / 3, 2, 8 / 3], jazzColorRatios: [6 / 5, 9 / 5] },
+    { name: 'V 13#11', rootRatio: 3 / 4, chordRatios: [3 / 4, 15 / 16, 9 / 8, 45 / 32, 15 / 8], jazzColorRatios: [5 / 3, 9 / 4] },
+    { name: 'I maj9#11', rootRatio: 1, chordRatios: [1, 5 / 4, 45 / 32, 15 / 8, 9 / 4], jazzColorRatios: [5 / 3, 5 / 2] },
+    { name: 'bIII maj9', rootRatio: 6 / 5, chordRatios: [6 / 5, 3 / 2, 9 / 5, 9 / 4, 3], jazzColorRatios: [4 / 3, 5 / 3] }
+  ]
+];
+
+type MotifStepSlot = { idx: number; vel: number } | null;
+
+// Four repeating 8-step motif patterns across 4 bars (A - A - A' - B cadence)
+const MOTIF_TEMPLATES: readonly (readonly MotifStepSlot[][])[] = [
+  [
+    [{ idx: 1, vel: 0.86 }, null, { idx: 2, vel: 0.72 }, { idx: 3, vel: 0.90 }, null, { idx: 4, vel: 0.78 }, null, { idx: 2, vel: 0.64 }],
+    [{ idx: 1, vel: 0.84 }, null, { idx: 2, vel: 0.74 }, { idx: 3, vel: 0.92 }, null, { idx: 4, vel: 0.82 }, { idx: 3, vel: 0.66 }, null],
+    [{ idx: 2, vel: 0.88 }, null, { idx: 4, vel: 0.78 }, { idx: 3, vel: 0.86 }, null, { idx: 1, vel: 0.74 }, null, { idx: 2, vel: 0.62 }],
+    [{ idx: 4, vel: 0.90 }, null, { idx: 3, vel: 0.80 }, null, { idx: 2, vel: 0.76 }, { idx: 1, vel: 0.72 }, { idx: 0, vel: 0.86 }, null]
+  ],
+  [
+    [{ idx: 0, vel: 0.82 }, null, null, { idx: 2, vel: 0.88 }, { idx: 3, vel: 0.74 }, null, { idx: 4, vel: 0.80 }, null],
+    [{ idx: 0, vel: 0.80 }, null, { idx: 1, vel: 0.72 }, { idx: 2, vel: 0.90 }, null, { idx: 4, vel: 0.84 }, null, { idx: 3, vel: 0.66 }],
+    [{ idx: 2, vel: 0.88 }, null, null, { idx: 4, vel: 0.84 }, { idx: 3, vel: 0.76 }, null, { idx: 1, vel: 0.70 }, null],
+    [{ idx: 3, vel: 0.86 }, null, { idx: 2, vel: 0.78 }, null, { idx: 1, vel: 0.72 }, null, { idx: 0, vel: 0.88 }, null]
+  ],
+  [
+    [null, { idx: 2, vel: 0.78 }, { idx: 4, vel: 0.88 }, null, { idx: 3, vel: 0.76 }, null, { idx: 1, vel: 0.72 }, null],
+    [null, { idx: 2, vel: 0.80 }, { idx: 4, vel: 0.90 }, null, { idx: 3, vel: 0.78 }, { idx: 2, vel: 0.68 }, null, { idx: 1, vel: 0.64 }],
+    [null, { idx: 3, vel: 0.82 }, { idx: 4, vel: 0.88 }, null, { idx: 2, vel: 0.76 }, null, { idx: 3, vel: 0.70 }, null],
+    [{ idx: 2, vel: 0.86 }, null, { idx: 1, vel: 0.76 }, null, { idx: 3, vel: 0.80 }, null, { idx: 0, vel: 0.86 }, null]
+  ],
+  [
+    [{ idx: 3, vel: 0.84 }, null, { idx: 2, vel: 0.74 }, null, { idx: 4, vel: 0.88 }, { idx: 3, vel: 0.70 }, null, null],
+    [{ idx: 3, vel: 0.86 }, null, { idx: 2, vel: 0.76 }, { idx: 1, vel: 0.68 }, null, { idx: 4, vel: 0.90 }, null, { idx: 2, vel: 0.65 }],
+    [{ idx: 4, vel: 0.88 }, null, { idx: 3, vel: 0.78 }, null, { idx: 1, vel: 0.74 }, { idx: 2, vel: 0.72 }, null, null],
+    [{ idx: 2, vel: 0.84 }, { idx: 3, vel: 0.78 }, null, { idx: 4, vel: 0.86 }, null, { idx: 1, vel: 0.74 }, { idx: 0, vel: 0.84 }, null]
+  ]
+];
+
+/**
+ * Shared 4-bar procedural ambient loop sequencer for the Instruments mix:
+ *  - Advances real harmonic progressions (bass + pad + motif lock to one bar/step clock)
+ *  - Morphs smoothly from serene luminous ambient harmony (coherent) to psychedelic jazz (scattered)
+ */
+export class ProceduralAmbientLoopEngine {
+  private readonly innerComposer = new FractalMusicComposer();
+  private bankIndex = 0;
+  private motifIndex = 0;
+  private barIndex = 0;
+  private stepInBar = 0;
+  private currentRootRatio = 1;
+  private currentChordName = 'I maj9';
+  private currentMood: AmbientMoodMode = 'serene';
+  private panSign = 1;
+
+  public reset(): void {
+    this.barIndex = 0;
+    this.stepInBar = 0;
+    this.currentRootRatio = 1;
+    this.currentChordName = SERENE_PROGRESSIONS[this.bankIndex][0].name;
+    this.currentMood = 'serene';
+  }
+
+  public shufflePattern(): { bankIndex: number; motifIndex: number } {
+    this.bankIndex = (this.bankIndex + 1) % SERENE_PROGRESSIONS.length;
+    this.motifIndex = (this.motifIndex + 1) % MOTIF_TEMPLATES.length;
+    this.barIndex = 0;
+    this.stepInBar = 0;
+    return { bankIndex: this.bankIndex, motifIndex: this.motifIndex };
+  }
+
+  public getCurrentState(): {
+    barIndex: number;
+    stepInBar: number;
+    currentRootRatio: number;
+    currentChordName: string;
+    mood: AmbientMoodMode;
+  } {
+    return {
+      barIndex: this.barIndex,
+      stepInBar: this.stepInBar,
+      currentRootRatio: this.currentRootRatio,
+      currentChordName: this.currentChordName,
+      mood: this.currentMood
+    };
+  }
+
+  public nextStep(opts: {
+    rootHz: number;
+    coherence: number;
+    alphaT?: number;
+    bloom: number;
+    padLoop: AmbientPadLoopId;
+    bassLoop: AmbientBassLoopId;
+    melodyLoop: AmbientMelodyLoopId;
+    textureLoop: AmbientTextureLoopId;
+  }): AmbientStepEvent {
+    const rootHz = clamp(opts.rootHz, 65, 380);
+    const bloom = clamp(opts.bloom, 0, 1);
+    const jazziness = computeJazzinessFactor(opts.coherence);
+    const mood = classifyAmbientMood(jazziness);
+    const pink = this.innerComposer.nextPink(opts.alphaT ?? 1.0);
+
+    const bank =
+      jazziness >= 0.45
+        ? JAZZ_PROGRESSIONS[this.bankIndex % JAZZ_PROGRESSIONS.length]
+        : SERENE_PROGRESSIONS[this.bankIndex % SERENE_PROGRESSIONS.length];
+    const bar = bank[this.barIndex % bank.length];
+
+    const chordRatios = [...bar.chordRatios];
+    if (mood === 'blending' || (mood === 'psychedelic_jazz' && bloom > 0.35)) {
+      const colorCand = bar.jazzColorRatios.find(
+        (cand) => !chordRatios.some((existing) => ratiosClashing(existing, cand))
+      );
+      if (colorCand !== undefined && chordRatios.length < 6) {
+        chordRatios.push(colorCand);
+      }
+    }
+
+    const chord: AmbientChordStep = {
+      name: bar.name,
+      rootRatio: bar.rootRatio,
+      chordRatios,
+      jazzColorRatios: bar.jazzColorRatios,
+      mode: mood
+    };
+
+    const barIdx = this.barIndex;
+    const step = this.stepInBar;
+    const isBarStart = step === 0;
+
+    let padFreqsHz: number[] | null = null;
+    if (opts.padLoop !== 'off') {
+      if (isBarStart || (opts.padLoop === 'rhodes_cloud' && step === 4 && jazziness > 0.28)) {
+        const voiceCount = bloom > 0.35 ? 4 : 3;
+        const selected = chordRatios.slice(0, voiceCount);
+        padFreqsHz = selected.map((r) => foldRatioHzToBand(rootHz * r, 120, 760));
+      }
+    }
+
+    let bassFreqHz: number | null = null;
+    let bassAccent = 0;
+    if (opts.bassLoop !== 'off') {
+      if (isBarStart) {
+        bassFreqHz = foldRatioHzToBand(rootHz * bar.rootRatio, 52, 165);
+        bassAccent = 1.0;
+      } else if (opts.bassLoop === 'upright_jazz') {
+        if (step === 4) {
+          const fifthRatio = bar.rootRatio * 1.5;
+          bassFreqHz = foldRatioHzToBand(rootHz * fifthRatio, 52, 165);
+          bassAccent = 0.68 + jazziness * 0.16;
+        } else if (step === 7 && jazziness > 0.3) {
+          const nextBar = bank[(barIdx + 1) % bank.length];
+          const approachRatio = nextBar.rootRatio * (pink > 0.5 ? 15 / 16 : 9 / 8);
+          bassFreqHz = foldRatioHzToBand(rootHz * approachRatio, 52, 165);
+          bassAccent = 0.56 + jazziness * 0.18;
+        }
+      } else if (opts.bassLoop === 'sub_pulse' && step === 4) {
+        bassFreqHz = foldRatioHzToBand(rootHz * bar.rootRatio, 52, 165);
+        bassAccent = 0.58;
+      } else if (opts.bassLoop === 'moving_bass' && step === 4 && bloom > 0.4) {
+        bassFreqHz = foldRatioHzToBand(rootHz * bar.rootRatio * 1.5, 52, 165);
+        bassAccent = 0.52;
+      }
+    }
+
+    let melodyFreqHz: number | null = null;
+    let melodyVelocity = 0;
+    let melodyPan = 0;
+    if (opts.melodyLoop !== 'off') {
+      const patternBar = MOTIF_TEMPLATES[this.motifIndex % MOTIF_TEMPLATES.length][barIdx % 4];
+      const slot = patternBar[step % 8];
+      if (slot !== null) {
+        const pool = [...chordRatios, ...bar.jazzColorRatios];
+        const toneRatio =
+          mood === 'psychedelic_jazz' && step % 2 === 1 && pink > 0.55
+            ? pool[Math.min(pool.length - 1, slot.idx + 1)]
+            : pool[slot.idx % pool.length];
+        const octaveMul = rootHz >= 185 ? 1.0 : 2.0;
+        melodyFreqHz = foldRatioHzToBand(rootHz * toneRatio * octaveMul, 210, 1080);
+        melodyVelocity = clamp(slot.vel * (0.78 + 0.22 * (1 - jazziness * 0.2)), 0.3, 1.0);
+        this.panSign = -this.panSign;
+        melodyPan = this.panSign * (0.24 + jazziness * 0.26);
+      }
+    }
+
+    let textureAccent = 0;
+    if (opts.textureLoop !== 'off') {
+      if (step % 2 === 0) {
+        textureAccent = isBarStart ? 0.95 : step === 4 ? 0.72 : 0.48;
+      } else if (opts.textureLoop === 'vinyl_brush' && (step === 3 || step === 7) && jazziness > 0.25) {
+        textureAccent = 0.36 + jazziness * 0.28;
+      }
+    }
+
+    const swingDelaySec = step % 2 === 1 ? jazziness * 0.072 : 0;
+    const tapeEchoFeedback = 0.16 + jazziness * 0.30;
+
+    this.currentRootRatio = bar.rootRatio;
+    this.currentChordName = bar.name;
+    this.currentMood = mood;
+
+    this.stepInBar = (step + 1) % 8;
+    if (this.stepInBar === 0) {
+      this.barIndex = (barIdx + 1) % 4;
+    }
+
+    return {
+      barIndex: barIdx,
+      stepInBar: step,
+      isBarStart,
+      chord,
+      jazziness,
+      mood,
+      stepDurationSec: 0.68,
+      bassFreqHz,
+      bassAccent,
+      padFreqsHz,
+      melodyFreqHz,
+      melodyVelocity,
+      melodyPan,
+      textureAccent,
+      swingDelaySec,
+      tapeEchoFeedback
+    };
+  }
+}
