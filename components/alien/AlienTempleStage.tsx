@@ -1744,38 +1744,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         </div>
       )}
 
-      {/* Exact Mockup Sweeping Bottom Hairline Orbital Arc & Minimalist Glyph Dock (Locked to 100dvh, zero scroll) */}
+      {/* Minimalist Bottom Glyph Dock (Locked to 100dvh, zero scroll) */}
       <div
         className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center justify-end pt-2 ${
           activeDockPopover !== 'none' ? 'z-[35]' : 'z-20'
         }`}
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
-        {/* Sweeping hairline orbital arc SVG */}
-        <svg
-          viewBox="0 0 1200 110"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-20 sm:h-24 opacity-60"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="alienArcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0" />
-              <stop offset="22%" stopColor="#94a3b8" stopOpacity="0.28" />
-              <stop offset="50%" stopColor="#fde68a" stopOpacity="0.52" />
-              <stop offset="78%" stopColor="#94a3b8" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M 110 28 Q 600 104 1090 28"
-            fill="none"
-            stroke="url(#alienArcGrad)"
-            strokeWidth="1"
-          />
-        </svg>
-
-        {/* 5 Look Selector Micro-Pips (A · B · C · D · E) right above the orbital glyph dock */}
+        {/* 5 Look Selector Micro-Pips (A · B · C · D · E) right above the glyph dock */}
         <div className="pointer-events-auto relative z-10 flex items-center gap-2 sm:gap-2.5 mb-1.5 sm:mb-2.5">
           {chamberSpec.looks.map((lk, idx) => {
             const isSel = idx === activeLook;
@@ -1794,8 +1770,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 <span
                   className={`block transition-all duration-300 rotate-45 ${
                     isSel
-                      ? 'w-2 h-2 bg-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.9)]'
-                      : 'w-1.5 h-1.5 border border-slate-400/50 bg-transparent group-hover:border-cyan-300/90 group-hover:scale-125'
+                      ? 'w-2.5 h-2.5 bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.95)]'
+                      : 'w-2 h-2 border-[1.5px] border-slate-200/80 bg-slate-900/80 group-hover:border-cyan-200 group-hover:scale-125'
                   }`}
                 />
                 {activeDockPopover === 'none' && (
@@ -1808,7 +1784,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           })}
         </div>
 
-        {/* Main Orbital Dock Row: 5 Chamber Glyphs + Breath Aperture + Audio Soundwave + Whisper BPM */}
+        {/* Main Dock Row: 5 Chamber Glyphs + Breath Aperture + Audio Soundwave + Whisper BPM */}
         <div className="pointer-events-auto relative z-10 flex items-center gap-2 sm:gap-5 px-2.5 sm:px-4 max-w-full">
           {/* 5 Chambers */}
           <div className="flex items-center gap-1.5 sm:gap-4">
@@ -1823,8 +1799,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   aria-label={`Chamber ${ch.roman}: ${ch.name}`}
                   className={`relative p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                     isAct
-                      ? 'text-amber-200 scale-115 bg-amber-400/10 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
-                      : 'text-slate-400/60 hover:text-cyan-200/90 hover:scale-105'
+                      ? 'text-amber-200 scale-110 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
+                      : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12 hover:scale-105'
                   }`}
                 >
                   <ChamberGlyph id={ch.id} active={isAct} className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -1833,7 +1809,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             })}
           </div>
 
-          <span className="h-3.5 w-px bg-slate-500/25 shrink-0" aria-hidden="true" />
+          <span className="h-5 w-px bg-slate-300/40 shrink-0" aria-hidden="true" />
 
           {/* Breath Aperture Glyph + Floating Pace Selector (zero-gap hover bridge + click pin) */}
           <div
@@ -1852,8 +1828,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               aria-label="Toggle Breath Horizon Pacer"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                 props.isPacerRunning
-                  ? 'text-cyan-200 bg-cyan-400/10 shadow-[0_0_12px_rgba(56,189,248,0.25)]'
-                  : 'text-slate-400/65 hover:text-cyan-200'
+                  ? 'text-cyan-200 bg-cyan-400/15 border border-cyan-300/65 shadow-[0_0_16px_rgba(56,189,248,0.38)]'
+                  : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-cyan-100 hover:border-cyan-300/60 hover:bg-cyan-400/12'
               }`}
             >
               <BreathApertureGlyph
@@ -1928,8 +1904,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
               aria-label="Toggle Meditative Audio Biofeedback"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                 audioOn
-                  ? 'text-amber-200 bg-amber-400/10 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
-                  : 'text-slate-400/65 hover:text-amber-200/90'
+                  ? 'text-amber-200 bg-amber-400/15 border border-amber-300/65 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
+                  : 'text-slate-100/90 bg-white/[0.06] border border-slate-300/30 hover:text-amber-100 hover:border-amber-300/60 hover:bg-amber-400/12'
               }`}
             >
               <SoundwaveGlyph active={audioOn} className="w-6 h-4 sm:w-7 sm:h-5" />
@@ -2022,7 +1998,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           {/* Single whisper-thin futuristic BPM numeral (direct DOM update -> zero React re-renders!) */}
           <div
             ref={bpmTextRef}
-            className="pl-0.5 sm:pl-1 text-[12px] sm:text-[13px] font-extralight tracking-[0.14em] sm:tracking-[0.18em] text-slate-300/75 tabular-nums min-w-[1.8rem] sm:min-w-[2.2rem] text-right shrink-0"
+            className="pl-0.5 sm:pl-1 text-[13px] sm:text-[14px] font-light tracking-[0.14em] sm:tracking-[0.16em] text-slate-100 tabular-nums min-w-[1.8rem] sm:min-w-[2.2rem] text-right shrink-0"
             title={`Live heart rate (${displayBpm} BPM) · ${lookSpec.code} ${lookSpec.name}`}
           >
             {displayBpm}

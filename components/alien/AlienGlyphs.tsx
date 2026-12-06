@@ -16,15 +16,15 @@ export const ChamberGlyph: React.FC<{ id: AlienChamberId; active?: boolean; clas
   className = 'w-6 h-6'
 }) => {
   const stroke = active ? '#fde68a' : 'currentColor';
-  const sw = active ? 1.45 : 1.1;
+  const sw = active ? 1.65 : 1.45;
 
   switch (id) {
     case 'horizon':
       // Chamber I: Horizon Harp — concentric harmonic horizon with sine crest
       return (
         <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-          <circle cx="14" cy="14" r="10.5" stroke={stroke} strokeWidth={sw} strokeOpacity={active ? 0.95 : 0.72} />
-          <circle cx="14" cy="14" r="6.5" stroke={stroke} strokeWidth={sw * 0.85} strokeOpacity={0.55} />
+          <circle cx="14" cy="14" r="10.5" stroke={stroke} strokeWidth={sw} strokeOpacity={active ? 1 : 0.92} />
+          <circle cx="14" cy="14" r="6.5" stroke={stroke} strokeWidth={sw * 0.85} strokeOpacity={0.85} />
           <path
             d="M4.5 14 C8 9.2, 11 9.2, 14 14 C17 18.8, 20 18.8, 23.5 14"
             stroke={stroke}
@@ -42,19 +42,19 @@ export const ChamberGlyph: React.FC<{ id: AlienChamberId; active?: boolean; clas
             points="14,3 23.5,8.5 23.5,19.5 14,25 4.5,19.5 4.5,8.5"
             stroke={stroke}
             strokeWidth={sw}
-            strokeOpacity={active ? 0.95 : 0.72}
+            strokeOpacity={active ? 1 : 0.92}
           />
           <polygon
             points="14,5.5 21.4,18.5 6.6,18.5"
             stroke={stroke}
             strokeWidth={sw * 0.9}
-            strokeOpacity={0.78}
+            strokeOpacity={0.9}
           />
           <polygon
             points="14,22.5 21.4,9.5 6.6,9.5"
             stroke={stroke}
             strokeWidth={sw * 0.9}
-            strokeOpacity={0.78}
+            strokeOpacity={0.9}
           />
           <circle cx="14" cy="14" r="2.2" stroke={stroke} strokeWidth={sw} />
         </svg>
@@ -64,8 +64,8 @@ export const ChamberGlyph: React.FC<{ id: AlienChamberId; active?: boolean; clas
       // Chamber III: Living Vessel — sculptural double-torus vesica enclosing crystal diamond core
       return (
         <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-          <ellipse cx="14" cy="14" rx="11" ry="6.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.85} />
-          <ellipse cx="14" cy="14" rx="6.2" ry="11" stroke={stroke} strokeWidth={sw} strokeOpacity={0.62} />
+          <ellipse cx="14" cy="14" rx="11" ry="6.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.95} />
+          <ellipse cx="14" cy="14" rx="6.2" ry="11" stroke={stroke} strokeWidth={sw} strokeOpacity={0.86} />
           <polygon
             points="14,8.5 18.2,14 14,19.5 9.8,14"
             stroke={stroke}
@@ -79,7 +79,7 @@ export const ChamberGlyph: React.FC<{ id: AlienChamberId; active?: boolean; clas
       // Chamber IV: Harmonic Mind Sphere — concentric aperture with inscribed harmonic lens
       return (
         <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-          <circle cx="14" cy="14" r="10.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.88} />
+          <circle cx="14" cy="14" r="10.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.96} />
           <path
             d="M6.5 14 Q14 6.5 21.5 14 Q14 21.5 6.5 14 Z"
             stroke={stroke}
@@ -95,14 +95,14 @@ export const ChamberGlyph: React.FC<{ id: AlienChamberId; active?: boolean; clas
       // Chamber V: Planetary Peace Loom — interlocking twin rings + polar star beacon
       return (
         <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-          <circle cx="10.8" cy="14" r="7.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.84} />
-          <circle cx="17.2" cy="14" r="7.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.84} />
+          <circle cx="10.8" cy="14" r="7.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.95} />
+          <circle cx="17.2" cy="14" r="7.2" stroke={stroke} strokeWidth={sw} strokeOpacity={0.95} />
           <path
             d="M14 6 L14 22 M9.5 14 L18.5 14"
             stroke={stroke}
             strokeWidth={sw * 0.9}
             strokeLinecap="round"
-            strokeOpacity={0.78}
+            strokeOpacity={0.92}
           />
           <circle cx="14" cy="14" r="1.9" fill={stroke} />
         </svg>
@@ -127,13 +127,13 @@ export const BreathApertureGlyph: React.FC<{
   const stroke = active ? '#7dd3fc' : 'currentColor';
   return (
     <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
-      <circle cx="14" cy="14" r="10.5" stroke={stroke} strokeWidth={active ? 1.3 : 1.05} strokeOpacity={0.85} />
+      <circle cx="14" cy="14" r="10.5" stroke={stroke} strokeWidth={active ? 1.55 : 1.4} strokeOpacity={0.95} />
       <g
         ref={bladesRef}
         transform={`rotate(${rotDeg.toFixed(1)} 14 14)`}
         stroke={stroke}
-        strokeWidth={0.95}
-        strokeOpacity={0.68}
+        strokeWidth={1.15}
+        strokeOpacity={0.88}
       >
         <line x1="14" y1="3.8" x2="18.2" y2="11.2" />
         <line x1="22.8" y1="8.9" x2="17.2" y2="15.4" />
@@ -149,7 +149,7 @@ export const BreathApertureGlyph: React.FC<{
         r="5.4"
         style={{ transform: `scale(${(openR / 5.4).toFixed(3)})`, transformOrigin: '14px 14px' }}
         stroke={active ? '#fde68a' : stroke}
-        strokeWidth={1.25}
+        strokeWidth={1.45}
         fill={active ? 'rgba(125, 211, 252, 0.14)' : 'none'}
       />
     </svg>
@@ -179,9 +179,9 @@ export const SoundwaveGlyph: React.FC<{ active: boolean; className?: string }> =
             x2={x}
             y2={y2}
             stroke={stroke}
-            strokeWidth={active ? 1.45 : 1.15}
+            strokeWidth={active ? 1.8 : 1.55}
             strokeLinecap="round"
-            strokeOpacity={active ? 0.95 : 0.58}
+            strokeOpacity={active ? 1 : 0.92}
           />
         );
       })}
