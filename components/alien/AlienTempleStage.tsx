@@ -43,6 +43,7 @@ const AlienGlassHeart3D = lazyWithReload(() => import('./AlienGlassHeart3D'));
 const AlienHorizonGlass3D = lazyWithReload(() => import('./AlienHorizonGlass3D'));
 import {
   alienAudioEngine,
+  computePacerBreathPhaseRad,
   type AlienAudioMixerConfig,
   type SoundscapeLoadingState
 } from '../../services/alienAudioEngine';
@@ -940,13 +941,21 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       const breathRateBpm = st.smoothBreathRateBpm;
       const breathPeriodSec = 60 / Math.max(3.5, breathRateBpm);
 
-      // Integrate phase monotonically via dt (mathematically C1 continuous forever!)
+      // Integrate phase monotonically via dt, and lock strictly to Breath Pacer phase when running
       st.breathPhaseRad = (st.breathPhaseRad + (dt / breathPeriodSec) * Math.PI * 2) % (Math.PI * 2);
       let breathVal = 0.5 - 0.5 * Math.cos(st.breathPhaseRad);
       if (p.isPacerRunning && bridgeSnap && Number.isFinite(bridgeSnap.orbScale)) {
         // Track continuous 60 fps bridge orbScale smoothly (0.28..1.0 -> 0..1)
         const bridgeVol = clamp((bridgeSnap.orbScale - 0.28) / 0.72, 0, 1);
         breathVal = bridgeVol;
+        const syncedPhase = computePacerBreathPhaseRad(
+          bridgeSnap.phaseLabel,
+          bridgeSnap.progress,
+          bridgeSnap.orbScale
+        );
+        if (syncedPhase !== null) {
+          st.breathPhaseRad = syncedPhase;
+        }
       }
       const breathPhaseRad = st.breathPhaseRad;
 
@@ -1149,6 +1158,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           chamber,
           bpm: st.smoothBpm,
           breathVal: st.smoothBreath,
+          breathPhaseRad,
           coherence: effectiveCoh,
           mayerLock: effectiveMayer,
           alphaT: st.smoothAlphaT,

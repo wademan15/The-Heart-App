@@ -136,6 +136,63 @@ export function shouldFireWildlifeTurnaround(
   return nowSec - lastFiredSec >= 9.0;
 }
 
+const TAU = Math.PI * 2;
+
+const normalizePhaseRad = (rad: number): number => {
+  const wrapped = rad % TAU;
+  return wrapped < 0 ? wrapped + TAU : wrapped;
+};
+
+/**
+ * Maps Breath Pacer phase labels and [0..1] progress onto the same [0, 2*PI) phase circle
+ * used by the Horizon Harp breath wave (0 = empty/nadir, PI = full/crest).
+ */
+export function computePacerBreathPhaseRad(
+  phaseLabel: string,
+  progress: number,
+  orbScale?: number
+): number | null {
+  const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+  const label = (phaseLabel || '').toLowerCase();
+  if (label.startsWith('inhale')) {
+    return normalizePhaseRad(p * Math.PI);
+  }
+  if (label.startsWith('exhale')) {
+    return normalizePhaseRad(Math.PI + p * Math.PI);
+  }
+  if (label.includes('hold')) {
+    if (label.includes('full') || label.includes('in')) return Math.PI;
+    if (label.includes('empty') || label.includes('out')) return 0;
+    if (typeof orbScale === 'number' && Number.isFinite(orbScale)) {
+      return orbScale >= 0.64 ? Math.PI : 0;
+    }
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Detects an exact breath turnaround crossing on the continuous [0, 2*PI) breath circle:
+ *  - 'crest' (peak inhale) strictly when crossing PI from below
+ *  - 'nadir' (empty exhale) strictly when wrapping across 2*PI -> 0
+ * Never triggers mid-inhale, mid-exhale, or while stationary inside a breath hold.
+ */
+export function detectBreathPhaseTurnaround(
+  prevRad: number,
+  currRad: number
+): 'crest' | 'nadir' | null {
+  if (!Number.isFinite(prevRad) || !Number.isFinite(currRad)) return null;
+  const p = normalizePhaseRad(prevRad);
+  const c = normalizePhaseRad(currRad);
+  if (p >= Math.PI * 0.5 && p < Math.PI && c >= Math.PI && c < Math.PI * 1.6) {
+    return 'crest';
+  }
+  if (p > Math.PI * 1.5 && c < Math.PI * 0.5) {
+    return 'nadir';
+  }
+  return null;
+}
+
 /**
  * Ensures Musical Tuning's Test button always previews an actual musical chord even when
  * Sync Chime is set to Off or a wildlife recording.
@@ -318,6 +375,7 @@ export interface AlienAudioTelemetry {
   chamber: AlienChamberId;
   bpm: number;
   breathVal: number; // 0..1
+  breathPhaseRad?: number; // 0..2*PI phase angle synchronized with visual breath wave
   coherence: number; // 0..1
   mayerLock: number; // 0..1
   alphaT: number; // ~0.5..1.5
@@ -755,7 +813,8 @@ class AlienMeditativeAudioEngine {
   private smoothLock = 0.5;
   private latestAlphaT = 1.0;
   private breathCycleCount = 0;
-  private nextMotifAt = 0;
+  private breathPrimed = false;
+  private prevBreathPhaseRad: number | null = null;
   private horizonIgnited = false;
   private prevBreathVal = 0.5;
   private breathRising = true;
@@ -1039,11 +1098,12 @@ class AlienMeditativeAudioEngine {
     this.prevBreathVal = 0.5;
     this.breathRising = true;
     this.breathCycleCount = 0;
+    this.breathPrimed = false;
+    this.prevBreathPhaseRad = null;
     this.lastTurnChimeAt = now - 2.0;
     this.lastWildlifeTurnAt = now - 9.0;
     this.lastSyncSwellAt = now - 3.0;
     this.lastBeatToneAt = now - 0.8;
-    this.nextMotifAt = now + 2.4;
     this.lastResumeTryAt = now;
 
     this.running = true;
@@ -1391,31 +1451,62 @@ class AlienMeditativeAudioEngine {
     this.applyDroneParameters(now);
     this.samples.tick(now);
 
+    const hasPhase =
+      typeof t.breathPhaseRad === 'number' && Number.isFinite(t.breathPhaseRad);
+    if (!this.breathPrimed) {
+      this.breathPrimed = true;
+      this.prevBreathVal = breath;
+      this.prevBreathPhaseRad = hasPhase ? (t.breathPhaseRad as number) : null;
+      return;
+    }
+
     if (this.mode !== 'air') {
-      // Non-repeating 1/f Polyvagal turnaround phrases at inhale peak / exhale bottom
-      const deltaB = breath - this.prevBreathVal;
-      if (Math.abs(deltaB) > 0.0025) {
-        const nextRising = deltaB > 0;
-        const turnaround = nextRising !== this.breathRising && now - this.lastTurnChimeAt >= 2.4;
-        if (turnaround) {
-          const isCrest = !nextRising && breath > 0.68;
-          const isNadir = nextRising && breath < 0.32;
-          if (isCrest || isNadir) {
-            this.lastTurnChimeAt = now;
-            if (isNadir) {
-              this.breathCycleCount++;
-              if (this.breathCycleCount % 2 === 0 && this.config.syncTimbre === 'off') {
-                this.composer.advanceHarmony(this.smoothLock);
-              }
+      if (hasPhase && this.prevBreathPhaseRad !== null) {
+        const phaseTurn = detectBreathPhaseTurnaround(
+          this.prevBreathPhaseRad,
+          t.breathPhaseRad as number
+        );
+        if (phaseTurn !== null && now - this.lastTurnChimeAt >= 2.0) {
+          this.lastTurnChimeAt = now;
+          const isCrest = phaseTurn === 'crest';
+          if (!isCrest) {
+            this.breathCycleCount++;
+            if (this.breathCycleCount % 2 === 0 && this.config.syncTimbre === 'off') {
+              this.composer.advanceHarmony(this.smoothLock);
             }
-            this.triggerTurnaroundCue(
-              this.getActiveRootPitch(),
-              isCrest,
-              this.config.turnaroundVolume * (0.78 + 0.22 * this.smoothLock)
-            );
           }
+          this.triggerTurnaroundCue(
+            this.getActiveRootPitch(),
+            isCrest,
+            this.config.turnaroundVolume * (0.78 + 0.22 * this.smoothLock)
+          );
         }
-        this.breathRising = nextRising;
+      } else {
+        // Fallback when caller omits breathPhaseRad: strict crest/nadir threshold guard
+        const deltaB = breath - this.prevBreathVal;
+        if (Math.abs(deltaB) > 0.0025) {
+          const nextRising = deltaB > 0;
+          const turnaround = nextRising !== this.breathRising && now - this.lastTurnChimeAt >= 2.4;
+          if (turnaround) {
+            const isCrest = !nextRising && breath > 0.85;
+            const isNadir = nextRising && breath < 0.15;
+            if (isCrest || isNadir) {
+              this.lastTurnChimeAt = now;
+              if (isNadir) {
+                this.breathCycleCount++;
+                if (this.breathCycleCount % 2 === 0 && this.config.syncTimbre === 'off') {
+                  this.composer.advanceHarmony(this.smoothLock);
+                }
+              }
+              this.triggerTurnaroundCue(
+                this.getActiveRootPitch(),
+                isCrest,
+                this.config.turnaroundVolume * (0.78 + 0.22 * this.smoothLock)
+              );
+            }
+          }
+          this.breathRising = nextRising;
+        }
       }
 
       // Gentle Golden Chord swell when sustained high coherence (~every 8.5s)
@@ -1423,69 +1514,23 @@ class AlienMeditativeAudioEngine {
         this.lastSyncSwellAt = now;
         this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume * 0.85);
       }
-
-      // Sparse golden-ratio-spaced 1/f stereo celestial phrases in 'fractal' style
-      if (
-        this.config.musicStyle === 'fractal' &&
-        (this.config.syncTimbre !== 'off' || this.config.turnaroundTimbre !== 'off') &&
-        now >= this.nextMotifAt
-      ) {
-        const motif = this.composer.nextAmbientMotif({
-          rootHz: this.getActiveRootPitch(),
-          scale: this.config.musicScale,
-          voicing: this.config.goldenChord,
-          bloom: this.config.goldenBloom,
-          coherence: this.smoothLock,
-          alphaT: this.latestAlphaT
-        });
-        this.nextMotifAt = now + motif.nextWaitSec;
-        const motifVol =
-          Math.max(this.config.syncVolume, this.config.turnaroundVolume) * (0.048 + 0.042 * this.smoothLock);
-        for (const n of motif.notes) {
-          this.playCelestialGlassNote(n.freqHz, motifVol * n.weight, n.pan, n.delaySec);
-        }
-      }
     }
 
     this.prevBreathVal = breath;
+    this.prevBreathPhaseRad = hasPhase ? (t.breathPhaseRad as number) : null;
   }
 
-  onHeartbeat(chamber: AlienChamberId, _ratio = 1.0, coherence = 0.5, stillness = 0.8) {
+  onHeartbeat(_chamber: AlienChamberId, _ratio = 1.0, _coherence = 0.5, stillness = 0.8) {
     if (!this.running || !this.ctx || !this.safetyBus) return;
     if (this.mode === 'air') return;
 
     const now = this.ctx.currentTime;
     const isPulseActive = this.config.heartbeatTimbre !== 'off' || this.mode === 'pulse';
-    const minInterval = isPulseActive ? 0.28 : 2.2;
-    if (now - this.lastBeatToneAt < minInterval) return;
+    if (!isPulseActive) return;
 
-    if (isPulseActive) {
-      this.lastBeatToneAt = now;
-      this.triggerHeartbeatCue(this.config.heartbeatVolume, stillness);
-      return;
-    }
-
-    // Chamber IV Mind interoceptive harp response uses gentle 1/f voice-led notes
-    if (chamber === 'mind' && this.config.turnaroundTimbre !== 'off') {
-      this.lastBeatToneAt = now;
-      const motif = this.composer.nextAmbientMotif({
-        rootHz: this.getActiveRootPitch(),
-        scale: this.config.musicScale,
-        voicing: this.config.goldenChord,
-        bloom: this.config.goldenBloom,
-        coherence,
-        alphaT: this.latestAlphaT
-      });
-      const lead = motif.notes[0];
-      if (lead) {
-        this.playCelestialGlassNote(
-          lead.freqHz,
-          this.config.turnaroundVolume * (0.065 + coherence * 0.055),
-          lead.pan,
-          0
-        );
-      }
-    }
+    if (now - this.lastBeatToneAt < 0.28) return;
+    this.lastBeatToneAt = now;
+    this.triggerHeartbeatCue(this.config.heartbeatVolume, stillness);
   }
 
   triggerDecodeTick(_beatIndex: number) {
@@ -1603,6 +1648,21 @@ class AlienMeditativeAudioEngine {
         0.24,
         0.95
       );
+    }
+
+    if (this.config.musicStyle === 'fractal' && !fallbackToCello) {
+      const motif = this.composer.nextAmbientMotif({
+        rootHz,
+        scale: this.config.musicScale,
+        voicing: this.config.goldenChord,
+        bloom: this.config.goldenBloom,
+        coherence: this.smoothLock,
+        alphaT: this.latestAlphaT
+      });
+      const lead = motif.notes[0];
+      if (lead) {
+        this.playCelestialGlassNote(lead.freqHz, baseVol * 0.032 * lead.weight, lead.pan, 0.55);
+      }
     }
   }
 

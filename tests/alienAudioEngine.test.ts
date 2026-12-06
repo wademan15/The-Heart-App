@@ -12,6 +12,8 @@ import {
   WILDLIFE_TURNAROUND_META,
   alienAudioEngine,
   clampAlienAudioMixerConfig,
+  computePacerBreathPhaseRad,
+  detectBreathPhaseTurnaround,
   detectVoiceRangePreset,
   evaluateHorizonAudioState,
   foldHzToRange,
@@ -466,4 +468,79 @@ test('Wildlife turnarounds space calmly once per breath cycle, Musical Tuning Te
   assert.ok(Number.isFinite(act.lastTurnaroundAtMs));
   assert.ok(Number.isFinite(act.lastSyncAtMs));
   assert.ok(Number.isFinite(act.lastHeartbeatAtMs));
+});
+
+test('Breath turnarounds lock strictly to exact crest/nadir phase crossings with zero mid-breath or hold triggers', () => {
+  // 1. Pacer phase mapping onto the [0, 2*PI) breath circle
+  assert.equal(computePacerBreathPhaseRad('Inhale', 0), 0);
+  assert.ok(Math.abs((computePacerBreathPhaseRad('Inhale', 0.5) ?? -1) - Math.PI * 0.5) < 1e-6);
+  assert.equal(computePacerBreathPhaseRad('Hold (Full)', 0.5), Math.PI);
+  assert.equal(computePacerBreathPhaseRad('Exhale', 0), Math.PI);
+  assert.ok(Math.abs((computePacerBreathPhaseRad('Exhale', 0.5) ?? -1) - Math.PI * 1.5) < 1e-6);
+  assert.equal(computePacerBreathPhaseRad('Exhale', 1), 0);
+  assert.equal(computePacerBreathPhaseRad('Hold (Empty)', 0.5), 0);
+  assert.equal(computePacerBreathPhaseRad('Hold', 0.5, 0.98), Math.PI);
+  assert.equal(computePacerBreathPhaseRad('Hold', 0.5, 0.30), 0);
+
+  // 2. Simulate full 4-phase cycle (Inhale -> Hold Full -> Exhale -> Hold Empty) at 60 steps
+  const phases: number[] = [];
+  for (let i = 0; i <= 15; i++) phases.push(computePacerBreathPhaseRad('Inhale', i / 15) as number);
+  for (let i = 0; i < 6; i++) phases.push(computePacerBreathPhaseRad('Hold (Full)', i / 6) as number);
+  for (let i = 1; i <= 15; i++) phases.push(computePacerBreathPhaseRad('Exhale', i / 15) as number);
+  for (let i = 0; i < 6; i++) phases.push(computePacerBreathPhaseRad('Hold (Empty)', i / 6) as number);
+
+  const events: Array<{ idx: number; turn: 'crest' | 'nadir'; prev: number; curr: number }> = [];
+  for (let i = 1; i < phases.length; i++) {
+    const turn = detectBreathPhaseTurnaround(phases[i - 1], phases[i]);
+    if (turn) events.push({ idx: i, turn, prev: phases[i - 1], curr: phases[i] });
+  }
+  assert.deepEqual(
+    events.map((e) => e.turn),
+    ['crest', 'nadir'],
+    `Expected strictly one crest and one nadir per full cycle, got ${JSON.stringify(events)}`
+  );
+
+  // 3. Free-running continuous cosine progression matches crest at PI and nadir at wrap -> 0 only
+  const continuousTurns: Array<'crest' | 'nadir'> = [];
+  let prev = 0;
+  for (let step = 1; step <= 100; step++) {
+    const curr = ((step / 100) * Math.PI * 2) % (Math.PI * 2);
+    const turn = detectBreathPhaseTurnaround(prev, curr);
+    if (turn) {
+      if (turn === 'crest') {
+        assert.ok(prev < Math.PI && curr >= Math.PI, 'Crest must fire strictly at PI crossing');
+      } else {
+        assert.ok(prev > Math.PI * 1.5 && curr < Math.PI * 0.5, 'Nadir must fire strictly at 2*PI -> 0 wrap');
+      }
+      continuousTurns.push(turn);
+    }
+    prev = curr;
+  }
+  assert.deepEqual(continuousTurns, ['crest', 'nadir']);
+
+  // 4. Never fire inside mid-inhale, mid-exhale, or static holds
+  assert.equal(detectBreathPhaseTurnaround(0.4, 0.7), null);
+  assert.equal(detectBreathPhaseTurnaround(Math.PI, Math.PI), null);
+  assert.equal(detectBreathPhaseTurnaround(Math.PI, Math.PI + 0.12), null);
+  assert.equal(detectBreathPhaseTurnaround(4.1, 4.4), null);
+  assert.equal(detectBreathPhaseTurnaround(0, 0), null);
+  assert.equal(detectBreathPhaseTurnaround(0, 0.15), null);
+
+  // 5. Engine & stage contract guards against off-beat chimes and unprimed misfires
+  const engineSrc = fs.readFileSync(path.join(ROOT, 'services/alienAudioEngine.ts'), 'utf8');
+  assert.equal(
+    engineSrc.includes('nextMotifAt'),
+    false,
+    'Unsynchronized nextMotifAt background timer must not fire Air Chime voices mid-breath'
+  );
+  assert.match(engineSrc, /private breathPrimed = false/);
+  assert.doesNotMatch(
+    engineSrc,
+    /chamber === 'mind' && this\.config\.turnaroundTimbre !== 'off'/,
+    'Chamber IV heartbeat must not fire Air Chime voice via turnaroundTimbre'
+  );
+
+  const stageSrc = fs.readFileSync(path.join(ROOT, 'components/alien/AlienTempleStage.tsx'), 'utf8');
+  assert.match(stageSrc, /computePacerBreathPhaseRad\(/);
+  assert.match(stageSrc, /alienAudioEngine\.update\(\{[\s\S]*?breathPhaseRad,/);
 });
