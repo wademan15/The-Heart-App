@@ -8,7 +8,12 @@
  *   4 (I-E): Harmonic Lissajous Knot (delicate crosshair + luminous golden-cyan figure-8 ribbon + violet trails + comet head)
  */
 
-import { computeHorizonChaseLagX, type AlienLookIndex, type AlienRenderFrame } from '../alienTypes';
+import {
+  computeHorizonChaseLagX,
+  softNormalizeHrOffset,
+  type AlienLookIndex,
+  type AlienRenderFrame
+} from '../alienTypes';
 import { drawStarFlare, traceSmoothSpline, type Pt2 } from './alienBloom';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -202,7 +207,7 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
     const frac = fIdx - i0;
     const val = smoothBuf[i0] * (1 - frac) + smoothBuf[i1] * frac;
 
-    const normHr = clamp((val - wfMean) / wfRange, -1.0, 1.0);
+    const normHr = softNormalizeHrOffset(val, wfMean, wfRange);
     // Pure unwarped live heart-rate ribbon (never synthetic waves)
     const y = cy - normHr * ampY * 0.90;
     hrPts.push({ x, y });

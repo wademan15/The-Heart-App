@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeHorizonChaseLagX } from '../components/alien/alienTypes.ts';
+import {
+  computeDemoHeartRateBpm,
+  computeHorizonChaseLagX,
+  softNormalizeHrOffset
+} from '../components/alien/alienTypes.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -323,13 +327,37 @@ test('Horizon Harp trail stays strictly driven by real heart rate and falls back
   assert.ok(lagLow > 0.8, `Decoherent heartbeat should lag visibly behind Star, got ${lagLow}`);
   assert.ok(lagLow > lagMid && lagMid > lagHigh && lagHigh > 0, 'Chase lag must shrink monotonically as coherence locks');
 
+  // C-infinity smooth tanh normalization never flat-top clips like a square wave
+  const n1 = softNormalizeHrOffset(65, 62, 5);
+  const n2 = softNormalizeHrOffset(72, 62, 5);
+  const n3 = softNormalizeHrOffset(95, 62, 5);
+  assert.ok(n1 > 0 && n1 < n2 && n2 < n3 && n3 < 1.0, 'softNormalizeHrOffset must stay strictly monotonic inside (-1, 1)');
+  assert.ok(softNormalizeHrOffset(30, 62, 5) > -1.0);
+
+  // Mathematical Demo/Tutorial HR tip equation tracks breath cleanly in coherence and drifts in decoherence
+  assert.ok(Math.abs(computeDemoHeartRateBpm(0, 0.95, 4.0, 10.9) - 57) < 1e-6);
+  assert.ok(Math.abs(computeDemoHeartRateBpm(Math.PI, 0.95, 4.0, 10.9) - 67) < 1e-6);
+  const decTipA = computeDemoHeartRateBpm(Math.PI, 0.14, 2.0, 10.9);
+  const decTipB = computeDemoHeartRateBpm(Math.PI, 0.14, 5.5, 10.9);
+  assert.ok(Number.isFinite(decTipA) && Number.isFinite(decTipB) && Math.abs(decTipA - decTipB) > 0.5);
+
+  const stageSrc = readRepoFile('components/alien/AlienTempleStage.tsx');
+  assert.equal(
+    stageSrc.includes('tutorialWaveform'),
+    false,
+    'AlienTempleStage must never overwrite historical waveformSmooth with a fake tutorialWaveform animation'
+  );
+
   const scenes3d = readRepoFile('components/alien/horizonGlassScenes.ts');
   assert.equal(scenes3d.includes('scatterWobble'), false, '3D Horizon trail must not inject artificial sine scatter wobble');
   assert.equal(scenes3d.includes('organicBlend'), false, '3D Horizon trail must not override real HR trail with breath curve');
   assert.equal(scenes3d.includes('tipSnap'), false, '3D Horizon trail must not pin lead tip rigidly onto Star Y');
   assert.match(scenes3d, /computeHorizonChaseLagX\(/);
+  assert.match(scenes3d, /softNormalizeHrOffset\(/);
+  assert.match(scenes3d, /hrHeadX - \(1 - uc\) \* trailSpanX/);
 
   const renderer2d = readRepoFile('components/alien/renderers/renderChamber1Horizon.ts');
   assert.equal(renderer2d.includes('rsaRibbon'), false, '2D Horizon trail must not inject fake RSA sine waves');
   assert.match(renderer2d, /computeHorizonChaseLagX\(/);
+  assert.match(renderer2d, /softNormalizeHrOffset\(/);
 });

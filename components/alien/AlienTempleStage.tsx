@@ -3,6 +3,7 @@ import {
   ALIEN_CHAMBERS,
   AdaptiveQualityGovernor,
   DEFAULT_HORIZON_1A_TUNING,
+  computeDemoHeartRateBpm,
   resolveAlienQuality,
   type AlienChamberId,
   type AlienLookIndex,
@@ -600,7 +601,6 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     smoothDyadicPlv: 0.72,
     smoothMde: [0.84, 0.81, 0.78, 0.75, 0.72],
     waveformSmooth: new Float64Array(160),
-    tutorialWaveform: new Float64Array(160),
     demoCoh: 0.68,
     demoMayer: 0.68,
     demoPastGold: 0.24,
@@ -959,8 +959,29 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
       const breathPhaseRad = st.breathPhaseRad;
 
+      // Smoothly interpolate tutorial / tuner preview target coherence first so live HR tip equation follows it naturally
+      const tut = tutorialTargetRef.current;
+      if (tut.active) {
+        if (!st.demoWasActive) {
+          st.demoWasActive = true;
+          st.demoCoh = tut.coherence;
+          st.demoMayer = tut.mayerLock;
+          st.demoPastGold = tut.pastGoldFill;
+        } else {
+          const kTut = 1 - Math.exp(-dt * 2.2);
+          st.demoCoh += (tut.coherence - st.demoCoh) * kTut;
+          st.demoMayer += (tut.mayerLock - st.demoMayer) * kTut;
+          st.demoPastGold += (tut.pastGoldFill - st.demoPastGold) * kTut;
+        }
+      } else {
+        st.demoWasActive = false;
+      }
+
       // 2. Critically Damped Spring HR & Monotonic PLL Beat Phase (ZERO snapping backward!)
-      const targetBpm = hasLiveSignal ? clamp(p.bpm, 35, 195) : 62 - Math.cos(breathPhaseRad) * 4.5;
+      const demoCohForTip = tut.active ? st.demoCoh : st.smoothCoh;
+      const targetBpm = hasLiveSignal
+        ? clamp(p.bpm, 35, 195)
+        : computeDemoHeartRateBpm(breathPhaseRad, demoCohForTip, nowSec, breathPeriodSec);
       st.smoothBpm += (targetBpm - st.smoothBpm) * (1 - Math.exp(-dt * 2.2));
       const rrMs = 60000 / Math.max(35, st.smoothBpm);
 
@@ -1084,14 +1105,15 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       // 4. Continuous Time-Stamped 60 FPS Scrolling HR River (ZERO 1 Hz beat-array stair-steps!)
       const wfTarget = st.waveformSmooth;
       const wfLen = wfTarget.length;
-      const wfStepSec = (breathPeriodSec * 1.82) / wfLen;
+      const wfSpanSec = breathPeriodSec * 2.6;
+      const wfStepSec = wfSpanSec / wfLen;
       if (!st.hrInitialized) {
         st.hrInitialized = true;
         st.hrPos = st.smoothBpm;
         for (let i = 0; i < wfLen; i++) {
-          const backSec = ((wfLen - 1 - i) / wfLen) * (breathPeriodSec * 1.82);
+          const backSec = ((wfLen - 1 - i) / wfLen) * wfSpanSec;
           const pastPh = breathPhaseRad - (backSec / breathPeriodSec) * Math.PI * 2;
-          wfTarget[i] = st.smoothBpm - Math.cos(pastPh) * 5.2;
+          wfTarget[i] = computeDemoHeartRateBpm(pastPh, 0.88, nowSec - backSec, breathPeriodSec);
         }
       } else {
         st.hrScrollAcc += dt;
@@ -1113,43 +1135,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         st.breathHistoryCount = Math.min(bh.length, st.breathHistoryCount + 1);
       }
 
-      // Smoothly interpolate tutorial demo preview when active
-      const tut = tutorialTargetRef.current;
-      if (tut.active) {
-        if (!st.demoWasActive) {
-          st.demoWasActive = true;
-          st.demoCoh = tut.coherence;
-          st.demoMayer = tut.mayerLock;
-          st.demoPastGold = tut.pastGoldFill;
-        } else {
-          const kTut = 1 - Math.exp(-dt * 2.2);
-          st.demoCoh += (tut.coherence - st.demoCoh) * kTut;
-          st.demoMayer += (tut.mayerLock - st.demoMayer) * kTut;
-          st.demoPastGold += (tut.pastGoldFill - st.demoPastGold) * kTut;
-        }
-      } else {
-        st.demoWasActive = false;
-      }
-
       const effectiveCoh = tut.active ? st.demoCoh : st.smoothCoh;
       const effectiveMayer = tut.active ? st.demoMayer : st.smoothMayer;
-      let frameWaveform = st.waveformSmooth;
-      if (tut.active && effectiveCoh < 0.48) {
-        const scatterMix = clamp((0.48 - effectiveCoh) / 0.34, 0, 1);
-        const periodSec = Math.max(4, breathPeriodSec);
-        const scrollPhase = (nowSec / periodSec) * Math.PI * 2;
-        const backSpanRad = 1.82 * Math.PI * 2;
-        for (let wi = 0; wi < frameWaveform.length; wi++) {
-          const u = wi / Math.max(1, frameWaveform.length - 1);
-          const tRad = scrollPhase - (1 - u) * backSpanRad;
-          const driftVal =
-            st.smoothBpm +
-            Math.sin(tRad * 1.38 + 1.1) * 5.2 +
-            Math.cos(tRad * 0.72 - 0.6) * 2.8;
-          st.tutorialWaveform[wi] = frameWaveform[wi] * (1 - scatterMix) + driftVal * scatterMix;
-        }
-        frameWaveform = st.tutorialWaveform;
-      }
+      const frameWaveform = st.waveformSmooth;
 
       // Continuous meditative audio update (~15 Hz)
       if (nowSec - st.lastAudioPushSec >= 0.065) {
@@ -1229,6 +1217,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           streakCount: st.streakCount,
           waveformSmooth: frameWaveform,
           hrScrollFrac,
+          waveformSpanSec: wfSpanSec,
           breathHistory: st.breathHistory,
           breathHistoryCount: st.breathHistoryCount,
           spectrum: p.spectrum,
@@ -1293,6 +1282,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         frame.streakCount = st.streakCount;
         frame.waveformSmooth = frameWaveform;
         frame.hrScrollFrac = hrScrollFrac;
+        frame.waveformSpanSec = wfSpanSec;
         frame.breathHistory = st.breathHistory;
         frame.breathHistoryCount = st.breathHistoryCount;
         frame.spectrum = p.spectrum;

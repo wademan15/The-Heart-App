@@ -317,6 +317,7 @@ export interface AlienRenderFrame {
   streakCount: number;
   waveformSmooth: Float64Array;
   hrScrollFrac?: number; // 0..1 exact sub-pixel fractional scroll between ring samples
+  waveformSpanSec?: number; // exact wall-clock seconds spanned by waveformSmooth
   breathHistory: Float32Array;
   breathHistoryCount: number;
   spectrum: { f: number; p: number }[];
@@ -442,8 +443,45 @@ export function computeHorizonChaseLagX(
   if (cf <= 0.001 || span <= 0) return 0;
   const t = clampVal((g - 0.18) / (0.88 - 0.18), 0, 1);
   const lockEase = t * t * (3 - 2 * t);
-  const maxLag = span * (0.08 + cf * 0.22);
+  const maxLag = span * (0.10 + cf * 0.24);
   return (1 - lockEase) * maxLag;
+}
+
+/**
+ * Pure mathematical heart-rate trajectory for Demo & Tutorial previews (when no physical sensor
+ * is connected):
+ *  - Coherent (coherence >= 0.88): phase-locked sinus arrhythmia riding the breath curve
+ *  - Decoherent (coherence -> 0): phase lag + erratic multi-frequency wander strictly at the live tip,
+ *    leaving an authentic unwarped historical trail behind as it falls behind the breath Star.
+ */
+export function computeDemoHeartRateBpm(
+  breathPhaseRad: number,
+  coherence: number,
+  nowSec: number,
+  breathPeriodSec: number
+): number {
+  const c = Number.isFinite(coherence) ? Math.max(0, Math.min(1, coherence)) : 0.7;
+  const t = Math.max(0, Math.min(1, (c - 0.18) / (0.88 - 0.18)));
+  const cohEase = t * t * (3 - 2 * t);
+  const decoherence = 1 - cohEase;
+  const period = Math.max(4, Number.isFinite(breathPeriodSec) ? breathPeriodSec : 10.9);
+  const wb = (Math.PI * 2) / period;
+  const phaseLag = decoherence * 1.65;
+  const rsaComponent = (1 - 0.62 * decoherence) * (-5.0 * Math.cos(breathPhaseRad - phaseLag));
+  const driftComponent =
+    decoherence *
+    (3.1 * Math.sin(wb * nowSec * 0.79 + 0.7) + 1.8 * Math.cos(wb * nowSec * 1.47 - 0.4));
+  return 62 + rsaComponent + driftComponent;
+}
+
+/**
+ * C-infinity smooth tanh normalization in (-1, 1) preventing flat-top square-wave clipping or hard walls.
+ */
+export function softNormalizeHrOffset(val: number, mean: number, range: number): number {
+  const safeVal = Number.isFinite(val) ? val : 0;
+  const safeMean = Number.isFinite(mean) ? mean : safeVal;
+  const safeRange = Math.max(4.5, Number.isFinite(range) ? range : 4.5);
+  return Math.tanh(((safeVal - safeMean) / safeRange) * 0.95);
 }
 
 export interface AlienStageProps {

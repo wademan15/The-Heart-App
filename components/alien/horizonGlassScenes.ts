@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import {
   DEFAULT_HORIZON_1A_TUNING,
   computeHorizonChaseLagX,
+  softNormalizeHrOffset,
   type AlienLookIndex,
   type AlienRenderFrame,
   type HorizonLook1ATuning,
@@ -126,7 +127,7 @@ function createSmoothWaveformReader() {
     const i1 = Math.min(curLen - 1, i0 + 1);
     const frac = fIdx - i0;
     const val = wfA[i0] * (1 - frac) + wfA[i1] * frac;
-    return clamp((val - smoothMean) / Math.max(4.5, smoothRange), -1, 1);
+    return softNormalizeHrOffset(val, smoothMean, smoothRange);
   };
 
   const update = (wf: Float64Array | undefined, hrScrollFrac: number | undefined, dt: number, reset: boolean) => {
@@ -170,9 +171,11 @@ function createSmoothWaveformReader() {
       smoothMean = rawMean;
       smoothRange = rawRange;
     } else if (dt > 0) {
-      const k = 1 - Math.exp(-dt * 2.4);
-      smoothMean += (rawMean - smoothMean) * k;
-      smoothRange += (rawRange - smoothRange) * k;
+      const kMean = 1 - Math.exp(-dt * 1.4);
+      const kRange =
+        rawRange > smoothRange ? 1 - Math.exp(-dt * 12.0) : 1 - Math.exp(-dt * 1.2);
+      smoothMean += (rawMean - smoothMean) * kMean;
+      smoothRange += (rawRange - smoothRange) * kRange;
     }
 
     curNorm = sampleNorm(0.98);
@@ -668,9 +671,10 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     }
     historyTex.needsUpdate = true;
 
+    const trailSpanX = nowX - leftX;
     const targetLagX = computeHorizonChaseLagX(
       goldBlend,
-      nowX - leftX,
+      trailSpanX,
       clamp(tuning.scatteredDrift, 0, 1)
     );
     if (reset || !curveInited) {
@@ -680,26 +684,24 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     }
     const hrHeadX = nowX - smoothLagX;
 
-    // Pure, unwarped live heart-rate waveform trail (zero synthetic scatter wobble or forced override)
-    const sampleHrY = (u: number) => wfReader.sampleNorm(u) * ampY * 0.94;
+    // 1:1 chronological waveform time mapping locked to the breath wave time scale (zero wall or squishing)
+    const wfSpanSec = Math.max(4, f.waveformSpanSec || periodSec * 2.6);
+    const trailTimeSec = (trailSpanX / spanFull) * windowSec;
+    const sampleHrY = (u: number) => {
+      const backSec = (1 - u) * trailTimeSec;
+      const uWf = clamp(1 - backSec / wfSpanSec, 0, 1);
+      return wfReader.sampleNorm(uWf) * ampY * 0.96;
+    };
 
     const sparkY = breathYAt(nowX);
 
-    // Temporally and spatially fluid spine curve across all SEGS + 1 stations (zero jitter/kinks)
+    // Pure chronological spine curve across SEGS + 1 stations (zero fixed-screen temporal smear)
     const fluidity = clamp(tuning.hrFluidity, 0, 1);
-    const dampRate = 18.0 - fluidity * 13.5;
-    const dampK = dt > 0 ? 1 - Math.exp(-dt * dampRate) : 1;
     for (let i = 0; i <= SEGS; i++) {
-      const u = i / SEGS;
-      const targetY = sampleHrY(u);
-      if (reset || !curveInited) {
-        smoothCurveTmp[i] = targetY;
-      } else {
-        smoothCurveTmp[i] = smoothCurveY[i] + (targetY - smoothCurveY[i]) * dampK;
-      }
+      smoothCurveTmp[i] = sampleHrY(i / SEGS);
     }
     if (fluidity > 0.2) {
-      const spBlend = clamp((fluidity - 0.2) / 0.8, 0, 1) * 0.65;
+      const spBlend = clamp((fluidity - 0.2) / 0.8, 0, 1) * 0.55;
       smoothCurveY[0] = smoothCurveTmp[0];
       smoothCurveY[SEGS] = smoothCurveTmp[SEGS];
       for (let i = 1; i < SEGS; i++) {
@@ -713,7 +715,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
     const sampleHrPos = (u: number, out: THREE.Vector3) => {
       const uc = clamp(u, 0, 1);
-      const x = leftX + uc * (hrHeadX - leftX);
+      const x = hrHeadX - (1 - uc) * trailSpanX;
       const fIdx = uc * SEGS;
       const i0 = Math.floor(fIdx);
       const i1 = Math.min(SEGS, i0 + 1);
