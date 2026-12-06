@@ -216,13 +216,22 @@ test('AlienTempleStage enforces zero-gap dock popover bridges, overlay mutual ex
   assert.match(tutorialData, /tagMobile:\s*\{\s*xPct:\s*68,\s*yPct:\s*50\s*\}/);
 });
 
-test('AlienAudioMixerPopover enforces zero text truncation across all controls and option pills', () => {
+test('AlienAudioMixerPopover uses categorized dropdowns with zero truncation and no standalone ambient panels', () => {
   const mixer = readRepoFile('components/alien/AlienAudioMixerPopover.tsx');
   assert.equal(
     /\btruncate\b|\btext-ellipsis\b/.test(mixer),
     false,
     'AlienAudioMixerPopover must never use truncate or text-ellipsis classes'
   );
-  assert.match(mixer, /Nature Soundscape/);
-  assert.match(mixer, /Animal Companions/);
+  assert.equal(
+    /Nature Soundscape|Animal Companions/.test(mixer),
+    false,
+    'AlienAudioMixerPopover must not render standalone passive Nature/Animal sections'
+  );
+  const selectCount = (mixer.match(/<select\b/g) ?? []).length;
+  assert.ok(selectCount >= 7, `Expected categorized <select> dropdowns across all channels, found ${selectCount}`);
+  assert.match(mixer, /NATURE_BREATH_META/);
+  assert.match(mixer, /LIVING_DRONE_META/);
+  assert.match(mixer, /WILDLIFE_SYNC_META/);
+  assert.match(mixer, /WILDLIFE_TURNAROUND_META/);
 });

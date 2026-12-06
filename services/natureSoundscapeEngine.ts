@@ -1,14 +1,12 @@
 /**
- * Independent CC0 / Public Domain Nature & Animal Soundscape Engine
- * Runs alongside AlienMeditativeAudioEngine on isolated stereo buses with:
- *  - Lazy on-demand fetching & session byte caching (zero initial bundle overhead)
- *  - Dual-Deck equal-power crossfade looper with 4.0 s look-ahead scheduling (zero MP3 loop clicks)
- *  - Spaced Solo Wildlife scheduler for pelagic/woodland/lake calls (non-repeating stereo calls)
- *  - Strict in-flight AbortController + monotonic loadSeq guards (zero ghost audio on fast switching)
+ * Reactive Biofeedback Sample Engine for CC0 / Public Domain Nature & Animal Recordings
+ * Drives real acoustic field recordings strictly through the active physiological signals:
+ *  - Breath Wave: Dual-deck 4.0 s look-ahead crossfade looper routed into the Breath Wave filter/gain bus
+ *  - Coherence Drone: Dual-deck 4.0 s look-ahead crossfade looper gated by smoothLock coherence swell
+ *  - Sync Swell & Breath Turnaround: Softly windowed one-shot stereo wildlife calls triggered ONLY on physiological events
  */
 
-export type AlienNatureSound =
-  | 'off'
+export type AlienNatureBreathModel =
   | 'ocean_surf'
   | 'gentle_rain'
   | 'forest_wind'
@@ -16,225 +14,277 @@ export type AlienNatureSound =
   | 'crackling_hearth'
   | 'rain_thunder';
 
-export type AlienAnimalSound =
-  | 'off'
-  | 'whale_song'
+export type AlienLivingDroneTimbre =
   | 'cat_purr'
   | 'songbirds'
   | 'night_crickets'
-  | 'owl_hoot'
-  | 'loon_call'
   | 'frogs_pond';
 
-export type SoundscapePlaybackMode = 'loop' | 'spaced';
+export type AlienWildlifeSyncTimbre =
+  | 'whale_song'
+  | 'loon_call'
+  | 'owl_hoot';
 
-export interface SoundscapeTrackMeta<T extends string> {
+export type AlienWildlifeTurnaroundTimbre =
+  | 'whale_call'
+  | 'owl_call'
+  | 'loon_turn'
+  | 'songbird_cue';
+
+export interface BiofeedbackSampleMeta<T extends string> {
   id: T;
   label: string;
   vibe: string;
   filename: string;
-  playbackMode: SoundscapePlaybackMode;
-  wetSend: number;
+  minCutoffHz?: number;
+  maxCutoffHz?: number;
   lpfHz: number;
+  wetSend: number;
   gainTrim: number;
 }
 
 export interface SoundscapeLoadingState {
-  nature: boolean;
-  animal: boolean;
+  breath: boolean;
+  drone: boolean;
+  sync: boolean;
+  turnaround: boolean;
 }
 
-export interface SoundscapeLayerConfig {
-  natureSound: AlienNatureSound;
-  natureVolume: number;
-  natureBreathSync: boolean;
-  animalSound: AlienAnimalSound;
-  animalVolume: number;
-}
-
-export const ALIEN_NATURE_SOUNDS: readonly SoundscapeTrackMeta<AlienNatureSound>[] = [
-  {
-    id: 'off',
-    label: 'Off',
-    vibe: 'Silence nature ambience',
-    filename: '',
-    playbackMode: 'loop',
-    wetSend: 0,
-    lpfHz: 9000,
-    gainTrim: 0
-  },
+export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreathModel>[] = [
   {
     id: 'ocean_surf',
     label: 'Ocean Surf',
-    vibe: 'Rolling coastal shore swells',
+    vibe: 'Coastal surf swells with breath',
     filename: 'ocean_surf.mp3',
-    playbackMode: 'loop',
+    minCutoffHz: 420,
+    maxCutoffHz: 8400,
+    lpfHz: 8400,
     wetSend: 0.16,
-    lpfHz: 8500,
-    gainTrim: 0.92
+    gainTrim: 1.12
   },
   {
     id: 'gentle_rain',
     label: 'Gentle Rain',
-    vibe: 'Soft steady rainfall',
+    vibe: 'Soft rain lifts on each inhale',
     filename: 'gentle_rain.mp3',
-    playbackMode: 'loop',
+    minCutoffHz: 460,
+    maxCutoffHz: 9000,
+    lpfHz: 9000,
     wetSend: 0.14,
-    lpfHz: 9200,
-    gainTrim: 0.90
+    gainTrim: 1.10
   },
   {
     id: 'forest_wind',
     label: 'Forest Wind',
-    vibe: 'Breeze through high pines',
+    vibe: 'Pine breeze breathes in and out',
     filename: 'forest_wind.mp3',
-    playbackMode: 'loop',
+    minCutoffHz: 420,
+    maxCutoffHz: 7800,
+    lpfHz: 7800,
     wetSend: 0.18,
-    lpfHz: 8000,
-    gainTrim: 0.95
+    gainTrim: 1.16
   },
   {
     id: 'mountain_brook',
     label: 'Mountain Brook',
-    vibe: 'Water flowing over stone',
+    vibe: 'Flowing creek follows breath',
     filename: 'mountain_brook.mp3',
-    playbackMode: 'loop',
+    minCutoffHz: 520,
+    maxCutoffHz: 9400,
+    lpfHz: 9400,
     wetSend: 0.16,
-    lpfHz: 9600,
-    gainTrim: 0.88
+    gainTrim: 1.08
   },
   {
     id: 'crackling_hearth',
     label: 'Crackling Hearth',
-    vibe: 'Warm ember wood fire',
+    vibe: 'Warm embers glow on each inhale',
     filename: 'crackling_hearth.mp3',
-    playbackMode: 'loop',
-    wetSend: 0.12,
+    minCutoffHz: 480,
+    maxCutoffHz: 8200,
     lpfHz: 8200,
-    gainTrim: 0.92
+    wetSend: 0.12,
+    gainTrim: 1.08
   },
   {
     id: 'rain_thunder',
     label: 'Rain & Thunder',
-    vibe: 'Warm rain with far thunder',
+    vibe: 'Rainstorm & thunder breathe with you',
     filename: 'rain_thunder.mp3',
-    playbackMode: 'loop',
+    minCutoffHz: 440,
+    maxCutoffHz: 8600,
+    lpfHz: 8600,
     wetSend: 0.20,
-    lpfHz: 8800,
-    gainTrim: 0.92
+    gainTrim: 1.14
   }
 ];
 
-export const ALIEN_ANIMAL_SOUNDS: readonly SoundscapeTrackMeta<AlienAnimalSound>[] = [
-  {
-    id: 'off',
-    label: 'Off',
-    vibe: 'Silence wildlife layer',
-    filename: '',
-    playbackMode: 'loop',
-    wetSend: 0,
-    lpfHz: 9000,
-    gainTrim: 0
-  },
-  {
-    id: 'whale_song',
-    label: 'Whale Song',
-    vibe: 'Deep ocean humpback calls',
-    filename: 'whale_song.mp3',
-    playbackMode: 'spaced',
-    wetSend: 0.34,
-    lpfHz: 6800,
-    gainTrim: 0.96
-  },
+export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneTimbre>[] = [
   {
     id: 'cat_purr',
     label: 'Cat Purr',
-    vibe: 'Warm vagal feline purr',
+    vibe: 'Warm vagal purr rises with coherence',
     filename: 'cat_purr.mp3',
-    playbackMode: 'loop',
-    wetSend: 0.08,
     lpfHz: 5400,
-    gainTrim: 0.98
+    wetSend: 0.08,
+    gainTrim: 1.05
   },
   {
     id: 'songbirds',
     label: 'Dawn Songbirds',
-    vibe: 'Woodland morning birdsong',
+    vibe: 'Woodland birdsong blooms in lock',
     filename: 'songbirds.mp3',
-    playbackMode: 'loop',
-    wetSend: 0.24,
     lpfHz: 10500,
-    gainTrim: 0.86
+    wetSend: 0.24,
+    gainTrim: 0.92
   },
   {
     id: 'night_crickets',
     label: 'Night Crickets',
-    vibe: 'Twilight meadow insect chorus',
+    vibe: 'Twilight chorus emerges in stillness',
     filename: 'night_crickets.mp3',
-    playbackMode: 'loop',
-    wetSend: 0.18,
     lpfHz: 10200,
-    gainTrim: 0.84
-  },
-  {
-    id: 'owl_hoot',
-    label: 'Night Owl',
-    vibe: 'Quiet woodland tawny owl calls',
-    filename: 'owl_hoot.mp3',
-    playbackMode: 'spaced',
-    wetSend: 0.32,
-    lpfHz: 7800,
-    gainTrim: 0.96
-  },
-  {
-    id: 'loon_call',
-    label: 'Lake Loon',
-    vibe: 'Still lake wild loon calls',
-    filename: 'loon_call.mp3',
-    playbackMode: 'spaced',
-    wetSend: 0.34,
-    lpfHz: 8600,
-    gainTrim: 0.94
+    wetSend: 0.18,
+    gainTrim: 0.90
   },
   {
     id: 'frogs_pond',
     label: 'Pond Frogs',
-    vibe: 'Calm evening wetland frogs',
+    vibe: 'Evening wetland chorus swells with lock',
     filename: 'frogs_pond.mp3',
-    playbackMode: 'loop',
-    wetSend: 0.22,
     lpfHz: 8800,
-    gainTrim: 0.90
+    wetSend: 0.22,
+    gainTrim: 0.96
   }
 ];
 
-export const ALIEN_NATURE_SOUND_MAP: Record<AlienNatureSound, SoundscapeTrackMeta<AlienNatureSound>> =
-  ALIEN_NATURE_SOUNDS.reduce(
+export const WILDLIFE_SYNC_META: readonly BiofeedbackSampleMeta<AlienWildlifeSyncTimbre>[] = [
+  {
+    id: 'whale_song',
+    label: 'Whale Song',
+    vibe: 'Single deep whale call on sync lock',
+    filename: 'whale_song.mp3',
+    lpfHz: 6800,
+    wetSend: 0.36,
+    gainTrim: 1.0
+  },
+  {
+    id: 'loon_call',
+    label: 'Lake Loon',
+    vibe: 'Wild lake loon call on sync lock',
+    filename: 'loon_call.mp3',
+    lpfHz: 8600,
+    wetSend: 0.34,
+    gainTrim: 0.96
+  },
+  {
+    id: 'owl_hoot',
+    label: 'Night Owl',
+    vibe: 'Woodland tawny owl call on sync lock',
+    filename: 'owl_hoot.mp3',
+    lpfHz: 7800,
+    wetSend: 0.32,
+    gainTrim: 0.98
+  }
+];
+
+export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildlifeTurnaroundTimbre>[] = [
+  {
+    id: 'whale_call',
+    label: 'Whale Call',
+    vibe: 'Short pelagic call at breath turn',
+    filename: 'whale_song.mp3',
+    lpfHz: 6800,
+    wetSend: 0.34,
+    gainTrim: 0.94
+  },
+  {
+    id: 'owl_call',
+    label: 'Night Owl',
+    vibe: 'Soft owl hoot at breath turn',
+    filename: 'owl_hoot.mp3',
+    lpfHz: 7800,
+    wetSend: 0.30,
+    gainTrim: 0.94
+  },
+  {
+    id: 'loon_turn',
+    label: 'Lake Loon',
+    vibe: 'Lake loon cue at breath turn',
+    filename: 'loon_call.mp3',
+    lpfHz: 8600,
+    wetSend: 0.32,
+    gainTrim: 0.90
+  },
+  {
+    id: 'songbird_cue',
+    label: 'Songbird',
+    vibe: 'Light woodland note at breath turn',
+    filename: 'songbirds.mp3',
+    lpfHz: 10200,
+    wetSend: 0.26,
+    gainTrim: 0.88
+  }
+];
+
+export const NATURE_BREATH_MAP: Record<AlienNatureBreathModel, BiofeedbackSampleMeta<AlienNatureBreathModel>> =
+  NATURE_BREATH_META.reduce(
     (acc, item) => {
       acc[item.id] = item;
       return acc;
     },
-    {} as Record<AlienNatureSound, SoundscapeTrackMeta<AlienNatureSound>>
+    {} as Record<AlienNatureBreathModel, BiofeedbackSampleMeta<AlienNatureBreathModel>>
   );
 
-export const ALIEN_ANIMAL_SOUND_MAP: Record<AlienAnimalSound, SoundscapeTrackMeta<AlienAnimalSound>> =
-  ALIEN_ANIMAL_SOUNDS.reduce(
+export const LIVING_DRONE_MAP: Record<AlienLivingDroneTimbre, BiofeedbackSampleMeta<AlienLivingDroneTimbre>> =
+  LIVING_DRONE_META.reduce(
     (acc, item) => {
       acc[item.id] = item;
       return acc;
     },
-    {} as Record<AlienAnimalSound, SoundscapeTrackMeta<AlienAnimalSound>>
+    {} as Record<AlienLivingDroneTimbre, BiofeedbackSampleMeta<AlienLivingDroneTimbre>>
   );
+
+export const WILDLIFE_SYNC_MAP: Record<AlienWildlifeSyncTimbre, BiofeedbackSampleMeta<AlienWildlifeSyncTimbre>> =
+  WILDLIFE_SYNC_META.reduce(
+    (acc, item) => {
+      acc[item.id] = item;
+      return acc;
+    },
+    {} as Record<AlienWildlifeSyncTimbre, BiofeedbackSampleMeta<AlienWildlifeSyncTimbre>>
+  );
+
+export const WILDLIFE_TURNAROUND_MAP: Record<
+  AlienWildlifeTurnaroundTimbre,
+  BiofeedbackSampleMeta<AlienWildlifeTurnaroundTimbre>
+> = WILDLIFE_TURNAROUND_META.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<AlienWildlifeTurnaroundTimbre, BiofeedbackSampleMeta<AlienWildlifeTurnaroundTimbre>>
+);
 
 const clamp = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
 
-export function resolveSoundscapeAssetUrl(filename: string): string {
+/**
+ * Resolves static audio asset URLs safely against the deployed base URL (e.g. GitHub Pages `/The-Heart-App/`).
+ */
+export function resolveSoundscapeAssetUrl(filename: string, baseOverride?: string): string {
   if (!filename) return '';
-  const env = (import.meta as unknown as { env?: { BASE_URL?: string } })?.env;
-  const rawBase = env?.BASE_URL ?? '/';
-  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-  return `${base}audio/soundscapes/${filename}`;
+  const rawBase =
+    baseOverride ?? (typeof document !== 'undefined' && document.baseURI ? document.baseURI : '');
+  if (rawBase) {
+    try {
+      const normalized =
+        rawBase.endsWith('/') || /\.html?($|[?#])/i.test(rawBase) ? rawBase : `${rawBase}/`;
+      return new URL(`audio/soundscapes/${filename}`, normalized).toString();
+    } catch {
+      // fall through
+    }
+  }
+  return `/audio/soundscapes/${filename}`;
 }
 
 /**
@@ -280,7 +330,6 @@ function buildCosineHalfCurve(fadeIn: boolean, steps = 64): Float32Array {
   const arr = new Float32Array(steps);
   for (let i = 0; i < steps; i++) {
     const t = i / (steps - 1);
-    // Equal-power quarter-sine / quarter-cosine curve
     arr[i] = fadeIn ? Math.sin(t * Math.PI * 0.5) : Math.cos(t * Math.PI * 0.5);
   }
   return arr;
@@ -292,10 +341,7 @@ const CURVE_FADE_OUT = buildCosineHalfCurve(false);
 interface ScheduledDeck {
   src: AudioBufferSourceNode;
   gain: GainNode;
-  panner: StereoPannerNode | null;
-  startedAt: number;
   endAt: number;
-  fadeOutApplied: boolean;
 }
 
 interface CallWindow {
@@ -303,82 +349,67 @@ interface CallWindow {
   durSec: number;
 }
 
-interface LayerState {
-  layer: 'nature' | 'animal';
-  trackId: string;
-  playbackMode: SoundscapePlaybackMode;
+interface LoopSlotState {
+  slot: 'breath' | 'drone';
+  filename: string | null;
   buffer: AudioBuffer | null;
   trimStartSec: number;
   trimEndSec: number;
   decks: ScheduledDeck[];
   loadSeq: number;
   abort: AbortController | null;
-  lpf: BiquadFilterNode | null;
-  busGain: GainNode | null;
-  wetSend: GainNode | null;
-  auditionUntil: number;
-  // Spaced wildlife state
-  callWindows: CallWindow[];
-  nextWindowIdx: number;
-  nextCallAt: number;
+  outputNode: AudioNode | null;
+}
+
+interface CueSlotState {
+  slot: 'sync' | 'turnaround';
+  filename: string | null;
+  buffer: AudioBuffer | null;
+  windows: CallWindow[];
+  nextIdx: number;
   lastPanSign: number;
   stepSeed: number;
+  loadSeq: number;
+  abort: AbortController | null;
 }
 
-function createInitialLayerState(layer: 'nature' | 'animal'): LayerState {
-  return {
-    layer,
-    trackId: 'off',
-    playbackMode: 'loop',
-    buffer: null,
-    trimStartSec: 0,
-    trimEndSec: 0,
-    decks: [],
-    loadSeq: 0,
-    abort: null,
-    lpf: null,
-    busGain: null,
-    wetSend: null,
-    auditionUntil: 0,
-    callWindows: [],
-    nextWindowIdx: 0,
-    nextCallAt: 0,
-    lastPanSign: 1,
-    stepSeed: layer === 'nature' ? 0x31415926 : 0x27182818
-  };
-}
-
-function extractCallWindows(buf: AudioBuffer, trimStartSec: number, trimEndSec: number): CallWindow[] {
+function extractCallWindows(
+  buf: AudioBuffer,
+  trimStartSec: number,
+  trimEndSec: number,
+  targetDurSec: number
+): CallWindow[] {
   const sr = buf.sampleRate;
   const ch = buf.getChannelData(0);
   const usable = Math.max(0.5, trimEndSec - trimStartSec);
-  if (usable <= 8.5) {
-    return [{ startSec: trimStartSec, durSec: usable }];
+  if (usable <= targetDurSec + 1.5) {
+    return [{ startSec: trimStartSec, durSec: Math.min(targetDurSec, usable) }];
   }
 
-  const winDur = clamp(usable / 4.2, 5.2, 8.2);
-  const step = Math.max(3.5, (usable - winDur) / 3.0);
+  const count = 4;
+  const step = Math.max(1.8, (usable - targetDurSec) / (count - 1));
   const windows: CallWindow[] = [];
 
-  for (let offset = 0; offset + winDur <= usable + 0.05 && windows.length < 4; offset += step) {
-    const startSec = trimStartSec + offset;
+  for (let idx = 0; idx < count; idx++) {
+    const startSec = trimStartSec + idx * step;
+    if (startSec + 1.2 >= trimEndSec) break;
+    const durSec = Math.min(targetDurSec, trimEndSec - startSec);
     const i0 = Math.floor(startSec * sr);
-    const i1 = Math.min(ch.length, Math.floor((startSec + winDur) * sr));
-    let sumSq = 0;
-    for (let i = i0; i < i1; i += 8) {
-      const s = ch[i];
-      sumSq += s * s;
+    const i1 = Math.min(ch.length, Math.floor((startSec + durSec) * sr));
+    let peak = 0;
+    for (let i = i0; i < i1; i += 16) {
+      const a = Math.abs(ch[i]);
+      if (a > peak) peak = a;
     }
-    const rms = Math.sqrt(sumSq / Math.max(1, (i1 - i0) / 8));
-    if (rms > 0.004 || windows.length === 0) {
-      windows.push({ startSec, durSec: Math.min(winDur, trimEndSec - startSec) });
+    if (peak >= 0.015 || windows.length === 0) {
+      windows.push({ startSec, durSec });
     }
   }
 
-  return windows.length > 0 ? windows : [{ startSec: trimStartSec, durSec: Math.min(winDur, usable) }];
+  return windows.length > 0 ? windows : [{ startSec: trimStartSec, durSec: Math.min(targetDurSec, usable) }];
 }
 
-export class NatureSoundscapeEngine {
+export class BiofeedbackSampleEngine {
   private ctx: AudioContext | null = null;
   private safetyBus: AudioNode | null = null;
   private wetBus: AudioNode | null = null;
@@ -387,19 +418,66 @@ export class NatureSoundscapeEngine {
   private rawBytesCache = new Map<string, ArrayBuffer>();
   private decodedCache = new Map<string, AudioBuffer>();
 
-  private natureState: LayerState = createInitialLayerState('nature');
-  private animalState: LayerState = createInitialLayerState('animal');
+  // Living coherence drone bus (cat_purr / songbirds / night_crickets / frogs_pond)
+  private livingLpf: BiquadFilterNode | null = null;
+  private livingGain: GainNode | null = null;
+  private livingWetSend: GainNode | null = null;
 
-  private latestConfig: SoundscapeLayerConfig = {
-    natureSound: 'off',
-    natureVolume: 0.50,
-    natureBreathSync: false,
-    animalSound: 'off',
-    animalVolume: 0.45
+  private breathSlot: LoopSlotState = {
+    slot: 'breath',
+    filename: null,
+    buffer: null,
+    trimStartSec: 0,
+    trimEndSec: 0,
+    decks: [],
+    loadSeq: 0,
+    abort: null,
+    outputNode: null
   };
-  private smoothBreath = 0.5;
+
+  private droneSlot: LoopSlotState = {
+    slot: 'drone',
+    filename: null,
+    buffer: null,
+    trimStartSec: 0,
+    trimEndSec: 0,
+    decks: [],
+    loadSeq: 0,
+    abort: null,
+    outputNode: null
+  };
+
+  private syncCueSlot: CueSlotState = {
+    slot: 'sync',
+    filename: null,
+    buffer: null,
+    windows: [],
+    nextIdx: 0,
+    lastPanSign: 1,
+    stepSeed: 0x31415926,
+    loadSeq: 0,
+    abort: null
+  };
+
+  private turnaroundCueSlot: CueSlotState = {
+    slot: 'turnaround',
+    filename: null,
+    buffer: null,
+    windows: [],
+    nextIdx: 0,
+    lastPanSign: -1,
+    stepSeed: 0x27182818,
+    loadSeq: 0,
+    abort: null
+  };
+
+  private loadingState: SoundscapeLoadingState = {
+    breath: false,
+    drone: false,
+    sync: false,
+    turnaround: false
+  };
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
-  private loadingState: SoundscapeLoadingState = { nature: false, animal: false };
 
   getLoadingState(): SoundscapeLoadingState {
     return { ...this.loadingState };
@@ -413,53 +491,47 @@ export class NatureSoundscapeEngine {
     };
   }
 
-  private setLayerLoading(layer: 'nature' | 'animal', loading: boolean) {
-    if (this.loadingState[layer] === loading) return;
-    this.loadingState = { ...this.loadingState, [layer]: loading };
+  private setSlotLoading(slot: keyof SoundscapeLoadingState, loading: boolean) {
+    if (this.loadingState[slot] === loading) return;
+    this.loadingState = { ...this.loadingState, [slot]: loading };
     const snap = { ...this.loadingState };
     this.loadingListeners.forEach((fn) => fn(snap));
   }
 
-  attach(ctx: AudioContext, safetyBus: AudioNode, wetBus: AudioNode) {
+  attach(ctx: AudioContext, breathInputNode: AudioNode, safetyBus: AudioNode, wetBus: AudioNode) {
     this.ctx = ctx;
     this.safetyBus = safetyBus;
     this.wetBus = wetBus;
-    this.initLayerBus(this.natureState);
-    this.initLayerBus(this.animalState);
+    this.breathSlot.outputNode = breathInputNode;
 
-    if (this.watchdogId !== null) {
-      clearInterval(this.watchdogId);
-    }
-    this.watchdogId = setInterval(() => {
-      if (this.ctx && this.ctx.state === 'running') {
-        this.update(this.ctx.currentTime, this.smoothBreath);
-      }
-    }, 1000);
-  }
-
-  private initLayerBus(st: LayerState) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus) return;
-    const now = this.ctx.currentTime;
-
-    const lpf = this.ctx.createBiquadFilter();
+    const now = ctx.currentTime;
+    const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(9000, now);
+    lpf.frequency.setValueAtTime(8400, now);
     lpf.Q.setValueAtTime(0.62, now);
 
-    const busGain = this.ctx.createGain();
-    busGain.gain.setValueAtTime(0.0001, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
 
-    const wetSend = this.ctx.createGain();
-    wetSend.gain.setValueAtTime(0.16, now);
+    const wetSend = ctx.createGain();
+    wetSend.gain.setValueAtTime(0.18, now);
 
-    lpf.connect(busGain);
-    busGain.connect(this.safetyBus);
-    busGain.connect(wetSend);
-    wetSend.connect(this.wetBus);
+    lpf.connect(g);
+    g.connect(safetyBus);
+    g.connect(wetSend);
+    wetSend.connect(wetBus);
 
-    st.lpf = lpf;
-    st.busGain = busGain;
-    st.wetSend = wetSend;
+    this.livingLpf = lpf;
+    this.livingGain = g;
+    this.livingWetSend = wetSend;
+    this.droneSlot.outputNode = lpf;
+
+    if (this.watchdogId !== null) clearInterval(this.watchdogId);
+    this.watchdogId = setInterval(() => {
+      if (this.ctx && this.ctx.state === 'running') {
+        this.tick(this.ctx.currentTime);
+      }
+    }, 1000);
   }
 
   detach() {
@@ -468,102 +540,159 @@ export class NatureSoundscapeEngine {
       this.watchdogId = null;
     }
 
-    this.cancelAndClearLayer(this.natureState, 0.08);
-    this.cancelAndClearLayer(this.animalState, 0.08);
+    this.clearLoopSlot(this.breathSlot, 0.08);
+    this.clearLoopSlot(this.droneSlot, 0.08);
+    this.clearCueSlot(this.syncCueSlot);
+    this.clearCueSlot(this.turnaroundCueSlot);
 
-    for (const st of [this.natureState, this.animalState]) {
-      st.lpf = null;
-      st.busGain = null;
-      st.wetSend = null;
-      st.auditionUntil = 0;
-    }
+    this.breathSlot.outputNode = null;
+    this.droneSlot.outputNode = null;
+    this.livingLpf = null;
+    this.livingGain = null;
+    this.livingWetSend = null;
 
     this.decodedCache.clear();
     this.ctx = null;
     this.safetyBus = null;
     this.wetBus = null;
-    this.setLayerLoading('nature', false);
-    this.setLayerLoading('animal', false);
   }
 
-  applyConfig(cfg: SoundscapeLayerConfig) {
-    this.latestConfig = { ...cfg };
-    if (!this.ctx) return;
-
-    this.syncLayerTrack(
-      this.natureState,
-      ALIEN_NATURE_SOUND_MAP[cfg.natureSound] ?? ALIEN_NATURE_SOUND_MAP.off
-    );
-    this.syncLayerTrack(
-      this.animalState,
-      ALIEN_ANIMAL_SOUND_MAP[cfg.animalSound] ?? ALIEN_ANIMAL_SOUND_MAP.off
-    );
-    this.applyLayerGains(this.ctx.currentTime);
+  setBreathTrack(filename: string | null) {
+    this.syncLoopSlot(this.breathSlot, filename);
   }
 
-  update(now: number, smoothBreath: number) {
-    if (!this.ctx) return;
-    this.smoothBreath = clamp(smoothBreath, 0, 1);
-    this.applyLayerGains(now);
-    this.tickLayerScheduler(this.natureState, now);
-    this.tickLayerScheduler(this.animalState, now);
+  setLivingDroneTrack(filename: string | null) {
+    this.syncLoopSlot(this.droneSlot, filename);
   }
 
-  audition(layer: 'nature' | 'animal') {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    const st = layer === 'nature' ? this.natureState : this.animalState;
-    if (st.trackId === 'off') return;
+  setLivingDroneGain(now: number, targetGain: number, tau: number, cutoffHz: number, wetSend = 0.18) {
+    if (!this.livingGain || !this.livingLpf || !this.livingWetSend) return;
+    this.livingLpf.frequency.setTargetAtTime(clamp(cutoffHz, 260, 11500), now, 0.14);
+    this.livingWetSend.gain.setTargetAtTime(clamp(wetSend, 0, 0.5), now, 0.14);
+    this.livingGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, tau);
+  }
 
-    st.auditionUntil = now + 2.6;
-    this.applyLayerGains(now);
-
-    if (st.playbackMode === 'spaced' && st.buffer) {
-      this.stopAllDecks(st, now, 0.12);
-      st.nextCallAt = now;
-      this.scheduleSpacedCall(st, now, true);
+  preloadCue(slot: 'sync' | 'turnaround', filename: string | null) {
+    const st = slot === 'sync' ? this.syncCueSlot : this.turnaroundCueSlot;
+    if (!filename) {
+      this.clearCueSlot(st);
+      return;
     }
+    if (st.filename === filename && (st.buffer !== null || st.abort !== null)) {
+      return;
+    }
+    this.clearCueSlot(st);
+    st.filename = filename;
+    if (!this.ctx) return;
+
+    const seq = st.loadSeq;
+    const targetDur = slot === 'sync' ? 5.6 : 2.8;
+    const cached = this.decodedCache.get(filename);
+    if (cached && cached.sampleRate === this.ctx.sampleRate) {
+      this.populateCueBuffer(st, cached, targetDur);
+      return;
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    st.abort = controller;
+    this.setSlotLoading(slot, true);
+
+    void this.fetchAndDecode(filename, controller?.signal)
+      .then((buf) => {
+        if (st.loadSeq !== seq || !this.ctx || !buf) return;
+        st.abort = null;
+        this.setSlotLoading(slot, false);
+        this.populateCueBuffer(st, buf, targetDur);
+      })
+      .catch(() => {
+        if (st.loadSeq === seq) {
+          st.abort = null;
+          this.setSlotLoading(slot, false);
+        }
+      });
   }
 
-  private applyLayerGains(now: number) {
-    // Nature bus
-    if (this.natureState.busGain && this.natureState.lpf && this.natureState.wetSend) {
-      const meta = ALIEN_NATURE_SOUND_MAP[this.latestConfig.natureSound] ?? ALIEN_NATURE_SOUND_MAP.off;
-      const isAud = now < this.natureState.auditionUntil;
-      if (meta.id === 'off' || (this.latestConfig.natureVolume <= 0.005 && !isAud)) {
-        this.natureState.busGain.gain.setTargetAtTime(0.0001, now, 0.14);
-      } else {
-        const effVol = isAud ? Math.max(0.45, this.latestConfig.natureVolume) : this.latestConfig.natureVolume;
-        const breathMod = this.latestConfig.natureBreathSync
-          ? 0.42 + 0.58 * Math.pow(this.smoothBreath, 1.15)
-          : 1.0;
-        const target = effVol * meta.gainTrim * 0.48 * breathMod;
-        const cutoff = this.latestConfig.natureBreathSync
-          ? 5000 + this.smoothBreath * Math.max(0, meta.lpfHz - 5000)
-          : meta.lpfHz;
-        this.natureState.busGain.gain.setTargetAtTime(Math.max(0.0001, target), now, 0.16);
-        this.natureState.lpf.frequency.setTargetAtTime(cutoff, now, 0.16);
-        this.natureState.wetSend.gain.setTargetAtTime(meta.wetSend, now, 0.16);
+  playOneShotCue(
+    slot: 'sync' | 'turnaround',
+    filename: string,
+    peakGain: number,
+    opts: { lpfHz: number; wetSend: number; pan?: number }
+  ) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
+    const st = slot === 'sync' ? this.syncCueSlot : this.turnaroundCueSlot;
+    const targetDur = slot === 'sync' ? 5.6 : 2.8;
+
+    if (st.filename !== filename) {
+      this.clearCueSlot(st);
+      st.filename = filename;
+    }
+
+    if (st.buffer && st.windows.length > 0 && st.buffer.sampleRate === this.ctx.sampleRate) {
+      this.fireCueWindow(st, peakGain, opts);
+      return;
+    }
+
+    // Not cached yet (e.g., immediate Test click right after choosing Whale Song) -> load & play once ready
+    const cached = this.decodedCache.get(filename);
+    if (cached && cached.sampleRate === this.ctx.sampleRate) {
+      this.populateCueBuffer(st, cached, targetDur);
+      this.fireCueWindow(st, peakGain, opts);
+      return;
+    }
+
+    if (st.abort) return; // Fetch already in flight; update or retry won't stampede
+    const seq = st.loadSeq;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    st.abort = controller;
+    this.setSlotLoading(slot, true);
+
+    void this.fetchAndDecode(filename, controller?.signal)
+      .then((buf) => {
+        if (st.loadSeq !== seq || !this.ctx || !buf) return;
+        st.abort = null;
+        this.setSlotLoading(slot, false);
+        this.populateCueBuffer(st, buf, targetDur);
+        this.fireCueWindow(st, peakGain, opts);
+      })
+      .catch(() => {
+        if (st.loadSeq === seq) {
+          st.abort = null;
+          this.setSlotLoading(slot, false);
+        }
+      });
+  }
+
+  tick(now: number) {
+    if (!this.ctx) return;
+    this.tickLoopSlot(this.breathSlot, now);
+    this.tickLoopSlot(this.droneSlot, now);
+  }
+
+  private async fetchAndDecode(filename: string, signal?: AbortSignal): Promise<AudioBuffer | null> {
+    if (!this.ctx) return null;
+    const cachedDecoded = this.decodedCache.get(filename);
+    if (cachedDecoded && cachedDecoded.sampleRate === this.ctx.sampleRate) {
+      return cachedDecoded;
+    }
+
+    let compressed = this.rawBytesCache.get(filename);
+    if (!compressed) {
+      const url = resolveSoundscapeAssetUrl(filename);
+      const resp = await fetch(url, signal ? { signal } : undefined);
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} loading ${filename}`);
       }
+      compressed = await resp.arrayBuffer();
+      this.rawBytesCache.set(filename, compressed);
     }
 
-    // Animal bus
-    if (this.animalState.busGain && this.animalState.lpf && this.animalState.wetSend) {
-      const meta = ALIEN_ANIMAL_SOUND_MAP[this.latestConfig.animalSound] ?? ALIEN_ANIMAL_SOUND_MAP.off;
-      const isAud = now < this.animalState.auditionUntil;
-      if (meta.id === 'off' || (this.latestConfig.animalVolume <= 0.005 && !isAud)) {
-        this.animalState.busGain.gain.setTargetAtTime(0.0001, now, 0.14);
-      } else {
-        const effVol = isAud ? Math.max(0.48, this.latestConfig.animalVolume) : this.latestConfig.animalVolume;
-        const target = effVol * meta.gainTrim * 0.50;
-        this.animalState.busGain.gain.setTargetAtTime(Math.max(0.0001, target), now, 0.16);
-        this.animalState.lpf.frequency.setTargetAtTime(meta.lpfHz, now, 0.16);
-        this.animalState.wetSend.gain.setTargetAtTime(meta.wetSend, now, 0.16);
-      }
-    }
+    if (!this.ctx) return null;
+    const buf = await this.ctx.decodeAudioData(compressed.slice(0));
+    this.decodedCache.set(filename, buf);
+    return buf;
   }
 
-  private cancelAndClearLayer(st: LayerState, fadeSec: number) {
+  private clearLoopSlot(st: LoopSlotState, fadeSec: number) {
     st.loadSeq += 1;
     if (st.abort) {
       try {
@@ -573,123 +702,111 @@ export class NatureSoundscapeEngine {
       }
       st.abort = null;
     }
+    st.filename = null;
     st.buffer = null;
-    st.callWindows = [];
-    st.nextCallAt = 0;
+    this.setSlotLoading(st.slot, false);
+
     const now = this.ctx?.currentTime ?? 0;
-    this.stopAllDecks(st, now, fadeSec);
-    this.setLayerLoading(st.layer, false);
+    const decks = st.decks.splice(0, st.decks.length);
+    for (const d of decks) {
+      try {
+        d.gain.gain.cancelScheduledValues(now);
+        d.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.02, fadeSec * 0.35));
+        d.src.stop(now + fadeSec + 0.08);
+      } catch {
+        // ignore
+      }
+    }
   }
 
-  private syncLayerTrack<T extends string>(st: LayerState, meta: SoundscapeTrackMeta<T>) {
-    if (st.trackId === meta.id && (meta.id === 'off' || st.buffer !== null || st.abort !== null)) {
+  private clearCueSlot(st: CueSlotState) {
+    st.loadSeq += 1;
+    if (st.abort) {
+      try {
+        st.abort.abort();
+      } catch {
+        // ignore
+      }
+      st.abort = null;
+    }
+    st.filename = null;
+    st.buffer = null;
+    st.windows = [];
+    this.setSlotLoading(st.slot, false);
+  }
+
+  private syncLoopSlot(st: LoopSlotState, filename: string | null) {
+    if (!filename) {
+      if (st.filename !== null || st.decks.length > 0 || st.abort !== null) {
+        this.clearLoopSlot(st, 0.22);
+      }
       return;
     }
 
-    this.cancelAndClearLayer(st, 0.25);
-    st.trackId = meta.id;
-    st.playbackMode = meta.playbackMode;
-
-    if (meta.id === 'off' || !meta.filename || !this.ctx) {
+    if (st.filename === filename && (st.buffer !== null || st.abort !== null)) {
       return;
     }
+
+    this.clearLoopSlot(st, 0.22);
+    st.filename = filename;
+    if (!this.ctx || !st.outputNode) return;
 
     const seq = st.loadSeq;
-    const ctx = this.ctx;
-    const cachedDecoded = this.decodedCache.get(meta.filename);
-    if (cachedDecoded && cachedDecoded.sampleRate === ctx.sampleRate) {
-      this.activateDecodedBuffer(st, cachedDecoded);
+    const cached = this.decodedCache.get(filename);
+    if (cached && cached.sampleRate === this.ctx.sampleRate) {
+      this.activateLoopBuffer(st, cached);
       return;
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     st.abort = controller;
-    this.setLayerLoading(st.layer, true);
+    this.setSlotLoading(st.slot, true);
 
-    void this.loadTrackAsync(st, meta.filename, seq, controller?.signal).catch(() => {
-      if (st.loadSeq === seq) {
+    void this.fetchAndDecode(filename, controller?.signal)
+      .then((buf) => {
+        if (st.loadSeq !== seq || !this.ctx || !buf) return;
         st.abort = null;
-        this.setLayerLoading(st.layer, false);
-      }
-    });
+        this.setSlotLoading(st.slot, false);
+        this.activateLoopBuffer(st, buf);
+      })
+      .catch(() => {
+        if (st.loadSeq === seq) {
+          st.abort = null;
+          this.setSlotLoading(st.slot, false);
+        }
+      });
   }
 
-  private async loadTrackAsync(
-    st: LayerState,
-    filename: string,
-    seq: number,
-    signal?: AbortSignal
-  ) {
-    const url = resolveSoundscapeAssetUrl(filename);
-    let compressed = this.rawBytesCache.get(filename);
-    if (!compressed) {
-      const resp = await fetch(url, signal ? { signal } : undefined);
-      if (!resp.ok) {
-        throw new Error(`Failed to fetch soundscape ${filename}: HTTP ${resp.status}`);
-      }
-      compressed = await resp.arrayBuffer();
-      this.rawBytesCache.set(filename, compressed);
-    }
-
-    if (st.loadSeq !== seq || !this.ctx) return;
-    // Clone compressed bytes because decodeAudioData detaches the passed ArrayBuffer
-    const copy = compressed.slice(0);
-    const decoded = await this.ctx.decodeAudioData(copy);
-
-    if (st.loadSeq !== seq || !this.ctx) return;
-    st.abort = null;
-    this.setLayerLoading(st.layer, false);
-    this.decodedCache.set(filename, decoded);
-    this.activateDecodedBuffer(st, decoded);
-  }
-
-  private activateDecodedBuffer(st: LayerState, buf: AudioBuffer) {
-    if (!this.ctx || !st.lpf) return;
-    const ch0 = buf.getChannelData(0);
-    const bounds = computeTrimmedLoopBounds(ch0, buf.sampleRate);
+  private activateLoopBuffer(st: LoopSlotState, buf: AudioBuffer) {
+    if (!this.ctx || !st.outputNode) return;
+    const bounds = computeTrimmedLoopBounds(buf.getChannelData(0), buf.sampleRate);
     st.buffer = buf;
     st.trimStartSec = bounds.startSec;
     st.trimEndSec = bounds.endSec;
-
-    const now = this.ctx.currentTime;
-    if (st.playbackMode === 'loop') {
-      this.scheduleNextLoopDeck(st, now, 0.35);
-    } else {
-      st.callWindows = extractCallWindows(buf, bounds.startSec, bounds.endSec);
-      st.nextWindowIdx = 0;
-      st.nextCallAt = now;
-      this.scheduleSpacedCall(st, now, true);
-    }
+    this.scheduleNextLoopDeck(st, this.ctx.currentTime, 0.35);
   }
 
-  private tickLayerScheduler(st: LayerState, now: number) {
-    if (!this.ctx || !st.buffer || st.trackId === 'off') return;
-
-    // Garbage-collect finished decks
+  private tickLoopSlot(st: LoopSlotState, now: number) {
+    if (!this.ctx || !st.buffer || !st.filename) return;
     st.decks = st.decks.filter((d) => d.endAt > now - 0.5);
 
-    if (st.playbackMode === 'loop') {
-      const usableDur = Math.max(1.0, st.trimEndSec - st.trimStartSec);
-      const overlapSec = Math.min(2.5, usableDur * 0.32);
-      if (st.decks.length === 0) {
-        this.scheduleNextLoopDeck(st, now, 0.35);
-        return;
-      }
-      const latest = st.decks[st.decks.length - 1];
-      const nextStartAt = latest.endAt - overlapSec;
-      // 4.0 s look-ahead window keeps loops seamless even if tab timers slow down
-      if (nextStartAt <= now + 4.0 && nextStartAt > now - 0.25) {
-        this.scheduleNextLoopDeck(st, Math.max(now, nextStartAt), overlapSec);
-      }
-    } else {
-      if (now + 1.5 >= st.nextCallAt && st.decks.length === 0) {
-        this.scheduleSpacedCall(st, Math.max(now, st.nextCallAt), false);
-      }
+    const usableDur = Math.max(1.0, st.trimEndSec - st.trimStartSec);
+    const overlapSec = Math.min(2.5, usableDur * 0.32);
+
+    if (st.decks.length === 0) {
+      this.scheduleNextLoopDeck(st, now, 0.35);
+      return;
+    }
+
+    const latest = st.decks[st.decks.length - 1];
+    const nextStartAt = latest.endAt - overlapSec;
+    if (nextStartAt <= now + 4.0 && nextStartAt > now - 0.25) {
+      this.scheduleNextLoopDeck(st, Math.max(now, nextStartAt), overlapSec);
     }
   }
 
-  private scheduleNextLoopDeck(st: LayerState, atTime: number, crossfadeSec: number) {
-    if (!this.ctx || !st.buffer || !st.lpf) return;
+  private scheduleNextLoopDeck(st: LoopSlotState, atTime: number, crossfadeSec: number) {
+    if (!this.ctx || !st.buffer || !st.outputNode) return;
     const usableDur = Math.max(1.0, st.trimEndSec - st.trimStartSec);
     const fadeSec = Math.min(crossfadeSec, usableDur * 0.35);
 
@@ -699,22 +816,16 @@ export class NatureSoundscapeEngine {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, atTime);
     g.gain.setValueCurveAtTime(CURVE_FADE_IN, atTime, fadeSec);
-
-    const fadeOutAt = atTime + usableDur - fadeSec;
-    g.gain.setValueCurveAtTime(CURVE_FADE_OUT, Math.max(atTime + fadeSec + 0.05, fadeOutAt), fadeSec);
+    g.gain.setValueCurveAtTime(
+      CURVE_FADE_OUT,
+      Math.max(atTime + fadeSec + 0.05, atTime + usableDur - fadeSec),
+      fadeSec
+    );
 
     src.connect(g);
-    g.connect(st.lpf);
+    g.connect(st.outputNode);
 
-    const deck: ScheduledDeck = {
-      src,
-      gain: g,
-      panner: null,
-      startedAt: atTime,
-      endAt: atTime + usableDur,
-      fadeOutApplied: true
-    };
-    st.decks.push(deck);
+    st.decks.push({ src, gain: g, endAt: atTime + usableDur });
 
     src.onended = () => {
       try {
@@ -727,72 +838,74 @@ export class NatureSoundscapeEngine {
     src.start(atTime, st.trimStartSec, usableDur);
   }
 
-  private scheduleSpacedCall(st: LayerState, atTime: number, immediate: boolean) {
-    if (!this.ctx || !st.buffer || !st.lpf || st.callWindows.length === 0) return;
+  private populateCueBuffer(st: CueSlotState, buf: AudioBuffer, targetDur: number) {
+    const bounds = computeTrimmedLoopBounds(buf.getChannelData(0), buf.sampleRate);
+    st.buffer = buf;
+    st.windows = extractCallWindows(buf, bounds.startSec, bounds.endSec, targetDur);
+    st.nextIdx = 0;
+  }
 
-    const win = st.callWindows[st.nextWindowIdx % st.callWindows.length];
-    st.nextWindowIdx = (st.nextWindowIdx + 1) % st.callWindows.length;
+  private fireCueWindow(
+    st: CueSlotState,
+    peakGain: number,
+    opts: { lpfHz: number; wetSend: number; pan?: number }
+  ) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || !st.buffer || st.windows.length === 0) return;
+    const win = st.windows[st.nextIdx % st.windows.length];
+    st.nextIdx = (st.nextIdx + 1) % st.windows.length;
 
     st.stepSeed = (Math.imul(st.stepSeed, 1664525) + 1013904223) >>> 0;
-    const rand = st.stepSeed / 4294967296;
+    const r = st.stepSeed / 4294967296;
     st.lastPanSign = -st.lastPanSign;
-    const pan = st.lastPanSign * (0.12 + rand * 0.30);
+    const pan = opts.pan ?? st.lastPanSign * (0.14 + r * 0.28);
 
-    const fadeIn = immediate ? 0.16 : 0.65;
-    const fadeOut = 0.75;
-    const dur = Math.max(fadeIn + fadeOut + 0.4, win.durSec);
+    const now = this.ctx.currentTime;
+    const fadeIn = st.slot === 'sync' ? 0.45 : 0.22;
+    const fadeOut = st.slot === 'sync' ? 0.85 : 0.65;
+    const dur = Math.max(fadeIn + fadeOut + 0.3, win.durSec);
 
     const src = this.ctx.createBufferSource();
     src.buffer = st.buffer;
 
+    const lpf = this.ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(clamp(opts.lpfHz, 600, 11500), now);
+    lpf.Q.setValueAtTime(0.62, now);
+
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, atTime);
-    g.gain.setValueCurveAtTime(CURVE_FADE_IN, atTime, fadeIn);
-    g.gain.setValueCurveAtTime(CURVE_FADE_OUT, atTime + dur - fadeOut, fadeOut);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.setValueCurveAtTime(CURVE_FADE_IN, now, fadeIn);
+    g.gain.setValueCurveAtTime(CURVE_FADE_OUT, now + dur - fadeOut, fadeOut);
+
+    const levelGain = this.ctx.createGain();
+    levelGain.gain.setValueAtTime(clamp(peakGain, 0.0001, 1.0), now);
 
     const panner = this.ctx.createStereoPanner();
-    panner.pan.setValueAtTime(pan, atTime);
+    panner.pan.setValueAtTime(clamp(pan, -0.75, 0.75), now);
 
-    src.connect(g);
-    g.connect(panner);
-    panner.connect(st.lpf);
+    const wetG = this.ctx.createGain();
+    wetG.gain.setValueAtTime(clamp(opts.wetSend, 0, 0.6), now);
 
-    const deck: ScheduledDeck = {
-      src,
-      gain: g,
-      panner,
-      startedAt: atTime,
-      endAt: atTime + dur,
-      fadeOutApplied: true
-    };
-    st.decks.push(deck);
+    src.connect(lpf);
+    lpf.connect(g);
+    g.connect(levelGain);
+    levelGain.connect(panner);
+    panner.connect(this.safetyBus);
+    panner.connect(wetG);
+    wetG.connect(this.wetBus);
 
     src.onended = () => {
       try {
         src.disconnect();
+        lpf.disconnect();
         g.disconnect();
+        levelGain.disconnect();
         panner.disconnect();
+        wetG.disconnect();
       } catch {
         // ignore
       }
     };
-    src.start(atTime, win.startSec, dur);
-
-    // Next natural organic pause (6..13.5 s with golden-ratio scatter)
-    const gap = 6.0 + ((rand * 1.61803398875) % 1.0) * 7.5;
-    st.nextCallAt = atTime + dur + gap;
-  }
-
-  private stopAllDecks(st: LayerState, now: number, fadeSec: number) {
-    const decks = st.decks.splice(0, st.decks.length);
-    for (const d of decks) {
-      try {
-        d.gain.gain.cancelScheduledValues(now);
-        d.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.02, fadeSec * 0.35));
-        d.src.stop(now + fadeSec + 0.08);
-      } catch {
-        // ignore
-      }
-    }
+    src.start(now, win.startSec, dur);
   }
 }

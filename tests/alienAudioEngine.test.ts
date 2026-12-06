@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ALIEN_ANIMAL_SOUNDS,
-  ALIEN_NATURE_SOUNDS,
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
+  LIVING_DRONE_META,
   MUSICAL_ROOT_LADDER,
+  NATURE_BREATH_META,
+  WILDLIFE_SYNC_META,
+  WILDLIFE_TURNAROUND_META,
   alienAudioEngine,
   clampAlienAudioMixerConfig,
   detectVoiceRangePreset,
@@ -291,41 +293,48 @@ test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET reso
   assert.ok(seenBars.size >= 3, 'Harmony must evolve through multiple voice-led modal centers');
 });
 
-test('Nature & Animal CC0 soundscapes have valid MP3 assets, verified licenses, clean loop trimming, and config defaults', () => {
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.natureSound, 'off');
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.animalSound, 'off');
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.natureBreathSync, false);
+test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options with valid MP3s, subpath URL resolution, and defaults', () => {
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.noiseModel, 'brown');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.droneTimbre, 'vocal_hum');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.syncTimbre, 'cello_swell');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.turnaroundTimbre, 'prosody_glide');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.heartbeatTimbre, 'off');
 
-  const natureTracks = ALIEN_NATURE_SOUNDS.filter((n) => n.id !== 'off');
-  const animalTracks = ALIEN_ANIMAL_SOUNDS.filter((a) => a.id !== 'off');
-  assert.equal(natureTracks.length, 6);
-  assert.equal(animalTracks.length, 7);
+  const allMetas = [
+    ...NATURE_BREATH_META,
+    ...LIVING_DRONE_META,
+    ...WILDLIFE_SYNC_META,
+    ...WILDLIFE_TURNAROUND_META
+  ];
+  const uniqueFiles = new Set(allMetas.map((m) => m.filename));
+  assert.equal(uniqueFiles.size, 13, 'Expected all 13 curated CC0/PD audio files referenced');
+
+  assert.equal(
+    resolveSoundscapeAssetUrl('ocean_surf.mp3', 'https://wademan15.github.io/The-Heart-App/'),
+    'https://wademan15.github.io/The-Heart-App/audio/soundscapes/ocean_surf.mp3'
+  );
+  assert.equal(
+    resolveSoundscapeAssetUrl('whale_song.mp3', 'https://wademan15.github.io/The-Heart-App'),
+    'https://wademan15.github.io/The-Heart-App/audio/soundscapes/whale_song.mp3'
+  );
 
   const licensesPath = path.join(ROOT, 'public/audio/soundscapes/LICENSES.md');
   assert.ok(fs.existsSync(licensesPath), 'Missing public/audio/soundscapes/LICENSES.md');
   const licensesMd = fs.readFileSync(licensesPath, 'utf8');
 
-  for (const track of [...natureTracks, ...animalTracks]) {
-    assert.ok(track.filename.endsWith('.mp3'), `Expected .mp3 filename for ${track.id}`);
-    assert.ok(
-      resolveSoundscapeAssetUrl(track.filename).endsWith(`/audio/soundscapes/${track.filename}`),
-      `Unexpected resolved asset URL for ${track.id}`
-    );
-
-    const filePath = path.join(ROOT, 'public/audio/soundscapes', track.filename);
-    assert.ok(fs.existsSync(filePath), `Missing soundscape file ${track.filename}`);
+  for (const filename of uniqueFiles) {
+    assert.ok(filename.endsWith('.mp3'), `Expected .mp3 filename, got ${filename}`);
+    const filePath = path.join(ROOT, 'public/audio/soundscapes', filename);
+    assert.ok(fs.existsSync(filePath), `Missing soundscape file ${filename}`);
     const bytes = fs.readFileSync(filePath);
-    assert.ok(bytes.length > 20_000, `Soundscape ${track.filename} unexpectedly small (${bytes.length} bytes)`);
+    assert.ok(bytes.length > 20_000, `Soundscape ${filename} unexpectedly small (${bytes.length} bytes)`);
 
     const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
     const isMpegSync = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
-    assert.ok(isId3 || isMpegSync, `${track.filename} missing valid ID3/MPEG frame header`);
+    assert.ok(isId3 || isMpegSync, `${filename} missing valid ID3/MPEG frame header`);
 
-    assert.ok(licensesMd.includes(track.filename), `LICENSES.md missing ${track.filename}`);
-    assert.ok(
-      /CC0|Public Domain/.test(licensesMd),
-      `LICENSES.md must document verified CC0 / Public Domain status`
-    );
+    assert.ok(licensesMd.includes(filename), `LICENSES.md missing ${filename}`);
+    assert.ok(/CC0|Public Domain/.test(licensesMd), 'LICENSES.md must document verified CC0 / Public Domain status');
   }
 
   // Verify MP3 encoder priming/trailing silence stripping
@@ -337,24 +346,26 @@ test('Nature & Animal CC0 soundscapes have valid MP3 assets, verified licenses, 
   assert.ok(bounds.startSec >= 0.029 && bounds.startSec <= 0.032, `Unexpected trimmed start ${bounds.startSec}`);
   assert.ok(bounds.endSec >= 0.968 && bounds.endSec <= 0.972, `Unexpected trimmed end ${bounds.endSec}`);
 
-  // Verify clamping & defaults for new Nature & Animal fields
-  const clamped = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
-    natureSound: 'ocean_surf',
-    natureVolume: 3,
-    natureBreathSync: true,
-    animalSound: 'whale_song',
-    animalVolume: -1
+  // Verify clamping accepts all biofeedback nature & wildlife options on their channels
+  const bioSelected = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    noiseModel: 'ocean_surf',
+    droneTimbre: 'cat_purr',
+    syncTimbre: 'whale_song',
+    turnaroundTimbre: 'owl_call'
   });
-  assert.equal(clamped.natureSound, 'ocean_surf');
-  assert.equal(clamped.natureVolume, 1.0);
-  assert.equal(clamped.natureBreathSync, true);
-  assert.equal(clamped.animalSound, 'whale_song');
-  assert.equal(clamped.animalVolume, 0.0);
+  assert.equal(bioSelected.noiseModel, 'ocean_surf');
+  assert.equal(bioSelected.droneTimbre, 'cat_purr');
+  assert.equal(bioSelected.syncTimbre, 'whale_song');
+  assert.equal(bioSelected.turnaroundTimbre, 'owl_call');
 
   const rejected = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
-    natureSound: 'invalid_track' as never,
-    animalSound: 'invalid_animal' as never
+    noiseModel: 'invalid_track' as never,
+    droneTimbre: 'invalid_drone' as never,
+    syncTimbre: 'invalid_sync' as never,
+    turnaroundTimbre: 'invalid_turn' as never
   });
-  assert.equal(rejected.natureSound, 'off');
-  assert.equal(rejected.animalSound, 'off');
+  assert.equal(rejected.noiseModel, 'brown');
+  assert.equal(rejected.droneTimbre, 'vocal_hum');
+  assert.equal(rejected.syncTimbre, 'cello_swell');
+  assert.equal(rejected.turnaroundTimbre, 'prosody_glide');
 });
