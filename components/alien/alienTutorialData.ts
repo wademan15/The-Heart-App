@@ -86,10 +86,10 @@ const makeEyesClosedBeat = (id: string, subHint?: string): AlienTutorialBeat => 
   alienReading: BEAT_SEAL_AUDIO.reading,
   label: 'EYES-CLOSED AUDIO & PACE',
   decodedText:
-    'WHEN THE GOLDEN CHORD OPENS, CLOSE YOUR EYES. THE TIDE AND CHIME WILL GUIDE YOU ON ANY SPEAKER.',
+    'WHEN THE GOLDEN CHORD OPENS, CLOSE YOUR EYES. THE TIDE AND CHIME WILL GUIDE YOU BY EAR.',
   subHint:
     subHint ??
-    'Tap the Soundwave glyph below for mono- and headphone-ready audio; tap the Aperture to tune pace.',
+    'Tap the Soundwave below to open the audio field; tap the Aperture to tune your breath pace.',
   tagDesktop: { xPct: 74, yPct: 54 },
   tagMobile: { xPct: 68, yPct: 50 },
   anchorDesktop: { xPct: 58, yPct: 91 },
@@ -209,7 +209,7 @@ export const ALIEN_TUTORIALS: Partial<
         alienReading: BEAT_SEAL_IB_1.reading,
         label: 'OUTER BREATH PEARL',
         decodedText:
-          'THE SAPPHIRE CRYSTAL ORBS THE OUTER RING IN TIME WITH YOUR BREATH CYCLE.',
+          'THE SAPPHIRE CRYSTAL ORBITS THE OUTER RING IN TIME WITH YOUR BREATH CYCLE.',
         subHint:
           '12 o’clock marks peak inhale; 6 o’clock marks the calm bottom of exhale.',
         tagDesktop: { xPct: 22, yPct: 22 },
@@ -371,11 +371,11 @@ export const ALIEN_TUTORIALS: Partial<
         transmissionTag: 'TRANSMISSION 04 / 05',
         alienGlyphs: BEAT_SEAL_IC_4.glyphs,
         alienReading: BEAT_SEAL_IC_4.reading,
-        label: 'FIFTEEN ACOUSTIC RINGS',
+        label: 'ACOUSTIC RINGS',
         decodedText:
-          'WHEN NOISE COLLAPSES INTO ONE GOLDEN CHORD, ALL FIFTEEN BACKGROUND RINGS WARM AND PULSE OUTWARD.',
+          'WHEN NOISE COLLAPSES INTO ONE GOLDEN CHORD, THE BACKGROUND RINGS WARM AND PULSE OUTWARD.',
         subHint:
-          'The quiet obsidian outer harp lets you confirm pure 0.10 Hz focus in half a glance.',
+          'The quiet obsidian outer harp lets you confirm pure 0.10 Hz focus at a glance.',
         tagDesktop: { xPct: 78, yPct: 56 },
         tagMobile: { xPct: 68, yPct: 52 },
         anchorDesktop: { xPct: 67, yPct: 36 },
