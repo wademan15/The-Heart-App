@@ -12,6 +12,14 @@
 
 import { audioArbiter, createAudioContext } from './audioArbiter.ts';
 import type { AlienChamberId } from '../components/alien/alienTypes.ts';
+import {
+  FractalMusicComposer,
+  type FractalMusicScale,
+  type FractalMusicStyle,
+  type GoldenChordVoicing
+} from './fractalMusicEngine.ts';
+
+export type { FractalMusicScale, FractalMusicStyle, GoldenChordVoicing };
 
 export type AlienAudioMode = 'chimes' | 'air' | 'pulse';
 
@@ -47,6 +55,10 @@ export interface AlienAudioMixerConfig {
   turnaroundVolume: number;   // 0.0..1.0
   heartbeatTimbre: AlienHeartbeatTimbre;
   heartbeatVolume: number;    // 0.0..1.0
+  goldenChord: GoldenChordVoicing;
+  goldenBloom: number;        // 0.0..1.0 (unfolds stacked 5th / add9 / phi extensions)
+  musicScale: FractalMusicScale;
+  musicStyle: FractalMusicStyle;
 }
 
 export interface AlienNoiseProfileMeta {
@@ -164,7 +176,11 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   turnaroundTimbre: 'prosody_glide',
   turnaroundVolume: 0.46,
   heartbeatTimbre: 'off',
-  heartbeatVolume: 0.52
+  heartbeatVolume: 0.52,
+  goldenChord: 'golden_add9',
+  goldenBloom: 0.68,
+  musicScale: 'lydian',
+  musicStyle: 'fractal'
 };
 
 export interface AlienAudioTelemetry {
@@ -239,6 +255,9 @@ export function clampAlienAudioMixerConfig(
     'breath_swell'
   ];
   const validHb: AlienHeartbeatTimbre[] = ['off', 'stethoscope', 'sub_pulse', 'wood_tap', 'felt_tap'];
+  const validGolden: GoldenChordVoicing[] = ['open_fifth', 'golden_add9', 'lydian_alien', 'phi_halo'];
+  const validScale: FractalMusicScale[] = ['lydian', 'pentatonic', 'dorian', 'overtone'];
+  const validStyle: FractalMusicStyle[] = ['fractal', 'minimal'];
 
   const nextRoot = Math.round(clamp(partial.rootPitchHz ?? base.rootPitchHz, 80, 340));
   const voiceRange =
@@ -277,7 +296,16 @@ export function clampAlienAudioMixerConfig(
       partial.heartbeatTimbre && validHb.includes(partial.heartbeatTimbre)
         ? partial.heartbeatTimbre
         : base.heartbeatTimbre,
-    heartbeatVolume: clamp(partial.heartbeatVolume ?? base.heartbeatVolume, 0.0, 1.0)
+    heartbeatVolume: clamp(partial.heartbeatVolume ?? base.heartbeatVolume, 0.0, 1.0),
+    goldenChord:
+      partial.goldenChord && validGolden.includes(partial.goldenChord)
+        ? partial.goldenChord
+        : base.goldenChord,
+    goldenBloom: clamp(partial.goldenBloom ?? base.goldenBloom, 0.0, 1.0),
+    musicScale:
+      partial.musicScale && validScale.includes(partial.musicScale) ? partial.musicScale : base.musicScale,
+    musicStyle:
+      partial.musicStyle && validStyle.includes(partial.musicStyle) ? partial.musicStyle : base.musicStyle
   };
 }
 
@@ -466,7 +494,7 @@ export function generateNormalizedNoiseSamples(
   return out;
 }
 
-function buildHallReverbIR(ctx: AudioContext, durationSec = 3.2): AudioBuffer {
+function buildHallReverbIR(ctx: AudioContext, durationSec = 4.2): AudioBuffer {
   const sr = ctx.sampleRate;
   const len = Math.floor(sr * durationSec);
   const buf = ctx.createBuffer(2, len, sr);
@@ -480,11 +508,11 @@ function buildHallReverbIR(ctx: AudioContext, durationSec = 3.2): AudioBuffer {
     };
     for (let i = 0; i < len; i++) {
       const t = i / len;
-      const attack = Math.min(1, i / (sr * 0.032));
-      const decay = 0.62 * Math.exp(-t * 4.2) + 0.38 * Math.exp(-t * 1.8);
-      const alpha = 0.06 + 0.20 * (1 - t);
+      const attack = Math.min(1, i / (sr * 0.042));
+      const decay = 0.62 * Math.exp(-t * 4.0) + 0.38 * Math.exp(-t * 1.65);
+      const alpha = 0.05 + 0.16 * (1 - t);
       lp += alpha * (rand() - lp);
-      data[i] = lp * attack * decay * 0.34;
+      data[i] = lp * attack * decay * 0.32;
     }
   }
   return buf;
@@ -539,16 +567,19 @@ class AlienMeditativeAudioEngine {
   private droneLpf: BiquadFilterNode | null = null;
   private droneGain: GainNode | null = null;
 
-  // Telemetry smoothing & cadence state
+  // Telemetry smoothing, 1/f composer & cadence state
+  private composer = new FractalMusicComposer();
   private smoothBreath = 0.5;
   private smoothLock = 0.5;
+  private latestAlphaT = 1.0;
+  private breathCycleCount = 0;
+  private nextMotifAt = 0;
   private horizonIgnited = false;
   private prevBreathVal = 0.5;
   private breathRising = true;
   private lastTurnChimeAt = 0;
   private lastSyncSwellAt = 0;
   private lastBeatToneAt = 0;
-  private lastHarpIndex = 0;
   private lastResumeTryAt = 0;
 
   isActive(): boolean {
@@ -665,9 +696,9 @@ class AlienMeditativeAudioEngine {
     this.safetyBus = limiter;
     this.masterGain = masterGain;
 
-    // 2. Warm Hall Reverb Bus (3.2 s stone room)
+    // 2. Warm Hall Reverb Bus (4.2 s stone room)
     const convolver = ctx.createConvolver();
-    convolver.buffer = buildHallReverbIR(ctx, 3.2);
+    convolver.buffer = buildHallReverbIR(ctx, 4.2);
     const wetGain = ctx.createGain();
     wetGain.gain.setValueAtTime(this.config.reverbMix * 0.55, now);
     convolver.connect(wetGain);
@@ -777,9 +808,11 @@ class AlienMeditativeAudioEngine {
 
     this.prevBreathVal = 0.5;
     this.breathRising = true;
+    this.breathCycleCount = 0;
     this.lastTurnChimeAt = now - 2.0;
     this.lastSyncSwellAt = now - 3.0;
     this.lastBeatToneAt = now - 0.8;
+    this.nextMotifAt = now + 2.4;
     this.lastResumeTryAt = now;
 
     this.running = true;
@@ -1065,6 +1098,7 @@ class AlienMeditativeAudioEngine {
     // Smooth telemetry so breath LPF and drone swelling never jitter
     this.smoothBreath += (breath - this.smoothBreath) * 0.24;
     this.smoothLock += (combinedLock - this.smoothLock) * 0.14;
+    this.latestAlphaT = clamp(t.alphaT || 1.0, 0.5, 1.5);
 
     if (t.chamber === 'horizon') {
       const st = evaluateHorizonAudioState(combinedLock, this.horizonIgnited, breath);
@@ -1086,7 +1120,7 @@ class AlienMeditativeAudioEngine {
     this.applyDroneParameters(now);
 
     if (this.mode !== 'air') {
-      // Soft Polyvagal turnaround cue at inhale peak / exhale bottom
+      // Non-repeating 1/f Polyvagal turnaround phrases at inhale peak / exhale bottom
       const deltaB = breath - this.prevBreathVal;
       if (Math.abs(deltaB) > 0.0025) {
         const nextRising = deltaB > 0;
@@ -1096,6 +1130,12 @@ class AlienMeditativeAudioEngine {
           const isNadir = nextRising && breath < 0.32;
           if (isCrest || isNadir) {
             this.lastTurnChimeAt = now;
+            if (isNadir) {
+              this.breathCycleCount++;
+              if (this.breathCycleCount % 2 === 0) {
+                this.composer.advanceHarmony(this.smoothLock);
+              }
+            }
             this.triggerTurnaroundCue(
               this.getActiveRootPitch(),
               isCrest,
@@ -1106,23 +1146,45 @@ class AlienMeditativeAudioEngine {
         this.breathRising = nextRising;
       }
 
-      // Gentle reinforcing sync swell when sustained high coherence (~every 6.5s)
-      if (this.smoothLock >= 0.78 && now - this.lastSyncSwellAt >= 6.5) {
+      // Gentle Golden Chord swell when sustained high coherence (~every 7.5s)
+      if (this.smoothLock >= 0.78 && now - this.lastSyncSwellAt >= 7.5) {
         this.lastSyncSwellAt = now;
         this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume * 0.85);
+      }
+
+      // Sparse golden-ratio-spaced 1/f stereo celestial phrases in 'fractal' style
+      if (
+        this.config.musicStyle === 'fractal' &&
+        (this.config.syncTimbre !== 'off' || this.config.turnaroundTimbre !== 'off') &&
+        now >= this.nextMotifAt
+      ) {
+        const motif = this.composer.nextAmbientMotif({
+          rootHz: this.getActiveRootPitch(),
+          scale: this.config.musicScale,
+          voicing: this.config.goldenChord,
+          bloom: this.config.goldenBloom,
+          coherence: this.smoothLock,
+          alphaT: this.latestAlphaT
+        });
+        this.nextMotifAt = now + motif.nextWaitSec;
+        const motifVol =
+          Math.max(this.config.syncVolume, this.config.turnaroundVolume) * (0.048 + 0.042 * this.smoothLock);
+        for (const n of motif.notes) {
+          this.playCelestialGlassNote(n.freqHz, motifVol * n.weight, n.pan, n.delaySec);
+        }
       }
     }
 
     this.prevBreathVal = breath;
   }
 
-  onHeartbeat(chamber: AlienChamberId, ratio = 1.0, coherence = 0.5, stillness = 0.8) {
+  onHeartbeat(chamber: AlienChamberId, _ratio = 1.0, coherence = 0.5, stillness = 0.8) {
     if (!this.running || !this.ctx || !this.safetyBus) return;
     if (this.mode === 'air') return;
 
     const now = this.ctx.currentTime;
     const isPulseActive = this.config.heartbeatTimbre !== 'off' || this.mode === 'pulse';
-    const minInterval = isPulseActive ? 0.28 : 1.4;
+    const minInterval = isPulseActive ? 0.28 : 2.2;
     if (now - this.lastBeatToneAt < minInterval) return;
 
     if (isPulseActive) {
@@ -1131,18 +1193,26 @@ class AlienMeditativeAudioEngine {
       return;
     }
 
-    // Chamber IV Mind interoceptive harp response uses gentle filtered tone on root scale
+    // Chamber IV Mind interoceptive harp response uses gentle 1/f voice-led notes
     if (chamber === 'mind' && this.config.turnaroundTimbre !== 'off') {
       this.lastBeatToneAt = now;
-      const norm = clamp((ratio - 0.85) / 0.35, 0, 1);
-      const targetIdx = Math.round(norm * (JI_PENTATONIC_RATIOS.length - 1));
-      const stepIdx =
-        Math.abs(targetIdx - this.lastHarpIndex) > 3
-          ? this.lastHarpIndex + Math.sign(targetIdx - this.lastHarpIndex) * 2
-          : targetIdx;
-      this.lastHarpIndex = clamp(stepIdx, 0, JI_PENTATONIC_RATIOS.length - 1);
-      const freq = this.getActiveRootPitch() * 2 * JI_PENTATONIC_RATIOS[this.lastHarpIndex];
-      this.playSlowPadVoice(freq, 'sine', 0.04, 1.5, this.config.turnaroundVolume * (0.09 + coherence * 0.06), 950);
+      const motif = this.composer.nextAmbientMotif({
+        rootHz: this.getActiveRootPitch(),
+        scale: this.config.musicScale,
+        voicing: this.config.goldenChord,
+        bloom: this.config.goldenBloom,
+        coherence,
+        alphaT: this.latestAlphaT
+      });
+      const lead = motif.notes[0];
+      if (lead) {
+        this.playCelestialGlassNote(
+          lead.freqHz,
+          this.config.turnaroundVolume * (0.065 + coherence * 0.055),
+          lead.pan,
+          0
+        );
+      }
     }
   }
 
@@ -1165,28 +1235,83 @@ class AlienMeditativeAudioEngine {
     this.playSlowPadVoice(pitch, 'sine', 0.04, 2.0, this.config.turnaroundVolume * (0.14 + accuracy * 0.08), 960);
   }
 
-  // ---- Mature Polyvagal Synthesis Primitives ----
+  // ---- Mature Polyvagal Golden-Chord & 1/f Stereo Synthesis Primitives ----
 
   private triggerSyncCue(rootHz: number, volume: number) {
     const timbre = this.config.syncTimbre;
     if (timbre === 'off' || volume <= 0.01) return;
 
+    this.composer.advanceHarmony(this.smoothLock);
+    const chord = this.composer.nextGoldenChord({
+      rootHz,
+      voicing: this.config.goldenChord,
+      scale: this.config.musicScale,
+      bloom: this.config.goldenBloom,
+      coherence: this.smoothLock,
+      alphaT: this.latestAlphaT
+    });
+
     const baseVol = clamp(volume, 0, 1);
-    if (timbre === 'cello_swell') {
-      this.playSlowPadVoice(rootHz, 'sawtooth', 0.55, 3.8, baseVol * 0.14, 520);
-      this.playSlowPadVoice(rootHz * 1.5, 'sawtooth', 0.65, 3.8, baseVol * 0.10, 620);
-      this.playSlowPadVoice(rootHz * 2.0, 'triangle', 0.72, 3.6, baseVol * 0.09, 860);
-    } else if (timbre === 'vocal_ooh') {
-      this.playVocalFormantVoice(rootHz, baseVol * 0.18, 0.65, 3.6);
-      this.playVocalFormantVoice(rootHz * 1.5, baseVol * 0.13, 0.75, 3.8);
-    } else if (timbre === 'tibetan_triad') {
-      this.playSlowPadVoice(rootHz * 2.0, 'sine', 0.12, 4.2, baseVol * 0.16, 1100);
-      this.playSlowPadVoice(rootHz * 2.0 * 2.756, 'sine', 0.14, 2.8, baseVol * 0.045, 1300);
-      this.playSlowPadVoice(rootHz * 3.0, 'sine', 0.24, 3.9, baseVol * 0.11, 1200);
-    } else {
-      // quartz_bloom
-      this.playSlowPadVoice(rootHz * 2.0, 'sine', 0.45, 3.6, baseVol * 0.15, 1200);
-      this.playSlowPadVoice(rootHz * 3.0, 'sine', 0.58, 3.6, baseVol * 0.11, 1350);
+    for (const n of chord.notes) {
+      if (timbre === 'cello_swell') {
+        this.playStereoEnsembleVoice(
+          n.freqHz,
+          n.ratio > 1.8 ? 'triangle' : 'sawtooth',
+          0.95,
+          5.2,
+          baseVol * 0.065 * n.weight,
+          620,
+          n.pan,
+          n.delaySec,
+          4.0
+        );
+      } else if (timbre === 'vocal_ooh') {
+        this.playVocalFormantVoice(
+          n.freqHz,
+          baseVol * 0.09 * n.weight,
+          1.1,
+          5.0,
+          n.pan,
+          n.delaySec
+        );
+      } else if (timbre === 'tibetan_triad') {
+        this.playStereoEnsembleVoice(
+          n.freqHz * 1.5,
+          'sine',
+          0.18,
+          5.8,
+          baseVol * 0.08 * n.weight,
+          1150,
+          n.pan,
+          n.delaySec,
+          2.0
+        );
+        if (n.ratio === 1) {
+          this.playCelestialGlassNote(n.freqHz * 2.756, baseVol * 0.032, -n.pan, n.delaySec + 0.08);
+        }
+      } else {
+        // quartz_bloom
+        this.playStereoEnsembleVoice(
+          n.freqHz * 2.0,
+          'sine',
+          0.72,
+          5.4,
+          baseVol * 0.078 * n.weight,
+          1280,
+          n.pan,
+          n.delaySec,
+          3.2
+        );
+      }
+    }
+
+    if (chord.shimmerHz !== null) {
+      this.playCelestialGlassNote(
+        chord.shimmerHz,
+        baseVol * 0.036 * Math.max(0.35, this.config.goldenBloom),
+        0.24,
+        0.95
+      );
     }
   }
 
@@ -1194,28 +1319,61 @@ class AlienMeditativeAudioEngine {
     const timbre = this.config.turnaroundTimbre;
     if (timbre === 'off' || volume <= 0.01) return;
 
+    const phrase = this.composer.nextTurnaroundPhrase({
+      rootHz,
+      isCrest,
+      scale: this.config.musicScale,
+      voicing: this.config.goldenChord,
+      bloom: this.config.goldenBloom,
+      alphaT: this.latestAlphaT
+    });
+
     const baseVol = clamp(volume, 0, 1);
     if (timbre === 'prosody_glide') {
-      // Warm gentle inflection within Porges vocal prosody band (~200-800 Hz)
-      const fStart = isCrest ? rootHz * 2.0 : rootHz * 2.25;
-      const fEnd = isCrest ? rootHz * 2.5 : rootHz * 1.5;
-      this.playGlidePadVoice(fStart, fEnd, 0.28, 2.1, baseVol * 0.16, 860);
+      this.playGlidePadVoice(phrase.startHz, phrase.endHz, 0.34, 2.8, baseVol * 0.125, 860, phrase.pan);
+      this.playStereoEnsembleVoice(
+        phrase.harmonyHz * 0.5,
+        'sine',
+        0.48,
+        3.2,
+        baseVol * 0.045,
+        640,
+        -phrase.pan * 0.6,
+        0.12,
+        2.5
+      );
     } else if (timbre === 'tibetan_bowl') {
-      const f = rootHz * (isCrest ? 2.5 : 2.0);
-      this.playSlowPadVoice(f, 'sine', 0.08, 3.2, baseVol * 0.17, 1050);
-      this.playSlowPadVoice(f * 2.756, 'sine', 0.09, 2.0, baseVol * 0.045, 1200);
+      this.playStereoEnsembleVoice(phrase.endHz, 'sine', 0.12, 4.2, baseVol * 0.10, 1080, phrase.pan, 0, 2.0);
+      this.playCelestialGlassNote(phrase.harmonyHz, baseVol * 0.055, -phrase.pan, 0.20);
     } else if (timbre === 'temple_gong') {
-      const f = rootHz * (isCrest ? 1.5 : 1.0);
-      this.playSlowPadVoice(f, 'triangle', 0.14, 3.6, baseVol * 0.19, 640);
-      this.playSlowPadVoice(f * 2.42, 'sine', 0.16, 2.4, baseVol * 0.055, 820);
+      this.playStereoEnsembleVoice(
+        phrase.endHz * 0.5,
+        'triangle',
+        0.18,
+        4.6,
+        baseVol * 0.11,
+        640,
+        phrase.pan,
+        0,
+        2.2
+      );
+      this.playStereoEnsembleVoice(
+        phrase.harmonyHz * 0.5,
+        'sine',
+        0.24,
+        4.2,
+        baseVol * 0.06,
+        740,
+        -phrase.pan,
+        0.14,
+        1.8
+      );
     } else if (timbre === 'felt_chord') {
-      const f = rootHz * (isCrest ? 2.0 : 1.5);
-      this.playSlowPadVoice(f, 'triangle', 0.12, 2.2, baseVol * 0.15, 720);
-      this.playSlowPadVoice(f * 1.5, 'sine', 0.15, 2.2, baseVol * 0.10, 780);
+      this.playStereoEnsembleVoice(phrase.endHz, 'triangle', 0.16, 3.0, baseVol * 0.09, 720, phrase.pan, 0, 2.5);
+      this.playCelestialGlassNote(phrase.harmonyHz, baseVol * 0.065, -phrase.pan, 0.16);
     } else {
-      // breath_swell: soft gentle mid-air harmonic whisper
-      const f = rootHz * (isCrest ? 2.5 : 2.0);
-      this.playSlowPadVoice(f, 'sine', 0.42, 1.8, baseVol * 0.13, 720);
+      // breath_swell
+      this.playCelestialGlassNote(phrase.endHz, baseVol * 0.095, phrase.pan, 0);
     }
   }
 
@@ -1284,13 +1442,133 @@ class AlienMeditativeAudioEngine {
     osc.stop(t0 + attackSec + decaySec + 0.1);
   }
 
+  private playStereoEnsembleVoice(
+    freqHz: number,
+    type: OscillatorType,
+    attackSec: number,
+    decaySec: number,
+    peakGain: number,
+    lpfHz: number,
+    pan: number,
+    delaySec = 0,
+    detuneCents = 3.5
+  ) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.0008) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + delaySec;
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(clamp(lpfHz, 180, 1650), t0);
+    lpf.Q.setValueAtTime(0.65, t0);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
+
+    const oscL = ctx.createOscillator();
+    const oscR = ctx.createOscillator();
+    oscL.type = type;
+    oscR.type = type;
+    oscL.frequency.setValueAtTime(clamp(freqHz, 55, 1600), t0);
+    oscR.frequency.setValueAtTime(clamp(freqHz, 55, 1600), t0);
+    oscL.detune.setValueAtTime(-detuneCents, t0);
+    oscR.detune.setValueAtTime(detuneCents, t0);
+
+    oscL.connect(lpf);
+    oscR.connect(lpf);
+    lpf.connect(g);
+    g.connect(panner);
+    panner.connect(this.safetyBus);
+    panner.connect(this.wetBus);
+
+    oscL.onended = () => {
+      try {
+        oscL.disconnect();
+        oscR.disconnect();
+        lpf.disconnect();
+        g.disconnect();
+        panner.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    oscL.start(t0);
+    oscR.start(t0);
+    oscL.stop(t0 + attackSec + decaySec + 0.12);
+    oscR.stop(t0 + attackSec + decaySec + 0.12);
+  }
+
+  private playCelestialGlassNote(freqHz: number, peakGain: number, pan: number, delaySec = 0) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.0008) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + delaySec;
+    const atk = 0.22;
+    const dec = 4.2;
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(clamp(freqHz * 2.4, 420, 1450), t0);
+    lpf.Q.setValueAtTime(0.6, t0);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'sine';
+    osc2.type = 'sine';
+    osc1.frequency.setValueAtTime(clamp(freqHz, 80, 1400), t0);
+    osc2.frequency.setValueAtTime(clamp(freqHz * 2.0, 160, 2200), t0);
+
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, t0);
+    g1.gain.linearRampToValueAtTime(peakGain, t0 + atk);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+    g2.gain.setValueAtTime(0.0001, t0);
+    g2.gain.linearRampToValueAtTime(peakGain * 0.15, t0 + atk);
+    g2.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec * 0.65);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(lpf);
+    g2.connect(lpf);
+    lpf.connect(panner);
+    panner.connect(this.safetyBus);
+    panner.connect(this.wetBus);
+
+    osc1.onended = () => {
+      try {
+        osc1.disconnect();
+        osc2.disconnect();
+        g1.disconnect();
+        g2.disconnect();
+        lpf.disconnect();
+        panner.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    osc1.start(t0);
+    osc2.start(t0);
+    osc1.stop(t0 + atk + dec + 0.12);
+    osc2.stop(t0 + atk + dec + 0.12);
+  }
+
   private playGlidePadVoice(
     startHz: number,
     endHz: number,
     attackSec: number,
     decaySec: number,
     peakGain: number,
-    lpfHz: number
+    lpfHz: number,
+    pan = 0
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
     const ctx = this.ctx;
@@ -1311,28 +1589,40 @@ class AlienMeditativeAudioEngine {
     g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
 
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
+
     osc.connect(lpf);
     lpf.connect(g);
-    g.connect(this.safetyBus);
-    g.connect(this.wetBus);
+    g.connect(panner);
+    panner.connect(this.safetyBus);
+    panner.connect(this.wetBus);
 
     osc.onended = () => {
       try {
         osc.disconnect();
         lpf.disconnect();
         g.disconnect();
+        panner.disconnect();
       } catch {
         // ignore
       }
     };
     osc.start(t0);
-    osc.stop(t0 + attackSec + decaySec + 0.1);
+    osc.stop(t0 + attackSec + decaySec + 0.12);
   }
 
-  private playVocalFormantVoice(freqHz: number, peakGain: number, attackSec: number, decaySec: number) {
+  private playVocalFormantVoice(
+    freqHz: number,
+    peakGain: number,
+    attackSec: number,
+    decaySec: number,
+    pan = 0,
+    delaySec = 0
+  ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
     const ctx = this.ctx;
-    const t0 = ctx.currentTime;
+    const t0 = ctx.currentTime + delaySec;
 
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -1355,11 +1645,15 @@ class AlienMeditativeAudioEngine {
     g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
 
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
+
     osc.connect(f1);
     f1.connect(lpf);
     lpf.connect(g);
-    g.connect(this.safetyBus);
-    g.connect(this.wetBus);
+    g.connect(panner);
+    panner.connect(this.safetyBus);
+    panner.connect(this.wetBus);
 
     osc.onended = () => {
       try {
@@ -1367,12 +1661,13 @@ class AlienMeditativeAudioEngine {
         f1.disconnect();
         lpf.disconnect();
         g.disconnect();
+        panner.disconnect();
       } catch {
         // ignore
       }
     };
     osc.start(t0);
-    osc.stop(t0 + attackSec + decaySec + 0.1);
+    osc.stop(t0 + attackSec + decaySec + 0.12);
   }
 
   private playCardiacThump(

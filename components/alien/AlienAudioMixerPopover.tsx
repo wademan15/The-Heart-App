@@ -15,7 +15,10 @@ import {
   type AlienDroneTimbre,
   type AlienHeartbeatTimbre,
   type AlienSyncTimbre,
-  type AlienTurnaroundTimbre
+  type AlienTurnaroundTimbre,
+  type FractalMusicScale,
+  type FractalMusicStyle,
+  type GoldenChordVoicing
 } from '../../services/alienAudioEngine';
 
 export interface AlienAudioMixerPopoverProps {
@@ -61,6 +64,20 @@ const HEARTBEAT_OPTIONS: { id: AlienHeartbeatTimbre; label: string }[] = [
   { id: 'sub_pulse', label: 'Deep Sub' },
   { id: 'wood_tap', label: 'Wood' },
   { id: 'felt_tap', label: 'Felt' }
+];
+
+const GOLDEN_CHORD_OPTIONS: { id: GoldenChordVoicing; label: string }[] = [
+  { id: 'open_fifth', label: 'Open 5th' },
+  { id: 'golden_add9', label: 'Golden Add9' },
+  { id: 'lydian_alien', label: 'Lydian Alien' },
+  { id: 'phi_halo', label: 'Phi Halo' }
+];
+
+const MUSIC_SCALE_OPTIONS: { id: FractalMusicScale; label: string }[] = [
+  { id: 'lydian', label: 'Lydian' },
+  { id: 'pentatonic', label: 'Pentatonic' },
+  { id: 'dorian', label: 'Dorian' },
+  { id: 'overtone', label: 'Overtone' }
 ];
 
 export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
@@ -391,7 +408,108 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </div>
         </section>
 
-        {/* 3. Heart-Breath Sync Swell */}
+        {/* 3. Golden Chord (Pure Perfect Fifth) & 1/f Fractal Music */}
+        <section className="rounded-xl border border-amber-300/30 bg-slate-950/70 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-amber-200/95 font-medium">
+              Golden Chord (3:2) &amp; 1/f Music
+            </span>
+            <button
+              type="button"
+              onClick={() => onAudition('sync')}
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors"
+            >
+              Test
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Golden Chord Voicing">
+            {GOLDEN_CHORD_OPTIONS.map((opt) => {
+              const sel = config.goldenChord === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ goldenChord: opt.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.04em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="block">
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Golden Bloom (5th to Harmonics)</span>
+              <span className="font-mono text-amber-200 tabular-nums">
+                {Math.round(config.goldenBloom * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.goldenBloom}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ goldenBloom: parseFloat(e.target.value) })}
+              aria-label="Golden Chord Bloom"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            />
+          </label>
+
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Musical Scale">
+            {MUSIC_SCALE_OPTIONS.map((s) => {
+              const sel = config.musicScale === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ musicScale: s.id })}
+                  className={`py-1 px-0.5 rounded-md text-[9px] uppercase tracking-[0.04em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-cyan-400/20 border-cyan-300/60 text-cyan-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-cyan-400/45'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1" role="group" aria-label="Generative Music Style">
+            {(
+              [
+                { id: 'fractal', label: '1/f Fractal Music' },
+                { id: 'minimal', label: 'Minimal Breath & Sync' }
+              ] as { id: FractalMusicStyle; label: string }[]
+            ).map((st) => {
+              const sel = config.musicStyle === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => onUpdateConfig({ musicStyle: st.id })}
+                  className={`py-1 px-1 rounded-md text-[9px] uppercase tracking-[0.06em] border transition-colors truncate ${
+                    sel
+                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                      : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 4. Heart-Breath Sync Swell */}
         <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] uppercase tracking-[0.18em] text-amber-200/90 font-medium">

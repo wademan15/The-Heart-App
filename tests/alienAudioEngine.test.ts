@@ -9,6 +9,10 @@ import {
   generateNormalizedNoiseSamples,
   type AlienNoiseModel
 } from '../services/alienAudioEngine.ts';
+import {
+  FractalMusicComposer,
+  type GoldenChordVoicing
+} from '../services/fractalMusicEngine.ts';
 
 test('evaluateHorizonAudioState enforces zero held drone floor and dynamic breath air scaling', () => {
   const exhale = evaluateHorizonAudioState(0.92, true, 0.0);
@@ -116,4 +120,66 @@ test('clampAlienAudioMixerConfig, voice range presets, and updateConfig subscrib
   alienAudioEngine.updateConfig(prevCfg);
 
   assert.ok(seenPitches.includes(256));
+});
+
+test('FractalMusicComposer anchors all Golden Chord voicings on pure 3:2 fifth and generates non-repeating 1/f phrases', () => {
+  const composer = new FractalMusicComposer();
+  const voicings: GoldenChordVoicing[] = ['open_fifth', 'golden_add9', 'lydian_alien', 'phi_halo'];
+
+  for (const voicing of voicings) {
+    const lowBloom = composer.nextGoldenChord({
+      rootHz: 128,
+      voicing,
+      scale: 'lydian',
+      bloom: 0.0,
+      coherence: 0.75
+    });
+    const highBloom = composer.nextGoldenChord({
+      rootHz: 128,
+      voicing,
+      scale: 'lydian',
+      bloom: 0.9,
+      coherence: 0.85
+    });
+    assert.ok(lowBloom.notes.some((n) => Math.abs(n.ratio - 1.0) < 1e-4), `${voicing} must include root 1:1`);
+    assert.ok(lowBloom.notes.some((n) => Math.abs(n.ratio - 1.5) < 1e-4), `${voicing} must include pure 3:2 fifth`);
+    assert.ok(highBloom.notes.length > lowBloom.notes.length, `${voicing} bloom must unfold additional voices`);
+  }
+
+  let prevEndHz = -1;
+  const distinctEndHz = new Set<number>();
+  for (let i = 0; i < 24; i++) {
+    const isCrest = i % 2 === 0;
+    const phrase = composer.nextTurnaroundPhrase({
+      rootHz: 128,
+      isCrest,
+      scale: 'lydian',
+      voicing: 'golden_add9',
+      bloom: 0.7,
+      alphaT: 1.0
+    });
+    assert.notEqual(Math.round(phrase.endHz * 100), Math.round(prevEndHz * 100), 'Consecutive 1/f turnaround targets must not repeat');
+    if (isCrest) assert.ok(phrase.endHz > phrase.startHz, 'Inhale crest phrase should glide upward');
+    else assert.ok(phrase.endHz < phrase.startHz, 'Exhale trough phrase should glide downward');
+    distinctEndHz.add(Math.round(phrase.endHz));
+    prevEndHz = phrase.endHz;
+  }
+  assert.ok(distinctEndHz.size >= 4, `Expected rich non-repeating 1/f melodic variety, got ${distinctEndHz.size}`);
+
+  const seenBars = new Set<number>();
+  for (let i = 0; i < 12; i++) {
+    seenBars.add(composer.advanceHarmony(0.72));
+  }
+  assert.ok(seenBars.size >= 3, 'Harmony must evolve through multiple voice-led modal centers');
+
+  const goldenCfg = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    goldenChord: 'phi_halo',
+    goldenBloom: 1.8,
+    musicScale: 'dorian',
+    musicStyle: 'fractal'
+  });
+  assert.equal(goldenCfg.goldenChord, 'phi_halo');
+  assert.equal(goldenCfg.goldenBloom, 1.0);
+  assert.equal(goldenCfg.musicScale, 'dorian');
+  assert.equal(goldenCfg.musicStyle, 'fractal');
 });
