@@ -215,3 +215,14 @@ test('AlienTempleStage enforces zero-gap dock popover bridges, overlay mutual ex
   assert.match(tutorialData, /tagDesktop:\s*\{\s*xPct:\s*74,\s*yPct:\s*54\s*\}/);
   assert.match(tutorialData, /tagMobile:\s*\{\s*xPct:\s*68,\s*yPct:\s*50\s*\}/);
 });
+
+test('AlienAudioMixerPopover enforces zero text truncation across all controls and option pills', () => {
+  const mixer = readRepoFile('components/alien/AlienAudioMixerPopover.tsx');
+  assert.equal(
+    /\btruncate\b|\btext-ellipsis\b/.test(mixer),
+    false,
+    'AlienAudioMixerPopover must never use truncate or text-ellipsis classes'
+  );
+  assert.match(mixer, /Nature Soundscape/);
+  assert.match(mixer, /Animal Companions/);
+});

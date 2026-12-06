@@ -41,7 +41,11 @@ import { lazyWithReload } from '../../utils/lazyWithReload';
 
 const AlienGlassHeart3D = lazyWithReload(() => import('./AlienGlassHeart3D'));
 const AlienHorizonGlass3D = lazyWithReload(() => import('./AlienHorizonGlass3D'));
-import { alienAudioEngine, type AlienAudioMixerConfig } from '../../services/alienAudioEngine';
+import {
+  alienAudioEngine,
+  type AlienAudioMixerConfig,
+  type SoundscapeLoadingState
+} from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
   appendCoherenceSession,
@@ -160,6 +164,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
   const [audioOn, setAudioOn] = useState<boolean>(() => alienAudioEngine.isActive());
   const [audioConfig, setAudioConfig] = useState<AlienAudioMixerConfig>(() => alienAudioEngine.getConfig());
+  const [audioLoading, setAudioLoading] = useState<SoundscapeLoadingState>(() => alienAudioEngine.getLoadingState());
   const [activeDockPopover, setActiveDockPopover] = useState<'none' | 'breath' | 'audio'>('none');
   const breathDockRef = useRef<HTMLDivElement | null>(null);
   const audioDockRef = useRef<HTMLDivElement | null>(null);
@@ -421,6 +426,12 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     return alienAudioEngine.subscribeConfig((cfg, active) => {
       setAudioConfig(cfg);
       setAudioOn(active);
+    });
+  }, []);
+
+  useEffect(() => {
+    return alienAudioEngine.subscribeLoading((st) => {
+      setAudioLoading(st);
     });
   }, []);
 
@@ -2024,10 +2035,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
 
             {activeDockPopover === 'audio' && (
-              <div className="absolute bottom-full right-0 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
+              <div className="absolute bottom-full right-[-3rem] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
                 <AlienAudioMixerPopover
                   active={audioOn}
                   config={audioConfig}
+                  loadingState={audioLoading}
                   onToggleActive={handleToggleAudio}
                   onUpdateConfig={(partial) => {
                     alienAudioEngine.updateConfig(partial);

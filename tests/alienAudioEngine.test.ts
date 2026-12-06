@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  ALIEN_ANIMAL_SOUNDS,
+  ALIEN_NATURE_SOUNDS,
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
   MUSICAL_ROOT_LADDER,
   alienAudioEngine,
@@ -13,10 +18,17 @@ import {
   type AlienNoiseModel
 } from '../services/alienAudioEngine.ts';
 import {
+  computeTrimmedLoopBounds,
+  resolveSoundscapeAssetUrl
+} from '../services/natureSoundscapeEngine.ts';
+import {
   FractalMusicComposer,
   GOLDEN_CHORD_VOICINGS,
   type GoldenChordVoicing
 } from '../services/fractalMusicEngine.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
 
 test('evaluateHorizonAudioState enforces zero held drone floor and dynamic breath air scaling', () => {
   const exhale = evaluateHorizonAudioState(0.92, true, 0.0);
@@ -277,4 +289,72 @@ test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET reso
     seenBars.add(composer.advanceHarmony(0.72));
   }
   assert.ok(seenBars.size >= 3, 'Harmony must evolve through multiple voice-led modal centers');
+});
+
+test('Nature & Animal CC0 soundscapes have valid MP3 assets, verified licenses, clean loop trimming, and config defaults', () => {
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.natureSound, 'off');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.animalSound, 'off');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.natureBreathSync, false);
+
+  const natureTracks = ALIEN_NATURE_SOUNDS.filter((n) => n.id !== 'off');
+  const animalTracks = ALIEN_ANIMAL_SOUNDS.filter((a) => a.id !== 'off');
+  assert.equal(natureTracks.length, 6);
+  assert.equal(animalTracks.length, 7);
+
+  const licensesPath = path.join(ROOT, 'public/audio/soundscapes/LICENSES.md');
+  assert.ok(fs.existsSync(licensesPath), 'Missing public/audio/soundscapes/LICENSES.md');
+  const licensesMd = fs.readFileSync(licensesPath, 'utf8');
+
+  for (const track of [...natureTracks, ...animalTracks]) {
+    assert.ok(track.filename.endsWith('.mp3'), `Expected .mp3 filename for ${track.id}`);
+    assert.ok(
+      resolveSoundscapeAssetUrl(track.filename).endsWith(`/audio/soundscapes/${track.filename}`),
+      `Unexpected resolved asset URL for ${track.id}`
+    );
+
+    const filePath = path.join(ROOT, 'public/audio/soundscapes', track.filename);
+    assert.ok(fs.existsSync(filePath), `Missing soundscape file ${track.filename}`);
+    const bytes = fs.readFileSync(filePath);
+    assert.ok(bytes.length > 20_000, `Soundscape ${track.filename} unexpectedly small (${bytes.length} bytes)`);
+
+    const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
+    const isMpegSync = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+    assert.ok(isId3 || isMpegSync, `${track.filename} missing valid ID3/MPEG frame header`);
+
+    assert.ok(licensesMd.includes(track.filename), `LICENSES.md missing ${track.filename}`);
+    assert.ok(
+      /CC0|Public Domain/.test(licensesMd),
+      `LICENSES.md must document verified CC0 / Public Domain status`
+    );
+  }
+
+  // Verify MP3 encoder priming/trailing silence stripping
+  const padded = new Float32Array(44100);
+  for (let i = 1323; i < 42777; i++) {
+    padded[i] = Math.sin(i * 0.05) * 0.3;
+  }
+  const bounds = computeTrimmedLoopBounds(padded, 44100, 0.001);
+  assert.ok(bounds.startSec >= 0.029 && bounds.startSec <= 0.032, `Unexpected trimmed start ${bounds.startSec}`);
+  assert.ok(bounds.endSec >= 0.968 && bounds.endSec <= 0.972, `Unexpected trimmed end ${bounds.endSec}`);
+
+  // Verify clamping & defaults for new Nature & Animal fields
+  const clamped = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    natureSound: 'ocean_surf',
+    natureVolume: 3,
+    natureBreathSync: true,
+    animalSound: 'whale_song',
+    animalVolume: -1
+  });
+  assert.equal(clamped.natureSound, 'ocean_surf');
+  assert.equal(clamped.natureVolume, 1.0);
+  assert.equal(clamped.natureBreathSync, true);
+  assert.equal(clamped.animalSound, 'whale_song');
+  assert.equal(clamped.animalVolume, 0.0);
+
+  const rejected = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    natureSound: 'invalid_track' as never,
+    animalSound: 'invalid_animal' as never
+  });
+  assert.equal(rejected.natureSound, 'off');
+  assert.equal(rejected.animalSound, 'off');
 });

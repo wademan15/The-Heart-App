@@ -18,8 +18,18 @@ import {
   type FractalMusicStyle,
   type GoldenChordVoicing
 } from './fractalMusicEngine.ts';
+import {
+  ALIEN_ANIMAL_SOUNDS,
+  ALIEN_NATURE_SOUNDS,
+  NatureSoundscapeEngine,
+  type AlienAnimalSound,
+  type AlienNatureSound,
+  type SoundscapeLoadingState
+} from './natureSoundscapeEngine.ts';
 
 export type { FractalMusicScale, FractalMusicStyle, GoldenChordVoicing };
+export { ALIEN_ANIMAL_SOUNDS, ALIEN_NATURE_SOUNDS };
+export type { AlienAnimalSound, AlienNatureSound, SoundscapeLoadingState };
 
 export type AlienAudioMode = 'chimes' | 'air' | 'pulse';
 
@@ -59,6 +69,11 @@ export interface AlienAudioMixerConfig {
   goldenBloom: number;        // 0.0..1.0 (unfolds stacked 5th / add9 / phi extensions)
   musicScale: FractalMusicScale;
   musicStyle: FractalMusicStyle;
+  natureSound: AlienNatureSound;
+  natureVolume: number;       // 0.0..1.0
+  natureBreathSync: boolean;
+  animalSound: AlienAnimalSound;
+  animalVolume: number;       // 0.0..1.0
 }
 
 export interface AlienNoiseProfileMeta {
@@ -209,7 +224,12 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   goldenChord: 'golden_69',
   goldenBloom: 0.68,
   musicScale: 'lydian',
-  musicStyle: 'fractal'
+  musicStyle: 'fractal',
+  natureSound: 'off',
+  natureVolume: 0.50,
+  natureBreathSync: false,
+  animalSound: 'off',
+  animalVolume: 0.45
 };
 
 export interface AlienAudioTelemetry {
@@ -300,6 +320,8 @@ export function clampAlienAudioMixerConfig(
   const validGolden: GoldenChordVoicing[] = ['open_fifth', 'golden_69', 'lydian_alien', 'chapel_81'];
   const validScale: FractalMusicScale[] = ['lydian', 'pentatonic', 'dorian', 'overtone'];
   const validStyle: FractalMusicStyle[] = ['fractal', 'minimal'];
+  const validNature: AlienNatureSound[] = ALIEN_NATURE_SOUNDS.map((n) => n.id);
+  const validAnimal: AlienAnimalSound[] = ALIEN_ANIMAL_SOUNDS.map((a) => a.id);
 
   const rawGolden = partial.goldenChord as string | undefined;
   const migratedGolden: GoldenChordVoicing | undefined =
@@ -360,7 +382,15 @@ export function clampAlienAudioMixerConfig(
     musicScale:
       partial.musicScale && validScale.includes(partial.musicScale) ? partial.musicScale : base.musicScale,
     musicStyle:
-      partial.musicStyle && validStyle.includes(partial.musicStyle) ? partial.musicStyle : base.musicStyle
+      partial.musicStyle && validStyle.includes(partial.musicStyle) ? partial.musicStyle : base.musicStyle,
+    natureSound:
+      partial.natureSound && validNature.includes(partial.natureSound) ? partial.natureSound : base.natureSound,
+    natureVolume: clamp(partial.natureVolume ?? base.natureVolume, 0.0, 1.0),
+    natureBreathSync:
+      typeof partial.natureBreathSync === 'boolean' ? partial.natureBreathSync : base.natureBreathSync,
+    animalSound:
+      partial.animalSound && validAnimal.includes(partial.animalSound) ? partial.animalSound : base.animalSound,
+    animalVolume: clamp(partial.animalVolume ?? base.animalVolume, 0.0, 1.0)
   };
 }
 
@@ -638,6 +668,27 @@ class AlienMeditativeAudioEngine {
   private lastBeatToneAt = 0;
   private lastResumeTryAt = 0;
   private droneAuditionUntil = 0;
+  private soundscapes = new NatureSoundscapeEngine();
+  private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
+  private unsubSoundscapes: (() => void) | null = null;
+
+  constructor() {
+    this.unsubSoundscapes = this.soundscapes.subscribeStatus((st) => {
+      this.loadingListeners.forEach((fn) => fn(st));
+    });
+  }
+
+  getLoadingState(): SoundscapeLoadingState {
+    return this.soundscapes.getLoadingState();
+  }
+
+  subscribeLoading(fn: (state: SoundscapeLoadingState) => void): () => void {
+    this.loadingListeners.add(fn);
+    fn(this.soundscapes.getLoadingState());
+    return () => {
+      this.loadingListeners.delete(fn);
+    };
+  }
 
   isActive(): boolean {
     return this.running;
@@ -705,6 +756,13 @@ class AlienMeditativeAudioEngine {
       }
       this.applyDroneParameters(now);
       this.applyBreathShape(now);
+      this.soundscapes.applyConfig({
+        natureSound: this.config.natureSound,
+        natureVolume: this.config.natureVolume,
+        natureBreathSync: this.config.natureBreathSync,
+        animalSound: this.config.animalSound,
+        animalVolume: this.config.animalVolume
+      });
     }
 
     this.emit();
@@ -875,6 +933,14 @@ class AlienMeditativeAudioEngine {
     this.running = true;
     this.applyDroneParameters(now);
     this.applyBreathShape(now);
+    this.soundscapes.attach(ctx, limiter, this.wetBus);
+    this.soundscapes.applyConfig({
+      natureSound: this.config.natureSound,
+      natureVolume: this.config.natureVolume,
+      natureBreathSync: this.config.natureBreathSync,
+      animalSound: this.config.animalSound,
+      animalVolume: this.config.animalVolume
+    });
     ctx.resume().catch(() => {});
     this.emit();
 
@@ -884,6 +950,7 @@ class AlienMeditativeAudioEngine {
   stop() {
     const ctx = this.ctx;
     this.running = false;
+    this.soundscapes.detach();
     audioArbiter.release(CHANNEL_ID);
 
     if (ctx && this.masterGain) {
@@ -1114,7 +1181,7 @@ class AlienMeditativeAudioEngine {
   /**
    * Auditions any individual mixer channel immediately at the user's current pitch & timbre.
    */
-  audition(channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone') {
+  audition(channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone' | 'nature' | 'animal') {
     if (!this.running || !this.ctx) {
       this.start(this.chamber);
     }
@@ -1122,7 +1189,9 @@ class AlienMeditativeAudioEngine {
 
     const now = this.ctx.currentTime;
     const pitch = this.getActiveRootPitch();
-    if (channel === 'sync') {
+    if (channel === 'nature' || channel === 'animal') {
+      this.soundscapes.audition(channel);
+    } else if (channel === 'sync') {
       this.triggerSyncCue(pitch, Math.max(0.22, this.config.syncVolume), false);
     } else if (channel === 'golden') {
       this.triggerSyncCue(pitch, Math.max(0.28, this.config.syncVolume), true);
@@ -1185,6 +1254,7 @@ class AlienMeditativeAudioEngine {
 
     this.applyBreathShape(now);
     this.applyDroneParameters(now);
+    this.soundscapes.update(now, this.smoothBreath);
 
     if (this.mode !== 'air') {
       // Non-repeating 1/f Polyvagal turnaround phrases at inhale peak / exhale bottom
