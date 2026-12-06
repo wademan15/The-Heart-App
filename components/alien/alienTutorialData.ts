@@ -139,7 +139,7 @@ export const ALIEN_TUTORIALS: Partial<
         decodedText:
           'YOU ARE THE HEART WAVE. WHEN OFF-PACE, YOUR CYAN RIBBON MISSES THE STAR.',
         subHint:
-          'Diverging cyan tubes show heart rhythm drifting above or below your breath.',
+          'A cyan wave shows heart rhythm drifting above or below your breath.',
         tagDesktop: { xPct: 26, yPct: 19 },
         tagMobile: { xPct: 38, yPct: 20 },
         anchorDesktop: { xPct: 33, yPct: 50 },

@@ -420,32 +420,18 @@ function updateDynamicTubeGeometry(
 // ============================================================================
 interface LookBundle {
   group: THREE.Group;
-  update: (f: AlienRenderFrame) => void;
+  update: (f: AlienRenderFrame, visHalfW?: number) => void;
   anchors?: Record<string, THREE.Vector3>;
   setQuality?: (q: ResolvedAlienQuality) => void;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Texture): LookBundle {
   const group = new THREE.Group();
-  const SEGS = 128;
-  const RAD = 22;
+  const SEGS = 148;
+  const RAD = 30;
   const trackResonance = createResonanceTracker();
 
-  // 1. Breath Guide Track = Sleek Continuous Sapphire Guide Wire behind the Heart Conduit (never hollows out)
-  const breathRailGeo = createDynamicTubeGeometry(SEGS, 8);
-  const breathRailMat = createLiquidCoreMaterial({
-    palette: 'sapphire',
-    hdrScale: 0.96,
-    fadeEnds: true,
-    cometMode: false
-  });
-  breathRailMat.uniforms.uMaskStart.value = 0.0;
-  breathRailMat.uniforms.uMaskEnd.value = 1.0;
-  const breathRailMesh = new THREE.Mesh(breathRailGeo, breathRailMat);
-  breathRailMesh.renderOrder = 1;
-  group.add(breathRailMesh);
-
-  // 2. Heart-Rate = Single Continuous Blown-Glass Plasma Conduit + Real Scrolling Gold History
+  // 1. Heart-Rate = Single Volumetric Blown-Glass Plasma Conduit + Real Scrolling Gold History (zero competing lines behind)
   const HIST_LEN = 160;
   const historyVals = new Float32Array(HIST_LEN);
   const historyData = new Uint8Array(HIST_LEN * 4);
@@ -457,19 +443,19 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   let histScrollAcc = 0;
 
   const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
-  const hrCoreGeo = createDynamicTubeGeometry(SEGS, 12);
-  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x162d4f, opacity: 0.52 });
+  const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
+  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.56 });
   const hrFrontMat = createSmokedGlassTubeMaterial({
     causticTint: new THREE.Color(0x9a4006),
-    causticStrength: 0.48,
+    causticStrength: 0.50,
     baseAlpha: 0.03,
     rimBoost: 1.08,
-    stripBoost: 1.12
+    stripBoost: 1.14
   });
   hrFrontMat.uniforms.uGoldMix.value = 0.5;
   const hrCoreMat = createLiquidCoreMaterial({
     palette: 'gold',
-    hdrScale: 1.24,
+    hdrScale: 1.32,
     fadeEnds: false,
     cometMode: false
   });
@@ -479,20 +465,20 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   hrCoreMat.uniforms.uHistoryTex.value = historyTex;
 
   const hrBackMesh = new THREE.Mesh(hrGlassGeo, hrBackMat);
-  hrBackMesh.renderOrder = 2;
+  hrBackMesh.renderOrder = 1;
   const hrCoreMesh = new THREE.Mesh(hrCoreGeo, hrCoreMat);
   hrCoreMesh.renderOrder = 3;
   const hrFrontMesh = new THREE.Mesh(hrGlassGeo, hrFrontMat);
   hrFrontMesh.renderOrder = 6;
   group.add(hrBackMesh, hrCoreMesh, hrFrontMesh);
 
-  // 3. Live Heart Cursor Orb seated at x = nowX (clearly shows above/below offset vs Star, fuses gold on lock)
+  // 2. Live Heart Cursor Orb seated at x = nowX (clearly shows above/below offset vs Star, fuses gold on lock)
   const hrTipOrbMat = createPhasePearlMaterial(true, true);
-  const hrTipOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 16), hrTipOrbMat);
+  const hrTipOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.145, 22, 16), hrTipOrbMat);
   hrTipOrbMesh.renderOrder = 7;
   group.add(hrTipOrbMesh);
 
-  // 4. Convergence Crest Group (razor 4-point star-lens + warm reward aura + 5 launching antique-gold resonance rings)
+  // 3. Convergence Crest Group (razor 4-point star-lens + warm reward aura + 5 launching antique-gold resonance rings)
   const crestGroup = new THREE.Group();
   const launchedRings: { line: THREE.Line; mat: THREE.LineBasicMaterial; phaseOff: number }[] = [];
   const ringSegs = 128;
@@ -554,7 +540,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const cStarCool = new THREE.Color(0xbae6fd);
   const cStarGold = new THREE.Color(0xffffff);
 
-  // 5. Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
+  // 4. Crisp dashed ice-platinum future breath guide curve (right of NOW star-lens)
   const DASH_COUNT = 38;
   const dashPositions = new Float32Array(DASH_COUNT * 2 * 3);
   const dashGeo = new THREE.BufferGeometry();
@@ -574,15 +560,15 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   let smoothRmssd = 56;
 
   const anchors: Record<string, THREE.Vector3> = {
-    future_arc: new THREE.Vector3(4.2, 0, 0.02),
-    hr_scattered: new THREE.Vector3(-3.3, 0, 0),
+    future_arc: new THREE.Vector3(3.4, 0, 0.02),
+    hr_scattered: new THREE.Vector3(-1.8, 0, 0),
     now_star: new THREE.Vector3(2.18, 0, 0.18),
-    past_gold: new THREE.Vector3(-1.2, 0, 0)
+    past_gold: new THREE.Vector3(0.7, 0, 0)
   };
   const _anchorTmp = new THREE.Vector3();
   const _tipTmp = new THREE.Vector3();
 
-  const update = (f: AlienRenderFrame) => {
+  const update = (f: AlienRenderFrame, visHalfW = 5.5) => {
     const { dt, reset, goldBlend, reward } = trackResonance(f);
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
@@ -593,9 +579,9 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     else if (dt > 0) smoothRmssd += (targetRmssd - smoothRmssd) * (1 - Math.exp(-dt * 2.5));
 
     const leftX = -6.35;
-    const nowX = 2.18;
-    const rightX = 6.35;
-    const spanFull = rightX - leftX;
+    const nowX = Math.min(2.18, Math.max(0.85, visHalfW * 0.44));
+    const rightX = Math.max(nowX + 1.8, Math.min(6.35, visHalfW * 0.96));
+    const spanFull = 12.7;
     const ampY = 1.24 * (0.86 + 0.16 * clamp(smoothRmssd / 70, 0.3, 1.1));
 
     const breathYAt = (x: number) => {
@@ -653,48 +639,33 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
     const sparkY = breathYAt(nowX);
 
-    const sampleBreathPos = (u: number, out: THREE.Vector3) => {
-      const x = leftX + u * (nowX - leftX);
-      out.set(x, breathYAt(x), -0.24);
-    };
-
     const sampleHrPos = (u: number, out: THREE.Vector3) => {
       const x = leftX + u * (nowX - leftX);
       const tipSnap = Math.pow(u, 3.8) * Math.pow(goldBlend, 1.35);
       const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
-      out.set(x, y, 0.04);
+      const z = Math.sin(u * Math.PI * 2.5 + 0.4) * 0.18 * (1 - Math.pow(u, 4.0));
+      out.set(x, y, z);
     };
 
-    const breathRailRad = (u: number) => {
-      const fade = 0.45 + 0.55 * smoothstep(0.0, 0.06, u);
-      return 0.028 * (1 - u * 0.25) * fade;
-    };
-
+    // Wide smoked-crystal blown glass shell around a razor-luminous inner plasma filament!
     const hrGlassRad = (u: number) => {
       const leftTaper = smoothstep(0.0, 0.06, u);
-      const swell = 0.115 + 0.225 * Math.sin(u * Math.PI * 0.88);
-      return 0.022 + swell * leftTaper * 0.92;
+      const body = 0.11 + 0.35 * Math.sin(u * Math.PI * 0.86);
+      return 0.020 + body * leftTaper;
     };
-
-    const breathFrames = computeBishopTubeFrames(SEGS, false, sampleBreathPos, false);
-    writeTubeGeometryFromFrames(breathRailGeo, SEGS, 8, false, breathFrames, breathRailRad, 1.0, 1.0);
 
     const hrTwistFix = computeBishopTubeFrames(SEGS, false, sampleHrPos, false);
     writeTubeGeometryFromFrames(hrGlassGeo, SEGS, RAD, false, hrTwistFix, hrGlassRad, 0.85, 1.15);
     writeTubeGeometryFromFrames(
       hrCoreGeo,
       SEGS,
-      12,
+      16,
       false,
       hrTwistFix,
-      (u) => hrGlassRad(u) * 0.46,
+      (u) => hrGlassRad(u) * (0.28 + 0.06 * Math.sin(u * Math.PI)),
       0.85,
       1.0
     );
-
-    breathRailMat.uniforms.uTime.value = f.nowSec;
-    breathRailMat.uniforms.uPulse.value = f.beatPulse;
-    breathRailMat.uniforms.uReward.value = reward * 0.35;
 
     hrCoreMat.uniforms.uTime.value = f.nowSec;
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
@@ -752,12 +723,17 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     }
     dAttr.needsUpdate = true;
 
-    const futureX = nowX + futureSpan * 0.42;
+    // Viewport-safe Guide anchors locked onto visible 3D features across both wide & portrait screens
+    const futureX = clamp(nowX + futureSpan * 0.52, nowX + 0.4, rightX - 0.25);
     anchors.future_arc.set(futureX, breathYAt(futureX), 0.02);
-    sampleHrPos(0.35, _anchorTmp);
+    const scatterX = Math.max(leftX + 0.8, -Math.min(2.1, visHalfW * 0.45));
+    const uScatter = clamp((scatterX - leftX) / (nowX - leftX), 0.35, 0.82);
+    sampleHrPos(uScatter, _anchorTmp);
     anchors.hr_scattered.copy(_anchorTmp);
     anchors.now_star.set(nowX, sparkY, 0.18);
-    sampleHrPos(0.62, _anchorTmp);
+    const goldX = clamp(nowX - Math.min(1.6, visHalfW * 0.35), -visHalfW * 0.30, nowX - 0.45);
+    const uGold = clamp((goldX - leftX) / (nowX - leftX), 0.65, 0.93);
+    sampleHrPos(uGold, _anchorTmp);
     anchors.past_gold.copy(_anchorTmp);
   };
 
@@ -1273,7 +1249,7 @@ function buildLook1CSpectralHarp(
   let smoothMaxP = 350;
   let smoothResFocus = 0.5;
   const anchors: Record<string, THREE.Vector3> = {
-    ic_outer_strings: new THREE.Vector3(stringX(1), 0.35, 0),
+    ic_outer_strings: new THREE.Vector3(stringX(2), 0.35, 0),
     ic_gold_pillar: new THREE.Vector3(stringX(GOLD_IDX), 0.15, 0.1),
     ic_kiss_blade: new THREE.Vector3(0, 0, 0.25),
     ic_acoustic_rings: new THREE.Vector3(2.25, 0.85, -0.35)
@@ -2234,7 +2210,9 @@ export class HorizonGlassController {
       this.setLook(look, aspect);
     }
     this.applyCameraForLook(look, aspect, pointerX, pointerY, frame.breathVal);
-    this.lookUpdaters[look](frame);
+    const halfTanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const visHalfW = halfTanV * this.camera.position.z * Math.max(0.35, aspect);
+    this.lookUpdaters[look](frame, visHalfW);
   }
 
   public setQuality(quality: ResolvedAlienQuality) {
@@ -2247,8 +2225,12 @@ export class HorizonGlassController {
     const map = this.lookAnchors[look];
     if (!map) return;
     this.camera.updateMatrixWorld();
+    const grp = this.lookGroups[look];
+    if (grp) grp.updateMatrixWorld();
     for (const key in map) {
-      this._proj.copy(map[key]).project(this.camera);
+      this._proj.copy(map[key]);
+      if (grp) this._proj.applyMatrix4(grp.matrixWorld);
+      this._proj.project(this.camera);
       const xPct = clamp((this._proj.x * 0.5 + 0.5) * 100, 2, 98);
       const yPct = clamp((-this._proj.y * 0.5 + 0.5) * 100, 4, 96);
       if (out[key]) {
