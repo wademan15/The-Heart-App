@@ -3,9 +3,11 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import { App } from './App';
+import { installChunkSkewHandler } from './utils/lazyWithReload';
 
 // Suppress benign Chromium ResizeObserver loop notifications emitted by Recharts ResponsiveContainer during grid/drawer transitions
 if (typeof window !== 'undefined') {
+  installChunkSkewHandler();
   window.addEventListener(
     'error',
     (e: ErrorEvent) => {

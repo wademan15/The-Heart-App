@@ -1,5 +1,6 @@
 
-import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
+import { lazyWithReload } from './utils/lazyWithReload';
 import { 
   ChakraType, HRMData, TuningSystem, VoiceMetrics, 
   BreathPhase, BellType, SimPreset, BreathAudioConfig
@@ -52,60 +53,60 @@ const EMPTY_WAVEFORM: { i: number; v: number }[] = [];
 const EMPTY_RAW_ECG: number[] = [];
 
 // Lazy-loaded Alien Temple Stage, Suites, Documentation Modal & 44 Specialized Labs (P1-5 Code-Splitting)
-const AlienTempleStage = lazy(() =>
+const AlienTempleStage = lazyWithReload(() =>
   import('./components/alien/AlienTempleStage').then(m => ({ default: m.AlienTempleStage }))
 );
-const ConsolidatedSuiteRenderer = lazy(() =>
+const ConsolidatedSuiteRenderer = lazyWithReload(() =>
   import('./components/modules/ConsolidatedSuites').then(m => ({ default: m.ConsolidatedSuiteRenderer }))
 );
-const ModuleInfo = lazy(() =>
+const ModuleInfo = lazyWithReload(() =>
   import('./components/info/ModuleInfo').then(m => ({ default: m.ModuleInfo }))
 );
 
-const HvmbHeartModule = lazy(() => import('./components/modules/HvmbHeartModule').then(m => ({ default: m.HvmbHeartModule })));
-const PreStimulusLabModule = lazy(() => import('./components/modules/PreStimulusLabModule').then(m => ({ default: m.PreStimulusLabModule })));
-const SyntropyWaveModule = lazy(() => import('./components/modules/SyntropyWaveModule').then(m => ({ default: m.SyntropyWaveModule })));
-const HeartDnaCouplerModule = lazy(() => import('./components/modules/HeartDnaCouplerModule').then(m => ({ default: m.HeartDnaCouplerModule })));
-const BentovStandingWaveModule = lazy(() => import('./components/modules/BentovStandingWaveModule').then(m => ({ default: m.BentovStandingWaveModule })));
-const TimeDilationModule = lazy(() => import('./components/modules/TimeDilationModule').then(m => ({ default: m.TimeDilationModule })));
-const DyadicSyncModule = lazy(() => import('./components/modules/DyadicSyncModule').then(m => ({ default: m.DyadicSyncModule })));
-const BioinfoCarrierModule = lazy(() => import('./components/modules/BioinfoCarrierModule').then(m => ({ default: m.BioinfoCarrierModule })));
-const InteroceptionLabModule = lazy(() => import('./components/modules/InteroceptionLabModule').then(m => ({ default: m.InteroceptionLabModule })));
-const SpaceWeatherModule = lazy(() => import('./components/modules/SpaceWeatherModule').then(m => ({ default: m.SpaceWeatherModule })));
-const McgDipoleModule = lazy(() => import('./components/modules/McgDipoleModule').then(m => ({ default: m.McgDipoleModule })));
-const CoherenceMemoryModule = lazy(() => import('./components/modules/CoherenceMemoryModule').then(m => ({ default: m.CoherenceMemoryModule })));
-const EcgModule = lazy(() => import('./components/modules/EcgModule').then(m => ({ default: m.EcgModule })));
-const PulseModule = lazy(() => import('./components/modules/PulseModule').then(m => ({ default: m.PulseModule })));
-const PlanetaryTunerModule = lazy(() => import('./components/modules/PlanetaryTunerModule').then(m => ({ default: m.PlanetaryTunerModule })));
-const SpectralCoherenceModule = lazy(() => import('./components/modules/SpectralCoherenceModule').then(m => ({ default: m.SpectralCoherenceModule })));
-const MayerModule = lazy(() => import('./components/modules/MayerModule').then(m => ({ default: m.MayerModule })));
-const VagalAgeModule = lazy(() => import('./components/modules/VagalAgeModule').then(m => ({ default: m.VagalAgeModule })));
-const VagalDynamicsModule = lazy(() => import('./components/modules/VagalDynamicsModule').then(m => ({ default: m.VagalDynamicsModule })));
-const BreathStudioModule = lazy(() => import('./components/modules/BreathStudioModule').then(m => ({ default: m.BreathStudioModule })));
-const CarrierWaveModule = lazy(() => import('./components/modules/CarrierWaveModule').then(m => ({ default: m.CarrierWaveModule })));
-const ZeroPointModule = lazy(() => import('./components/modules/ZeroPointModule').then(m => ({ default: m.ZeroPointModule })));
-const DistributionTopologyModule = lazy(() => import('./components/modules/DistributionTopologyModule').then(m => ({ default: m.DistributionTopologyModule })));
-const DiagnosticsModule = lazy(() => import('./components/modules/DiagnosticsModule').then(m => ({ default: m.DiagnosticsModule })));
-const LorenzModule = lazy(() => import('./components/modules/LorenzModule').then(m => ({ default: m.LorenzModule })));
-const HarmonicsModule = lazy(() => import('./components/modules/HarmonicsModule').then(m => ({ default: m.HarmonicsModule })));
-const PoincareModule = lazy(() => import('./components/modules/PoincareModule').then(m => ({ default: m.PoincareModule })));
-const ResonanceTunerModule = lazy(() => import('./components/modules/ResonanceTunerModule').then(m => ({ default: m.ResonanceTunerModule })));
-const AutonomicCompassModule = lazy(() => import('./components/modules/AutonomicCompassModule').then(m => ({ default: m.AutonomicCompassModule })));
-const VascularTransitModule = lazy(() => import('./components/modules/VascularTransitModule').then(m => ({ default: m.VascularTransitModule })));
-const ResilienceModule = lazy(() => import('./components/modules/ResilienceModule').then(m => ({ default: m.ResilienceModule })));
-const SparkThudModule = lazy(() => import('./components/modules/SparkThudModule').then(m => ({ default: m.SparkThudModule })));
-const BiomechanicalFieldModule = lazy(() => import('./components/modules/BiomechanicalFieldModule').then(m => ({ default: m.BiomechanicalFieldModule })));
-const SeismicModule = lazy(() => import('./components/modules/SeismicModule').then(m => ({ default: m.SeismicModule })));
-const CardioPulmonaryLockModule = lazy(() => import('./components/modules/CardioPulmonaryLockModule').then(m => ({ default: m.CardioPulmonaryLockModule })));
-const AlternansModule = lazy(() => import('./components/modules/AlternansModule').then(m => ({ default: m.AlternansModule })));
-const HysteresisModule = lazy(() => import('./components/modules/HysteresisModule').then(m => ({ default: m.HysteresisModule })));
-const SonicMirrorModule = lazy(() => import('./components/modules/SonicMirrorModule').then(m => ({ default: m.SonicMirrorModule })));
-const TelemetryModule = lazy(() => import('./components/modules/TelemetryModule').then(m => ({ default: m.TelemetryModule })));
-const ChronoStrataModule = lazy(() => import('./components/modules/ChronoStrataModule').then(m => ({ default: m.ChronoStrataModule })));
-const NeuroCapacitanceModule = lazy(() => import('./components/modules/NeuroCapacitanceModule').then(m => ({ default: m.NeuroCapacitanceModule })));
-const FragmentationLensModule = lazy(() => import('./components/modules/FragmentationLensModule').then(m => ({ default: m.FragmentationLensModule })));
-const CardiacLoopModule = lazy(() => import('./components/modules/CardiacLoopModule').then(m => ({ default: m.CardiacLoopModule })));
-const RecurrenceModule = lazy(() => import('./components/modules/RecurrenceModule').then(m => ({ default: m.RecurrenceModule })));
+const HvmbHeartModule = lazyWithReload(() => import('./components/modules/HvmbHeartModule').then(m => ({ default: m.HvmbHeartModule })));
+const PreStimulusLabModule = lazyWithReload(() => import('./components/modules/PreStimulusLabModule').then(m => ({ default: m.PreStimulusLabModule })));
+const SyntropyWaveModule = lazyWithReload(() => import('./components/modules/SyntropyWaveModule').then(m => ({ default: m.SyntropyWaveModule })));
+const HeartDnaCouplerModule = lazyWithReload(() => import('./components/modules/HeartDnaCouplerModule').then(m => ({ default: m.HeartDnaCouplerModule })));
+const BentovStandingWaveModule = lazyWithReload(() => import('./components/modules/BentovStandingWaveModule').then(m => ({ default: m.BentovStandingWaveModule })));
+const TimeDilationModule = lazyWithReload(() => import('./components/modules/TimeDilationModule').then(m => ({ default: m.TimeDilationModule })));
+const DyadicSyncModule = lazyWithReload(() => import('./components/modules/DyadicSyncModule').then(m => ({ default: m.DyadicSyncModule })));
+const BioinfoCarrierModule = lazyWithReload(() => import('./components/modules/BioinfoCarrierModule').then(m => ({ default: m.BioinfoCarrierModule })));
+const InteroceptionLabModule = lazyWithReload(() => import('./components/modules/InteroceptionLabModule').then(m => ({ default: m.InteroceptionLabModule })));
+const SpaceWeatherModule = lazyWithReload(() => import('./components/modules/SpaceWeatherModule').then(m => ({ default: m.SpaceWeatherModule })));
+const McgDipoleModule = lazyWithReload(() => import('./components/modules/McgDipoleModule').then(m => ({ default: m.McgDipoleModule })));
+const CoherenceMemoryModule = lazyWithReload(() => import('./components/modules/CoherenceMemoryModule').then(m => ({ default: m.CoherenceMemoryModule })));
+const EcgModule = lazyWithReload(() => import('./components/modules/EcgModule').then(m => ({ default: m.EcgModule })));
+const PulseModule = lazyWithReload(() => import('./components/modules/PulseModule').then(m => ({ default: m.PulseModule })));
+const PlanetaryTunerModule = lazyWithReload(() => import('./components/modules/PlanetaryTunerModule').then(m => ({ default: m.PlanetaryTunerModule })));
+const SpectralCoherenceModule = lazyWithReload(() => import('./components/modules/SpectralCoherenceModule').then(m => ({ default: m.SpectralCoherenceModule })));
+const MayerModule = lazyWithReload(() => import('./components/modules/MayerModule').then(m => ({ default: m.MayerModule })));
+const VagalAgeModule = lazyWithReload(() => import('./components/modules/VagalAgeModule').then(m => ({ default: m.VagalAgeModule })));
+const VagalDynamicsModule = lazyWithReload(() => import('./components/modules/VagalDynamicsModule').then(m => ({ default: m.VagalDynamicsModule })));
+const BreathStudioModule = lazyWithReload(() => import('./components/modules/BreathStudioModule').then(m => ({ default: m.BreathStudioModule })));
+const CarrierWaveModule = lazyWithReload(() => import('./components/modules/CarrierWaveModule').then(m => ({ default: m.CarrierWaveModule })));
+const ZeroPointModule = lazyWithReload(() => import('./components/modules/ZeroPointModule').then(m => ({ default: m.ZeroPointModule })));
+const DistributionTopologyModule = lazyWithReload(() => import('./components/modules/DistributionTopologyModule').then(m => ({ default: m.DistributionTopologyModule })));
+const DiagnosticsModule = lazyWithReload(() => import('./components/modules/DiagnosticsModule').then(m => ({ default: m.DiagnosticsModule })));
+const LorenzModule = lazyWithReload(() => import('./components/modules/LorenzModule').then(m => ({ default: m.LorenzModule })));
+const HarmonicsModule = lazyWithReload(() => import('./components/modules/HarmonicsModule').then(m => ({ default: m.HarmonicsModule })));
+const PoincareModule = lazyWithReload(() => import('./components/modules/PoincareModule').then(m => ({ default: m.PoincareModule })));
+const ResonanceTunerModule = lazyWithReload(() => import('./components/modules/ResonanceTunerModule').then(m => ({ default: m.ResonanceTunerModule })));
+const AutonomicCompassModule = lazyWithReload(() => import('./components/modules/AutonomicCompassModule').then(m => ({ default: m.AutonomicCompassModule })));
+const VascularTransitModule = lazyWithReload(() => import('./components/modules/VascularTransitModule').then(m => ({ default: m.VascularTransitModule })));
+const ResilienceModule = lazyWithReload(() => import('./components/modules/ResilienceModule').then(m => ({ default: m.ResilienceModule })));
+const SparkThudModule = lazyWithReload(() => import('./components/modules/SparkThudModule').then(m => ({ default: m.SparkThudModule })));
+const BiomechanicalFieldModule = lazyWithReload(() => import('./components/modules/BiomechanicalFieldModule').then(m => ({ default: m.BiomechanicalFieldModule })));
+const SeismicModule = lazyWithReload(() => import('./components/modules/SeismicModule').then(m => ({ default: m.SeismicModule })));
+const CardioPulmonaryLockModule = lazyWithReload(() => import('./components/modules/CardioPulmonaryLockModule').then(m => ({ default: m.CardioPulmonaryLockModule })));
+const AlternansModule = lazyWithReload(() => import('./components/modules/AlternansModule').then(m => ({ default: m.AlternansModule })));
+const HysteresisModule = lazyWithReload(() => import('./components/modules/HysteresisModule').then(m => ({ default: m.HysteresisModule })));
+const SonicMirrorModule = lazyWithReload(() => import('./components/modules/SonicMirrorModule').then(m => ({ default: m.SonicMirrorModule })));
+const TelemetryModule = lazyWithReload(() => import('./components/modules/TelemetryModule').then(m => ({ default: m.TelemetryModule })));
+const ChronoStrataModule = lazyWithReload(() => import('./components/modules/ChronoStrataModule').then(m => ({ default: m.ChronoStrataModule })));
+const NeuroCapacitanceModule = lazyWithReload(() => import('./components/modules/NeuroCapacitanceModule').then(m => ({ default: m.NeuroCapacitanceModule })));
+const FragmentationLensModule = lazyWithReload(() => import('./components/modules/FragmentationLensModule').then(m => ({ default: m.FragmentationLensModule })));
+const CardiacLoopModule = lazyWithReload(() => import('./components/modules/CardiacLoopModule').then(m => ({ default: m.CardiacLoopModule })));
+const RecurrenceModule = lazyWithReload(() => import('./components/modules/RecurrenceModule').then(m => ({ default: m.RecurrenceModule })));
 
 import {
   ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX

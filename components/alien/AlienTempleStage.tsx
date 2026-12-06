@@ -30,9 +30,10 @@ import { OpticalBloomPass } from './renderers/alienBloom';
 import { AlienCodexModal } from './AlienCodexModal';
 import { AlienTutorialOverlay } from './AlienTutorialOverlay';
 import { getTutorialForLook } from './alienTutorialData';
+import { lazyWithReload } from '../../utils/lazyWithReload';
 
-const AlienGlassHeart3D = React.lazy(() => import('./AlienGlassHeart3D'));
-const AlienHorizonGlass3D = React.lazy(() => import('./AlienHorizonGlass3D'));
+const AlienGlassHeart3D = lazyWithReload(() => import('./AlienGlassHeart3D'));
+const AlienHorizonGlass3D = lazyWithReload(() => import('./AlienHorizonGlass3D'));
 import { alienAudioEngine, type AlienAudioMode } from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
