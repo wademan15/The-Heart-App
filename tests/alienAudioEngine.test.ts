@@ -7,12 +7,14 @@ import {
   clampAlienAudioMixerConfig,
   detectVoiceRangePreset,
   evaluateHorizonAudioState,
+  foldHzToRange,
   generateNormalizedNoiseSamples,
   snapToMusicalRoot,
   type AlienNoiseModel
 } from '../services/alienAudioEngine.ts';
 import {
   FractalMusicComposer,
+  GOLDEN_CHORD_VOICINGS,
   type GoldenChordVoicing
 } from '../services/fractalMusicEngine.ts';
 
@@ -84,10 +86,12 @@ test('generateNormalizedNoiseSamples eliminates DC bias and hard clipping across
 
     const mean = Math.abs(sum / samples.length);
     const rms = Math.sqrt(sumSq / samples.length);
+    const seamStep = Math.abs(samples[0] - samples[samples.length - 1]);
 
     assert.ok(mean < 0.01, `${color} DC bias too high: ${mean}`);
     assert.ok(maxAbs <= 0.80, `${color} peak exceeded 0.80 clipping ceiling: ${maxAbs}`);
     assert.ok(rms >= 0.10 && rms <= 0.22, `${color} RMS out of calm studio band: ${rms}`);
+    assert.ok(seamStep < 0.14, `${color} loop seam discontinuity too large: ${seamStep}`);
   }
 });
 
@@ -127,6 +131,19 @@ test('snapToMusicalRoot, voice presets, and legacy config migration enforce stri
   });
   assert.equal(migratedChapel.goldenChord, 'chapel_81');
 
+  const legacyMismatch = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    voiceRange: 'baritone',
+    rootPitchHz: 110
+  });
+  assert.equal(legacyMismatch.rootPitchHz, 106.67);
+  assert.equal(legacyMismatch.voiceRange, 'custom');
+
+  const presetOnly = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    voiceRange: 'alto'
+  });
+  assert.equal(presetOnly.rootPitchHz, 192);
+  assert.equal(presetOnly.voiceRange, 'alto');
+
   const prevCfg = alienAudioEngine.getConfig();
   const seenPitches: number[] = [];
   const unsub = alienAudioEngine.subscribeConfig((cfg) => {
@@ -140,6 +157,10 @@ test('snapToMusicalRoot, voice presets, and legacy config migration enforce stri
 });
 
 test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET resonance without chromatic clashes or repeating phrases', () => {
+  const chapelSpec = GOLDEN_CHORD_VOICINGS.chapel_81;
+  assert.deepEqual(chapelSpec.extensions, [136 / 81, 102 / 81, 90 / 81, 2]);
+  assert.equal(chapelSpec.shimmerRatio, 272 / 81);
+
   const composer = new FractalMusicComposer();
   const voicings: GoldenChordVoicing[] = ['open_fifth', 'golden_69', 'lydian_alien', 'chapel_81'];
 
@@ -151,31 +172,53 @@ test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET reso
       bloom: 0.0,
       coherence: 0.75
     });
-    const highBloom = composer.nextGoldenChord({
-      rootHz: 128,
-      voicing,
-      scale: 'lydian',
-      bloom: 0.9,
-      coherence: 0.85
-    });
     assert.ok(lowBloom.notes.some((n) => Math.abs(n.ratio - 1.0) < 1e-4), `${voicing} must include root 1:1`);
     assert.ok(lowBloom.notes.some((n) => Math.abs(n.ratio - 1.5) < 1e-4), `${voicing} must include pure 3:2 fifth`);
-    assert.ok(highBloom.notes.length > lowBloom.notes.length, `${voicing} bloom must unfold additional voices`);
 
-    if (voicing === 'golden_69') {
-      assert.ok(highBloom.notes.some((n) => Math.abs(n.ratio - 5 / 3) < 1e-4), 'golden_69 must elevate non-damped 5:3 Major 6th');
-    }
+    for (let barStep = 0; barStep < 6; barStep++) {
+      composer.advanceHarmony(0.75);
+      const highBloom = composer.nextGoldenChord({
+        rootHz: 128,
+        voicing,
+        scale: 'lydian',
+        bloom: 0.9,
+        coherence: 0.85
+      });
+      assert.ok(highBloom.notes.length > lowBloom.notes.length, `${voicing} bloom must unfold additional voices`);
 
-    // Ensure no 4/3 vs 45/32 (or <6.5% chromatic clash) within the same chord
-    for (let i = 0; i < highBloom.notes.length; i++) {
-      for (let j = i + 1; j < highBloom.notes.length; j++) {
-        const a = highBloom.notes[i].ratio;
-        const b = highBloom.notes[j].ratio;
-        const rel = Math.abs(a - b) / Math.max(a, b);
-        assert.ok(rel >= 0.06, `${voicing} emitted clashing ratios ${a} and ${b}`);
+      if (voicing === 'golden_69') {
+        assert.ok(highBloom.notes.some((n) => Math.abs(n.ratio - 5 / 3) < 1e-4), 'golden_69 must elevate non-damped 5:3 Major 6th');
+      }
+
+      // Symmetric < 0.065 conflict exclusion across all emitted voices
+      for (let i = 0; i < highBloom.notes.length; i++) {
+        for (let j = i + 1; j < highBloom.notes.length; j++) {
+          const a = highBloom.notes[i].ratio;
+          const b = highBloom.notes[j].ratio;
+          const rel = Math.abs(a - b) / Math.max(a, b);
+          assert.ok(rel >= 0.065, `${voicing} emitted clashing ratios ${a} and ${b} (rel=${rel})`);
+        }
       }
     }
   }
+
+  // Default golden_69 at bloom = 0.68 must voice distinct harmonic bars across advanceHarmony()
+  const chordSignatures = new Set<string>();
+  for (let barStep = 0; barStep < 6; barStep++) {
+    composer.advanceHarmony(0.72);
+    const ch = composer.nextGoldenChord({
+      rootHz: 128,
+      voicing: 'golden_69',
+      scale: 'lydian',
+      bloom: 0.68,
+      coherence: 0.72
+    });
+    assert.ok(ch.notes.some((n) => Math.abs(n.ratio - 1.0) < 1e-4), 'default golden_69 must include 1:1');
+    assert.ok(ch.notes.some((n) => Math.abs(n.ratio - 1.5) < 1e-4), 'default golden_69 must include 3:2');
+    assert.ok(ch.notes.some((n) => Math.abs(n.ratio - 5 / 3) < 1e-4), 'default golden_69 must include 5:3');
+    chordSignatures.add(ch.notes.map((n) => n.ratio.toFixed(4)).sort().join(','));
+  }
+  assert.ok(chordSignatures.size >= 3, `Expected distinct harmonic bars at bloom=0.68, got ${chordSignatures.size}`);
 
   let prevEndHz = -1;
   const distinctEndHz = new Set<number>();
@@ -196,6 +239,38 @@ test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET reso
     prevEndHz = phrase.endHz;
   }
   assert.ok(distinctEndHz.size >= 4, `Expected rich non-repeating 1/f melodic variety, got ${distinctEndHz.size}`);
+
+  // All 16 musical roots stay inside the warm 180..1050 Hz prosody band, and foldHzToRange preserves exact octaves
+  for (const key of MUSICAL_ROOT_LADDER) {
+    for (let k = 0; k < 4; k++) {
+      const phrase = composer.nextTurnaroundPhrase({
+        rootHz: key.pitchHz,
+        isCrest: k % 2 === 0,
+        scale: 'lydian',
+        voicing: 'golden_69',
+        bloom: 0.7,
+        alphaT: 1.0
+      });
+      const motif = composer.nextAmbientMotif({
+        rootHz: key.pitchHz,
+        scale: 'lydian',
+        voicing: 'golden_69',
+        bloom: 0.7,
+        coherence: 0.8,
+        alphaT: 1.0
+      });
+      for (const hz of [phrase.startHz, phrase.endHz, phrase.harmonyHz, ...motif.notes.map((n) => n.freqHz)]) {
+        assert.ok(hz >= 180 && hz <= 1050, `Root ${key.note} (${key.pitchHz} Hz) emitted out-of-band pitch ${hz}`);
+      }
+    }
+  }
+
+  for (const hz of [48, 96, 256, 480, 960, 1440, 1920]) {
+    const folded = foldHzToRange(hz, 85, 1150);
+    assert.ok(folded >= 85 && folded <= 1150, `Folded pitch ${folded} out of range`);
+    const octShift = Math.log2(folded / hz);
+    assert.ok(Math.abs(octShift - Math.round(octShift)) < 1e-6, `foldHzToRange distorted pitch class for ${hz} -> ${folded}`);
+  }
 
   const seenBars = new Set<number>();
   for (let i = 0; i < 12; i++) {

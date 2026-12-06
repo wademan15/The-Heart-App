@@ -29,7 +29,7 @@ export interface AlienAudioMixerPopoverProps {
   onToggleActive: () => void;
   onUpdateConfig: (partial: Partial<AlienAudioMixerConfig>) => void;
   onReset: () => void;
-  onAudition: (channel: 'sync' | 'turnaround' | 'heartbeat' | 'drone') => void;
+  onAudition: (channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone') => void;
   onClose: () => void;
   onInteractStart: () => void;
   onInteractEnd: () => void;
@@ -295,8 +295,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             </span>
             <button
               type="button"
+              disabled={config.droneTimbre === 'off'}
+              title={config.droneTimbre === 'off' ? 'Select a Drone timbre to preview' : 'Preview Humming Drone'}
               onClick={() => onAudition('drone')}
-              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors"
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               Test
             </button>
@@ -425,7 +427,8 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => onAudition('sync')}
+              title="Preview Golden Chord voicing"
+              onClick={() => onAudition('golden')}
               className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors"
             >
               Test
@@ -526,8 +529,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             </span>
             <button
               type="button"
+              disabled={config.syncTimbre === 'off'}
+              title={config.syncTimbre === 'off' ? 'Select a Sync Swell timbre to preview' : 'Preview Heart-Breath Sync Swell'}
               onClick={() => onAudition('sync')}
-              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors"
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               Test
             </button>
@@ -574,7 +579,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </label>
         </section>
 
-        {/* 4. Breath Turnarounds (Inhale Peak / Exhale Trough) */}
+        {/* 5. Breath Turnarounds (Inhale Peak / Exhale Trough) */}
         <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] uppercase tracking-[0.18em] text-cyan-200/90 font-medium">
@@ -582,8 +587,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             </span>
             <button
               type="button"
+              disabled={config.turnaroundTimbre === 'off'}
+              title={config.turnaroundTimbre === 'off' ? 'Select a Turnaround timbre to preview' : 'Preview Breath Turnaround Cue'}
               onClick={() => onAudition('turnaround')}
-              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors"
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
             >
               Test
             </button>
@@ -630,7 +637,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </label>
         </section>
 
-        {/* 5. Optional Heartbeat Pulse */}
+        {/* 6. Optional Heartbeat Pulse */}
         <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] uppercase tracking-[0.18em] text-slate-200/90 font-medium">
@@ -638,8 +645,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             </span>
             <button
               type="button"
+              disabled={config.heartbeatTimbre === 'off'}
+              title={config.heartbeatTimbre === 'off' ? 'Select a Heartbeat Pulse timbre to preview' : 'Preview Heartbeat Pulse'}
               onClick={() => onAudition('heartbeat')}
-              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-500/55 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors"
+              className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-500/55 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-slate-500/55 disabled:hover:text-slate-200"
             >
               Test
             </button>

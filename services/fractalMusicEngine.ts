@@ -50,18 +50,28 @@ export const GOLDEN_CHORD_VOICINGS: Record<GoldenChordVoicing, GoldenVoicingSpec
     id: 'lydian_alien',
     label: 'Lydian Alien',
     core: [1, 3 / 2],
-    extensions: [5 / 4, 15 / 8, 45 / 32, 2],
+    extensions: [5 / 4, 15 / 8, 45 / 16, 2],
     shimmerRatio: 15 / 4
   },
   chapel_81: {
     id: 'chapel_81',
     label: 'Chapel 81',
     core: [1, 3 / 2],
-    // Merrick Appendix 5 (81-AET): Rosslyn Chapel harmonic lattice around 5/3 (135/81) & 5/4 (101/81)
-    extensions: [135 / 81, 101 / 81, 91 / 81, 2],
-    shimmerRatio: 270 / 81
+    // Merrick Appendix 5 (81-AET): n/40.5 = 2n/81 (steps 68=136/81 M6, 51=102/81 M3, 45=90/81 M2, 81=162/81 2:1)
+    extensions: [136 / 81, 102 / 81, 90 / 81, 2],
+    shimmerRatio: 272 / 81
   }
 };
+
+function mapToChapel81(r: number): number {
+  if (Math.abs(r - 9 / 8) < 1e-4) return 90 / 81;
+  if (Math.abs(r - 5 / 4) < 1e-4) return 102 / 81;
+  if (Math.abs(r - 4 / 3) < 1e-4) return 108 / 81;
+  if (Math.abs(r - 5 / 3) < 1e-4) return 136 / 81;
+  if (Math.abs(r - 9 / 4) < 1e-4) return 180 / 81;
+  if (Math.abs(r - 5 / 2) < 1e-4) return 204 / 81;
+  return r;
+}
 
 // Six voice-led modal centers organized by Merrick Even (tonic resolution) / Odd (anticipation) polarity,
 // zero 4/3 vs 45/32 semitone clashes
@@ -203,7 +213,7 @@ export class FractalMusicComposer {
     const hasConflict = (candidate: number) => {
       for (const existing of notes) {
         // Prevent 4/3 vs 45/32 (1.333 vs 1.406) or semitone beating inside the same chord
-        const ratioDist = Math.abs(existing.ratio - candidate) / Math.max(1e-4, candidate);
+        const ratioDist = Math.abs(existing.ratio - candidate) / Math.max(1e-4, existing.ratio, candidate);
         if (ratioDist < 0.065) return true;
       }
       return false;
@@ -223,7 +233,7 @@ export class FractalMusicComposer {
             ? barColor
             : pool[0] // 5/3 Major 6th
           : opts.voicing === 'chapel_81'
-            ? pool[0] // 135/81 Chapel Major 6th
+            ? pool[0] // 136/81 (step 68) Chapel Major 6th
             : opts.scale === 'dorian' && (barColor === 6 / 5 || barColor === 9 / 5)
               ? barColor
               : pool[Math.floor(p * Math.min(2, pool.length))];
@@ -241,13 +251,42 @@ export class FractalMusicComposer {
       });
 
       if (bloom > 0.42 && pool.length >= 2) {
-        let secondIdx = (Math.floor(p * 7) + 1) % pool.length;
-        let secondExt = pool[secondIdx];
-        if (hasConflict(secondExt)) {
-          const alt = pool.find((r) => !hasConflict(r));
-          if (alt !== undefined) secondExt = alt;
+        let secondExt: number | undefined;
+        if (opts.voicing === 'lydian_alien') {
+          const offset = (Math.floor(p * 7) + 1) % pool.length;
+          for (let k = 0; k < pool.length; k++) {
+            const cand = pool[(offset + k) % pool.length];
+            if (!hasConflict(cand)) {
+              secondExt = cand;
+              break;
+            }
+          }
+        } else if (opts.voicing === 'open_fifth') {
+          const offset = (Math.floor(p * 7) + 1 + this.barIndex) % pool.length;
+          for (let k = 0; k < pool.length; k++) {
+            const cand = pool[(offset + k) % pool.length];
+            if (!hasConflict(cand)) {
+              secondExt = cand;
+              break;
+            }
+          }
+        } else {
+          // golden_69 & chapel_81: voice-lead from HARMONIC_CENTERS[barIndex] so harmonic movement is audible
+          const barColorsRaw = bar.colorRatios;
+          const offset = (Math.floor(p * barColorsRaw.length) + this.barIndex) % barColorsRaw.length;
+          const rotatedColors: number[] = [];
+          if (opts.scale === 'dorian') {
+            rotatedColors.push(opts.voicing === 'chapel_81' ? mapToChapel81(bar.dorianAltRatio) : bar.dorianAltRatio);
+          }
+          for (let k = 0; k < barColorsRaw.length; k++) {
+            const rawR = barColorsRaw[(offset + k) % barColorsRaw.length];
+            rotatedColors.push(opts.voicing === 'chapel_81' ? mapToChapel81(rawR) : rawR);
+          }
+          const candidates = [...rotatedColors, ...pool];
+          secondExt = candidates.find((r) => !hasConflict(r));
         }
-        if (!hasConflict(secondExt)) {
+
+        if (secondExt !== undefined && !hasConflict(secondExt)) {
           notes.push({
             freqHz: rootHz * secondExt,
             ratio: secondExt,
@@ -259,7 +298,9 @@ export class FractalMusicComposer {
       }
 
       if (bloom > 0.76) {
-        const candidatePool = opts.voicing === 'lydian_alien' ? pool : [...bar.colorRatios, ...pool];
+        const mappedBarColors =
+          opts.voicing === 'chapel_81' ? bar.colorRatios.map(mapToChapel81) : bar.colorRatios;
+        const candidatePool = opts.voicing === 'lydian_alien' ? pool : [...mappedBarColors, ...pool];
         const thirdExt = candidatePool.find((r) => !hasConflict(r));
         if (thirdExt !== undefined) {
           notes.push({
@@ -332,11 +373,12 @@ export class FractalMusicComposer {
 
     this.lastPanSign = -this.lastPanSign;
     const pan = this.lastPanSign * (0.20 + p * 0.30);
+    const regMul = rootHz >= 185 ? 1.0 : 2.0;
 
     return {
-      startHz: rootHz * startRatio * 2.0,
-      endHz: rootHz * endRatio * 2.0,
-      harmonyHz: rootHz * harmonyRatio * 2.0,
+      startHz: rootHz * startRatio * regMul,
+      endHz: rootHz * endRatio * regMul,
+      harmonyHz: rootHz * harmonyRatio * regMul,
       pan
     };
   }
@@ -365,10 +407,11 @@ export class FractalMusicComposer {
 
     this.lastPanSign = -this.lastPanSign;
     const pan1 = this.lastPanSign * (0.28 + p * 0.34);
+    const regMul = rootHz >= 185 ? 1.0 : 2.0;
 
     const notes: AmbientMotifNote[] = [
       {
-        freqHz: rootHz * scaleArr[idx] * 2.0,
+        freqHz: rootHz * scaleArr[idx] * regMul,
         pan: pan1,
         delaySec: 0,
         weight: 0.72 + opts.coherence * 0.28
@@ -376,14 +419,17 @@ export class FractalMusicComposer {
     ];
 
     if (opts.bloom >= 0.35 && p > 0.32) {
+      const lydianPool = GOLDEN_CHORD_VOICINGS.lydian_alien.extensions;
       const extRatio =
         opts.voicing === 'open_fifth'
           ? 3 / 2
           : opts.voicing === 'chapel_81'
-            ? 135 / 81
-            : bar.colorRatios[(idx + this.barIndex) % bar.colorRatios.length];
+            ? 136 / 81
+            : opts.voicing === 'lydian_alien'
+              ? lydianPool[(idx + this.barIndex) % lydianPool.length]
+              : bar.colorRatios[(idx + this.barIndex) % bar.colorRatios.length];
       notes.push({
-        freqHz: rootHz * extRatio * 2.0,
+        freqHz: rootHz * extRatio * regMul,
         pan: -pan1 * 0.85,
         delaySec: 0.75 + p * 0.85,
         weight: 0.45 + opts.bloom * 0.25

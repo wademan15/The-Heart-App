@@ -662,7 +662,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
     const nowSec = performance.now() / 1000;
     st.peaceRipples = [...st.peaceRipples.slice(-6), { bornAt: nowSec, strength: clamp(st.smoothCoh + 0.25, 0.5, 1) }];
-    alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount));
+    alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount), true);
     setStarAnchoredPulse(true);
     window.setTimeout(() => setStarAnchoredPulse(false), 1200);
     flashWhisper('Peace Star anchored into constellation');
@@ -703,7 +703,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       st.holdDurationSec = 0.01;
     } else if (chamber === 'peace') {
       st.peaceRipples = [...st.peaceRipples.slice(-6), { bornAt: nowSec, strength: clamp(st.smoothCoh + 0.2, 0.45, 1) }];
-      alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount));
+      alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount), true);
     }
   }, [handleInteroTap]);
 
