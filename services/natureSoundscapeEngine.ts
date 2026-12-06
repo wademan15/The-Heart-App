@@ -1,9 +1,9 @@
 /**
  * Reactive Biofeedback Sample Engine for CC0 / Public Domain Nature & Animal Recordings
  * Drives real acoustic field recordings strictly through the active physiological signals:
- *  - Breath Wave: Dual-deck 4.0 s look-ahead crossfade looper routed into the Breath Wave filter/gain bus
- *  - Coherence Drone: Dual-deck 4.0 s look-ahead crossfade looper gated by smoothLock coherence swell
- *  - Sync Swell & Breath Turnaround: Softly windowed one-shot stereo wildlife calls triggered ONLY on physiological events
+ *  - Breath Sound: Dual-deck long-form organic non-repeating looper routed into the Breath filter/gain bus
+ *  - Coherence Bed: Dual-deck long-form organic non-repeating looper gated by smoothLock coherence swell
+ *  - Sync Chime & Breath Turnaround: Shuffled multi-call one-shot stereo wildlife cues triggered strictly on physiological events
  */
 
 export type AlienNatureBreathModel =
@@ -54,7 +54,7 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
   {
     id: 'ocean_surf',
     label: 'Ocean Surf',
-    vibe: 'Coastal surf swells with breath',
+    vibe: 'Coastal waves swell in on inhale and soften on exhale',
     filename: 'ocean_surf.mp3',
     minCutoffHz: 420,
     maxCutoffHz: 8400,
@@ -65,7 +65,7 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
   {
     id: 'gentle_rain',
     label: 'Gentle Rain',
-    vibe: 'Soft rain lifts on each inhale',
+    vibe: 'Soft rain rises on inhale and quiets on exhale',
     filename: 'gentle_rain.mp3',
     minCutoffHz: 460,
     maxCutoffHz: 9000,
@@ -76,7 +76,7 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
   {
     id: 'forest_wind',
     label: 'Forest Wind',
-    vibe: 'Pine breeze breathes in and out',
+    vibe: 'Pine breeze lifts as you breathe in and settles on exhale',
     filename: 'forest_wind.mp3',
     minCutoffHz: 420,
     maxCutoffHz: 7800,
@@ -87,7 +87,7 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
   {
     id: 'mountain_brook',
     label: 'Mountain Brook',
-    vibe: 'Flowing creek follows breath',
+    vibe: 'Flowing creek brightens on inhale and calms on exhale',
     filename: 'mountain_brook.mp3',
     minCutoffHz: 520,
     maxCutoffHz: 9400,
@@ -98,7 +98,7 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
   {
     id: 'crackling_hearth',
     label: 'Crackling Hearth',
-    vibe: 'Warm embers glow on each inhale',
+    vibe: 'Warm embers glow up on inhale and settle on exhale',
     filename: 'crackling_hearth.mp3',
     minCutoffHz: 480,
     maxCutoffHz: 8200,
@@ -109,7 +109,7 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
   {
     id: 'rain_thunder',
     label: 'Rain & Thunder',
-    vibe: 'Rainstorm & thunder breathe with you',
+    vibe: 'Rain and distant thunder follow your breathing rhythm',
     filename: 'rain_thunder.mp3',
     minCutoffHz: 440,
     maxCutoffHz: 8600,
@@ -123,7 +123,7 @@ export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneT
   {
     id: 'cat_purr',
     label: 'Cat Purr',
-    vibe: 'Warm vagal purr rises with coherence',
+    vibe: 'Warm purring swells smoothly as your heart and breath sync',
     filename: 'cat_purr.mp3',
     lpfHz: 5400,
     wetSend: 0.08,
@@ -132,7 +132,7 @@ export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneT
   {
     id: 'songbirds',
     label: 'Dawn Songbirds',
-    vibe: 'Woodland birdsong blooms in lock',
+    vibe: 'Woodland birdsong blooms as heart-breath rhythm locks in',
     filename: 'songbirds.mp3',
     lpfHz: 10500,
     wetSend: 0.24,
@@ -141,7 +141,7 @@ export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneT
   {
     id: 'night_crickets',
     label: 'Night Crickets',
-    vibe: 'Twilight chorus emerges in stillness',
+    vibe: 'Evening crickets grow clearer as your nervous system settles',
     filename: 'night_crickets.mp3',
     lpfHz: 10200,
     wetSend: 0.18,
@@ -150,7 +150,7 @@ export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneT
   {
     id: 'frogs_pond',
     label: 'Pond Frogs',
-    vibe: 'Evening wetland chorus swells with lock',
+    vibe: 'Twilight wetland chorus rises with heart-breath coherence',
     filename: 'frogs_pond.mp3',
     lpfHz: 8800,
     wetSend: 0.22,
@@ -162,7 +162,7 @@ export const WILDLIFE_SYNC_META: readonly BiofeedbackSampleMeta<AlienWildlifeSyn
   {
     id: 'whale_song',
     label: 'Whale Song',
-    vibe: 'Single deep whale call on sync lock',
+    vibe: 'Varied deep whale phrases answer when heart and breath sync',
     filename: 'whale_song.mp3',
     lpfHz: 6800,
     wetSend: 0.36,
@@ -171,7 +171,7 @@ export const WILDLIFE_SYNC_META: readonly BiofeedbackSampleMeta<AlienWildlifeSyn
   {
     id: 'loon_call',
     label: 'Lake Loon',
-    vibe: 'Wild lake loon call on sync lock',
+    vibe: 'Varied wild loon calls answer when heart and breath sync',
     filename: 'loon_call.mp3',
     lpfHz: 8600,
     wetSend: 0.34,
@@ -180,7 +180,7 @@ export const WILDLIFE_SYNC_META: readonly BiofeedbackSampleMeta<AlienWildlifeSyn
   {
     id: 'owl_hoot',
     label: 'Night Owl',
-    vibe: 'Woodland tawny owl call on sync lock',
+    vibe: 'Varied owl hoots answer when heart and breath sync',
     filename: 'owl_hoot.mp3',
     lpfHz: 7800,
     wetSend: 0.32,
@@ -192,7 +192,7 @@ export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildl
   {
     id: 'whale_call',
     label: 'Whale Call',
-    vibe: 'Short pelagic call at breath turn',
+    vibe: 'Distinct whale phrases gently mark inhale and exhale turns',
     filename: 'whale_song.mp3',
     lpfHz: 6800,
     wetSend: 0.34,
@@ -201,7 +201,7 @@ export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildl
   {
     id: 'owl_call',
     label: 'Night Owl',
-    vibe: 'Soft owl hoot at breath turn',
+    vibe: 'Distinct owl hoots gently mark inhale and exhale turns',
     filename: 'owl_hoot.mp3',
     lpfHz: 7800,
     wetSend: 0.30,
@@ -210,7 +210,7 @@ export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildl
   {
     id: 'loon_turn',
     label: 'Lake Loon',
-    vibe: 'Lake loon cue at breath turn',
+    vibe: 'Distinct lake loon calls gently mark inhale and exhale turns',
     filename: 'loon_call.mp3',
     lpfHz: 8600,
     wetSend: 0.32,
@@ -219,7 +219,7 @@ export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildl
   {
     id: 'songbird_cue',
     label: 'Songbird',
-    vibe: 'Light woodland note at breath turn',
+    vibe: 'Fresh woodland birdsong marks inhale and exhale turns',
     filename: 'songbirds.mp3',
     lpfHz: 10200,
     wetSend: 0.26,
@@ -344,9 +344,15 @@ interface ScheduledDeck {
   endAt: number;
 }
 
-interface CallWindow {
+export interface CallWindow {
   startSec: number;
   durSec: number;
+}
+
+interface ActiveCueVoice {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+  stopAt: number;
 }
 
 interface LoopSlotState {
@@ -355,6 +361,9 @@ interface LoopSlotState {
   buffer: AudioBuffer | null;
   trimStartSec: number;
   trimEndSec: number;
+  lastStartSec: number | null;
+  rngSeed: number;
+  lastPanSign: number;
   decks: ScheduledDeck[];
   loadSeq: number;
   abort: AbortController | null;
@@ -366,39 +375,185 @@ interface CueSlotState {
   filename: string | null;
   buffer: AudioBuffer | null;
   windows: CallWindow[];
-  nextIdx: number;
+  bag: number[];
+  lastWindowIdx: number;
   lastPanSign: number;
   stepSeed: number;
   loadSeq: number;
   abort: AbortController | null;
+  activeVoice: ActiveCueVoice | null;
 }
 
-function extractCallWindows(
-  buf: AudioBuffer,
+function nextLcg01(seed: number): { rand: number; nextSeed: number } {
+  const nextSeed = (Math.imul(seed >>> 0, 1664525) + 1013904223) >>> 0;
+  return { rand: nextSeed / 4294967296, nextSeed };
+}
+
+/**
+ * Picks a non-repeating start offset within [trimStartSec, trimEndSec - spanSec]
+ * guaranteed to jump away from the previously played offset so continuous beds never loop identically.
+ */
+export function pickNextNonRepeatingOffset(
+  trimStartSec: number,
+  trimEndSec: number,
+  spanSec: number,
+  lastStartSec: number | null,
+  rand01: number
+): number {
+  const usable = Math.max(0.5, trimEndSec - trimStartSec);
+  const maxOffsetSpan = usable - spanSec;
+  if (maxOffsetSpan <= 2.0) {
+    return trimStartSec;
+  }
+
+  const u = clamp(rand01, 0, 0.999999);
+  if (lastStartSec === null || !Number.isFinite(lastStartSec)) {
+    return trimStartSec + u * maxOffsetSpan;
+  }
+
+  const minJump = Math.min(maxOffsetSpan * 0.42, Math.max(4.0, usable * 0.22));
+  const jumpRange = Math.max(0.01, maxOffsetSpan - 2 * minJump);
+  const relLast = clamp(lastStartSec - trimStartSec, 0, maxOffsetSpan);
+  const nextRel = (relLast + minJump + u * jumpRange) % maxOffsetSpan;
+  return trimStartSec + nextRel;
+}
+
+/**
+ * Draws the next cue index from a Fisher-Yates shuffle bag so every distinct wildlife call
+ * is heard once before any repeats, with zero back-to-back repeats across bag refills.
+ */
+export function drawFromShuffleBag(
+  total: number,
+  bag: number[],
+  lastIdx: number,
+  nextRand: () => number
+): { idx: number; nextBag: number[] } {
+  if (total <= 1) {
+    return { idx: 0, nextBag: [] };
+  }
+
+  let work = bag.filter((i) => Number.isInteger(i) && i >= 0 && i < total);
+  if (work.length === 0) {
+    work = Array.from({ length: total }, (_, i) => i);
+    for (let i = work.length - 1; i > 0; i--) {
+      const j = Math.floor(clamp(nextRand(), 0, 0.999999) * (i + 1));
+      const tmp = work[i];
+      work[i] = work[j];
+      work[j] = tmp;
+    }
+    if (work[work.length - 1] === lastIdx) {
+      const tmp = work[0];
+      work[0] = work[work.length - 1];
+      work[work.length - 1] = tmp;
+    }
+  }
+
+  const idx = work.pop() as number;
+  return { idx, nextBag: work };
+}
+
+/**
+ * Detects discrete silence-separated vocalization islands first (returning every distinct call
+ * rather than arbitrary timestamps); falls back to wide multi-window sampling on continuous chorus files.
+ */
+export function extractCallWindows(
+  buf: Pick<AudioBuffer, 'sampleRate' | 'numberOfChannels' | 'getChannelData'>,
   trimStartSec: number,
   trimEndSec: number,
   targetDurSec: number
 ): CallWindow[] {
-  const sr = buf.sampleRate;
-  const ch = buf.getChannelData(0);
+  const sr = Math.max(8000, buf.sampleRate || 44100);
+  const ch0 = buf.getChannelData(0);
+  const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
   const usable = Math.max(0.5, trimEndSec - trimStartSec);
-  if (usable <= targetDurSec + 1.5) {
-    return [{ startSec: trimStartSec, durSec: Math.min(targetDurSec, usable) }];
+  if (usable <= Math.max(targetDurSec, 2.0) + 1.0) {
+    return [{ startSec: trimStartSec, durSec: usable }];
   }
 
-  const count = 4;
-  const step = Math.max(1.8, (usable - targetDurSec) / (count - 1));
+  const frameSec = 0.05;
+  const frameLen = Math.max(128, Math.floor(sr * frameSec));
+  const iStart = Math.max(0, Math.floor(trimStartSec * sr));
+  const iEnd = Math.min(ch0.length, Math.floor(trimEndSec * sr));
+  const frameRms: number[] = [];
+  let peakRms = 0;
+
+  for (let pos = iStart; pos < iEnd; pos += frameLen) {
+    const end = Math.min(iEnd, pos + frameLen);
+    const n = Math.max(1, end - pos);
+    let sumSq = 0;
+    for (let i = pos; i < end; i++) {
+      const s0 = ch0[i];
+      const s = ch1 ? (Math.abs(ch1[i]) > Math.abs(s0) ? ch1[i] : s0) : s0;
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / n);
+    if (rms > peakRms) peakRms = rms;
+    frameRms.push(rms);
+  }
+
+  const threshold = Math.max(0.010, peakRms * 0.055);
+  const rawIslands: { fStart: number; fEnd: number }[] = [];
+  let inActive = false;
+  let curStart = 0;
+
+  for (let f = 0; f < frameRms.length; f++) {
+    if (frameRms[f] >= threshold) {
+      if (!inActive) {
+        inActive = true;
+        curStart = f;
+      }
+    } else if (inActive) {
+      rawIslands.push({ fStart: curStart, fEnd: f });
+      inActive = false;
+    }
+  }
+  if (inActive) {
+    rawIslands.push({ fStart: curStart, fEnd: frameRms.length });
+  }
+
+  const maxGapFrames = Math.round(0.55 / frameSec);
+  const merged: { fStart: number; fEnd: number }[] = [];
+  for (const isl of rawIslands) {
+    const prev = merged[merged.length - 1];
+    if (prev && isl.fStart - prev.fEnd <= maxGapFrames) {
+      prev.fEnd = isl.fEnd;
+    } else {
+      merged.push({ ...isl });
+    }
+  }
+
+  const minIslandSec = 0.45;
+  const maxIslandCap = targetDurSec >= 4.5 ? 7.5 : 5.2;
+  const islands: CallWindow[] = [];
+
+  for (const m of merged) {
+    const rawDur = (m.fEnd - m.fStart) * frameSec;
+    if (rawDur < minIslandSec) continue;
+    const startSec = Math.max(trimStartSec, iStart / sr + m.fStart * frameSec - 0.08);
+    const endSec = Math.min(trimEndSec, iStart / sr + m.fEnd * frameSec + 0.22);
+    const durSec = Math.min(maxIslandCap, Math.max(0.85, endSec - startSec));
+    islands.push({ startSec, durSec });
+  }
+
+  if (islands.length >= 4) {
+    return islands;
+  }
+
+  // Fallback for continuous texture choruses (e.g., dense woodland songbirds with no long silences)
+  const slotDur = Math.max(2.6, Math.min(targetDurSec, 4.4));
+  const count = Math.min(16, Math.max(4, Math.floor(usable / (slotDur + 0.35))));
+  const step = count > 1 ? Math.max(slotDur * 0.85, (usable - slotDur) / (count - 1)) : usable;
   const windows: CallWindow[] = [];
 
   for (let idx = 0; idx < count; idx++) {
     const startSec = trimStartSec + idx * step;
-    if (startSec + 1.2 >= trimEndSec) break;
-    const durSec = Math.min(targetDurSec, trimEndSec - startSec);
+    if (startSec + 1.0 >= trimEndSec) break;
+    const durSec = Math.min(slotDur, trimEndSec - startSec);
     const i0 = Math.floor(startSec * sr);
-    const i1 = Math.min(ch.length, Math.floor((startSec + durSec) * sr));
+    const i1 = Math.min(ch0.length, Math.floor((startSec + durSec) * sr));
     let peak = 0;
     for (let i = i0; i < i1; i += 16) {
-      const a = Math.abs(ch[i]);
+      const a = Math.abs(ch0[i]);
       if (a > peak) peak = a;
     }
     if (peak >= 0.015 || windows.length === 0) {
@@ -429,6 +584,9 @@ export class BiofeedbackSampleEngine {
     buffer: null,
     trimStartSec: 0,
     trimEndSec: 0,
+    lastStartSec: null,
+    rngSeed: 0x1a2b3c4d,
+    lastPanSign: 1,
     decks: [],
     loadSeq: 0,
     abort: null,
@@ -441,6 +599,9 @@ export class BiofeedbackSampleEngine {
     buffer: null,
     trimStartSec: 0,
     trimEndSec: 0,
+    lastStartSec: null,
+    rngSeed: 0x5e6f7a8b,
+    lastPanSign: -1,
     decks: [],
     loadSeq: 0,
     abort: null,
@@ -452,11 +613,13 @@ export class BiofeedbackSampleEngine {
     filename: null,
     buffer: null,
     windows: [],
-    nextIdx: 0,
+    bag: [],
+    lastWindowIdx: -1,
     lastPanSign: 1,
     stepSeed: 0x31415926,
     loadSeq: 0,
-    abort: null
+    abort: null,
+    activeVoice: null
   };
 
   private turnaroundCueSlot: CueSlotState = {
@@ -464,11 +627,13 @@ export class BiofeedbackSampleEngine {
     filename: null,
     buffer: null,
     windows: [],
-    nextIdx: 0,
+    bag: [],
+    lastWindowIdx: -1,
     lastPanSign: -1,
     stepSeed: 0x27182818,
     loadSeq: 0,
-    abort: null
+    abort: null,
+    activeVoice: null
   };
 
   private loadingState: SoundscapeLoadingState = {
@@ -616,11 +781,11 @@ export class BiofeedbackSampleEngine {
     slot: 'sync' | 'turnaround',
     filename: string,
     peakGain: number,
-    opts: { lpfHz: number; wetSend: number; pan?: number }
+    opts: { lpfHz: number; wetSend: number; pan?: number; cueContext?: 'crest' | 'trough' | 'sync' }
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
     const st = slot === 'sync' ? this.syncCueSlot : this.turnaroundCueSlot;
-    const targetDur = slot === 'sync' ? 5.6 : 2.8;
+    const targetDur = slot === 'sync' ? 5.6 : 3.4;
 
     if (st.filename !== filename) {
       this.clearCueSlot(st);
@@ -704,6 +869,7 @@ export class BiofeedbackSampleEngine {
     }
     st.filename = null;
     st.buffer = null;
+    st.lastStartSec = null;
     this.setSlotLoading(st.slot, false);
 
     const now = this.ctx?.currentTime ?? 0;
@@ -729,9 +895,22 @@ export class BiofeedbackSampleEngine {
       }
       st.abort = null;
     }
+    const now = this.ctx?.currentTime ?? 0;
+    if (st.activeVoice && st.activeVoice.stopAt > now) {
+      try {
+        st.activeVoice.gain.gain.cancelScheduledValues(now);
+        st.activeVoice.gain.gain.setTargetAtTime(0.0001, now, 0.06);
+        st.activeVoice.src.stop(now + 0.24);
+      } catch {
+        // ignore
+      }
+    }
+    st.activeVoice = null;
     st.filename = null;
     st.buffer = null;
     st.windows = [];
+    st.bag = [];
+    st.lastWindowIdx = -1;
     this.setSlotLoading(st.slot, false);
   }
 
@@ -783,7 +962,8 @@ export class BiofeedbackSampleEngine {
     st.buffer = buf;
     st.trimStartSec = bounds.startSec;
     st.trimEndSec = bounds.endSec;
-    this.scheduleNextLoopDeck(st, this.ctx.currentTime, 0.35);
+    st.lastStartSec = null;
+    this.scheduleNextLoopDeck(st, this.ctx.currentTime, 0.45);
   }
 
   private tickLoopSlot(st: LoopSlotState, now: number) {
@@ -791,91 +971,150 @@ export class BiofeedbackSampleEngine {
     st.decks = st.decks.filter((d) => d.endAt > now - 0.5);
 
     const usableDur = Math.max(1.0, st.trimEndSec - st.trimStartSec);
-    const overlapSec = Math.min(2.5, usableDur * 0.32);
+    const crossfadeSec = Math.min(5.2, Math.max(2.0, usableDur * 0.24));
 
     if (st.decks.length === 0) {
-      this.scheduleNextLoopDeck(st, now, 0.35);
+      this.scheduleNextLoopDeck(st, now, 0.45);
       return;
     }
 
     const latest = st.decks[st.decks.length - 1];
-    const nextStartAt = latest.endAt - overlapSec;
-    if (nextStartAt <= now + 4.0 && nextStartAt > now - 0.25) {
-      this.scheduleNextLoopDeck(st, Math.max(now, nextStartAt), overlapSec);
+    const nextStartAt = latest.endAt - crossfadeSec;
+    if (nextStartAt <= now + 4.2 && nextStartAt > now - 0.35) {
+      this.scheduleNextLoopDeck(st, Math.max(now, nextStartAt), crossfadeSec);
     }
   }
 
   private scheduleNextLoopDeck(st: LoopSlotState, atTime: number, crossfadeSec: number) {
     if (!this.ctx || !st.buffer || !st.outputNode) return;
-    const usableDur = Math.max(1.0, st.trimEndSec - st.trimStartSec);
-    const fadeSec = Math.min(crossfadeSec, usableDur * 0.35);
+    const usable = Math.max(1.0, st.trimEndSec - st.trimStartSec);
+
+    const r1 = nextLcg01(st.rngSeed);
+    const r2 = nextLcg01(r1.nextSeed);
+    const r3 = nextLcg01(r2.nextSeed);
+    const r4 = nextLcg01(r3.nextSeed);
+    st.rngSeed = r4.nextSeed;
+
+    // For long-form 60-90 s beds, play randomized non-overlapping 22-34 s organic passages
+    const spanSec = usable > 36 ? clamp(22 + r1.rand * 12, 18, usable * 0.52) : usable;
+    const startSec = pickNextNonRepeatingOffset(
+      st.trimStartSec,
+      st.trimEndSec,
+      spanSec,
+      st.lastStartSec,
+      r2.rand
+    );
+    st.lastStartSec = startSec;
+
+    const isPurr = st.filename?.includes('cat_purr') ?? false;
+    const rate = isPurr ? 0.994 + r3.rand * 0.012 : 0.988 + r3.rand * 0.024;
+    const realDur = spanSec / rate;
+    const fadeSec = Math.min(crossfadeSec, realDur * 0.32);
 
     const src = this.ctx.createBufferSource();
     src.buffer = st.buffer;
+    src.playbackRate.setValueAtTime(rate, atTime);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, atTime);
     g.gain.setValueCurveAtTime(CURVE_FADE_IN, atTime, fadeSec);
     g.gain.setValueCurveAtTime(
       CURVE_FADE_OUT,
-      Math.max(atTime + fadeSec + 0.05, atTime + usableDur - fadeSec),
+      Math.max(atTime + fadeSec + 0.05, atTime + realDur - fadeSec),
       fadeSec
     );
 
-    src.connect(g);
-    g.connect(st.outputNode);
+    st.lastPanSign = -st.lastPanSign;
+    const pan = st.lastPanSign * (0.04 + r4.rand * 0.07);
+    const panner = this.ctx.createStereoPanner();
+    panner.pan.setValueAtTime(pan, atTime);
 
-    st.decks.push({ src, gain: g, endAt: atTime + usableDur });
+    src.connect(g);
+    g.connect(panner);
+    panner.connect(st.outputNode);
+
+    st.decks.push({ src, gain: g, endAt: atTime + realDur });
 
     src.onended = () => {
       try {
         src.disconnect();
         g.disconnect();
+        panner.disconnect();
       } catch {
         // ignore
       }
     };
-    src.start(atTime, st.trimStartSec, usableDur);
+    src.start(atTime, startSec, spanSec);
   }
 
   private populateCueBuffer(st: CueSlotState, buf: AudioBuffer, targetDur: number) {
     const bounds = computeTrimmedLoopBounds(buf.getChannelData(0), buf.sampleRate);
     st.buffer = buf;
     st.windows = extractCallWindows(buf, bounds.startSec, bounds.endSec, targetDur);
-    st.nextIdx = 0;
+    st.bag = [];
+    st.lastWindowIdx = -1;
   }
 
   private fireCueWindow(
     st: CueSlotState,
     peakGain: number,
-    opts: { lpfHz: number; wetSend: number; pan?: number }
+    opts: { lpfHz: number; wetSend: number; pan?: number; cueContext?: 'crest' | 'trough' | 'sync' }
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || !st.buffer || st.windows.length === 0) return;
-    const win = st.windows[st.nextIdx % st.windows.length];
-    st.nextIdx = (st.nextIdx + 1) % st.windows.length;
 
-    st.stepSeed = (Math.imul(st.stepSeed, 1664525) + 1013904223) >>> 0;
-    const r = st.stepSeed / 4294967296;
+    const draw = drawFromShuffleBag(st.windows.length, st.bag, st.lastWindowIdx, () => {
+      const r = nextLcg01(st.stepSeed);
+      st.stepSeed = r.nextSeed;
+      return r.rand;
+    });
+    st.bag = draw.nextBag;
+    st.lastWindowIdx = draw.idx;
+    const win = st.windows[draw.idx];
+
+    const r1 = nextLcg01(st.stepSeed);
+    const r2 = nextLcg01(r1.nextSeed);
+    const r3 = nextLcg01(r2.nextSeed);
+    const r4 = nextLcg01(r3.nextSeed);
+    st.stepSeed = r4.nextSeed;
+
     st.lastPanSign = -st.lastPanSign;
-    const pan = opts.pan ?? st.lastPanSign * (0.14 + r * 0.28);
+    const pan = opts.pan ?? st.lastPanSign * (0.16 + r1.rand * 0.28);
+
+    const rateNudge =
+      opts.cueContext === 'crest' ? 0.012 : opts.cueContext === 'trough' ? -0.012 : 0;
+    const rate = clamp(0.97 + r2.rand * 0.06 + rateNudge, 0.94, 1.05);
+    const variedLpf = clamp(opts.lpfHz * (0.88 + r3.rand * 0.22), 600, 11500);
+    const variedWet = clamp(opts.wetSend + (r4.rand - 0.5) * 0.08, 0.05, 0.55);
 
     const now = this.ctx.currentTime;
-    const fadeIn = st.slot === 'sync' ? 0.45 : 0.22;
-    const fadeOut = st.slot === 'sync' ? 0.85 : 0.65;
-    const dur = Math.max(fadeIn + fadeOut + 0.3, win.durSec);
+    if (st.activeVoice && st.activeVoice.stopAt > now + 0.05) {
+      try {
+        st.activeVoice.gain.gain.cancelScheduledValues(now);
+        st.activeVoice.gain.gain.setTargetAtTime(0.0001, now, 0.07);
+        st.activeVoice.src.stop(now + 0.28);
+      } catch {
+        // ignore
+      }
+      st.activeVoice = null;
+    }
+
+    const realDur = Math.max(0.85, win.durSec / rate);
+    const fadeIn = Math.min(st.slot === 'sync' ? 0.34 : 0.16, realDur * 0.28);
+    const fadeOut = Math.min(st.slot === 'sync' ? 0.78 : 0.50, realDur * 0.36);
 
     const src = this.ctx.createBufferSource();
     src.buffer = st.buffer;
+    src.playbackRate.setValueAtTime(rate, now);
 
     const lpf = this.ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(clamp(opts.lpfHz, 600, 11500), now);
+    lpf.frequency.setValueAtTime(variedLpf, now);
     lpf.Q.setValueAtTime(0.62, now);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
     g.gain.setValueCurveAtTime(CURVE_FADE_IN, now, fadeIn);
-    g.gain.setValueCurveAtTime(CURVE_FADE_OUT, now + dur - fadeOut, fadeOut);
+    g.gain.setValueCurveAtTime(CURVE_FADE_OUT, Math.max(now + fadeIn + 0.02, now + realDur - fadeOut), fadeOut);
 
     const levelGain = this.ctx.createGain();
     levelGain.gain.setValueAtTime(clamp(peakGain, 0.0001, 1.0), now);
@@ -884,7 +1123,7 @@ export class BiofeedbackSampleEngine {
     panner.pan.setValueAtTime(clamp(pan, -0.75, 0.75), now);
 
     const wetG = this.ctx.createGain();
-    wetG.gain.setValueAtTime(clamp(opts.wetSend, 0, 0.6), now);
+    wetG.gain.setValueAtTime(variedWet, now);
 
     src.connect(lpf);
     lpf.connect(g);
@@ -894,7 +1133,12 @@ export class BiofeedbackSampleEngine {
     panner.connect(wetG);
     wetG.connect(this.wetBus);
 
+    st.activeVoice = { src, gain: g, stopAt: now + realDur };
+
     src.onended = () => {
+      if (st.activeVoice?.src === src) {
+        st.activeVoice = null;
+      }
       try {
         src.disconnect();
         lpf.disconnect();
@@ -906,6 +1150,6 @@ export class BiofeedbackSampleEngine {
         // ignore
       }
     };
-    src.start(now, win.startSec, dur);
+    src.start(now, win.startSec, win.durSec);
   }
 }

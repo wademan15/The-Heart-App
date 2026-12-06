@@ -216,17 +216,20 @@ test('AlienTempleStage enforces zero-gap dock popover bridges, overlay mutual ex
   assert.match(tutorialData, /tagMobile:\s*\{\s*xPct:\s*68,\s*yPct:\s*50\s*\}/);
 });
 
-test('AlienAudioMixerPopover uses categorized dropdowns with zero truncation and no standalone ambient panels', () => {
+test('AlienAudioMixerPopover uses plain-English biofeedback labels, (i) info disclosures, categorized dropdowns, zero truncation, and synced guides', () => {
   const mixer = readRepoFile('components/alien/AlienAudioMixerPopover.tsx');
+  const codex = readRepoFile('components/alien/AlienCodexModal.tsx');
+  const tutorial = readRepoFile('components/alien/alienTutorialData.ts');
+
   assert.equal(
     /\btruncate\b|\btext-ellipsis\b/.test(mixer),
     false,
     'AlienAudioMixerPopover must never use truncate or text-ellipsis classes'
   );
   assert.equal(
-    /Nature Soundscape|Animal Companions/.test(mixer),
+    /Nature Soundscape|Animal Companions|Breath Wave Model|Vocal Pitch & Humming Drone|Golden Chord \(3:2\)|Heart-Breath Sync Swell/.test(mixer),
     false,
-    'AlienAudioMixerPopover must not render standalone passive Nature/Animal sections'
+    'AlienAudioMixerPopover must not render removed jargon headings or passive ambient panels'
   );
   const selectCount = (mixer.match(/<select\b/g) ?? []).length;
   assert.ok(selectCount >= 7, `Expected categorized <select> dropdowns across all channels, found ${selectCount}`);
@@ -234,4 +237,30 @@ test('AlienAudioMixerPopover uses categorized dropdowns with zero truncation and
   assert.match(mixer, /LIVING_DRONE_META/);
   assert.match(mixer, /WILDLIFE_SYNC_META/);
   assert.match(mixer, /WILDLIFE_TURNAROUND_META/);
+
+  assert.match(mixer, /aria-label=\{\`About \$\{channelTitle\}\`\}/);
+  for (const channelTitle of [
+    'Breath Sound',
+    'Breath Turnarounds',
+    'Coherence Bed',
+    'Sync Chime',
+    'Heartbeat Pulse',
+    'Harmonic Tuning'
+  ]) {
+    assert.ok(mixer.includes(channelTitle), `Mixer missing plain-English channel title: ${channelTitle}`);
+    assert.ok(
+      mixer.includes(`channelTitle="${channelTitle}"`),
+      `Mixer missing InfoToggleButton binding for ${channelTitle}`
+    );
+  }
+  assert.match(mixer, /aria-expanded=\{open\}/);
+
+  // Synced biofeedback sound mapping across Codex modal & Visual Guide tutorial
+  for (const ch of ['Breath Sound', 'Breath Turnarounds', 'Coherence Bed', 'Sync Chime', 'Heartbeat Pulse']) {
+    assert.ok(codex.includes(ch), `AlienCodexModal missing Sound-to-Biofeedback channel: ${ch}`);
+  }
+  assert.match(tutorial, /BREATH SOUND/i);
+  assert.match(tutorial, /COHERENCE BED/i);
+  assert.match(tutorial, /SYNC CHIME/i);
+  assert.match(tutorial, /TURNAROUNDS/i);
 });

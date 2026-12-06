@@ -21,6 +21,9 @@ import {
 } from '../services/alienAudioEngine.ts';
 import {
   computeTrimmedLoopBounds,
+  drawFromShuffleBag,
+  extractCallWindows,
+  pickNextNonRepeatingOffset,
   resolveSoundscapeAssetUrl
 } from '../services/natureSoundscapeEngine.ts';
 import {
@@ -309,6 +312,8 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
   const uniqueFiles = new Set(allMetas.map((m) => m.filename));
   assert.equal(uniqueFiles.size, 13, 'Expected all 13 curated CC0/PD audio files referenced');
 
+  const bedFiles = new Set([...NATURE_BREATH_META, ...LIVING_DRONE_META].map((m) => m.filename));
+
   assert.equal(
     resolveSoundscapeAssetUrl('ocean_surf.mp3', 'https://wademan15.github.io/The-Heart-App/'),
     'https://wademan15.github.io/The-Heart-App/audio/soundscapes/ocean_surf.mp3'
@@ -327,7 +332,8 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
     const filePath = path.join(ROOT, 'public/audio/soundscapes', filename);
     assert.ok(fs.existsSync(filePath), `Missing soundscape file ${filename}`);
     const bytes = fs.readFileSync(filePath);
-    assert.ok(bytes.length > 20_000, `Soundscape ${filename} unexpectedly small (${bytes.length} bytes)`);
+    const minBytes = bedFiles.has(filename) ? 450_000 : 220_000;
+    assert.ok(bytes.length >= minBytes, `Soundscape ${filename} unexpectedly small (${bytes.length} bytes < ${minBytes})`);
 
     const isId3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33;
     const isMpegSync = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
@@ -368,4 +374,73 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
   assert.equal(rejected.droneTimbre, 'vocal_hum');
   assert.equal(rejected.syncTimbre, 'cello_swell');
   assert.equal(rejected.turnaroundTimbre, 'prosody_glide');
+});
+
+test('Non-repeating long-form loop offsets, shuffle bag selection, and silence-aware call segmentation eliminate repeated clips', () => {
+  // 1. pickNextNonRepeatingOffset guarantees minimum jump separation across 100 draws
+  let seed = 0x13572468;
+  const nextRand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  let lastOffset: number | null = null;
+  const maxSpan = 80 - 26;
+  for (let i = 0; i < 100; i++) {
+    const off = pickNextNonRepeatingOffset(0, 80, 26, lastOffset, nextRand());
+    assert.ok(off >= 0 && off <= maxSpan, `Offset ${off} out of bounds [0, ${maxSpan}]`);
+    if (lastOffset !== null) {
+      const linearDist = Math.abs(off - lastOffset);
+      const wrapDist = Math.min(linearDist, maxSpan - linearDist);
+      assert.ok(wrapDist >= 10.0, `Consecutive loop offset jump too small (${wrapDist.toFixed(2)}s)`);
+    }
+    lastOffset = off;
+  }
+
+  // 2. drawFromShuffleBag draws every call in a 10-call pool per cycle with zero back-to-back repeats
+  let bag: number[] = [];
+  let prevCall = -1;
+  for (let cycle = 0; cycle < 5; cycle++) {
+    const seenInCycle = new Set<number>();
+    for (let k = 0; k < 10; k++) {
+      const res = drawFromShuffleBag(10, bag, prevCall, nextRand);
+      assert.notEqual(res.idx, prevCall, `Shuffle bag repeated index ${res.idx} back-to-back`);
+      assert.equal(seenInCycle.has(res.idx), false, `Shuffle bag repeated ${res.idx} within cycle ${cycle}`);
+      seenInCycle.add(res.idx);
+      prevCall = res.idx;
+      bag = res.nextBag;
+    }
+    assert.equal(seenInCycle.size, 10, 'Each cycle must cover all 10 distinct calls');
+  }
+
+  // 3. extractCallWindows detects all 10 discrete calls separated by silence AND >= 8 slots on continuous chorus
+  const sr = 16000;
+  const totalSec = 36;
+  const callsOnly = new Float32Array(sr * totalSec);
+  for (let c = 0; c < 10; c++) {
+    const t0 = 0.5 + c * 3.4;
+    const t1 = t0 + 1.6;
+    for (let s = Math.floor(t0 * sr); s < Math.floor(t1 * sr); s++) {
+      callsOnly[s] = 0.25 * Math.sin((s / sr) * 800);
+    }
+  }
+  const discreteWindows = extractCallWindows(
+    { sampleRate: sr, numberOfChannels: 1, getChannelData: () => callsOnly },
+    0,
+    totalSec,
+    3.2
+  );
+  assert.equal(discreteWindows.length, 10, `Expected all 10 discrete calls extracted, got ${discreteWindows.length}`);
+
+  const continuousSec = 75;
+  const continuousBuf = new Float32Array(sr * continuousSec);
+  for (let s = 0; s < continuousBuf.length; s++) {
+    continuousBuf[s] = 0.18 * Math.sin((s / sr) * 920);
+  }
+  const chorusWindows = extractCallWindows(
+    { sampleRate: sr, numberOfChannels: 1, getChannelData: () => continuousBuf },
+    0,
+    continuousSec,
+    3.2
+  );
+  assert.ok(chorusWindows.length >= 8, `Expected >= 8 chorus windows across 75s file, got ${chorusWindows.length}`);
 });

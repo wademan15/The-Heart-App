@@ -30,6 +30,43 @@ const LOOK_LETTERS = ['A', 'B', 'C', 'D', 'E'] as const;
 type CodexMenuTab = 'guide' | 'streams';
 type StreamFilter = 'look' | 'chamber' | 'all';
 
+const SOUND_BIOFEEDBACK_MAP: readonly {
+  name: string;
+  trigger: string;
+  accent: string;
+}[] = [
+  {
+    name: 'Breath Sound',
+    trigger: 'Follows your breath continuously — rises on inhale, softens on exhale (soft noise or nature beds).',
+    accent: 'text-cyan-200'
+  },
+  {
+    name: 'Breath Turnarounds',
+    trigger: 'Plays gently at the top of your inhale and bottom of your exhale to mark each transition.',
+    accent: 'text-cyan-200'
+  },
+  {
+    name: 'Coherence Bed',
+    trigger: 'Continuous musical drone or living nature bed that swells louder as heart and breath lock into rhythm.',
+    accent: 'text-amber-200'
+  },
+  {
+    name: 'Sync Chime',
+    trigger: 'Fires a clear harmonic swell or wildlife call when your heart rate locks into sync with your breath.',
+    accent: 'text-amber-200'
+  },
+  {
+    name: 'Heartbeat Pulse',
+    trigger: 'Optional soft pulse that plays in real time on each detected heartbeat so you hear natural rate variability.',
+    accent: 'text-slate-200'
+  },
+  {
+    name: 'Harmonic Tuning',
+    trigger: 'Shapes the key, chord feel, scale, and evolving melody shared across all musical sounds.',
+    accent: 'text-amber-200'
+  }
+];
+
 const CHAPTER_SHORT: Record<string, string> = CHAPTER_META.reduce(
   (acc, item) => {
     acc[item.id] = item.label.replace(/^\d+\.\s*/, '');
@@ -346,16 +383,40 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-slate-700/45 bg-slate-900/45 p-3.5">
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300/90 mb-1.5">
+                <div className="rounded-xl border border-slate-700/45 bg-slate-900/45 p-3.5 space-y-2.5">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-amber-300/90">
                     What You Hear (Eyes-Closed Audio Biofeedback)
                   </div>
-                  <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light mb-2">
+                  <p className="text-xs sm:text-[13px] leading-relaxed text-slate-200/90 font-light">
                     {lookCodex.audioGuide}
                   </p>
                   <p className="text-[11px] leading-relaxed text-slate-400 font-light border-t border-slate-800/80 pt-2">
                     {chamberCodex.chamberAudioOverview}
                   </p>
+
+                  <div className="border-t border-slate-800/80 pt-2.5 space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-cyan-200/90">
+                      Sound-to-Biofeedback Map (Soundwave Mixer)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {SOUND_BIOFEEDBACK_MAP.map((item) => (
+                        <div
+                          key={item.name}
+                          className="rounded-lg border border-slate-800/90 bg-slate-950/60 px-2.5 py-2"
+                        >
+                          <div className={`text-[11px] font-medium ${item.accent}`}>
+                            {item.name}
+                          </div>
+                          <p className="text-[11px] leading-snug text-slate-300/85 font-light mt-0.5">
+                            {item.trigger}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-400 font-light">
+                      Open the Soundwave button in the bottom dock to customize instruments, soft noise, or non-repeating nature &amp; wildlife sounds. Tap any channel&apos;s <span className="font-serif italic text-cyan-200">i</span> button or Test button anytime.
+                    </p>
+                  </div>
                 </div>
 
                 <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] p-3.5">

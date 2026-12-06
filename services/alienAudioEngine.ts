@@ -1459,7 +1459,8 @@ class AlienMeditativeAudioEngine {
     if (wildlifeMeta) {
       this.samples.playOneShotCue('sync', wildlifeMeta.filename, baseVol * wildlifeMeta.gainTrim * 0.42, {
         lpfHz: wildlifeMeta.lpfHz,
-        wetSend: wildlifeMeta.wetSend
+        wetSend: wildlifeMeta.wetSend,
+        cueContext: 'sync'
       });
       return;
     }
@@ -1548,7 +1549,8 @@ class AlienMeditativeAudioEngine {
       const lpfHz = isCrest ? wildlifeTurn.lpfHz : Math.min(wildlifeTurn.lpfHz, 5600);
       this.samples.playOneShotCue('turnaround', wildlifeTurn.filename, baseVol * wildlifeTurn.gainTrim * 0.36, {
         lpfHz,
-        wetSend: wildlifeTurn.wetSend
+        wetSend: wildlifeTurn.wetSend,
+        cueContext: isCrest ? 'crest' : 'trough'
       });
       return;
     }

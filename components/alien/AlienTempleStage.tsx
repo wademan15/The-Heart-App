@@ -1560,7 +1560,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
                 : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-amber-300/55 hover:text-amber-100'
             }`}
-            title="Alien Biofeedback Codex — How all 5x5 visual & audio modes work (I)"
+            title="Biofeedback Guide & Sound Map — How visuals and every sound work (I)"
             aria-label="Open 5x5 Alien Biofeedback Info Guide"
           >
             i
@@ -2023,7 +2023,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 }
               }}
               data-tutorial-target="audio-btn"
-              title={audioOn ? 'Open Polyvagal Audio Mixer (A to toggle audio)' : 'Start Audio & Open Polyvagal Mixer (A)'}
+              title={audioOn ? 'Open Sound Mixer (A to toggle audio)' : 'Start Audio & Open Sound Mixer (A)'}
               aria-label="Toggle Meditative Audio Biofeedback"
               className={`p-1.5 rounded-full transition-all duration-300 focus:outline-none ${
                 audioOn
@@ -2047,7 +2047,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                   }}
                   onReset={() => {
                     alienAudioEngine.resetConfig();
-                    flashWhisper('Audio Mixer · Reset to Polyvagal Defaults');
+                    flashWhisper('Sound Mixer · Reset to Defaults');
                   }}
                   onAudition={(ch) => {
                     alienAudioEngine.audition(ch);

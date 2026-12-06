@@ -77,7 +77,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Before a star can sing to another star, its tide and its pulse must remember they are one wave. Breathe slowly until your heart rides the crest of your lungs, and the void will answer in gold.',
     chamberAudioOverview:
-      'Anchored on a warm 136.1 Hz harmonic pad (the Earth-year octave). A filtered stereo pink-noise ocean tide rises and falls with your breath; as heart and breath lock phase, fifth and octave overtones bloom wide across your headphones so you can surf entirely with eyes closed.',
+      'Every sound in the Soundwave Mixer responds directly to your body: Breath Sound rises on inhale and softens on exhale, Breath Turnarounds mark each peak and valley, and both Coherence Bed and Sync Chime bloom warmer whenever heart rate locks rhythm with your breath so you can surf entirely with eyes closed.',
     looks: [
       {
         index: 0,
@@ -167,7 +167,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Life is neither frozen crystal nor shattered dust—it blooms at the razor-thin golden shore between order and wildness. Neither force your heart into a metronome nor surrender it to static; become a living fractal.',
     chamberAudioOverview:
-      'Tuned to a pure 144 Hz polyphonic Just-Intonation shimmer. When your rhythm is overly rigid, the sound thins to a stark single tone; when erratic or stressed, subtle dissonance scatters the upper partials; inside true 1/f pink criticality, a lush, crystalline multi-octave choir blooms.',
+      'Guided by the Soundwave Mixer in your chosen root key: Breath Sound paces your breathing, Coherence Bed rises with steadiness, and harmonic extensions unfold cleanly without jarring clashes inside healthy multi-scale 1/f rhythm.',
     looks: [
       {
         index: 0,
@@ -257,7 +257,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Your heart is not a simple pump—it is a single continuous helical ribbon folded into a vortex of living torsion. Quiet the outer body until the smoked crystal turns mirror-still and every beat rings like a temple bell.',
     chamberAudioOverview:
-      'Grounded on a deep 108 Hz somatic resonance bed paired with an intimate, low-passed cardiac sub-pulse and a subtle 7.83 Hz Schumann binaural stillness field whose clarity rises as body tension and fidgeting dissolve.',
+      'Pair your chosen Breath Sound and Coherence Bed with the optional Heartbeat Pulse in the Soundwave Mixer to feel and hear systolic rhythm, calm respiratory sinus arrhythmia, and deep physical stillness.',
     looks: [
       {
         index: 0,
@@ -347,7 +347,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Turn your gaze inward until you can hear the silent drum inside your own chest without looking. When inner perception, voice, and heartbeat tune to just ratios, time itself expands.',
     chamberAudioOverview:
-      'Built on a luminous 162 Hz listening fundamental with a real-time Just-Intonation heartbeat chord synthesizer. Accurate interoceptive taps ignite crystalline singing-bowl chimes in the stereo hall.',
+      'Built for inward listening: Coherence Bed rewards steady lock, Sync Chime marks moments of resonance, and optional Heartbeat Pulse + interoceptive chimes respond directly to inner beat awareness and voice toning.',
     looks: [
       {
         index: 0,
@@ -437,7 +437,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'No heart beats alone. Every moment of quiet coherence you anchor writes a permanent star into the sky and ripples gently across the living magnetic field of Earth.',
     chamberAudioOverview:
-      'Anchored on a deep 128 Hz planetary octave chorus with gentle harmonic beat-convergence shimmer and a resonant temple bell whenever you anchor a calm session as a permanent star.',
+      'Open the Soundwave Mixer to pair Breath Sound, Coherence Bed, Sync Chime, and Breath Turnarounds across musical tones or natural ocean, rain, birdsong, and whale recordings while saving sessions to your sky map.',
     looks: [
       {
         index: 0,

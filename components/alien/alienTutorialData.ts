@@ -84,12 +84,12 @@ const makeEyesClosedBeat = (id: string, subHint?: string): AlienTutorialBeat => 
   transmissionTag: 'TRANSMISSION 05 / 05',
   alienGlyphs: BEAT_SEAL_AUDIO.glyphs,
   alienReading: BEAT_SEAL_AUDIO.reading,
-  label: 'EYES-CLOSED AUDIO & PACE',
+  label: 'HOW THE SOUNDS WORK',
   decodedText:
-    'WHEN THE GOLDEN CHORD OPENS, CLOSE YOUR EYES. THE TIDE AND CHIME WILL GUIDE YOU BY EAR.',
+    'BREATH SOUND FOLLOWS INHALE & EXHALE. COHERENCE BED & SYNC CHIME SIGNAL HEART-BREATH LOCK. TURNAROUNDS MARK EACH BREATH PEAK.',
   subHint:
     subHint ??
-    'Tap the Soundwave below to open the audio field; tap the Aperture to tune your breath pace.',
+    'Tap Soundwave below to open the Sound Mixer: choose instruments, soft noise, or nature/wildlife for each signal, and tap (i) on any channel to see what triggers it.',
   tagDesktop: { xPct: 74, yPct: 54 },
   tagMobile: { xPct: 68, yPct: 50 },
   anchorDesktop: { xPct: 58, yPct: 91 },
