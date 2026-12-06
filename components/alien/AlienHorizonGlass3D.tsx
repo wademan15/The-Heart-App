@@ -9,7 +9,13 @@ import * as THREE from 'three';
 import { detectSoftwareWebGL } from '../shared/ThreeStage';
 import { FastHdrBloomPipeline } from './fastHdrBloom';
 import { HorizonGlassController } from './horizonGlassScenes';
-import type { AlienLookIndex, AlienRenderFrame, ResolvedAlienQuality } from './alienTypes';
+import {
+  DEFAULT_HORIZON_1A_TUNING,
+  type AlienLookIndex,
+  type AlienRenderFrame,
+  type HorizonLook1ATuning,
+  type ResolvedAlienQuality
+} from './alienTypes';
 
 export interface AlienHorizonGlass3DProps {
   look: AlienLookIndex;
@@ -17,6 +23,7 @@ export interface AlienHorizonGlass3DProps {
   anchorsRef?: React.MutableRefObject<Record<string, { xPct: number; yPct: number }>>;
   projectAnchorsEnabled?: boolean;
   quality?: ResolvedAlienQuality;
+  look1ATuning?: HorizonLook1ATuning;
   onFpsSample?: (fps: number) => void;
   onFallbackChange?: (usingFallback: boolean) => void;
   renderStepRef?: React.MutableRefObject<((nowMs: number) => void) | null>;
@@ -35,7 +42,17 @@ const QUALITY_CONFIG: Record<
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
 export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.memo(
-  ({ look, frameRef, anchorsRef, projectAnchorsEnabled = false, quality = 'high', onFpsSample, onFallbackChange, renderStepRef }) => {
+  ({
+    look,
+    frameRef,
+    anchorsRef,
+    projectAnchorsEnabled = false,
+    quality = 'high',
+    look1ATuning = DEFAULT_HORIZON_1A_TUNING,
+    onFpsSample,
+    onFallbackChange,
+    renderStepRef
+  }) => {
     const mountRef = useRef<HTMLDivElement>(null);
     const [contextLost, setContextLost] = useState(false);
 
@@ -47,7 +64,10 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
     projectAnchorsEnabledRef.current = projectAnchorsEnabled;
     const qualityRef = useRef<ResolvedAlienQuality>(quality);
     qualityRef.current = quality;
+    const look1ATuningRef = useRef<HorizonLook1ATuning>(look1ATuning);
+    look1ATuningRef.current = look1ATuning;
     const applyQualityRef = useRef<((q: ResolvedAlienQuality) => void) | null>(null);
+    const applyTuningRef = useRef<((lk: AlienLookIndex, t: HorizonLook1ATuning) => void) | null>(null);
     const onFpsSampleRef = useRef(onFpsSample);
     onFpsSampleRef.current = onFpsSample;
     const fallbackCbRef = useRef(onFallbackChange);
@@ -58,6 +78,10 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
     useEffect(() => {
       applyQualityRef.current?.(quality);
     }, [quality]);
+
+    useEffect(() => {
+      applyTuningRef.current?.(look, look1ATuning);
+    }, [look, look1ATuning]);
 
     useEffect(() => {
       const container = mountRef.current;
@@ -101,12 +125,31 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
       }
 
       const bloomPipeline = new FastHdrBloomPipeline(renderer, {
-        strength: 0.24,
-        radius: 0.38,
-        threshold: 0.86,
+        strength: lookRef.current === 0 ? look1ATuningRef.current.bloomStrength : 0.24,
+        radius: lookRef.current === 0 ? look1ATuningRef.current.bloomRadius : 0.38,
+        threshold: lookRef.current === 0 ? look1ATuningRef.current.bloomThreshold : 0.86,
         exposure: 1.08,
         enabled: !isSoftwareGl
       });
+
+      const applyTuning = (lk: AlienLookIndex, t: HorizonLook1ATuning) => {
+        controller.setLook1ATuning(t);
+        if (lk === 0) {
+          bloomPipeline.setBloomParams({
+            strength: t.bloomStrength,
+            radius: t.bloomRadius,
+            threshold: t.bloomThreshold
+          });
+        } else {
+          bloomPipeline.setBloomParams({
+            strength: 0.24,
+            radius: 0.38,
+            threshold: 0.86
+          });
+        }
+      };
+      applyTuningRef.current = applyTuning;
+      applyTuning(lookRef.current, look1ATuningRef.current);
 
       const rebuildQualityPipeline = (q: ResolvedAlienQuality) => {
         const cfg = QUALITY_CONFIG[q] ?? QUALITY_CONFIG.high;
@@ -218,6 +261,7 @@ export const AlienHorizonGlass3D: React.FC<AlienHorizonGlass3DProps> = React.mem
 
       return () => {
         applyQualityRef.current = null;
+        applyTuningRef.current = null;
         if (stepTargetRef.current && stepTargetRef.current.current === renderFrame) {
           stepTargetRef.current.current = null;
         }

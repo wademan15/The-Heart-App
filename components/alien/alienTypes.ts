@@ -358,6 +358,73 @@ export interface AlienRenderFrame {
   syntropy: number; // 0..1
 }
 
+export interface HorizonLook1ATuning {
+  // Tube Geometry & Star Pinch Taper
+  tubeRadius: number;
+  tubeTipRadius: number;
+  starTaperSpan: number;
+  starTaperCurve: number;
+  tubeTaper: number;
+  tubeOvalRatio: number;
+  // Blown-Glass Optics & Reflections
+  glassRimIntensity: number;
+  glassStripIntensity: number;
+  glassCausticStrength: number;
+  glassBackOpacity: number;
+  glassBaseAlpha: number;
+  // Inner Plasma Core & Cursor Orb
+  coreRatio: number;
+  coreHdrScale: number;
+  historySpeed: number;
+  orbRadius: number;
+  // NOW Star, Rings, Future Arc & HDR Bloom
+  starScale: number;
+  starHaloOpacity: number;
+  ringOpacity: number;
+  ringSpeed: number;
+  dashOpacity: number;
+  bloomStrength: number;
+  bloomRadius: number;
+  bloomThreshold: number;
+  // Wave Motion & Physiological Fluidity
+  waveAmplitude: number;
+  waveCycles: number;
+  hrFluidity: number;
+  scatteredDrift: number;
+  depthSwing: number;
+}
+
+export const DEFAULT_HORIZON_1A_TUNING: HorizonLook1ATuning = {
+  tubeRadius: 0.16,
+  tubeTipRadius: 0.022,
+  starTaperSpan: 0.44,
+  starTaperCurve: 1.45,
+  tubeTaper: 0.52,
+  tubeOvalRatio: 1.12,
+  glassRimIntensity: 1.08,
+  glassStripIntensity: 1.14,
+  glassCausticStrength: 0.50,
+  glassBackOpacity: 0.48,
+  glassBaseAlpha: 0.03,
+  coreRatio: 0.44,
+  coreHdrScale: 1.42,
+  historySpeed: 1.00,
+  orbRadius: 0.065,
+  starScale: 1.00,
+  starHaloOpacity: 1.00,
+  ringOpacity: 1.00,
+  ringSpeed: 1.00,
+  dashOpacity: 0.65,
+  bloomStrength: 0.26,
+  bloomRadius: 0.38,
+  bloomThreshold: 0.84,
+  waveAmplitude: 1.00,
+  waveCycles: 2.28,
+  hrFluidity: 0.75,
+  scatteredDrift: 0.26,
+  depthSwing: 0.14
+};
+
 export interface AlienStageProps {
   bpm: number;
   rrIntervals: number[];

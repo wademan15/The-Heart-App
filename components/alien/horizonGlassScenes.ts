@@ -9,7 +9,13 @@
  */
 
 import * as THREE from 'three';
-import type { AlienLookIndex, AlienRenderFrame, ResolvedAlienQuality } from './alienTypes';
+import {
+  DEFAULT_HORIZON_1A_TUNING,
+  type AlienLookIndex,
+  type AlienRenderFrame,
+  type HorizonLook1ATuning,
+  type ResolvedAlienQuality
+} from './alienTypes.ts';
 import {
   createAstrolabeDialMaterial,
   createCanyonMirrorFloorMaterial,
@@ -423,6 +429,7 @@ interface LookBundle {
   update: (f: AlienRenderFrame, visHalfW?: number) => void;
   anchors?: Record<string, THREE.Vector3>;
   setQuality?: (q: ResolvedAlienQuality) => void;
+  setTuning?: (t: HorizonLook1ATuning) => void;
 }
 
 function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Texture): LookBundle {
@@ -430,6 +437,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const SEGS = 148;
   const RAD = 30;
   const trackResonance = createResonanceTracker();
+  let tuning: HorizonLook1ATuning = { ...DEFAULT_HORIZON_1A_TUNING };
 
   // 1. Heart-Rate = Single Volumetric Blown-Glass Plasma Conduit + Real Scrolling Gold History (zero competing lines behind)
   const HIST_LEN = 160;
@@ -442,20 +450,24 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   historyTex.wrapT = THREE.ClampToEdgeWrapping;
   let histScrollAcc = 0;
 
+  const smoothCurveY = new Float32Array(SEGS + 1);
+  const smoothCurveTmp = new Float32Array(SEGS + 1);
+  let curveInited = false;
+
   const hrGlassGeo = createDynamicTubeGeometry(SEGS, RAD);
   const hrCoreGeo = createDynamicTubeGeometry(SEGS, 16);
-  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: 0.56 });
+  const hrBackMat = createSmokedGlassBackMaterial({ tintHex: 0x0c3468, opacity: tuning.glassBackOpacity });
   const hrFrontMat = createSmokedGlassTubeMaterial({
     causticTint: new THREE.Color(0x9a4006),
-    causticStrength: 0.50,
-    baseAlpha: 0.03,
-    rimBoost: 1.08,
-    stripBoost: 1.14
+    causticStrength: tuning.glassCausticStrength,
+    baseAlpha: tuning.glassBaseAlpha,
+    rimBoost: tuning.glassRimIntensity,
+    stripBoost: tuning.glassStripIntensity
   });
   hrFrontMat.uniforms.uGoldMix.value = 0.5;
   const hrCoreMat = createLiquidCoreMaterial({
     palette: 'gold',
-    hdrScale: 1.32,
+    hdrScale: tuning.coreHdrScale,
     fadeEnds: false,
     cometMode: false
   });
@@ -474,7 +486,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
   // 2. Live Heart Cursor Orb seated at x = nowX (clearly shows above/below offset vs Star, fuses gold on lock)
   const hrTipOrbMat = createPhasePearlMaterial(true, true);
-  const hrTipOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.145, 22, 16), hrTipOrbMat);
+  const hrTipOrbMesh = new THREE.Mesh(new THREE.SphereGeometry(1.0, 22, 16), hrTipOrbMat);
+  hrTipOrbMesh.scale.setScalar(tuning.orbRadius);
   hrTipOrbMesh.renderOrder = 7;
   group.add(hrTipOrbMesh);
 
@@ -548,7 +561,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const dashMat = new THREE.LineBasicMaterial({
     color: 0xa5b4fc,
     transparent: true,
-    opacity: 0.65,
+    opacity: tuning.dashOpacity,
     blending: THREE.AdditiveBlending,
     depthWrite: false
   });
@@ -572,7 +585,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const { dt, reset, goldBlend, reward } = trackResonance(f);
     const rateBpm = clamp(f.breathRateBpm || 5.5, 4.0, 12.0);
     const periodSec = 60 / rateBpm;
-    const windowSec = periodSec * 2.28;
+    const windowSec = periodSec * clamp(tuning.waveCycles, 1.2, 3.6);
 
     const targetRmssd = clamp(f.rmssd || 56, 15, 110);
     if (reset) smoothRmssd = targetRmssd;
@@ -582,7 +595,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const nowX = Math.min(2.18, Math.max(0.85, visHalfW * 0.44));
     const rightX = Math.max(nowX + 1.8, Math.min(6.35, visHalfW * 0.96));
     const spanFull = 12.7;
-    const ampY = 1.24 * (0.86 + 0.16 * clamp(smoothRmssd / 70, 0.3, 1.1));
+    const ampY = 1.24 * clamp(tuning.waveAmplitude, 0.4, 1.75) * (0.86 + 0.16 * clamp(smoothRmssd / 70, 0.3, 1.1));
 
     const breathYAt = (x: number) => {
       const dtFromNow = ((x - nowX) / spanFull) * windowSec;
@@ -593,13 +606,15 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     wfReader.update(f.waveformSmooth, f.hrScrollFrac, dt, reset);
 
     // Update scrolling molten-gold history ring buffer matched to past timeline travel speed
+    const useHistory = tuning.historySpeed >= 0.02;
+    hrCoreMat.uniforms.uUseHistoryTex.value = useHistory ? 1.0 : 0.0;
     const histSpanSec = windowSec * ((nowX - leftX) / spanFull);
     const histStepSec = Math.max(0.02, histSpanSec / HIST_LEN);
     if (reset) {
       historyVals.fill(goldBlend);
       histScrollAcc = 0;
-    } else if (dt > 0) {
-      histScrollAcc += dt;
+    } else if (dt > 0 && useHistory) {
+      histScrollAcc += dt * clamp(tuning.historySpeed, 0.02, 2.5);
       const steps = Math.min(HIST_LEN, Math.floor(histScrollAcc / histStepSec));
       if (steps > 0) {
         histScrollAcc -= steps * histStepSec;
@@ -628,7 +643,8 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const sampleHrY = (u: number) => {
       const x = leftX + u * (nowX - leftX);
       const normHr = wfReader.sampleNorm(u);
-      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 5.0 - f.nowSec * 0.90) * 0.14;
+      // Smooth low-frequency physiological phase drift (zero high-frequency angular kinks)
+      const scatterWobble = (1 - goldBlend) * Math.sin(u * Math.PI * 2.0 - f.nowSec * 0.38) * 0.22 * clamp(tuning.scatteredDrift, 0, 1);
       const rawY = normHr * ampY * 0.94 + scatterWobble;
       const guideY = breathYAt(x);
       const lockGain = smoothstep(0.24, 0.86, goldBlend);
@@ -639,71 +655,120 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
     const sparkY = breathYAt(nowX);
 
-    const sampleHrPos = (u: number, out: THREE.Vector3) => {
-      const x = leftX + u * (nowX - leftX);
+    // Temporally and spatially fluid spine curve across all SEGS + 1 stations (zero jitter/kinks)
+    const fluidity = clamp(tuning.hrFluidity, 0, 1);
+    const dampRate = 18.0 - fluidity * 13.5;
+    const dampK = dt > 0 ? 1 - Math.exp(-dt * dampRate) : 1;
+    for (let i = 0; i <= SEGS; i++) {
+      const u = i / SEGS;
       const tipSnap = Math.pow(u, 3.8) * Math.pow(goldBlend, 1.35);
-      const y = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
-      const z = Math.sin(u * Math.PI * 2.5 + 0.4) * 0.18 * (1 - Math.pow(u, 4.0));
+      const targetY = sampleHrY(u) * (1 - tipSnap) + sparkY * tipSnap;
+      if (reset || !curveInited) {
+        smoothCurveTmp[i] = targetY;
+      } else {
+        smoothCurveTmp[i] = smoothCurveY[i] + (targetY - smoothCurveY[i]) * dampK;
+      }
+    }
+    if (fluidity > 0.2) {
+      const spBlend = clamp((fluidity - 0.2) / 0.8, 0, 1) * 0.65;
+      smoothCurveY[0] = smoothCurveTmp[0];
+      smoothCurveY[SEGS] = smoothCurveTmp[SEGS];
+      for (let i = 1; i < SEGS; i++) {
+        const avg = 0.25 * smoothCurveTmp[i - 1] + 0.5 * smoothCurveTmp[i] + 0.25 * smoothCurveTmp[i + 1];
+        smoothCurveY[i] = smoothCurveTmp[i] * (1 - spBlend) + avg * spBlend;
+      }
+    } else {
+      smoothCurveY.set(smoothCurveTmp);
+    }
+    curveInited = true;
+
+    const sampleHrPos = (u: number, out: THREE.Vector3) => {
+      const uc = clamp(u, 0, 1);
+      const x = leftX + uc * (nowX - leftX);
+      const fIdx = uc * SEGS;
+      const i0 = Math.floor(fIdx);
+      const i1 = Math.min(SEGS, i0 + 1);
+      const frac = fIdx - i0;
+      const y = smoothCurveY[i0] * (1 - frac) + smoothCurveY[i1] * frac;
+      const z = Math.sin(uc * Math.PI * 2.0 + 0.4) * clamp(tuning.depthSwing, 0, 0.6) * (1 - Math.pow(uc, 3.5));
       out.set(x, y, z);
     };
 
-    // Wide smoked-crystal blown glass shell around a razor-luminous inner plasma filament!
+    // Sleek blown-glass plasma filament that smoothly pinches down to a razor tip approaching NOW
     const hrGlassRad = (u: number) => {
-      const leftTaper = smoothstep(0.0, 0.06, u);
-      const body = 0.11 + 0.35 * Math.sin(u * Math.PI * 0.86);
-      return 0.020 + body * leftTaper;
+      const uc = clamp(u, 0, 1);
+      const leftEnv = smoothstep(0.0, 0.08, uc);
+      const taperStart = clamp(1.0 - tuning.starTaperSpan, 0.08, 0.96);
+      const starTaper = 1.0 - smoothstep(taperStart, 1.0, uc);
+      const starPinch = Math.pow(clamp(starTaper, 0, 1), clamp(tuning.starTaperCurve, 0.4, 3.2));
+      const bellyMix = clamp(tuning.tubeTaper, 0, 1);
+      const bodyBelly = (1.0 - bellyMix) + bellyMix * Math.sin(uc * Math.PI);
+      return Math.max(0.006, tuning.tubeTipRadius + tuning.tubeRadius * bodyBelly * leftEnv * starPinch);
     };
 
+    const ovalAspect = clamp(tuning.tubeOvalRatio, 0.6, 1.8);
+    const ovalScaleN = 1.0 / Math.sqrt(ovalAspect);
+    const ovalScaleB = Math.sqrt(ovalAspect);
+
     const hrTwistFix = computeBishopTubeFrames(SEGS, false, sampleHrPos, false);
-    writeTubeGeometryFromFrames(hrGlassGeo, SEGS, RAD, false, hrTwistFix, hrGlassRad, 0.85, 1.15);
+    writeTubeGeometryFromFrames(hrGlassGeo, SEGS, RAD, false, hrTwistFix, hrGlassRad, ovalScaleN, ovalScaleB);
     writeTubeGeometryFromFrames(
       hrCoreGeo,
       SEGS,
       16,
       false,
       hrTwistFix,
-      (u) => hrGlassRad(u) * (0.28 + 0.06 * Math.sin(u * Math.PI)),
-      0.85,
-      1.0
+      (u) => Math.max(0.005, hrGlassRad(u) * clamp(tuning.coreRatio, 0.06, 0.92)),
+      ovalScaleN,
+      ovalScaleB * 0.92
     );
 
     hrCoreMat.uniforms.uTime.value = f.nowSec;
     hrCoreMat.uniforms.uPulse.value = f.beatPulse;
     hrCoreMat.uniforms.uGoldBlend.value = goldBlend;
     hrCoreMat.uniforms.uReward.value = reward;
+    hrCoreMat.uniforms.uHdrScale.value = tuning.coreHdrScale;
     hrFrontMat.uniforms.uPulse.value = f.beatPulse;
     hrFrontMat.uniforms.uGoldMix.value = 0.04 + goldBlend * 0.72 + reward * 0.20;
+    hrFrontMat.uniforms.uRimBoost.value = tuning.glassRimIntensity;
+    hrFrontMat.uniforms.uStripBoost.value = tuning.glassStripIntensity;
+    hrFrontMat.uniforms.uCausticStrength.value = tuning.glassCausticStrength;
+    hrFrontMat.uniforms.uBaseAlpha.value = tuning.glassBaseAlpha;
     hrBackMat.uniforms.uTint.value.copy(cSapBack).lerp(cGoldBack, goldBlend);
+    hrBackMat.uniforms.uOpacity.value = tuning.glassBackOpacity;
 
     // Position Heart Cursor Orb cleanly at leading tip of Heart Conduit
     sampleHrPos(1.0, _tipTmp);
+    hrTipOrbMesh.visible = tuning.orbRadius >= 0.005;
     hrTipOrbMesh.position.set(_tipTmp.x, _tipTmp.y, 0.10);
-    hrTipOrbMesh.scale.setScalar(1.0 + f.beatPulse * 0.18 + reward * 0.12);
+    hrTipOrbMesh.scale.setScalar(Math.max(0.005, tuning.orbRadius) * (1.0 + f.beatPulse * 0.18 + reward * 0.12));
     hrTipOrbMat.uniforms.uGoldBlend.value = goldBlend;
     hrTipOrbMat.uniforms.uPulse.value = f.beatPulse;
 
     crestGroup.position.set(nowX, sparkY, 0);
-    const starScale = (1.55 + goldBlend * 1.65 + reward * 0.65) + f.beatPulse * (0.28 + reward * 0.32);
+    const starScale = ((1.55 + goldBlend * 1.65 + reward * 0.65) + f.beatPulse * (0.28 + reward * 0.32)) * clamp(tuning.starScale, 0.2, 2.5);
     starSprite.scale.set(starScale, starScale * 1.12, 1);
     starMat.opacity = 0.28 + goldBlend * 0.62 + reward * 0.10;
     starMat.color.copy(cStarCool).lerp(cStarGold, goldBlend);
 
-    const haloSz = 1.8 + reward * 2.4 + f.beatPulse * 0.45 * reward;
+    const haloSz = (1.8 + reward * 2.4 + f.beatPulse * 0.45 * reward) * clamp(tuning.starScale, 0.35, 2.2);
     starRewardHalo.scale.set(haloSz, haloSz, 1);
-    starRewardHaloMat.opacity = reward * (0.28 + f.beatPulse * 0.18);
+    starRewardHaloMat.opacity = clamp(reward * (0.28 + f.beatPulse * 0.18) * tuning.starHaloOpacity, 0, 1);
 
     // Continuously launch expanding concentric golden resonance rings from the NOW crest when locked!
-    const launchSpeed = 0.30 + goldBlend * 0.26 + reward * 0.10;
+    const launchSpeed = (0.30 + goldBlend * 0.26 + reward * 0.10) * clamp(tuning.ringSpeed, 0.15, 2.8);
     for (let k = 0; k < launchedRings.length; k++) {
       const lr = launchedRings[k];
       const t = ((f.nowSec * launchSpeed + lr.phaseOff) % 1 + 1) % 1;
       const rad = 0.22 + t * (0.55 + goldBlend * 0.68 + reward * 0.38);
       lr.line.scale.setScalar(rad);
       const env = Math.sin(t * Math.PI) * (1 - t * 0.38);
-      lr.mat.opacity = env * (0.02 + goldBlend * 0.36 + reward * 0.24 + f.beatPulse * 0.12 * reward);
+      lr.mat.opacity = clamp(env * (0.02 + goldBlend * 0.36 + reward * 0.24 + f.beatPulse * 0.12 * reward) * tuning.ringOpacity, 0, 1);
       lr.mat.color.copy(cRingCool).lerp(cRingGold, goldBlend);
     }
 
+    dashLines.visible = tuning.dashOpacity > 0.005;
+    dashMat.opacity = clamp(tuning.dashOpacity, 0, 1);
     const dAttr = dashGeo.getAttribute('position') as THREE.BufferAttribute;
     const dArr = dAttr.array as Float32Array;
     const futureSpan = rightX - nowX;
@@ -737,7 +802,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     anchors.past_gold.copy(_anchorTmp);
   };
 
-  return { group, update, anchors };
+  return { group, update, anchors, setTuning: (next) => { tuning = next; } };
 }
 
 // ============================================================================
@@ -2114,9 +2179,10 @@ export class HorizonGlassController {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
   private readonly lookGroups: THREE.Group[];
-  private readonly lookUpdaters: ((f: AlienRenderFrame) => void)[];
+  private readonly lookUpdaters: ((f: AlienRenderFrame, visHalfW?: number) => void)[];
   private readonly lookAnchors: (Record<string, THREE.Vector3> | undefined)[];
   private readonly lookQualitySetters: (((q: ResolvedAlienQuality) => void) | undefined)[];
+  private readonly setLook1ATuningCb?: (t: HorizonLook1ATuning) => void;
   private readonly sharedTextures: THREE.Texture[];
   private readonly _proj = new THREE.Vector3();
   private activeLook: AlienLookIndex = 0;
@@ -2154,6 +2220,7 @@ export class HorizonGlassController {
     this.lookUpdaters = [l0.update, l1.update, l2.update, l3.update, l4.update];
     this.lookAnchors = [l0.anchors, l1.anchors, l2.anchors, l3.anchors, l4.anchors];
     this.lookQualitySetters = [undefined, undefined, undefined, l3.setQuality, undefined];
+    this.setLook1ATuningCb = l0.setTuning;
 
     for (let i = 0; i < this.lookGroups.length; i++) {
       this.lookGroups[i].visible = i === 0;
@@ -2219,6 +2286,10 @@ export class HorizonGlassController {
     for (let i = 0; i < this.lookQualitySetters.length; i++) {
       this.lookQualitySetters[i]?.(quality);
     }
+  }
+
+  public setLook1ATuning(tuning: HorizonLook1ATuning) {
+    this.setLook1ATuningCb?.(tuning);
   }
 
   public projectAnchors(look: AlienLookIndex, out: Record<string, { xPct: number; yPct: number }>) {

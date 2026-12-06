@@ -2,12 +2,14 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import {
   ALIEN_CHAMBERS,
   AdaptiveQualityGovernor,
+  DEFAULT_HORIZON_1A_TUNING,
   resolveAlienQuality,
   type AlienChamberId,
   type AlienLookIndex,
   type AlienQualityPreset,
   type AlienRenderFrame,
   type AlienStageProps,
+  type HorizonLook1ATuning,
   type InteroStarNode,
   type PeaceStarNode,
   type ResolvedAlienQuality
@@ -28,13 +30,17 @@ import { renderChamber4Mind } from './renderers/renderChamber4Mind';
 import { renderChamber5Peace } from './renderers/renderChamber5Peace';
 import { OpticalBloomPass } from './renderers/alienBloom';
 import { AlienCodexModal } from './AlienCodexModal';
+import {
+  AlienHorizonTunerPanel,
+  type HorizonTunerPreviewMode
+} from './AlienHorizonTunerPanel';
 import { AlienTutorialOverlay } from './AlienTutorialOverlay';
 import { getTutorialForLook } from './alienTutorialData';
 import { lazyWithReload } from '../../utils/lazyWithReload';
 
 const AlienGlassHeart3D = lazyWithReload(() => import('./AlienGlassHeart3D'));
 const AlienHorizonGlass3D = lazyWithReload(() => import('./AlienHorizonGlass3D'));
-import { alienAudioEngine, type AlienAudioMode } from '../../services/alienAudioEngine';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import {
   appendCoherenceSession,
@@ -47,6 +53,7 @@ import { fetchLiveSpaceWeather } from '../../services/spaceWeather';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 
 const CHAMBER_STORAGE_KEY = 'heartapp_alien_temple_state_v2';
+const HORIZON_1A_TUNING_KEY = 'heartapp_horizon_1a_tuning_v2';
 const ALIEN_QUALITY_KEY = 'heartapp_alien_quality_v1';
 
 const QUALITY_PILLS: { id: AlienQualityPreset; label: string }[] = [
@@ -66,6 +73,24 @@ function loadSavedQuality(): AlienQualityPreset {
     return 'auto';
   } catch {
     return 'auto';
+  }
+}
+
+function loadSaved1ATuning(): HorizonLook1ATuning {
+  try {
+    const raw = localStorage.getItem(HORIZON_1A_TUNING_KEY);
+    if (!raw) return { ...DEFAULT_HORIZON_1A_TUNING };
+    const parsed = JSON.parse(raw) as Partial<HorizonLook1ATuning>;
+    const merged: HorizonLook1ATuning = { ...DEFAULT_HORIZON_1A_TUNING };
+    for (const k of Object.keys(DEFAULT_HORIZON_1A_TUNING) as (keyof HorizonLook1ATuning)[]) {
+      const v = parsed[k];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        merged[k] = v;
+      }
+    }
+    return merged;
+  } catch {
+    return { ...DEFAULT_HORIZON_1A_TUNING };
   }
 }
 
@@ -134,7 +159,6 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
   const [audioOn, setAudioOn] = useState<boolean>(() => alienAudioEngine.isActive());
   const [audioVolume, setAudioVolume] = useState<number>(() => alienAudioEngine.getVolume());
-  const [audioMode, setAudioMode] = useState<AlienAudioMode>(() => alienAudioEngine.getMode());
   const [activeDockPopover, setActiveDockPopover] = useState<'none' | 'breath' | 'audio'>('none');
   const breathDockRef = useRef<HTMLDivElement | null>(null);
   const audioDockRef = useRef<HTMLDivElement | null>(null);
@@ -144,6 +168,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [showCodex, setShowCodex] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [tutorialBeatIdx, setTutorialBeatIdx] = useState(0);
+  const [showHorizonTuner, setShowHorizonTuner] = useState(false);
+  const [tunerPreviewMode, setTunerPreviewMode] = useState<HorizonTunerPreviewMode>('live');
+  const [look1ATuning, setLook1ATuning] = useState<HorizonLook1ATuning>(() => loadSaved1ATuning());
   const [qualityPreset, setQualityPreset] = useState<AlienQualityPreset>(() => loadSavedQuality());
   const resolvedQuality = useMemo(() => resolveAlienQuality(qualityPreset), [qualityPreset]);
   const [autoTier, setAutoTier] = useState<ResolvedAlienQuality>(() => resolveAlienQuality('auto'));
@@ -163,7 +190,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   const [liveFrameMs, setLiveFrameMs] = useState<number>(0);
   const fpsListenRef = useRef(false);
   const stage3DRenderRef = useRef<((nowMs: number) => void) | null>(null);
-  fpsListenRef.current = showIrisDrawer;
+  fpsListenRef.current = showIrisDrawer || showHorizonTuner;
   const [zenMode, setZenMode] = useState(false);
   const [blindFeelMode, setBlindFeelMode] = useState(false);
   const [hudDimmed, setHudDimmed] = useState(false);
@@ -225,6 +252,17 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     pastGoldFill: number;
   }>({ active: false, coherence: 0.7, mayerLock: 0.7, pastGoldFill: 0.3 });
 
+  const tunerTarget =
+    showHorizonTuner && activeChamber === 'horizon' && activeLook === 0 && tunerPreviewMode !== 'live'
+      ? tunerPreviewMode === 'scattered'
+        ? { coherence: 0.14, mayerLock: 0.12, pastGoldFill: 0.0 }
+        : tunerPreviewMode === 'approach'
+          ? { coherence: 0.56, mayerLock: 0.54, pastGoldFill: 0.35 }
+          : tunerPreviewMode === 'ignition'
+            ? { coherence: 0.78, mayerLock: 0.78, pastGoldFill: 0.65 }
+            : { coherence: 0.96, mayerLock: 0.96, pastGoldFill: 1.0 }
+      : null;
+
   tutorialTargetRef.current = tutorialBeat
     ? {
         active: true,
@@ -232,7 +270,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         mayerLock: tutorialBeat.demoState.mayerLock,
         pastGoldFill: tutorialBeat.demoState.pastGoldFill
       }
-    : { active: false, coherence: 0.7, mayerLock: 0.7, pastGoldFill: 0.3 };
+    : tunerTarget
+      ? { active: true, ...tunerTarget }
+      : { active: false, coherence: 0.7, mayerLock: 0.7, pastGoldFill: 0.3 };
 
   const closeDockPopover = useCallback(() => {
     if (popoverCloseTimerRef.current) {
@@ -269,6 +309,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         setShowIrisDrawer(false);
         setShowTutorial(false);
         setShowCodex(false);
+        setShowHorizonTuner(false);
+        setTunerPreviewMode('live');
         closeDockPopover();
       }
       return next;
@@ -297,10 +339,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
   }, [activeDockPopover, closeDockPopover]);
 
   useEffect(() => {
-    if (showIrisDrawer || showTutorial || showCodex || activeDockPopover !== 'none') {
+    if (showIrisDrawer || showTutorial || showCodex || showHorizonTuner || activeDockPopover !== 'none') {
       setHudDimmed(false);
     }
-  }, [showIrisDrawer, showTutorial, showCodex, activeDockPopover]);
+  }, [showIrisDrawer, showTutorial, showCodex, showHorizonTuner, activeDockPopover]);
 
   useEffect(() => {
     return () => {
@@ -322,6 +364,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       setShowTutorial(true);
       setShowCodex(false);
       setShowIrisDrawer(false);
+      setShowHorizonTuner(false);
+      setTunerPreviewMode('live');
       closeDockPopover();
       alienAudioEngine.triggerDecodeTick(0);
     },
@@ -357,12 +401,20 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     }
   }, [qualityPreset]);
 
+  // Persist Look I-A Plasma & Optics tuner values
+  useEffect(() => {
+    try {
+      localStorage.setItem(HORIZON_1A_TUNING_KEY, JSON.stringify(look1ATuning));
+    } catch {
+      // ignore storage errors
+    }
+  }, [look1ATuning]);
+
   // Sync audio running state from singleton
   useEffect(() => {
-    return alienAudioEngine.subscribe((active, vol, mode) => {
+    return alienAudioEngine.subscribe((active, vol) => {
       setAudioOn(active);
       setAudioVolume(vol);
-      setAudioMode(mode);
     });
   }, []);
 
@@ -415,6 +467,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         governorRef.current?.setWarmup(performance.now() + 1200);
       }
       setShowTutorial(false);
+      setShowHorizonTuner(false);
+      setTunerPreviewMode('live');
       triggerTransitionVeil();
       setActiveChamber(id);
       const spec = ALIEN_CHAMBERS.find((c) => c.id === id);
@@ -433,6 +487,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         governorRef.current?.setWarmup(performance.now() + 1200);
       }
       setShowTutorial(false);
+      setShowHorizonTuner(false);
+      setTunerPreviewMode('live');
       triggerTransitionVeil();
       setLookByChamber((prev) => ({ ...prev, [activeChamber]: idx }));
       const lk = chamberSpec.looks[idx];
@@ -667,7 +723,10 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
 
       if (e.key === 'Escape') {
         if (activeDockPopover !== 'none') closeDockPopover();
-        else if (showIrisDrawer) setShowIrisDrawer(false);
+        else if (showHorizonTuner) {
+          setShowHorizonTuner(false);
+          setTunerPreviewMode('live');
+        } else if (showIrisDrawer) setShowIrisDrawer(false);
         else if (zenMode) setZenMode(false);
         return;
       }
@@ -715,6 +774,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           if (next) {
             setShowIrisDrawer(false);
             setShowTutorial(false);
+            setShowHorizonTuner(false);
+            setTunerPreviewMode('live');
             closeDockPopover();
           }
           return next;
@@ -734,6 +795,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     handleTogglePacer,
     selectChamber,
     selectLook,
+    showHorizonTuner,
     showIrisDrawer,
     toggleZenMode,
     zenMode
@@ -1048,13 +1110,17 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       let frameWaveform = st.waveformSmooth;
       if (tut.active && effectiveCoh < 0.48) {
         const scatterMix = clamp((0.48 - effectiveCoh) / 0.34, 0, 1);
+        const periodSec = Math.max(4, breathPeriodSec);
+        const scrollPhase = (nowSec / periodSec) * Math.PI * 2;
+        const backSpanRad = 1.82 * Math.PI * 2;
         for (let wi = 0; wi < frameWaveform.length; wi++) {
-          const u = wi / frameWaveform.length;
-          const chaoticVal =
+          const u = wi / Math.max(1, frameWaveform.length - 1);
+          const tRad = scrollPhase - (1 - u) * backSpanRad;
+          const driftVal =
             st.smoothBpm +
-            Math.sin(u * Math.PI * 9.5 + nowSec * 1.4) * 8.5 +
-            Math.cos(u * Math.PI * 5.2 - nowSec * 0.9) * 5.0;
-          st.tutorialWaveform[wi] = frameWaveform[wi] * (1 - scatterMix) + chaoticVal * scatterMix;
+            Math.sin(tRad * 1.38 + 1.1) * 5.2 +
+            Math.cos(tRad * 0.72 - 0.6) * 2.8;
+          st.tutorialWaveform[wi] = frameWaveform[wi] * (1 - scatterMix) + driftVal * scatterMix;
         }
         frameWaveform = st.tutorialWaveform;
       }
@@ -1323,6 +1389,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             anchorsRef={tutorialAnchorsRef}
             projectAnchorsEnabled={showTutorial && !zenMode}
             quality={effectiveQuality}
+            look1ATuning={look1ATuning}
             onFallbackChange={setHorizon3DFallback}
             renderStepRef={stage3DRenderRef}
           />
@@ -1355,7 +1422,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] transition-opacity duration-700 ${
           zenMode
             ? 'opacity-0 hover:opacity-85'
-            : hudDimmed && !showIrisDrawer && !showTutorial && !showCodex && activeDockPopover === 'none'
+            : hudDimmed && !showIrisDrawer && !showTutorial && !showCodex && !showHorizonTuner && activeDockPopover === 'none'
               ? 'opacity-45 hover:opacity-100'
               : 'opacity-95 hover:opacity-100'
         }`}
@@ -1433,12 +1500,41 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
           )}
 
+          {/* Chamber I-A Live Plasma Filament & Optics Tuner Toggle */}
+          {activeChamber === 'horizon' && activeLook === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowIrisDrawer(false);
+                setShowCodex(false);
+                setShowTutorial(false);
+                closeDockPopover();
+                setShowHorizonTuner((prev) => {
+                  const next = !prev;
+                  if (!next) setTunerPreviewMode('live');
+                  return next;
+                });
+              }}
+              className={`shrink-0 px-2 sm:px-2.5 py-1.5 rounded-full border text-[10px] font-light tracking-[0.14em] uppercase transition-colors ${
+                showHorizonTuner
+                  ? 'border-amber-300/70 bg-amber-950/85 text-amber-100'
+                  : 'border-cyan-400/35 bg-[#040814]/[0.90] text-cyan-100/90 hover:border-amber-300/60 hover:text-amber-100'
+              }`}
+              title="Open Chamber I-A Plasma Filament and Optics Tuner"
+              aria-label="Open I-A Physics Tuner"
+            >
+              Tune
+            </button>
+          )}
+
           {/* Alien Biofeedback 5x5 Codex Info Button */}
           <button
             type="button"
             onClick={() => {
               setShowIrisDrawer(false);
               setShowTutorial(false);
+              setShowHorizonTuner(false);
+              setTunerPreviewMode('live');
               closeDockPopover();
               setShowCodex((v) => !v);
             }}
@@ -1462,6 +1558,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 if (next) {
                   setShowTutorial(false);
                   setShowCodex(false);
+                  setShowHorizonTuner(false);
+                  setTunerPreviewMode('live');
                   closeDockPopover();
                 }
                 return next;
@@ -1958,38 +2056,6 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                       className="w-20 accent-amber-300 cursor-pointer h-1"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-700/40" role="group" aria-label="Alien Audio Sound Mode">
-                    {(
-                      [
-                        { id: 'chimes', label: 'Chimes' },
-                        { id: 'air', label: 'Air' },
-                        { id: 'pulse', label: 'Pulse' }
-                      ] as const
-                    ).map((opt) => {
-                      const active = audioMode === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            alienAudioEngine.setMode(opt.id);
-                            if (!audioOn) {
-                              alienAudioEngine.start(activeChamber);
-                              setAudioOn(true);
-                            }
-                            flashWhisper(`Sound · ${opt.label}`);
-                          }}
-                          className={`flex-1 px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border transition-colors ${
-                            active
-                              ? 'bg-amber-400/20 border-amber-300/50 text-amber-100'
-                              : 'border-transparent text-slate-400 hover:text-slate-100'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               </div>
             )}
@@ -2019,6 +2085,26 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         />
       )}
 
+      {/* Chamber I-A Live Plasma Filament & Optics Tuner Drawer */}
+      {showHorizonTuner && activeChamber === 'horizon' && activeLook === 0 && !zenMode && (
+        <AlienHorizonTunerPanel
+          isOpen={true}
+          tuning={look1ATuning}
+          previewMode={tunerPreviewMode}
+          qualityPreset={qualityPreset}
+          resolvedQuality={effectiveQuality}
+          liveFps={liveFps}
+          onChangeTuning={setLook1ATuning}
+          onChangePreviewMode={setTunerPreviewMode}
+          onChangeQualityPreset={setQualityPreset}
+          onReset={() => setLook1ATuning({ ...DEFAULT_HORIZON_1A_TUNING })}
+          onClose={() => {
+            setShowHorizonTuner(false);
+            setTunerPreviewMode('live');
+          }}
+        />
+      )}
+
       {/* 5x5 Poetic Alien Biofeedback Codex Modal (Visual, Eyes-Closed Audio & 44 Data Streams) */}
       <AlienCodexModal
         isOpen={showCodex}
@@ -2029,6 +2115,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
         onStartTutorial={startTutorialFor}
         onJumpToLook={(ch, lk) => {
           setShowTutorial(false);
+          setShowHorizonTuner(false);
+          setTunerPreviewMode('live');
           if (ch !== activeChamber) selectChamber(ch);
           setLookByChamber((prev) => ({ ...prev, [ch]: lk }));
           const spec = ALIEN_CHAMBERS.find((c) => c.id === ch);
