@@ -57,7 +57,7 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
   const breathYAt = (x: number, phaseOffset = 0) => {
     const dtFromNow = ((x - nowX) / W) * windowSec;
     const ph = f.breathPhaseRad + (dtFromNow / periodSec) * Math.PI * 2 + phaseOffset;
-    return cy - Math.sin(ph) * ampY;
+    return cy + Math.cos(ph) * ampY;
   };
 
   // 1. Crisp vertical tapered hairline "NOW" meridian (fades softly toward top & bottom edges)
@@ -94,7 +94,7 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
       // 3D ribbon twist: thickness pinches organically where the ribbon turns in perspective!
       const twistEnvelope = 0.28 + 0.72 * Math.abs(Math.cos(ph * 0.68 + 0.5));
       const ribbonHalfH = (26 + lock * 14) * twistEnvelope;
-      const yBase = cy - Math.sin(ph) * ampY;
+      const yBase = cy + Math.cos(ph) * ampY;
       const yOffset = centered * ribbonHalfH * 2 + Math.sin(ph + frac * 1.1) * 5;
       pts.push({ x, y: yBase + yOffset });
     }
@@ -110,7 +110,7 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
         const ph = f.breathPhaseRad + (dtFromNow / periodSec) * Math.PI * 2;
         const twistEnv = 0.28 + 0.72 * Math.abs(Math.cos(ph * 0.68 + 0.5));
         const halfH = (26 + lock * 14) * twistEnv;
-        const yB = cy - Math.sin(ph) * ampY;
+        const yB = cy + Math.cos(ph) * ampY;
         topPts.push({ x, y: yB - halfH });
         botPts.push({ x, y: yB + halfH });
       }
@@ -170,14 +170,18 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
   const smoothBuf = wfScratchA;
   const tmpBuf = wfScratchB!;
   for (let i = 0; i < wfLen; i++) smoothBuf[i] = wf[i];
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < wfLen; i++) {
+      const maxR = Math.min(3, i, wfLen - 1 - i);
+      if (maxR <= 0) {
+        tmpBuf[i] = smoothBuf[i];
+        continue;
+      }
       let sum = 0;
       let wSum = 0;
-      for (let d = -5; d <= 5; d++) {
-        const idx = clamp(i + d, 0, wfLen - 1);
-        const w = 6 - Math.abs(d);
-        sum += smoothBuf[idx] * w;
+      for (let d = -maxR; d <= maxR; d++) {
+        const w = maxR + 1 - Math.abs(d);
+        sum += smoothBuf[i + d] * w;
         wSum += w;
       }
       tmpBuf[i] = sum / wSum;
@@ -185,31 +189,56 @@ function drawRibbonSurfer(ctx: CanvasRenderingContext2D, f: AlienRenderFrame) {
     smoothBuf.set(tmpBuf);
   }
 
-  let wfMean = 0;
-  for (let i = 0; i < wfLen; i++) wfMean += smoothBuf[i];
-  wfMean /= Math.max(1, wfLen);
+  let wfMean = 65;
   let wfRange = 5.5;
-  for (let i = 0; i < wfLen; i++) wfRange = Math.max(wfRange, Math.abs(smoothBuf[i] - wfMean));
-  wfRange = clamp(wfRange, 5.5, 22);
+  if (wfLen > 0) {
+    const recentStart = Math.max(0, wfLen - Math.max(16, Math.round(wfLen * 0.42)));
+    let minV = smoothBuf[recentStart];
+    let maxV = smoothBuf[recentStart];
+    for (let i = recentStart + 1; i < wfLen; i++) {
+      const v = smoothBuf[i];
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    wfMean = 0.5 * (minV + maxV);
+    wfRange = clamp(0.5 * (maxV - minV), 4.5, 22);
+  }
 
   const hrPts: Pt2[] = [];
   const hrControlCount = 42;
   const subFrac = clamp(f.hrScrollFrac ?? 0, 0, 0.999);
   const lagX = computeHorizonChaseLagX(lock, nowX, 0.26);
-  const hrHeadX = Math.max(nowX * 0.55, nowX - lagX);
+  const hrHeadX = nowX - lagX;
+  const wfSpanSec = Math.max(4, f.waveformSpanSec || periodSec * 2.6);
+  const wfHistorySec = wfLen > 2 ? wfSpanSec * ((wfLen - 2) / wfLen) : wfSpanSec;
+  const trailTimeSec = (nowX / W) * windowSec;
   for (let i = 0; i <= hrControlCount; i++) {
     const u = i / hrControlCount; // 0 (left) -> 1 (heartbeat tip chasing NOW Star)
-    const x = u * hrHeadX;
-    // Exact sub-pixel fractional sampling across the continuous ring buffer -> butter-smooth 60-144 Hz glide!
-    const fIdx = clamp(u * (wfLen - 2) + subFrac, 0, wfLen - 1);
-    const i0 = Math.floor(fIdx);
-    const i1 = Math.min(wfLen - 1, i0 + 1);
-    const frac = fIdx - i0;
-    const val = smoothBuf[i0] * (1 - frac) + smoothBuf[i1] * frac;
+    const x = hrHeadX - (1 - u) * nowX;
+    const backSec = (1 - u) * trailTimeSec;
+    const uWf = clamp(1 - backSec / Math.max(1, wfHistorySec), 0, 1);
+    let val = wfMean;
+    if (wfLen === 1) {
+      val = smoothBuf[0];
+    } else if (wfLen === 2) {
+      val = smoothBuf[0] * (1 - uWf) + smoothBuf[1] * uWf;
+    } else if (wfLen > 2) {
+      const ageSteps = (1 - uWf) * (wfLen - 2);
+      if (ageSteps <= subFrac && subFrac > 1e-5) {
+        const t = ageSteps / subFrac;
+        val = smoothBuf[wfLen - 1] * (1 - t) + smoothBuf[wfLen - 2] * t;
+      } else {
+        const fIdx = clamp((wfLen - 2) - (ageSteps - subFrac), 0, wfLen - 2);
+        const i0 = Math.floor(fIdx);
+        const i1 = Math.min(wfLen - 1, i0 + 1);
+        const frac = fIdx - i0;
+        val = smoothBuf[i0] * (1 - frac) + smoothBuf[i1] * frac;
+      }
+    }
 
     const normHr = softNormalizeHrOffset(val, wfMean, wfRange);
     // Pure unwarped live heart-rate ribbon (never synthetic waves)
-    const y = cy - normHr * ampY * 0.90;
+    const y = cy - normHr * ampY;
     hrPts.push({ x, y });
   }
 

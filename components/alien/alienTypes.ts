@@ -461,7 +461,7 @@ export function computeDemoHeartRateBpm(
   breathPeriodSec: number
 ): number {
   const c = Number.isFinite(coherence) ? Math.max(0, Math.min(1, coherence)) : 0.7;
-  const t = Math.max(0, Math.min(1, (c - 0.18) / (0.88 - 0.18)));
+  const t = Math.max(0, Math.min(1, (c - 0.24) / (0.84 - 0.24)));
   const cohEase = t * t * (3 - 2 * t);
   const decoherence = 1 - cohEase;
   const period = Math.max(4, Number.isFinite(breathPeriodSec) ? breathPeriodSec : 10.9);
@@ -474,14 +474,19 @@ export function computeDemoHeartRateBpm(
   return 62 + rsaComponent + driftComponent;
 }
 
+const TANH_NORM_K = 0.55;
+const TANH_NORM_INV = 1 / Math.tanh(TANH_NORM_K);
+
 /**
- * C-infinity smooth tanh normalization in (-1, 1) preventing flat-top square-wave clipping or hard walls.
+ * C-infinity smooth tanh normalization calibrated to +-1.00 at +-1 range so coherent
+ * peaks plug straight into the Star while larger excursions compress smoothly without clipping.
  */
 export function softNormalizeHrOffset(val: number, mean: number, range: number): number {
   const safeVal = Number.isFinite(val) ? val : 0;
   const safeMean = Number.isFinite(mean) ? mean : safeVal;
   const safeRange = Math.max(4.5, Number.isFinite(range) ? range : 4.5);
-  return Math.tanh(((safeVal - safeMean) / safeRange) * 0.95);
+  const z = (safeVal - safeMean) / safeRange;
+  return Math.tanh(z * TANH_NORM_K) * TANH_NORM_INV;
 }
 
 export interface AlienStageProps {

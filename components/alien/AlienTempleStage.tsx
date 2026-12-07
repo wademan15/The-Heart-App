@@ -925,6 +925,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       const hasLiveSignal = (p.isConnected || p.isSimulating) && p.bpm > 25;
+      const hasPhysicalSensor = p.isConnected && p.bpm > 25;
 
       // 1. Differential Continuous Breath Phase Clock (ZERO phase teleports when breath rate changes!)
       const totalCycleSec =
@@ -978,15 +979,18 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       }
 
       // 2. Critically Damped Spring HR & Monotonic PLL Beat Phase (ZERO snapping backward!)
-      const demoCohForTip = tut.active ? st.demoCoh : st.smoothCoh;
-      const targetBpm = hasLiveSignal
+      const usePhysicalBpm = hasPhysicalSensor && !tut.active;
+      const demoCohForTip = tut.active
+        ? Math.max(st.demoCoh, st.demoMayer)
+        : Math.max(st.smoothCoh, st.smoothMayer);
+      const targetBpm = usePhysicalBpm
         ? clamp(p.bpm, 35, 195)
         : computeDemoHeartRateBpm(breathPhaseRad, demoCohForTip, nowSec, breathPeriodSec);
       st.smoothBpm += (targetBpm - st.smoothBpm) * (1 - Math.exp(-dt * 2.2));
       const rrMs = 60000 / Math.max(35, st.smoothBpm);
 
-      // Critically damped 2nd-order spring for ultra-silky HR waveform river (omega = 3.2 rad/s, zeta = 1.0)
-      const omega = 3.2;
+      // Critically damped 2nd-order spring (fast zero-lag tracking for smooth Demo/Guide; silky beat-step smoothing for live H10)
+      const omega = usePhysicalBpm ? 8.5 : 24.0;
       const acc = omega * omega * (targetBpm - st.hrPos) - 2 * omega * st.hrVel;
       st.hrVel += acc * dt;
       st.hrPos += st.hrVel * dt;
@@ -1044,12 +1048,23 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       st.lastBreathPhaseRad = breathPhaseRad;
 
       // 3. Universal Frame-Rate-Independent Exponential Smoothing on ALL Live Telemetry (zero 1 Hz jumps!)
-      const rawCoh = hasLiveSignal
-        ? clamp((p.diagnostics.coherence60s ?? p.spectral.coherenceScore ?? 60) / 100, 0, 1)
-        : 0.74 + Math.sin(nowSec * 0.14) * 0.1;
-      const rawMayer = hasLiveSignal
-        ? clamp((p.mayer.lockScore ?? p.mayer.resonanceScore ?? 60) / 100, 0, 1)
-        : 0.74 + Math.cos(nowSec * 0.12) * 0.1;
+      const hasWarmSimRr =
+        p.rrIntervals.length >= 16 &&
+        (p.diagnostics.coherence60s > 0 || p.spectral.coherenceScore > 0);
+      const rawCoh = p.isConnected
+        ? clamp((p.diagnostics.coherence60s || p.spectral.coherenceScore || 0) / 100, 0, 1)
+        : p.isSimulating && hasWarmSimRr
+          ? clamp(Math.max(p.diagnostics.coherence60s, p.spectral.coherenceScore) / 100, 0, 1)
+          : p.isSimulating
+            ? 0.88
+            : 0.74 + Math.sin(nowSec * 0.14) * 0.1;
+      const rawMayer = p.isConnected
+        ? clamp((p.mayer.lockScore || p.mayer.resonanceScore || 0) / 100, 0, 1)
+        : p.isSimulating && p.rrIntervals.length >= 16 && (p.mayer.lockScore || p.mayer.resonanceScore)
+          ? clamp((p.mayer.lockScore || p.mayer.resonanceScore) / 100, 0, 1)
+          : p.isSimulating
+            ? 0.88
+            : 0.74 + Math.cos(nowSec * 0.12) * 0.1;
       const rawAlphaT =
         hasLiveSignal && p.diagnostics.ddfa?.ready
           ? clamp(p.diagnostics.ddfa.alphaT, 0.35, 1.7)

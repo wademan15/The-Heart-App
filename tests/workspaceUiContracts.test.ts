@@ -327,12 +327,14 @@ test('Horizon Harp trail stays strictly driven by real heart rate and falls back
   assert.ok(lagLow > 0.8, `Decoherent heartbeat should lag visibly behind Star, got ${lagLow}`);
   assert.ok(lagLow > lagMid && lagMid > lagHigh && lagHigh > 0, 'Chase lag must shrink monotonically as coherence locks');
 
-  // C-infinity smooth tanh normalization never flat-top clips like a square wave
+  // C-infinity smooth tanh normalization calibrated to +-1.00 at +-1 range without square-wave clipping
+  assert.ok(Math.abs(softNormalizeHrOffset(67, 62, 5) - 1.0) < 1e-9);
+  assert.ok(Math.abs(softNormalizeHrOffset(57, 62, 5) + 1.0) < 1e-9);
   const n1 = softNormalizeHrOffset(65, 62, 5);
   const n2 = softNormalizeHrOffset(72, 62, 5);
   const n3 = softNormalizeHrOffset(95, 62, 5);
-  assert.ok(n1 > 0 && n1 < n2 && n2 < n3 && n3 < 1.0, 'softNormalizeHrOffset must stay strictly monotonic inside (-1, 1)');
-  assert.ok(softNormalizeHrOffset(30, 62, 5) > -1.0);
+  assert.ok(n1 > 0 && n1 < n2 && n2 < n3 && n3 < 2.0, 'softNormalizeHrOffset must stay strictly monotonic without flat-top clipping');
+  assert.ok(softNormalizeHrOffset(30, 62, 5) > -2.0);
 
   // Mathematical Demo/Tutorial HR tip equation tracks breath cleanly in coherence and drifts in decoherence
   assert.ok(Math.abs(computeDemoHeartRateBpm(0, 0.95, 4.0, 10.9) - 57) < 1e-6);
@@ -346,6 +348,11 @@ test('Horizon Harp trail stays strictly driven by real heart rate and falls back
     stageSrc.includes('tutorialWaveform'),
     false,
     'AlienTempleStage must never overwrite historical waveformSmooth with a fake tutorialWaveform animation'
+  );
+  assert.match(
+    stageSrc,
+    /hasPhysicalSensor && !tut\.active/,
+    'AlienTempleStage must drive Demo and Guide tips from the shared breathPhaseRad clock while keeping physical sensors raw'
   );
 
   const scenes3d = readRepoFile('components/alien/horizonGlassScenes.ts');

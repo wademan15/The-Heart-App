@@ -122,11 +122,23 @@ function createSmoothWaveformReader() {
 
   const sampleNorm = (u: number): number => {
     if (!wfA || curLen < 2) return 0;
-    const fIdx = clamp(clamp(u, 0, 1) * (curLen - 2) + curSubFrac, 0, curLen - 1);
-    const i0 = Math.floor(fIdx);
-    const i1 = Math.min(curLen - 1, i0 + 1);
-    const frac = fIdx - i0;
-    const val = wfA[i0] * (1 - frac) + wfA[i1] * frac;
+    const uc = clamp(u, 0, 1);
+    if (curLen === 2) {
+      const val = wfA[0] * (1 - uc) + wfA[1] * uc;
+      return softNormalizeHrOffset(val, smoothMean, smoothRange);
+    }
+    const ageSteps = (1 - uc) * (curLen - 2);
+    let val: number;
+    if (ageSteps <= curSubFrac && curSubFrac > 1e-5) {
+      const t = ageSteps / curSubFrac;
+      val = wfA[curLen - 1] * (1 - t) + wfA[curLen - 2] * t;
+    } else {
+      const fIdx = clamp((curLen - 2) - (ageSteps - curSubFrac), 0, curLen - 2);
+      const i0 = Math.floor(fIdx);
+      const i1 = Math.min(curLen - 1, i0 + 1);
+      const frac = fIdx - i0;
+      val = wfA[i0] * (1 - frac) + wfA[i1] * frac;
+    }
     return softNormalizeHrOffset(val, smoothMean, smoothRange);
   };
 
@@ -145,14 +157,18 @@ function createSmoothWaveformReader() {
       wfB = new Float64Array(len);
     }
     for (let i = 0; i < len; i++) wfA[i] = wf[i];
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < len; i++) {
+        const maxR = Math.min(3, i, len - 1 - i);
+        if (maxR <= 0) {
+          wfB![i] = wfA[i];
+          continue;
+        }
         let sum = 0;
         let wSum = 0;
-        for (let d = -4; d <= 4; d++) {
-          const idx = clamp(i + d, 0, len - 1);
-          const w = 5 - Math.abs(d);
-          sum += wfA[idx] * w;
+        for (let d = -maxR; d <= maxR; d++) {
+          const w = maxR + 1 - Math.abs(d);
+          sum += wfA[i + d] * w;
           wSum += w;
         }
         wfB![i] = sum / wSum;
@@ -160,26 +176,30 @@ function createSmoothWaveformReader() {
       wfA.set(wfB!);
     }
 
-    let rawMean = 0;
-    for (let i = 0; i < len; i++) rawMean += wfA[i];
-    rawMean /= len;
-    let rawRange = 4.5;
-    for (let i = 0; i < len; i++) rawRange = Math.max(rawRange, Math.abs(wfA[i] - rawMean));
-    rawRange = clamp(rawRange, 4.5, 22);
+    const recentStart = Math.max(0, len - Math.max(16, Math.round(len * 0.42)));
+    let minV = wfA[recentStart];
+    let maxV = wfA[recentStart];
+    for (let i = recentStart + 1; i < len; i++) {
+      const v = wfA[i];
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    const rawMean = 0.5 * (minV + maxV);
+    const rawRange = clamp(0.5 * (maxV - minV), 4.5, 22);
 
     if (reset) {
       smoothMean = rawMean;
       smoothRange = rawRange;
     } else if (dt > 0) {
-      const kMean = 1 - Math.exp(-dt * 1.4);
+      const kMean = 1 - Math.exp(-dt * 2.4);
       const kRange =
-        rawRange > smoothRange ? 1 - Math.exp(-dt * 12.0) : 1 - Math.exp(-dt * 1.2);
+        rawRange > smoothRange ? 1 - Math.exp(-dt * 12.0) : 1 - Math.exp(-dt * 2.2);
       smoothMean += (rawMean - smoothMean) * kMean;
       smoothRange += (rawRange - smoothRange) * kRange;
     }
 
-    curNorm = sampleNorm(0.98);
-    slope = clamp((sampleNorm(0.99) - sampleNorm(0.94)) * 2.4, -1.5, 1.5);
+    curNorm = sampleNorm(1.0);
+    slope = clamp((sampleNorm(1.0) - sampleNorm(0.95)) * 2.6, -1.5, 1.5);
   };
 
   return {
@@ -602,6 +622,7 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
   const wfReader = createSmoothWaveformReader();
   let smoothRmssd = 56;
   let smoothLagX = 0;
+  let dashPhase = 0;
 
   const anchors: Record<string, THREE.Vector3> = {
     future_arc: new THREE.Vector3(3.4, 0, 0.02),
@@ -686,11 +707,12 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
 
     // 1:1 chronological waveform time mapping locked to the breath wave time scale (zero wall or squishing)
     const wfSpanSec = Math.max(4, f.waveformSpanSec || periodSec * 2.6);
+    const wfHistorySec = wfReader.len > 2 ? wfSpanSec * ((wfReader.len - 2) / wfReader.len) : wfSpanSec;
     const trailTimeSec = (trailSpanX / spanFull) * windowSec;
     const sampleHrY = (u: number) => {
       const backSec = (1 - u) * trailTimeSec;
-      const uWf = clamp(1 - backSec / wfSpanSec, 0, 1);
-      return wfReader.sampleNorm(uWf) * ampY * 0.96;
+      const uWf = clamp(1 - backSec / Math.max(1, wfHistorySec), 0, 1);
+      return wfReader.sampleNorm(uWf) * ampY;
     };
 
     const sparkY = breathYAt(nowX);
@@ -803,10 +825,13 @@ function buildLook1ARibbonSurfer(starTex: THREE.Texture, goldGlowTex: THREE.Text
     const dAttr = dashGeo.getAttribute('position') as THREE.BufferAttribute;
     const dArr = dAttr.array as Float32Array;
     const futureSpan = rightX - nowX;
-    const scrollPhase = ((f.nowSec * 0.55) % 1 + 1) % 1;
+    const dashWaveSpeed =
+      ((spanFull / Math.max(4, windowSec)) / Math.max(0.5, futureSpan)) * DASH_COUNT;
+    if (reset) dashPhase = 0;
+    else if (dt > 0) dashPhase = (dashPhase + dt * dashWaveSpeed) % 1;
     for (let i = 0; i < DASH_COUNT; i++) {
-      const u0 = (i + scrollPhase * 0.5) / DASH_COUNT;
-      const u1 = Math.min(1, u0 + 0.48 / DASH_COUNT);
+      const u0 = clamp((i - dashPhase) / DASH_COUNT, 0, 1);
+      const u1 = clamp((i - dashPhase + 0.52) / DASH_COUNT, 0, 1);
       const x0 = nowX + u0 * futureSpan;
       const x1 = nowX + u1 * futureSpan;
       const idx = i * 6;
