@@ -471,7 +471,7 @@ export function computeRawCapacitanceIndex(input: NeuroRawIndexInput): NeuroRawI
   const primaryResp = safeNum(input.respRate, 0);
   const chestResp = safeNum(input.chestRespBpm, 0);
   const effectiveRespBpm = primaryResp > 2 ? primaryResp : chestResp > 2 ? chestResp : 0;
-  const slowBreathing = effectiveRespBpm > 2 && effectiveRespBpm < 8.5;
+  const slowBreathing = effectiveRespBpm > 2 && effectiveRespBpm < 9.0;
   const rsaShare = slowBreathing ? Math.max(hf, coh) : hf;
   const respFactor = 1.0;
 

@@ -41,6 +41,11 @@ export interface KamathReconstructionResult {
   pvcRawIndices: number[];
 }
 
+export interface KamathReconstructionOptions {
+  /** Optional recent RR intervals (ms) measured directly from 130 Hz PMD ECG for Type A/B cross-validation */
+  ecgRrIntervalsMs?: number[];
+}
+
 function rollingPlausibleMedian(
   arr: ArrayLike<number>,
   centerIdx: number,
@@ -50,20 +55,119 @@ function rollingPlausibleMedian(
   const win: number[] = [];
   const lo = Math.max(0, centerIdx - halfWin);
   const hi = Math.min(arr.length - 1, centerIdx + halfWin);
+  let totalWeight = 0;
   for (let j = lo; j <= hi; j++) {
     const v = arr[j];
-    if (v >= 260 && v <= 2100) win.push(v);
+    if (v >= 260 && v <= 2100) {
+      win.push(v);
+      totalWeight += v;
+    }
   }
-  return win.length >= 3 ? median(win) : fallback;
+  if (win.length < 3 || !(totalWeight > 0)) return fallback;
+  // Time-weighted median weights each beat by its duration so rapid inspiratory beats
+  // do not outvote slower expiratory vagal crests during deep resonance breathing.
+  win.sort((a, b) => a - b);
+  const target = totalWeight * 0.5;
+  let cum = 0;
+  for (let j = 0; j < win.length; j++) {
+    cum += win[j];
+    if (cum >= target) return win[j];
+  }
+  return win[win.length - 1];
+}
+
+function findImmediateNeighbor(arr: ArrayLike<number>, idx: number, dir: -1 | 1): number | null {
+  for (let step = 1; step <= 2; step++) {
+    const j = idx + dir * step;
+    if (j < 0 || j >= arr.length) break;
+    const v = arr[j];
+    if (v >= 250 && v <= 2200) return v;
+  }
+  return null;
+}
+
+function hasMatchingEcgInterval(ecgRrs: number[], targetMs: number, relTol = 0.08): boolean {
+  const tol = targetMs * relTol;
+  for (let k = 0; k < ecgRrs.length; k++) {
+    if (Math.abs(ecgRrs[k] - targetMs) <= tol) return true;
+  }
+  return false;
+}
+
+function hasMatchingEcgPair(ecgRrs: number[], r1: number, r2: number, tolMs = 28): boolean {
+  for (let k = 0; k < ecgRrs.length - 1; k++) {
+    if (Math.abs(ecgRrs[k] - r1) <= tolMs && Math.abs(ecgRrs[k + 1] - r2) <= tolMs) return true;
+  }
+  return false;
+}
+
+/**
+ * Fritsch-Carlson monotone cubic Hermite (PCHIP) interpolation across 1..4 missing beats
+ * between boundary anchors y0 (at x=0) and y1 (at x=runLen+1), preventing peak clipping
+ * and collinear delta^2=0 distortion with strictly zero overshoot.
+ */
+function interpolatePchipGap(
+  stage1: ArrayLike<number>,
+  isBad: Uint8Array,
+  idx: number,
+  runEnd: number
+): number[] {
+  const runLen = runEnd - idx;
+  const hGap = runLen + 1;
+  const y0 = stage1[idx - 1];
+  const y1 = stage1[runEnd];
+  const dGap = (y1 - y0) / hGap;
+
+  let m0 = dGap;
+  let m1 = dGap;
+
+  if (idx >= 2 && !isBad[idx - 2] && dGap !== 0) {
+    const dLeft = y0 - stage1[idx - 2];
+    m0 = dLeft * dGap <= 0 ? 0 : (dLeft + dGap) * 0.5;
+  }
+  if (runEnd + 1 < stage1.length && !isBad[runEnd + 1] && dGap !== 0) {
+    const dRight = stage1[runEnd + 1] - y1;
+    m1 = dGap * dRight <= 0 ? 0 : (dGap + dRight) * 0.5;
+  }
+
+  if (dGap === 0) {
+    m0 = 0;
+    m1 = 0;
+  } else {
+    const a = m0 / dGap;
+    const b = m1 / dGap;
+    const s = a * a + b * b;
+    if (s > 9) {
+      const k = 3 / Math.sqrt(s);
+      m0 = k * a * dGap;
+      m1 = k * b * dGap;
+    }
+  }
+
+  const out: number[] = [];
+  for (let m = 1; m <= runLen; m++) {
+    const t = m / hGap;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1;
+    const h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2;
+    const h11 = t3 - t2;
+    out.push(clamp(h00 * y0 + h10 * hGap * m0 + h01 * y1 + h11 * hGap * m1, 250, 2200));
+  }
+  return out;
 }
 
 /**
  * 1. Kamath & Cheung Hybrid Type A / Type B Beat Reconstructor.
  *
  * Replaces naive 20% prematurity cutoffs (which clip brisk vagal jumps and fail on
- * repeated mistriggers) with structural trigger repair + bounded spline interpolation.
+ * repeated mistriggers) with structural trigger repair + PCHIP spline interpolation.
  */
-export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstructionResult {
+export function reconstructBeatsKamath(
+  rawRr: ArrayLike<number>,
+  options: KamathReconstructionOptions = {}
+): KamathReconstructionResult {
   const raw: number[] = [];
   for (let i = 0; i < rawRr.length; i++) {
     const v = rawRr[i];
@@ -109,48 +213,72 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     }
   }
 
+  const ecgRrs = options.ecgRrIntervalsMs && options.ecgRrIntervalsMs.length >= 3 ? options.ecgRrIntervalsMs : null;
+
   // Pass 1: Hybrid Type A (false T-wave double trigger) and Type B (missed trigger ~2x local median) repair
   const stage1: number[] = [];
   const stage1Repaired: number[] = [];
+  const stage1RawIdx: number[] = [];
   let typeACount = 0;
   let typeBCount = 0;
 
   let i = 0;
   while (i < nRaw) {
     const cur = raw[i];
-    // 15-beat rolling plausible median tracks rapid exercise ramps (60 -> 185 BPM) and deep bradycardia (32 BPM)
     const localRef = rollingPlausibleMedian(raw, i, 7, modalRr);
 
     // Type A: False T-wave trigger -> two consecutive short intervals summing within +-15% of localRef.
-    // Guarded by localRef > 450 ms and min(r1, r2) < 0.60 * localRef so high-BPM sprints are NEVER halved.
+    // Skip merging if live 130 Hz PMD ECG confirms both R-peaks exist cleanly (true interpolated PVC).
     if (
       i + 1 < nRaw &&
       localRef > 450 &&
       Math.min(cur, raw[i + 1]) < 0.60 * localRef &&
       cur < 0.72 * localRef &&
       raw[i + 1] < 0.78 * localRef &&
-      Math.abs(cur + raw[i + 1] - localRef) <= 0.15 * localRef
+      Math.abs(cur + raw[i + 1] - localRef) <= 0.15 * localRef &&
+      !(ecgRrs && cur >= 290 && raw[i + 1] >= 290 && hasMatchingEcgPair(ecgRrs, cur, raw[i + 1]))
     ) {
       stage1.push(cur + raw[i + 1]);
       stage1Repaired.push(1);
+      stage1RawIdx.push(i);
       typeACount++;
       i += 2;
       continue;
     }
 
-    // Type B: Missed R-wave trigger -> merged ~2x (or 3x) local median interval -> subdivide cleanly
-    if (cur >= 1.75 * localRef && cur <= 2.35 * localRef && cur / 2 >= 260) {
+    // Type B: Missed R-wave trigger -> require isolation above immediate neighbors so deep
+    // resonance vagal exhale peaks are never split, and respect ECG-confirmed sinus pauses.
+    const prevNeigh = findImmediateNeighbor(raw, i, -1);
+    const nextNeigh = findImmediateNeighbor(raw, i, 1);
+    const maxNeigh = Math.max(prevNeigh ?? localRef, nextNeigh ?? localRef);
+    const ecgConfirmsPause = ecgRrs && cur >= 1.65 * localRef ? hasMatchingEcgInterval(ecgRrs, cur, 0.08) : false;
+
+    if (
+      !ecgConfirmsPause &&
+      cur >= 1.75 * localRef &&
+      cur <= 2.35 * localRef &&
+      cur >= 1.55 * maxNeigh &&
+      cur / 2 >= 260
+    ) {
       const half = cur / 2;
       stage1.push(half, half);
       stage1Repaired.push(1, 1);
+      stage1RawIdx.push(i, i);
       typeBCount++;
       i += 1;
       continue;
     }
-    if (cur > 2.35 * localRef && cur <= 3.35 * localRef && cur / 3 >= 260) {
+    if (
+      !ecgConfirmsPause &&
+      cur > 2.35 * localRef &&
+      cur <= 3.35 * localRef &&
+      cur >= 1.95 * maxNeigh &&
+      cur / 3 >= 260
+    ) {
       const third = cur / 3;
       stage1.push(third, third, third);
       stage1Repaired.push(1, 1, 1);
+      stage1RawIdx.push(i, i, i);
       typeBCount++;
       i += 1;
       continue;
@@ -158,6 +286,7 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
 
     stage1.push(cur);
     stage1Repaired.push(0);
+    stage1RawIdx.push(i);
     i += 1;
   }
 
@@ -195,9 +324,10 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
           const outerStepLeft = k >= 2 ? Math.abs(prev - stage1[k - 2]) : stepMax;
           const outerStepRight = k <= n1 - 3 ? Math.abs(stage1[k + 2] - next) : stepMax;
           const maxLocalStep = Math.max(stepMax, outerStepLeft, outerStepRight);
+          const smoothSlope = (v - prev) * (next - v) >= -0.05 * locMed * locMed;
           if (
-            curvature <= Math.max(65, 0.13 * locMed) &&
-            maxLocalStep <= Math.max(120, 0.22 * locMed)
+            curvature <= Math.max(65, 0.14 * locMed) &&
+            maxLocalStep <= Math.max(140, smoothSlope ? 0.34 * locMed : 0.24 * locMed)
           ) {
             isSmoothRsaWave = true;
           }
@@ -207,17 +337,19 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     }
   }
 
-  // Pass 3: Linear-spline interpolation strictly when <= 4 consecutive beats are affected
+  // Pass 3: Monotone cubic Hermite (PCHIP) spline strictly when <= 4 consecutive beats are affected
   const nnIntervals: number[] = [];
   let splineRepairedCount = 0;
   let maxConsecutiveEctopic = 0;
-  let validCount = 0;
+  const rollingTailStartRaw = Math.max(0, nRaw - 300);
+  const rollingRawCount = nRaw - rollingTailStartRaw;
+  let validRecentCount = 0;
 
   let idx = 0;
   while (idx < n1) {
     if (!isBad[idx]) {
       nnIntervals.push(stage1[idx]);
-      if (!stage1Repaired[idx]) validCount++;
+      if (!stage1Repaired[idx] && stage1RawIdx[idx] >= rollingTailStartRaw) validRecentCount++;
       idx++;
       continue;
     }
@@ -227,11 +359,9 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     if (runLen > maxConsecutiveEctopic) maxConsecutiveEctopic = runLen;
 
     if (runLen <= 4 && idx > 0 && runEnd < n1) {
-      // Linear spline across the gap
-      const y0 = stage1[idx - 1];
-      const y1 = stage1[runEnd];
-      for (let m = 1; m <= runLen; m++) {
-        nnIntervals.push(y0 + ((y1 - y0) * m) / (runLen + 1));
+      const vals = interpolatePchipGap(stage1, isBad, idx, runEnd);
+      for (let m = 0; m < vals.length; m++) {
+        nnIntervals.push(vals[m]);
         splineRepairedCount++;
       }
     }
@@ -239,9 +369,9 @@ export function reconstructBeatsKamath(rawRr: ArrayLike<number>): KamathReconstr
     idx = runEnd;
   }
 
-  // 5-minute epoch validity check (< 80% native valid NN => reject epoch)
-  const validEpochPct = nRaw > 0 ? clamp((validCount / nRaw) * 100, 0, 100) : 0;
-  const epochRejected = nRaw >= 40 && validEpochPct < 80;
+  // Rolling 5-minute (<= 300 beats) epoch validity check (< 80% native valid NN => reject epoch)
+  const validEpochPct = rollingRawCount > 0 ? clamp((validRecentCount / rollingRawCount) * 100, 0, 100) : 0;
+  const epochRejected = rollingRawCount >= 40 && validEpochPct < 80;
 
   return {
     nnIntervals,
@@ -679,9 +809,10 @@ export function buildSanitizerReport(
     bpm?: number;
     stressIndex?: number;
     rawEcgSamples?: ArrayLike<number>;
+    ecgRrIntervalsMs?: number[];
   } = {}
 ): { report: SanitizerReport; nnIntervals: number[]; nnUnsmoothedIntervals: number[] } {
-  const rec = reconstructBeatsKamath(rawRr);
+  const rec = reconstructBeatsKamath(rawRr, { ecgRrIntervalsMs: options.ecgRrIntervalsMs });
   const hrt = computeHeartRateTurbulence(rawRr, rec.pvcRawIndices);
   const geo = computeGeometricExtras(rec.nnIntervals);
   const screen = screenPreSanitizedRhythm(rawRr, rec, options.rawEcgSamples);

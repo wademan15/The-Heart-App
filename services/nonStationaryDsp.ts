@@ -1213,7 +1213,7 @@ export function buildPacedRespReference(
   const hz = clamp(rateBpm / 60, 0.05, 0.5);
   const lastIdx = Math.max(0, numSamples - 1);
   for (let i = 0; i < numSamples; i++) {
-    out[i] = Math.sin(phaseOffsetRad - (2 * Math.PI * hz * (lastIdx - i)) / fs);
+    out[i] = -Math.cos(phaseOffsetRad - (2 * Math.PI * hz * (lastIdx - i)) / fs);
   }
   return out;
 }

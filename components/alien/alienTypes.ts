@@ -492,6 +492,7 @@ export function softNormalizeHrOffset(val: number, mean: number, range: number):
 export interface AlienStageProps {
   bpm: number;
   rrIntervals: number[];
+  lastBeatTime?: number;
   waveform: { i: number; v: number }[];
   spectrum: { f: number; p: number }[];
   rawEcg: number[];

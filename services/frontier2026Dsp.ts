@@ -402,21 +402,39 @@ export function computeDistributionEntropy(
     }
   }
 
-  const span = maxD - minD;
+  const spanFull = maxD - minD;
+  if (!Number.isFinite(spanFull) || spanFull <= 1e-12) return 0;
+
+  // Winsorize pairwise distances to [p01, p94] for N_pairs >= 50 (preserves positive affine invariance
+  // while excluding up to 4/N (~3-6%) distance pairs contaminated by a single ectopic/outlier beat).
+  let loD = minD;
+  let hiD = maxD;
+  if (nPairs >= 50) {
+    const sorted = Float64Array.from(dists).sort();
+    const p01 = sorted[Math.floor(0.01 * (nPairs - 1))];
+    const p94 = sorted[Math.floor(0.94 * (nPairs - 1))];
+    if (p94 - p01 > 1e-12) {
+      loD = p01;
+      hiD = p94;
+    }
+  }
+  const span = hiD - loD;
   if (!Number.isFinite(span) || span <= 1e-12) return 0;
 
   // Affine-invariant count of distinct normalized distance levels to prevent 130 Hz
   // discretization bin-sparsity collapse when uniqueDistances < bins.
   const normLevels = new Set<number>();
   for (let i = 0; i < nPairs; i++) {
-    normLevels.add(Math.round(((dists[i] - minD) / span) * 1_000_000));
+    const dClamp = Math.max(loD, Math.min(hiD, dists[i]));
+    normLevels.add(Math.round(((dClamp - loD) / span) * 1_000_000));
     if (normLevels.size >= bins) break;
   }
   const effBins = Math.min(bins, Math.max(8, normLevels.size));
 
   const counts = new Uint32Array(effBins);
   for (let i = 0; i < nPairs; i++) {
-    const norm = (dists[i] - minD) / span;
+    const dClamp = Math.max(loD, Math.min(hiD, dists[i]));
+    const norm = (dClamp - loD) / span;
     const b = Math.min(effBins - 1, Math.max(0, Math.floor(norm * effBins)));
     counts[b]++;
   }
@@ -868,24 +886,47 @@ export function computeHighOrderNetworkInfo(
   for (let i = 0; i < workLen; i++) X[i] = rrTail[i] - mRr;
 
   // Genuine Bivariate Cardiorespiratory Mutual Information I(RR; ACC) in nats when real chest ACC is live
+  // Sweep lags [-3..+3] beats so ~90 deg phase-lagged RSA is captured while subtracting finite-sample null bias.
   let bivariateRespReady = false;
   let bivariateRespMiNats = 0;
   if (hasExtResp && alignedAccResp && workLen >= 32) {
-    const sdX = stdDevArr(X);
-    const sdY = stdDevArr(alignedAccResp);
-    if (sdX > 1e-9 && sdY > 1e-9) {
-      const mY = meanArr(alignedAccResp);
-      let rXY = 0;
-      for (let i = 0; i < workLen; i++) {
-        rXY += ((X[i]) / sdX) * ((alignedAccResp[i] - mY) / sdY);
+    let maxAbsR = 0;
+    for (let lag = -3; lag <= 3; lag++) {
+      const iStart = Math.max(0, -lag);
+      const iEnd = Math.min(workLen, workLen - lag);
+      const ov = iEnd - iStart;
+      if (ov < 24) continue;
+      let mx = 0;
+      let my = 0;
+      for (let i = iStart; i < iEnd; i++) {
+        mx += X[i];
+        my += alignedAccResp[i + lag];
       }
-      rXY = clamp(rXY / (workLen - 1), -0.999, 0.999);
-      const ridge = 1e-4;
-      const diag = 1 + ridge;
-      const detXY = Math.max(1e-8, diag * diag - rXY * rXY);
-      bivariateRespMiNats = Math.max(0, 0.5 * Math.log((diag * diag) / detXY));
-      bivariateRespReady = true;
+      mx /= ov;
+      my /= ov;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      for (let i = iStart; i < iEnd; i++) {
+        const dx = X[i] - mx;
+        const dy = alignedAccResp[i + lag] - my;
+        sxx += dx * dx;
+        syy += dy * dy;
+        sxy += dx * dy;
+      }
+      if (sxx > 1e-12 && syy > 1e-12) {
+        const absR = Math.abs(sxy / Math.sqrt(sxx * syy));
+        if (absR > maxAbsR) maxAbsR = absR;
+      }
     }
+    const rXY = clamp(maxAbsR, 0, 0.999);
+    const ridge = 1e-4;
+    const diag = 1 + ridge;
+    const detXY = Math.max(1e-8, diag * diag - rXY * rXY);
+    const rawMi = Math.max(0, 0.5 * Math.log((diag * diag) / detXY));
+    const nullBias = 1.35 / workLen;
+    bivariateRespMiNats = Math.max(0, rawMi - nullBias);
+    bivariateRespReady = true;
   }
 
   // Production guardrail (P0-4): Trivariate O-Information & PID strictly require ALL 3 independent
@@ -1107,7 +1148,6 @@ export function evaluateCGraspGuardrails(
     activeWarnings.push(
       `RSA-in-LF contamination (${inputs.respRateBpm.toFixed(1)} bpm < 9): LF/HF is not a sympathetic index.`
     );
-    reliability -= 10;
   }
   if (shortWindowNonlinearInvalid) {
     activeWarnings.push(

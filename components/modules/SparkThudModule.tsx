@@ -890,7 +890,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       rmssd: Math.round(safeNum(rmssd)),
       coherenceScore: Math.round(safeNum(coherenceScore)),
       syntropyIndex: Math.round(safeNum(syntropyIndex)),
-      breathCadenceBpm: safeNum(breathCadenceBpm, 6),
+      breathCadenceBpm: linkedPacerRunning ? safeNum(linkedRateBpm ?? breathCadenceBpm, 6) : null,
       captureMode: 'instant',
       note: parts.join(' · ')
     });
@@ -916,6 +916,8 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     coherenceScore,
     syntropyIndex,
     breathCadenceBpm,
+    linkedPacerRunning,
+    linkedRateBpm,
     flashNotice
   ]);
 

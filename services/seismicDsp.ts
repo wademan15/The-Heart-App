@@ -462,25 +462,52 @@ export function detectScgFiducials(
   if (ensemble.length !== SEISMIC_ENS_POINTS) return empty;
 
   const idx = (ms: number) => Math.round((ms + SEISMIC_ENS_PRE_MS) / SEISMIC_ENS_STEP_MS);
-  const argAbs = (a: number, b: number) => {
+  const paraFrac = (i: number): number => {
+    if (i <= 0 || i >= SEISMIC_ENS_POINTS - 1) return 0;
+    const ym = ensemble[i - 1];
+    const y0 = ensemble[i];
+    const yp = ensemble[i + 1];
+    const sgn = y0 >= 0 ? 1 : -1;
+    const am = ym * sgn;
+    const a0 = y0 * sgn;
+    const ap = yp * sgn;
+    const den = am - 2 * a0 + ap;
+    if (den < -1e-12) {
+      return clamp((0.5 * (am - ap)) / den, -0.5, 0.5);
+    }
+    return 0;
+  };
+  const argAbs = (a: number, b: number, preferPosFrac = 0) => {
     let bi = -1;
     let bv = 0;
+    let pi = -1;
+    let pv = 0;
     const lo = Math.max(0, a);
     const hi = Math.min(SEISMIC_ENS_POINTS - 1, b);
     for (let k = lo; k <= hi; k++) {
-      const v = Math.abs(ensemble[k]);
+      const val = ensemble[k];
+      const v = Math.abs(val);
       if (v > bv) {
         bv = v;
         bi = k;
       }
+      if (preferPosFrac > 0 && val > pv) {
+        pv = val;
+        pi = k;
+      }
+    }
+    if (preferPosFrac > 0 && pi >= 0 && pv >= bv * preferPosFrac) {
+      return { i: pi, v: pv };
     }
     return { i: bi, v: bv };
   };
 
-  const ao = argAbs(idx(-35), idx(35));
+  // Prefer outward positive +a_DV AO extremum whenever >= 60% of |IM| magnitude
+  const ao = argAbs(idx(-35), idx(35), 0.6);
   if (ao.i < 0 || ao.v <= 1e-9) return empty;
 
-  const aoMs = ao.i * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
+  const aoFrac = ao.i + paraFrac(ao.i);
+  const aoMs = aoFrac * SEISMIC_ENS_STEP_MS - SEISMIC_ENS_PRE_MS;
   const mcLo = aoMs - 85;
   const mcHi = aoMs - 20;
   const lvetWin = computeWeisslerLvetWindow(bpm);
@@ -496,8 +523,10 @@ export function detectScgFiducials(
     ac: ac.i >= 0 && ac.v > ao.v * 0.12 ? ac.i : null
   };
 
-  const ivctMs = markers.mc !== null ? Math.round((ao.i - markers.mc) * SEISMIC_ENS_STEP_MS) : null;
-  const lvetMs = markers.ac !== null ? Math.round((markers.ac - ao.i) * SEISMIC_ENS_STEP_MS) : null;
+  const mcFrac = markers.mc !== null ? markers.mc + paraFrac(markers.mc) : null;
+  const acFrac = markers.ac !== null ? markers.ac + paraFrac(markers.ac) : null;
+  const ivctMs = mcFrac !== null ? Math.round((aoFrac - mcFrac) * SEISMIC_ENS_STEP_MS) : null;
+  const lvetMs = acFrac !== null ? Math.round((acFrac - aoFrac) * SEISMIC_ENS_STEP_MS) : null;
 
   let pepMs: number | null = null;
   if (mode === 'ECG_GATED') {
@@ -692,7 +721,16 @@ export function evaluateSeismicState(
 export class SeismicAnalyzer {
   private t: number[] = [];
   private z: number[] = [];
-  /** Real-time causal bandpassed Z-axis in mG (for 60 fps live SCG trace) */
+  private ax: number[] = [];
+  private ay: number[] = [];
+  private az: number[] = [];
+  private dvVec: [number, number, number] = [0, 0, 1];
+  private gravX = 0;
+  private gravY = 0;
+  private gravZ = 1;
+  private gravPrimed = false;
+  private hwToHostOffset: number | null = null;
+  /** Real-time causal bandpassed precordial dorsoventral SCG in mG (for 60 fps live SCG trace) */
   private liveHpMg: number[] = [];
   /** Real-time 15-45 Hz valve-band amplitude envelope in mG */
   private liveValveEnvMg: number[] = [];
@@ -701,6 +739,8 @@ export class SeismicAnalyzer {
   /** Absolute sample index of z[0] */
   private base = 0;
   private lastT = -Infinity;
+  private lastRawT = -Infinity;
+  private lastHwT = -Infinity;
 
   fs = 0;
   winN = 64;
@@ -746,11 +786,22 @@ export class SeismicAnalyzer {
   reset(): void {
     this.t = [];
     this.z = [];
+    this.ax = [];
+    this.ay = [];
+    this.az = [];
+    this.dvVec = [0, 0, 1];
+    this.gravX = 0;
+    this.gravY = 0;
+    this.gravZ = 1;
+    this.gravPrimed = false;
+    this.hwToHostOffset = null;
     this.liveHpMg = [];
     this.liveValveEnvMg = [];
     this.aoTimesMs = [];
     this.base = 0;
     this.lastT = -Infinity;
+    this.lastRawT = -Infinity;
+    this.lastHwT = -Infinity;
     this.fs = 0;
     this.winN = 64;
     this.fftN = 128;
@@ -798,15 +849,27 @@ export class SeismicAnalyzer {
     this.valveEnvState = 0;
   }
 
-  private pushLiveSample(tMs: number, zG: number): void {
+  private pushLiveSample(tMs: number, xG: number, yG: number, zG: number): void {
     this.ensureLiveFilters(this.fs > 15 ? this.fs : 200);
+    if (!this.gravPrimed) {
+      this.gravX = xG;
+      this.gravY = yG;
+      this.gravZ = zG;
+      this.gravPrimed = true;
+    } else {
+      const a = 0.015;
+      this.gravX += (xG - this.gravX) * a;
+      this.gravY += (yG - this.gravY) * a;
+      this.gravZ += (zG - this.gravZ) * a;
+    }
+    const projG = xG * this.dvVec[0] + yG * this.dvVec[1] + zG * this.dvVec[2];
     if (!this.dcPrimed) {
-      this.dcEstimate = zG;
+      this.dcEstimate = projG;
       this.dcPrimed = true;
     } else {
-      this.dcEstimate += (zG - this.dcEstimate) * 0.015;
+      this.dcEstimate += (projG - this.dcEstimate) * 0.015;
     }
-    const zCentered = zG - this.dcEstimate;
+    const zCentered = projG - this.dcEstimate;
     const bp = this.liveLpFilter!.process(this.liveHpFilter!.process(zCentered));
     const vBp = this.valveLpFilter!.process(this.valveHpFilter!.process(zCentered));
     const absV = Math.abs(vBp) * 1000; // mG
@@ -816,7 +879,10 @@ export class SeismicAnalyzer {
     this.valveEnvState += (absV - this.valveEnvState) * (absV > this.valveEnvState ? attack : release);
 
     this.t.push(tMs);
-    this.z.push(zG);
+    this.ax.push(xG);
+    this.ay.push(yG);
+    this.az.push(zG);
+    this.z.push(projG);
     this.liveHpMg.push(bp * 1000);
     this.liveValveEnvMg.push(this.valveEnvState);
     this.lastT = tMs;
@@ -836,22 +902,56 @@ export class SeismicAnalyzer {
       return { added: 0, wasReset: false };
     }
 
+    const sampleTime = (s: AccSample): number => {
+      if (Number.isFinite(s.hwT) && (s.hwT as number) > 0 && Number.isFinite(s.t)) {
+        const off = s.t - (s.hwT as number);
+        if (this.hwToHostOffset === null) {
+          this.hwToHostOffset = off;
+        } else {
+          const resid = off - this.hwToHostOffset;
+          if (Math.abs(resid) > 1500) {
+            this.reset();
+            this.hwToHostOffset = off;
+          } else if (Math.abs(resid) < 250) {
+            this.hwToHostOffset += 0.002 * resid;
+          }
+        }
+        return (s.hwT as number) + this.hwToHostOffset;
+      }
+      return s.t;
+    };
+
     const newest = buf[buf.length - 1];
+    const hasHwClock =
+      Number.isFinite(newest.hwT) && (newest.hwT as number) > 0 && this.lastHwT > -Infinity;
     let wasReset = false;
 
-    // Detect backward timestamp jump (stream restart / simulator switch) -> clean reset
-    if (Number.isFinite(newest.t) && this.lastT > -Infinity && newest.t < this.lastT - 50) {
+    // Detect backward timestamp jump in native clock space (hwT when present, raw t otherwise)
+    if (hasHwClock) {
+      if ((newest.hwT as number) < this.lastHwT - 20) {
+        this.reset();
+        wasReset = true;
+      }
+    } else if (Number.isFinite(newest.t) && this.lastRawT > -Infinity && newest.t < this.lastRawT - 250) {
       this.reset();
       wasReset = true;
     }
 
     let first = buf.length;
-    while (first > 0 && buf[first - 1].t > this.lastT) first--;
+    if (hasHwClock && !wasReset) {
+      while (first > 0 && (buf[first - 1].hwT ?? -Infinity) > this.lastHwT) first--;
+    } else {
+      while (first > 0 && buf[first - 1].t > this.lastRawT) first--;
+    }
 
     // Check for large forward gap between last ingested sample and incoming batch
     if (first < buf.length && this.t.length > 0) {
-      const incomingFirstT = buf[first].t;
-      if (Number.isFinite(incomingFirstT) && incomingFirstT - this.lastT > STREAM_GAP_RESET_MS) {
+      const incoming = buf[first];
+      const gap =
+        hasHwClock && Number.isFinite(incoming.hwT) && this.lastHwT > -Infinity
+          ? (incoming.hwT as number) - this.lastHwT
+          : incoming.t - this.lastRawT;
+      if (Number.isFinite(gap) && gap > STREAM_GAP_RESET_MS) {
         this.reset();
         wasReset = true;
       }
@@ -876,12 +976,15 @@ export class SeismicAnalyzer {
     let added = 0;
     for (let i = first; i < buf.length; i++) {
       const s = buf[i];
-      if (!Number.isFinite(s.t) || !Number.isFinite(s.z) || s.t <= this.lastT) continue;
+      const effT = sampleTime(s);
+      if (!Number.isFinite(effT) || !Number.isFinite(s.z) || effT <= this.lastT) continue;
+      if (Number.isFinite(s.t)) this.lastRawT = s.t;
+      if (Number.isFinite(s.hwT) && (s.hwT as number) > 0) this.lastHwT = s.hwT as number;
       const sx = Number.isFinite(s.x) ? s.x : 0;
       const sy = Number.isFinite(s.y) ? s.y : 0;
       const mag = Math.sqrt(sx * sx + sy * sy + s.z * s.z);
       const scale = mag > 16 ? 1 / 1000 : 1; // Polar legacy mG vs normalized G
-      this.pushLiveSample(s.t, s.z * scale);
+      this.pushLiveSample(effT, sx * scale, sy * scale, s.z * scale);
       added++;
     }
 
@@ -899,6 +1002,9 @@ export class SeismicAnalyzer {
     if (k > 256) {
       this.t.splice(0, k);
       this.z.splice(0, k);
+      this.ax.splice(0, k);
+      this.ay.splice(0, k);
+      this.az.splice(0, k);
       this.liveHpMg.splice(0, k);
       this.liveValveEnvMg.splice(0, k);
       this.base += k;
@@ -1214,9 +1320,60 @@ export class SeismicAnalyzer {
     );
 
     // 2. Zero-phase bandpass over rolling window (5-45 Hz at >=100 Hz; scaled below Nyquist otherwise)
+    // Use dynamic 3D precordial dorsoventral principal axis when 3-axis ACC is active (preserves 1D Z tests identically)
     const hpLo = fs >= 80 ? 5 : 2.5;
     const hpHi = Math.min(45, fs * 0.43);
-    const bp = zeroPhaseBandpass(z, fs, hpLo, hpHi);
+    let hasXyVar = false;
+    const x0 = this.ax[0] ?? 0;
+    const y0 = this.ay[0] ?? 0;
+    for (let i = 1; i < n; i++) {
+      if (Math.abs(this.ax[i] - x0) > 1e-6 || Math.abs(this.ay[i] - y0) > 1e-6) {
+        hasXyVar = true;
+        break;
+      }
+    }
+    let bp: Float32Array;
+    if (!hasXyVar) {
+      this.dvVec = [0, 0, 1];
+      bp = zeroPhaseBandpass(z, fs, hpLo, hpHi);
+    } else {
+      const bpX = zeroPhaseBandpass(this.ax, fs, hpLo, hpHi);
+      const bpY = zeroPhaseBandpass(this.ay, fs, hpLo, hpHi);
+      const bpZ = zeroPhaseBandpass(this.az, fs, hpLo, hpHi);
+      let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
+      for (let i = 0; i < n; i++) {
+        const vx = bpX[i];
+        const vy = bpY[i];
+        const vz = bpZ[i];
+        c00 += vx * vx; c01 += vx * vy; c02 += vx * vz;
+        c11 += vy * vy; c12 += vy * vz; c22 += vz * vz;
+      }
+      let px = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
+      let py = c11 > c00 && c11 >= c22 ? 1 : 0.25;
+      let pz = c22 > c00 && c22 > c11 ? 1 : 0.25;
+      for (let it = 0; it < 12; it++) {
+        const nx = c00 * px + c01 * py + c02 * pz;
+        const ny = c01 * px + c11 * py + c12 * pz;
+        const nz = c02 * px + c12 * py + c22 * pz;
+        const nm = Math.hypot(nx, ny, nz);
+        if (nm < 1e-12) break;
+        px = nx / nm; py = ny / nm; pz = nz / nm;
+      }
+      // Orient outward +a_DV (along +Z when upright, or along gravity when supine)
+      const gNorm = Math.hypot(this.gravX, this.gravY, this.gravZ) || 1;
+      const gDot = (px * this.gravX + py * this.gravY + pz * this.gravZ) / gNorm;
+      const alignRef = Math.abs(this.gravZ / gNorm) >= 0.5 ? gDot : pz;
+      if (alignRef < 0) {
+        px = -px; py = -py; pz = -pz;
+      }
+      this.dvVec = [px, py, pz];
+      bp = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const val = px * bpX[i] + py * bpY[i] + pz * bpZ[i];
+        bp[i] = val;
+        this.z[i] = px * this.ax[i] + py * this.ay[i] + pz * this.az[i];
+      }
+    }
 
     // 3. Self-gated AO detection via 40 ms jerk-energy envelope (always computed for live AO markers)
     const env = new Float32Array(n);
@@ -1254,23 +1411,35 @@ export class SeismicAnalyzer {
     const aoIndices: number[] = [];
     for (let pi = 0; pi < peaks.length; pi++) {
       const p = peaks[pi];
-      let best = p;
+      let bestAbs = p;
       let bv = 0;
+      let bestPos = -1;
+      let pv = 0;
       for (let j = p; j >= 0 && t[p] - t[j] <= 30; j--) {
-        const av = Math.abs(bp[j]);
+        const val = bp[j];
+        const av = Math.abs(val);
         if (av > bv) {
           bv = av;
-          best = j;
+          bestAbs = j;
+        }
+        if (val > pv) {
+          pv = val;
+          bestPos = j;
         }
       }
       for (let j = p; j < n && t[j] - t[p] <= 30; j++) {
-        const av = Math.abs(bp[j]);
+        const val = bp[j];
+        const av = Math.abs(val);
         if (av > bv) {
           bv = av;
-          best = j;
+          bestAbs = j;
+        }
+        if (val > pv) {
+          pv = val;
+          bestPos = j;
         }
       }
-      aoIndices.push(best);
+      aoIndices.push(bestPos >= 0 && pv >= bv * 0.6 ? bestPos : bestAbs);
     }
 
     this.aoTimesMs = aoIndices.map(idx => t[idx]);
@@ -1321,21 +1490,39 @@ export class SeismicAnalyzer {
         }
         for (let k = 0; k < rLen; k++) rMean[k] /= rTraces.length;
 
-        // Locate AO extremum in physiological [R+35 .. R+200 ms]
+        // Locate AO extremum in physiological [R+35 .. R+200 ms] (preferring +a_DV outward peak)
         const aoFrom = Math.round((35 + rPre) / SEISMIC_ENS_STEP_MS);
         const aoTo = Math.round((200 + rPre) / SEISMIC_ENS_STEP_MS);
-        let aoK = -1;
-        let aoVal = 0;
+        let aoAbsK = -1;
+        let aoAbsVal = 0;
+        let aoPosK = -1;
+        let aoPosVal = 0;
         for (let k = aoFrom; k <= Math.min(rLen - 1, aoTo); k++) {
-          const av = Math.abs(rMean[k]);
-          if (av > aoVal) {
-            aoVal = av;
-            aoK = k;
+          const val = rMean[k];
+          const av = Math.abs(val);
+          if (av > aoAbsVal) {
+            aoAbsVal = av;
+            aoAbsK = k;
+          }
+          if (val > aoPosVal) {
+            aoPosVal = val;
+            aoPosK = k;
           }
         }
+        const aoK = aoPosK >= 0 && aoPosVal >= aoAbsVal * 0.6 ? aoPosK : aoAbsK;
+        const aoVal = aoK >= 0 ? Math.abs(rMean[aoK]) : 0;
 
         if (aoK >= 0 && aoVal > 1e-9) {
-          ecgMeasuredPepMs = Math.round(aoK * SEISMIC_ENS_STEP_MS - rPre);
+          let aoFrac = 0;
+          if (aoK > aoFrom && aoK < Math.min(rLen - 2, aoTo)) {
+            const sgn = rMean[aoK] >= 0 ? 1 : -1;
+            const am = rMean[aoK - 1] * sgn;
+            const a0 = rMean[aoK] * sgn;
+            const ap = rMean[aoK + 1] * sgn;
+            const den = am - 2 * a0 + ap;
+            if (den < -1e-12) aoFrac = clamp((0.5 * (am - ap)) / den, -0.5, 0.5);
+          }
+          ecgMeasuredPepMs = Math.round((aoK + aoFrac) * SEISMIC_ENS_STEP_MS - rPre);
           const aoCenterIdx = Math.round(SEISMIC_ENS_PRE_MS / SEISMIC_ENS_STEP_MS);
           const shift = aoK - aoCenterIdx;
 

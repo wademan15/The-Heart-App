@@ -178,7 +178,7 @@ const LENS_COPY: Record<
     cpcSub: 'Welch MSC (bias-adjusted), RR x resp',
     stability: 'Phase Consistency',
     stabilitySub: 'Mean resultant length R',
-    phase: 'RR-Resp Phase',
+    phase: 'HR-Resp Phase',
     rate: 'Resp Rate',
     tabArx: 'Baselli ARX Split',
     tabOrbit: 'Phase Orbit',
@@ -552,7 +552,9 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
 
     const fBreathWin = fAxes[best.axis];
     const rrg = resampleRrOntoGrid(rrAnchorRef.current.arr, rrAnchorRef.current.ts, grid);
-    const fRrWin = rrg.length === grid.length ? bandpassRespBand(rrg, CPC_FS) : [];
+    // Convert RR intervals (ms) to instantaneous HR (BPM) so phaseDeg reflects HR-to-lung-volume (+deg = HR leads volume)
+    const hrg = rrg.map(v => (v > 200 ? 60000 / v : 70));
+    const fRrWin = hrg.length === grid.length ? bandpassRespBand(hrg, CPC_FS) : [];
 
     e.breathValid = best.sd > CPC_BREATH_MIN_SD_G && fRrWin.length === fBreathWin.length;
     e.validSamples = e.breathValid ? fBreathWin.length : 0;
@@ -654,7 +656,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
       const grid = new Array<number>(nGrid);
       for (let i = 0; i < nGrid; i++) grid[i] = tEnd - (nGrid - 1 - i) * CPC_DT_MS;
       const rrGrid = resampleRrOntoGrid(rrArr, tEnd, grid);
-      const fRrPaced = bandpassRespBand(rrGrid, CPC_FS);
+      const hrGrid = rrGrid.map(v => (v > 200 ? 60000 / v : 70));
+      const fRrPaced = bandpassRespBand(hrGrid, CPC_FS);
       const refWave = buildPacedRespReference(
         fRrPaced.length,
         CPC_FS,

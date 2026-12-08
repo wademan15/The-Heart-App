@@ -625,14 +625,24 @@ export function computeShortTermPrsa(rrMs: ArrayLike<number>, halfWin = 12): Sho
   const start = Math.max(2, halfWin);
   const end = Math.min(n - 2, n - halfWin);
 
+  // 1.05 ms Polar H10 (1/1024 s = 0.977 ms) quantization deadband + full 4-transition kernel check
   for (let i = start; i < end; i++) {
     const prev = rrMs[i - 1];
     const curr = rrMs[i];
     if (prev <= 0 || curr <= 0) continue;
-    const relDiff = Math.abs(curr - prev) / prev;
-    if (relDiff > 0.2) continue; // Bauer PRSA ectopic exclusion (>20% jump)
-    if (curr > prev) decAnchors.push(i);
-    else if (curr < prev) accAnchors.push(i);
+    let cleanKernel = true;
+    for (let j = i - 1; j <= i + 1; j++) {
+      const a = rrMs[j - 1];
+      const b = rrMs[j];
+      if (a <= 0 || b <= 0 || Math.abs(b - a) / a > 0.2) {
+        cleanKernel = false;
+        break;
+      }
+    }
+    if (!cleanKernel) continue;
+    const d = curr - prev;
+    if (d > 1.05) decAnchors.push(i);
+    else if (d < -1.05) accAnchors.push(i);
   }
 
   const computeCap = (anchors: number[]) => {
@@ -643,14 +653,20 @@ export function computeShortTermPrsa(rrMs: ArrayLike<number>, halfWin = 12): Sho
         curve[k + halfWin] += rrMs[a + k];
       }
     }
-    for (let j = 0; j < curve.length; j++) curve[j] /= anchors.length;
+    let curveMean = 0;
+    for (let j = 0; j < curve.length; j++) {
+      curve[j] /= anchors.length;
+      curveMean += curve[j];
+    }
+    curveMean /= curve.length;
     // Bauer formula: [X(0) + X(1) - X(-1) - X(-2)] / 4
     const c0 = curve[halfWin];
     const c1 = curve[halfWin + 1];
     const cm1 = curve[halfWin - 1];
     const cm2 = curve[halfWin - 2];
     const cap = (c0 + c1 - cm1 - cm2) / 4;
-    return { cap, curve };
+    const centeredCurve = curve.map(v => v - curveMean);
+    return { cap, curve: centeredCurve };
   };
 
   const dec = computeCap(decAnchors);
@@ -760,16 +776,25 @@ export function computeKamathGatedHrf(
     };
   }
 
-  // Costa et al. (2017): extract non-zero successive difference signs so d === 0
-  // never inflates IALS/PSS or creates spurious sign flips.
-  const nzSigns: number[] = [];
+  // Costa et al. (2017) with Polar H10 1.05 ms (1/1024 s = 0.977 ms) quantization deadband.
+  // Keep 0-tie plateaus inline so staircase plateaus do not collapse into false PAS alternations.
+  const DEADBAND_MS = 1.05;
+  const signs = new Int8Array(n - 1);
+  let nonZeroCount = 0;
   for (let i = 1; i < n; i++) {
     const d = cleanNnMs[i] - cleanNnMs[i - 1];
-    if (d > 0) nzSigns.push(1);
-    else if (d < 0) nzSigns.push(-1);
+    if (d > DEADBAND_MS) {
+      signs[i - 1] = 1;
+      nonZeroCount++;
+    } else if (d < -DEADBAND_MS) {
+      signs[i - 1] = -1;
+      nonZeroCount++;
+    } else {
+      signs[i - 1] = 0;
+    }
   }
-  const m = nzSigns.length;
-  if (m < 8) {
+  const totalSteps = signs.length;
+  if (nonZeroCount < 8) {
     return {
       ready: false,
       pip: 0,
@@ -785,55 +810,70 @@ export function computeKamathGatedHrf(
   }
 
   let inflections = 0;
-  for (let i = 1; i < m; i++) {
-    if (nzSigns[i] * nzSigns[i - 1] < 0) inflections++;
+  let lastNonZero = 0;
+  for (let i = 0; i < totalSteps; i++) {
+    const s = signs[i];
+    if (s === 0) continue;
+    if (lastNonZero !== 0 && s * lastNonZero < 0) inflections++;
+    lastNonZero = s;
   }
-  // Standard Costa (2017) PIP denominator: m - 1 transitions
-  const pip = (inflections / Math.max(1, m - 1)) * 100;
+  const pip = (inflections / Math.max(1, nonZeroCount - 1)) * 100;
 
-  // Monotonic acceleration / deceleration run lengths
-  const runLengths: number[] = [];
-  let runLen = 1;
-  for (let i = 1; i < m; i++) {
-    if (nzSigns[i] === nzSigns[i - 1]) {
-      runLen++;
+  // Preserve 0-ties as breaks between runs so alternating runs (PAS) require adjacent sign flips
+  const runLens: number[] = [];
+  const runSigns: number[] = [];
+  for (let i = 0; i < totalSteps; ) {
+    const s = signs[i];
+    let j = i + 1;
+    while (j < totalSteps && signs[j] === s) j++;
+    if (s !== 0) {
+      runLens.push(j - i);
+      runSigns.push(s);
     } else {
-      runLengths.push(runLen);
-      runLen = 1;
+      runLens.push(0); // sentinel tie break
+      runSigns.push(0);
     }
+    i = j;
   }
-  runLengths.push(runLen);
 
-  const avgLen = m / Math.max(1, runLengths.length);
-  const ials = 1 / Math.max(1, avgLen);
+  let nonZeroRuns = 0;
   let shortIntervals = 0;
-  for (let r = 0; r < runLengths.length; r++) {
-    if (runLengths[r] < 3) shortIntervals += runLengths[r];
+  for (let r = 0; r < runLens.length; r++) {
+    if (runSigns[r] === 0) continue;
+    nonZeroRuns++;
+    if (runLens[r] < 3) shortIntervals += runLens[r];
   }
-  const pss = (shortIntervals / m) * 100;
+  const avgLen = nonZeroCount / Math.max(1, nonZeroRuns);
+  const ials = 1 / Math.max(1, avgLen);
+  const pss = (shortIntervals / nonZeroCount) * 100;
 
-  // Exact Costa (2017) PAS: percentage of NN transitions in maximal stretches of >= 4
-  // consecutive length-1 monotonic runs (which strictly alternate in sign).
   let altCount = 0;
   let rIdx = 0;
-  while (rIdx < runLengths.length) {
-    if (runLengths[rIdx] !== 1) {
+  while (rIdx < runLens.length) {
+    if (runSigns[rIdx] === 0 || runLens[rIdx] !== 1) {
       rIdx++;
       continue;
     }
     let rEnd = rIdx;
-    while (rEnd + 1 < runLengths.length && runLengths[rEnd + 1] === 1) rEnd++;
+    while (
+      rEnd + 1 < runLens.length &&
+      runSigns[rEnd + 1] !== 0 &&
+      runLens[rEnd + 1] === 1 &&
+      runSigns[rEnd + 1] === -runSigns[rEnd]
+    ) {
+      rEnd++;
+    }
     const stretchLen = rEnd - rIdx + 1;
     if (stretchLen >= 4) altCount += stretchLen;
     rIdx = rEnd + 1;
   }
-  const pas = clamp((altCount / m) * 100, 0, 100);
+  const pas = clamp((altCount / totalSteps) * 100, 0, 100);
 
   // HRF vs RMSSD paradox: seemingly strong vagal amplitude paired with fragmented length-1 sinus alternation.
   // Note: At normal 50-65 BPM & 13-16 breaths/min (~4 beats/breath = length-2 inspiration & expiration runs),
   // physiological PSS (< 3 beats) naturally spans 55-82% while PIP stays ~45-55% and PAS stays <12%.
   const highVagalAppearance = rmssdMs >= 42 || hfPowerMs2 >= 400;
-  const highFragmentation = pip >= 62 || pas >= 24 || (pss >= 86 && pip >= 58);
+  const highFragmentation = pip >= 60 || pas >= 24 || (pss >= 78 && pip >= 58);
   const paradoxFlag = highVagalAppearance && highFragmentation;
   const paradoxReason = paradoxFlag
     ? `HRF Paradox: RMSSD ${rmssdMs.toFixed(0)} ms appears elevated while PIP (${pip.toFixed(1)}%) / PAS (${pas.toFixed(1)}%) indicates erratic sinoatrial fragmentation rather than smooth respiratory vagal modulation.`
@@ -1017,6 +1057,8 @@ export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
   const xhIm = new Float64Array(nfft);
 
   const accS11 = new Float64Array(half);
+  const accS22 = new Float64Array(half);
+  const accSHH = new Float64Array(half);
   const accMod2 = new Float64Array(half);
   const accModH = new Float64Array(half);
   let segs = 0;
@@ -1061,10 +1103,8 @@ export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
       const ih = xhIm[k];
       const mag1 = Math.hypot(r1, i1);
       accS11[k] += r1 * r1 + i1 * i1;
-      // Yamamoto & Hughson (1991, 1993): accumulate per-segment cross-spectral modulus
-      // |X_1(k) * conj(X_2(k))| and |X_1(k) * conj(X_{1/2}(k))|. Narrowband harmonics shift
-      // to 2*k0 and k0/2 so their modulus product at k0 vanishes, whereas self-affine 1/f^beta
-      // fractal modes remain positive across all scales without random-phase cancellation.
+      accS22[k] += r2 * r2 + i2 * i2;
+      accSHH[k] += rh * rh + ih * ih;
       accMod2[k] += mag1 * Math.hypot(r2, i2);
       accModH[k] += mag1 * Math.hypot(rh, ih);
     }
@@ -1083,6 +1123,8 @@ export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
   const harmonicPsd: number[] = [];
 
   const rawS11 = new Float64Array(half);
+  const rawS22 = new Float64Array(half);
+  const rawSHH = new Float64Array(half);
   const rawC2 = new Float64Array(half);
   const rawCH = new Float64Array(half);
   const norm = Math.max(1e-9, segs * fs * wPow);
@@ -1091,19 +1133,24 @@ export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
 
   for (let k = 1; k < half; k++) {
     rawS11[k] = (2 * accS11[k]) / norm;
+    rawS22[k] = (2 * accS22[k]) / norm;
+    rawSHH[k] = (2 * accSHH[k]) / norm;
     rawC2[k] = (2 * accMod2[k]) / norm;
     rawCH[k] = (2 * accModH[k]) / norm;
   }
 
   // 3-bin Hanning spectral smoother [0.25, 0.50, 0.25] suppresses single-bin Jensen clipping bias
-  // while keeping narrowband harmonic peaks (>= 3.2 bins from 2*k0 and k0/2) sharply isolated.
   const s11 = new Float64Array(half);
+  const s22 = new Float64Array(half);
+  const sHH = new Float64Array(half);
   const cross2 = new Float64Array(half);
   const crossH = new Float64Array(half);
   for (let k = 1; k < half; k++) {
     const kl = Math.max(1, k - 1);
     const kr = Math.min(half - 1, k + 1);
     s11[k] = 0.25 * rawS11[kl] + 0.5 * rawS11[k] + 0.25 * rawS11[kr];
+    s22[k] = 0.25 * rawS22[kl] + 0.5 * rawS22[k] + 0.25 * rawS22[kr];
+    sHH[k] = 0.25 * rawSHH[kl] + 0.5 * rawSHH[k] + 0.25 * rawSHH[kr];
     cross2[k] = 0.25 * rawC2[kl] + 0.5 * rawC2[k] + 0.25 * rawC2[kr];
     crossH[k] = 0.25 * rawCH[kl] + 0.5 * rawCH[k] + 0.25 * rawCH[kr];
   }
@@ -1125,11 +1172,12 @@ export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
     const f = k * df;
     const pTot = s11[k];
     // Compensate zero-order-hold x[floor(i/2)] cos(pi*f/fs) rolloff + Rayleigh expectation factor
+    // and bound by scale-shifted auto-spectral geometric mean sqrt(S22 * SHH) so narrowband
+    // harmonic peaks |X1(f0)| cannot bleed sqrt(P_harm * F) into the fractal component.
     const zohComp = 1 / Math.max(0.5, Math.sqrt(Math.max(0.1, Math.cos((Math.PI * f) / fs))));
-    const pFrac = Math.min(
-      pTot,
-      rayleighCalib * zohComp * Math.sqrt(Math.max(0, cross2[k] * crossH[k]))
-    );
+    const crossEst = rayleighCalib * zohComp * Math.sqrt(Math.max(0, cross2[k] * crossH[k]));
+    const scaleShiftFloor = zohComp * Math.sqrt(Math.max(0, s22[k] * sHH[k]));
+    const pFrac = Math.min(pTot, Math.min(crossEst, scaleShiftFloor));
     const pHarm = Math.max(0, pTot - pFrac);
 
     freqsHz.push(f);
@@ -1326,12 +1374,12 @@ export function computeHrCorrectedHrv(
       meanRrMs: 0
     };
   }
-  // Coefficient of variation normalization (Sacha 2013 / de Geus 2019: cRMSSD = 100 * RMSSD / meanRR)
+  // Coefficient of variation (Sacha 2013) + Monfredi et al. (2014) exponential pacemaker normalization
   const rmssdPerIbiPct = (100 * rmssdMs) / meanRrMs;
   const sdnnPerIbiPct = (100 * sdnnMs) / meanRrMs;
-  // Also scale to reference 1000 ms (60 BPM) equivalent ms for intuitive side-by-side comparison
-  const correctedRmssd = rmssdMs * (1000 / meanRrMs);
-  const correctedSdnn = sdnnMs * (1000 / meanRrMs);
+  const hrBpm = 60000 / meanRrMs;
+  const correctedRmssd = rmssdMs * clamp(Math.exp(0.024 * (hrBpm - 60)), 0.45, 3.2);
+  const correctedSdnn = sdnnMs * clamp(Math.exp(0.017 * (hrBpm - 60)), 0.5, 2.8);
 
   return {
     ready: true,

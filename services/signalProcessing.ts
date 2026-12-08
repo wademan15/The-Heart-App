@@ -132,6 +132,66 @@ const linearDetrend = (signal: number[]): Float64Array => {
   return out;
 };
 
+/**
+ * Tarvainen et al. (2002) O(N) pentadiagonal smoothness-priors high-pass detrending:
+ * solves (I + lam * D2^T D2) * trend = signal via in-place LDL^T Cholesky factorization,
+ * where lam is scaled by fs^4 so f_c ≈ 0.030 Hz removes VLF recovery arches without
+ * attenuating >= 0.04 Hz LF / 0.10 Hz resonance power.
+ */
+const smoothnessPriorsDetrend = (signal: number[], sampleRate = 4, fcHz = 0.030): Float64Array => {
+  const n = signal.length;
+  if (n < 8) return linearDetrend(signal);
+  const s = Math.sin((Math.PI * fcHz) / Math.max(1, sampleRate));
+  const lam = 1 / Math.max(1e-9, 16 * s * s * s * s);
+
+  const d0 = new Float64Array(n);
+  const d1 = new Float64Array(n);
+  const d2 = new Float64Array(n);
+  d0.fill(1);
+  for (let k = 0; k <= n - 3; k++) {
+    d0[k] += lam;
+    d0[k + 1] += 4 * lam;
+    d0[k + 2] += lam;
+    d1[k] -= 2 * lam;
+    d1[k + 1] -= 2 * lam;
+    d2[k] += lam;
+  }
+
+  const D = new Float64Array(n);
+  const l1 = new Float64Array(n);
+  const l2 = new Float64Array(n);
+  const z = new Float64Array(n);
+  const trend = new Float64Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const l2Val = i >= 2 ? d2[i - 2] / D[i - 2] : 0;
+    const v1 = i >= 1 ? d1[i - 1] - (i >= 2 ? l1[i - 1] * l2Val * D[i - 2] : 0) : 0;
+    const l1Val = i >= 1 ? v1 / D[i - 1] : 0;
+    const dVal =
+      d0[i] -
+      (i >= 1 ? l1Val * l1Val * D[i - 1] : 0) -
+      (i >= 2 ? l2Val * l2Val * D[i - 2] : 0);
+    l1[i] = l1Val;
+    l2[i] = l2Val;
+    D[i] = Math.max(1e-12, dVal);
+    z[i] =
+      signal[i] -
+      (i >= 1 ? l1Val * z[i - 1] : 0) -
+      (i >= 2 ? l2Val * z[i - 2] : 0);
+  }
+
+  for (let i = n - 1; i >= 0; i--) {
+    trend[i] =
+      z[i] / D[i] -
+      (i + 1 < n ? l1[i + 1] * trend[i + 1] : 0) -
+      (i + 2 < n ? l2[i + 2] * trend[i + 2] : 0);
+  }
+
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) out[i] = signal[i] - trend[i];
+  return out;
+};
+
 export class MathCore {
   static mean(data: number[]): number {
     if (!data.length) return 0;
@@ -267,27 +327,72 @@ export class MathCore {
 }
 
 export class SignalConditioner {
+  /**
+   * Non-uniform Fritsch-Carlson monotone cubic Hermite (PCHIP) resampling onto cumulative
+   * physiological beat timestamps. Eliminates linear-interp HF sinc^4 roll-off (-15..-38%)
+   * while guaranteeing zero overshoot/ringing adjacent to brisk vagal transitions.
+   */
   static resample(rr: number[], targetHz: number = 4): number[] {
-    if (rr.length < 2) return [];
-    const timeAxis = new Float64Array(rr.length);
-    let currentTime = 0;
-    for (let i = 0; i < rr.length; i++) {
-      currentTime += rr[i];
-      timeAxis[i] = currentTime / 1000;
+    const n = rr.length;
+    if (n < 2) return [];
+    const tAxis = new Float64Array(n);
+    let accumMs = 0;
+    for (let i = 0; i < n; i++) {
+      accumMs += rr[i];
+      tAxis[i] = accumMs / 1000;
     }
+
+    const h = new Float64Array(n - 1);
+    const d = new Float64Array(n - 1);
+    for (let k = 0; k < n - 1; k++) {
+      const dt = Math.max(1e-4, tAxis[k + 1] - tAxis[k]);
+      h[k] = dt;
+      d[k] = (rr[k + 1] - rr[k]) / dt;
+    }
+
+    const m = new Float64Array(n);
+    for (let k = 1; k < n - 1; k++) {
+      if (d[k - 1] * d[k] <= 0) {
+        m[k] = 0;
+      } else {
+        const w1 = 2 * h[k] + h[k - 1];
+        const w2 = h[k] + 2 * h[k - 1];
+        m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]);
+      }
+    }
+    if (n === 2) {
+      m[0] = d[0];
+      m[1] = d[0];
+    } else {
+      let m0 = ((2 * h[0] + h[1]) * d[0] - h[0] * d[1]) / (h[0] + h[1]);
+      if (m0 * d[0] <= 0) m0 = 0;
+      else if (Math.abs(m0) > 3 * Math.abs(d[0])) m0 = 3 * d[0];
+      m[0] = m0;
+
+      let mn = ((2 * h[n - 2] + h[n - 3]) * d[n - 2] - h[n - 2] * d[n - 3]) / (h[n - 2] + h[n - 3]);
+      if (mn * d[n - 2] <= 0) mn = 0;
+      else if (Math.abs(mn) > 3 * Math.abs(d[n - 2])) mn = 3 * d[n - 2];
+      m[n - 1] = mn;
+    }
+
     const output: number[] = [];
     const step = 1 / targetHz;
-    let t = timeAxis[0];
-    const endTime = timeAxis[rr.length - 1];
+    let t = tAxis[0];
+    const endTime = tAxis[n - 1];
     let idx = 0;
-    while (t <= endTime && idx < rr.length - 1) {
-      while (idx < rr.length - 1 && t > timeAxis[idx + 1]) idx++;
-      if (idx >= rr.length - 1) break;
-      const t0 = timeAxis[idx];
-      const t1 = timeAxis[idx + 1];
-      const dt = t1 - t0;
-      const factor = dt > 0 ? (t - t0) / dt : 0;
-      output.push(rr[idx] + (rr[idx + 1] - rr[idx]) * factor);
+    while (t <= endTime && idx < n - 1) {
+      while (idx < n - 1 && t > tAxis[idx + 1]) idx++;
+      if (idx >= n - 1) break;
+      const t0 = tAxis[idx];
+      const dt = h[idx];
+      const u = dt > 0 ? Math.max(0, Math.min(1, (t - t0) / dt)) : 0;
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1;
+      const h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2;
+      const h11 = u3 - u2;
+      output.push(h00 * rr[idx] + h10 * dt * m[idx] + h01 * rr[idx + 1] + h11 * dt * m[idx + 1]);
       t += step;
     }
     return output;
@@ -420,9 +525,13 @@ export class SpectralAnalyzer {
     const im = new Float64Array(M);
     const norm = sampleRate * windowPower;
 
+    const useTarvainen = sampleRate >= 2 && sampleRate <= 8 && segLen >= 64 && segLen <= 512;
     for (let sIdx = 0; sIdx < starts.length; sIdx++) {
       const start = starts[sIdx];
-      const detrended = linearDetrend(signal.slice(start, start + segLen));
+      const segSlice = signal.slice(start, start + segLen);
+      const detrended = useTarvainen
+        ? smoothnessPriorsDetrend(segSlice, sampleRate, 0.030)
+        : linearDetrend(segSlice);
       re.fill(0);
       im.fill(0);
       for (let i = 0; i < segLen; i++) {
@@ -474,9 +583,23 @@ export class SpectralAnalyzer {
 
     const df = freqs[1] - freqs[0];
     const integrateBand = (min: number, max: number) => {
+      if (!(max > min) || !(df > 0)) return 0;
       let sum = 0;
-      for (let i = 0; i < freqs.length; i++) {
-        if (freqs[i] >= min && freqs[i] < max) sum += psd[i] * df;
+      for (let i = 0; i < freqs.length - 1; i++) {
+        const f0 = freqs[i];
+        const f1 = freqs[i + 1];
+        if (f1 <= min || f0 >= max) continue;
+        const a = Math.max(min, f0);
+        const b = Math.min(max, f1);
+        const span = b - a;
+        if (span <= 0) continue;
+        const p0 = psd[i];
+        const p1 = psd[i + 1];
+        const tA = (a - f0) / (f1 - f0);
+        const tB = (b - f0) / (f1 - f0);
+        const pa = p0 + (p1 - p0) * tA;
+        const pb = p0 + (p1 - p0) * tB;
+        sum += 0.5 * (pa + pb) * span;
       }
       return sum;
     };
@@ -486,11 +609,13 @@ export class SpectralAnalyzer {
     const hf = integrateBand(0.15, 0.4);
     const total = vlf + lf + hf;
 
-    // Dominant peak in physiological HRV band [0.04, 0.40] Hz; coherence resonance peak in [0.04, 0.26] Hz
+    // Prefer interior local maxima so monotonic VLF skirts at 0.04 Hz cannot fake a resonance peak
     let maxP = 0;
     let peakF = 0;
-    let cohMaxP = 0;
-    let cohPeakF = 0;
+    let cohLocalP = 0;
+    let cohLocalF = 0;
+    let cohEdgeP = 0;
+    let cohEdgeF = 0;
     let respMaxP = 0;
     let respPeakF = 0;
     const noiseBins: number[] = [];
@@ -502,9 +627,17 @@ export class SpectralAnalyzer {
         maxP = p;
         peakF = f;
       }
-      if (f >= 0.04 && f <= 0.26 && p > cohMaxP) {
-        cohMaxP = p;
-        cohPeakF = f;
+      if (f >= 0.04 && f <= 0.26) {
+        if (p > cohEdgeP) {
+          cohEdgeP = p;
+          cohEdgeF = f;
+        }
+        const isLocalMax =
+          i > 0 && i + 1 < psd.length && p >= psd[i - 1] && p >= psd[i + 1];
+        if (isLocalMax && p > cohLocalP) {
+          cohLocalP = p;
+          cohLocalF = f;
+        }
       }
       // Start respiratory search at 0.065 Hz (3.9 bpm) so 4.0-4.7 bpm deep resonance is captured
       if (f >= 0.065 && f <= 0.4 && p > respMaxP) {
@@ -515,6 +648,7 @@ export class SpectralAnalyzer {
         noiseBins.push(p);
       }
     }
+    const cohPeakF = cohLocalF > 0 ? cohLocalF : cohEdgeF;
 
     // Resolution-independent coherence: integrated power in +/- 0.015 Hz around resonance peak [0.04..0.26 Hz] / total power
     const peakBandPower =
@@ -723,7 +857,7 @@ export class ComplexityAnalyzer {
     const logScales: number[] = [];
     const logFluctuations: number[] = [];
 
-    // Zero-allocation linear detrending per segment
+    // Bidirectional Peng (1994) zero-allocation linear detrending per segment
     for (const n of scales) {
       const segments = Math.floor(len / n);
       if (segments < 2) continue;
@@ -733,27 +867,44 @@ export class ComplexityAnalyzer {
       let totalVariance = 0;
 
       for (let s = 0; s < segments; s++) {
-        const offset = s * n;
-        let sumY = 0;
-        for (let k = 0; k < n; k++) sumY += y[offset + k];
-        const meanY = sumY / n;
-
-        let covXY = 0;
+        // Forward pass
+        const fwdOffset = s * n;
+        let sumYf = 0;
+        for (let k = 0; k < n; k++) sumYf += y[fwdOffset + k];
+        const meanYf = sumYf / n;
+        let covXYf = 0;
         for (let k = 0; k < n; k++) {
-          covXY += (k - meanX) * (y[offset + k] - meanY);
+          covXYf += (k - meanX) * (y[fwdOffset + k] - meanYf);
         }
-        const slope = sumXXCentered > 0 ? covXY / sumXXCentered : 0;
-        const intercept = meanY - slope * meanX;
-
-        let variance = 0;
+        const slopef = sumXXCentered > 0 ? covXYf / sumXXCentered : 0;
+        const interceptf = meanYf - slopef * meanX;
+        let varf = 0;
         for (let k = 0; k < n; k++) {
-          const resid = y[offset + k] - (slope * k + intercept);
-          variance += resid * resid;
+          const resid = y[fwdOffset + k] - (slopef * k + interceptf);
+          varf += resid * resid;
         }
-        totalVariance += variance / n;
+        totalVariance += varf / n;
+
+        // Backward pass to utilize remainder tail beats symmetrically
+        const bwdOffset = len - (s + 1) * n;
+        let sumYb = 0;
+        for (let k = 0; k < n; k++) sumYb += y[bwdOffset + k];
+        const meanYb = sumYb / n;
+        let covXYb = 0;
+        for (let k = 0; k < n; k++) {
+          covXYb += (k - meanX) * (y[bwdOffset + k] - meanYb);
+        }
+        const slopeb = sumXXCentered > 0 ? covXYb / sumXXCentered : 0;
+        const interceptb = meanYb - slopeb * meanX;
+        let varb = 0;
+        for (let k = 0; k < n; k++) {
+          const resid = y[bwdOffset + k] - (slopeb * k + interceptb);
+          varb += resid * resid;
+        }
+        totalVariance += varb / n;
       }
 
-      const fluctuation = Math.sqrt(totalVariance / segments);
+      const fluctuation = Math.sqrt(totalVariance / (segments * 2));
       if (fluctuation > 0) {
         logScales.push(Math.log10(n));
         logFluctuations.push(Math.log10(fluctuation));
@@ -939,14 +1090,17 @@ export class AsymmetryAnalyzer {
     const mad = medianOf(absDevs);
 
     // Costa et al. (2017) Percentage of Alternating Segments (PAS):
-    // strict length-1 monotonic runs (run of >= 4 consecutive single-step sign flips)
-    const signs = diffs.map(d => (d > 0 ? 1 : d < 0 ? -1 : 0));
+    // Apply 1.05 ms deadband (Polar H10 1 kHz quantization guard) while preserving zero runs
+    const DEADBAND_MS = 1.05;
+    const signs = diffs.map(d => (d > DEADBAND_MS ? 1 : d < -DEADBAND_MS ? -1 : 0));
     const runLen: number[] = [];
     const runOf: number[] = new Array(signs.length);
     for (let i = 0; i < signs.length; ) {
       let j = i + 1;
       if (signs[i] !== 0) {
         while (j < signs.length && signs[j] === signs[i]) j++;
+      } else {
+        while (j < signs.length && signs[j] === 0) j++;
       }
       const rIdx = runLen.length;
       runLen.push(j - i);
@@ -2537,9 +2691,14 @@ export class KinematicAnalyzer {
   accResp4Hz: number[] = [];
   accSway4Hz: number[] = [];
   accTimes4Hz: number[] = [];
+  private accRespX4Hz: number[] = [];
+  private accRespY4Hz: number[] = [];
+  private accRespZ4Hz: number[] = [];
+  private lastRespPcaVec: [number, number, number] = [0, 0, 1];
   private decBinStart = 0;
   private decSumX = 0;
   private decSumY = 0;
+  private decSumZ = 0;
   private decCount = 0;
 
   // Low-pass gravity estimate (alpha = 0.04) so postureAngle is immune to 29 deg SCG beat spikes
@@ -2585,8 +2744,14 @@ export class KinematicAnalyzer {
       this.accResp4Hz = [];
       this.accSway4Hz = [];
       this.accTimes4Hz = [];
+      this.accRespX4Hz = [];
+      this.accRespY4Hz = [];
+      this.accRespZ4Hz = [];
       this.seismicBuffer = [];
       this.decBinStart = 0;
+      this.decSumX = 0;
+      this.decSumY = 0;
+      this.decSumZ = 0;
       this.decCount = 0;
       this.gravInit = false;
     }
@@ -2619,10 +2784,21 @@ export class KinematicAnalyzer {
     // Update 250 ms (4 Hz) decimated respiratory/sway bins
     if (this.decBinStart === 0) this.decBinStart = t;
     if (t - this.decBinStart >= 250 && this.decCount > 0) {
-      this.accResp4Hz.push(this.decSumX / this.decCount);
-      this.accSway4Hz.push(this.decSumY / this.decCount);
+      const bx = this.decSumX / this.decCount;
+      const by = this.decSumY / this.decCount;
+      const bz = this.decSumZ / this.decCount;
+      this.accRespX4Hz.push(bx);
+      this.accRespY4Hz.push(by);
+      this.accRespZ4Hz.push(bz);
+      this.accResp4Hz.push(
+        bx * this.lastRespPcaVec[0] + by * this.lastRespPcaVec[1] + bz * this.lastRespPcaVec[2]
+      );
+      this.accSway4Hz.push(by);
       this.accTimes4Hz.push(this.decBinStart + 125);
       if (this.accResp4Hz.length > 240) {
+        this.accRespX4Hz.shift();
+        this.accRespY4Hz.shift();
+        this.accRespZ4Hz.shift();
         this.accResp4Hz.shift();
         this.accSway4Hz.shift();
         this.accTimes4Hz.shift();
@@ -2630,10 +2806,12 @@ export class KinematicAnalyzer {
       this.decBinStart = t;
       this.decSumX = 0;
       this.decSumY = 0;
+      this.decSumZ = 0;
       this.decCount = 0;
     }
     this.decSumX += gX;
     this.decSumY += gY;
+    this.decSumZ += gZ;
     this.decCount++;
 
     // Low-pass gravity vector for stable posture tilt (immune to cardiac SCG kicks)
@@ -2768,8 +2946,56 @@ export class KinematicAnalyzer {
     this.microTremor = Math.sqrt(zSq / winN) * 1000;
     this.verticalOscillation = Math.sqrt(ySq / winN) * 100;
 
-    // 2. Mechanical Respiration Rate (BPM) & Postural Sway Freq (Hz) from 4 Hz decimated streams (up to 60 s)
-    if (this.accResp4Hz.length >= 32) {
+    // 2. Mechanical Respiration Rate (BPM) & Postural Sway Freq (Hz) from orientation-invariant 3D 4 Hz PCA
+    const nResp = this.accRespX4Hz.length;
+    if (nResp >= 32) {
+      let mxR = 0, myR = 0, mzR = 0;
+      for (let i = 0; i < nResp; i++) {
+        mxR += this.accRespX4Hz[i];
+        myR += this.accRespY4Hz[i];
+        mzR += this.accRespZ4Hz[i];
+      }
+      mxR /= nResp; myR /= nResp; mzR /= nResp;
+
+      // 3x3 covariance matrix of 4 Hz 3D thoracic acceleration
+      let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
+      for (let i = 0; i < nResp; i++) {
+        const dx = this.accRespX4Hz[i] - mxR;
+        const dy = this.accRespY4Hz[i] - myR;
+        const dz = this.accRespZ4Hz[i] - mzR;
+        c00 += dx * dx; c01 += dx * dy; c02 += dx * dz;
+        c11 += dy * dy; c12 += dy * dz; c22 += dz * dz;
+      }
+      c00 /= nResp; c01 /= nResp; c02 /= nResp;
+      c11 /= nResp; c12 /= nResp; c22 /= nResp;
+
+      // Seed power iteration along dominant variance axis + previous PCA orientation
+      let vx = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
+      let vy = c11 > c00 && c11 >= c22 ? 1 : 0.25;
+      let vz = c22 > c00 && c22 > c11 ? 1 : 0.25;
+      if (vx * this.lastRespPcaVec[0] + vy * this.lastRespPcaVec[1] + vz * this.lastRespPcaVec[2] < 0) {
+        vx = -vx; vy = -vy; vz = -vz;
+      }
+      for (let it = 0; it < 12; it++) {
+        const nx = c00 * vx + c01 * vy + c02 * vz;
+        const ny = c01 * vx + c11 * vy + c12 * vz;
+        const nz = c02 * vx + c12 * vy + c22 * vz;
+        const nm = Math.hypot(nx, ny, nz);
+        if (nm < 1e-12) break;
+        vx = nx / nm; vy = ny / nm; vz = nz / nm;
+      }
+      if (vx * this.lastRespPcaVec[0] + vy * this.lastRespPcaVec[1] + vz * this.lastRespPcaVec[2] < 0) {
+        vx = -vx; vy = -vy; vz = -vz;
+      }
+      this.lastRespPcaVec = [vx, vy, vz];
+      this.accResp4Hz = new Array(nResp);
+      for (let i = 0; i < nResp; i++) {
+        this.accResp4Hz[i] =
+          (this.accRespX4Hz[i] - mxR) * vx +
+          (this.accRespY4Hz[i] - myR) * vy +
+          (this.accRespZ4Hz[i] - mzR) * vz;
+      }
+
       const { freqs: xFreqs, psd: xPsd } = SpectralAnalyzer.generatePSD(this.accResp4Hz, 4, 0.6);
       let maxRespP = 0;
       let respF = 0;
@@ -2987,10 +3213,10 @@ export class PRSAAnalyzer {
       }
       if (!cleanNeighborhood) continue;
 
-      if (rr[i] > rr[i - 1]) {
+      if (rr[i] - rr[i - 1] > 1.05) {
         for (let k = -L; k <= L; k++) dcAccum[k + L] += rr[i + k];
         dcCount++;
-      } else if (rr[i] < rr[i - 1]) {
+      } else if (rr[i] - rr[i - 1] < -1.05) {
         for (let k = -L; k <= L; k++) acAccum[k + L] += rr[i + k];
         acCount++;
       }
@@ -3080,10 +3306,10 @@ export class CPCAnalyzer {
     const rrAligned = xSeries.slice(-N);
 
     // Welch cross-spectral coherence over overlapping 64-sample segments (or 2 segments)
-    const segLen = Math.min(64, nextPow2(Math.max(16, Math.floor(N / 2))) >> 1 || 32);
+    const segLen = N >= 160 ? 128 : Math.min(64, nextPow2(Math.max(16, Math.floor(N / 2))) >> 1 || 32);
     // Zero-pad to 256 so the 0–0.4 Hz display has smooth (interpolated) bins
     const M = nextPow2(Math.max(segLen, 256));
-    const step = Math.max(8, segLen >> 1);
+    const step = Math.max(8, segLen >> 2);
     const halfM = M >> 1;
 
     const pxx = new Float64Array(halfM);
@@ -3127,18 +3353,32 @@ export class CPCAnalyzer {
     let cohSum = 0;
     let cohBins = 0;
 
+    // Count Welch segment count K for Benignus (1969) finite-sample MSC bias (approx 1/K_eff)
+    let K_seg = 0;
+    for (let start = 0; start + segLen <= N; start += step) K_seg++;
+    const mscBias = K_seg > 1 ? 1 / K_seg : 0;
+    let weightedCohSum = 0;
+    let powerWeightSum = 0;
     for (let k = 1; k < halfM; k++) {
       const f = k * df;
       if (f > 0.4) break;
       const denom = pxx[k] * pyy[k];
       const crossMagSq = pxyRe[k] * pxyRe[k] + pxyIm[k] * pxyIm[k];
-      const coh = denom > 1e-12 ? Math.min(1, crossMagSq / denom) : 0;
+      const rawCoh = denom > 1e-12 ? Math.min(1, crossMagSq / denom) : 0;
+      const coh = Math.max(0, (rawCoh - mscBias) / Math.max(1e-6, 1 - mscBias));
       spectrum.push(coh);
       if (f >= 0.04 && f <= 0.4) {
         cohSum += coh;
         cohBins++;
+        const w = pxx[k];
+        if (w > 0) {
+          weightedCohSum += coh * w;
+          powerWeightSum += w;
+        }
       }
     }
+    const meanWeightedCoh = powerWeightSum > 0 ? weightedCohSum / powerWeightSum : (cohBins > 0 ? cohSum / cohBins : 0);
+    cohSum = meanWeightedCoh * cohBins;
 
     // Resample spectrum to 32 visual bins spanning 0–0.4 Hz
     const outSpec = new Array<number>(32).fill(0);
@@ -3270,9 +3510,12 @@ export function analyzeHRV(
     accMetrics.computeSpectralMetrics();
   }
 
+  // Stationary trailing <= 360-beat window prevents long-session drift & enforces performance budget
+  const stationaryRr = correctedRr.length > 360 ? correctedRr.slice(-360) : correctedRr;
+
   // Always compute core Time Domain + matched short-horizon 30-beat window for reactive loops
-  const vagal = VagalAnalyzer.process(correctedRr, age);
-  const tail30 = correctedRr.length > 30 ? correctedRr.slice(-30) : correctedRr;
+  const vagal = VagalAnalyzer.process(stationaryRr, age);
+  const tail30 = stationaryRr.length > 30 ? stationaryRr.slice(-30) : stationaryRr;
   const vagal30 = VagalAnalyzer.process(tail30, age);
 
   let spectralData: SpectralMetrics = {
@@ -3378,7 +3621,7 @@ export function analyzeHRV(
       isPowered('polyvagal') ||
       isPowered('diagnostics'))
   ) {
-    const dfa1 = ComplexityAnalyzer.computeDFA(correctedRr, 'alpha1');
+    const dfa1 = ComplexityAnalyzer.computeDFA(stationaryRr, 'alpha1');
     if (dfa1.plotData.length >= 2) {
       alpha1 = dfa1.alpha;
       alpha1Ready = true;
@@ -3388,7 +3631,7 @@ export function analyzeHRV(
     correctedRr.length >= 150 &&
     (isPowered('syntropy_wave') || isPowered('resilience') || isPowered('diagnostics'))
   ) {
-    const dfa2 = ComplexityAnalyzer.computeDFA(correctedRr, 'alpha2');
+    const dfa2 = ComplexityAnalyzer.computeDFA(stationaryRr, 'alpha2');
     if (dfa2.plotData.length >= 2) {
       alpha2 = dfa2.alpha;
       alpha2Ready = true;
@@ -3400,24 +3643,24 @@ export function analyzeHRV(
     isPowered('syntropy_wave') ||
     isPowered('diagnostics')
   ) {
-    sampEn = ComplexityAnalyzer.computeSampEn(correctedRr);
-    if (correctedRr.length >= 60) {
-      mse = ComplexityAnalyzer.computeMSE(correctedRr);
+    sampEn = ComplexityAnalyzer.computeSampEn(stationaryRr);
+    if (stationaryRr.length >= 60) {
+      mse = ComplexityAnalyzer.computeMSE(stationaryRr);
     }
   }
   if (isPowered('diagnostics') || isPowered('resilience') || isPowered('nonlinear_suite')) {
-    lle = ComplexityAnalyzer.computeLLE(correctedRr);
+    lle = ComplexityAnalyzer.computeLLE(stationaryRr);
   }
 
   // --- GEOMETRIC & TOPOLOGY ---
   let baevsky: BaevskyMetrics = { si: 0, amo: 0, mo: 0, mxdm: 0, zone: 'READY' };
   if (isPowered('distribution') || isPowered('polyvagal') || isPowered('diagnostics')) {
-    baevsky = BaevskyAnalyzer.analyze(correctedRr);
+    baevsky = BaevskyAnalyzer.analyze(stationaryRr);
   }
 
   let geometric = { hti: 0, tinn: 0 };
   if (isPowered('distribution') || isPowered('diagnostics')) {
-    geometric = GeometricAnalyzer.analyze(correctedRr);
+    geometric = GeometricAnalyzer.analyze(stationaryRr);
   }
 
   let asymmetry = { porta: 50, guzik: 50, mad: 0, pas: 0, timeIrreversibility: 0 };
@@ -3427,12 +3670,12 @@ export function analyzeHRV(
     isPowered('lens') ||
     isPowered('diagnostics')
   ) {
-    asymmetry = AsymmetryAnalyzer.analyze(correctedRr);
+    asymmetry = AsymmetryAnalyzer.analyze(stationaryRr);
   }
 
   let lorenz: LorenzMetrics = { points: [], dimensionScore: 0, coreDensity: 0, state: 'CALIBRATING' };
   if (isPowered('lorenz') || isPowered('diagnostics')) {
-    lorenz = LorenzAnalyzer.analyze(correctedRr);
+    lorenz = LorenzAnalyzer.analyze(stationaryRr);
   }
 
   let harmonics: HarmonicMetrics = {
@@ -3470,12 +3713,12 @@ export function analyzeHRV(
 
   let rqa: RQAMetrics = { rec: 0, det: 0, lmax: 0, entr: 0, state: 'CALIBRATING', matrix: [] };
   if (isPowered('recurrence') || isPowered('diagnostics')) {
-    rqa = RecurrenceAnalyzer.analyze(correctedRr);
+    rqa = RecurrenceAnalyzer.analyze(stationaryRr);
   }
 
   let prsaData: { dc: number; ac: number; curve: number[] } = { dc: 0, ac: 0, curve: [] };
   if (isPowered('vagal_dynamics') || isPowered('diagnostics')) {
-    prsaData = PRSAAnalyzer.calculate(correctedRr);
+    prsaData = PRSAAnalyzer.calculate(stationaryRr);
   }
 
   let cpcData: { coherence: number; spectrum: number[] } = { coherence: 0, spectrum: [] };
@@ -3485,12 +3728,12 @@ export function analyzeHRV(
 
   let symbolic: SymbolicMetrics = { zeroV: 0, oneV: 0, twoV: 0, forbiddenWords: 0, lzc: 0 };
   if (isPowered('diagnostics') || isPowered('recurrence') || isPowered('resilience') || isPowered('nonlinear_suite')) {
-    symbolic = SymbolicAnalyzer.analyze(correctedRr);
+    symbolic = SymbolicAnalyzer.analyze(stationaryRr);
   }
 
   let topology: TopologyMetrics = { visibilityGraphDensity: 0, assortativity: 0, richClub: 0 };
   if (isPowered('diagnostics') || isPowered('recurrence') || isPowered('resilience') || isPowered('nonlinear_suite')) {
-    topology = TopologyAnalyzer.analyze(correctedRr);
+    topology = TopologyAnalyzer.analyze(stationaryRr);
   }
 
   const sqi = SignalQualityAnalyzer.analyze(ecgRaw || [], artifacts, rrIntervals.length);
@@ -3532,7 +3775,10 @@ export function analyzeHRV(
 
   // Cognitive Reserve (does not penalize slow <9 bpm resonant breathing)
   const advBio = new AdvancedBioMetrics();
-  const effRespBpm = spectralData.respRate || accMetrics?.mechRespRate || 12;
+  const effRespBpm =
+    (accMetrics?.mechRespRate ?? 0) >= 3.5
+      ? accMetrics!.mechRespRate
+      : spectralData.respRate || 12;
   const cognitive = advBio.analyzeCognitive(
     spectralData.hfPower,
     accMetrics ? accMetrics.kineticEnergy : 0,

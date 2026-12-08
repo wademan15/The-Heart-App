@@ -316,6 +316,7 @@ export class EcgProcessor {
   private lastRef: unknown = null;
   private lastInT = 0;
   private lastOutT = 0;
+  private hwToHostOffset: number | null = null;
 
   // Detector state
   private detPrev1 = 0;
@@ -332,6 +333,10 @@ export class EcgProcessor {
   private blobMax = 0;
   private lastPeakT = 0;
   private lastAnyBeatT = 0;
+  private qrsPolarity = 0;
+  private polVotes = 0;
+  private polCount = 0;
+  private oppPolStreak = 0;
   private qtHistory: { peakT: number; qt: number; rr: number }[] = [];
 
   /** Called for every newly accepted R peak (live only). */
@@ -357,6 +362,7 @@ export class EcgProcessor {
     this.lastRef = null;
     this.lastInT = 0;
     this.lastOutT = 0;
+    this.hwToHostOffset = null;
     this.resetFilters();
     this.resetDetector();
   }
@@ -383,6 +389,10 @@ export class EcgProcessor {
     this.blobMax = 0;
     this.lastPeakT = 0;
     this.lastAnyBeatT = 0;
+    this.qrsPolarity = 0;
+    this.polVotes = 0;
+    this.polCount = 0;
+    this.oppPolStreak = 0;
   }
 
   setFsHint(fs: number) {
@@ -405,12 +415,12 @@ export class EcgProcessor {
     }
   }
 
-  /** Pull newly appended samples from the shared buffer (identity-tracked). */
-  ingest(buffer: { i: number; v: number }[]) {
+  /** Pull newly appended samples from the shared buffer (identity-tracked, prefers Polar hwT crystal clock). */
+  ingest(buffer: { i: number; v: number; hwT?: number }[]) {
     if (!buffer || buffer.length === 0) return;
     let start = 0;
     if (this.lastRef) {
-      const idx = buffer.lastIndexOf(this.lastRef as { i: number; v: number });
+      const idx = buffer.lastIndexOf(this.lastRef as { i: number; v: number; hwT?: number });
       if (idx >= 0) start = idx + 1;
       else {
         // Source switched or buffer cleared: discontinuity.
@@ -423,7 +433,22 @@ export class EcgProcessor {
     const shortGapMs = Math.max(120, dt * 8);
     for (let k = start; k < buffer.length; k++) {
       const s = buffer[k];
-      const tIn = s.i;
+      let tIn = s.i;
+      if (Number.isFinite(s.hwT) && (s.hwT as number) > 0) {
+        const sampleOffset = s.i - (s.hwT as number);
+        if (this.hwToHostOffset === null) {
+          this.hwToHostOffset = sampleOffset;
+        } else {
+          const resid = sampleOffset - this.hwToHostOffset;
+          if (Math.abs(resid) > 1500) {
+            this.reset();
+            this.hwToHostOffset = sampleOffset;
+          } else if (Math.abs(resid) < 250) {
+            this.hwToHostOffset += 0.002 * resid;
+          }
+        }
+        tIn = (s.hwT as number) + this.hwToHostOffset;
+      }
       let tOut: number;
       if (this.lastOutT === 0) {
         tOut = tIn;
@@ -433,6 +458,10 @@ export class EcgProcessor {
         if (delta < -shortGapMs || delta > 1500) {
           // Backwards clock jump or long disconnect (> 1.5 s): restart the strip cleanly.
           this.reset();
+          if (Number.isFinite(s.hwT) && (s.hwT as number) > 0) {
+            this.hwToHostOffset = s.i - (s.hwT as number);
+            tIn = s.i;
+          }
           tOut = tIn;
         } else if (delta > shortGapMs) {
           // Short BLE dropout (e.g., 1 dropped ~560 ms H10 packet): jump cleanly to true
@@ -532,16 +561,28 @@ export class EcgProcessor {
     const from = this.blobStartT - 140;
     const i0 = lowerBound(this.t, from);
     const i1 = this.t.length;
-    let bestI = -1;
-    let best = 0;
+    let maxPos = -Infinity;
+    let maxPosI = -1;
+    let minNeg = Infinity;
+    let minNegI = -1;
     for (let i = i0; i < i1; i++) {
-      const av = Math.abs(this.ana[i]);
-      if (av > best) {
-        best = av;
-        bestI = i;
+      const v = this.ana[i];
+      if (v > maxPos) {
+        maxPos = v;
+        maxPosI = i;
+      }
+      if (v < minNeg) {
+        minNeg = v;
+        minNegI = i;
       }
     }
-    if (bestI < 0) return;
+    if (maxPosI < 0 || minNegI < 0) return;
+    const domSign = maxPos >= -minNeg ? 1 : -1;
+    const domI = domSign > 0 ? maxPosI : minNegI;
+    const lockedI = this.qrsPolarity > 0 ? maxPosI : this.qrsPolarity < 0 ? minNegI : domI;
+    const lockedAbs = this.qrsPolarity > 0 ? maxPos : this.qrsPolarity < 0 ? -minNeg : Math.max(maxPos, -minNeg);
+    const oppAbs = this.qrsPolarity > 0 ? -minNeg : this.qrsPolarity < 0 ? maxPos : 0;
+    const bestI = lockedI;
     let rt = this.t[bestI];
     if (this.lastPeakT > 0 && rt - this.lastPeakT < REFRACTORY_MS) {
       this.npki = 0.125 * this.blobMax + 0.875 * this.npki;
@@ -553,6 +594,23 @@ export class EcgProcessor {
       return;
     }
     this.spki = 0.125 * this.blobMax + 0.875 * this.spki;
+
+    // Lock dominant QRS polarity after initial 6 beats so deep S-waves never hijack R-peak fiducial
+    if (this.qrsPolarity === 0) {
+      this.polVotes += domSign;
+      this.polCount++;
+      if (this.polCount >= 6) {
+        this.qrsPolarity = this.polVotes >= 0 ? 1 : -1;
+        this.oppPolStreak = 0;
+      }
+    } else if (oppAbs > 1e-6 && lockedAbs < 0.35 * oppAbs) {
+      if (++this.oppPolStreak >= 4) {
+        this.qrsPolarity = domSign;
+        this.oppPolStreak = 0;
+      }
+    } else {
+      this.oppPolStreak = 0;
+    }
 
     // Signed 3-point parabolic sub-sample refinement: preserves true apex geometry
     // even when adjacent Q/S deflections cross zero, eliminating 130 Hz quantization bias.
@@ -639,6 +697,13 @@ export class EcgProcessor {
       }
     }
     return out;
+  }
+
+  getQtHistory(): { qt: number[]; rr: number[] } {
+    return {
+      qt: this.qtHistory.map(h => h.qt),
+      rr: this.qtHistory.map(h => h.rr)
+    };
   }
 
   /**
@@ -906,17 +971,50 @@ function estimateQtvi(
   template: BeatTemplate,
   qtHistory: { peakT: number; qt: number; rr: number }[]
 ): number | null {
-  const { qrsOnset, tPeak, tEnd } = template.fid;
+  const { qrsOnset, qrsOffset, tPeak, tEnd } = template.fid;
   if (qrsOnset === null || tPeak === null || tEnd === null) return null;
   if (peaks.length < 4 || t.length < 20) return null;
+  const tplQt = tEnd - qrsOnset;
+  if (tplQt < 180 || tplQt > 640) return null;
 
   const firstT = t[0];
   const lastT = t[t.length - 1];
-  const usable = peaks.filter(p => p.t - 120 >= firstT && p.t + 560 <= lastT).slice(-20);
+  const usable = peaks.filter(p => p.t - 120 >= firstT && p.t + 600 <= lastT).slice(-20);
   if (usable.length < 2) return null;
 
+  // Berger (1997) / Baumert (2016) ST-T template time-stretching: normalize template ST-T segment
+  const stStart = Math.max(40, (qrsOffset ?? 40) + 16);
+  const stEnd = Math.min(POST_MS - 20, tEnd + 24);
+  if (stEnd - stStart < 60) return null;
+
+  const tauGrid: number[] = [];
+  for (let tau = stStart; tau <= stEnd; tau += 8) tauGrid.push(tau);
+  if (tauGrid.length < 6) return null;
+
   const sign = median(usable.map(p => p.amp)) >= 0 ? 1 : -1;
-  const stepMs = 4;
+  const tplVec = new Float64Array(tauGrid.length);
+  let tplMean = 0;
+  for (let k = 0; k < tauGrid.length; k++) {
+    const tv = valueAt(template.offsets, template.values, tauGrid[k]);
+    tplVec[k] = tv;
+    tplMean += tv;
+  }
+  tplMean /= tauGrid.length;
+  let tplVar = 0;
+  for (let k = 0; k < tauGrid.length; k++) {
+    tplVec[k] -= tplMean;
+    tplVar += tplVec[k] * tplVec[k];
+  }
+  const tplNorm = Math.sqrt(tplVar);
+  if (!(tplNorm > 1e-4)) return null;
+  for (let k = 0; k < tauGrid.length; k++) tplVec[k] /= tplNorm;
+
+  const alphaLo = 0.78;
+  const alphaHi = 1.24;
+  const alphaStep = 0.02;
+  const nAlphas = Math.round((alphaHi - alphaLo) / alphaStep) + 1;
+  const sses = new Float64Array(nAlphas);
+  const beatVec = new Float64Array(tauGrid.length);
   const lastRecordedT = qtHistory.length > 0 ? qtHistory[qtHistory.length - 1].peakT : -Infinity;
 
   for (let b = 1; b < usable.length; b++) {
@@ -925,46 +1023,66 @@ function estimateQtvi(
     const rr = pT - usable[b - 1].t;
     if (rr < 250 || rr > 2200) continue;
 
-    const isoVal = interpAt(t, v, pT + qrsOnset);
-    if (isoVal === null) continue;
-    const iso = isoVal * sign;
-
-    // Locate beat T-peak near template tPeak (+-40 ms) and tangent-intersect T-end.
-    let bestT = tPeak;
-    let bestAmp = 0;
-    for (let o = tPeak - 40; o <= tPeak + 40; o += stepMs) {
-      const val = interpAt(t, v, pT + o);
-      if (val === null) continue;
-      const a = Math.abs(val * sign - iso);
-      if (a > bestAmp) {
-        bestAmp = a;
-        bestT = o;
+    let bestAi = -1;
+    let bestSse = Infinity;
+    for (let ai = 0; ai < nAlphas; ai++) {
+      const alpha = alphaLo + ai * alphaStep;
+      let bm = 0;
+      let valid = true;
+      for (let k = 0; k < tauGrid.length; k++) {
+        const offset = qrsOnset + alpha * (tauGrid[k] - qrsOnset);
+        const rawVal = interpAt(t, v, pT + offset);
+        if (rawVal === null) {
+          valid = false;
+          break;
+        }
+        const sv = rawVal * sign;
+        beatVec[k] = sv;
+        bm += sv;
+      }
+      if (!valid) {
+        sses[ai] = Infinity;
+        continue;
+      }
+      bm /= tauGrid.length;
+      let bVar = 0;
+      for (let k = 0; k < tauGrid.length; k++) {
+        beatVec[k] -= bm;
+        bVar += beatVec[k] * beatVec[k];
+      }
+      const bNorm = Math.sqrt(bVar);
+      if (!(bNorm > 1e-4)) {
+        sses[ai] = Infinity;
+        continue;
+      }
+      let sse = 0;
+      for (let k = 0; k < tauGrid.length; k++) {
+        const d = beatVec[k] / bNorm - tplVec[k];
+        sse += d * d;
+      }
+      sses[ai] = sse;
+      if (sse < bestSse) {
+        bestSse = sse;
+        bestAi = ai;
       }
     }
-    if (bestAmp < 0.03) continue;
 
-    const tVal = (interpAt(t, v, pT + bestT) ?? 0) * sign;
-    const tSgn = Math.sign(tVal - iso) || 1;
-    let bestSlope = 0;
-    let bestO = -1;
-    let bestY = 0;
-    for (let o = bestT; o <= Math.min(540, bestT + 180); o += stepMs) {
-      const vm = interpAt(t, v, pT + o - stepMs);
-      const v0 = interpAt(t, v, pT + o);
-      const vp = interpAt(t, v, pT + o + stepMs);
-      if (vm === null || v0 === null || vp === null) continue;
-      const slope = -(((vp - vm) * sign) / (2 * stepMs)) * tSgn;
-      if (slope > bestSlope) {
-        bestSlope = slope;
-        bestO = o;
-        bestY = v0 * sign - iso;
+    if (bestAi < 0 || !Number.isFinite(bestSse) || bestSse > 0.85) continue;
+    let alphaBest = alphaLo + bestAi * alphaStep;
+    if (bestAi > 0 && bestAi < nAlphas - 1) {
+      const ym = sses[bestAi - 1];
+      const y0 = sses[bestAi];
+      const yp = sses[bestAi + 1];
+      if (Number.isFinite(ym) && Number.isFinite(yp)) {
+        const den = ym - 2 * y0 + yp;
+        if (den > 1e-9) {
+          const frac = Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den));
+          alphaBest += frac * alphaStep;
+        }
       }
     }
-    if (bestO < 0 || bestSlope <= 1e-4) continue;
-    const beatTEnd = bestO + Math.abs(bestY) / bestSlope;
-    const qt = beatTEnd - qrsOnset;
-    const tplQt = tEnd - qrsOnset;
-    if (qt >= 200 && qt <= 640 && Math.abs(qt - tplQt) <= 80) {
+    const qt = alphaBest * tplQt;
+    if (qt >= 200 && qt <= 640) {
       qtHistory.push({ peakT: pT, qt, rr });
       if (qtHistory.length > 128) qtHistory.shift();
     }

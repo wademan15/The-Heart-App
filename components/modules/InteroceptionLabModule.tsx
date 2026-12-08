@@ -55,6 +55,7 @@ import {
   computeExhaleVsInhaleComparison,
   computeMaiaCalibration,
   computeSchandryAccuracy,
+  computeCompensatedWhiteheadSchedule,
   computeWhiteheadDelayPlan,
   computeWhiteheadSdt,
   countNewRrAdditions,
@@ -536,6 +537,10 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
   latestCoherenceRef.current = coherenceScore;
   const rrIntervalsRef = useRef<number[] | undefined>(rrIntervals);
   rrIntervalsRef.current = rrIntervals;
+  const diagnosticsRef = useRef<DiagnosticsMetrics | undefined>(diagnostics);
+  diagnosticsRef.current = diagnostics;
+  const lastBeatTimeRef = useRef(lastBeatTime);
+  lastBeatTimeRef.current = lastBeatTime;
 
   const schandryPhaseRef = useRef<SchandryPhase>(schandryPhase);
   schandryPhaseRef.current = schandryPhase;
@@ -883,7 +888,19 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
         return;
       }
 
-      const offsetMs = whDelayMsRef.current;
+      const pmdTs = diagnosticsRef.current?.pmdEcgRPeakMs;
+      const rPeakHostMs =
+        typeof pmdTs === 'number' && pmdTs > 0 && Math.abs(Date.now() - pmdTs) < 2200
+          ? pmdTs
+          : lastBeatTimeRef.current;
+      const sched = computeCompensatedWhiteheadSchedule(
+        whDelayMsRef.current,
+        rPeakHostMs,
+        Date.now(),
+        rrIntervalsRef.current
+      );
+      if (sched.skippedUnsteady) return;
+      const offsetMs = sched.fireInMs;
       const scheduled = interoceptionAudio.scheduleWhiteheadTone(offsetMs, 587.33, 60, 0);
       if (!scheduled) {
         cancelActiveProtocol();

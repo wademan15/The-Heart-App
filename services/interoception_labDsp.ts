@@ -661,3 +661,72 @@ export function buildTrialTrendPoints(
     };
   });
 }
+
+export interface WhiteheadScheduleResult {
+  fireInMs: number;
+  predictedNextBeat: boolean;
+  skippedUnsteady: boolean;
+}
+
+/**
+ * Compensate BLE/processing latency when scheduling Whitehead R+200 ms vs R+500 ms tones:
+ * subtracts elapsed (nowHostMs - rPeakHostMs), or predicts next steady R-peak if already past window.
+ */
+export function computeCompensatedWhiteheadSchedule(
+  targetDelayMs: number,
+  rPeakHostMs: number,
+  nowHostMs: number,
+  recentRrsMs?: readonly number[]
+): WhiteheadScheduleResult {
+  const safeTarget = Number.isFinite(targetDelayMs) ? Math.max(50, targetDelayMs) : 200;
+  const elapsedMs =
+    Number.isFinite(rPeakHostMs) && rPeakHostMs > 0 && Number.isFinite(nowHostMs)
+      ? Math.max(0, nowHostMs - rPeakHostMs)
+      : 0;
+  const remaining = safeTarget - elapsedMs;
+  if (remaining >= 10) {
+    return {
+      fireInMs: Math.round(remaining),
+      predictedNextBeat: false,
+      skippedUnsteady: false
+    };
+  }
+
+  // Late arrival: predict next R-peak only when recent rhythm is steady (MAD/med < 0.14)
+  const valid: number[] = [];
+  if (recentRrsMs) {
+    const tail = recentRrsMs.slice(-8);
+    for (let i = 0; i < tail.length; i++) {
+      const r = tail[i];
+      if (Number.isFinite(r) && r >= 280 && r <= 2200) valid.push(r);
+    }
+  }
+  if (valid.length >= 3) {
+    const sorted = [...valid].sort((a, b) => a - b);
+    const m = sorted.length >> 1;
+    const med = sorted.length % 2 ? sorted[m] : 0.5 * (sorted[m - 1] + sorted[m]);
+    const devs = valid.map(v => Math.abs(v - med)).sort((a, b) => a - b);
+    const dm = devs.length >> 1;
+    const mad = (devs.length % 2 ? devs[dm] : 0.5 * (devs[dm - 1] + devs[dm])) * 1.4826;
+    if (mad / Math.max(300, med) < 0.14) {
+      const expectedRr = 0.65 * med + 0.35 * valid[valid.length - 1];
+      let nextR = rPeakHostMs + expectedRr;
+      let steps = 0;
+      while (nextR + safeTarget - nowHostMs < 12 && steps < 3) {
+        nextR += expectedRr;
+        steps++;
+      }
+      return {
+        fireInMs: Math.max(12, Math.round(nextR + safeTarget - nowHostMs)),
+        predictedNextBeat: true,
+        skippedUnsteady: false
+      };
+    }
+  }
+
+  return {
+    fireInMs: 0,
+    predictedNextBeat: false,
+    skippedUnsteady: true
+  };
+}

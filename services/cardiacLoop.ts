@@ -127,7 +127,16 @@ export function detectRPeaks(samples: EcgSample[], fs: number): number[] {
   for (let k = 1; k < d.length - 1; k++) {
     const x = d[k] * polarity;
     if (x < thr || x < d[k - 1] * polarity || x < d[k + 1] * polarity) continue;
-    const t = samples[k].i;
+    // 3-point parabolic sub-sample R-peak timing refinement
+    let t = samples[k].i;
+    const ym = d[k - 1] * polarity;
+    const yp = d[k + 1] * polarity;
+    const den = ym - 2 * x + yp;
+    if (den < 0) {
+      const delta = Math.max(-0.5, Math.min(0.5, (0.5 * (ym - yp)) / den));
+      const step = delta >= 0 ? samples[k + 1].i - samples[k].i : samples[k].i - samples[k - 1].i;
+      if (step > 0 && step < 40) t += delta * step;
+    }
     if (t - lastT < REFRACTORY_MS) {
       // Keep the taller of two close peaks
       if (lastK >= 0 && x > d[lastK] * polarity) {

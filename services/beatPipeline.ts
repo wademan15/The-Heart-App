@@ -87,7 +87,7 @@ export interface BeatPipelineState {
   kinematic: KinematicAnalyzer;
   zeroPoint: ZeroPointAnalyzer;
   ecgProc: EcgProcessor;
-  ecgIngestRing: { i: number; v: number }[];
+  ecgIngestRing: { i: number; v: number; hwT?: number }[];
   lastEcgSampleWallMs: number;
   lastPmdRPeakMs: number;
   oracle: MicroLSTM;
@@ -216,7 +216,11 @@ export function resetBeatPipelineState(
 }
 
 export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): boolean {
-  return state.lastEcgSampleWallMs > 0 && nowMs - state.lastEcgSampleWallMs < 2500;
+  return (
+    state.lastEcgSampleWallMs > 0 &&
+    nowMs - state.lastEcgSampleWallMs < 2500 &&
+    state.ecgProc.peaks.length > 0
+  );
 }
 
 const OFFLINE_ZERO_POINT: ZeroPointMetrics = {
@@ -270,13 +274,19 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
 
   // 1. Run Kamath beat reconstruction + pre-sanitization rhythm screen ONCE BEFORE core HRV
   const ecgFs = telemetryMeta?.ecgSampleRate ?? 0;
+  const ecgFresh = hasLiveEcgClock(state);
+  const ecgRrForXval =
+    ecgFresh && state.ecgProc.peaks.length >= 4
+      ? state.ecgProc.getRecentRrIntervals(16).map(r => r.rrMs)
+      : undefined;
   const preSanitized = buildSanitizerReport(rrBuffer, {
     ecgSampleRateHz: ecgFs,
     ecgRmssdMs: 0,
     ppgPttBeatsMs: state.hemo.getPttHistory(),
     bpm,
     stressIndex: 0,
-    rawEcgSamples: rawEcgBuffer
+    rawEcgSamples: rawEcgBuffer,
+    ecgRrIntervalsMs: ecgRrForXval
   });
   const cleanNn = preSanitized.nnIntervals.length >= 5 ? preSanitized.nnIntervals : rrBuffer;
   const unsmoothedNn =
@@ -485,7 +495,23 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   }
 
   // --- 9-TRACK NEUROCARDIOLOGY & 2024-2026 FRONTIER HRV DISCOVERIES ---
-  const respBpmNow = results.diagnostics.respRate || results.diagnostics.mechRespRate || 0;
+  // Resolve respiratory rate using true biophysical sensors first:
+  // 1) 3D Chest ACC (when live), 2) Validated ECG EDR from EcgProcessor, 3) RR-PSD fallback
+  // so a 0.10 Hz sympathetic Mayer RR peak never masquerades as slow breathing when ACC/EDR >= 9.5 bpm.
+  const mechResp = results.diagnostics.mechRespRate || 0;
+  const ecgA = ecgFresh && state.ecgProc.peaks.length >= 6 ? state.ecgProc.analyze() : null;
+  const edrResp =
+    ecgA?.edr && ecgA.edr.confidence >= 0.45 && (ecgA.edr.breathingRateBpm ?? 0) >= 3.5
+      ? ecgA.edr.breathingRateBpm!
+      : 0;
+  const rrResp = results.diagnostics.respRate || 0;
+  const hasAccTelemetry = (telemetryMeta?.accSampleRate ?? 0) > 0 && state.kinematic.accResp4Hz.length >= 32;
+  const respBpmNow =
+    hasAccTelemetry && mechResp >= 3.5
+      ? mechResp
+      : edrResp >= 3.5
+        ? edrResp
+        : rrResp;
   const curPostureDeg = results.diagnostics.postureAngle || 0;
 
   // Evaluate C-GRASP guardrails upstream so rsaInLfContaminated informs HDIG, PB-RSA, and DDFA
@@ -577,7 +603,8 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     respBpmNow || 12,
     state.hemo.getFootVsPeakDeltaMs()
   );
-  const qtHist = state.carrier.getQtHistory();
+  const ecgQtHist = state.ecgProc.getQtHistory();
+  const qtHist = ecgQtHist.qt.length >= 12 ? ecgQtHist : state.carrier.getQtHistory();
   results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);
 
   if (caps.ddfa) {
@@ -688,7 +715,13 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
       outVagalVisuals = { rsaWave: [], poincare: [], avgRr: outVagalVisuals.avgRr ?? 0 };
     }
     outRawSignal = [];
-    const maxSigLen = vis.has('strata') ? 1200 : vis.has('holistic_dashboard') || vis.has('mayer') ? 260 : 0;
+    const maxSigLen = vis.has('strata')
+      ? 1200
+      : vis.has('mayer') || vis.has('resonance_suite')
+        ? 520
+        : vis.has('holistic_dashboard')
+          ? 260
+          : 0;
     if (outSignal && outSignal.length > maxSigLen) {
       outSignal = maxSigLen === 0 ? [] : outSignal.slice(-maxSigLen);
     }

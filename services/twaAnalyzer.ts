@@ -224,7 +224,26 @@ export class TwaAnalyzer {
     if (!Number.isFinite(mv) || !Number.isFinite(t)) return;
     this.lastWall = t;
 
-    if (this.n > 0 && Math.abs(t - this.lastT) > 900) this.resetStream();
+    if (this.n > 0) {
+      const gapMs = t - this.lastT;
+      if (gapMs < -200 || gapMs > 1600) {
+        this.resetStream();
+      } else if (this.fs > 0 && gapMs > 200) {
+        // Bridge single dropped Polar H10 PMD packets (<1.6s) with NaN slots so 64-beat parity survives
+        const missing = Math.min(Math.round(1.6 * this.fs), Math.max(0, Math.round((gapMs * this.fs) / 1000) - 1));
+        for (let m = 0; m < missing; m++) {
+          const gSlot = this.n % RING;
+          this.rawRing[gSlot] = NaN;
+          this.ring[gSlot] = NaN;
+          this.n++;
+        }
+        this.detFrom = this.n;
+        this.inCand = false;
+        this.diffRing.fill(0);
+        this.integ = 0;
+        this.blockMinDrift = Infinity;
+      }
+    }
     if (this.n === 0) {
       this.tFirst = t;
       this.dcOffset = mv;
@@ -344,12 +363,31 @@ export class TwaAnalyzer {
     return this.ring[i % RING];
   }
 
-  /** Linear interpolation at a fractional absolute sample index. */
+  /** 4-point Catmull-Rom cubic interpolation at fractional sample index (linear fallback at boundaries). */
   private at(pos: number): number {
     const i = Math.floor(pos);
-    if (i < this.n - RING + 1 || i < 0 || i + 1 >= this.n) return NaN;
+    const minValid = Math.max(0, this.n - RING + 1);
+    if (i < minValid || i + 1 >= this.n) return NaN;
+    const p1 = this.v(i);
+    const p2 = this.v(i + 1);
+    if (!Number.isFinite(p1) || !Number.isFinite(p2)) return NaN;
     const f = pos - i;
-    return this.v(i) + (this.v(i + 1) - this.v(i)) * f;
+    if (i - 1 >= minValid && i + 2 < this.n) {
+      const p0 = this.v(i - 1);
+      const p3 = this.v(i + 2);
+      if (Number.isFinite(p0) && Number.isFinite(p3)) {
+        const f2 = f * f;
+        const f3 = f2 * f;
+        return (
+          0.5 *
+          (2 * p1 +
+            (-p0 + p2) * f +
+            (2 * p0 - 5 * p1 + 4 * p2 - p3) * f2 +
+            (-p0 + 3 * p1 - 3 * p2 + p3) * f3)
+        );
+      }
+    }
+    return p1 + (p2 - p1) * f;
   }
 
   // -------------------------------------------------------------- detector
@@ -360,9 +398,14 @@ export class TwaAnalyzer {
     const w = Math.min(500, Math.max(2, Math.round(0.08 * fs)));
     if (i < d) return;
 
-    const diff = this.v(i) - this.v(i - d);
-    const sq = diff * diff;
     const slot = i % w;
+    const diff = this.v(i) - this.v(i - d);
+    if (!Number.isFinite(diff)) {
+      this.integ = Math.max(0, this.integ - this.diffRing[slot]);
+      this.diffRing[slot] = 0;
+      return;
+    }
+    const sq = diff * diff;
     this.integ += sq - this.diffRing[slot];
     this.diffRing[slot] = sq;
     const I = this.integ;
@@ -408,15 +451,19 @@ export class TwaAnalyzer {
     const pad = Math.round(0.1 * fs);
     const local: number[] = [];
     for (let k = Math.max(this.n - RING + 1, from - pad, 0); k <= Math.min(this.n - 1, to + pad); k++) {
-      local.push(this.v(k));
+      const vk = this.v(k);
+      if (Number.isFinite(vk)) local.push(vk);
     }
+    if (local.length === 0) return;
     const base = median(local);
     let maxDev = -Infinity;
     let maxIdx = from;
     let minDev = Infinity;
     let minIdx = from;
     for (let k = from; k <= to; k++) {
-      const dev = this.v(k) - base;
+      const vk = this.v(k);
+      if (!Number.isFinite(vk)) continue;
+      const dev = vk - base;
       if (dev > maxDev) {
         maxDev = dev;
         maxIdx = k;
@@ -471,7 +518,9 @@ export class TwaAnalyzer {
     let cnt = 0;
     for (let k = kFrom; k <= kTo; k++) {
       if (k < 0 || k < this.n - RING + 1) continue;
-      knot += this.v(k);
+      const vk = this.v(k);
+      if (!Number.isFinite(vk)) continue;
+      knot += vk;
       cnt++;
     }
     knot = cnt >= 2 ? knot / cnt : this.at(pos - 0.075 * fs);
@@ -600,7 +649,7 @@ export class TwaAnalyzer {
     this.beats.push(beat);
     while (this.beats.length && this.beats[0].idx <= idx - SLOTS) this.beats.shift();
 
-    // Modified moving average (Nearing & Verrier): beat deviation capped to +-32 uV, 1/8 update (+-4 uV max step)
+    // Modified moving average (Nearing & Verrier): 1/8 update capped to +-32 uV max step per beat
     const p = idx & 1;
     const m = this.mma[p];
     if (!m) {
@@ -613,7 +662,7 @@ export class TwaAnalyzer {
           m[j] = xv;
           continue;
         }
-        m[j] += Math.max(-32, Math.min(32, xv - m[j])) / 8;
+        m[j] += Math.max(-32, Math.min(32, (xv - m[j]) / 8));
       }
     }
     this.mmaCount[p]++;

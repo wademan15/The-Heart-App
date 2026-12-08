@@ -348,16 +348,22 @@ export function computeSessionInsights(
 export function classifyCardiacPhase(
   nowMs: number,
   lastBeatTimeMs: number,
-  bpm: number
+  bpm: number,
+  recentRrMs?: number
 ): CardiacPhaseClassification | null {
   if (!Number.isFinite(nowMs) || !Number.isFinite(lastBeatTimeMs) || !Number.isFinite(bpm)) {
     return null;
   }
-  if (bpm < 30 || bpm > 220 || lastBeatTimeMs <= 0) return null;
+  if (bpm < 24 || bpm > 250 || lastBeatTimeMs <= 0) return null;
 
-  const ibiMs = Math.round(60000 / bpm);
+  const hasInstRr =
+    typeof recentRrMs === 'number' &&
+    Number.isFinite(recentRrMs) &&
+    recentRrMs >= 280 &&
+    recentRrMs <= 2200;
+  const ibiMs = Math.round(hasInstRr ? recentRrMs! : 60000 / bpm);
   const ageMs = nowMs - lastBeatTimeMs;
-  const maxFreshAgeMs = Math.max(2200, Math.round(ibiMs * 2.2));
+  const maxFreshAgeMs = Math.min(2200, Math.round(ibiMs * 1.85));
   if (ageMs < -50 || ageMs > maxFreshAgeMs) {
     return null;
   }

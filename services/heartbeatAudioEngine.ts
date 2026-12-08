@@ -403,6 +403,7 @@ class HeartbeatAudioEngineService {
     }
 
     const firstRrSec = validRrs[0] / 1000;
+    const targetLeadSec = 0.045;
     let cursor: number;
     if (
       this.lastScheduledAudioSec <= 0 ||
@@ -410,12 +411,18 @@ class HeartbeatAudioEngineService {
     ) {
       cursor = now + 0.008;
     } else {
-      // Preserve true physiological RR spacing across consecutive BLE packets
-      cursor = Math.max(now + 0.005, this.lastScheduledAudioSec + firstRrSec);
+      // Bounded leaky target PLL: preserves natural RR cadence while decaying transient BLE drift
+      const ideal = this.lastScheduledAudioSec + firstRrSec;
+      const targetNow = now + targetLeadSec;
+      if (ideal - now > 0.16) {
+        cursor = Math.max(now + 0.006, ideal - 0.3 * (ideal - targetNow));
+      } else {
+        cursor = Math.max(now + 0.006, ideal);
+      }
     }
 
-    // Clamp softly only if queue backlog would exceed 1.8 s (prevents artificial gallop on multi-RR packets)
-    const maxBacklogSec = 1.8;
+    // Hard-cap total scheduling horizon to 1.35 s so backlog never sticks after packet stalls
+    const maxBacklogSec = 1.35;
     let extraSpanSec = 0;
     for (let i = 1; i < validRrs.length; i++) extraSpanSec += validRrs[i] / 1000;
     let paceScale = 1;

@@ -378,9 +378,10 @@ export function computeSyntropyMetrics(
   const netNegentropy = clamp(convergingGain - retardedDivergence, -100, 100);
 
   let regime: SyntropyMetrics['regime'] = 'BALANCED';
+  const slowBreathActive = (options?.respRate ?? 0) > 2 && (options?.respRate ?? 0) < 9.0;
   if (syntropyIndex >= 68 && netNegentropy >= 10) regime = 'SYNTROPIC_ATTRACTOR';
   else if (retardedDivergence >= 65 && netNegentropy <= -15) regime = 'ENTROPIC_DISPERSION';
-  else if (inputsReady.alpha1 && inputsReady.sampEn && alpha1 > 1.25 && entropyDispersion < 25) {
+  else if (inputsReady.alpha1 && inputsReady.sampEn && alpha1 > 1.25 && entropyDispersion < 25 && !slowBreathActive) {
     regime = 'RIGID_LOCK';
   }
 

@@ -141,7 +141,11 @@ export function lombBandPower(beats: Beat[], fLo = 0.04, fHi = 0.15, df = 0.0025
  * Returns both individual HR–breath phase (degrees) and sinusoidal smoothness R² (0..1)
  * so scoring never enforces a rigid 0° breath–HR phase lock (baroreflex lock occurs at 180° HR–BP).
  */
-function breathPhaseAndSmoothness(beats: Beat[], periodMs: number): { phaseDeg: number; smoothness: number } {
+function breathPhaseAndSmoothness(
+  beats: Beat[],
+  periodMs: number,
+  breathSamples?: readonly { t: number; v: number }[]
+): { phaseDeg: number; smoothness: number } {
   if (beats.length < 6) return { phaseDeg: 0, smoothness: 0 };
   const w = (2 * Math.PI) / periodMs;
   const M = [
@@ -164,8 +168,30 @@ function breathPhaseAndSmoothness(beats: Beat[], periodMs: number): { phaseDeg: 
   const sol = solve3(M, v);
   if (!sol) return { phaseDeg: 0, smoothness: 0 };
   const [a, bCoef, c0] = sol;
-  const phi = Math.atan2(bCoef, a);
-  let lag = ((phi - Math.PI) * 180) / Math.PI;
+  const phiHr = Math.atan2(bCoef, a);
+
+  let phiVol = Math.PI; // -cos(w*t) default when pacer breath curve omitted
+  if (breathSamples && breathSamples.length >= 8) {
+    const Mv = [
+      [0, 0, 0],
+      [0, 0, 0],
+      [0, 0, 0]
+    ];
+    const vv = [0, 0, 0];
+    for (const s of breathSamples) {
+      const x = [Math.cos(w * s.t), Math.sin(w * s.t), 1];
+      for (let i = 0; i < 3; i++) {
+        vv[i] += x[i] * s.v;
+        for (let j = 0; j < 3; j++) Mv[i][j] += x[i] * x[j];
+      }
+    }
+    const solVol = solve3(Mv, vv);
+    if (solVol && Math.hypot(solVol[0], solVol[1]) > 1e-4) {
+      phiVol = Math.atan2(solVol[1], solVol[0]);
+    }
+  }
+
+  let lag = ((phiVol - phiHr) * 180) / Math.PI;
   while (lag > 180) lag -= 360;
   while (lag < -180) lag += 360;
 
@@ -202,7 +228,12 @@ function solve3(M: number[][], v: number[]): number[] | null {
  * Analyze one step. `beats` must already exclude the settle window and use
  * t relative to the step's breath-cycle origin. `windowMs` is the analyzed span.
  */
-export function analyzeStep(beats: Beat[], breathBpm: number, windowMs: number): StepAnalysis {
+export function analyzeStep(
+  beats: Beat[],
+  breathBpm: number,
+  windowMs: number,
+  breathSamples?: readonly { t: number; v: number }[]
+): StepAnalysis {
   const { clean, rejected } = rejectArtifacts(beats);
   const total = clean.length + rejected;
   const artifactFree = total > 0 ? clean.length / total : 0;
@@ -233,7 +264,7 @@ export function analyzeStep(beats: Beat[], breathBpm: number, windowMs: number):
   }
   const rsaAmplitude = swings.length ? swings.reduce((a, b) => a + b, 0) / swings.length : 0;
   const meanHr = clean.length ? clean.reduce((a, b) => a + 60000 / b.rr, 0) / clean.length : 0;
-  const { phaseDeg, smoothness } = breathPhaseAndSmoothness(clean, periodMs);
+  const { phaseDeg, smoothness } = breathPhaseAndSmoothness(clean, periodMs, breathSamples);
 
   return {
     rsaAmplitude,

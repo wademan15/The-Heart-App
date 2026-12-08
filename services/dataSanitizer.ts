@@ -1,6 +1,6 @@
 
-import { HRMData } from '../types';
-import { telemetryHealth } from './telemetryHealth';
+import type { HRMData } from '../types.ts';
+import { telemetryHealth } from './telemetryHealth.ts';
 
 /**
  * STRICT CUSTOMS CONTROL
@@ -39,7 +39,7 @@ export const sanitizeHeartRate = (
 
         // 4. Physiological Reality Check (The "Air Gap")
         // Always report BLE transport/contact flags BEFORE rejecting bpm === 0 so skin-contact loss is tracked.
-        if (bpm < 30 || bpm > 250) {
+        if (bpm < 24 || bpm > 250) {
             telemetryHealth.notePacket(flags, 0, 0, currentTimestamp);
             console.warn(`[SANITIZER] Rejected Physiological Impossibility: BPM ${bpm}`);
             return null;

@@ -574,6 +574,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
     beatPhaseRateMul: 1.0,
     lastRrLen: 0,
     lastRrTail: 0,
+    lastBeatEventMs: 0,
+    lastLiveBeatPerfMs: 0,
     breathPhaseRad: 0,
     lastBreathPhaseRad: 0,
     smoothBreathRateBpm: 5.5,
@@ -660,24 +662,32 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       (p.breathConfig.holdOut || 0);
     const cadence = totalCycleSec > 0 ? +(60 / totalCycleSec).toFixed(1) : null;
 
-    appendCoherenceSession({
-      bpm: Math.round(p.bpm > 30 ? p.bpm : st.smoothBpm),
-      rmssd: Math.round(p.vagal.rmssd || p.diagnostics.rmssd || 48),
-      coherenceScore: cohPct,
-      syntropyIndex: Math.round(p.syntropy.syntropyIndex || 65),
-      breathCadenceBpm: p.isPacerRunning ? cadence : null,
-      sourceMetricType: 'SPECTRAL',
-      tag: 'Meditation',
-      captureMode: 'instant',
-      note: p.isConnected ? 'Alien Peace Star (H10)' : 'Alien Peace Star'
-    });
+    const canPersistStar =
+      p.isConnected && !p.isSimulating && !p.diagnostics?.sanitizerReport?.epochRejected;
+    if (canPersistStar) {
+      appendCoherenceSession({
+        bpm: Math.round(p.bpm > 30 ? p.bpm : st.smoothBpm),
+        rmssd: Math.round(p.vagal.rmssd || p.diagnostics.rmssd || 48),
+        coherenceScore: cohPct,
+        syntropyIndex: Math.round(p.syntropy.syntropyIndex || 65),
+        breathCadenceBpm: p.isPacerRunning ? cadence : null,
+        sourceMetricType: 'SPECTRAL',
+        tag: 'Meditation',
+        captureMode: 'instant',
+        note: 'Alien Peace Star (H10)'
+      });
+    }
 
     const nowSec = performance.now() / 1000;
     st.peaceRipples = [...st.peaceRipples.slice(-6), { bornAt: nowSec, strength: clamp(st.smoothCoh + 0.25, 0.5, 1) }];
     alienAudioEngine.triggerResonanceBloom('peace', Math.max(1, st.streakCount), true);
     setStarAnchoredPulse(true);
     window.setTimeout(() => setStarAnchoredPulse(false), 1200);
-    flashWhisper('Peace Star anchored into constellation');
+    flashWhisper(
+      canPersistStar
+        ? 'Peace Star anchored into constellation'
+        : 'Peace Star shimmered (connect Polar H10 to save)'
+    );
   }, [flashWhisper]);
 
   // Toggle meditative audio biofeedback (eyes-closed ready across all 5 chambers)
@@ -694,9 +704,11 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       p.onStopPacer();
       flashWhisper('Breath Horizon · Free Rhythm');
     } else {
+      const rfBpm =
+        p.resonantFreq > 0 ? (p.resonantFreq <= 1.5 ? p.resonantFreq * 60 : p.resonantFreq) : 5.5;
       const targetRate = personalOpt.hasEnoughData
         ? personalOpt.recommendedCadenceBpm
-        : clamp(p.resonantFreq > 0 ? p.resonantFreq * 60 : 5.5, 4.5, 6.5);
+        : clamp(rfBpm, 4.5, 6.5);
       p.onSetPacerRate(targetRate, true);
       flashWhisper(`Breath Horizon · ${targetRate.toFixed(1)} breaths/min`);
     }
@@ -998,14 +1010,28 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
       // Advance beatPhase monotonically with smooth PLL correction toward real arriving R-peaks
       const rrLen = p.rrIntervals.length;
       const rrTail = rrLen > 0 ? p.rrIntervals[rrLen - 1] : 0;
+      const beatTs =
+        p.diagnostics?.pmdEcgActive &&
+        typeof p.diagnostics?.pmdEcgRPeakMs === 'number' &&
+        p.diagnostics.pmdEcgRPeakMs > 0
+          ? p.diagnostics.pmdEcgRPeakMs
+          : p.lastBeatTime || 0;
+      const rrChanged = rrLen !== st.lastRrLen || (rrTail > 0 && rrTail !== st.lastRrTail);
+      const tsChanged = beatTs > 0 && beatTs !== st.lastBeatEventMs;
       let beatTriggered = false;
-      if (hasLiveSignal && (rrLen !== st.lastRrLen || (rrTail > 0 && rrTail !== st.lastRrTail))) {
+      if (hasLiveSignal && (tsChanged || rrChanged)) {
+        if (beatTs > 0) st.lastBeatEventMs = beatTs;
         st.lastRrLen = rrLen;
         st.lastRrTail = rrTail;
-        beatTriggered = true;
-        // Circular phase error in (-0.5..+0.5): gently nudge rate multiplier instead of snapping phase!
-        const err = st.beatPhase > 0.5 ? 1 - st.beatPhase : -st.beatPhase;
-        st.beatPhaseRateMul = clamp(1.0 + err * 0.45, 0.82, 1.22);
+        if (nowMs - st.lastLiveBeatPerfMs >= 240) {
+          st.lastLiveBeatPerfMs = nowMs;
+          beatTriggered = true;
+          // Circular phase error in (-0.5..+0.5): gently nudge rate multiplier instead of snapping phase!
+          const err = st.beatPhase > 0.5 ? 1 - st.beatPhase : -st.beatPhase;
+          st.beatPhaseRateMul = clamp(1.0 + err * 0.45, 0.82, 1.22);
+        } else {
+          st.beatPhaseRateMul += (1.0 - st.beatPhaseRateMul) * (1 - Math.exp(-dt * 2.0));
+        }
       } else {
         st.beatPhaseRateMul += (1.0 - st.beatPhaseRateMul) * (1 - Math.exp(-dt * 2.0));
       }

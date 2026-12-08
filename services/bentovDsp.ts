@@ -327,17 +327,26 @@ export function analyzeBentovStandingWave(
     apz /= apNorm;
   }
 
-  // Project gravity-aligned vertical recoil and orthogonal AP recoil separately (mG)
-  // Computing orthogonal spectral power via hypot(P_vert, P_ap) prevents strap-orientation
-  // phase cancellation that occurs when linearly summing vert + ap in the time domain.
+  // 3rd orthonormal basis vector (lat = g x ap) completes 3D thoracic basis (critical for supine meditation)
+  const rawLx = gy * apz - gz * apy;
+  const rawLy = gz * apx - gx * apz;
+  const rawLz = gx * apy - gy * apx;
+  const latNorm = Math.hypot(rawLx, rawLy, rawLz) || 1;
+  const lx = rawLx / latNorm;
+  const ly = rawLy / latNorm;
+  const lz = rawLz / latNorm;
+
+  // Project 3 orthogonal axes separately (mG) and combine via quadrature magnitude hypot(P_vert, P_ap, P_lat)
   const rawVert = new Float64Array(N);
   const rawAp = new Float64Array(N);
+  const rawLat = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     const dx = slice[i].x - meanX;
     const dy = slice[i].y - meanY;
     const dz = slice[i].z - meanZ;
     rawVert[i] = (dx * gx + dy * gy + dz * gz) * 1000;
     rawAp[i] = (dx * apx + dy * apy + dz * apz) * 1000;
+    rawLat[i] = (dx * lx + dy * ly + dz * lz) * 1000;
   }
 
   // 2. Zero-phase 2nd-order Butterworth bandpass (3.0–10.5 Hz, effective 4th-order 24 dB/oct)
@@ -345,17 +354,19 @@ export function analyzeBentovStandingWave(
   const lpCoeffs = designButterworthLowpass(10.5, fs);
   const bpVert = filtfiltBiquad(filtfiltBiquad(rawVert, hpCoeffs), lpCoeffs);
   const bpAp = filtfiltBiquad(filtfiltBiquad(rawAp, hpCoeffs), lpCoeffs);
+  const bpLat = filtfiltBiquad(filtfiltBiquad(rawLat, hpCoeffs), lpCoeffs);
 
   // 3. Hann-windowed narrowband Goertzel DFT across 4.5–9.5 Hz (51 bins, 0.1 Hz spacing)
-  // Computed on vertical & AP axes independently and combined as orthogonal power hypot(pVert, pAp)
   const winVert = new Float64Array(N);
   const winAp = new Float64Array(N);
+  const winLat = new Float64Array(N);
   let hannSum = 0;
   const invNm1 = (2 * Math.PI) / Math.max(1, N - 1);
   for (let n = 0; n < N; n++) {
     const win = 0.5 * (1 - Math.cos(invNm1 * n));
     winVert[n] = bpVert[n] * win;
     winAp[n] = bpAp[n] * win;
+    winLat[n] = bpLat[n] * win;
     hannSum += win;
   }
 
@@ -381,6 +392,8 @@ export function analyzeBentovStandingWave(
     let sv2 = 0;
     let sa1 = 0;
     let sa2 = 0;
+    let sl1 = 0;
+    let sl2 = 0;
     for (let n = 0; n < N; n++) {
       const sv0 = winVert[n] + coeff * sv1 - sv2;
       sv2 = sv1;
@@ -389,12 +402,18 @@ export function analyzeBentovStandingWave(
       const sa0 = winAp[n] + coeff * sa1 - sa2;
       sa2 = sa1;
       sa1 = sa0;
+
+      const sl0 = winLat[n] + coeff * sl1 - sl2;
+      sl2 = sl1;
+      sl1 = sl0;
     }
 
     const reV = sv1 - sv2 * cosW;
     const imV = sv2 * sinW;
     const reA = sa1 - sa2 * cosW;
     const imA = sa2 * sinW;
+    const reL = sl1 - sl2 * cosW;
+    const imL = sl2 * sinW;
 
     // Compensate zero-phase filter magnitude squared at bin f for unbiased mG
     const hpMag = biquadMag(hpCoeffs, f, fs);
@@ -402,7 +421,8 @@ export function analyzeBentovStandingWave(
     const filtGain = Math.max(0.25, hpMag * hpMag * lpMag * lpMag);
     const magVert = (Math.hypot(reV, imV) * normScale) / filtGain;
     const magAp = (Math.hypot(reA, imA) * normScale) / filtGain;
-    const mag = Math.hypot(magVert, magAp);
+    const magLat = (Math.hypot(reL, imL) * normScale) / filtGain;
+    const mag = Math.hypot(magVert, magAp, magLat);
 
     spectrum[k] = { f, p: +mag.toFixed(3) };
     const pwr = mag * mag;
@@ -464,24 +484,54 @@ export function analyzeBentovStandingWave(
   // Parseval-calibrated RMS amplitude in 6.5–7.8 Hz band (mG)
   const bandAmplitudeMg = Math.sqrt(Math.max(0, bandPowerSum * (df / Math.max(df, enbwHz))));
 
-  // Fast 2.0s trailing band RMS combining orthogonal vertical + AP power (uncontaminated Exhale-Pause Gain Ratio)
+  // Fast 2.0s trailing band RMS combining 3 orthogonal axes (vert + AP + Lat)
   const fastCount = Math.min(N, Math.max(32, Math.round(fs * 2.0)));
   const fastBandAmplitudeMg =
     fastCount < N - 8
       ? Math.hypot(
           computeBandRmsMg(bpVert, N - fastCount, N, fs, hpCoeffs, lpCoeffs),
-          computeBandRmsMg(bpAp, N - fastCount, N, fs, hpCoeffs, lpCoeffs)
+          computeBandRmsMg(bpAp, N - fastCount, N, fs, hpCoeffs, lpCoeffs),
+          computeBandRmsMg(bpLat, N - fastCount, N, fs, hpCoeffs, lpCoeffs)
         )
       : bandAmplitudeMg;
 
-  // 5. True Zero-Velocity Turning-Point Detection (v(t) = 0, NOT zero-jerk da/dt = 0)
-  // Integrate primary gravity-aligned bandpass acceleration once via trapezoidal rule (mG -> mm/s)
-  // and remove integration DC drift via zero-phase high-pass filter.
+  // 5. 3D Principal Standing-Wave Axis + True Zero-Velocity Turning-Point Detection
+  let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
+  for (let i = 0; i < N; i++) {
+    const v0 = bpVert[i];
+    const v1 = bpAp[i];
+    const v2 = bpLat[i];
+    c00 += v0 * v0; c01 += v0 * v1; c02 += v0 * v2;
+    c11 += v1 * v1; c12 += v1 * v2; c22 += v2 * v2;
+  }
+  let u0 = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
+  let u1 = c11 > c00 && c11 >= c22 ? 1 : 0.25;
+  let u2 = c22 > c00 && c22 > c11 ? 1 : 0.25;
+  for (let it = 0; it < 12; it++) {
+    const n0 = c00 * u0 + c01 * u1 + c02 * u2;
+    const n1 = c01 * u0 + c11 * u1 + c12 * u2;
+    const n2 = c02 * u0 + c12 * u1 + c22 * u2;
+    const nm = Math.hypot(n0, n1, n2);
+    if (nm < 1e-12) {
+      u0 = 1; u1 = 0; u2 = 0;
+      break;
+    }
+    u0 = n0 / nm; u1 = n1 / nm; u2 = n2 / nm;
+  }
+  if (u0 < 0 || (Math.abs(u0) < 0.1 && (Math.abs(u1) >= Math.abs(u2) ? u1 < 0 : u2 < 0))) {
+    u0 = -u0; u1 = -u1; u2 = -u2;
+  }
+  const bpPrincipal = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    bpPrincipal[i] = u0 * bpVert[i] + u1 * bpAp[i] + u2 * bpLat[i];
+  }
+
+  // Integrate principal standing-wave bandpass acceleration once via trapezoidal rule (mG -> mm/s)
   const rawVel = new Float64Array(N);
   const dtSec = 1 / fs;
   const mgToMmS2 = 9.80665;
   for (let i = 1; i < N; i++) {
-    rawVel[i] = rawVel[i - 1] + 0.5 * (bpVert[i - 1] + bpVert[i]) * mgToMmS2 * dtSec;
+    rawVel[i] = rawVel[i - 1] + 0.5 * (bpPrincipal[i - 1] + bpPrincipal[i]) * mgToMmS2 * dtSec;
   }
   const vel = filtfiltBiquad(rawVel, hpCoeffs);
 
@@ -515,12 +565,12 @@ export function analyzeBentovStandingWave(
   const effectiveSpanSec = Math.max(0.25, (N - 1) / fs);
   const restPointsPerSec = Math.min(28, allTurningIdx.length / effectiveSpanSec);
 
-  // Smooth primary gravity-aligned vertical acceleration trace lightly for crisp oscilloscope display
+  // Smooth principal standing-wave acceleration trace lightly for crisp oscilloscope display
   const smooth = new Float64Array(N);
-  smooth[0] = bpVert[0];
-  smooth[N - 1] = bpVert[N - 1];
+  smooth[0] = bpPrincipal[0];
+  smooth[N - 1] = bpPrincipal[N - 1];
   for (let i = 1; i < N - 1; i++) {
-    smooth[i] = 0.25 * bpVert[i - 1] + 0.5 * bpVert[i] + 0.25 * bpVert[i + 1];
+    smooth[i] = 0.25 * bpPrincipal[i - 1] + 0.5 * bpPrincipal[i] + 0.25 * bpPrincipal[i + 1];
   }
 
   // 6. Cranial Micro-Motion Estimate (mm): d_peak = a_peak / (2*pi*f)^2

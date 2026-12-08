@@ -370,6 +370,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   // Beat stream & sweep execution refs
   const beatsRef = useRef<Beat[]>([]);
   const stepBeatsRef = useRef<Beat[]>([]);
+  const stepBreathSamplesRef = useRef<{ t: number; v: number }[]>([]);
   const queueRef = useRef<QueuedResonanceStep[]>([]);
   const stepStartRef = useRef(0);
   const stepSecRef = useRef(preset.stepSec);
@@ -572,6 +573,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
     if (reset) {
       beatsRef.current = [];
       stepBeatsRef.current = [];
+      stepBreathSamplesRef.current = [];
       lastBeatTRef.current = null;
       lastBeatWallMsRef.current = 0;
       beatSeqRef.current = 0;
@@ -622,6 +624,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       setCurrentStep(step);
       stepStartRef.current = performance.now();
       stepBeatsRef.current = [];
+      stepBreathSamplesRef.current = [];
       sqiGatedMsRef.current = 0;
       setElapsedSec(0);
       setLiveAnalysis(null);
@@ -709,7 +712,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       stepBeatsRef.current,
       step.frequency,
       windowMs,
-      sqiGatedMsRef.current
+      sqiGatedMsRef.current,
+      stepBreathSamplesRef.current
     );
 
     const kept = resultsRef.current.filter(
@@ -844,6 +848,13 @@ export const ResonanceTunerModule: React.FC<Props> = ({
         bBuf.push({ t: now, v: linked.volume01 });
         const cutoff = now - (RESONANCE_TRACE_WINDOW_SEC + 3) * 1000;
         while (bBuf.length && bBuf[0].t < cutoff) bBuf.shift();
+        if (statusRef.current === 'SCANNING') {
+          const relMs = now - stepStartRef.current;
+          const settleMs = settleMsFor(stepSecRef.current);
+          if (relMs >= settleMs && relMs <= stepSecRef.current * 1000) {
+            stepBreathSamplesRef.current.push({ t: relMs, v: linked.volume01 });
+          }
+        }
 
         if (lastPacerPhaseRef.current && lastPacerPhaseRef.current !== linked.phase) {
           if (audioPrefsRef.current.breathTicks) {
@@ -907,7 +918,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           stepBeatsRef.current,
           currentRef.current.frequency,
           Math.max(1, elapsed * 1000 - settleMs),
-          sqiGatedMsRef.current
+          sqiGatedMsRef.current,
+          stepBreathSamplesRef.current
         );
         setLiveAnalysis(evalRes.analysis);
       }

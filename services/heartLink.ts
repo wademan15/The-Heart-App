@@ -399,14 +399,15 @@ export class HeartLink {
       this.rawPhaseAtStart = stats.accActive ? 'pmd-acc-start' : 'pmd-ecg-start';
     }
 
-    const isPolar = /polar/i.test(device.name || '');
+    const isPolarPmdCapable =
+      /polar/i.test(device.name || '') && !/polar\s+(h9|h7|oh1|verity)/i.test(device.name || '');
     let message: string | null = null;
     if (mode === 'hr-only') {
       message = hrOnlyNote;
     } else if (mode === 'ecg-only' && stats?.ecgActive) {
       message = 'Motion sensor kept dropping the link, so it is switched off. ECG and heart rate are live.';
-    } else if (stats?.pmdMessage && (isPolar || stats.pmdStatus !== 'unavailable')) {
-      // Only nag about degraded raw streams on Polar straps; generic HRMs are expected to lack PMD.
+    } else if (stats?.pmdMessage && (isPolarPmdCapable || stats.pmdStatus !== 'unavailable')) {
+      // Only nag about degraded raw streams on PMD-capable Polar straps; H9/generic HRMs lack PMD.
       message = stats.pmdMessage;
     }
     this.emit('connected', message);

@@ -96,6 +96,8 @@ export interface PolarPmdStats {
   bleJitterMs?: number;
   /** Most recent onboard H10 crystal timestamp (ms since stream anchor). */
   lastPacketHwMs?: number;
+  /** Count of lost/dropped PMD packets detected via hardware crystal gaps in the last second. */
+  pmdDroppedPackets?: number;
   /** ok: ECG+ACC streaming; partial: one of them; failed: PMD present but would not start; unavailable: no PMD service. */
   pmdStatus?: 'ok' | 'partial' | 'failed' | 'unavailable';
   /** Plain-language note when raw streams are degraded. */
@@ -130,6 +132,8 @@ export function readPolarTimestampNs(view: DataView): bigint {
  */
 export class PolarClockSync {
   private originHwNs: bigint | null = null;
+  private lastHwNs: bigint | null = null;
+  private lastHwElapsedMs = 0;
   private clockOffsetMs = 0;
   private bleLatencyMs = 0;
   private bleJitterMs = 0;
@@ -138,6 +142,8 @@ export class PolarClockSync {
 
   reset(): void {
     this.originHwNs = null;
+    this.lastHwNs = null;
+    this.lastHwElapsedMs = 0;
     this.clockOffsetMs = 0;
     this.bleLatencyMs = 0;
     this.bleJitterMs = 0;
@@ -155,6 +161,8 @@ export class PolarClockSync {
 
     if (this.originHwNs === null) {
       this.originHwNs = hwNs;
+      this.lastHwNs = hwNs;
+      this.lastHwElapsedMs = 0;
       this.clockOffsetMs = receiveTimeMs;
       this.lastPacketHwMs = 0;
       this.bleLatencyMs = 0;
@@ -166,9 +174,11 @@ export class PolarClockSync {
     const hwElapsedMs = Number(hwNs - this.originHwNs) / 1e6;
     const rawOffsetMs = receiveTimeMs - hwElapsedMs;
 
-    // Detect device reset, backwards wrap, or major host clock jump (> 5 s).
-    if (!Number.isFinite(hwElapsedMs) || hwElapsedMs < -5000 || Math.abs(rawOffsetMs - this.clockOffsetMs) > 5000) {
+    // Reset timeline ONLY on genuine device crystal reset / backwards jump (never on host tab stalls).
+    if (!Number.isFinite(hwElapsedMs) || hwElapsedMs < -50 || (this.lastHwNs !== null && hwNs < this.lastHwNs)) {
       this.originHwNs = hwNs;
+      this.lastHwNs = hwNs;
+      this.lastHwElapsedMs = 0;
       this.clockOffsetMs = receiveTimeMs;
       this.lastPacketHwMs = 0;
       this.bleLatencyMs = 0;
@@ -177,14 +187,15 @@ export class PolarClockSync {
       return { hostEndMs: receiveTimeMs, hwEndMs: 0 };
     }
 
-    // Lower-envelope tracking: packets can arrive late due to BLE queueing/retries,
-    // never early. Fast downward slew captures minimum link latency; very slow upward
-    // slew compensates for quartz drift (~20-50 ppm) without reacting to jitter spikes.
+    // Causal lower-envelope tracking: packets can be delayed by BLE queueing, never arrive early.
+    // Snap immediately downward on lower-latency packets and cap upward quartz drift tracking <= 60 ppm.
     const err = rawOffsetMs - this.clockOffsetMs;
     if (err < 0) {
-      this.clockOffsetMs += 0.25 * err;
+      this.clockOffsetMs = rawOffsetMs;
     } else {
-      this.clockOffsetMs += 0.002 * err;
+      const dtHwSec = Math.max(0, (hwElapsedMs - this.lastHwElapsedMs) / 1000);
+      const maxUpStepMs = dtHwSec * 0.06 + 0.02;
+      this.clockOffsetMs += Math.min(0.002 * err, maxUpStepMs);
     }
 
     const hostEndMs = this.clockOffsetMs + hwElapsedMs;
@@ -192,6 +203,8 @@ export class PolarClockSync {
     const jitterDelta = Math.abs(instantDelay - this.bleLatencyMs);
     this.bleLatencyMs = this.bleLatencyMs * 0.9 + instantDelay * 0.1;
     this.bleJitterMs = this.bleJitterMs * 0.9 + jitterDelta * 0.1;
+    this.lastHwNs = hwNs;
+    this.lastHwElapsedMs = hwElapsedMs;
     this.lastPacketHwMs = hwElapsedMs;
 
     return { hostEndMs, hwEndMs: hwElapsedMs };
@@ -524,6 +537,9 @@ export class PolarPmdClient {
   private accClippedCounter = 0;
   private ecgPacketsTotal = 0;
   private accPacketsTotal = 0;
+  private prevEcgHwNs: bigint | null = null;
+  private prevAccHwNs: bigint | null = null;
+  private droppedPacketsCounter = 0;
   /** Every notification on the data characteristic, whatever its content. */
   private dataEvents = 0;
   private stats: PolarPmdStats = PolarPmdClient.emptyStats();
@@ -544,6 +560,7 @@ export class PolarPmdClient {
       bleLatencyMs: 0,
       bleJitterMs: 0,
       lastPacketHwMs: 0,
+      pmdDroppedPackets: 0,
       pmdStatus: 'unavailable'
     };
   }
@@ -837,6 +854,9 @@ export class PolarPmdClient {
     options: PmdAttachOptions = { ecg: true, acc: true, accRangeG: 2 }
   ): Promise<PolarPmdStats> {
     this.clockSync.reset();
+    this.prevEcgHwNs = null;
+    this.prevAccHwNs = null;
+    this.droppedPacketsCounter = 0;
     this.lastAccSettingsReply = null;
     this.stats = PolarPmdClient.emptyStats();
     this.stats.deviceName = deviceName || 'Polar Sensor';
@@ -915,10 +935,18 @@ export class PolarPmdClient {
       this.packetCounter++;
 
       const type = view.getUint8(0);
+      const hwNs = readPolarTimestampNs(view);
       if (type === 0x00) {
         this.ecgPacketsTotal++;
         const samples = parsePolarEcgPacket(view, now, this.ecgNominalHz, this.clockSync);
         if (samples.length > 0) {
+          if (this.prevEcgHwNs !== null && hwNs > this.prevEcgHwNs) {
+            const expectedNs = (BigInt(samples.length) * 1_000_000_000n) / BigInt(Math.max(1, this.ecgNominalHz));
+            if (hwNs - this.prevEcgHwNs > (expectedNs * 165n) / 100n) {
+              this.droppedPacketsCounter++;
+            }
+          }
+          if (hwNs > 0n) this.prevEcgHwNs = hwNs;
           this.ecgSampleCounter += samples.length;
           this.callbacks.onEcgBatch(samples);
         }
@@ -926,6 +954,13 @@ export class PolarPmdClient {
         this.accPacketsTotal++;
         const samples = parsePolarAccPacket(view, now, this.accNominalHz, this.clockSync);
         if (samples.length > 0) {
+          if (this.prevAccHwNs !== null && hwNs > this.prevAccHwNs) {
+            const expectedNs = (BigInt(samples.length) * 1_000_000_000n) / BigInt(Math.max(1, this.accNominalHz));
+            if (hwNs - this.prevAccHwNs > (expectedNs * 165n) / 100n) {
+              this.droppedPacketsCounter++;
+            }
+          }
+          if (hwNs > 0n) this.prevAccHwNs = hwNs;
           this.accSampleCounter += samples.length;
           const clipLimit = this.accRangeG * 0.97;
           for (let i = 0; i < samples.length; i++) {
@@ -1143,10 +1178,12 @@ export class PolarPmdClient {
       this.stats.bleLatencyMs = clk.bleLatencyMs;
       this.stats.bleJitterMs = clk.bleJitterMs;
       this.stats.lastPacketHwMs = clk.lastPacketHwMs;
+      this.stats.pmdDroppedPackets = this.droppedPacketsCounter;
       this.packetCounter = 0;
       this.ecgSampleCounter = 0;
       this.accSampleCounter = 0;
       this.accClippedCounter = 0;
+      this.droppedPacketsCounter = 0;
       this.emitStats();
     }, 1000);
 
@@ -1190,6 +1227,9 @@ export class PolarPmdClient {
       }
     }
     this.clockSync.reset();
+    this.prevEcgHwNs = null;
+    this.prevAccHwNs = null;
+    this.droppedPacketsCounter = 0;
     this.lastAccSettingsReply = null;
     this.serverRef = null;
     this.pmdServiceRef = null;

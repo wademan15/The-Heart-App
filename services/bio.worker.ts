@@ -72,7 +72,7 @@ self.onmessage = (e: MessageEvent) => {
         state.carrier.processSample(s.v, s.t);
         state.twa.processSample(s.v, s.t);
         state.zeroPoint.processSample(s.v, s.t);
-        state.ecgIngestRing.push({ i: s.t, v: s.v });
+        state.ecgIngestRing.push({ i: s.t, v: s.v, hwT: s.hwT });
       }
       if (state.ecgIngestRing.length > 1300) {
         state.ecgIngestRing.splice(0, state.ecgIngestRing.length - 1000);
@@ -84,7 +84,7 @@ self.onmessage = (e: MessageEvent) => {
       state.carrier.processSample(v, t);
       state.twa.processSample(v, t);
       state.zeroPoint.processSample(v, t);
-      state.ecgIngestRing.push({ i: t, v });
+      state.ecgIngestRing.push({ i: t, v, hwT: payload.hwT });
       if (state.ecgIngestRing.length > 1300) {
         state.ecgIngestRing.splice(0, state.ecgIngestRing.length - 1000);
       }
@@ -105,7 +105,7 @@ self.onmessage = (e: MessageEvent) => {
         state.kinematic.notifyRPeak(time);
       }
     } else if (!hasLiveEcgClock(state)) {
-      state.hemo.registerRPeak(time, ecgVal);
+      // Do not feed 1 Hz BLE_HRS packet arrival timestamps into Optical PPG PTT (requires < 5 ms ECG R-peak clock)
       state.kinematic.notifyRPeak(time);
     }
     return;

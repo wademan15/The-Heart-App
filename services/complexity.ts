@@ -144,6 +144,50 @@ export const RESILIENCE_MIN_MATCHES = 20;
 /** 19 shuffles: the smallest ensemble for a one-sided rank test at p = 0.05. */
 export const RESILIENCE_SURROGATES = 19;
 
+export const cleanRrSegmentsForEntropy = (
+    rr: number[]
+): { segments: number[][]; clean: number[]; artifactPct: number } => {
+    const clean: number[] = [];
+    const segments: number[][] = [];
+    let currentSeg: number[] = [];
+    const flush = () => {
+        if (currentSeg.length > 0) {
+            segments.push(currentSeg);
+            currentSeg = [];
+        }
+    };
+    const half = 2;
+    for (let i = 0; i < rr.length; i++) {
+        const v = rr[i];
+        if (!Number.isFinite(v) || v < 300 || v > 2000) {
+            flush();
+            continue;
+        }
+        const neigh: number[] = [];
+        for (let j = Math.max(0, i - half); j <= Math.min(rr.length - 1, i + half); j++) {
+            if (j === i) continue;
+            const nv = rr[j];
+            if (Number.isFinite(nv) && nv >= 300 && nv <= 2000) neigh.push(nv);
+        }
+        let ok = true;
+        if (neigh.length >= 2) {
+            neigh.sort((a, b) => a - b);
+            const mid = Math.floor(neigh.length / 2);
+            const med = neigh.length % 2 ? neigh[mid] : (neigh[mid - 1] + neigh[mid]) / 2;
+            ok = Math.abs(v - med) <= 0.2 * med;
+        }
+        if (ok) {
+            clean.push(v);
+            currentSeg.push(v);
+        } else {
+            flush();
+        }
+    }
+    flush();
+    const artifactPct = rr.length ? ((rr.length - clean.length) / rr.length) * 100 : 0;
+    return { segments, clean, artifactPct };
+};
+
 /**
  * Removes physiologically impossible beats and ectopic / missed-beat artifacts.
  * A beat is rejected when it is outside 300–2000 ms or deviates more than 20%
@@ -151,24 +195,7 @@ export const RESILIENCE_SURROGATES = 19;
  * (not interpolated) so no synthetic values enter the entropy estimate.
  */
 export const cleanRrForEntropy = (rr: number[]): { clean: number[]; artifactPct: number } => {
-    const inRange = rr.filter(v => Number.isFinite(v) && v >= 300 && v <= 2000);
-    const clean: number[] = [];
-    const half = 2;
-    for (let i = 0; i < inRange.length; i++) {
-        const neigh: number[] = [];
-        for (let j = Math.max(0, i - half); j <= Math.min(inRange.length - 1, i + half); j++) {
-            if (j !== i) neigh.push(inRange[j]);
-        }
-        if (neigh.length < 2) {
-            clean.push(inRange[i]);
-            continue;
-        }
-        neigh.sort((a, b) => a - b);
-        const mid = Math.floor(neigh.length / 2);
-        const med = neigh.length % 2 ? neigh[mid] : (neigh[mid - 1] + neigh[mid]) / 2;
-        if (Math.abs(inRange[i] - med) <= 0.2 * med) clean.push(inRange[i]);
-    }
-    const artifactPct = rr.length ? ((rr.length - clean.length) / rr.length) * 100 : 0;
+    const { clean, artifactPct } = cleanRrSegmentsForEntropy(rr);
     return { clean, artifactPct };
 };
 
@@ -265,7 +292,8 @@ export const calculateRCMSE = (
     maxScale: number = RESILIENCE_MAX_SCALE,
     m: number = 2,
     r: number = 0.15,
-    minMatches: number = RESILIENCE_MIN_MATCHES
+    minMatches: number = RESILIENCE_MIN_MATCHES,
+    segments?: number[][]
 ): RcmseResult => {
     const entropy: number[] = [];
     const valid: boolean[] = [];
@@ -274,16 +302,21 @@ export const calculateRCMSE = (
     const sd = stdDev(rr);
     const degenerate = !Number.isFinite(sd) || sd <= 1e-9;
     const tol = r * sd;
+    const activeSegs = segments && segments.length > 0 ? segments : [rr];
     for (let scale = 1; scale <= maxScale; scale++) {
         let B = 0;
         let A = 0;
         if (!degenerate) {
-            for (let k = 0; k < scale; k++) {
-                const cg = coarseGrainOffset(rr, scale, k);
-                if (cg.length <= m + 1) continue;
-                const c = countMatches(cg, m, tol);
-                B += c.B;
-                A += c.A;
+            for (let si = 0; si < activeSegs.length; si++) {
+                const seg = activeSegs[si];
+                if (seg.length < scale * (m + 2)) continue;
+                for (let k = 0; k < scale; k++) {
+                    const cg = coarseGrainOffset(seg, scale, k);
+                    if (cg.length <= m + 1) continue;
+                    const c = countMatches(cg, m, tol);
+                    B += c.B;
+                    A += c.A;
+                }
             }
         }
         const val = A > 0 && B > 0 ? -Math.log(A / B) : NaN;
@@ -339,7 +372,7 @@ export const analyzeResilience = (
     seed: number = now
 ): MSEMetrics => {
     const window = rr.length > RESILIENCE_WINDOW_BEATS ? rr.slice(-RESILIENCE_WINDOW_BEATS) : rr;
-    const { clean, artifactPct } = cleanRrForEntropy(window);
+    const { segments, clean, artifactPct } = cleanRrSegmentsForEntropy(window);
     const base: MSEMetrics = {
         scales: [],
         entropy: [],
@@ -353,7 +386,7 @@ export const analyzeResilience = (
     };
     if (clean.length < RESILIENCE_MIN_BEATS) return base;
 
-    const real = calculateRCMSE(clean);
+    const real = calculateRCMSE(clean, RESILIENCE_MAX_SCALE, 2, 0.15, RESILIENCE_MIN_MATCHES, segments);
     const scales = real.entropy.map((_, i) => i + 1);
     const ciDefined = real.valid.length === RESILIENCE_MAX_SCALE && real.valid.every(Boolean);
     const result: MSEMetrics = {

@@ -379,10 +379,11 @@ export function evaluateResonanceStep(
   beats: Beat[],
   breathBpm: number,
   windowMs: number,
-  sqiGatedMs = 0
+  sqiGatedMs = 0,
+  breathSamples?: readonly { t: number; v: number }[]
 ): { analysis: StepAnalysis; valid: boolean; sqiRejectedFrac: number } {
   const safeWindow = Math.max(1, windowMs);
-  const analysis = analyzeStep(beats, breathBpm, safeWindow);
+  const analysis = analyzeStep(beats, breathBpm, safeWindow, breathSamples);
   const sqiRejectedFrac = clamp(sqiGatedMs / safeWindow, 0, 1);
   const valid =
     analysis.quality >= QUALITY_THRESHOLD &&

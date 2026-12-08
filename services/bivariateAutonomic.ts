@@ -359,10 +359,10 @@ export function computeBerntsonAutonomic(inputs: BivariateInputs): BerntsonAuton
     sympatheticSource = 'RPI';
     sympatheticAxis = rpiScore;
   } else {
-    // Pulse-interval (ms) space fallback: shorter RR + higher Baevsky SI
+    // Pulse-interval fallback: avoid classifying healthy 70-80 BPM resting coherence as sympathetic COACTIVATION
     sympatheticSource = 'PULSE_INTERVAL';
-    const rrSymp = clamp(((1050 - coumel.meanPulseIntervalMs) / 500) * 100, 0, 100);
-    const siSymp = stressIndex > 0 ? clamp((stressIndex / 220) * 100, 0, 100) : rrSymp;
+    const rrSymp = clamp(((860 - coumel.meanPulseIntervalMs) / 420) * 100, 0, 100);
+    const siSymp = stressIndex > 0 ? clamp((stressIndex / 240) * 100, 0, 100) : rrSymp;
     sympatheticAxis = 0.55 * rrSymp + 0.45 * siSymp;
   }
 

@@ -275,7 +275,7 @@ export function recentSlewSafe(buf: readonly EcgSample[], windowMs: number): Ecg
   for (let k = 0; k < len; k++) {
     const s = buf[start + k];
     const t = s.i <= lastT ? lastT + 0.1 : s.i;
-    out[k] = t === s.i ? s : { i: t, v: s.v };
+    out[k] = t === s.i ? s : { ...s, i: t };
     lastT = t;
   }
   return out;

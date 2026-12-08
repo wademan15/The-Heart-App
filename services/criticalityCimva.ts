@@ -232,18 +232,22 @@ export function computeMultiscaleFuzzyEntropy(
   }
 
   let area1to5 = 0;
+  let valid1to5Count = 0;
   let area6to20 = 0;
   let valid6to20Count = 0;
   for (let i = 0; i < scales.length; i++) {
     const val = entropy[i];
     if (!Number.isFinite(val)) continue;
-    if (scales[i] <= 5) area1to5 += val;
-    else {
+    if (scales[i] <= 5) {
+      area1to5 += val;
+      valid1to5Count++;
+    } else {
       area6to20 += val;
       valid6to20Count++;
     }
   }
-  if (valid6to20Count === 0) area6to20 = 0;
+  area1to5 = valid1to5Count > 0 ? (area1to5 / valid1to5Count) * 5 : 0;
+  area6to20 = valid6to20Count >= 4 ? (area6to20 / valid6to20Count) * 15 : 0;
   return { scales, entropy, area1to5, area6to20 };
 }
 

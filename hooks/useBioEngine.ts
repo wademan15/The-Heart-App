@@ -239,6 +239,7 @@ export const useBioEngine = ({
   const isBentovBusyRef = useRef<boolean>(false);
   const lastRmssdRef = useRef<number>(0);
   const lastPmdRPeakMsRef = useRef<number>(0);
+  const [latestRPeak, setLatestRPeak] = useState<{ time: number; seq: number } | null>(null);
 
   const isSimulatingRef = useRef(isSimulating);
   isSimulatingRef.current = isSimulating;
@@ -270,6 +271,7 @@ export const useBioEngine = ({
 
   const handleFallbackRPeak = useCallback((rPeakMs: number) => {
     lastPmdRPeakMsRef.current = rPeakMs;
+    setLatestRPeak(prev => ({ time: rPeakMs, seq: (prev?.seq ?? 0) + 1 }));
     pushRPeak(rPeakMs);
   }, []);
 
@@ -375,7 +377,7 @@ export const useBioEngine = ({
     if (nextSig.length === 0) {
       setWaveform((prev) => (prev.length === 0 ? prev : EMPTY_WAVEFORM));
     } else {
-      setWaveform(nextSig.map((v: number, i: number) => ({ i, v: Math.round(v) })));
+      setWaveform(nextSig.map((v: number, i: number) => ({ i, v: Math.round(v * 100) / 100 })));
     }
     setMlConfidence(r.mlConfidence);
     setZeroPointMetrics(r.zeroPoint);
@@ -432,6 +434,7 @@ export const useBioEngine = ({
         } else if (type === 'R_PEAK_DETECTED') {
           if (payload && typeof payload.time === 'number') {
             lastPmdRPeakMsRef.current = payload.time;
+            setLatestRPeak(prev => ({ time: payload.time, seq: (prev?.seq ?? 0) + 1 }));
             pushRPeak(payload.time);
           }
         } else if (type === 'RESET_COMPLETE') {
@@ -618,6 +621,7 @@ export const useBioEngine = ({
     setMlConfidence(0);
     lastRmssdRef.current = 0;
     lastPmdRPeakMsRef.current = 0;
+    setLatestRPeak(null);
     clearBuffers();
     if (mode === 'WORKER' && workerRef.current) {
       workerRef.current.postMessage({ type: 'RESET_ENGINES' });
@@ -690,7 +694,7 @@ export const useBioEngine = ({
   );
 
   const processEcgBatch = useCallback(
-    (samples: { v: number; t: number }[]) => {
+    (samples: { v: number; t: number; hwT?: number }[]) => {
       if (samples.length === 0) return;
       if (mode === 'WORKER' && workerRef.current) {
         workerRef.current.postMessage({ type: 'PROCESS_ECG', payload: samples });
@@ -701,7 +705,7 @@ export const useBioEngine = ({
           st.carrier.processSample(samples[i].v, samples[i].t);
           st.twa.processSample(samples[i].v, samples[i].t);
           st.zeroPoint.processSample(samples[i].v, samples[i].t);
-          st.ecgIngestRing.push({ i: samples[i].t, v: samples[i].v });
+          st.ecgIngestRing.push({ i: samples[i].t, v: samples[i].v, hwT: samples[i].hwT });
         }
         if (st.ecgIngestRing.length > 1300) {
           st.ecgIngestRing.splice(0, st.ecgIngestRing.length - 1000);
@@ -716,6 +720,7 @@ export const useBioEngine = ({
     (time: number, ecgVal: number = 1.0, source: 'BLE_HRS' | 'PMD_ECG' | 'SIM_ECG' = 'BLE_HRS') => {
       if (source !== 'BLE_HRS') {
         lastPmdRPeakMsRef.current = time;
+        setLatestRPeak(prev => ({ time, seq: (prev?.seq ?? 0) + 1 }));
         pushRPeak(time);
       }
       if (mode === 'WORKER' && workerRef.current) {
@@ -729,7 +734,7 @@ export const useBioEngine = ({
           st.hemo.registerRPeak(time, ecgVal);
           st.kinematic.notifyRPeak(time);
         } else if (!ecgActive) {
-          st.hemo.registerRPeak(time, ecgVal);
+          // Do not feed 1 Hz BLE_HRS packet arrival timestamps into Optical PPG PTT (requires < 5 ms ECG clock)
           st.kinematic.notifyRPeak(time);
         }
       }
@@ -793,6 +798,7 @@ export const useBioEngine = ({
     processEcgBatch,
     notifyBeat,
     lastPmdRPeakMsRef,
+    latestRPeak,
     calibrateBP,
     cimvaBaseline,
     captureCimvaBaseline,

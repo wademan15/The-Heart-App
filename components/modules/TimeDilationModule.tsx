@@ -40,6 +40,7 @@ import {
   BentovAnalysisResult
 } from '../../services/bentovDsp';
 import { timeDilationAudio } from '../../services/time_dilationAudio';
+import type { DiagnosticsMetrics } from '../../types';
 import {
   ANALOG_WATCH_MS,
   CALM_COHERENCE_THRESHOLD,
@@ -71,6 +72,8 @@ interface TimeDilationModuleProps {
   coherenceScore: number;
   bpm?: number;
   lastBeatTime?: number;
+  rrIntervals?: number[];
+  diagnostics?: DiagnosticsMetrics;
   accBuffer: React.MutableRefObject<AccSamplePoint[]>;
   bentovMetrics?: BentovAnalysisResult;
   isMinimized: boolean;
@@ -309,6 +312,8 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
   coherenceScore,
   bpm = 0,
   lastBeatTime = 0,
+  rrIntervals,
+  diagnostics,
   accBuffer,
   bentovMetrics,
   isMinimized,
@@ -488,7 +493,14 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
   const handleCardiacPhaseTap = useCallback(() => {
     if (!phaseTrialActive) {
       if (!canTagCardiacPhase) return;
-      const cls = classifyCardiacPhase(Date.now(), lastBeatTime, bpm);
+      const pmdTs = diagnostics?.pmdEcgRPeakMs;
+      const refBeatMs =
+        typeof pmdTs === 'number' && pmdTs > 0 && Math.abs(Date.now() - pmdTs) < 2200
+          ? pmdTs
+          : lastBeatTime;
+      const recentRr =
+        rrIntervals && rrIntervals.length > 0 ? rrIntervals[rrIntervals.length - 1] : undefined;
+      const cls = classifyCardiacPhase(Date.now(), refBeatMs, bpm, recentRr);
       if (!cls) return;
       phaseStartRef.current = {
         tPerf: performance.now(),
@@ -507,7 +519,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
       phaseStartRef.current = null;
       setPhaseTrialActive(false);
     }
-  }, [phaseTrialActive, canTagCardiacPhase, lastBeatTime, bpm]);
+  }, [phaseTrialActive, canTagCardiacPhase, diagnostics?.pmdEcgRPeakMs, lastBeatTime, bpm, rrIntervals]);
 
   const startTimeRef = useRef<number>(0);
   const analogWatchStartRef = useRef<number>(0);
