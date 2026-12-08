@@ -208,6 +208,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('dark', isDarkMode);
     document.documentElement.style.backgroundColor = uiConfig.appBgColor;
     document.documentElement.style.color = uiConfig.textColor;
     document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
@@ -2014,7 +2015,7 @@ export const App: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                       <span className="leading-snug">
                         Streaming{' '}
-                        <span className={`font-mono ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700 font-medium'}`}>
+                        <span className={`font-semibold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
                           {simPreset.replace(/_/g, ' ').toLowerCase()}
                         </span>{' '}
                         demo.
@@ -2045,120 +2046,98 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                {/* WORKSPACE CHAPTER SUB-HEADER (Hidden on sole primary console to avoid duplicate card title; compact mobile quick bar) */}
-                {(() => {
-                  const isSinglePrimaryConsole = moduleOrder.length === 1 && moduleOrder[0] === 'holistic_dashboard';
-                  return (
-                    <div className={`${isSinglePrimaryConsole ? 'md:hidden ' : ''}mb-3 sm:mb-5 space-y-2`}>
-                      {!isSinglePrimaryConsole && (
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                              <h1 className={`text-base sm:text-lg font-semibold tracking-tight leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                                {activeLayout.name}
-                              </h1>
-                              <span className="text-[11px] font-mono text-slate-500 whitespace-nowrap">
-                                {moduleOrder.length === 1 ? '1 instrument' : `${moduleOrder.length} instruments`} · {globalLens === 'INTUITIVE' ? 'Intuitive' : 'Empirical'}
-                              </span>
-                            </div>
-                            <p className={`hidden sm:block text-xs mt-0.5 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>{activeLayout.description}</p>
-                          </div>
-                        </div>
-                      )}
+                {/* MOBILE QUICK BAR (Global top workspace title removed: every suite and lab renders its own card header) */}
+                <div className="md:hidden mb-3">
+                  <div className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveLayoutId('alien_temple');
+                        setFocusedModuleId(null);
+                      }}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isDarkMode
+                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                          : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      }`}
+                      title="Open Alien Mode (5-Chamber Harmonic Temple)"
+                    >
+                      <Headphones size={12} />
+                      <span>Alien</span>
+                    </button>
 
-                      {/* Mobile-Only Clean 1-Tap Quick Bar: Alien · Voice · Cues · Theme · Search */}
-                      <div className="md:hidden grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveLayoutId('alien_temple');
-                            setFocusedModuleId(null);
-                          }}
-                          className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
-                            isDarkMode
-                              ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-                              : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                          }`}
-                          title="Open Alien Mode (5-Chamber Harmonic Temple)"
-                        >
-                          <Headphones size={12} />
-                          <span>Alien</span>
-                        </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !cueCfg.voiceEnabled;
+                        sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                        if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                      }}
+                      aria-pressed={cueCfg.voiceEnabled}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        cueCfg.voiceEnabled
+                          ? isDarkMode
+                            ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                            : 'border-amber-500/60 bg-amber-50 text-amber-800'
+                          : isDarkMode
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                            : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      <MessageSquare size={12} />
+                      <span>Voice</span>
+                    </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !cueCfg.voiceEnabled;
-                            sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                            if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                          }}
-                          aria-pressed={cueCfg.voiceEnabled}
-                          className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                            cueCfg.voiceEnabled
-                              ? isDarkMode
-                                ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                                : 'border-amber-500/60 bg-amber-50 text-amber-800'
-                              : isDarkMode
-                                ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                                : 'border-slate-200 bg-white text-slate-600'
-                          }`}
-                        >
-                          <MessageSquare size={12} />
-                          <span>Voice</span>
-                        </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !cueCfg.chimesEnabled;
+                        sensoryCueEngine.updateConfig({ chimesEnabled: next });
+                        if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
+                      }}
+                      aria-pressed={cueCfg.chimesEnabled}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        cueCfg.chimesEnabled
+                          ? isDarkMode
+                            ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                            : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
+                          : isDarkMode
+                            ? 'border-slate-800 bg-slate-900/70 text-slate-400'
+                            : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                    >
+                      {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                      <span>Cues</span>
+                    </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = !cueCfg.chimesEnabled;
-                            sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                            if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
-                          }}
-                          aria-pressed={cueCfg.chimesEnabled}
-                          className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                            cueCfg.chimesEnabled
-                              ? isDarkMode
-                                ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                                : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
-                              : isDarkMode
-                                ? 'border-slate-800 bg-slate-900/70 text-slate-400'
-                                : 'border-slate-200 bg-white text-slate-600'
-                          }`}
-                        >
-                          {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                          <span>Cues</span>
-                        </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleDayNight}
+                      className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                        isDarkMode
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                          : 'border-amber-400/70 bg-amber-50 text-amber-800'
+                      }`}
+                      title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+                    >
+                      {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
+                      <span>{themeMode === 'night' ? 'Day' : 'Night'}</span>
+                    </button>
 
-                        <button
-                          type="button"
-                          onClick={handleToggleDayNight}
-                          className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                            isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                              : 'border-amber-400/70 bg-amber-50 text-amber-800'
-                          }`}
-                          title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                        >
-                          {themeMode === 'night' ? <Sun size={12} /> : <Moon size={12} />}
-                          <span>{themeMode === 'night' ? 'Day' : 'Night'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setSearchOpen(true)}
-                          aria-label="Search 44 instruments"
-                          className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
-                            isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                              : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          <Search size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })()}
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(true)}
+                      aria-label="Search 44 instruments"
+                      className={`h-9 w-9 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                        isDarkMode
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      <Search size={14} />
+                    </button>
+                  </div>
+                </div>
 
                 {/* BLUETOOTH / SYSTEM NOTIFICATION */}
                 {error && (() => {

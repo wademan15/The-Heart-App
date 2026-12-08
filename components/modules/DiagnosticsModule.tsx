@@ -3357,7 +3357,7 @@ export const DiagnosticsModule: React.FC<Props> = ({
           <div className="flex flex-col gap-3 min-w-0">
             {/* Pillar 5: Single Unified Breath Pacer Linkage (for 6 BPM Deep Breath Test) */}
             <div className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 min-w-0 ${cardCls}`}>
-              <div className="flex items-start gap-2 min-w-0 flex-1">
+              <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
                 <Activity size={14} className={isDarkMode ? 'text-cyan-400 shrink-0 mt-0.5' : 'text-cyan-700 shrink-0 mt-0.5'} />
                 <div className="min-w-0">
                   <div className={`text-xs font-semibold leading-snug break-words ${headingCls}`}>

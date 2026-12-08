@@ -1298,7 +1298,7 @@ export const HarmonicsModule: React.FC<Props> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <span className="flex items-start gap-2 min-w-0 flex-1 font-medium leading-snug break-words">
+            <span className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1 font-medium leading-snug break-words">
               <AlertTriangle size={14} className="shrink-0 mt-0.5" />
               <span>{copy.sqiBanner}</span>
             </span>

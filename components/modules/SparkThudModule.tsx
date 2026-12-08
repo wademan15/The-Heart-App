@@ -1854,7 +1854,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="min-w-0 leading-snug break-words">
                 <div className="font-semibold">{sqiReasonTitle}</div>
@@ -1903,7 +1903,7 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
                   : 'border-cyan-300 bg-cyan-50 text-cyan-900'
               }`}
             >
-              <span className="leading-snug break-words min-w-0 flex-1">
+              <span className="leading-snug break-words min-w-[min(210px,100%)] flex-1">
                 {gate.sourceMode === 'BLE_HRM_RR_ONLY'
                   ? isIntuitive
                     ? `${gate.deviceName} only sends beat intervals. Measuring spark-to-thud requires both raw ECG and chest motion (Polar H10).`

@@ -2126,8 +2126,8 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
       {...props}
     >
       <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Signal Quality Gate Notice (pauses streaks, history, and persistence on >20% artifacts) */}
-        {signalNoisy && (
+        {/* Signal Quality Gate Notice (shown only when connected hardware strap is noisy) */}
+        {signalNoisy && isConnected && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
@@ -2136,7 +2136,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
               <span className="font-medium leading-snug">
                 {isIntuitive
@@ -2678,7 +2678,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
             isDarkMode ? 'bg-slate-950/50 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-700'
           }`}
         >
-          <div className="space-y-0.5 min-w-0 flex-1">
+          <div className="space-y-0.5 min-w-[min(210px,100%)] flex-1">
             <div className={`text-[10px] font-mono uppercase tracking-wider ${subtle}`}>
               {isIntuitive ? 'What are you doing together?' : 'Interaction Context Tag'}
             </div>

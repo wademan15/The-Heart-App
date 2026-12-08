@@ -1918,7 +1918,111 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
           </div>
         )}
 
-        {/* Unified Action Strip */}
+        {/* Linked Central Breath Pacer Status Strip (visible only when unified pacer is running) */}
+        {linkedPacerRunning && (
+          <div
+            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+              isDarkMode
+                ? 'border-emerald-500/35 bg-emerald-950/20 text-emerald-200'
+                : 'border-emerald-400/70 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <Wind size={12} className="shrink-0" />
+              <span className="font-semibold">
+                {isIntuitive ? 'Breathing Guide Active' : 'Linked Breath Pacer'}
+              </span>
+              {linkedPhaseLabel && (
+                <>
+                  <span className="opacity-50" aria-hidden="true">·</span>
+                  <span className="font-mono">{linkedPhaseLabel}</span>
+                </>
+              )}
+              {linkedRateBpm !== null && (
+                <>
+                  <span className="opacity-50" aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">{linkedRateBpm.toFixed(1)} /min</span>
+                </>
+              )}
+            </div>
+            <span className="text-[10px] opacity-80">
+              {isIntuitive
+                ? 'Watch the cloud fold into a smooth loop'
+                : 'Driving respiratory entrainment toward a 1D limit cycle'}
+            </span>
+          </div>
+        )}
+
+        {/* Primary 3D / 60 fps 2D Viewport (Focus Theater visibility-aware: isMinimized={isHidden}) */}
+        <div ref={stageWrapRef} className="min-w-0">
+          {view === '3d' ? (
+            <ThreeStage
+              onInit={handleInit}
+              cameraPosition={[3.4, 2.5, 3.8]}
+              cameraTarget={[0, 0, 0]}
+              autoRotate={false}
+              autoRotateSpeed={0.25}
+              isMinimized={isHidden}
+              isPowered={isPowered}
+              heightClass="h-80"
+              specLabel={specLabel}
+            />
+          ) : (
+            <div
+              className={`rounded-xl overflow-hidden border ${
+                isDarkMode
+                  ? 'border-slate-800/80 bg-[#07090e]'
+                  : 'border-slate-200 bg-slate-50'
+              }`}
+            >
+              {/* Non-overlapping 2D header strip so spec never covers upper-right high-RR points */}
+              <div
+                className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
+                  isDarkMode
+                    ? 'border-slate-800/80 bg-[#0b0e17] text-slate-300'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                <span className="leading-snug break-words">
+                  {view === 'xz'
+                    ? isIntuitive
+                      ? 'Flat slice: this gap vs two gaps later'
+                      : '2D Delay Slice · RRₙ × RRₙ₊₂τ'
+                    : isIntuitive
+                      ? 'Flat slice: this gap vs next gap'
+                      : '2D Delay Slice · RRₙ × RRₙ₊τ'}
+                </span>
+                <span
+                  className={`tabular-nums leading-snug break-words ${
+                    isDarkMode ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  {specLabel} · {isIntuitive ? 'Hover a dot to inspect' : 'Hover vector to inspect'}
+                </span>
+              </div>
+              <div
+                className="relative w-full h-72 cursor-crosshair"
+                onPointerMove={handle2DPointerMove}
+                onPointerLeave={handle2DPointerLeave}
+              >
+                <CanvasStage
+                  onDraw={draw2D}
+                  mode="continuous"
+                  maxFps={60}
+                  isMinimized={isHidden}
+                  isPowered={isPowered}
+                  ariaLabel={
+                    isIntuitive
+                      ? 'Flat view of the heart rhythm shape'
+                      : 'Two-dimensional slice of the Takens delay embedding'
+                  }
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Interactive Controls Strip (below viewport so 3D shape stays above the fold on mobile) */}
         <ModuleActionStrip
           left={
             <>
@@ -2073,110 +2177,6 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
             </>
           }
         />
-
-        {/* Linked Central Breath Pacer Status Strip (visible only when unified pacer is running) */}
-        {linkedPacerRunning && (
-          <div
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-emerald-500/35 bg-emerald-950/20 text-emerald-200'
-                : 'border-emerald-400/70 bg-emerald-50 text-emerald-900'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <Wind size={12} className="shrink-0" />
-              <span className="font-semibold">
-                {isIntuitive ? 'Breathing Guide Active' : 'Linked Breath Pacer'}
-              </span>
-              {linkedPhaseLabel && (
-                <>
-                  <span className="opacity-50" aria-hidden="true">·</span>
-                  <span className="font-mono">{linkedPhaseLabel}</span>
-                </>
-              )}
-              {linkedRateBpm !== null && (
-                <>
-                  <span className="opacity-50" aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{linkedRateBpm.toFixed(1)} /min</span>
-                </>
-              )}
-            </div>
-            <span className="text-[10px] opacity-80">
-              {isIntuitive
-                ? 'Watch the cloud fold into a smooth loop'
-                : 'Driving respiratory entrainment toward a 1D limit cycle'}
-            </span>
-          </div>
-        )}
-
-        {/* Primary 3D / 60 fps 2D Viewport (Focus Theater visibility-aware: isMinimized={isHidden}) */}
-        <div ref={stageWrapRef} className="min-w-0">
-          {view === '3d' ? (
-            <ThreeStage
-              onInit={handleInit}
-              cameraPosition={[3.4, 2.5, 3.8]}
-              cameraTarget={[0, 0, 0]}
-              autoRotate={false}
-              autoRotateSpeed={0.25}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              heightClass="h-80"
-              specLabel={specLabel}
-            />
-          ) : (
-            <div
-              className={`rounded-xl overflow-hidden border ${
-                isDarkMode
-                  ? 'border-slate-800/80 bg-[#07090e]'
-                  : 'border-slate-200 bg-slate-50'
-              }`}
-            >
-              {/* Non-overlapping 2D header strip so spec never covers upper-right high-RR points */}
-              <div
-                className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
-                  isDarkMode
-                    ? 'border-slate-800/80 bg-[#0b0e17] text-slate-300'
-                    : 'border-slate-200 bg-white text-slate-700'
-                }`}
-              >
-                <span className="leading-snug break-words">
-                  {view === 'xz'
-                    ? isIntuitive
-                      ? 'Flat slice: this gap vs two gaps later'
-                      : '2D Delay Slice · RRₙ × RRₙ₊₂τ'
-                    : isIntuitive
-                      ? 'Flat slice: this gap vs next gap'
-                      : '2D Delay Slice · RRₙ × RRₙ₊τ'}
-                </span>
-                <span
-                  className={`tabular-nums leading-snug break-words ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  {specLabel} · {isIntuitive ? 'Hover a dot to inspect' : 'Hover vector to inspect'}
-                </span>
-              </div>
-              <div
-                className="relative w-full h-72 cursor-crosshair"
-                onPointerMove={handle2DPointerMove}
-                onPointerLeave={handle2DPointerLeave}
-              >
-                <CanvasStage
-                  onDraw={draw2D}
-                  mode="continuous"
-                  maxFps={60}
-                  isMinimized={isHidden}
-                  isPowered={isPowered}
-                  ariaLabel={
-                    isIntuitive
-                      ? 'Flat view of the heart rhythm shape'
-                      : 'Two-dimensional slice of the Takens delay embedding'
-                  }
-                />
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* Tri-Lens Legend */}
         <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] ${legendMuted}`}>

@@ -1741,7 +1741,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle size={14} className="shrink-0 mt-0.5" />
               <span className="font-medium leading-snug break-words">
                 {plain
@@ -1765,7 +1765,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                 : 'border-amber-300 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-[min(210px,100%)] flex-1">
               <VolumeX size={13} className="shrink-0" />
               <span className="leading-snug break-words">{audioNotice}</span>
             </div>
@@ -2411,7 +2411,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
                   key={s.id}
                   className={`px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${subtleBg} ${cardBorder}`}
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-[min(210px,100%)] flex-1">
                     <div className={`font-semibold tabular-nums leading-snug break-words ${primaryText}`}>
                       {plain
                         ? `${L.syn} ${s.syntropyIndex}%`

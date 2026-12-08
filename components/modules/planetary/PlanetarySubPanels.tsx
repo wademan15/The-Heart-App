@@ -170,7 +170,7 @@ export const LatticeStackPanel: React.FC<LatticeStackPanelProps> = ({
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[min(210px,100%)] flex-1">
             <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
               {meta.label}
             </div>
@@ -657,7 +657,7 @@ export const ReverbDesignerPanel: React.FC<ReverbDesignerPanelProps> = ({
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[min(210px,100%)] flex-1">
             <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
               {p('Calm opens the sound', 'Coherence Aperture & Envelope')}
             </div>

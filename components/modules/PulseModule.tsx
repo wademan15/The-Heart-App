@@ -665,7 +665,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
       const padL = 40;
       const padR = 42;
-      const padT = 12;
+      const padT = 18;
       const padB = 20;
       const plotW = Math.max(10, width - padL - padR);
       const plotH = Math.max(10, height - padT - padB);
@@ -766,13 +766,12 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
 
       ctx.fillStyle = p.tick;
       ctx.textAlign = 'right';
-      ctx.fillText(v === 'HR' ? 'bpm' : 'ms', padL - 5, padT + plotH + 14);
+      ctx.fillText(v === 'HR' ? 'bpm' : 'ms', padL - 5, 10);
       ctx.textAlign = 'left';
-      ctx.fillText(v === 'HR' ? 'ms' : 'bpm', padL + plotW + 5, padT + plotH + 14);
+      ctx.fillText(v === 'HR' ? 'ms' : 'bpm', padL + plotW + 5, 10);
 
-      // Vertical time ticks (seconds before now)
+      // Vertical time ticks (seconds before now — spaced away from left/right Y axes)
       const tickStep = tSpan > 90 ? 30 : tSpan > 40 ? 10 : 5;
-      ctx.textAlign = 'center';
       for (let t = 0; t >= tMin; t -= tickStep) {
         const x = mapX(t);
         ctx.strokeStyle = p.grid;
@@ -780,8 +779,11 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
         ctx.moveTo(x, padT);
         ctx.lineTo(x, padT + plotH);
         ctx.stroke();
+        if (t !== 0 && (x - padL < 22 || padL + plotW - x < 24)) continue;
         ctx.fillStyle = p.tick;
-        ctx.fillText(t === 0 ? 'now' : isPlain ? `${-t}s ago` : `${t}s`, x, padT + plotH + 14);
+        ctx.textAlign = t === 0 ? 'right' : 'center';
+        const timeText = t === 0 ? 'now' : isPlain ? (width < 340 ? `-${-t}s` : `${-t}s ago`) : `${t}s`;
+        ctx.fillText(timeText, t === 0 ? padL + plotW : x, padT + plotH + 14);
       }
 
       // Clip plotted waveforms cleanly to chart interior

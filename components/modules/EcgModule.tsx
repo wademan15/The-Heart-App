@@ -1561,7 +1561,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
                   isDarkMode ? 'text-amber-300' : 'text-amber-800'
                 }`}
               >
-                <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                <div className="flex items-start gap-1.5 min-w-[min(210px,100%)] flex-1">
                   <Crosshair size={13} className="shrink-0 mt-0.5" />
                   <span className="leading-snug break-words">
                     {plain

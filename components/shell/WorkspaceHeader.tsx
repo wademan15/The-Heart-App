@@ -209,12 +209,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   };
 
   const surfaceBg = isDarkMode
-    ? 'bg-[#070a11]/95 border-slate-800/80'
-    : 'bg-white/95 border-slate-200';
+    ? 'bg-[#070a11] border-slate-800/80'
+    : 'bg-white border-slate-200';
 
   const toolbarBg = isDarkMode
-    ? 'bg-[#05070c]/95 border-slate-800/70'
-    : 'bg-slate-50/95 border-slate-200';
+    ? 'bg-[#05070c] border-slate-800/70'
+    : 'bg-slate-50 border-slate-200';
 
   const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
     isDarkMode

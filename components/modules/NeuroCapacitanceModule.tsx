@@ -1545,8 +1545,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
       isDarkMode={isDarkMode}
     >
       <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Banner */}
-        {quality.sqiGated && (
+        {/* SQI Protection Banner (connected hardware strap only) */}
+        {quality.sqiGated && isConnected && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
@@ -1569,8 +1569,8 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
           </div>
         )}
 
-        {/* Demo Mode Isolation Notice (Explicitly guarantees real baselines cannot be polluted) */}
-        {isSimulating && (
+        {/* Demo Mode Isolation Notice (shown in Empirical/Frontier mode; kept uncluttered in Intuitive) */}
+        {isSimulating && lens !== 'INTUITIVE' && (
           <div
             className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono min-w-0 ${
               isDarkMode

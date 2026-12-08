@@ -1542,8 +1542,8 @@ export const TelemetryModule: React.FC<Props> = ({
       {...props}
     >
       <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Gate Banner (Pillar 3) */}
-        {sqiEval.signalGated && (
+        {/* SQI Protection Gate Banner (Pillar 3 — connected hardware strap only) */}
+        {sqiEval.signalGated && isConnected && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
@@ -1712,7 +1712,7 @@ export const TelemetryModule: React.FC<Props> = ({
                     : surfaceClass
                 }`}
               >
-                <label className="flex items-start gap-2 cursor-pointer min-w-0 flex-1">
+                <label className="flex items-start gap-2 cursor-pointer min-w-[min(190px,100%)] flex-1">
                   <input
                     type="checkbox"
                     checked={toneMonitorOn}
@@ -1758,7 +1758,7 @@ export const TelemetryModule: React.FC<Props> = ({
                     : surfaceClass
                 }`}
               >
-                <label className="flex items-start gap-2 cursor-pointer min-w-0 flex-1">
+                <label className="flex items-start gap-2 cursor-pointer min-w-[min(190px,100%)] flex-1">
                   <input
                     type="checkbox"
                     checked={voiceOn}
@@ -1796,8 +1796,8 @@ export const TelemetryModule: React.FC<Props> = ({
 
         {/* Acquisition Provenance & Live Status Banner (Real Hardware vs Simulated Model unmistakably separated) */}
         <div className={`p-3 rounded-xl border flex flex-col gap-2 min-w-0 ${surfaceClass}`}>
-          <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start sm:justify-between gap-2 min-w-0">
+            <div className="flex items-start gap-2.5 min-w-[min(210px,100%)] flex-1">
               <Cpu
                 size={15}
                 className={`shrink-0 mt-0.5 ${

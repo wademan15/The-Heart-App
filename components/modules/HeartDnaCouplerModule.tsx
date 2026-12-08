@@ -2138,6 +2138,52 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
           </div>
         )}
 
+        {/* 3D B-DNA Helix Stage first above the fold on mobile (pauses cleanly on isHidden || !isPowered) */}
+        <ThreeStage
+          onInit={handleInitHelix}
+          cameraPosition={[0, 0.2, 5.2]}
+          cameraTarget={[0, 0, 0]}
+          backgroundHex={0x070a10}
+          fogDensity={0.035}
+          isMinimized={isHidden}
+          isPowered={isPowered}
+          heightClass="h-[300px] sm:h-[320px]"
+          specLabel={specLabel}
+          controlsDock={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowFieldShell(v => !v)}
+                className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[11px] font-mono border transition-colors ${
+                  showFieldShell
+                    ? isDarkMode
+                      ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
+                      : 'bg-cyan-50 border-cyan-500 text-cyan-900 font-semibold'
+                    : isDarkMode
+                      ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                      : 'bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                <Waves size={12} />
+                <span>{copy.shellBtn}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMotionOn(v => !v)}
+                className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[11px] font-mono border transition-colors ${
+                  isDarkMode
+                    ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                    : 'bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-950'
+                }`}
+                title={plain ? 'Pause or resume gentle braid rotation' : 'Pause or resume 3D helix rotation'}
+              >
+                {motionOn ? <Pause size={12} /> : <Play size={12} />}
+                <span>{motionOn ? copy.motionOn : copy.motionOff}</span>
+              </button>
+            </>
+          }
+        />
+
         {/* Layer 2 Action Strip: Provenance Badge, Lock Streak, Unified Breath Pacer Link */}
         <ModuleActionStrip
           left={
@@ -2234,44 +2280,6 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
                 />
               </div>
             ) : undefined
-          }
-        />
-
-        {/* 3D B-DNA Helix Stage (pauses cleanly on isHidden || !isPowered) */}
-        <ThreeStage
-          onInit={handleInitHelix}
-          cameraPosition={[0, 0.2, 5.2]}
-          cameraTarget={[0, 0, 0]}
-          backgroundHex={0x070a10}
-          fogDensity={0.035}
-          isMinimized={isHidden}
-          isPowered={isPowered}
-          heightClass="h-[300px] sm:h-[320px]"
-          specLabel={specLabel}
-          controlsDock={
-            <>
-              <button
-                type="button"
-                onClick={() => setShowFieldShell(v => !v)}
-                className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[11px] font-mono border transition-colors ${
-                  showFieldShell
-                    ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
-                    : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Waves size={12} />
-                <span>{copy.shellBtn}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMotionOn(v => !v)}
-                className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[11px] font-mono border bg-slate-900 border-slate-700 text-slate-300 hover:text-white transition-colors"
-                title={plain ? 'Pause or resume gentle braid rotation' : 'Pause or resume 3D helix rotation'}
-              >
-                {motionOn ? <Pause size={12} /> : <Play size={12} />}
-                <span>{motionOn ? copy.motionOn : copy.motionOff}</span>
-              </button>
-            </>
           }
         />
 

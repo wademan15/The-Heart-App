@@ -1,9 +1,10 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useContext, useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { useVisibilityPause } from '../../hooks/useVisibilityPause';
+import { ModuleFocusContext } from '../ModuleWrapper';
 
 // Cached one-time software WebGL detector (never parses userAgent)
 let cachedSoftwareGl: boolean | null = null;
@@ -56,16 +57,21 @@ export interface ThreeStageProps {
   /** Optional collapsible bottom dock controls */
   controlsDock?: React.ReactNode;
   heightClass?: string;
+  /** Optional explicit theme override; defaults to ModuleFocusContext.isDarkMode */
+  isDarkMode?: boolean;
 }
+
+const DAY_STAGE_HEX = 0xe8eef5;
 
 /**
  * Shared production-grade Three.js WebGL stage.
  * - Procedural RoomEnvironment PBR reflections + 3-point warm/cool studio lighting
  * - ACESFilmic tone mapping + SRGBColorSpace
+ * - Theme-aware canvas/fog/chrome backdrop (deep studio obsidian at night, crisp slate studio by day)
  * - Software WebGL guard with fenceSync afterDraw pacing
  * - Automatic pause when off-screen, minimized, powered off, or tab hidden
  * - WebGL context-lost fallback + full GPU memory disposal on unmount
- * - Collapsible bottom dock (zero backdrop-filter over active WebGL canvas)
+ * - Collapsible bottom dock (starts collapsed on <640px mobile so 3D viewports stay unobstructed)
  */
 export const ThreeStage: React.FC<ThreeStageProps> = ({
   onInit,
@@ -80,8 +86,13 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
   isPowered = true,
   specLabel,
   controlsDock,
-  heightClass = 'h-80'
+  heightClass = 'h-80',
+  isDarkMode: isDarkModeProp
 }) => {
+  const { isDarkMode: ctxDarkMode } = useContext(ModuleFocusContext);
+  const isDark = isDarkModeProp ?? ctxDarkMode;
+  const effectiveBgHex = isDark ? backgroundHex : DAY_STAGE_HEX;
+
   const outerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const initRef = useRef(onInit);
@@ -89,9 +100,14 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
 
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const fogRef = useRef<THREE.FogExp2 | null>(null);
+  const hemiRef = useRef<THREE.HemisphereLight | null>(null);
 
   const [contextLost, setContextLost] = useState(false);
-  const [dockOpen, setDockOpen] = useState(true);
+  const [dockOpen, setDockOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
 
   const isActive = useVisibilityPause(outerRef, isMinimized, isPowered, '260px 0px');
 
@@ -130,9 +146,14 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
     mountEl.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(backgroundHex);
+    scene.background = new THREE.Color(effectiveBgHex);
+    sceneRef.current = scene;
     if (fogDensity > 0) {
-      scene.fog = new THREE.FogExp2(backgroundHex, fogDensity);
+      const fog = new THREE.FogExp2(effectiveBgHex, fogDensity);
+      scene.fog = fog;
+      fogRef.current = fog;
+    } else {
+      fogRef.current = null;
     }
 
     // Procedural RoomEnvironment for crisp metallic/physical reflections
@@ -144,7 +165,12 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
     pmremGenerator.dispose();
 
     // Balanced 3-point warm/cool studio rig
-    const hemi = new THREE.HemisphereLight(0xb8dcff, 0x101828, 0.7);
+    const hemi = new THREE.HemisphereLight(
+      isDark ? 0xb8dcff : 0xffffff,
+      isDark ? 0x101828 : 0xcbd5e1,
+      isDark ? 0.7 : 1.15
+    );
+    hemiRef.current = hemi;
     scene.add(hemi);
 
     const keyLight = new THREE.DirectionalLight(0xfff4e0, 1.8);
@@ -302,8 +328,27 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
       }
       controlsRef.current = null;
       cameraRef.current = null;
+      sceneRef.current = null;
+      fogRef.current = null;
+      hemiRef.current = null;
     };
   }, [isActive, backgroundHex, fogDensity, fov, autoRotate, autoRotateSpeed]);
+
+  // Live Day/Night WebGL stage backdrop update without tearing down active 3D scene
+  useEffect(() => {
+    const bgHex = isDark ? backgroundHex : DAY_STAGE_HEX;
+    if (sceneRef.current && sceneRef.current.background instanceof THREE.Color) {
+      sceneRef.current.background.setHex(bgHex);
+    }
+    if (fogRef.current) {
+      fogRef.current.color.setHex(bgHex);
+    }
+    if (hemiRef.current) {
+      hemiRef.current.color.setHex(isDark ? 0xb8dcff : 0xffffff);
+      hemiRef.current.groundColor.setHex(isDark ? 0x101828 : 0xcbd5e1);
+      hemiRef.current.intensity = isDark ? 0.7 : 1.15;
+    }
+  }, [isDark, backgroundHex]);
 
   const handleResetView = () => {
     if (!cameraRef.current || !controlsRef.current) return;
@@ -315,27 +360,39 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
   return (
     <div
       ref={outerRef}
-      className={`relative w-full ${heightClass} rounded-xl overflow-hidden border border-slate-800/80 bg-[#07090e] select-none`}
+      className={`relative w-full ${heightClass} rounded-xl overflow-hidden border select-none transition-colors ${
+        isDark ? 'border-slate-800/80 bg-[#07090e]' : 'border-slate-200 bg-[#e8eef5]'
+      }`}
     >
       {/* Isolated WebGL Mount Container */}
       <div ref={mountRef} className="relative w-full h-full cursor-grab active:cursor-grabbing" />
 
       {/* WebGL Fallback */}
       {contextLost && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#07090e] text-slate-300 p-4 text-center">
-          <span className="text-xs font-mono tracking-wider text-amber-400">
+        <div
+          className={`absolute inset-0 z-20 flex flex-col items-center justify-center p-4 text-center ${
+            isDark ? 'bg-[#07090e] text-slate-300' : 'bg-[#e8eef5] text-slate-700'
+          }`}
+        >
+          <span className={`text-xs font-mono tracking-wider ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
             WebGL Context Unavailable
           </span>
-          <p className="text-xs text-slate-400 mt-1 max-w-xs">
+          <p className={`text-xs mt-1 max-w-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
             3D acceleration paused or unavailable in this browser environment. Telemetry metrics continue updating below.
           </p>
         </div>
       )}
 
-      {/* Minimal Top-Left Spec Label (solid rgba, NO backdrop-filter over WebGL) */}
+      {/* Minimal Top-Left Spec Label (solid rgba, NO backdrop-filter over WebGL, capped width to avoid Reset overlap) */}
       {specLabel && !contextLost && (
-        <div className="absolute top-3 left-3 z-10 pointer-events-none px-2.5 py-1 rounded bg-[#0b0e17]/85 border border-slate-700/60">
-          <span className="text-[11px] font-mono text-slate-300 tracking-wide">
+        <div
+          className={`absolute top-2.5 left-2.5 z-10 pointer-events-none px-2.5 py-1 rounded border max-w-[calc(100%-4.25rem)] truncate ${
+            isDark
+              ? 'bg-[#0b0e17]/85 border-slate-700/60'
+              : 'bg-white/90 border-slate-200 shadow-sm'
+          }`}
+        >
+          <span className={`text-[11px] font-mono tracking-wide ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
             {specLabel}
           </span>
         </div>
@@ -346,7 +403,11 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
         <button
           type="button"
           onClick={handleResetView}
-          className="absolute top-3 right-3 z-10 p-1.5 rounded bg-[#0b0e17]/85 border border-slate-700/60 text-slate-400 hover:text-white transition-colors"
+          className={`absolute top-2.5 right-2.5 z-10 p-1.5 rounded border transition-colors ${
+            isDark
+              ? 'bg-[#0b0e17]/85 border-slate-700/60 text-slate-400 hover:text-white'
+              : 'bg-white/90 border-slate-200 text-slate-600 hover:text-slate-900 shadow-sm'
+          }`}
           title="Reset 3D Camera"
         >
           <RotateCcw size={13} />
@@ -359,13 +420,23 @@ export const ThreeStage: React.FC<ThreeStageProps> = ({
           <button
             type="button"
             onClick={() => setDockOpen(o => !o)}
-            className="flex items-center gap-1 px-2.5 py-0.5 rounded-t bg-[#0b0e17]/90 border-x border-t border-slate-700/70 text-[10px] font-mono text-slate-400 hover:text-slate-200 transition-colors"
+            className={`flex items-center gap-1 px-2.5 py-0.5 rounded-t border-x border-t text-[10px] font-mono transition-colors ${
+              isDark
+                ? 'bg-[#0b0e17]/90 border-slate-700/70 text-slate-400 hover:text-slate-200'
+                : 'bg-white/95 border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
           >
             {dockOpen ? <ChevronDown size={11} /> : <ChevronUp size={11} />}
             <span>{dockOpen ? 'Hide Controls' : 'Show Controls'}</span>
           </button>
           {dockOpen && (
-            <div className="px-3 py-2 rounded-lg bg-[#0b0e17]/95 border border-slate-700/70 shadow-lg flex flex-wrap items-center justify-center gap-3">
+            <div
+              className={`px-3 py-2 rounded-lg border shadow-lg flex flex-wrap items-center justify-center gap-3 ${
+                isDark
+                  ? 'bg-[#0b0e17]/95 border-slate-700/70 text-slate-300'
+                  : 'bg-white/95 border-slate-200 text-slate-800'
+              }`}
+            >
               {controlsDock}
             </div>
           )}

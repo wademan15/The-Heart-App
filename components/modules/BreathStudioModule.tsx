@@ -2645,8 +2645,9 @@ export const BreathStudioModule: React.FC<Props> = ({
     ctx.fillText(lv.countdownText, cx, cy - 8);
 
     ctx.fillStyle = labelRgb;
-    ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(lv.phaseLabel.toUpperCase(), cx, cy + 13);
+    const labelFontPx = Math.max(8.5, Math.min(10.5, r * 0.21));
+    ctx.font = `600 ${labelFontPx.toFixed(1)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText(lv.phaseLabel.toUpperCase(), cx, cy + 12, Math.max(46, r * 1.66));
 
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';
@@ -3061,7 +3062,7 @@ export const BreathStudioModule: React.FC<Props> = ({
                       active
                         ? isDarkMode
                           ? 'bg-slate-800 border-cyan-500/50 text-white'
-                          : 'bg-slate-900 border-slate-900 text-white'
+                          : 'bg-cyan-50 border-cyan-500 text-cyan-900 font-semibold'
                         : isDarkMode
                           ? 'border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                           : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900'
@@ -4539,7 +4540,7 @@ export const BreathStudioModule: React.FC<Props> = ({
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[min(210px,100%)] flex-1">
                 <div className={`text-xs font-semibold leading-snug break-words ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`}>
                   {lensCopy.scopeTitle}
                 </div>

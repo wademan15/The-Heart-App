@@ -1618,13 +1618,13 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
       {...props}
     >
       <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Signal Quality Gate Banner (SQI protection when >20% artifacts or epoch rejected) */}
-        {readiness.signalNoisy && (
+        {/* Signal Quality Gate Banner (SQI protection only when physical strap is connected and noisy) */}
+        {readiness.signalNoisy && isConnected && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug ${warnBanner}`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle size={14} className="shrink-0 mt-0.5" />
               <span className="font-medium break-words">
                 {t(
@@ -1640,8 +1640,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           </div>
         )}
 
-        {/* Simulator / Hardware-Disconnected Persistence Notice */}
-        {(isSimulating || isConnected === false) && (
+        {/* Simulator / Hardware-Disconnected Persistence Notice (shown in Empirical/Frontier mode; kept silent in Intuitive Demo) */}
+        {((isSimulating && !isIntuitive) || (!isSimulating && isConnected === false)) && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug ${infoBanner}`}
@@ -1732,8 +1732,8 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
 
         {/* Settled capture panel */}
         <div className={`rounded-xl border px-3 py-2.5 flex flex-col gap-2 ${cardSurface}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-[min(210px,100%)] flex-1">
               <span
                 className="inline-block w-2 h-2 rounded-full shrink-0 transition-colors duration-500"
                 style={{
@@ -1862,7 +1862,7 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
           {/* Unified Breath Pacer / Slow Breathing Banner (links directly to global pacer, never duplicates it) */}
           {isPacedDisplay && (
             <div className={`rounded-lg border px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug ${warnBanner}`}>
-              <span className="break-words min-w-0 flex-1">
+              <span className="break-words min-w-[min(210px,100%)] flex-1">
                 {t(
                   'Slow or guided breathing (<9 breaths/min) makes your heart rhythm look artificially younger than a normal resting check. Breathe naturally for a fair age comparison.',
                   'Paced or slow breathing (<9 BPM) detected — amplified RSA inflates RMSSD relative to spontaneous resting age norms. Breathe spontaneously for valid bio-age comparisons.',

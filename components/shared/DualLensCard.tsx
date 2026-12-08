@@ -302,7 +302,7 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
           type="button"
           onClick={() => setExpanded(e => !e)}
           aria-expanded={expanded}
-          className="flex items-start gap-2 text-left min-w-0 flex-1 group"
+          className="flex items-start gap-2 text-left min-w-[min(200px,100%)] flex-1 group"
         >
           <span className={`text-[10px] font-mono shrink-0 mt-0.5 ${lensBadgeColor}`}>
             {lensBadgeLabel}

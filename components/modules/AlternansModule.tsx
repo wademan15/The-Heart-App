@@ -1609,7 +1609,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="min-w-0 leading-snug break-words">
                 <div className="font-semibold">
@@ -1673,7 +1673,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
                 : 'border-cyan-400 bg-cyan-50 text-cyan-900'
             }`}
           >
-            <span className="leading-snug break-words min-w-0 flex-1">
+            <span className="leading-snug break-words min-w-[min(210px,100%)] flex-1">
               {isIntuitive
                 ? `Your breathing pace (${respAliasing.respBpm?.toFixed(1)}/min) is close to half your heart rate, which can mimic an every-other-beat wobble. Try a calmer 6/min pace.`
                 : `Respiratory aliasing caution: breath rate (${respAliasing.respBpm?.toFixed(1)}/min) is near HR/2 (${respAliasing.halfHrBpm?.toFixed(1)}/min, ${(respAliasing.cyclesPerBeat ?? 0).toFixed(2)} cyc/beat), which can inject false 0.5 cyc/beat modulation.`}

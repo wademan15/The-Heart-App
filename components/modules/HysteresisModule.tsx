@@ -1382,8 +1382,8 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       }}
     >
       <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Signal Quality Gate Notice (pauses baseline & episode recording on >20% artifacts / rejected epoch) */}
-        {quality.sqiGated && (
+        {/* Signal Quality Gate Notice (shown only when connected hardware strap is noisy) */}
+        {quality.sqiGated && isConnected && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${

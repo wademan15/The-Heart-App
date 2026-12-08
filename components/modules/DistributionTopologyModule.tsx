@@ -1432,7 +1432,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span className="font-medium leading-snug break-words">
                 {isIntuitive

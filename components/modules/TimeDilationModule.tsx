@@ -162,9 +162,9 @@ const LENS_COPY: Record<ScienceLens, LensCopy> = {
     headerLabel: 'Feel',
     coachingPrefix: 'Inner Clock',
     audioProfileLabel: 'Calm Theta Tone (7.1 Hz)',
-    blindTab: 'Eyes-Closed Timer',
+    blindTab: 'Stillness Timer',
     analogTab: 'Watch-Hand Drill',
-    blindShort: 'Eyes-Closed',
+    blindShort: 'Stillness',
     analogShort: 'Watch-Hand',
     targetLabel: 'Goal:',
     startButton: 'Start Test',
@@ -2925,7 +2925,7 @@ export const TimeDilationModule: React.FC<TimeDilationModuleProps> = ({
           }`}
         >
           <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[min(210px,100%)] flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <div className={`text-xs font-semibold break-words ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                   {copy.cardiacTitle}

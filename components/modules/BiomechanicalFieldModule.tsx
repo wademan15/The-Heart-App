@@ -215,7 +215,7 @@ const LENS_COPY: Record<
     tabSway: 'Sway',
     settling: 'Getting a read...',
     moving: 'You moved, so breathing and sway are paused until you settle.',
-    stillnessTitle: 'Eyes-closed stillness hold'
+    stillnessTitle: 'Quiet stillness hold'
   },
   CLASSICAL: {
     tilt: 'Tilt Delta',
@@ -1948,7 +1948,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
               <span className="break-words">
                 {isIntuitive

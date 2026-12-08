@@ -1581,6 +1581,89 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           </div>
         )}
 
+        {/* 3D Magnetic Dipole / Wave Explorer Viewport first above the fold */}
+        <ThreeStage
+          onInit={handleInit3D}
+          cameraPosition={[0, 1.1, 4.9]}
+          autoRotate={false}
+          specLabel={explorerMode === 'MCG_DIPOLE' ? copy.specDipole : copy.specWave}
+          heightClass="h-72"
+          isMinimized={isHidden}
+          isPowered={isPowered}
+          controlsDock={
+            explorerMode === 'MCG_DIPOLE' ? (
+              <div className={`flex flex-col gap-1.5 text-[11px] font-mono min-w-0 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="whitespace-nowrap">
+                    {plain ? 'Distance' : 'Probe'}: {probeCm} cm ({probeIn.toFixed(1)} in)
+                  </span>
+                  <input
+                    type="range"
+                    min={PROBE_MIN_CM}
+                    max={PROBE_MAX_CM}
+                    step={1}
+                    value={probeCm}
+                    onChange={e => setProbeCm(Number(e.target.value))}
+                    className="w-28 sm:w-32 accent-cyan-500 cursor-pointer"
+                    aria-label={plain ? 'Distance from your chest in centimetres' : 'Probe distance in centimetres'}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setProbeCm(KNEE_CM)}
+                    className={`px-2 py-0.5 rounded border whitespace-nowrap ${
+                      isDarkMode
+                        ? 'border-amber-500/40 text-amber-300 hover:bg-amber-500/15'
+                        : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    }`}
+                  >
+                    {plain ? '4 inches' : '4 in Knee (10 cm)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProbeCm(46)}
+                    className={`px-2 py-0.5 rounded border whitespace-nowrap ${
+                      isDarkMode
+                        ? 'border-slate-700 text-slate-300 hover:text-white'
+                        : 'border-slate-300 bg-slate-100 text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    {plain ? '18 inches' : '18 in (46 cm)'}
+                  </button>
+                </div>
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                  <span className={`inline-flex items-center gap-1 ${isDarkMode ? 'text-rose-300' : 'text-rose-700'}`}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
+                    {plain ? 'skin, 5 cm' : 'chest wall 5 cm'}
+                  </span>
+                  <span className={`inline-flex items-center gap-1 ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                    {plain ? 'rapid drop-off, 10 cm' : 'knee 10 cm'}
+                  </span>
+                  {sensorReach
+                    .filter(s => s.reachCm)
+                    .map(s => (
+                      <span key={s.key} className="inline-flex items-center gap-1" style={{ color: s.color }}>
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: s.color }}
+                          aria-hidden="true"
+                        />
+                        {s.shortName} {plain ? 'up to' : 'reach'} {Math.round(s.reachCm as number)} cm
+                      </span>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              <span className={`text-[11px] font-mono leading-snug break-words ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                {plain
+                  ? 'Blue: electric wave · Gold: magnetic wave · Green: exploratory potential field A'
+                  : 'Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov-Bohm vector potential A'}
+              </span>
+            )
+          }
+        />
+
+        {/* Explorer Mode & Audio Controls (placed cleanly below 3D field viewport) */}
         <ModuleActionStrip
           left={
             <>
@@ -1669,79 +1752,6 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
                 }
               />
             </>
-          }
-        />
-
-        <ThreeStage
-          onInit={handleInit3D}
-          cameraPosition={[0, 1.1, 4.9]}
-          autoRotate={false}
-          specLabel={explorerMode === 'MCG_DIPOLE' ? copy.specDipole : copy.specWave}
-          heightClass="h-72"
-          isMinimized={isHidden}
-          isPowered={isPowered}
-          controlsDock={
-            explorerMode === 'MCG_DIPOLE' ? (
-              <div className="flex flex-col gap-1.5 text-[11px] font-mono text-slate-300 min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="whitespace-nowrap">
-                    {plain ? 'Distance' : 'Probe'}: {probeCm} cm ({probeIn.toFixed(1)} in)
-                  </span>
-                  <input
-                    type="range"
-                    min={PROBE_MIN_CM}
-                    max={PROBE_MAX_CM}
-                    step={1}
-                    value={probeCm}
-                    onChange={e => setProbeCm(Number(e.target.value))}
-                    className="w-28 sm:w-32 accent-cyan-400 cursor-pointer"
-                    aria-label={plain ? 'Distance from your chest in centimetres' : 'Probe distance in centimetres'}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setProbeCm(KNEE_CM)}
-                    className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/15 whitespace-nowrap"
-                  >
-                    {plain ? '4 inches' : '4 in Knee (10 cm)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProbeCm(46)}
-                    className="px-2 py-0.5 rounded border border-slate-700 text-slate-300 hover:text-white whitespace-nowrap"
-                  >
-                    {plain ? '18 inches' : '18 in (46 cm)'}
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400">
-                  <span className="inline-flex items-center gap-1 text-rose-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
-                    {plain ? 'skin, 5 cm' : 'chest wall 5 cm'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-amber-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
-                    {plain ? 'rapid drop-off, 10 cm' : 'knee 10 cm'}
-                  </span>
-                  {sensorReach
-                    .filter(s => s.reachCm)
-                    .map(s => (
-                      <span key={s.key} className="inline-flex items-center gap-1" style={{ color: s.color }}>
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: s.color }}
-                          aria-hidden="true"
-                        />
-                        {s.shortName} {plain ? 'up to' : 'reach'} {Math.round(s.reachCm as number)} cm
-                      </span>
-                    ))}
-                </div>
-              </div>
-            ) : (
-              <span className="text-[11px] font-mono text-slate-300 leading-snug break-words">
-                {plain
-                  ? 'Blue: electric wave · Gold: magnetic wave · Green: exploratory potential field A'
-                  : 'Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov-Bohm vector potential A'}
-              </span>
-            )
           }
         />
 

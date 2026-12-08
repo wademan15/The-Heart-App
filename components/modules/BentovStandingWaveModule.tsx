@@ -2736,7 +2736,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
               isMinimized={isHidden}
               isPowered={isPowered}
               controlsDock={
-                <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[10px] font-mono text-slate-300">
+                <div className={`flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[10px] font-mono ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
                   <div className="flex items-center gap-1.5">
                     <span>{isIntuitive ? 'Slow-Mo:' : 'Wave View Speed:'}</span>
                     {SLOW_MO_OPTIONS.map(s => (
@@ -2746,8 +2746,12 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                         onClick={() => setSlowMoScale(s)}
                         className={`px-2 py-0.5 rounded border ${
                           slowMoScale === s
-                            ? 'bg-amber-500/25 text-amber-300 border-amber-500/50'
-                            : 'border-slate-700 text-slate-400 hover:text-white'
+                            ? isDarkMode
+                              ? 'bg-amber-500/25 text-amber-300 border-amber-500/50'
+                              : 'bg-amber-50 text-amber-800 border-amber-500 font-semibold'
+                            : isDarkMode
+                              ? 'border-slate-700 text-slate-400 hover:text-white'
+                              : 'border-slate-300 bg-slate-100 text-slate-700 hover:text-slate-950'
                         }`}
                       >
                         {s}x
@@ -2755,7 +2759,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
                     ))}
                   </div>
                   <span className="hidden sm:inline text-slate-500">|</span>
-                  <span className="text-cyan-300">
+                  <span className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700 font-medium'}>
                     {isIntuitive
                       ? 'Amber ring = strongest artery pulse echo · Drag to rotate'
                       : `Nodes: Valve & Iliac Fork · Antinode: ${

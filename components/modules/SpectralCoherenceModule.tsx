@@ -2421,7 +2421,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
               <span className="font-medium leading-snug break-words">
                 {isIntuitive

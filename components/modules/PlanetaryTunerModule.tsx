@@ -1887,7 +1887,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <span className="inline-flex items-start gap-1.5 font-medium min-w-0 flex-1">
+            <span className="inline-flex items-start gap-1.5 font-medium min-w-[min(210px,100%)] flex-1">
               <AlertTriangle size={13} className="shrink-0 mt-0.5" />
               <span className="leading-snug break-words">
                 {isIntuitive

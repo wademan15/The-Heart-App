@@ -359,10 +359,12 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
             {/* INSTRUMENT HEADER */}
             <div
-                className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-3 sm:px-4 py-2.5 select-none border-b transition-colors relative z-10 min-w-0"
+                className={`flex flex-wrap items-start justify-between gap-x-3 gap-y-2 ${
+                    isEmbedded ? 'px-3 py-2' : 'px-3 sm:px-4 py-2.5'
+                } select-none border-b transition-colors relative z-10 min-w-0`}
                 style={headerStyle}
             >
-                <div className="flex items-start gap-2 sm:gap-2.5 min-w-[180px] flex-1">
+                <div className={`flex items-start gap-2 sm:gap-2.5 ${isEmbedded ? 'min-w-0' : 'min-w-[min(210px,100%)]'} flex-1`}>
                     {!isFocused && !isEmbedded && (
                         <div
                             draggable
@@ -392,7 +394,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         </h2>
                         {subtitle && (
                             <span
-                                className={`text-[10px] sm:text-[11px] leading-snug break-words ${isIntuitive ? "" : "font-mono"} ${
+                                className={`${isEmbedded ? 'hidden sm:inline ' : ''}text-[10px] sm:text-[11px] leading-snug break-words ${isIntuitive ? "" : "font-mono"} ${
                                     isDarkMode ? 'text-slate-400' : 'text-slate-500'
                                 }`}
                             >
@@ -402,7 +404,9 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     </div>
                 </div>
 
-                <div className={`flex items-center gap-1.5 max-w-full flex-wrap ${hideMobileWindowControls ? 'w-full sm:w-auto sm:ml-auto justify-between sm:justify-end' : 'ml-auto justify-end'}`}>
+                <div className={`flex items-center gap-1.5 max-w-full flex-wrap ${
+                    isEmbedded ? 'ml-auto justify-end' : 'w-full sm:w-auto sm:ml-auto justify-between sm:justify-end'
+                }`}>
                     {isPowered && headerContent && (
                         <div className="mr-1 hidden md:block">
                             {headerContent}
@@ -438,7 +442,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             aria-pressed={isAudioPlaying}
                         >
                             <Headphones size={12} />
-                            <span className={hideMobileWindowControls ? '' : 'hidden min-[420px]:inline'}>
+                            <span>
                                 {audioOverride?.buttonLabel ?? (isAudioPlaying ? 'Audio On' : 'Audio')}
                             </span>
                         </button>
@@ -472,14 +476,8 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         aria-controls={`howto-${id}`}
                     >
                         <BookOpen size={12} />
-                        {hideMobileWindowControls ? (
-                            <>
-                                <span className="md:hidden">Guide</span>
-                                <span className="hidden md:inline">How to Use</span>
-                            </>
-                        ) : (
-                            <span className="hidden md:inline">How to Use</span>
-                        )}
+                        <span className="md:hidden">Guide</span>
+                        <span className="hidden md:inline">How to Use</span>
                     </button>
 
                     <button
@@ -496,7 +494,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         <button
                             type="button"
                             onClick={() => onToggleMinimize(id)}
-                            className={hideMobileWindowControls ? ctrlBtnClass.replace('flex ', 'hidden sm:flex ') : ctrlBtnClass}
+                            className={ctrlBtnClass.replace('flex ', 'hidden sm:flex ')}
                             title={isMinimized ? 'Expand Instrument' : 'Minimize Instrument'}
                             aria-label={isMinimized ? 'Expand Instrument' : 'Minimize Instrument'}
                         >
@@ -508,7 +506,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         <button
                             type="button"
                             onClick={() => onTogglePower(id)}
-                            className={`h-8 w-8 sm:h-7 sm:w-7 ${hideMobileWindowControls ? 'hidden sm:flex' : 'flex'} items-center justify-center rounded-lg border transition-colors shrink-0`}
+                            className="h-8 w-8 sm:h-7 sm:w-7 hidden sm:flex items-center justify-center rounded-lg border transition-colors shrink-0"
                             style={{
                                 backgroundColor: isPowered ? `${uiConfig.primaryColor}14` : 'rgba(239, 68, 68, 0.12)',
                                 borderColor: isPowered ? `${uiConfig.primaryColor}40` : 'rgba(239, 68, 68, 0.35)',

@@ -1885,7 +1885,7 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
                 : 'border-amber-400 bg-amber-50 text-amber-900'
             }`}
           >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
+            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
               <ShieldAlert
                 size={14}
                 className={`shrink-0 mt-0.5 ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}
@@ -1907,6 +1907,62 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             </span>
           </div>
         )}
+
+        {/* Layer 3: 3D Interactive Three.js Viewport first above the fold on mobile */}
+        <ThreeStage
+          onInit={handleInitScene}
+          cameraPosition={[0.52, 0.65, 5.1]}
+          cameraTarget={[0.05, -0.05, 0]}
+          backgroundHex={0x070a10}
+          fogDensity={0.030}
+          isMinimized={isHidden}
+          isPowered={isPowered}
+          heightClass="h-[380px]"
+          specLabel={specLabel}
+          controlsDock={
+            <>
+              <label className={`flex items-center gap-2 text-[11px] font-mono ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                <span className="whitespace-nowrap">{copy.unwrapLabel}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={explodeRatio}
+                  onChange={e => setExplodeRatio(parseFloat(e.target.value))}
+                  className="w-24 accent-cyan-500 cursor-pointer"
+                />
+                <span className={`w-8 text-right tabular-nums ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700 font-semibold'}`}>
+                  {Math.round(explodeRatio * 100)}%
+                </span>
+              </label>
+
+              <span className={`hidden sm:inline ${isDarkMode ? 'text-slate-700' : 'text-slate-300'}`} aria-hidden="true">|</span>
+
+              <div className="flex items-center gap-1 flex-wrap justify-center">
+                <Camera size={12} className={`mr-0.5 shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`} />
+                {CAMERA_PRESETS.map(preset => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectCameraPreset(preset)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 border ${
+                      activePreset === preset.id
+                        ? isDarkMode
+                          ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-200'
+                          : 'bg-cyan-50 border-cyan-500 text-cyan-900 font-semibold'
+                        : isDarkMode
+                          ? 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200'
+                          : 'bg-slate-100 border-slate-300 text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    {isIntuitive ? preset.intuitiveLabel : preset.empiricalLabel}
+                  </button>
+                ))}
+              </div>
+            </>
+          }
+        />
 
         {/* Layer 2: Anatomical Layer, Isolation, Opt-In Audio & Unified Breath Pacer Controls */}
         <ModuleActionStrip
@@ -2182,58 +2238,6 @@ export const HvmbHeartModule: React.FC<HvmbHeartModuleProps> = ({
             </div>
           </div>
         )}
-
-        {/* Layer 3: 3D Interactive Three.js Viewport (Focus Theater aware: isMinimized={isHidden}) */}
-        <ThreeStage
-          onInit={handleInitScene}
-          cameraPosition={[0.52, 0.65, 5.1]}
-          cameraTarget={[0.05, -0.05, 0]}
-          backgroundHex={0x070a10}
-          fogDensity={0.030}
-          isMinimized={isHidden}
-          isPowered={isPowered}
-          heightClass="h-[380px]"
-          specLabel={specLabel}
-          controlsDock={
-            <>
-              <label className="flex items-center gap-2 text-[11px] font-mono text-slate-300">
-                <span className="whitespace-nowrap">{copy.unwrapLabel}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={explodeRatio}
-                  onChange={e => setExplodeRatio(parseFloat(e.target.value))}
-                  className="w-24 accent-cyan-400 cursor-pointer"
-                />
-                <span className="w-8 text-right tabular-nums text-cyan-300">
-                  {Math.round(explodeRatio * 100)}%
-                </span>
-              </label>
-
-              <span className="text-slate-700 hidden sm:inline" aria-hidden="true">|</span>
-
-              <div className="flex items-center gap-1 flex-wrap justify-center">
-                <Camera size={12} className="text-slate-400 mr-0.5 shrink-0" />
-                {CAMERA_PRESETS.map(preset => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectCameraPreset(preset)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 border ${
-                      activePreset === preset.id
-                        ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-200'
-                        : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {isIntuitive ? preset.intuitiveLabel : preset.empiricalLabel}
-                  </button>
-                ))}
-              </div>
-            </>
-          }
-        />
 
         {/* 60 fps Electromechanical Cycle Timeline + Stage Selector + Honest Provenance & Legend */}
         <div className={`px-3 py-2.5 rounded-lg border flex flex-col gap-2.5 min-w-0 ${panelSurface}`}>

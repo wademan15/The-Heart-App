@@ -245,7 +245,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Resonance & Cardiopulmonary Suite',
           frontier: 'Baroreflex Resonance, Time-Frequency & ARX Suite'
         }}
-        subtitle="0.1 Hz Mayer Wave · Personal Sweeper · MBD/ICI/CGSA Spectrum · ARX/CPC/Causality · Breath Studio"
+        subtitle={{
+          intuitive: 'Live blood-pressure wave, breathing cadence finder & breath-heart sync',
+          empirical: '0.1 Hz Mayer Wave · Personal Sweeper · MBD/ICI/CGSA Spectrum · ARX/CPC/Causality · Breath Studio'
+        }}
         icon={<Activity size={16} />}
         tabs={tabs}
       />
@@ -308,7 +311,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Clinical 130 Hz ECG & Electrophysiology',
           frontier: 'Electrophysiology, Repolarization & Chronobiology Suite'
         }}
-        subtitle="130 Hz ECG/QTVI · Tachogram · T-Wave Alternans · VCG Loop · Carrier Envelope · Wavelet & 24h Chronobiology"
+        subtitle={{
+          intuitive: 'Live electrical heartbeat trace, pulse curve & beat recovery steadiness',
+          empirical: '130 Hz ECG/QTVI · Tachogram · T-Wave Alternans · VCG Loop · Carrier Envelope · Wavelet & 24h Chronobiology'
+        }}
         icon={<HeartPulse size={16} />}
         tabs={tabs}
       />
@@ -354,7 +360,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Nonlinear Complexity & Phase-Space Suite',
           frontier: 'DDFA, DistEn, Takens, RQA, Symbolic & Criticality Suite'
         }}
-        subtitle="RCMSE + DDFA + DistEn/h + CIMVA · Takens 3D · RQA + Porta Symbolic + Visibility Graph · Baevsky · Syntropy"
+        subtitle={{
+          intuitive: '3D rhythm shape, repeating beat patterns & overall heart adaptability',
+          empirical: 'RCMSE + DDFA + DistEn/h + CIMVA · Takens 3D · RQA + Porta Symbolic + Visibility Graph · Baevsky · Syntropy'
+        }}
         icon={<Layers size={16} />}
         tabs={tabs}
       />
@@ -400,7 +409,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Cardiac Mechanics, Vascular & Somatic Suite',
           frontier: 'Electromechanical SCG/PEP, Hemodynamics & Somatic Suite'
         }}
-        subtitle="SCG Valves · Spark-Thud PEP · Optical PPG/PTT & Baselli Loop · Biomechanics/Step Guard · Diastolic Zero-Point"
+        subtitle={{
+          intuitive: 'Heart valve taps, pulse travel timing, breathing posture & resting pause',
+          empirical: 'SCG Valves · Spark-Thud PEP · Optical PPG/PTT & Baselli Loop · Biomechanics/Step Guard · Diastolic Zero-Point'
+        }}
         icon={<Radio size={16} />}
         tabs={tabs}
       />
@@ -449,7 +461,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Acoustic, Voice & Harmonic Biofeedback',
           frontier: 'Vocal Formant, Schumann & Cardiac Musicality Suite'
         }}
-        subtitle="Sonic Voice Mirror (YIN/Formants/Cysarz) · Planetary Schumann Tuner · Cardiac Musical Harmonics & CGSA"
+        subtitle={{
+          intuitive: 'Voice resonance mirror, soothing harmonic drone & heartbeat music',
+          empirical: 'Sonic Voice Mirror (YIN/Formants/Cysarz) · Planetary Schumann Tuner · Cardiac Musical Harmonics & CGSA'
+        }}
         icon={<Headphones size={16} />}
         tabs={tabs}
       />
@@ -486,11 +501,14 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       <ConsolidatedSuiteShell
         {...shellProps}
         title={{
-          intuitive: 'Eyes-Closed Contemplative Lab',
-          empirical: 'Eyes-Closed Contemplative & Psychophysics Lab',
+          intuitive: 'Contemplative & Interoception Lab',
+          empirical: 'Contemplative & Psychophysics Lab',
           frontier: 'Bentov, Exhale-Gated HEP, Time-Dilation & Oracle Lab'
         }}
-        subtitle="Bentov 7 Hz Standing Wave · Exhale-Gated Interoception (PMC11016802) · Time-Dilation · Pre-Stimulus + Inverse Gaussian Oracle"
+        subtitle={{
+          intuitive: 'Standing pulse wave, heartbeat awareness, time feel & intuition practice',
+          empirical: 'Bentov 7 Hz Standing Wave · Exhale-Gated Interoception (PMC11016802) · Time-Dilation · Pre-Stimulus + Inverse Gaussian Oracle'
+        }}
         icon={<Moon size={16} />}
         tabs={tabs}
       />
@@ -529,7 +547,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Frontier 3D Biophysics & Field Suite',
           frontier: 'HVMB 3D Torsion, MCG Dipole, Phi Braid & 4-Channel Carrier'
         }}
-        subtitle="3D Helical Ventricular Band · MCG Magnetic Dipole · Heart-DNA Harmonic Braid · 4-Channel Bio-Info Matrix"
+        subtitle={{
+          intuitive: 'Interactive 3D heart twist, magnetic field glow & harmonic rhythm braid',
+          empirical: '3D Helical Ventricular Band · MCG Magnetic Dipole · Heart-DNA Harmonic Braid · 4-Channel Bio-Info Matrix'
+        }}
         icon={<Sparkles size={16} />}
         tabs={tabs}
       />
@@ -563,7 +584,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           empirical: 'Dyadic Sync, Space Weather & Personal Memory',
           frontier: 'Circadian Memory, Interpersonal PLV & Geomagnetic Suite'
         }}
-        subtitle="Empirical-Bayes Personal Cadence & Circadian Baselines · Two-Heart Dyadic Sync · Live NOAA Kp Geo-HRV Journal"
+        subtitle={{
+          intuitive: 'Personal calm journal, two-heart partner sync & solar activity watch',
+          empirical: 'Empirical-Bayes Personal Cadence & Circadian Baselines · Two-Heart Dyadic Sync · Live NOAA Kp Geo-HRV Journal'
+        }}
         icon={<Globe size={16} />}
         tabs={tabs}
       />
@@ -605,7 +629,10 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         empirical: 'System Diagnostics & Hardware Telemetry',
         frontier: 'BLE/PMD Acquisition, Kamath Sanitizer & Raw DSP Inspector'
       }}
-      subtitle="Polar H10 BLE/PMD Telemetry · Kamath Beat Sanitizer & HRT · C-GRASP Guardrails · Raw 204-Field DSP Inspector"
+      subtitle={{
+        intuitive: 'Chest strap connection status, signal clarity check & live sensor readouts',
+        empirical: 'Polar H10 BLE/PMD Telemetry · Kamath Beat Sanitizer & HRT · C-GRASP Guardrails · Raw 204-Field DSP Inspector'
+      }}
       icon={<Cpu size={16} />}
       tabs={tabs}
     />
