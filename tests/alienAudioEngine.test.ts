@@ -21,6 +21,7 @@ import {
   evaluateHorizonAudioState,
   foldHzToRange,
   generateNormalizedNoiseSamples,
+  hasRecentWildlifeCollision,
   resolveMusicalPreviewTimbre,
   shouldFireWildlifeTurnaround,
   snapToMusicalRoot,
@@ -305,10 +306,18 @@ test('FractalMusicComposer enforces Merrick Interference 3:2 / 5:3 / 81-AET reso
 
 test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options with valid MP3s, subpath URL resolution, and defaults', () => {
   assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.noiseModel, 'brown');
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.droneTimbre, 'vocal_hum');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientMusicEnabled, true);
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.droneTimbre, 'off');
   assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.syncTimbre, 'cello_swell');
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.turnaroundTimbre, 'prosody_glide');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.turnaroundTimbre, 'breath_swell');
   assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.heartbeatTimbre, 'off');
+
+  for (const natureItem of NATURE_BREATH_META) {
+    assert.ok(
+      (natureItem.minCutoffHz ?? 0) >= 1500,
+      `Nature breath bed ${natureItem.id} minCutoffHz too low (${natureItem.minCutoffHz} Hz)`
+    );
+  }
 
   const allMetas = [
     ...NATURE_BREATH_META,
@@ -389,9 +398,9 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
     turnaroundTimbre: 'invalid_turn' as never
   });
   assert.equal(rejected.noiseModel, 'brown');
-  assert.equal(rejected.droneTimbre, 'vocal_hum');
+  assert.equal(rejected.droneTimbre, 'off');
   assert.equal(rejected.syncTimbre, 'cello_swell');
-  assert.equal(rejected.turnaroundTimbre, 'prosody_glide');
+  assert.equal(rejected.turnaroundTimbre, 'breath_swell');
 });
 
 test('Non-repeating long-form loop offsets, shuffle bag selection, and silence-aware call segmentation eliminate repeated clips', () => {
@@ -500,6 +509,9 @@ test('Wildlife turnarounds space calmly once per breath cycle, Musical Tuning Te
   assert.equal(shouldFireWildlifeTurnaround(true, 20, 0, false), false, 'Live inhale crest must skip wildlife call to avoid over-triggering');
   assert.equal(shouldFireWildlifeTurnaround(false, 12, 5, false), false, 'Live exhale turn inside 9.0s refractory window must stay silent');
   assert.equal(shouldFireWildlifeTurnaround(false, 14.2, 5, false), true, 'Live exhale turn >= 9.0s after previous call must fire calmly');
+  assert.equal(hasRecentWildlifeCollision(12.0, 10.0, false), true, 'Cross-slot wildlife overlap within 3.2s must yield during live playback');
+  assert.equal(hasRecentWildlifeCollision(12.0, 10.0, true), false, 'Manual audition must bypass cross-slot wildlife spacing');
+  assert.equal(hasRecentWildlifeCollision(14.0, 10.0, false), false, 'Wildlife spacing >= 3.2s apart must be allowed');
 
   assert.equal(resolveMusicalPreviewTimbre('whale_song'), 'cello_swell');
   assert.equal(resolveMusicalPreviewTimbre('owl_hoot'), 'cello_swell');

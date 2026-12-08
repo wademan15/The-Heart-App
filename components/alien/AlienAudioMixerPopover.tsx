@@ -1,9 +1,9 @@
 /**
  * Sound Mixer Popover (Progressive-Disclosure Audio Biofeedback Studio)
- *  - 4 One-Tap Starting Mixes (Instruments, Lake & Forest, Ocean & Whales, Breath Only)
+ *  - 8 One-Tap Starting Mixes with honest active-mix matching
  *  - Zero-re-render 12.5 Hz live channel activity meters/dots showing what sound is playing & why
- *  - 4 Core Biofeedback Channels (Breath Sound, Breath Turnarounds, Sync Background, Sync Chime)
- *  - 2 Compact Collapsible Drawers (Heartbeat Pulse, Musical Tuning) + inline (i) disclosures
+ *  - 4 Core Biofeedback Channels upfront above the fold (Breath Sound, Breath Turnarounds, Sync Background, Sync Chime)
+ *  - Room Reverb, Ambient Music, Heartbeat Pulse & Musical Tuning below + inline (i) disclosures
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -26,7 +26,6 @@ import {
   type AlienNoiseModel,
   type AlienSyncTimbre,
   type AlienTurnaroundTimbre,
-  type AlienVoiceRangeId,
   type AmbientBassLoopId,
   type AmbientMelodyLoopId,
   type AmbientPadLoopId,
@@ -44,7 +43,7 @@ export interface AlienAudioMixerPopoverProps {
   onToggleActive: () => void;
   onUpdateConfig: (partial: Partial<AlienAudioMixerConfig>) => void;
   onReset: () => void;
-  onAudition: (channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone' | 'ambient') => void;
+  onAudition: (channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone' | 'ambient' | 'breath') => void;
   onClose: () => void;
   onInteractStart: () => void;
   onInteractEnd: () => void;
@@ -67,7 +66,7 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   breath: {
     when: 'Plays continuously whenever audio is on — lifting as you inhale and softening as you exhale.',
     meaning: 'Acts as an eyes-closed breathing pacer so you hear the rise and fall of every breath.',
-    controls: 'Pick Soft Noise or Nature. Level sets loudness, Warmth shapes filter softness, and Swell adjusts inhale-to-exhale contrast.'
+    controls: 'Pick Soft Noise or Nature. Level sets loudness, Tone shapes filter brightness from warm to airy, and Swell adjusts inhale-to-exhale contrast.'
   },
   turnaround: {
     when: 'Musical cues trigger softly at both breath peaks and exhale bottoms. Wildlife calls play calmly once per full breath cycle (on exhale turn).',
@@ -90,9 +89,9 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
     controls: 'Off by default for a clean mix. Pick Lub-Dub, Deep Sub, Wood Tap, or Felt Tap to enable.'
   },
   tuning: {
-    when: 'Shapes the voice range, key, chords, scale, and evolving melody shared by all musical options above.',
+    when: 'Key and Harmonic Richness steer all musical loops, drones, and chimes; Chord Style, Scale, and Melody Style shape synth chimes and drones.',
     meaning: 'As rhythm settles, chords unfold naturally from pure grounding fifths into richer intervals.',
-    controls: 'Adjust Voice Range, Musical Key, Chord Style, Scale, Harmonic Richness, or Melody Style, and tap Test anytime.'
+    controls: 'Pick a Voice Range chip or slide Musical Key, adjust Harmonic Richness, or customize Chord Style, Scale, and Melody Style.'
   }
 };
 
@@ -121,8 +120,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneTimbre: 'off',
       syncTimbre: 'cello_swell',
       syncVolume: 0.42,
-      reverbMix: 0.56,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.56
     }
   },
   {
@@ -139,8 +137,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneVolume: 0.50,
       syncTimbre: 'tibetan_triad',
       syncVolume: 0.50,
-      reverbMix: 0.68,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.68
     }
   },
   {
@@ -157,8 +154,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneVolume: 0.50,
       syncTimbre: 'vocal_ooh',
       syncVolume: 0.38,
-      reverbMix: 0.48,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.48
     }
   },
   {
@@ -175,8 +171,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneVolume: 0.48,
       syncTimbre: 'blackbird_song',
       syncVolume: 0.44,
-      reverbMix: 0.48,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.48
     }
   },
   {
@@ -193,8 +188,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneVolume: 0.28,
       syncTimbre: 'whale_song',
       syncVolume: 0.54,
-      reverbMix: 0.68,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.68
     }
   },
   {
@@ -211,8 +205,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneVolume: 0.38,
       syncTimbre: 'owl_hoot',
       syncVolume: 0.44,
-      reverbMix: 0.58,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.58
     }
   },
   {
@@ -229,8 +222,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       droneVolume: 0.50,
       syncTimbre: 'cello_swell',
       syncVolume: 0.40,
-      reverbMix: 0.34,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.34
     }
   },
   {
@@ -245,11 +237,39 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
       turnaroundVolume: 0.32,
       droneTimbre: 'off',
       syncTimbre: 'off',
-      reverbMix: 0.38,
-      heartbeatTimbre: 'off'
+      reverbMix: 0.38
     }
   }
 ];
+
+function isPresetMatched(config: AlienAudioMixerConfig, preset: QuickMixPreset): boolean {
+  const p = preset.patch;
+  if (
+    config.ambientMusicEnabled !== p.ambientMusicEnabled ||
+    config.noiseModel !== p.noiseModel ||
+    config.turnaroundTimbre !== p.turnaroundTimbre ||
+    config.droneTimbre !== p.droneTimbre ||
+    config.syncTimbre !== p.syncTimbre
+  ) {
+    return false;
+  }
+  if (p.noiseModel && p.noiseModel !== 'off' && config.breathVolume <= 0.02) return false;
+  if (p.turnaroundTimbre && p.turnaroundTimbre !== 'off' && config.turnaroundVolume <= 0.02) return false;
+  if (p.droneTimbre && p.droneTimbre !== 'off' && config.droneVolume <= 0.02) return false;
+  if (p.syncTimbre && p.syncTimbre !== 'off' && config.syncVolume <= 0.02) return false;
+  if (p.ambientMusicEnabled) {
+    if (
+      config.ambientMusicVolume <= 0.02 ||
+      config.ambientPadLoop !== p.ambientPadLoop ||
+      config.ambientBassLoop !== p.ambientBassLoop ||
+      config.ambientMelodyLoop !== p.ambientMelodyLoop ||
+      config.ambientTextureLoop !== p.ambientTextureLoop
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const AMBIENT_PAD_OPTIONS: { id: AmbientPadLoopId; label: string }[] = [
   { id: 'warm_pad', label: 'Warm Pad' },
@@ -426,9 +446,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         const age = nowMs - snap.lastMusicStepAtMs;
         const lit =
           snap.running && config.ambientMusicEnabled && snap.lastMusicStepAtMs > 0 && age >= 0 && age < 650;
-        const k = lit ? Math.max(0.28, 1 - age / 650) : config.ambientMusicEnabled ? 0.25 : 0.14;
+        const k = lit ? Math.max(0.32, 1 - age / 650) : config.ambientMusicEnabled ? 0.28 : 0.14;
         musicDotRef.current.style.opacity = k.toFixed(2);
-        musicDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.4).toFixed(2)})` : 'scale(1)';
+        musicDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.42).toFixed(2)})` : 'scale(1)';
+        musicDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(251, 191, 36, 0.85)' : 'none';
       }
 
       if (musicMoodRef.current) {
@@ -468,17 +489,19 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       if (turnDotRef.current) {
         const age = nowMs - snap.lastTurnaroundAtMs;
         const lit = snap.running && snap.lastTurnaroundAtMs > 0 && age >= 0 && age < 1400;
-        const k = lit ? Math.max(0.2, 1 - age / 1400) : 0.22;
+        const k = lit ? Math.max(0.24, 1 - age / 1400) : 0.22;
         turnDotRef.current.style.opacity = k.toFixed(2);
         turnDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.45).toFixed(2)})` : 'scale(1)';
+        turnDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(103, 232, 249, 0.85)' : 'none';
       }
 
       if (syncChimeDotRef.current) {
         const age = nowMs - snap.lastSyncAtMs;
         const lit = snap.running && snap.lastSyncAtMs > 0 && age >= 0 && age < 2200;
-        const k = lit ? Math.max(0.22, 1 - age / 2200) : 0.22;
+        const k = lit ? Math.max(0.24, 1 - age / 2200) : 0.22;
         syncChimeDotRef.current.style.opacity = k.toFixed(2);
         syncChimeDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.45).toFixed(2)})` : 'scale(1)';
+        syncChimeDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(251, 191, 36, 0.9)' : 'none';
       }
 
       if (beatDotRef.current) {
@@ -487,6 +510,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         const k = lit ? Math.max(0.25, 1 - age / 350) : 0.2;
         beatDotRef.current.style.opacity = k.toFixed(2);
         beatDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.5).toFixed(2)})` : 'scale(1)';
+        beatDotRef.current.style.boxShadow = lit ? '0 0 9px rgba(253, 164, 175, 0.85)' : 'none';
       }
     };
 
@@ -548,19 +572,31 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const noteSummary = formatPitchNoteLabel(config.rootPitchHz).split(' ')[0];
   const chordSummary =
     GOLDEN_CHORD_OPTIONS.find((c) => c.id === config.goldenChord)?.label ?? 'Warm 6/9';
+  const liveSnap = alienAudioEngine.getActivitySnapshot();
+  const initialMoodLabel = !config.ambientMusicEnabled
+    ? 'Off'
+    : liveSnap.ambientMood === 'psychedelic_jazz'
+      ? 'Psychedelic Jazz'
+      : liveSnap.ambientMood === 'blending'
+        ? 'Blending'
+        : 'Serene Ambient';
+  const initialChordLabel = config.ambientMusicEnabled
+    ? liveSnap.ambientChordName || 'I maj9'
+    : '';
   const hasAnyMusicalChannel =
+    config.ambientMusicEnabled ||
     DRONE_SYNTH_OPTIONS.some((d) => d.id === config.droneTimbre) ||
     SYNC_SYNTH_OPTIONS.some((s) => s.id === config.syncTimbre) ||
     TURNAROUND_SYNTH_OPTIONS.some((t) => t.id === config.turnaroundTimbre);
 
   return (
     <div
-      className="w-[min(27.5rem,calc(100vw-1.5rem))] max-h-[min(80dvh,44rem)] flex flex-col rounded-2xl bg-[#040814]/[0.97] border border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.92)] text-slate-100"
+      className="w-[min(29.5rem,calc(100vw-1.25rem))] max-h-[min(82dvh,46rem)] flex flex-col rounded-2xl bg-[#040814]/[0.97] border border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.92)] text-slate-100"
       role="dialog"
       aria-label="Sound Mixer"
     >
-      {/* Header + Master & Room Reverb + Starting Mix Presets */}
-      <div className="px-4 pt-3 pb-2.5 border-b border-slate-700/45 shrink-0 space-y-2">
+      {/* Lean Fixed Header: Audio On/Reset/Close + Master Volume + 8 Starting Mixes */}
+      <div className="px-4 pt-2.5 pb-2 border-b border-slate-700/45 shrink-0 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[9px] uppercase tracking-[0.2em] text-cyan-300/85 font-light">
@@ -588,7 +624,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               type="button"
               onClick={onReset}
               className="px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors whitespace-nowrap"
-              title="Reset Sound Mixer to Recommended Defaults"
+              title="Reset Sound Mixer to Cosmic Jazz Defaults"
             >
               Reset
             </button>
@@ -603,53 +639,26 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </div>
         </div>
 
-        <p className="text-[11px] leading-snug text-slate-400 font-light">
-          Live meters glow as your body moves each sound. Tap any{' '}
-          <span className="font-serif italic text-cyan-200">i</span> for details.
-        </p>
-
-        {/* Master Volume & Room Reverb */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <label className="block">
-            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-              <span>Master Volume</span>
-              <span className="font-mono text-amber-200/90 tabular-nums">
-                {Math.round(config.masterVolume * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0.05}
-              max={1}
-              step={0.01}
-              value={config.masterVolume}
-              {...sliderHandlers}
-              onChange={(e) => onUpdateConfig({ masterVolume: parseFloat(e.target.value) })}
-              aria-label="Master Volume"
-              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-            />
-          </label>
-
-          <label className="block">
-            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-              <span>Room Reverb</span>
-              <span className="font-mono text-cyan-200/90 tabular-nums">
-                {Math.round(config.reverbMix * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.02}
-              value={config.reverbMix}
-              {...sliderHandlers}
-              onChange={(e) => onUpdateConfig({ reverbMix: parseFloat(e.target.value) })}
-              aria-label="Room Reverb"
-              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-            />
-          </label>
-        </div>
+        {/* Master Volume */}
+        <label className="block">
+          <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+            <span>Master Volume</span>
+            <span className="font-mono text-amber-200/90 tabular-nums">
+              {Math.round(config.masterVolume * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.05}
+            max={1}
+            step={0.01}
+            value={config.masterVolume}
+            {...sliderHandlers}
+            onChange={(e) => onUpdateConfig({ masterVolume: parseFloat(e.target.value) })}
+            aria-label="Master Volume"
+            className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+          />
+        </label>
 
         {/* One-Tap Starting Mixes */}
         <div className="pt-0.5">
@@ -658,12 +667,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Starting Mixes">
             {QUICK_MIX_PRESETS.map((preset) => {
-              const matched =
-                config.ambientMusicEnabled === preset.patch.ambientMusicEnabled &&
-                config.noiseModel === preset.patch.noiseModel &&
-                config.turnaroundTimbre === preset.patch.turnaroundTimbre &&
-                config.droneTimbre === preset.patch.droneTimbre &&
-                config.syncTimbre === preset.patch.syncTimbre;
+              const matched = isPresetMatched(config, preset);
               return (
                 <button
                   key={preset.id}
@@ -684,10 +688,470 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         </div>
       </div>
 
-      {/* Scrollable Core Biofeedback Channels + Collapsible Drawers */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
-        {/* 0. Mix-and-Match Procedural Ambient Music */}
-        <section className="rounded-xl border border-amber-300/30 bg-slate-950/70 p-3 space-y-2">
+      {/* Scrollable Core Biofeedback Channels (upfront above the fold) + Space/Loops/Drawers */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2">
+        {/* 1. Breath Sound */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
+                  Breath Sound
+                </span>
+                <div
+                  className="w-12 h-1.5 rounded-full bg-slate-800/90 overflow-hidden shrink-0"
+                  title="Live breath tide level"
+                >
+                  <div
+                    ref={breathBarRef}
+                    className="h-full w-full rounded-full bg-cyan-300 origin-left transition-none"
+                    style={{ transform: 'scaleX(0.08)', opacity: 0.25 }}
+                  />
+                </div>
+                {loadingState?.breath && (
+                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-cyan-400/15 border border-cyan-300/40 text-cyan-100">
+                    Loading...
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{breathNote}</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <InfoToggleButton
+                channelId="breath"
+                channelTitle="Breath Sound"
+                open={openInfoId === 'breath'}
+                onToggle={toggleInfo}
+              />
+              <button
+                type="button"
+                disabled={config.noiseModel === 'off'}
+                title={
+                  config.noiseModel === 'off'
+                    ? 'Select a Breath Sound to preview'
+                    : 'Preview Breath Sound inhale swell'
+                }
+                onClick={() => onAudition('breath')}
+                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
+              >
+                Test
+              </button>
+            </div>
+          </div>
+
+          {openInfoId === 'breath' && <InfoDisclosureCard guide={CHANNEL_GUIDES.breath} />}
+
+          <select
+            aria-label="Breath Sound"
+            value={config.noiseModel}
+            {...selectHandlers}
+            onChange={(e) => onUpdateConfig({ noiseModel: e.target.value as AlienNoiseModel })}
+            className={selectClassName}
+          >
+            <optgroup label="Soft Noise" className={optGroupClass}>
+              {COLORED_NOISE_OPTIONS.map((n) => (
+                <option key={n.id} value={n.id} className={optionClass}>
+                  {NOISE_DESCRIPTIVE_LABEL[n.id] ?? n.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Nature" className={optGroupClass}>
+              {NATURE_BREATH_META.map((n) => (
+                <option key={n.id} value={n.id} className={optionClass}>
+                  {n.label}
+                </option>
+              ))}
+            </optgroup>
+            <option value="off" className={optionClass}>
+              Off
+            </option>
+          </select>
+
+          <div
+            className={
+              config.noiseModel !== 'off' ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5' : 'hidden'
+            }
+          >
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Level</span>
+                <span className="font-mono text-cyan-200 tabular-nums">
+                  {Math.round(config.breathVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.breathVolume}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ breathVolume: parseFloat(e.target.value) })}
+                aria-label="Breath Sound Level"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+              />
+            </label>
+
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Tone</span>
+                <span className="font-mono text-cyan-200 tabular-nums">
+                  {Math.round(config.breathBrightness * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.breathBrightness}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ breathBrightness: parseFloat(e.target.value) })}
+                aria-label="Breath Sound Tone"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+              />
+            </label>
+
+            <label className="block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Swell</span>
+                <span className="font-mono text-cyan-200 tabular-nums">
+                  {Math.round(config.breathDepth * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.02}
+                value={config.breathDepth}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ breathDepth: parseFloat(e.target.value) })}
+                aria-label="Breath Sound Swell"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* 2. Breath Turnarounds */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
+                  Breath Turnarounds
+                </span>
+                <span
+                  ref={turnDotRef}
+                  title="Lights when a turnaround cue fires"
+                  className="w-2.5 h-2.5 rounded-full bg-cyan-300 shrink-0 transition-transform"
+                  style={{ opacity: 0.22 }}
+                />
+                {loadingState?.turnaround && (
+                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-cyan-400/15 border border-cyan-300/40 text-cyan-100">
+                    Loading...
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{turnaroundNote}</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <InfoToggleButton
+                channelId="turnaround"
+                channelTitle="Breath Turnarounds"
+                open={openInfoId === 'turnaround'}
+                onToggle={toggleInfo}
+              />
+              <button
+                type="button"
+                disabled={config.turnaroundTimbre === 'off'}
+                title={
+                  config.turnaroundTimbre === 'off'
+                    ? 'Choose a turnaround sound to preview'
+                    : 'Preview next breath turnaround cue'
+                }
+                onClick={() => onAudition('turnaround')}
+                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
+              >
+                Test
+              </button>
+            </div>
+          </div>
+
+          {openInfoId === 'turnaround' && <InfoDisclosureCard guide={CHANNEL_GUIDES.turnaround} />}
+
+          <select
+            aria-label="Breath Turnarounds Sound"
+            value={config.turnaroundTimbre}
+            {...selectHandlers}
+            onChange={(e) =>
+              onUpdateConfig({ turnaroundTimbre: e.target.value as AlienTurnaroundTimbre })
+            }
+            className={selectClassName}
+          >
+            <optgroup label="Musical Cues" className={optGroupClass}>
+              {TURNAROUND_SYNTH_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className={optionClass}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Wildlife Calls (Calm Exhale Cycle)" className={optGroupClass}>
+              {WILDLIFE_TURNAROUND_META.map((opt) => (
+                <option key={opt.id} value={opt.id} className={optionClass}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
+            <option value="off" className={optionClass}>
+              Off
+            </option>
+          </select>
+
+          <label className={config.turnaroundTimbre !== 'off' ? 'block' : 'hidden'}>
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Volume</span>
+              <span className="font-mono text-cyan-200 tabular-nums">
+                {Math.round(config.turnaroundVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.turnaroundVolume}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ turnaroundVolume: parseFloat(e.target.value) })}
+              aria-label="Breath Turnarounds Volume"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+            />
+          </label>
+        </section>
+
+        {/* 3. Sync Background */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
+                  Sync Background
+                </span>
+                <div
+                  className="w-12 h-1.5 rounded-full bg-slate-800/90 overflow-hidden shrink-0"
+                  title="Live heart-breath coherence swell"
+                >
+                  <div
+                    ref={syncBgBarRef}
+                    className="h-full w-full rounded-full bg-amber-300 origin-left transition-none"
+                    style={{ transform: 'scaleX(0.08)', opacity: 0.22 }}
+                  />
+                </div>
+                {loadingState?.drone && (
+                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-amber-400/15 border border-amber-300/40 text-amber-100">
+                    Loading...
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{droneNote}</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <InfoToggleButton
+                channelId="drone"
+                channelTitle="Sync Background"
+                open={openInfoId === 'drone'}
+                onToggle={toggleInfo}
+              />
+              <button
+                type="button"
+                disabled={config.droneTimbre === 'off'}
+                title={
+                  config.droneTimbre === 'off'
+                    ? 'Select a Sync Background sound to preview'
+                    : 'Preview Sync Background'
+                }
+                onClick={() => onAudition('drone')}
+                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
+              >
+                Test
+              </button>
+            </div>
+          </div>
+
+          {openInfoId === 'drone' && <InfoDisclosureCard guide={CHANNEL_GUIDES.drone} />}
+
+          <select
+            aria-label="Sync Background Sound"
+            value={config.droneTimbre}
+            {...selectHandlers}
+            onChange={(e) => onUpdateConfig({ droneTimbre: e.target.value as AlienDroneTimbre })}
+            className={selectClassName}
+          >
+            <optgroup label="Musical Tones" className={optGroupClass}>
+              {DRONE_SYNTH_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className={optionClass}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Living Nature" className={optGroupClass}>
+              {LIVING_DRONE_META.map((opt) => (
+                <option key={opt.id} value={opt.id} className={optionClass}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
+            <option value="off" className={optionClass}>
+              Off
+            </option>
+          </select>
+
+          <div className={config.droneTimbre !== 'off' ? 'flex flex-wrap items-center gap-3' : 'hidden'}>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sync Background Behavior">
+              {(
+                [
+                  { id: 'coherence_swell', label: 'Swells on Sync' },
+                  { id: 'steady', label: 'Steady' }
+                ] as { id: AlienDroneBehavior; label: string }[]
+              ).map((b) => {
+                const sel = config.droneBehavior === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    aria-pressed={sel}
+                    onClick={() => onUpdateConfig({ droneBehavior: b.id })}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-[0.06em] border transition-colors whitespace-nowrap ${
+                      sel
+                        ? 'bg-cyan-400/20 border-cyan-300/60 text-cyan-100'
+                        : 'border-slate-700/55 bg-slate-900/55 text-slate-300/90 hover:border-cyan-400/45'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <label className="flex-1 min-w-[8.5rem] block">
+              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                <span>Level</span>
+                <span className="font-mono text-amber-200 tabular-nums">
+                  {Math.round(config.droneVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={config.droneVolume}
+                {...sliderHandlers}
+                onChange={(e) => onUpdateConfig({ droneVolume: parseFloat(e.target.value) })}
+                aria-label="Sync Background Level"
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* 4. Sync Chime */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
+                  Sync Chime
+                </span>
+                <span
+                  ref={syncChimeDotRef}
+                  title="Lights when heart-breath lock chime fires"
+                  className="w-2.5 h-2.5 rounded-full bg-amber-300 shrink-0 transition-transform"
+                  style={{ opacity: 0.22 }}
+                />
+                {loadingState?.sync && (
+                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-amber-400/15 border border-amber-300/40 text-amber-100">
+                    Loading...
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{syncNote}</p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <InfoToggleButton
+                channelId="sync"
+                channelTitle="Sync Chime"
+                open={openInfoId === 'sync'}
+                onToggle={toggleInfo}
+              />
+              <button
+                type="button"
+                disabled={config.syncTimbre === 'off'}
+                title={
+                  config.syncTimbre === 'off'
+                    ? 'Select a Sync Chime sound to preview'
+                    : 'Preview Sync Chime'
+                }
+                onClick={() => onAudition('sync')}
+                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
+              >
+                Test
+              </button>
+            </div>
+          </div>
+
+          {openInfoId === 'sync' && <InfoDisclosureCard guide={CHANNEL_GUIDES.sync} />}
+
+          <select
+            aria-label="Sync Chime Sound"
+            value={config.syncTimbre}
+            {...selectHandlers}
+            onChange={(e) => onUpdateConfig({ syncTimbre: e.target.value as AlienSyncTimbre })}
+            className={selectClassName}
+          >
+            <optgroup label="Musical Swells" className={optGroupClass}>
+              {SYNC_SYNTH_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} className={optionClass}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Wildlife Calls (On Sync Lock)" className={optGroupClass}>
+              {WILDLIFE_SYNC_META.map((opt) => (
+                <option key={opt.id} value={opt.id} className={optionClass}>
+                  {opt.label}
+                </option>
+              ))}
+            </optgroup>
+            <option value="off" className={optionClass}>
+              Off
+            </option>
+          </select>
+
+          <label className={config.syncTimbre !== 'off' ? 'block' : 'hidden'}>
+            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+              <span>Volume</span>
+              <span className="font-mono text-amber-200 tabular-nums">
+                {Math.round(config.syncVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={config.syncVolume}
+              {...sliderHandlers}
+              onChange={(e) => onUpdateConfig({ syncVolume: parseFloat(e.target.value) })}
+              aria-label="Sync Chime Volume"
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            />
+          </label>
+        </section>
+
+        {/* 5. Mix-and-Match Procedural Ambient Music */}
+        <section className="rounded-xl border border-amber-300/30 bg-slate-950/70 p-2.5 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -697,20 +1161,20 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 <span
                   ref={musicDotRef}
                   title="Pulses softly on each procedural loop phrase"
-                  className="w-2 h-2 rounded-full bg-amber-300 shrink-0"
-                  style={{ opacity: config.ambientMusicEnabled ? 0.25 : 0.14 }}
+                  className="w-2.5 h-2.5 rounded-full bg-amber-300 shrink-0 transition-transform"
+                  style={{ opacity: config.ambientMusicEnabled ? 0.28 : 0.14 }}
                 />
                 <span
                   ref={musicMoodRef}
                   className="px-2 py-0.5 rounded-full text-[9px] border border-amber-300/30 bg-amber-400/10 text-amber-100 whitespace-nowrap"
                 >
-                  {config.ambientMusicEnabled ? 'Serene Ambient' : 'Off'}
+                  {initialMoodLabel}
                 </span>
                 <span
                   ref={musicChordRef}
                   className="font-mono text-[10px] text-cyan-200/90 whitespace-nowrap"
                 >
-                  {config.ambientMusicEnabled ? 'I maj9' : ''}
+                  {initialChordLabel}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
@@ -727,6 +1191,14 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 open={openInfoId === 'ambient'}
                 onToggle={toggleInfo}
               />
+              <button
+                type="button"
+                title="Preview active Ambient Music bar"
+                onClick={() => onAudition('ambient')}
+                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors whitespace-nowrap"
+              >
+                Test
+              </button>
               <button
                 type="button"
                 aria-pressed={config.ambientMusicEnabled}
@@ -860,211 +1332,13 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </div>
         </section>
 
-        {/* 1. Breath Sound */}
-        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                  Breath Sound
-                </span>
-                <div
-                  className="w-12 h-1.5 rounded-full bg-slate-800/90 overflow-hidden shrink-0"
-                  title="Live breath tide level"
-                >
-                  <div
-                    ref={breathBarRef}
-                    className="h-full w-full rounded-full bg-cyan-300 origin-left transition-none"
-                    style={{ transform: 'scaleX(0.08)', opacity: 0.25 }}
-                  />
-                </div>
-                {loadingState?.breath && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-cyan-400/15 border border-cyan-300/40 text-cyan-100">
-                    Loading...
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{breathNote}</p>
-            </div>
-            <InfoToggleButton
-              channelId="breath"
-              channelTitle="Breath Sound"
-              open={openInfoId === 'breath'}
-              onToggle={toggleInfo}
-            />
-          </div>
-
-          {openInfoId === 'breath' && <InfoDisclosureCard guide={CHANNEL_GUIDES.breath} />}
-
-          <select
-            aria-label="Breath Sound"
-            value={config.noiseModel}
-            {...selectHandlers}
-            onChange={(e) => onUpdateConfig({ noiseModel: e.target.value as AlienNoiseModel })}
-            className={selectClassName}
-          >
-            <optgroup label="Soft Noise" className={optGroupClass}>
-              {COLORED_NOISE_OPTIONS.map((n) => (
-                <option key={n.id} value={n.id} className={optionClass}>
-                  {NOISE_DESCRIPTIVE_LABEL[n.id] ?? n.label}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Nature" className={optGroupClass}>
-              {NATURE_BREATH_META.map((n) => (
-                <option key={n.id} value={n.id} className={optionClass}>
-                  {n.label}
-                </option>
-              ))}
-            </optgroup>
-            <option value="off" className={optionClass}>
-              Off
-            </option>
-          </select>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <label className="block">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Level</span>
-                <span className="font-mono text-cyan-200 tabular-nums">
-                  {Math.round(config.breathVolume * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.breathVolume}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ breathVolume: parseFloat(e.target.value) })}
-                aria-label="Breath Sound Level"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-              />
-            </label>
-
-            <label className="block">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Warmth</span>
-                <span className="font-mono text-cyan-200 tabular-nums">
-                  {Math.round(config.breathBrightness * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.breathBrightness}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ breathBrightness: parseFloat(e.target.value) })}
-                aria-label="Breath Sound Warmth"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-              />
-            </label>
-
-            <label className="block">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Swell</span>
-                <span className="font-mono text-cyan-200 tabular-nums">
-                  {Math.round(config.breathDepth * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.02}
-                value={config.breathDepth}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ breathDepth: parseFloat(e.target.value) })}
-                aria-label="Breath Sound Swell"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-              />
-            </label>
-          </div>
-        </section>
-
-        {/* 2. Breath Turnarounds */}
-        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                  Breath Turnarounds
-                </span>
-                <span
-                  ref={turnDotRef}
-                  title="Lights when a turnaround cue fires"
-                  className="w-2 h-2 rounded-full bg-cyan-300 shrink-0"
-                  style={{ opacity: 0.22 }}
-                />
-                {loadingState?.turnaround && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-cyan-400/15 border border-cyan-300/40 text-cyan-100">
-                    Loading...
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{turnaroundNote}</p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <InfoToggleButton
-                channelId="turnaround"
-                channelTitle="Breath Turnarounds"
-                open={openInfoId === 'turnaround'}
-                onToggle={toggleInfo}
-              />
-              <button
-                type="button"
-                disabled={config.turnaroundTimbre === 'off'}
-                title={
-                  config.turnaroundTimbre === 'off'
-                    ? 'Choose a turnaround sound to preview'
-                    : 'Preview next breath turnaround cue'
-                }
-                onClick={() => onAudition('turnaround')}
-                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
-              >
-                Test
-              </button>
-            </div>
-          </div>
-
-          {openInfoId === 'turnaround' && <InfoDisclosureCard guide={CHANNEL_GUIDES.turnaround} />}
-
-          <select
-            aria-label="Breath Turnarounds Sound"
-            value={config.turnaroundTimbre}
-            {...selectHandlers}
-            onChange={(e) =>
-              onUpdateConfig({ turnaroundTimbre: e.target.value as AlienTurnaroundTimbre })
-            }
-            className={selectClassName}
-          >
-            <optgroup label="Musical Cues" className={optGroupClass}>
-              {TURNAROUND_SYNTH_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id} className={optionClass}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Wildlife Calls (Calm Exhale Cycle)" className={optGroupClass}>
-              {WILDLIFE_TURNAROUND_META.map((opt) => (
-                <option key={opt.id} value={opt.id} className={optionClass}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-            <option value="off" className={optionClass}>
-              Off
-            </option>
-          </select>
-
+        {/* 6. Compact Room Reverb Bar */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/60 px-3 py-2">
           <label className="block">
             <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-              <span>Volume</span>
-              <span className="font-mono text-cyan-200 tabular-nums">
-                {Math.round(config.turnaroundVolume * 100)}%
+              <span>Room Reverb</span>
+              <span className="font-mono text-cyan-200/90 tabular-nums">
+                {Math.round(config.reverbMix * 100)}%
               </span>
             </div>
             <input
@@ -1072,237 +1346,17 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               min={0}
               max={1}
               step={0.02}
-              value={config.turnaroundVolume}
+              value={config.reverbMix}
               {...sliderHandlers}
-              onChange={(e) => onUpdateConfig({ turnaroundVolume: parseFloat(e.target.value) })}
-              aria-label="Breath Turnarounds Volume"
+              onChange={(e) => onUpdateConfig({ reverbMix: parseFloat(e.target.value) })}
+              aria-label="Room Reverb"
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
             />
           </label>
         </section>
 
-        {/* 3. Sync Background */}
-        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                  Sync Background
-                </span>
-                <div
-                  className="w-12 h-1.5 rounded-full bg-slate-800/90 overflow-hidden shrink-0"
-                  title="Live heart-breath coherence swell"
-                >
-                  <div
-                    ref={syncBgBarRef}
-                    className="h-full w-full rounded-full bg-amber-300 origin-left transition-none"
-                    style={{ transform: 'scaleX(0.08)', opacity: 0.22 }}
-                  />
-                </div>
-                {loadingState?.drone && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-amber-400/15 border border-amber-300/40 text-amber-100">
-                    Loading...
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{droneNote}</p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <InfoToggleButton
-                channelId="drone"
-                channelTitle="Sync Background"
-                open={openInfoId === 'drone'}
-                onToggle={toggleInfo}
-              />
-              <button
-                type="button"
-                disabled={config.droneTimbre === 'off'}
-                title={
-                  config.droneTimbre === 'off'
-                    ? 'Select a Sync Background sound to preview'
-                    : 'Preview Sync Background'
-                }
-                onClick={() => onAudition('drone')}
-                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
-              >
-                Test
-              </button>
-            </div>
-          </div>
-
-          {openInfoId === 'drone' && <InfoDisclosureCard guide={CHANNEL_GUIDES.drone} />}
-
-          <select
-            aria-label="Sync Background Sound"
-            value={config.droneTimbre}
-            {...selectHandlers}
-            onChange={(e) => onUpdateConfig({ droneTimbre: e.target.value as AlienDroneTimbre })}
-            className={selectClassName}
-          >
-            <optgroup label="Musical Tones" className={optGroupClass}>
-              {DRONE_SYNTH_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id} className={optionClass}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Living Nature" className={optGroupClass}>
-              {LIVING_DRONE_META.map((opt) => (
-                <option key={opt.id} value={opt.id} className={optionClass}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-            <option value="off" className={optionClass}>
-              Off
-            </option>
-          </select>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sync Background Behavior">
-              {(
-                [
-                  { id: 'coherence_swell', label: 'Swells on Sync' },
-                  { id: 'steady', label: 'Steady' }
-                ] as { id: AlienDroneBehavior; label: string }[]
-              ).map((b) => {
-                const sel = config.droneBehavior === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    aria-pressed={sel}
-                    onClick={() => onUpdateConfig({ droneBehavior: b.id })}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-[0.06em] border transition-colors whitespace-nowrap ${
-                      sel
-                        ? 'bg-cyan-400/20 border-cyan-300/60 text-cyan-100'
-                        : 'border-slate-700/55 bg-slate-900/55 text-slate-300/90 hover:border-cyan-400/45'
-                    }`}
-                  >
-                    {b.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="flex-1 min-w-[8.5rem] block">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Level</span>
-                <span className="font-mono text-amber-200 tabular-nums">
-                  {Math.round(config.droneVolume * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.droneVolume}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ droneVolume: parseFloat(e.target.value) })}
-                aria-label="Sync Background Level"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-              />
-            </label>
-          </div>
-        </section>
-
-        {/* 4. Sync Chime */}
-        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                  Sync Chime
-                </span>
-                <span
-                  ref={syncChimeDotRef}
-                  title="Lights when heart-breath lock chime fires"
-                  className="w-2 h-2 rounded-full bg-amber-300 shrink-0"
-                  style={{ opacity: 0.22 }}
-                />
-                {loadingState?.sync && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-amber-400/15 border border-amber-300/40 text-amber-100">
-                    Loading...
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{syncNote}</p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <InfoToggleButton
-                channelId="sync"
-                channelTitle="Sync Chime"
-                open={openInfoId === 'sync'}
-                onToggle={toggleInfo}
-              />
-              <button
-                type="button"
-                disabled={config.syncTimbre === 'off'}
-                title={
-                  config.syncTimbre === 'off'
-                    ? 'Select a Sync Chime sound to preview'
-                    : 'Preview Sync Chime'
-                }
-                onClick={() => onAudition('sync')}
-                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
-              >
-                Test
-              </button>
-            </div>
-          </div>
-
-          {openInfoId === 'sync' && <InfoDisclosureCard guide={CHANNEL_GUIDES.sync} />}
-
-          <select
-            aria-label="Sync Chime Sound"
-            value={config.syncTimbre}
-            {...selectHandlers}
-            onChange={(e) => onUpdateConfig({ syncTimbre: e.target.value as AlienSyncTimbre })}
-            className={selectClassName}
-          >
-            <optgroup label="Musical Swells" className={optGroupClass}>
-              {SYNC_SYNTH_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id} className={optionClass}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Wildlife Calls (On Sync Lock)" className={optGroupClass}>
-              {WILDLIFE_SYNC_META.map((opt) => (
-                <option key={opt.id} value={opt.id} className={optionClass}>
-                  {opt.label}
-                </option>
-              ))}
-            </optgroup>
-            <option value="off" className={optionClass}>
-              Off
-            </option>
-          </select>
-
-          <label className="block">
-            <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-              <span>Volume</span>
-              <span className="font-mono text-amber-200 tabular-nums">
-                {Math.round(config.syncVolume * 100)}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.02}
-              value={config.syncVolume}
-              {...sliderHandlers}
-              onChange={(e) => onUpdateConfig({ syncVolume: parseFloat(e.target.value) })}
-              aria-label="Sync Chime Volume"
-              className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-            />
-          </label>
-        </section>
-
-        {/* 5. Collapsible Heartbeat Pulse Drawer */}
-        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-3 space-y-2">
+        {/* 7. Collapsible Heartbeat Pulse Drawer */}
+        <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -1316,7 +1370,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               <span
                 ref={beatDotRef}
                 title="Pulses on each detected heartbeat"
-                className="w-2 h-2 rounded-full bg-rose-300 shrink-0"
+                className="w-2.5 h-2.5 rounded-full bg-rose-300 shrink-0 transition-transform"
                 style={{ opacity: 0.2 }}
               />
               <span className="px-2 py-0.5 rounded-full text-[9px] border border-slate-700/70 bg-slate-900/80 text-slate-300 whitespace-nowrap">
@@ -1334,19 +1388,21 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 open={openInfoId === 'heartbeat'}
                 onToggle={toggleInfo}
               />
-              <button
-                type="button"
-                disabled={config.heartbeatTimbre === 'off'}
-                title={
-                  config.heartbeatTimbre === 'off'
-                    ? 'Select a Heartbeat Pulse sound to preview'
-                    : 'Preview Heartbeat Pulse'
-                }
-                onClick={() => onAudition('heartbeat')}
-                className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-500/55 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
-              >
-                Test
-              </button>
+              {(config.heartbeatTimbre !== 'off' || heartbeatOpen) && (
+                <button
+                  type="button"
+                  disabled={config.heartbeatTimbre === 'off'}
+                  title={
+                    config.heartbeatTimbre === 'off'
+                      ? 'Select a Heartbeat Pulse sound to preview'
+                      : 'Preview Heartbeat Pulse'
+                  }
+                  onClick={() => onAudition('heartbeat')}
+                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-500/55 text-slate-200 hover:border-cyan-300/50 hover:text-cyan-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent whitespace-nowrap"
+                >
+                  Test
+                </button>
+              )}
             </div>
           </div>
 
@@ -1367,7 +1423,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               ))}
             </select>
 
-            <label className="block">
+            <label className={config.heartbeatTimbre !== 'off' ? 'block' : 'hidden'}>
               <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
                 <span>Volume</span>
                 <span className="font-mono text-slate-200 tabular-nums">
@@ -1389,8 +1445,8 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           </div>
         </section>
 
-        {/* 6. Collapsible Musical Tuning Drawer */}
-        <section className="rounded-xl border border-amber-300/25 bg-slate-950/70 p-3 space-y-2">
+        {/* 8. Collapsible Musical Tuning Drawer */}
+        <section className="rounded-xl border border-amber-300/25 bg-slate-950/70 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -1429,77 +1485,40 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
           {openInfoId === 'tuning' && <InfoDisclosureCard guide={CHANNEL_GUIDES.tuning} />}
 
-          <div className={tuningOpen ? 'space-y-2.5 pt-1 border-t border-slate-800/80' : 'hidden'}>
+          <div className={tuningOpen ? 'space-y-3 pt-1 border-t border-slate-800/80' : 'hidden'}>
             {!hasAnyMusicalChannel && (
               <p className="text-[11px] text-slate-400 italic">
-                Applies when a musical tone is selected above.
+                Applies when Ambient Music or a musical tone above is active.
               </p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Voice Range</div>
-                <select
-                  aria-label="Voice Range"
-                  value={config.voiceRange}
-                  {...selectHandlers}
-                  onChange={(e) => {
-                    const id = e.target.value as AlienVoiceRangeId;
-                    const preset = VOICE_RANGE_PRESETS.find((v) => v.id === id);
-                    if (preset) {
-                      onUpdateConfig({ voiceRange: preset.id, rootPitchHz: preset.pitchHz });
-                    }
-                  }}
-                  className={selectClassName}
-                >
-                  {VOICE_RANGE_PRESETS.map((v) => (
-                    <option key={v.id} value={v.id} className={optionClass}>
-                      {v.label} ({v.note} · {v.pitchHz} Hz)
-                    </option>
-                  ))}
-                  {config.voiceRange === 'custom' && (
-                    <option value="custom" className={optionClass}>
-                      Custom ({formatPitchNoteLabel(config.rootPitchHz)})
-                    </option>
-                  )}
-                </select>
-              </label>
-
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Chord Style</div>
-                <select
-                  aria-label="Chord Style"
-                  value={config.goldenChord}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ goldenChord: e.target.value as GoldenChordVoicing })}
-                  className={selectClassName}
-                >
-                  {GOLDEN_CHORD_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className={optionClass}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Scale</div>
-                <select
-                  aria-label="Musical Scale"
-                  value={config.musicScale}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ musicScale: e.target.value as FractalMusicScale })}
-                  className={selectClassName}
-                >
-                  {MUSIC_SCALE_OPTIONS.map((s) => (
-                    <option key={s.id} value={s.id} className={optionClass}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {/* Scope 1: Key & Richness across Loops, Drones & Chimes */}
+            <div className="space-y-2">
+              <div className="text-[9px] uppercase tracking-[0.14em] text-amber-200/80">
+                Key & Richness — Loops, Drones & Chimes
+              </div>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Voice Range Presets">
+                {VOICE_RANGE_PRESETS.map((v) => {
+                  const sel = voicePresetId === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      aria-pressed={sel}
+                      onClick={() =>
+                        onUpdateConfig({ voiceRange: v.id, rootPitchHz: v.pitchHz })
+                      }
+                      className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
+                        sel
+                          ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                          : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
+                      }`}
+                    >
+                      {v.label} · {v.note}
+                    </button>
+                  );
+                })}
+              </div>
 
               <label className="block">
                 <div className="flex items-center justify-between gap-2 text-[10px] text-slate-300 mb-0.5">
@@ -1524,55 +1543,97 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                     onUpdateConfig({ rootPitchHz: key.pitchHz, voiceRange: key.voicePreset ?? 'custom' });
                   }}
                   aria-label="Musical Key"
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300 mt-2"
+                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+                />
+              </label>
+
+              <label className="block">
+                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
+                  <span>Harmonic Richness</span>
+                  <span className="font-mono text-amber-200 tabular-nums">
+                    {Math.round(config.goldenBloom * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={config.goldenBloom}
+                  {...sliderHandlers}
+                  onChange={(e) => onUpdateConfig({ goldenBloom: parseFloat(e.target.value) })}
+                  aria-label="Harmonic Richness"
+                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
                 />
               </label>
             </div>
 
-            <label className="block">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Harmonic Richness</span>
-                <span className="font-mono text-amber-200 tabular-nums">
-                  {Math.round(config.goldenBloom * 100)}%
-                </span>
+            {/* Scope 2: Synth Chimes & Drones Only */}
+            <div className="space-y-2 pt-2 border-t border-slate-800/70">
+              <div className="text-[9px] uppercase tracking-[0.14em] text-cyan-200/80">
+                Chime & Drone Voicing — Synth Cues
               </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.goldenBloom}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ goldenBloom: parseFloat(e.target.value) })}
-                aria-label="Harmonic Richness"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-              />
-            </label>
-
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Melody Style">
-              {(
-                [
-                  { id: 'fractal', label: 'Evolving Melody' },
-                  { id: 'minimal', label: 'Simple Chimes' }
-                ] as { id: FractalMusicStyle; label: string }[]
-              ).map((st) => {
-                const sel = config.musicStyle === st.id;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    aria-pressed={sel}
-                    onClick={() => onUpdateConfig({ musicStyle: st.id })}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-[0.06em] border transition-colors whitespace-nowrap ${
-                      sel
-                        ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
-                        : 'border-slate-700/55 bg-slate-900/55 text-slate-300/90 hover:border-amber-300/45'
-                    }`}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="block">
+                  <div className="text-[10px] text-slate-300 mb-0.5">Chord Style</div>
+                  <select
+                    aria-label="Chord Style"
+                    value={config.goldenChord}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ goldenChord: e.target.value as GoldenChordVoicing })}
+                    className={selectClassName}
                   >
-                    {st.label}
-                  </button>
-                );
-              })}
+                    {GOLDEN_CHORD_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <div className="text-[10px] text-slate-300 mb-0.5">Scale</div>
+                  <select
+                    aria-label="Musical Scale"
+                    value={config.musicScale}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ musicScale: e.target.value as FractalMusicScale })}
+                    className={selectClassName}
+                  >
+                    {MUSIC_SCALE_OPTIONS.map((s) => (
+                      <option key={s.id} value={s.id} className={optionClass}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Melody Style">
+                {(
+                  [
+                    { id: 'fractal', label: 'Evolving Melody' },
+                    { id: 'minimal', label: 'Simple Chimes' }
+                  ] as { id: FractalMusicStyle; label: string }[]
+                ).map((st) => {
+                  const sel = config.musicStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      aria-pressed={sel}
+                      onClick={() => onUpdateConfig({ musicStyle: st.id })}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-[0.06em] border transition-colors whitespace-nowrap ${
+                        sel
+                          ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                          : 'border-slate-700/55 bg-slate-900/55 text-slate-300/90 hover:border-amber-300/45'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>

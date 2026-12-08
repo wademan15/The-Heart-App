@@ -268,6 +268,15 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   assert.match(mixer, /id:\s*'twilight_lake'[\s\S]*?ambientMusicEnabled:\s*false/);
   assert.match(mixer, /id:\s*'cozy_hearth'[\s\S]*?droneTimbre:\s*'cat_purr'/);
   assert.match(mixer, /id:\s*'breath_only'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /isPresetMatched\(config, preset\)/);
+  assert.ok(mixer.includes('aria-label="Breath Sound Tone"'), 'Breath tone control must be labeled Tone rather than Warmth');
+  assert.equal(mixer.includes('Breath Sound Warmth'), false, 'Reversed Breath Sound Warmth label must stay removed');
+  assert.ok(mixer.includes("onAudition('breath')"), 'Breath Sound must provide Test audition');
+  assert.ok(mixer.includes("onAudition('ambient')"), 'Ambient Music must provide Test audition');
+  assert.ok(
+    mixer.indexOf('channelTitle="Sync Chime"') < mixer.indexOf('channelTitle="Ambient Music"'),
+    'All 4 core biofeedback channels including Sync Chime must sit upfront ahead of Ambient Music'
+  );
   assert.match(mixer, /New Groove/);
   for (const loopLabel of ['Chords', 'Bass', 'Melody', 'Space & Feel']) {
     assert.ok(mixer.includes(loopLabel), `Mixer missing mix-and-match loop selector: ${loopLabel}`);
