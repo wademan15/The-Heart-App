@@ -105,7 +105,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
         <div
           role="tablist"
           aria-label={typeof title === 'string' ? title : title.empirical}
-          className={`flex items-center gap-1.5 overflow-x-auto pb-1.5 border-b ${
+          className={`flex flex-wrap items-center gap-1.5 pb-2 border-b ${
             isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
           }`}
         >
@@ -118,7 +118,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelectTab(tab.id)}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1.5 max-w-full ${
                   active
                     ? isDarkMode
                       ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
@@ -131,7 +131,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
                 <span>{resolveLabel(tab.label)}</span>
                 {tab.badge && (
                   <span
-                    className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                    className={`hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.2 rounded ${
                       active
                         ? isDarkMode
                           ? 'bg-cyan-500/20 text-cyan-300'
