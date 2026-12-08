@@ -239,7 +239,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       fluidRef.current.reset();
       return;
     }
-    const raw = waveform.map(p => p.v);
+    const raw = waveform.map(p => (p.v > 220 ? 60000 / Math.max(250, Math.min(2500, p.v)) : p.v));
     const prev = prevRawRef.current;
     const shift = prev.length >= 4 ? detectSampleShift(prev, raw, 24) : 0;
     const now = performance.now();
@@ -247,6 +247,16 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     if (prev.length === 0) {
       smoothedRef.current = smoothGaussian1D(raw, 1.35);
       fluidRef.current.reset();
+      let sum = 0;
+      for (let i = 0; i < raw.length; i++) sum += raw[i];
+      const initMean = sum / raw.length;
+      let initDev = 8;
+      for (let i = 0; i < raw.length; i++) {
+        const d = Math.abs(raw[i] - initMean);
+        if (d > initDev) initDev = d;
+      }
+      baselineRef.current = initMean;
+      halfSpanRef.current = Math.max(10, Math.min(45, initDev * 1.28));
       anchorTimeMsRef.current = now;
       lastPacketMsRef.current = now;
       packetIdRef.current += 1;
@@ -476,7 +486,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             countMean++;
           }
           const rawMean = countMean > 0 ? meanSum / countMean : st.bpm || 65;
-          if (countMean < 12 && Math.abs(rawMean - baselineRef.current) > 25) {
+          if (!Number.isFinite(baselineRef.current) || Math.abs(rawMean - baselineRef.current) > 40) {
             baselineRef.current = rawMean;
           } else {
             baselineRef.current = glide(baselineRef.current, rawMean, 1.4, dt);
@@ -487,7 +497,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             const d = Math.abs(vals[k] - baselineRef.current);
             if (d > maxDev) maxDev = d;
           }
-          const desiredHalfSpan = Math.max(10, Math.min(35, maxDev * 1.25));
+          const desiredHalfSpan = Math.max(10, Math.min(45, maxDev * 1.28));
           halfSpanRef.current = glide(
             halfSpanRef.current,
             desiredHalfSpan,
