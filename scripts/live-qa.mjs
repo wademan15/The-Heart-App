@@ -1,0 +1,411 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+
+function parseArgs(argv) {
+  const opts = {
+    url: 'https://wademan15.github.io/The-Heart-App/',
+    mode: 'quick',
+    theme: 'day',
+    viewport: '390x844',
+    out: path.join(os.tmpdir(), 'heart-live-qa')
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--url' && argv[i + 1]) opts.url = argv[++i];
+    else if (a === '--mode' && argv[i + 1]) opts.mode = argv[++i];
+    else if (a === '--theme' && argv[i + 1]) opts.theme = argv[++i];
+    else if (a === '--viewport' && argv[i + 1]) opts.viewport = argv[++i];
+    else if (a === '--out' && argv[i + 1]) opts.out = argv[++i];
+  }
+  const [wStr, hStr] = opts.viewport.split('x');
+  opts.width = Math.max(320, Number(wStr) || 390);
+  opts.height = Math.max(480, Number(hStr) || 844);
+  return opts;
+}
+
+function loadPlaywright() {
+  try {
+    return require('playwright');
+  } catch {
+    const roots = [];
+    if (process.env.LOCALAPPDATA) roots.push(path.join(process.env.LOCALAPPDATA, 'npm-cache', '_npx'));
+    roots.push(path.join(os.homedir(), '.npm', '_npx'));
+    for (const root of roots) {
+      if (!fs.existsSync(root)) continue;
+      for (const entry of fs.readdirSync(root)) {
+        const candidate = path.join(root, entry, 'node_modules', 'playwright');
+        if (fs.existsSync(candidate)) return require(candidate);
+      }
+    }
+  }
+  console.error('Playwright not found. Install locally (`npm i -D playwright`) or run `npx playwright --version` once.');
+  process.exit(1);
+}
+
+function findBrowserExecutable() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser'
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+async function analyzeFrames(page, b64Frames, makeStrip, theme) {
+  return page.evaluate(
+    async ({ frames, stripMode, themeMode }) => {
+      const W = 96;
+      const H = 54;
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      const bitmaps = [];
+      const imgs = [];
+
+      for (const b64 of frames) {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + b64;
+        await new Promise((res, rej) => {
+          img.onload = res;
+          img.onerror = rej;
+        });
+        imgs.push(img);
+        ctx.clearRect(0, 0, W, H);
+        ctx.drawImage(img, 0, 0, W, H);
+        bitmaps.push(new Uint8ClampedArray(ctx.getImageData(0, 0, W, H).data));
+      }
+
+      const b0 = bitmaps[0];
+      const corners = [0, (W - 1) * 4, (H - 1) * W * 4, ((H - 1) * W + W - 1) * 4];
+      let bgR = 0;
+      let bgG = 0;
+      let bgB = 0;
+      for (const ci of corners) {
+        bgR += b0[ci];
+        bgG += b0[ci + 1];
+        bgB += b0[ci + 2];
+      }
+      bgR /= 4;
+      bgG /= 4;
+      bgB /= 4;
+      const bgLum = Math.round(0.299 * bgR + 0.587 * bgG + 0.114 * bgB);
+
+      const diffs = [];
+      const maxColDeltas = [];
+      const ySpans = [];
+      for (let f = 0; f < bitmaps.length; f++) {
+        const cur = bitmaps[f];
+        let minY = H;
+        let maxY = -1;
+        for (let y = 4; y < H - 4; y++) {
+          let rowInk = 0;
+          for (let x = 4; x < W - 4; x++) {
+            const i = (y * W + x) * 4;
+            if (Math.abs(cur[i] - bgR) + Math.abs(cur[i + 1] - bgG) + Math.abs(cur[i + 2] - bgB) > 45) rowInk++;
+          }
+          if (rowInk >= 2) {
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+        ySpans.push(maxY >= minY ? (maxY - minY) / H : 0);
+
+        if (f > 0) {
+          const prev = bitmaps[f - 1];
+          let sumDiff = 0;
+          let maxCol = 0;
+          for (let x = 2; x < W - 2; x++) {
+            let colChanged = 0;
+            for (let y = 2; y < H - 2; y++) {
+              const i = (y * W + x) * 4;
+              const d =
+                (Math.abs(cur[i] - prev[i]) + Math.abs(cur[i + 1] - prev[i + 1]) + Math.abs(cur[i + 2] - prev[i + 2])) /
+                765;
+              sumDiff += d;
+              if (d > 0.08) colChanged++;
+            }
+            if (colChanged / (H - 4) > maxCol) maxCol = colChanged / (H - 4);
+          }
+          diffs.push(sumDiff / ((W - 4) * (H - 4)));
+          maxColDeltas.push(maxCol);
+        }
+      }
+
+      const sorted = [...diffs].sort((a, b) => a - b);
+      const medianDiff = sorted[Math.floor(sorted.length / 2)] || 0;
+      const meanDiff = diffs.reduce((a, b) => a + b, 0) / Math.max(1, diffs.length);
+      const maxDiff = Math.max(0, ...diffs);
+      const spikeRatio = maxDiff / Math.max(medianDiff, 0.0008);
+      const valid = ySpans.filter(s => s > 0);
+      const ySpanRange = valid.length ? Math.max(...valid) - Math.min(...valid) : 0;
+      let ySpanMaxStep = 0;
+      for (let i = 1; i < ySpans.length; i++) {
+        ySpanMaxStep = Math.max(ySpanMaxStep, Math.abs(ySpans[i] - ySpans[i - 1]));
+      }
+      const maxColJump = Math.max(0, ...maxColDeltas);
+
+      const flags = [];
+      if (themeMode === 'day' && bgLum < 38) flags.push('DARK_IN_DAY');
+      if (maxDiff < 0.0003) flags.push('FROZEN');
+      if (ySpanMaxStep >= 0.09 || ySpanRange >= 0.22) flags.push('SCALE_PUMP');
+      if (spikeRatio >= 2.8 && maxDiff >= 0.012) flags.push('JUMP_SPIKE');
+      if (maxColJump >= 0.55 && maxDiff >= 0.01) flags.push('VERTICAL_CLIFF');
+
+      let stripB64 = null;
+      if (stripMode === 'force' || (stripMode === 'auto' && flags.length > 0)) {
+        const picks = [0, Math.floor(imgs.length / 3), Math.floor((2 * imgs.length) / 3), imgs.length - 1];
+        const sw = 240;
+        const sh = Math.max(90, Math.round((imgs[0].height / Math.max(1, imgs[0].width)) * sw));
+        const sc = document.createElement('canvas');
+        sc.width = sw * 4 + 12;
+        sc.height = sh + 18;
+        const sctx = sc.getContext('2d');
+        sctx.fillStyle = '#0f172a';
+        sctx.fillRect(0, 0, sc.width, sc.height);
+        picks.forEach((idx, k) => {
+          sctx.drawImage(imgs[idx], k * (sw + 4), 16, sw, sh);
+          sctx.fillStyle = '#e2e8f0';
+          sctx.font = '11px monospace';
+          sctx.fillText(`f${idx}`, k * (sw + 4) + 4, 12);
+        });
+        stripB64 = sc.toDataURL('image/png').split(',')[1];
+      }
+
+      return {
+        bgLum,
+        meanDiff: +meanDiff.toFixed(4),
+        maxDiff: +maxDiff.toFixed(4),
+        spikeRatio: +spikeRatio.toFixed(2),
+        ySpanRange: +ySpanRange.toFixed(3),
+        ySpanMaxStep: +ySpanMaxStep.toFixed(3),
+        maxColJump: +maxColJump.toFixed(2),
+        flags,
+        stripB64
+      };
+    },
+    { frames: b64Frames, stripMode: makeStrip, themeMode: theme }
+  );
+}
+
+async function auditLayout(page) {
+  return page.evaluate(() => {
+    const docOverflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+    const isMobile = window.innerWidth < 640;
+    const squishedHeaders = [];
+    for (const h2 of document.querySelectorAll('h2')) {
+      const hr = h2.getBoundingClientRect();
+      if (hr.width === 0 || hr.height === 0) continue;
+      const header = h2.closest('div.border-b');
+      const btnRow = header && header.children.length > 1 ? header.children[1] : null;
+      const br = btnRow ? btnRow.getBoundingClientRect() : null;
+      if (isMobile && (hr.width < 190 || (br && br.width > 0 && br.top < hr.bottom - 2))) {
+        squishedHeaders.push({
+          title: h2.textContent?.trim(),
+          titleWidth: Math.round(hr.width),
+          titleBottom: Math.round(hr.bottom),
+          btnRowTop: br ? Math.round(br.top) : null
+        });
+      }
+    }
+    const clippedTablists = [];
+    for (const tl of document.querySelectorAll('[role="tablist"]')) {
+      const r = tl.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (tl.scrollWidth > tl.clientWidth + 1) {
+        clippedTablists.push({
+          label: tl.getAttribute('aria-label'),
+          scrollWidth: tl.scrollWidth,
+          clientWidth: tl.clientWidth
+        });
+      }
+    }
+    return { docOverflow, squishedHeaders, clippedTablists };
+  });
+}
+
+async function sampleCanvas(page, locator, { numFrames, intervalMs, stripMode, slug, outDir, theme }) {
+  await locator.scrollIntoViewIfNeeded({ timeout: 3000 });
+  await page.waitForTimeout(150);
+  const ys = [];
+  const b64s = [];
+  for (let i = 0; i < numFrames; i++) {
+    const box = await locator.boundingBox();
+    if (box) ys.push(Math.round(box.y));
+    b64s.push((await locator.screenshot({ type: 'png', timeout: 5000 })).toString('base64'));
+    if (i < numFrames - 1) await page.waitForTimeout(intervalMs);
+  }
+  const metrics = await analyzeFrames(page, b64s, stripMode, theme);
+  if (metrics.stripB64) {
+    fs.writeFileSync(path.join(outDir, `${slug}.png`), Buffer.from(metrics.stripB64, 'base64'));
+  }
+  delete metrics.stripB64;
+  return {
+    canvasYDriftPx: ys.length ? Math.max(...ys) - Math.min(...ys) : 0,
+    ...metrics
+  };
+}
+
+async function openSuiteFromSidebar(page, nameSubstr) {
+  await page.locator('button[aria-label*="instrument menu sidebar"]').first().click();
+  await page.waitForTimeout(450);
+  const btn = page.locator('button:visible').filter({ hasText: nameSubstr }).last();
+  await btn.scrollIntoViewIfNeeded();
+  await btn.click();
+  await page.waitForTimeout(900);
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  fs.mkdirSync(opts.out, { recursive: true });
+  const { chromium } = loadPlaywright();
+  const executablePath = findBrowserExecutable();
+
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : {}),
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu-sandbox', '--use-gl=angle', '--use-angle=swiftshader']
+  });
+
+  const context = await browser.newContext({
+    viewport: { width: opts.width, height: opts.height },
+    deviceScaleFactor: 2
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+
+  await page.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(2500);
+
+  const mainBtn = page.locator('button:has-text("Main")').first();
+  if (await mainBtn.count()) {
+    await mainBtn.click();
+    await page.waitForTimeout(1200);
+  }
+
+  const wantedThemeLabel = opts.theme === 'night' ? 'Night' : 'Day';
+  const themeBtn = page.locator(`button:has-text("${wantedThemeLabel}"):visible`).first();
+  if (await themeBtn.count()) {
+    await themeBtn.click();
+    await page.waitForTimeout(450);
+  }
+
+  await page.waitForTimeout(12000);
+
+  const checks = [];
+
+  // 1. Holistic Biofeedback Console (Heart & Breath Wave)
+  const consoleLayout = await auditLayout(page);
+  const hc0 = page.locator('canvas:visible').first();
+  const holisticMotion = (await hc0.count())
+    ? await sampleCanvas(page, hc0, {
+        numFrames: 14,
+        intervalMs: 240,
+        stripMode: 'force',
+        slug: 'holistic_console',
+        outDir: opts.out,
+        theme: opts.theme
+      })
+    : { error: 'no_canvas' };
+  checks.push({ view: 'Holistic Biofeedback Console', ...consoleLayout, ...holisticMotion });
+
+  if (opts.mode === 'quick') {
+    await openSuiteFromSidebar(page, 'Contemplative');
+    checks.push({ view: 'Contemplative Lab', ...(await auditLayout(page)) });
+
+    await openSuiteFromSidebar(page, 'Mechanics & Somatic');
+    const sc0 = page.locator('[role="tabpanel"] canvas:visible').first();
+    const seismicMotion = (await sc0.count())
+      ? await sampleCanvas(page, sc0, {
+          numFrames: 10,
+          intervalMs: 240,
+          stripMode: 'force',
+          slug: 'seismic_valve',
+          outDir: opts.out,
+          theme: opts.theme
+        })
+      : { error: 'no_canvas' };
+    checks.push({ view: 'Valve Motion (Seismic)', ...(await auditLayout(page)), ...seismicMotion });
+
+    await openSuiteFromSidebar(page, 'Master Vagal Hub');
+    checks.push({ view: 'Master Vagal Hub', ...(await auditLayout(page)) });
+  } else {
+    await openSuiteFromSidebar(page, '11 Suites');
+    await page.waitForTimeout(1000);
+    const suiteLabels = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('div[role="tablist"]'))
+        .map(el => el.getAttribute('aria-label'))
+        .filter(lbl => lbl && !/view mode|drill|mode/i.test(lbl))
+    );
+    for (const lbl of [...new Set(suiteLabels)]) {
+      const tl = page.locator(`div[role="tablist"][aria-label="${lbl}"]`).first();
+      if (!(await tl.count())) continue;
+      const tabs = tl.locator('button[role="tab"]');
+      const nTabs = await tabs.count();
+      for (let k = 0; k < nTabs; k++) {
+        const tabBtn = tabs.nth(k);
+        const tabName = ((await tabBtn.textContent()) || `tab_${k}`).trim().replace(/\s+/g, ' ');
+        await tabBtn.scrollIntoViewIfNeeded({ timeout: 3000 });
+        await tabBtn.click({ timeout: 3000 });
+        await page.waitForTimeout(850);
+        const layout = await auditLayout(page);
+        const panelCanvas = tl.locator('xpath=following-sibling::div[@role="tabpanel"][1]//canvas').first();
+        const motion = (await panelCanvas.count())
+          ? await sampleCanvas(page, panelCanvas, {
+              numFrames: 8,
+              intervalMs: 220,
+              stripMode: 'auto',
+              slug: `${lbl}_${tabName}`.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 60),
+              outDir: opts.out,
+              theme: opts.theme
+            })
+          : { status: 'SVG_ONLY' };
+        checks.push({ view: `${lbl} :: ${tabName}`, ...layout, ...motion });
+      }
+    }
+  }
+
+  await browser.close();
+
+  const failures = checks.filter(c => {
+    if (c.error || c.docOverflow) return true;
+    if (c.squishedHeaders?.length || c.clippedTablists?.length) return true;
+    if (c.flags?.includes('DARK_IN_DAY')) return true;
+    if (c.view === 'Holistic Biofeedback Console' && c.flags?.length) return true;
+    if (c.view === 'Valve Motion (Seismic)' && c.canvasYDriftPx > 0) return true;
+    return false;
+  });
+
+  const summary = {
+    url: opts.url,
+    mode: opts.mode,
+    theme: opts.theme,
+    viewport: `${opts.width}x${opts.height}`,
+    outDir: opts.out,
+    pageErrors,
+    totalChecks: checks.length,
+    failureCount: failures.length,
+    checks
+  };
+
+  fs.writeFileSync(path.join(opts.out, 'report.json'), JSON.stringify(summary, null, 2));
+  console.log(JSON.stringify(summary, null, 2));
+  process.exit(pageErrors.length > 0 || failures.length > 0 ? 1 : 0);
+}
+
+main().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
