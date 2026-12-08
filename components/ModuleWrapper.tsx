@@ -364,7 +364,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                 } select-none border-b transition-colors relative z-10 min-w-0`}
                 style={headerStyle}
             >
-                <div className={`flex items-start gap-2 sm:gap-2.5 ${isEmbedded ? 'min-w-0' : 'min-w-[min(210px,100%)]'} flex-1`}>
+                <div className="flex items-start gap-2 sm:gap-2.5 min-w-[min(200px,100%)] flex-1">
                     {!isFocused && !isEmbedded && (
                         <div
                             draggable
@@ -404,9 +404,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     </div>
                 </div>
 
-                <div className={`flex items-center gap-1.5 max-w-full flex-wrap ${
-                    isEmbedded ? 'ml-auto justify-end' : 'w-full sm:w-auto sm:ml-auto justify-between sm:justify-end'
-                }`}>
+                <div className="flex items-center gap-1.5 max-w-full flex-wrap w-full sm:w-auto sm:ml-auto justify-between sm:justify-end">
                     {isPowered && headerContent && (
                         <div className="mr-1 hidden md:block">
                             {headerContent}

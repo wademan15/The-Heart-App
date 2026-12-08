@@ -1822,8 +1822,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       }}
     >
       <div className="flex flex-col gap-3 min-w-0">
-        {/* Signal Quality Gate Notice (>20% beat artifacts or epoch rejected) */}
-        {quality.sqiGated && (
+        {/* Signal Quality Gate Notice (connected hardware strap only) */}
+        {quality.sqiGated && isConnected && (
           <div
             role="status"
             className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${

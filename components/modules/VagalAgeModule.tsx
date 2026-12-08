@@ -1440,11 +1440,17 @@ export const VagalAgeModule: React.FC<VagalAgeModuleProps> = ({
               'Awaiting cardiac beat stream...'
             );
       case 'NOISY':
-        return t(
-          'Signal looks shaky — adjust your strap and sit still briefly',
-          `Signal noisy (${effectiveArtifactPct}% artifacts) — check electrode contact`,
-          `Artifact gate active (${effectiveArtifactPct}%) — stabilize contact before sampling`
-        );
+        return !isConnected
+          ? t(
+              'Demo rhythm settling...',
+              'Simulated rhythm settling...',
+              'Synthetic rhythm stabilizing...'
+            )
+          : t(
+              'Signal looks shaky — adjust your strap and sit still briefly',
+              `Signal noisy (${effectiveArtifactPct}% artifacts) — check electrode contact`,
+              `Artifact gate active (${effectiveArtifactPct}%) — stabilize contact before sampling`
+            );
       case 'WARMING_UP':
         return t(
           `Settling into your heart rhythm (${Math.round(readiness.warmupSec)}/${VAGAL_WARMUP_SEC}s)`,
