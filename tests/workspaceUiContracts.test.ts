@@ -247,7 +247,7 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
 
   // 8 Curated Balanced Starting Mixes + Mix-and-Match Ambient Loops + Live meter refs
   for (const preset of [
-    'Cosmic Jazz',
+    'Weightless',
     'Temple Resonance',
     'Summer Garden',
     'Woodland Stream',
@@ -258,7 +258,7 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   ]) {
     assert.ok(mixer.includes(preset), `Mixer missing Starting Mix preset: ${preset}`);
   }
-  assert.match(mixer, /id:\s*'cosmic_jazz'[\s\S]*?ambientMusicEnabled:\s*true/);
+  assert.match(mixer, /id:\s*'weightless'[\s\S]*?ambientMusicEnabled:\s*true/);
   assert.match(mixer, /id:\s*'temple_resonance'[\s\S]*?ambientMusicEnabled:\s*false/);
   assert.match(mixer, /id:\s*'summer_garden'[\s\S]*?ambientMusicEnabled:\s*false/);
   assert.match(mixer, /id:\s*'woodland_stream'[\s\S]*?ambientMusicEnabled:\s*false/);
@@ -277,7 +277,7 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
     mixer.indexOf('channelTitle="Sync Chime"') < mixer.indexOf('channelTitle="Ambient Music"'),
     'All 4 core biofeedback channels including Sync Chime must sit upfront ahead of Ambient Music'
   );
-  assert.match(mixer, /New Groove/);
+  assert.match(mixer, /New Progression/);
   for (const loopLabel of ['Chords', 'Bass', 'Melody', 'Space & Feel']) {
     assert.ok(mixer.includes(loopLabel), `Mixer missing mix-and-match loop selector: ${loopLabel}`);
   }

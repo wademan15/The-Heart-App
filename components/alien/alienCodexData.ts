@@ -77,7 +77,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'Before a star can sing to another star, its tide and its pulse must remember they are one wave. Breathe slowly until your heart rides the crest of your lungs, and the void will answer in gold.',
     chamberAudioOverview:
-      'Step inside with your eyes closed: Ambient Music drifts between smoky psychedelic jazz when scattered and radiant ambient chords when your heart rides the golden tide of your lungs, while Breath Sound and Breath Turnarounds mark every rise, pause, and fall.',
+      'Step inside with your eyes closed: Ambient Music drifts between warm suspended mist when scattered and weightless ambient chords when your heart rides the golden tide of your lungs, while Breath Sound and Breath Turnarounds mark every rise, pause, and fall.',
     looks: [
       {
         index: 0,
@@ -150,7 +150,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
         visualGuide:
           'Plots live breath phase on one axis against live heart-rate oscillation on the other. Disjointed breathing scribbles tangled cyan loops; true cardio-pulmonary lock sculpts a clean, glowing golden figure-eight or ellipse repeating smoothly over itself.',
         audioGuide:
-          'Extended psychedelic jazz intervals untangle smoothly into open 6/9 consonance in Ambient Music and Sync Background as the knot closes into luminous symmetry.',
+          'Suspended misty intervals untangle smoothly into open 6/9 consonance in Ambient Music and Sync Background as the knot closes into luminous symmetry.',
         practiceCue:
           'Breathe evenly with soft, unforced turnarounds at peak inhale and empty exhale to open the knot into a wide, luminous loop.'
       }
@@ -437,7 +437,7 @@ export const ALIEN_CODEX: Record<AlienChamberId, AlienChamberCodex> = {
     chamberTransmission:
       'No heart beats alone. Every moment of quiet coherence you anchor writes a permanent star into the sky and ripples gently across the living magnetic field of Earth.',
     chamberAudioOverview:
-      'Anchored in wide planetary stereo: layer Instruments from cosmic jazz to serene harmony, or drift through long-form ocean surf, whales, and evening forest calls as you anchor stars into the sky map.',
+      'Anchored in wide planetary stereo: layer Ambient Music from suspended mist to weightless stillness, or drift through long-form ocean surf, whales, and evening forest calls as you anchor stars into the sky map.',
     looks: [
       {
         index: 0,

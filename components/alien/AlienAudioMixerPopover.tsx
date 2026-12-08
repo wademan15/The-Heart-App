@@ -59,9 +59,9 @@ interface ChannelGuide {
 
 const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   ambient: {
-    when: 'Plays continuous 4-bar procedural music loops locked to one shared bar clock whenever Ambient Music is turned On.',
-    meaning: 'Shifts organically from floating psychedelic jazz when your heart rhythm scatters into luminous, resolving ambient harmony when heart and breath lock.',
-    controls: 'Mix and match Chords, Bass, Melody, and Space & Feel loops independently, or tap New Groove for a fresh harmonic progression.'
+    when: 'Follows your breath pacer continuously whenever Ambient Music is turned On — changing chords calmly across full breath cycles.',
+    meaning: 'Drifts through warm suspended mist when your rhythm scatters and opens into weightless, resolving stillness as heart and breath lock.',
+    controls: 'Mix and match Chords, Bass, Melody, and Space & Feel layers independently, or tap New Progression for a fresh harmonic arc.'
   },
   breath: {
     when: 'Plays continuously whenever audio is on — lifting as you inhale and softening as you exhale.',
@@ -103,24 +103,24 @@ interface QuickMixPreset {
 
 const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
   {
-    id: 'cosmic_jazz',
-    label: 'Cosmic Jazz',
+    id: 'weightless',
+    label: 'Weightless',
     patch: {
       ambientMusicEnabled: true,
-      ambientPadLoop: 'warm_pad',
-      ambientBassLoop: 'moving_bass',
-      ambientMelodyLoop: 'electric_piano',
-      ambientTextureLoop: 'cosmic_echo',
-      ambientMusicVolume: 0.74,
+      ambientPadLoop: 'velvet_pad',
+      ambientBassLoop: 'breath_pulse',
+      ambientMelodyLoop: 'swell_guitar',
+      ambientTextureLoop: 'tape_echo',
+      ambientMusicVolume: 0.76,
       noiseModel: 'brown',
       breathVolume: 0.34,
       breathBrightness: 0.38,
       turnaroundTimbre: 'breath_swell',
-      turnaroundVolume: 0.32,
+      turnaroundVolume: 0.30,
       droneTimbre: 'off',
       syncTimbre: 'cello_swell',
       syncVolume: 0.42,
-      reverbMix: 0.56
+      reverbMix: 0.64
     }
   },
   {
@@ -272,31 +272,31 @@ function isPresetMatched(config: AlienAudioMixerConfig, preset: QuickMixPreset):
 }
 
 const AMBIENT_PAD_OPTIONS: { id: AmbientPadLoopId; label: string }[] = [
-  { id: 'warm_pad', label: 'Warm Pad' },
+  { id: 'velvet_pad', label: 'Velvet Pad' },
   { id: 'tape_strings', label: 'Tape Strings' },
-  { id: 'rhodes_cloud', label: 'Rhodes Cloud' },
+  { id: 'rhodes_cloud', label: 'Warm Rhodes' },
   { id: 'off', label: 'Off' }
 ];
 
 const AMBIENT_BASS_OPTIONS: { id: AmbientBassLoopId; label: string }[] = [
-  { id: 'moving_bass', label: 'Moving Bass' },
-  { id: 'upright_jazz', label: 'Upright Jazz' },
-  { id: 'sub_pulse', label: 'Deep Pulse' },
+  { id: 'breath_pulse', label: 'Breath Pulse' },
+  { id: 'warm_pedal', label: 'Warm Pedal' },
+  { id: 'fifth_drift', label: 'Fifth Drift' },
   { id: 'off', label: 'Off' }
 ];
 
 const AMBIENT_MELODY_OPTIONS: { id: AmbientMelodyLoopId; label: string }[] = [
-  { id: 'electric_piano', label: 'Electric Piano' },
-  { id: 'harp_arp', label: 'Floating Harp' },
-  { id: 'vibraphone', label: 'Vibraphone' },
-  { id: 'glass_marimba', label: 'Glass Marimba' },
+  { id: 'swell_guitar', label: 'Swell Guitar' },
+  { id: 'felt_piano', label: 'Felt Piano' },
+  { id: 'glass_harmonics', label: 'Glass Harmonics' },
+  { id: 'vibraphone', label: 'Slow Vibraphone' },
   { id: 'off', label: 'Off' }
 ];
 
 const AMBIENT_TEXTURE_OPTIONS: { id: AmbientTextureLoopId; label: string }[] = [
-  { id: 'cosmic_echo', label: 'Cosmic Echo' },
-  { id: 'shimmer_wash', label: 'Shimmer Wash' },
-  { id: 'vinyl_brush', label: 'Soft Jazz Brush' },
+  { id: 'tape_echo', label: 'Tape Echo Mist' },
+  { id: 'shimmer_wash', label: 'Octave Shimmer' },
+  { id: 'warm_air', label: 'Warm Tape Air' },
   { id: 'off', label: 'Off' }
 ];
 
@@ -445,8 +445,8 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       if (musicDotRef.current) {
         const age = nowMs - snap.lastMusicStepAtMs;
         const lit =
-          snap.running && config.ambientMusicEnabled && snap.lastMusicStepAtMs > 0 && age >= 0 && age < 650;
-        const k = lit ? Math.max(0.32, 1 - age / 650) : config.ambientMusicEnabled ? 0.28 : 0.14;
+          snap.running && config.ambientMusicEnabled && snap.lastMusicStepAtMs > 0 && age >= 0 && age < 1400;
+        const k = lit ? Math.max(0.32, 1 - age / 1400) : config.ambientMusicEnabled ? 0.28 : 0.14;
         musicDotRef.current.style.opacity = k.toFixed(2);
         musicDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.42).toFixed(2)})` : 'scale(1)';
         musicDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(251, 191, 36, 0.85)' : 'none';
@@ -455,11 +455,11 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       if (musicMoodRef.current) {
         musicMoodRef.current.textContent = !config.ambientMusicEnabled
           ? 'Off'
-          : snap.ambientMood === 'psychedelic_jazz'
-            ? 'Psychedelic Jazz'
-            : snap.ambientMood === 'blending'
-              ? 'Blending'
-              : 'Serene Ambient';
+          : snap.ambientMood === 'suspended_mist'
+            ? 'Suspended Mist'
+            : snap.ambientMood === 'settling'
+              ? 'Settling'
+              : 'Weightless';
       }
 
       if (musicChordRef.current) {
@@ -575,11 +575,11 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const liveSnap = alienAudioEngine.getActivitySnapshot();
   const initialMoodLabel = !config.ambientMusicEnabled
     ? 'Off'
-    : liveSnap.ambientMood === 'psychedelic_jazz'
-      ? 'Psychedelic Jazz'
-      : liveSnap.ambientMood === 'blending'
-        ? 'Blending'
-        : 'Serene Ambient';
+    : liveSnap.ambientMood === 'suspended_mist'
+      ? 'Suspended Mist'
+      : liveSnap.ambientMood === 'settling'
+        ? 'Settling'
+        : 'Weightless';
   const initialChordLabel = config.ambientMusicEnabled
     ? liveSnap.ambientChordName || 'I maj9'
     : '';
@@ -624,7 +624,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               type="button"
               onClick={onReset}
               className="px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors whitespace-nowrap"
-              title="Reset Sound Mixer to Cosmic Jazz Defaults"
+              title="Reset Sound Mixer to Weightless Defaults"
             >
               Reset
             </button>
@@ -1179,7 +1179,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               </div>
               <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
                 {config.ambientMusicEnabled
-                  ? 'Psychedelic jazz loops when scattered — resolves into serene harmony in sync'
+                  ? 'Breath-paced ambient clouds — suspended mist opens into weightless stillness in sync'
                   : 'Off — pure breath or nature soundscape mix active'}
               </p>
             </div>
@@ -1220,10 +1220,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                     onInteractStart();
                     alienAudioEngine.shuffleAmbientGroove();
                   }}
-                  title="Switch to the next 4-bar chord progression and melodic motif"
+                  title="Switch to the next breath-paced chord progression"
                   className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.12em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
                 >
-                  New Groove
+                  New Progression
                 </button>
               )}
             </div>

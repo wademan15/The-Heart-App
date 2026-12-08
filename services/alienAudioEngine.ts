@@ -16,12 +16,15 @@ import {
   FractalMusicComposer,
   ProceduralAmbientLoopEngine,
   classifyAmbientMood,
+  computeBreathPhaseZone,
   computeJazzinessFactor,
+  computeSuspensionFactor,
   type AmbientBassLoopId,
   type AmbientMelodyLoopId,
   type AmbientMoodMode,
   type AmbientPadLoopId,
   type AmbientTextureLoopId,
+  type BreathPhaseZone,
   type FractalMusicScale,
   type FractalMusicStyle,
   type GoldenChordVoicing
@@ -49,6 +52,7 @@ export type {
   AmbientMoodMode,
   AmbientPadLoopId,
   AmbientTextureLoopId,
+  BreathPhaseZone,
   FractalMusicScale,
   FractalMusicStyle,
   GoldenChordVoicing
@@ -60,7 +64,9 @@ export {
   WILDLIFE_SYNC_META,
   WILDLIFE_TURNAROUND_META,
   classifyAmbientMood,
-  computeJazzinessFactor
+  computeBreathPhaseZone,
+  computeJazzinessFactor,
+  computeSuspensionFactor
 };
 export type {
   AlienLivingDroneTimbre,
@@ -391,7 +397,7 @@ export const VOICE_RANGE_PRESETS: {
 
 export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   masterVolume: 0.78,
-  reverbMix: 0.56,
+  reverbMix: 0.64,
   rootPitchHz: 128,
   voiceRange: 'baritone',
   noiseModel: 'brown',
@@ -404,7 +410,7 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   syncTimbre: 'cello_swell',
   syncVolume: 0.42,
   turnaroundTimbre: 'breath_swell',
-  turnaroundVolume: 0.32,
+  turnaroundVolume: 0.30,
   heartbeatTimbre: 'off',
   heartbeatVolume: 0.52,
   goldenChord: 'golden_69',
@@ -412,11 +418,11 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   musicScale: 'lydian',
   musicStyle: 'fractal',
   ambientMusicEnabled: true,
-  ambientMusicVolume: 0.74,
-  ambientPadLoop: 'warm_pad',
-  ambientBassLoop: 'moving_bass',
-  ambientMelodyLoop: 'electric_piano',
-  ambientTextureLoop: 'cosmic_echo'
+  ambientMusicVolume: 0.76,
+  ambientPadLoop: 'velvet_pad',
+  ambientBassLoop: 'breath_pulse',
+  ambientMelodyLoop: 'swell_guitar',
+  ambientTextureLoop: 'tape_echo'
 };
 
 export interface AlienAudioTelemetry {
@@ -532,16 +538,56 @@ export function clampAlienAudioMixerConfig(
   const validGolden: GoldenChordVoicing[] = ['open_fifth', 'golden_69', 'lydian_alien', 'chapel_81'];
   const validScale: FractalMusicScale[] = ['lydian', 'pentatonic', 'dorian', 'overtone'];
   const validStyle: FractalMusicStyle[] = ['fractal', 'minimal'];
-  const validPadLoops: AmbientPadLoopId[] = ['warm_pad', 'tape_strings', 'rhodes_cloud', 'off'];
-  const validBassLoops: AmbientBassLoopId[] = ['moving_bass', 'upright_jazz', 'sub_pulse', 'off'];
+  const validPadLoops: AmbientPadLoopId[] = ['velvet_pad', 'tape_strings', 'rhodes_cloud', 'off'];
+  const validBassLoops: AmbientBassLoopId[] = ['breath_pulse', 'warm_pedal', 'fifth_drift', 'off'];
   const validMelodyLoops: AmbientMelodyLoopId[] = [
-    'electric_piano',
-    'harp_arp',
+    'swell_guitar',
+    'felt_piano',
+    'glass_harmonics',
     'vibraphone',
-    'glass_marimba',
     'off'
   ];
-  const validTextureLoops: AmbientTextureLoopId[] = ['cosmic_echo', 'shimmer_wash', 'vinyl_brush', 'off'];
+  const validTextureLoops: AmbientTextureLoopId[] = ['tape_echo', 'shimmer_wash', 'warm_air', 'off'];
+
+  const rawPad = partial.ambientPadLoop as string | undefined;
+  const migratedPad: AmbientPadLoopId | undefined =
+    rawPad === 'warm_pad'
+      ? 'velvet_pad'
+      : validPadLoops.includes(rawPad as AmbientPadLoopId)
+        ? (rawPad as AmbientPadLoopId)
+        : undefined;
+
+  const rawBass = partial.ambientBassLoop as string | undefined;
+  const migratedBass: AmbientBassLoopId | undefined =
+    rawBass === 'sub_pulse'
+      ? 'breath_pulse'
+      : rawBass === 'moving_bass'
+        ? 'warm_pedal'
+        : rawBass === 'upright_jazz'
+          ? 'fifth_drift'
+          : validBassLoops.includes(rawBass as AmbientBassLoopId)
+            ? (rawBass as AmbientBassLoopId)
+            : undefined;
+
+  const rawMelody = partial.ambientMelodyLoop as string | undefined;
+  const migratedMelody: AmbientMelodyLoopId | undefined =
+    rawMelody === 'electric_piano'
+      ? 'felt_piano'
+      : rawMelody === 'harp_arp' || rawMelody === 'glass_marimba'
+        ? 'glass_harmonics'
+        : validMelodyLoops.includes(rawMelody as AmbientMelodyLoopId)
+          ? (rawMelody as AmbientMelodyLoopId)
+          : undefined;
+
+  const rawTexture = partial.ambientTextureLoop as string | undefined;
+  const migratedTexture: AmbientTextureLoopId | undefined =
+    rawTexture === 'cosmic_echo'
+      ? 'tape_echo'
+      : rawTexture === 'vinyl_brush'
+        ? 'warm_air'
+        : validTextureLoops.includes(rawTexture as AmbientTextureLoopId)
+          ? (rawTexture as AmbientTextureLoopId)
+          : undefined;
 
   const rawGolden = partial.goldenChord as string | undefined;
   const migratedGolden: GoldenChordVoicing | undefined =
@@ -608,22 +654,10 @@ export function clampAlienAudioMixerConfig(
         ? partial.ambientMusicEnabled
         : base.ambientMusicEnabled,
     ambientMusicVolume: clamp(partial.ambientMusicVolume ?? base.ambientMusicVolume, 0.0, 1.0),
-    ambientPadLoop:
-      partial.ambientPadLoop && validPadLoops.includes(partial.ambientPadLoop)
-        ? partial.ambientPadLoop
-        : base.ambientPadLoop,
-    ambientBassLoop:
-      partial.ambientBassLoop && validBassLoops.includes(partial.ambientBassLoop)
-        ? partial.ambientBassLoop
-        : base.ambientBassLoop,
-    ambientMelodyLoop:
-      partial.ambientMelodyLoop && validMelodyLoops.includes(partial.ambientMelodyLoop)
-        ? partial.ambientMelodyLoop
-        : base.ambientMelodyLoop,
-    ambientTextureLoop:
-      partial.ambientTextureLoop && validTextureLoops.includes(partial.ambientTextureLoop)
-        ? partial.ambientTextureLoop
-        : base.ambientTextureLoop
+    ambientPadLoop: migratedPad ?? base.ambientPadLoop,
+    ambientBassLoop: migratedBass ?? base.ambientBassLoop,
+    ambientMelodyLoop: migratedMelody ?? base.ambientMelodyLoop,
+    ambientTextureLoop: migratedTexture ?? base.ambientTextureLoop
   };
 }
 
@@ -813,13 +847,14 @@ export function generateNormalizedNoiseSamples(
   return out;
 }
 
-function buildHallReverbIR(ctx: AudioContext, durationSec = 4.2): AudioBuffer {
+function buildHallReverbIR(ctx: AudioContext, durationSec = 5.6): AudioBuffer {
   const sr = ctx.sampleRate;
   const len = Math.floor(sr * durationSec);
   const buf = ctx.createBuffer(2, len, sr);
   for (let ch = 0; ch < 2; ch++) {
     const data = buf.getChannelData(ch);
-    let lp = 0;
+    let lp1 = 0;
+    let lp2 = 0;
     let seed = ch === 0 ? 0x2a7f13 : 0x9c4e71;
     const rand = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -827,14 +862,27 @@ function buildHallReverbIR(ctx: AudioContext, durationSec = 4.2): AudioBuffer {
     };
     for (let i = 0; i < len; i++) {
       const t = i / len;
-      const attack = Math.min(1, i / (sr * 0.042));
-      const decay = 0.62 * Math.exp(-t * 4.0) + 0.38 * Math.exp(-t * 1.65);
-      const alpha = 0.05 + 0.16 * (1 - t);
-      lp += alpha * (rand() - lp);
-      data[i] = lp * attack * decay * 0.32;
+      const attack = Math.min(1, i / (sr * 0.055));
+      const decay = 0.58 * Math.exp(-t * 3.8) + 0.42 * Math.exp(-t * 1.45);
+      const alpha = 0.045 + 0.14 * Math.pow(1 - t, 1.6);
+      lp1 += alpha * (rand() - lp1);
+      lp2 += alpha * (lp1 - lp2);
+      data[i] = lp2 * attack * decay * 0.34;
     }
   }
   return buf;
+}
+
+function buildSoftTapeSaturationCurve(): Float32Array<ArrayBuffer> {
+  const n = 257;
+  const buf = new ArrayBuffer(n * 4);
+  const curve = new Float32Array(buf);
+  const norm = Math.tanh(1.35);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    curve[i] = Math.tanh(x * 1.35) / norm;
+  }
+  return curve;
 }
 
 function buildStereoNoiseBuffer(ctx: AudioContext, color: Exclude<AlienNoiseModel, 'off'>): AudioBuffer {
@@ -906,15 +954,25 @@ class AlienMeditativeAudioEngine {
   private lastResumeTryAt = 0;
   private breathAuditionUntil = 0;
   private droneAuditionUntil = 0;
+  private ambientAuditionUntil = 0;
   private lastTurnaroundAtMs = 0;
   private lastTurnaroundCrest = true;
   private lastSyncAtMs = 0;
   private lastHeartbeatAtMs = 0;
-  private nextLoopStepAt = 0;
+  private ambientPrimed = false;
+  private lastAmbientZone: number = -1;
+  private lastAmbientStepAt = 0;
+  private currentAnchorHz = 128;
   private currentChordRootRatio = 1;
   private currentChordName = 'I maj9';
-  private currentAmbientMood: AmbientMoodMode = 'serene';
+  private currentAmbientMood: AmbientMoodMode = 'weightless';
   private lastMusicStepAtMs = 0;
+  private ambientBusIn: GainNode | null = null;
+  private ambientWarmthShaper: WaveShaperNode | null = null;
+  private ambientBreathLpf: BiquadFilterNode | null = null;
+  private ambientBreathGain: GainNode | null = null;
+  private ambientDryGain: GainNode | null = null;
+  private ambientWetSend: GainNode | null = null;
   private tapeSendGain: GainNode | null = null;
   private tapeDelayL: DelayNode | null = null;
   private tapeDelayR: DelayNode | null = null;
@@ -922,7 +980,9 @@ class AlienMeditativeAudioEngine {
   private tapeFeedback: GainNode | null = null;
   private tapePanL: StereoPannerNode | null = null;
   private tapePanR: StereoPannerNode | null = null;
-  private brushNoiseCache: AudioBuffer | null = null;
+  private tapeWetTap: GainNode | null = null;
+  private tapeWowLfo: OscillatorNode | null = null;
+  private tapeWowGain: GainNode | null = null;
   private samples = new BiofeedbackSampleEngine();
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
   private unsubSamples: (() => void) | null = null;
@@ -991,8 +1051,14 @@ class AlienMeditativeAudioEngine {
 
   shuffleAmbientGroove() {
     this.loopEngine.shufflePattern();
+    this.ambientPrimed = false;
+    this.lastAmbientZone = -1;
     if (this.running && this.ctx && this.config.ambientMusicEnabled) {
-      this.nextLoopStepAt = Math.min(this.nextLoopStepAt, this.ctx.currentTime + 0.04);
+      const now = this.ctx.currentTime;
+      this.ambientPrimed = true;
+      this.lastAmbientZone = 0;
+      this.lastAmbientStepAt = now;
+      this.scheduleAmbientStep(now, Math.max(0.25, this.config.ambientMusicVolume), 0, true);
     }
     this.emit();
   }
@@ -1041,6 +1107,7 @@ class AlienMeditativeAudioEngine {
       }
       this.applyDroneParameters(now);
       this.applyBreathShape(now);
+      this.applyAmbientBusShape(now);
       this.preloadActiveSampleCues();
     }
 
@@ -1090,9 +1157,9 @@ class AlienMeditativeAudioEngine {
     this.safetyBus = limiter;
     this.masterGain = masterGain;
 
-    // 2. Warm Hall Reverb Bus (4.2 s stone room)
+    // 2. Dark Velvet Hall Reverb Bus (5.6 s cavernous hall)
     const convolver = ctx.createConvolver();
-    convolver.buffer = buildHallReverbIR(ctx, 4.2);
+    convolver.buffer = buildHallReverbIR(ctx, 5.6);
     const wetGain = ctx.createGain();
     wetGain.gain.setValueAtTime(this.config.reverbMix * 0.55, now);
     convolver.connect(wetGain);
@@ -1102,25 +1169,67 @@ class AlienMeditativeAudioEngine {
     this.wetBus.gain.setValueAtTime(1.0, now);
     this.wetBus.connect(convolver);
 
-    // 2b. Stereo Ping-Pong Tape Echo Bus for lush psychedelic-jazz ambient reflections
+    // 2b. Dedicated Breath-Following Analog Tape Ambient Bus
+    const ambientBusIn = ctx.createGain();
+    ambientBusIn.gain.setValueAtTime(1.0, now);
+    const ambientWarmthShaper = ctx.createWaveShaper();
+    ambientWarmthShaper.curve = buildSoftTapeSaturationCurve();
+    ambientWarmthShaper.oversample = '2x';
+    const ambientBreathLpf = ctx.createBiquadFilter();
+    ambientBreathLpf.type = 'lowpass';
+    ambientBreathLpf.frequency.setValueAtTime(1100, now);
+    ambientBreathLpf.Q.setValueAtTime(0.58, now);
+    const ambientBreathGain = ctx.createGain();
+    ambientBreathGain.gain.setValueAtTime(0.85, now);
+    const ambientDryGain = ctx.createGain();
+    ambientDryGain.gain.setValueAtTime(0.72, now);
+    const ambientWetSend = ctx.createGain();
+    ambientWetSend.gain.setValueAtTime(0.68, now);
+
+    ambientBusIn.connect(ambientWarmthShaper);
+    ambientWarmthShaper.connect(ambientBreathLpf);
+    ambientBreathLpf.connect(ambientBreathGain);
+    ambientBreathGain.connect(ambientDryGain);
+    ambientDryGain.connect(limiter);
+    ambientBreathGain.connect(ambientWetSend);
+    ambientWetSend.connect(this.wetBus);
+
+    this.ambientBusIn = ambientBusIn;
+    this.ambientWarmthShaper = ambientWarmthShaper;
+    this.ambientBreathLpf = ambientBreathLpf;
+    this.ambientBreathGain = ambientBreathGain;
+    this.ambientDryGain = ambientDryGain;
+    this.ambientWetSend = ambientWetSend;
+
+    // 2c. Stereo Ping-Pong Analog Tape Echo with Wow Drift
     const tapeSend = ctx.createGain();
-    tapeSend.gain.setValueAtTime(0.32, now);
+    tapeSend.gain.setValueAtTime(0.36, now);
     const tapeDelayL = ctx.createDelay(2.0);
-    tapeDelayL.delayTime.setValueAtTime(0.42, now);
+    tapeDelayL.delayTime.setValueAtTime(0.54, now);
     const tapeDelayR = ctx.createDelay(2.0);
-    tapeDelayR.delayTime.setValueAtTime(0.63, now);
+    tapeDelayR.delayTime.setValueAtTime(0.78, now);
     const tapeLpf = ctx.createBiquadFilter();
     tapeLpf.type = 'lowpass';
-    tapeLpf.frequency.setValueAtTime(1650, now);
-    tapeLpf.Q.setValueAtTime(0.7, now);
+    tapeLpf.frequency.setValueAtTime(1180, now);
+    tapeLpf.Q.setValueAtTime(0.65, now);
     const tapeFb = ctx.createGain();
-    tapeFb.gain.setValueAtTime(0.22, now);
+    tapeFb.gain.setValueAtTime(0.30, now);
     const tapePanL = ctx.createStereoPanner();
-    tapePanL.pan.setValueAtTime(-0.62, now);
+    tapePanL.pan.setValueAtTime(-0.64, now);
     const tapePanR = ctx.createStereoPanner();
-    tapePanR.pan.setValueAtTime(0.62, now);
+    tapePanR.pan.setValueAtTime(0.64, now);
     const tapeWetTap = ctx.createGain();
-    tapeWetTap.gain.setValueAtTime(0.28, now);
+    tapeWetTap.gain.setValueAtTime(0.38, now);
+
+    const tapeWowLfo = ctx.createOscillator();
+    tapeWowLfo.type = 'sine';
+    tapeWowLfo.frequency.setValueAtTime(0.23, now);
+    const tapeWowGain = ctx.createGain();
+    tapeWowGain.gain.setValueAtTime(0.0018, now);
+    tapeWowLfo.connect(tapeWowGain);
+    tapeWowGain.connect(tapeDelayL.delayTime);
+    tapeWowGain.connect(tapeDelayR.delayTime);
+    tapeWowLfo.start(now);
 
     tapeSend.connect(tapeDelayL);
     tapeDelayL.connect(tapeLpf);
@@ -1142,6 +1251,9 @@ class AlienMeditativeAudioEngine {
     this.tapeFeedback = tapeFb;
     this.tapePanL = tapePanL;
     this.tapePanR = tapePanR;
+    this.tapeWetTap = tapeWetTap;
+    this.tapeWowLfo = tapeWowLfo;
+    this.tapeWowGain = tapeWowGain;
 
     // 3. Dedicated Breath Wave Bus (38 Hz HPF + smooth dual-pole LPF cascade)
     const hpf = ctx.createBiquadFilter();
@@ -1248,10 +1360,13 @@ class AlienMeditativeAudioEngine {
     this.breathPrimed = false;
     this.prevBreathPhaseRad = null;
     this.loopEngine.reset();
-    this.nextLoopStepAt = now + 0.12;
+    this.ambientPrimed = false;
+    this.lastAmbientZone = -1;
+    this.lastAmbientStepAt = now;
+    this.currentAnchorHz = foldHzToRange(this.getActiveRootPitch(), 110, 215);
     this.currentChordRootRatio = 1;
     this.currentChordName = this.loopEngine.getCurrentState().currentChordName;
-    this.currentAmbientMood = 'serene';
+    this.currentAmbientMood = 'weightless';
     this.lastMusicStepAtMs = 0;
     this.lastTurnChimeAt = now - 2.0;
     this.lastWildlifeTurnAt = now - 9.0;
@@ -1260,10 +1375,13 @@ class AlienMeditativeAudioEngine {
     this.lastBeatToneAt = now - 0.8;
     this.lastResumeTryAt = now;
     this.breathAuditionUntil = 0;
+    this.droneAuditionUntil = 0;
+    this.ambientAuditionUntil = 0;
 
     this.running = true;
     this.applyDroneParameters(now);
     this.applyBreathShape(now);
+    this.applyAmbientBusShape(now);
     this.preloadActiveSampleCues();
     ctx.resume().catch(() => {});
     this.emit();
@@ -1287,7 +1405,13 @@ class AlienMeditativeAudioEngine {
       }
       const toClose = ctx;
       const nSrc = this.noiseSrc;
-      const dOscs = [this.droneOsc1, this.droneOsc2, this.droneOsc3, this.droneLfo].filter(Boolean) as OscillatorNode[];
+      const dOscs = [
+        this.droneOsc1,
+        this.droneOsc2,
+        this.droneOsc3,
+        this.droneLfo,
+        this.tapeWowLfo
+      ].filter(Boolean) as OscillatorNode[];
       setTimeout(() => {
         try {
           nSrc?.stop();
@@ -1311,6 +1435,12 @@ class AlienMeditativeAudioEngine {
     this.wetBus = null;
     this.wetGain = null;
     try {
+      this.ambientBusIn?.disconnect();
+      this.ambientWarmthShaper?.disconnect();
+      this.ambientBreathLpf?.disconnect();
+      this.ambientBreathGain?.disconnect();
+      this.ambientDryGain?.disconnect();
+      this.ambientWetSend?.disconnect();
       this.tapeSendGain?.disconnect();
       this.tapeDelayL?.disconnect();
       this.tapeDelayR?.disconnect();
@@ -1318,9 +1448,18 @@ class AlienMeditativeAudioEngine {
       this.tapeFeedback?.disconnect();
       this.tapePanL?.disconnect();
       this.tapePanR?.disconnect();
+      this.tapeWetTap?.disconnect();
+      this.tapeWowLfo?.disconnect();
+      this.tapeWowGain?.disconnect();
     } catch {
       // ignore
     }
+    this.ambientBusIn = null;
+    this.ambientWarmthShaper = null;
+    this.ambientBreathLpf = null;
+    this.ambientBreathGain = null;
+    this.ambientDryGain = null;
+    this.ambientWetSend = null;
     this.tapeSendGain = null;
     this.tapeDelayL = null;
     this.tapeDelayR = null;
@@ -1328,11 +1467,16 @@ class AlienMeditativeAudioEngine {
     this.tapeFeedback = null;
     this.tapePanL = null;
     this.tapePanR = null;
-    this.brushNoiseCache = null;
+    this.tapeWetTap = null;
+    this.tapeWowLfo = null;
+    this.tapeWowGain = null;
+    this.ambientPrimed = false;
+    this.lastAmbientZone = -1;
     this.noiseSrc = null;
     this.noiseCache.clear();
     this.breathAuditionUntil = 0;
     this.droneAuditionUntil = 0;
+    this.ambientAuditionUntil = 0;
     this.breathHpf = null;
     this.breathLpf1 = null;
     this.breathLpf2 = null;
@@ -1561,6 +1705,27 @@ class AlienMeditativeAudioEngine {
     this.droneGain.gain.setTargetAtTime(Math.max(0.0001, gainTarget), now, tau);
   }
 
+  private applyAmbientBusShape(now: number) {
+    if (!this.ambientBreathLpf || !this.ambientBreathGain) return;
+    const isAuditioning = now < this.ambientAuditionUntil;
+    if (
+      (!this.config.ambientMusicEnabled && !isAuditioning) ||
+      (this.config.ambientMusicVolume <= 0.005 && !isAuditioning)
+    ) {
+      this.ambientBreathGain.gain.setTargetAtTime(0.0001, now, 0.24);
+      this.ambientPrimed = false;
+      return;
+    }
+    const rawBreath = isAuditioning ? 0.85 : clamp(this.smoothBreath, 0, 1);
+    const suspension = computeSuspensionFactor(this.smoothLock);
+    const minCut = 740 - suspension * 160;
+    const maxCut = 2050 - suspension * 680;
+    const cutoff = minCut + Math.pow(rawBreath, 1.15) * (maxCut - minCut);
+    const tidalGain = 0.76 + 0.26 * rawBreath;
+    this.ambientBreathLpf.frequency.setTargetAtTime(cutoff, now, 0.22);
+    this.ambientBreathGain.gain.setTargetAtTime(tidalGain, now, 0.22);
+  }
+
   /**
    * Auditions any individual mixer channel immediately at the user's current pitch & timbre.
    */
@@ -1581,7 +1746,9 @@ class AlienMeditativeAudioEngine {
     } else if (channel === 'heartbeat') {
       this.triggerHeartbeatCue(Math.max(0.28, this.config.heartbeatVolume), 0.9);
     } else if (channel === 'ambient') {
-      this.scheduleAmbientStep(now, Math.max(0.45, this.config.ambientMusicVolume), true);
+      this.ambientAuditionUntil = now + 4.8;
+      this.applyAmbientBusShape(now);
+      this.scheduleAmbientStep(now, Math.max(0.55, this.config.ambientMusicVolume), 0, true);
     } else if (channel === 'breath') {
       this.breathAuditionUntil = now + 2.2;
       this.applyBreathShape(now);
@@ -1640,6 +1807,7 @@ class AlienMeditativeAudioEngine {
 
     this.applyBreathShape(now);
     this.applyDroneParameters(now);
+    this.applyAmbientBusShape(now);
     this.samples.tick(now);
 
     const hasPhase =
@@ -1706,7 +1874,7 @@ class AlienMeditativeAudioEngine {
         this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume * 0.85);
       }
 
-      // Procedural 4-bar ambient loop engine (morphs psychedelic-jazzy <-> serene coherent harmony)
+      // Breath-phase-locked Weightless ambient engine (changes chords on inhale dawn, breathes with smoothBreath)
       const hasAnyLoopLayer =
         this.config.ambientPadLoop !== 'off' ||
         this.config.ambientBassLoop !== 'off' ||
@@ -1715,15 +1883,29 @@ class AlienMeditativeAudioEngine {
       if (
         this.config.ambientMusicEnabled &&
         this.config.ambientMusicVolume > 0.005 &&
-        hasAnyLoopLayer &&
-        now + 0.14 >= this.nextLoopStepAt
+        hasAnyLoopLayer
       ) {
-        if (this.nextLoopStepAt < now - 0.5) {
-          this.nextLoopStepAt = now + 0.04;
+        const zone: BreathPhaseZone = hasPhase
+          ? computeBreathPhaseZone(t.breathPhaseRad as number)
+          : computeBreathPhaseZone(this.breathRising ? breath * Math.PI : Math.PI + (1 - breath) * Math.PI);
+
+        if (!this.ambientPrimed) {
+          this.ambientPrimed = true;
+          this.lastAmbientZone = zone;
+          this.lastAmbientStepAt = now;
+          this.scheduleAmbientStep(now, this.config.ambientMusicVolume, 0, true);
+        } else if (zone !== this.lastAmbientZone && now - this.lastAmbientStepAt >= 1.35) {
+          this.lastAmbientZone = zone;
+          this.lastAmbientStepAt = now;
+          this.scheduleAmbientStep(now, this.config.ambientMusicVolume, zone, false);
+        } else if (now - this.lastAmbientStepAt >= 3.4) {
+          const fallbackZone = ((this.lastAmbientZone + 1) & 3) as BreathPhaseZone;
+          this.lastAmbientZone = fallbackZone;
+          this.lastAmbientStepAt = now;
+          this.scheduleAmbientStep(now, this.config.ambientMusicVolume, fallbackZone, false);
         }
-        const ev = this.scheduleAmbientStep(now, this.config.ambientMusicVolume, false);
-        this.nextLoopStepAt += ev ? ev.stepDurationSec : 0.68;
-      } else if (!this.config.ambientMusicEnabled) {
+      } else {
+        this.ambientPrimed = false;
         this.currentChordRootRatio = 1;
       }
     }
@@ -2331,14 +2513,19 @@ class AlienMeditativeAudioEngine {
     }
   }
 
-  private scheduleAmbientStep(now: number, volume: number, immediatePreview = false) {
+  private scheduleAmbientStep(
+    now: number,
+    volume: number,
+    phaseZone: BreathPhaseZone = 0,
+    immediatePreview = false
+  ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus) return null;
     const padLoop: AmbientPadLoopId =
-      immediatePreview && this.config.ambientPadLoop === 'off' ? 'warm_pad' : this.config.ambientPadLoop;
+      immediatePreview && this.config.ambientPadLoop === 'off' ? 'velvet_pad' : this.config.ambientPadLoop;
     const bassLoop = this.config.ambientBassLoop;
     const melodyLoop: AmbientMelodyLoopId =
       immediatePreview && this.config.ambientMelodyLoop === 'off'
-        ? 'electric_piano'
+        ? 'swell_guitar'
         : this.config.ambientMelodyLoop;
     const textureLoop = this.config.ambientTextureLoop;
 
@@ -2350,30 +2537,31 @@ class AlienMeditativeAudioEngine {
       padLoop,
       bassLoop,
       melodyLoop,
-      textureLoop
+      textureLoop,
+      phaseZone,
+      forcePreview: immediatePreview
     });
 
+    this.currentAnchorHz = ev.anchorHz;
     this.currentChordRootRatio = ev.chord.rootRatio;
     this.currentChordName = ev.chord.name;
     this.currentAmbientMood = ev.mood;
-    if (ev.isBarStart || ev.melodyFreqHz !== null) {
+    if (ev.isChordChange || ev.melodyFreqHz !== null) {
       this.lastMusicStepAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     }
 
     if (this.tapeFeedback) {
-      this.tapeFeedback.gain.setTargetAtTime(clamp(ev.tapeEchoFeedback, 0.12, 0.48), now, 0.25);
+      this.tapeFeedback.gain.setTargetAtTime(clamp(ev.tapeEchoFeedback, 0.2, 0.5), now, 0.3);
     }
 
     const baseVol = clamp(volume, 0, 1);
-    const delaySec = immediatePreview
-      ? 0.02
-      : clamp(this.nextLoopStepAt + ev.swingDelaySec - now, 0, 0.45);
+    const delaySec = immediatePreview ? 0.02 : 0.04;
 
     if (ev.padFreqsHz && ev.padFreqsHz.length > 0) {
-      this.playAmbientPadChord(ev.padFreqsHz, padLoop, baseVol, ev.jazziness, delaySec);
+      this.playAmbientPadChord(ev.padFreqsHz, padLoop, baseVol, ev.suspension, delaySec);
     }
     if (ev.bassFreqHz !== null && ev.bassAccent > 0) {
-      this.playAmbientBassNote(ev.bassFreqHz, bassLoop, baseVol * ev.bassAccent, ev.jazziness, delaySec);
+      this.playAmbientBassNote(ev.bassFreqHz, bassLoop, baseVol * ev.bassAccent, ev.suspension, delaySec);
     }
     if (ev.melodyFreqHz !== null && ev.melodyVelocity > 0) {
       this.playAmbientMelodyNote(
@@ -2381,12 +2569,12 @@ class AlienMeditativeAudioEngine {
         melodyLoop,
         baseVol * ev.melodyVelocity,
         ev.melodyPan,
-        ev.jazziness,
-        delaySec
+        ev.suspension,
+        delaySec + (immediatePreview ? 0.14 : 0.06)
       );
     }
     if (ev.textureAccent > 0) {
-      this.playAmbientTextureStep(textureLoop, baseVol * ev.textureAccent, ev.jazziness, delaySec);
+      this.playAmbientTextureStep(textureLoop, baseVol * ev.textureAccent, ev.suspension, delaySec);
     }
 
     return ev;
@@ -2396,32 +2584,112 @@ class AlienMeditativeAudioEngine {
     freqsHz: number[],
     padLoop: AmbientPadLoopId,
     volume: number,
-    jazziness: number,
+    suspension: number,
     delaySec: number
   ) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus || padLoop === 'off') return;
+    if (!this.ctx || !this.safetyBus || !this.wetBus || padLoop === 'off' || volume <= 0.01) return;
+    const ctx = this.ctx;
+    const bus = this.ambientBusIn ?? this.safetyBus;
     const isRhodes = padLoop === 'rhodes_cloud';
     const isStrings = padLoop === 'tape_strings';
-    const atk = isRhodes ? 0.08 : 1.15;
-    const dec = isRhodes ? 3.8 : 4.6;
-    const lpfHz = isStrings ? 780 + jazziness * 260 : isRhodes ? 1150 : 620 + jazziness * 280;
-    const oscType: OscillatorType = isStrings ? 'sawtooth' : isRhodes ? 'sine' : 'triangle';
-    const gainPerVoice = volume * (isStrings ? 0.026 : isRhodes ? 0.032 : 0.034);
-    const detune = isStrings ? 6.5 : 3.2;
+    const atk = isRhodes ? 1.25 : isStrings ? 3.5 : 3.1;
+    const dec = isRhodes ? 6.8 : isStrings ? 8.8 : 8.4;
+    const detuneCents = isStrings ? 6.8 : isRhodes ? 3.2 : 4.2;
+    const rollStep = isRhodes ? 0.08 : 0.14;
+    const gainPerVoice = volume * (isStrings ? 0.024 : isRhodes ? 0.030 : 0.032);
+    const baseLpf = isStrings ? 960 - suspension * 140 : isRhodes ? 1150 - suspension * 160 : 1180 - suspension * 180;
 
     for (let i = 0; i < freqsHz.length; i++) {
-      const pan = ((i % 2 === 0 ? -1 : 1) * (0.18 + i * 0.14));
-      this.playStereoEnsembleVoice(
-        freqsHz[i],
-        oscType,
-        atk,
-        dec,
-        gainPerVoice,
-        lpfHz,
-        pan,
-        delaySec + (isRhodes ? i * 0.045 : i * 0.09),
-        detune
-      );
+      const f0 = clamp(freqsHz[i], 85, 920);
+      const t0 = ctx.currentTime + delaySec + i * rollStep;
+      const pan = freqsHz.length === 1 ? 0 : clamp(((i % 2 === 0 ? -1 : 1) * (0.14 + i * 0.11)), -0.68, 0.68);
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(clamp(baseLpf + (freqsHz.length - i) * 45, 420, 1450), t0);
+      lpf.Q.setValueAtTime(0.62, t0);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(gainPerVoice, t0 + atk);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(pan, t0);
+
+      const tapeSend = ctx.createGain();
+      tapeSend.gain.setValueAtTime(isRhodes ? 0.24 : 0.20, t0);
+
+      const oscL = ctx.createOscillator();
+      const oscR = ctx.createOscillator();
+      oscL.type = isStrings ? 'sawtooth' : isRhodes ? 'sine' : 'triangle';
+      oscR.type = isStrings ? 'sawtooth' : isRhodes ? 'sine' : 'triangle';
+      oscL.frequency.setValueAtTime(f0, t0);
+      oscR.frequency.setValueAtTime(f0, t0);
+      oscL.detune.setValueAtTime(-detuneCents, t0);
+      oscR.detune.setValueAtTime(detuneCents, t0);
+
+      const oscOver = ctx.createOscillator();
+      oscOver.type = 'sine';
+      oscOver.frequency.setValueAtTime(isRhodes ? f0 * 2.0 : f0 * 0.5, t0);
+      const gOver = ctx.createGain();
+      if (isRhodes) {
+        gOver.gain.setValueAtTime(0.24, t0);
+        gOver.gain.exponentialRampToValueAtTime(0.015, t0 + 2.4);
+      } else {
+        gOver.gain.setValueAtTime(i === 0 ? 0.28 : 0.14, t0);
+      }
+
+      let woodBody: BiquadFilterNode | null = null;
+      if (isStrings) {
+        woodBody = ctx.createBiquadFilter();
+        woodBody.type = 'peaking';
+        woodBody.frequency.setValueAtTime(340, t0);
+        woodBody.Q.setValueAtTime(1.5, t0);
+        woodBody.gain.setValueAtTime(3.5, t0);
+        oscL.connect(woodBody);
+        oscR.connect(woodBody);
+        oscOver.connect(gOver);
+        gOver.connect(woodBody);
+        woodBody.connect(lpf);
+      } else {
+        oscL.connect(lpf);
+        oscR.connect(lpf);
+        oscOver.connect(gOver);
+        gOver.connect(lpf);
+      }
+
+      lpf.connect(env);
+      env.connect(panner);
+      panner.connect(bus);
+      if (this.tapeSendGain) {
+        panner.connect(tapeSend);
+        tapeSend.connect(this.tapeSendGain);
+      }
+
+      oscL.onended = () => {
+        try {
+          oscL.disconnect();
+          oscR.disconnect();
+          oscOver.disconnect();
+          gOver.disconnect();
+          woodBody?.disconnect();
+          lpf.disconnect();
+          env.disconnect();
+          panner.disconnect();
+          tapeSend.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+
+      const stopAt = t0 + atk + dec + 0.16;
+      oscL.start(t0);
+      oscR.start(t0);
+      oscOver.start(t0);
+      oscL.stop(stopAt);
+      oscR.stop(stopAt);
+      oscOver.stop(stopAt);
     }
   }
 
@@ -2429,39 +2697,36 @@ class AlienMeditativeAudioEngine {
     freqHz: number,
     bassLoop: AmbientBassLoopId,
     volume: number,
-    jazziness: number,
+    _suspension: number,
     delaySec: number
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || bassLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
+    const bus = this.ambientBusIn ?? this.safetyBus;
     const t0 = ctx.currentTime + delaySec;
-    const f0 = foldHzToRange(freqHz, 52, 165);
-    const isUpright = bassLoop === 'upright_jazz';
-    const isSub = bassLoop === 'sub_pulse';
-    const atk = isUpright ? 0.032 : isSub ? 0.045 : 0.16;
-    const dec = isUpright ? 1.15 : isSub ? 1.95 : 3.4;
-    const peakGain = volume * (isUpright ? 0.115 : isSub ? 0.125 : 0.105);
+    const f0 = foldHzToRange(freqHz, 52, 125);
+    const isPulse = bassLoop === 'breath_pulse';
+    const isPedal = bassLoop === 'warm_pedal';
+    const atk = isPulse ? 0.26 : isPedal ? 2.6 : 1.35;
+    const dec = isPulse ? 1.95 : isPedal ? 9.2 : 4.6;
+    const breathScale = isPulse ? 0.76 + 0.24 * clamp(this.smoothBreath, 0, 1) : 1.0;
+    const peakGain = volume * breathScale * (isPulse ? 0.125 : isPedal ? 0.108 : 0.112);
 
     const oscMain = ctx.createOscillator();
-    oscMain.type = isUpright ? 'triangle' : 'sine';
-    if (isUpright) {
-      oscMain.frequency.setValueAtTime(f0 * 0.965, t0);
-      oscMain.frequency.exponentialRampToValueAtTime(f0, t0 + 0.036);
-    } else {
-      oscMain.frequency.setValueAtTime(f0, t0);
-    }
+    oscMain.type = 'sine';
+    oscMain.frequency.setValueAtTime(f0, t0);
 
-    const oscSub = ctx.createOscillator();
-    oscSub.type = 'sine';
-    oscSub.frequency.setValueAtTime(f0 * (isSub ? 1.0 : 2.0), t0);
+    const oscHarm = ctx.createOscillator();
+    oscHarm.type = 'sine';
+    oscHarm.frequency.setValueAtTime(f0 * 2.0, t0);
 
-    const gSub = ctx.createGain();
-    gSub.gain.setValueAtTime(isSub ? 0.22 : isUpright ? 0.28 : 0.18, t0);
+    const gHarm = ctx.createGain();
+    gHarm.gain.setValueAtTime(0.26, t0);
 
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(isUpright ? 290 + jazziness * 80 : isSub ? 190 : 250 + jazziness * 100, t0);
-    lpf.Q.setValueAtTime(0.7, t0);
+    lpf.frequency.setValueAtTime(185, t0);
+    lpf.Q.setValueAtTime(0.65, t0);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t0);
@@ -2469,29 +2734,30 @@ class AlienMeditativeAudioEngine {
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
 
     oscMain.connect(lpf);
-    oscSub.connect(gSub);
-    gSub.connect(lpf);
+    oscHarm.connect(gHarm);
+    gHarm.connect(lpf);
     lpf.connect(env);
-    env.connect(this.safetyBus);
-    if (!isSub) {
+    env.connect(bus);
+    if (!isPulse) {
       env.connect(this.wetBus);
     }
 
     oscMain.onended = () => {
       try {
         oscMain.disconnect();
-        oscSub.disconnect();
-        gSub.disconnect();
+        oscHarm.disconnect();
+        gHarm.disconnect();
         lpf.disconnect();
         env.disconnect();
       } catch {
         // ignore
       }
     };
+    const stopAt = t0 + atk + dec + 0.12;
     oscMain.start(t0);
-    oscSub.start(t0);
-    oscMain.stop(t0 + atk + dec + 0.1);
-    oscSub.stop(t0 + atk + dec + 0.1);
+    oscHarm.start(t0);
+    oscMain.stop(stopAt);
+    oscHarm.stop(stopAt);
   }
 
   private playAmbientMelodyNote(
@@ -2499,27 +2765,260 @@ class AlienMeditativeAudioEngine {
     melodyLoop: AmbientMelodyLoopId,
     volume: number,
     pan: number,
-    jazziness: number,
+    suspension: number,
     delaySec: number
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || melodyLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
+    const bus = this.ambientBusIn ?? this.safetyBus;
     const t0 = ctx.currentTime + delaySec;
-    const f1 = foldRatioSafeHz(freqHz, 210, 1080);
-    const isEp = melodyLoop === 'electric_piano';
-    const isHarp = melodyLoop === 'harp_arp';
-    const isVibe = melodyLoop === 'vibraphone';
-    const atk = isEp || isHarp || isVibe ? 0.022 : 0.015;
-    const dec = isHarp ? 2.4 : isVibe ? 2.8 : isEp ? 2.2 : 1.65;
-    const peakGain = volume * (isEp ? 0.056 : isHarp ? 0.05 : isVibe ? 0.048 : 0.052);
+    const f1 = foldRatioSafeHz(freqHz, 210, 880);
+    const isGuitar = melodyLoop === 'swell_guitar';
+    const isFelt = melodyLoop === 'felt_piano';
+    const isGlass = melodyLoop === 'glass_harmonics';
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(clamp(pan, -0.72, 0.72), t0);
+
+    const tapeSend = ctx.createGain();
+    tapeSend.gain.setValueAtTime(isGuitar ? 0.54 : isGlass ? 0.50 : 0.38, t0);
+
+    panner.connect(bus);
+    panner.connect(this.wetBus);
+    if (this.tapeSendGain) {
+      panner.connect(tapeSend);
+      tapeSend.connect(this.tapeSendGain);
+    }
+
+    if (isGuitar) {
+      const atk = 1.45;
+      const dec = 4.8;
+      const peakGain = volume * 0.044;
+
+      const oscL = ctx.createOscillator();
+      const oscR = ctx.createOscillator();
+      const oscH2 = ctx.createOscillator();
+      const oscH3 = ctx.createOscillator();
+      oscL.type = 'triangle';
+      oscR.type = 'triangle';
+      oscH2.type = 'sine';
+      oscH3.type = 'sine';
+      oscL.frequency.setValueAtTime(f1, t0);
+      oscR.frequency.setValueAtTime(f1, t0);
+      oscL.detune.setValueAtTime(-5.5, t0);
+      oscR.detune.setValueAtTime(5.5, t0);
+      oscH2.frequency.setValueAtTime(f1 * 2.0, t0);
+      oscH3.frequency.setValueAtTime(f1 * 3.0, t0);
+
+      const gH2 = ctx.createGain();
+      gH2.gain.setValueAtTime(0.30, t0);
+      const gH3 = ctx.createGain();
+      gH3.gain.setValueAtTime(0.08, t0);
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.Q.setValueAtTime(0.68, t0);
+      lpf.frequency.setValueAtTime(580, t0);
+      lpf.frequency.linearRampToValueAtTime(clamp(1520 - suspension * 240, 960, 1520), t0 + atk);
+      lpf.frequency.exponentialRampToValueAtTime(820, t0 + atk + dec);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(peakGain, t0 + atk);
+      env.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+      oscL.connect(lpf);
+      oscR.connect(lpf);
+      oscH2.connect(gH2);
+      oscH3.connect(gH3);
+      gH2.connect(lpf);
+      gH3.connect(lpf);
+      lpf.connect(env);
+      env.connect(panner);
+
+      oscL.onended = () => {
+        try {
+          oscL.disconnect();
+          oscR.disconnect();
+          oscH2.disconnect();
+          oscH3.disconnect();
+          gH2.disconnect();
+          gH3.disconnect();
+          lpf.disconnect();
+          env.disconnect();
+          panner.disconnect();
+          tapeSend.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      const stopAt = t0 + atk + dec + 0.14;
+      oscL.start(t0);
+      oscR.start(t0);
+      oscH2.start(t0);
+      oscH3.start(t0);
+      oscL.stop(stopAt);
+      oscR.stop(stopAt);
+      oscH2.stop(stopAt);
+      oscH3.stop(stopAt);
+      return;
+    }
+
+    if (isFelt) {
+      const atk = 0.026;
+      const dec = 4.6;
+      const peakGain = volume * 0.056;
+
+      const oscMain = ctx.createOscillator();
+      const oscWarm = ctx.createOscillator();
+      const oscOver = ctx.createOscillator();
+      oscMain.type = 'sine';
+      oscWarm.type = 'triangle';
+      oscOver.type = 'sine';
+      oscMain.frequency.setValueAtTime(f1, t0);
+      oscWarm.frequency.setValueAtTime(f1, t0);
+      oscWarm.detune.setValueAtTime(1.8, t0);
+      oscOver.frequency.setValueAtTime(f1 * 2.0, t0);
+
+      const gMain = ctx.createGain();
+      gMain.gain.setValueAtTime(0.0001, t0);
+      gMain.gain.linearRampToValueAtTime(peakGain * 0.72, t0 + atk);
+      gMain.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+      const gWarm = ctx.createGain();
+      gWarm.gain.setValueAtTime(0.0001, t0);
+      gWarm.gain.linearRampToValueAtTime(peakGain * 0.34, t0 + atk);
+      gWarm.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec * 0.9);
+
+      const gOver = ctx.createGain();
+      gOver.gain.setValueAtTime(0.0001, t0);
+      gOver.gain.linearRampToValueAtTime(peakGain * 0.20, t0 + atk);
+      gOver.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + 0.85);
+
+      // Soft muted felt hammer thump (32 ms)
+      const oscThud = ctx.createOscillator();
+      oscThud.type = 'triangle';
+      oscThud.frequency.setValueAtTime(Math.max(55, f1 * 0.5), t0);
+      const thudLpf = ctx.createBiquadFilter();
+      thudLpf.type = 'lowpass';
+      thudLpf.frequency.setValueAtTime(240, t0);
+      const gThud = ctx.createGain();
+      gThud.gain.setValueAtTime(0.0001, t0);
+      gThud.gain.linearRampToValueAtTime(peakGain * 0.14, t0 + 0.008);
+      gThud.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.032);
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(960, t0);
+      lpf.Q.setValueAtTime(0.62, t0);
+
+      oscMain.connect(gMain);
+      oscWarm.connect(gWarm);
+      oscOver.connect(gOver);
+      gMain.connect(lpf);
+      gWarm.connect(lpf);
+      gOver.connect(lpf);
+      lpf.connect(panner);
+
+      oscThud.connect(thudLpf);
+      thudLpf.connect(gThud);
+      gThud.connect(panner);
+
+      oscMain.onended = () => {
+        try {
+          oscMain.disconnect();
+          oscWarm.disconnect();
+          oscOver.disconnect();
+          oscThud.disconnect();
+          gMain.disconnect();
+          gWarm.disconnect();
+          gOver.disconnect();
+          gThud.disconnect();
+          thudLpf.disconnect();
+          lpf.disconnect();
+          panner.disconnect();
+          tapeSend.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      const stopAt = t0 + atk + dec + 0.14;
+      oscMain.start(t0);
+      oscWarm.start(t0);
+      oscOver.start(t0);
+      oscThud.start(t0);
+      oscMain.stop(stopAt);
+      oscWarm.stop(stopAt);
+      oscOver.stop(stopAt);
+      oscThud.stop(t0 + 0.06);
+      return;
+    }
+
+    if (isGlass) {
+      const atk = 0.95;
+      const dec = 5.0;
+      const peakGain = volume * 0.042;
+
+      const oscMain = ctx.createOscillator();
+      const oscOct = ctx.createOscillator();
+      oscMain.type = 'sine';
+      oscOct.type = 'sine';
+      oscMain.frequency.setValueAtTime(f1, t0);
+      oscOct.frequency.setValueAtTime(f1 * 2.0, t0);
+
+      const gMain = ctx.createGain();
+      gMain.gain.setValueAtTime(0.0001, t0);
+      gMain.gain.linearRampToValueAtTime(peakGain, t0 + atk);
+      gMain.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+      const gOct = ctx.createGain();
+      gOct.gain.setValueAtTime(0.0001, t0);
+      gOct.gain.linearRampToValueAtTime(peakGain * 0.36, t0 + atk);
+      gOct.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec * 0.72);
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(clamp(1650 - suspension * 260, 1100, 1750), t0);
+      lpf.Q.setValueAtTime(0.58, t0);
+
+      oscMain.connect(gMain);
+      oscOct.connect(gOct);
+      gMain.connect(lpf);
+      gOct.connect(lpf);
+      lpf.connect(panner);
+
+      oscMain.onended = () => {
+        try {
+          oscMain.disconnect();
+          oscOct.disconnect();
+          gMain.disconnect();
+          gOct.disconnect();
+          lpf.disconnect();
+          panner.disconnect();
+          tapeSend.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      const stopAt = t0 + atk + dec + 0.14;
+      oscMain.start(t0);
+      oscOct.start(t0);
+      oscMain.stop(stopAt);
+      oscOct.stop(stopAt);
+      return;
+    }
+
+    // vibraphone: soft yarn mallet + gentle 3.4 Hz tremolo motor
+    const atk = 0.042;
+    const dec = 4.6;
+    const peakGain = volume * 0.048;
 
     const oscMain = ctx.createOscillator();
-    oscMain.type = isHarp ? 'triangle' : 'sine';
-    oscMain.frequency.setValueAtTime(f1, t0);
-
     const oscBell = ctx.createOscillator();
-    oscBell.type = isVibe ? 'sine' : 'triangle';
-    oscBell.frequency.setValueAtTime(isVibe ? f1 * 3.0 : f1 * 2.0, t0);
+    oscMain.type = 'sine';
+    oscBell.type = 'sine';
+    oscMain.frequency.setValueAtTime(f1, t0);
+    oscBell.frequency.setValueAtTime(f1 * 4.0, t0);
 
     const gMain = ctx.createGain();
     gMain.gain.setValueAtTime(0.0001, t0);
@@ -2528,31 +3027,30 @@ class AlienMeditativeAudioEngine {
 
     const gBell = ctx.createGain();
     gBell.gain.setValueAtTime(0.0001, t0);
-    gBell.gain.linearRampToValueAtTime(peakGain * (isEp ? 0.24 : isHarp ? 0.18 : 0.14), t0 + atk);
-    gBell.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + (isEp ? 0.22 : dec * 0.48));
+    gBell.gain.linearRampToValueAtTime(peakGain * 0.14, t0 + atk);
+    gBell.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + 0.38);
 
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(clamp(1200 + jazziness * 480, 700, 1850), t0);
-    lpf.Q.setValueAtTime(0.65, t0);
+    lpf.frequency.setValueAtTime(1400, t0);
+    lpf.Q.setValueAtTime(0.6, t0);
 
-    const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(clamp(pan, -0.78, 0.78), t0);
-
-    const tapeSend = ctx.createGain();
-    tapeSend.gain.setValueAtTime(0.26 + jazziness * 0.44, t0);
+    const tremOut = ctx.createGain();
+    tremOut.gain.setValueAtTime(1.0, t0);
+    const tremLfo = ctx.createOscillator();
+    tremLfo.type = 'sine';
+    tremLfo.frequency.setValueAtTime(3.4, t0);
+    const tremDepth = ctx.createGain();
+    tremDepth.gain.setValueAtTime(0.16, t0);
+    tremLfo.connect(tremDepth);
+    tremDepth.connect(tremOut.gain);
 
     oscMain.connect(gMain);
     oscBell.connect(gBell);
     gMain.connect(lpf);
     gBell.connect(lpf);
-    lpf.connect(panner);
-    panner.connect(this.safetyBus);
-    panner.connect(this.wetBus);
-    if (this.tapeSendGain) {
-      panner.connect(tapeSend);
-      tapeSend.connect(this.tapeSendGain);
-    }
+    lpf.connect(tremOut);
+    tremOut.connect(panner);
 
     oscMain.onended = () => {
       try {
@@ -2561,105 +3059,162 @@ class AlienMeditativeAudioEngine {
         gMain.disconnect();
         gBell.disconnect();
         lpf.disconnect();
+        tremOut.disconnect();
+        tremLfo.disconnect();
+        tremDepth.disconnect();
         panner.disconnect();
         tapeSend.disconnect();
       } catch {
         // ignore
       }
     };
+    const stopAt = t0 + atk + dec + 0.14;
     oscMain.start(t0);
     oscBell.start(t0);
-    oscMain.stop(t0 + atk + dec + 0.1);
-    oscBell.stop(t0 + atk + dec + 0.1);
-  }
-
-  private getBrushNoiseBuffer(): AudioBuffer | null {
-    if (!this.ctx) return null;
-    if (this.brushNoiseCache && this.brushNoiseCache.sampleRate === this.ctx.sampleRate) {
-      return this.brushNoiseCache;
-    }
-    const sr = this.ctx.sampleRate;
-    const len = Math.max(1024, Math.floor(sr * 0.24));
-    const buf = this.ctx.createBuffer(1, len, sr);
-    const ch = buf.getChannelData(0);
-    let seed = 0x91e10da5;
-    for (let i = 0; i < len; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const white = (seed / 4294967296) * 2 - 1;
-      ch[i] = white * 0.35;
-    }
-    this.brushNoiseCache = buf;
-    return buf;
+    tremLfo.start(t0);
+    oscMain.stop(stopAt);
+    oscBell.stop(stopAt);
+    tremLfo.stop(stopAt);
   }
 
   private playAmbientTextureStep(
     textureLoop: AmbientTextureLoopId,
     volume: number,
-    jazziness: number,
+    suspension: number,
     delaySec: number
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || textureLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime + delaySec;
+    const baseHz = foldHzToRange(this.currentAnchorHz * this.currentChordRootRatio, 104, 220);
 
-    if (textureLoop === 'vinyl_brush') {
-      const noiseBuf = this.getBrushNoiseBuffer();
-      if (!noiseBuf) return;
+    if (textureLoop === 'warm_air') {
+      const bus = this.ambientBusIn ?? this.safetyBus;
+      let buf = this.noiseCache.get('brown');
+      if (!buf || buf.sampleRate !== ctx.sampleRate) {
+        buf = buildStereoNoiseBuffer(ctx, 'brown');
+        this.noiseCache.set('brown', buf);
+      }
       const src = ctx.createBufferSource();
-      src.buffer = noiseBuf;
-      const bpf = ctx.createBiquadFilter();
-      bpf.type = 'bandpass';
-      bpf.frequency.setValueAtTime(1950 + jazziness * 550, t0);
-      bpf.Q.setValueAtTime(1.25, t0);
+      src.buffer = buf;
+      src.loop = true;
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(460, t0);
+      lpf.Q.setValueAtTime(0.65, t0);
+
+      const atk = 1.6;
+      const dec = 3.4;
       const g = ctx.createGain();
-      const peak = volume * (0.018 + jazziness * 0.012);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(peak, t0 + 0.014);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
-      src.connect(bpf);
-      bpf.connect(g);
-      g.connect(this.safetyBus);
+      g.gain.linearRampToValueAtTime(volume * 0.038, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+      src.connect(lpf);
+      lpf.connect(g);
       g.connect(this.wetBus);
+      g.connect(bus);
+
       src.onended = () => {
         try {
           src.disconnect();
-          bpf.disconnect();
+          lpf.disconnect();
           g.disconnect();
         } catch {
           // ignore
         }
       };
       src.start(t0);
-      src.stop(t0 + 0.20);
+      src.stop(t0 + atk + dec + 0.12);
       return;
     }
 
-    const shimmerHz = foldHzToRange(this.getActiveRootPitch() * this.currentChordRootRatio * (textureLoop === 'cosmic_echo' ? 4.0 : 3.0), 380, 1280);
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(shimmerHz, t0);
-    const g = ctx.createGain();
-    const peak = volume * (textureLoop === 'cosmic_echo' ? 0.014 : 0.018);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(peak, t0 + 0.14);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.85);
-    osc.connect(g);
-    g.connect(this.wetBus);
-    if (textureLoop === 'cosmic_echo' && this.tapeSendGain) {
-      g.connect(this.tapeSendGain);
-    } else {
-      g.connect(this.safetyBus);
-    }
-    osc.onended = () => {
-      try {
-        osc.disconnect();
-        g.disconnect();
-      } catch {
-        // ignore
+    if (textureLoop === 'tape_echo') {
+      const atk = 2.4;
+      const dec = 5.6;
+      const peak = volume * 0.013;
+      const voices = [
+        { hz: clamp(baseHz * 2.0, 200, 920), pan: -0.55 },
+        { hz: clamp(baseHz * 3.0, 260, 960), pan: 0.55 }
+      ];
+      for (const v of voices) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(v.hz, t0);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(peak, t0 + atk);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(v.pan, t0);
+        osc.connect(g);
+        g.connect(panner);
+        panner.connect(this.wetBus);
+        if (this.tapeSendGain) {
+          panner.connect(this.tapeSendGain);
+        }
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            g.disconnect();
+            panner.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+        osc.start(t0);
+        osc.stop(t0 + atk + dec + 0.14);
       }
-    };
-    osc.start(t0);
-    osc.stop(t0 + 1.95);
+      return;
+    }
+
+    // shimmer_wash: slow 3.0 s attack, 6.4 s decay octave-up fifth/ninth cloud (100% wet)
+    const atk = 3.0;
+    const dec = 6.4;
+    const peak = volume * 0.014 * (1.15 - suspension * 0.35);
+    const ratios = [2.0, 3.0, 4.5];
+    for (let i = 0; i < ratios.length; i++) {
+      const hz = Math.min(1320, baseHz * ratios[i]);
+      const pan = i === 0 ? -0.42 : i === 1 ? 0.42 : 0;
+      const oscL = ctx.createOscillator();
+      const oscR = ctx.createOscillator();
+      oscL.type = 'sine';
+      oscR.type = 'sine';
+      oscL.frequency.setValueAtTime(hz, t0);
+      oscR.frequency.setValueAtTime(hz, t0);
+      oscL.detune.setValueAtTime(-8, t0);
+      oscR.detune.setValueAtTime(8, t0);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak / ratios.length * 1.8, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
+
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(pan, t0);
+
+      oscL.connect(g);
+      oscR.connect(g);
+      g.connect(panner);
+      panner.connect(this.wetBus);
+
+      oscL.onended = () => {
+        try {
+          oscL.disconnect();
+          oscR.disconnect();
+          g.disconnect();
+          panner.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      const stopAt = t0 + atk + dec + 0.16;
+      oscL.start(t0);
+      oscR.start(t0);
+      oscL.stop(stopAt);
+      oscR.stop(stopAt);
+    }
   }
 }
 

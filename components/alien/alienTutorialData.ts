@@ -86,7 +86,7 @@ const makeEyesClosedBeat = (id: string, subHint?: string): AlienTutorialBeat => 
   alienReading: BEAT_SEAL_AUDIO.reading,
   label: 'EYES-CLOSED AUDIO & PACE',
   decodedText:
-    'WHEN HEART AND BREATH CONVERGE, THE TIDE AND CHIMES ANSWER BY EAR — DRIFTING INTO COSMIC JAZZ WHEN SCATTERED AND BLOOMING INTO GOLDEN HARMONY IN SYNC.',
+    'WHEN HEART AND BREATH CONVERGE, THE TIDE AND CHIMES ANSWER BY EAR — DRIFTING THROUGH SUSPENDED MIST WHEN SCATTERED AND BLOOMING INTO WEIGHTLESS HARMONY IN SYNC.',
   subHint:
     subHint ??
     'Tap Soundwave below to open the Sound Mixer: choose Ambient Music loops, nature soundscapes, or breath tides—every voice listens directly to your body.',

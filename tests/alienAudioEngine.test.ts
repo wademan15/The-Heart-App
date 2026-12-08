@@ -14,8 +14,9 @@ import {
   alienAudioEngine,
   clampAlienAudioMixerConfig,
   classifyAmbientMood,
-  computeJazzinessFactor,
+  computeBreathPhaseZone,
   computePacerBreathPhaseRad,
+  computeSuspensionFactor,
   detectBreathPhaseTurnaround,
   detectVoiceRangePreset,
   evaluateHorizonAudioState,
@@ -603,106 +604,126 @@ test('Breath turnarounds lock strictly to exact crest/nadir phase crossings with
   assert.match(stageSrc, /alienAudioEngine\.update\(\{[\s\S]*?breathPhaseRad,/);
 });
 
-test('ProceduralAmbientLoopEngine advances real 4-bar progressions and morphs psychedelic jazz <-> serene ambient harmony', () => {
-  assert.equal(computeJazzinessFactor(0.85), 0);
-  assert.equal(computeJazzinessFactor(0.15), 1);
-  assert.equal(classifyAmbientMood(0), 'serene');
-  assert.equal(classifyAmbientMood(0.45), 'blending');
-  assert.equal(classifyAmbientMood(0.85), 'psychedelic_jazz');
+test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voicings and morphs suspended_mist <-> weightless', () => {
+  assert.equal(computeSuspensionFactor(0.85), 0);
+  assert.equal(computeSuspensionFactor(0.15), 1);
+  assert.equal(classifyAmbientMood(0), 'weightless');
+  assert.equal(classifyAmbientMood(0.45), 'settling');
+  assert.equal(classifyAmbientMood(0.85), 'suspended_mist');
+  assert.equal(computeBreathPhaseZone(0.1), 0);
+  assert.equal(computeBreathPhaseZone(Math.PI * 0.6), 1);
+  assert.equal(computeBreathPhaseZone(Math.PI * 1.1), 2);
+  assert.equal(computeBreathPhaseZone(Math.PI * 1.7), 3);
 
   const loop = new ProceduralAmbientLoopEngine();
 
-  // 1. Coherent (serene) 4-bar run = 32 steps
-  const sereneRoots = new Set<number>();
-  const sereneNames = new Set<string>();
-  const sereneMelodyFreqs: number[] = [];
-  for (let s = 0; s < 32; s++) {
+  // 1. Coherent (weightless) 4 breath cycles = 16 breath-zone steps
+  const weightlessRoots = new Set<number>();
+  const weightlessNames = new Set<string>();
+  const weightlessMelodyFreqs: number[] = [];
+  for (let s = 0; s < 16; s++) {
     const ev = loop.nextStep({
       rootHz: 128,
       coherence: 0.88,
       bloom: 0.72,
-      padLoop: 'warm_pad',
-      bassLoop: 'moving_bass',
-      melodyLoop: 'electric_piano',
-      textureLoop: 'cosmic_echo'
+      padLoop: 'velvet_pad',
+      bassLoop: 'breath_pulse',
+      melodyLoop: 'swell_guitar',
+      textureLoop: 'tape_echo'
     });
-    assert.equal(ev.mood, 'serene');
-    assert.equal(ev.swingDelaySec, 0, 'Coherent mode uses straight, calm timing');
-    assert.ok(ev.tapeEchoFeedback < 0.25);
-    sereneRoots.add(Math.round(ev.chord.rootRatio * 1000));
-    sereneNames.add(ev.chord.name);
+    assert.equal(ev.mood, 'weightless');
+    assert.ok(ev.tapeEchoFeedback >= 0.25 && ev.tapeEchoFeedback <= 0.30);
+    weightlessRoots.add(Math.round(ev.chord.rootRatio * 1000));
+    weightlessNames.add(ev.chord.name);
     if (ev.bassFreqHz !== null) {
-      assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 165, `Out-of-band bass ${ev.bassFreqHz}`);
+      assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 130, `Out-of-band bass ${ev.bassFreqHz}`);
     }
     if (ev.padFreqsHz) {
-      for (const pf of ev.padFreqsHz) {
-        assert.ok(pf >= 120 && pf <= 760, `Out-of-band pad pitch ${pf}`);
+      assert.ok(ev.padFreqsHz.length >= 4, `Expected wide >=4 voice pad, got ${ev.padFreqsHz.length}`);
+      assert.ok(
+        ev.padFreqsHz[1] / ev.padFreqsHz[0] >= 1.45,
+        `Expected open fifth bass foundation, got ${ev.padFreqsHz[0]} -> ${ev.padFreqsHz[1]}`
+      );
+      for (let i = 0; i < ev.padFreqsHz.length; i++) {
+        const pf = ev.padFreqsHz[i];
+        assert.ok(pf >= 100 && pf <= 880, `Out-of-band pad pitch ${pf}`);
+        if (i > 0) {
+          assert.ok(
+            pf / ev.padFreqsHz[i - 1] >= 1.10,
+            `Pad voicing cramped/inverted: ${ev.padFreqsHz[i - 1]} -> ${pf}`
+          );
+        }
       }
     }
     if (ev.melodyFreqHz !== null) {
-      assert.ok(ev.melodyFreqHz >= 210 && ev.melodyFreqHz <= 1080, `Out-of-band melody ${ev.melodyFreqHz}`);
-      sereneMelodyFreqs.push(ev.melodyFreqHz);
+      assert.ok(ev.melodyFreqHz >= 200 && ev.melodyFreqHz <= 920, `Out-of-band melody ${ev.melodyFreqHz}`);
+      weightlessMelodyFreqs.push(ev.melodyFreqHz);
     }
   }
-  assert.ok(sereneRoots.size >= 3, `Expected >= 3 distinct harmonic roots across 4 serene bars, got ${sereneRoots.size}`);
-  assert.ok(sereneNames.size >= 3, `Expected >= 3 distinct chord names across 4 serene bars, got ${sereneNames.size}`);
-  assert.ok(sereneMelodyFreqs.length >= 12, 'Expected structured motif notes across serene 4-bar cycle');
+  assert.ok(weightlessRoots.size >= 3, `Expected >= 3 distinct harmonic roots across 4 breath cycles, got ${weightlessRoots.size}`);
+  assert.ok(weightlessNames.size >= 3, `Expected >= 3 distinct chord names across 4 breath cycles, got ${weightlessNames.size}`);
+  assert.ok(
+    weightlessMelodyFreqs.length >= 4 && weightlessMelodyFreqs.length <= 8,
+    `Expected sparse calm breathing accents (4..8 in 16 zones), got ${weightlessMelodyFreqs.length}`
+  );
 
-  // 2. Scattered (psychedelic jazz) 4-bar run = 32 steps
+  // 2. Scattered (suspended_mist) 4 breath cycles = 16 breath-zone steps
   loop.reset();
-  const jazzRoots = new Set<number>();
-  const jazzNames: string[] = [];
-  let sawSwing = false;
-  for (let s = 0; s < 32; s++) {
+  const mistRoots = new Set<number>();
+  const mistNames: string[] = [];
+  for (let s = 0; s < 16; s++) {
     const ev = loop.nextStep({
       rootHz: 128,
       coherence: 0.16,
       bloom: 0.75,
       padLoop: 'rhodes_cloud',
-      bassLoop: 'upright_jazz',
+      bassLoop: 'fifth_drift',
       melodyLoop: 'vibraphone',
-      textureLoop: 'vinyl_brush'
+      textureLoop: 'warm_air'
     });
-    assert.equal(ev.mood, 'psychedelic_jazz');
-    assert.ok(ev.tapeEchoFeedback >= 0.42, 'Psychedelic jazz deepens stereo tape echo');
-    if (ev.stepInBar % 2 === 1 && ev.swingDelaySec > 0.03) sawSwing = true;
-    jazzRoots.add(Math.round(ev.chord.rootRatio * 1000));
-    jazzNames.push(ev.chord.name);
+    assert.equal(ev.mood, 'suspended_mist');
+    assert.ok(ev.tapeEchoFeedback >= 0.42, 'Suspended mist deepens atmospheric tape echo');
+    mistRoots.add(Math.round(ev.chord.rootRatio * 1000));
+    mistNames.push(ev.chord.name);
     if (ev.bassFreqHz !== null) {
-      assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 165);
+      assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 130);
     }
     if (ev.padFreqsHz) {
-      for (const pf of ev.padFreqsHz) {
-        assert.ok(pf >= 120 && pf <= 760);
+      assert.ok(ev.padFreqsHz.length >= 4);
+      for (let i = 0; i < ev.padFreqsHz.length; i++) {
+        const pf = ev.padFreqsHz[i];
+        assert.ok(pf >= 100 && pf <= 880);
+        if (i > 0) {
+          assert.ok(pf / ev.padFreqsHz[i - 1] >= 1.10);
+        }
       }
     }
   }
-  assert.equal(sawSwing, true, 'Psychedelic jazz must apply gentle swing on off-beats');
-  assert.ok(jazzRoots.size >= 3, 'Expected real chord movement in psychedelic jazz mode');
+  assert.ok(mistRoots.size >= 3, 'Expected real chord movement in suspended_mist mode');
   assert.ok(
-    jazzNames.some((n) => /min11|maj9#11|13|9sus4|maj7#11|min9/.test(n)),
-    `Expected jazz extensions in psychedelic jazz chords, got ${jazzNames.join(', ')}`
+    mistNames.some((n) => /min9|min11|9sus4|maj9/.test(n)),
+    `Expected suspended minor-9/sus4 harmony, got ${mistNames.join(', ')}`
   );
 
-  // 3. Shuffling pattern selects next progression bank & motif
+  // 3. Shuffling pattern selects next progression bank
   const beforeShuffle = loop.nextStep({
     rootHz: 128,
     coherence: 0.85,
     bloom: 0.68,
-    padLoop: 'warm_pad',
-    bassLoop: 'moving_bass',
-    melodyLoop: 'electric_piano',
-    textureLoop: 'cosmic_echo'
+    padLoop: 'velvet_pad',
+    bassLoop: 'breath_pulse',
+    melodyLoop: 'swell_guitar',
+    textureLoop: 'tape_echo'
   });
   loop.shufflePattern();
   const afterShuffle = loop.nextStep({
     rootHz: 128,
     coherence: 0.85,
     bloom: 0.68,
-    padLoop: 'warm_pad',
-    bassLoop: 'moving_bass',
-    melodyLoop: 'electric_piano',
-    textureLoop: 'cosmic_echo'
+    padLoop: 'velvet_pad',
+    bassLoop: 'breath_pulse',
+    melodyLoop: 'swell_guitar',
+    textureLoop: 'tape_echo'
   });
   assert.notEqual(
     afterShuffle.chord.name,
@@ -710,21 +731,41 @@ test('ProceduralAmbientLoopEngine advances real 4-bar progressions and morphs ps
     'shufflePattern() must transition cleanly into next progression bank'
   );
 
-  // 4. Config validation & migration
+  // 4. Config validation & legacy localStorage migration
   const customLoops = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
     ambientMusicEnabled: false,
     ambientMusicVolume: 0.72,
     ambientPadLoop: 'rhodes_cloud',
-    ambientBassLoop: 'upright_jazz',
-    ambientMelodyLoop: 'vibraphone',
-    ambientTextureLoop: 'vinyl_brush'
+    ambientBassLoop: 'fifth_drift',
+    ambientMelodyLoop: 'felt_piano',
+    ambientTextureLoop: 'shimmer_wash'
   });
   assert.equal(customLoops.ambientMusicEnabled, false);
   assert.equal(customLoops.ambientMusicVolume, 0.72);
   assert.equal(customLoops.ambientPadLoop, 'rhodes_cloud');
-  assert.equal(customLoops.ambientBassLoop, 'upright_jazz');
-  assert.equal(customLoops.ambientMelodyLoop, 'vibraphone');
-  assert.equal(customLoops.ambientTextureLoop, 'vinyl_brush');
+  assert.equal(customLoops.ambientBassLoop, 'fifth_drift');
+  assert.equal(customLoops.ambientMelodyLoop, 'felt_piano');
+  assert.equal(customLoops.ambientTextureLoop, 'shimmer_wash');
+
+  const legacyMigrated = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    ambientPadLoop: 'warm_pad' as never,
+    ambientBassLoop: 'moving_bass' as never,
+    ambientMelodyLoop: 'electric_piano' as never,
+    ambientTextureLoop: 'cosmic_echo' as never
+  });
+  assert.equal(legacyMigrated.ambientPadLoop, 'velvet_pad');
+  assert.equal(legacyMigrated.ambientBassLoop, 'warm_pedal');
+  assert.equal(legacyMigrated.ambientMelodyLoop, 'felt_piano');
+  assert.equal(legacyMigrated.ambientTextureLoop, 'tape_echo');
+
+  const legacyMigrated2 = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    ambientBassLoop: 'sub_pulse' as never,
+    ambientMelodyLoop: 'harp_arp' as never,
+    ambientTextureLoop: 'vinyl_brush' as never
+  });
+  assert.equal(legacyMigrated2.ambientBassLoop, 'breath_pulse');
+  assert.equal(legacyMigrated2.ambientMelodyLoop, 'glass_harmonics');
+  assert.equal(legacyMigrated2.ambientTextureLoop, 'warm_air');
 
   const fallbackLoops = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
     ambientPadLoop: 'invalid_pad' as never,
@@ -732,13 +773,18 @@ test('ProceduralAmbientLoopEngine advances real 4-bar progressions and morphs ps
     ambientMelodyLoop: 'invalid_mel' as never,
     ambientTextureLoop: 'invalid_tex' as never
   });
-  assert.equal(fallbackLoops.ambientPadLoop, 'warm_pad');
-  assert.equal(fallbackLoops.ambientBassLoop, 'moving_bass');
-  assert.equal(fallbackLoops.ambientMelodyLoop, 'electric_piano');
-  assert.equal(fallbackLoops.ambientTextureLoop, 'cosmic_echo');
+  assert.equal(fallbackLoops.ambientPadLoop, 'velvet_pad');
+  assert.equal(fallbackLoops.ambientBassLoop, 'breath_pulse');
+  assert.equal(fallbackLoops.ambientMelodyLoop, 'swell_guitar');
+  assert.equal(fallbackLoops.ambientTextureLoop, 'tape_echo');
+
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientPadLoop, 'velvet_pad');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientBassLoop, 'breath_pulse');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientMelodyLoop, 'swell_guitar');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientTextureLoop, 'tape_echo');
 
   const snap = alienAudioEngine.getActivitySnapshot();
-  assert.ok(['serene', 'blending', 'psychedelic_jazz'].includes(snap.ambientMood));
+  assert.ok(['weightless', 'settling', 'suspended_mist'].includes(snap.ambientMood));
   assert.equal(typeof snap.ambientChordName, 'string');
   assert.ok(Number.isFinite(snap.lastMusicStepAtMs));
 });

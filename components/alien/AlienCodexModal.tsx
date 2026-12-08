@@ -37,7 +37,7 @@ const SOUND_BIOFEEDBACK_MAP: readonly {
 }[] = [
   {
     name: 'Ambient Music',
-    trigger: 'Weaves 4-bar mix-and-match loops across floating psychedelic jazz when scattered into luminous ambient harmony in sync.',
+    trigger: 'Follows your breath pacer across slow ambient clouds — drifting through suspended mist when scattered and opening into weightless stillness in sync.',
     accent: 'text-amber-200'
   },
   {
