@@ -1254,7 +1254,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       ctx.fillStyle = p.muted;
       ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(cpy.idleSpectrumMsg, width / 2, padT + plotH / 2);
+      ctx.fillText(cpy.idleSpectrumMsg, width / 2, padT + plotH / 2, Math.max(40, width - 24));
       ctx.textAlign = 'left';
       return;
     }

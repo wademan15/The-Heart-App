@@ -185,3 +185,15 @@ test('detectSampleShift recovers exact sample advance for both growing and cappe
   const capped = [...base.slice(3), 860, 865, 870];
   assert.equal(detectSampleShift(base, capped), 3);
 });
+
+test('WaveformFluid carries forward latest confirmed value when right edge hits null beat gap', () => {
+  const wf = new WaveformFluid({ columns: 61, windowSec: 12, omega: 12 });
+  wf.step(age => (age >= 0 ? 72 : null), 0.016, 0, 1);
+  assert.equal(wf.ready, true);
+  // Slow beat leaves newest 0.6 s near right edge temporarily returning null
+  for (let i = 0; i < 6; i++) {
+    wf.step(age => (age < 0.6 ? null : 72), 0.016, 0.016, 2);
+  }
+  const tip = wf.values[wf.columns - 1];
+  assert.ok(tip >= 70 && tip <= 74, `expected right tip near 72 without zero-drop, got ${tip}`);
+});

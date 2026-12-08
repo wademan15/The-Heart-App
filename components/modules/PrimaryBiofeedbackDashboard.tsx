@@ -16,6 +16,7 @@ import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
 import {
   detectSampleShift,
+  glide,
   sampleMonotoneCubic,
   smoothGaussian1D,
   traceMonotoneSplineReverse,
@@ -200,9 +201,12 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const lastPacketMsRef = useRef<number>(0);
   const anchorTimeMsRef = useRef<number>(0);
   const baselineRef = useRef<number>(65);
+  const halfSpanRef = useRef<number>(12);
   const breathBufRef = useRef<Float32Array>(new Float32Array(Math.ceil(WAVE_WINDOW_SEC * BREATH_FS) + 32));
   const breathCountRef = useRef<number>(0);
   const lastBreathSampleMsRef = useRef<number>(0);
+  const breathPhaseCyclesRef = useRef<number>(0);
+  const smoothBreathRateRef = useRef<number>(6.0);
 
   const liveRef = useRef({
     bpm,
@@ -316,9 +320,16 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       }
       const bBuf = breathBufRef.current;
       const maxSteps = Math.min(6, Math.floor((now - lastBreathSampleMsRef.current) / breathStepMs));
+      const breathStepSec = breathStepMs / 1000;
       for (let s = 0; s < maxSteps; s++) {
         lastBreathSampleMsRef.current += breathStepMs;
-        const rate = Math.max(3.5, Math.min(18, st.pacerActive ? st.activeBreathBpm : st.chestRespBpm > 3 ? st.chestRespBpm : st.activeBreathBpm));
+        const targetRate = Math.max(
+          3.5,
+          Math.min(18, st.pacerActive ? st.activeBreathBpm : st.chestRespBpm > 3 ? st.chestRespBpm : st.activeBreathBpm)
+        );
+        smoothBreathRateRef.current = glide(smoothBreathRateRef.current, targetRate, 0.8, breathStepSec);
+        breathPhaseCyclesRef.current =
+          (breathPhaseCyclesRef.current + (smoothBreathRateRef.current / 60) * breathStepSec) % 1;
         let breathVal = 0.5;
         const snap = breathSessionBridge.getSnapshot();
         if (snap?.isRunning) {
@@ -326,9 +337,12 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         } else if (st.pacerActive) {
           const cyc = Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut);
           const inhFrac = Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cyc));
-          breathVal = pacedBreathVolume(st.pacerState.totalProgress * cyc, 60 / cyc, inhFrac).volume;
+          const cycProg = ((st.pacerState.totalProgress % 1) + 1) % 1;
+          breathPhaseCyclesRef.current = cycProg;
+          breathVal = pacedBreathVolume(cycProg, 60, inhFrac).volume;
         } else {
-          breathVal = pacedBreathVolume(lastBreathSampleMsRef.current / 1000, rate, 0.42).volume;
+          // Integrate smoothed rate -> continuous phase (eliminates FM phase-teleport jump cuts)
+          breathVal = pacedBreathVolume(breathPhaseCyclesRef.current, 60, 0.42).volume;
         }
         if (breathCountRef.current < bBuf.length) {
           bBuf[breathCountRef.current++] = breathVal;
@@ -393,16 +407,16 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
         // Project upcoming +1-beat (~1.6 s) Breath Lead Preview curve into the right Surfing Horizon
         const previewSec = Math.max(1.2, 60 / Math.max(40, st.bpm || 60) * 1.6);
-        const rate = Math.max(3.5, Math.min(18, st.pacerActive ? st.activeBreathBpm : st.chestRespBpm > 3 ? st.chestRespBpm : st.activeBreathBpm));
         const cycSec = st.pacerActive
           ? Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut)
-          : 60 / rate;
+          : 60 / smoothBreathRateRef.current;
+        const previewRateBpm = 60 / Math.max(1, cycSec);
         const inhFrac = st.pacerActive
           ? Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cycSec))
           : 0.42;
-        const baseElapsedSec = st.pacerActive
-          ? st.pacerState.totalProgress * cycSec
-          : lastBreathSampleMsRef.current / 1000;
+        const basePhaseCycles = st.pacerActive
+          ? ((st.pacerState.totalProgress % 1) + 1) % 1
+          : breathPhaseCyclesRef.current;
 
         ctx.save();
         ctx.beginPath();
@@ -413,7 +427,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           const fVol =
             p === 0
               ? bBuf[bCount - 1]
-              : pacedBreathVolume(baseElapsedSec + frac * previewSec, 60 / cycSec, inhFrac).volume;
+              : pacedBreathVolume(basePhaseCycles + (frac * previewSec * previewRateBpm) / 60, 60, inhFrac).volume;
           const fy = padT + (1 - fVol) * plotH;
           if (p === 0) ctx.moveTo(fx, fy);
           else ctx.lineTo(fx, fy);
@@ -437,7 +451,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       const fluid = fluidRef.current;
       const smArr = smoothedRef.current;
       if (st.hasLiveSignal && smArr.length >= 4) {
-        const elapsedSinceAnchor = Math.max(0, Math.min(2.0, (now - anchorTimeMsRef.current) / 1000));
+        const elapsedSinceAnchor = Math.max(0, Math.min(CONVEYOR_LAG_SEC, (now - anchorTimeMsRef.current) / 1000));
         const nSm = smArr.length;
         const targetAtAge = (ageSec: number): number | null => {
           // Real-data conveyor shifted by CONVEYOR_LAG_SEC so the right tip never extrapolates
@@ -454,7 +468,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           const cols = fluid.columns;
           const vStart = fluid.validStart;
 
-          // Glided mean baseline
+          // Glided mean baseline (snap on cold start so wave never enters off-center)
           let meanSum = 0;
           let countMean = 0;
           for (let k = vStart; k < cols; k++) {
@@ -462,14 +476,25 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             countMean++;
           }
           const rawMean = countMean > 0 ? meanSum / countMean : st.bpm || 65;
-          baselineRef.current += (1 - Math.exp(-dt * 1.4)) * (rawMean - baselineRef.current);
+          if (countMean < 12 && Math.abs(rawMean - baselineRef.current) > 25) {
+            baselineRef.current = rawMean;
+          } else {
+            baselineRef.current = glide(baselineRef.current, rawMean, 1.4, dt);
+          }
 
           let maxDev = 6;
           for (let k = vStart; k < cols; k++) {
             const d = Math.abs(vals[k] - baselineRef.current);
             if (d > maxDev) maxDev = d;
           }
-          const halfSpan = Math.max(8, maxDev * 1.25);
+          const desiredHalfSpan = Math.max(10, Math.min(35, maxDev * 1.25));
+          halfSpanRef.current = glide(
+            halfSpanRef.current,
+            desiredHalfSpan,
+            desiredHalfSpan > halfSpanRef.current ? 2.8 : 0.45,
+            dt
+          );
+          const halfSpan = halfSpanRef.current;
 
           const xs: number[] = [];
           const ys: number[] = [];

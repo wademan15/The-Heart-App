@@ -1515,7 +1515,7 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
               : il
                 ? `Gathering heartbeats from both of you (~${r.warmupRemainingSec} s left)...`
                 : `Warming up dual-heart buffer: ${r.overlapSec.toFixed(0)} / ${DYADIC_MIN_OVERLAP_SEC} s`;
-        ctx.fillText(msg, tx + innerW / 2, midY - 5);
+        ctx.fillText(msg, tx + innerW / 2, midY - 5, Math.max(40, innerW - 12));
         ctx.textAlign = 'left';
       }
       ctx.restore();
@@ -1890,6 +1890,8 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
     let smoothSep = 1.65;
     let smoothLean = 0;
     let smoothAnti = 0;
+    let phaseA = 0;
+    let phaseB = 0;
 
     return {
       onFrame: (dt: number, elapsed: number) => {
@@ -1906,10 +1908,12 @@ export const DyadicSyncModule: React.FC<DyadicSyncModuleProps> = ({
         A.coreMat.emissiveIntensity = (bpmA > 0 ? 0.7 : 0.35) + Math.max(0, smoothLean) * 1.6;
         B.coreMat.emissiveIntensity = (bpmB > 0 ? 0.7 : 0.35) + Math.max(0, -smoothLean) * 1.6;
 
+        if (bpmA > 0) phaseA = (phaseA + dt * (bpmA / 60)) % 1;
+        if (bpmB > 0) phaseB = (phaseB + dt * (bpmB / 60)) % 1;
         const beatA =
-          bpmA > 0 ? 1 + Math.pow(Math.max(0, Math.sin(elapsed * Math.PI * (bpmA / 60))), 4) * 0.16 : 1;
+          bpmA > 0 ? 1 + Math.pow(Math.max(0, Math.sin(phaseA * Math.PI)), 4) * 0.16 : 1;
         const beatB =
-          bpmB > 0 ? 1 + Math.pow(Math.max(0, Math.sin(elapsed * Math.PI * (bpmB / 60))), 4) * 0.16 : 1;
+          bpmB > 0 ? 1 + Math.pow(Math.max(0, Math.sin(phaseB * Math.PI)), 4) * 0.16 : 1;
         A.coreMesh.scale.setScalar(beatA);
         B.coreMesh.scale.setScalar(beatB);
         A.g.rotation.z = elapsed * 0.35;

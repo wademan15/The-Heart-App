@@ -647,7 +647,7 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         : plain
           ? `Learning your calm zone (${q.warmupPct}%) — sit still for ~${q.warmupRemainingSec}s`
           : `Calibrating resting HR x RMSSD baseline (${q.warmupPct}%) · ~${q.warmupRemainingSec}s`;
-      ctx.fillText(emptyMsg, padL + plotW / 2, padT + plotH / 2);
+      ctx.fillText(emptyMsg, padL + plotW / 2, padT + plotH / 2, Math.max(40, plotW - 16));
       ctx.textAlign = 'left';
       return;
     }

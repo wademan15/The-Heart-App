@@ -970,7 +970,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             : curLens === 'INTUITIVE'
               ? 'Turn on the camera or run demo mode to view your live pulse wave'
               : 'Start Camera PPG (or Demo Mode) to stream optical PPG waveform';
-      ctx.fillText(emptyMsg, cx, height - 10);
+      ctx.fillText(emptyMsg, cx, height - 10, Math.max(40, width - 20));
       ctx.textAlign = 'left';
       return;
     }

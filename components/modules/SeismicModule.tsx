@@ -1937,7 +1937,10 @@ export const SeismicModule: React.FC<SeismicModuleProps> = ({
         )}
 
         {/* SQI Gate / Motion Artifact / Low-Rate / Warmup Explicit Notice Banner */}
-        {(opState === 'SQI_GATED' || opState === 'MOTION_ARTIFACT' || opState === 'LOW_RATE' || opState === 'WARMUP') && (
+        {(opState === 'WARMUP' ||
+          (isConnected &&
+            !isSimulating &&
+            (opState === 'SQI_GATED' || opState === 'MOTION_ARTIFACT' || opState === 'LOW_RATE'))) && (
           <div
             className={`rounded-lg border px-3 py-2 text-xs flex flex-col gap-1.5 ${
               opState === 'WARMUP'

@@ -422,7 +422,9 @@ export class WaveformFluid {
         this.targetBuf[k] = v;
         if (nextValidStart === n) nextValidStart = k;
       } else {
-        this.targetBuf[k] = 0;
+        // Mark missing interior/right-edge samples non-finite so the gap filler carries
+        // forward the latest confirmed value instead of dropping toward 0.
+        this.targetBuf[k] = NaN;
       }
     }
 
@@ -431,7 +433,10 @@ export class WaveformFluid {
       return;
     }
 
-    // Fill any accidental interior gap cleanly from nearest valid value
+    for (let k = 0; k < nextValidStart; k++) {
+      this.targetBuf[k] = 0;
+    }
+    // Fill any interior or right-edge gap cleanly from nearest valid value
     for (let k = nextValidStart + 1; k < n; k++) {
       if (!Number.isFinite(this.targetBuf[k])) this.targetBuf[k] = this.targetBuf[k - 1];
     }
