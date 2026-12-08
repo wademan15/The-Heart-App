@@ -28,6 +28,7 @@ import {
   type AlienTurnaroundTimbre,
   type AmbientBassLoopId,
   type AmbientMelodyLoopId,
+  type AmbientMusicStyleId,
   type AmbientPadLoopId,
   type AmbientTextureLoopId,
   type FractalMusicScale,
@@ -59,9 +60,9 @@ interface ChannelGuide {
 
 const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   ambient: {
-    when: 'Follows your breath pacer continuously whenever Ambient Music is turned On — changing chords calmly across full breath cycles.',
-    meaning: 'Drifts through warm suspended mist when your rhythm scatters and opens into weightless, resolving stillness as heart and breath lock.',
-    controls: 'Mix and match Chords, Bass, Melody, and Space & Feel layers independently, or tap New Progression for a fresh harmonic arc.'
+    when: 'Follows your breath pacer continuously whenever Ambient Music is turned On — shifting chords calmly across full breath cycles.',
+    meaning: 'Drifts through warm suspended mist when your rhythm scatters and opens into open harmonic stillness as heart and breath lock.',
+    controls: 'Choose a Style, mix real Acoustic Instruments and Ambient Synths across Chords, Bass, Melody, and Space & Feel, or tap New Progression.'
   },
   breath: {
     when: 'Plays continuously whenever audio is on — lifting as you inhale and softening as you exhale.',
@@ -103,13 +104,14 @@ interface QuickMixPreset {
 
 const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
   {
-    id: 'weightless',
-    label: 'Weightless',
+    id: 'velvet_muse',
+    label: 'Velvet Muse',
     patch: {
       ambientMusicEnabled: true,
-      ambientPadLoop: 'velvet_pad',
-      ambientBassLoop: 'breath_pulse',
-      ambientMelodyLoop: 'swell_guitar',
+      ambientMusicStyle: 'velvet_drift',
+      ambientPadLoop: 'chamber_strings',
+      ambientBassLoop: 'bowed_cello',
+      ambientMelodyLoop: 'upright_piano',
       ambientTextureLoop: 'tape_echo',
       ambientMusicVolume: 0.76,
       noiseModel: 'brown',
@@ -260,6 +262,7 @@ function isPresetMatched(config: AlienAudioMixerConfig, preset: QuickMixPreset):
   if (p.ambientMusicEnabled) {
     if (
       config.ambientMusicVolume <= 0.02 ||
+      (p.ambientMusicStyle && config.ambientMusicStyle !== p.ambientMusicStyle) ||
       config.ambientPadLoop !== p.ambientPadLoop ||
       config.ambientBassLoop !== p.ambientBassLoop ||
       config.ambientMelodyLoop !== p.ambientMelodyLoop ||
@@ -271,26 +274,47 @@ function isPresetMatched(config: AlienAudioMixerConfig, preset: QuickMixPreset):
   return true;
 }
 
-const AMBIENT_PAD_OPTIONS: { id: AmbientPadLoopId; label: string }[] = [
+const AMBIENT_STYLE_OPTIONS: { id: AmbientMusicStyleId; label: string }[] = [
+  { id: 'velvet_drift', label: 'Velvet Drift' },
+  { id: 'chamber_nocturne', label: 'Chamber Nocturne' },
+  { id: 'cinematic_strings', label: 'Cinematic Strings' },
+  { id: 'dreamy_arpeggio', label: 'Dreamy Arpeggio' },
+  { id: 'deep_sanctuary', label: 'Deep Sanctuary' }
+];
+
+const AMBIENT_ACOUSTIC_PAD_OPTIONS: { id: AmbientPadLoopId; label: string }[] = [
+  { id: 'chamber_strings', label: 'Chamber Strings (Real)' },
+  { id: 'upright_piano_chords', label: 'Upright Piano (Real)' },
+  { id: 'bowed_glass', label: 'Bowed Glass (Real)' }
+];
+
+const AMBIENT_SYNTH_PAD_OPTIONS: { id: AmbientPadLoopId; label: string }[] = [
   { id: 'velvet_pad', label: 'Velvet Pad' },
   { id: 'tape_strings', label: 'Tape Strings' },
-  { id: 'rhodes_cloud', label: 'Warm Rhodes' },
-  { id: 'off', label: 'Off' }
+  { id: 'rhodes_cloud', label: 'Warm Rhodes' }
 ];
 
-const AMBIENT_BASS_OPTIONS: { id: AmbientBassLoopId; label: string }[] = [
+const AMBIENT_ACOUSTIC_BASS_OPTIONS: { id: AmbientBassLoopId; label: string }[] = [
+  { id: 'bowed_cello', label: 'Bowed Cello (Real)' }
+];
+
+const AMBIENT_SYNTH_BASS_OPTIONS: { id: AmbientBassLoopId; label: string }[] = [
   { id: 'breath_pulse', label: 'Breath Pulse' },
   { id: 'warm_pedal', label: 'Warm Pedal' },
-  { id: 'fifth_drift', label: 'Fifth Drift' },
-  { id: 'off', label: 'Off' }
+  { id: 'fifth_drift', label: 'Fifth Drift' }
 ];
 
-const AMBIENT_MELODY_OPTIONS: { id: AmbientMelodyLoopId; label: string }[] = [
+const AMBIENT_ACOUSTIC_MELODY_OPTIONS: { id: AmbientMelodyLoopId; label: string }[] = [
+  { id: 'upright_piano', label: 'Upright Piano (Real)' },
+  { id: 'concert_harp', label: 'Concert Harp (Real)' },
+  { id: 'bowed_cello_melody', label: 'Bowed Cello (Real)' }
+];
+
+const AMBIENT_SYNTH_MELODY_OPTIONS: { id: AmbientMelodyLoopId; label: string }[] = [
   { id: 'swell_guitar', label: 'Swell Guitar' },
   { id: 'felt_piano', label: 'Felt Piano' },
   { id: 'glass_harmonics', label: 'Glass Harmonics' },
-  { id: 'vibraphone', label: 'Slow Vibraphone' },
-  { id: 'off', label: 'Off' }
+  { id: 'vibraphone', label: 'Slow Vibraphone' }
 ];
 
 const AMBIENT_TEXTURE_OPTIONS: { id: AmbientTextureLoopId; label: string }[] = [
@@ -459,7 +483,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             ? 'Suspended Mist'
             : snap.ambientMood === 'settling'
               ? 'Settling'
-              : 'Weightless';
+              : 'Open Stillness';
       }
 
       if (musicChordRef.current) {
@@ -579,7 +603,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       ? 'Suspended Mist'
       : liveSnap.ambientMood === 'settling'
         ? 'Settling'
-        : 'Weightless';
+        : 'Open Stillness';
   const initialChordLabel = config.ambientMusicEnabled
     ? liveSnap.ambientChordName || 'I maj9'
     : '';
@@ -624,7 +648,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               type="button"
               onClick={onReset}
               className="px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors whitespace-nowrap"
-              title="Reset Sound Mixer to Weightless Defaults"
+              title="Reset Sound Mixer to Velvet Muse Defaults"
             >
               Reset
             </button>
@@ -1179,7 +1203,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               </div>
               <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
                 {config.ambientMusicEnabled
-                  ? 'Breath-paced ambient clouds — suspended mist opens into weightless stillness in sync'
+                  ? 'Breath-paced acoustic & synth layers — suspended mist opens into open stillness in sync'
                   : 'Off — pure breath or nature soundscape mix active'}
               </p>
             </div>
@@ -1252,6 +1276,25 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               />
             </label>
 
+            <label className="block">
+              <div className="text-[10px] text-slate-300 mb-0.5">Style</div>
+              <select
+                aria-label="Ambient Music Style"
+                value={config.ambientMusicStyle}
+                {...selectHandlers}
+                onChange={(e) =>
+                  onUpdateConfig({ ambientMusicStyle: e.target.value as AmbientMusicStyleId })
+                }
+                className={selectClassName}
+              >
+                {AMBIENT_STYLE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id} className={optionClass}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="block">
                 <div className="text-[10px] text-slate-300 mb-0.5">Chords</div>
@@ -1264,11 +1307,23 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                   }
                   className={selectClassName}
                 >
-                  {AMBIENT_PAD_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className={optionClass}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  <optgroup label="Acoustic Instruments" className={optGroupClass}>
+                    {AMBIENT_ACOUSTIC_PAD_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Ambient Synths" className={optGroupClass}>
+                    {AMBIENT_SYNTH_PAD_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <option value="off" className={optionClass}>
+                    Off
+                  </option>
                 </select>
               </label>
 
@@ -1283,11 +1338,23 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                   }
                   className={selectClassName}
                 >
-                  {AMBIENT_BASS_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className={optionClass}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  <optgroup label="Acoustic Instruments" className={optGroupClass}>
+                    {AMBIENT_ACOUSTIC_BASS_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Ambient Synths" className={optGroupClass}>
+                    {AMBIENT_SYNTH_BASS_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <option value="off" className={optionClass}>
+                    Off
+                  </option>
                 </select>
               </label>
 
@@ -1302,11 +1369,23 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                   }
                   className={selectClassName}
                 >
-                  {AMBIENT_MELODY_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className={optionClass}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  <optgroup label="Acoustic Instruments" className={optGroupClass}>
+                    {AMBIENT_ACOUSTIC_MELODY_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Ambient Synths" className={optGroupClass}>
+                    {AMBIENT_SYNTH_MELODY_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <option value="off" className={optionClass}>
+                    Off
+                  </option>
                 </select>
               </label>
 

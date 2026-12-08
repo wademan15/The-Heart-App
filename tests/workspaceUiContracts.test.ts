@@ -247,7 +247,7 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
 
   // 8 Curated Balanced Starting Mixes + Mix-and-Match Ambient Loops + Live meter refs
   for (const preset of [
-    'Weightless',
+    'Velvet Muse',
     'Temple Resonance',
     'Summer Garden',
     'Woodland Stream',
@@ -258,7 +258,13 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   ]) {
     assert.ok(mixer.includes(preset), `Mixer missing Starting Mix preset: ${preset}`);
   }
-  assert.match(mixer, /id:\s*'weightless'[\s\S]*?ambientMusicEnabled:\s*true/);
+  assert.equal(
+    /Weightless|Cosmic Jazz/.test(mixer),
+    false,
+    'AlienAudioMixerPopover must not contain literal reference track names'
+  );
+  assert.match(mixer, /id:\s*'velvet_muse'[\s\S]*?ambientMusicEnabled:\s*true/);
+  assert.ok(mixer.includes('aria-label="Ambient Music Style"'), 'Ambient Music must expose Style selector');
   assert.match(mixer, /id:\s*'temple_resonance'[\s\S]*?ambientMusicEnabled:\s*false/);
   assert.match(mixer, /id:\s*'summer_garden'[\s\S]*?ambientMusicEnabled:\s*false/);
   assert.match(mixer, /id:\s*'woodland_stream'[\s\S]*?ambientMusicEnabled:\s*false/);

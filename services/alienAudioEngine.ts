@@ -22,6 +22,7 @@ import {
   type AmbientBassLoopId,
   type AmbientMelodyLoopId,
   type AmbientMoodMode,
+  type AmbientMusicStyleId,
   type AmbientPadLoopId,
   type AmbientTextureLoopId,
   type BreathPhaseZone,
@@ -29,6 +30,13 @@ import {
   type FractalMusicStyle,
   type GoldenChordVoicing
 } from './fractalMusicEngine.ts';
+import {
+  ALL_INSTRUMENT_SAMPLE_FILES,
+  InstrumentSampleEngine,
+  resolveInstrumentAssetUrl,
+  selectNearestPitchZone,
+  type SampledInstrumentId
+} from './instrumentSampleEngine.ts';
 import {
   BiofeedbackSampleEngine,
   LIVING_DRONE_MAP,
@@ -50,14 +58,17 @@ export type {
   AmbientBassLoopId,
   AmbientMelodyLoopId,
   AmbientMoodMode,
+  AmbientMusicStyleId,
   AmbientPadLoopId,
   AmbientTextureLoopId,
   BreathPhaseZone,
   FractalMusicScale,
   FractalMusicStyle,
-  GoldenChordVoicing
+  GoldenChordVoicing,
+  SampledInstrumentId
 };
 export {
+  ALL_INSTRUMENT_SAMPLE_FILES,
   LIVING_DRONE_META,
   NATURE_BREATH_META,
   ProceduralAmbientLoopEngine,
@@ -66,7 +77,9 @@ export {
   classifyAmbientMood,
   computeBreathPhaseZone,
   computeJazzinessFactor,
-  computeSuspensionFactor
+  computeSuspensionFactor,
+  resolveInstrumentAssetUrl,
+  selectNearestPitchZone
 };
 export type {
   AlienLivingDroneTimbre,
@@ -137,6 +150,7 @@ export interface AlienAudioMixerConfig {
   musicStyle: FractalMusicStyle;
   ambientMusicEnabled: boolean;
   ambientMusicVolume: number; // 0.0..1.0
+  ambientMusicStyle: AmbientMusicStyleId;
   ambientPadLoop: AmbientPadLoopId;
   ambientBassLoop: AmbientBassLoopId;
   ambientMelodyLoop: AmbientMelodyLoopId;
@@ -419,9 +433,10 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   musicStyle: 'fractal',
   ambientMusicEnabled: true,
   ambientMusicVolume: 0.76,
-  ambientPadLoop: 'velvet_pad',
-  ambientBassLoop: 'breath_pulse',
-  ambientMelodyLoop: 'swell_guitar',
+  ambientMusicStyle: 'velvet_drift',
+  ambientPadLoop: 'chamber_strings',
+  ambientBassLoop: 'bowed_cello',
+  ambientMelodyLoop: 'upright_piano',
   ambientTextureLoop: 'tape_echo'
 };
 
@@ -538,9 +553,33 @@ export function clampAlienAudioMixerConfig(
   const validGolden: GoldenChordVoicing[] = ['open_fifth', 'golden_69', 'lydian_alien', 'chapel_81'];
   const validScale: FractalMusicScale[] = ['lydian', 'pentatonic', 'dorian', 'overtone'];
   const validStyle: FractalMusicStyle[] = ['fractal', 'minimal'];
-  const validPadLoops: AmbientPadLoopId[] = ['velvet_pad', 'tape_strings', 'rhodes_cloud', 'off'];
-  const validBassLoops: AmbientBassLoopId[] = ['breath_pulse', 'warm_pedal', 'fifth_drift', 'off'];
+  const validAmbientStyles: AmbientMusicStyleId[] = [
+    'velvet_drift',
+    'chamber_nocturne',
+    'cinematic_strings',
+    'dreamy_arpeggio',
+    'deep_sanctuary'
+  ];
+  const validPadLoops: AmbientPadLoopId[] = [
+    'chamber_strings',
+    'upright_piano_chords',
+    'bowed_glass',
+    'velvet_pad',
+    'tape_strings',
+    'rhodes_cloud',
+    'off'
+  ];
+  const validBassLoops: AmbientBassLoopId[] = [
+    'bowed_cello',
+    'breath_pulse',
+    'warm_pedal',
+    'fifth_drift',
+    'off'
+  ];
   const validMelodyLoops: AmbientMelodyLoopId[] = [
+    'upright_piano',
+    'concert_harp',
+    'bowed_cello_melody',
     'swell_guitar',
     'felt_piano',
     'glass_harmonics',
@@ -654,6 +693,10 @@ export function clampAlienAudioMixerConfig(
         ? partial.ambientMusicEnabled
         : base.ambientMusicEnabled,
     ambientMusicVolume: clamp(partial.ambientMusicVolume ?? base.ambientMusicVolume, 0.0, 1.0),
+    ambientMusicStyle:
+      partial.ambientMusicStyle && validAmbientStyles.includes(partial.ambientMusicStyle)
+        ? partial.ambientMusicStyle
+        : base.ambientMusicStyle,
     ambientPadLoop: migratedPad ?? base.ambientPadLoop,
     ambientBassLoop: migratedBass ?? base.ambientBassLoop,
     ambientMelodyLoop: migratedMelody ?? base.ambientMelodyLoop,
@@ -965,7 +1008,7 @@ class AlienMeditativeAudioEngine {
   private currentAnchorHz = 128;
   private currentChordRootRatio = 1;
   private currentChordName = 'I maj9';
-  private currentAmbientMood: AmbientMoodMode = 'weightless';
+  private currentAmbientMood: AmbientMoodMode = 'open_stillness';
   private lastMusicStepAtMs = 0;
   private ambientBusIn: GainNode | null = null;
   private ambientWarmthShaper: WaveShaperNode | null = null;
@@ -984,6 +1027,7 @@ class AlienMeditativeAudioEngine {
   private tapeWowLfo: OscillatorNode | null = null;
   private tapeWowGain: GainNode | null = null;
   private samples = new BiofeedbackSampleEngine();
+  private instruments = new InstrumentSampleEngine();
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
   private unsubSamples: (() => void) | null = null;
 
@@ -1010,6 +1054,27 @@ class AlienMeditativeAudioEngine {
     this.samples.preloadCue('sync', syncMeta ? syncMeta.filename : null, syncMeta?.maxHfRatio);
     const turnMeta = WILDLIFE_TURNAROUND_MAP[this.config.turnaroundTimbre as AlienWildlifeTurnaroundTimbre];
     this.samples.preloadCue('turnaround', turnMeta ? turnMeta.filename : null, turnMeta?.maxHfRatio);
+  }
+
+  private preloadActiveInstrumentSamples() {
+    if (!this.ctx || !this.config.ambientMusicEnabled) return;
+    if (this.config.ambientPadLoop === 'chamber_strings') {
+      this.instruments.preloadInstrument(this.ctx, 'chamber_strings');
+    } else if (this.config.ambientPadLoop === 'upright_piano_chords') {
+      this.instruments.preloadInstrument(this.ctx, 'upright_piano');
+    } else if (this.config.ambientPadLoop === 'bowed_glass') {
+      this.instruments.preloadInstrument(this.ctx, 'bowed_glass');
+    }
+    if (this.config.ambientBassLoop === 'bowed_cello') {
+      this.instruments.preloadInstrument(this.ctx, 'bowed_cello');
+    }
+    if (this.config.ambientMelodyLoop === 'upright_piano') {
+      this.instruments.preloadInstrument(this.ctx, 'upright_piano');
+    } else if (this.config.ambientMelodyLoop === 'concert_harp') {
+      this.instruments.preloadInstrument(this.ctx, 'concert_harp');
+    } else if (this.config.ambientMelodyLoop === 'bowed_cello_melody') {
+      this.instruments.preloadInstrument(this.ctx, 'bowed_cello');
+    }
   }
 
   isActive(): boolean {
@@ -1091,6 +1156,10 @@ class AlienMeditativeAudioEngine {
 
   updateConfig(partial: Partial<AlienAudioMixerConfig>): AlienAudioMixerConfig {
     const prevNoise = this.config.noiseModel;
+    const prevStyle = this.config.ambientMusicStyle;
+    const prevPad = this.config.ambientPadLoop;
+    const prevBass = this.config.ambientBassLoop;
+    const prevMelody = this.config.ambientMelodyLoop;
     this.config = clampAlienAudioMixerConfig(this.config, partial);
     persistMixerConfig(this.config);
 
@@ -1105,10 +1174,21 @@ class AlienMeditativeAudioEngine {
       if (this.config.noiseModel !== prevNoise || this.config.noiseModel !== this.activeNoiseModel) {
         this.applyNoiseModel(this.config.noiseModel);
       }
+      if (
+        this.config.ambientMusicEnabled &&
+        (this.config.ambientMusicStyle !== prevStyle ||
+          this.config.ambientPadLoop !== prevPad ||
+          this.config.ambientBassLoop !== prevBass ||
+          this.config.ambientMelodyLoop !== prevMelody)
+      ) {
+        this.ambientPrimed = false;
+        this.lastAmbientZone = -1;
+      }
       this.applyDroneParameters(now);
       this.applyBreathShape(now);
       this.applyAmbientBusShape(now);
       this.preloadActiveSampleCues();
+      this.preloadActiveInstrumentSamples();
     }
 
     this.emit();
@@ -1366,7 +1446,7 @@ class AlienMeditativeAudioEngine {
     this.currentAnchorHz = foldHzToRange(this.getActiveRootPitch(), 110, 215);
     this.currentChordRootRatio = 1;
     this.currentChordName = this.loopEngine.getCurrentState().currentChordName;
-    this.currentAmbientMood = 'weightless';
+    this.currentAmbientMood = 'open_stillness';
     this.lastMusicStepAtMs = 0;
     this.lastTurnChimeAt = now - 2.0;
     this.lastWildlifeTurnAt = now - 9.0;
@@ -1383,6 +1463,7 @@ class AlienMeditativeAudioEngine {
     this.applyBreathShape(now);
     this.applyAmbientBusShape(now);
     this.preloadActiveSampleCues();
+    this.preloadActiveInstrumentSamples();
     ctx.resume().catch(() => {});
     this.emit();
 
@@ -1393,6 +1474,7 @@ class AlienMeditativeAudioEngine {
     const ctx = this.ctx;
     this.running = false;
     this.samples.detach();
+    this.instruments.detach();
     audioArbiter.release(CHANNEL_ID);
 
     if (ctx && this.masterGain) {
@@ -1747,6 +1829,7 @@ class AlienMeditativeAudioEngine {
       this.triggerHeartbeatCue(Math.max(0.28, this.config.heartbeatVolume), 0.9);
     } else if (channel === 'ambient') {
       this.ambientAuditionUntil = now + 4.8;
+      this.preloadActiveInstrumentSamples();
       this.applyAmbientBusShape(now);
       this.scheduleAmbientStep(now, Math.max(0.55, this.config.ambientMusicVolume), 0, true);
     } else if (channel === 'breath') {
@@ -2521,19 +2604,23 @@ class AlienMeditativeAudioEngine {
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus) return null;
     const padLoop: AmbientPadLoopId =
-      immediatePreview && this.config.ambientPadLoop === 'off' ? 'velvet_pad' : this.config.ambientPadLoop;
+      immediatePreview && this.config.ambientPadLoop === 'off'
+        ? 'chamber_strings'
+        : this.config.ambientPadLoop;
     const bassLoop = this.config.ambientBassLoop;
     const melodyLoop: AmbientMelodyLoopId =
       immediatePreview && this.config.ambientMelodyLoop === 'off'
-        ? 'swell_guitar'
+        ? 'upright_piano'
         : this.config.ambientMelodyLoop;
     const textureLoop = this.config.ambientTextureLoop;
+    const style = this.config.ambientMusicStyle;
 
     const ev = this.loopEngine.nextStep({
       rootHz: this.getActiveRootPitch(),
       coherence: this.smoothLock,
       alphaT: this.latestAlphaT,
       bloom: this.config.goldenBloom,
+      style,
       padLoop,
       bassLoop,
       melodyLoop,
@@ -2546,12 +2633,12 @@ class AlienMeditativeAudioEngine {
     this.currentChordRootRatio = ev.chord.rootRatio;
     this.currentChordName = ev.chord.name;
     this.currentAmbientMood = ev.mood;
-    if (ev.isChordChange || ev.melodyFreqHz !== null) {
+    if (ev.isChordChange || ev.melodyNotes.length > 0) {
       this.lastMusicStepAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     }
 
     if (this.tapeFeedback) {
-      this.tapeFeedback.gain.setTargetAtTime(clamp(ev.tapeEchoFeedback, 0.2, 0.5), now, 0.3);
+      this.tapeFeedback.gain.setTargetAtTime(clamp(ev.tapeEchoFeedback, 0.2, 0.52), now, 0.3);
     }
 
     const baseVol = clamp(volume, 0, 1);
@@ -2561,16 +2648,16 @@ class AlienMeditativeAudioEngine {
       this.playAmbientPadChord(ev.padFreqsHz, padLoop, baseVol, ev.suspension, delaySec);
     }
     if (ev.bassFreqHz !== null && ev.bassAccent > 0) {
-      this.playAmbientBassNote(ev.bassFreqHz, bassLoop, baseVol * ev.bassAccent, ev.suspension, delaySec);
+      this.playAmbientBassNote(ev.bassFreqHz, bassLoop, baseVol * ev.bassAccent, ev.suspension, delaySec, style);
     }
-    if (ev.melodyFreqHz !== null && ev.melodyVelocity > 0) {
+    for (const note of ev.melodyNotes) {
       this.playAmbientMelodyNote(
-        ev.melodyFreqHz,
+        note.freqHz,
         melodyLoop,
-        baseVol * ev.melodyVelocity,
-        ev.melodyPan,
+        baseVol * note.velocity,
+        note.pan,
         ev.suspension,
-        delaySec + (immediatePreview ? 0.14 : 0.06)
+        delaySec + note.delaySec + (immediatePreview ? 0.12 : 0.04)
       );
     }
     if (ev.textureAccent > 0) {
@@ -2590,6 +2677,64 @@ class AlienMeditativeAudioEngine {
     if (!this.ctx || !this.safetyBus || !this.wetBus || padLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
     const bus = this.ambientBusIn ?? this.safetyBus;
+
+    if (
+      padLoop === 'chamber_strings' ||
+      padLoop === 'upright_piano_chords' ||
+      padLoop === 'bowed_glass'
+    ) {
+      const sampleInst: SampledInstrumentId =
+        padLoop === 'upright_piano_chords' ? 'upright_piano' : padLoop;
+      const fallbackPad: AmbientPadLoopId =
+        padLoop === 'chamber_strings'
+          ? 'tape_strings'
+          : padLoop === 'upright_piano_chords'
+            ? 'rhodes_cloud'
+            : 'velvet_pad';
+      const atk =
+        padLoop === 'upright_piano_chords' ? 0.014 : padLoop === 'bowed_glass' ? 2.8 : 2.6;
+      const rel =
+        padLoop === 'upright_piano_chords' ? 4.6 : padLoop === 'bowed_glass' ? 8.0 : 8.4;
+      const lpfHz =
+        padLoop === 'bowed_glass'
+          ? 3200 - suspension * 400
+          : padLoop === 'upright_piano_chords'
+            ? 2400 - suspension * 450
+            : 2500 - suspension * 500;
+      const peakPerVoice =
+        volume *
+        (padLoop === 'upright_piano_chords' ? 0.052 : padLoop === 'bowed_glass' ? 0.036 : 0.046);
+      const wetSend = padLoop === 'bowed_glass' ? 0.52 : padLoop === 'upright_piano_chords' ? 0.36 : 0.42;
+      const tapeSend = padLoop === 'bowed_glass' ? 0.26 : padLoop === 'upright_piano_chords' ? 0.22 : 0.18;
+      const rollStep =
+        padLoop === 'upright_piano_chords' ? 0.11 : padLoop === 'bowed_glass' ? 0.18 : 0.16;
+
+      for (let i = 0; i < freqsHz.length; i++) {
+        const f0 = clamp(freqsHz[i], 85, 920);
+        const pan = freqsHz.length === 1 ? 0 : clamp((i % 2 === 0 ? -1 : 1) * (0.14 + i * 0.11), -0.68, 0.68);
+        const played = this.instruments.playSampledNote({
+          ctx,
+          instrument: sampleInst,
+          targetHz: f0,
+          peakGain: peakPerVoice,
+          attackSec: atk,
+          releaseSec: rel,
+          lpfHz,
+          pan,
+          delaySec: delaySec + i * rollStep,
+          destBus: bus,
+          wetBus: this.wetBus,
+          wetSend,
+          tapeSendBus: this.tapeSendGain,
+          tapeSend
+        });
+        if (!played) {
+          this.playAmbientPadChord([f0], fallbackPad, volume, suspension, delaySec + i * rollStep);
+        }
+      }
+      return;
+    }
+
     const isRhodes = padLoop === 'rhodes_cloud';
     const isStrings = padLoop === 'tape_strings';
     const atk = isRhodes ? 1.25 : isStrings ? 3.5 : 3.1;
@@ -2698,12 +2843,61 @@ class AlienMeditativeAudioEngine {
     bassLoop: AmbientBassLoopId,
     volume: number,
     _suspension: number,
-    delaySec: number
+    delaySec: number,
+    style: AmbientMusicStyleId = 'velvet_drift'
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || bassLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
     const bus = this.ambientBusIn ?? this.safetyBus;
     const t0 = ctx.currentTime + delaySec;
+
+    if (bassLoop === 'bowed_cello') {
+      const f0 = foldHzToRange(freqHz, 58, 130);
+      const atk = style === 'cinematic_strings' ? 1.8 : 1.4;
+      const rel = 6.8;
+      const played = this.instruments.playSampledNote({
+        ctx,
+        instrument: 'bowed_cello',
+        targetHz: f0,
+        peakGain: volume * 0.145,
+        attackSec: atk,
+        releaseSec: rel,
+        lpfHz: 950,
+        pan: 0,
+        delaySec,
+        destBus: bus,
+        wetBus: this.wetBus,
+        wetSend: 0.25,
+        tapeSendBus: this.tapeSendGain,
+        tapeSend: 0.08
+      });
+      if (!played) {
+        this.playAmbientBassNote(f0, 'warm_pedal', volume, _suspension, delaySec, style);
+        return;
+      }
+      // Quiet -14 dB pure sine chest anchor underneath the bowed cello section
+      const oscSub = ctx.createOscillator();
+      oscSub.type = 'sine';
+      oscSub.frequency.setValueAtTime(f0, t0);
+      const envSub = ctx.createGain();
+      envSub.gain.setValueAtTime(0.0001, t0);
+      envSub.gain.linearRampToValueAtTime(volume * 0.038, t0 + atk);
+      envSub.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + rel);
+      oscSub.connect(envSub);
+      envSub.connect(bus);
+      oscSub.onended = () => {
+        try {
+          oscSub.disconnect();
+          envSub.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      oscSub.start(t0);
+      oscSub.stop(t0 + atk + rel + 0.1);
+      return;
+    }
+
     const f0 = foldHzToRange(freqHz, 52, 125);
     const isPulse = bassLoop === 'breath_pulse';
     const isPedal = bassLoop === 'warm_pedal';
@@ -2771,6 +2965,61 @@ class AlienMeditativeAudioEngine {
     if (!this.ctx || !this.safetyBus || !this.wetBus || melodyLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
     const bus = this.ambientBusIn ?? this.safetyBus;
+
+    if (
+      melodyLoop === 'upright_piano' ||
+      melodyLoop === 'concert_harp' ||
+      melodyLoop === 'bowed_cello_melody'
+    ) {
+      const targetHz =
+        melodyLoop === 'bowed_cello_melody'
+          ? foldHzToRange(freqHz, 130, 440)
+          : foldRatioSafeHz(freqHz, 210, 880);
+      const sampleInst: SampledInstrumentId =
+        melodyLoop === 'bowed_cello_melody' ? 'bowed_cello' : melodyLoop;
+      const fallbackMel: AmbientMelodyLoopId =
+        melodyLoop === 'upright_piano'
+          ? 'felt_piano'
+          : melodyLoop === 'concert_harp'
+            ? 'glass_harmonics'
+            : 'swell_guitar';
+      const atk = melodyLoop === 'bowed_cello_melody' ? 0.95 : 0.008;
+      const rel = melodyLoop === 'upright_piano' ? 4.6 : 4.4;
+      const peakGain =
+        volume *
+        (melodyLoop === 'upright_piano' ? 0.072 : melodyLoop === 'concert_harp' ? 0.068 : 0.064);
+      const lpfHz =
+        melodyLoop === 'concert_harp'
+          ? 3400 - suspension * 500
+          : melodyLoop === 'upright_piano'
+            ? 2650 - suspension * 500
+            : 1850 - suspension * 350;
+      const wetSend = melodyLoop === 'upright_piano' ? 0.35 : 0.42;
+      const tapeSend =
+        melodyLoop === 'concert_harp' ? 0.48 : melodyLoop === 'bowed_cello_melody' ? 0.44 : 0.42;
+
+      const played = this.instruments.playSampledNote({
+        ctx,
+        instrument: sampleInst,
+        targetHz,
+        peakGain,
+        attackSec: atk,
+        releaseSec: rel,
+        lpfHz,
+        pan,
+        delaySec,
+        destBus: bus,
+        wetBus: this.wetBus,
+        wetSend,
+        tapeSendBus: this.tapeSendGain,
+        tapeSend
+      });
+      if (!played) {
+        this.playAmbientMelodyNote(targetHz, fallbackMel, volume, pan, suspension, delaySec);
+      }
+      return;
+    }
+
     const t0 = ctx.currentTime + delaySec;
     const f1 = foldRatioSafeHz(freqHz, 210, 880);
     const isGuitar = melodyLoop === 'swell_guitar';

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ALL_INSTRUMENT_SAMPLE_FILES,
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
   LIVING_DRONE_META,
   MUSICAL_ROOT_LADDER,
@@ -23,11 +24,15 @@ import {
   foldHzToRange,
   generateNormalizedNoiseSamples,
   hasRecentWildlifeCollision,
+  resolveInstrumentAssetUrl,
   resolveMusicalPreviewTimbre,
+  selectNearestPitchZone,
   shouldFireWildlifeTurnaround,
   snapToMusicalRoot,
-  type AlienNoiseModel
+  type AlienNoiseModel,
+  type AmbientMusicStyleId
 } from '../services/alienAudioEngine.ts';
+import { INSTRUMENT_ZONE_BANKS } from '../services/instrumentSampleEngine.ts';
 import {
   computeTrimmedLoopBounds,
   drawFromShuffleBag,
@@ -604,10 +609,46 @@ test('Breath turnarounds lock strictly to exact crest/nadir phase crossings with
   assert.match(stageSrc, /alienAudioEngine\.update\(\{[\s\S]*?breathPhaseRad,/);
 });
 
-test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voicings and morphs suspended_mist <-> weightless', () => {
+test('CC0 acoustic multi-sample instruments exist, decode cleanly via URL/pitch mapping, and are licensed', () => {
+  assert.equal(ALL_INSTRUMENT_SAMPLE_FILES.length, 26);
+  const instDir = path.join(ROOT, 'public/audio/instruments');
+  const licenseDoc = fs.readFileSync(path.join(instDir, 'LICENSES.md'), 'utf8');
+
+  let totalBytes = 0;
+  for (const fname of ALL_INSTRUMENT_SAMPLE_FILES) {
+    const fp = path.join(instDir, fname);
+    assert.ok(fs.existsSync(fp), `Missing mastered CC0 instrument sample: ${fname}`);
+    const stat = fs.statSync(fp);
+    totalBytes += stat.size;
+    assert.ok(stat.size >= 10000 && stat.size <= 300000, `${fname} size out of expected bounds: ${stat.size}`);
+    const head = fs.readFileSync(fp).subarray(0, 3);
+    const isId3OrSync =
+      (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) ||
+      (head[0] === 0xff && (head[1] & 0xe0) === 0xe0);
+    assert.ok(isId3OrSync, `${fname} does not start with valid MP3 ID3/frame sync header`);
+    assert.ok(licenseDoc.includes(fname), `LICENSES.md missing provenance row for ${fname}`);
+  }
+  assert.ok(totalBytes <= 3.5 * 1024 * 1024, `Instrument bundle exceeded 3.5 MB budget: ${totalBytes}`);
+
+  assert.equal(
+    resolveInstrumentAssetUrl('piano_c4.mp3', 'https://wademan15.github.io/The-Heart-App/'),
+    'https://wademan15.github.io/The-Heart-App/audio/instruments/piano_c4.mp3'
+  );
+
+  for (const bankName of Object.keys(INSTRUMENT_ZONE_BANKS) as (keyof typeof INSTRUMENT_ZONE_BANKS)[]) {
+    const zones = INSTRUMENT_ZONE_BANKS[bankName];
+    for (const targetHz of [96, 128, 192, 256, 384, 512]) {
+      const sel = selectNearestPitchZone(zones, targetHz);
+      assert.ok(sel.playbackRate >= 0.45 && sel.playbackRate <= 2.2);
+      assert.ok(Math.abs(sel.zone.rootHz * sel.playbackRate - targetHz) <= targetHz * 0.6);
+    }
+  }
+});
+
+test('ProceduralAmbientLoopEngine follows breath cycles across 5 styles and morphs suspended_mist <-> open_stillness', () => {
   assert.equal(computeSuspensionFactor(0.85), 0);
   assert.equal(computeSuspensionFactor(0.15), 1);
-  assert.equal(classifyAmbientMood(0), 'weightless');
+  assert.equal(classifyAmbientMood(0), 'open_stillness');
   assert.equal(classifyAmbientMood(0.45), 'settling');
   assert.equal(classifyAmbientMood(0.85), 'suspended_mist');
   assert.equal(computeBreathPhaseZone(0.1), 0);
@@ -617,24 +658,25 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
 
   const loop = new ProceduralAmbientLoopEngine();
 
-  // 1. Coherent (weightless) 4 breath cycles = 16 breath-zone steps
-  const weightlessRoots = new Set<number>();
-  const weightlessNames = new Set<string>();
-  const weightlessMelodyFreqs: number[] = [];
+  // 1. Coherent (open_stillness) 4 breath cycles = 16 breath-zone steps in velvet_drift
+  const sereneRoots = new Set<number>();
+  const sereneNames = new Set<string>();
+  const sereneMelodyFreqs: number[] = [];
   for (let s = 0; s < 16; s++) {
     const ev = loop.nextStep({
       rootHz: 128,
       coherence: 0.88,
       bloom: 0.72,
-      padLoop: 'velvet_pad',
-      bassLoop: 'breath_pulse',
-      melodyLoop: 'swell_guitar',
+      style: 'velvet_drift',
+      padLoop: 'chamber_strings',
+      bassLoop: 'bowed_cello',
+      melodyLoop: 'upright_piano',
       textureLoop: 'tape_echo'
     });
-    assert.equal(ev.mood, 'weightless');
+    assert.equal(ev.mood, 'open_stillness');
     assert.ok(ev.tapeEchoFeedback >= 0.25 && ev.tapeEchoFeedback <= 0.30);
-    weightlessRoots.add(Math.round(ev.chord.rootRatio * 1000));
-    weightlessNames.add(ev.chord.name);
+    sereneRoots.add(Math.round(ev.chord.rootRatio * 1000));
+    sereneNames.add(ev.chord.name);
     if (ev.bassFreqHz !== null) {
       assert.ok(ev.bassFreqHz >= 52 && ev.bassFreqHz <= 130, `Out-of-band bass ${ev.bassFreqHz}`);
     }
@@ -655,19 +697,92 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
         }
       }
     }
-    if (ev.melodyFreqHz !== null) {
-      assert.ok(ev.melodyFreqHz >= 200 && ev.melodyFreqHz <= 920, `Out-of-band melody ${ev.melodyFreqHz}`);
-      weightlessMelodyFreqs.push(ev.melodyFreqHz);
+    for (const mn of ev.melodyNotes) {
+      assert.ok(mn.freqHz >= 200 && mn.freqHz <= 920, `Out-of-band melody ${mn.freqHz}`);
+      sereneMelodyFreqs.push(mn.freqHz);
     }
   }
-  assert.ok(weightlessRoots.size >= 3, `Expected >= 3 distinct harmonic roots across 4 breath cycles, got ${weightlessRoots.size}`);
-  assert.ok(weightlessNames.size >= 3, `Expected >= 3 distinct chord names across 4 breath cycles, got ${weightlessNames.size}`);
+  assert.ok(sereneRoots.size >= 3, `Expected >= 3 distinct harmonic roots across 4 breath cycles, got ${sereneRoots.size}`);
+  assert.ok(sereneNames.size >= 3, `Expected >= 3 distinct chord names across 4 breath cycles, got ${sereneNames.size}`);
   assert.ok(
-    weightlessMelodyFreqs.length >= 4 && weightlessMelodyFreqs.length <= 8,
-    `Expected sparse calm breathing accents (4..8 in 16 zones), got ${weightlessMelodyFreqs.length}`
+    sereneMelodyFreqs.length >= 8 && sereneMelodyFreqs.length <= 16,
+    `Expected sparse breathing phrases (8..16 notes in 16 zones), got ${sereneMelodyFreqs.length}`
   );
 
-  // 2. Scattered (suspended_mist) 4 breath cycles = 16 breath-zone steps
+  // 2. Style checks: chamber_nocturne (rubato motifs), dreamy_arpeggio (4-note arps), deep_sanctuary (2-breath hold)
+  loop.reset();
+  const nocturneZone1 = loop.nextStep({
+    rootHz: 128,
+    coherence: 0.85,
+    bloom: 0.72,
+    style: 'chamber_nocturne',
+    padLoop: 'upright_piano_chords',
+    bassLoop: 'bowed_cello',
+    melodyLoop: 'upright_piano',
+    textureLoop: 'tape_echo',
+    phaseZone: 1
+  });
+  assert.equal(nocturneZone1.melodyNotes.length, 3, 'chamber_nocturne Zone 1 emits 3-note rubato motif');
+
+  loop.reset();
+  const arpIn = loop.nextStep({
+    rootHz: 128,
+    coherence: 0.85,
+    bloom: 0.72,
+    style: 'dreamy_arpeggio',
+    padLoop: 'chamber_strings',
+    bassLoop: 'bowed_cello',
+    melodyLoop: 'concert_harp',
+    textureLoop: 'tape_echo',
+    phaseZone: 1
+  });
+  assert.equal(arpIn.melodyNotes.length, 4, 'dreamy_arpeggio emits 4-note ascending arpeggio on inhale');
+
+  loop.reset();
+  const sanctuaryNames: string[] = [];
+  for (let s = 0; s < 8; s++) {
+    const ev = loop.nextStep({
+      rootHz: 128,
+      coherence: 0.88,
+      bloom: 0.72,
+      style: 'deep_sanctuary',
+      padLoop: 'bowed_glass',
+      bassLoop: 'bowed_cello',
+      melodyLoop: 'concert_harp',
+      textureLoop: 'shimmer_wash'
+    });
+    sanctuaryNames.push(ev.chord.name);
+  }
+  assert.equal(
+    new Set(sanctuaryNames).size,
+    1,
+    'deep_sanctuary holds each harmonic pillar across 2 full breath cycles (8 steps)'
+  );
+
+  const allStyles: AmbientMusicStyleId[] = [
+    'velvet_drift',
+    'chamber_nocturne',
+    'cinematic_strings',
+    'dreamy_arpeggio',
+    'deep_sanctuary'
+  ];
+  for (const style of allStyles) {
+    loop.reset();
+    const ev = loop.nextStep({
+      rootHz: 128,
+      coherence: 0.85,
+      bloom: 0.7,
+      style,
+      padLoop: 'chamber_strings',
+      bassLoop: 'bowed_cello',
+      melodyLoop: 'upright_piano',
+      textureLoop: 'tape_echo',
+      phaseZone: 0
+    });
+    assert.ok(ev.padFreqsHz && ev.padFreqsHz.length >= 4);
+  }
+
+  // 3. Scattered (suspended_mist) 4 breath cycles = 16 breath-zone steps
   loop.reset();
   const mistRoots = new Set<number>();
   const mistNames: string[] = [];
@@ -676,6 +791,7 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
       rootHz: 128,
       coherence: 0.16,
       bloom: 0.75,
+      style: 'cinematic_strings',
       padLoop: 'rhodes_cloud',
       bassLoop: 'fifth_drift',
       melodyLoop: 'vibraphone',
@@ -705,14 +821,15 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
     `Expected suspended minor-9/sus4 harmony, got ${mistNames.join(', ')}`
   );
 
-  // 3. Shuffling pattern selects next progression bank
+  // 4. Shuffling pattern selects next progression bank
   const beforeShuffle = loop.nextStep({
     rootHz: 128,
     coherence: 0.85,
     bloom: 0.68,
-    padLoop: 'velvet_pad',
-    bassLoop: 'breath_pulse',
-    melodyLoop: 'swell_guitar',
+    style: 'velvet_drift',
+    padLoop: 'chamber_strings',
+    bassLoop: 'bowed_cello',
+    melodyLoop: 'upright_piano',
     textureLoop: 'tape_echo'
   });
   loop.shufflePattern();
@@ -720,9 +837,10 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
     rootHz: 128,
     coherence: 0.85,
     bloom: 0.68,
-    padLoop: 'velvet_pad',
-    bassLoop: 'breath_pulse',
-    melodyLoop: 'swell_guitar',
+    style: 'velvet_drift',
+    padLoop: 'chamber_strings',
+    bassLoop: 'bowed_cello',
+    melodyLoop: 'upright_piano',
     textureLoop: 'tape_echo'
   });
   assert.notEqual(
@@ -731,20 +849,22 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
     'shufflePattern() must transition cleanly into next progression bank'
   );
 
-  // 4. Config validation & legacy localStorage migration
+  // 5. Config validation & legacy localStorage migration
   const customLoops = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
     ambientMusicEnabled: false,
     ambientMusicVolume: 0.72,
+    ambientMusicStyle: 'chamber_nocturne',
     ambientPadLoop: 'rhodes_cloud',
     ambientBassLoop: 'fifth_drift',
-    ambientMelodyLoop: 'felt_piano',
+    ambientMelodyLoop: 'concert_harp',
     ambientTextureLoop: 'shimmer_wash'
   });
   assert.equal(customLoops.ambientMusicEnabled, false);
   assert.equal(customLoops.ambientMusicVolume, 0.72);
+  assert.equal(customLoops.ambientMusicStyle, 'chamber_nocturne');
   assert.equal(customLoops.ambientPadLoop, 'rhodes_cloud');
   assert.equal(customLoops.ambientBassLoop, 'fifth_drift');
-  assert.equal(customLoops.ambientMelodyLoop, 'felt_piano');
+  assert.equal(customLoops.ambientMelodyLoop, 'concert_harp');
   assert.equal(customLoops.ambientTextureLoop, 'shimmer_wash');
 
   const legacyMigrated = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
@@ -768,23 +888,26 @@ test('ProceduralAmbientLoopEngine follows breath cycles with wide 3-octave voici
   assert.equal(legacyMigrated2.ambientTextureLoop, 'warm_air');
 
   const fallbackLoops = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    ambientMusicStyle: 'invalid_style' as never,
     ambientPadLoop: 'invalid_pad' as never,
     ambientBassLoop: 'invalid_bass' as never,
     ambientMelodyLoop: 'invalid_mel' as never,
     ambientTextureLoop: 'invalid_tex' as never
   });
-  assert.equal(fallbackLoops.ambientPadLoop, 'velvet_pad');
-  assert.equal(fallbackLoops.ambientBassLoop, 'breath_pulse');
-  assert.equal(fallbackLoops.ambientMelodyLoop, 'swell_guitar');
+  assert.equal(fallbackLoops.ambientMusicStyle, 'velvet_drift');
+  assert.equal(fallbackLoops.ambientPadLoop, 'chamber_strings');
+  assert.equal(fallbackLoops.ambientBassLoop, 'bowed_cello');
+  assert.equal(fallbackLoops.ambientMelodyLoop, 'upright_piano');
   assert.equal(fallbackLoops.ambientTextureLoop, 'tape_echo');
 
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientPadLoop, 'velvet_pad');
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientBassLoop, 'breath_pulse');
-  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientMelodyLoop, 'swell_guitar');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientMusicStyle, 'velvet_drift');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientPadLoop, 'chamber_strings');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientBassLoop, 'bowed_cello');
+  assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientMelodyLoop, 'upright_piano');
   assert.equal(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG.ambientTextureLoop, 'tape_echo');
 
   const snap = alienAudioEngine.getActivitySnapshot();
-  assert.ok(['weightless', 'settling', 'suspended_mist'].includes(snap.ambientMood));
+  assert.ok(['open_stillness', 'settling', 'suspended_mist'].includes(snap.ambientMood));
   assert.equal(typeof snap.ambientChordName, 'string');
   assert.ok(Number.isFinite(snap.lastMusicStepAtMs));
 });
