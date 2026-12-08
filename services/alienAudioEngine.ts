@@ -932,9 +932,9 @@ class AlienMeditativeAudioEngine {
 
   private preloadActiveSampleCues() {
     const syncMeta = WILDLIFE_SYNC_MAP[this.config.syncTimbre as AlienWildlifeSyncTimbre];
-    this.samples.preloadCue('sync', syncMeta ? syncMeta.filename : null);
+    this.samples.preloadCue('sync', syncMeta ? syncMeta.filename : null, syncMeta?.maxHfRatio);
     const turnMeta = WILDLIFE_TURNAROUND_MAP[this.config.turnaroundTimbre as AlienWildlifeTurnaroundTimbre];
-    this.samples.preloadCue('turnaround', turnMeta ? turnMeta.filename : null);
+    this.samples.preloadCue('turnaround', turnMeta ? turnMeta.filename : null, turnMeta?.maxHfRatio);
   }
 
   isActive(): boolean {
@@ -1758,7 +1758,9 @@ class AlienMeditativeAudioEngine {
       this.samples.playOneShotCue('sync', wildlifeMeta.filename, baseVol * wildlifeMeta.gainTrim * 0.42, {
         lpfHz: wildlifeMeta.lpfHz,
         wetSend: wildlifeMeta.wetSend,
-        cueContext: 'sync'
+        cueContext: 'sync',
+        maxHfRatio: wildlifeMeta.maxHfRatio,
+        fadeInSec: wildlifeMeta.fadeInSec
       });
       return;
     }
@@ -1870,8 +1872,10 @@ class AlienMeditativeAudioEngine {
       const lpfHz = isCrest ? wildlifeTurn.lpfHz : Math.min(wildlifeTurn.lpfHz, 5600);
       this.samples.playOneShotCue('turnaround', wildlifeTurn.filename, baseVol * wildlifeTurn.gainTrim * 0.34, {
         lpfHz,
-        wetSend: Math.min(0.46, wildlifeTurn.wetSend + 0.08),
-        cueContext: isCrest ? 'crest' : 'trough'
+        wetSend: Math.min(0.52, wildlifeTurn.wetSend + 0.06),
+        cueContext: isCrest ? 'crest' : 'trough',
+        maxHfRatio: wildlifeTurn.maxHfRatio,
+        fadeInSec: wildlifeTurn.fadeInSec
       });
       return;
     }

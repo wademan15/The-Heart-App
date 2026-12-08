@@ -245,13 +245,28 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
   assert.match(mixer, /WILDLIFE_SYNC_META/);
   assert.match(mixer, /WILDLIFE_TURNAROUND_META/);
 
-  // 4 One-Tap Starting Mixes + Mix-and-Match Ambient Loops + Live meter refs
-  for (const preset of ['Instruments', 'Lake & Forest', 'Ocean & Whales', 'Breath Only']) {
+  // 8 Curated Balanced Starting Mixes + Mix-and-Match Ambient Loops + Live meter refs
+  for (const preset of [
+    'Cosmic Jazz',
+    'Temple Resonance',
+    'Summer Garden',
+    'Woodland Stream',
+    'Deep Ocean',
+    'Twilight Lake',
+    'Cozy Hearth',
+    'Breath Only'
+  ]) {
     assert.ok(mixer.includes(preset), `Mixer missing Starting Mix preset: ${preset}`);
   }
-  assert.match(mixer, /id:\s*'instruments'[\s\S]*?ambientMusicEnabled:\s*true/);
-  assert.match(mixer, /id:\s*'lake_forest'[\s\S]*?ambientMusicEnabled:\s*false/);
-  assert.match(mixer, /id:\s*'ocean_whales'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'cosmic_jazz'[\s\S]*?ambientMusicEnabled:\s*true/);
+  assert.match(mixer, /id:\s*'temple_resonance'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'summer_garden'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'woodland_stream'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'deep_ocean'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'deep_ocean'[\s\S]*?turnaroundTimbre:\s*'breath_swell'/);
+  assert.match(mixer, /id:\s*'deep_ocean'[\s\S]*?droneTimbre:\s*'singing_bowl'/);
+  assert.match(mixer, /id:\s*'twilight_lake'[\s\S]*?ambientMusicEnabled:\s*false/);
+  assert.match(mixer, /id:\s*'cozy_hearth'[\s\S]*?droneTimbre:\s*'cat_purr'/);
   assert.match(mixer, /id:\s*'breath_only'[\s\S]*?ambientMusicEnabled:\s*false/);
   assert.match(mixer, /New Groove/);
   for (const loopLabel of ['Chords', 'Bass', 'Melody', 'Space & Feel']) {

@@ -8,24 +8,35 @@
 
 export type AlienNatureBreathModel =
   | 'ocean_surf'
+  | 'calm_cove'
+  | 'lake_shore'
   | 'gentle_rain'
+  | 'garden_rain'
   | 'forest_wind'
+  | 'summer_canopy'
   | 'mountain_brook'
+  | 'woodland_trickle'
+  | 'meadow_stream'
   | 'crackling_hearth'
   | 'rain_thunder';
 
 export type AlienLivingDroneTimbre =
   | 'cat_purr'
+  | 'summer_garden'
+  | 'garden_breeze'
+  | 'stream_birds'
   | 'songbirds'
   | 'night_crickets'
   | 'frogs_pond';
 
 export type AlienWildlifeSyncTimbre =
   | 'whale_song'
+  | 'blackbird_song'
   | 'loon_call'
   | 'owl_hoot';
 
 export type AlienWildlifeTurnaroundTimbre =
+  | 'blackbird_cue'
   | 'whale_call'
   | 'owl_call'
   | 'loon_turn'
@@ -41,6 +52,8 @@ export interface BiofeedbackSampleMeta<T extends string> {
   lpfHz: number;
   wetSend: number;
   gainTrim: number;
+  maxHfRatio?: number;
+  fadeInSec?: number;
 }
 
 export interface SoundscapeLoadingState {
@@ -63,6 +76,28 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
     gainTrim: 1.12
   },
   {
+    id: 'calm_cove',
+    label: 'Calm Cove',
+    vibe: 'Gentle pebble-cove swells rise on inhale and settle on exhale',
+    filename: 'calm_cove.mp3',
+    minCutoffHz: 420,
+    maxCutoffHz: 7600,
+    lpfHz: 7600,
+    wetSend: 0.18,
+    gainTrim: 1.08
+  },
+  {
+    id: 'lake_shore',
+    label: 'Lake Shore',
+    vibe: 'Soft morning lake water laps in with inhale and calms on exhale',
+    filename: 'lake_shore.mp3',
+    minCutoffHz: 440,
+    maxCutoffHz: 7800,
+    lpfHz: 7800,
+    wetSend: 0.18,
+    gainTrim: 1.08
+  },
+  {
     id: 'gentle_rain',
     label: 'Gentle Rain',
     vibe: 'Soft rain rises on inhale and quiets on exhale',
@@ -72,6 +107,17 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
     lpfHz: 9000,
     wetSend: 0.14,
     gainTrim: 1.10
+  },
+  {
+    id: 'garden_rain',
+    label: 'Garden Rain',
+    vibe: 'Delicate rain on garden leaves rises on inhale and quiets on exhale',
+    filename: 'garden_rain.mp3',
+    minCutoffHz: 460,
+    maxCutoffHz: 8200,
+    lpfHz: 8200,
+    wetSend: 0.16,
+    gainTrim: 1.08
   },
   {
     id: 'forest_wind',
@@ -85,6 +131,17 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
     gainTrim: 1.16
   },
   {
+    id: 'summer_canopy',
+    label: 'Summer Canopy',
+    vibe: 'Soft breeze high in summer leaves swells with your breath',
+    filename: 'summer_canopy.mp3',
+    minCutoffHz: 400,
+    maxCutoffHz: 7200,
+    lpfHz: 7200,
+    wetSend: 0.20,
+    gainTrim: 1.12
+  },
+  {
     id: 'mountain_brook',
     label: 'Mountain Brook',
     vibe: 'Flowing creek brightens on inhale and calms on exhale',
@@ -94,6 +151,28 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
     lpfHz: 9400,
     wetSend: 0.16,
     gainTrim: 1.08
+  },
+  {
+    id: 'woodland_trickle',
+    label: 'Woodland Trickle',
+    vibe: 'Delicate mossy forest trickle brightens on inhale and softens on exhale',
+    filename: 'woodland_trickle.mp3',
+    minCutoffHz: 480,
+    maxCutoffHz: 8200,
+    lpfHz: 8200,
+    wetSend: 0.20,
+    gainTrim: 1.06
+  },
+  {
+    id: 'meadow_stream',
+    label: 'Meadow Stream',
+    vibe: 'Silky open-meadow brook lifts with inhale and settles on exhale',
+    filename: 'meadow_stream.mp3',
+    minCutoffHz: 480,
+    maxCutoffHz: 8400,
+    lpfHz: 8400,
+    wetSend: 0.18,
+    gainTrim: 1.06
   },
   {
     id: 'crackling_hearth',
@@ -130,13 +209,40 @@ export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneT
     gainTrim: 1.05
   },
   {
+    id: 'summer_garden',
+    label: 'Summer Garden',
+    vibe: 'Sunny afternoon garden birdsong blooms gently as heart and breath sync',
+    filename: 'summer_garden.mp3',
+    lpfHz: 7200,
+    wetSend: 0.24,
+    gainTrim: 0.88
+  },
+  {
+    id: 'garden_breeze',
+    label: 'Garden Breeze',
+    vibe: 'Soft summer breeze and distant songbirds rise with coherence',
+    filename: 'garden_breeze.mp3',
+    lpfHz: 7000,
+    wetSend: 0.24,
+    gainTrim: 0.90
+  },
+  {
+    id: 'stream_birds',
+    label: 'Stream & Soft Birds',
+    vibe: 'Gentle trickling creek and distant birds swell as rhythm locks in',
+    filename: 'stream_birds.mp3',
+    lpfHz: 7600,
+    wetSend: 0.22,
+    gainTrim: 0.88
+  },
+  {
     id: 'songbirds',
     label: 'Dawn Songbirds',
     vibe: 'Woodland birdsong blooms as heart-breath rhythm locks in',
     filename: 'songbirds.mp3',
-    lpfHz: 10500,
+    lpfHz: 6200,
     wetSend: 0.24,
-    gainTrim: 0.92
+    gainTrim: 0.78
   },
   {
     id: 'night_crickets',
@@ -162,68 +268,102 @@ export const WILDLIFE_SYNC_META: readonly BiofeedbackSampleMeta<AlienWildlifeSyn
   {
     id: 'whale_song',
     label: 'Whale Song',
-    vibe: 'Varied deep whale phrases answer when heart and breath sync',
+    vibe: 'Deep, warm humpback hums answer gently when heart and breath sync',
     filename: 'whale_song.mp3',
-    lpfHz: 6800,
+    lpfHz: 1350,
+    wetSend: 0.48,
+    gainTrim: 0.88,
+    maxHfRatio: 0.24,
+    fadeInSec: 0.68
+  },
+  {
+    id: 'blackbird_song',
+    label: 'Woodland Blackbird',
+    vibe: 'Warm flutelike blackbird phrases answer when heart and breath sync',
+    filename: 'woodland_blackbird.mp3',
+    lpfHz: 5600,
     wetSend: 0.36,
-    gainTrim: 1.0
+    gainTrim: 0.84,
+    maxHfRatio: 0.58,
+    fadeInSec: 0.32
   },
   {
     id: 'loon_call',
     label: 'Lake Loon',
-    vibe: 'Varied wild loon calls answer when heart and breath sync',
+    vibe: 'Serene distant loon wails answer when heart and breath sync',
     filename: 'loon_call.mp3',
-    lpfHz: 8600,
-    wetSend: 0.34,
-    gainTrim: 0.96
+    lpfHz: 3200,
+    wetSend: 0.42,
+    gainTrim: 0.84,
+    maxHfRatio: 0.33,
+    fadeInSec: 0.45
   },
   {
     id: 'owl_hoot',
     label: 'Night Owl',
-    vibe: 'Varied owl hoots answer when heart and breath sync',
+    vibe: 'Warm soft owl hoots answer when heart and breath sync',
     filename: 'owl_hoot.mp3',
-    lpfHz: 7800,
-    wetSend: 0.32,
-    gainTrim: 0.98
+    lpfHz: 2400,
+    wetSend: 0.40,
+    gainTrim: 0.86,
+    maxHfRatio: 0.20,
+    fadeInSec: 0.38
   }
 ];
 
 export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildlifeTurnaroundTimbre>[] = [
   {
+    id: 'blackbird_cue',
+    label: 'Woodland Blackbird',
+    vibe: 'Calm flutelike blackbird phrases mark inhale and exhale turns',
+    filename: 'woodland_blackbird.mp3',
+    lpfHz: 5600,
+    wetSend: 0.36,
+    gainTrim: 0.84,
+    maxHfRatio: 0.58,
+    fadeInSec: 0.32
+  },
+  {
     id: 'whale_call',
     label: 'Whale Call',
-    vibe: 'Distinct whale phrases gently mark inhale and exhale turns',
+    vibe: 'Deep, warm humpback hums gently mark breath turns',
     filename: 'whale_song.mp3',
-    lpfHz: 6800,
-    wetSend: 0.34,
-    gainTrim: 0.94
+    lpfHz: 1350,
+    wetSend: 0.46,
+    gainTrim: 0.84,
+    maxHfRatio: 0.24,
+    fadeInSec: 0.62
   },
   {
     id: 'owl_call',
     label: 'Night Owl',
-    vibe: 'Distinct owl hoots gently mark inhale and exhale turns',
+    vibe: 'Warm soft owl hoots gently mark inhale and exhale turns',
     filename: 'owl_hoot.mp3',
-    lpfHz: 7800,
-    wetSend: 0.30,
-    gainTrim: 0.94
+    lpfHz: 2400,
+    wetSend: 0.40,
+    gainTrim: 0.86,
+    maxHfRatio: 0.20,
+    fadeInSec: 0.38
   },
   {
     id: 'loon_turn',
     label: 'Lake Loon',
-    vibe: 'Distinct lake loon calls gently mark inhale and exhale turns',
+    vibe: 'Serene distant loon wails gently mark inhale and exhale turns',
     filename: 'loon_call.mp3',
-    lpfHz: 8600,
-    wetSend: 0.32,
-    gainTrim: 0.90
+    lpfHz: 3200,
+    wetSend: 0.42,
+    gainTrim: 0.84,
+    maxHfRatio: 0.33,
+    fadeInSec: 0.45
   },
   {
     id: 'songbird_cue',
     label: 'Songbird',
     vibe: 'Fresh woodland birdsong marks inhale and exhale turns',
     filename: 'songbirds.mp3',
-    lpfHz: 10200,
+    lpfHz: 6400,
     wetSend: 0.26,
-    gainTrim: 0.88
+    gainTrim: 0.78
   }
 ];
 
@@ -347,6 +487,7 @@ interface ScheduledDeck {
 export interface CallWindow {
   startSec: number;
   durSec: number;
+  gainScale?: number;
 }
 
 interface ActiveCueVoice {
@@ -373,6 +514,7 @@ interface LoopSlotState {
 interface CueSlotState {
   slot: 'sync' | 'turnaround';
   filename: string | null;
+  maxHfRatio?: number;
   buffer: AudioBuffer | null;
   windows: CallWindow[];
   bag: number[];
@@ -460,7 +602,8 @@ export function extractCallWindows(
   buf: Pick<AudioBuffer, 'sampleRate' | 'numberOfChannels' | 'getChannelData'>,
   trimStartSec: number,
   trimEndSec: number,
-  targetDurSec: number
+  targetDurSec: number,
+  maxHfRatio?: number
 ): CallWindow[] {
   const sr = Math.max(8000, buf.sampleRate || 44100);
   const ch0 = buf.getChannelData(0);
@@ -524,7 +667,8 @@ export function extractCallWindows(
 
   const minIslandSec = 0.45;
   const maxIslandCap = targetDurSec >= 4.5 ? 7.5 : 5.2;
-  const islands: CallWindow[] = [];
+  const stride = Math.max(1, Math.round(sr / 16000));
+  const candidateIslands: { startSec: number; durSec: number; hfNorm16k: number; winRms: number }[] = [];
 
   for (const m of merged) {
     const rawDur = (m.fEnd - m.fStart) * frameSec;
@@ -532,11 +676,46 @@ export function extractCallWindows(
     const startSec = Math.max(trimStartSec, iStart / sr + m.fStart * frameSec - 0.08);
     const endSec = Math.min(trimEndSec, iStart / sr + m.fEnd * frameSec + 0.22);
     const durSec = Math.min(maxIslandCap, Math.max(0.85, endSec - startSec));
-    islands.push({ startSec, durSec });
+
+    const w0 = Math.max(0, Math.floor(startSec * sr));
+    const w1 = Math.min(ch0.length, Math.floor((startSec + durSec) * sr));
+    let sigE = 0;
+    let diffE = 0;
+    let count = 0;
+    for (let i = w0 + stride; i < w1; i += stride) {
+      const a = ch0[i];
+      const b = ch0[i - stride];
+      sigE += a * a;
+      const d = a - b;
+      diffE += d * d;
+      count++;
+    }
+    const winRms = count > 0 ? Math.sqrt(sigE / count) : 0.05;
+    const hfNorm16k =
+      sigE > 1e-9 ? Math.sqrt(diffE / sigE) * (sr / (16000 * stride)) : 0;
+
+    candidateIslands.push({ startSec, durSec, hfNorm16k, winRms });
   }
 
-  if (islands.length >= 4) {
-    return islands;
+  let kept = candidateIslands;
+  if (typeof maxHfRatio === 'number' && Number.isFinite(maxHfRatio) && candidateIslands.length >= 2) {
+    const warm = candidateIslands.filter((isl) => isl.hfNorm16k <= maxHfRatio);
+    kept =
+      warm.length >= 2
+        ? warm
+        : [...candidateIslands]
+            .sort((a, b) => a.hfNorm16k - b.hfNorm16k)
+            .slice(0, Math.min(4, candidateIslands.length));
+  }
+
+  if (kept.length >= 4 || (maxHfRatio !== undefined && kept.length >= 2)) {
+    const sortedRms = kept.map((k) => k.winRms).sort((a, b) => a - b);
+    const medianRms = sortedRms[Math.floor(sortedRms.length / 2)] || 0.05;
+    return kept.map((k) => ({
+      startSec: k.startSec,
+      durSec: k.durSec,
+      gainScale: clamp(medianRms / Math.max(0.005, k.winRms), 0.55, 1.30)
+    }));
   }
 
   // Fallback for continuous texture choruses (e.g., dense woodland songbirds with no long silences)
@@ -611,6 +790,7 @@ export class BiofeedbackSampleEngine {
   private syncCueSlot: CueSlotState = {
     slot: 'sync',
     filename: null,
+    maxHfRatio: undefined,
     buffer: null,
     windows: [],
     bag: [],
@@ -625,6 +805,7 @@ export class BiofeedbackSampleEngine {
   private turnaroundCueSlot: CueSlotState = {
     slot: 'turnaround',
     filename: null,
+    maxHfRatio: undefined,
     buffer: null,
     windows: [],
     bag: [],
@@ -737,24 +918,29 @@ export class BiofeedbackSampleEngine {
     this.livingGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, tau);
   }
 
-  preloadCue(slot: 'sync' | 'turnaround', filename: string | null) {
+  preloadCue(slot: 'sync' | 'turnaround', filename: string | null, maxHfRatio?: number) {
     const st = slot === 'sync' ? this.syncCueSlot : this.turnaroundCueSlot;
     if (!filename) {
       this.clearCueSlot(st);
       return;
     }
-    if (st.filename === filename && (st.buffer !== null || st.abort !== null)) {
+    if (
+      st.filename === filename &&
+      st.maxHfRatio === maxHfRatio &&
+      (st.buffer !== null || st.abort !== null)
+    ) {
       return;
     }
     this.clearCueSlot(st);
     st.filename = filename;
+    st.maxHfRatio = maxHfRatio;
     if (!this.ctx) return;
 
     const seq = st.loadSeq;
     const targetDur = slot === 'sync' ? 5.6 : 2.8;
     const cached = this.decodedCache.get(filename);
     if (cached && cached.sampleRate === this.ctx.sampleRate) {
-      this.populateCueBuffer(st, cached, targetDur);
+      this.populateCueBuffer(st, cached, targetDur, maxHfRatio);
       return;
     }
 
@@ -767,7 +953,7 @@ export class BiofeedbackSampleEngine {
         if (st.loadSeq !== seq || !this.ctx || !buf) return;
         st.abort = null;
         this.setSlotLoading(slot, false);
-        this.populateCueBuffer(st, buf, targetDur);
+        this.populateCueBuffer(st, buf, targetDur, maxHfRatio);
       })
       .catch(() => {
         if (st.loadSeq === seq) {
@@ -781,7 +967,14 @@ export class BiofeedbackSampleEngine {
     slot: 'sync' | 'turnaround',
     filename: string,
     peakGain: number,
-    opts: { lpfHz: number; wetSend: number; pan?: number; cueContext?: 'crest' | 'trough' | 'sync' }
+    opts: {
+      lpfHz: number;
+      wetSend: number;
+      pan?: number;
+      cueContext?: 'crest' | 'trough' | 'sync';
+      maxHfRatio?: number;
+      fadeInSec?: number;
+    }
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
     const st = slot === 'sync' ? this.syncCueSlot : this.turnaroundCueSlot;
@@ -790,6 +983,13 @@ export class BiofeedbackSampleEngine {
     if (st.filename !== filename) {
       this.clearCueSlot(st);
       st.filename = filename;
+      st.maxHfRatio = opts.maxHfRatio;
+    } else if (
+      st.buffer &&
+      st.maxHfRatio !== opts.maxHfRatio &&
+      st.buffer.sampleRate === this.ctx.sampleRate
+    ) {
+      this.populateCueBuffer(st, st.buffer, targetDur, opts.maxHfRatio);
     }
 
     if (st.buffer && st.windows.length > 0 && st.buffer.sampleRate === this.ctx.sampleRate) {
@@ -800,7 +1000,7 @@ export class BiofeedbackSampleEngine {
     // Not cached yet (e.g., immediate Test click right after choosing Whale Song) -> load & play once ready
     const cached = this.decodedCache.get(filename);
     if (cached && cached.sampleRate === this.ctx.sampleRate) {
-      this.populateCueBuffer(st, cached, targetDur);
+      this.populateCueBuffer(st, cached, targetDur, opts.maxHfRatio);
       this.fireCueWindow(st, peakGain, opts);
       return;
     }
@@ -816,7 +1016,7 @@ export class BiofeedbackSampleEngine {
         if (st.loadSeq !== seq || !this.ctx || !buf) return;
         st.abort = null;
         this.setSlotLoading(slot, false);
-        this.populateCueBuffer(st, buf, targetDur);
+        this.populateCueBuffer(st, buf, targetDur, opts.maxHfRatio);
         this.fireCueWindow(st, peakGain, opts);
       })
       .catch(() => {
@@ -907,6 +1107,7 @@ export class BiofeedbackSampleEngine {
     }
     st.activeVoice = null;
     st.filename = null;
+    st.maxHfRatio = undefined;
     st.buffer = null;
     st.windows = [];
     st.bag = [];
@@ -1047,10 +1248,16 @@ export class BiofeedbackSampleEngine {
     src.start(atTime, startSec, spanSec);
   }
 
-  private populateCueBuffer(st: CueSlotState, buf: AudioBuffer, targetDur: number) {
+  private populateCueBuffer(
+    st: CueSlotState,
+    buf: AudioBuffer,
+    targetDur: number,
+    maxHfRatio?: number
+  ) {
     const bounds = computeTrimmedLoopBounds(buf.getChannelData(0), buf.sampleRate);
     st.buffer = buf;
-    st.windows = extractCallWindows(buf, bounds.startSec, bounds.endSec, targetDur);
+    st.maxHfRatio = maxHfRatio;
+    st.windows = extractCallWindows(buf, bounds.startSec, bounds.endSec, targetDur, maxHfRatio);
     st.bag = [];
     st.lastWindowIdx = -1;
   }
@@ -1058,7 +1265,14 @@ export class BiofeedbackSampleEngine {
   private fireCueWindow(
     st: CueSlotState,
     peakGain: number,
-    opts: { lpfHz: number; wetSend: number; pan?: number; cueContext?: 'crest' | 'trough' | 'sync' }
+    opts: {
+      lpfHz: number;
+      wetSend: number;
+      pan?: number;
+      cueContext?: 'crest' | 'trough' | 'sync';
+      maxHfRatio?: number;
+      fadeInSec?: number;
+    }
   ) {
     if (!this.ctx || !this.safetyBus || !this.wetBus || !st.buffer || st.windows.length === 0) return;
 
@@ -1099,8 +1313,9 @@ export class BiofeedbackSampleEngine {
     }
 
     const realDur = Math.max(0.85, win.durSec / rate);
-    const fadeIn = Math.min(st.slot === 'sync' ? 0.34 : 0.16, realDur * 0.28);
-    const fadeOut = Math.min(st.slot === 'sync' ? 0.78 : 0.50, realDur * 0.36);
+    const targetFadeIn = opts.fadeInSec ?? (st.slot === 'sync' ? 0.38 : 0.24);
+    const fadeIn = Math.min(targetFadeIn, realDur * 0.34);
+    const fadeOut = Math.min(st.slot === 'sync' ? 0.85 : 0.56, realDur * 0.38);
 
     const src = this.ctx.createBufferSource();
     src.buffer = st.buffer;
@@ -1116,8 +1331,9 @@ export class BiofeedbackSampleEngine {
     g.gain.setValueCurveAtTime(CURVE_FADE_IN, now, fadeIn);
     g.gain.setValueCurveAtTime(CURVE_FADE_OUT, Math.max(now + fadeIn + 0.02, now + realDur - fadeOut), fadeOut);
 
+    const effectivePeak = clamp(peakGain * (win.gainScale ?? 1.0), 0.0001, 1.0);
     const levelGain = this.ctx.createGain();
-    levelGain.gain.setValueAtTime(clamp(peakGain, 0.0001, 1.0), now);
+    levelGain.gain.setValueAtTime(effectivePeak, now);
 
     const panner = this.ctx.createStereoPanner();
     panner.pan.setValueAtTime(clamp(pan, -0.75, 0.75), now);

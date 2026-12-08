@@ -1862,6 +1862,38 @@ function buildLook1ELissajousKnot(
   // 1. Whisper-Fine Concentric Ghost Harmonic Figure-8 Hairlines behind the glass knot
   const ghostGroup = new THREE.Group();
   const GHOST_COUNT = 9;
+  const GHOST_PTS = 180;
+  const gSin1 = new Float32Array(GHOST_PTS + 1);
+  const gSin2 = new Float32Array(GHOST_PTS + 1);
+  const gCos2 = new Float32Array(GHOST_PTS + 1);
+  const gSin3 = new Float32Array(GHOST_PTS + 1);
+  const gCos3 = new Float32Array(GHOST_PTS + 1);
+  const gSin4 = new Float32Array(GHOST_PTS + 1);
+  const gCos4 = new Float32Array(GHOST_PTS + 1);
+  const gSin5 = new Float32Array(GHOST_PTS + 1);
+  const gCos5 = new Float32Array(GHOST_PTS + 1);
+  for (let i = 0; i <= GHOST_PTS; i++) {
+    const a = (i / GHOST_PTS) * Math.PI * 2;
+    gSin1[i] = Math.sin(a);
+    gSin2[i] = Math.sin(a * 2);
+    gCos2[i] = Math.cos(a * 2);
+    gSin3[i] = Math.sin(a * 3);
+    gCos3[i] = Math.cos(a * 3);
+    gSin4[i] = Math.sin(a * 4);
+    gCos4[i] = Math.cos(a * 4);
+    gSin5[i] = Math.sin(a * 5);
+    gCos5[i] = Math.cos(a * 5);
+  }
+  const baseKnotX = new Float32Array(SEGS + 1);
+  const baseKnotY = new Float32Array(SEGS + 1);
+  const baseKnotZ = new Float32Array(SEGS + 1);
+  const baseSwirlSin = new Float32Array(SEGS + 1);
+  const baseSwirlCos = new Float32Array(SEGS + 1);
+  for (let i = 0; i <= SEGS; i++) {
+    const sw = (i / SEGS) * Math.PI * 4;
+    baseSwirlSin[i] = Math.sin(sw);
+    baseSwirlCos[i] = Math.cos(sw);
+  }
   const ghostLines: { geo: THREE.BufferGeometry; mat: THREE.LineBasicMaterial; scale: number; phaseOff: number; isGold: boolean }[] = [];
   for (let g = 0; g < GHOST_COUNT; g++) {
     const frac = (g / (GHOST_COUNT - 1)) * 2 - 1;
@@ -2110,28 +2142,58 @@ function buildLook1ELissajousKnot(
     const phaseBlend = clamp(1 - smoothstep(0.18, 0.88, goldBlend) * 0.88, 0, 1);
     const phaseDrift = Math.pow(1 - lock, 1.30) * (0.42 * smoothMismatch + 0.28 * Math.sin(f.nowSec * 0.55));
 
+    const c5x = Math.cos(-f.nowSec * 0.55);
+    const s5x = Math.sin(-f.nowSec * 0.55);
+    const c4y = Math.cos(f.nowSec * 0.85);
+    const s4y = Math.sin(f.nowSec * 0.85);
     for (let g = 0; g < ghostLines.length; g++) {
       const gl = ghostLines[g];
       const posAttr = gl.geo.getAttribute('position') as THREE.BufferAttribute;
       const arr = posAttr.array as Float32Array;
       const gChaos = chaos * (1.0 + Math.abs(gl.phaseOff) * 7.5);
-      for (let i = 0; i <= 180; i++) {
-        const a = (i / 180) * Math.PI * 2;
-        const tx = (Math.sin(a * 3 + f.nowSec * 0.72 + gl.phaseOff * 14) * 0.44 + Math.cos(a * 5 - f.nowSec * 0.55) * 0.22) * gChaos;
-        const ty = (Math.cos(a * 3 - f.nowSec * 0.62 - gl.phaseOff * 14) * 0.40 + Math.sin(a * 4 + f.nowSec * 0.85) * 0.24) * gChaos;
-        arr[i * 3] = Math.sin(a) * RX * gl.scale + tx;
-        arr[i * 3 + 1] = Math.sin(a * 2 + phaseDrift + gl.phaseOff) * RY * gl.scale + ty;
-        arr[i * 3 + 2] = 0;
+      const rxScale = RX * gl.scale;
+      const ryScale = RY * gl.scale;
+      const p3x = f.nowSec * 0.72 + gl.phaseOff * 14;
+      const c3x = Math.cos(p3x);
+      const s3x = Math.sin(p3x);
+      const p3y = -f.nowSec * 0.62 - gl.phaseOff * 14;
+      const c3y = Math.cos(p3y);
+      const s3y = Math.sin(p3y);
+      const pd = phaseDrift + gl.phaseOff;
+      const cpd = Math.cos(pd);
+      const spd = Math.sin(pd);
+      for (let i = 0; i <= GHOST_PTS; i++) {
+        const sin3 = gSin3[i] * c3x + gCos3[i] * s3x;
+        const cos5 = gCos5[i] * c5x - gSin5[i] * s5x;
+        const cos3 = gCos3[i] * c3y - gSin3[i] * s3y;
+        const sin4 = gSin4[i] * c4y + gCos4[i] * s4y;
+        const sin2 = gSin2[i] * cpd + gCos2[i] * spd;
+        const tx = (sin3 * 0.44 + cos5 * 0.22) * gChaos;
+        const ty = (cos3 * 0.40 + sin4 * 0.24) * gChaos;
+        const idx = i * 3;
+        arr[idx] = gSin1[i] * rxScale + tx;
+        arr[idx + 1] = sin2 * ryScale + ty;
+        arr[idx + 2] = 0;
       }
       posAttr.needsUpdate = true;
       gl.mat.color.copy(cGhostCool).lerp(cGhostGold, gl.isGold ? goldBlend : reward * 0.65);
       gl.mat.opacity = clamp((0.045 - Math.abs(gl.phaseOff) * 0.35) * (0.55 + goldBlend * 0.65 + reward * 0.65), 0.012, 0.14);
     }
 
+    for (let i = 0; i <= SEGS; i++) {
+      knotPoint(i / SEGS, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, _loopTmp);
+      baseKnotX[i] = _loopTmp.x;
+      baseKnotY[i] = _loopTmp.y;
+      baseKnotZ[i] = _loopTmp.z;
+    }
+
     const glassTwistFix = computeBishopTubeFrames(
       SEGS,
       true,
-      (u, out) => knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out),
+      (u, out) => {
+        const idx = Math.min(SEGS, Math.max(0, Math.round(u * SEGS)));
+        out.set(baseKnotX[idx], baseKnotY[idx], baseKnotZ[idx]);
+      },
       false
     );
     writeTubeGeometryFromFrames(
@@ -2146,18 +2208,23 @@ function buildLook1ELissajousKnot(
     );
 
     const swirlBase = f.nowSec * 0.45;
+    const cSw = Math.cos(swirlBase);
+    const sSw = Math.sin(swirlBase);
     updateDynamicTubeGeometry(
       goldCoreGeo,
       SEGS,
       18,
       true,
       (u, out) => {
-        knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out);
-        const sw = u * Math.PI * 4 + swirlBase;
-        out.y += Math.sin(sw) * 0.11;
-        out.z += Math.cos(sw) * 0.11;
+        const idx = Math.min(SEGS, Math.max(0, Math.round(u * SEGS)));
+        const sinSw = baseSwirlSin[idx] * cSw + baseSwirlCos[idx] * sSw;
+        const cosSw = baseSwirlCos[idx] * cSw - baseSwirlSin[idx] * sSw;
+        out.set(baseKnotX[idx], baseKnotY[idx] + sinSw * 0.11, baseKnotZ[idx] + cosSw * 0.11);
       },
-      (u) => 0.108 + 0.028 * Math.sin(u * Math.PI * 4),
+      (u) => {
+        const idx = Math.min(SEGS, Math.max(0, Math.round(u * SEGS)));
+        return 0.108 + 0.028 * baseSwirlSin[idx];
+      },
       0.9,
       1.05
     );
@@ -2168,12 +2235,15 @@ function buildLook1ELissajousKnot(
       18,
       true,
       (u, out) => {
-        knotPoint(u, phaseDrift, chaos, smoothMismatch, smoothRealWeight, phaseBlend, f.nowSec, out);
-        const sw = u * Math.PI * 4 + swirlBase + Math.PI;
-        out.y += Math.sin(sw) * 0.11;
-        out.z += Math.cos(sw) * 0.11;
+        const idx = Math.min(SEGS, Math.max(0, Math.round(u * SEGS)));
+        const sinSw = baseSwirlSin[idx] * cSw + baseSwirlCos[idx] * sSw;
+        const cosSw = baseSwirlCos[idx] * cSw - baseSwirlSin[idx] * sSw;
+        out.set(baseKnotX[idx], baseKnotY[idx] - sinSw * 0.11, baseKnotZ[idx] - cosSw * 0.11);
       },
-      (u) => 0.094 + 0.024 * Math.cos(u * Math.PI * 4),
+      (u) => {
+        const idx = Math.min(SEGS, Math.max(0, Math.round(u * SEGS)));
+        return 0.094 + 0.024 * baseSwirlCos[idx];
+      },
       0.9,
       1.05
     );

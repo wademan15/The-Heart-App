@@ -99,64 +99,138 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
 interface QuickMixPreset {
   id: string;
   label: string;
-  patch: Pick<
-    AlienAudioMixerConfig,
-    | 'ambientMusicEnabled'
-    | 'ambientPadLoop'
-    | 'ambientBassLoop'
-    | 'ambientMelodyLoop'
-    | 'ambientTextureLoop'
-    | 'noiseModel'
-    | 'turnaroundTimbre'
-    | 'droneTimbre'
-    | 'syncTimbre'
-  >;
+  patch: Partial<AlienAudioMixerConfig>;
 }
 
 const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
   {
-    id: 'instruments',
-    label: 'Instruments',
+    id: 'cosmic_jazz',
+    label: 'Cosmic Jazz',
     patch: {
       ambientMusicEnabled: true,
       ambientPadLoop: 'warm_pad',
       ambientBassLoop: 'moving_bass',
       ambientMelodyLoop: 'electric_piano',
       ambientTextureLoop: 'cosmic_echo',
+      ambientMusicVolume: 0.74,
       noiseModel: 'brown',
-      turnaroundTimbre: 'prosody_glide',
+      breathVolume: 0.34,
+      breathBrightness: 0.38,
+      turnaroundTimbre: 'breath_swell',
+      turnaroundVolume: 0.32,
+      droneTimbre: 'off',
+      syncTimbre: 'cello_swell',
+      syncVolume: 0.42,
+      reverbMix: 0.56,
+      heartbeatTimbre: 'off'
+    }
+  },
+  {
+    id: 'temple_resonance',
+    label: 'Temple Resonance',
+    patch: {
+      ambientMusicEnabled: false,
+      noiseModel: 'brown',
+      breathVolume: 0.46,
+      breathBrightness: 0.40,
+      turnaroundTimbre: 'tibetan_bowl',
+      turnaroundVolume: 0.42,
       droneTimbre: 'vocal_hum',
-      syncTimbre: 'cello_swell'
+      droneVolume: 0.50,
+      syncTimbre: 'tibetan_triad',
+      syncVolume: 0.50,
+      reverbMix: 0.68,
+      heartbeatTimbre: 'off'
     }
   },
   {
-    id: 'lake_forest',
-    label: 'Lake & Forest',
+    id: 'summer_garden',
+    label: 'Summer Garden',
     patch: {
       ambientMusicEnabled: false,
-      ambientPadLoop: 'warm_pad',
-      ambientBassLoop: 'moving_bass',
-      ambientMelodyLoop: 'electric_piano',
-      ambientTextureLoop: 'cosmic_echo',
-      noiseModel: 'forest_wind',
+      noiseModel: 'summer_canopy',
+      breathVolume: 0.52,
+      breathBrightness: 0.50,
+      turnaroundTimbre: 'blackbird_cue',
+      turnaroundVolume: 0.38,
+      droneTimbre: 'summer_garden',
+      droneVolume: 0.50,
+      syncTimbre: 'vocal_ooh',
+      syncVolume: 0.38,
+      reverbMix: 0.48,
+      heartbeatTimbre: 'off'
+    }
+  },
+  {
+    id: 'woodland_stream',
+    label: 'Woodland Stream',
+    patch: {
+      ambientMusicEnabled: false,
+      noiseModel: 'woodland_trickle',
+      breathVolume: 0.56,
+      breathBrightness: 0.50,
+      turnaroundTimbre: 'breath_swell',
+      turnaroundVolume: 0.32,
+      droneTimbre: 'stream_birds',
+      droneVolume: 0.48,
+      syncTimbre: 'blackbird_song',
+      syncVolume: 0.44,
+      reverbMix: 0.48,
+      heartbeatTimbre: 'off'
+    }
+  },
+  {
+    id: 'deep_ocean',
+    label: 'Deep Ocean',
+    patch: {
+      ambientMusicEnabled: false,
+      noiseModel: 'calm_cove',
+      breathVolume: 0.62,
+      breathBrightness: 0.46,
+      turnaroundTimbre: 'breath_swell',
+      turnaroundVolume: 0.30,
+      droneTimbre: 'singing_bowl',
+      droneVolume: 0.28,
+      syncTimbre: 'whale_song',
+      syncVolume: 0.54,
+      reverbMix: 0.68,
+      heartbeatTimbre: 'off'
+    }
+  },
+  {
+    id: 'twilight_lake',
+    label: 'Twilight Lake',
+    patch: {
+      ambientMusicEnabled: false,
+      noiseModel: 'lake_shore',
+      breathVolume: 0.56,
+      breathBrightness: 0.48,
       turnaroundTimbre: 'loon_turn',
-      droneTimbre: 'songbirds',
-      syncTimbre: 'owl_hoot'
+      turnaroundVolume: 0.38,
+      droneTimbre: 'night_crickets',
+      droneVolume: 0.38,
+      syncTimbre: 'owl_hoot',
+      syncVolume: 0.44,
+      reverbMix: 0.58,
+      heartbeatTimbre: 'off'
     }
   },
   {
-    id: 'ocean_whales',
-    label: 'Ocean & Whales',
+    id: 'cozy_hearth',
+    label: 'Cozy Hearth',
     patch: {
       ambientMusicEnabled: false,
-      ambientPadLoop: 'warm_pad',
-      ambientBassLoop: 'moving_bass',
-      ambientMelodyLoop: 'electric_piano',
-      ambientTextureLoop: 'cosmic_echo',
-      noiseModel: 'ocean_surf',
-      turnaroundTimbre: 'whale_call',
+      noiseModel: 'crackling_hearth',
+      breathVolume: 0.58,
+      breathBrightness: 0.44,
+      turnaroundTimbre: 'felt_chord',
+      turnaroundVolume: 0.36,
       droneTimbre: 'cat_purr',
-      syncTimbre: 'whale_song'
+      droneVolume: 0.50,
+      syncTimbre: 'cello_swell',
+      syncVolume: 0.40,
+      reverbMix: 0.34,
+      heartbeatTimbre: 'off'
     }
   },
   {
@@ -164,14 +238,15 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
     label: 'Breath Only',
     patch: {
       ambientMusicEnabled: false,
-      ambientPadLoop: 'warm_pad',
-      ambientBassLoop: 'moving_bass',
-      ambientMelodyLoop: 'electric_piano',
-      ambientTextureLoop: 'cosmic_echo',
-      noiseModel: 'gentle_rain',
+      noiseModel: 'garden_rain',
+      breathVolume: 0.60,
+      breathBrightness: 0.46,
       turnaroundTimbre: 'breath_swell',
+      turnaroundVolume: 0.32,
       droneTimbre: 'off',
-      syncTimbre: 'off'
+      syncTimbre: 'off',
+      reverbMix: 0.38,
+      heartbeatTimbre: 'off'
     }
   }
 ];
@@ -581,7 +656,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           <div className="text-[9px] uppercase tracking-[0.16em] text-slate-400 mb-1">
             Starting Mixes
           </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Starting Mixes">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Starting Mixes">
             {QUICK_MIX_PRESETS.map((preset) => {
               const matched =
                 config.ambientMusicEnabled === preset.patch.ambientMusicEnabled &&
@@ -595,7 +670,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                   type="button"
                   aria-pressed={matched}
                   onClick={() => onUpdateConfig(preset.patch)}
-                  className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
+                  className={`px-2 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap text-center ${
                     matched
                       ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
                       : 'border-slate-700/65 bg-slate-900/65 text-slate-300 hover:border-amber-300/45 hover:text-amber-100'

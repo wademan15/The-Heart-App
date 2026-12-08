@@ -317,7 +317,7 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
     ...WILDLIFE_TURNAROUND_META
   ];
   const uniqueFiles = new Set(allMetas.map((m) => m.filename));
-  assert.equal(uniqueFiles.size, 13, 'Expected all 13 curated CC0/PD audio files referenced');
+  assert.equal(uniqueFiles.size, 23, 'Expected all 23 curated CC0/PD audio files referenced');
 
   const bedFiles = new Set([...NATURE_BREATH_META, ...LIVING_DRONE_META].map((m) => m.filename));
 
@@ -370,6 +370,17 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
   assert.equal(bioSelected.droneTimbre, 'cat_purr');
   assert.equal(bioSelected.syncTimbre, 'whale_song');
   assert.equal(bioSelected.turnaroundTimbre, 'owl_call');
+
+  const calmSelected = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    noiseModel: 'summer_canopy',
+    droneTimbre: 'summer_garden',
+    syncTimbre: 'blackbird_song',
+    turnaroundTimbre: 'blackbird_cue'
+  });
+  assert.equal(calmSelected.noiseModel, 'summer_canopy');
+  assert.equal(calmSelected.droneTimbre, 'summer_garden');
+  assert.equal(calmSelected.syncTimbre, 'blackbird_song');
+  assert.equal(calmSelected.turnaroundTimbre, 'blackbird_cue');
 
   const rejected = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
     noiseModel: 'invalid_track' as never,
@@ -450,6 +461,38 @@ test('Non-repeating long-form loop offsets, shuffle bag selection, and silence-a
     3.2
   );
   assert.ok(chorusWindows.length >= 8, `Expected >= 8 chorus windows across 75s file, got ${chorusWindows.length}`);
+
+  // 4. Sample-rate-invariant spectral warmth gate rejects harsh shrieks while leveling warm calls
+  for (const testSr of [16000, 48000]) {
+    const dur = 15;
+    const mixedBuf = new Float32Array(testSr * dur);
+    const bursts = [
+      { start: 0.6, len: 1.5, hz: 200, amp: 0.25 },
+      { start: 4.0, len: 1.5, hz: 1600, amp: 0.35 },
+      { start: 7.4, len: 1.5, hz: 200, amp: 0.10 },
+      { start: 10.8, len: 1.5, hz: 1600, amp: 0.35 }
+    ];
+    for (const b of bursts) {
+      const i0 = Math.floor(b.start * testSr);
+      const i1 = Math.floor((b.start + b.len) * testSr);
+      for (let i = i0; i < i1; i++) {
+        mixedBuf[i] = b.amp * Math.sin((2 * Math.PI * b.hz * i) / testSr);
+      }
+    }
+    const filtered = extractCallWindows(
+      { sampleRate: testSr, numberOfChannels: 1, getChannelData: () => mixedBuf },
+      0,
+      dur,
+      4.5,
+      0.24
+    );
+    assert.equal(filtered.length, 2, `Expected 2 warm calls retained at ${testSr} Hz, got ${filtered.length}`);
+    assert.ok(filtered[0].startSec < 1.2 && filtered[1].startSec > 6.5 && filtered[1].startSec < 8.0);
+    assert.ok(
+      (filtered[1].gainScale ?? 0) > (filtered[0].gainScale ?? 0),
+      `Expected quieter warm call boosted above louder warm call at ${testSr} Hz`
+    );
+  }
 });
 
 test('Wildlife turnarounds space calmly once per breath cycle, Musical Tuning Test previews synthetic chords, and activity snapshot is bounded', () => {
