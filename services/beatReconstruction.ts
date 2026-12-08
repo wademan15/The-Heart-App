@@ -214,6 +214,7 @@ export function reconstructBeatsKamath(
   }
 
   const ecgRrs = options.ecgRrIntervalsMs && options.ecgRrIntervalsMs.length >= 3 ? options.ecgRrIntervalsMs : null;
+  const ecgTailStart = ecgRrs ? Math.max(0, nRaw - (ecgRrs.length + 4)) : nRaw;
 
   // Pass 1: Hybrid Type A (false T-wave double trigger) and Type B (missed trigger ~2x local median) repair
   const stage1: number[] = [];
@@ -236,7 +237,7 @@ export function reconstructBeatsKamath(
       cur < 0.72 * localRef &&
       raw[i + 1] < 0.78 * localRef &&
       Math.abs(cur + raw[i + 1] - localRef) <= 0.15 * localRef &&
-      !(ecgRrs && cur >= 290 && raw[i + 1] >= 290 && hasMatchingEcgPair(ecgRrs, cur, raw[i + 1]))
+      !(ecgRrs && i >= ecgTailStart && cur >= 290 && raw[i + 1] >= 290 && hasMatchingEcgPair(ecgRrs, cur, raw[i + 1]))
     ) {
       stage1.push(cur + raw[i + 1]);
       stage1Repaired.push(1);
@@ -251,7 +252,7 @@ export function reconstructBeatsKamath(
     const prevNeigh = findImmediateNeighbor(raw, i, -1);
     const nextNeigh = findImmediateNeighbor(raw, i, 1);
     const maxNeigh = Math.max(prevNeigh ?? localRef, nextNeigh ?? localRef);
-    const ecgConfirmsPause = ecgRrs && cur >= 1.65 * localRef ? hasMatchingEcgInterval(ecgRrs, cur, 0.08) : false;
+    const ecgConfirmsPause = ecgRrs && i >= ecgTailStart && cur >= 1.65 * localRef ? hasMatchingEcgInterval(ecgRrs, cur, 0.08) : false;
 
     if (
       !ecgConfirmsPause &&

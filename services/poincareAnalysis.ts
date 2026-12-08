@@ -258,6 +258,7 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
   const pairs: PoincarePair[] = [];
   const perp: number[] = [];
   const along: number[] = [];
+  const usedBeat = new Uint8Array(rr.length);
   const validBeats: number[] = [];
   let aboveSq = 0;
   let offSq = 0;
@@ -270,7 +271,8 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
     const valid = ok[i] && ok[i + 1];
     pairs.push({ x, y, valid });
     if (!valid) continue;
-    validBeats.push(x);
+    usedBeat[i] = 1;
+    usedBeat[i + 1] = 1;
     const d = (y - x) / Math.SQRT2;
     perp.push(d);
     along.push((y + x) / Math.SQRT2);
@@ -280,6 +282,9 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
       if (y > x) aboveSq += d * d;
       else belowCount++;
     }
+  }
+  for (let i = 0; i < rr.length; i++) {
+    if (usedBeat[i]) validBeats.push(rr[i]);
   }
 
   const validCount = perp.length;
@@ -323,8 +328,8 @@ export function analyzePoincare(rrAll: number[], windowBeats: number): PoincareS
     ratio,
     cvi: sd1 > 0.5 && sd2 > 0.5 ? Math.log10(16 * sd1 * sd2) : 0,
     csi: sd1 > 0.5 ? sd2 / sd1 : 0,
-    guzikGi: offSq > 0 ? (aboveSq / offSq) * 100 : 0,
-    portaPi: offCount > 0 ? (belowCount / offCount) * 100 : 0,
+    guzikGi: offSq > 0 ? (aboveSq / offSq) * 100 : 50,
+    portaPi: offCount > 0 ? (belowCount / offCount) * 100 : 50,
     lagSd1,
     extended: {
       ready: validCount >= 30,

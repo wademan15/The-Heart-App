@@ -23,13 +23,13 @@ const onRPeak = (rPeakMs: number, amp: number) => {
 const state = createBeatPipelineState(onRPeak);
 
 self.onmessage = (e: MessageEvent) => {
-  const { type, payload } = e.data;
+  const { type, payload, epoch } = e.data;
 
   // --- A. MAIN PHYSICS LOOP (Unified Beat Pipeline) ---
   if (type === 'PROCESS_BEAT') {
     try {
       const output = runBeatPipeline(state, payload as BeatPipelinePayload);
-      ctx.postMessage({ type: 'RESULTS_READY', payload: output });
+      ctx.postMessage({ type: 'RESULTS_READY', payload: output, epoch });
     } catch (error) {
       console.error('[BioWorker] PROCESS_BEAT error:', error);
     }
@@ -104,10 +104,8 @@ self.onmessage = (e: MessageEvent) => {
         state.hemo.registerRPeak(time, ecgVal);
         state.kinematic.notifyRPeak(time);
       }
-    } else if (!hasLiveEcgClock(state)) {
-      // Do not feed 1 Hz BLE_HRS packet arrival timestamps into Optical PPG PTT (requires < 5 ms ECG R-peak clock)
-      state.kinematic.notifyRPeak(time);
     }
+    // Never feed 1 Hz BLE_HRS packet arrival timestamps into SCG PEP or Optical PPG PTT (requires < 5 ms ECG R-peak clock)
     return;
   }
 
@@ -125,7 +123,7 @@ self.onmessage = (e: MessageEvent) => {
       const { accDelta = [], windowSec = 4.0 } = payload || {};
       if (Array.isArray(accDelta) && accDelta.length > 0) {
         const lastTs = bentovAccRing.length > 0 ? bentovAccRing[bentovAccRing.length - 1].t : -Infinity;
-        if (accDelta[0].t < lastTs - 2000) {
+        if (accDelta[0].t < lastTs - 2000 || (lastTs > -Infinity && accDelta[0].t > lastTs + 5000)) {
           bentovAccRing = [];
         }
         const effectiveLastTs =
@@ -141,7 +139,7 @@ self.onmessage = (e: MessageEvent) => {
         }
       }
       const res = analyzeBentovStandingWave(bentovAccRing, windowSec);
-      ctx.postMessage({ type: 'BENTOV_READY', payload: res });
+      ctx.postMessage({ type: 'BENTOV_READY', payload: res, epoch });
     } catch (error) {
       console.error('[BioWorker] PROCESS_BENTOV error:', error);
     }
@@ -152,8 +150,8 @@ self.onmessage = (e: MessageEvent) => {
   if (type === 'RESET_ENGINES') {
     resetBeatPipelineState(state, onRPeak);
     bentovAccRing = [];
-    ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS });
-    ctx.postMessage({ type: 'RESET_COMPLETE' });
+    ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS, epoch });
+    ctx.postMessage({ type: 'RESET_COMPLETE', epoch });
   }
 };
 

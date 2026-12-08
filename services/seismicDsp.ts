@@ -11,6 +11,7 @@
 
 import { fftRadix2 } from './signalProcessing.ts';
 import { sampleMonotoneCubic } from './superfluidSpectrum.ts';
+import { alignSharedHwTime } from './polarPmd.ts';
 
 export interface AccSample {
   t: number;
@@ -903,27 +904,15 @@ export class SeismicAnalyzer {
     }
 
     const sampleTime = (s: AccSample): number => {
-      if (Number.isFinite(s.hwT) && (s.hwT as number) > 0 && Number.isFinite(s.t)) {
-        const off = s.t - (s.hwT as number);
-        if (this.hwToHostOffset === null) {
-          this.hwToHostOffset = off;
-        } else {
-          const resid = off - this.hwToHostOffset;
-          if (Math.abs(resid) > 1500) {
-            this.reset();
-            this.hwToHostOffset = off;
-          } else if (Math.abs(resid) < 250) {
-            this.hwToHostOffset += 0.002 * resid;
-          }
-        }
-        return (s.hwT as number) + this.hwToHostOffset;
+      if (typeof s.hwT === 'number' && Number.isFinite(s.hwT) && Number.isFinite(s.t)) {
+        return alignSharedHwTime(s.hwT, s.t);
       }
       return s.t;
     };
 
     const newest = buf[buf.length - 1];
     const hasHwClock =
-      Number.isFinite(newest.hwT) && (newest.hwT as number) > 0 && this.lastHwT > -Infinity;
+      typeof newest.hwT === 'number' && Number.isFinite(newest.hwT) && this.lastHwT > -Infinity;
     let wasReset = false;
 
     // Detect backward timestamp jump in native clock space (hwT when present, raw t otherwise)
@@ -979,7 +968,7 @@ export class SeismicAnalyzer {
       const effT = sampleTime(s);
       if (!Number.isFinite(effT) || !Number.isFinite(s.z) || effT <= this.lastT) continue;
       if (Number.isFinite(s.t)) this.lastRawT = s.t;
-      if (Number.isFinite(s.hwT) && (s.hwT as number) > 0) this.lastHwT = s.hwT as number;
+      if (typeof s.hwT === 'number' && Number.isFinite(s.hwT)) this.lastHwT = s.hwT;
       const sx = Number.isFinite(s.x) ? s.x : 0;
       const sy = Number.isFinite(s.y) ? s.y : 0;
       const mag = Math.sqrt(sx * sx + sy * sy + s.z * s.z);
@@ -1301,15 +1290,40 @@ export class SeismicAnalyzer {
     const t = this.t;
     const z = this.z;
 
-    // 1. Chest stillness from trailing ~1.0 s motion RMS (high-passed > 0.5 Hz via mean removal)
+    // 1. Chest stillness from trailing ~1.0 s motion RMS (3D high-passed when 3-axis active)
     const m = Math.min(n, Math.max(10, Math.round(fs)));
-    let mu = 0;
-    for (let i = n - m; i < n; i++) mu += z[i];
-    mu /= m;
+    let hasXyVar = false;
+    const x0 = this.ax[0] ?? 0;
+    const y0 = this.ay[0] ?? 0;
+    for (let i = 1; i < n; i++) {
+      if (Math.abs(this.ax[i] - x0) > 1e-6 || Math.abs(this.ay[i] - y0) > 1e-6) {
+        hasXyVar = true;
+        break;
+      }
+    }
     let ss = 0;
-    for (let i = n - m; i < n; i++) {
-      const d = z[i] - mu;
-      ss += d * d;
+    if (!hasXyVar) {
+      let mu = 0;
+      for (let i = n - m; i < n; i++) mu += z[i];
+      mu /= m;
+      for (let i = n - m; i < n; i++) {
+        const d = z[i] - mu;
+        ss += d * d;
+      }
+    } else {
+      let mux = 0, muy = 0, muz = 0;
+      for (let i = n - m; i < n; i++) {
+        mux += this.ax[i];
+        muy += this.ay[i];
+        muz += this.az[i];
+      }
+      mux /= m; muy /= m; muz /= m;
+      for (let i = n - m; i < n; i++) {
+        const dx = this.ax[i] - mux;
+        const dy = this.ay[i] - muy;
+        const dz = this.az[i] - muz;
+        ss += dx * dx + dy * dy + dz * dz;
+      }
     }
     const rms = Math.sqrt(ss / m);
     snap.motionRmsMg = rms * 1000;
@@ -1323,15 +1337,6 @@ export class SeismicAnalyzer {
     // Use dynamic 3D precordial dorsoventral principal axis when 3-axis ACC is active (preserves 1D Z tests identically)
     const hpLo = fs >= 80 ? 5 : 2.5;
     const hpHi = Math.min(45, fs * 0.43);
-    let hasXyVar = false;
-    const x0 = this.ax[0] ?? 0;
-    const y0 = this.ay[0] ?? 0;
-    for (let i = 1; i < n; i++) {
-      if (Math.abs(this.ax[i] - x0) > 1e-6 || Math.abs(this.ay[i] - y0) > 1e-6) {
-        hasXyVar = true;
-        break;
-      }
-    }
     let bp: Float32Array;
     if (!hasXyVar) {
       this.dvVec = [0, 0, 1];
@@ -1348,10 +1353,14 @@ export class SeismicAnalyzer {
         c00 += vx * vx; c01 += vx * vy; c02 += vx * vz;
         c11 += vy * vy; c12 += vy * vz; c22 += vz * vz;
       }
-      let px = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
-      let py = c11 > c00 && c11 >= c22 ? 1 : 0.25;
-      let pz = c22 > c00 && c22 > c11 ? 1 : 0.25;
-      for (let it = 0; it < 12; it++) {
+      const prevDv = this.dvVec;
+      let px = prevDv[0], py = prevDv[1], pz = prevDv[2];
+      if (Math.hypot(px, py, pz) < 0.5) {
+        px = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
+        py = c11 > c00 && c11 >= c22 ? 1 : 0.25;
+        pz = c22 > c00 && c22 > c11 ? 1 : 0.25;
+      }
+      for (let it = 0; it < 20; it++) {
         const nx = c00 * px + c01 * py + c02 * pz;
         const ny = c01 * px + c11 * py + c12 * pz;
         const nz = c02 * px + c12 * py + c22 * pz;
@@ -1359,19 +1368,22 @@ export class SeismicAnalyzer {
         if (nm < 1e-12) break;
         px = nx / nm; py = ny / nm; pz = nz / nm;
       }
-      // Orient outward +a_DV (along +Z when upright, or along gravity when supine)
-      const gNorm = Math.hypot(this.gravX, this.gravY, this.gravZ) || 1;
-      const gDot = (px * this.gravX + py * this.gravY + pz * this.gravZ) / gNorm;
-      const alignRef = Math.abs(this.gravZ / gNorm) >= 0.5 ? gDot : pz;
-      if (alignRef < 0) {
+      // Orient outward +a_DV in body-fixed strap coordinates (+Z anterior, continuous near Z=0)
+      const refDot =
+        Math.abs(pz) >= 0.18 ? pz : px * prevDv[0] + py * prevDv[1] + pz * prevDv[2];
+      if (refDot < 0) {
         px = -px; py = -py; pz = -pz;
+      }
+      if (this.dcPrimed) {
+        this.dcEstimate +=
+          (px - prevDv[0]) * this.gravX +
+          (py - prevDv[1]) * this.gravY +
+          (pz - prevDv[2]) * this.gravZ;
       }
       this.dvVec = [px, py, pz];
       bp = new Float32Array(n);
       for (let i = 0; i < n; i++) {
-        const val = px * bpX[i] + py * bpY[i] + pz * bpZ[i];
-        bp[i] = val;
-        this.z[i] = px * this.ax[i] + py * this.ay[i] + pz * this.az[i];
+        bp[i] = px * bpX[i] + py * bpY[i] + pz * bpZ[i];
       }
     }
 

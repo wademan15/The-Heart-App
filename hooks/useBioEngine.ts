@@ -265,15 +265,25 @@ export const useBioEngine = ({
   const workerRef = useRef<Worker | null>(null);
   const isWorkerBusyRef = useRef<boolean>(false);
   const pendingPayloadRef = useRef<any | null>(null);
+  const engineEpochRef = useRef<number>(0);
+  const lastEmittedRPeakMsRef = useRef<number>(0);
 
   // Unified main-thread fallback pipeline state (identical logic to bio.worker.ts)
   const fallbackStateRef = useRef(createBeatPipelineState());
 
-  const handleFallbackRPeak = useCallback((rPeakMs: number) => {
+  const emitRPeak = useCallback((rPeakMs: number) => {
     lastPmdRPeakMsRef.current = rPeakMs;
+    if (lastEmittedRPeakMsRef.current > 0 && Math.abs(rPeakMs - lastEmittedRPeakMsRef.current) < 220) {
+      return;
+    }
+    lastEmittedRPeakMsRef.current = rPeakMs;
     setLatestRPeak(prev => ({ time: rPeakMs, seq: (prev?.seq ?? 0) + 1 }));
     pushRPeak(rPeakMs);
   }, []);
+
+  const handleFallbackRPeak = useCallback((rPeakMs: number) => {
+    emitRPeak(rPeakMs);
+  }, [emitRPeak]);
 
   useEffect(() => {
     attachEcgOnBeat(fallbackStateRef.current, handleFallbackRPeak);
@@ -418,30 +428,40 @@ export const useBioEngine = ({
       workerRef.current = worker;
 
       worker.onmessage = e => {
-        const { type, payload } = e.data;
+        const { type, payload, epoch } = e.data;
         if (type === 'RESULTS_READY') {
+          if (typeof epoch === 'number' && epoch !== engineEpochRef.current) {
+            return;
+          }
           isWorkerBusyRef.current = false;
           applyResults(payload);
           if (pendingPayloadRef.current && workerRef.current) {
             const next = pendingPayloadRef.current;
             pendingPayloadRef.current = null;
             isWorkerBusyRef.current = true;
-            workerRef.current.postMessage({ type: 'PROCESS_BEAT', payload: next });
+            workerRef.current.postMessage({
+              type: 'PROCESS_BEAT',
+              payload: next,
+              epoch: engineEpochRef.current
+            });
           }
         } else if (type === 'BENTOV_READY') {
+          if (typeof epoch === 'number' && epoch !== engineEpochRef.current) {
+            return;
+          }
           isBentovBusyRef.current = false;
           setBentovMetrics(payload);
         } else if (type === 'R_PEAK_DETECTED') {
           if (payload && typeof payload.time === 'number') {
-            lastPmdRPeakMsRef.current = payload.time;
-            setLatestRPeak(prev => ({ time: payload.time, seq: (prev?.seq ?? 0) + 1 }));
-            pushRPeak(payload.time);
+            emitRPeak(payload.time);
           }
         } else if (type === 'RESET_COMPLETE') {
-          isWorkerBusyRef.current = false;
-          isBentovBusyRef.current = false;
-          pendingPayloadRef.current = null;
-          setStatus('IDLE');
+          if (typeof epoch === 'number' && epoch !== engineEpochRef.current) {
+            return;
+          }
+          if (!isWorkerBusyRef.current && !pendingPayloadRef.current) {
+            setStatus('IDLE');
+          }
         }
       };
 
@@ -452,6 +472,19 @@ export const useBioEngine = ({
         pendingPayloadRef.current = null;
         worker.terminate();
         workerRef.current = null;
+        // Replay active buffers onto fallback state so failover preserves accumulated ACC/ECG context
+        lastAccTimestampRef.current = 0;
+        const st = fallbackStateRef.current;
+        if (ecgBufferRef.current.length > 0 && st.ecgIngestRing.length === 0) {
+          for (let i = 0; i < ecgBufferRef.current.length; i++) {
+            const s = ecgBufferRef.current[i];
+            st.carrier.processSample(s.v, s.i);
+            st.twa.processSample(s.v, s.i);
+            st.zeroPoint.processSample(s.v, s.i);
+            st.ecgIngestRing.push({ i: s.i, v: s.v, hwT: s.hwT });
+          }
+          st.ecgProc.ingest(st.ecgIngestRing);
+        }
         setMode('FALLBACK');
       };
     } catch (e) {
@@ -463,7 +496,7 @@ export const useBioEngine = ({
       workerRef.current?.terminate();
       workerRef.current = null;
     };
-  }, [applyResults]);
+  }, [applyResults, emitRPeak]);
 
   const clearBuffers = useCallback(() => {
     clearPpgBus();
@@ -506,7 +539,8 @@ export const useBioEngine = ({
         isBentovBusyRef.current = true;
         workerRef.current.postMessage({
           type: 'PROCESS_BENTOV',
-          payload: { accDelta: delta, windowSec: 4.0 }
+          payload: { accDelta: delta, windowSec: 4.0 },
+          epoch: engineEpochRef.current
         });
       } else {
         const res = analyzeBentovStandingWave(allAcc, 4.0);
@@ -562,7 +596,11 @@ export const useBioEngine = ({
         pendingPayloadRef.current = payload;
       } else {
         isWorkerBusyRef.current = true;
-        workerRef.current.postMessage({ type: 'PROCESS_BEAT', payload });
+        workerRef.current.postMessage({
+          type: 'PROCESS_BEAT',
+          payload,
+          epoch: engineEpochRef.current
+        });
       }
     } else {
       try {
@@ -576,10 +614,29 @@ export const useBioEngine = ({
   }, [hrmData.timestamp, hrmData.bpm, hrmData.rrIntervals, mode, applyResults, buildTelemetryMeta]);
 
   const resetEngine = useCallback(() => {
+    engineEpochRef.current += 1;
+    pendingPayloadRef.current = null;
+    isWorkerBusyRef.current = false;
+    isBentovBusyRef.current = false;
+    lastEmittedRPeakMsRef.current = 0;
     setMetrics(INITIAL_DIAGNOSTICS);
     setChakras([]);
     setSpectrum([]);
+    setCepstrumMetrics({
+      gamitude: 0,
+      dominantQuefrency: 0,
+      state: 'Initializing',
+      description: 'Waiting...',
+      graphData: []
+    });
     setMayerMetrics({ power: 0, peakFreq: 0, resonanceScore: 0 });
+    setRecursionMetrics({
+      fundamentalFreq: 0,
+      fractalTargets: [],
+      recursionScore: 0,
+      isCoherent: false,
+      internal: { phiRatio: 0, depth: 0 }
+    });
     setVagalMetrics({
       rmssd: 0,
       lnRmssd: 0,
@@ -597,6 +654,18 @@ export const useBioEngine = ({
       state: 'Calibrating...'
     });
     setVagalVisuals({ rsaWave: [], poincare: [], avgRr: 0 });
+    setReadinessMetrics({
+      alpha1: 0,
+      readinessScore: 0,
+      zone: 'CALIBRATING',
+      message: 'Buffering...',
+      state: 'CALIBRATING',
+      color: '#64748b',
+      bufferSize: 0,
+      isReliable: false,
+      artifactPercentage: 0,
+      statusReason: 'BUFFERING'
+    });
     setSpectralMetrics({
       lfHfRatio: 0,
       totalPower: 0,
@@ -613,6 +682,59 @@ export const useBioEngine = ({
       noiseFloor: 0,
       respRate: 0
     });
+    setAlphaMetrics({
+      schumannScore: 0,
+      isLocked: false,
+      brainState: 'CALIBRATING',
+      voiceMessage: 'Waiting...',
+      bestLockType: 'NONE',
+      bestLockHarmonic: 0,
+      targetFreq: 0,
+      currentFreq: 0,
+      schumannTarget: 0,
+      schumannDeviation: 0
+    });
+    setBaevskyMetrics({ si: 0, amo: 0, mo: 0, mxdm: 0, zone: 'READY' });
+    setSomaticMetrics({
+      status: 'BUFFERING',
+      progress: 0,
+      currentNoise: 0,
+      noiseRatio: 0,
+      score: 0,
+      state: 'CALIBRATING',
+      message: 'Waiting...',
+      internal: { jerk: 0, tension: 0, kinetic: 0, sway: 0, resp: 0, impulse: 0 }
+    });
+    setCarrierWaveMetrics({
+      status: 'BUFFERING',
+      amplitude_mv: 0,
+      jitter_percent: 0,
+      integrity_score: 0,
+      state: 'BUFFERING',
+      message: 'Waiting...',
+      envelopeBuffer: [],
+      qtc: 0,
+      qrsDuration: 0
+    });
+    setZeroPointMetrics({
+      status: 'CALIBRATING',
+      zero_score: 0,
+      refraction_index: 0,
+      noise_level_mv: 0,
+      orbit_radius: 0,
+      phase: 'IDLE',
+      state: 'CALIBRATING',
+      message: 'Waiting...',
+      lastBeatTimestamp: 0
+    });
+    setLorenzMetrics({ points: [], dimensionScore: 0, coreDensity: 0, state: 'CALIBRATING' });
+    setHarmonicMetrics({
+      currentInterval: null,
+      history: [],
+      consonanceScore: 0,
+      rootNote: 'C',
+      tuningSystem: tuningSystemRef.current as TuningSystem
+    });
     setOracleMetrics({ nextBeatMs: 800, confidence: 0 });
     setSyntropyMetrics(INITIAL_DIAGNOSTICS.syntropy!);
     setHvmbMetrics(INITIAL_DIAGNOSTICS.hvmb!);
@@ -623,10 +745,10 @@ export const useBioEngine = ({
     lastPmdRPeakMsRef.current = 0;
     setLatestRPeak(null);
     clearBuffers();
+    resetBeatPipelineState(fallbackStateRef.current, handleFallbackRPeak);
     if (mode === 'WORKER' && workerRef.current) {
-      workerRef.current.postMessage({ type: 'RESET_ENGINES' });
+      workerRef.current.postMessage({ type: 'RESET_ENGINES', epoch: engineEpochRef.current });
     } else {
-      resetBeatPipelineState(fallbackStateRef.current, handleFallbackRPeak);
       setStatus('IDLE');
     }
   }, [clearBuffers, handleFallbackRPeak, mode]);
@@ -665,10 +787,9 @@ export const useBioEngine = ({
 
   const setOpticalState = useCallback(
     (thermalState: HemodynamicMetrics['thermalState'], cameraState?: HemodynamicMetrics['cameraState']) => {
+      fallbackStateRef.current.hemo.setThermalState(thermalState, cameraState);
       if (mode === 'WORKER' && workerRef.current) {
         workerRef.current.postMessage({ type: 'SET_OPTICAL_STATE', payload: { thermalState, cameraState } });
-      } else {
-        fallbackStateRef.current.hemo.setThermalState(thermalState, cameraState);
       }
     },
     [mode]
@@ -719,37 +840,36 @@ export const useBioEngine = ({
   const notifyBeat = useCallback(
     (time: number, ecgVal: number = 1.0, source: 'BLE_HRS' | 'PMD_ECG' | 'SIM_ECG' = 'BLE_HRS') => {
       if (source !== 'BLE_HRS') {
-        lastPmdRPeakMsRef.current = time;
-        setLatestRPeak(prev => ({ time, seq: (prev?.seq ?? 0) + 1 }));
-        pushRPeak(time);
+        emitRPeak(time);
       }
       if (mode === 'WORKER' && workerRef.current) {
         workerRef.current.postMessage({ type: 'ON_BEAT', payload: { time, ecgVal, source } });
       } else {
         const st = fallbackStateRef.current;
         const ecgActive = hasLiveEcgClock(st);
-        if (source !== 'BLE_HRS' && !ecgActive) {
-          st.carrier.onBeat(time);
-          st.zeroPoint.onBeat(time);
-          st.hemo.registerRPeak(time, ecgVal);
-          st.kinematic.notifyRPeak(time);
-        } else if (!ecgActive) {
-          // Do not feed 1 Hz BLE_HRS packet arrival timestamps into Optical PPG PTT (requires < 5 ms ECG clock)
-          st.kinematic.notifyRPeak(time);
+        if (source !== 'BLE_HRS') {
+          st.lastPmdRPeakMs = time;
+          if (!ecgActive) {
+            st.carrier.onBeat(time);
+            st.zeroPoint.onBeat(time);
+            st.hemo.registerRPeak(time, ecgVal);
+            st.kinematic.notifyRPeak(time);
+          }
         }
       }
     },
-    [mode]
+    [emitRPeak, mode]
   );
 
   const calibrateBP = useCallback(
     (sys: number, dia: number, anchorPtt?: number) => {
-      if (mode === 'WORKER' && workerRef.current) {
-        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia, anchorPtt } });
-      } else if (sys <= 0) {
+      if (sys <= 0) {
         fallbackStateRef.current.hemo.clearCalibration();
       } else {
         fallbackStateRef.current.hemo.setCalibration(sys, dia, anchorPtt);
+      }
+      if (mode === 'WORKER' && workerRef.current) {
+        workerRef.current.postMessage({ type: 'SET_BP_CALIBRATION', payload: { sys, dia, anchorPtt } });
       }
     },
     [mode]

@@ -244,16 +244,20 @@ export function analyzeStep(
   const periodMs = 60000 / breathBpm;
   const swings: number[] = [];
   if (clean.length > 0) {
-    const firstCycle = Math.ceil(clean[0].t / periodMs);
-    const lastCycle = Math.floor(clean[clean.length - 1].t / periodMs);
-    for (let c = firstCycle; c < lastCycle; c++) {
-      const t0 = c * periodMs;
+    // Anchor cycle windows to actual interval span so discrete beat edges and settle boundaries
+    // never truncate whole breath cycles (e.g. Quick 60 s at 4.0 BPM).
+    const spanStart = Math.max(0, clean[0].t - clean[0].rr);
+    const spanEnd = clean[clean.length - 1].t;
+    const numCycles = Math.floor((spanEnd - spanStart + 120) / periodMs);
+    for (let c = 0; c < numCycles; c++) {
+      const t0 = spanStart + c * periodMs;
       const t1 = t0 + periodMs;
       let lo = Infinity;
       let hi = -Infinity;
       let count = 0;
       for (const b of clean) {
-        if (b.t < t0 || b.t >= t1) continue;
+        const tc = b.t - b.rr * 0.5;
+        if (tc < t0 || tc >= t1) continue;
         const hr = 60000 / b.rr;
         if (hr < lo) lo = hr;
         if (hr > hi) hi = hr;

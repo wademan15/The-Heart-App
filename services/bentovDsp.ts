@@ -236,6 +236,7 @@ function computeBandRmsMg(
 // main-thread callers invoke analyzeBentovStandingWave on the same buffer snapshot.
 let lastCacheKey = '';
 let lastCacheResult: BentovAnalysisResult | null = null;
+let lastBentovSensorVec: [number, number, number] = [0, 0, 1];
 
 /**
  * Compute zero-phase Butterworth-filtered, Hann-windowed narrowband DFT across
@@ -444,7 +445,7 @@ export function analyzeBentovStandingWave(
     const yC = spectrum[peakBinIdx].p;
     const yR = spectrum[peakBinIdx + 1].p;
     const denom = yL - 2 * yC + yR;
-    if (Math.abs(denom) > 1e-9) {
+    if (denom < -1e-9) {
       const delta = Math.max(-0.5, Math.min(0.5, (0.5 * (yL - yR)) / denom));
       peakFreqHz = +(spectrum[peakBinIdx].f + delta * df).toFixed(2);
     }
@@ -507,7 +508,7 @@ export function analyzeBentovStandingWave(
   let u0 = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
   let u1 = c11 > c00 && c11 >= c22 ? 1 : 0.25;
   let u2 = c22 > c00 && c22 > c11 ? 1 : 0.25;
-  for (let it = 0; it < 12; it++) {
+  for (let it = 0; it < 20; it++) {
     const n0 = c00 * u0 + c01 * u1 + c02 * u2;
     const n1 = c01 * u0 + c11 * u1 + c12 * u2;
     const n2 = c02 * u0 + c12 * u1 + c22 * u2;
@@ -518,8 +519,22 @@ export function analyzeBentovStandingWave(
     }
     u0 = n0 / nm; u1 = n1 / nm; u2 = n2 / nm;
   }
-  if (u0 < 0 || (Math.abs(u0) < 0.1 && (Math.abs(u1) >= Math.abs(u2) ? u1 < 0 : u2 < 0))) {
+  // Project principal axis to body-fixed strap frame so basis transitions (|gz|=0.85, |u0|=0.1)
+  // never invert standing-wave phase by 180 degrees.
+  let sx = u0 * gx + u1 * apx + u2 * lx;
+  let sy = u0 * gy + u1 * apy + u2 * ly;
+  let sz = u0 * gz + u1 * apz + u2 * lz;
+  const sensorRef =
+    Math.abs(sz) >= 0.25
+      ? sz
+      : sx * lastBentovSensorVec[0] + sy * lastBentovSensorVec[1] + sz * lastBentovSensorVec[2];
+  if (sensorRef < 0) {
     u0 = -u0; u1 = -u1; u2 = -u2;
+    sx = -sx; sy = -sy; sz = -sz;
+  }
+  const sNorm = Math.hypot(sx, sy, sz);
+  if (sNorm > 0.5) {
+    lastBentovSensorVec = [sx / sNorm, sy / sNorm, sz / sNorm];
   }
   const bpPrincipal = new Float64Array(N);
   for (let i = 0; i < N; i++) {

@@ -259,10 +259,10 @@ export function stepSyntropySmooth(
   const net = clamp(sample.netNegentropy, -100, 100);
   const conv = clamp(sample.convergingGain, 0, 100);
   const ret = clamp(sample.retardedDivergence, 0, 100);
-  const porta = Number.isFinite(sample.portaIndex) && sample.portaIndex > 0
+  const porta = Number.isFinite(sample.portaIndex) && sample.portaIndex >= 0
     ? clamp(sample.portaIndex, 0, 100)
     : 50;
-  const guzik = Number.isFinite(sample.guzikIndex) && sample.guzikIndex > 0
+  const guzik = Number.isFinite(sample.guzikIndex) && sample.guzikIndex >= 0
     ? clamp(sample.guzikIndex, 0, 100)
     : 50;
   const mi = Math.max(0, Number.isFinite(sample.predictiveMutualInfo) ? sample.predictiveMutualInfo : 0);

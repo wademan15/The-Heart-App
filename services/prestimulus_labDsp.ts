@@ -505,12 +505,23 @@ export function buildLabTrial(params: {
 
   let rOffsetMs: number | undefined;
   let cardiacPhase: 'SYSTOLE' | 'DIASTOLE' | undefined;
-  if (cardiacPhaseGating && canTagCardiacPhase) {
+  if (cardiacPhaseGating && canTagCardiacPhase && beats.length > 0) {
+    let idx = -1;
     for (let i = beats.length - 1; i >= 0; i--) {
-      if (beats[i].valid && beats[i].t <= revealAtMs) {
-        rOffsetMs = Math.max(0, Math.round(revealAtMs - beats[i].t));
-        cardiacPhase = rOffsetMs >= 180 && rOffsetMs <= 320 ? 'SYSTOLE' : 'DIASTOLE';
+      if (beats[i].t <= revealAtMs) {
+        idx = i;
         break;
+      }
+    }
+    if (idx >= 0 && beats[idx].valid) {
+      const gapMs = Math.max(0, Math.round(revealAtMs - beats[idx].t));
+      const rrRef = beats[idx].rr > 0 ? beats[idx].rr : 1000;
+      const nextOk =
+        idx + 1 >= beats.length ||
+        (beats[idx + 1].valid && beats[idx + 1].t - beats[idx].t <= Math.round(rrRef * 1.6));
+      if (gapMs <= Math.min(1800, Math.round(rrRef * 1.45)) && nextOk) {
+        rOffsetMs = gapMs;
+        cardiacPhase = rOffsetMs >= 180 && rOffsetMs <= 320 ? 'SYSTOLE' : 'DIASTOLE';
       }
     }
   }

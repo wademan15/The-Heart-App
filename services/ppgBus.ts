@@ -26,6 +26,10 @@ export function pushPpgSample(v: number, t: number): void {
 
 export function pushRPeak(t: number): void {
   if (!Number.isFinite(t)) return;
+  if (beatCount > 0) {
+    const prevT = beatT[(beatHead - 1 + BEAT_CAP) % BEAT_CAP];
+    if (Math.abs(t - prevT) < 220) return;
+  }
   beatT[beatHead] = t;
   beatHead = (beatHead + 1) % BEAT_CAP;
   if (beatCount < BEAT_CAP) beatCount++;

@@ -1020,10 +1020,10 @@ export function computeTakensInfoFlow(
     outTotals.set(cellI, total);
   });
 
-  // Compute true Markov transition irreversibility / entropy production per cell:
-  //   Delta_i = sum_j P(j|i) * log2((P(j|i) + eps) / (P(i|j) + eps)),  eps = 0.5 / M
-  // Positive Delta_i: irreversible forward creation (P(j|i) > P(i|j));
-  // Negative Delta_i: return-to-attractor relaxation / dissipation (P(i|j) > P(j|i)).
+  // Compute Shaw stationary-density state information flow (matches docstring & lorenzDsp):
+  //   Delta_i = sum_j P(j|i) * log2((P_i + eps) / (P_j + eps)),  eps = 0.5 / M
+  // Positive Delta_i: trajectory leaves dense attractor core into rarer outer state;
+  // Negative Delta_i: return-to-attractor relaxation into denser core state.
   const eps = 0.5 / Math.max(1, M);
   const cellDelta = new Map<string, number>();
   let creationFlow = 0;
@@ -1040,10 +1040,8 @@ export function computeTakensInfoFlow(
     let deltaI = 0;
     row.forEach((cIJ, cellJ) => {
       const pIJ = cIJ / outI;
-      const revRow = transitions.get(cellJ);
-      const outJ = outTotals.get(cellJ) ?? 0;
-      const pJI = revRow && outJ > 0 ? (revRow.get(cellI) ?? 0) / outJ : 0;
-      deltaI += pIJ * Math.log2((pIJ + eps) / (pJI + eps));
+      const pJ = (cellCounts.get(cellJ) ?? 0) / M;
+      deltaI += pIJ * Math.log2((pI + eps) / (pJ + eps));
     });
     cellDelta.set(cellI, deltaI);
     if (deltaI > 0) creationFlow += deltaI * pI;
@@ -1058,13 +1056,9 @@ export function computeTakensInfoFlow(
     let stepDelta = 0;
     if (i + 1 < M) {
       const cellJ = cellKeys[i + 1];
-      const outI = outTotals.get(cellI) ?? 0;
-      const outJ = outTotals.get(cellJ) ?? 0;
-      const cIJ = transitions.get(cellI)?.get(cellJ) ?? 0;
-      const cJI = transitions.get(cellJ)?.get(cellI) ?? 0;
-      const pIJ = outI > 0 ? cIJ / outI : 0;
-      const pJI = outJ > 0 ? cJI / outJ : 0;
-      stepDelta = Math.log2((pIJ + eps) / (pJI + eps));
+      const pI = (cellCounts.get(cellI) ?? 0) / M;
+      const pJ = (cellCounts.get(cellJ) ?? 0) / M;
+      stepDelta = Math.log2((pI + eps) / (pJ + eps));
     }
     const blended = 0.65 * cellVal + 0.35 * stepDelta;
     pointDeltaI[i] = blended;

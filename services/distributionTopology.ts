@@ -1,5 +1,5 @@
-import { computeGeometricExtras, reconstructBeatsKamath } from './beatReconstruction';
-import { BaevskyMetrics } from '../types';
+import { computeGeometricExtras, reconstructBeatsKamath } from './beatReconstruction.ts';
+import type { BaevskyMetrics } from '../types.ts';
 
 /**
  * Self-contained RR distribution analytics for the Distribution & Baevsky module.
@@ -129,28 +129,31 @@ function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: n
   const peakIdx = modeBin - minBin;
   const peak = maxCount;
 
-  let bestN = 0;
+  const pad = Math.max(6, Math.ceil(span * 0.45));
+  let bestN = -1;
   let minLeft = Infinity;
-  for (let n = 0; n < peakIdx; n++) {
+  for (let n = -pad; n < peakIdx; n++) {
     let err = 0;
     const denom = peakIdx - n;
-    for (let k = 0; k < peakIdx; k++) {
+    for (let k = -pad; k < peakIdx; k++) {
+      const hVal = k >= 0 ? hist[k] : 0;
       const tri = k <= n ? 0 : (peak * (k - n)) / denom;
-      err += (hist[k] - tri) ** 2;
+      err += (hVal - tri) ** 2;
     }
     if (err < minLeft) {
       minLeft = err;
       bestN = n;
     }
   }
-  let bestM = span - 1;
+  let bestM = span;
   let minRight = Infinity;
-  for (let m = peakIdx + 1; m < span; m++) {
+  for (let m = peakIdx + 1; m < span + pad; m++) {
     let err = 0;
     const denom = m - peakIdx;
-    for (let k = peakIdx + 1; k < span; k++) {
+    for (let k = peakIdx + 1; k < span + pad; k++) {
+      const hVal = k < span ? hist[k] : 0;
       const tri = k >= m ? 0 : (peak * (m - k)) / denom;
-      err += (hist[k] - tri) ** 2;
+      err += (hVal - tri) ** 2;
     }
     if (err < minRight) {
       minRight = err;

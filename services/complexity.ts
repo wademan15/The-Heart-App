@@ -280,12 +280,57 @@ export interface RcmseResult {
 }
 
 /**
+ * Count Chebyshev (m) and (m+1) template matches pooled across disjoint contiguous segments
+ * without allowing any template to straddle an excised artifact gap.
+ */
+const countPooledSegmentMatches = (
+    cgSegments: number[][],
+    m: number,
+    tol: number
+): { B: number; A: number } => {
+    const segIdx: number[] = [];
+    const offsets: number[] = [];
+    for (let s = 0; s < cgSegments.length; s++) {
+        const limit = cgSegments[s].length - m;
+        for (let k = 0; k < limit; k++) {
+            segIdx.push(s);
+            offsets.push(k);
+        }
+    }
+    const nTpl = segIdx.length;
+    let B = 0;
+    let A = 0;
+    for (let p = 0; p < nTpl - 1; p++) {
+        const sP = cgSegments[segIdx[p]];
+        const oP = offsets[p];
+        for (let q = p + 1; q < nTpl; q++) {
+            const sQ = cgSegments[segIdx[q]];
+            const oQ = offsets[q];
+            let match = true;
+            for (let d = 0; d < m; d++) {
+                if (Math.abs(sP[oP + d] - sQ[oQ + d]) > tol) {
+                    match = false;
+                    break;
+                }
+            }
+            if (!match) continue;
+            B++;
+            if (Math.abs(sP[oP + m] - sQ[oQ + m]) <= tol) {
+                A++;
+            }
+        }
+    }
+    return { B, A };
+};
+
+/**
  * REFINED COMPOSITE MSE (Wu, Wu, Lin, Lee & Peng 2014, Physics Letters A 378).
  * For each scale τ the series is coarse-grained from all τ start offsets, the
  * template-match counts are pooled, and the log is taken once:
  *   RCMSE(τ) = -ln( Σ_k A_k / Σ_k B_k )
  * The tolerance is r × SD of the ORIGINAL series at every scale (Costa 2002).
- * A scale with too few pooled matches is flagged invalid, never reported as 0.
+ * Cross-segment non-bridging templates are pooled so scattered ectopic gaps do not
+ * discard valid cross-epoch matches.
  */
 export const calculateRCMSE = (
     rr: number[],
@@ -307,13 +352,16 @@ export const calculateRCMSE = (
         let B = 0;
         let A = 0;
         if (!degenerate) {
-            for (let si = 0; si < activeSegs.length; si++) {
-                const seg = activeSegs[si];
-                if (seg.length < scale * (m + 2)) continue;
-                for (let k = 0; k < scale; k++) {
+            for (let k = 0; k < scale; k++) {
+                const cgPool: number[][] = [];
+                for (let si = 0; si < activeSegs.length; si++) {
+                    const seg = activeSegs[si];
+                    if (seg.length < scale * (m + 1) + k) continue;
                     const cg = coarseGrainOffset(seg, scale, k);
-                    if (cg.length <= m + 1) continue;
-                    const c = countMatches(cg, m, tol);
+                    if (cg.length > m) cgPool.push(cg);
+                }
+                if (cgPool.length > 0) {
+                    const c = countPooledSegmentMatches(cgPool, m, tol);
                     B += c.B;
                     A += c.A;
                 }
@@ -413,9 +461,21 @@ export const analyzeResilience = (
     let slopeAtOrAbove = 0;
     let slopeSum = 0;
     const realSlope = ciDefined ? scaleSlope(real.entropy) : 0;
+    const segLengths = segments.map(s => s.length);
 
     for (let s = 0; s < surrogateCount; s++) {
-        const sur = calculateRCMSE(shuffled(clean, rand));
+        const shuf = shuffled(clean, rand);
+        let surSegs: number[][] | undefined;
+        if (segLengths.length > 1) {
+            surSegs = [];
+            let pos = 0;
+            for (let k = 0; k < segLengths.length; k++) {
+                const len = segLengths[k];
+                surSegs.push(shuf.slice(pos, pos + len));
+                pos += len;
+            }
+        }
+        const sur = calculateRCMSE(shuf, RESILIENCE_MAX_SCALE, 2, 0.15, RESILIENCE_MIN_MATCHES, surSegs);
         for (let i = 0; i < n; i++) {
             if (!sur.valid[i]) continue;
             sum[i] += sur.entropy[i];

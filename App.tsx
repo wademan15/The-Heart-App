@@ -8,6 +8,7 @@ import {
 import { BioSimEngine } from './services/simulationEngine';
 import { OpticalGate } from './services/opticalGate';
 import { sanitizeHeartRate } from './services/dataSanitizer';
+import { telemetryHealth } from './services/telemetryHealth';
 import {
   PolarPmdStats,
   POLAR_PMD_SERVICE,
@@ -723,6 +724,12 @@ export const App: React.FC = () => {
   const zeroRrWarmupCountRef = useRef(0);
   const lastBleRrArrivalMsRef = useRef(0);
   const bleSessionStartedRef = useRef(false);
+  const pmdStatsRef = useRef(pmdStats);
+  pmdStatsRef.current = pmdStats;
+  const isConnectedRef = useRef(isConnected);
+  isConnectedRef.current = isConnected;
+  const isSimulatingRef = useRef(isSimulating);
+  isSimulatingRef.current = isSimulating;
 
   const handleHrUpdate = useCallback((event: any) => {
       const value = event.target.value;
@@ -741,6 +748,12 @@ export const App: React.FC = () => {
                   : !hasNativeRrRef.current && zeroRrWarmupCountRef.current >= 8 && cleanData.bpm > 0
                     ? [Math.round(60000 / cleanData.bpm)]
                     : [];
+          const prevRrAt = lastBleRrArrivalMsRef.current;
+          const isReconnectGap = addedRRs.length > 0 && prevRrAt > 0 && cleanData.timestamp - prevRrAt > 12000;
+          if (isReconnectGap) {
+              // Wipe stale Worker/Main caches and ECG/ACC rings before pushing post-gap intervals
+              linkHandlersRef.current.resetEngine();
+          }
           if (addedRRs.length > 0) {
               // Back-step per-beat timestamps when a single BLE notification bursts multiple RRs
               let tailSum = 0;
@@ -752,14 +765,12 @@ export const App: React.FC = () => {
               }
               const pmdAudioFresh =
                   lastPmdRPeakMsRef.current > 0 &&
-                  cleanData.timestamp - lastPmdRPeakMsRef.current < 2000;
+                  cleanData.timestamp - lastPmdRPeakMsRef.current < (pmdStatsRef.current?.ecgActive ? 3800 : 2000);
               if (!pmdAudioFresh) {
                   heartbeatAudioEngine.triggerLiveBeats(addedRRs, cleanData.bpm);
               }
+              lastBleRrArrivalMsRef.current = cleanData.timestamp;
           }
-          const prevRrAt = lastBleRrArrivalMsRef.current;
-          const isReconnectGap = addedRRs.length > 0 && prevRrAt > 0 && cleanData.timestamp - prevRrAt > 12000;
-          if (addedRRs.length > 0) lastBleRrArrivalMsRef.current = cleanData.timestamp;
           setHrmData(prev => {
               const newRRs = addedRRs.length > 0
                   ? (isReconnectGap ? addedRRs : [...prev.rrIntervals, ...addedRRs]).slice(-1500)
@@ -840,11 +851,12 @@ export const App: React.FC = () => {
                   }
               } else {
                   setIsPolar(false);
-                  if (status.state === 'idle') {
+                  if (status.state === 'idle' || status.state === 'failed') {
                       bleSessionStartedRef.current = false;
                       hasNativeRrRef.current = false;
                       zeroRrWarmupCountRef.current = 0;
                       lastBleRrArrivalMsRef.current = 0;
+                      telemetryHealth.reset();
                   }
               }
               setError(status.message);
@@ -858,6 +870,9 @@ export const App: React.FC = () => {
       deviceRef.current = null;
       bleSessionStartedRef.current = false;
       hasNativeRrRef.current = false;
+      zeroRrWarmupCountRef.current = 0;
+      lastBleRrArrivalMsRef.current = 0;
+      telemetryHealth.reset();
       setPmdStats(null);
       setIsConnected(false);
       setBtState('idle');
@@ -933,6 +948,9 @@ export const App: React.FC = () => {
           deviceRef.current = device;
           bleSessionStartedRef.current = false;
           hasNativeRrRef.current = false;
+          zeroRrWarmupCountRef.current = 0;
+          lastBleRrArrivalMsRef.current = 0;
+          telemetryHealth.reset();
           // Resolves once the strap is connected or the attempts are used up;
           // HeartLink reports the outcome through onStatus.
           await getHeartLink().connect(device);
@@ -949,7 +967,15 @@ export const App: React.FC = () => {
   const handleConnectBluetooth = useCallback(() => {
       void connectBluetoothRef.current();
   }, []);
-  const handleToggleSim = useCallback(() => setIsSimulating(s => !s), []);
+  const handleToggleSim = useCallback(() => {
+      const next = !isSimulatingRef.current;
+      if (next && isConnectedRef.current) {
+          disconnectBluetooth();
+      }
+      linkHandlersRef.current.resetEngine();
+      setHrmData({ bpm: 0, rrIntervals: [], timestamp: 0 });
+      setIsSimulating(next);
+  }, [disconnectBluetooth]);
   const handleSwitchToLabWorkspace = useCallback(() => {
       setActiveLayoutId('holistic_biofeedback');
       setFocusedModuleId(null);
@@ -1873,7 +1899,7 @@ export const App: React.FC = () => {
               globalLens={globalLens}
               onChangeGlobalLens={handleChangeGlobalLens}
               onConnectBluetooth={connectBluetooth}
-              onToggleSim={() => setIsSimulating(s => !s)}
+              onToggleSim={handleToggleSim}
               onExportSessionPng={handleExportSessionPng}
               isSimulating={isSimulating}
               isDarkMode={isDarkMode}
@@ -1945,7 +1971,7 @@ export const App: React.FC = () => {
                 setIsSimulating(false);
                 resetSession();
               }}
-              onToggleSim={() => setIsSimulating(s => !s)}
+              onToggleSim={handleToggleSim}
               pmdStats={pmdStats}
               bpm={hrmData.bpm}
               coherenceScore={spectralMetrics.coherenceScore}
@@ -1992,7 +2018,7 @@ export const App: React.FC = () => {
                 isSimulating={isSimulating}
                 simPreset={simPreset}
                 onSelectSimPreset={setSimPreset}
-                onToggleSim={() => setIsSimulating(s => !s)}
+                onToggleSim={handleToggleSim}
                 globalLens={globalLens}
                 onChangeGlobalLens={handleChangeGlobalLens}
                 themeMode={themeMode}

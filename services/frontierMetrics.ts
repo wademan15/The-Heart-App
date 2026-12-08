@@ -183,8 +183,10 @@ export function computeSyntropyMetrics(
   const predictiveMutualInfo = liveStats.mi;
 
   // 2. Time-Irreversibility / Asymmetry Bias (distance from symmetric 50%)
-  const portaDev = Math.abs((portaIndex || 50) - 50) / 50; // 0..1
-  const guzikDev = Math.abs((guzikIndex || 50) - 50) / 50; // 0..1
+  const pIdx = Number.isFinite(portaIndex) ? clamp(portaIndex, 0, 100) : 50;
+  const gIdx = Number.isFinite(guzikIndex) ? clamp(guzikIndex, 0, 100) : 50;
+  const portaDev = Math.abs(pIdx - 50) / 50; // 0..1
+  const guzikDev = Math.abs(gIdx - 50) / 50; // 0..1
   const timeAsymmetryBias = clamp(((portaDev + guzikDev) * 0.5) * 100, 0, 100);
 
   // 2b. Linearly Detrended IAAFT Surrogate Null Test (N = 99, p resolution 0.01)

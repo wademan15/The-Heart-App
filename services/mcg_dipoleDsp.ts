@@ -477,7 +477,14 @@ export function computeRespiratoryAxisTiltRad(params: {
 
   if (acc && acc.length >= ACC_MIN_TILT_SAMPLES) {
     const an = acc.length;
-    const span = Math.min(200, an);
+    const tFirst = acc[0].t;
+    const tLast = acc[an - 1].t;
+    const dtSpan = tLast - tFirst;
+    const fsEst =
+      an > 2 && Number.isFinite(dtSpan) && dtSpan > 50
+        ? Math.max(20, Math.min(400, ((an - 1) * 1000) / dtSpan))
+        : 200;
+    const span = Math.min(an, Math.max(200, Math.round(fsEst * 15)));
     let zSum = 0;
     let zCount = 0;
     for (let k = an - span; k < an; k++) {
@@ -488,7 +495,7 @@ export function computeRespiratoryAxisTiltRad(params: {
     }
     if (zCount >= ACC_MIN_TILT_SAMPLES) {
       const zMean = zSum / zCount;
-      const rSpan = Math.min(16, an);
+      const rSpan = Math.min(an, Math.max(8, Math.round(fsEst * 0.15)));
       let zRecentSum = 0;
       let zRecentCount = 0;
       for (let k = an - rSpan; k < an; k++) {

@@ -78,10 +78,12 @@ const DEG = 180 / Math.PI;
 
 /** Fixed-capacity ring of numbers (oldest dropped). */
 class Ring {
+  public readonly capacity: number;
   private buf: Float64Array;
   private head = 0;
   private count = 0;
-  constructor(public readonly capacity: number) {
+  constructor(capacity: number) {
+    this.capacity = capacity;
     this.buf = new Float64Array(capacity);
   }
   push(v: number) {
@@ -110,6 +112,8 @@ class Ring {
 
 /** RBJ band-pass biquad (constant 0 dB peak gain). */
 class BandPass {
+  private f0: number;
+  private q: number;
   private b0 = 0;
   private b2 = 0;
   private a1 = 0;
@@ -119,7 +123,10 @@ class BandPass {
   private y1 = 0;
   private y2 = 0;
   private fs = 0;
-  constructor(private f0: number, private q: number) {}
+  constructor(f0: number, q: number) {
+    this.f0 = f0;
+    this.q = q;
+  }
   design(fs: number) {
     if (Math.abs(fs - this.fs) < fs * 0.1) return;
     this.fs = fs;
@@ -209,6 +216,7 @@ export class BiomechanicsTracker {
     const keepRef = this.ref;
     Object.assign(this, new BiomechanicsTracker());
     this.ref = keepRef;
+    if (this.ref) this.updateBasis();
   }
 
   /** Ingest every new sample from a shared ACC buffer (deduplicated by timestamp). */

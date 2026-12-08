@@ -321,7 +321,7 @@ export function computeIciPrecisionTfd(
   for (let k = 1; k < fullRe.length / 2; k++) {
     const f = (k * fs) / fullRe.length;
     if (f > 0.45) {
-      hiNoise += (fullRe[k] * fullRe[k] + fullIm[k] * fullIm[k]) / fullRe.length;
+      hiNoise += (fullRe[k] * fullRe[k] + fullIm[k] * fullIm[k]) / Math.max(1, N);
       hiCnt++;
     }
   }
@@ -364,8 +364,9 @@ export function computeIciPrecisionTfd(
       }
     }
     peakFreq = clamp(peakFreq, fLo, fHi);
-    // Standard deviation of IF estimate decreases as h^(-3/2)
-    const sigmaF = clamp((sigmaNoise * fs) / (Math.pow(winLen, 1.5) * Math.max(1, Math.sqrt(bestP))), 0.002, 0.08);
+    // Standard deviation of IF estimate (Hz) scales as h^(-3/2) using estimated sinusoidal amplitude (ms)
+    const aEst = Math.sqrt(Math.max(1e-6, (bestP * 3 * fs) / Math.max(1, winLen)));
+    const sigmaF = clamp((sigmaNoise * fs) / (Math.pow(winLen, 1.5) * Math.max(0.5, aEst)), 0.002, 0.08);
     return { peakFreq, bandPower, sigmaF };
   };
 
@@ -551,7 +552,7 @@ export function computeHdigPointProcess(
           re -= theta[j] * Math.cos(ang);
           im -= theta[j] * Math.sin(ang);
         }
-        const psd = sigma2 / Math.max(0.04, (re * re + im * im) * fsBeat);
+        const psd = (2 * sigma2) / Math.max(0.04, (re * re + im * im) * fsBeat);
         if (f < 0.15) lfP += psd * df;
         else hfP += psd * df;
       }
@@ -817,9 +818,35 @@ export function computeKamathGatedHrf(
     if (lastNonZero !== 0 && s * lastNonZero < 0) inflections++;
     lastNonZero = s;
   }
-  const pip = (inflections / Math.max(1, nonZeroCount - 1)) * 100;
+  const pip = (inflections / Math.max(1, totalSteps - 1)) * 100;
 
-  // Preserve 0-ties as breaks between runs so alternating runs (PAS) require adjacent sign flips
+  // Directional runs for IALS & PSS: merge quantization deadband (0) steps inside a same-sign ramp
+  // so healthy slow-slope respiratory ramps are not shattered into length-1 fragments.
+  const dirRunNonZeroLens: number[] = [];
+  let curDirSign = 0;
+  let curDirNz = 0;
+  for (let i = 0; i < totalSteps; i++) {
+    const s = signs[i];
+    if (s === 0) continue;
+    if (curDirSign === 0 || s === curDirSign) {
+      curDirSign = s;
+      curDirNz++;
+    } else {
+      dirRunNonZeroLens.push(curDirNz);
+      curDirSign = s;
+      curDirNz = 1;
+    }
+  }
+  if (curDirNz > 0) dirRunNonZeroLens.push(curDirNz);
+
+  let shortIntervals = 0;
+  for (let r = 0; r < dirRunNonZeroLens.length; r++) {
+    if (dirRunNonZeroLens[r] < 3) shortIntervals += dirRunNonZeroLens[r];
+  }
+  const ials = dirRunNonZeroLens.length / Math.max(1, totalSteps);
+  const pss = (shortIntervals / Math.max(1, totalSteps)) * 100;
+
+  // Strict unmerged runs (keeping 0-ties as breaks) for PAS alternating length-1 segments
   const runLens: number[] = [];
   const runSigns: number[] = [];
   for (let i = 0; i < totalSteps; ) {
@@ -835,17 +862,6 @@ export function computeKamathGatedHrf(
     }
     i = j;
   }
-
-  let nonZeroRuns = 0;
-  let shortIntervals = 0;
-  for (let r = 0; r < runLens.length; r++) {
-    if (runSigns[r] === 0) continue;
-    nonZeroRuns++;
-    if (runLens[r] < 3) shortIntervals += runLens[r];
-  }
-  const avgLen = nonZeroCount / Math.max(1, nonZeroRuns);
-  const ials = 1 / Math.max(1, avgLen);
-  const pss = (shortIntervals / nonZeroCount) * 100;
 
   let altCount = 0;
   let rIdx = 0;
@@ -1658,7 +1674,8 @@ export function computeBaselliClosedLoop(
   pttOrSbpProxy: ArrayLike<number>,
   tvArPoles: TvArPole[] = [],
   respRateBpm = 12,
-  ppgFootVsPeakDeltaMs = 0
+  ppgFootVsPeakDeltaMs = 0,
+  pairedRrPtt?: readonly { rrMs: number; pttMs: number }[]
 ): BaselliClosedLoopMetrics {
   const n = rrMs.length;
   const respHz = clamp(respRateBpm / 60, 0.08, 0.45);
@@ -1682,12 +1699,15 @@ export function computeBaselliClosedLoop(
   // Compute 1-beat lag h_st(1) between RR[k-1] and arterial pressure proxy S[k] (or inverted PTT[k]).
   // Negative h_st(1) => diastolic arterial depletion; Positive => Frank-Starling filling dominance.
   // Require >= 8 valid optical/BP beats; never fabricate Windkessel tau or h_st(1) from RR alone.
+  const usePaired = Array.isArray(pairedRrPtt) && pairedRrPtt.length >= 8;
   const validPtt: number[] = [];
-  for (let i = 0; i < pttOrSbpProxy.length; i++) {
-    const v = pttOrSbpProxy[i];
-    if (Number.isFinite(v) && v > 0) validPtt.push(v);
+  if (!usePaired) {
+    for (let i = 0; i < pttOrSbpProxy.length; i++) {
+      const v = pttOrSbpProxy[i];
+      if (Number.isFinite(v) && v > 0) validPtt.push(v);
+    }
   }
-  const m = Math.min(n, validPtt.length);
+  const m = usePaired ? pairedRrPtt!.length : Math.min(n, validPtt.length);
   if (m < 8) {
     return {
       ready: false,
@@ -1703,9 +1723,11 @@ export function computeBaselliClosedLoop(
   let mr = 0;
   let ms = 0;
   for (let i = 0; i < m; i++) {
-    mr += rrMs[n - m + i];
+    const rVal = usePaired ? pairedRrPtt![i].rrMs : rrMs[n - m + i];
+    const pVal = usePaired ? pairedRrPtt![i].pttMs : validPtt[validPtt.length - m + i];
+    mr += rVal;
     // Higher PTT corresponds to lower systolic pressure, so invert PTT to form SBP proxy
-    ms += -validPtt[validPtt.length - m + i];
+    ms += -pVal;
   }
   mr /= m;
   ms /= m;
@@ -1714,9 +1736,12 @@ export function computeBaselliClosedLoop(
   let numSs = 0;
   let denSs = 0;
   for (let i = 1; i < m; i++) {
-    const drPrev = rrMs[n - m + i - 1] - mr;
-    const dsCurr = -validPtt[validPtt.length - m + i] - ms;
-    const dsPrev = -validPtt[validPtt.length - m + i - 1] - ms;
+    const rPrev = usePaired ? pairedRrPtt![i - 1].rrMs : rrMs[n - m + i - 1];
+    const pCurr = usePaired ? pairedRrPtt![i].pttMs : validPtt[validPtt.length - m + i];
+    const pPrev = usePaired ? pairedRrPtt![i - 1].pttMs : validPtt[validPtt.length - m + i - 1];
+    const drPrev = rPrev - mr;
+    const dsCurr = -pCurr - ms;
+    const dsPrev = -pPrev - ms;
     numSt += drPrev * dsCurr;
     denRr += drPrev * drPrev;
     numSs += dsPrev * dsCurr;

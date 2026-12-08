@@ -139,6 +139,10 @@ export class SparkPepEngine {
   private detCursor = 0; // index into ecg arrays (next sample to evaluate)
   private ampEnvelope = 0;
   private polarity = 1;
+  private polarityLocked = false;
+  private polarityVotes = 0;
+  private oppPolarityStreak = 0;
+  private lastOppSampleT = -Infinity;
   private lastRTime = 0;
   private pendingR: { t: number; rr: number }[] = [];
 
@@ -157,6 +161,8 @@ export class SparkPepEngine {
     this.ecgT = []; this.ecgV = []; this.accT = []; this.accZ = [];
     this.lastEcgT = -Infinity; this.lastAccT = -Infinity;
     this.detCursor = 0; this.ampEnvelope = 0; this.lastRTime = 0;
+    this.polarity = 1; this.polarityLocked = false; this.polarityVotes = 0;
+    this.oppPolarityStreak = 0; this.lastOppSampleT = -Infinity;
     this.pendingR = []; this.beats = []; this.rrHistory = []; this.rejectedFlags = [];
     this.latest = null; this.trend = [];
   }
@@ -223,9 +229,33 @@ export class SparkPepEngine {
       // envelope decays ~ per sample (time-aware)
       const dt = t[i] - t[i - 1];
       this.ampEnvelope *= Math.exp(-Math.max(0, dt) / 2500);
-      if (a > this.ampEnvelope) {
-        this.ampEnvelope = a;
-        this.polarity = h >= 0 ? 1 : -1;
+      if (!this.polarityLocked) {
+        if (a > this.ampEnvelope) {
+          this.ampEnvelope = a;
+          const candPol = h >= 0 ? 1 : -1;
+          if (candPol === this.polarity) {
+            this.polarityVotes++;
+          } else {
+            this.polarity = candPol;
+            this.polarityVotes = 1;
+          }
+          if (this.polarityVotes >= 3) {
+            this.polarityLocked = true;
+          }
+        }
+      } else {
+        if (h * this.polarity > this.ampEnvelope) {
+          this.ampEnvelope = h * this.polarity;
+          this.oppPolarityStreak = 0;
+        } else if (h * this.polarity < -1.15 * this.ampEnvelope && t[i] - this.lastOppSampleT >= 280) {
+          this.lastOppSampleT = t[i];
+          this.oppPolarityStreak++;
+          if (this.oppPolarityStreak >= 4) {
+            this.polarity *= -1;
+            this.oppPolarityStreak = 0;
+            this.ampEnvelope = a;
+          }
+        }
       }
       const thr = this.ampEnvelope * 0.55;
       const sh = h * this.polarity;

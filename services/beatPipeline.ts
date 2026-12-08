@@ -277,7 +277,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const ecgFresh = hasLiveEcgClock(state);
   const ecgRrForXval =
     ecgFresh && state.ecgProc.peaks.length >= 4
-      ? state.ecgProc.getRecentRrIntervals(16).map(r => r.rrMs)
+      ? state.ecgProc.getRecentRrIntervals(320).map(r => r.rrMs)
       : undefined;
   const preSanitized = buildSanitizerReport(rrBuffer, {
     ecgSampleRateHz: ecgFs,
@@ -601,7 +601,8 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     state.hemo.getPttHistory(),
     results.diagnostics.tvArPoles?.poles ?? [],
     respBpmNow || 12,
-    state.hemo.getFootVsPeakDeltaMs()
+    state.hemo.getFootVsPeakDeltaMs(),
+    state.hemo.getPairedRrPtt()
   );
   const ecgQtHist = state.ecgProc.getQtHistory();
   const qtHist = ecgQtHist.qt.length >= 12 ? ecgQtHist : state.carrier.getQtHistory();

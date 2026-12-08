@@ -15,6 +15,7 @@
  */
 
 import { computeQtvi } from './advancedNeurocardiologyDsp.ts';
+import { alignSharedHwTime } from './polarPmd.ts';
 
 export type EcgFilterMode = 'MONITOR' | 'DIAGNOSTIC' | 'RAW';
 export type NotchHz = 0 | 50 | 60;
@@ -316,6 +317,7 @@ export class EcgProcessor {
   private lastRef: unknown = null;
   private lastInT = 0;
   private lastOutT = 0;
+  private estDtMs = 1000 / 130;
   private hwToHostOffset: number | null = null;
 
   // Detector state
@@ -359,6 +361,7 @@ export class EcgProcessor {
     this.edr.length = 0;
     this.qtHistory.length = 0;
     if (fsHint) this.fs = fsHint;
+    this.estDtMs = 1000 / Math.max(1, this.fs);
     this.lastRef = null;
     this.lastInT = 0;
     this.lastOutT = 0;
@@ -396,7 +399,7 @@ export class EcgProcessor {
   }
 
   setFsHint(fs: number) {
-    if (Math.abs(fs - this.fs) / this.fs > 0.1) this.reset(fs);
+    if (Math.abs(fs - this.fs) / this.fs > 0.03) this.reset(fs);
   }
 
   setFilter(mode: EcgFilterMode, notch: NotchHz) {
@@ -433,45 +436,37 @@ export class EcgProcessor {
     const shortGapMs = Math.max(120, dt * 8);
     for (let k = start; k < buffer.length; k++) {
       const s = buffer[k];
-      let tIn = s.i;
-      if (Number.isFinite(s.hwT) && (s.hwT as number) > 0) {
-        const sampleOffset = s.i - (s.hwT as number);
-        if (this.hwToHostOffset === null) {
-          this.hwToHostOffset = sampleOffset;
-        } else {
-          const resid = sampleOffset - this.hwToHostOffset;
-          if (Math.abs(resid) > 1500) {
-            this.reset();
-            this.hwToHostOffset = sampleOffset;
-          } else if (Math.abs(resid) < 250) {
-            this.hwToHostOffset += 0.002 * resid;
-          }
+      const hasHwT = typeof s.hwT === 'number' && Number.isFinite(s.hwT);
+      let tIn = hasHwT ? alignSharedHwTime(s.hwT as number, s.i) : s.i;
+      if (!hasHwT && this.lastInT > 0) {
+        const rawDt = tIn - this.lastInT;
+        if (rawDt > dt * 0.5 && rawDt < dt * 1.8) {
+          this.estDtMs = 0.96 * this.estDtMs + 0.04 * rawDt;
         }
-        tIn = (s.hwT as number) + this.hwToHostOffset;
       }
+      const stepDt = hasHwT ? dt : this.estDtMs;
       let tOut: number;
       if (this.lastOutT === 0) {
         tOut = tIn;
       } else {
-        const expected = this.lastOutT + dt;
+        const expected = this.lastOutT + stepDt;
         const delta = tIn - expected;
         if (delta < -shortGapMs || delta > 1500) {
           // Backwards clock jump or long disconnect (> 1.5 s): restart the strip cleanly.
           this.reset();
-          if (Number.isFinite(s.hwT) && (s.hwT as number) > 0) {
-            this.hwToHostOffset = s.i - (s.hwT as number);
-            tIn = s.i;
-          }
+          tIn = hasHwT ? alignSharedHwTime(s.hwT as number, s.i) : s.i;
           tOut = tIn;
         } else if (delta > shortGapMs) {
           // Short BLE dropout (e.g., 1 dropped ~560 ms H10 packet): jump cleanly to true
           // hardware timestamp without wiping the 30 s ring or stretching RR intervals.
           tOut = tIn;
           this.inBlob = false;
+        } else if (hasHwT) {
+          // Crystal-timed Polar PMD samples: use shared hwT timeline directly (zero steady-state lag)
+          tOut = tIn;
         } else {
-          // Clock-locked: nominal step with gentle pull toward hardware/reported time.
-          // For crystal-locked Polar H10 packets, delta ≈ 0.
-          tOut = expected + 0.02 * delta;
+          // Adaptive-period PLL for non-crystal streams
+          tOut = expected + 0.05 * delta;
         }
       }
       this.lastInT = tIn;
@@ -805,7 +800,7 @@ export class EcgProcessor {
       }
     }
 
-    const edr = computeEdrState(this.edr);
+    const edr = computeEdrState(this.edr, this.peaks);
     const phasePrediction = stale ? null : this.getPhasePrediction();
 
     return {
@@ -831,7 +826,7 @@ export class EcgProcessor {
 // Single-Lead Slope-Range EDR Estimator
 // ---------------------------------------------------------------------------
 
-function computeEdrState(edr: EdrSample[]): EdrState {
+function computeEdrState(edr: EdrSample[], peaks: readonly RPeak[] = []): EdrState {
   const empty: EdrState = {
     breathingRateBpm: null,
     breathingHz: null,
@@ -865,15 +860,54 @@ function computeEdrState(edr: EdrSample[]): EdrState {
   }
   mean /= n;
 
-  // Bandpass 0.06 - 0.50 Hz (3.6 - 30 breaths/min) on the 4 Hz grid.
-  const bp = new FilterChain([Biquad.highpass(0.06, fs), Biquad.lowpass(0.5, fs)]);
-  const filt: number[] = new Array(n);
-  for (let k = 0; k < n; k++) filt[k] = bp.process(grid[k] - mean);
+  // Zero-phase forward-backward bandpass 0.06 - 0.50 Hz (zero group-delay distortion at sample tEnd).
+  const centered = grid.map(v => v - mean);
+  const pad = Math.min(16, n - 1);
+  const bpFwd = new FilterChain([Biquad.highpass(0.06, fs), Biquad.lowpass(0.5, fs)]);
+  for (let k = pad; k >= 1; k--) bpFwd.process(2 * centered[0] - centered[k]);
+  const fwd: number[] = new Array(n);
+  for (let k = 0; k < n; k++) fwd[k] = bpFwd.process(centered[k]);
 
-  // Skip initial 2 s of filter settling when scoring periodicity.
+  const bpRev = new FilterChain([Biquad.highpass(0.06, fs), Biquad.lowpass(0.5, fs)]);
+  for (let k = pad; k >= 1; k--) bpRev.process(2 * fwd[n - 1] - fwd[n - 1 - k]);
+  const filt: number[] = new Array(n);
+  for (let k = n - 1; k >= 0; k--) filt[k] = bpRev.process(fwd[k]);
+
   const skip = Math.min(8, Math.floor(n / 4));
   const seg = filt.slice(skip);
   const m = seg.length;
+
+  // Polarity-anchor +seg to lung inspiration via physiological RSA (inspiration shortens RR):
+  // neutralizes Lead-I QRS slope inversion relative to Lead-II straps.
+  if (peaks.length >= 6) {
+    const rTs: number[] = [];
+    const rVals: number[] = [];
+    for (let i = 1; i < peaks.length; i++) {
+      const rr = peaks[i].t - peaks[i - 1].t;
+      if (rr >= 300 && rr <= 2200) {
+        rTs.push(peaks[i].t);
+        rVals.push(rr);
+      }
+    }
+    if (rTs.length >= 4) {
+      let cov = 0;
+      let rrSum = 0;
+      const rrGrid: number[] = new Array(m);
+      for (let i = 0; i < m; i++) {
+        const ti = startT + (skip + i) * dt;
+        const rv = interpAt(rTs, rVals, ti) ?? rVals[rVals.length - 1];
+        rrGrid[i] = rv;
+        rrSum += rv;
+      }
+      const rrMean = rrSum / m;
+      for (let i = 0; i < m; i++) {
+        cov += seg[i] * -(rrGrid[i] - rrMean);
+      }
+      if (cov < -1e-4) {
+        for (let i = 0; i < m; i++) seg[i] = -seg[i];
+      }
+    }
+  }
   let segMean = 0;
   for (let i = 0; i < m; i++) segMean += seg[i];
   segMean /= m;
@@ -941,11 +975,11 @@ function computeEdrState(edr: EdrSample[]): EdrState {
       breathingHz = 1 / periodSec;
       breathingRateBpm = 60 / periodSec;
 
-      // Instantaneous phase from filtered value and normalized time derivative.
+      // Instantaneous forward-advancing phase from filtered value and negative derivative.
       const xNow = seg[m - 1];
       const dxNow = (seg[m - 1] - seg[m - 2]) * fs;
       const omega = 2 * Math.PI * breathingHz;
-      phaseRad = Math.atan2(dxNow / Math.max(1e-3, omega), xNow);
+      phaseRad = Math.atan2(-dxNow / Math.max(1e-3, omega), xNow);
       isExhaling = dxNow < 0;
     }
   }

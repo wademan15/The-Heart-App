@@ -21,6 +21,7 @@ export class OpticalGate {
     private autoStopTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly MAX_RUNTIME_MS = 45000;
     private onAutoStop: (() => void) | null = null;
+    private startToken = 0;
 
     onSample: (val: number, time: number, redness: number) => void;
 
@@ -48,15 +49,26 @@ export class OpticalGate {
 
     async start() {
         if (this.isActive) return;
+        const token = ++this.startToken;
+        let acquiredStream: MediaStream | null = null;
 
         try {
-            this.stream = await navigator.mediaDevices.getUserMedia({
+            acquiredStream = await navigator.mediaDevices.getUserMedia({
                 video: { facingMode: 'environment', frameRate: { ideal: 60, min: 24 } },
                 audio: false
             });
+            if (token !== this.startToken) {
+                acquiredStream.getTracks().forEach(t => t.stop());
+                return;
+            }
+            this.stream = acquiredStream;
 
             this.videoEl.srcObject = this.stream;
             await this.videoEl.play();
+            if (token !== this.startToken) {
+                await this.stop();
+                return;
+            }
 
             const tracks = this.stream.getVideoTracks();
             if (tracks.length > 0) {
@@ -77,6 +89,10 @@ export class OpticalGate {
                     }
                 }
             }
+            if (token !== this.startToken) {
+                await this.stop();
+                return;
+            }
 
             this.isActive = true;
             this.lastVideoTime = -1;
@@ -89,12 +105,23 @@ export class OpticalGate {
             }, this.MAX_RUNTIME_MS);
 
         } catch (e) {
+            if (acquiredStream) {
+                acquiredStream.getTracks().forEach(t => t.stop());
+            }
+            if (this.stream) {
+                this.stream.getTracks().forEach(t => t.stop());
+            }
+            this.videoEl.srcObject = null;
+            this.stream = null;
+            this.track = null;
+            this.isActive = false;
             console.error("Optical Gate Access Denied.", e);
             throw e;
         }
     }
 
     async stop() {
+        this.startToken++;
         this.isActive = false;
         if (this.rafId !== null) {
             cancelAnimationFrame(this.rafId);

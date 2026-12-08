@@ -130,6 +130,35 @@ export function readPolarTimestampNs(view: DataView): bigint {
  * transport jitter while preserving sub-millisecond relative alignment between
  * ECG R-peaks and ACC sternum SCG vibrations.
  */
+// Shared singleton crystal-to-host offset so EcgProcessor and SeismicAnalyzer
+// align identical Polar H10 hwT crystal timestamps to the exact same host ms
+// regardless of module mount order or BLE packet arrival jitter.
+let sharedHwOffsetMs: number | null = null;
+let sharedHwLastT = -Infinity;
+
+export function resetSharedHwTime(): void {
+  sharedHwOffsetMs = null;
+  sharedHwLastT = -Infinity;
+}
+
+export function alignSharedHwTime(hwT: number, hostT: number): number {
+  if (!Number.isFinite(hwT) || !Number.isFinite(hostT)) return hostT;
+  const candidate = hostT - hwT;
+  if (sharedHwOffsetMs === null || hwT < sharedHwLastT - 5000 || Math.abs(candidate - sharedHwOffsetMs) > 2000) {
+    sharedHwOffsetMs = candidate;
+  } else {
+    const dtSec = hwT > sharedHwLastT ? (hwT - sharedHwLastT) / 1000 : 0;
+    const err = candidate - sharedHwOffsetMs;
+    if (err < 0) {
+      sharedHwOffsetMs = candidate;
+    } else if (dtSec > 0 && err < 250) {
+      sharedHwOffsetMs += Math.min(0.002 * err, dtSec * 0.02 + 0.01);
+    }
+  }
+  if (hwT > sharedHwLastT) sharedHwLastT = hwT;
+  return hwT + sharedHwOffsetMs;
+}
+
 export class PolarClockSync {
   private originHwNs: bigint | null = null;
   private lastHwNs: bigint | null = null;
@@ -149,6 +178,7 @@ export class PolarClockSync {
     this.bleJitterMs = 0;
     this.lastPacketHwMs = 0;
     this.locked = false;
+    resetSharedHwTime();
   }
 
   /**
@@ -174,8 +204,13 @@ export class PolarClockSync {
     const hwElapsedMs = Number(hwNs - this.originHwNs) / 1e6;
     const rawOffsetMs = receiveTimeMs - hwElapsedMs;
 
-    // Reset timeline ONLY on genuine device crystal reset / backwards jump (never on host tab stalls).
-    if (!Number.isFinite(hwElapsedMs) || hwElapsedMs < -50 || (this.lastHwNs !== null && hwNs < this.lastHwNs)) {
+    // Reset timeline ONLY on genuine device crystal reset (>5 s backward jump), never on
+    // interleaved ECG (0x00) vs ACC (0x02) packet reordering or host tab stalls.
+    const isCrystalReset =
+      !Number.isFinite(hwElapsedMs) ||
+      hwElapsedMs < -5000 ||
+      (this.lastHwNs !== null && hwNs + 5_000_000_000n < this.lastHwNs);
+    if (isCrystalReset) {
       this.originHwNs = hwNs;
       this.lastHwNs = hwNs;
       this.lastHwElapsedMs = 0;
@@ -188,11 +223,12 @@ export class PolarClockSync {
     }
 
     // Causal lower-envelope tracking: packets can be delayed by BLE queueing, never arrive early.
-    // Snap immediately downward on lower-latency packets and cap upward quartz drift tracking <= 60 ppm.
+    // Snap immediately downward on lower-latency packets; cap upward drift tracking <= 60 ppm on forward packets.
+    const isOutOfOrder = this.lastHwNs !== null && hwNs < this.lastHwNs;
     const err = rawOffsetMs - this.clockOffsetMs;
     if (err < 0) {
       this.clockOffsetMs = rawOffsetMs;
-    } else {
+    } else if (!isOutOfOrder) {
       const dtHwSec = Math.max(0, (hwElapsedMs - this.lastHwElapsedMs) / 1000);
       const maxUpStepMs = dtHwSec * 0.06 + 0.02;
       this.clockOffsetMs += Math.min(0.002 * err, maxUpStepMs);
@@ -203,9 +239,11 @@ export class PolarClockSync {
     const jitterDelta = Math.abs(instantDelay - this.bleLatencyMs);
     this.bleLatencyMs = this.bleLatencyMs * 0.9 + instantDelay * 0.1;
     this.bleJitterMs = this.bleJitterMs * 0.9 + jitterDelta * 0.1;
-    this.lastHwNs = hwNs;
-    this.lastHwElapsedMs = hwElapsedMs;
-    this.lastPacketHwMs = hwElapsedMs;
+    if (this.lastHwNs === null || hwNs > this.lastHwNs) {
+      this.lastHwNs = hwNs;
+      this.lastHwElapsedMs = hwElapsedMs;
+    }
+    this.lastPacketHwMs = Math.max(this.lastPacketHwMs, hwElapsedMs);
 
     return { hostEndMs, hwEndMs: hwElapsedMs };
   }
@@ -261,7 +299,8 @@ export function parsePolarEcgPacket(
   view: DataView,
   receiveTimeMs: number,
   sampleRateHz = 130,
-  clock?: PolarClockSync
+  clock?: PolarClockSync,
+  prevPacketHwNs?: bigint | null
 ): PolarEcgSample[] {
   if (view.byteLength < 13) return [];
   const frameType = view.getUint8(9);
@@ -274,9 +313,17 @@ export function parsePolarEcgPacket(
   const sampleCount = Math.floor(payloadBytes / 3);
   if (sampleCount <= 0) return [];
 
-  const dtMs = 1000 / Math.max(1, sampleRateHz);
+  const nominalDtMs = 1000 / Math.max(1, sampleRateHz);
   const hwNs = clock ? readPolarTimestampNs(view) : 0n;
   const aligned = clock ? clock.align(hwNs, receiveTimeMs) : null;
+  let dtMs = nominalDtMs;
+  if (clock && hwNs > 0n && prevPacketHwNs !== undefined && prevPacketHwNs !== null && hwNs > prevPacketHwNs) {
+    const deltaMs = Number(hwNs - prevPacketHwNs) / 1e6;
+    const nominalSpanMs = sampleCount * nominalDtMs;
+    if (deltaMs >= nominalSpanMs * 0.72 && deltaMs <= nominalSpanMs * 1.32) {
+      dtMs = deltaMs / sampleCount;
+    }
+  }
   const endHostMs = aligned ? aligned.hostEndMs : receiveTimeMs;
   const startHostMs = endHostMs - (sampleCount - 1) * dtMs;
   const startHwMs = aligned ? aligned.hwEndMs - (sampleCount - 1) * dtMs : undefined;
@@ -316,7 +363,8 @@ export function parsePolarAccPacket(
   view: DataView,
   receiveTimeMs: number,
   sampleRateHz = 200,
-  clock?: PolarClockSync
+  clock?: PolarClockSync,
+  prevPacketHwNs?: bigint | null
 ): PolarAccSample[] {
   if (view.byteLength < 13) return [];
   const frameType = view.getUint8(9);
@@ -326,7 +374,7 @@ export function parsePolarAccPacket(
   const sampleBytes = axisBytes * 3;
   if (view.byteLength < 10 + sampleBytes) return [];
 
-  const dtMs = 1000 / Math.max(1, sampleRateHz);
+  const nominalDtMs = 1000 / Math.max(1, sampleRateHz);
   const rawSamples: { x: number; y: number; z: number }[] = [];
 
   if (isCompressed) {
@@ -392,6 +440,14 @@ export function parsePolarAccPacket(
   if (rawSamples.length === 0) return [];
   const hwNs = clock ? readPolarTimestampNs(view) : 0n;
   const aligned = clock ? clock.align(hwNs, receiveTimeMs) : null;
+  let dtMs = nominalDtMs;
+  if (clock && hwNs > 0n && prevPacketHwNs !== undefined && prevPacketHwNs !== null && hwNs > prevPacketHwNs) {
+    const deltaMs = Number(hwNs - prevPacketHwNs) / 1e6;
+    const nominalSpanMs = rawSamples.length * nominalDtMs;
+    if (deltaMs >= nominalSpanMs * 0.72 && deltaMs <= nominalSpanMs * 1.32) {
+      dtMs = deltaMs / rawSamples.length;
+    }
+  }
   const endHostMs = aligned ? aligned.hostEndMs : receiveTimeMs;
   const startHostMs = endHostMs - (rawSamples.length - 1) * dtMs;
   const startHwMs = aligned ? aligned.hwEndMs - (rawSamples.length - 1) * dtMs : undefined;
@@ -408,12 +464,35 @@ export function parsePolarAccPacket(
   });
 }
 
+function pmdSettingFieldBytes(settingType: number): number {
+  switch (settingType) {
+    case 0x00: // SAMPLE_RATE
+    case 0x01: // RESOLUTION
+    case 0x02: // RANGE
+    case 0x09: // SOURCE_MEASUREMENT_SAMPLE_RATE
+      return 2;
+    case 0x04: // CHANNELS
+    case 0x07: // DERIVED_MEASUREMENT_METHOD
+    case 0x08: // SOURCE_MEASUREMENT_TYPE
+    case 0x0c: // DERIVED_MEASUREMENT_SETTINGS_GROUP_ID
+      return 1;
+    case 0x03: // RANGE_MILLIUNIT
+    case 0x05: // FACTOR (read-only)
+    case 0x0a: // SOURCE_MEASUREMENT_RANGE (read-only)
+    case 0x0b: // DERIVED_MEASUREMENT_TIME_WINDOW
+      return 4;
+    case 0x06: // SECURITY
+      return 16;
+    default:
+      return 2;
+  }
+}
+
 /**
  * Parse TLV settings payload from a Polar PMD Get Settings (0x01) response:
  * Response format: [0xF0, 0x01, measType, errCode, moreFrames, ...TLV]
- * Each TLV: [settingType (1B), arrayLen (1B), val0 (2B LE), ...].
- * Returns a Start Measurement command (0x02) matching the strap's advertised
- * capabilities, or null if no TLV settings were present.
+ * Respects Polar PmdSetting.kt type-dependent field widths (1B CHANNELS,
+ * 2B SAMPLE_RATE/RESOLUTION/RANGE, 4B RANGE_MILLIUNIT/FACTOR, 16B SECURITY).
  */
 export function buildStartCommandFromSettings(
   measType: number,
@@ -422,40 +501,55 @@ export function buildStartCommandFromSettings(
 ): { cmd: Uint8Array; chosen: Record<number, number> } | null {
   if (!responseBytes || responseBytes.length < 7) return null;
   // Byte 4 is the "more frames" flag; TLV entries start at byte 5.
-  const entries: { type: number; values: number[] }[] = [];
+  const entries: { type: number; fieldSize: number; values: number[] }[] = [];
   let offset = 5;
   while (offset + 2 <= responseBytes.length) {
     const settingType = responseBytes[offset];
     const count = responseBytes[offset + 1];
     offset += 2;
-    if (count === 0 || offset + count * 2 > responseBytes.length) break;
+    const fieldSize = pmdSettingFieldBytes(settingType);
+    if (count === 0 || offset + count * fieldSize > responseBytes.length) break;
+    if (fieldSize === 16) {
+      offset += count * 16;
+      continue;
+    }
     const values: number[] = [];
     for (let i = 0; i < count; i++) {
-      values.push(responseBytes[offset] | (responseBytes[offset + 1] << 8));
-      offset += 2;
+      let val = 0;
+      for (let b = 0; b < fieldSize; b++) {
+        val |= responseBytes[offset + b] << (8 * b);
+      }
+      if (fieldSize === 4) val = val >>> 0;
+      values.push(val);
+      offset += fieldSize;
     }
-    entries.push({ type: settingType, values });
+    entries.push({ type: settingType, fieldSize, values });
   }
   if (entries.length === 0) return null;
 
   const chosen: Record<number, number> = {};
   const out: number[] = [0x02, measType];
   for (const entry of entries) {
+    // FACTOR (0x05) and SOURCE_MEASUREMENT_RANGE (0x0A) are response-only per Polar PMD spec.
+    if (entry.type === 0x05 || entry.type === 0x0a) continue;
     const pref = preferred[entry.type];
     let picked = entry.values[entry.values.length - 1];
     if (pref !== undefined) {
       if (entry.values.includes(pref)) {
         picked = pref;
       } else {
-        // Choose closest supported value to preferred
         picked = entry.values.reduce((best, v) =>
           Math.abs(v - pref) < Math.abs(best - pref) ? v : best
         );
       }
     }
     chosen[entry.type] = picked;
-    out.push(entry.type, 0x01, picked & 0xff, (picked >> 8) & 0xff);
+    out.push(entry.type, 0x01);
+    for (let b = 0; b < entry.fieldSize; b++) {
+      out.push((picked >>> (8 * b)) & 0xff);
+    }
   }
+  if (out.length <= 2) return null;
   return { cmd: new Uint8Array(out), chosen };
 }
 
@@ -530,6 +624,10 @@ export class PolarPmdClient {
 
   private ecgNominalHz = 130;
   private accNominalHz = 200;
+  private measuredEcgHz = 130;
+  private measuredAccHz = 200;
+  private lastEcgPacketWallMs = 0;
+  private lastAccPacketWallMs = 0;
   private accRangeG: PolarAccRangeG = 2;
   private packetCounter = 0;
   private ecgSampleCounter = 0;
@@ -802,6 +900,15 @@ export class PolarPmdClient {
       }
     }
 
+    const prevHz = this.accNominalHz;
+    const prevMeasuredHz = this.measuredAccHz;
+    const prevRange = this.accRangeG;
+    this.accNominalHz = chosenHz;
+    this.measuredAccHz = chosenHz;
+    this.accRangeG = chosenRange;
+    this.stats.accRangeG = chosenRange;
+    this.prevAccHwNs = null;
+
     const res = await this.startStream(
       session,
       cp,
@@ -811,13 +918,15 @@ export class PolarPmdClient {
       () => this.accPacketsTotal
     );
     if (res.ok) {
-      this.accNominalHz = chosenHz;
-      this.accRangeG = chosenRange;
       this.stats.accActive = true;
-      this.stats.accRangeG = chosenRange;
+      this.stats.accSampleRate = Math.round(this.measuredAccHz);
       this.emitStats();
       return true;
     }
+    this.accNominalHz = prevHz;
+    this.measuredAccHz = prevMeasuredHz;
+    this.accRangeG = prevRange;
+    this.stats.accRangeG = prevRange;
     return false;
   }
 
@@ -856,6 +965,10 @@ export class PolarPmdClient {
     this.clockSync.reset();
     this.prevEcgHwNs = null;
     this.prevAccHwNs = null;
+    this.measuredEcgHz = 130;
+    this.measuredAccHz = 200;
+    this.lastEcgPacketWallMs = 0;
+    this.lastAccPacketWallMs = 0;
     this.droppedPacketsCounter = 0;
     this.lastAccSettingsReply = null;
     this.stats = PolarPmdClient.emptyStats();
@@ -938,11 +1051,19 @@ export class PolarPmdClient {
       const hwNs = readPolarTimestampNs(view);
       if (type === 0x00) {
         this.ecgPacketsTotal++;
-        const samples = parsePolarEcgPacket(view, now, this.ecgNominalHz, this.clockSync);
+        const prevHw = this.prevEcgHwNs;
+        const samples = parsePolarEcgPacket(view, now, this.ecgNominalHz, this.clockSync, prevHw);
         if (samples.length > 0) {
-          if (this.prevEcgHwNs !== null && hwNs > this.prevEcgHwNs) {
+          this.lastEcgPacketWallMs = now;
+          if (prevHw !== null && hwNs > prevHw) {
+            const deltaMs = Number(hwNs - prevHw) / 1e6;
+            const nominalSpanMs = (samples.length * 1000) / Math.max(1, this.ecgNominalHz);
+            if (deltaMs >= nominalSpanMs * 0.72 && deltaMs <= nominalSpanMs * 1.32) {
+              const instHz = (samples.length * 1000) / deltaMs;
+              this.measuredEcgHz = this.measuredEcgHz * 0.85 + instHz * 0.15;
+            }
             const expectedNs = (BigInt(samples.length) * 1_000_000_000n) / BigInt(Math.max(1, this.ecgNominalHz));
-            if (hwNs - this.prevEcgHwNs > (expectedNs * 165n) / 100n) {
+            if (hwNs - prevHw > (expectedNs * 165n) / 100n) {
               this.droppedPacketsCounter++;
             }
           }
@@ -952,11 +1073,19 @@ export class PolarPmdClient {
         }
       } else if (type === 0x02) {
         this.accPacketsTotal++;
-        const samples = parsePolarAccPacket(view, now, this.accNominalHz, this.clockSync);
+        const prevHw = this.prevAccHwNs;
+        const samples = parsePolarAccPacket(view, now, this.accNominalHz, this.clockSync, prevHw);
         if (samples.length > 0) {
-          if (this.prevAccHwNs !== null && hwNs > this.prevAccHwNs) {
+          this.lastAccPacketWallMs = now;
+          if (prevHw !== null && hwNs > prevHw) {
+            const deltaMs = Number(hwNs - prevHw) / 1e6;
+            const nominalSpanMs = (samples.length * 1000) / Math.max(1, this.accNominalHz);
+            if (deltaMs >= nominalSpanMs * 0.72 && deltaMs <= nominalSpanMs * 1.32) {
+              const instHz = (samples.length * 1000) / deltaMs;
+              this.measuredAccHz = this.measuredAccHz * 0.85 + instHz * 0.15;
+            }
             const expectedNs = (BigInt(samples.length) * 1_000_000_000n) / BigInt(Math.max(1, this.accNominalHz));
-            if (hwNs - this.prevAccHwNs > (expectedNs * 165n) / 100n) {
+            if (hwNs - prevHw > (expectedNs * 165n) / 100n) {
               this.droppedPacketsCounter++;
             }
           }
@@ -1124,6 +1253,10 @@ export class PolarPmdClient {
 
     this.stats.ecgActive = ecg.ok;
     this.stats.accActive = acc.ok;
+    this.measuredEcgHz = this.ecgNominalHz;
+    this.measuredAccHz = this.accNominalHz;
+    this.stats.ecgSampleRate = ecg.ok ? this.ecgNominalHz : 0;
+    this.stats.accSampleRate = acc.ok ? this.accNominalHz : 0;
 
     if (ecg.ok && acc.ok) {
       this.stats.pmdStatus = 'ok';
@@ -1168,9 +1301,14 @@ export class PolarPmdClient {
     if (this.statsTimer !== null) clearInterval(this.statsTimer);
     this.statsTimer = setInterval(() => {
       const clk = this.clockSync.snapshot();
+      const nowMs = Date.now();
+      const ecgFlowing =
+        this.ecgSampleCounter > 0 || (this.lastEcgPacketWallMs > 0 && nowMs - this.lastEcgPacketWallMs <= 1600);
+      const accFlowing =
+        this.accSampleCounter > 0 || (this.lastAccPacketWallMs > 0 && nowMs - this.lastAccPacketWallMs <= 1600);
       this.stats.packetsPerSec = this.packetCounter;
-      this.stats.ecgSampleRate = this.ecgSampleCounter;
-      this.stats.accSampleRate = this.accSampleCounter;
+      this.stats.ecgSampleRate = ecgFlowing ? Math.round(this.measuredEcgHz) : 0;
+      this.stats.accSampleRate = accFlowing ? Math.round(this.measuredAccHz) : 0;
       this.stats.accRangeG = this.accRangeG;
       this.stats.accClippedSamples = this.accClippedCounter;
       this.stats.hwClockLocked = clk.locked;
@@ -1229,6 +1367,8 @@ export class PolarPmdClient {
     this.clockSync.reset();
     this.prevEcgHwNs = null;
     this.prevAccHwNs = null;
+    this.lastEcgPacketWallMs = 0;
+    this.lastAccPacketWallMs = 0;
     this.droppedPacketsCounter = 0;
     this.lastAccSettingsReply = null;
     this.serverRef = null;

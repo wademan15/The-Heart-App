@@ -263,8 +263,8 @@ export function synthesizeHolisticState(args: {
     const nudge =
       Math.abs(detuningMHz) > 8 && mayerPeakHz > 0
         ? detuningMHz > 0
-          ? `Try breathing a touch slower, around ${Math.max(4.5, targetBreathBpm - 0.3).toFixed(1)} breaths/min.`
-          : `Try breathing a touch brisker, around ${Math.min(7.0, targetBreathBpm + 0.3).toFixed(1)} breaths/min.`
+          ? `Try breathing a touch brisker, around ${Math.min(7.0, targetBreathBpm + 0.3).toFixed(1)} breaths/min.`
+          : `Try breathing a touch slower, around ${Math.max(4.5, targetBreathBpm - 0.3).toFixed(1)} breaths/min.`
         : `Follow the ${targetBreathBpm.toFixed(1)} breaths/min wave with a soft, relaxed exhale.`;
 
     return {

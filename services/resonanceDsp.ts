@@ -149,7 +149,8 @@ export function settleMsFor(stepSec: number): number {
 export function diffNewRrIntervals(
   prev: readonly number[],
   cur: readonly number[],
-  maxBatch = 10
+  maxBatch = 10,
+  elapsedMs = 0
 ): { fresh: number[]; reset: boolean } {
   if (cur.length === 0) {
     return { fresh: [], reset: prev.length > 0 };
@@ -164,28 +165,45 @@ export function diffNewRrIntervals(
   } else if (cur.length > prev.length && cur[prev.length - 1] === prev[prev.length - 1]) {
     newCount = cur.length - prev.length;
   } else {
-    // Fixed-capacity rolling buffer: locate the trailing tail of `prev` inside `cur`
-    const k = Math.min(4, prev.length, cur.length);
-    let found = -1;
-    for (let j = cur.length - 1; j >= k - 1; j--) {
-      let ok = true;
-      for (let m = 0; m < k; m++) {
-        if (cur[j - (k - 1) + m] !== prev[prev.length - k + m]) {
-          ok = false;
+    // Fixed-capacity rolling buffer: guard constant-tail buffers before tail substring match
+    const lastVal = cur[cur.length - 1];
+    let constantTail = cur.length >= 6 && prev.length >= 4 && cur.length === prev.length;
+    if (constantTail) {
+      for (let i = cur.length - 6; i < cur.length; i++) {
+        if (Math.abs(cur[i] - lastVal) > 0.05) {
+          constantTail = false;
           break;
         }
       }
-      if (ok) {
-        found = j;
-        break;
-      }
     }
-    if (found === cur.length - 1) {
-      newCount = 0;
-    } else if (found >= 0) {
-      newCount = cur.length - 1 - found;
+    if (constantTail && Math.abs(prev[prev.length - 1] - lastVal) <= 0.05) {
+      newCount =
+        elapsedMs >= lastVal * 0.75
+          ? Math.min(maxBatch, Math.max(1, Math.round(elapsedMs / lastVal)))
+          : 1;
     } else {
-      newCount = 1;
+      const k = Math.min(4, prev.length, cur.length);
+      let found = -1;
+      for (let j = cur.length - 1; j >= k - 1; j--) {
+        let ok = true;
+        for (let m = 0; m < k; m++) {
+          if (cur[j - (k - 1) + m] !== prev[prev.length - k + m]) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          found = j;
+          break;
+        }
+      }
+      if (found === cur.length - 1) {
+        newCount = 0;
+      } else if (found >= 0) {
+        newCount = cur.length - 1 - found;
+      } else {
+        newCount = 1;
+      }
     }
   }
 

@@ -142,7 +142,7 @@ const smoothnessPriorsDetrend = (signal: number[], sampleRate = 4, fcHz = 0.030)
   const n = signal.length;
   if (n < 8) return linearDetrend(signal);
   const s = Math.sin((Math.PI * fcHz) / Math.max(1, sampleRate));
-  const lam = 1 / Math.max(1e-9, 16 * s * s * s * s);
+  const lam = (Math.SQRT2 + 1) / Math.max(1e-9, 16 * s * s * s * s);
 
   const d0 = new Float64Array(n);
   const d1 = new Float64Array(n);
@@ -511,6 +511,7 @@ export class SpectralAnalyzer {
     if (windowPower <= 0) return { freqs: [], psd: [] };
 
     const accPsd = new Float64Array(halfM + 1);
+    const accVlfPsd = new Float64Array(halfM + 1);
     let segCount = 0;
 
     // Align segments to the trailing edge (most recent data always has full weight)
@@ -526,12 +527,15 @@ export class SpectralAnalyzer {
     const norm = sampleRate * windowPower;
 
     const useTarvainen = sampleRate >= 2 && sampleRate <= 8 && segLen >= 64 && segLen <= 512;
+    const df = sampleRate / M;
+    const maxVlfBin = Math.min(halfM, Math.floor(0.04 / df));
     for (let sIdx = 0; sIdx < starts.length; sIdx++) {
       const start = starts[sIdx];
       const segSlice = signal.slice(start, start + segLen);
+      const linDetrended = linearDetrend(segSlice);
       const detrended = useTarvainen
         ? smoothnessPriorsDetrend(segSlice, sampleRate, 0.030)
-        : linearDetrend(segSlice);
+        : linDetrended;
       re.fill(0);
       im.fill(0);
       for (let i = 0; i < segLen; i++) {
@@ -543,10 +547,22 @@ export class SpectralAnalyzer {
         const oneSided = k === 0 || k === halfM ? 1 : 2;
         accPsd[k] += (oneSided * magSq) / norm;
       }
+      if (useTarvainen && maxVlfBin > 0) {
+        re.fill(0);
+        im.fill(0);
+        for (let i = 0; i < segLen; i++) {
+          re[i] = linDetrended[i] * hann[i];
+        }
+        fftRadix2(re, im);
+        for (let k = 0; k <= maxVlfBin; k++) {
+          const magSq = re[k] * re[k] + im[k] * im[k];
+          const oneSided = k === 0 || k === halfM ? 1 : 2;
+          accVlfPsd[k] += (oneSided * magSq) / norm;
+        }
+      }
       segCount++;
     }
 
-    const df = sampleRate / M;
     const freqs: number[] = [];
     const psd: number[] = [];
     const invSegs = 1 / Math.max(1, segCount);
@@ -555,7 +571,8 @@ export class SpectralAnalyzer {
       const f = k * df;
       if (f > maxFreq + df * 0.5) break;
       freqs.push(f);
-      psd.push(accPsd[k] * invSegs);
+      const val = useTarvainen && f < 0.04 ? accVlfPsd[k] : accPsd[k];
+      psd.push(val * invSegs);
     }
 
     return { freqs, psd };
@@ -1016,15 +1033,18 @@ export class GeometricAnalyzer {
     const peakIdx = modeBin - minBin;
     const peakHeight = maxCount;
 
-    // Best left base N in [0, peakIdx - 1]
-    let bestN = 0;
+    // Best left base N in [-pad, peakIdx - 1] and right base M in [peakIdx + 1, span + pad - 1]
+    // allowing triangle flanks to extend outside [minRR, maxRR] per Task Force (1996)
+    const pad = Math.max(6, Math.ceil(span * 0.45));
+    let bestN = -1;
     let minLeftErr = Infinity;
-    for (let nIdx = 0; nIdx < peakIdx; nIdx++) {
+    for (let nIdx = -pad; nIdx < peakIdx; nIdx++) {
       let err = 0;
       const denom = peakIdx - nIdx;
-      for (let k = 0; k < peakIdx; k++) {
+      for (let k = -pad; k < peakIdx; k++) {
+        const hVal = k >= 0 ? hist[k] : 0;
         const tri = k <= nIdx ? 0 : (peakHeight * (k - nIdx)) / denom;
-        const diff = hist[k] - tri;
+        const diff = hVal - tri;
         err += diff * diff;
       }
       if (err < minLeftErr) {
@@ -1033,15 +1053,15 @@ export class GeometricAnalyzer {
       }
     }
 
-    // Best right base M in [peakIdx + 1, span - 1]
-    let bestM = span - 1;
+    let bestM = span;
     let minRightErr = Infinity;
-    for (let mIdx = peakIdx + 1; mIdx < span; mIdx++) {
+    for (let mIdx = peakIdx + 1; mIdx < span + pad; mIdx++) {
       let err = 0;
       const denom = mIdx - peakIdx;
-      for (let k = peakIdx + 1; k < span; k++) {
+      for (let k = peakIdx + 1; k < span + pad; k++) {
+        const hVal = k < span ? hist[k] : 0;
         const tri = k >= mIdx ? 0 : (peakHeight * (mIdx - k)) / denom;
-        const diff = hist[k] - tri;
+        const diff = hVal - tri;
         err += diff * diff;
       }
       if (err < minRightErr) {
@@ -1240,31 +1260,77 @@ export class HarmonicAnalyzer {
     }
 
     const ratio = r1 > r2 ? r1 / r2 : r2 / r1;
-    const intervals = [
-      { name: 'Unison', ratio: 1.0, tolerance: 0.02 },
-      { name: 'Major 2nd', ratio: 9 / 8, tolerance: 0.03 },
-      { name: 'Minor 3rd', ratio: 6 / 5, tolerance: 0.03 },
-      { name: 'Major 3rd', ratio: 5 / 4, tolerance: 0.03 },
-      { name: 'Perf 4th', ratio: 4 / 3, tolerance: 0.03 },
-      { name: 'Perf 5th', ratio: 3 / 2, tolerance: 0.03 },
-      { name: 'Phi (Min 6th)', ratio: 1.618, tolerance: 0.05 },
-      { name: 'Major 6th', ratio: 5 / 3, tolerance: 0.03 },
-      { name: 'Octave', ratio: 2.0, tolerance: 0.05 }
-    ];
-    let bestMatch = { name: 'Dissonant', ratio, error: 100 };
-    for (const int of intervals) {
-      const error = Math.abs(ratio - int.ratio);
-      if (error < int.tolerance && error < bestMatch.error) {
-        bestMatch = { name: int.name, ratio: int.ratio, error };
+    const isEqual = tuning === 'EQUAL_TEMPERAMENT' || tuning === '432_HZ';
+    const isPyth = tuning === 'PYTHAGOREAN';
+    const intervals = isEqual
+      ? [
+          { name: 'Unison', ratio: 1.0, consonant: true },
+          { name: 'Minor 2nd', ratio: Math.pow(2, 1 / 12), consonant: false },
+          { name: 'Major 2nd', ratio: Math.pow(2, 2 / 12), consonant: true },
+          { name: 'Minor 3rd', ratio: Math.pow(2, 3 / 12), consonant: true },
+          { name: 'Major 3rd', ratio: Math.pow(2, 4 / 12), consonant: true },
+          { name: 'Perf 4th', ratio: Math.pow(2, 5 / 12), consonant: true },
+          { name: 'Tritone', ratio: Math.pow(2, 6 / 12), consonant: false },
+          { name: 'Perf 5th', ratio: Math.pow(2, 7 / 12), consonant: true },
+          { name: 'Minor 6th', ratio: Math.pow(2, 8 / 12), consonant: true },
+          { name: 'Phi (Min 6th)', ratio: 1.6180339887, consonant: true },
+          { name: 'Major 6th', ratio: Math.pow(2, 9 / 12), consonant: true },
+          { name: 'Minor 7th', ratio: Math.pow(2, 10 / 12), consonant: false },
+          { name: 'Major 7th', ratio: Math.pow(2, 11 / 12), consonant: false },
+          { name: 'Octave', ratio: 2.0, consonant: true }
+        ]
+      : isPyth
+        ? [
+            { name: 'Unison', ratio: 1.0, consonant: true },
+            { name: 'Minor 2nd', ratio: 256 / 243, consonant: false },
+            { name: 'Major 2nd', ratio: 9 / 8, consonant: true },
+            { name: 'Minor 3rd', ratio: 32 / 27, consonant: true },
+            { name: 'Major 3rd', ratio: 81 / 64, consonant: true },
+            { name: 'Perf 4th', ratio: 4 / 3, consonant: true },
+            { name: 'Tritone', ratio: 729 / 512, consonant: false },
+            { name: 'Perf 5th', ratio: 3 / 2, consonant: true },
+            { name: 'Minor 6th', ratio: 128 / 81, consonant: true },
+            { name: 'Phi (Min 6th)', ratio: 1.6180339887, consonant: true },
+            { name: 'Major 6th', ratio: 27 / 16, consonant: true },
+            { name: 'Minor 7th', ratio: 16 / 9, consonant: false },
+            { name: 'Major 7th', ratio: 243 / 128, consonant: false },
+            { name: 'Octave', ratio: 2.0, consonant: true }
+          ]
+        : [
+            { name: 'Unison', ratio: 1.0, consonant: true },
+            { name: 'Minor 2nd', ratio: 16 / 15, consonant: false },
+            { name: 'Major 2nd', ratio: 9 / 8, consonant: true },
+            { name: 'Minor 3rd', ratio: 6 / 5, consonant: true },
+            { name: 'Major 3rd', ratio: 5 / 4, consonant: true },
+            { name: 'Perf 4th', ratio: 4 / 3, consonant: true },
+            { name: 'Tritone', ratio: 45 / 32, consonant: false },
+            { name: 'Perf 5th', ratio: 3 / 2, consonant: true },
+            { name: 'Minor 6th', ratio: 8 / 5, consonant: true },
+            { name: 'Phi (Min 6th)', ratio: 1.6180339887, consonant: true },
+            { name: 'Major 6th', ratio: 5 / 3, consonant: true },
+            { name: 'Minor 7th', ratio: 9 / 5, consonant: false },
+            { name: 'Major 7th', ratio: 15 / 8, consonant: false },
+            { name: 'Octave', ratio: 2.0, consonant: true }
+          ];
+
+    let nearest = intervals[0];
+    let minAbsCents = Infinity;
+    let bestSignedCents = 0;
+    for (const deg of intervals) {
+      const c = 1200 * Math.log2(ratio / deg.ratio);
+      if (Math.abs(c) < minAbsCents) {
+        minAbsCents = Math.abs(c);
+        bestSignedCents = c;
+        nearest = deg;
       }
     }
-    const target = bestMatch.name === 'Dissonant' ? 1.0 : bestMatch.ratio;
-    const cents = 1200 * Math.log2(ratio / target);
-    const accuracy = Math.max(0, 100 - Math.abs(cents) * 2);
+    const isConsonant = nearest.consonant && minAbsCents <= 35;
+    const cents = bestSignedCents;
+    const accuracy = Math.max(0, 100 - minAbsCents * 2);
     return {
       currentInterval: {
         ratio,
-        name: bestMatch.name,
+        name: isConsonant ? nearest.name : 'Dissonant',
         cents,
         accuracy,
         // True instantaneous beat frequencies in Hz (1000 / RR_ms), not BPM
@@ -1272,7 +1338,7 @@ export class HarmonicAnalyzer {
         targetHz: 1000 / r2
       },
       history: [],
-      consonanceScore: bestMatch.name === 'Dissonant' ? 20 : Math.max(0, 90 - Math.abs(cents)),
+      consonanceScore: !isConsonant ? Math.max(10, 40 - minAbsCents * 0.5) : Math.max(0, 90 - minAbsCents),
       rootNote: 'C',
       tuningSystem: tuning as TuningSystem
     };
@@ -2218,6 +2284,8 @@ export class HemodynamicAnalyzer {
   private footToPeakDeltas: number[] = [];
   private beatPat: number[] = [];
   private beatPtt: number[] = [];
+  private pairedRrPtt: { rrMs: number; pttMs: number }[] = [];
+  private lastAlignedRTime = 0;
   private beatVerdicts: boolean[] = [];
   private consecutiveRejects = 0;
   private lastPep = 0;
@@ -2252,6 +2320,11 @@ export class HemodynamicAnalyzer {
   /** Returns raw beat-to-beat PTT (not 12-beat moving average) so PRV divergence detection sees real beat jitter. */
   getPttHistory(): number[] {
     return this.beatPtt;
+  }
+
+  /** Returns beat-synchronized (RR[k], PTT[k]) pairs without skipped-pulse index drift. */
+  getPairedRrPtt(): { rrMs: number; pttMs: number }[] {
+    return this.pairedRrPtt;
   }
 
   getFootVsPeakDeltaMs(): number {
@@ -2426,6 +2499,14 @@ export class HemodynamicAnalyzer {
     this.beatPat.push(pat);
     const beatPttVal = this.lastPep > 0 ? Math.max(40, pat - this.lastPep) : pat;
     this.beatPtt.push(beatPttVal);
+    if (this.lastAlignedRTime > 0) {
+      const rrPaired = matchedR - this.lastAlignedRTime;
+      if (rrPaired >= 260 && rrPaired <= 2200) {
+        this.pairedRrPtt.push({ rrMs: rrPaired, pttMs: beatPttVal });
+        if (this.pairedRrPtt.length > 120) this.pairedRrPtt.shift();
+      }
+    }
+    this.lastAlignedRTime = matchedR;
     if (this.beatPat.length === 8 && this.baselinePat === null) {
       this.baselinePat = MathCore.mean(this.beatPat);
       this.baselinePtt = MathCore.mean(this.beatPtt);
@@ -2695,6 +2776,10 @@ export class KinematicAnalyzer {
   private accRespY4Hz: number[] = [];
   private accRespZ4Hz: number[] = [];
   private lastRespPcaVec: [number, number, number] = [0, 0, 1];
+  private respDcX = 0;
+  private respDcY = 0;
+  private respDcZ = 0;
+  private respDcInit = false;
   private decBinStart = 0;
   private decSumX = 0;
   private decSumY = 0;
@@ -2735,8 +2820,9 @@ export class KinematicAnalyzer {
   private prevRPeakTime: number = 0;
 
   pushSample(t: number, x: number, y: number, z: number) {
-    // Handle backward clock jump (sensor switch/reconnect)
-    if (this.timestamps.length > 0 && t < this.timestamps[this.timestamps.length - 1] - 2000) {
+    // Handle backward clock jump OR long forward reconnect gap (> 5 s hole) cleanly
+    const lastT = this.timestamps.length > 0 ? this.timestamps[this.timestamps.length - 1] : null;
+    if (lastT !== null && (t < lastT - 2000 || t > lastT + 5000)) {
       this.accX = [];
       this.accY = [];
       this.accZ = [];
@@ -2748,6 +2834,10 @@ export class KinematicAnalyzer {
       this.accRespY4Hz = [];
       this.accRespZ4Hz = [];
       this.seismicBuffer = [];
+      this.respDcX = 0;
+      this.respDcY = 0;
+      this.respDcZ = 0;
+      this.respDcInit = false;
       this.decBinStart = 0;
       this.decSumX = 0;
       this.decSumY = 0;
@@ -2787,11 +2877,24 @@ export class KinematicAnalyzer {
       const bx = this.decSumX / this.decCount;
       const by = this.decSumY / this.decCount;
       const bz = this.decSumZ / this.decCount;
+      if (!this.respDcInit) {
+        this.respDcX = bx;
+        this.respDcY = by;
+        this.respDcZ = bz;
+        this.respDcInit = true;
+      } else {
+        const alphaDc = 1 / 48;
+        this.respDcX += alphaDc * (bx - this.respDcX);
+        this.respDcY += alphaDc * (by - this.respDcY);
+        this.respDcZ += alphaDc * (bz - this.respDcZ);
+      }
       this.accRespX4Hz.push(bx);
       this.accRespY4Hz.push(by);
       this.accRespZ4Hz.push(bz);
       this.accResp4Hz.push(
-        bx * this.lastRespPcaVec[0] + by * this.lastRespPcaVec[1] + bz * this.lastRespPcaVec[2]
+        (bx - this.respDcX) * this.lastRespPcaVec[0] +
+          (by - this.respDcY) * this.lastRespPcaVec[1] +
+          (bz - this.respDcZ) * this.lastRespPcaVec[2]
       );
       this.accSway4Hz.push(by);
       this.accTimes4Hz.push(this.decBinStart + 125);
@@ -2946,37 +3049,49 @@ export class KinematicAnalyzer {
     this.microTremor = Math.sqrt(zSq / winN) * 1000;
     this.verticalOscillation = Math.sqrt(ySq / winN) * 100;
 
-    // 2. Mechanical Respiration Rate (BPM) & Postural Sway Freq (Hz) from orientation-invariant 3D 4 Hz PCA
+    // 2. Mechanical Respiration Rate (BPM) & Postural Sway Freq (Hz) from high-pass 3D 4 Hz PCA
     const nResp = this.accRespX4Hz.length;
     if (nResp >= 32) {
-      let mxR = 0, myR = 0, mzR = 0;
+      // Remove slow (~12 s) postural gravity drift per axis so < 0.05 Hz tilt does not rotate PCA
+      const halfWin = Math.min(24, Math.max(4, Math.floor(nResp / 4)));
+      const dxArr = new Float64Array(nResp);
+      const dyArr = new Float64Array(nResp);
+      const dzArr = new Float64Array(nResp);
       for (let i = 0; i < nResp; i++) {
-        mxR += this.accRespX4Hz[i];
-        myR += this.accRespY4Hz[i];
-        mzR += this.accRespZ4Hz[i];
+        const lo = Math.max(0, i - halfWin);
+        const hi = Math.min(nResp - 1, i + halfWin);
+        let sx = 0, sy = 0, sz = 0;
+        const cnt = hi - lo + 1;
+        for (let k = lo; k <= hi; k++) {
+          sx += this.accRespX4Hz[k];
+          sy += this.accRespY4Hz[k];
+          sz += this.accRespZ4Hz[k];
+        }
+        dxArr[i] = this.accRespX4Hz[i] - sx / cnt;
+        dyArr[i] = this.accRespY4Hz[i] - sy / cnt;
+        dzArr[i] = this.accRespZ4Hz[i] - sz / cnt;
       }
-      mxR /= nResp; myR /= nResp; mzR /= nResp;
 
-      // 3x3 covariance matrix of 4 Hz 3D thoracic acceleration
+      // 3x3 covariance matrix of high-passed 4 Hz 3D thoracic acceleration
       let c00 = 0, c01 = 0, c02 = 0, c11 = 0, c12 = 0, c22 = 0;
       for (let i = 0; i < nResp; i++) {
-        const dx = this.accRespX4Hz[i] - mxR;
-        const dy = this.accRespY4Hz[i] - myR;
-        const dz = this.accRespZ4Hz[i] - mzR;
+        const dx = dxArr[i];
+        const dy = dyArr[i];
+        const dz = dzArr[i];
         c00 += dx * dx; c01 += dx * dy; c02 += dx * dz;
         c11 += dy * dy; c12 += dy * dz; c22 += dz * dz;
       }
       c00 /= nResp; c01 /= nResp; c02 /= nResp;
       c11 /= nResp; c12 /= nResp; c22 /= nResp;
 
-      // Seed power iteration along dominant variance axis + previous PCA orientation
-      let vx = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
-      let vy = c11 > c00 && c11 >= c22 ? 1 : 0.25;
-      let vz = c22 > c00 && c22 > c11 ? 1 : 0.25;
-      if (vx * this.lastRespPcaVec[0] + vy * this.lastRespPcaVec[1] + vz * this.lastRespPcaVec[2] < 0) {
-        vx = -vx; vy = -vy; vz = -vz;
+      // Seed power iteration from previous continuous PCA vector to avoid basis jump discontinuities
+      let [vx, vy, vz] = this.lastRespPcaVec;
+      if (Math.hypot(vx, vy, vz) < 0.5) {
+        vx = c00 >= c11 && c00 >= c22 ? 1 : 0.25;
+        vy = c11 > c00 && c11 >= c22 ? 1 : 0.25;
+        vz = c22 > c00 && c22 > c11 ? 1 : 0.25;
       }
-      for (let it = 0; it < 12; it++) {
+      for (let it = 0; it < 24; it++) {
         const nx = c00 * vx + c01 * vy + c02 * vz;
         const ny = c01 * vx + c11 * vy + c12 * vz;
         const nz = c02 * vx + c12 * vy + c22 * vz;
@@ -2984,16 +3099,18 @@ export class KinematicAnalyzer {
         if (nm < 1e-12) break;
         vx = nx / nm; vy = ny / nm; vz = nz / nm;
       }
-      if (vx * this.lastRespPcaVec[0] + vy * this.lastRespPcaVec[1] + vz * this.lastRespPcaVec[2] < 0) {
+      // Anchor sign anatomically along sternal +Z (or continuous with lastRespPcaVec near Z=0)
+      const signRef =
+        Math.abs(vz) >= 0.2
+          ? vz
+          : vx * this.lastRespPcaVec[0] + vy * this.lastRespPcaVec[1] + vz * this.lastRespPcaVec[2];
+      if (signRef < 0) {
         vx = -vx; vy = -vy; vz = -vz;
       }
       this.lastRespPcaVec = [vx, vy, vz];
       this.accResp4Hz = new Array(nResp);
       for (let i = 0; i < nResp; i++) {
-        this.accResp4Hz[i] =
-          (this.accRespX4Hz[i] - mxR) * vx +
-          (this.accRespY4Hz[i] - myR) * vy +
-          (this.accRespZ4Hz[i] - mzR) * vz;
+        this.accResp4Hz[i] = dxArr[i] * vx + dyArr[i] * vy + dzArr[i] * vz;
       }
 
       const { freqs: xFreqs, psd: xPsd } = SpectralAnalyzer.generatePSD(this.accResp4Hz, 4, 0.6);
@@ -3765,11 +3882,16 @@ export function analyzeHRV(
     }
   }
 
-  // Breathing Mechanics
+  // Breathing Mechanics (matched ~20 s window on high-passed 4 Hz 3D PCA when available)
   const recentRr = correctedRr.slice(-20);
   const rsaAmplitude = recentRr.length >= 2 ? Math.max(...recentRr) - Math.min(...recentRr) : 0;
-  const recentAccX = accMetrics ? accMetrics.accX.slice(-200) : [];
-  const mechAmp = recentAccX.length >= 2 ? Math.max(...recentAccX) - Math.min(...recentAccX) || 0.001 : 1;
+  const recentResp =
+    accMetrics && accMetrics.accResp4Hz.length >= 16
+      ? accMetrics.accResp4Hz.slice(-80)
+      : accMetrics
+        ? accMetrics.accX.slice(-200)
+        : [];
+  const mechAmp = recentResp.length >= 2 ? Math.max(...recentResp) - Math.min(...recentResp) || 0.001 : 1;
   const rsaGain = rsaAmplitude / (mechAmp * 100);
   const breathVelocityRatio = 1.0;
 

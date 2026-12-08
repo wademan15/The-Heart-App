@@ -87,6 +87,7 @@ export const useResonanceScan = (
   const stepSecRef = useRef(options.stepSec);
   const prevBufRef = useRef<number[]>(rrIntervals);
   const lastBeatTRef = useRef<number | null>(null);
+  const lastWallIngestRef = useRef<number>(0);
 
   // ---- Beat ingestion -------------------------------------------------------
   useEffect(() => {
@@ -95,35 +96,55 @@ export const useResonanceScan = (
     prevBufRef.current = cur;
     if (cur === prev || !cur.length) return;
 
+    const now = performance.now();
+    const elapsedMs = lastWallIngestRef.current > 0 ? now - lastWallIngestRef.current : 0;
+
     let newCount = 0;
     if (!prev.length) newCount = Math.min(cur.length, 3);
     else if (cur.length > prev.length && cur[prev.length - 1] === prev[prev.length - 1]) {
       newCount = cur.length - prev.length;
     } else {
-      // Rolling buffer: find where prev's tail sits in cur.
-      const k = Math.min(3, prev.length);
-      const tail = prev.slice(-k);
-      let found = -1;
-      for (let j = cur.length - 1; j >= k - 1; j--) {
-        let ok = true;
-        for (let m = 0; m < k; m++) {
-          if (cur[j - (k - 1) + m] !== tail[m]) {
-            ok = false;
+      const lastVal = cur[cur.length - 1];
+      let constantTail = cur.length >= 6 && prev.length >= 4 && cur.length === prev.length;
+      if (constantTail) {
+        for (let i = cur.length - 6; i < cur.length; i++) {
+          if (Math.abs(cur[i] - lastVal) > 0.05) {
+            constantTail = false;
             break;
           }
         }
-        if (ok) {
-          found = j;
-          break;
-        }
       }
-      newCount = found >= 0 ? cur.length - 1 - found : 1;
+      if (constantTail && Math.abs(prev[prev.length - 1] - lastVal) <= 0.05) {
+        newCount =
+          elapsedMs >= lastVal * 0.75
+            ? Math.min(10, Math.max(1, Math.round(elapsedMs / lastVal)))
+            : 0;
+      } else {
+        // Rolling buffer: find where prev's tail sits in cur.
+        const k = Math.min(3, prev.length);
+        const tail = prev.slice(-k);
+        let found = -1;
+        for (let j = cur.length - 1; j >= k - 1; j--) {
+          let ok = true;
+          for (let m = 0; m < k; m++) {
+            if (cur[j - (k - 1) + m] !== tail[m]) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok) {
+            found = j;
+            break;
+          }
+        }
+        newCount = found >= 0 ? cur.length - 1 - found : 1;
+      }
     }
     newCount = Math.min(newCount, 10);
     if (newCount <= 0) return;
+    lastWallIngestRef.current = now;
 
     const fresh = cur.slice(-newCount);
-    const now = performance.now();
     const sum = fresh.reduce((a, b) => a + b, 0);
     let t: number;
     const last = lastBeatTRef.current;

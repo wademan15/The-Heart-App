@@ -363,12 +363,13 @@ export function classifyCardiacPhase(
     recentRrMs <= 2200;
   const ibiMs = Math.round(hasInstRr ? recentRrMs! : 60000 / bpm);
   const ageMs = nowMs - lastBeatTimeMs;
-  const maxFreshAgeMs = Math.min(2200, Math.round(ibiMs * 1.85));
+  const maxFreshAgeMs = Math.min(2200, Math.round(ibiMs * 1.45));
   if (ageMs < -50 || ageMs > maxFreshAgeMs) {
     return null;
   }
 
-  const rOffsetMs = Math.round(Math.max(0, ageMs) % ibiMs);
+  // Never wrap late diastole (ageMs > ibiMs) modulo ibiMs back into systolic [180, 320] ms
+  const rOffsetMs = Math.round(Math.max(0, ageMs));
   const phase: CardiacPhase =
     rOffsetMs >= SYSTOLE_WINDOW_START_MS && rOffsetMs <= SYSTOLE_WINDOW_END_MS
       ? 'SYSTOLE'
