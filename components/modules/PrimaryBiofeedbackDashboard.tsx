@@ -956,6 +956,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
+      hideMobileWindowControls
     >
       <div className="flex flex-col gap-3.5 min-w-0">
         {/* Quiet single alert ONLY when contact noise or irregular rhythm is actually active */}
@@ -981,7 +982,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           {/* Left 8 cols: 60 fps Heart & Breath Wave Surfer */}
           <div className={`lg:col-span-8 rounded-xl border overflow-hidden flex flex-col ${cardBg}`}>
             <div
-              className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b ${
+              className={`px-3 sm:px-3.5 py-2 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 border-b ${
                 isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
               }`}
             >
@@ -1003,7 +1004,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="w-full sm:w-auto flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1018,7 +1019,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       onSetPacerRate(selectedCadence, true, 0.42);
                     }
                   }}
-                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                     pacerActive
                       ? isDarkMode
                         ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
@@ -1029,13 +1030,16 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   }`}
                 >
                   {pacerActive ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-                  <span>
-                    {pacerActive
-                      ? `${activePhaseText} · ${activeBreathBpm.toFixed(1)}/m`
-                      : isIntuitive
-                        ? 'Start Breathing Guide'
-                        : 'Pace Breath'}
-                  </span>
+                  {pacerActive ? (
+                    <span>{`${activePhaseText} · ${activeBreathBpm.toFixed(1)}/m`}</span>
+                  ) : isIntuitive ? (
+                    <>
+                      <span className="sm:hidden">Start Guide</span>
+                      <span className="hidden sm:inline">Start Breathing Guide</span>
+                    </>
+                  ) : (
+                    <span>Pace Breath</span>
+                  )}
                 </button>
 
                 {optimalRec && optimalRec.recommendedCadenceBpm > 0 && (
@@ -1047,13 +1051,20 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       onSetPacerRate(c, true, 0.42);
                     }}
                     title="Use your personal best breathing pace from saved sessions"
-                    className={`px-2 py-1 rounded-lg border text-[11px] font-mono transition-colors ${
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-mono whitespace-nowrap transition-colors ${
                       isDarkMode
                         ? 'border-teal-500/40 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20'
                         : 'border-teal-400 bg-teal-50 text-teal-800 hover:bg-teal-100'
                     }`}
                   >
-                    {isIntuitive ? `My Best (${optimalRec.recommendedCadenceBpm.toFixed(1)}/m)` : `Optimal (${optimalRec.recommendedCadenceBpm.toFixed(1)})`}
+                    {isIntuitive ? (
+                      <>
+                        <span className="sm:hidden">{`Best ${optimalRec.recommendedCadenceBpm.toFixed(1)}/m`}</span>
+                        <span className="hidden sm:inline">{`My Best (${optimalRec.recommendedCadenceBpm.toFixed(1)}/m)`}</span>
+                      </>
+                    ) : (
+                      `Optimal (${optimalRec.recommendedCadenceBpm.toFixed(1)})`
+                    )}
                   </button>
                 )}
 
@@ -1084,7 +1095,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <button
                   type="button"
                   onClick={() => onOpenSuite('resonance_suite', 'pacer')}
-                  className={`px-2 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 ${
+                  className={`ml-auto sm:ml-0 px-2 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
                     isDarkMode
                       ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                       : 'border-slate-200 text-slate-600 hover:text-slate-900'
@@ -1096,13 +1107,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </div>
             </div>
 
-            <div className="relative h-52 sm:h-60 w-full flex-1">
+            <div className="relative h-48 sm:h-60 w-full flex-1">
               <canvas ref={canvasRef} className="w-full h-full block" />
             </div>
           </div>
 
           {/* Right 4 cols: Live Overall Balance Ring + Vitals */}
-          <div className={`lg:col-span-4 rounded-xl border p-4 flex flex-col justify-between gap-3 ${cardBg}`}>
+          <div className={`lg:col-span-4 rounded-xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 ${cardBg}`}>
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold flex items-center gap-1.5">
                 <Sparkles size={13} style={{ color: holistic.accentHex }} />
@@ -1228,7 +1239,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <canvas ref={spectrumCanvasRef} className="w-full h-full block" />
             </div>
             <div
-              className={`px-3 py-1.5 border-t text-[10px] font-mono flex items-center justify-between ${
+              className={`px-3 py-1.5 border-t text-[10px] font-mono flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 ${
                 isDarkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-200 text-slate-600'
               }`}
             >

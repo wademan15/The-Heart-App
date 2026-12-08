@@ -100,6 +100,8 @@ interface ModuleWrapperProps extends ThemeProps {
     howToUse?: Partial<ModuleHowToGuide>;
     /** Hide the outer universal Audio button (used by tabbed suite shells whose active sub-module provides its own Audio control). */
     hideAudioButton?: boolean;
+    /** On mobile (<sm), omit Minimize/Power chrome and label Audio/Guide for primary single-card consoles. */
+    hideMobileWindowControls?: boolean;
 }
 
 export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
@@ -116,6 +118,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     haloIntensity: haloIntensityProp,
     howToUse,
     hideAudioButton = false,
+    hideMobileWindowControls = false,
     isDarkMode: isDarkModeProp
 }) => {
     const uiConfig = useContext(StyleContext) || DEFAULT_UI_CONFIG;
@@ -399,7 +402,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                     </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 ml-auto max-w-full flex-wrap justify-end">
+                <div className={`flex items-center gap-1.5 max-w-full flex-wrap ${hideMobileWindowControls ? 'w-full sm:w-auto sm:ml-auto justify-between sm:justify-end' : 'ml-auto justify-end'}`}>
                     {isPowered && headerContent && (
                         <div className="mr-1 hidden md:block">
                             {headerContent}
@@ -435,7 +438,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                             aria-pressed={isAudioPlaying}
                         >
                             <Headphones size={12} />
-                            <span className="hidden min-[420px]:inline">
+                            <span className={hideMobileWindowControls ? '' : 'hidden min-[420px]:inline'}>
                                 {audioOverride?.buttonLabel ?? (isAudioPlaying ? 'Audio On' : 'Audio')}
                             </span>
                         </button>
@@ -469,7 +472,14 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         aria-controls={`howto-${id}`}
                     >
                         <BookOpen size={12} />
-                        <span className="hidden md:inline">How to Use</span>
+                        {hideMobileWindowControls ? (
+                            <>
+                                <span className="md:hidden">Guide</span>
+                                <span className="hidden md:inline">How to Use</span>
+                            </>
+                        ) : (
+                            <span className="hidden md:inline">How to Use</span>
+                        )}
                     </button>
 
                     <button
@@ -486,7 +496,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         <button
                             type="button"
                             onClick={() => onToggleMinimize(id)}
-                            className={ctrlBtnClass}
+                            className={hideMobileWindowControls ? ctrlBtnClass.replace('flex ', 'hidden sm:flex ') : ctrlBtnClass}
                             title={isMinimized ? 'Expand Instrument' : 'Minimize Instrument'}
                             aria-label={isMinimized ? 'Expand Instrument' : 'Minimize Instrument'}
                         >
@@ -498,7 +508,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
                         <button
                             type="button"
                             onClick={() => onTogglePower(id)}
-                            className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg border transition-colors shrink-0"
+                            className={`h-8 w-8 sm:h-7 sm:w-7 ${hideMobileWindowControls ? 'hidden sm:flex' : 'flex'} items-center justify-center rounded-lg border transition-colors shrink-0`}
                             style={{
                                 backgroundColor: isPowered ? `${uiConfig.primaryColor}14` : 'rgba(239, 68, 68, 0.12)',
                                 borderColor: isPowered ? `${uiConfig.primaryColor}40` : 'rgba(239, 68, 68, 0.35)',
