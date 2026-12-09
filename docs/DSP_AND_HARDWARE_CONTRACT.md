@@ -1,0 +1,75 @@
+# HeArt App DSP, Hardware & Biofeedback Contract
+
+**Rule:** Maintain zero protocol, mathematical, clock-sync, epoch-isolation, or motion-smoothness regressions across all future commits. Every invariant below was verified across all 87 DSP, BLE/PMD, Worker, and hook files against primary literature and `polarofficial/polar-ble-sdk`, and is guarded by deterministic unit tests.
+
+---
+
+## Current Verified Baseline
+
+- **Commit Baseline:** `15c5722` (building on `f932214` DSP pass, `c98f18a` live QA, `5a8e14e` / `860189c` visualizer smoothness, `463500a` / `a2949d6` mobile Day/Night parity, and `5d524ab` CC0 breath-locked audio).
+- **Automated Verification:** `npm run typecheck` (`0` errors), `npm test` (`568/568` passing, `0` failures), `npm run build` clean, and `node scripts/live-qa.mjs --mode quick` on `https://wademan15.github.io/The-Heart-App/` (`0` failures, `pageErrors: []`).
+- **Next Physical Validation Milestone:** Run a 5-minute live session wearing a physical Polar H10 chest strap to validate real electrode skin contact, breath cadence convergence, and sternum SCG stillness under resting posture.
+
+---
+
+## 1. Polar H10 BLE/PMD Protocol & Shared Crystal Clock
+
+- **Single Shared Onboard Crystal Lock (`services/polarPmd.ts`):** `alignSharedHwTime` / `resetSharedHwTime` keeps ECG (`0x00`) and ACC (`0x02`) aligned to the exact same host epoch regardless of module mount order or BLE queue jitter.
+- **Packet-1 Anchor & Interleaved Order (`PolarClockSync.align`):** Anchor Packet 1's final sample at `hwEndMs === 0`. Tolerate `< 5 s` out-of-order ECG/ACC interleaving without resetting `originHwNs`; reset only on genuine `> 5 s` backward crystal reboots (`hwNs + 5_000_000_000n < lastHwNs` or `hwElapsedMs < -5000`).
+- **Finite Non-Positive Packet-1 `hwT` Support:** Consumers (`ecgDsp.ts`, `seismicDsp.ts`, `alignSharedHwTime`, including `SeismicAnalyzer.lastHwT`) MUST check `typeof hwT === 'number' && Number.isFinite(hwT)` rather than `hwT > 0`, because Packet-1 samples span `[-553.85..0] ms` relative to Packet-1 end.
+- **Contiguous Inter-Frame Timing & Crystal Rates:** `parsePolarEcgPacket` and `parsePolarAccPacket` space samples across exact inter-frame `dtMs = deltaMs / sampleCount` matching Polar `PmdTimeStampUtils`, and report true crystal-derived `measuredEcgHz` (~130 Hz) and `measuredAccHz` (~200 Hz) rather than packet-boundary counters.
+- **Variable-Width PMD TLV Commands (`buildStartCommandFromSettings`, `reconfigureAcc`):** Encode `1B` `CHANNELS (0x04)`, `2B` rate/resolution/range, `4B` `RANGE_MILLIUNIT (0x03)`, and skip read-only `4B` `FACTOR (0x05, 0x0A)` and `16B` `SECURITY (0x06)`. Apply rate/range settings before `startStream` in `reconfigureAcc`.
+- **Clean R-Peak & Camera Lifecycle (`services/ppgBus.ts`, `services/opticalGate.ts`, `services/bio.worker.ts`):** Enforce `220 ms` refractory R-peak deduplication in `pushRPeak` and `emitRPeak`. Never feed `1 Hz` `BLE_HRS` packet-arrival timestamps into `kinematic.notifyRPeak` (SCG PEP) or optical PPG PTT. Guard optical `start()` / `stop()` races with `startToken` and explicit `MediaStreamTrack.stop()` teardown.
+
+---
+
+## 2. Mathematical & Statistical DSP Invariants
+
+- **HRF & Quantization (`services/advancedNeurocardiologyDsp.ts`):** Preserve Costa (2017) exact denominators (`totalSteps - 1` for PIP, `totalSteps` for IALS/PSS), merge `1.05 ms` deadband `0`-steps inside same-sign ramps while preserving `0`-breaks in PAS.
+- **Point Process & TFD (`services/advancedNeurocardiologyDsp.ts`, `services/beatPipeline.ts`, `services/beatReconstruction.ts`):** Keep one-sided factor of `2` in `computeHdigPointProcess` AR PSD; keep `N` noise FFT normalization and consistent sinusoidal amplitude units in `computeIciPrecisionTfd`; expand `ecgRrForXval` to `getRecentRrIntervals(320)` with tail indexing in Kamath cross-validation; pass beat-matched `pairedRrPtt` into `computeBaselliClosedLoop`.
+- **Spectral, Harmonics & Pacing (`services/signalProcessing.ts`, `services/holisticDashboardDsp.ts`, `services/resonanceAnalysis.ts`, `services/resonanceDsp.ts`, `hooks/useResonanceScan.ts`):**
+  - Apply Tarvainen $(\sqrt{2} + 1)$ `-3 dB` cutoff factor in `smoothnessPriorsDetrend` and preserve linearly-detrended VLF (`< 0.04 Hz`) when `useTarvainen` is enabled.
+  - Keep full 12-degree tuning-aware nearest chromatic interval cents in `HarmonicAnalyzer.analyze`.
+  - Keep holistic detuning direction true to physics (`detuningMHz > 0` prompts brisker breathing toward the higher peak; `detuningMHz < 0` prompts slower breathing).
+  - Preserve fencepost-safe cycle counting in `analyzeStep` and constant-tail beat emission in `diffNewRrIntervals` / `useResonanceScan`.
+- **Nonlinear & Geometric Distributional Edge Cases:**
+  - Keep Shaw stationary-density `log2((pI + eps) / (pJ + eps))` in `computeTakensInfoFlow` (`services/takensAnalytics.ts`).
+  - Never modulo-wrap late diastole (`% ibiMs`) in `classifyCardiacPhase` (`services/time_dilationDsp.ts`), and require contiguous valid beats before stimulus classification in `buildLabTrial` (`services/prestimulus_labDsp.ts`).
+  - Pool non-bridging cross-segment templates (`RESILIENCE_MIN_MATCHES = 20`) with segment-length-matched surrogates in `calculateRCMSE` / `analyzeResilience` (`services/complexity.ts`).
+  - Extend padded outer flanks on histograms for Task Force TINN in `GeometricAnalyzer` and `distributionTopology.ts`.
+  - Include segment-terminal `y` beats in `analyzePoincare` `meanRr`, default flat/tied asymmetries to neutral `50%`, and preserve `0%` Porta/Guzik bias via `Number.isFinite` / `>= 0` guards (`services/poincareAnalysis.ts`, `services/frontierMetrics.ts`, `services/syntropy_waveDsp.ts`).
+
+---
+
+## 3. 3D Chest Orientation, SCG & ECG Physics
+
+- **Body-Fixed 3D Orientation Anchors (`services/seismicDsp.ts`, `services/bentovDsp.ts`, `services/biomechanicsTracker.ts`, `services/mcg_dipoleDsp.ts`, `services/signalProcessing.ts`):**
+  - Anchor 3D SCG/Bentov PCA to sternal `+Z` outward polarity across upright, forward-lean, and supine postures; guard Bentov parabolic peak fit against non-concave flanks (`denom < -1e-9`).
+  - Keep `SeismicAnalyzer` stillness non-mutating with `dcEstimate` gravity compensation, preserve `ECG_GATED` `R -> AO` (`RJ`) PEP contract, rebuild calibrated orientation basis on `BiomechanicsTracker.reset()`, and use 15 s ACC baseline in `computeRespiratoryAxisTiltRad`.
+  - Clear `KinematicAnalyzer` on `> 5 s` forward gaps and compute 12 s high-pass 3D respiration PCA with DC-centered `respDcX/Y/Z` and matched 20 s `rsaGain`.
+- **ECG Zero-Lag Lock & EDR (`services/ecgDsp.ts`, `components/modules/spark/sparkPepEngine.ts`):**
+  - Keep zero-lag `tOut = tIn` on crystal-clocked samples, adaptive `estDtMs` PLL on host timestamps, zero-phase RSA-anchored forward-wrapping EDR, and multi-beat QRS polarity lock in `SparkPepEngine`.
+
+---
+
+## 4. Worker Epoch Isolation, Reconnect Hygiene & Persistence Guards
+
+- **Reset Epoch Gating (`hooks/useBioEngine.ts`, `services/bio.worker.ts`):** Increment `engineEpochRef` in `resetEngine()` and attach `epoch` to `PROCESS_BEAT`, `PROCESS_BENTOV`, and `RESET_ENGINES`, echoed back on `RESULTS_READY`, `BENTOV_READY`, and `RESET_COMPLETE`. Check `epoch !== engineEpochRef.current` BEFORE clearing `isWorkerBusyRef` / `isBentovBusyRef`, and guard `RESET_COMPLETE` so queued post-reset beats are never clobbered.
+- **Hardware vs Simulator Isolation (`App.tsx`, `hooks/useBioEngine.ts`):** Call `resetEngine()` and reset health/warmup timers across `> 12 s` BLE reconnect gaps, disconnect/idle/failed transitions, and `handleToggleSim` switches. Replay active `ecgBufferRef` and mirror optical/BP state when falling back to main-thread execution.
+- **Strict Real-Hardware Persistence:** Keep all `canPersist*` and `resolve*Provenance` guards strictly blocking writes during simulation, disconnect, warmup, `> 8 s` staleness, epoch rejection, or `> 20%` artifact epochs, while keeping safeguard logic silent under the hood (zero clinical scolding UI).
+
+---
+
+## 5. Visualizer Motion Smoothness, Mobile Layout & Audio
+
+- **Smooth Waves (`WaveformFluid`, `Seismic`, Breath Phases):** Convert RR `ms` cleanly to BPM, extrapolate/glide seamlessly with zero drops across inter-beat pauses, advance breath via continuous phase accumulators, apply damped Y-auto-scaling without viewport jumps, and keep `Valve Motion` `canvasYDriftPx: 0`.
+- **Mobile Day/Night Parity & Universal Audio:** Preserve non-overlapping mobile (`390x844`) headers/tabs with full Day and Night contrast parity and universal breath-locked ambient + CC0 acoustic multi-sample biofeedback across every chamber.
+
+---
+
+## 6. Guarded Regression Suites
+
+- [tests/fullRepoDspVerification.test.ts](../tests/fullRepoDspVerification.test.ts) — Stages 1–4 end-to-end polar protocol, HRF/spectral/resonance, 3D orientation/SCG, and nonlinear/distributional invariants.
+- [tests/polarEcgUpgrade.test.ts](../tests/polarEcgUpgrade.test.ts) & [tests/polarH10AccuracyUpgrade.test.ts](../tests/polarH10AccuracyUpgrade.test.ts) — Packet-1 anchoring, PMD bit-unpacking, QRS polarity, SQI gating, and HRV estimators.
+- [tests/seismicDsp.test.ts](../tests/seismicDsp.test.ts) & [tests/bentovDsp.test.ts](../tests/bentovDsp.test.ts) — SCG valve detection, Weissler LVET windows, and Bentov thoracic resonance.
+- [tests/performanceGuardrails.test.ts](../tests/performanceGuardrails.test.ts) — Performance invariants in [PERFORMANCE_CONTRACT.md](PERFORMANCE_CONTRACT.md).

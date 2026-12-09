@@ -1,7 +1,17 @@
 # Project Rules — HeArt App
 
-- **[Heart App] Deployment & Preview Workflow (MANDATORY):** Never spin up localhost dev servers for previews. Always commit, push to `main`, wait for GitHub Actions Pages deploy to finish, and preview/verify on the live GitHub Pages HTTPS URL (`https://wademan15.github.io/The-Heart-App/`).
-- **[Heart App] Auto-Open Preview Browser on Turn 1 (PRE-APPROVED):** On the first turn of every new chat in `HeArt App`, immediately open `https://wademan15.github.io/The-Heart-App/` in the built-in Antigravity preview browser (`browser` subagent) unless a preview tab for that URL is already open. This read-only preview action is pre-approved and exempt from the Plan-First gate.
-- **Zero Clinical Scolding UI:** Keep all DSP safeguards silent under the hood; never plaster "guardrails" or "hardware gates" banners across the main UI.
-- **Universal Audio Biofeedback:** Never segregate "Eyes-Closed" into separate modules, chapters, or presets; audio-only meditative biofeedback belongs across every chamber and console.
-- **Performance Contract (MANDATORY):** Strictly obey every invariant in [docs/PERFORMANCE_CONTRACT.md](docs/PERFORMANCE_CONTRACT.md) (no `powerPreference: 'high-performance'`, no `UnrealBloomPass`/`EffectComposer` in `components/alien/`, unified master rAF via `renderStepRef`, 2D bloom backing `>= 264x264`, `THREE.DynamicDrawUsage` on animated buffers, `<= 360`-beat stationary window & slimmed Worker IPC, and build-time Tailwind CSS). Run `npm test` (including `tests/performanceGuardrails.test.ts`), `npm run typecheck`, and `npm run build` before committing any edit.
+- **Current Verified Baseline:** Live at `https://wademan15.github.io/The-Heart-App/`. Full 87-file Polar H10 BLE/PMD + mathematical DSP audit, visualizer smoothness/mobile Day-Night overhaul, and breath-locked CC0 acoustic audio are complete and passing (`568/568` unit tests, `0` TS errors, clean Vite build). Next live check: 5-minute physical Polar H10 chest-strap session.
+- **[Heart App] Deployment & Preview Workflow (MANDATORY):** Never spin up localhost dev servers for previews. Always commit, push to `main`, wait for GitHub Actions Pages deploy to finish, and preview/verify on `https://wademan15.github.io/The-Heart-App/`.
+- **[Heart App] Auto-Open Preview Browser on Turn 1 (PRE-APPROVED):** On the first turn of every new Antigravity chat in `HeArt App`, immediately open `https://wademan15.github.io/The-Heart-App/` in the built-in preview browser unless a tab for that URL is already open.
+- **Discuss Before Editing:** On design questions or planning discussions, reply concisely first and wait for explicit approval before editing code or deploying.
+- **Pre-Commit Verification Gate (MANDATORY):** Run `npm run typecheck`, `npm test`, and `npm run build` cleanly (`exit 0`) before committing any edit.
+- **Product, Language & Audio Standards:**
+  - Default to calm, human-readable Intuitive language with rich live visuals; keep technical equations and acronyms inside Empirical mode.
+  - Keep all DSP safeguards silent under the hood; never place "guardrails" or "hardware gates" banners on the main UI.
+  - Use clean product naming; never name presets, modes, or UI features after reference songs, artists, or inspiration examples.
+  - Keep audio-only meditative biofeedback universal across every chamber and console (never isolate "Eyes-Closed" into separate modules or presets).
+  - Keep formatting strictly emoji-free across code, docs, commits, and responses.
+- **Domain Contracts (Read Before Editing Matching Files):**
+  - WebGL, Three.js, `components/alien/`, Canvas bloom, `beatPipeline.ts` IPC, or Tailwind CSS: obey [docs/PERFORMANCE_CONTRACT.md](docs/PERFORMANCE_CONTRACT.md).
+  - Polar H10 BLE/PMD, ECG/SCG/ACC, HRV/spectral/nonlinear DSP, Web Worker resets, simulator/hardware isolation, or visualizer motion: obey [docs/DSP_AND_HARDWARE_CONTRACT.md](docs/DSP_AND_HARDWARE_CONTRACT.md).
+  - UI, CSS, header, tab, theme, or visualizer changes: verify live after deploy via [.agents/skills/heart-live-qa/SKILL.md](.agents/skills/heart-live-qa/SKILL.md) (`node scripts/live-qa.mjs`).
