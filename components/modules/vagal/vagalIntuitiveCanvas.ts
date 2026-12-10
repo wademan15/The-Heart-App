@@ -757,13 +757,9 @@ function syncCurveTimeline(
     return;
   }
 
-  const beatArrived =
-    (lastBeatTime > 0 && lastBeatTime !== anim.lastSeenBeatTime) ||
-    n !== anim.lastBeatsLen ||
-    tailSig !== anim.lastTailSig;
-
-  if (beatArrived) {
-    let newCount = 1;
+  const beatsChanged = n !== anim.lastBeatsLen || tailSig !== anim.lastTailSig;
+  if (beatsChanged) {
+    let newCount = 0;
     if (n > anim.lastBeatsLen) {
       newCount = Math.min(6, n - anim.lastBeatsLen);
     } else if (anim.beatSeries.length >= 2) {
@@ -782,25 +778,34 @@ function syncCurveTimeline(
       newCount = matched > 0 ? matched : 1;
     }
 
-    const slice = beats.slice(n - newCount);
-    let burstSec = 0;
-    for (let k = 1; k < slice.length; k++) burstSec += slice[k] / 1000;
-
-    for (let k = 0; k < slice.length; k++) {
-      const rr = slice[k];
-      const hr = 60000 / rr;
-      const offsetRemaining = k === slice.length - 1 ? 0 : burstSec;
-      if (k > 0) burstSec -= rr / 1000;
-      const prevLast = anim.beatSeries[anim.beatSeries.length - 1];
-      anim.beatSeries.push({
-        tSec: anim.clockSec - Math.max(0, offsetRemaining),
-        targetHr: hr,
-        displayHr: prevLast ? prevLast.displayHr : hr,
-        rrMs: rr
-      });
+    if (newCount > 0) {
+      const slice = beats.slice(n - newCount);
+      for (let k = 0; k < slice.length; k++) {
+        const rr = slice[k];
+        const hr = 60000 / rr;
+        let offsetFromNow = 0;
+        for (let j = k + 1; j < slice.length; j++) offsetFromNow += slice[j] / 1000;
+        const prevLast = anim.beatSeries[anim.beatSeries.length - 1];
+        const minNextT = prevLast ? prevLast.tSec + 0.14 : anim.clockSec - offsetFromNow;
+        const placedT = Math.max(minNextT, anim.clockSec - offsetFromNow);
+        anim.beatSeries.push({
+          tSec: placedT,
+          targetHr: hr,
+          displayHr: k === slice.length - 1 && prevLast ? prevLast.displayHr : hr,
+          rrMs: rr
+        });
+      }
+      const latest = anim.beatSeries[anim.beatSeries.length - 1];
+      if (latest && latest.tSec > anim.clockSec) {
+        anim.clockSec = latest.tSec;
+      }
     }
+
+    anim.lastSeenBeatTime = lastBeatTime;
     anim.lastBeatsLen = n;
     anim.lastTailSig = tailSig;
+  } else if (lastBeatTime !== anim.lastSeenBeatTime) {
+    anim.lastSeenBeatTime = lastBeatTime;
   }
 
   const keepHorizon = anim.clockSec - 50;
