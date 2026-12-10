@@ -69,6 +69,7 @@ import {
   savePersonalBests,
   scoreBreathCatch
 } from './vagal/waveSurferEngine';
+import { VagalIntuitiveBento } from './vagal/VagalIntuitiveBento';
 import type { BerntsonAutonomicMetrics } from '../../types';
 
 interface VagalDynamicsModuleProps {
@@ -290,6 +291,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
   const [remainingSec, setRemainingSec] = useState<number>(120);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [freeStreak, setFreeStreak] = useState(0);
   const [bestStreakRun, setBestStreakRun] = useState(0);
   const [combo, setCombo] = useState(1);
   const [catches, setCatches] = useState(0);
@@ -501,6 +503,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       setBaselineRmssd(null);
       setLastZoneLockPct(null);
       setLastCatchFeedback(null);
+      setFreeStreak(0);
       return;
     }
 
@@ -523,9 +526,14 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     setBaselineRmssd(null);
     setLastZoneLockPct(null);
     setLastCatchFeedback(null);
+    setFreeStreak(0);
     lastTroughSigRef.current = '';
     calloutsRef.current = [];
   }, [isSimulating]);
+
+  useEffect(() => {
+    if (gate.signalNoisy) setFreeStreak(0);
+  }, [gate.signalNoisy]);
 
   // Lightweight 1 Hz freshness watchdog (paused when hidden or powered off)
   useEffect(() => {
@@ -746,6 +754,11 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     } else if (gameMode === 'FREE_SURF' && trough.dropBpm >= activeDrill.minDropBpm) {
       const inZone = rawZoneLockPct !== null && rawZoneLockPct >= 55;
       const isDeep = trough.dropBpm >= activeDrill.deepDropBpm;
+      if (isDeep) {
+        setFreeStreak(s => s + 1);
+      } else {
+        setFreeStreak(0);
+      }
       const label = isDeep
         ? `Deep Brake · -${trough.dropBpm.toFixed(0)} bpm${inZone ? ' · Zone Lock' : ''}`
         : `Smooth Drop · -${trough.dropBpm.toFixed(0)} bpm${inZone ? ' · Zone Lock' : ''}`;
@@ -762,6 +775,8 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       if (chimesOn && !isHidden && isPowered) {
         vagalDynamicsAudio.playCatchChime(isDeep ? 3 : 1, isDeep || inZone);
       }
+    } else if (gameMode === 'FREE_SURF') {
+      setFreeStreak(0);
     }
   }, [
     gate.canScoreCatch,
@@ -965,6 +980,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
     setRemainingSec(drillDurationSec);
     setScore(0);
     setStreak(0);
+    setFreeStreak(0);
     setBestStreakRun(0);
     setCombo(1);
     setCatches(0);
@@ -1476,22 +1492,30 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
       id={id}
       index={index}
       title={{
-        intuitive: 'Vagal Brake · Wave Surfer',
+        intuitive: 'Vagal Brake',
         empirical: 'Vagal Brake · Wave Surfer & PRSA',
         frontier: 'Ventral Vagal Damping Gate & PRSA'
       }}
       subtitle={
-        gameMode === 'PLAYING'
-          ? `${activeDrill.label} · ${score} pts · ${streak} streak`
-          : gate.signalNoisy
-            ? t('Signal noise - adjust strap', 'SQI gate active - clean NN required', 'Artifact gate active')
-            : gate.isSignalStale
-              ? t('Waiting for heartbeat stream', 'Heartbeat feed paused', 'Sinoatrial stream paused')
-              : `${liveBrake.tierLabel} · ${t('Exhale drop', 'Exhale deceleration', 'Cholinergic drop')} ${
-                  gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
-                    ? `-${liveBrake.brakeDropBpm.toFixed(1)} bpm`
-                    : 'warming up'
-                }`
+        isIntuitive
+          ? gameMode === 'PLAYING'
+            ? `${activeDrill.label} · ${streak} deep streak`
+            : gate.signalNoisy
+              ? 'Signal noise - adjust strap gently'
+              : gate.isSignalStale
+                ? 'Waiting for heartbeat stream'
+                : 'Exhale slow-down & nervous-system reserve'
+          : gameMode === 'PLAYING'
+            ? `${activeDrill.label} · ${score} pts · ${streak} streak`
+            : gate.signalNoisy
+              ? t('Signal noise - adjust strap', 'SQI gate active - clean NN required', 'Artifact gate active')
+              : gate.isSignalStale
+                ? t('Waiting for heartbeat stream', 'Heartbeat feed paused', 'Sinoatrial stream paused')
+                : `${liveBrake.tierLabel} · ${t('Exhale drop', 'Exhale deceleration', 'Cholinergic drop')} ${
+                    gate.hasFreshSignal && liveBrake.brakeDropBpm > 0
+                      ? `-${liveBrake.brakeDropBpm.toFixed(1)} bpm`
+                      : 'warming up'
+                  }`
       }
       icon={<Activity className="w-4 h-4 text-teal-400" />}
       isMinimized={isMinimized}
@@ -1542,19 +1566,67 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
         />
       }
       coachingPrefix={
-        gate.signalNoisy
-          ? t('Signal Noise', 'SQI Gate', 'Artifact Gate')
-          : gate.isSignalStale
-            ? t('Paused', 'Feed Stalled', 'Quiescent')
-            : gameMode === 'COUNTDOWN'
-              ? `Starting (${countdownSec}s)`
-              : gameMode === 'PLAYING'
-                ? `${activeDrill.label} (${minsLeft}:${secsLeft})`
-                : liveBrake.tierLabel
+        isIntuitive
+          ? undefined
+          : gate.signalNoisy
+            ? t('Signal Noise', 'SQI Gate', 'Artifact Gate')
+            : gate.isSignalStale
+              ? t('Paused', 'Feed Stalled', 'Quiescent')
+              : gameMode === 'COUNTDOWN'
+                ? `Starting (${countdownSec}s)`
+                : gameMode === 'PLAYING'
+                  ? `${activeDrill.label} (${minsLeft}:${secsLeft})`
+                  : liveBrake.tierLabel
       }
       coachingAccentColor={statusColor}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? undefined : coachingCue}
     >
+      {isIntuitive ? (
+        <VagalIntuitiveBento
+          beats={beats}
+          lastBeatTime={lastBeatTime}
+          liveBrake={liveBrake}
+          liveRmssd={liveRmssd}
+          baselineRmssd={baselineRmssd}
+          vagalEfficiency={vagalEfficiency}
+          breathRateBpm={breathRateMeta.breathRateBpm}
+          gate={gate}
+          drillId={drillId}
+          activeDrill={activeDrill}
+          targetCadenceBpm={targetCadenceBpm}
+          customCadenceBpm={customCadenceBpm}
+          drillDurationSec={drillDurationSec}
+          remainingSec={remainingSec}
+          gameMode={gameMode}
+          countdownSec={countdownSec}
+          streak={streak}
+          freeStreak={freeStreak}
+          currentBest={currentBest}
+          summary={summary}
+          chimesOn={chimesOn}
+          isDroneOn={isDroneOn}
+          savedToMemory={savedToMemory}
+          canSaveHardwareNow={canSaveHardwareNow}
+          audioNotice={audioNotice}
+          isSimulating={isSimulating}
+          isConnected={isConnected}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          reducedMotion={reducedMotion}
+          readLinkedPacer={readLinkedPacer}
+          onSelectDrill={handleSelectDrill}
+          onNudgeCadence={handleNudgeCadence}
+          onResetCadence={handleResetCadence}
+          onSelectDuration={handleSelectDuration}
+          onToggleChimes={handleToggleChimes}
+          onStartDrill={startDrill}
+          onStopDrill={stopDrillEarly}
+          onSaveToMemory={saveToMemory}
+          onDismissSummary={() => setGameMode('FREE_SURF')}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+        />
+      ) : (
       <div className="flex flex-col gap-3.5 min-w-0">
         {/* Signal Quality Gate / Stale Feed / Master-Mute Notice Banners */}
         {gate.signalNoisy && (
@@ -2503,6 +2575,7 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
           )}
         </div>
       </div>
+      )}
     </ModuleWrapper>
   );
 };
