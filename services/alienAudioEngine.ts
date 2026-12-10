@@ -200,7 +200,7 @@ export interface AlienAudioMixerConfig {
   reverbPreDelayMs?: number;  // 0..120
   reverbDecaySec?: number;    // 0.8..10.0
   shimmerSend?: number;       // 0.0..1.0
-  tapeEchoFeedback?: number;  // 0.10..0.58
+  tapeEchoFeedback?: number;  // 0.10..0.52
   tapeWowDepth?: number;      // 0.0..1.0
   tapeToneHz?: number;        // 600..2400
   echoSyncMode?: EchoSyncMode;
@@ -384,13 +384,56 @@ export const EMPTY_MOD_OFFSETS: Record<ModMatrixTargetId, number> = {
   warmth_drive: 0
 };
 
+export const BUTTERWORTH_Q_DB = -3.0103;
+export const DAMPED_LOOP_Q_DB = -3.5;
+
 /**
- * Computes unconditional-stability Hadamard FDN feedback gain for a given RT60 (0.8..12s).
+ * Evaluates Web Audio API BiquadFilterNode 'lowpass' magnitude response at freqHz,
+ * accounting for Web Audio's specification that lowpass/highpass Q is supplied in dB.
+ */
+export function computeWebAudioLowpassMagSq(
+  freqHz: number,
+  cutoffHz: number,
+  qDb: number,
+  sampleRate = 48000
+): number {
+  const f = Math.max(1e-3, Math.min(sampleRate * 0.499, freqHz));
+  const fc = Math.max(1, Math.min(sampleRate * 0.49, cutoffHz));
+  const w0 = (2 * Math.PI * fc) / sampleRate;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const qLin = Math.pow(10, qDb / 20);
+  const alpha = sinW0 / (2 * Math.max(1e-6, qLin));
+
+  const a0 = 1 + alpha;
+  const b0 = ((1 - cosW0) * 0.5) / a0;
+  const b1 = (1 - cosW0) / a0;
+  const b2 = b0;
+  const a1 = (-2 * cosW0) / a0;
+  const a2 = (1 - alpha) / a0;
+
+  const w = (2 * Math.PI * f) / sampleRate;
+  const cos1 = Math.cos(w);
+  const sin1 = Math.sin(w);
+  const cos2 = Math.cos(2 * w);
+  const sin2 = Math.sin(2 * w);
+
+  const numRe = b0 + b1 * cos1 + b2 * cos2;
+  const numIm = -(b1 * sin1 + b2 * sin2);
+  const denRe = 1 + a1 * cos1 + a2 * cos2;
+  const denIm = -(a1 * sin1 + a2 * sin2);
+  const denMagSq = Math.max(1e-18, denRe * denRe + denIm * denIm);
+  return (numRe * numRe + numIm * numIm) / denMagSq;
+}
+
+/**
+ * Computes unconditional-stability Hadamard FDN feedback gain for a given RT60 (0.8..10s).
+ * Capped strictly <= 0.91 so combined passive damping never exceeds unit loop gain.
  */
 export function computeHadamardFdnFeedback(targetRt60Sec: number, meanDelaySec = 0.0714): number {
   const rt60 = Number.isFinite(targetRt60Sec) ? Math.max(0.8, Math.min(12.0, targetRt60Sec)) : 5.6;
   const g = Math.pow(10, (-3 * meanDelaySec) / rt60);
-  return Math.max(0.12, Math.min(0.962, g));
+  return Math.max(0.12, Math.min(0.91, g));
 }
 
 /**
@@ -958,7 +1001,7 @@ export function clampAlienAudioMixerConfig(
     reverbPreDelayMs: clamp(partial.reverbPreDelayMs ?? base.reverbPreDelayMs ?? 22, 0, 120),
     reverbDecaySec: clamp(partial.reverbDecaySec ?? base.reverbDecaySec ?? 5.6, 0.8, 10.0),
     shimmerSend: clamp(partial.shimmerSend ?? base.shimmerSend ?? 0, 0, 1),
-    tapeEchoFeedback: clamp(partial.tapeEchoFeedback ?? base.tapeEchoFeedback ?? 0.3, 0.1, 0.58),
+    tapeEchoFeedback: clamp(partial.tapeEchoFeedback ?? base.tapeEchoFeedback ?? 0.3, 0.1, 0.52),
     tapeWowDepth: clamp(partial.tapeWowDepth ?? base.tapeWowDepth ?? 0.25, 0, 1),
     tapeToneHz: clamp(partial.tapeToneHz ?? base.tapeToneHz ?? 1180, 600, 2400),
     echoSyncMode:
@@ -1347,6 +1390,7 @@ class AlienMeditativeAudioEngine {
   private activeReverbSpace: ReverbSpaceId = 'velvet_hall';
   private reverbIrCache = new Map<string, AudioBuffer>();
   private fdnFbGains: GainNode[] = [];
+  private fdnHpfNodes: BiquadFilterNode[] = [];
   private fdnLpfNodes: BiquadFilterNode[] = [];
   private fdnLfoOscs: OscillatorNode[] = [];
   private shimmerBus: GainNode | null = null;
@@ -1432,11 +1476,19 @@ class AlienMeditativeAudioEngine {
   private tapeDelayRB: DelayNode | null = null;
   private tapeBankAGain: GainNode | null = null;
   private tapeBankBGain: GainNode | null = null;
+  private tapeOutAL: GainNode | null = null;
+  private tapeOutAR: GainNode | null = null;
+  private tapeOutBL: GainNode | null = null;
+  private tapeOutBR: GainNode | null = null;
   private activeTapeBank: 'A' | 'B' = 'A';
   private activeTapeDelayLSec = 0.54;
   private activeTapeDelayRSec = 0.78;
   private tapeLpf: BiquadFilterNode | null = null;
+  private tapeLpfB: BiquadFilterNode | null = null;
+  private tapeHpfA: BiquadFilterNode | null = null;
+  private tapeHpfB: BiquadFilterNode | null = null;
   private tapeFeedback: GainNode | null = null;
+  private tapeFeedbackB: GainNode | null = null;
   private tapePanL: StereoPannerNode | null = null;
   private tapePanR: StereoPannerNode | null = null;
   private tapeWetTap: GainNode | null = null;
@@ -1966,22 +2018,29 @@ class AlienMeditativeAudioEngine {
     earlyGainA.connect(wetGain);
     earlyGainB.connect(wetGain);
 
-    // 4-channel Hadamard Feedback Delay Network for smooth 0.8..10 s RT60 without FFT buffer stalls
+    // 4-channel Hadamard Feedback Delay Network (strictly passive DAMPED_LOOP_Q_DB filters <= 0 dB peak)
     const fdnDelaysSec = [0.0473, 0.0617, 0.0791, 0.0974];
     const fdnDelays = fdnDelaysSec.map((d) => {
       const dn = ctx.createDelay(0.25);
       dn.delayTime.setValueAtTime(d, now);
       return dn;
     });
+    const fdnHpfs = fdnDelaysSec.map(() => {
+      const f = ctx.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.setValueAtTime(55, now);
+      f.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
+      return f;
+    });
     const fdnLpfs = fdnDelaysSec.map(() => {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
-      f.frequency.setValueAtTime(4800, now);
-      f.Q.setValueAtTime(0.5, now);
+      f.frequency.setValueAtTime(4500, now);
+      f.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
       return f;
     });
     const fdnSumIn = ctx.createGain();
-    fdnSumIn.gain.setValueAtTime(0.32, now);
+    fdnSumIn.gain.setValueAtTime(0.24, now);
     preDelayNode.connect(fdnSumIn);
     earlyGainA.connect(fdnSumIn);
     earlyGainB.connect(fdnSumIn);
@@ -1997,7 +2056,8 @@ class AlienMeditativeAudioEngine {
     ];
     for (let i = 0; i < 4; i++) {
       fdnSumIn.connect(fdnDelays[i]);
-      fdnDelays[i].connect(fdnLpfs[i]);
+      fdnDelays[i].connect(fdnHpfs[i]);
+      fdnHpfs[i].connect(fdnLpfs[i]);
       // Gentle modulation prevents metallic ring
       const modOsc = ctx.createOscillator();
       modOsc.type = 'sine';
@@ -2022,7 +2082,7 @@ class AlienMeditativeAudioEngine {
     const fdnOutPanR = ctx.createStereoPanner();
     fdnOutPanR.pan.setValueAtTime(0.55, now);
     const fdnOutGain = ctx.createGain();
-    fdnOutGain.gain.setValueAtTime(0.32, now);
+    fdnOutGain.gain.setValueAtTime(0.26, now);
     fdnLpfs[0].connect(fdnOutPanL);
     fdnLpfs[2].connect(fdnOutPanL);
     fdnLpfs[1].connect(fdnOutPanR);
@@ -2038,10 +2098,11 @@ class AlienMeditativeAudioEngine {
     const shimHpf = ctx.createBiquadFilter();
     shimHpf.type = 'highpass';
     shimHpf.frequency.setValueAtTime(260, now);
+    shimHpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
     const shimLpf = ctx.createBiquadFilter();
     shimLpf.type = 'lowpass';
     shimLpf.frequency.setValueAtTime(2400, now);
-    shimLpf.Q.setValueAtTime(0.55, now);
+    shimLpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
     const shimmerGain = ctx.createGain();
     shimmerGain.gain.setValueAtTime(clamp(this.config.shimmerSend ?? 0, 0, 1) * 0.48, now);
     shimmerBus.connect(shimHpf);
@@ -2059,6 +2120,7 @@ class AlienMeditativeAudioEngine {
     this.activeEarlySlot = 'A';
     this.activeReverbSpace = initialSpace;
     this.fdnFbGains = fdnFbGains;
+    this.fdnHpfNodes = fdnHpfs;
     this.fdnLpfNodes = fdnLpfs;
     this.fdnLfoOscs = fdnLfoOscs;
     this.shimmerBus = shimmerBus;
@@ -2073,7 +2135,7 @@ class AlienMeditativeAudioEngine {
     const ambientBreathLpf = ctx.createBiquadFilter();
     ambientBreathLpf.type = 'lowpass';
     ambientBreathLpf.frequency.setValueAtTime(1100, now);
-    ambientBreathLpf.Q.setValueAtTime(0.58, now);
+    ambientBreathLpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
     const ambientBreathGain = ctx.createGain();
     ambientBreathGain.gain.setValueAtTime(0.85, now);
     const ambientDryGain = ctx.createGain();
@@ -2096,13 +2158,24 @@ class AlienMeditativeAudioEngine {
     this.ambientDryGain = ambientDryGain;
     this.ambientWetSend = ambientWetSend;
 
-    // 2c. Dual-Tap Doppler-Free Stereo Ping-Pong Analog Tape Echo with Wow Drift
+    // 2c. Dual-Bank Isolated Doppler-Free Stereo Ping-Pong Analog Tape Echo
+    const initialFb = clamp(this.config.tapeEchoFeedback ?? 0.30, 0.1, 0.52);
+    const initialToneHz = clamp(this.config.tapeToneHz ?? 1180, 600, 2400);
+
     const tapeSend = ctx.createGain();
     tapeSend.gain.setValueAtTime(0.36, now);
     const tapeBankAGain = ctx.createGain();
     tapeBankAGain.gain.setValueAtTime(1.0, now);
     const tapeBankBGain = ctx.createGain();
     tapeBankBGain.gain.setValueAtTime(0.0, now);
+    const tapeOutAL = ctx.createGain();
+    tapeOutAL.gain.setValueAtTime(1.0, now);
+    const tapeOutAR = ctx.createGain();
+    tapeOutAR.gain.setValueAtTime(1.0, now);
+    const tapeOutBL = ctx.createGain();
+    tapeOutBL.gain.setValueAtTime(0.0, now);
+    const tapeOutBR = ctx.createGain();
+    tapeOutBR.gain.setValueAtTime(0.0, now);
 
     const tapeDelayL = ctx.createDelay(2.0);
     tapeDelayL.delayTime.setValueAtTime(0.54, now);
@@ -2115,10 +2188,27 @@ class AlienMeditativeAudioEngine {
 
     const tapeLpf = ctx.createBiquadFilter();
     tapeLpf.type = 'lowpass';
-    tapeLpf.frequency.setValueAtTime(clamp(this.config.tapeToneHz ?? 1180, 600, 2400), now);
-    tapeLpf.Q.setValueAtTime(0.65, now);
+    tapeLpf.frequency.setValueAtTime(initialToneHz, now);
+    tapeLpf.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
+    const tapeLpfB = ctx.createBiquadFilter();
+    tapeLpfB.type = 'lowpass';
+    tapeLpfB.frequency.setValueAtTime(initialToneHz, now);
+    tapeLpfB.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
+
+    const tapeHpfA = ctx.createBiquadFilter();
+    tapeHpfA.type = 'highpass';
+    tapeHpfA.frequency.setValueAtTime(75, now);
+    tapeHpfA.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
+    const tapeHpfB = ctx.createBiquadFilter();
+    tapeHpfB.type = 'highpass';
+    tapeHpfB.frequency.setValueAtTime(75, now);
+    tapeHpfB.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
+
     const tapeFb = ctx.createGain();
-    tapeFb.gain.setValueAtTime(clamp(this.config.tapeEchoFeedback ?? 0.30, 0.1, 0.58), now);
+    tapeFb.gain.setValueAtTime(initialFb, now);
+    const tapeFbB = ctx.createGain();
+    tapeFbB.gain.setValueAtTime(initialFb, now);
+
     const tapePanL = ctx.createStereoPanner();
     tapePanL.pan.setValueAtTime(-0.64, now);
     const tapePanR = ctx.createStereoPanner();
@@ -2139,26 +2229,34 @@ class AlienMeditativeAudioEngine {
     tapeWowLfo.start(now);
 
     tapeSend.connect(tapeBankAGain);
-    tapeSend.connect(tapeBankBGain);
     tapeBankAGain.connect(tapeDelayL);
-    tapeBankBGain.connect(tapeDelayLB);
-
     tapeDelayL.connect(tapeLpf);
-    tapeDelayLB.connect(tapeLpf);
-    tapeLpf.connect(tapePanL);
+    tapeLpf.connect(tapeOutAL);
+    tapeOutAL.connect(tapePanL);
+    tapeLpf.connect(tapeDelayR);
+    tapeDelayR.connect(tapeOutAR);
+    tapeOutAR.connect(tapePanR);
+    tapeDelayR.connect(tapeFb);
+    tapeFb.connect(tapeHpfA);
+    tapeHpfA.connect(tapeDelayL);
+
+    tapeSend.connect(tapeBankBGain);
+    tapeBankBGain.connect(tapeDelayLB);
+    tapeDelayLB.connect(tapeLpfB);
+    tapeLpfB.connect(tapeOutBL);
+    tapeOutBL.connect(tapePanL);
+    tapeLpfB.connect(tapeDelayRB);
+    tapeDelayRB.connect(tapeOutBR);
+    tapeOutBR.connect(tapePanR);
+    tapeDelayRB.connect(tapeFbB);
+    tapeFbB.connect(tapeHpfB);
+    tapeHpfB.connect(tapeDelayLB);
+
     tapePanL.connect(mixPreEqBus);
     tapePanL.connect(tapeWetTap);
-    tapeLpf.connect(tapeDelayR);
-    tapeLpf.connect(tapeDelayRB);
-    tapeDelayR.connect(tapePanR);
-    tapeDelayRB.connect(tapePanR);
     tapePanR.connect(mixPreEqBus);
     tapePanR.connect(tapeWetTap);
     tapeWetTap.connect(this.wetBus);
-    tapeDelayR.connect(tapeFb);
-    tapeDelayRB.connect(tapeFb);
-    tapeFb.connect(tapeDelayL);
-    tapeFb.connect(tapeDelayLB);
 
     this.tapeSendGain = tapeSend;
     this.tapeDelayL = tapeDelayL;
@@ -2167,11 +2265,19 @@ class AlienMeditativeAudioEngine {
     this.tapeDelayRB = tapeDelayRB;
     this.tapeBankAGain = tapeBankAGain;
     this.tapeBankBGain = tapeBankBGain;
+    this.tapeOutAL = tapeOutAL;
+    this.tapeOutAR = tapeOutAR;
+    this.tapeOutBL = tapeOutBL;
+    this.tapeOutBR = tapeOutBR;
     this.activeTapeBank = 'A';
     this.activeTapeDelayLSec = 0.54;
     this.activeTapeDelayRSec = 0.78;
     this.tapeLpf = tapeLpf;
+    this.tapeLpfB = tapeLpfB;
+    this.tapeHpfA = tapeHpfA;
+    this.tapeHpfB = tapeHpfB;
     this.tapeFeedback = tapeFb;
+    this.tapeFeedbackB = tapeFbB;
     this.tapePanL = tapePanL;
     this.tapePanR = tapePanR;
     this.tapeWetTap = tapeWetTap;
@@ -2182,17 +2288,17 @@ class AlienMeditativeAudioEngine {
     const hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
     hpf.frequency.setValueAtTime(38, now);
-    hpf.Q.setValueAtTime(0.7, now);
+    hpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
 
     const lpf1 = ctx.createBiquadFilter();
     lpf1.type = 'lowpass';
     lpf1.frequency.setValueAtTime(380, now);
-    lpf1.Q.setValueAtTime(0.62, now);
+    lpf1.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
 
     const lpf2 = ctx.createBiquadFilter();
     lpf2.type = 'lowpass';
     lpf2.frequency.setValueAtTime(380, now);
-    lpf2.Q.setValueAtTime(0.62, now);
+    lpf2.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
 
     const bGain = ctx.createGain();
     bGain.gain.setValueAtTime(0.0001, now);
@@ -2237,7 +2343,7 @@ class AlienMeditativeAudioEngine {
     const dLpf = ctx.createBiquadFilter();
     dLpf.type = 'lowpass';
     dLpf.frequency.setValueAtTime(460, now);
-    dLpf.Q.setValueAtTime(0.68, now);
+    dLpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
 
     const dGain = ctx.createGain();
     dGain.gain.setValueAtTime(0.0001, now);
@@ -2303,6 +2409,7 @@ class AlienMeditativeAudioEngine {
     const binFilter = ctx.createBiquadFilter();
     binFilter.type = 'lowpass';
     binFilter.frequency.setValueAtTime(420, now);
+    binFilter.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
     const binGain = ctx.createGain();
     binGain.gain.setValueAtTime(0.0001, now);
     binOscL.connect(binPanL);
@@ -2422,6 +2529,7 @@ class AlienMeditativeAudioEngine {
     this.earlyGainB = null;
     this.reverbIrCache.clear();
     this.fdnFbGains = [];
+    this.fdnHpfNodes = [];
     this.fdnLpfNodes = [];
     this.fdnLfoOscs = [];
     this.shimmerBus = null;
@@ -2444,12 +2552,20 @@ class AlienMeditativeAudioEngine {
       this.tapeSendGain?.disconnect();
       this.tapeBankAGain?.disconnect();
       this.tapeBankBGain?.disconnect();
+      this.tapeOutAL?.disconnect();
+      this.tapeOutAR?.disconnect();
+      this.tapeOutBL?.disconnect();
+      this.tapeOutBR?.disconnect();
       this.tapeDelayL?.disconnect();
       this.tapeDelayR?.disconnect();
       this.tapeDelayLB?.disconnect();
       this.tapeDelayRB?.disconnect();
       this.tapeLpf?.disconnect();
+      this.tapeLpfB?.disconnect();
+      this.tapeHpfA?.disconnect();
+      this.tapeHpfB?.disconnect();
       this.tapeFeedback?.disconnect();
+      this.tapeFeedbackB?.disconnect();
       this.tapePanL?.disconnect();
       this.tapePanR?.disconnect();
       this.tapeWetTap?.disconnect();
@@ -2467,12 +2583,20 @@ class AlienMeditativeAudioEngine {
     this.tapeSendGain = null;
     this.tapeBankAGain = null;
     this.tapeBankBGain = null;
+    this.tapeOutAL = null;
+    this.tapeOutAR = null;
+    this.tapeOutBL = null;
+    this.tapeOutBR = null;
     this.tapeDelayL = null;
     this.tapeDelayR = null;
     this.tapeDelayLB = null;
     this.tapeDelayRB = null;
     this.tapeLpf = null;
+    this.tapeLpfB = null;
+    this.tapeHpfA = null;
+    this.tapeHpfB = null;
     this.tapeFeedback = null;
+    this.tapeFeedbackB = null;
     this.tapePanL = null;
     this.tapePanR = null;
     this.tapeWetTap = null;
@@ -2644,12 +2768,15 @@ class AlienMeditativeAudioEngine {
       const sendLevel = clamp(0.36 + this.modOffsets.tape_echo_send * 0.28, 0.06, 0.72);
       this.tapeSendGain.gain.setTargetAtTime(sendLevel, now, 0.14);
     }
-    if (this.tapeLpf) {
+    if (this.tapeLpf || this.tapeLpfB) {
       const toneHz = clamp((this.config.tapeToneHz ?? 1180) + this.modOffsets.filter_openness * 420, 600, 2400);
-      this.tapeLpf.frequency.setTargetAtTime(toneHz, now, 0.14);
+      this.tapeLpf?.frequency.setTargetAtTime(toneHz, now, 0.14);
+      this.tapeLpfB?.frequency.setTargetAtTime(toneHz, now, 0.14);
     }
-    if (this.tapeFeedback) {
-      this.tapeFeedback.gain.setTargetAtTime(clamp(this.config.tapeEchoFeedback ?? 0.30, 0.10, 0.58), now, 0.14);
+    if (this.tapeFeedback || this.tapeFeedbackB) {
+      const fb = clamp(this.config.tapeEchoFeedback ?? 0.30, 0.10, 0.52);
+      this.tapeFeedback?.gain.setTargetAtTime(fb, now, 0.14);
+      this.tapeFeedbackB?.gain.setTargetAtTime(fb, now, 0.14);
     }
     if (this.tapeWowGain) {
       const wowDepth = 0.0004 + clamp(this.config.tapeWowDepth ?? 0.25, 0, 1) * 0.0042;
@@ -2693,18 +2820,26 @@ class AlienMeditativeAudioEngine {
     if (Math.abs(targetL - this.activeTapeDelayLSec) <= 0.035 && Math.abs(targetR - this.activeTapeDelayRSec) <= 0.035) {
       return;
     }
-    // Crossfade silent bank after instant delayTime update to avoid Doppler pitch chirp
+    // Crossfade isolated output taps and inputs after instant delayTime update to avoid Doppler chirp
     if (this.activeTapeBank === 'A') {
       this.tapeDelayLB.delayTime.setValueAtTime(targetL, now);
       this.tapeDelayRB.delayTime.setValueAtTime(targetR, now);
       this.tapeBankAGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.tapeOutAL?.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.tapeOutAR?.gain.setTargetAtTime(0.0001, now, 0.16);
       this.tapeBankBGain.gain.setTargetAtTime(1.0, now, 0.16);
+      this.tapeOutBL?.gain.setTargetAtTime(1.0, now, 0.16);
+      this.tapeOutBR?.gain.setTargetAtTime(1.0, now, 0.16);
       this.activeTapeBank = 'B';
     } else {
       this.tapeDelayL.delayTime.setValueAtTime(targetL, now);
       this.tapeDelayR.delayTime.setValueAtTime(targetR, now);
       this.tapeBankBGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.tapeOutBL?.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.tapeOutBR?.gain.setTargetAtTime(0.0001, now, 0.16);
       this.tapeBankAGain.gain.setTargetAtTime(1.0, now, 0.16);
+      this.tapeOutAL?.gain.setTargetAtTime(1.0, now, 0.16);
+      this.tapeOutAR?.gain.setTargetAtTime(1.0, now, 0.16);
       this.activeTapeBank = 'A';
     }
     this.activeTapeDelayLSec = targetL;
@@ -3784,7 +3919,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(clamp(lpfHz, 180, 1600), t0);
-    lpf.Q.setValueAtTime(0.65, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
@@ -3827,7 +3962,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(clamp(lpfHz, 180, 1650), t0);
-    lpf.Q.setValueAtTime(0.65, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
@@ -3883,7 +4018,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(clamp(f1 * 2.4, 420, 1650), t0);
-    lpf.Q.setValueAtTime(0.6, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const panner = ctx.createStereoPanner();
     panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
@@ -3963,7 +4098,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(clamp(lpfHz, 200, 1100), t0);
-    lpf.Q.setValueAtTime(0.65, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
@@ -4019,7 +4154,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(820, t0);
-    lpf.Q.setValueAtTime(0.68, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
@@ -4147,13 +4282,14 @@ class AlienMeditativeAudioEngine {
       this.lastMusicStepAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     }
 
-    if (this.tapeFeedback) {
+    if (this.tapeFeedback || this.tapeFeedbackB) {
       const fbBase = clamp(
         (this.config.tapeEchoFeedback ?? 0.30) * 0.55 + ev.tapeEchoFeedback * 0.45,
         0.10,
-        0.58
+        0.52
       );
-      this.tapeFeedback.gain.setTargetAtTime(fbBase, now, 0.3);
+      this.tapeFeedback?.gain.setTargetAtTime(fbBase, now, 0.3);
+      this.tapeFeedbackB?.gain.setTargetAtTime(fbBase, now, 0.3);
     }
 
     const baseVol = clamp(volume, 0, 1);
@@ -4292,7 +4428,7 @@ class AlienMeditativeAudioEngine {
       const lpf = ctx.createBiquadFilter();
       lpf.type = 'lowpass';
       lpf.frequency.setValueAtTime(clamp(baseLpf + (freqsHz.length - i) * 45, 420, 1450), t0);
-      lpf.Q.setValueAtTime(0.62, t0);
+      lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.0001, t0);
@@ -4473,7 +4609,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(185, t0);
-    lpf.Q.setValueAtTime(0.65, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t0);
@@ -4641,7 +4777,7 @@ class AlienMeditativeAudioEngine {
 
       const lpf = ctx.createBiquadFilter();
       lpf.type = 'lowpass';
-      lpf.Q.setValueAtTime(0.68, t0);
+      lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
       lpf.frequency.setValueAtTime(580, t0);
       lpf.frequency.linearRampToValueAtTime(clamp(1520 - suspension * 240, 960, 1520), t0 + atk);
       lpf.frequency.exponentialRampToValueAtTime(820, t0 + atk + dec);
@@ -4726,6 +4862,7 @@ class AlienMeditativeAudioEngine {
       const thudLpf = ctx.createBiquadFilter();
       thudLpf.type = 'lowpass';
       thudLpf.frequency.setValueAtTime(240, t0);
+      thudLpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
       const gThud = ctx.createGain();
       gThud.gain.setValueAtTime(0.0001, t0);
       gThud.gain.linearRampToValueAtTime(peakGain * 0.14, t0 + 0.008);
@@ -4734,7 +4871,7 @@ class AlienMeditativeAudioEngine {
       const lpf = ctx.createBiquadFilter();
       lpf.type = 'lowpass';
       lpf.frequency.setValueAtTime(960, t0);
-      lpf.Q.setValueAtTime(0.62, t0);
+      lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
       oscMain.connect(gMain);
       oscWarm.connect(gWarm);
@@ -4803,7 +4940,7 @@ class AlienMeditativeAudioEngine {
       const lpf = ctx.createBiquadFilter();
       lpf.type = 'lowpass';
       lpf.frequency.setValueAtTime(clamp(1650 - suspension * 260, 1100, 1750), t0);
-      lpf.Q.setValueAtTime(0.58, t0);
+      lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
       oscMain.connect(gMain);
       oscOct.connect(gOct);
@@ -4857,7 +4994,7 @@ class AlienMeditativeAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(1400, t0);
-    lpf.Q.setValueAtTime(0.6, t0);
+    lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
     const tremOut = ctx.createGain();
     tremOut.gain.setValueAtTime(1.0, t0);
@@ -4926,7 +5063,7 @@ class AlienMeditativeAudioEngine {
       const lpf = ctx.createBiquadFilter();
       lpf.type = 'lowpass';
       lpf.frequency.setValueAtTime(460, t0);
-      lpf.Q.setValueAtTime(0.65, t0);
+      lpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, t0);
 
       const atk = 1.6;
       const dec = 3.4;

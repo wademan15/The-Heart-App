@@ -2110,7 +2110,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                   <input
                     type="range"
                     min={0.1}
-                    max={0.58}
+                    max={0.52}
                     step={0.02}
                     value={config.tapeEchoFeedback ?? 0.30}
                     {...sliderHandlers}

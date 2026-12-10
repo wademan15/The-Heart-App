@@ -357,7 +357,7 @@ export class InstrumentSampleEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(clamp(opts.lpfHz, 260, 8500), t0);
-    lpf.Q.setValueAtTime(0.62, t0);
+    lpf.Q.setValueAtTime(-3.0103, t0);
 
     const panner = ctx.createStereoPanner();
     panner.pan.setValueAtTime(clamp(opts.pan, -0.78, 0.78), t0);

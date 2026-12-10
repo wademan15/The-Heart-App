@@ -982,7 +982,7 @@ export class BiofeedbackSampleEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(8400, now);
-    lpf.Q.setValueAtTime(0.62, now);
+    lpf.Q.setValueAtTime(-3.0103, now);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
@@ -1452,7 +1452,7 @@ export class BiofeedbackSampleEngine {
     const lpf = this.ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(variedLpf, now);
-    lpf.Q.setValueAtTime(0.62, now);
+    lpf.Q.setValueAtTime(-3.0103, now);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);

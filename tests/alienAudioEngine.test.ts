@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ALL_INSTRUMENT_SAMPLE_FILES,
+  BUTTERWORTH_Q_DB,
+  DAMPED_LOOP_Q_DB,
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
   EMPTY_MOD_MATRIX,
   LIVING_DRONE_META,
@@ -22,6 +24,7 @@ import {
   computeHadamardFdnFeedback,
   computePacerBreathPhaseRad,
   computeSuspensionFactor,
+  computeWebAudioLowpassMagSq,
   detectBreathPhaseTurnaround,
   detectVoiceRangePreset,
   evaluateHorizonAudioState,
@@ -36,6 +39,7 @@ import {
   type AlienNoiseModel,
   type AmbientMusicStyleId
 } from '../services/alienAudioEngine.ts';
+import { ALL_SOUND_MIX_PRESETS, applyPresetToConfig } from '../services/soundMixPresets.ts';
 import { INSTRUMENT_ZONE_BANKS } from '../services/instrumentSampleEngine.ts';
 import {
   computeTrimmedLoopBounds,
@@ -997,4 +1001,58 @@ test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial saf
   assert.equal(advCfg.syncTimbre, 'harp_golden_bloom');
   assert.equal(advCfg.turnaroundTimbre, 'kalimba_drop_cue');
   assert.equal(advCfg.noiseModel, 'kelp_surge');
+});
+
+test('Web Audio lowpass Q-in-dB closed-loop FDN & isolated Tape Echo remain strictly < 1.0 loop gain across all 58 presets', () => {
+  // Verify why linear positive Q=0.5 dB caused +1.59 dB (1.20x) cutoff bump while passive dB Q stays <= 1.0
+  let peakBuggyMag = 0;
+  let peakButterMag = 0;
+  let peakDampedMag = 0;
+  for (let hz = 20; hz <= 23900; hz += hz < 1500 ? 10 : 50) {
+    peakBuggyMag = Math.max(peakBuggyMag, Math.sqrt(computeWebAudioLowpassMagSq(hz, 4500, 0.5)));
+    peakButterMag = Math.max(
+      peakButterMag,
+      Math.sqrt(computeWebAudioLowpassMagSq(hz, 4500, BUTTERWORTH_Q_DB))
+    );
+    peakDampedMag = Math.max(
+      peakDampedMag,
+      Math.sqrt(computeWebAudioLowpassMagSq(hz, 4500, DAMPED_LOOP_Q_DB))
+    );
+  }
+  assert.ok(peakBuggyMag > 1.19, `Positive dB Q=0.5 should peak > 1.19, got ${peakBuggyMag}`);
+  assert.ok(peakButterMag <= 1.0005, `Butterworth Q_dB must never peak above unity, got ${peakButterMag}`);
+  assert.ok(peakDampedMag <= 1.0001, `Damped loop Q_dB must never peak above unity, got ${peakDampedMag}`);
+
+  // Sweep every preset and worst-case extreme settings across all frequencies
+  const extremeCfg = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    reverbDecaySec: 20,
+    tapeEchoFeedback: 0.99,
+    tapeToneHz: 2400
+  });
+  assert.equal(extremeCfg.tapeEchoFeedback, 0.52);
+
+  for (const cfg of [
+    extremeCfg,
+    ...ALL_SOUND_MIX_PRESETS.map((p) => applyPresetToConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, p))
+  ]) {
+    const fdnGain = computeHadamardFdnFeedback(cfg.reverbDecaySec ?? 5.6);
+    const fdnCut = cfg.reverbSpace === 'stone_chapel' ? 5200 : 4500;
+    const tapeGain = cfg.tapeEchoFeedback ?? 0.3;
+    const tapeCut = cfg.tapeToneHz ?? 1180;
+
+    let maxFdnLoop = 0;
+    let maxTapeLoop = 0;
+    for (let hz = 20; hz <= 22000; hz += 60) {
+      maxFdnLoop = Math.max(
+        maxFdnLoop,
+        fdnGain * Math.sqrt(computeWebAudioLowpassMagSq(hz, fdnCut, DAMPED_LOOP_Q_DB))
+      );
+      maxTapeLoop = Math.max(
+        maxTapeLoop,
+        tapeGain * Math.sqrt(computeWebAudioLowpassMagSq(hz, tapeCut, DAMPED_LOOP_Q_DB))
+      );
+    }
+    assert.ok(maxFdnLoop <= 0.915, `FDN loop gain >= 0.915 for ${cfg.activePresetId}: ${maxFdnLoop}`);
+    assert.ok(maxTapeLoop <= 0.525, `Tape loop gain >= 0.525 for ${cfg.activePresetId}: ${maxTapeLoop}`);
+  }
 });
