@@ -1143,64 +1143,63 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
           } 0%, transparent 68%)`
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Left: Transport Play/Pause + Now-Playing Soundscape */}
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={onToggleActive}
-              aria-pressed={active}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 whitespace-nowrap ${
-                active
-                  ? isDarkMode
-                    ? 'bg-amber-300 text-slate-950 shadow-[0_4px_18px_rgba(251,191,36,0.28)] hover:bg-amber-200'
-                    : 'bg-stone-900 text-white shadow-sm hover:bg-stone-800'
-                  : isDarkMode
-                    ? 'bg-white/[0.08] border border-white/15 text-slate-200 hover:bg-white/[0.14]'
-                    : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-100'
-              }`}
-            >
-              {active ? (
-                <svg viewBox="0 0 14 14" className="w-3 h-3 shrink-0 fill-current" aria-hidden="true">
-                  <rect x="3" y="2.5" width="2.7" height="9" rx="0.8" />
-                  <rect x="8.3" y="2.5" width="2.7" height="9" rx="0.8" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 14 14" className="w-3 h-3 shrink-0 fill-current" aria-hidden="true">
-                  <path d="M3.5 2.4a.6.6 0 0 1 .9-.52l7.4 4.6a.6.6 0 0 1 0 1.04l-7.4 4.6a.6.6 0 0 1-.9-.52V2.4Z" />
-                </svg>
-              )}
-              <span>{active ? 'Audio On' : 'Audio Off'}</span>
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2">
+          {/* 1. Transport Play/Pause */}
+          <button
+            type="button"
+            onClick={onToggleActive}
+            aria-pressed={active}
+            className={`order-1 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-medium transition-all shrink-0 whitespace-nowrap ${
+              active
+                ? isDarkMode
+                  ? 'bg-amber-300 text-slate-950 shadow-[0_4px_18px_rgba(251,191,36,0.28)] hover:bg-amber-200'
+                  : 'bg-stone-900 text-white shadow-sm hover:bg-stone-800'
+                : isDarkMode
+                  ? 'bg-white/[0.08] border border-white/15 text-slate-200 hover:bg-white/[0.14]'
+                  : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-100'
+            }`}
+          >
+            {active ? (
+              <svg viewBox="0 0 14 14" className="w-3 h-3 shrink-0 fill-current" aria-hidden="true">
+                <rect x="3" y="2.5" width="2.7" height="9" rx="0.8" />
+                <rect x="8.3" y="2.5" width="2.7" height="9" rx="0.8" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 14 14" className="w-3 h-3 shrink-0 fill-current" aria-hidden="true">
+                <path d="M3.5 2.4a.6.6 0 0 1 .9-.52l7.4 4.6a.6.6 0 0 1 0 1.04l-7.4 4.6a.6.6 0 0 1-.9-.52V2.4Z" />
+              </svg>
+            )}
+            <span>{active ? 'Audio On' : 'Audio Off'}</span>
+          </button>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="sr-only">Sound Mixer</span>
-                <span className={`text-[14.5px] font-semibold tracking-[-0.015em] ${surfaceTextPrimary}`}>
-                  {activePreset ? activePreset.label : 'Custom Soundscape'}
-                </span>
-                {activePreset && activeMatchState === 'edited' && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateConfig(applyPresetToConfig(config, activePreset))}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
-                      isDarkMode
-                        ? 'border-amber-300/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
-                        : 'border-amber-500/40 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    }`}
-                  >
-                    Edited · Revert
-                  </button>
-                )}
-              </div>
-              <p className={`text-[11.5px] leading-snug ${surfaceTextSecondary}`}>
-                {activePreset?.subtitle ?? 'Personalized breath, pulse, and acoustic biofeedback blend'}
-              </p>
+          {/* 2. Now-Playing Soundscape (full-width row on mobile, inline flex-1 on desktop) */}
+          <div className="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:min-w-[12rem]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="sr-only">Sound Mixer</span>
+              <span className={`text-[14.5px] font-semibold tracking-[-0.015em] ${surfaceTextPrimary}`}>
+                {activePreset ? activePreset.label : 'Custom Soundscape'}
+              </span>
+              {activePreset && activeMatchState === 'edited' && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateConfig(applyPresetToConfig(config, activePreset))}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                    isDarkMode
+                      ? 'border-amber-300/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
+                      : 'border-amber-500/40 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  }`}
+                >
+                  Edited · Revert
+                </button>
+              )}
             </div>
+            <p className={`text-[11.5px] leading-snug ${surfaceTextSecondary}`}>
+              {activePreset?.subtitle ?? 'Personalized breath, pulse, and acoustic biofeedback blend'}
+            </p>
           </div>
 
-          {/* Right: Presets | Advanced Switcher + Reset & Close */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* 3. Presets | Advanced Switcher + Reset & Close */}
+          <div className="order-2 sm:order-3 ml-auto sm:ml-0 flex items-center gap-1 sm:gap-1.5 shrink-0">
             <div
               role="tablist"
               aria-label="Sound Mixer Views"
@@ -1215,7 +1214,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'mix'}
                 onClick={() => setActiveTab('mix')}
-                className={`px-3 py-1 rounded-[10px] text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-1 rounded-[10px] text-[11px] sm:text-[11.5px] font-medium transition-all whitespace-nowrap ${
                   activeTab === 'mix'
                     ? isDarkMode
                       ? 'bg-white/[0.14] text-white shadow-sm'
@@ -1232,7 +1231,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 role="tab"
                 aria-selected={activeTab === 'advanced'}
                 onClick={() => setActiveTab('advanced')}
-                className={`px-3 py-1 rounded-[10px] text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-1 rounded-[10px] text-[11px] sm:text-[11.5px] font-medium transition-all whitespace-nowrap ${
                   activeTab === 'advanced'
                     ? isDarkMode
                       ? 'bg-white/[0.14] text-white shadow-sm'
@@ -1250,7 +1249,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
               type="button"
               onClick={onReset}
               title="Reset Sound Mixer to Velvet Muse Defaults"
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors whitespace-nowrap ${
+              className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 isDarkMode
                   ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
                   : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
