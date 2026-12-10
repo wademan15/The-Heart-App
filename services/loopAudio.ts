@@ -15,6 +15,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 const AUDIO_ID = 'loop_dipole_ping';
 
@@ -25,9 +26,14 @@ class LoopDipoleAudioService {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register(AUDIO_ID, 'SYNTH', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      AUDIO_ID,
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'VCG Loop Ping', moduleId: 'loop' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
         this.stopInternal();
@@ -74,7 +80,7 @@ class LoopDipoleAudioService {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim(AUDIO_ID, 'SYNTH');
+    audioArbiter.claim(AUDIO_ID, 'PROBE');
     this.active = true;
     this.notify();
     return true;
@@ -86,7 +92,7 @@ class LoopDipoleAudioService {
    * @param odd True when the beat was flagged as a morphology or amplitude outlier
    */
   public triggerBeat(corr: number, odd: boolean): void {
-    if (!this.active || audioArbiter.isMuted()) return;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
@@ -98,14 +104,15 @@ class LoopDipoleAudioService {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
+      const rootHz = alienAudioEngine.getActiveRootHz();
       if (odd) {
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(215, now);
-        osc.frequency.exponentialRampToValueAtTime(175, now + 0.08);
+        osc.frequency.setValueAtTime(rootHz * 1.5, now);
+        osc.frequency.exponentialRampToValueAtTime(rootHz * 1.125, now + 0.08);
       } else {
         const clampedCorr = Number.isFinite(corr) ? Math.max(0.75, Math.min(1, corr)) : 0.9;
         const norm = (clampedCorr - 0.75) / 0.25; // 0..1
-        const freq = 432 + norm * 96; // 432 Hz .. 528 Hz
+        const freq = rootHz * (2.5 + norm * 0.5); // Key-locked major-third to fifth octave
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, now);
       }

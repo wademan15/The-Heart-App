@@ -25,9 +25,14 @@ class TelemetryMonitorAudio {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('telemetry-monitor', 'DRONE', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      'telemetry-monitor',
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'Strap Signal Monitor', moduleId: 'telemetry' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
         this.stopInternal();
@@ -79,7 +84,7 @@ class TelemetryMonitorAudio {
       this.previewSuspendTimer = null;
     }
 
-    audioArbiter.claim('telemetry-monitor', 'DRONE');
+    audioArbiter.claim('telemetry-monitor', 'PROBE');
     this.active = true;
     this.lastCueMs = 0;
     this.notify();
@@ -91,7 +96,7 @@ class TelemetryMonitorAudio {
    * Respects master mute and masterVolume unconditionally.
    */
   public emitCue(kind: TelemetryCueKind, opts?: { forceCadence?: boolean }): boolean {
-    if (!this.active || audioArbiter.isMuted()) return false;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return false;
     const nowMs = Date.now();
     if (!opts?.forceCadence && nowMs - this.lastCueMs < 900) return false;
     this.lastCueMs = nowMs;

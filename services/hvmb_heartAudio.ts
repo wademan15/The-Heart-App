@@ -12,6 +12,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 export interface HvmbAudioState {
   active: boolean;
@@ -40,9 +41,15 @@ class HvmbHeartAudioEngine {
   private listeners = new Set<(state: HvmbAudioState) => void>();
 
   constructor() {
-    audioArbiter.register('hvmb-heart-audio', 'DRONE', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      'hvmb-heart-audio',
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: '3D HVMB Valves', moduleId: 'hvmb_heart' }
+    );
+    alienAudioEngine.subscribeConfig(() => this.syncMasterGain());
 
     audioArbiter.subscribeMute(muted => {
       if (muted) {
@@ -93,9 +100,10 @@ class HvmbHeartAudioEngine {
   private syncMasterGain(): void {
     if (!this.active || !this.ctx || this.ctx.state === 'closed' || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const target = audioArbiter.isMuted()
-      ? 0.0001
-      : Math.max(0.0001, 0.075 * this.masterVolume * (0.85 + 0.25 * this.coherenceNorm));
+    const target =
+      audioArbiter.isMuted() || alienAudioEngine.isActive()
+        ? 0.0001
+        : Math.max(0.0001, 0.075 * this.masterVolume * (0.85 + 0.25 * this.coherenceNorm));
     try {
       this.masterGain.gain.setTargetAtTime(target, now, 0.14);
     } catch {
@@ -143,7 +151,7 @@ class HvmbHeartAudioEngine {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('hvmb-heart-audio', 'DRONE');
+    audioArbiter.claim('hvmb-heart-audio', 'PROBE');
 
     const now = ctx.currentTime;
     const rootOsc = ctx.createOscillator();
@@ -211,7 +219,7 @@ class HvmbHeartAudioEngine {
    * electromechanical valve pair anchored to the incoming R-peak.
    */
   public triggerBeat(pepMs: number, lvetMs: number, coherencePct?: number): void {
-    if (!this.active || !this.valveCadenceEnabled || audioArbiter.isMuted()) return;
+    if (!this.active || !this.valveCadenceEnabled || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 

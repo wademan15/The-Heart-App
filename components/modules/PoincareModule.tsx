@@ -244,11 +244,13 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
 
   // Pause & suspend native audio whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       poincareHarmonicAudio.stop();
+    } else if (isHidden) {
+      poincareHarmonicAudio.onUnmount();
     }
     return () => {
-      poincareHarmonicAudio.stop();
+      poincareHarmonicAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

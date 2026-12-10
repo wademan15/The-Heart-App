@@ -19,6 +19,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 class VascularTransitAudio {
   private ctx: AudioContext | null = null;
@@ -28,9 +29,14 @@ class VascularTransitAudio {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('vascular-transit', 'DRONE', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      'vascular-transit',
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'Vascular PTT Arrival', moduleId: 'vascular' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
         this.stopInternal();
@@ -71,7 +77,7 @@ class VascularTransitAudio {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('vascular-transit', 'DRONE');
+    audioArbiter.claim('vascular-transit', 'PROBE');
     this.active = true;
     this.lastPulseMs = 0;
     this.notify();
@@ -83,7 +89,7 @@ class VascularTransitAudio {
    * Pitch descends gently as transit time lengthens (vasodilation / relaxation).
    */
   public triggerPulseArrival(pttMs: number, deltaMs: number | null, sqi: number): void {
-    if (!this.active || audioArbiter.isMuted()) return;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     if (!this.ctx || this.ctx.state === 'closed') return;
     if (!Number.isFinite(pttMs) || pttMs < 40 || pttMs > 600) return;
     if (!Number.isFinite(sqi) || sqi < 50) return;
@@ -101,10 +107,11 @@ class VascularTransitAudio {
     const now = ctx.currentTime;
     const vol = Math.max(0.0001, this.masterVolume * 0.12);
 
-    // Reference PTT around 200 ms -> ~156 Hz (warm low D#3); longer PTT lowers pitch gently
+    // Anchor PTT tone to active Sound Studio key so relaxation intervals stay consonant
     const clampedPtt = Math.max(100, Math.min(340, pttMs));
     const normStiffness = (200 - clampedPtt) / 140; // -1 (very relaxed) .. +0.71 (stiffer)
-    const baseHz = 156 * Math.pow(2, normStiffness * 0.28);
+    const rootRef = alienAudioEngine.getActiveRootHz() * 1.25;
+    const baseHz = rootRef * Math.pow(2, normStiffness * 0.28);
 
     // Subtle harmonic fifth blooms gently when delta transit time is positive (vasodilation)
     const relaxedBloom =

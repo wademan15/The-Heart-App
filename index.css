@@ -1,3 +1,64 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Day-Mode theme adapter for the shared Sound Mixer dialog in main workspaces */
+.sound-mixer-day section {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+}
+.sound-mixer-day .text-amber-100,
+.sound-mixer-day .text-amber-200,
+.sound-mixer-day [class*="text-amber-200"],
+.sound-mixer-day [class*="text-amber-100"] {
+  color: #92400e !important;
+}
+.sound-mixer-day .text-cyan-100,
+.sound-mixer-day .text-cyan-200,
+.sound-mixer-day [class*="text-cyan-300"],
+.sound-mixer-day [class*="text-cyan-200"],
+.sound-mixer-day [class*="text-cyan-100"] {
+  color: #0e7490 !important;
+}
+.sound-mixer-day .text-emerald-200,
+.sound-mixer-day .text-rose-200 {
+  color: #065f46 !important;
+}
+.sound-mixer-day .text-slate-100,
+.sound-mixer-day .text-slate-200,
+.sound-mixer-day .text-slate-300 {
+  color: #1e293b !important;
+}
+.sound-mixer-day .text-slate-400 {
+  color: #475569 !important;
+}
+.sound-mixer-day select,
+.sound-mixer-day optgroup,
+.sound-mixer-day option {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+.sound-mixer-day input[type="range"] {
+  background-color: #cbd5e1 !important;
+}
+.sound-mixer-day [class*="bg-slate-900"],
+.sound-mixer-day [class*="bg-slate-800"],
+.sound-mixer-day [class*="bg-\[#060d1"] {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+.sound-mixer-day [class*="bg-cyan-400/20"] {
+  background-color: #cffafe !important;
+  border-color: #0891b2 !important;
+  color: #164e63 !important;
+}
+.sound-mixer-day [class*="bg-amber-400/20"] {
+  background-color: #fef3c7 !important;
+  border-color: #d97706 !important;
+  color: #78350f !important;
+}
+.sound-mixer-day [class*="border-slate-7"],
+.sound-mixer-day [class*="border-slate-8"] {
+  border-color: #cbd5e1 !important;
+}

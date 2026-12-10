@@ -21,7 +21,8 @@ import {
   VolumeX,
   Headphones,
   SlidersHorizontal,
-  HeartPulse
+  HeartPulse,
+  Sparkles
 } from 'lucide-react';
 import {
   CHAPTER_META,
@@ -39,8 +40,11 @@ import {
   HEARTBEAT_PRESETS
 } from '../../services/heartbeatAudioEngine';
 import { moduleAudioEngine, ModuleAudioState } from '../../services/moduleAudioEngine';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
+import { QUICK_MIX_PRESETS, isPresetMatched } from '../alien/AlienAudioMixerPopover';
+import { useSoundStudioState } from '../shared/SoundStudioPopover';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
@@ -116,6 +120,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const [audioState, setAudioState] = useState<ModuleAudioState>(() => moduleAudioEngine.getState());
   const [showVoiceCustomizer, setShowVoiceCustomizer] = useState(false);
   const [showHeartbeatEditor, setShowHeartbeatEditor] = useState(false);
+  const soundState = useSoundStudioState();
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
@@ -313,9 +318,56 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
             </div>
           </div>
 
-          {/* Direct 1-Tap Voice & Audio Cues Control Block (Zero hidden drawers) */}
+          {/* Direct 1-Tap Sound Studio & Audio Control Block (Zero hidden drawers) */}
           <div className="space-y-2">
-            <div className={`text-[11px] font-semibold px-0.5 ${sectionLabelCls}`}>Voice & Audio Cues</div>
+            <div className={`text-[11px] font-semibold px-0.5 ${sectionLabelCls}`}>Sound Studio & Voice</div>
+            <div className={`p-2 rounded-lg border space-y-2 ${isDarkMode ? 'border-slate-800/90 bg-slate-900/40' : 'border-slate-200 bg-slate-50'}`}>
+              <button
+                type="button"
+                onClick={() => alienAudioEngine.toggle('horizon')}
+                aria-pressed={soundState.active}
+                className={`w-full h-9 px-2.5 inline-flex items-center justify-between rounded-lg border text-xs font-semibold transition-colors ${
+                  soundState.active
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : idleBtnCls
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles size={13} />
+                  <span>Sound Studio</span>
+                </span>
+                <span className="font-mono text-[10px]">{soundState.active ? 'ON' : 'OFF'}</span>
+              </button>
+              <div className="flex flex-wrap gap-1">
+                {QUICK_MIX_PRESETS.slice(0, 4).map((preset) => {
+                  const matched = isPresetMatched(soundState.config, preset);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={matched}
+                      onClick={() => {
+                        alienAudioEngine.updateConfig(preset.patch);
+                        if (!soundState.active) alienAudioEngine.start('horizon');
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors ${
+                        matched
+                          ? isDarkMode
+                            ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                            : 'border-cyan-500 bg-cyan-100 text-cyan-900'
+                          : isDarkMode
+                            ? 'border-slate-700/70 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50'
+                            : 'border-slate-300 bg-white text-slate-700 hover:border-cyan-500'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"

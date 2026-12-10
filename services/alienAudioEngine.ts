@@ -11,6 +11,8 @@
  */
 
 import { audioArbiter, createAudioContext } from './audioArbiter.ts';
+import { sensoryCueEngine } from './sensoryCueEngine.ts';
+import { heartbeatAudioEngine, type HeartbeatPresetId } from './heartbeatAudioEngine.ts';
 import type { AlienChamberId } from '../components/alien/alienTypes.ts';
 import {
   FractalMusicComposer,
@@ -125,12 +127,14 @@ export type AlienTurnaroundTimbre =
   | 'breath_swell'
   | AlienWildlifeTurnaroundTimbre;
 export type AlienHeartbeatTimbre = 'off' | 'stethoscope' | 'sub_pulse' | 'wood_tap' | 'felt_tap';
+export type AlienBreathSource = 'guided' | 'match_h10';
 
 export interface AlienAudioMixerConfig {
   masterVolume: number;       // 0.05..1.0
   reverbMix: number;          // 0.0..1.0
   rootPitchHz: number;        // 80..340 Hz vocal humming & harmonic anchor
   voiceRange: AlienVoiceRangeId;
+  breathSource: AlienBreathSource;
   noiseModel: AlienNoiseModel;
   breathVolume: number;       // 0.0..1.0
   breathBrightness: number;   // 0.0..1.0
@@ -216,15 +220,15 @@ export function computePacerBreathPhaseRad(
 ): number | null {
   const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const label = (phaseLabel || '').toLowerCase();
-  if (label.startsWith('inhale')) {
+  if (label.startsWith('inhale') || label === 'charge_in' || label === 'recovery_in') {
     return normalizePhaseRad(p * Math.PI);
   }
-  if (label.startsWith('exhale')) {
+  if (label.startsWith('exhale') || label === 'charge_out') {
     return normalizePhaseRad(Math.PI + p * Math.PI);
   }
-  if (label.includes('hold')) {
-    if (label.includes('full') || label.includes('in')) return Math.PI;
-    if (label.includes('empty') || label.includes('out')) return 0;
+  if (label.includes('hold') || label === 'retention') {
+    if (label.includes('full') || label.includes('in') || label === 'recovery_hold') return Math.PI;
+    if (label.includes('empty') || label.includes('out') || label === 'retention') return 0;
     if (typeof orbScale === 'number' && Number.isFinite(orbScale)) {
       return orbScale >= 0.64 ? Math.PI : 0;
     }
@@ -414,6 +418,7 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   reverbMix: 0.64,
   rootPitchHz: 128,
   voiceRange: 'baritone',
+  breathSource: 'guided',
   noiseModel: 'brown',
   breathVolume: 0.34,
   breathBrightness: 0.38,
@@ -657,6 +662,10 @@ export function clampAlienAudioMixerConfig(
     reverbMix: clamp(partial.reverbMix ?? base.reverbMix, 0.0, 1.0),
     rootPitchHz: nextRoot,
     voiceRange,
+    breathSource:
+      partial.breathSource === 'match_h10' || partial.breathSource === 'guided'
+        ? partial.breathSource
+        : base.breathSource ?? 'guided',
     noiseModel:
       partial.noiseModel && validNoise.includes(partial.noiseModel) ? partial.noiseModel : base.noiseModel,
     breathVolume: clamp(partial.breathVolume ?? base.breathVolume, 0.0, 1.0),
@@ -1030,11 +1039,144 @@ class AlienMeditativeAudioEngine {
   private instruments = new InstrumentSampleEngine();
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
   private unsubSamples: (() => void) | null = null;
+  private sessionFadeFactor = 1.0;
+  private syncingExternal = false;
+  private cueCtx: AudioContext | null = null;
+  private cueCtxTimer: number | null = null;
 
   constructor() {
     this.unsubSamples = this.samples.subscribeStatus((st) => {
       this.loadingListeners.forEach((fn) => fn(st));
     });
+
+    audioArbiter.subscribeDuck(() => {
+      if (this.running && this.ctx) {
+        this.applyEffectiveMasterGain(this.ctx.currentTime);
+      }
+    });
+
+    audioArbiter.subscribeBlindLock((locked) => {
+      if (this.running && this.ctx) {
+        this.applyEffectiveMasterGain(this.ctx.currentTime);
+        if (locked) {
+          this.samples.setLivingDroneTrack(null);
+          this.samples.setLivingDroneGain(this.ctx.currentTime, 0.0001, 0.08, 6000);
+          this.droneGain?.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.08);
+          this.ambientBreathGain?.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.08);
+        } else {
+          this.applyDroneParameters(this.ctx.currentTime);
+          this.applyAmbientBusShape(this.ctx.currentTime);
+        }
+      }
+    });
+
+    let cueInitialized = false;
+    sensoryCueEngine.subscribe((cueCfg) => {
+      if (!cueInitialized) {
+        cueInitialized = true;
+        return;
+      }
+      if (this.syncingExternal) return;
+      const clampedVol = clamp(cueCfg.masterVolume, 0.05, 1.0);
+      if (Math.abs(clampedVol - this.config.masterVolume) <= 0.015) return;
+      this.syncingExternal = true;
+      try {
+        this.updateConfig({ masterVolume: clampedVol });
+      } finally {
+        this.syncingExternal = false;
+      }
+    });
+
+    let hbInitialized = false;
+    heartbeatAudioEngine.subscribe((hbCfg) => {
+      if (!hbInitialized) {
+        hbInitialized = true;
+        return;
+      }
+      if (this.syncingExternal) return;
+      const mappedTimbre: AlienHeartbeatTimbre = !hbCfg.enabled
+        ? 'off'
+        : hbCfg.preset === 'stethoscope'
+          ? 'stethoscope'
+          : hbCfg.preset === 'sub_drum'
+            ? 'sub_pulse'
+            : hbCfg.preset === 'woodblock'
+              ? 'wood_tap'
+              : 'felt_tap';
+      if (
+        mappedTimbre === this.config.heartbeatTimbre &&
+        Math.abs(hbCfg.volume - this.config.heartbeatVolume) <= 0.015
+      ) {
+        return;
+      }
+      this.syncingExternal = true;
+      try {
+        this.updateConfig({
+          heartbeatTimbre: mappedTimbre,
+          heartbeatVolume: clamp(hbCfg.volume, 0.05, 1.0)
+        });
+      } finally {
+        this.syncingExternal = false;
+      }
+    });
+  }
+
+  private mapTimbreToHeartbeatPreset(timbre: AlienHeartbeatTimbre): Exclude<HeartbeatPresetId, 'custom'> | null {
+    if (timbre === 'stethoscope') return 'stethoscope';
+    if (timbre === 'sub_pulse') return 'sub_drum';
+    if (timbre === 'wood_tap') return 'woodblock';
+    if (timbre === 'felt_tap') return 'crystal';
+    return null;
+  }
+
+  private syncHeartbeatEngineFromConfig(partial: Partial<AlienAudioMixerConfig>) {
+    if (
+      this.syncingExternal ||
+      (partial.heartbeatTimbre === undefined && partial.heartbeatVolume === undefined)
+    ) {
+      return;
+    }
+    this.syncingExternal = true;
+    try {
+      const preset = this.mapTimbreToHeartbeatPreset(this.config.heartbeatTimbre);
+      if (!preset) {
+        heartbeatAudioEngine.updateConfig({
+          enabled: false,
+          volume: clamp(this.config.heartbeatVolume, 0.05, 1.0)
+        });
+      } else {
+        if (partial.heartbeatTimbre !== undefined) {
+          heartbeatAudioEngine.applyPreset(preset);
+        }
+        heartbeatAudioEngine.updateConfig({
+          enabled: true,
+          volume: clamp(this.config.heartbeatVolume, 0.05, 1.0)
+        });
+      }
+    } finally {
+      this.syncingExternal = false;
+    }
+  }
+
+  private applyEffectiveMasterGain(now: number) {
+    if (!this.masterGain) return;
+    const duck = audioArbiter.getSoundscapeDuckFactor();
+    const target = Math.max(
+      0.0001,
+      this.config.masterVolume * 0.88 * clamp(this.sessionFadeFactor, 0, 1) * duck
+    );
+    this.masterGain.gain.setTargetAtTime(target, now, 0.08);
+  }
+
+  public getActiveRootHz(): number {
+    return this.getActiveRootPitch();
+  }
+
+  public setSessionFade(factor: number): void {
+    this.sessionFadeFactor = clamp(factor, 0, 1);
+    if (this.running && this.ctx) {
+      this.applyEffectiveMasterGain(this.ctx.currentTime);
+    }
   }
 
   getLoadingState(): SoundscapeLoadingState {
@@ -1163,10 +1305,20 @@ class AlienMeditativeAudioEngine {
     this.config = clampAlienAudioMixerConfig(this.config, partial);
     persistMixerConfig(this.config);
 
+    if (!this.syncingExternal && partial.masterVolume !== undefined) {
+      this.syncingExternal = true;
+      try {
+        sensoryCueEngine.updateConfig({ masterVolume: this.config.masterVolume });
+      } finally {
+        this.syncingExternal = false;
+      }
+    }
+    this.syncHeartbeatEngineFromConfig(partial);
+
     if (this.running && this.ctx) {
       const now = this.ctx.currentTime;
       if (this.masterGain) {
-        this.masterGain.gain.setTargetAtTime(this.config.masterVolume * 0.88, now, 0.06);
+        this.applyEffectiveMasterGain(now);
       }
       if (this.wetGain) {
         this.wetGain.gain.setTargetAtTime(this.config.reverbMix * 0.55, now, 0.08);
@@ -1215,9 +1367,34 @@ class AlienMeditativeAudioEngine {
     ctx.resume().catch(() => {});
 
     if (!this.unregisterArbiter) {
-      this.unregisterArbiter = audioArbiter.register(CHANNEL_ID, 'DRONE', () => this.stop());
+      this.unregisterArbiter = audioArbiter.register(
+        CHANNEL_ID,
+        'SOUNDSCAPE',
+        () => this.stop(),
+        { label: 'Sound Studio' }
+      );
     }
-    audioArbiter.claim(CHANNEL_ID, 'DRONE');
+    audioArbiter.claim(CHANNEL_ID, 'SOUNDSCAPE');
+    this.sessionFadeFactor = 1.0;
+
+    if (!this.syncingExternal) {
+      this.syncingExternal = true;
+      try {
+        if (Math.abs(sensoryCueEngine.getConfig().masterVolume - this.config.masterVolume) > 0.015) {
+          sensoryCueEngine.updateConfig({ masterVolume: this.config.masterVolume });
+        }
+        const preset = this.mapTimbreToHeartbeatPreset(this.config.heartbeatTimbre);
+        if (preset) {
+          heartbeatAudioEngine.applyPreset(preset);
+          heartbeatAudioEngine.updateConfig({
+            enabled: true,
+            volume: clamp(this.config.heartbeatVolume, 0.05, 1.0)
+          });
+        }
+      } finally {
+        this.syncingExternal = false;
+      }
+    }
 
     const now = ctx.currentTime;
 
@@ -1231,7 +1408,11 @@ class AlienMeditativeAudioEngine {
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0005, now);
-    masterGain.gain.setTargetAtTime(this.config.masterVolume * 0.88, now, 0.08);
+    masterGain.gain.setTargetAtTime(
+      Math.max(0.0001, this.config.masterVolume * 0.88 * audioArbiter.getSoundscapeDuckFactor()),
+      now,
+      0.08
+    );
     limiter.connect(masterGain);
     masterGain.connect(ctx.destination);
     this.safetyBus = limiter;
@@ -1826,7 +2007,12 @@ class AlienMeditativeAudioEngine {
     } else if (channel === 'turnaround') {
       this.triggerTurnaroundCue(pitch, true, Math.max(0.22, this.config.turnaroundVolume), true);
     } else if (channel === 'heartbeat') {
-      this.triggerHeartbeatCue(Math.max(0.28, this.config.heartbeatVolume), 0.9);
+      if (heartbeatAudioEngine.getConfig().enabled || this.config.heartbeatTimbre !== 'off') {
+        this.lastHeartbeatAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        heartbeatAudioEngine.previewBeat(68);
+      } else {
+        this.triggerHeartbeatCue(Math.max(0.28, this.config.heartbeatVolume), 0.9);
+      }
     } else if (channel === 'ambient') {
       this.ambientAuditionUntil = now + 4.8;
       this.preloadActiveInstrumentSamples();
@@ -1902,7 +2088,8 @@ class AlienMeditativeAudioEngine {
       return;
     }
 
-    if (this.mode !== 'air') {
+    const blindLocked = audioArbiter.isBlindTrialLocked();
+    if (this.mode !== 'air' && !blindLocked) {
       if (hasPhase && this.prevBreathPhaseRad !== null) {
         const phaseTurn = detectBreathPhaseTurnaround(
           this.prevBreathPhaseRad,
@@ -1999,14 +2186,20 @@ class AlienMeditativeAudioEngine {
 
   onHeartbeat(_chamber: AlienChamberId, _ratio = 1.0, _coherence = 0.5, stillness = 0.8) {
     if (!this.running || !this.ctx || !this.safetyBus) return;
-    if (this.mode === 'air') return;
+    if (this.mode === 'air' || audioArbiter.isBlindTrialLocked()) return;
 
     const now = this.ctx.currentTime;
-    const isPulseActive = this.config.heartbeatTimbre !== 'off' || this.mode === 'pulse';
+    const hbEnabled = heartbeatAudioEngine.getConfig().enabled;
+    const isPulseActive = hbEnabled || this.config.heartbeatTimbre !== 'off' || this.mode === 'pulse';
     if (!isPulseActive) return;
 
     if (now - this.lastBeatToneAt < 0.28) return;
     this.lastBeatToneAt = now;
+    if (hbEnabled) {
+      // heartbeatAudioEngine is already playing the physical beat from App.tsx; only light the UI activity dot
+      this.lastHeartbeatAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      return;
+    }
     this.triggerHeartbeatCue(this.config.heartbeatVolume, stillness);
   }
 
@@ -2015,7 +2208,7 @@ class AlienMeditativeAudioEngine {
   }
 
   triggerResonanceBloom(chamber: AlienChamberId, _streak = 1, manual = false) {
-    if (!this.running || !this.ctx || this.mode === 'air') return;
+    if (!this.running || !this.ctx || this.mode === 'air' || audioArbiter.isBlindTrialLocked()) return;
     this.chamber = chamber;
     const now = this.ctx.currentTime;
     const minGap = manual ? 1.8 : 7.2;
@@ -2025,9 +2218,150 @@ class AlienMeditativeAudioEngine {
   }
 
   triggerInteroStarChime(accuracy: number) {
-    if (!this.running || !this.ctx || this.mode === 'air') return;
+    if (!this.running || !this.ctx || this.mode === 'air' || audioArbiter.isBlindTrialLocked()) return;
     const pitch = this.getActiveRootPitch() * (accuracy >= 0.75 ? 2.5 : 2.0);
     this.playSlowPadVoice(pitch, 'sine', 0.04, 2.0, this.config.turnaroundVolume * (0.14 + accuracy * 0.08), 960);
+  }
+
+  /**
+   * Plays a key-locked Tibetan closing bowl (through Velvet Hall reverb when Sound Studio is active,
+   * or a lightweight self-suspending context when inactive).
+   */
+  public playClosingBowl(volumeScale = 0.75): void {
+    if (audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
+    const rootHz = foldHzToRange(this.getActiveRootPitch(), 120, 240);
+    const vol = clamp(this.config.masterVolume * volumeScale, 0.05, 1.0);
+    if (this.running && this.ctx && this.safetyBus && this.wetBus) {
+      this.playStereoEnsembleVoice(rootHz, 'sine', 0.04, 4.4, vol * 0.14, 1400, -0.18, 0, 1.5);
+      this.playCelestialGlassNote(rootHz * 1.5, vol * 0.08, 0.22, 0.06);
+      this.playCelestialGlassNote(rootHz * 2.756, vol * 0.04, -0.25, 0.1);
+      return;
+    }
+    this.playStandaloneToneCluster([
+      { hz: rootHz, gain: vol * 0.14, decaySec: 4.2, pan: -0.15 },
+      { hz: rootHz * 2.756, gain: vol * 0.045, decaySec: 3.0, pan: 0.2 },
+      { hz: rootHz * 5.404, gain: vol * 0.018, decaySec: 2.0, pan: 0 }
+    ]);
+  }
+
+  /**
+   * Key-locked one-shot cues for Tier-A in-card actions (lock, step, catch, save, tick).
+   */
+  public playKeyLockedCue(
+    kind: 'lock' | 'step' | 'catch' | 'save' | 'tick',
+    intensity = 0.7
+  ): boolean {
+    if (audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return false;
+    const rootHz = this.getActiveRootPitch();
+    const vol = clamp(this.config.masterVolume * clamp(intensity, 0.15, 1.0), 0.05, 1.0);
+
+    if (this.running && this.ctx && this.safetyBus && this.wetBus) {
+      if (kind === 'tick') {
+        this.playSlowPadVoice(rootHz * 2.0, 'sine', 0.01, 0.22, vol * 0.06, 900);
+      } else if (kind === 'step') {
+        this.playCelestialGlassNote(rootHz * 2.0, vol * 0.075, 0.12, 0);
+        this.playCelestialGlassNote(rootHz * 3.0, vol * 0.045, -0.18, 0.08);
+      } else if (kind === 'catch') {
+        this.playCelestialGlassNote(rootHz * 2.5, vol * 0.085, -0.22, 0);
+        this.playCelestialGlassNote(rootHz * 3.0, vol * 0.065, 0.24, 0.07);
+      } else if (kind === 'save') {
+        this.playStereoEnsembleVoice(rootHz * 1.5, 'sine', 0.02, 1.6, vol * 0.075, 1200, -0.2, 0, 2);
+        this.playCelestialGlassNote(rootHz * 2.0, vol * 0.07, 0.22, 0.08);
+      } else {
+        // lock
+        this.playStereoEnsembleVoice(rootHz, 'sine', 0.08, 3.4, vol * 0.11, 1150, -0.22, 0, 2.0);
+        this.playCelestialGlassNote(rootHz * 1.5, vol * 0.075, 0.24, 0.06);
+        this.playCelestialGlassNote(rootHz * 2.0, vol * 0.055, 0, 0.12);
+      }
+      return true;
+    }
+
+    const voices =
+      kind === 'tick'
+        ? [{ hz: rootHz * 2.0, gain: vol * 0.06, decaySec: 0.22, pan: 0 }]
+        : kind === 'step'
+          ? [
+              { hz: rootHz * 2.0, gain: vol * 0.08, decaySec: 1.2, pan: -0.18 },
+              { hz: rootHz * 3.0, gain: vol * 0.05, decaySec: 1.1, pan: 0.18 }
+            ]
+          : kind === 'catch'
+            ? [
+                { hz: rootHz * 2.5, gain: vol * 0.08, decaySec: 1.1, pan: -0.2 },
+                { hz: rootHz * 3.0, gain: vol * 0.06, decaySec: 1.3, pan: 0.2 }
+              ]
+            : kind === 'save'
+              ? [
+                  { hz: rootHz * 1.5, gain: vol * 0.08, decaySec: 1.4, pan: -0.2 },
+                  { hz: rootHz * 2.0, gain: vol * 0.07, decaySec: 1.6, pan: 0.2 }
+                ]
+              : [
+                  { hz: rootHz, gain: vol * 0.1, decaySec: 2.6, pan: -0.2 },
+                  { hz: rootHz * 1.5, gain: vol * 0.07, decaySec: 2.8, pan: 0.2 },
+                  { hz: rootHz * 2.0, gain: vol * 0.05, decaySec: 3.0, pan: 0 }
+                ];
+    this.playStandaloneToneCluster(voices);
+    return true;
+  }
+
+  private playStandaloneToneCluster(
+    voices: Array<{ hz: number; gain: number; decaySec: number; pan: number }>
+  ) {
+    if (typeof window === 'undefined') return;
+    if (!this.cueCtx || this.cueCtx.state === 'closed') {
+      this.cueCtx = createAudioContext();
+    }
+    const ctx = this.cueCtx;
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    if (this.cueCtxTimer !== null) {
+      window.clearTimeout(this.cueCtxTimer);
+      this.cueCtxTimer = null;
+    }
+
+    const now = ctx.currentTime;
+    let maxDur = 0.5;
+    voices.forEach((v, idx) => {
+      const start = now + idx * 0.04;
+      const dur = Math.max(0.2, v.decaySec);
+      if (dur + idx * 0.04 > maxDur) maxDur = dur + idx * 0.04;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(foldHzToRange(v.hz, 70, 1400), start);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(Math.max(0.0005, v.gain), start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (panner) {
+        panner.pan.setValueAtTime(clamp(v.pan, -0.8, 0.8), start);
+        osc.connect(g);
+        g.connect(panner);
+        panner.connect(ctx.destination);
+      } else {
+        osc.connect(g);
+        g.connect(ctx.destination);
+      }
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+          panner?.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      osc.start(start);
+      osc.stop(start + dur + 0.05);
+    });
+
+    this.cueCtxTimer = window.setTimeout(() => {
+      this.cueCtxTimer = null;
+      if (this.cueCtx && this.cueCtx.state === 'running') {
+        this.cueCtx.suspend().catch(() => {});
+      }
+    }, Math.ceil((maxDur + 0.25) * 1000));
   }
 
   // ---- Mature Polyvagal Golden-Chord & 1/f Stereo Synthesis Primitives ----

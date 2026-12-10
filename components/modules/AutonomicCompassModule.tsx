@@ -521,11 +521,13 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
   useEffect(() => polyvagalHarmonicAudio.subscribe(setAudioActive), []);
 
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       polyvagalHarmonicAudio.stop();
+    } else if (isHidden) {
+      polyvagalHarmonicAudio.onUnmount();
     }
     return () => {
-      polyvagalHarmonicAudio.stop();
+      polyvagalHarmonicAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

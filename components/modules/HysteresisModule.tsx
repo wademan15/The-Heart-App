@@ -307,11 +307,13 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
 
   // Stop native audio immediately when minimized/hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       hysteresisHarmonicAudio.stop();
+    } else if (isHidden) {
+      hysteresisHarmonicAudio.onUnmount();
     }
     return () => {
-      hysteresisHarmonicAudio.stop();
+      hysteresisHarmonicAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

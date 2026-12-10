@@ -16,6 +16,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 class DyadicSyncAudioEngine {
   private ctx: AudioContext | null = null;
@@ -33,6 +34,7 @@ class DyadicSyncAudioEngine {
   private active = false;
   private masterVolume = sensoryCueEngine.getConfig().masterVolume;
   private emaSync = 0;
+  private lastAntiPhase = false;
   private emaPrimed = false;
   private lastUpdateMs = 0;
   private lastBreathVol: number | null = null;
@@ -40,8 +42,25 @@ class DyadicSyncAudioEngine {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('dyadic-sync-audio', 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      'dyadic-sync-audio',
+      'BINAURAL',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'Dyadic Twin-Heart Stereo', moduleId: 'dyadic_sync' }
+    );
+
+    alienAudioEngine.subscribeConfig(() => {
+      if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
+      const now = this.ctx.currentTime;
+      const baseHz = alienAudioEngine.getActiveRootHz();
+      const rightHz = this.lastAntiPhase
+        ? baseHz * (4 / 3)
+        : baseHz * 1.5 + (1 - this.emaSync) * 2.4;
+      this.leftOsc?.frequency.setTargetAtTime(baseHz, now, 0.25);
+      this.rightOsc?.frequency.setTargetAtTime(rightHz, now, 0.25);
+      this.shimmerOsc?.frequency.setTargetAtTime(baseHz * 2, now, 0.25);
     });
 
     audioArbiter.subscribeMute(muted => {
@@ -99,10 +118,10 @@ class DyadicSyncAudioEngine {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('dyadic-sync-audio', 'DRONE');
+    audioArbiter.claim('dyadic-sync-audio', 'BINAURAL');
 
     const now = ctx.currentTime;
-    const baseHz = 144;
+    const baseHz = alienAudioEngine.getActiveRootHz();
 
     const leftOsc = ctx.createOscillator();
     leftOsc.type = 'sine';
@@ -218,11 +237,15 @@ class DyadicSyncAudioEngine {
     }
     const breathMod = this.lastBreathVol !== null ? 0.86 + 0.24 * this.lastBreathVol : 1;
 
-    const baseHz = 144;
-    // In-phase converges into pure 3:2 fifth (216 Hz); anti-phase shifts to reflective 4:3 fourth (192 Hz)
+    this.lastAntiPhase = antiPhase;
+    const baseHz = alienAudioEngine.getActiveRootHz();
+    // In-phase converges into pure 3:2 fifth; anti-phase shifts to reflective 4:3 fourth
     const rightHz = antiPhase
       ? baseHz * (4 / 3)
       : baseHz * 1.5 + (1 - this.emaSync) * 2.4;
+
+    this.leftOsc?.frequency.setTargetAtTime(baseHz, now, 0.45);
+    this.shimmerOsc?.frequency.setTargetAtTime(baseHz * 2, now, 0.45);
 
     this.rightOsc?.frequency.setTargetAtTime(rightHz, now, 0.45);
     this.shimmerGain?.gain.setTargetAtTime(

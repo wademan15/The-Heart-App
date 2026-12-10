@@ -13,9 +13,9 @@
 
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 const CHANNEL_ID = 'space-weather-schumann';
-const BASE_CARRIER_HZ = 128;
 const SCHUMANN_BEAT_HZ = 7.83;
 
 class SpaceWeatherAudioEngine {
@@ -32,8 +32,25 @@ class SpaceWeatherAudioEngine {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register(CHANNEL_ID, 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      CHANNEL_ID,
+      'BINAURAL',
+      () => {
+        this.stopInternal();
+      },
+      { label: '7.83 Hz Schumann Binaural', moduleId: 'space_weather' }
+    );
+
+    alienAudioEngine.subscribeConfig(() => {
+      if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
+      const now = this.ctx.currentTime;
+      const rootHz = alienAudioEngine.getActiveRootHz();
+      try {
+        this.leftOsc?.frequency.setTargetAtTime(rootHz, now, 0.16);
+        this.rightOsc?.frequency.setTargetAtTime(rootHz + SCHUMANN_BEAT_HZ, now, 0.16);
+      } catch {
+        // Ignore AudioParam race
+      }
     });
 
     audioArbiter.subscribeMute(muted => {
@@ -110,16 +127,17 @@ class SpaceWeatherAudioEngine {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim(CHANNEL_ID, 'DRONE');
+    audioArbiter.claim(CHANNEL_ID, 'BINAURAL');
 
     const now = ctx.currentTime;
+    const carrierHz = alienAudioEngine.getActiveRootHz();
 
     const leftOsc = ctx.createOscillator();
     const rightOsc = ctx.createOscillator();
     leftOsc.type = 'sine';
     rightOsc.type = 'sine';
-    leftOsc.frequency.setValueAtTime(BASE_CARRIER_HZ, now);
-    rightOsc.frequency.setValueAtTime(BASE_CARRIER_HZ + SCHUMANN_BEAT_HZ, now);
+    leftOsc.frequency.setValueAtTime(carrierHz, now);
+    rightOsc.frequency.setValueAtTime(carrierHz + SCHUMANN_BEAT_HZ, now);
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';

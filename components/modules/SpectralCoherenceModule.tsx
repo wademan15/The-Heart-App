@@ -1532,11 +1532,13 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
 
   // Automatically suspend/stop native audio whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       spectralCoherenceAudio.stop();
+    } else if (isHidden) {
+      spectralCoherenceAudio.onUnmount();
     }
     return () => {
-      spectralCoherenceAudio.stop();
+      spectralCoherenceAudio.onUnmount();
       if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
     };
   }, [isHidden, isPowered]);

@@ -517,11 +517,13 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
 
   // Stop & suspend idle AudioContext when module is hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       syntropyWaveAudio.stop();
+    } else if (isHidden) {
+      syntropyWaveAudio.onUnmount();
     }
     return () => {
-      syntropyWaveAudio.stop();
+      syntropyWaveAudio.onUnmount();
       if (audioNoticeTimerRef.current !== null) {
         window.clearTimeout(audioNoticeTimerRef.current);
         audioNoticeTimerRef.current = null;

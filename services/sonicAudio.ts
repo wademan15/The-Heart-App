@@ -50,9 +50,14 @@ class SonicHumAudioService {
   private listeners = new Set<AudioListener>();
 
   constructor() {
-    audioArbiter.register(AUDIO_ID, 'DRONE', () => {
-      this.stopInternal(false);
-    });
+    audioArbiter.register(
+      AUDIO_ID,
+      'PROBE',
+      () => {
+        this.stopInternal(false);
+      },
+      { label: 'Sonic Mirror Reference Hum', moduleId: 'sonic' },
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
         this.stopInternal(false);
@@ -147,7 +152,7 @@ class SonicHumAudioService {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim(AUDIO_ID, 'DRONE');
+    audioArbiter.claim(AUDIO_ID, 'PROBE');
 
     const now = ctx.currentTime;
     const oscFund = ctx.createOscillator();

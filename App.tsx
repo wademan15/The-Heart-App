@@ -25,6 +25,8 @@ import { exportSessionSummaryPng } from './services/sessionCardExporter';
 import { sensoryCueEngine, SensoryCueConfig } from './services/sensoryCueEngine';
 import { heartbeatAudioEngine } from './services/heartbeatAudioEngine';
 import { moduleAudioEngine } from './services/moduleAudioEngine';
+import { moduleAudioFocus } from './services/moduleAudioFocus';
+import { alienAudioEngine, computePacerBreathPhaseRad, type AlienNoiseModel } from './services/alienAudioEngine';
 import { breathAudioEngine } from './services/breathAudioEngine';
 import { breathSessionBridge } from './services/breathSessionBridge';
 import { createAudioContext } from './services/audioArbiter';
@@ -295,6 +297,7 @@ export const App: React.FC = () => {
   const [focusedModuleId, setFocusedModuleId] = useState<string | null>(null);
   const [showIntroBanner, setShowIntroBanner] = useState<boolean>(true);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const [soundActive, setSoundActive] = useState<boolean>(() => alienAudioEngine.isActive());
 
   const moduleOrderRef = useRef(moduleOrder);
   moduleOrderRef.current = moduleOrder;
@@ -340,6 +343,7 @@ export const App: React.FC = () => {
   }, [activeLayoutId, moduleOrder, minimizedModules, suiteActiveTabs, focusedModuleId]);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
+  useEffect(() => alienAudioEngine.subscribeConfig((_cfg, active) => setSoundActive(active)), []);
 
   const handleChangeGlobalLens = useCallback((lens: ScienceLens) => {
     setGlobalLensState(lens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL');
@@ -428,6 +432,120 @@ export const App: React.FC = () => {
       });
   }, [hrmData.bpm, spectralMetrics.coherenceScore, vagalMetrics.rmssd, syntropyMetrics.syntropyIndex]);
 
+  const diagnosticsMetricsRef = useRef(diagnosticsMetrics);
+  diagnosticsMetricsRef.current = diagnosticsMetrics;
+  const spectralMetricsRef = useRef(spectralMetrics);
+  spectralMetricsRef.current = spectralMetrics;
+  const vagalMetricsRef = useRef(vagalMetrics);
+  vagalMetricsRef.current = vagalMetrics;
+  const harmonicMetricsRef = useRef(harmonicMetrics);
+  harmonicMetricsRef.current = harmonicMetrics;
+  const carrierWaveMetricsRef = useRef(carrierWaveMetrics);
+  carrierWaveMetricsRef.current = carrierWaveMetrics;
+  const pacerStateRef = useRef(pacerState);
+  pacerStateRef.current = pacerState;
+  const activeLayoutIdRef = useRef(activeLayoutId);
+  activeLayoutIdRef.current = activeLayoutId;
+  const spontaneousPhaseRef = useRef(0);
+
+  // Sync breath noise color changes from BreathPacerDockPill / BreathStudio into Sound Studio when active
+  const prevSyncedNoiseTypeRef = useRef(audioConfig.noiseType);
+  useEffect(() => {
+      const next = audioConfig.noiseType;
+      if (next === prevSyncedNoiseTypeRef.current) return;
+      prevSyncedNoiseTypeRef.current = next;
+      if (!alienAudioEngine.isActive()) return;
+      const valid: AlienNoiseModel[] = ['brown', 'pink', 'green', 'white', 'blue', 'violet', 'off'];
+      if (next && (valid as string[]).includes(next)) {
+          alienAudioEngine.updateConfig({ noiseModel: next as AlienNoiseModel });
+      }
+  }, [audioConfig.noiseType]);
+
+  // Ref-only 20 Hz Sound Studio telemetry feed for all main workspace chambers (Alien Temple feeds directly)
+  useEffect(() => {
+      let lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const id = window.setInterval(() => {
+          const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const dtSec = Math.min(0.2, Math.max(0.005, (nowMs - lastTickMs) / 1000));
+          lastTickMs = nowMs;
+
+          if (activeLayoutIdRef.current === 'alien_temple' || !alienAudioEngine.isActive()) return;
+
+          const cfg = alienAudioEngine.getConfig();
+          const diag = diagnosticsMetricsRef.current;
+          const spec = spectralMetricsRef.current;
+          const vagal = vagalMetricsRef.current;
+          const harm = harmonicMetricsRef.current;
+          const curBpm = hrmBpmRef.current;
+
+          const dockSnap = breathSessionBridge.getSnapshot();
+          let guidedRad: number | null = null;
+          let guidedActive = false;
+          if (dockSnap?.isRunning) {
+              guidedActive = true;
+              guidedRad = computePacerBreathPhaseRad(dockSnap.phaseLabel, dockSnap.progress, dockSnap.orbScale);
+          } else if (isPacerRunningRef.current) {
+              guidedActive = true;
+              const p = pacerStateRef.current;
+              guidedRad = computePacerBreathPhaseRad(p.phase, p.progress);
+          }
+
+          const cw = carrierWaveMetricsRef.current;
+          const rawEdrBpm =
+              cw?.edrBpm && cw.edrBpm > 3
+                  ? cw.edrBpm
+                  : diag.mechRespRate && diag.mechRespRate > 3
+                    ? diag.mechRespRate
+                    : diag.respRate || 0;
+          const h10BreathValid = Number.isFinite(rawEdrBpm) && rawEdrBpm > 3 && rawEdrBpm < 36;
+
+          let breathPhaseRad: number;
+          let pacerActive = false;
+          if (cfg.breathSource === 'match_h10' && h10BreathValid) {
+              spontaneousPhaseRef.current =
+                  (spontaneousPhaseRef.current + 2 * Math.PI * (rawEdrBpm / 60) * dtSec) % (2 * Math.PI);
+              breathPhaseRad = spontaneousPhaseRef.current;
+              pacerActive = true;
+          } else if (guidedActive && guidedRad !== null) {
+              breathPhaseRad = guidedRad;
+              spontaneousPhaseRef.current = guidedRad;
+              pacerActive = true;
+          } else {
+              spontaneousPhaseRef.current =
+                  (spontaneousPhaseRef.current + 2 * Math.PI * (5.5 / 60) * dtSec) % (2 * Math.PI);
+              breathPhaseRad = spontaneousPhaseRef.current;
+              pacerActive = false;
+          }
+
+          const breathVal = Math.max(0, Math.min(1, 0.5 - 0.5 * Math.cos(breathPhaseRad)));
+          const vec = moduleAudioFocus.resolveCurrentVector(diag, curBpm);
+          const coh01 = Math.max(
+              0,
+              Math.min(1, (spec.coherenceScore / 100) * 0.5 + vec.coherence * 0.5),
+          );
+          const neuroCap = Number.isFinite(vagal.rmssd) ? Math.min(1, vagal.rmssd / 80) : 0.45;
+
+          alienAudioEngine.update({
+              chamber: 'horizon',
+              bpm: curBpm,
+              breathVal,
+              breathPhaseRad,
+              coherence: coh01,
+              mayerLock: vec.mayerLock,
+              alphaT: vec.alphaT,
+              distEn: vec.distEn,
+              pip: vec.pip,
+              stillness: vec.stillness,
+              consonance: harm.consonanceScore > 0 ? Math.min(1, harm.consonanceScore / 100) : vec.consonance,
+              harmonicRatio: harm.currentInterval?.ratio && harm.currentInterval.ratio > 0 ? harm.currentInterval.ratio : 1.0 + vec.consonance * 0.5,
+              dyadicPlv: 0,
+              neuroCap,
+              pacerActive,
+          });
+      }, 50);
+      return () => window.clearInterval(id);
+  }, []);
+
   const lastAudioRPeakSeqRef = useRef<number>(0);
   const hrmBpmRef = useRef<number>(hrmData.bpm);
   hrmBpmRef.current = hrmData.bpm;
@@ -442,6 +560,11 @@ export const App: React.FC = () => {
       const fallbackRr = curBpm > 24 ? 60000 / curBpm : 850;
       const recentRr = rrs.length > 0 ? rrs[rrs.length - 1] : fallbackRr;
       heartbeatAudioEngine.triggerLiveBeats([recentRr], curBpm);
+      if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
+          const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
+          const still01 = Math.max(0, Math.min(1, 1 - (diagnosticsMetricsRef.current.somaticJerk || 0) * 0.5));
+          alienAudioEngine.onHeartbeat('horizon', 1.0, coh01, still01);
+      }
   }, [latestRPeak, isSimulating, isConnected, rrBufferRef]);
 
   const mode = useMemo(() => ({
@@ -676,6 +799,11 @@ export const App: React.FC = () => {
                   const liveBpm = Math.round(60000 / rrMs);
                   notifyBeat(exactRPeakMs, packet.voltage, 'SIM_ECG');
                   heartbeatAudioEngine.triggerLiveBeats([rrMs], liveBpm);
+                  if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
+                      const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
+                      const still01 = Math.max(0, Math.min(1, 1 - (diagnosticsMetricsRef.current.somaticJerk || 0) * 0.5));
+                      alienAudioEngine.onHeartbeat('horizon', 1.0, coh01, still01);
+                  }
 
                   setHrmData(prev => {
                       const nextRRs = [...prev.rrIntervals, rrMs].slice(-1500);
@@ -768,6 +896,11 @@ export const App: React.FC = () => {
                   cleanData.timestamp - lastPmdRPeakMsRef.current < (pmdStatsRef.current?.ecgActive ? 3800 : 2000);
               if (!pmdAudioFresh) {
                   heartbeatAudioEngine.triggerLiveBeats(addedRRs, cleanData.bpm);
+                  if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
+                      const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
+                      const still01 = Math.max(0, Math.min(1, 1 - (diagnosticsMetricsRef.current.somaticJerk || 0) * 0.5));
+                      alienAudioEngine.onHeartbeat('horizon', 1.0, coh01, still01);
+                  }
               }
               lastBleRrArrivalMsRef.current = cleanData.timestamp;
           }
@@ -2167,13 +2300,11 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const next = !cueCfg.chimesEnabled;
-                        sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                        if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
+                        alienAudioEngine.toggle('horizon');
                       }}
-                      aria-pressed={cueCfg.chimesEnabled}
+                      aria-pressed={soundActive}
                       className={`h-9 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                        cueCfg.chimesEnabled
+                        soundActive
                           ? isDarkMode
                             ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
                             : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
@@ -2182,8 +2313,8 @@ export const App: React.FC = () => {
                             : 'border-slate-200 bg-white text-slate-600'
                       }`}
                     >
-                      {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                      <span>Cues</span>
+                      {soundActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                      <span>Sound</span>
                     </button>
 
                     <button

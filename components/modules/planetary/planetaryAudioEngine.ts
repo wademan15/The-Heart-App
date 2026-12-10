@@ -69,8 +69,17 @@ export class PlanetaryAudioEngine {
   private masterVolume = Math.max(0, Math.min(1, sensoryCueEngine.getConfig().masterVolume));
   private unsubCue: (() => void) | null = null;
   private unsubMute: (() => void) | null = null;
+  private unsubArbiter: (() => void) | null = null;
 
   constructor() {
+    this.unsubArbiter = audioArbiter.register(
+      'planetary_tuner',
+      'SOLO_LAB',
+      () => {
+        this.stop();
+      },
+      { label: 'Planetary Lattice Synth', moduleId: 'tuner' },
+    );
     this.unsubCue = sensoryCueEngine.subscribe((cfg) => {
       this.masterVolume = Number.isFinite(cfg.masterVolume)
         ? Math.max(0, Math.min(1, cfg.masterVolume))
@@ -150,7 +159,8 @@ export class PlanetaryAudioEngine {
 
     this.sessionToken += 1;
     this.fadeLevel = 1.0;
-    audioArbiter.claim('planetary_tuner', 'SYNTH');
+    audioArbiter.claim('planetary_tuner', 'SOLO_LAB');
+    audioArbiter.setSoundscapeDuck('planetary-tuner', 0.12);
 
     const now = ctx.currentTime;
 
@@ -361,6 +371,7 @@ export class PlanetaryAudioEngine {
     const snap = this.detachGraph();
 
     audioArbiter.release('planetary_tuner');
+    audioArbiter.clearSoundscapeDuck('planetary-tuner');
 
     if (wasActive && snap.masterBus && ctx && ctx.state !== 'closed') {
       try {
@@ -398,12 +409,15 @@ export class PlanetaryAudioEngine {
     this.unsubCue = null;
     this.unsubMute?.();
     this.unsubMute = null;
+    this.unsubArbiter?.();
+    this.unsubArbiter = null;
 
     this.active = false;
     this.sessionToken += 1;
     const snap = this.detachGraph();
     this.teardownSnapshot(snap);
     audioArbiter.release('planetary_tuner');
+    audioArbiter.clearSoundscapeDuck('planetary-tuner');
 
     if (this.ctx) {
       this.ctx.close().catch(() => {});

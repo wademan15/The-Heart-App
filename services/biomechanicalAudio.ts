@@ -12,6 +12,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 export type BiomechCueKind = 'lock' | 'release' | 'crystal';
 
@@ -60,18 +61,30 @@ class BiomechanicalAudioService {
   private cuesListeners = new Set<(armed: boolean) => void>();
 
   constructor() {
-    audioArbiter.register(DRONE_ID, 'DRONE', () => {
-      this.stopDroneInternal();
-    });
+    audioArbiter.register(
+      DRONE_ID,
+      'PROBE',
+      () => {
+        this.stopDroneInternal();
+      },
+      { label: 'Posture & Stillness', moduleId: 'biomechanical' }
+    );
 
-    audioArbiter.register(CUES_ID, 'SYNTH', () => {
-      this.activeChimes = 0;
-      if (this.cuesArmed) {
-        this.cuesArmed = false;
-        this.notifyCues();
-      }
-      this.suspendIfIdle();
-    });
+    audioArbiter.register(
+      CUES_ID,
+      'SYNTH',
+      () => {
+        this.activeChimes = 0;
+        if (this.cuesArmed) {
+          this.cuesArmed = false;
+          this.notifyCues();
+        }
+        this.suspendIfIdle();
+      },
+      { label: 'Posture Cues', moduleId: 'biomechanical' }
+    );
+
+    alienAudioEngine.subscribeConfig(() => this.syncMasterGain());
 
     audioArbiter.subscribeMute(muted => {
       if (muted) {
@@ -93,7 +106,7 @@ class BiomechanicalAudioService {
   }
 
   private targetDroneGain(): number {
-    if (audioArbiter.isMuted()) return 0.0001;
+    if (audioArbiter.isMuted() || alienAudioEngine.isActive()) return 0.0001;
     const damp = this.lastDamped ? 0.55 : 1;
     return Math.max(
       0.0001,
@@ -185,7 +198,7 @@ class BiomechanicalAudioService {
     const ctx = this.ensureContext();
     if (!ctx) return false;
 
-    audioArbiter.claim(DRONE_ID, 'DRONE');
+    audioArbiter.claim(DRONE_ID, 'PROBE');
     this.sessionGen += 1;
 
     const now = ctx.currentTime;

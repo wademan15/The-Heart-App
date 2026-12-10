@@ -793,7 +793,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       return;
     }
     if (isHidden) {
-      resonanceAudio.stopAll();
+      resonanceAudio.onUnmount();
       sensoryCueEngine.cancelSpeech();
       stopOceanWavesRef.current?.();
       if (statusRef.current === 'SCANNING' && hiddenAtRef.current === null) {
@@ -812,7 +812,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
   useEffect(() => {
     return () => {
       if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
-      resonanceAudio.stopAll();
+      resonanceAudio.onUnmount();
       sensoryCueEngine.cancelSpeech();
       stopOceanWavesRef.current?.();
       if (pacerOwnedBySweepRef.current) {

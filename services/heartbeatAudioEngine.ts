@@ -1,4 +1,5 @@
 import { audioArbiter, createAudioContext } from './audioArbiter.ts';
+import { sensoryCueEngine } from './sensoryCueEngine.ts';
 
 export type HeartbeatPresetId =
   | 'stethoscope'
@@ -247,13 +248,18 @@ class HeartbeatAudioEngineService {
   private previewListeners = new Set<(running: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('heartbeat-audio', 'SYNTH', () => {
-      this.stopPreviewLoop();
-      if (this.config.enabled) {
-        this.config = { ...this.config, enabled: false };
-        this.emitConfig();
-      }
-    });
+    audioArbiter.register(
+      'heartbeat-audio',
+      'SYNTH',
+      () => {
+        this.stopPreviewLoop();
+        if (this.config.enabled) {
+          this.config = { ...this.config, enabled: false };
+          this.emitConfig();
+        }
+      },
+      { label: 'Heartbeat Pulse' }
+    );
   }
 
   private emitConfig(): void {
@@ -385,7 +391,7 @@ class HeartbeatAudioEngineService {
    * multi-beat BLE Polar H10 packets at true RR spacing, compressing softly only if backlog > 1.8 s).
    */
   public triggerLiveBeats(rrIntervalsMs: number[], bpm: number): void {
-    if (!this.config.enabled || audioArbiter.isMuted()) return;
+    if (!this.config.enabled || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
@@ -525,7 +531,8 @@ class HeartbeatAudioEngineService {
       filter.connect(ctx.destination);
     }
 
-    const s1Gain = 0.42 * cfg.volume;
+    const masterVol = Math.max(0.15, sensoryCueEngine.getConfig().masterVolume);
+    const s1Gain = 0.42 * cfg.volume * masterVol;
     const s2DelaySec = computeEffectiveS2DelayMs(cfg.s2DelayMs, rrMs) / 1000;
     const endSec =
       startSec + (cfg.doubleBeat ? s2DelaySec + decaySec * 0.9 : decaySec) + 0.12;

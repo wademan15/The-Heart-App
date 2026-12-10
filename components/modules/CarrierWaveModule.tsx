@@ -333,11 +333,13 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
 
   // Stop audio & clear timers when hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       carrierEnvelopeAudio.stop();
+    } else if (isHidden) {
+      carrierEnvelopeAudio.onUnmount();
     }
     return () => {
-      carrierEnvelopeAudio.stop();
+      carrierEnvelopeAudio.onUnmount();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
   }, [isHidden, isPowered]);

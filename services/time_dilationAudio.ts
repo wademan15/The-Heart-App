@@ -10,6 +10,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 const DEFAULT_BASE_HZ = 144;
 const DEFAULT_BEAT_HZ = 7.1;
@@ -31,8 +32,23 @@ class TimeDilationAudioEngine {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('time-dilation-theta', 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      'time-dilation-theta',
+      'BINAURAL',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'Theta Binaural Drift', moduleId: 'time_dilation' }
+    );
+
+    alienAudioEngine.subscribeConfig(() => {
+      if (this.active && this.ctx && this.ctx.state !== 'closed') {
+        const rootHz = alienAudioEngine.getActiveRootHz();
+        this.baseHz = rootHz;
+        const now = this.ctx.currentTime;
+        this.leftOsc?.frequency.setTargetAtTime(rootHz, now, 0.15);
+        this.rightOsc?.frequency.setTargetAtTime(rootHz + this.beatHz, now, 0.15);
+      }
     });
 
     audioArbiter.subscribeMute(muted => {
@@ -89,7 +105,8 @@ class TimeDilationAudioEngine {
   public start(baseHz: number = DEFAULT_BASE_HZ, beatHz: number = DEFAULT_BEAT_HZ): boolean {
     if (audioArbiter.isMuted()) return false;
 
-    const clampedBase = Math.max(90, Math.min(440, Number.isFinite(baseHz) ? baseHz : DEFAULT_BASE_HZ));
+    const fallbackBase = alienAudioEngine.getActiveRootHz();
+    const clampedBase = Math.max(90, Math.min(440, Number.isFinite(baseHz) ? baseHz : fallbackBase));
     const clampedBeat = Math.max(0.5, Math.min(20, Number.isFinite(beatHz) ? beatHz : DEFAULT_BEAT_HZ));
     this.baseHz = clampedBase;
     this.beatHz = clampedBeat;
@@ -109,7 +126,7 @@ class TimeDilationAudioEngine {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('time-dilation-theta', 'DRONE');
+    audioArbiter.claim('time-dilation-theta', 'BINAURAL');
 
     const now = ctx.currentTime;
     const leftOsc = ctx.createOscillator();

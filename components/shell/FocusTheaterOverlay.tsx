@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Moon, Sun, X, MessageSquare, Volume2, VolumeX, ChevronDown } from 'lucide-react';
+import { Moon, Sun, X, MessageSquare, VolumeX, ChevronDown, Headphones } from 'lucide-react';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
+import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 
 interface FocusTheaterOverlayProps {
   moduleId: string | null;
@@ -32,24 +34,33 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
   children
 }) => {
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+  const soundState = useSoundStudioState();
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
+  const soundPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
   useEffect(() => {
-    if (!voicePopoverOpen) return;
+    if (!voicePopoverOpen && !soundPopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
+      if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
         setVoicePopoverOpen(false);
+      }
+      if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(e.target as Node)) {
+        setSoundPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [voicePopoverOpen]);
+  }, [voicePopoverOpen, soundPopoverOpen]);
 
   useEffect(() => {
-    if (!moduleId) setVoicePopoverOpen(false);
+    if (!moduleId) {
+      setVoicePopoverOpen(false);
+      setSoundPopoverOpen(false);
+    }
   }, [moduleId]);
 
   useEffect(() => {
@@ -142,25 +153,54 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                const next = !cueCfg.chimesEnabled;
-                sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
-              }}
-              aria-pressed={cueCfg.chimesEnabled}
-              className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                cueCfg.chimesEnabled
-                  ? isDarkMode
-                    ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                    : 'border-cyan-400 bg-cyan-50 text-cyan-800'
-                  : idleBtn
-              }`}
-            >
-              {cueCfg.chimesEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              <span>Audio {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
-            </button>
+            <div className="relative inline-flex items-center" ref={soundPopoverRef}>
+              <button
+                type="button"
+                onClick={() => alienAudioEngine.toggle('horizon')}
+                aria-pressed={soundState.active}
+                className={`h-9 sm:h-8 px-2.5 inline-flex items-center gap-1.5 rounded-l-lg border border-r-0 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  soundState.active
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : idleBtn
+                }`}
+                title={soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
+              >
+                {soundState.active ? <Headphones size={12} /> : <VolumeX size={12} />}
+                <span>Sound {soundState.active ? 'On' : 'Off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoicePopoverOpen(false);
+                  setSoundPopoverOpen(o => !o);
+                }}
+                aria-expanded={soundPopoverOpen}
+                aria-label="Open Sound Studio Mixer"
+                className={`h-9 sm:h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                  soundPopoverOpen || soundState.active
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                    : idleBtn
+                }`}
+              >
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${soundPopoverOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {soundPopoverOpen && (
+                <div className="absolute right-0 top-full mt-2 max-w-[95vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto z-[100]">
+                  <SoundStudioPopover
+                    isDarkMode={isDarkMode}
+                    onClose={() => setSoundPopoverOpen(false)}
+                  />
+                </div>
+              )}
+            </div>
 
             <button
               type="button"

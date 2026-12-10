@@ -1,4 +1,4 @@
-import { audioArbiter, createAudioContext } from './audioArbiter';
+import { audioArbiter, createAudioContext } from './audioArbiter.ts';
 
 export type VoicePresetId = 'calm' | 'warm' | 'crisp' | 'whisper' | 'custom';
 

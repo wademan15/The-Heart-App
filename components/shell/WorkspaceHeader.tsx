@@ -15,13 +15,11 @@ import {
   Square,
   Bell,
   MessageSquare,
-  Eye,
   Unplug,
   ImageDown,
   ChevronDown,
-  SlidersHorizontal,
   BellOff,
-  HeartPulse
+  Headphones
 } from 'lucide-react';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
@@ -29,13 +27,9 @@ import { SimPreset } from '../../types';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
-import {
-  heartbeatAudioEngine,
-  HeartbeatSoundConfig,
-  HEARTBEAT_PRESETS
-} from '../../services/heartbeatAudioEngine';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
-import { HeartbeatSoundEditor } from '../shared/HeartbeatSoundEditor';
+import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 import { useMasterMute } from '../../hooks/useSettled';
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
@@ -124,17 +118,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   primaryColor,
   isDarkMode
 }) => {
-  const [audioPopoverOpen, setAudioPopoverOpen] = useState(false);
+  const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
-  const [heartbeatPopoverOpen, setHeartbeatPopoverOpen] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
-  const [hbCfg, setHbCfg] = useState<HeartbeatSoundConfig>(() => heartbeatAudioEngine.getConfig());
-  const [hbPulseFlash, setHbPulseFlash] = useState(false);
+  const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
   const shellHeaderRef = useRef<HTMLDivElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
+  const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
-  const heartbeatPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = shellHeaderRef.current;
@@ -156,42 +147,21 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   }, []);
 
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
-  useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsub = heartbeatAudioEngine.subscribePulse(() => {
-      setHbPulseFlash(true);
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => setHbPulseFlash(false), 160);
-    });
-    return () => {
-      unsub();
-      if (timer) clearTimeout(timer);
-    };
-  }, []);
 
   useEffect(() => {
-    if (!audioPopoverOpen && !voicePopoverOpen && !heartbeatPopoverOpen) return;
+    if (!soundPopoverOpen && !voicePopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (audioPopoverOpen && popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        setAudioPopoverOpen(false);
+      if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(e.target as Node)) {
+        setSoundPopoverOpen(false);
       }
       if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
         setVoicePopoverOpen(false);
       }
-      if (
-        heartbeatPopoverOpen &&
-        heartbeatPopoverRef.current &&
-        !heartbeatPopoverRef.current.contains(e.target as Node)
-      ) {
-        setHeartbeatPopoverOpen(false);
-      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setAudioPopoverOpen(false);
+        setSoundPopoverOpen(false);
         setVoicePopoverOpen(false);
-        setHeartbeatPopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -200,12 +170,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [audioPopoverOpen, voicePopoverOpen, heartbeatPopoverOpen]);
+  }, [soundPopoverOpen, voicePopoverOpen]);
 
   const closeAllPopovers = () => {
-    setAudioPopoverOpen(false);
+    setSoundPopoverOpen(false);
     setVoicePopoverOpen(false);
-    setHeartbeatPopoverOpen(false);
   };
 
   const surfaceBg = isDarkMode
@@ -544,52 +513,43 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {gridMode === 'bento' ? <LayoutGrid size={13} /> : <Rows3 size={13} />}
             </button>
 
-            {/* Direct 1-Tap Audible Heartbeat Toggle + Heartbeat Sound Editor Popover */}
-            <div className="relative inline-flex items-center" ref={heartbeatPopoverRef}>
+            {/* 1. Unified Sound Studio Split-Button + Full Sound Mixer Popover */}
+            <div className="relative inline-flex items-center" ref={soundPopoverRef}>
               <button
                 type="button"
                 onClick={() => {
-                  const next = !hbCfg.enabled;
-                  heartbeatAudioEngine.updateConfig({ enabled: next });
-                  if (next && !masterMuted) {
-                    heartbeatAudioEngine.previewBeat(bpm > 35 ? bpm : 68);
-                  }
+                  onCloseStyleEditor?.();
+                  alienAudioEngine.toggle('horizon');
                 }}
-                aria-pressed={hbCfg.enabled}
+                aria-pressed={soundState.active}
                 className={`${iconBtn} rounded-r-none border-r-0 ${
-                  hbCfg.enabled
+                  soundState.active
                     ? isDarkMode
-                      ? '!border-rose-500/45 !bg-rose-500/15 !text-rose-300'
-                      : '!border-rose-400 !bg-rose-50 !text-rose-700'
+                      ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300'
+                      : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
                     : ''
                 }`}
-                title={hbCfg.enabled ? 'Turn Audible Heartbeat Off' : 'Make Heartbeat Audible'}
+                title={soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
               >
-                <HeartPulse
-                  size={13}
-                  className={`transition-transform duration-150 motion-reduce:transition-none ${
-                    hbCfg.enabled && hbPulseFlash ? 'scale-115' : 'scale-100'
-                  }`}
-                />
-                <span>Beat {hbCfg.enabled ? 'On' : 'Off'}</span>
+                {soundState.active ? <Headphones size={13} /> : <VolumeX size={13} />}
+                <span>Sound {soundState.active ? 'On' : 'Off'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const opening = !heartbeatPopoverOpen;
+                  const opening = !soundPopoverOpen;
                   if (opening) onCloseStyleEditor?.();
-                  setAudioPopoverOpen(false);
                   setVoicePopoverOpen(false);
-                  setHeartbeatPopoverOpen(o => !o);
+                  setSoundPopoverOpen(o => !o);
                 }}
-                aria-expanded={heartbeatPopoverOpen}
-                aria-label="Customize heartbeat sound"
-                title="Customize Heartbeat Sound (Preset, Pitch, Timbre, Lub-Dub)"
+                aria-expanded={soundPopoverOpen}
+                aria-label="Open Sound Studio Mixer"
+                title="Sound Studio Mixer (Starting Mixes, Channels, Heartbeat, Tuning & Halo)"
                 className={`h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
-                  heartbeatPopoverOpen || hbCfg.enabled
+                  soundPopoverOpen || soundState.active
                     ? isDarkMode
-                      ? 'border-rose-500/45 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                      : 'border-rose-400 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
                     : isDarkMode
                       ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
                       : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
@@ -597,32 +557,28 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               >
                 <ChevronDown
                   size={12}
-                  className={`transition-transform ${heartbeatPopoverOpen ? 'rotate-180' : ''}`}
+                  className={`transition-transform ${soundPopoverOpen ? 'rotate-180' : ''}`}
                 />
               </button>
 
-              {heartbeatPopoverOpen && (
-                <div
-                  className={`absolute right-0 top-full mt-2 w-[340px] max-w-[92vw] max-h-[82vh] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
-                    isDarkMode
-                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
-                      : 'bg-white border-slate-200 text-slate-800'
-                  }`}
-                >
-                  <HeartbeatSoundEditor
+              {soundPopoverOpen && (
+                <div className="absolute right-0 top-full mt-2 max-w-[95vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto z-50">
+                  <SoundStudioPopover
                     isDarkMode={isDarkMode}
-                    showEnableToggle
-                    liveBpm={bpm}
+                    globalLens={globalLens}
+                    onClose={() => setSoundPopoverOpen(false)}
+                    onBeforeMutate={() => onCloseStyleEditor?.()}
                   />
                 </div>
               )}
             </div>
 
-            {/* Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover */}
+            {/* 2. Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover */}
             <div className="relative inline-flex items-center" ref={voicePopoverRef}>
               <button
                 type="button"
                 onClick={() => {
+                  onCloseStyleEditor?.();
                   const next = !cueCfg.voiceEnabled;
                   sensoryCueEngine.updateConfig({ voiceEnabled: next });
                   if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
@@ -645,8 +601,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 onClick={() => {
                   const opening = !voicePopoverOpen;
                   if (opening) onCloseStyleEditor?.();
-                  setAudioPopoverOpen(false);
-                  setHeartbeatPopoverOpen(false);
+                  setSoundPopoverOpen(false);
                   setVoicePopoverOpen(o => !o);
                 }}
                 aria-expanded={voicePopoverOpen}
@@ -681,10 +636,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               )}
             </div>
 
-            {/* App-wide Master Mute: silences every chime, voice prompt and audio engine */}
+            {/* 3. App-wide Master Mute: silences every chime, voice prompt and audio engine */}
             <button
               type="button"
-              onClick={() => setMasterMuted(!masterMuted)}
+              onClick={() => {
+                onCloseStyleEditor?.();
+                setMasterMuted(!masterMuted);
+              }}
               aria-pressed={masterMuted}
               className={`${iconBtn} ${
                 masterMuted
@@ -698,204 +656,6 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {masterMuted ? <BellOff size={13} /> : <Bell size={13} />}
               <span>{masterMuted ? 'Muted' : 'Mute All'}</span>
             </button>
-
-            {/* Direct 1-Tap Audio Cues Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !cueCfg.chimesEnabled;
-                sensoryCueEngine.updateConfig({ chimesEnabled: next });
-                if (next) sensoryCueEngine.playChime('crystal', { gainScale: 0.7 });
-              }}
-              aria-pressed={cueCfg.chimesEnabled}
-              className={`${iconBtn} ${
-                cueCfg.chimesEnabled
-                  ? isDarkMode
-                    ? '!border-cyan-500/45 !bg-cyan-500/15 !text-cyan-300'
-                    : '!border-cyan-400 !bg-cyan-50 !text-cyan-800'
-                  : '!text-slate-500'
-              }`}
-              title={cueCfg.chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On'}
-            >
-              {cueCfg.chimesEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              <span>Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}</span>
-            </button>
-
-            {/* Compact Volume & Halo Mixer Popover */}
-            <div className="relative" ref={popoverRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  const opening = !audioPopoverOpen;
-                  if (opening) onCloseStyleEditor?.();
-                  setVoicePopoverOpen(false);
-                  setHeartbeatPopoverOpen(false);
-                  setAudioPopoverOpen(o => !o);
-                }}
-                className={`${iconBtn} ${
-                  audioPopoverOpen
-                    ? isDarkMode
-                      ? '!border-amber-500/40 !text-amber-300'
-                      : '!border-amber-400 !bg-amber-50 !text-amber-800'
-                    : ''
-                }`}
-                title="Audio Volume & Peripheral Halo Settings"
-                aria-label="Audio Volume & Peripheral Halo Settings"
-              >
-                <Bell size={13} />
-              </button>
-
-              {audioPopoverOpen && (
-                <div
-                  className={`absolute right-0 top-full mt-2 w-64 max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
-                    isDarkMode
-                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
-                      : 'bg-white border-slate-200 text-slate-800'
-                  }`}
-                >
-                  <div className="text-xs font-semibold mb-2.5">Audio & Eyes-Closed Mixer</div>
-                  <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !hbCfg.enabled;
-                        heartbeatAudioEngine.updateConfig({ enabled: next });
-                        if (next && !masterMuted) {
-                          heartbeatAudioEngine.previewBeat(bpm > 35 ? bpm : 68);
-                        }
-                      }}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
-                        hbCfg.enabled
-                          ? isDarkMode
-                            ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                            : 'bg-rose-50 border-rose-300 text-rose-800'
-                          : isDarkMode
-                            ? 'border-slate-800 text-slate-400'
-                            : 'border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2"><HeartPulse size={13} /> Audible Heartbeat</span>
-                      <span className="font-mono text-[10px]">{hbCfg.enabled ? 'ON' : 'OFF'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => sensoryCueEngine.updateConfig({ voiceEnabled: !cueCfg.voiceEnabled })}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
-                        cueCfg.voiceEnabled
-                          ? isDarkMode
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                            : 'bg-amber-50 border-amber-300 text-amber-800'
-                          : isDarkMode
-                            ? 'border-slate-800 text-slate-400'
-                            : 'border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2"><MessageSquare size={13} /> Voice Prompts</span>
-                      <span className="font-mono text-[10px]">{cueCfg.voiceEnabled ? 'ON' : 'OFF'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => sensoryCueEngine.updateConfig({ chimesEnabled: !cueCfg.chimesEnabled })}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
-                        cueCfg.chimesEnabled
-                          ? isDarkMode
-                            ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                            : 'bg-cyan-50 border-cyan-300 text-cyan-800'
-                          : isDarkMode
-                            ? 'border-slate-800 text-slate-400'
-                            : 'border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2"><Bell size={13} /> Audio Cues & Chimes</span>
-                      <span className="font-mono text-[10px]">{cueCfg.chimesEnabled ? 'ON' : 'OFF'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
-                      }
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs ${
-                        cueCfg.visualPulseEnabled
-                          ? isDarkMode
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                            : 'bg-amber-50 border-amber-300 text-amber-800'
-                          : isDarkMode
-                            ? 'border-slate-800 text-slate-400'
-                            : 'border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2"><Eye size={13} /> Peripheral Halo</span>
-                      <span className="font-mono text-[10px]">{cueCfg.visualPulseEnabled ? 'ON' : 'OFF'}</span>
-                    </button>
-
-                    <div className={`pt-2 mt-1 border-t space-y-2 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-                      <div>
-                        <div className={`flex items-center justify-between text-[11px] font-mono mb-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                          <span>Master Volume</span>
-                          <span>{Math.round(cueCfg.masterVolume * 100)}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={cueCfg.masterVolume}
-                          onChange={e =>
-                            sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })
-                          }
-                          className="w-full accent-amber-400 cursor-pointer"
-                        />
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onCloseStyleEditor?.();
-                          setAudioPopoverOpen(false);
-                          setHeartbeatPopoverOpen(true);
-                        }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
-                          isDarkMode
-                            ? 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                            : 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5 font-medium">
-                          <HeartPulse size={12} /> Heartbeat Sound
-                        </span>
-                        <span className="font-mono text-[10px] tabular-nums">
-                          {(HEARTBEAT_PRESETS.find(p => p.id === hbCfg.preset)?.label ?? 'Custom')}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onCloseStyleEditor?.();
-                          setAudioPopoverOpen(false);
-                          setVoicePopoverOpen(true);
-                        }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
-                          isDarkMode
-                            ? 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-                            : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5 font-medium">
-                          <SlidersHorizontal size={12} /> Customize Voice
-                        </span>
-                        <span className="font-mono text-[10px] tabular-nums">
-                          {cueCfg.voiceRate.toFixed(2)}× · P{cueCfg.voicePitch.toFixed(1)}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
 
             {/* Day / Night Mode Toggle */}
             <button

@@ -416,15 +416,17 @@ export const HeartDnaCouplerModule: React.FC<HeartDnaCouplerModuleProps> = ({
   // Pause/stop native audio immediately on hide, power-off, or unmount;
   // refresh clock when resuming visibility so re-expanding never falsely flashes STALE.
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       heartDnaAudio.stop();
+    } else if (isHidden) {
+      heartDnaAudio.onUnmount();
     } else if (spectrumLenRef.current > 0) {
       const now = Date.now();
       lastFreshMsRef.current = now;
       setNowTickMs(now);
     }
     return () => {
-      heartDnaAudio.stop();
+      heartDnaAudio.onUnmount();
       if (audioNoticeTimerRef.current !== null) {
         window.clearTimeout(audioNoticeTimerRef.current);
         audioNoticeTimerRef.current = null;

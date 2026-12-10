@@ -712,6 +712,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
     }
     finishHum(trackerRef.current.flush(performance.now()));
     trackerRef.current.reset();
+    audioArbiter.clearSoundscapeDuck('sonic-mic');
     streamRef.current?.getTracks().forEach(t => t.stop());
     streamRef.current = null;
     if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
@@ -968,6 +969,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       setDisplay({ ...IDLE_DISPLAY, micWarmingUp: true });
       analysisTimerRef.current = window.setInterval(runAnalysis, SONIC_ANALYSIS_MS);
       setIsMicActive(true);
+      audioArbiter.setSoundscapeDuck('sonic-mic', 0.08);
 
       // A continuous speaker drone would bleed into the mic: convert to a brief cue
       if (sonicHumAudio.isActive() && !headphonesRef.current) {

@@ -416,11 +416,13 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
 
   // Pillar 1 & 6: Stop & suspend audio whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       lensFluencyAudio.stop();
+    } else if (isHidden) {
+      lensFluencyAudio.onUnmount();
     }
     return () => {
-      lensFluencyAudio.stop();
+      lensFluencyAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

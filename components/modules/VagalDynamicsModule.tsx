@@ -328,11 +328,13 @@ export const VagalDynamicsModule: React.FC<VagalDynamicsModuleProps> = ({
 
   // Pause & suspend audio cleanly whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
-      vagalDynamicsAudio.stopAll();
+    if (!isPowered) {
+      vagalDynamicsAudio.stopDrone();
+    } else if (isHidden) {
+      vagalDynamicsAudio.onUnmount();
     }
     return () => {
-      vagalDynamicsAudio.stopAll();
+      vagalDynamicsAudio.onUnmount();
       if (audioNoticeTimerRef.current) window.clearTimeout(audioNoticeTimerRef.current);
     };
   }, [isHidden, isPowered]);

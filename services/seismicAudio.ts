@@ -26,9 +26,14 @@ class SeismicAuscultationAudio {
   private lastBeatTriggerMs = 0;
 
   constructor() {
-    audioArbiter.register(CHANNEL_ID, 'SYNTH', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      CHANNEL_ID,
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'SCG S1/S2 Valves', moduleId: 'seismic' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted) {
         this.clearPreviewTimer();
@@ -101,7 +106,7 @@ class SeismicAuscultationAudio {
     const ctx = this.ensureContext();
     if (!ctx) return false;
 
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'PROBE');
     this.active = true;
     this.lastBeatTriggerMs = 0;
     this.notify();
@@ -193,7 +198,7 @@ class SeismicAuscultationAudio {
    * and live auscultation monitor is explicitly active.
    */
   public triggerLiveBeat(valveIndex: number, lvetMs: number | null): void {
-    if (!this.active || audioArbiter.isMuted()) return;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     const nowWall = performance.now();
     if (nowWall - this.lastBeatTriggerMs < 320) return; // Refractory guard
     this.lastBeatTriggerMs = nowWall;

@@ -544,11 +544,13 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
 
   // Stop & suspend AudioContext whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       strataAudio.stop();
+    } else if (isHidden) {
+      strataAudio.onUnmount();
     }
     return () => {
-      strataAudio.stop();
+      strataAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

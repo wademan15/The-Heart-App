@@ -21,7 +21,12 @@ class PreStimulusAudio {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
-      this.unregister = audioArbiter.register('prestimulus-lab-stimuli', 'SYNTH', () => this.stopAll());
+      this.unregister = audioArbiter.register(
+        'prestimulus-lab-stimuli',
+        'SOLO_LAB',
+        () => this.stopAll(),
+        { label: 'Pre-Stimulus Cues', moduleId: 'prestimulus_lab' },
+      );
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     return this.ctx;
@@ -65,10 +70,12 @@ class PreStimulusAudio {
   }
 
   playAnchor() {
+    audioArbiter.setSoundscapeDuck('prestimulus-lab', 0.12);
     this.tone(396, 0, 0.18, 0.08, 0.02);
   }
 
   playCalm() {
+    audioArbiter.setSoundscapeDuck('prestimulus-lab', 0.12);
     this.tone(264, 0, 2.4, 0.16, 0.45);
     this.tone(396, 0.05, 2.2, 0.1, 0.5);
   }
@@ -76,6 +83,7 @@ class PreStimulusAudio {
   playArousing() {
     const ctx = this.ensure();
     if (!ctx || !this.master) return;
+    audioArbiter.setSoundscapeDuck('prestimulus-lab', 0.12);
     const dur = 0.7;
     const len = Math.floor(ctx.sampleRate * dur);
     const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -109,10 +117,12 @@ class PreStimulusAudio {
       }
     });
     this.active.clear();
+    audioArbiter.clearSoundscapeDuck('prestimulus-lab');
   }
 
   dispose() {
     this.stopAll();
+    audioArbiter.clearSoundscapeDuck('prestimulus-lab');
     this.unregister?.();
     this.unregister = null;
     if (this.ctx) {

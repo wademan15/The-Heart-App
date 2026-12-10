@@ -31,9 +31,14 @@ class PreStimulusLabAudioEngine {
   private interruptListeners = new Set<(reason: PreStimulusAudioInterruptReason) => void>();
 
   constructor() {
-    audioArbiter.register(CHANNEL_ID, 'SYNTH', () => {
-      this.stopInternal(true, 'PREEMPTED');
-    });
+    audioArbiter.register(
+      CHANNEL_ID,
+      'SOLO_LAB',
+      () => {
+        this.stopInternal(true, 'PREEMPTED');
+      },
+      { label: 'Pre-Stimulus Cues', moduleId: 'prestimulus_lab' },
+    );
 
     audioArbiter.subscribeMute(muted => {
       if (muted) {
@@ -141,7 +146,8 @@ class PreStimulusLabAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return false;
 
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'SOLO_LAB');
+    audioArbiter.setSoundscapeDuck('prestimulus-lab', 0.12);
     this.syncGain();
 
     const t0 = ctx.currentTime + startOffset;
@@ -181,7 +187,8 @@ class PreStimulusLabAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return false;
 
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'SOLO_LAB');
+    audioArbiter.setSoundscapeDuck('prestimulus-lab', 0.12);
     this.syncGain();
 
     const dur = 0.7;
@@ -215,6 +222,7 @@ class PreStimulusLabAudioEngine {
   }
 
   private stopInternal(notify: boolean, reason: PreStimulusAudioInterruptReason = 'PREEMPTED'): void {
+    audioArbiter.clearSoundscapeDuck('prestimulus-lab');
     if (this.idleSuspendTimer !== null) {
       clearTimeout(this.idleSuspendTimer);
       this.idleSuspendTimer = null;
@@ -252,6 +260,7 @@ class PreStimulusLabAudioEngine {
   public suspendIfIdle(): void {
     if (this.activeNodes.size === 0 && this.ctx && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
+      audioArbiter.clearSoundscapeDuck('prestimulus-lab');
       audioArbiter.release(CHANNEL_ID);
     }
   }

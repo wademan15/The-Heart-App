@@ -675,11 +675,13 @@ export const MayerModule: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (isHidden || !props.isPowered) {
+    if (!props.isPowered) {
       mayerHarmonicAudio.stop();
+    } else if (isHidden) {
+      mayerHarmonicAudio.onUnmount();
     }
     return () => {
-      mayerHarmonicAudio.stop();
+      mayerHarmonicAudio.onUnmount();
       if (cueNoticeTimerRef.current) window.clearTimeout(cueNoticeTimerRef.current);
     };
   }, [isHidden, props.isPowered]);

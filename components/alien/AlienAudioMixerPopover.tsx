@@ -37,17 +37,26 @@ import {
   type SoundscapeLoadingState
 } from '../../services/alienAudioEngine';
 
+import { audioArbiter, type ActiveAudioLayerDescriptor } from '../../services/audioArbiter';
+import { moduleAudioFocus } from '../../services/moduleAudioFocus';
+import { sensoryCueEngine, type SensoryCueConfig } from '../../services/sensoryCueEngine';
+
+import type { ScienceLens } from '../shared/DualLensCard';
+
 export interface AlienAudioMixerPopoverProps {
   active: boolean;
   config: AlienAudioMixerConfig;
   loadingState?: SoundscapeLoadingState;
+  isDarkMode?: boolean;
+  showWorkspaceExtras?: boolean;
+  globalLens?: ScienceLens;
   onToggleActive: () => void;
   onUpdateConfig: (partial: Partial<AlienAudioMixerConfig>) => void;
   onReset: () => void;
   onAudition: (channel: 'sync' | 'golden' | 'turnaround' | 'heartbeat' | 'drone' | 'ambient' | 'breath') => void;
   onClose: () => void;
-  onInteractStart: () => void;
-  onInteractEnd: () => void;
+  onInteractStart?: () => void;
+  onInteractEnd?: () => void;
 }
 
 type MixerChannelId = 'ambient' | 'breath' | 'turnaround' | 'drone' | 'sync' | 'heartbeat' | 'tuning';
@@ -96,13 +105,13 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   }
 };
 
-interface QuickMixPreset {
+export interface QuickMixPreset {
   id: string;
   label: string;
   patch: Partial<AlienAudioMixerConfig>;
 }
 
-const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
+export const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
   {
     id: 'velvet_muse',
     label: 'Velvet Muse',
@@ -244,7 +253,7 @@ const QUICK_MIX_PRESETS: readonly QuickMixPreset[] = [
   }
 ];
 
-function isPresetMatched(config: AlienAudioMixerConfig, preset: QuickMixPreset): boolean {
+export function isPresetMatched(config: AlienAudioMixerConfig, preset: QuickMixPreset): boolean {
   const p = preset.patch;
   if (
     config.ambientMusicEnabled !== p.ambientMusicEnabled ||
@@ -440,17 +449,33 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   active,
   config,
   loadingState,
+  isDarkMode = true,
+  showWorkspaceExtras = false,
+  globalLens = 'INTUITIVE',
   onToggleActive,
   onUpdateConfig,
   onReset,
   onAudition,
   onClose,
-  onInteractStart,
-  onInteractEnd
+  onInteractStart = () => {},
+  onInteractEnd = () => {}
 }) => {
   const [openInfoId, setOpenInfoId] = useState<MixerChannelId | null>(null);
   const [heartbeatOpen, setHeartbeatOpen] = useState<boolean>(config.heartbeatTimbre !== 'off');
   const [tuningOpen, setTuningOpen] = useState<boolean>(false);
+  const [focusId, setFocusId] = useState<string | null>(() => moduleAudioFocus.getFocusId());
+  const [activeLayers, setActiveLayers] = useState<ActiveAudioLayerDescriptor[]>(() =>
+    audioArbiter.getActiveLayers()
+  );
+  const [duckFactor, setDuckFactor] = useState<number>(() => audioArbiter.getSoundscapeDuckFactor());
+  const [blindLocked, setBlindLocked] = useState<boolean>(() => audioArbiter.isBlindTrialLocked());
+  const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
+
+  useEffect(() => moduleAudioFocus.subscribe(setFocusId), []);
+  useEffect(() => audioArbiter.subscribeLayers(setActiveLayers), []);
+  useEffect(() => audioArbiter.subscribeDuck(setDuckFactor), []);
+  useEffect(() => audioArbiter.subscribeBlindLock(setBlindLocked), []);
+  useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
   const breathBarRef = useRef<HTMLDivElement | null>(null);
   const turnDotRef = useRef<HTMLSpanElement | null>(null);
@@ -615,7 +640,11 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
   return (
     <div
-      className="w-[min(29.5rem,calc(100vw-1.25rem))] max-h-[min(82dvh,46rem)] flex flex-col rounded-2xl bg-[#040814]/[0.97] border border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.92)] text-slate-100"
+      className={`w-[min(29.5rem,calc(100vw-1.25rem))] max-h-[min(82dvh,46rem)] flex flex-col rounded-2xl border ${
+        isDarkMode
+          ? 'bg-[#040814]/[0.97] border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.92)] text-slate-100'
+          : 'sound-mixer-day bg-white/[0.98] border-slate-300 shadow-[0_12px_40px_rgba(15,23,42,0.18)] text-slate-900'
+      }`}
       role="dialog"
       aria-label="Sound Mixer"
     >
@@ -855,6 +884,35 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
               />
             </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/70">
+            <span className="text-[10px] text-slate-300">Breath Pace</span>
+            <div className="inline-flex items-center gap-1" role="group" aria-label="Breath Pace">
+              {(
+                [
+                  { id: 'guided', label: 'Guided' },
+                  { id: 'match_h10', label: 'Match H10 Pace' }
+                ] as const
+              ).map((opt) => {
+                const sel = (config.breathSource ?? 'guided') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={sel}
+                    onClick={() => onUpdateConfig({ breathSource: opt.id })}
+                    className={`px-2 py-0.5 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
+                      sel
+                        ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
+                        : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-300/45'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 
@@ -1716,6 +1774,94 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             </div>
           </div>
         </section>
+
+        {showWorkspaceExtras && (
+          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[9px] uppercase tracking-[0.16em] text-slate-400">
+                  Biometric Steering
+                </div>
+                <div className="text-[11px] font-medium text-cyan-200">
+                  Steered by: {moduleAudioFocus.getFocusLabel(globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL')}
+                </div>
+              </div>
+              {focusId !== null && (
+                <button
+                  type="button"
+                  onClick={() => moduleAudioFocus.setFocus(null)}
+                  className="px-2 py-0.5 rounded-full text-[10px] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+
+            {(() => {
+              const overlayLayers = activeLayers.filter((l) => l.group !== 'SOUNDSCAPE');
+              if (overlayLayers.length === 0 && !blindLocked && duckFactor >= 0.99) return null;
+              return (
+                <div className="pt-1.5 border-t border-slate-800/70 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                    <span>Active Overlays</span>
+                    {blindLocked ? (
+                      <span className="text-amber-200">Trial Lock Active</span>
+                    ) : duckFactor < 0.99 ? (
+                      <span className="text-cyan-200">Audio Ducked ({Math.round(duckFactor * 100)}%)</span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {overlayLayers.map((layer) => (
+                      <span
+                        key={layer.id}
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] border border-slate-700/65 bg-slate-900/70 text-slate-200"
+                      >
+                        <span>{layer.label}</span>
+                        <button
+                          type="button"
+                          onClick={() => audioArbiter.stopChannel(layer.id)}
+                          aria-label={`Stop ${layer.label}`}
+                          className="text-amber-200 hover:underline font-medium"
+                        >
+                          Stop
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/70">
+              <button
+                type="button"
+                aria-pressed={cueCfg.chimesEnabled}
+                onClick={() => sensoryCueEngine.updateConfig({ chimesEnabled: !cueCfg.chimesEnabled })}
+                className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
+                  cueCfg.chimesEnabled
+                    ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
+                    : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-300/45'
+                }`}
+              >
+                Audio Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}
+              </button>
+              <button
+                type="button"
+                aria-pressed={cueCfg.visualPulseEnabled}
+                onClick={() =>
+                  sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
+                }
+                className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
+                  cueCfg.visualPulseEnabled
+                    ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
+                    : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
+                }`}
+              >
+                Peripheral Halo {cueCfg.visualPulseEnabled ? 'On' : 'Off'}
+              </button>
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

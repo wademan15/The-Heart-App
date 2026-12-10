@@ -14,6 +14,8 @@
  */
 
 import { audioArbiter, createAudioContext } from './audioArbiter';
+import { alienAudioEngine } from './alienAudioEngine';
+import { InstrumentSampleEngine } from './instrumentSampleEngine';
 import { sensoryCueEngine } from './sensoryCueEngine';
 
 const CHANNEL_ID = 'harmonics_drone';
@@ -65,10 +67,20 @@ class HarmonicsAudioEngine {
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingCleanup: ((allowSuspend: boolean) => void) | null = null;
   private listeners = new Set<(active: boolean) => void>();
+  private readonly sampleEngine = new InstrumentSampleEngine();
+  private unsubLayers: (() => void) | null = null;
 
   constructor() {
-    audioArbiter.register(CHANNEL_ID, 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      CHANNEL_ID,
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'Cardiac Musical Harmonics', moduleId: 'harmonics' },
+    );
+    this.unsubLayers = audioArbiter.subscribeLayers(() => {
+      this.syncDroneBedMix();
     });
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
@@ -83,8 +95,19 @@ class HarmonicsAudioEngine {
     });
   }
 
+  private syncDroneBedMix(): void {
+    if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
+    const now = this.ctx.currentTime;
+    // Attenuate continuous harmonic drone when global Sound Studio is active so the
+    // CC0 harp plucks layer cleanly on top without muddying the ambient bed.
+    const bedScale = alienAudioEngine.isActive() ? 0.08 : 1.0;
+    this.rootGain?.gain.setTargetAtTime(0.2 * bedScale, now, 0.18);
+    this.subGain?.gain.setTargetAtTime(0.32 * bedScale, now, 0.18);
+    this.harmonicGain?.gain.setTargetAtTime(0.18 * bedScale, now, 0.18);
+  }
+
   private computeEffectiveGain(): number {
-    if (audioArbiter.isMuted()) return 0.0001;
+    if (audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return 0.0001;
     // Scale local slider (0..0.8) by global masterVolume (0..1) with comfortable headroom
     return Math.max(0.0001, this.localVolume * this.masterVolume * 0.55);
   }
@@ -145,7 +168,8 @@ class HarmonicsAudioEngine {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim(CHANNEL_ID, 'DRONE');
+    audioArbiter.claim(CHANNEL_ID, 'PROBE');
+    void this.sampleEngine.preloadInstrument(ctx, 'concert_harp');
 
     const now = ctx.currentTime;
     const safeRoot = clampFreq(rootHz, DEFAULT_ROOT_HZ);
@@ -184,14 +208,16 @@ class HarmonicsAudioEngine {
     harmonicOsc.type = 'sine';
     harmonicOsc.frequency.setValueAtTime(safeHarm, now);
 
+    const bedScale = alienAudioEngine.isActive() ? 0.08 : 1.0;
+
     const rootGain = ctx.createGain();
-    rootGain.gain.setValueAtTime(0.2, now);
+    rootGain.gain.setValueAtTime(0.2 * bedScale, now);
 
     const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.32, now);
+    subGain.gain.setValueAtTime(0.32 * bedScale, now);
 
     const harmonicGain = ctx.createGain();
-    harmonicGain.gain.setValueAtTime(0.18, now);
+    harmonicGain.gain.setValueAtTime(0.18 * bedScale, now);
 
     rootOsc.connect(rootGain);
     subOsc.connect(subGain);
@@ -252,12 +278,28 @@ class HarmonicsAudioEngine {
       !this.ctx ||
       this.ctx.state === 'closed' ||
       audioArbiter.isMuted() ||
+      audioArbiter.isBlindTrialLocked() ||
       !this.masterGain ||
       !this.reverb
     ) {
       return;
     }
     const safeFreq = clampFreq(freqHz, DEFAULT_ROOT_HZ * 2);
+    const playedSample = this.sampleEngine.playSampledNote({
+      ctx: this.ctx,
+      instrument: 'concert_harp',
+      targetHz: safeFreq,
+      peakGain: 0.34,
+      destBus: this.masterGain,
+      wetBus: this.reverb,
+      wetSend: 0.32,
+      lpfHz: 3200,
+      pan: 0,
+      delaySec: 0,
+      attackSec: 0.015,
+      releaseSec: 1.75,
+    });
+    if (playedSample) return;
     try {
       const ctx = this.ctx;
       const now = ctx.currentTime;

@@ -431,11 +431,13 @@ export const NeuroCapacitanceModule: React.FC<NeuroCapacitanceModuleProps> = ({
   }, []);
 
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       neuroCapacitanceAudio.stop();
+    } else if (isHidden) {
+      neuroCapacitanceAudio.onUnmount();
     }
     return () => {
-      neuroCapacitanceAudio.stop();
+      neuroCapacitanceAudio.onUnmount();
       if (audioNoticeTimerRef.current !== null) {
         window.clearTimeout(audioNoticeTimerRef.current);
         audioNoticeTimerRef.current = null;

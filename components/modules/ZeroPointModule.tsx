@@ -377,15 +377,18 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   useEffect(() => {
     if (!props.isPowered) {
       setStreakSec(0);
-    }
-    if (isHidden || !props.isPowered) {
       zeroPointStillnessAudio.stop();
+      if (audioPrefsRef.current.spokenCues) {
+        sensoryCueEngine.cancelSpeech();
+      }
+    } else if (isHidden) {
+      zeroPointStillnessAudio.onUnmount();
       if (audioPrefsRef.current.spokenCues) {
         sensoryCueEngine.cancelSpeech();
       }
     }
     return () => {
-      zeroPointStillnessAudio.stop();
+      zeroPointStillnessAudio.onUnmount();
       if (cueNoticeTimerRef.current) clearTimeout(cueNoticeTimerRef.current);
     };
   }, [isHidden, props.isPowered]);

@@ -515,14 +515,16 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   }, []);
 
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       resilienceCanopyAudio.stop();
+    } else if (isHidden) {
+      resilienceCanopyAudio.onUnmount();
     }
   }, [isHidden, isPowered]);
 
   useEffect(() => {
     return () => {
-      resilienceCanopyAudio.stop();
+      resilienceCanopyAudio.onUnmount();
     };
   }, []);
 

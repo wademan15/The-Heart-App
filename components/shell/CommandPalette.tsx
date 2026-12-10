@@ -3,6 +3,8 @@ import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageD
 import { MODULE_CATALOG, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { QUICK_MIX_PRESETS } from '../alien/AlienAudioMixerPopover';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 
 interface CommandItem {
@@ -151,6 +153,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onClose();
         }
       },
+      {
+        id: 'act-sound-studio',
+        label: alienAudioEngine.isActive() ? 'Stop Sound Studio' : 'Start Sound Studio',
+        sublabel: 'Unified generative music, CC0 acoustic chimes, heartbeat & nature soundscape',
+        category: 'Action',
+        onSelect: () => {
+          alienAudioEngine.toggle('horizon');
+          onClose();
+        }
+      },
+      ...QUICK_MIX_PRESETS.slice(0, 4).map((preset) => ({
+        id: `act-mix-${preset.id}`,
+        label: `Sound Mix: ${preset.label}`,
+        sublabel: 'Apply Sound Studio starting mix and activate audio biofeedback',
+        category: 'Action' as const,
+        onSelect: () => {
+          alienAudioEngine.updateConfig(preset.patch);
+          if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
+          onClose();
+        }
+      })),
       {
         id: 'act-cues',
         label: sensoryCueEngine.getConfig().chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On',

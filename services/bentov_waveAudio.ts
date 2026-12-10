@@ -6,6 +6,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 export interface BentovAudioState {
   active: boolean;
@@ -32,8 +33,20 @@ class BentovWaveBinauralAudio {
   private listeners = new Set<(state: BentovAudioState) => void>();
 
   constructor() {
-    audioArbiter.register('bentov-wave-binaural', 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      'bentov-wave-binaural',
+      'BINAURAL',
+      () => {
+        this.stopInternal();
+      },
+      { label: '7.0 Hz Bentov Binaural', moduleId: 'bentov_wave' }
+    );
+
+    alienAudioEngine.subscribeConfig(() => {
+      if (this.active && this.ctx && this.ctx.state !== 'closed') {
+        const rootHz = alienAudioEngine.getActiveRootHz();
+        this.update(rootHz, this.beatHz);
+      }
     });
 
     audioArbiter.subscribeMute(muted => {
@@ -97,7 +110,8 @@ class BentovWaveBinauralAudio {
   public start(carrierHz: number, beatHz: number): boolean {
     if (audioArbiter.isMuted()) return false;
 
-    const clampedCarrier = Math.max(90, Math.min(440, Number.isFinite(carrierHz) ? carrierHz : 136.1));
+    const fallbackCarrier = alienAudioEngine.getActiveRootHz();
+    const clampedCarrier = Math.max(90, Math.min(440, Number.isFinite(carrierHz) ? carrierHz : fallbackCarrier));
     const clampedBeat = Math.max(4.5, Math.min(10.0, Number.isFinite(beatHz) ? beatHz : 7.12));
 
     if (this.active) {
@@ -123,7 +137,7 @@ class BentovWaveBinauralAudio {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('bentov-wave-binaural', 'DRONE');
+    audioArbiter.claim('bentov-wave-binaural', 'BINAURAL');
 
     const now = ctx.currentTime;
     const leftOsc = ctx.createOscillator();

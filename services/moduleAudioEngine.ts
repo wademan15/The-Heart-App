@@ -1,6 +1,8 @@
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
 import { MODULE_MAP, ModuleChapter } from '../config/moduleCatalog';
+import { alienAudioEngine, formatPitchNoteLabel } from './alienAudioEngine';
+import { getFocusDisplayLabel, moduleAudioFocus } from './moduleAudioFocus';
 
 export interface LiveAudioTelemetry {
   bpm: number;
@@ -500,6 +502,9 @@ class ModuleAudioEngineService {
       }
       this.emit();
     });
+
+    alienAudioEngine.subscribeConfig(() => this.emit());
+    moduleAudioFocus.subscribe(() => this.emit());
   }
 
   private computeTargetGain(masterVolume: number): number {
@@ -559,6 +564,21 @@ class ModuleAudioEngineService {
       };
     }
 
+    if (alienAudioEngine.isActive()) {
+      const focusId = moduleAudioFocus.getFocusId();
+      const targetId = focusId || 'holistic_dashboard';
+      const meta = MODULE_MAP[targetId];
+      const cfg = alienAudioEngine.getConfig();
+      return {
+        activeModuleId: targetId,
+        activeModuleTitle: meta?.shortTitle || getFocusDisplayLabel(focusId, 'INTUITIVE'),
+        profileLabel: `Sound Studio · ${getFocusDisplayLabel(focusId, 'INTUITIVE')}`,
+        tuningSummary: `${formatPitchNoteLabel(cfg.rootPitchHz)} · ${Math.round(this.telemetry.coherenceScore)}% Sync`,
+        chapter: meta?.chapter || 'CLINICAL',
+        isNativeOverride: false
+      };
+    }
+
     return {
       activeModuleId: null,
       activeModuleTitle: '',
@@ -583,16 +603,8 @@ class ModuleAudioEngineService {
         this.stopInternal(false);
         audioArbiter.release('universal-module-audio');
       }
-      // If another continuous native synth was active and registered a preempt hook, stop it cleanly
-      if (this.nativeAudio && this.nativeAudio.moduleId !== moduleId && this.nativeAudio.onPreempt) {
-        const prevPreempt = this.nativeAudio.onPreempt;
-        this.nativeAudio = null;
-        try {
-          prevPreempt();
-        } catch {
-          // Ignore cleanup errors
-        }
-      }
+      // Coexistence across SOUNDSCAPE / BINAURAL / PROBE is managed by audioArbiter;
+      // do not preempt an active module just because another layer reported in the rail.
       this.nativeAudio = {
         moduleId,
         profileLabel: meta?.profileLabel || 'Native Instrument Audio',
@@ -637,7 +649,8 @@ class ModuleAudioEngineService {
   }
 
   public toggle(moduleId: string): boolean {
-    if (this.activeModuleId === moduleId) {
+    const target = moduleId === 'holistic_dashboard' ? null : moduleId;
+    if (alienAudioEngine.isActive() && moduleAudioFocus.getFocusId() === target) {
       this.stop();
       return false;
     }
@@ -646,154 +659,20 @@ class ModuleAudioEngineService {
   }
 
   public start(moduleId: string): void {
+    if (audioArbiter.isMuted()) return;
     const meta = MODULE_MAP[moduleId];
-    const chapter: ModuleChapter = meta?.chapter || 'SANCTUARY';
-    const sig = resolveSignature(moduleId, chapter);
-
-    // Explicitly activating a module's Audio Mode ensures Audio Cues are audible
-    const cfg = sensoryCueEngine.getConfig();
-    if (!cfg.chimesEnabled) {
-      sensoryCueEngine.updateConfig({ chimesEnabled: true });
-    }
-
-    // Preempt any active continuous native synth before starting universal audio
-    if (this.nativeAudio?.onPreempt) {
-      const preempt = this.nativeAudio.onPreempt;
-      this.nativeAudio = null;
-      try {
-        preempt();
-      } catch {
-        // Ignore cleanup errors
-      }
-    } else {
-      this.nativeAudio = null;
-    }
-
     this.stopInternal(false);
-    audioArbiter.claim('universal-module-audio', 'DRONE');
+    audioArbiter.release('universal-module-audio');
+    moduleAudioFocus.setFocus(moduleId === 'holistic_dashboard' ? null : moduleId);
+    alienAudioEngine.start('horizon');
 
-    if (typeof window === 'undefined') return;
-    if (!this.ctx || this.ctx.state === 'closed') {
-      this.ctx = createAudioContext();
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    const ctx = this.ctx;
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const baseHz = sig.baseHz;
-    const cohNorm = Math.max(0, Math.min(1, this.telemetry.coherenceScore / 100));
-
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const osc3 = ctx.createOscillator();
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    const shimmerGain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-    const masterGain = ctx.createGain();
-    const panners: StereoPannerNode[] = [];
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(320 + cohNorm * 340, now);
-    filter.Q.setValueAtTime(0.85, now);
-
-    osc1.type = sig.oscTypes[0];
-    osc2.type = sig.oscTypes[1];
-    osc3.type = sig.oscTypes[2];
-
-    const beatHz = resolveBinauralBeatHz(sig, cohNorm);
-    const phaseDetune = sig.phaseConverge ? (1 - cohNorm) * 2.2 : 0;
-
-    osc1.frequency.setValueAtTime(baseHz * sig.ratios[0], now);
-    osc2.frequency.setValueAtTime(
-      sig.binauralMode !== 'none' ? baseHz + beatHz : baseHz * sig.ratios[1],
-      now
-    );
-    osc3.frequency.setValueAtTime(baseHz * sig.ratios[2] + phaseDetune, now);
-
-    lfo.frequency.setValueAtTime(sig.lfoHz, now);
-    lfoGain.gain.setValueAtTime(sig.lfoDepth, now);
-
-    shimmerGain.gain.setValueAtTime(0.12 + cohNorm * 0.25, now);
-
-    const g1 = ctx.createGain();
-    const g2 = ctx.createGain();
-    g1.gain.setValueAtTime(sig.pulsePattern !== 'none' ? 0.36 : 0.55, now);
-    g2.gain.setValueAtTime(sig.pulsePattern !== 'none' ? 0.24 : 0.42, now);
-
-    osc1.connect(g1);
-    osc2.connect(g2);
-    osc3.connect(shimmerGain);
-
-    if (typeof ctx.createStereoPanner === 'function') {
-      const p1 = ctx.createStereoPanner();
-      const p2 = ctx.createStereoPanner();
-      p1.pan.setValueAtTime(-sig.panSpread, now);
-      p2.pan.setValueAtTime(sig.panSpread, now);
-      g1.connect(p1);
-      g2.connect(p2);
-      p1.connect(filter);
-      p2.connect(filter);
-      panners.push(p1, p2);
-    } else {
-      g1.connect(filter);
-      g2.connect(filter);
-    }
-    shimmerGain.connect(filter);
-
-    this.activeSignature = sig;
-    const targetGain = this.computeTargetGain(sensoryCueEngine.getConfig().masterVolume);
-    masterGain.gain.setValueAtTime(0.0001, now);
-    masterGain.gain.linearRampToValueAtTime(targetGain, now + 0.65);
-
-    // Subtle breathing / Mayer wave modulation on master gain
-    lfo.connect(lfoGain);
-    lfoGain.connect(masterGain.gain);
-
-    filter.connect(masterGain);
-    masterGain.connect(ctx.destination);
-
-    osc1.start(now);
-    osc2.start(now);
-    osc3.start(now);
-    lfo.start(now);
-
-    this.nodes = {
-      osc1,
-      osc2,
-      osc3,
-      lfo,
-      lfoGain,
-      shimmerGain,
-      filter,
-      masterGain,
-      panners
-    };
-    this.activeModuleId = moduleId;
-    this.activeChapter = chapter;
-
-    // Schedule live BPM-synced biophysical pulse pattern if enabled on this signature
-    if (sig.pulsePattern !== 'none') {
-      this.scheduleNextPulse();
-    }
-
-    // Play a soft opening chime & optional calm voice orientation
-    sensoryCueEngine.playChime(sig.openChime, {
-      freqHz: sig.openChimeHz,
-      gainScale: 0.72
-    });
-
-    const title = meta?.shortTitle || 'Instrument';
+    const title = meta?.shortTitle || 'Sound Studio';
     const bpmText =
       this.telemetry.bpm > 0 ? `Heart rate ${Math.round(this.telemetry.bpm)}, ` : '';
     sensoryCueEngine.speak(
-      `${title} audio active. ${bpmText}coherence ${Math.round(this.telemetry.coherenceScore)} percent.`,
+      `${title} sound active. ${bpmText}coherence ${Math.round(this.telemetry.coherenceScore)} percent.`,
       { interrupt: true }
     );
-
     this.emit();
   }
 
@@ -947,11 +826,21 @@ class ModuleAudioEngineService {
   public stopQuiet(): void {
     this.stopInternal(false);
     audioArbiter.release('universal-module-audio');
+    if (alienAudioEngine.isActive()) {
+      moduleAudioFocus.setFocus(null);
+      alienAudioEngine.stop();
+    }
+    this.emit();
   }
 
   public stop(): void {
     this.stopInternal(true);
     audioArbiter.release('universal-module-audio');
+    if (alienAudioEngine.isActive()) {
+      moduleAudioFocus.setFocus(null);
+      alienAudioEngine.stop();
+    }
+    this.emit();
   }
 }
 

@@ -377,11 +377,13 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
   // Stop & suspend native audio whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       lorenzHarmonicAudio.stop();
+    } else if (isHidden) {
+      lorenzHarmonicAudio.onUnmount();
     }
     return () => {
-      lorenzHarmonicAudio.stop();
+      lorenzHarmonicAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

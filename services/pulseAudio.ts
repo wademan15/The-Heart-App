@@ -13,6 +13,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 class PulseCadenceAudio {
   private ctx: AudioContext | null = null;
@@ -22,9 +23,14 @@ class PulseCadenceAudio {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('pulse-cadence', 'DRONE', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      'pulse-cadence',
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'Pulse Pitch Contour', moduleId: 'pulse' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
         this.stopInternal();
@@ -65,7 +71,7 @@ class PulseCadenceAudio {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('pulse-cadence', 'DRONE');
+    audioArbiter.claim('pulse-cadence', 'PROBE');
     this.active = true;
     this.lastPulseMs = 0;
     this.notify();
@@ -77,7 +83,7 @@ class PulseCadenceAudio {
    * Pitch gently rises on inspiratory HR acceleration and lowers on expiratory deceleration.
    */
   public triggerBeat(hrBpm: number, meanHrBpm: number): void {
-    if (!this.active || audioArbiter.isMuted()) return;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     if (!this.ctx || this.ctx.state === 'closed') return;
 
     const nowMs = Date.now();
@@ -95,7 +101,8 @@ class PulseCadenceAudio {
       Number.isFinite(hrBpm) && Number.isFinite(meanHrBpm) && meanHrBpm > 0
         ? Math.max(-15, Math.min(15, hrBpm - meanHrBpm))
         : 0;
-    const baseHz = 196 * Math.pow(2, dev / 36); // Gentle pitch contour centered at G3 (196 Hz)
+    const rootCenter = alienAudioEngine.getActiveRootHz() * 1.5;
+    const baseHz = rootCenter * Math.pow(2, dev / 36); // Key-locked RSA pitch contour
 
     const ctx = this.ctx;
     const now = ctx.currentTime;

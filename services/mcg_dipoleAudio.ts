@@ -12,6 +12,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 import { computeProbeAudioParams, McgExplorerMode } from './mcg_dipoleDsp';
 
 const AUDIO_CHANNEL_ID = 'mcg_dipole-field';
@@ -31,8 +32,18 @@ class McgDipoleAudioService {
   private teardownTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    audioArbiter.register(AUDIO_CHANNEL_ID, 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      AUDIO_CHANNEL_ID,
+      'BINAURAL',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'MCG Dipole Field Probe', moduleId: 'mcg_dipole' }
+    );
+    alienAudioEngine.subscribeConfig(() => {
+      if (this.active) {
+        this.update(this.lastFieldFt, this.lastEnvelope, this.lastMode);
+      }
     });
     audioArbiter.subscribeMute(muted => {
       if (muted) {
@@ -93,20 +104,21 @@ class McgDipoleAudioService {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim(AUDIO_CHANNEL_ID, 'DRONE');
+    audioArbiter.claim(AUDIO_CHANNEL_ID, 'BINAURAL');
 
     this.lastFieldFt = fieldFt;
     this.lastMode = explorerMode;
     const params = computeProbeAudioParams(fieldFt, this.lastEnvelope, explorerMode);
+    const keyScale = alienAudioEngine.getActiveRootHz() / 144;
     const now = ctx.currentTime;
 
     const carrierOsc = ctx.createOscillator();
     carrierOsc.type = 'sine';
-    carrierOsc.frequency.setValueAtTime(params.carrierHz, now);
+    carrierOsc.frequency.setValueAtTime(params.carrierHz * keyScale, now);
 
     const fifthOsc = ctx.createOscillator();
     fifthOsc.type = 'triangle';
-    fifthOsc.frequency.setValueAtTime(params.harmonicHz, now);
+    fifthOsc.frequency.setValueAtTime(params.harmonicHz * keyScale, now);
 
     const carrierGain = ctx.createGain();
     carrierGain.gain.setValueAtTime(0.68, now);
@@ -150,10 +162,11 @@ class McgDipoleAudioService {
     if (!this.active || !this.ctx || this.ctx.state === 'closed' || audioArbiter.isMuted()) return;
 
     const params = computeProbeAudioParams(fieldFt, envelope, explorerMode);
+    const keyScale = alienAudioEngine.getActiveRootHz() / 144;
     const now = this.ctx.currentTime;
     try {
-      this.carrierOsc?.frequency.setTargetAtTime(params.carrierHz, now, 0.14);
-      this.fifthOsc?.frequency.setTargetAtTime(params.harmonicHz, now, 0.14);
+      this.carrierOsc?.frequency.setTargetAtTime(params.carrierHz * keyScale, now, 0.14);
+      this.fifthOsc?.frequency.setTargetAtTime(params.harmonicHz * keyScale, now, 0.14);
       this.filter?.frequency.setTargetAtTime(params.filterHz, now, 0.16);
       const gainTarget = Math.max(0.0001, 0.055 * this.masterVolume * params.pulseGain);
       this.masterGain?.gain.setTargetAtTime(gainTarget, now, 0.12);

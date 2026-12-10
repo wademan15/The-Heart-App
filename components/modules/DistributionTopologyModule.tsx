@@ -300,11 +300,13 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
 
   // Pause & suspend native audio whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       distributionHarmonicAudio.stop();
+    } else if (isHidden) {
+      distributionHarmonicAudio.onUnmount();
     }
     return () => {
-      distributionHarmonicAudio.stop();
+      distributionHarmonicAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

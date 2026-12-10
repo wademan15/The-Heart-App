@@ -323,11 +323,13 @@ export const RecurrenceModule: React.FC<RecurrenceModuleProps> = ({
 
   // Pause & suspend native audio whenever hidden, powered off, or unmounted
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       recurrenceAudio.stop();
+    } else if (isHidden) {
+      recurrenceAudio.onUnmount();
     }
     return () => {
-      recurrenceAudio.stop();
+      recurrenceAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

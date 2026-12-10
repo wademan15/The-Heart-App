@@ -33,9 +33,14 @@ class InteroceptionLabAudio {
   private preemptListeners = new Set<(reason: 'MUTED' | 'PREEMPTED') => void>();
 
   constructor() {
-    audioArbiter.register(CHANNEL_ID, 'SYNTH', () => {
-      this.stopInternal(true, 'PREEMPTED');
-    });
+    audioArbiter.register(
+      CHANNEL_ID,
+      'SOLO_LAB',
+      () => {
+        this.stopInternal(true, 'PREEMPTED');
+      },
+      { label: 'Interoception Trial', moduleId: 'interoception_lab' },
+    );
 
     audioArbiter.subscribeMute(muted => {
       if (muted) {
@@ -171,7 +176,8 @@ class InteroceptionLabAudio {
    */
   public claimForTrial(): boolean {
     if (audioArbiter.isMuted()) return false;
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'SOLO_LAB');
+    audioArbiter.setBlindTrialLock('interoception-lab', true);
     return true;
   }
 
@@ -189,7 +195,8 @@ class InteroceptionLabAudio {
     const ctx = this.ensureContext();
     if (!ctx) return false;
 
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'SOLO_LAB');
+    audioArbiter.setBlindTrialLock('interoception-lab', true);
     this.syncMasterGain();
 
     const clampedOffsetMs = Math.max(0, Math.min(1800, offsetMs));
@@ -211,7 +218,8 @@ class InteroceptionLabAudio {
     const ctx = this.ensureContext();
     if (!ctx) return false;
 
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'SOLO_LAB');
+    audioArbiter.setBlindTrialLock('interoception-lab', true);
     this.syncMasterGain();
     const now = ctx.currentTime;
 
@@ -249,6 +257,7 @@ class InteroceptionLabAudio {
   }
 
   private stopInternal(notify: boolean, reason: 'MUTED' | 'PREEMPTED' = 'PREEMPTED'): void {
+    audioArbiter.setBlindTrialLock('interoception-lab', false);
     if (this.idleSuspendTimer !== null) {
       clearTimeout(this.idleSuspendTimer);
       this.idleSuspendTimer = null;
@@ -287,6 +296,7 @@ class InteroceptionLabAudio {
   public suspendIfIdle(): void {
     if (this.activeVoices.size === 0 && this.ctx && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
+      audioArbiter.setBlindTrialLock('interoception-lab', false);
       audioArbiter.release(CHANNEL_ID);
     }
   }

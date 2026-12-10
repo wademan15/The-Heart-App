@@ -1,4 +1,5 @@
-import { audioArbiter, createAudioContext, isMasterMuted } from './audioArbiter';
+import { audioArbiter, createAudioContext, isMasterMuted } from './audioArbiter.ts';
+import { alienAudioEngine } from './alienAudioEngine.ts';
 import { BreathAudioConfig, NoiseColor } from '../types';
 
 export interface NoiseProfileMeta {
@@ -230,6 +231,9 @@ class BreathAudioEngine {
   public setSessionFade(factor: number): void {
     const clamped = Math.max(0, Math.min(1, factor));
     this.sessionFade = clamped;
+    if (alienAudioEngine.isActive()) {
+      alienAudioEngine.setSessionFade(clamped);
+    }
     if (this.ctx && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(Math.max(0.0001, clamped), this.ctx.currentTime, 0.18);
     }
@@ -282,6 +286,10 @@ class BreathAudioEngine {
 
   public playClosingBowl(cfg?: BreathAudioConfig): void {
     if (isMasterMuted()) return;
+    if (alienAudioEngine.isActive()) {
+      alienAudioEngine.playClosingBowl(cfg?.chimeVolume ?? 0.75);
+      return;
+    }
     if (this.deferredCloseTimer !== null) {
       clearTimeout(this.deferredCloseTimer);
       this.deferredCloseTimer = null;
@@ -340,6 +348,14 @@ class BreathAudioEngine {
   }
 
   public ensureStarted(noiseType: NoiseColor): void {
+    if (alienAudioEngine.isActive()) {
+      // Auto-yield local ocean-wave graph when unified Sound Studio is active
+      if (this.masterGain) {
+        this.stopAmbientOnly();
+      }
+      alienAudioEngine.setSessionFade(1.0);
+      return;
+    }
     if (this.deferredCloseTimer !== null) {
       clearTimeout(this.deferredCloseTimer);
       this.deferredCloseTimer = null;
@@ -507,6 +523,19 @@ class BreathAudioEngine {
   }
 
   public update(phase: string, progress: number, cfg: BreathAudioConfig): void {
+    if (alienAudioEngine.isActive()) {
+      // Yield audio synthesis to Sound Studio while preserving Breath Studio voice/haptic cues
+      if (this.masterGain) {
+        this.stopAmbientOnly();
+      }
+      if (phase !== this.lastPhaseKey) {
+        if (this.lastPhaseKey !== '' && phase !== 'IDLE') {
+          this.triggerVoiceAndHaptic(phase, cfg);
+        }
+        this.lastPhaseKey = phase;
+      }
+      return;
+    }
     if (!this.ctx || !this.noiseFilter || !this.noiseGain || !this.toneOsc || !this.toneSub || !this.toneFilter || !this.toneGain) {
       return;
     }
@@ -638,6 +667,9 @@ class BreathAudioEngine {
 
   public stop(): void {
     this.stopAmbientOnly();
+    if (alienAudioEngine.isActive()) {
+      alienAudioEngine.setSessionFade(1.0);
+    }
     const remainingBowlMs = this.closingBowlUntilMs - Date.now();
     if (this.ctx) {
       if (remainingBowlMs > 0 && typeof window !== 'undefined') {

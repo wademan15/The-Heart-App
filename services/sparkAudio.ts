@@ -32,9 +32,14 @@ class SparkBeatAudioEngine {
   private previewSuspendTimer: number | null = null;
 
   constructor() {
-    audioArbiter.register(CHANNEL_ID, 'SYNTH', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      CHANNEL_ID,
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'PEP Spark-Thud', moduleId: 'spark' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted) {
         this.stopInternal();
@@ -172,7 +177,7 @@ class SparkBeatAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return false;
 
-    audioArbiter.claim(CHANNEL_ID, 'SYNTH');
+    audioArbiter.claim(CHANNEL_ID, 'PROBE');
     this.active = true;
     this.notify();
     return true;
@@ -183,7 +188,7 @@ class SparkBeatAudioEngine {
    * when continuous beat cues are active and master audio is unmuted.
    */
   public triggerBeatPair(pepMs: number): boolean {
-    if (!this.active || audioArbiter.isMuted()) return false;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return false;
     if (!Number.isFinite(pepMs)) return false;
     const ctx = this.ensureContext();
     if (!ctx) return false;

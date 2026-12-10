@@ -530,11 +530,13 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   useEffect(() => alternansAudio.subscribe(setAudioActive), []);
 
   useEffect(() => {
-    if (isHidden || !isPowered) {
+    if (!isPowered) {
       alternansAudio.stop();
+    } else if (isHidden) {
+      alternansAudio.onUnmount();
     }
     return () => {
-      alternansAudio.stop();
+      alternansAudio.onUnmount();
     };
   }, [isHidden, isPowered]);
 

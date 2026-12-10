@@ -2,18 +2,23 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  ChevronDown,
   Compass,
+  Headphones,
   Heart,
   HeartPulse,
   Play,
   ShieldAlert,
   Sparkles,
   Square,
+  VolumeX,
   Waves,
   Wind
 } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { GlobalLensContext } from '../shared/DualLensCard';
+import { alienAudioEngine } from '../../services/alienAudioEngine';
+import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 import {
   detectSampleShift,
   glide,
@@ -841,6 +846,27 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const cardBg = isDarkMode
     ? 'bg-slate-900/55 border-slate-800/85'
     : 'bg-white border-slate-200';
+  const soundState = useSoundStudioState();
+  const [soundMixerOpen, setSoundMixerOpen] = useState(false);
+  const soundMixerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!soundMixerOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (soundMixerRef.current && !soundMixerRef.current.contains(e.target as Node)) {
+        setSoundMixerOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSoundMixerOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [soundMixerOpen]);
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   const suiteLaunchers: {
@@ -1076,6 +1102,54 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     <span>Pace Breath</span>
                   )}
                 </button>
+
+                <div className="relative inline-flex items-center" ref={soundMixerRef}>
+                  <button
+                    type="button"
+                    onClick={() => alienAudioEngine.toggle('horizon')}
+                    aria-pressed={soundState.active}
+                    className={`px-2 py-1 rounded-l-lg border border-r-0 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                      soundState.active
+                        ? isDarkMode
+                          ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                        : isDarkMode
+                          ? 'border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+                    }`}
+                    title={soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Audio Biofeedback'}
+                  >
+                    {soundState.active ? <Headphones size={12} /> : <VolumeX size={12} />}
+                    <span>Sound {soundState.active ? 'On' : 'Off'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoundMixerOpen(o => !o)}
+                    aria-expanded={soundMixerOpen}
+                    aria-label="Open Sound Studio Mixer"
+                    className={`px-1.5 py-1 rounded-r-lg border text-xs inline-flex items-center justify-center transition-colors ${
+                      soundMixerOpen || soundState.active
+                        ? isDarkMode
+                          ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                        : isDarkMode
+                          ? 'border-slate-700 bg-slate-900/80 text-slate-400 hover:text-white'
+                          : 'border-slate-300 bg-white text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    <ChevronDown size={12} className={`transition-transform ${soundMixerOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {soundMixerOpen && (
+                    <div className="absolute right-0 top-full mt-2 max-w-[95vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto z-50">
+                      <SoundStudioPopover
+                        isDarkMode={isDarkMode}
+                        globalLens={isIntuitive ? 'INTUITIVE' : 'CLASSICAL'}
+                        onClose={() => setSoundMixerOpen(false)}
+                      />
+                    </div>
+                  )}
+                </div>
 
                 {optimalRec && optimalRec.recommendedCadenceBpm > 0 && (
                   <button

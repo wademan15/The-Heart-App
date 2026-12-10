@@ -17,6 +17,7 @@
  */
 import { audioArbiter, createAudioContext } from './audioArbiter';
 import { sensoryCueEngine } from './sensoryCueEngine';
+import { alienAudioEngine } from './alienAudioEngine';
 
 const BASE_HZ = 128;
 
@@ -40,8 +41,25 @@ class BioinfoCarrierAudio {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register('bioinfo-carrier', 'DRONE', () => {
-      this.stopInternal();
+    audioArbiter.register(
+      'bioinfo-carrier',
+      'BINAURAL',
+      () => {
+        this.stopInternal();
+      },
+      { label: '4-Channel Carrier Binaural', moduleId: 'bioinfo_carrier' }
+    );
+    alienAudioEngine.subscribeConfig(() => {
+      if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
+      const now = this.ctx.currentTime;
+      const rootHz = alienAudioEngine.getActiveRootHz();
+      try {
+        this.leftOsc?.frequency.setTargetAtTime(rootHz, now, 0.25);
+        this.rightOsc?.frequency.setTargetAtTime(rootHz + this.smoothedBeatHz, now, 0.25);
+        this.fifthOsc?.frequency.setTargetAtTime(rootHz * 1.5, now, 0.25);
+      } catch {
+        // Ignore AudioParam race
+      }
     });
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
@@ -102,7 +120,7 @@ class BioinfoCarrierAudio {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim('bioinfo-carrier', 'DRONE');
+    audioArbiter.claim('bioinfo-carrier', 'BINAURAL');
 
     const safeQ = Math.max(0, Math.min(100, Number.isFinite(initialQuality) ? initialQuality : 50));
     this.lastQuality = safeQ;
@@ -110,6 +128,7 @@ class BioinfoCarrierAudio {
     this.lastUpdateMs = 0;
 
     const now = ctx.currentTime;
+    const rootHz = alienAudioEngine.getActiveRootHz();
     const leftOsc = ctx.createOscillator();
     const rightOsc = ctx.createOscillator();
     const fifthOsc = ctx.createOscillator();
@@ -117,9 +136,9 @@ class BioinfoCarrierAudio {
     rightOsc.type = 'sine';
     fifthOsc.type = 'sine';
 
-    leftOsc.frequency.setValueAtTime(BASE_HZ, now);
-    rightOsc.frequency.setValueAtTime(BASE_HZ + this.smoothedBeatHz, now);
-    fifthOsc.frequency.setValueAtTime(BASE_HZ * 1.5, now);
+    leftOsc.frequency.setValueAtTime(rootHz, now);
+    rightOsc.frequency.setValueAtTime(rootHz + this.smoothedBeatHz, now);
+    fifthOsc.frequency.setValueAtTime(rootHz * 1.5, now);
 
     const hasPanner = typeof ctx.createStereoPanner === 'function';
     const leftPan = hasPanner ? ctx.createStereoPanner() : null;
@@ -213,7 +232,10 @@ class BioinfoCarrierAudio {
     const cutoffHz = signalNoisy ? 310 : 380 + 260 * qNorm;
 
     try {
-      this.rightOsc?.frequency.setTargetAtTime(BASE_HZ + this.smoothedBeatHz, now, 0.25);
+      const rootHz = alienAudioEngine.getActiveRootHz();
+      this.leftOsc?.frequency.setTargetAtTime(rootHz, now, 0.25);
+      this.rightOsc?.frequency.setTargetAtTime(rootHz + this.smoothedBeatHz, now, 0.25);
+      this.fifthOsc?.frequency.setTargetAtTime(rootHz * 1.5, now, 0.25);
       this.fifthGain?.gain.setTargetAtTime(harmonicLevel, now, 0.35);
       this.filter?.frequency.setTargetAtTime(cutoffHz, now, 0.35);
     } catch {

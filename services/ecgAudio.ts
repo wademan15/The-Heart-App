@@ -19,9 +19,14 @@ class EcgBeatAudioService {
   private listeners = new Set<(active: boolean) => void>();
 
   constructor() {
-    audioArbiter.register(AUDIO_ID, 'SYNTH', () => {
-      this.stopInternal();
-    });
+    audioArbiter.register(
+      AUDIO_ID,
+      'PROBE',
+      () => {
+        this.stopInternal();
+      },
+      { label: 'ECG QRS Click', moduleId: 'ecg' }
+    );
     audioArbiter.subscribeMute(muted => {
       if (muted && this.active) {
         this.stopInternal();
@@ -68,7 +73,7 @@ class EcgBeatAudioService {
       ctx.resume().catch(() => {});
     }
 
-    audioArbiter.claim(AUDIO_ID, 'SYNTH');
+    audioArbiter.claim(AUDIO_ID, 'PROBE');
     this.active = true;
     this.notify();
     return true;
@@ -78,7 +83,7 @@ class EcgBeatAudioService {
    * Emit a soft, low-fatigue clinical QRS pulse synced to `sensoryCueEngine.masterVolume`.
    */
   public triggerBeat(): void {
-    if (!this.active || audioArbiter.isMuted()) return;
+    if (!this.active || audioArbiter.isMuted() || audioArbiter.isBlindTrialLocked()) return;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
