@@ -1,10 +1,9 @@
 /**
- * Sound Mixer Popover (Two-Tab Progressive Biofeedback Audio Studio)
- *  - Mix Tab: Searchable & categorized 58-preset browser, 4 upfront biofeedback channels,
- *    Ambient Music macro toggle/style/progression control, Room Reverb & Heartbeat Pulse quick row
- *  - Advanced Tab: 8 collapsible panels for 4-stem orchestration, Acoustic Space + Shimmer + Tape Echo,
- *    Breath Envelope + Stereo Orbit + Session Arc, Harmonic Gravity + Autonomic EQ + Spatial Field,
- *    S1/S2 Cardiac Sculptor, Binaural Underlayer, Temperament/Voice Match, Biometric Mod Matrix & JSON I/O
+ * Sound Mixer Studio Popover (Preset-First Atmospheric Audio Interface)
+ *  - Presets Tab (Default): Atmospheric soundscape gallery with 58 presets across 8 sonic
+ *    worlds, search, active-view matching, key-lock, and custom mix saving — zero channel clutter.
+ *  - Advanced Tab: Clean 4-view console (Channels + 4 Stems, Space & Echo, Music & Key + Breath
+ *    Dynamics, Biometric Routing & JSON I/O) with live meters and plain-language (i) guides.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -90,15 +89,7 @@ export interface AlienAudioMixerPopoverProps {
 type MixerChannelId = 'ambient' | 'breath' | 'turnaround' | 'drone' | 'sync' | 'heartbeat' | 'tuning';
 type MixerTabId = 'mix' | 'advanced';
 type PresetFilterId = 'starting' | 'suggested' | 'saved' | 'all' | SoundMixCategoryId;
-type AdvancedSectionId =
-  | 'stems'
-  | 'space'
-  | 'breath_arc'
-  | 'harmony_eq'
-  | 'heartbeat'
-  | 'binaural'
-  | 'tuning'
-  | 'mod_presets';
+type AdvancedSectionId = 'channels' | 'space' | 'music' | 'routing';
 
 interface ChannelGuide {
   when: string;
@@ -110,7 +101,7 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   ambient: {
     when: 'Follows your breath pacer continuously whenever Ambient Music is turned On — shifting chords calmly across full breath cycles.',
     meaning: 'Drifts through warm suspended mist when your rhythm scatters and opens into calm harmonic stillness as heart and breath lock.',
-    controls: 'Pick a Style and tap New Progression here, or open Advanced to mix individual Chords, Bass, Melody, and Space & Feel stems.'
+    controls: 'Pick a Style and tap New Progression, or shape individual Chords, Bass, Melody, and Space & Feel stems below.'
   },
   breath: {
     when: 'Plays continuously whenever audio is on — lifting as you inhale and softening as you exhale.',
@@ -125,7 +116,7 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   drone: {
     when: 'In Swells on Sync mode, rises smoothly whenever heart rate syncs with breath and fades quietly back when rhythm scatters. Always On holds a gentle floor.',
     meaning: 'Lets you feel sustained heart-breath coherence as a steady, calming backdrop.',
-    controls: 'Pick a Sustained Instrument, Living Nature Bed, or Synth Drone. Tune key & temperament inside Advanced -> Musical Tuning.'
+    controls: 'Pick a Sustained Instrument, Living Nature Bed, or Synth Drone. Tune key and temperament inside Music & Key.'
   },
   sync: {
     when: 'Plays when heart rate locks into rhythm with breathing, and echoes softly roughly every 8.5 seconds while synced.',
@@ -140,7 +131,7 @@ const CHANNEL_GUIDES: Record<MixerChannelId, ChannelGuide> = {
   tuning: {
     when: 'Key and Harmonic Richness steer all musical loops, drones, and chimes; Temperament and Reference Pitch align every ratio cleanly.',
     meaning: 'As rhythm settles, chords unfold naturally from pure grounding fifths into richer intervals.',
-    controls: 'Pick a Voice Range chip, slide Musical Key, tap Match My Voice after vocal humming, or lock your vocal key across presets.'
+    controls: 'Pick a Voice Range preset, slide Musical Key, tap Match My Voice after vocal humming, or Lock Key in Presets.'
   }
 };
 
@@ -534,24 +525,220 @@ const MOD_TARGET_OPTIONS: { id: ModMatrixTargetId; intuitive: string; empirical:
   { id: 'warmth_drive', intuitive: 'Tape & EQ Warmth', empirical: 'Warmth / Drive' }
 ];
 
-const selectClassName =
-  'w-full rounded-lg border border-slate-700/70 bg-[#060d1f] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-300/65 hover:border-slate-500/80 transition-colors cursor-pointer';
+interface WorldVisualSpec {
+  accentHex: string;
+  nightWash: string;
+  dayWash: string;
+  nightBorder: string;
+  dayBorder: string;
+}
 
-const optGroupClass = 'bg-[#060d1f] text-slate-400';
-const optionClass = 'bg-[#060d1f] text-slate-100';
+const WORLD_VISUALS: Record<SoundMixCategoryId, WorldVisualSpec> = {
+  chamber: {
+    accentHex: '#f59e0b',
+    nightWash: 'rgba(245, 158, 11, 0.14)',
+    dayWash: 'rgba(245, 158, 11, 0.10)',
+    nightBorder: 'rgba(251, 191, 36, 0.48)',
+    dayBorder: 'rgba(217, 119, 6, 0.55)'
+  },
+  sacred: {
+    accentHex: '#eab308',
+    nightWash: 'rgba(234, 179, 8, 0.13)',
+    dayWash: 'rgba(234, 179, 8, 0.10)',
+    nightBorder: 'rgba(250, 204, 21, 0.45)',
+    dayBorder: 'rgba(202, 138, 4, 0.50)'
+  },
+  forest: {
+    accentHex: '#10b981',
+    nightWash: 'rgba(16, 185, 129, 0.14)',
+    dayWash: 'rgba(16, 185, 129, 0.10)',
+    nightBorder: 'rgba(52, 211, 153, 0.46)',
+    dayBorder: 'rgba(5, 150, 105, 0.50)'
+  },
+  ocean: {
+    accentHex: '#06b6d4',
+    nightWash: 'rgba(6, 182, 212, 0.15)',
+    dayWash: 'rgba(6, 182, 212, 0.10)',
+    nightBorder: 'rgba(34, 211, 238, 0.48)',
+    dayBorder: 'rgba(8, 145, 178, 0.52)'
+  },
+  hearth: {
+    accentHex: '#f97316',
+    nightWash: 'rgba(249, 115, 22, 0.14)',
+    dayWash: 'rgba(249, 115, 22, 0.10)',
+    nightBorder: 'rgba(251, 146, 60, 0.48)',
+    dayBorder: 'rgba(234, 88, 12, 0.52)'
+  },
+  somatic: {
+    accentHex: '#f43f5e',
+    nightWash: 'rgba(244, 63, 94, 0.13)',
+    dayWash: 'rgba(244, 63, 94, 0.09)',
+    nightBorder: 'rgba(251, 113, 133, 0.46)',
+    dayBorder: 'rgba(225, 29, 72, 0.48)'
+  },
+  minimal: {
+    accentHex: '#94a3b8',
+    nightWash: 'rgba(148, 163, 184, 0.12)',
+    dayWash: 'rgba(148, 163, 184, 0.10)',
+    nightBorder: 'rgba(148, 163, 184, 0.45)',
+    dayBorder: 'rgba(100, 116, 139, 0.50)'
+  },
+  cosmic: {
+    accentHex: '#a78bfa',
+    nightWash: 'rgba(167, 139, 250, 0.15)',
+    dayWash: 'rgba(139, 92, 246, 0.10)',
+    nightBorder: 'rgba(196, 181, 253, 0.48)',
+    dayBorder: 'rgba(124, 58, 237, 0.48)'
+  }
+};
 
-const InfoDisclosureCard: React.FC<{ guide: ChannelGuide }> = ({ guide }) => (
-  <div className="rounded-lg border border-cyan-300/25 bg-[#060d1b] p-2.5 text-[11px] leading-relaxed text-slate-200 space-y-1.5">
+const WorldGlyph: React.FC<{ category: SoundMixCategoryId; color: string }> = ({ category, color }) => {
+  const strokeProps = {
+    stroke: color,
+    strokeWidth: 1.5,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    fill: 'none'
+  };
+
+  return (
+    <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+      {category === 'chamber' && (
+        <>
+          <path d="M4 12V6a4 4 0 0 1 8 0v6" {...strokeProps} />
+          <path d="M6.5 12V7.5a1.5 1.5 0 0 1 3 0V12" {...strokeProps} />
+        </>
+      )}
+      {category === 'sacred' && (
+        <>
+          <circle cx="8" cy="8" r="5" {...strokeProps} />
+          <circle cx="8" cy="8" r="2" {...strokeProps} />
+        </>
+      )}
+      {category === 'forest' && (
+        <>
+          <path d="M8 13V6" {...strokeProps} />
+          <path d="M8 8.5c2.8 0 4.5-1.8 4.5-4.5-2.7 0-4.5 1.7-4.5 4.5Z" {...strokeProps} />
+          <path d="M8 10.5c-2.4 0-4-1.5-4-4 2.4 0 4 1.5 4 4Z" {...strokeProps} />
+        </>
+      )}
+      {category === 'ocean' && (
+        <>
+          <path d="M2 6.5c1.5-1.4 3-1.4 4.5 0s3 1.4 4.5 0 2-1.2 3-.2" {...strokeProps} />
+          <path d="M2 10.5c1.5-1.4 3-1.4 4.5 0s3 1.4 4.5 0 2-1.2 3-.2" {...strokeProps} />
+        </>
+      )}
+      {category === 'hearth' && (
+        <path d="M8 2.2c2.2 2.2 3.5 4.2 3.5 6.4A3.5 3.5 0 1 1 4.5 8.6c0-1.4.7-2.7 1.6-3.9.2 1.2.9 2 1.7 2.2-.3-1.5-.1-3.1.2-4.7Z" {...strokeProps} />
+      )}
+      {category === 'somatic' && (
+        <path d="M1.8 8h2.4l1.4-3.2 2.2 6.4 1.8-4.2 1.2 1h3.4" {...strokeProps} />
+      )}
+      {category === 'minimal' && (
+        <>
+          <path d="M3 6.2h10" {...strokeProps} />
+          <path d="M4.5 9.8h7" {...strokeProps} />
+        </>
+      )}
+      {category === 'cosmic' && (
+        <>
+          <path d="M8 2.2l1.2 4.6 4.6 1.2-4.6 1.2L8 13.8 6.8 9.2 2.2 8l4.6-1.2L8 2.2Z" {...strokeProps} />
+        </>
+      )}
+    </svg>
+  );
+};
+
+function computeSliderBg(value: number, min: number, max: number, isDarkMode: boolean, fillColor?: string): string {
+  const span = Math.max(1e-6, max - min);
+  const pct = Math.max(0, Math.min(100, ((value - min) / span) * 100));
+  const fill = fillColor ?? (isDarkMode ? '#e2e8f0' : '#0f172a');
+  const track = isDarkMode ? 'rgba(255,255,255,0.13)' : 'rgba(15,23,42,0.13)';
+  return `linear-gradient(to right, ${fill} ${pct.toFixed(1)}%, ${track} ${pct.toFixed(1)}%)`;
+}
+
+interface StudioSliderProps {
+  label: string;
+  displayValue: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  ariaLabel?: string;
+  'aria-label'?: string;
+  isDarkMode: boolean;
+  accentHex?: string;
+  sliderHandlers: {
+    onPointerDown: () => void;
+    onPointerUp: () => void;
+    onPointerCancel: () => void;
+  };
+  onChange: (val: number) => void;
+}
+
+const StudioSlider: React.FC<StudioSliderProps> = ({
+  label,
+  displayValue,
+  value,
+  min,
+  max,
+  step,
+  ariaLabel,
+  'aria-label': nativeAriaLabel,
+  isDarkMode,
+  accentHex,
+  sliderHandlers,
+  onChange
+}) => (
+  <label className="block space-y-1">
+    <div className="flex items-center justify-between gap-2 text-[11px]">
+      <span className={isDarkMode ? 'text-slate-300' : 'text-stone-600'}>{label}</span>
+      <span className={`font-mono text-[10.5px] tabular-nums ${isDarkMode ? 'text-slate-200' : 'text-stone-800'}`}>
+        {displayValue}
+      </span>
+    </div>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      aria-label={nativeAriaLabel ?? ariaLabel ?? label}
+      {...sliderHandlers}
+      onChange={(e) => onChange(parseFloat(e.target.value))}
+      style={{ background: computeSliderBg(value, min, max, isDarkMode, accentHex) }}
+      className="mixer-slider w-full"
+    />
+  </label>
+);
+
+const InfoDisclosureCard: React.FC<{ guide: ChannelGuide; isDarkMode: boolean }> = ({
+  guide,
+  isDarkMode
+}) => (
+  <div
+    className={`rounded-xl border p-3 text-[11.5px] leading-relaxed space-y-1.5 ${
+      isDarkMode
+        ? 'border-white/10 bg-white/[0.04] text-slate-200'
+        : 'border-stone-200 bg-stone-100/80 text-stone-700'
+    }`}
+  >
     <p>
-      <span className="text-cyan-200 font-medium">When it plays: </span>
+      <span className={isDarkMode ? 'text-cyan-300 font-medium' : 'text-cyan-800 font-medium'}>
+        When it plays:{' '}
+      </span>
       {guide.when}
     </p>
     <p>
-      <span className="text-amber-200 font-medium">What it tells you: </span>
+      <span className={isDarkMode ? 'text-amber-200 font-medium' : 'text-amber-800 font-medium'}>
+        What it tells you:{' '}
+      </span>
       {guide.meaning}
     </p>
-    <p className="text-slate-400">
-      <span className="text-slate-200 font-medium">Controls: </span>
+    <p className={isDarkMode ? 'text-slate-400' : 'text-stone-500'}>
+      <span className={isDarkMode ? 'text-slate-200 font-medium' : 'text-stone-800 font-medium'}>
+        Controls:{' '}
+      </span>
       {guide.controls}
     </p>
   </div>
@@ -561,6 +748,7 @@ interface InfoToggleButtonProps {
   channelId: MixerChannelId;
   channelTitle: string;
   open: boolean;
+  isDarkMode: boolean;
   onToggle: (id: MixerChannelId) => void;
 }
 
@@ -568,6 +756,7 @@ const InfoToggleButton: React.FC<InfoToggleButtonProps> = ({
   channelId,
   channelTitle,
   open,
+  isDarkMode,
   onToggle
 }) => (
   <button
@@ -579,10 +768,14 @@ const InfoToggleButton: React.FC<InfoToggleButtonProps> = ({
     aria-expanded={open}
     aria-label={`About ${channelTitle}`}
     title={`When does ${channelTitle} play?`}
-    className={`w-5 h-5 inline-flex items-center justify-center rounded-full border text-[11px] font-serif italic transition-colors shrink-0 ${
+    className={`w-6 h-6 inline-flex items-center justify-center rounded-full border text-[11px] font-serif italic transition-colors shrink-0 ${
       open
-        ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
-        : 'border-slate-600/70 bg-slate-900/70 text-slate-300 hover:border-cyan-300/55 hover:text-cyan-100'
+        ? isDarkMode
+          ? 'bg-white/15 border-white/30 text-white'
+          : 'bg-stone-900 border-stone-900 text-white'
+        : isDarkMode
+          ? 'border-white/15 bg-white/[0.04] text-slate-300 hover:border-white/35 hover:text-white'
+          : 'border-stone-300 bg-white text-stone-600 hover:border-stone-400 hover:text-stone-900'
     }`}
   >
     i
@@ -606,6 +799,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 }) => {
   const isEmpirical = globalLens !== 'INTUITIVE';
   const [activeTab, setActiveTab] = useState<MixerTabId>('mix');
+  const [advancedSection, setAdvancedSection] = useState<AdvancedSectionId>('channels');
   const [presetFilter, setPresetFilter] = useState<PresetFilterId>('starting');
   const [presetSearch, setPresetSearch] = useState<string>('');
   const [customPresets, setCustomPresets] = useState<CustomMixPreset[]>(() => loadCustomMixPresets());
@@ -617,16 +811,6 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   );
 
   const [openInfoId, setOpenInfoId] = useState<MixerChannelId | null>(null);
-  const [openSections, setOpenSections] = useState<Record<AdvancedSectionId, boolean>>({
-    stems: true,
-    space: false,
-    breath_arc: false,
-    harmony_eq: false,
-    heartbeat: config.heartbeatTimbre !== 'off',
-    binaural: false,
-    tuning: false,
-    mod_presets: false
-  });
   const [focusId, setFocusId] = useState<string | null>(() => moduleAudioFocus.getFocusId());
   const [activeLayers, setActiveLayers] = useState<ActiveAudioLayerDescriptor[]>(() =>
     audioArbiter.getActiveLayers()
@@ -661,10 +845,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         const age = nowMs - snap.lastMusicStepAtMs;
         const lit =
           snap.running && config.ambientMusicEnabled && snap.lastMusicStepAtMs > 0 && age >= 0 && age < 1400;
-        const k = lit ? Math.max(0.32, 1 - age / 1400) : config.ambientMusicEnabled ? 0.28 : 0.14;
+        const k = lit ? Math.max(0.32, 1 - age / 1400) : config.ambientMusicEnabled ? 0.34 : 0.16;
         musicDotRef.current.style.opacity = k.toFixed(2);
         musicDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.42).toFixed(2)})` : 'scale(1)';
-        musicDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(251, 191, 36, 0.85)' : 'none';
+        musicDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(245, 158, 11, 0.8)' : 'none';
       }
 
       if (musicMoodRef.current) {
@@ -707,7 +891,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         const k = lit ? Math.max(0.24, 1 - age / 1400) : 0.22;
         turnDotRef.current.style.opacity = k.toFixed(2);
         turnDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.45).toFixed(2)})` : 'scale(1)';
-        turnDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(103, 232, 249, 0.85)' : 'none';
+        turnDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(6, 182, 212, 0.8)' : 'none';
       }
 
       if (syncChimeDotRef.current) {
@@ -716,7 +900,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         const k = lit ? Math.max(0.24, 1 - age / 2200) : 0.22;
         syncChimeDotRef.current.style.opacity = k.toFixed(2);
         syncChimeDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.45).toFixed(2)})` : 'scale(1)';
-        syncChimeDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(251, 191, 36, 0.9)' : 'none';
+        syncChimeDotRef.current.style.boxShadow = lit ? '0 0 10px rgba(245, 158, 11, 0.85)' : 'none';
       }
 
       if (beatDotRef.current) {
@@ -725,7 +909,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         const k = lit ? Math.max(0.25, 1 - age / 350) : 0.2;
         beatDotRef.current.style.opacity = k.toFixed(2);
         beatDotRef.current.style.transform = lit ? `scale(${(1 + k * 0.5).toFixed(2)})` : 'scale(1)';
-        beatDotRef.current.style.boxShadow = lit ? '0 0 9px rgba(253, 164, 175, 0.85)' : 'none';
+        beatDotRef.current.style.boxShadow = lit ? '0 0 9px rgba(244, 63, 94, 0.8)' : 'none';
       }
     };
 
@@ -737,17 +921,6 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const toggleInfo = (id: MixerChannelId) => {
     onInteractStart();
     setOpenInfoId((prev) => (prev === id ? null : id));
-  };
-
-  const toggleSection = (sec: AdvancedSectionId) => {
-    onInteractStart();
-    setOpenSections((prev) => ({ ...prev, [sec]: !prev[sec] }));
-  };
-
-  const jumpToAdvanced = (sec: AdvancedSectionId) => {
-    onInteractStart();
-    setActiveTab('advanced');
-    setOpenSections((prev) => ({ ...prev, [sec]: true }));
   };
 
   const sliderHandlers = {
@@ -765,6 +938,15 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const suggestedPair = MODULE_SUGGESTED_PRESETS[focusId ?? 'auto'] ?? MODULE_SUGGESTED_PRESETS.auto;
   const activePreset = config.activePresetId ? SOUND_MIX_PRESET_MAP[config.activePresetId] : undefined;
   const activeMatchState = activePreset ? getPresetMatchState(config, activePreset) : 'none';
+  const activeWorld = WORLD_VISUALS[activePreset?.category ?? 'chamber'];
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of ALL_SOUND_MIX_PRESETS) {
+      counts[p.category] = (counts[p.category] ?? 0) + 1;
+    }
+    return counts;
+  }, []);
 
   const visiblePresets: readonly SoundMixPreset[] = useMemo(() => {
     const q = presetSearch.trim().toLowerCase();
@@ -775,7 +957,18 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       });
     }
     if (presetFilter === 'starting') {
-      return ALL_SOUND_MIX_PRESETS.filter((p) => p.isCoreQuickMix);
+      return QUICK_MIX_PRESETS.map(
+        (qp) =>
+          SOUND_MIX_PRESET_MAP[qp.id] ?? {
+            id: qp.id,
+            label: qp.label,
+            subtitle: '',
+            category: 'chamber' as SoundMixCategoryId,
+            isCoreQuickMix: true,
+            tags: [],
+            config: qp.patch
+          }
+      );
     }
     if (presetFilter === 'suggested') {
       return suggestedPair
@@ -809,41 +1002,33 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
   const breathNote =
     config.noiseModel === 'off'
-      ? 'Muted — breath audio is turned off'
+      ? 'Off — breath audio is muted'
       : NATURE_BREATH_META.find((p) => p.id === config.noiseModel)?.vibe ??
-        'Rises as you inhale and softens as you exhale';
+        'Lifts as you inhale and softens as you exhale';
 
   const droneNote =
     config.droneTimbre === 'off'
-      ? 'Muted — background sync sound is turned off'
+      ? 'Off — background sync bed is muted'
       : LIVING_DRONE_META.find((d) => d.id === config.droneTimbre)?.vibe ??
         DRONE_ACOUSTIC_OPTIONS.find((d) => d.id === config.droneTimbre)?.vibe ??
         DRONE_SYNTH_OPTIONS.find((d) => d.id === config.droneTimbre)?.vibe ??
-        'Swells louder as your heart and breath fall into rhythm';
+        'Swells gently as heart and breath align';
 
   const syncNote =
     config.syncTimbre === 'off'
-      ? 'Muted — no chime plays on heart-breath lock'
+      ? 'Off — no chime on heart-breath lock'
       : WILDLIFE_SYNC_META.find((s) => s.id === config.syncTimbre)?.vibe ??
-        'Plays when your heart rate locks into rhythm with your breathing';
+        'Sounds when your heart enters coherence with breathing';
 
   const isWildlifeTurnaround = WILDLIFE_TURNAROUND_META.some((t) => t.id === config.turnaroundTimbre);
   const turnaroundNote =
     config.turnaroundTimbre === 'off'
-      ? 'Muted — no marker plays at breath turns'
+      ? 'Off — no transition cues between breaths'
       : isWildlifeTurnaround
-        ? 'Wildlife calls play calmly once per breath cycle on exhale turn'
-        : 'Plays softly at both inhale peaks and exhale bottoms';
-
-  const activeHeartbeatLabel =
-    HEARTBEAT_OPTIONS.find((h) => h.id === config.heartbeatTimbre)?.label ?? 'Off';
+        ? 'Wildlife calls play once per breath cycle at the exhale turn'
+        : 'Gentle marker at each inhale peak and exhale bottom';
 
   const voicePresetId = detectVoiceRangePreset(config.rootPitchHz);
-  const voiceSummary =
-    VOICE_RANGE_PRESETS.find((v) => v.id === voicePresetId)?.label ?? 'Custom';
-  const noteSummary = formatPitchNoteLabel(config.rootPitchHz).split(' ')[0];
-  const chordSummary =
-    GOLDEN_CHORD_OPTIONS.find((c) => c.id === config.goldenChord)?.label ?? 'Warm 6/9';
   const liveSnap = alienAudioEngine.getActivitySnapshot();
   const initialMoodLabel = !config.ambientMusicEnabled
     ? 'Off'
@@ -852,9 +1037,8 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       : liveSnap.ambientMood === 'settling'
         ? 'Settling'
         : 'Open Stillness';
-  const initialChordLabel = config.ambientMusicEnabled
-    ? liveSnap.ambientChordName || 'I maj9'
-    : '';
+  const initialChordLabel = config.ambientMusicEnabled ? liveSnap.ambientChordName || 'I maj9' : '';
+
   const hasAnyMusicalChannel =
     config.ambientMusicEnabled ||
     DRONE_ACOUSTIC_OPTIONS.some((d) => d.id === config.droneTimbre) ||
@@ -904,67 +1088,210 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
     e.target.value = '';
   };
 
+  // Theme-adaptive studio surface classes
+  const surfaceTextPrimary = isDarkMode ? 'text-slate-100' : 'text-stone-900';
+  const surfaceTextSecondary = isDarkMode ? 'text-slate-400' : 'text-stone-500';
+  const surfaceHairline = isDarkMode ? 'border-white/[0.08]' : 'border-stone-200/90';
+  const selectClassName = `w-full rounded-xl border px-3 py-2 text-xs transition-colors cursor-pointer focus:outline-none ${
+    isDarkMode
+      ? 'border-white/15 bg-white/[0.04] text-slate-100 hover:border-white/25 focus:border-white/40'
+      : 'border-stone-300/90 bg-white text-stone-900 hover:border-stone-400 focus:border-stone-600'
+  }`;
+  const optGroupClass = isDarkMode ? 'bg-[#0c111d] text-slate-400' : 'bg-white text-stone-500';
+  const optionClass = isDarkMode ? 'bg-[#0c111d] text-slate-100' : 'bg-white text-stone-900';
+
+  const pillBtn = (selected: boolean, accentDark = 'bg-white/15 border-white/30 text-white', accentDay = 'bg-stone-900 border-stone-900 text-white') =>
+    `px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
+      selected
+        ? isDarkMode
+          ? accentDark
+          : accentDay
+        : isDarkMode
+          ? 'border-white/12 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
+          : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
+    }`;
+
+  const testBtnClass = (accentDark = 'border-white/15 text-slate-200 hover:border-white/35 hover:bg-white/[0.07]') =>
+    `px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap ${
+      isDarkMode
+        ? accentDark
+        : 'border-stone-300/80 bg-white text-stone-700 hover:border-stone-400 hover:bg-stone-50'
+    }`;
+
+  const quickPresetMap = useMemo(() => {
+    const map: Record<string, QuickMixPreset> = {};
+    for (const q of QUICK_MIX_PRESETS) map[q.id] = q;
+    return map;
+  }, []);
+
   return (
     <div
-      className={`w-[min(29.5rem,calc(100vw-1.25rem))] max-h-[min(calc(100dvh-7.5rem),44rem)] flex flex-col rounded-2xl border ${
+      className={`w-[min(42rem,calc(100vw-1.25rem))] max-h-[min(calc(100dvh-7.5rem),45rem)] flex flex-col rounded-2xl border backdrop-blur-xl overflow-hidden ${
         isDarkMode
-          ? 'bg-[#040814]/[0.97] border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.92)] text-slate-100'
-          : 'sound-mixer-day bg-white/[0.98] border-slate-300 shadow-[0_12px_40px_rgba(15,23,42,0.18)] text-slate-900'
+          ? 'bg-[#090d16]/[0.97] border-white/[0.11] shadow-[0_24px_80px_rgba(0,0,0,0.85)] text-slate-100'
+          : 'sound-mixer-day bg-[#faf9f7]/[0.98] border-stone-300/90 shadow-[0_20px_60px_rgba(15,23,42,0.16)] text-stone-900'
       }`}
       role="dialog"
       aria-label="Sound Mixer"
     >
-      {/* Fixed Header: Title, Audio Controls, Master Volume, Mix | Advanced Switcher */}
-      <div className="px-4 pt-2.5 pb-2 border-b border-slate-700/45 shrink-0 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[9px] uppercase tracking-[0.2em] text-cyan-300/85 font-light">
-              Audio Biofeedback
-            </div>
-            <div className="text-xs font-light tracking-wide text-amber-100">
-              Sound Mixer
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+      {/* Fixed Now-Playing Studio Header */}
+      <div
+        className={`relative px-4 sm:px-5 pt-3.5 pb-3 border-b ${surfaceHairline} shrink-0 space-y-3`}
+        style={{
+          backgroundImage: `radial-gradient(120% 100% at 8% 0%, ${
+            isDarkMode ? activeWorld.nightWash : activeWorld.dayWash
+          } 0%, transparent 68%)`
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Transport Play/Pause + Now-Playing Soundscape */}
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={onToggleActive}
               aria-pressed={active}
-              className={`px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.15em] border transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 whitespace-nowrap ${
                 active
-                  ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
-                  : 'border-slate-600/50 bg-slate-900/70 text-slate-300 hover:border-amber-300/45 hover:text-amber-100'
+                  ? isDarkMode
+                    ? 'bg-amber-300 text-slate-950 shadow-[0_4px_18px_rgba(251,191,36,0.28)] hover:bg-amber-200'
+                    : 'bg-stone-900 text-white shadow-sm hover:bg-stone-800'
+                  : isDarkMode
+                    ? 'bg-white/[0.08] border border-white/15 text-slate-200 hover:bg-white/[0.14]'
+                    : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-100'
               }`}
             >
-              {active ? 'Audio On' : 'Audio Off'}
+              {active ? (
+                <svg viewBox="0 0 14 14" className="w-3 h-3 shrink-0 fill-current" aria-hidden="true">
+                  <rect x="3" y="2.5" width="2.7" height="9" rx="0.8" />
+                  <rect x="8.3" y="2.5" width="2.7" height="9" rx="0.8" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 14 14" className="w-3 h-3 shrink-0 fill-current" aria-hidden="true">
+                  <path d="M3.5 2.4a.6.6 0 0 1 .9-.52l7.4 4.6a.6.6 0 0 1 0 1.04l-7.4 4.6a.6.6 0 0 1-.9-.52V2.4Z" />
+                </svg>
+              )}
+              <span>{active ? 'Audio On' : 'Audio Off'}</span>
             </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="sr-only">Sound Mixer</span>
+                <span className={`text-[14.5px] font-semibold tracking-[-0.015em] ${surfaceTextPrimary}`}>
+                  {activePreset ? activePreset.label : 'Custom Soundscape'}
+                </span>
+                {activePreset && activeMatchState === 'edited' && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateConfig(applyPresetToConfig(config, activePreset))}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                      isDarkMode
+                        ? 'border-amber-300/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
+                        : 'border-amber-500/40 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    }`}
+                  >
+                    Edited · Revert
+                  </button>
+                )}
+              </div>
+              <p className={`text-[11.5px] leading-snug ${surfaceTextSecondary}`}>
+                {activePreset?.subtitle ?? 'Personalized breath, pulse, and acoustic biofeedback blend'}
+              </p>
+            </div>
+          </div>
+
+          {/* Right: Presets | Advanced Switcher + Reset & Close */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Sound Mixer Views"
+              className={`inline-grid grid-cols-2 p-0.5 rounded-xl border ${
+                isDarkMode
+                  ? 'border-white/10 bg-black/35'
+                  : 'border-stone-200/90 bg-stone-200/60'
+              }`}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'mix'}
+                onClick={() => setActiveTab('mix')}
+                className={`px-3 py-1 rounded-[10px] text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                  activeTab === 'mix'
+                    ? isDarkMode
+                      ? 'bg-white/[0.14] text-white shadow-sm'
+                      : 'bg-white text-stone-900 shadow-sm'
+                    : isDarkMode
+                      ? 'text-slate-400 hover:text-slate-100'
+                      : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Presets
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'advanced'}
+                onClick={() => setActiveTab('advanced')}
+                className={`px-3 py-1 rounded-[10px] text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                  activeTab === 'advanced'
+                    ? isDarkMode
+                      ? 'bg-white/[0.14] text-white shadow-sm'
+                      : 'bg-white text-stone-900 shadow-sm'
+                    : isDarkMode
+                      ? 'text-slate-400 hover:text-slate-100'
+                      : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                Advanced
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={onReset}
-              className="px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors whitespace-nowrap"
               title="Reset Sound Mixer to Velvet Muse Defaults"
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                isDarkMode
+                  ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
+                  : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
+              }`}
             >
               Reset
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1 rounded-full text-[9px] uppercase tracking-[0.14em] border border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-100 transition-colors whitespace-nowrap"
               aria-label="Close Sound Mixer"
+              className={`w-7 h-7 inline-flex items-center justify-center rounded-xl border transition-colors ${
+                isDarkMode
+                  ? 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
+                  : 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-900'
+              }`}
             >
-              Close
+              <svg viewBox="0 0 14 14" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+                <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" />
+              </svg>
             </button>
           </div>
         </div>
 
-        <label className="block">
-          <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-            <span>Master Volume</span>
-            <span className="font-mono text-amber-200/90 tabular-nums">
-              {Math.round(config.masterVolume * 100)}%
-            </span>
-          </div>
+        {/* Sleek Master Volume Strip */}
+        <div className="flex items-center gap-2.5">
+          <svg
+            viewBox="0 0 16 16"
+            className={`w-3.5 h-3.5 shrink-0 ${surfaceTextSecondary}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2.5 6.2h2.8L9 3.3v9.4L5.3 9.8H2.5V6.2Z" />
+            <path d="M11.5 5.3a3.6 3.6 0 0 1 0 5.4" />
+            <path d="M13.3 3.7a5.8 5.8 0 0 1 0 8.6" />
+          </svg>
+          <span className={`text-[11px] font-medium shrink-0 ${surfaceTextSecondary}`}>Master</span>
           <input
             type="range"
             min={0.05}
@@ -974,136 +1301,121 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             {...sliderHandlers}
             onChange={(e) => onUpdateConfig({ masterVolume: parseFloat(e.target.value) })}
             aria-label="Master Volume"
-            className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+            style={{ background: computeSliderBg(config.masterVolume, 0.05, 1, isDarkMode, activeWorld.accentHex) }}
+            className="mixer-slider flex-1"
           />
-        </label>
-
-        {/* Primary 2-Tab Switcher (Single non-wrapping tablist) */}
-        <div
-          role="tablist"
-          aria-label="Sound Mixer Views"
-          className="grid grid-cols-2 gap-1 p-1 rounded-xl border border-slate-700/60 bg-slate-900/80"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'mix'}
-            onClick={() => setActiveTab('mix')}
-            className={`px-3 py-1 rounded-lg text-[10px] uppercase tracking-[0.14em] font-medium transition-colors whitespace-nowrap ${
-              activeTab === 'mix'
-                ? 'bg-cyan-400/20 border border-cyan-300/60 text-cyan-100'
-                : 'text-slate-300 border border-transparent hover:text-amber-100'
-            }`}
-          >
-            Mix
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'advanced'}
-            onClick={() => setActiveTab('advanced')}
-            className={`px-3 py-1 rounded-lg text-[10px] uppercase tracking-[0.14em] font-medium transition-colors whitespace-nowrap ${
-              activeTab === 'advanced'
-                ? 'bg-amber-400/20 border border-amber-300/60 text-amber-100'
-                : 'text-slate-300 border border-transparent hover:text-cyan-100'
-            }`}
-          >
-            Advanced
-          </button>
+          <span className={`font-mono text-[11px] tabular-nums w-9 text-right shrink-0 ${surfaceTextPrimary}`}>
+            {Math.round(config.masterVolume * 100)}%
+          </span>
         </div>
       </div>
 
-      {/* Single Scroll Body Hosting Both Tab Panels (CSS visibility swap keeps meters & selects wired) */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2.5 space-y-2.5">
-        {/* ======================== TAB 1: MIX ======================== */}
-        <div role="tabpanel" aria-label="Mix Controls" className={activeTab === 'mix' ? 'space-y-2.5' : 'hidden'}>
-          {/* Searchable 58-Preset Browser */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase tracking-[0.16em] text-slate-300 font-medium">
-                  Sound Mixes
-                </span>
-                {activePreset && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] border border-cyan-300/40 bg-cyan-400/10 text-cyan-100 whitespace-nowrap">
-                    {activePreset.label}
-                    {activeMatchState === 'edited' ? ' · Edited' : ''}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1">
-                {activePreset && activeMatchState === 'edited' && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdateConfig(applyPresetToConfig(config, activePreset))}
-                    className="px-2 py-0.5 rounded-full text-[9px] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors whitespace-nowrap"
-                  >
-                    Revert
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowSaveRow((s) => !s)}
-                  className="px-2 py-0.5 rounded-full text-[9px] border border-cyan-300/40 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
-                >
-                  {showSaveRow ? 'Cancel' : 'Save Mix'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={Boolean(config.lockVoiceKey)}
-                  onClick={() => onUpdateConfig({ lockVoiceKey: !config.lockVoiceKey })}
-                  title="Keep your chosen Musical Key when browsing presets"
-                  className={`px-2 py-0.5 rounded-full text-[9px] border transition-colors whitespace-nowrap ${
-                    config.lockVoiceKey
-                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
-                      : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
-                  }`}
-                >
-                  {config.lockVoiceKey ? 'Key Locked' : 'Lock Key'}
-                </button>
-              </div>
+      {/* Single Scrollable Body Hosting Both Tabs */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3.5">
+        {/* ======================== TAB 1: PRESETS GALLERY ======================== */}
+        <div role="tabpanel" aria-label="Soundscape Presets" className={activeTab === 'mix' ? 'space-y-3.5' : 'hidden'}>
+          {/* Search + Key Lock + Save Toolbar */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[12rem]">
+              <svg
+                viewBox="0 0 16 16"
+                className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${surfaceTextSecondary}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="7" cy="7" r="4.5" />
+                <path d="M10.5 10.5L13.5 13.5" />
+              </svg>
+              <input
+                type="search"
+                value={presetSearch}
+                onChange={(e) => setPresetSearch(e.target.value)}
+                placeholder={`Search all ${ALL_SOUND_MIX_PRESETS.length} soundscapes...`}
+                aria-label="Search all sound mixes"
+                className={`w-full rounded-xl border pl-8 pr-3 py-1.5 text-xs focus:outline-none transition-colors ${
+                  isDarkMode
+                    ? 'border-white/12 bg-white/[0.04] text-slate-100 placeholder:text-slate-500 focus:border-white/30'
+                    : 'border-stone-300/90 bg-white text-stone-900 placeholder:text-stone-400 focus:border-stone-500'
+                }`}
+              />
             </div>
 
-            {showSaveRow && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <input
-                  type="text"
-                  value={saveMixName}
-                  onChange={(e) => setSaveMixName(e.target.value)}
-                  placeholder="Name this custom mix..."
-                  aria-label="Custom mix name"
-                  className="flex-1 min-w-[10rem] rounded-lg border border-slate-700/70 bg-[#060d1f] px-2.5 py-1 text-xs text-slate-100 focus:outline-none focus:border-cyan-300/65"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveCurrentMix}
-                  className="px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-[0.1em] bg-cyan-400/20 border border-cyan-300/60 text-cyan-100 whitespace-nowrap"
-                >
-                  Save
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              aria-pressed={Boolean(config.lockVoiceKey)}
+              onClick={() => onUpdateConfig({ lockVoiceKey: !config.lockVoiceKey })}
+              title="Keep your chosen Musical Key when browsing presets"
+              className={pillBtn(
+                Boolean(config.lockVoiceKey),
+                'bg-amber-400/20 border-amber-300/55 text-amber-100',
+                'bg-amber-100 border-amber-600/50 text-amber-900'
+              )}
+            >
+              {config.lockVoiceKey ? 'Key Locked' : 'Lock Key'}
+            </button>
 
-            <input
-              type="search"
-              value={presetSearch}
-              onChange={(e) => setPresetSearch(e.target.value)}
-              placeholder={`Search all ${ALL_SOUND_MIX_PRESETS.length} mixes (e.g., harp, ocean, chapel, marimba)...`}
-              aria-label="Search all sound mixes"
-              className="w-full rounded-lg border border-slate-700/70 bg-[#060d1f] px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-300/65"
-            />
+            <button
+              type="button"
+              onClick={() => setShowSaveRow((s) => !s)}
+              className={pillBtn(
+                showSaveRow,
+                'bg-cyan-400/20 border-cyan-300/55 text-cyan-100',
+                'bg-cyan-50 border-cyan-600/50 text-cyan-900'
+              )}
+            >
+              {showSaveRow ? 'Cancel' : 'Save Mix'}
+            </button>
+          </div>
 
-            {/* Wrapped category filter chips (role="group" prevents clipped tablist failures) */}
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Preset Categories">
+          {showSaveRow && (
+            <div
+              className={`flex flex-wrap items-center gap-2 rounded-xl border p-2.5 ${
+                isDarkMode ? 'border-white/12 bg-white/[0.03]' : 'border-stone-200 bg-white'
+              }`}
+            >
+              <input
+                type="text"
+                value={saveMixName}
+                onChange={(e) => setSaveMixName(e.target.value)}
+                placeholder="Name this custom soundscape..."
+                aria-label="Custom mix name"
+                className={`flex-1 min-w-[10rem] rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none ${
+                  isDarkMode
+                    ? 'border-white/15 bg-black/30 text-slate-100 focus:border-white/35'
+                    : 'border-stone-300 bg-stone-50 text-stone-900 focus:border-stone-500'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={handleSaveCurrentMix}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  isDarkMode
+                    ? 'bg-white text-slate-950 hover:bg-slate-200'
+                    : 'bg-stone-900 text-white hover:bg-stone-800'
+                }`}
+              >
+                Save Preset
+              </button>
+            </div>
+          )}
+
+          {/* Split Studio Gallery: Left World Rail (Desktop) / Wrapped Pills (Mobile) + 2-Col Elevated Soundscape Cards */}
+          <div className="space-y-3 sm:space-y-0 sm:grid sm:grid-cols-[10.25rem_1fr] sm:gap-4 sm:items-start">
+            {/* Category Navigation */}
+            <div
+              className="flex flex-wrap gap-1.5 sm:sticky sm:top-0 sm:flex-col sm:gap-0.5"
+              role="group"
+              aria-label="Preset Categories"
+            >
               {(
                 [
-                  { id: 'starting', label: 'Starting Mixes (8)' },
-                  { id: 'suggested', label: 'For This View' },
-                  { id: 'saved', label: `Saved (${customPresets.length})` },
-                  ...SOUND_MIX_CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
-                  { id: 'all', label: `All ${ALL_SOUND_MIX_PRESETS.length}` }
-                ] as { id: PresetFilterId; label: string }[]
+                  { id: 'starting', label: 'Featured', count: QUICK_MIX_PRESETS.length },
+                  { id: 'suggested', label: 'For This View', count: suggestedPair.length },
+                  { id: 'saved', label: 'Saved', count: customPresets.length }
+                ] as { id: PresetFilterId; label: string; count: number }[]
               ).map((chip) => {
                 const selected = !presetSearch.trim() && presetFilter === chip.id;
                 return (
@@ -1115,35 +1427,119 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                       setPresetSearch('');
                       setPresetFilter(chip.id);
                     }}
-                    className={`px-2 py-0.5 rounded-full text-[9px] border transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                       selected
-                        ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
-                        : 'border-slate-700/60 bg-slate-900/65 text-slate-300 hover:border-amber-300/45'
+                        ? isDarkMode
+                          ? 'bg-white/[0.12] text-white'
+                          : 'bg-stone-900 text-white'
+                        : isDarkMode
+                          ? 'text-slate-300 bg-white/[0.03] sm:bg-transparent hover:bg-white/[0.06] hover:text-white'
+                          : 'text-stone-600 bg-stone-200/55 sm:bg-transparent hover:bg-stone-200/70 hover:text-stone-900'
                     }`}
                   >
-                    {chip.label}
+                    <span>{chip.label}</span>
+                    <span className={`text-[10px] font-mono tabular-nums ${selected ? 'opacity-85' : 'opacity-50'}`}>
+                      {chip.count}
+                    </span>
                   </button>
                 );
               })}
+
+              <div className={`hidden sm:block my-1.5 border-t ${surfaceHairline}`} />
+
+              {SOUND_MIX_CATEGORIES.map((cat) => {
+                const selected = !presetSearch.trim() && presetFilter === cat.id;
+                const world = WORLD_VISUALS[cat.id];
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setPresetSearch('');
+                      setPresetFilter(cat.id);
+                    }}
+                    className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                      selected
+                        ? isDarkMode
+                          ? 'bg-white/[0.12] text-white'
+                          : 'bg-stone-900 text-white'
+                        : isDarkMode
+                          ? 'text-slate-300 bg-white/[0.03] sm:bg-transparent hover:bg-white/[0.06] hover:text-white'
+                          : 'text-stone-600 bg-stone-200/55 sm:bg-transparent hover:bg-stone-200/70 hover:text-stone-900'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: world.accentHex }}
+                      />
+                      <span>{cat.label}</span>
+                    </span>
+                    <span className={`text-[10px] font-mono tabular-nums ${selected ? 'opacity-85' : 'opacity-50'}`}>
+                      {categoryCounts[cat.id] ?? 0}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <div className={`hidden sm:block my-1.5 border-t ${surfaceHairline}`} />
+
+              <button
+                type="button"
+                aria-pressed={!presetSearch.trim() && presetFilter === 'all'}
+                onClick={() => {
+                  setPresetSearch('');
+                  setPresetFilter('all');
+                }}
+                className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                  !presetSearch.trim() && presetFilter === 'all'
+                    ? isDarkMode
+                      ? 'bg-white/[0.12] text-white'
+                      : 'bg-stone-900 text-white'
+                    : isDarkMode
+                      ? 'text-slate-300 bg-white/[0.03] sm:bg-transparent hover:bg-white/[0.06] hover:text-white'
+                      : 'text-stone-600 bg-stone-200/55 sm:bg-transparent hover:bg-stone-200/70 hover:text-stone-900'
+                }`}
+              >
+                <span>All Mixes</span>
+                <span className="text-[10px] font-mono tabular-nums opacity-60">
+                  {ALL_SOUND_MIX_PRESETS.length}
+                </span>
+              </button>
             </div>
 
-            {presetFilter === 'saved' && !presetSearch.trim() ? (
-              <div className="space-y-1.5 pt-0.5">
-                {customPresets.length === 0 ? (
-                  <p className="text-[11px] text-slate-400">
-                    No saved custom mixes yet. Tap Save Mix above to store your current patch.
-                  </p>
+            {/* Right Soundscape Cards Area */}
+            <div>
+              {presetFilter === 'saved' && !presetSearch.trim() ? (
+                customPresets.length === 0 ? (
+                  <div
+                    className={`rounded-2xl border border-dashed p-6 text-center space-y-1.5 ${
+                      isDarkMode
+                        ? 'border-white/12 bg-white/[0.02] text-slate-400'
+                        : 'border-stone-300 bg-white/60 text-stone-500'
+                    }`}
+                  >
+                    <div className={`text-xs font-medium ${surfaceTextPrimary}`}>No saved mixes yet</div>
+                    <p className="text-[11.5px] leading-relaxed">
+                      Shape a custom soundscape inside Advanced, then tap Save Mix above to keep it here.
+                    </p>
+                  </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {customPresets.map((cp) => (
                       <div
                         key={cp.id}
-                        className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-700/65 bg-slate-900/65 px-2.5 py-1.5"
+                        className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 transition-colors ${
+                          isDarkMode
+                            ? 'border-white/10 bg-white/[0.03] hover:border-white/25'
+                            : 'border-stone-200 bg-white hover:border-stone-300 shadow-sm'
+                        }`}
                       >
                         <button
                           type="button"
                           onClick={() => onUpdateConfig({ ...cp.config, activePresetId: cp.id })}
-                          className="text-left text-[11px] text-slate-100 hover:text-cyan-200 flex-1"
+                          className={`text-left text-[13px] font-medium flex-1 ${surfaceTextPrimary}`}
                         >
                           {cp.label}
                         </button>
@@ -1151,864 +1547,908 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                           type="button"
                           onClick={() => setCustomPresets(deleteCustomMixPreset(cp.id))}
                           aria-label={`Delete ${cp.label}`}
-                          className="text-[9px] uppercase tracking-[0.08em] text-rose-200 hover:underline px-1"
+                          className={`text-[11px] font-medium px-2 py-1 rounded-lg transition-colors ${
+                            isDarkMode
+                              ? 'text-rose-300 hover:bg-rose-500/15'
+                              : 'text-rose-600 hover:bg-rose-50'
+                          }`}
                         >
                           Remove
                         </button>
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
-            ) : presetFilter === 'starting' && !presetSearch.trim() ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Starting Mixes">
-                {QUICK_MIX_PRESETS.map((preset) => {
-                  const matched = isPresetMatched(config, preset);
-                  const full = SOUND_MIX_PRESET_MAP[preset.id];
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      aria-pressed={matched}
-                      onClick={() =>
-                        onUpdateConfig(
-                          full ? applyPresetToConfig(config, full) : { ...preset.patch, activePresetId: preset.id }
-                        )
-                      }
-                      className={`px-2 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap text-center ${
-                        matched
-                          ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
-                          : 'border-slate-700/65 bg-slate-900/65 text-slate-300 hover:border-amber-300/45 hover:text-amber-100'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : visiblePresets.length === 0 ? (
-              <p className="text-[11px] text-slate-400">
-                No mixes matched "{presetSearch}". Try clearing the search or picking a category above.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {visiblePresets.map((preset) => {
-                  const state = getPresetMatchState(config, preset);
-                  const isExact = state === 'exact';
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      aria-pressed={isExact}
-                      onClick={() => onUpdateConfig(applyPresetToConfig(config, preset))}
-                      className={`text-left rounded-xl border px-2.5 py-1.5 transition-colors space-y-0.5 ${
-                        isExact
-                          ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
-                          : 'border-slate-700/65 bg-slate-900/65 text-slate-200 hover:border-amber-300/50'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-[11px] font-medium">{preset.label}</span>
-                        <span className="text-[9px] uppercase tracking-[0.08em] text-slate-400 shrink-0">
-                          {preset.category}
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-400 leading-snug">{preset.subtitle}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* 1. Breath Sound */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                    Breath Sound
-                  </span>
-                  <div
-                    className="w-12 h-1.5 rounded-full bg-slate-800/90 overflow-hidden shrink-0"
-                    title="Live breath tide level"
-                  >
-                    <div
-                      ref={breathBarRef}
-                      className="h-full w-full rounded-full bg-cyan-300 origin-left transition-none"
-                      style={{ transform: 'scaleX(0.1)' }}
-                    />
-                  </div>
-                  {loadingState?.breath && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-cyan-400/15 border border-cyan-300/40 text-cyan-100">
-                      Loading...
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{breathNote}</p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="breath"
-                  channelTitle="Breath Sound"
-                  open={openInfoId === 'breath'}
-                  onToggle={toggleInfo}
-                />
-                <button
-                  type="button"
-                  disabled={config.noiseModel === 'off'}
-                  onClick={() => onAudition('breath')}
-                  title={
-                    config.noiseModel === 'off'
-                      ? 'Select a Breath Sound tone to preview'
-                      : 'Preview Breath Sound'
-                  }
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Test
-                </button>
-              </div>
-            </div>
-
-            {openInfoId === 'breath' && <InfoDisclosureCard guide={CHANNEL_GUIDES.breath} />}
-
-            <select
-              aria-label="Breath Sound Choice"
-              value={config.noiseModel}
-              {...selectHandlers}
-              onChange={(e) => onUpdateConfig({ noiseModel: e.target.value as AlienNoiseModel })}
-              className={selectClassName}
-            >
-              <optgroup label="Soft Noise" className={optGroupClass}>
-                {COLORED_NOISE_OPTIONS.map((n) => (
-                  <option key={n.id} value={n.id} className={optionClass}>
-                    {NOISE_DESCRIPTIVE_LABEL[n.id] ?? n.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Nature" className={optGroupClass}>
-                {NATURE_BREATH_META.map((n) => (
-                  <option key={n.id} value={n.id} className={optionClass}>
-                    {n.label}
-                  </option>
-                ))}
-              </optgroup>
-              <option value="off" className={optionClass}>
-                Off
-              </option>
-            </select>
-
-            <div className={config.noiseModel !== 'off' ? 'grid grid-cols-1 sm:grid-cols-3 gap-2.5' : 'hidden'}>
-              <label className="block">
-                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                  <span>Level</span>
-                  <span className="font-mono text-cyan-200 tabular-nums">
-                    {Math.round(config.breathVolume * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={config.breathVolume}
-                  {...sliderHandlers}
-                  onChange={(e) => onUpdateConfig({ breathVolume: parseFloat(e.target.value) })}
-                  aria-label="Breath Sound Level"
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                />
-              </label>
-
-              <label className="block">
-                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                  <span>Tone</span>
-                  <span className="font-mono text-cyan-200 tabular-nums">
-                    {Math.round(config.breathBrightness * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={config.breathBrightness}
-                  {...sliderHandlers}
-                  onChange={(e) => onUpdateConfig({ breathBrightness: parseFloat(e.target.value) })}
-                  aria-label="Breath Sound Tone"
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                />
-              </label>
-
-              <label className="block">
-                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                  <span>Swell</span>
-                  <span className="font-mono text-cyan-200 tabular-nums">
-                    {Math.round(config.breathDepth * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={1}
-                  step={0.02}
-                  value={config.breathDepth}
-                  {...sliderHandlers}
-                  onChange={(e) => onUpdateConfig({ breathDepth: parseFloat(e.target.value) })}
-                  aria-label="Breath Sound Swell"
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                />
-              </label>
-            </div>
-          </section>
-
-          {/* 2. Breath Turnarounds */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                    Breath Turnarounds
-                  </span>
-                  <span
-                    ref={turnDotRef}
-                    title="Lights briefly at each breath peak and exhale bottom"
-                    className="w-2.5 h-2.5 rounded-full bg-cyan-300 shrink-0 transition-transform"
-                    style={{ opacity: 0.22 }}
-                  />
-                  {loadingState?.turnaround && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-cyan-400/15 border border-cyan-300/40 text-cyan-100">
-                      Loading...
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{turnaroundNote}</p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="turnaround"
-                  channelTitle="Breath Turnarounds"
-                  open={openInfoId === 'turnaround'}
-                  onToggle={toggleInfo}
-                />
-                <button
-                  type="button"
-                  disabled={config.turnaroundTimbre === 'off'}
-                  onClick={() => onAudition('turnaround')}
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Test
-                </button>
-              </div>
-            </div>
-
-            {openInfoId === 'turnaround' && <InfoDisclosureCard guide={CHANNEL_GUIDES.turnaround} />}
-
-            <select
-              aria-label="Breath Turnarounds Sound"
-              value={config.turnaroundTimbre}
-              {...selectHandlers}
-              onChange={(e) => onUpdateConfig({ turnaroundTimbre: e.target.value as AlienTurnaroundTimbre })}
-              className={selectClassName}
-            >
-              <optgroup label="Acoustic Cues" className={optGroupClass}>
-                {TURNAROUND_ACOUSTIC_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Musical Cues" className={optGroupClass}>
-                {TURNAROUND_SYNTH_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Wildlife Calls (12-16 Unique Takes)" className={optGroupClass}>
-                {WILDLIFE_TURNAROUND_META.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <option value="off" className={optionClass}>
-                Off
-              </option>
-            </select>
-
-            <label className={config.turnaroundTimbre !== 'off' ? 'block' : 'hidden'}>
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Volume</span>
-                <span className="font-mono text-cyan-200 tabular-nums">
-                  {Math.round(config.turnaroundVolume * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.turnaroundVolume}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ turnaroundVolume: parseFloat(e.target.value) })}
-                aria-label="Breath Turnarounds Volume"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-              />
-            </label>
-          </section>
-
-          {/* 3. Sync Background */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                    Sync Background
-                  </span>
-                  <div
-                    className="w-12 h-1.5 rounded-full bg-slate-800/90 overflow-hidden shrink-0"
-                    title="Sync background level tracks coherence"
-                  >
-                    <div
-                      ref={syncBgBarRef}
-                      className="h-full w-full rounded-full bg-amber-300 origin-left transition-none"
-                      style={{ transform: 'scaleX(0.08)' }}
-                    />
-                  </div>
-                  {loadingState?.drone && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-amber-400/15 border border-amber-300/40 text-amber-100">
-                      Loading...
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{droneNote}</p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="drone"
-                  channelTitle="Sync Background"
-                  open={openInfoId === 'drone'}
-                  onToggle={toggleInfo}
-                />
-                <button
-                  type="button"
-                  disabled={config.droneTimbre === 'off'}
-                  onClick={() => onAudition('drone')}
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Test
-                </button>
-              </div>
-            </div>
-
-            {openInfoId === 'drone' && <InfoDisclosureCard guide={CHANNEL_GUIDES.drone} />}
-
-            <select
-              aria-label="Sync Background Sound"
-              value={config.droneTimbre}
-              {...selectHandlers}
-              onChange={(e) => onUpdateConfig({ droneTimbre: e.target.value as AlienDroneTimbre })}
-              className={selectClassName}
-            >
-              <optgroup label="Acoustic Sustained Beds" className={optGroupClass}>
-                {DRONE_ACOUSTIC_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Musical Drones" className={optGroupClass}>
-                {DRONE_SYNTH_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Living Nature Beds" className={optGroupClass}>
-                {LIVING_DRONE_META.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <option value="off" className={optionClass}>
-                Off
-              </option>
-            </select>
-
-            <div className={config.droneTimbre !== 'off' ? 'space-y-2' : 'hidden'}>
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sync Background Mode">
-                {(
-                  [
-                    { id: 'coherence_swell', label: 'Swells on Sync' },
-                    { id: 'steady', label: 'Always On' }
-                  ] as { id: AlienDroneBehavior; label: string }[]
-                ).map((mode) => {
-                  const sel = config.droneBehavior === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      aria-pressed={sel}
-                      onClick={() => onUpdateConfig({ droneBehavior: mode.id })}
-                      className={`px-2.5 py-0.5 rounded-full text-[9px] uppercase tracking-[0.08em] border transition-colors whitespace-nowrap ${
-                        sel
-                          ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
-                          : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label className="block">
-                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                  <span>Volume</span>
-                  <span className="font-mono text-amber-200 tabular-nums">
-                    {Math.round(config.droneVolume * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={config.droneVolume}
-                  {...sliderHandlers}
-                  onChange={(e) => onUpdateConfig({ droneVolume: parseFloat(e.target.value) })}
-                  aria-label="Sync Background Volume"
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-                />
-              </label>
-            </div>
-          </section>
-
-          {/* 4. Sync Chime */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                    Sync Chime
-                  </span>
-                  <span
-                    ref={syncChimeDotRef}
-                    title="Lights when heart-breath lock chime fires"
-                    className="w-2.5 h-2.5 rounded-full bg-amber-300 shrink-0 transition-transform"
-                    style={{ opacity: 0.22 }}
-                  />
-                  {loadingState?.sync && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] bg-amber-400/15 border border-amber-300/40 text-amber-100">
-                      Loading...
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{syncNote}</p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="sync"
-                  channelTitle="Sync Chime"
-                  open={openInfoId === 'sync'}
-                  onToggle={toggleInfo}
-                />
-                <button
-                  type="button"
-                  disabled={config.syncTimbre === 'off'}
-                  onClick={() => onAudition('sync')}
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Test
-                </button>
-              </div>
-            </div>
-
-            {openInfoId === 'sync' && <InfoDisclosureCard guide={CHANNEL_GUIDES.sync} />}
-
-            <select
-              aria-label="Sync Chime Sound"
-              value={config.syncTimbre}
-              {...selectHandlers}
-              onChange={(e) => onUpdateConfig({ syncTimbre: e.target.value as AlienSyncTimbre })}
-              className={selectClassName}
-            >
-              <optgroup label="Acoustic Blooms" className={optGroupClass}>
-                {SYNC_ACOUSTIC_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Musical Swells" className={optGroupClass}>
-                {SYNC_SYNTH_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Wildlife Calls (On Sync Lock)" className={optGroupClass}>
-                {WILDLIFE_SYNC_META.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </optgroup>
-              <option value="off" className={optionClass}>
-                Off
-              </option>
-            </select>
-
-            <label className={config.syncTimbre !== 'off' ? 'block' : 'hidden'}>
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Volume</span>
-                <span className="font-mono text-amber-200 tabular-nums">
-                  {Math.round(config.syncVolume * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.syncVolume}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ syncVolume: parseFloat(e.target.value) })}
-                aria-label="Sync Chime Volume"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-              />
-            </label>
-          </section>
-
-          {/* 5. Ambient Music Macro Card */}
-          <section className="rounded-xl border border-amber-300/30 bg-slate-950/70 p-2.5 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                    Ambient Music
-                  </span>
-                  <span
-                    ref={musicDotRef}
-                    title="Pulses softly on each procedural loop phrase"
-                    className="w-2.5 h-2.5 rounded-full bg-amber-300 shrink-0 transition-transform"
-                    style={{ opacity: config.ambientMusicEnabled ? 0.28 : 0.14 }}
-                  />
-                  <span
-                    ref={musicMoodRef}
-                    className="px-2 py-0.5 rounded-full text-[9px] border border-amber-300/30 bg-amber-400/10 text-amber-100 whitespace-nowrap"
-                  >
-                    {initialMoodLabel}
-                  </span>
-                  <span
-                    ref={musicChordRef}
-                    className="font-mono text-[10px] text-cyan-200/90 whitespace-nowrap"
-                  >
-                    {initialChordLabel}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                  {config.ambientMusicEnabled
-                    ? 'Breath-paced acoustic & synth layers — suspended mist opens into open stillness in sync'
-                    : 'Off — pure breath or nature soundscape mix active'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="ambient"
-                  channelTitle="Ambient Music"
-                  open={openInfoId === 'ambient'}
-                  onToggle={toggleInfo}
-                />
-                <button
-                  type="button"
-                  onClick={() => onAudition('ambient')}
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors whitespace-nowrap"
-                >
-                  Test
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={config.ambientMusicEnabled}
-                  onClick={() => onUpdateConfig({ ambientMusicEnabled: !config.ambientMusicEnabled })}
-                  className={`px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border transition-colors whitespace-nowrap ${
-                    config.ambientMusicEnabled
-                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
-                      : 'border-slate-600/55 bg-slate-900/70 text-slate-300 hover:border-amber-300/45 hover:text-amber-100'
+                )
+              ) : visiblePresets.length === 0 ? (
+                <div
+                  className={`rounded-2xl border p-5 text-center text-xs ${
+                    isDarkMode
+                      ? 'border-white/10 bg-white/[0.02] text-slate-400'
+                      : 'border-stone-200 bg-white text-stone-500'
                   }`}
                 >
-                  {config.ambientMusicEnabled ? 'On' : 'Off'}
-                </button>
-                {config.ambientMusicEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onInteractStart();
-                      alienAudioEngine.shuffleAmbientGroove();
-                    }}
-                    className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.12em] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
-                  >
-                    New Progression
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {openInfoId === 'ambient' && <InfoDisclosureCard guide={CHANNEL_GUIDES.ambient} />}
-
-            <div className={config.ambientMusicEnabled ? 'space-y-2 pt-1 border-t border-slate-800/80' : 'hidden'}>
-              <label className="block">
-                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                  <span>Music Level</span>
-                  <span className="font-mono text-amber-200 tabular-nums">
-                    {Math.round(config.ambientMusicVolume * 100)}%
-                  </span>
+                  No soundscapes matched "{presetSearch}". Try another instrument, place, or mood.
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={config.ambientMusicVolume}
-                  {...sliderHandlers}
-                  onChange={(e) => onUpdateConfig({ ambientMusicVolume: parseFloat(e.target.value) })}
-                  aria-label="Ambient Music Level"
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-                />
-              </label>
-
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="block flex-1 min-w-[11rem]">
-                  <div className="text-[10px] text-slate-300 mb-0.5">Style</div>
-                  <select
-                    aria-label="Ambient Music Style"
-                    value={config.ambientMusicStyle}
-                    {...selectHandlers}
-                    onChange={(e) =>
-                      onUpdateConfig({ ambientMusicStyle: e.target.value as AmbientMusicStyleId })
-                    }
-                    className={selectClassName}
-                  >
-                    {AMBIENT_STYLE_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => jumpToAdvanced('stems')}
-                  className="px-2.5 py-1.5 rounded-lg text-[10px] border border-cyan-300/40 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
+              ) : (
+                <div
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                  role="group"
+                  aria-label="Soundscape Cards"
                 >
-                  Edit 4 Stems in Advanced
-                </button>
-              </div>
-            </div>
-          </section>
+                  {visiblePresets.map((cardPreset) => {
+                    const preset = quickPresetMap[cardPreset.id];
+                    const selected = preset
+                      ? isPresetMatched(config, preset)
+                      : getPresetMatchState(config, cardPreset) === 'exact';
+                    const world = WORLD_VISUALS[cardPreset.category];
+                    const showCatLabel =
+                      Boolean(presetSearch.trim()) ||
+                      presetFilter === 'all' ||
+                      presetFilter === 'suggested' ||
+                      presetFilter === 'starting';
 
-          {/* 6. Compact Room Reverb + Heartbeat Quick Row */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/60 p-2.5 space-y-2">
-            <label className="block">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                <span>Room Reverb</span>
-                <span className="font-mono text-cyan-200/90 tabular-nums">
-                  {Math.round(config.reverbMix * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.02}
-                value={config.reverbMix}
-                {...sliderHandlers}
-                onChange={(e) => onUpdateConfig({ reverbMix: parseFloat(e.target.value) })}
-                aria-label="Room Reverb"
-                className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-              />
-            </label>
+                    return (
+                      <button
+                        key={cardPreset.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => onUpdateConfig(applyPresetToConfig(config, cardPreset))}
+                        style={{
+                          borderColor: selected
+                            ? isDarkMode
+                              ? world.nightBorder
+                              : world.dayBorder
+                            : undefined,
+                          backgroundImage: selected
+                            ? `radial-gradient(120% 100% at 0% 0%, ${
+                                isDarkMode ? world.nightWash : world.dayWash
+                              } 0%, transparent 75%)`
+                            : undefined
+                        }}
+                        className={`group text-left rounded-2xl border p-3.5 transition-all space-y-2 ${
+                          selected
+                            ? isDarkMode
+                              ? 'bg-white/[0.06] shadow-[0_6px_24px_rgba(0,0,0,0.35)]'
+                              : 'bg-white shadow-sm'
+                            : isDarkMode
+                              ? 'border-white/[0.09] bg-white/[0.025] hover:bg-white/[0.05] hover:border-white/20'
+                              : 'border-stone-200/90 bg-white hover:border-stone-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-7 h-7 rounded-xl inline-flex items-center justify-center shrink-0 border ${
+                                isDarkMode
+                                  ? 'border-white/10 bg-white/[0.05]'
+                                  : 'border-stone-200/80 bg-stone-50'
+                              }`}
+                            >
+                              <WorldGlyph category={cardPreset.category} color={world.accentHex} />
+                            </span>
+                            <div className="min-w-0">
+                              <div className={`text-[13px] font-semibold leading-tight ${surfaceTextPrimary}`}>
+                                {cardPreset.label}
+                              </div>
+                              {showCatLabel && (
+                                <div className={`text-[10.5px] capitalize mt-0.5 ${surfaceTextSecondary}`}>
+                                  {cardPreset.category}
+                                </div>
+                              )}
+                            </div>
+                          </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/75">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] uppercase tracking-[0.12em] text-rose-200 font-medium">
-                  Heartbeat Pulse
-                </span>
-                <span className="text-[10px] text-slate-400">{activeHeartbeatLabel}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => jumpToAdvanced('heartbeat')}
-                className="px-2.5 py-0.5 rounded-full text-[9px] uppercase tracking-[0.1em] border border-slate-700/65 text-slate-300 hover:border-amber-300/45 hover:text-amber-100 whitespace-nowrap"
-              >
-                Tune in Advanced
-              </button>
+                          {selected && (
+                            <span
+                              className="w-2 h-2 rounded-full mt-1 shrink-0"
+                              style={{
+                                backgroundColor: world.accentHex,
+                                boxShadow: `0 0 8px ${world.accentHex}`
+                              }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+
+                        {cardPreset.subtitle && (
+                          <p className={`text-[11.5px] leading-relaxed ${surfaceTextSecondary}`}>
+                            {cardPreset.subtitle}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </section>
+          </div>
         </div>
 
-        {/* ======================== TAB 2: ADVANCED ======================== */}
+        {/* ======================== TAB 2: ADVANCED STUDIO ======================== */}
         <div
           role="tabpanel"
           aria-label="Advanced Audio Controls"
-          className={activeTab === 'advanced' ? 'space-y-2.5' : 'hidden'}
+          className={activeTab === 'advanced' ? 'space-y-4' : 'hidden'}
         >
-          {/* A1. Ambient 4-Stem Designer */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openSections.stems}
-              onClick={() => toggleSection('stems')}
-              className="w-full flex items-center justify-between gap-2 text-left"
-            >
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                  Ambient 4-Stem Designer
+          {/* Studio Sub-Navigation (Channels & Stems | Space & Echo | Music & Key | Bio-Routing) */}
+          <div
+            role="group"
+            aria-label="Advanced Studio Sections"
+            className={`grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl border ${
+              isDarkMode ? 'border-white/10 bg-black/30' : 'border-stone-200 bg-stone-200/55'
+            }`}
+          >
+            {(
+              [
+                { id: 'channels', label: 'Channels' },
+                { id: 'space', label: 'Space & Echo' },
+                { id: 'music', label: 'Music & Key' },
+                { id: 'routing', label: 'Bio-Routing' }
+              ] as { id: AdvancedSectionId; label: string }[]
+            ).map((sec) => {
+              const sel = advancedSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  aria-pressed={sel}
+                  onClick={() => setAdvancedSection(sec.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium transition-all whitespace-nowrap ${
+                    sel
+                      ? isDarkMode
+                        ? 'bg-white/[0.14] text-white shadow-sm'
+                        : 'bg-white text-stone-900 shadow-sm'
+                      : isDarkMode
+                        ? 'text-slate-400 hover:text-slate-100'
+                        : 'text-stone-600 hover:text-stone-900'
+                  }`}
+                >
+                  {sec.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* -------- ADVANCED 1: INDIVIDUAL CHANNELS + 4-STEM MATRIX -------- */}
+          <div className={advancedSection === 'channels' ? `divide-y ${isDarkMode ? 'divide-white/[0.07]' : 'divide-stone-200/90'}` : 'hidden'}>
+            {/* 1. Breath Sound */}
+            <div className="pb-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-semibold ${surfaceTextPrimary}`}>Breath Sound</span>
+                    <div
+                      className={`w-14 h-1.5 rounded-full overflow-hidden shrink-0 ${
+                        isDarkMode ? 'bg-white/10' : 'bg-stone-200'
+                      }`}
+                      title="Live breath tide level"
+                    >
+                      <div
+                        ref={breathBarRef}
+                        className="h-full w-full rounded-full bg-cyan-400 origin-left transition-none"
+                        style={{ transform: 'scaleX(0.1)' }}
+                      />
+                    </div>
+                    {loadingState?.breath && (
+                      <span className="text-[10.5px] text-cyan-400">Loading...</span>
+                    )}
+                  </div>
+                  <p className={`text-[11.5px] mt-0.5 ${surfaceTextSecondary}`}>{breathNote}</p>
                 </div>
-                <div className="text-[10px] text-slate-400">
-                  Mix Acoustic CC0 Instruments and Synth Stems
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <InfoToggleButton
+                    channelId="breath"
+                    channelTitle="Breath Sound"
+                    open={openInfoId === 'breath'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    disabled={config.noiseModel === 'off'}
+                    onClick={() => onAudition('breath')}
+                    title={config.noiseModel === 'off' ? 'Select a Breath Sound tone to preview' : 'Preview Breath Sound'}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
                 </div>
               </div>
-              <span className="text-[10px] text-cyan-200 uppercase tracking-[0.1em]">
-                {openSections.stems ? 'Hide' : 'Edit'}
-              </span>
-            </button>
 
-            <div className={openSections.stems ? 'grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Chords</div>
-                <select
-                  aria-label="Ambient Chords Loop"
-                  value={config.ambientPadLoop}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ ambientPadLoop: e.target.value as AmbientPadLoopId })}
-                  className={selectClassName}
-                >
-                  <optgroup label="Acoustic Instruments" className={optGroupClass}>
-                    {AMBIENT_ACOUSTIC_PAD_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Ambient Synths" className={optGroupClass}>
-                    {AMBIENT_SYNTH_PAD_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <option value="off" className={optionClass}>
-                    Off
-                  </option>
-                </select>
-              </label>
+              {openInfoId === 'breath' && <InfoDisclosureCard guide={CHANNEL_GUIDES.breath} isDarkMode={isDarkMode} />}
 
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Bass</div>
-                <select
-                  aria-label="Ambient Bass Loop"
-                  value={config.ambientBassLoop}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ ambientBassLoop: e.target.value as AmbientBassLoopId })}
-                  className={selectClassName}
-                >
-                  <optgroup label="Acoustic Instruments" className={optGroupClass}>
-                    {AMBIENT_ACOUSTIC_BASS_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Ambient Synths" className={optGroupClass}>
-                    {AMBIENT_SYNTH_BASS_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <option value="off" className={optionClass}>
-                    Off
-                  </option>
-                </select>
-              </label>
+              <select
+                aria-label="Breath Sound Choice"
+                value={config.noiseModel}
+                {...selectHandlers}
+                onChange={(e) => onUpdateConfig({ noiseModel: e.target.value as AlienNoiseModel })}
+                className={selectClassName}
+              >
+                <optgroup label="Soft Noise" className={optGroupClass}>
+                  {COLORED_NOISE_OPTIONS.map((n) => (
+                    <option key={n.id} value={n.id} className={optionClass}>
+                      {NOISE_DESCRIPTIVE_LABEL[n.id] ?? n.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Nature" className={optGroupClass}>
+                  {NATURE_BREATH_META.map((n) => (
+                    <option key={n.id} value={n.id} className={optionClass}>
+                      {n.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <option value="off" className={optionClass}>
+                  Off
+                </option>
+              </select>
 
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Melody</div>
-                <select
-                  aria-label="Ambient Melody Loop"
-                  value={config.ambientMelodyLoop}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ ambientMelodyLoop: e.target.value as AmbientMelodyLoopId })}
-                  className={selectClassName}
-                >
-                  <optgroup label="Acoustic Instruments" className={optGroupClass}>
-                    {AMBIENT_ACOUSTIC_MELODY_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Ambient Synths" className={optGroupClass}>
-                    {AMBIENT_SYNTH_MELODY_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id} className={optionClass}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <option value="off" className={optionClass}>
-                    Off
-                  </option>
-                </select>
-              </label>
+              <div className={config.noiseModel !== 'off' ? 'grid grid-cols-1 sm:grid-cols-3 gap-3' : 'hidden'}>
+                <StudioSlider
+                  label="Level"
+                  ariaLabel="Breath Sound Level"
+                  displayValue={`${Math.round(config.breathVolume * 100)}%`}
+                  value={config.breathVolume}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ breathVolume: v })}
+                />
+                <StudioSlider
+                  label="Tone"
+                  aria-label="Breath Sound Tone"
+                  displayValue={`${Math.round(config.breathBrightness * 100)}%`}
+                  value={config.breathBrightness}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ breathBrightness: v })}
+                />
+                <StudioSlider
+                  label="Swell"
+                  ariaLabel="Breath Sound Swell"
+                  displayValue={`${Math.round(config.breathDepth * 100)}%`}
+                  value={config.breathDepth}
+                  min={0.1}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ breathDepth: v })}
+                />
+              </div>
+            </div>
 
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Space & Feel</div>
-                <select
-                  aria-label="Ambient Space and Feel Loop"
-                  value={config.ambientTextureLoop}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ ambientTextureLoop: e.target.value as AmbientTextureLoopId })}
-                  className={selectClassName}
-                >
-                  {AMBIENT_TEXTURE_OPTIONS.map((opt) => (
+            {/* 2. Breath Turnarounds */}
+            <div className="py-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-semibold ${surfaceTextPrimary}`}>Breath Turnarounds</span>
+                    <span
+                      ref={turnDotRef}
+                      title="Lights briefly at each breath peak and exhale bottom"
+                      className="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0 transition-transform"
+                      style={{ opacity: 0.22 }}
+                    />
+                    {loadingState?.turnaround && (
+                      <span className="text-[10.5px] text-cyan-400">Loading...</span>
+                    )}
+                  </div>
+                  <p className={`text-[11.5px] mt-0.5 ${surfaceTextSecondary}`}>{turnaroundNote}</p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <InfoToggleButton
+                    channelId="turnaround"
+                    channelTitle="Breath Turnarounds"
+                    open={openInfoId === 'turnaround'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    disabled={config.turnaroundTimbre === 'off'}
+                    onClick={() => onAudition('turnaround')}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
+
+              {openInfoId === 'turnaround' && <InfoDisclosureCard guide={CHANNEL_GUIDES.turnaround} isDarkMode={isDarkMode} />}
+
+              <select
+                aria-label="Breath Turnarounds Sound"
+                value={config.turnaroundTimbre}
+                {...selectHandlers}
+                onChange={(e) => onUpdateConfig({ turnaroundTimbre: e.target.value as AlienTurnaroundTimbre })}
+                className={selectClassName}
+              >
+                <optgroup label="Acoustic Cues" className={optGroupClass}>
+                  {TURNAROUND_ACOUSTIC_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id} className={optionClass}>
                       {opt.label}
                     </option>
                   ))}
-                </select>
-              </label>
-            </div>
-          </section>
+                </optgroup>
+                <optgroup label="Musical Cues" className={optGroupClass}>
+                  {TURNAROUND_SYNTH_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Wildlife Calls (12-16 Unique Takes)" className={optGroupClass}>
+                  {WILDLIFE_TURNAROUND_META.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <option value="off" className={optionClass}>
+                  Off
+                </option>
+              </select>
 
-          {/* A2. Acoustic Space, Shimmer & Pulse-Sync Echo */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openSections.space}
-              onClick={() => toggleSection('space')}
-              className="w-full flex items-center justify-between gap-2 text-left"
-            >
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                  {isEmpirical ? 'Spatial FDN, Shimmer & Echo Clock' : 'Acoustic Space, Shimmer & Tape Echo'}
+              <div className={config.turnaroundTimbre !== 'off' ? 'block' : 'hidden'}>
+                <StudioSlider
+                  label="Volume"
+                  ariaLabel="Breath Turnarounds Volume"
+                  displayValue={`${Math.round(config.turnaroundVolume * 100)}%`}
+                  value={config.turnaroundVolume}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ turnaroundVolume: v })}
+                />
+              </div>
+            </div>
+
+            {/* 3. Sync Background */}
+            <div className="py-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-semibold ${surfaceTextPrimary}`}>Sync Background</span>
+                    <div
+                      className={`w-14 h-1.5 rounded-full overflow-hidden shrink-0 ${
+                        isDarkMode ? 'bg-white/10' : 'bg-stone-200'
+                      }`}
+                      title="Sync background level tracks coherence"
+                    >
+                      <div
+                        ref={syncBgBarRef}
+                        className="h-full w-full rounded-full bg-amber-400 origin-left transition-none"
+                        style={{ transform: 'scaleX(0.08)' }}
+                      />
+                    </div>
+                    {loadingState?.drone && (
+                      <span className="text-[10.5px] text-amber-400">Loading...</span>
+                    )}
+                  </div>
+                  <p className={`text-[11.5px] mt-0.5 ${surfaceTextSecondary}`}>{droneNote}</p>
                 </div>
-                <div className="text-[10px] text-slate-400">
-                  Hall Model, Decay Tail, Octave Shimmer & Pulse-Synced Echo
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <InfoToggleButton
+                    channelId="drone"
+                    channelTitle="Sync Background"
+                    open={openInfoId === 'drone'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    disabled={config.droneTimbre === 'off'}
+                    onClick={() => onAudition('drone')}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
                 </div>
               </div>
-              <span className="text-[10px] text-cyan-200 uppercase tracking-[0.1em]">
-                {openSections.space ? 'Hide' : 'Edit'}
-              </span>
-            </button>
 
-            <div className={openSections.space ? 'space-y-2 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {openInfoId === 'drone' && <InfoDisclosureCard guide={CHANNEL_GUIDES.drone} isDarkMode={isDarkMode} />}
+
+              <select
+                aria-label="Sync Background Sound"
+                value={config.droneTimbre}
+                {...selectHandlers}
+                onChange={(e) => onUpdateConfig({ droneTimbre: e.target.value as AlienDroneTimbre })}
+                className={selectClassName}
+              >
+                <optgroup label="Acoustic Sustained Beds" className={optGroupClass}>
+                  {DRONE_ACOUSTIC_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Musical Drones" className={optGroupClass}>
+                  {DRONE_SYNTH_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Living Nature Beds" className={optGroupClass}>
+                  {LIVING_DRONE_META.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <option value="off" className={optionClass}>
+                  Off
+                </option>
+              </select>
+
+              <div className={config.droneTimbre !== 'off' ? 'space-y-2.5' : 'hidden'}>
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sync Background Mode">
+                  {(
+                    [
+                      { id: 'coherence_swell', label: 'Swells on Sync' },
+                      { id: 'steady', label: 'Always On' }
+                    ] as { id: AlienDroneBehavior; label: string }[]
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      aria-pressed={config.droneBehavior === mode.id}
+                      onClick={() => onUpdateConfig({ droneBehavior: mode.id })}
+                      className={pillBtn(config.droneBehavior === mode.id)}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+
+                <StudioSlider
+                  label="Volume"
+                  ariaLabel="Sync Background Volume"
+                  displayValue={`${Math.round(config.droneVolume * 100)}%`}
+                  value={config.droneVolume}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#f59e0b"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ droneVolume: v })}
+                />
+              </div>
+            </div>
+
+            {/* 4. Sync Chime (explicitly positioned ahead of Ambient Music) */}
+            <div className="py-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-semibold ${surfaceTextPrimary}`}>Sync Chime</span>
+                    <span
+                      ref={syncChimeDotRef}
+                      title="Lights when heart-breath lock chime fires"
+                      className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 transition-transform"
+                      style={{ opacity: 0.22 }}
+                    />
+                    {loadingState?.sync && (
+                      <span className="text-[10.5px] text-amber-400">Loading...</span>
+                    )}
+                  </div>
+                  <p className={`text-[11.5px] mt-0.5 ${surfaceTextSecondary}`}>{syncNote}</p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <InfoToggleButton
+                    channelId="sync"
+                    channelTitle="Sync Chime"
+                    open={openInfoId === 'sync'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    disabled={config.syncTimbre === 'off'}
+                    onClick={() => onAudition('sync')}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
+
+              {openInfoId === 'sync' && <InfoDisclosureCard guide={CHANNEL_GUIDES.sync} isDarkMode={isDarkMode} />}
+
+              <select
+                aria-label="Sync Chime Sound"
+                value={config.syncTimbre}
+                {...selectHandlers}
+                onChange={(e) => onUpdateConfig({ syncTimbre: e.target.value as AlienSyncTimbre })}
+                className={selectClassName}
+              >
+                <optgroup label="Acoustic Blooms" className={optGroupClass}>
+                  {SYNC_ACOUSTIC_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Musical Swells" className={optGroupClass}>
+                  {SYNC_SYNTH_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Wildlife Calls (On Sync Lock)" className={optGroupClass}>
+                  {WILDLIFE_SYNC_META.map((opt) => (
+                    <option key={opt.id} value={opt.id} className={optionClass}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <option value="off" className={optionClass}>
+                  Off
+                </option>
+              </select>
+
+              <div className={config.syncTimbre !== 'off' ? 'block' : 'hidden'}>
+                <StudioSlider
+                  label="Volume"
+                  ariaLabel="Sync Chime Volume"
+                  displayValue={`${Math.round(config.syncVolume * 100)}%`}
+                  value={config.syncVolume}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#f59e0b"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ syncVolume: v })}
+                />
+              </div>
+            </div>
+
+            {/* 5. Ambient Music & 4-Stem Designer */}
+            <div className="py-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-semibold ${surfaceTextPrimary}`}>Ambient Music</span>
+                    <span
+                      ref={musicDotRef}
+                      title="Pulses softly on each procedural loop phrase"
+                      className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 transition-transform"
+                      style={{ opacity: config.ambientMusicEnabled ? 0.34 : 0.16 }}
+                    />
+                    <span
+                      ref={musicMoodRef}
+                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium ${
+                        isDarkMode ? 'bg-white/[0.06] text-slate-200' : 'bg-stone-200/80 text-stone-700'
+                      }`}
+                    >
+                      {initialMoodLabel}
+                    </span>
+                    <span
+                      ref={musicChordRef}
+                      className={`font-mono text-[10.5px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-800'}`}
+                    >
+                      {initialChordLabel}
+                    </span>
+                  </div>
+                  <p className={`text-[11.5px] mt-0.5 ${surfaceTextSecondary}`}>
+                    {config.ambientMusicEnabled
+                      ? 'Breath-paced acoustic & synth ensemble that opens smoothly as coherence settles'
+                      : 'Off — pure breath or nature soundscape mix active'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <InfoToggleButton
+                    channelId="ambient"
+                    channelTitle="Ambient Music"
+                    open={openInfoId === 'ambient'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onAudition('ambient')}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={config.ambientMusicEnabled}
+                    onClick={() => onUpdateConfig({ ambientMusicEnabled: !config.ambientMusicEnabled })}
+                    className={pillBtn(config.ambientMusicEnabled)}
+                  >
+                    {config.ambientMusicEnabled ? 'On' : 'Off'}
+                  </button>
+                  {config.ambientMusicEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onInteractStart();
+                        alienAudioEngine.shuffleAmbientGroove();
+                      }}
+                      className={testBtnClass()}
+                    >
+                      New Progression
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {openInfoId === 'ambient' && <InfoDisclosureCard guide={CHANNEL_GUIDES.ambient} isDarkMode={isDarkMode} />}
+
+              <div className={config.ambientMusicEnabled ? 'space-y-3 pt-1' : 'hidden'}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <StudioSlider
+                    label="Music Level"
+                    ariaLabel="Ambient Music Level"
+                    displayValue={`${Math.round(config.ambientMusicVolume * 100)}%`}
+                    value={config.ambientMusicVolume}
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    isDarkMode={isDarkMode}
+                    accentHex="#f59e0b"
+                    sliderHandlers={sliderHandlers}
+                    onChange={(v) => onUpdateConfig({ ambientMusicVolume: v })}
+                  />
+
+                  <label className="block">
+                    <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Style</div>
+                    <select
+                      aria-label="Ambient Music Style"
+                      value={config.ambientMusicStyle}
+                      {...selectHandlers}
+                      onChange={(e) => onUpdateConfig({ ambientMusicStyle: e.target.value as AmbientMusicStyleId })}
+                      className={selectClassName}
+                    >
+                      {AMBIENT_STYLE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id} className={optionClass}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                {/* 4-Stem Orchestration Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <label className="block">
+                    <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Chords</div>
+                    <select
+                      aria-label="Ambient Chords Loop"
+                      value={config.ambientPadLoop}
+                      {...selectHandlers}
+                      onChange={(e) => onUpdateConfig({ ambientPadLoop: e.target.value as AmbientPadLoopId })}
+                      className={selectClassName}
+                    >
+                      <optgroup label="Acoustic Instruments" className={optGroupClass}>
+                        {AMBIENT_ACOUSTIC_PAD_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className={optionClass}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Ambient Synths" className={optGroupClass}>
+                        {AMBIENT_SYNTH_PAD_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className={optionClass}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <option value="off" className={optionClass}>
+                        Off
+                      </option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Bass</div>
+                    <select
+                      aria-label="Ambient Bass Loop"
+                      value={config.ambientBassLoop}
+                      {...selectHandlers}
+                      onChange={(e) => onUpdateConfig({ ambientBassLoop: e.target.value as AmbientBassLoopId })}
+                      className={selectClassName}
+                    >
+                      <optgroup label="Acoustic Instruments" className={optGroupClass}>
+                        {AMBIENT_ACOUSTIC_BASS_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className={optionClass}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Ambient Synths" className={optGroupClass}>
+                        {AMBIENT_SYNTH_BASS_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className={optionClass}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <option value="off" className={optionClass}>
+                        Off
+                      </option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Melody</div>
+                    <select
+                      aria-label="Ambient Melody Loop"
+                      value={config.ambientMelodyLoop}
+                      {...selectHandlers}
+                      onChange={(e) => onUpdateConfig({ ambientMelodyLoop: e.target.value as AmbientMelodyLoopId })}
+                      className={selectClassName}
+                    >
+                      <optgroup label="Acoustic Instruments" className={optGroupClass}>
+                        {AMBIENT_ACOUSTIC_MELODY_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className={optionClass}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Ambient Synths" className={optGroupClass}>
+                        {AMBIENT_SYNTH_MELODY_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className={optionClass}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <option value="off" className={optionClass}>
+                        Off
+                      </option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Space & Feel</div>
+                    <select
+                      aria-label="Ambient Space and Feel Loop"
+                      value={config.ambientTextureLoop}
+                      {...selectHandlers}
+                      onChange={(e) => onUpdateConfig({ ambientTextureLoop: e.target.value as AmbientTextureLoopId })}
+                      className={selectClassName}
+                    >
+                      {AMBIENT_TEXTURE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id} className={optionClass}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* 6. Heartbeat Pulse & S1/S2 Sculptor */}
+            <div className="pt-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`text-xs font-semibold ${surfaceTextPrimary}`}>Heartbeat Pulse</span>
+                    <span
+                      ref={beatDotRef}
+                      title="Flashes in time with live beats"
+                      className="w-2 h-2 rounded-full bg-rose-400 shrink-0 transition-transform"
+                      style={{ opacity: 0.22 }}
+                    />
+                  </div>
+                  <p className={`text-[11.5px] mt-0.5 ${surfaceTextSecondary}`}>
+                    Real-time S1/S2 pulse timed to every detected beat
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <InfoToggleButton
+                    channelId="heartbeat"
+                    channelTitle="Heartbeat Pulse"
+                    open={openInfoId === 'heartbeat'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    disabled={config.heartbeatTimbre === 'off'}
+                    onClick={() => onAudition('heartbeat')}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
+
+              {openInfoId === 'heartbeat' && <InfoDisclosureCard guide={CHANNEL_GUIDES.heartbeat} isDarkMode={isDarkMode} />}
+
+              <select
+                aria-label="Heartbeat Pulse Sound"
+                value={config.heartbeatTimbre}
+                {...selectHandlers}
+                onChange={(e) => onUpdateConfig({ heartbeatTimbre: e.target.value as AlienHeartbeatTimbre })}
+                className={selectClassName}
+              >
+                {HEARTBEAT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id} className={optionClass}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className={config.heartbeatTimbre !== 'off' ? 'space-y-3' : 'hidden'}>
+                <StudioSlider
+                  label="Volume"
+                  ariaLabel="Heartbeat Volume"
+                  displayValue={`${Math.round(config.heartbeatVolume * 100)}%`}
+                  value={config.heartbeatVolume}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#f43f5e"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ heartbeatVolume: v })}
+                />
+
+                <button
+                  type="button"
+                  aria-pressed={Boolean(config.rsaPulseCoupling)}
+                  onClick={() => onUpdateConfig({ rsaPulseCoupling: !config.rsaPulseCoupling })}
+                  className={pillBtn(
+                    Boolean(config.rsaPulseCoupling),
+                    'bg-rose-400/20 border-rose-300/55 text-rose-100',
+                    'bg-rose-50 border-rose-500/50 text-rose-900'
+                  )}
+                >
+                  {config.rsaPulseCoupling ? 'RSA Breath Coupling On' : 'Couple to Breath Wave'}
+                </button>
+
+                <HeartbeatSoundEditor compact showEnableToggle={false} isDarkMode={isDarkMode} />
+              </div>
+            </div>
+          </div>
+
+          {/* -------- ADVANCED 2: SPACE, SHIMMER & TAPE ECHO -------- */}
+          <div className={advancedSection === 'space' ? 'space-y-4' : 'hidden'}>
+            <div className={`pb-4 border-b ${surfaceHairline} space-y-3`}>
+              <div className="text-xs font-semibold">
+                {isEmpirical ? 'Spatial Moorer Combs, Shimmer & Echo Clock' : 'Acoustic Space, Shimmer & Tape Echo'}
+              </div>
+
+              <StudioSlider
+                label="Room Reverb"
+                ariaLabel="Room Reverb"
+                displayValue={`${Math.round(config.reverbMix * 100)}%`}
+                value={config.reverbMix}
+                min={0}
+                max={1}
+                step={0.02}
+                isDarkMode={isDarkMode}
+                accentHex="#06b6d4"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ reverbMix: v })}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <label className="block">
-                  <div className="text-[10px] text-slate-300 mb-0.5">Room Model</div>
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Room Model</div>
                   <select
                     aria-label="Acoustic Room Model"
                     value={config.reverbSpace ?? 'velvet_hall'}
@@ -2025,7 +2465,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </label>
 
                 <label className="block">
-                  <div className="text-[10px] text-slate-300 mb-0.5">Echo Rhythm Lock</div>
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Echo Rhythm Lock</div>
                   <select
                     aria-label="Echo Rhythm Lock"
                     value={config.echoSyncMode ?? 'free'}
@@ -2041,176 +2481,293 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                   </select>
                 </label>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <StudioSlider
+                label={isEmpirical ? 'Pre-Delay (ms)' : 'Space Air Gap'}
+                displayValue={`${Math.round(config.reverbPreDelayMs ?? 22)} ms`}
+                value={config.reverbPreDelayMs ?? 22}
+                min={0}
+                max={120}
+                step={2}
+                isDarkMode={isDarkMode}
+                accentHex="#06b6d4"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ reverbPreDelayMs: v })}
+              />
+              <StudioSlider
+                label={isEmpirical ? 'Comb Decay Tail (s)' : 'Room Decay Tail'}
+                displayValue={`${(config.reverbDecaySec ?? 5.6).toFixed(1)} s`}
+                value={config.reverbDecaySec ?? 5.6}
+                min={0.8}
+                max={10.0}
+                step={0.2}
+                isDarkMode={isDarkMode}
+                accentHex="#06b6d4"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ reverbDecaySec: v })}
+              />
+              <StudioSlider
+                label={isEmpirical ? 'Octave Shimmer (+12 st)' : 'Upper Halo Shimmer'}
+                displayValue={`${Math.round((config.shimmerSend ?? 0) * 100)}%`}
+                value={config.shimmerSend ?? 0}
+                min={0}
+                max={1}
+                step={0.02}
+                isDarkMode={isDarkMode}
+                accentHex="#f59e0b"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ shimmerSend: v })}
+              />
+              <StudioSlider
+                label="Tape Echo Feedback"
+                displayValue={`${Math.round((config.tapeEchoFeedback ?? 0.30) * 100)}%`}
+                value={config.tapeEchoFeedback ?? 0.30}
+                min={0.1}
+                max={0.52}
+                step={0.02}
+                isDarkMode={isDarkMode}
+                accentHex="#06b6d4"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ tapeEchoFeedback: v })}
+              />
+              <StudioSlider
+                label="Tape Drift (Wow)"
+                displayValue={`${Math.round((config.tapeWowDepth ?? 0.25) * 100)}%`}
+                value={config.tapeWowDepth ?? 0.25}
+                min={0}
+                max={1}
+                step={0.02}
+                isDarkMode={isDarkMode}
+                accentHex="#06b6d4"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ tapeWowDepth: v })}
+              />
+              <StudioSlider
+                label="Tape Warmth Filter"
+                displayValue={`${Math.round(config.tapeToneHz ?? 1180)} Hz`}
+                value={config.tapeToneHz ?? 1180}
+                min={600}
+                max={2400}
+                step={20}
+                isDarkMode={isDarkMode}
+                accentHex="#06b6d4"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ tapeToneHz: v })}
+              />
+            </div>
+          </div>
+
+          {/* -------- ADVANCED 3: MUSIC & KEY + BREATH SHAPING + TONE / BINAURAL -------- */}
+          <div className={advancedSection === 'music' ? `divide-y ${isDarkMode ? 'divide-white/[0.07]' : 'divide-stone-200/90'}` : 'hidden'}>
+            {/* Musical Tuning & Key */}
+            <div className="pb-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold">Musical Tuning</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <InfoToggleButton
+                    channelId="tuning"
+                    channelTitle="Musical Tuning"
+                    open={openInfoId === 'tuning'}
+                    isDarkMode={isDarkMode}
+                    onToggle={toggleInfo}
+                  />
+                  <button
+                    type="button"
+                    disabled={detectedVoiceHz === null}
+                    onClick={() => {
+                      if (detectedVoiceHz !== null) {
+                        onUpdateConfig({
+                          rootPitchHz: detectedVoiceHz,
+                          voiceRange: detectVoiceRangePreset(detectedVoiceHz),
+                          lockVoiceKey: true
+                        });
+                      }
+                    }}
+                    className={testBtnClass()}
+                  >
+                    {detectedVoiceHz !== null
+                      ? `Match My Voice (${Math.round(detectedVoiceHz)} Hz)`
+                      : 'Match My Voice (Hum in Sonic Mirror)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hasAnyMusicalChannel}
+                    onClick={() => onAudition('golden')}
+                    className={testBtnClass()}
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
+
+              {openInfoId === 'tuning' && <InfoDisclosureCard guide={CHANNEL_GUIDES.tuning} isDarkMode={isDarkMode} />}
+
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Voice Pitch Presets">
+                {VOICE_RANGE_PRESETS.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    aria-pressed={voicePresetId === v.id}
+                    onClick={() => onUpdateConfig({ rootPitchHz: v.pitchHz, voiceRange: v.id })}
+                    className={pillBtn(voicePresetId === v.id)}
+                  >
+                    {v.label} · {v.note}
+                  </button>
+                ))}
+              </div>
+
+              <StudioSlider
+                label="Musical Key"
+                ariaLabel="Musical Key"
+                displayValue={formatPitchNoteLabel(config.rootPitchHz)}
+                value={getMusicalRootIndex(config.rootPitchHz)}
+                min={0}
+                max={MUSICAL_ROOT_LADDER.length - 1}
+                step={1}
+                isDarkMode={isDarkMode}
+                accentHex="#f59e0b"
+                sliderHandlers={sliderHandlers}
+                onChange={(idx) => {
+                  const clampedIdx = Math.max(0, Math.min(MUSICAL_ROOT_LADDER.length - 1, Math.round(idx)));
+                  const key = MUSICAL_ROOT_LADDER[clampedIdx];
+                  onUpdateConfig({ rootPitchHz: key.pitchHz, voiceRange: key.voicePreset ?? 'custom' });
+                }}
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>{isEmpirical ? 'Pre-Delay (ms)' : 'Space Air Gap'}</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round(config.reverbPreDelayMs ?? 22)} ms
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={120}
-                    step={2}
-                    value={config.reverbPreDelayMs ?? 22}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ reverbPreDelayMs: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Tuning Temperament</div>
+                  <select
+                    aria-label="Tuning Temperament"
+                    value={config.temperament ?? 'just'}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ temperament: e.target.value as MusicalTemperamentId })}
+                    className={selectClassName}
+                  >
+                    {TEMPERAMENT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>{isEmpirical ? 'FDN RT60 (s)' : 'Room Decay Tail'}</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {(config.reverbDecaySec ?? 5.6).toFixed(1)} s
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={10.0}
-                    step={0.2}
-                    value={config.reverbDecaySec ?? 5.6}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ reverbDecaySec: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Reference Standard</div>
+                  <select
+                    aria-label="Reference Pitch Standard"
+                    value={config.referencePitch ?? 'c128'}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ referencePitch: e.target.value as ReferencePitchMode })}
+                    className={selectClassName}
+                  >
+                    {REFERENCE_PITCH_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <StudioSlider
+                label="Harmonic Richness"
+                ariaLabel="Harmonic Richness"
+                displayValue={`${Math.round(config.goldenBloom * 100)}%`}
+                value={config.goldenBloom}
+                min={0}
+                max={1}
+                step={0.02}
+                isDarkMode={isDarkMode}
+                accentHex="#f59e0b"
+                sliderHandlers={sliderHandlers}
+                onChange={(v) => onUpdateConfig({ goldenBloom: v })}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="block">
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Chord Style</div>
+                  <select
+                    aria-label="Chord Style"
+                    value={config.goldenChord}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ goldenChord: e.target.value as GoldenChordVoicing })}
+                    className={selectClassName}
+                  >
+                    {GOLDEN_CHORD_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
                 <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>{isEmpirical ? 'Octave Shimmer (+12 st)' : 'Upper Halo Shimmer'}</span>
-                    <span className="font-mono text-amber-200 tabular-nums">
-                      {Math.round((config.shimmerSend ?? 0) * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={config.shimmerSend ?? 0}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ shimmerSend: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-                  />
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Scale</div>
+                  <select
+                    aria-label="Musical Scale"
+                    value={config.musicScale}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ musicScale: e.target.value as FractalMusicScale })}
+                    className={selectClassName}
+                  >
+                    {MUSIC_SCALE_OPTIONS.map((s) => (
+                      <option key={s.id} value={s.id} className={optionClass}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
+              </div>
 
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Tape Echo Feedback</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round((config.tapeEchoFeedback ?? 0.30) * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={0.52}
-                    step={0.02}
-                    value={config.tapeEchoFeedback ?? 0.30}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ tapeEchoFeedback: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
-                </label>
-
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Tape Drift (Wow)</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round((config.tapeWowDepth ?? 0.25) * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={config.tapeWowDepth ?? 0.25}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ tapeWowDepth: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
-                </label>
-
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Tape Warmth Filter</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round(config.tapeToneHz ?? 1180)} Hz
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={600}
-                    max={2400}
-                    step={20}
-                    value={config.tapeToneHz ?? 1180}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ tapeToneHz: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
-                </label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Melody Style">
+                {(
+                  [
+                    { id: 'fractal', label: 'Evolving Melody' },
+                    { id: 'minimal', label: 'Simple Chimes' }
+                  ] as { id: FractalMusicStyle; label: string }[]
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    aria-pressed={config.musicStyle === st.id}
+                    onClick={() => onUpdateConfig({ musicStyle: st.id })}
+                    className={pillBtn(config.musicStyle === st.id)}
+                  >
+                    {st.label}
+                  </button>
+                ))}
               </div>
             </div>
-          </section>
 
-          {/* A3. Breath Envelope, Stereo Orbit & Session Arc */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openSections.breath_arc}
-              onClick={() => toggleSection('breath_arc')}
-              className="w-full flex items-center justify-between gap-2 text-left"
-            >
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                  Breath Envelope, Orbit & Session Arc
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  Chest-Strap Tracking, Exhale Curve, Stereo Drift & Sleep Fade
-                </div>
-              </div>
-              <span className="text-[10px] text-cyan-200 uppercase tracking-[0.1em]">
-                {openSections.breath_arc ? 'Hide' : 'Edit'}
-              </span>
-            </button>
+            {/* Breath Curve, Orbit & Session Arc */}
+            <div className="py-4 space-y-3">
+              <div className="text-xs font-semibold">Breath Envelope, Orbit & Session Arc</div>
 
-            <div className={openSections.breath_arc ? 'space-y-2 pt-1 border-t border-slate-800/70' : 'hidden'}>
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Breath Follower">
                 {(
                   [
                     { id: 'guided', label: 'Guided Pacer' },
                     { id: 'match_h10', label: isEmpirical ? 'Match H10 EDR / ACC' : 'Follow Chest Strap' }
                   ] as const
-                ).map((src) => {
-                  const sel = config.breathSource === src.id;
-                  return (
-                    <button
-                      key={src.id}
-                      type="button"
-                      aria-pressed={sel}
-                      onClick={() => onUpdateConfig({ breathSource: src.id })}
-                      className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
-                        sel
-                          ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
-                          : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-300/45'
-                      }`}
-                    >
-                      {src.label}
-                    </button>
-                  );
-                })}
+                ).map((src) => (
+                  <button
+                    key={src.id}
+                    type="button"
+                    aria-pressed={config.breathSource === src.id}
+                    onClick={() => onUpdateConfig({ breathSource: src.id })}
+                    className={pillBtn(config.breathSource === src.id)}
+                  >
+                    {src.label}
+                  </button>
+                ))}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="block">
-                  <div className="text-[10px] text-slate-300 mb-0.5">Breath Curve Shape</div>
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Breath Curve Shape</div>
                   <select
                     aria-label="Breath Curve Shape"
                     value={config.breathAsymmetry ?? 'balanced'}
@@ -2225,7 +2782,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </label>
 
                 <label className="block">
-                  <div className="text-[10px] text-slate-300 mb-0.5">Session Arc</div>
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Session Arc</div>
                   <select
                     aria-label="Session Arc"
                     value={config.sessionArc ?? 'steady'}
@@ -2242,728 +2799,333 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Exhale Warmth</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round((config.exhaleWarmth ?? 0.2) * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={config.exhaleWarmth ?? 0.2}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ exhaleWarmth: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
-                </label>
-
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Stereo Orbit</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round((config.breathStereoOrbit ?? 0) * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={config.breathStereoOrbit ?? 0}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ breathStereoOrbit: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
-                </label>
-
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Stillness Hush</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round((config.stillnessQuietude ?? 0.25) * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={config.stillnessQuietude ?? 0.25}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ stillnessQuietude: parseFloat(e.target.value) })}
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                  />
-                </label>
-              </div>
-            </div>
-          </section>
-
-          {/* A4. Harmonic Gravity, Living Tone EQ & Spatial Field */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openSections.harmony_eq}
-              onClick={() => toggleSection('harmony_eq')}
-              className="w-full flex items-center justify-between gap-2 text-left"
-            >
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                  {isEmpirical ? 'Harmonic Gravity, 3-Band Vagal EQ & Field' : 'Harmonic Motion, Living Tone & Stereo Field'}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  Inhale-Exhale Chord Tide, Autonomic EQ & Posture/Dyadic Field
-                </div>
-              </div>
-              <span className="text-[10px] text-cyan-200 uppercase tracking-[0.1em]">
-                {openSections.harmony_eq ? 'Hide' : 'Edit'}
-              </span>
-            </button>
-
-            <div className={openSections.harmony_eq ? 'grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Harmonic Gravity</div>
-                <select
-                  aria-label="Harmonic Gravity"
-                  value={config.harmonicGravity ?? 'gentle'}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ harmonicGravity: e.target.value as HarmonicGravityMode })}
-                  className={selectClassName}
-                >
-                  <option value="off" className={optionClass}>Off</option>
-                  <option value="gentle" className={optionClass}>Gentle Tide</option>
-                  <option value="expressive" className={optionClass}>Expressive RSA</option>
-                </select>
-              </label>
-
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">
-                  {isEmpirical ? 'Autonomic 3-Band EQ' : 'Living Tone EQ'}
-                </div>
-                <select
-                  aria-label="Living Tone EQ"
-                  value={config.livingToneEq ?? 'soft'}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ livingToneEq: e.target.value as LivingToneEqMode })}
-                  className={selectClassName}
-                >
-                  <option value="off" className={optionClass}>Flat (Off)</option>
-                  <option value="soft" className={optionClass}>Soft Balance</option>
-                  <option value="adaptive" className={optionClass}>Adaptive Tone</option>
-                </select>
-              </label>
-
-              <label className="block">
-                <div className="text-[10px] text-slate-300 mb-0.5">Spatial Field</div>
-                <select
-                  aria-label="Spatial Field Mode"
-                  value={config.spatialVectorMode ?? 'off'}
-                  {...selectHandlers}
-                  onChange={(e) => onUpdateConfig({ spatialVectorMode: e.target.value as SpatialVectorMode })}
-                  className={selectClassName}
-                >
-                  <option value="off" className={optionClass}>Balanced Center</option>
-                  <option value="posture_balance" className={optionClass}>Posture Balance</option>
-                  <option value="dyadic_converge" className={optionClass}>Two-Heart Convergence</option>
-                </select>
-              </label>
-            </div>
-          </section>
-
-          {/* A5. Heartbeat Pulse & S1/S2 Cardiac Sculptor */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                aria-expanded={openSections.heartbeat}
-                onClick={() => toggleSection('heartbeat')}
-                className="flex items-center gap-2 text-left flex-1 min-w-0"
-              >
-                <span className="text-[11px] uppercase tracking-[0.14em] text-rose-200 font-medium">
-                  Heartbeat Pulse
-                </span>
-                <span
-                  ref={beatDotRef}
-                  title="Flashes in time with live beats"
-                  className="w-2 h-2 rounded-full bg-rose-300 shrink-0 transition-transform"
-                  style={{ opacity: 0.22 }}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <StudioSlider
+                  label="Exhale Warmth"
+                  displayValue={`${Math.round((config.exhaleWarmth ?? 0.2) * 100)}%`}
+                  value={config.exhaleWarmth ?? 0.2}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ exhaleWarmth: v })}
                 />
-                <span className="text-[10px] text-slate-400">
-                  {openSections.heartbeat ? 'Hide' : `${activeHeartbeatLabel} · Customize S1/S2`}
-                </span>
-              </button>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="heartbeat"
-                  channelTitle="Heartbeat Pulse"
-                  open={openInfoId === 'heartbeat'}
-                  onToggle={toggleInfo}
+                <StudioSlider
+                  label="Stereo Orbit"
+                  displayValue={`${Math.round((config.breathStereoOrbit ?? 0) * 100)}%`}
+                  value={config.breathStereoOrbit ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ breathStereoOrbit: v })}
                 />
-                <button
-                  type="button"
-                  disabled={config.heartbeatTimbre === 'off'}
-                  onClick={() => onAudition('heartbeat')}
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Test
-                </button>
+                <StudioSlider
+                  label="Stillness Hush"
+                  displayValue={`${Math.round((config.stillnessQuietude ?? 0.25) * 100)}%`}
+                  value={config.stillnessQuietude ?? 0.25}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  isDarkMode={isDarkMode}
+                  accentHex="#06b6d4"
+                  sliderHandlers={sliderHandlers}
+                  onChange={(v) => onUpdateConfig({ stillnessQuietude: v })}
+                />
               </div>
             </div>
 
-            {openInfoId === 'heartbeat' && <InfoDisclosureCard guide={CHANNEL_GUIDES.heartbeat} />}
+            {/* Tone, Spatial Field & Headphone Focus */}
+            <div className="pt-4 space-y-3">
+              <div className="text-xs font-semibold">
+                {isEmpirical ? 'Harmonic Gravity, 3-Band EQ & Binaural Field' : 'Living Tone, Spatial Field & Headphone Focus'}
+              </div>
 
-            <div className={openSections.heartbeat ? 'space-y-2.5 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              <select
-                aria-label="Heartbeat Pulse Sound"
-                value={config.heartbeatTimbre}
-                {...selectHandlers}
-                onChange={(e) => onUpdateConfig({ heartbeatTimbre: e.target.value as AlienHeartbeatTimbre })}
-                className={selectClassName}
-              >
-                {HEARTBEAT_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              <div className={config.heartbeatTimbre !== 'off' ? 'space-y-2' : 'hidden'}>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Volume</span>
-                    <span className="font-mono text-amber-200 tabular-nums">
-                      {Math.round(config.heartbeatVolume * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={config.heartbeatVolume}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ heartbeatVolume: parseFloat(e.target.value) })}
-                    aria-label="Heartbeat Volume"
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-                  />
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Harmonic Gravity</div>
+                  <select
+                    aria-label="Harmonic Gravity"
+                    value={config.harmonicGravity ?? 'gentle'}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ harmonicGravity: e.target.value as HarmonicGravityMode })}
+                    className={selectClassName}
+                  >
+                    <option value="off" className={optionClass}>Off</option>
+                    <option value="gentle" className={optionClass}>Gentle Tide</option>
+                    <option value="expressive" className={optionClass}>Expressive RSA</option>
+                  </select>
                 </label>
 
-                <button
-                  type="button"
-                  aria-pressed={Boolean(config.rsaPulseCoupling)}
-                  onClick={() => onUpdateConfig({ rsaPulseCoupling: !config.rsaPulseCoupling })}
-                  className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
-                    config.rsaPulseCoupling
-                      ? 'bg-rose-400/20 border-rose-300/60 text-rose-100'
-                      : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
+                <label className="block">
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>
+                    {isEmpirical ? 'Autonomic 3-Band EQ' : 'Living Tone EQ'}
+                  </div>
+                  <select
+                    aria-label="Living Tone EQ"
+                    value={config.livingToneEq ?? 'soft'}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ livingToneEq: e.target.value as LivingToneEqMode })}
+                    className={selectClassName}
+                  >
+                    <option value="off" className={optionClass}>Flat (Off)</option>
+                    <option value="soft" className={optionClass}>Soft Balance</option>
+                    <option value="adaptive" className={optionClass}>Adaptive Tone</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>Spatial Field</div>
+                  <select
+                    aria-label="Spatial Field Mode"
+                    value={config.spatialVectorMode ?? 'off'}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ spatialVectorMode: e.target.value as SpatialVectorMode })}
+                    className={selectClassName}
+                  >
+                    <option value="off" className={optionClass}>Balanced Center</option>
+                    <option value="posture_balance" className={optionClass}>Posture Balance</option>
+                    <option value="dyadic_converge" className={optionClass}>Two-Heart Convergence</option>
+                  </select>
+                </label>
+              </div>
+
+              {externalBinauralOwner && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-[11px] ${
+                    isDarkMode
+                      ? 'border-amber-300/30 bg-amber-400/10 text-amber-100'
+                      : 'border-amber-500/40 bg-amber-50 text-amber-900'
                   }`}
                 >
-                  {config.rsaPulseCoupling ? 'RSA Breath Coupling On' : 'Couple to Breath Wave'}
-                </button>
-
-                <HeartbeatSoundEditor compact showEnableToggle={false} isDarkMode={isDarkMode} />
-              </div>
-            </div>
-          </section>
-
-          {/* A6. Binaural & Earth Resonance Layer */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openSections.binaural}
-              onClick={() => toggleSection('binaural')}
-              className="w-full flex items-center justify-between gap-2 text-left"
-            >
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                  {isEmpirical ? 'Subtle Binaural & Earth Carrier (-22.8 dBFS max)' : 'Quiet Headphone Focus Layer'}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  Subtle Stereo Rhythm Cushion (Best on Headphones)
-                </div>
-              </div>
-              <span className="text-[10px] text-cyan-200 uppercase tracking-[0.1em]">
-                {openSections.binaural ? 'Hide' : 'Edit'}
-              </span>
-            </button>
-
-            <div className={openSections.binaural ? 'space-y-2 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              {externalBinauralOwner && (
-                <div className="rounded-lg border border-amber-300/35 bg-amber-400/10 px-2.5 py-1.5 text-[10px] text-amber-100">
                   Yielding automatically while {externalBinauralOwner} plays to prevent beat clashes.
                 </div>
               )}
 
-              <select
-                aria-label="Binaural Underlayer Mode"
-                value={config.binauralMode ?? 'off'}
-                {...selectHandlers}
-                onChange={(e) => onUpdateConfig({ binauralMode: e.target.value as BinauralUnderlayerMode })}
-                className={selectClassName}
-              >
-                {BINAURAL_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id} className={optionClass}>
-                    {isEmpirical ? opt.empirical : opt.intuitive}
-                  </option>
-                ))}
-              </select>
-
-              <label className={(config.binauralMode ?? 'off') !== 'off' ? 'block' : 'hidden'}>
-                <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                  <span>Subtle Level</span>
-                  <span className="font-mono text-cyan-200 tabular-nums">
-                    {Math.round((config.binauralDepth ?? 0.35) * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={config.binauralDepth ?? 0.35}
-                  {...sliderHandlers}
-                  onChange={(e) => onUpdateConfig({ binauralDepth: parseFloat(e.target.value) })}
-                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
-                />
-              </label>
-            </div>
-          </section>
-
-          {/* A7. Musical Tuning, Temperament, Reference Pitch & Match My Voice */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                aria-expanded={openSections.tuning}
-                onClick={() => toggleSection('tuning')}
-                className="flex flex-wrap items-center gap-2 text-left flex-1 min-w-0"
-              >
-                <span className="text-[11px] uppercase tracking-[0.14em] text-amber-200 font-medium">
-                  Musical Tuning
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  {voiceSummary} ({noteSummary}) · {chordSummary} · {Math.round(config.goldenBloom * 100)}%
-                </span>
-              </button>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <InfoToggleButton
-                  channelId="tuning"
-                  channelTitle="Musical Tuning"
-                  open={openInfoId === 'tuning'}
-                  onToggle={toggleInfo}
-                />
-                <button
-                  type="button"
-                  disabled={!hasAnyMusicalChannel}
-                  onClick={() => onAudition('golden')}
-                  className="px-2 py-0.5 rounded-full text-[9px] uppercase tracking-[0.14em] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Test
-                </button>
-              </div>
-            </div>
-
-            {openInfoId === 'tuning' && <InfoDisclosureCard guide={CHANNEL_GUIDES.tuning} />}
-
-            <div className={openSections.tuning ? 'space-y-3 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[9px] uppercase tracking-[0.14em] text-amber-200/80">
-                    Global Musical Key — All Loops, Drones & Chimes
-                  </div>
-                  <button
-                    type="button"
-                    disabled={detectedVoiceHz === null}
-                    onClick={() => {
-                      if (detectedVoiceHz !== null) {
-                        onUpdateConfig({
-                          rootPitchHz: detectedVoiceHz,
-                          voiceRange: detectVoiceRangePreset(detectedVoiceHz),
-                          lockVoiceKey: true
-                        });
-                      }
-                    }}
-                    className="px-2 py-0.5 rounded-full text-[9px] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                  >
-                    {detectedVoiceHz !== null
-                      ? `Match My Voice (${Math.round(detectedVoiceHz)} Hz)`
-                      : 'Match My Voice (Hum in Sonic Mirror)'}
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Voice Pitch Presets">
-                  {VOICE_RANGE_PRESETS.map((v) => {
-                    const sel = voicePresetId === v.id;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        aria-pressed={sel}
-                        onClick={() => onUpdateConfig({ rootPitchHz: v.pitchHz, voiceRange: v.id })}
-                        className={`px-2 py-0.5 rounded-full text-[9px] border transition-colors whitespace-nowrap ${
-                          sel
-                            ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
-                            : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
-                        }`}
-                      >
-                        {v.label} · {v.note}
-                      </button>
-                    );
-                  })}
-                </div>
-
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <label className="block">
-                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-300 mb-0.5">
-                    <span>Musical Key</span>
-                    <span className="font-mono text-amber-200 tabular-nums whitespace-nowrap">
-                      {formatPitchNoteLabel(config.rootPitchHz)}
-                    </span>
+                  <div className={`text-[11px] mb-1 ${surfaceTextSecondary}`}>
+                    {isEmpirical ? 'Binaural Underlayer (-22.8 dBFS max)' : 'Headphone Focus Layer'}
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={MUSICAL_ROOT_LADDER.length - 1}
-                    step={1}
-                    value={getMusicalRootIndex(config.rootPitchHz)}
-                    {...sliderHandlers}
-                    onChange={(e) => {
-                      const idx = Math.max(
-                        0,
-                        Math.min(MUSICAL_ROOT_LADDER.length - 1, parseInt(e.target.value, 10) || 0)
-                      );
-                      const key = MUSICAL_ROOT_LADDER[idx];
-                      onUpdateConfig({ rootPitchHz: key.pitchHz, voiceRange: key.voicePreset ?? 'custom' });
-                    }}
-                    aria-label="Musical Key"
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
-                  />
+                  <select
+                    aria-label="Binaural Underlayer Mode"
+                    value={config.binauralMode ?? 'off'}
+                    {...selectHandlers}
+                    onChange={(e) => onUpdateConfig({ binauralMode: e.target.value as BinauralUnderlayerMode })}
+                    className={selectClassName}
+                  >
+                    {BINAURAL_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className={optionClass}>
+                        {isEmpirical ? opt.empirical : opt.intuitive}
+                      </option>
+                    ))}
+                  </select>
                 </label>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="block">
-                    <div className="text-[10px] text-slate-300 mb-0.5">Tuning Temperament</div>
-                    <select
-                      aria-label="Tuning Temperament"
-                      value={config.temperament ?? 'just'}
-                      {...selectHandlers}
-                      onChange={(e) => onUpdateConfig({ temperament: e.target.value as MusicalTemperamentId })}
-                      className={selectClassName}
-                    >
-                      {TEMPERAMENT_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id} className={optionClass}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="block">
-                    <div className="text-[10px] text-slate-300 mb-0.5">Reference Standard</div>
-                    <select
-                      aria-label="Reference Pitch Standard"
-                      value={config.referencePitch ?? 'c128'}
-                      {...selectHandlers}
-                      onChange={(e) => onUpdateConfig({ referencePitch: e.target.value as ReferencePitchMode })}
-                      className={selectClassName}
-                    >
-                      {REFERENCE_PITCH_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id} className={optionClass}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <label className="block">
-                  <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                    <span>Harmonic Richness</span>
-                    <span className="font-mono text-amber-200 tabular-nums">
-                      {Math.round(config.goldenBloom * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
+                <div className={(config.binauralMode ?? 'off') !== 'off' ? 'block' : 'hidden'}>
+                  <StudioSlider
+                    label="Subtle Level"
+                    displayValue={`${Math.round((config.binauralDepth ?? 0.35) * 100)}%`}
+                    value={config.binauralDepth ?? 0.35}
                     min={0}
                     max={1}
                     step={0.02}
-                    value={config.goldenBloom}
-                    {...sliderHandlers}
-                    onChange={(e) => onUpdateConfig({ goldenBloom: parseFloat(e.target.value) })}
-                    aria-label="Harmonic Richness"
-                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-amber-300"
+                    isDarkMode={isDarkMode}
+                    accentHex="#06b6d4"
+                    sliderHandlers={sliderHandlers}
+                    onChange={(v) => onUpdateConfig({ binauralDepth: v })}
                   />
-                </label>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-slate-800/70">
-                <div className="text-[9px] uppercase tracking-[0.14em] text-cyan-200/80">
-                  Chime & Drone Voicing — Synth Cues
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="block">
-                    <div className="text-[10px] text-slate-300 mb-0.5">Chord Style</div>
-                    <select
-                      aria-label="Chord Style"
-                      value={config.goldenChord}
-                      {...selectHandlers}
-                      onChange={(e) => onUpdateConfig({ goldenChord: e.target.value as GoldenChordVoicing })}
-                      className={selectClassName}
-                    >
-                      {GOLDEN_CHORD_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id} className={optionClass}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="block">
-                    <div className="text-[10px] text-slate-300 mb-0.5">Scale</div>
-                    <select
-                      aria-label="Musical Scale"
-                      value={config.musicScale}
-                      {...selectHandlers}
-                      onChange={(e) => onUpdateConfig({ musicScale: e.target.value as FractalMusicScale })}
-                      className={selectClassName}
-                    >
-                      {MUSIC_SCALE_OPTIONS.map((s) => (
-                        <option key={s.id} value={s.id} className={optionClass}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Melody Style">
-                  {(
-                    [
-                      { id: 'fractal', label: 'Evolving Melody' },
-                      { id: 'minimal', label: 'Simple Chimes' }
-                    ] as { id: FractalMusicStyle; label: string }[]
-                  ).map((st) => {
-                    const sel = config.musicStyle === st.id;
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        aria-pressed={sel}
-                        onClick={() => onUpdateConfig({ musicStyle: st.id })}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] uppercase tracking-[0.06em] border transition-colors whitespace-nowrap ${
-                          sel
-                            ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
-                            : 'border-slate-700/55 bg-slate-900/55 text-slate-300/90 hover:border-amber-300/45'
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
             </div>
-          </section>
+          </div>
 
-          {/* A8. Biometric Modulation Matrix & Preset Export / Import */}
-          <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-            <button
-              type="button"
-              aria-expanded={openSections.mod_presets}
-              onClick={() => toggleSection('mod_presets')}
-              className="w-full flex items-center justify-between gap-2 text-left"
-            >
+          {/* -------- ADVANCED 4: BIOMETRIC MATRIX, PRESET I/O & WORKSPACE EXTRAS -------- */}
+          <div className={advancedSection === 'routing' ? 'space-y-4' : 'hidden'}>
+            <div className={`pb-4 border-b ${surfaceHairline} space-y-2.5`}>
               <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-cyan-200 font-medium">
-                  Biometric Matrix & Custom Presets (.heartmix.json)
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  Route any metric to 3 sound parameters & share mixes as JSON
-                </div>
+                <div className="text-xs font-semibold">Biometric Modulation Matrix</div>
+                <p className={`text-[11.5px] ${surfaceTextSecondary}`}>
+                  Route up to 3 live physiological signals to steer sound texture smoothly
+                </p>
               </div>
-              <span className="text-[10px] text-cyan-200 uppercase tracking-[0.1em]">
-                {openSections.mod_presets ? 'Hide' : 'Edit'}
-              </span>
-            </button>
 
-            <div className={openSections.mod_presets ? 'space-y-2.5 pt-1 border-t border-slate-800/70' : 'hidden'}>
-              {([0, 1, 2] as const).map((idx) => {
-                const slot = modSlots[idx];
-                return (
-                  <div key={idx} className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2 space-y-1.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      <select
-                        aria-label={`Routing Slot ${idx + 1} Source`}
-                        value={slot.source}
-                        {...selectHandlers}
-                        onChange={(e) => updateModSlot(idx, { source: e.target.value as ModMatrixSourceId })}
-                        className={selectClassName}
-                      >
-                        {MOD_SOURCE_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id} className={optionClass}>
-                            {isEmpirical ? opt.empirical : opt.intuitive}
-                          </option>
-                        ))}
-                      </select>
+              <div className="space-y-2.5">
+                {([0, 1, 2] as const).map((idx) => {
+                  const slot = modSlots[idx];
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-xl border p-3 space-y-2 ${
+                        isDarkMode ? 'border-white/10 bg-white/[0.025]' : 'border-stone-200 bg-white'
+                      }`}
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <select
+                          aria-label={`Routing Slot ${idx + 1} Source`}
+                          value={slot.source}
+                          {...selectHandlers}
+                          onChange={(e) => updateModSlot(idx, { source: e.target.value as ModMatrixSourceId })}
+                          className={selectClassName}
+                        >
+                          {MOD_SOURCE_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id} className={optionClass}>
+                              {isEmpirical ? opt.empirical : opt.intuitive}
+                            </option>
+                          ))}
+                        </select>
 
-                      <select
-                        aria-label={`Routing Slot ${idx + 1} Target`}
-                        value={slot.target}
-                        {...selectHandlers}
-                        onChange={(e) => updateModSlot(idx, { target: e.target.value as ModMatrixTargetId })}
-                        className={selectClassName}
-                      >
-                        {MOD_TARGET_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id} className={optionClass}>
-                            {isEmpirical ? opt.empirical : opt.intuitive}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <label className="block">
-                      <div className="flex items-center justify-between text-[10px] text-slate-300 mb-0.5">
-                        <span>Slot {idx + 1} Depth</span>
-                        <span className="font-mono text-cyan-200 tabular-nums">
-                          {slot.depth > 0 ? '+' : ''}{Math.round(slot.depth * 100)}%
-                        </span>
+                        <select
+                          aria-label={`Routing Slot ${idx + 1} Target`}
+                          value={slot.target}
+                          {...selectHandlers}
+                          onChange={(e) => updateModSlot(idx, { target: e.target.value as ModMatrixTargetId })}
+                          className={selectClassName}
+                        >
+                          {MOD_TARGET_OPTIONS.map((opt) => (
+                            <option key={opt.id} value={opt.id} className={optionClass}>
+                              {isEmpirical ? opt.empirical : opt.intuitive}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                      <input
-                        type="range"
+
+                      <StudioSlider
+                        label={`Slot ${idx + 1} Depth`}
+                        displayValue={`${slot.depth > 0 ? '+' : ''}${Math.round(slot.depth * 100)}%`}
+                        value={slot.depth}
                         min={-1}
                         max={1}
                         step={0.05}
-                        value={slot.depth}
-                        {...sliderHandlers}
-                        onChange={(e) => updateModSlot(idx, { depth: parseFloat(e.target.value) })}
-                        className="w-full h-1.5 rounded-full appearance-none cursor-pointer bg-slate-800 accent-cyan-300"
+                        isDarkMode={isDarkMode}
+                        accentHex="#06b6d4"
+                        sliderHandlers={sliderHandlers}
+                        onChange={(v) => updateModSlot(idx, { depth: v })}
                       />
-                    </label>
-                  </div>
-                );
-              })}
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800/70">
-                <button
-                  type="button"
-                  onClick={handleExportCustom}
-                  disabled={customPresets.length === 0}
-                  className="px-2.5 py-1 rounded-full text-[10px] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  Export Saved (.heartmix.json)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileImportRef.current?.click()}
-                  className="px-2.5 py-1 rounded-full text-[10px] border border-amber-300/45 text-amber-200 hover:bg-amber-400/15 whitespace-nowrap"
-                >
-                  Import .heartmix.json
-                </button>
-                <input
-                  ref={fileImportRef}
-                  type="file"
-                  accept=".json,.heartmix.json,application/json"
-                  onChange={handleImportFile}
-                  className="hidden"
-                />
-                {importFeedback && (
-                  <span className="text-[10px] text-cyan-200">{importFeedback}</span>
-                )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          </section>
 
-          {showWorkspaceExtras && (
-            <section className="rounded-xl border border-slate-700/45 bg-slate-950/65 p-2.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[9px] uppercase tracking-[0.16em] text-slate-400">
-                    Biometric Steering
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportCustom}
+                disabled={customPresets.length === 0}
+                className={testBtnClass()}
+              >
+                Export Saved (.heartmix.json)
+              </button>
+              <button
+                type="button"
+                onClick={() => fileImportRef.current?.click()}
+                className={testBtnClass()}
+              >
+                Import .heartmix.json
+              </button>
+              <input
+                ref={fileImportRef}
+                type="file"
+                accept=".json,.heartmix.json,application/json"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+              {importFeedback && <span className={`text-[11px] ${surfaceTextSecondary}`}>{importFeedback}</span>}
+            </div>
+
+            {showWorkspaceExtras && (
+              <div className={`pt-4 border-t ${surfaceHairline} space-y-2.5`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className={`text-[10.5px] uppercase tracking-[0.12em] ${surfaceTextSecondary}`}>
+                      Biometric Steering
+                    </div>
+                    <div className={`text-xs font-medium ${surfaceTextPrimary}`}>
+                      Steered by: {moduleAudioFocus.getFocusLabel(globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL')}
+                    </div>
                   </div>
-                  <div className="text-[11px] font-medium text-cyan-200">
-                    Steered by: {moduleAudioFocus.getFocusLabel(globalLens === 'INTUITIVE' ? 'INTUITIVE' : 'CLASSICAL')}
-                  </div>
+                  {focusId !== null && (
+                    <button
+                      type="button"
+                      onClick={() => moduleAudioFocus.setFocus(null)}
+                      className={testBtnClass()}
+                    >
+                      Auto
+                    </button>
+                  )}
                 </div>
-                {focusId !== null && (
+
+                {(() => {
+                  const overlayLayers = activeLayers.filter((l) => l.group !== 'SOUNDSCAPE');
+                  if (overlayLayers.length === 0 && !blindLocked && duckFactor >= 0.99) return null;
+                  return (
+                    <div className={`pt-2 border-t ${surfaceHairline} space-y-1.5`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${surfaceTextSecondary}`}>
+                        <span>Active Overlays</span>
+                        {blindLocked ? (
+                          <span className={isDarkMode ? 'text-amber-200' : 'text-amber-700'}>Trial Lock Active</span>
+                        ) : duckFactor < 0.99 ? (
+                          <span className={isDarkMode ? 'text-cyan-200' : 'text-cyan-700'}>
+                            Audio Ducked ({Math.round(duckFactor * 100)}%)
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {overlayLayers.map((layer) => (
+                          <span
+                            key={layer.id}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border ${
+                              isDarkMode
+                                ? 'border-white/12 bg-white/[0.04] text-slate-200'
+                                : 'border-stone-200 bg-white text-stone-700'
+                            }`}
+                          >
+                            <span>{layer.label}</span>
+                            <button
+                              type="button"
+                              onClick={() => audioArbiter.stopChannel(layer.id)}
+                              aria-label={`Stop ${layer.label}`}
+                              className={`font-medium hover:underline ${
+                                isDarkMode ? 'text-amber-200' : 'text-amber-700'
+                              }`}
+                            >
+                              Stop
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <button
                     type="button"
-                    onClick={() => moduleAudioFocus.setFocus(null)}
-                    className="px-2 py-0.5 rounded-full text-[10px] border border-cyan-300/45 text-cyan-200 hover:bg-cyan-400/15 transition-colors whitespace-nowrap"
+                    aria-pressed={cueCfg.chimesEnabled}
+                    onClick={() => sensoryCueEngine.updateConfig({ chimesEnabled: !cueCfg.chimesEnabled })}
+                    className={pillBtn(cueCfg.chimesEnabled)}
                   >
-                    Auto
+                    Audio Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}
                   </button>
-                )}
+                  <button
+                    type="button"
+                    aria-pressed={cueCfg.visualPulseEnabled}
+                    onClick={() =>
+                      sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
+                    }
+                    className={pillBtn(cueCfg.visualPulseEnabled)}
+                  >
+                    Peripheral Halo {cueCfg.visualPulseEnabled ? 'On' : 'Off'}
+                  </button>
+                </div>
               </div>
-
-              {(() => {
-                const overlayLayers = activeLayers.filter((l) => l.group !== 'SOUNDSCAPE');
-                if (overlayLayers.length === 0 && !blindLocked && duckFactor >= 0.99) return null;
-                return (
-                  <div className="pt-1.5 border-t border-slate-800/70 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
-                      <span>Active Overlays</span>
-                      {blindLocked ? (
-                        <span className="text-amber-200">Trial Lock Active</span>
-                      ) : duckFactor < 0.99 ? (
-                        <span className="text-cyan-200">Audio Ducked ({Math.round(duckFactor * 100)}%)</span>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {overlayLayers.map((layer) => (
-                        <span
-                          key={layer.id}
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] border border-slate-700/65 bg-slate-900/70 text-slate-200"
-                        >
-                          <span>{layer.label}</span>
-                          <button
-                            type="button"
-                            onClick={() => audioArbiter.stopChannel(layer.id)}
-                            aria-label={`Stop ${layer.label}`}
-                            className="text-amber-200 hover:underline font-medium"
-                          >
-                            Stop
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-800/70">
-                <button
-                  type="button"
-                  aria-pressed={cueCfg.chimesEnabled}
-                  onClick={() => sensoryCueEngine.updateConfig({ chimesEnabled: !cueCfg.chimesEnabled })}
-                  className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
-                    cueCfg.chimesEnabled
-                      ? 'bg-cyan-400/20 border-cyan-300/65 text-cyan-100'
-                      : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-cyan-300/45'
-                  }`}
-                >
-                  Audio Cues {cueCfg.chimesEnabled ? 'On' : 'Off'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={cueCfg.visualPulseEnabled}
-                  onClick={() =>
-                    sensoryCueEngine.updateConfig({ visualPulseEnabled: !cueCfg.visualPulseEnabled })
-                  }
-                  className={`px-2.5 py-1 rounded-full text-[10px] border transition-colors whitespace-nowrap ${
-                    cueCfg.visualPulseEnabled
-                      ? 'bg-amber-400/20 border-amber-300/65 text-amber-100'
-                      : 'border-slate-700/60 bg-slate-900/60 text-slate-300 hover:border-amber-300/45'
-                  }`}
-                >
-                  Peripheral Halo {cueCfg.visualPulseEnabled ? 'On' : 'Off'}
-                </button>
-              </div>
-            </section>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>
