@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildIntuitiveLiveCoachingLine,
   computeCalmReservePct,
   computeDialPhaseReadout,
   computeRecentHrSwing,
@@ -117,4 +118,26 @@ test('computeRecentHrSwing gates stale/warming buffers and reports exact peak-to
   assert.ok(swing !== null);
   assert.ok(swing.peakHr > swing.lowHr, `Expected peakHr (${swing.peakHr}) > lowHr (${swing.lowHr})`);
   assert.ok(swing.dropBpm >= 14 && swing.dropBpm <= 19, `Expected ~16.5 bpm swing, got ${swing.dropBpm}`);
+});
+
+test('buildIntuitiveLiveCoachingLine emits plain-English guidance across all live states', () => {
+  const base = {
+    signalNoisy: false,
+    isSignalStale: false,
+    hasFreshSignal: true,
+    isWarmingUp: false,
+    gameMode: 'FREE_SURF' as const,
+    countdownSec: 0,
+    dropBpm: 2,
+    minDropBpm: 5.5,
+    deepDropBpm: 12
+  };
+
+  assert.equal(buildIntuitiveLiveCoachingLine({ ...base, signalNoisy: true }).tone, 'amber');
+  assert.equal(buildIntuitiveLiveCoachingLine({ ...base, isSignalStale: true }).tone, 'neutral');
+  assert.equal(buildIntuitiveLiveCoachingLine({ ...base, isWarmingUp: true }).tone, 'neutral');
+  assert.match(buildIntuitiveLiveCoachingLine(base).text, /barely slowing on exhale/i);
+  assert.match(buildIntuitiveLiveCoachingLine({ ...base, dropBpm: 8 }).text, /calming brake is engaging/i);
+  assert.match(buildIntuitiveLiveCoachingLine({ ...base, dropBpm: 24 }).text, /Strong calming reflex/i);
+  assert.match(buildIntuitiveLiveCoachingLine({ ...base, gameMode: 'PLAYING' }).text, /green calm zone/i);
 });

@@ -278,6 +278,85 @@ export function computeDialPhaseReadout(
   };
 }
 
+export interface IntuitiveLiveCoachingLine {
+  tone: 'teal' | 'amber' | 'neutral';
+  text: string;
+}
+
+/**
+ * Generates one plain-English live explanation line answering what is happening and what to do now.
+ */
+export function buildIntuitiveLiveCoachingLine(params: {
+  signalNoisy: boolean;
+  isSignalStale: boolean;
+  hasFreshSignal: boolean;
+  isWarmingUp: boolean;
+  gameMode: GameMode;
+  countdownSec: number;
+  dropBpm: number;
+  minDropBpm: number;
+  deepDropBpm: number;
+}): IntuitiveLiveCoachingLine {
+  const {
+    signalNoisy,
+    isSignalStale,
+    hasFreshSignal,
+    isWarmingUp,
+    gameMode,
+    countdownSec,
+    dropBpm,
+    minDropBpm,
+    deepDropBpm
+  } = params;
+
+  if (signalNoisy) {
+    return {
+      tone: 'amber',
+      text: 'Signal noise detected - adjust your chest strap gently and stay still for a few seconds.'
+    };
+  }
+  if (isSignalStale) {
+    return {
+      tone: 'neutral',
+      text: 'Waiting for the next heartbeat stream from your sensor.'
+    };
+  }
+  if (gameMode === 'COUNTDOWN') {
+    return {
+      tone: 'amber',
+      text: `Starting paced breathing in ${Math.max(1, Math.ceil(countdownSec))}s - relax your shoulders and prepare for a gentle first breath in.`
+    };
+  }
+  if (gameMode === 'PLAYING') {
+    return {
+      tone: 'teal',
+      text: 'Breathe in gently as the orb warms (amber), then exhale slowly (teal) to glide your heart wave into the green calm zone.'
+    };
+  }
+  if (!hasFreshSignal || isWarmingUp) {
+    return {
+      tone: 'neutral',
+      text: 'Breathe comfortably for a few seconds - measuring how much your heart naturally slows down on each exhale.'
+    };
+  }
+  if (dropBpm >= deepDropBpm) {
+    return {
+      tone: 'teal',
+      text: `Strong calming reflex - each slow exhale drops your heart rate ~${Math.round(dropBpm)} bpm, a sign of a flexible, relaxed nervous system.`
+    };
+  }
+  if (dropBpm >= minDropBpm) {
+    return {
+      tone: 'teal',
+      text: `Your calming brake is engaging (-${Math.round(dropBpm)} bpm on exhale) - lengthen your out-breath gently to dip into the -${Math.round(deepDropBpm)} bpm green calm zone.`
+    };
+  }
+  return {
+    tone: 'amber',
+    text: 'Your heart is barely slowing on exhale yet - soften your shoulders and make your out-breath slightly longer than your in-breath.'
+  };
+}
+
 export function createIntuitiveCanvasAnimState(): IntuitiveCanvasAnimState {
   return {
     clockSec: 0,
@@ -1015,7 +1094,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
 
   // 4. Per-breath trough drop pill badges (-16, -18, -19, -18) mapped cleanly onto timeline
   const recentDrops = extractRecentBreathDrops(beats, deepDropBpm, 4);
-  const floorLabelRightX = padL + 82;
+  const floorLabelRightX = padL + 118;
   let lastBadgeRightX = floorLabelRightX + 8;
 
   if (recentDrops.length > 0 && series.length > 0) {
@@ -1081,6 +1160,6 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = isDarkMode ? '#5eead4' : '#0f766e';
-  ctx.fillText(`FLOOR -${Math.round(deepDropBpm)}`, padL + 8, baseY - 6);
+  ctx.fillText(`CALM ZONE (-${Math.round(deepDropBpm)})`, padL + 8, baseY - 6);
   ctx.restore();
 }

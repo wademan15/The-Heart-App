@@ -4,7 +4,6 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import type { LinkedPacerState, VagalGateState } from '../../../services/vagal_dynamicsDsp';
 import type { LiveBrakeState } from '../vagalDynamicsAnalytics';
 import {
-  DRILL_CONFIGS,
   DRILL_ORDER,
   DrillConfig,
   DrillId,
@@ -12,6 +11,7 @@ import {
   GameMode
 } from './waveSurferEngine';
 import {
+  buildIntuitiveLiveCoachingLine,
   computeCalmReservePct,
   createIntuitiveCanvasAnimState,
   drawVagalBrakeDial,
@@ -47,6 +47,12 @@ const INTUITIVE_DRILL_LABELS: Record<DrillId, string> = {
   RESONANCE: 'Resonance',
   DEEP_DROP: 'Deep Brake',
   STEADY_GLIDE: 'Steady'
+};
+
+const INTUITIVE_DRILL_HINTS: Record<DrillId, string> = {
+  RESONANCE: 'Resonance: Even, rhythmic breaths (~6/min) to sync heart and breathing.',
+  DEEP_DROP: 'Deep Brake: Short inhale, long slow exhale to train your biggest calming drop.',
+  STEADY_GLIDE: 'Steady: Gentle, unhurried breathing to smooth out tension and jitter.'
 };
 
 const DURATION_OPTIONS = [
@@ -278,14 +284,10 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
   const reserveStatusLabel =
     reservePct === null
-      ? 'Settling baseline...'
+      ? "Measuring your nervous system's stress & recovery buffer..."
       : reserveDeltaPct !== null && Math.abs(reserveDeltaPct) >= 2
-        ? `${reserveDeltaPct > 0 ? '+' : '-'}${Math.abs(reserveDeltaPct)}% this session · ${reservePct >= 75 ? 'Calm capacity strong' : 'Building reserve'}`
-        : reservePct >= 75
-          ? 'Calm capacity strong'
-          : reservePct >= 45
-            ? 'Calm capacity steady'
-            : 'Building calm reserve';
+        ? `Your nervous system's stress & recovery buffer right now · ${reserveDeltaPct > 0 ? '+' : '-'}${Math.abs(reserveDeltaPct)}% this session`
+        : "Your nervous system's stress & recovery buffer right now";
 
   const dropBpm = !gate.hasFreshSignal
     ? 0
@@ -304,29 +306,54 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         ? 'Steady'
         : 'Building';
 
+  const coachingLine = buildIntuitiveLiveCoachingLine({
+    signalNoisy: gate.signalNoisy,
+    isSignalStale: gate.isSignalStale,
+    hasFreshSignal: gate.hasFreshSignal,
+    isWarmingUp: gate.isWarmingUp,
+    gameMode,
+    countdownSec,
+    dropBpm,
+    minDropBpm: activeDrill.minDropBpm,
+    deepDropBpm: activeDrill.deepDropBpm
+  });
+
+  const bannerStyles =
+    coachingLine.tone === 'amber'
+      ? isDarkMode
+        ? 'border-amber-500/35 bg-amber-950/20 text-amber-100'
+        : 'border-amber-300 bg-amber-50 text-amber-950'
+      : coachingLine.tone === 'teal'
+        ? isDarkMode
+          ? 'border-teal-500/30 bg-teal-950/20 text-teal-100'
+          : 'border-teal-300 bg-teal-50/75 text-teal-950'
+        : isDarkMode
+          ? 'border-slate-800 bg-slate-900/60 text-slate-200'
+          : 'border-slate-200 bg-slate-50 text-slate-800';
+
+  const bannerDotColor =
+    coachingLine.tone === 'amber'
+      ? isDarkMode
+        ? 'bg-amber-400'
+        : 'bg-amber-600'
+      : coachingLine.tone === 'teal'
+        ? isDarkMode
+          ? 'bg-teal-400'
+          : 'bg-teal-600'
+        : isDarkMode
+          ? 'bg-slate-400'
+          : 'bg-slate-500';
+
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
-      {/* Subtle quiet notice only when attention is needed */}
-      {(gate.signalNoisy || gate.isSignalStale) && (
-        <div
-          role="status"
-          className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
-            gate.signalNoisy
-              ? isDarkMode
-                ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                : 'border-amber-300 bg-amber-50 text-amber-900'
-              : isDarkMode
-                ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                : 'border-slate-300 bg-slate-100 text-slate-700'
-          }`}
-        >
-          <span className="leading-snug">
-            {gate.signalNoisy
-              ? 'Signal noise detected - adjust your chest strap gently and stay still briefly.'
-              : 'Waiting for the next heartbeat stream from your sensor.'}
-          </span>
-        </div>
-      )}
+      {/* Dynamic 1-Line Plain-English Explanation Banner */}
+      <div
+        role="status"
+        className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs leading-snug ${bannerStyles}`}
+      >
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${bannerDotColor}`} />
+        <span className="min-w-0">{coachingLine.text}</span>
+      </div>
 
       {audioNotice && (
         <div
@@ -351,9 +378,18 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
       {/* Main 2-Column 30J Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,350px)_1fr] gap-3.5 min-w-0">
-        {/* Left Bento Card: Living Breath-Heart Orb + Exhale Drop Bar */}
+        {/* Left Bento Card: Live Heart & Breath Orb + Labeled Exhale Drop Bar */}
         <div className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2 min-w-0 ${cardSurface}`}>
-          <div className="w-full h-[232px] sm:h-[248px] lg:h-[264px]">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
+              Live Heart & Breath
+            </span>
+            <p className={`text-[11px] leading-snug ${subtleText}`}>
+              A healthy heart speeds up as you inhale and slows down as you exhale.
+            </p>
+          </div>
+
+          <div className="w-full h-[218px] sm:h-[234px] lg:h-[248px]">
             <CanvasStage
               mode="continuous"
               maxFps={60}
@@ -369,28 +405,33 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
-                Exhale Drop
-              </span>
-              <div className="flex items-center gap-2">
-                <span className={`text-sm font-mono font-bold tabular-nums ${headingText}`}>
-                  {gate.hasFreshSignal && dropBpm > 0 ? `-${Math.round(dropBpm)} bpm` : '--'}
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
+                  Exhale Drop
                 </span>
-                <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                    goalMet
-                      ? isDarkMode
-                        ? 'bg-teal-500/15 text-teal-300 border border-teal-500/35'
-                        : 'bg-teal-50 text-teal-800 border border-teal-500/35'
-                      : isDarkMode
-                        ? 'bg-slate-800/80 text-slate-300 border border-slate-700'
-                        : 'bg-slate-100 text-slate-700 border border-slate-300'
-                  }`}
-                >
-                  {dropTierLabel}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className={`text-sm font-mono font-bold tabular-nums ${headingText}`}>
+                    {gate.hasFreshSignal && dropBpm > 0 ? `-${Math.round(dropBpm)} bpm` : '--'}
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      goalMet
+                        ? isDarkMode
+                          ? 'bg-teal-500/15 text-teal-300 border border-teal-500/35'
+                          : 'bg-teal-50 text-teal-800 border border-teal-500/35'
+                        : isDarkMode
+                          ? 'bg-slate-800/80 text-slate-300 border border-slate-700'
+                          : 'bg-slate-100 text-slate-700 border border-slate-300'
+                    }`}
+                  >
+                    {dropTierLabel}
+                  </span>
+                </div>
               </div>
+              <p className={`text-[11px] leading-snug ${subtleText}`}>
+                How much your out-breath slows your heart (bigger smooth drops = stronger calm reflex).
+              </p>
             </div>
 
             <div className="relative flex flex-col gap-1.5">
@@ -430,7 +471,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               <div className="relative h-4 text-[10px] font-mono tabular-nums">
                 <span className={`absolute left-0 top-0 ${subtleText}`}>0</span>
                 <span
-                  className={`absolute top-0 -translate-x-1/2 font-semibold ${
+                  className={`absolute top-0 -translate-x-1/2 font-semibold whitespace-nowrap ${
                     goalMet
                       ? isDarkMode
                         ? 'text-teal-300'
@@ -439,7 +480,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                   }`}
                   style={{ left: `${goalPct}%` }}
                 >
-                  -{goalDrop} goal
+                  -{goalDrop} calm zone
                 </span>
                 <span className={`absolute right-0 top-0 ${subtleText}`}>-30+ bpm</span>
               </div>
@@ -458,47 +499,52 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
           )}
         </div>
 
-        {/* Right Column: 4-Breath Exhale Curve + Twin Bottom Tiles */}
+        {/* Right Column: Last 4 Breaths Curve + Twin Bottom Tiles */}
         <div className="flex flex-col gap-3.5 min-w-0">
-          {/* Top Right: 4-Breath Exhale Curve */}
+          {/* Top Right: Last 4 Breaths */}
           <div className={`rounded-2xl border p-3.5 flex flex-col gap-2 min-w-0 ${cardSurface}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
-                  4-Breath Exhale Curve
-                </span>
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                    isDarkMode
-                      ? 'border-teal-500/30 bg-teal-500/10 text-teal-300'
-                      : 'border-teal-600/25 bg-teal-50 text-teal-800'
-                  }`}
-                >
-                  Target -{Math.round(activeDrill.deepDropBpm)} bpm
-                </span>
-              </div>
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                  <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
+                    Last 4 Breaths
+                  </span>
+                  <span
+                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                      isDarkMode
+                        ? 'border-teal-500/30 bg-teal-500/10 text-teal-300'
+                        : 'border-teal-600/25 bg-teal-50 text-teal-800'
+                    }`}
+                  >
+                    Calm Zone -{goalDrop} bpm
+                  </span>
+                </div>
 
-              <div className="flex items-center gap-2 text-xs font-mono tabular-nums shrink-0">
-                <span className={isDarkMode ? 'text-sky-300 font-semibold' : 'text-sky-700 font-semibold'}>
-                  {breathRateBpm > 0 ? `${breathRateBpm.toFixed(1)} / min` : `${targetCadenceBpm.toFixed(1)} / min`}
-                </span>
-                <span className={subtleText}>·</span>
-                <span className={isDarkMode ? 'text-teal-300 font-semibold' : 'text-teal-700 font-semibold'}>
-                  {gate.hasFreshSignal && beats.length >= 8
-                    ? `${liveBrake.smoothnessPct}% ${smoothnessLabel}`
-                    : 'Warming up'}
-                </span>
+                <div className="flex items-center gap-2 text-xs font-mono tabular-nums shrink-0">
+                  <span className={isDarkMode ? 'text-sky-300 font-semibold' : 'text-sky-700 font-semibold'}>
+                    {breathRateBpm > 0 ? `${breathRateBpm.toFixed(1)} / min` : `${targetCadenceBpm.toFixed(1)} / min`}
+                  </span>
+                  <span className={subtleText}>·</span>
+                  <span className={isDarkMode ? 'text-teal-300 font-semibold' : 'text-teal-700 font-semibold'}>
+                    {gate.hasFreshSignal && beats.length >= 8
+                      ? `${liveBrake.smoothnessPct}% ${smoothnessLabel}`
+                      : 'Warming up'}
+                  </span>
+                </div>
               </div>
+              <p className={`text-[11px] leading-snug ${subtleText}`}>
+                Amber peaks = inhale lift · Green shaded zone = deep calming exhale.
+              </p>
             </div>
 
-            <div className="w-full h-[196px] sm:h-[214px]">
+            <div className="w-full h-[188px] sm:h-[204px]">
               <CanvasStage
                 mode="continuous"
                 maxFps={60}
                 onDraw={handleDrawCurve}
                 isMinimized={isHidden}
                 isPowered={isPowered}
-                ariaLabel="4-Breath Exhale Curve showing live heart waves dipping below the calm target floor"
+                ariaLabel="Last 4 Breaths curve showing live heart waves dipping into the green calm zone"
               />
             </div>
           </div>
@@ -528,24 +574,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               <div className="grid grid-cols-10 gap-1.5" aria-label="Calm reserve gauge">
                 {Array.from({ length: 10 }, (_, idx) => {
                   const lit = idx < filledReserveSegs;
-                  const dropBpm = !gate.hasFreshSignal
-    ? 0
-    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
-      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
-      : liveBrake.brakeDropBpm;
-  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
-  const goalDrop = Math.round(activeDrill.deepDropBpm);
-  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
-  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
-  const dropTierLabel = !gate.hasFreshSignal
-    ? 'Settling'
-    : dropBpm >= goalDrop
-      ? 'Strong'
-      : dropBpm >= activeDrill.minDropBpm
-        ? 'Steady'
-        : 'Building';
-
-  return (
+                  return (
                     <div
                       key={idx}
                       className={`h-6 rounded-md transition-colors duration-300 ${
@@ -566,11 +595,11 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 })}
               </div>
 
-              <span className={`text-xs truncate ${subtleText}`}>{reserveStatusLabel}</span>
+              <span className={`text-[11px] leading-snug ${subtleText}`}>{reserveStatusLabel}</span>
             </div>
 
             {/* Tile 2: Deep Streak */}
-            <div className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 min-w-0 ${cardSurface}`}>
+            <div className={`rounded-2xl border p-4 flex flex-col justify-between gap-2.5 min-w-0 ${cardSurface}`}>
               <div className="flex items-baseline justify-between gap-2">
                 <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
                   Deep Streak
@@ -590,51 +619,39 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 <span className={`text-3xl font-mono font-bold tabular-nums ${headingText}`}>
                   {gate.hasFreshSignal ? displayedStreak : 0}
                 </span>
-                <span className={`text-xs ${subtleText}`}>breaths below target</span>
+                <span className={`text-xs ${subtleText}`}>deep calm breaths in a row</span>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5" aria-label="Deep breath streak dots">
-                  {Array.from({ length: 8 }, (_, idx) => {
-                    const active = gate.hasFreshSignal && idx < litDots;
-                    const dropBpm = !gate.hasFreshSignal
-    ? 0
-    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
-      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
-      : liveBrake.brakeDropBpm;
-  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
-  const goalDrop = Math.round(activeDrill.deepDropBpm);
-  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
-  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
-  const dropTierLabel = !gate.hasFreshSignal
-    ? 'Settling'
-    : dropBpm >= goalDrop
-      ? 'Strong'
-      : dropBpm >= activeDrill.minDropBpm
-        ? 'Steady'
-        : 'Building';
-
-  return (
-                      <span
-                        key={idx}
-                        className={`h-2.5 w-2.5 rounded-full transition-colors duration-300 ${
-                          active
-                            ? isDarkMode
-                              ? 'bg-teal-400'
-                              : 'bg-teal-600'
-                            : isDarkMode
-                              ? 'bg-slate-800'
-                              : 'bg-slate-200'
-                        }`}
-                      />
-                    );
-                  })}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5" aria-label="Deep breath streak dots">
+                    {Array.from({ length: 8 }, (_, idx) => {
+                      const active = gate.hasFreshSignal && idx < litDots;
+                      return (
+                        <span
+                          key={idx}
+                          className={`h-2.5 w-2.5 rounded-full transition-colors duration-300 ${
+                            active
+                              ? isDarkMode
+                                ? 'bg-teal-400'
+                                : 'bg-teal-600'
+                              : isDarkMode
+                                ? 'bg-slate-800'
+                                : 'bg-slate-200'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                  {displayedStreak > 8 && (
+                    <span className={`text-[11px] font-mono ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
+                      +{displayedStreak - 8}
+                    </span>
+                  )}
                 </div>
-                {displayedStreak > 8 && (
-                  <span className={`text-[11px] font-mono ${isDarkMode ? 'text-teal-300' : 'text-teal-700'}`}>
-                    +{displayedStreak - 8}
-                  </span>
-                )}
+                <span className={`text-[11px] leading-snug ${subtleText}`}>
+                  Exhales that smoothly reached the green calm zone.
+                </span>
               </div>
             </div>
           </div>
@@ -727,129 +744,27 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         </div>
       )}
 
-      {/* Single Whisper-Clean Bottom Drill & Pace Micro-Dock */}
-      <div
-        className={`rounded-2xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 min-w-0 ${cardSurface}`}
-      >
-        {/* Drill Selector */}
-        <div
-          role="tablist"
-          aria-label="Select breathing brake mode"
-          className={`inline-flex flex-wrap items-center p-0.5 rounded-xl border ${
-            isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
-          }`}
-        >
-          {DRILL_ORDER.map(dId => {
-            const active = drillId === dId;
-            const dropBpm = !gate.hasFreshSignal
-    ? 0
-    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
-      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
-      : liveBrake.brakeDropBpm;
-  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
-  const goalDrop = Math.round(activeDrill.deepDropBpm);
-  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
-  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
-  const dropTierLabel = !gate.hasFreshSignal
-    ? 'Settling'
-    : dropBpm >= goalDrop
-      ? 'Strong'
-      : dropBpm >= activeDrill.minDropBpm
-        ? 'Steady'
-        : 'Building';
-
-  return (
-              <button
-                key={dId}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onSelectDrill(dId)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                  active
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-teal-300'
-                      : 'bg-white text-slate-900 shadow-xs'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {INTUITIVE_DRILL_LABELS[dId]}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Center: Compact Pace Stepper + Duration Selector */}
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Single Whisper-Clean Bottom Drill & Pace Micro-Dock with Selected Mode Hint */}
+      <div className={`rounded-2xl border px-3 py-2.5 flex flex-col gap-2 min-w-0 ${cardSurface}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+          {/* Drill Selector */}
           <div
-            className={`inline-flex items-center rounded-xl border text-xs font-mono tabular-nums ${
-              isDarkMode ? 'bg-[#070d18] border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => onNudgeCadence(-0.5)}
-              disabled={targetCadenceBpm <= 4.5}
-              aria-label="Slower breathing pace"
-              className="px-2.5 py-1.5 hover:text-teal-400 disabled:opacity-35 transition-colors"
-            >
-              <Minus size={11} />
-            </button>
-            <button
-              type="button"
-              onClick={onResetCadence}
-              title={customCadenceBpm !== null ? 'Tap to reset to default pace' : 'Target breath pace'}
-              className="px-1.5 text-[11px] whitespace-nowrap"
-            >
-              {targetCadenceBpm.toFixed(1)} <span className={subtleText}>/m</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNudgeCadence(0.5)}
-              disabled={targetCadenceBpm >= 7.5}
-              aria-label="Faster breathing pace"
-              className="px-2.5 py-1.5 hover:text-teal-400 disabled:opacity-35 transition-colors"
-            >
-              <Plus size={11} />
-            </button>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Session length"
-            className={`inline-flex items-center p-0.5 rounded-xl border ${
+            role="tablist"
+            aria-label="Select breathing brake mode"
+            className={`inline-flex flex-wrap items-center p-0.5 rounded-xl border ${
               isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
             }`}
           >
-            {DURATION_OPTIONS.map(opt => {
-              const active = drillDurationSec === opt.sec;
-              const dropBpm = !gate.hasFreshSignal
-    ? 0
-    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
-      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
-      : liveBrake.brakeDropBpm;
-  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
-  const goalDrop = Math.round(activeDrill.deepDropBpm);
-  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
-  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
-  const dropTierLabel = !gate.hasFreshSignal
-    ? 'Settling'
-    : dropBpm >= goalDrop
-      ? 'Strong'
-      : dropBpm >= activeDrill.minDropBpm
-        ? 'Steady'
-        : 'Building';
-
-  return (
+            {DRILL_ORDER.map(dId => {
+              const active = drillId === dId;
+              return (
                 <button
-                  key={opt.sec}
+                  key={dId}
                   type="button"
-                  onClick={() => onSelectDuration(opt.sec)}
-                  disabled={gameMode === 'PLAYING' || gameMode === 'COUNTDOWN'}
-                  aria-pressed={active}
-                  className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelectDrill(dId)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                     active
                       ? isDarkMode
                         ? 'bg-slate-800 text-teal-300'
@@ -859,79 +774,151 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {opt.label}
+                  {INTUITIVE_DRILL_LABELS[dId]}
                 </button>
               );
             })}
           </div>
+
+          {/* Center: Compact Pace Stepper + Duration Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className={`inline-flex items-center rounded-xl border text-xs font-mono tabular-nums ${
+                isDarkMode ? 'bg-[#070d18] border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onNudgeCadence(-0.5)}
+                disabled={targetCadenceBpm <= 4.5}
+                aria-label="Slower breathing pace"
+                className="px-2.5 py-1.5 hover:text-teal-400 disabled:opacity-35 transition-colors"
+              >
+                <Minus size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={onResetCadence}
+                title={customCadenceBpm !== null ? 'Tap to reset to default pace' : 'Target breath pace'}
+                className="px-1.5 text-[11px] whitespace-nowrap"
+              >
+                {targetCadenceBpm.toFixed(1)} <span className={subtleText}>/m</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNudgeCadence(0.5)}
+                disabled={targetCadenceBpm >= 7.5}
+                aria-label="Faster breathing pace"
+                className="px-2.5 py-1.5 hover:text-teal-400 disabled:opacity-35 transition-colors"
+              >
+                <Plus size={11} />
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Session length"
+              className={`inline-flex items-center p-0.5 rounded-xl border ${
+                isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              {DURATION_OPTIONS.map(opt => {
+                const active = drillDurationSec === opt.sec;
+                return (
+                  <button
+                    key={opt.sec}
+                    type="button"
+                    onClick={() => onSelectDuration(opt.sec)}
+                    disabled={gameMode === 'PLAYING' || gameMode === 'COUNTDOWN'}
+                    aria-pressed={active}
+                    className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
+                      active
+                        ? isDarkMode
+                          ? 'bg-slate-800 text-teal-300'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : isDarkMode
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right: Quiet Chimes + Primary CTA with inline progress */}
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={onToggleChimes}
+              aria-pressed={chimesOn}
+              title={chimesOn ? 'Mute breath catch chimes' : 'Enable subtle breath catch chimes'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                chimesOn
+                  ? isDarkMode
+                    ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
+                    : 'bg-teal-50 border-teal-400 text-teal-800'
+                  : isDarkMode
+                    ? 'bg-[#070d18] border-slate-800 text-slate-400 hover:text-slate-200'
+                    : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {chimesOn ? <Bell size={12} /> : <BellOff size={12} />}
+              <span>Chimes</span>
+            </button>
+
+            {gameMode === 'PLAYING' ? (
+              <button
+                type="button"
+                onClick={onStopDrill}
+                className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums transition-colors whitespace-nowrap ${
+                  isDarkMode
+                    ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-rose-400/60'
+                    : 'border-teal-500 bg-white text-teal-900 hover:border-rose-500'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 transition-[width] duration-500 ${
+                    isDarkMode ? 'bg-teal-500/20' : 'bg-teal-500/15'
+                  }`}
+                  style={{ width: `${elapsedPct}%` }}
+                />
+                <Square size={11} fill="currentColor" className="relative z-10" />
+                <span className="relative z-10">
+                  {minsLeft}:{secsLeft} · Finish
+                </span>
+              </button>
+            ) : gameMode === 'COUNTDOWN' ? (
+              <button
+                type="button"
+                onClick={onStopDrill}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors whitespace-nowrap ${
+                  isDarkMode
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
+                    : 'border-amber-400 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <X size={12} />
+                <span>Cancel ({countdownSec}s)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartDrill(drillId)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Play size={12} fill="currentColor" />
+                <span>Start {Math.round(drillDurationSec / 60)}m</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Right: Quiet Chimes + Primary CTA with inline progress */}
-        <div className="flex items-center gap-2 ml-auto">
-          <button
-            type="button"
-            onClick={onToggleChimes}
-            aria-pressed={chimesOn}
-            title={chimesOn ? 'Mute breath catch chimes' : 'Enable subtle breath catch chimes'}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-              chimesOn
-                ? isDarkMode
-                  ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
-                  : 'bg-teal-50 border-teal-400 text-teal-800'
-                : isDarkMode
-                  ? 'bg-[#070d18] border-slate-800 text-slate-400 hover:text-slate-200'
-                  : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {chimesOn ? <Bell size={12} /> : <BellOff size={12} />}
-            <span>Chimes</span>
-          </button>
-
-          {gameMode === 'PLAYING' ? (
-            <button
-              type="button"
-              onClick={onStopDrill}
-              className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums transition-colors whitespace-nowrap ${
-                isDarkMode
-                  ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-rose-400/60'
-                  : 'border-teal-500 bg-white text-teal-900 hover:border-rose-500'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute inset-y-0 left-0 transition-[width] duration-500 ${
-                  isDarkMode ? 'bg-teal-500/20' : 'bg-teal-500/15'
-                }`}
-                style={{ width: `${elapsedPct}%` }}
-              />
-              <Square size={11} fill="currentColor" className="relative z-10" />
-              <span className="relative z-10">
-                {minsLeft}:{secsLeft} · Finish
-              </span>
-            </button>
-          ) : gameMode === 'COUNTDOWN' ? (
-            <button
-              type="button"
-              onClick={onStopDrill}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors whitespace-nowrap ${
-                isDarkMode
-                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
-                  : 'border-amber-400 bg-amber-50 text-amber-900'
-              }`}
-            >
-              <X size={12} />
-              <span>Cancel ({countdownSec}s)</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onStartDrill(drillId)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
-            >
-              <Play size={12} fill="currentColor" />
-              <span>Start {Math.round(drillDurationSec / 60)}m</span>
-            </button>
-          )}
+        <div className={`pt-2 border-t text-[11px] leading-snug ${isDarkMode ? 'border-slate-800/75 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+          {INTUITIVE_DRILL_HINTS[drillId]}
         </div>
       </div>
     </div>
