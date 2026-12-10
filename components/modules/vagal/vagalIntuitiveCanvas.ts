@@ -344,12 +344,42 @@ function drawHeartGlyph(
   ctx.restore();
 }
 
+export function computeRecentHrSwing(
+  beats: number[],
+  liveBrake: LiveBrakeState,
+  hasFreshSignal: boolean
+): { peakHr: number; lowHr: number; dropBpm: number } | null {
+  if (!hasFreshSignal) return null;
+  const trough = liveBrake.latestExhaleTrough;
+  if (trough && trough.peakHr > 0 && trough.troughHr > 0 && trough.peakHr > trough.troughHr) {
+    const peakHr = Math.round(trough.peakHr);
+    const lowHr = Math.round(trough.troughHr);
+    if (peakHr > lowHr) {
+      return { peakHr, lowHr, dropBpm: trough.dropBpm };
+    }
+  }
+  const recent = cleanBeats(beats, 24);
+  if (recent.length < 6) return null;
+  let minRr = Infinity;
+  let maxRr = -Infinity;
+  for (let i = 0; i < recent.length; i++) {
+    if (recent[i] < minRr) minRr = recent[i];
+    if (recent[i] > maxRr) maxRr = recent[i];
+  }
+  if (!(minRr > 0 && maxRr > minRr)) return null;
+  const peakHr = Math.round(60000 / minRr);
+  const lowHr = Math.round(60000 / maxRr);
+  if (peakHr - lowHr < 2) return null;
+  return { peakHr, lowHr, dropBpm: 60000 / minRr - 60000 / maxRr };
+}
+
 export interface DrawVagalBrakeDialParams {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
   dt: number;
   anim: IntuitiveCanvasAnimState;
+  beats?: number[];
   liveBrake: LiveBrakeState;
   deepDropBpm: number;
   targetCadenceBpm: number;
@@ -372,6 +402,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
     height,
     dt,
     anim,
+    beats = [],
     liveBrake,
     deepDropBpm,
     targetCadenceBpm,
@@ -397,12 +428,6 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   const beatDecayStep = reducedMotion ? 1 : Math.min(1, dt / 0.26);
   anim.beatPulse = Math.max(0, anim.beatPulse - beatDecayStep);
 
-  if (!linkedPacer && !isSignalStale && hasFreshSignal) {
-    const targetFreePhase = liveBrake.isBraking ? 0.72 : 0.22;
-    const stepFrac = reducedMotion ? 1 : clamp(dt * 1.4, 0, 1);
-    anim.unpacedPhase01 += (targetFreePhase - anim.unpacedPhase01) * stepFrac;
-  }
-
   const phaseInfo = computeDialPhaseReadout(
     linkedPacer,
     liveBrake,
@@ -416,7 +441,7 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
   const rawHr = hasFreshSignal && liveBrake.currentHr > 0 ? liveBrake.currentHr : NaN;
   const activeDrop =
     hasFreshSignal && liveBrake.isBraking && liveBrake.activeDropBpm > 0.8
-      ? liveBrake.activeDropBpm
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
       : hasFreshSignal
         ? liveBrake.brakeDropBpm
         : 0;
@@ -437,293 +462,190 @@ export function drawVagalBrakeDial(p: DrawVagalBrakeDialParams): void {
       : glide(anim.displayDrop, activeDrop, 7.5, dt)
     : activeDrop;
 
-  const arcScaleMax = Math.max(20, deepDropBpm * 1.65);
-  const targetArc01 = hasFreshSignal ? clamp(Math.max(0, anim.displayDrop) / arcScaleMax, 0, 1) : 0;
-  anim.brakeArc01 = reducedMotion ? targetArc01 : glide(anim.brakeArc01, targetArc01, 7.0, dt);
-
-  // Inner core gently expands on inhale and settles on exhale
+  // Inner orb gently expands & warms on inhale, settles & cools on exhale
   const targetBreath01 = linkedPacer
     ? clamp(linkedPacer.volume01, 0, 1)
     : hasFreshSignal
       ? liveBrake.isBraking
-        ? 0.28
-        : 0.76
+        ? 0.22
+        : 0.84
       : 0.45;
-  anim.coreBreath01 = reducedMotion ? targetBreath01 : glide(anim.coreBreath01, targetBreath01, 4.8, dt);
+  anim.coreBreath01 = reducedMotion ? targetBreath01 : glide(anim.coreBreath01, targetBreath01, 4.4, dt);
 
   const cx = width * 0.5;
-  const footerReserve = 36;
-  const maxDim = Math.min(width - 16, height - footerReserve - 10);
-  const outerR = Math.max(76, Math.min(134, maxDim * 0.47));
-  const cy = Math.max(outerR + 8, (height - footerReserve) * 0.5);
-  const tickOuterR = outerR - 8;
-  const tickInnerBaseR = outerR - 14;
-  const innerArcR = outerR - 23;
-  const coreR = Math.max(46, innerArcR - 17 + anim.coreBreath01 * (reducedMotion ? 0 : 4.5));
-
-  const startAngle = -Math.PI * 0.5;
-  const splitAngle = startAngle + phaseInfo.inhaleRatio * Math.PI * 2;
-  const fullEndAngle = startAngle + Math.PI * 2;
+  const cy = height * 0.5;
+  const baseR = Math.max(66, Math.min(96, Math.min(width, height) * 0.37));
+  const orbR = reducedMotion ? baseR : baseR * (0.9 + 0.13 * anim.coreBreath01);
+  const crossedDeepGoal = hasFreshSignal && anim.displayDrop >= deepDropBpm;
 
   const amberCol = isDarkMode ? '#f59e0b' : '#d97706';
-  const skyCol = isDarkMode ? '#38bdf8' : '#0284c7';
   const tealCol = isDarkMode ? '#2dd4bf' : '#0d9488';
-  const mutedTrack = isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.10)';
-  const tickStroke = isDarkMode ? 'rgba(148,163,184,0.28)' : 'rgba(71,85,105,0.28)';
+  const phaseColor = phaseInfo.isExhale ? tealCol : amberCol;
   const textMain = isDarkMode ? '#f8fafc' : '#0f172a';
   const textSub = isDarkMode ? '#94a3b8' : '#475569';
 
-  // 1. Subtle outer base ring
+  // 1. Soft breathing outer halo (zero competing rings or ticks)
   ctx.save();
-  ctx.lineWidth = 4.5;
-  ctx.strokeStyle = mutedTrack;
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Inhale arc (amber) [0 .. inhaleRatio]
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = amberCol;
-  ctx.globalAlpha = phaseInfo.isExhale ? 0.42 : 0.92;
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerR, startAngle, splitAngle);
-  ctx.stroke();
-
-  // Exhale arc (sky -> teal gradient) [inhaleRatio .. 1]
-  const exhaleGrad = ctx.createLinearGradient(
-    cx + Math.cos(splitAngle) * outerR,
-    cy + Math.sin(splitAngle) * outerR,
-    cx,
-    cy - outerR
-  );
-  exhaleGrad.addColorStop(0, skyCol);
-  exhaleGrad.addColorStop(1, tealCol);
-  ctx.strokeStyle = exhaleGrad;
-  ctx.globalAlpha = phaseInfo.isExhale ? 0.95 : 0.45;
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerR, splitAngle, fullEndAngle);
-  ctx.stroke();
-  ctx.restore();
-
-  // 2. 48 Radial graduation ticks with taller inhale/exhale landmark ticks
-  ctx.save();
-  const totalTicks = 48;
-  const exhaleStartTick = Math.round(phaseInfo.inhaleRatio * totalTicks) % totalTicks;
-  for (let i = 0; i < totalTicks; i++) {
-    const a = startAngle + (i / totalTicks) * Math.PI * 2;
-    const isLandmark = i === 0 || i === exhaleStartTick;
-    const isQuarter = i % 12 === 0;
-    const r0 = tickOuterR;
-    const r1 = isLandmark ? tickInnerBaseR - 4 : isQuarter ? tickInnerBaseR - 1 : tickInnerBaseR + 1.5;
-    ctx.strokeStyle =
-      i === 0
-        ? amberCol
-        : i === exhaleStartTick
-          ? skyCol
-          : tickStroke;
-    ctx.lineWidth = isLandmark ? 2 : 1;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // 3. Inner right-side brake arc track (-90 deg .. +145 deg, 235 deg sweep)
-  const brakeStart = -Math.PI * 0.5;
-  const brakeSweep = (235 * Math.PI) / 180;
-  const deepGoalFrac = clamp(deepDropBpm / arcScaleMax, 0.15, 0.92);
-  const crossedDeepGoal = hasFreshSignal && anim.displayDrop >= deepDropBpm;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = isDarkMode ? 'rgba(30,41,59,0.75)' : 'rgba(203,213,225,0.75)';
-  ctx.beginPath();
-  ctx.arc(cx, cy, innerArcR, brakeStart, brakeStart + brakeSweep);
-  ctx.stroke();
-
-  if (anim.brakeArc01 > 0.01) {
-    const arcGrad = ctx.createLinearGradient(cx, cy - innerArcR, cx, cy + innerArcR);
-    arcGrad.addColorStop(0, skyCol);
-    arcGrad.addColorStop(1, crossedDeepGoal ? '#34d399' : tealCol);
-    ctx.strokeStyle = arcGrad;
-    ctx.shadowColor = crossedDeepGoal
-      ? isDarkMode
-        ? 'rgba(45,212,191,0.45)'
-        : 'rgba(13,148,136,0.22)'
-      : 'transparent';
-    ctx.shadowBlur = crossedDeepGoal ? 10 : 0;
-    ctx.beginPath();
-    ctx.arc(cx, cy, innerArcR, brakeStart, brakeStart + brakeSweep * anim.brakeArc01);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
-  // Target -12 bpm notch across inner brake track
-  const goalAngle = brakeStart + brakeSweep * deepGoalFrac;
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = crossedDeepGoal
-    ? isDarkMode
-      ? '#a7f3d0'
-      : '#065f46'
-    : isDarkMode
-      ? 'rgba(226,232,240,0.65)'
-      : 'rgba(51,65,85,0.65)';
-  ctx.beginPath();
-  ctx.moveTo(cx + Math.cos(goalAngle) * (innerArcR - 6), cy + Math.sin(goalAngle) * (innerArcR - 6));
-  ctx.lineTo(cx + Math.cos(goalAngle) * (innerArcR + 6), cy + Math.sin(goalAngle) * (innerArcR + 6));
-  ctx.stroke();
-  ctx.restore();
-
-  // 4. Living breathing core circle
-  ctx.save();
-  const coreFill = ctx.createRadialGradient(cx, cy - coreR * 0.25, 4, cx, cy, coreR);
-  if (isDarkMode) {
-    coreFill.addColorStop(
-      0,
-      phaseInfo.isExhale ? 'rgba(20, 62, 68, 0.55)' : 'rgba(66, 48, 22, 0.42)'
-    );
-    coreFill.addColorStop(1, 'rgba(11, 18, 32, 0.94)');
+  const haloR = orbR + (crossedDeepGoal && phaseInfo.isExhale ? 26 : 20);
+  const haloGrad = ctx.createRadialGradient(cx, cy, orbR * 0.72, cx, cy, haloR);
+  if (phaseInfo.isExhale) {
+    const glowAlpha = crossedDeepGoal ? (isDarkMode ? 0.28 : 0.2) : isDarkMode ? 0.18 : 0.13;
+    haloGrad.addColorStop(0, `rgba(45,212,191,${glowAlpha})`);
+    haloGrad.addColorStop(1, 'rgba(45,212,191,0)');
   } else {
-    coreFill.addColorStop(
-      0,
-      phaseInfo.isExhale ? 'rgba(204, 251, 241, 0.85)' : 'rgba(254, 243, 199, 0.72)'
-    );
-    coreFill.addColorStop(1, 'rgba(248, 250, 252, 0.96)');
+    haloGrad.addColorStop(0, isDarkMode ? 'rgba(245,158,11,0.18)' : 'rgba(217,119,6,0.12)');
+    haloGrad.addColorStop(1, 'rgba(245,158,11,0)');
   }
   ctx.beginPath();
-  ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-  ctx.fillStyle = coreFill;
+  ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+  ctx.fillStyle = haloGrad;
   ctx.fill();
-  ctx.lineWidth = 1.4;
+  ctx.restore();
+
+  // 2. Single sculpted Living Breath-Heart Orb
+  ctx.save();
+  const orbFill = ctx.createRadialGradient(cx, cy - orbR * 0.28, 6, cx, cy, orbR);
+  if (isDarkMode) {
+    orbFill.addColorStop(
+      0,
+      phaseInfo.isExhale ? 'rgba(20, 66, 70, 0.72)' : 'rgba(72, 50, 20, 0.56)'
+    );
+    orbFill.addColorStop(1, 'rgba(11, 18, 32, 0.96)');
+  } else {
+    orbFill.addColorStop(
+      0,
+      phaseInfo.isExhale ? 'rgba(204, 251, 241, 0.88)' : 'rgba(254, 243, 199, 0.82)'
+    );
+    orbFill.addColorStop(1, 'rgba(255, 255, 255, 0.98)');
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, orbR, 0, Math.PI * 2);
+  ctx.fillStyle = orbFill;
+  ctx.fill();
+  ctx.lineWidth = 1.75;
   ctx.strokeStyle = phaseInfo.isExhale
     ? isDarkMode
-      ? 'rgba(45,212,191,0.34)'
-      : 'rgba(13,148,136,0.32)'
+      ? crossedDeepGoal
+        ? 'rgba(45,212,191,0.68)'
+        : 'rgba(45,212,191,0.42)'
+      : 'rgba(13,148,136,0.44)'
     : isDarkMode
-      ? 'rgba(245,158,11,0.34)'
-      : 'rgba(217,119,6,0.34)';
+      ? 'rgba(245,158,11,0.45)'
+      : 'rgba(217,119,6,0.42)';
   ctx.stroke();
   ctx.restore();
 
-  // 5. Real R-wave heart pulse icon
-  const heartColor = isDarkMode ? '#fb7185' : '#e11d48';
-  const heartSize = 7.5 + anim.beatPulse * (reducedMotion ? 0 : 2.8);
-  drawHeartGlyph(ctx, cx, cy - 30, heartSize, hasFreshSignal ? heartColor : textSub);
+  // 3. Paced phase progress sweep ONLY when active pacer or countdown is running
+  if (phaseInfo.isPaced) {
+    const sweepR = orbR + 10;
+    const startAngle = -Math.PI * 0.5;
+    let phaseFrac = 0;
+    if (gameMode === 'COUNTDOWN') {
+      phaseFrac = clamp((3 - countdownSec) / 3, 0.08, 1);
+    } else if (phaseInfo.isExhale) {
+      phaseFrac = clamp(
+        (phaseInfo.phase01 - phaseInfo.inhaleRatio) / Math.max(0.05, 1 - phaseInfo.inhaleRatio),
+        0,
+        1
+      );
+    } else {
+      phaseFrac = clamp(phaseInfo.phase01 / Math.max(0.05, phaseInfo.inhaleRatio), 0, 1);
+    }
 
-  // 6. Center tabular BPM readout + sublabel
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.10)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, sweepR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const endAngle = startAngle + phaseFrac * Math.PI * 2;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = phaseColor;
+    ctx.beginPath();
+    ctx.arc(cx, cy, sweepR, startAngle, endAngle);
+    ctx.stroke();
+
+    const dx = cx + Math.cos(endAngle) * sweepR;
+    const dy = cy + Math.sin(endAngle) * sweepR;
+    ctx.beginPath();
+    ctx.arc(dx, dy, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = isDarkMode ? '#f8fafc' : '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = phaseColor;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Inside the Orb — strictly 3 clean centered lines
+  // Line 1 (Top): Real heartbeat pulse + plain phase label
+  const topLabel = signalNoisy
+    ? 'Signal noise'
+    : isSignalStale
+      ? 'Waiting'
+      : gameMode === 'COUNTDOWN'
+        ? `Starting · ${Math.max(1, Math.ceil(countdownSec))}s`
+        : phaseInfo.isPaced
+          ? `${phaseInfo.isExhale ? 'Exhale' : 'Inhale'}${phaseInfo.secLeft > 0 ? ` · ${phaseInfo.secLeft.toFixed(1)}s` : ''}`
+          : phaseInfo.isExhale
+            ? 'Exhaling'
+            : 'Inhaling';
+
   ctx.save();
-  ctx.textAlign = 'center';
+  ctx.font = '600 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  const topLabelW = ctx.measureText(topLabel).width;
+  const heartR = 6.2 + anim.beatPulse * (reducedMotion ? 0 : 2.3);
+  const gap = 8;
+  const groupHalf = (heartR * 1.4 + gap + topLabelW) * 0.5;
+  const heartX = cx - groupHalf + heartR * 0.7;
+  const labelX = cx - groupHalf + heartR * 1.4 + gap;
+  const topY = cy - 34;
+
+  const heartColor = isDarkMode ? '#fb7185' : '#e11d48';
+  drawHeartGlyph(ctx, heartX, topY, heartR, hasFreshSignal ? heartColor : textSub);
+
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = textMain;
-  ctx.font = '700 34px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  const hrText = Number.isFinite(anim.displayHr) ? `${Math.round(anim.displayHr)}` : '--';
-  ctx.fillText(hrText, cx, cy - 3);
-
-  ctx.fillStyle = textSub;
-  ctx.font = '600 9.5px ui-sans-serif, system-ui, -apple-system, sans-serif';
-  ctx.fillText('BEATS PER MINUTE', cx, cy + 20);
-
-  // Brake drop pill inside core
-  const pillW = 88;
-  const pillH = 22;
-  const pillX = cx - pillW * 0.5;
-  const pillY = cy + 31;
-  drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, 11);
-  ctx.fillStyle = signalNoisy
-    ? isDarkMode
-      ? 'rgba(245,158,11,0.16)'
-      : 'rgba(254,243,199,0.9)'
-    : crossedDeepGoal
-      ? isDarkMode
-        ? 'rgba(45,212,191,0.16)'
-        : 'rgba(204,251,241,0.9)'
-      : isDarkMode
-        ? 'rgba(30,41,59,0.75)'
-        : 'rgba(226,232,240,0.85)';
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = signalNoisy
-    ? amberCol
-    : crossedDeepGoal
-      ? tealCol
-      : isDarkMode
-        ? 'rgba(148,163,184,0.28)'
-        : 'rgba(100,116,139,0.28)';
-  ctx.stroke();
-
   ctx.fillStyle = signalNoisy
     ? amberCol
-    : !hasFreshSignal
+    : isSignalStale
       ? textSub
-      : crossedDeepGoal
+      : phaseInfo.isExhale
         ? isDarkMode
           ? '#5eead4'
           : '#0f766e'
-        : textMain;
-  ctx.font = '600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-  const pillLabel = signalNoisy
-    ? 'Signal noise'
-    : !hasFreshSignal
-      ? 'Settling'
-      : anim.displayDrop > 0.5
-        ? `-${anim.displayDrop.toFixed(0)} bpm`
-        : 'Observing';
-  ctx.fillText(pillLabel, cx, pillY + pillH * 0.5 + 0.5);
-  ctx.restore();
+        : amberCol;
+  ctx.fillText(topLabel, labelX, topY + 0.5);
 
-  // 7. Orbiting pacer bead (bright glowing halo when active, soft subtle phase indicator when unpaced)
-  const beadAngle = startAngle + phaseInfo.phase01 * Math.PI * 2;
-  const bx = cx + Math.cos(beadAngle) * outerR;
-  const by = cy + Math.sin(beadAngle) * outerR;
-  ctx.save();
-  if (phaseInfo.isPaced) {
-    ctx.beginPath();
-    ctx.arc(bx, by, 10, 0, Math.PI * 2);
-    ctx.fillStyle = phaseInfo.isExhale
-      ? isDarkMode
-        ? 'rgba(45,212,191,0.26)'
-        : 'rgba(13,148,136,0.20)'
-      : isDarkMode
-        ? 'rgba(245,158,11,0.28)'
-        : 'rgba(217,119,6,0.22)';
-    ctx.fill();
+  // Line 2 (Center): Bold live heart rate + bpm unit
+  const hrStr = Number.isFinite(anim.displayHr) ? `${Math.round(anim.displayHr)}` : '--';
+  ctx.font = '700 36px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  const hrW = ctx.measureText(hrStr).width;
+  ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  const unitW = ctx.measureText('bpm').width;
+  const centerGroupW = hrW + 5 + unitW;
+  const hrX = cx - centerGroupW * 0.5;
 
-    ctx.beginPath();
-    ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkMode ? '#f8fafc' : '#ffffff';
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = phaseInfo.isExhale ? tealCol : amberCol;
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.arc(bx, by, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = phaseInfo.isExhale ? tealCol : amberCol;
-    ctx.globalAlpha = 0.72;
-    ctx.fill();
-  }
-  ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = textMain;
+  ctx.font = '700 36px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.fillText(hrStr, hrX, cy + 12);
 
-  // 8. Bottom phase cue footer
-  ctx.save();
+  ctx.fillStyle = textSub;
+  ctx.font = '600 12px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.fillText('bpm', hrX + hrW + 5, cy + 12);
+
+  // Line 3 (Bottom): Concrete Peak -> Low swing so drop has instant meaning
+  const swing = computeRecentHrSwing(beats, liveBrake, hasFreshSignal);
+  const swingText = swing ? `${swing.peakHr} \u2192 ${swing.lowHr} bpm` : 'Settling...';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = phaseInfo.isPaced
-    ? phaseInfo.isExhale
-      ? isDarkMode
-        ? '#5eead4'
-        : '#0f766e'
-      : amberCol
-    : textSub;
-  ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace';
-  const footerText = isSignalStale
-    ? 'WAITING FOR HEARTBEAT'
-    : phaseInfo.isPaced
-      ? `${phaseInfo.phaseLabel}${phaseInfo.secLeft > 0 && gameMode !== 'COUNTDOWN' ? ` · ${phaseInfo.secLeft.toFixed(1)}s LEFT` : ''}`
-      : 'OBSERVING · TAP START TO PACE';
-  ctx.fillText(footerText, cx, Math.min(height - 14, cy + outerR + 22));
+  ctx.fillStyle = textSub;
+  ctx.font = '600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillText(swingText, cx, cy + 38);
   ctx.restore();
 }
 

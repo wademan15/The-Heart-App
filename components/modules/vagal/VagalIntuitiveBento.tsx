@@ -197,6 +197,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         height,
         dt,
         anim: dialAnimRef.current,
+        beats: s.beats,
         liveBrake: s.liveBrake,
         deepDropBpm: s.deepDropBpm,
         targetCadenceBpm: s.targetCadenceBpm,
@@ -286,6 +287,23 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
             ? 'Calm capacity steady'
             : 'Building calm reserve';
 
+  const dropBpm = !gate.hasFreshSignal
+    ? 0
+    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
+      : liveBrake.brakeDropBpm;
+  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
+  const goalDrop = Math.round(activeDrill.deepDropBpm);
+  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
+  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
+  const dropTierLabel = !gate.hasFreshSignal
+    ? 'Settling'
+    : dropBpm >= goalDrop
+      ? 'Strong'
+      : dropBpm >= activeDrill.minDropBpm
+        ? 'Steady'
+        : 'Building';
+
   return (
     <div className="flex flex-col gap-3.5 min-w-0">
       {/* Subtle quiet notice only when attention is needed */}
@@ -333,22 +351,104 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
 
       {/* Main 2-Column 30J Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,350px)_1fr] gap-3.5 min-w-0">
-        {/* Left Bento Card: Breath & Brake Dial */}
-        <div className={`rounded-2xl border p-3 flex flex-col justify-between min-w-0 ${cardSurface}`}>
-          <div className="w-full h-[290px] sm:h-[320px] lg:h-[344px]">
+        {/* Left Bento Card: Living Breath-Heart Orb + Exhale Drop Bar */}
+        <div className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2 min-w-0 ${cardSurface}`}>
+          <div className="w-full h-[232px] sm:h-[248px] lg:h-[264px]">
             <CanvasStage
               mode="continuous"
               maxFps={60}
               onDraw={handleDrawDial}
               isMinimized={isHidden}
               isPowered={isPowered}
-              ariaLabel="Breath and Brake Dial showing live heart rate, exhale brake drop, and breath pacer orbit"
+              ariaLabel="Living Breath and Heart Orb showing current heart rate, breathing phase, and peak-to-low heart swing"
             />
+          </div>
+
+          <div
+            className={`pt-3 mt-1 border-t flex flex-col gap-2 ${
+              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
+                Exhale Drop
+              </span>
+              <div className="flex items-center gap-2">
+                <span className={`text-sm font-mono font-bold tabular-nums ${headingText}`}>
+                  {gate.hasFreshSignal && dropBpm > 0 ? `-${Math.round(dropBpm)} bpm` : '--'}
+                </span>
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                    goalMet
+                      ? isDarkMode
+                        ? 'bg-teal-500/15 text-teal-300 border border-teal-500/35'
+                        : 'bg-teal-50 text-teal-800 border border-teal-500/35'
+                      : isDarkMode
+                        ? 'bg-slate-800/80 text-slate-300 border border-slate-700'
+                        : 'bg-slate-100 text-slate-700 border border-slate-300'
+                  }`}
+                >
+                  {dropTierLabel}
+                </span>
+              </div>
+            </div>
+
+            <div className="relative flex flex-col gap-1.5">
+              <div
+                className={`relative h-2.5 w-full rounded-full overflow-hidden ${
+                  isDarkMode ? 'bg-slate-800/85' : 'bg-slate-200'
+                }`}
+                aria-label={`Exhale drop ${gate.hasFreshSignal ? Math.round(dropBpm) : 0} bpm out of 30 bpm scale`}
+              >
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ${
+                    goalMet
+                      ? isDarkMode
+                        ? 'bg-teal-400'
+                        : 'bg-teal-600'
+                      : isDarkMode
+                        ? 'bg-sky-400'
+                        : 'bg-sky-600'
+                  }`}
+                  style={{ width: `${dropPct}%` }}
+                />
+                <div
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 w-0.5 ${
+                    goalMet
+                      ? isDarkMode
+                        ? 'bg-teal-100'
+                        : 'bg-teal-950'
+                      : isDarkMode
+                        ? 'bg-slate-200/80'
+                        : 'bg-slate-700'
+                  }`}
+                  style={{ left: `${goalPct}%` }}
+                />
+              </div>
+
+              <div className="relative h-4 text-[10px] font-mono tabular-nums">
+                <span className={`absolute left-0 top-0 ${subtleText}`}>0</span>
+                <span
+                  className={`absolute top-0 -translate-x-1/2 font-semibold ${
+                    goalMet
+                      ? isDarkMode
+                        ? 'text-teal-300'
+                        : 'text-teal-700'
+                      : subtleText
+                  }`}
+                  style={{ left: `${goalPct}%` }}
+                >
+                  -{goalDrop} goal
+                </span>
+                <span className={`absolute right-0 top-0 ${subtleText}`}>-30+ bpm</span>
+              </div>
+            </div>
           </div>
 
           {isSoundActive && (
             <div
-              className={`mt-1 pt-2 border-t flex items-center justify-center gap-1.5 text-[11px] font-mono ${
+              className={`pt-2 border-t flex items-center justify-center gap-1.5 text-[11px] font-mono ${
                 isDarkMode ? 'border-slate-800/80 text-teal-300' : 'border-slate-200 text-teal-700'
               }`}
             >
@@ -428,7 +528,24 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
               <div className="grid grid-cols-10 gap-1.5" aria-label="Calm reserve gauge">
                 {Array.from({ length: 10 }, (_, idx) => {
                   const lit = idx < filledReserveSegs;
-                  return (
+                  const dropBpm = !gate.hasFreshSignal
+    ? 0
+    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
+      : liveBrake.brakeDropBpm;
+  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
+  const goalDrop = Math.round(activeDrill.deepDropBpm);
+  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
+  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
+  const dropTierLabel = !gate.hasFreshSignal
+    ? 'Settling'
+    : dropBpm >= goalDrop
+      ? 'Strong'
+      : dropBpm >= activeDrill.minDropBpm
+        ? 'Steady'
+        : 'Building';
+
+  return (
                     <div
                       key={idx}
                       className={`h-6 rounded-md transition-colors duration-300 ${
@@ -480,7 +597,24 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
                 <div className="flex items-center gap-1.5" aria-label="Deep breath streak dots">
                   {Array.from({ length: 8 }, (_, idx) => {
                     const active = gate.hasFreshSignal && idx < litDots;
-                    return (
+                    const dropBpm = !gate.hasFreshSignal
+    ? 0
+    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
+      : liveBrake.brakeDropBpm;
+  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
+  const goalDrop = Math.round(activeDrill.deepDropBpm);
+  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
+  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
+  const dropTierLabel = !gate.hasFreshSignal
+    ? 'Settling'
+    : dropBpm >= goalDrop
+      ? 'Strong'
+      : dropBpm >= activeDrill.minDropBpm
+        ? 'Steady'
+        : 'Building';
+
+  return (
                       <span
                         key={idx}
                         className={`h-2.5 w-2.5 rounded-full transition-colors duration-300 ${
@@ -607,7 +741,24 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
         >
           {DRILL_ORDER.map(dId => {
             const active = drillId === dId;
-            return (
+            const dropBpm = !gate.hasFreshSignal
+    ? 0
+    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
+      : liveBrake.brakeDropBpm;
+  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
+  const goalDrop = Math.round(activeDrill.deepDropBpm);
+  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
+  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
+  const dropTierLabel = !gate.hasFreshSignal
+    ? 'Settling'
+    : dropBpm >= goalDrop
+      ? 'Strong'
+      : dropBpm >= activeDrill.minDropBpm
+        ? 'Steady'
+        : 'Building';
+
+  return (
               <button
                 key={dId}
                 type="button"
@@ -674,7 +825,24 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
           >
             {DURATION_OPTIONS.map(opt => {
               const active = drillDurationSec === opt.sec;
-              return (
+              const dropBpm = !gate.hasFreshSignal
+    ? 0
+    : liveBrake.isBraking && liveBrake.activeDropBpm > 1
+      ? Math.max(liveBrake.activeDropBpm, liveBrake.brakeDropBpm)
+      : liveBrake.brakeDropBpm;
+  const dropPct = Math.max(0, Math.min(100, (dropBpm / 30) * 100));
+  const goalDrop = Math.round(activeDrill.deepDropBpm);
+  const goalPct = Math.min(85, Math.max(15, (goalDrop / 30) * 100));
+  const goalMet = gate.hasFreshSignal && dropBpm >= goalDrop;
+  const dropTierLabel = !gate.hasFreshSignal
+    ? 'Settling'
+    : dropBpm >= goalDrop
+      ? 'Strong'
+      : dropBpm >= activeDrill.minDropBpm
+        ? 'Steady'
+        : 'Building';
+
+  return (
                 <button
                   key={opt.sec}
                   type="button"

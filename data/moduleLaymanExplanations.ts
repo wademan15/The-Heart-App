@@ -134,8 +134,8 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   vagal_dynamics: {
     title: 'Testing Your Body’s Built-In Calming Brake Pedal',
-    body: 'Your vagus nerve acts like a fast, gentle brake pedal that slows your heart down on every exhale so you do not stay stuck in fight-or-flight. The Breath & Brake Dial and 4-Breath Exhale Curve track how smoothly and deeply that calming drop engages on every out-breath.',
-    takeaway: 'Intuitive cue: Smooth out-breaths dipping below the calm floor steadily recharge your Calm Reserve.'
+    body: 'Your vagus nerve acts like a fast, gentle brake pedal that slows your heart down on every exhale so you do not stay stuck in fight-or-flight. The Breath-Heart Orb shows your real-time heart swing from inhale peak to exhale low, while the Exhale Drop bar tracks how cleanly each out-breath crosses the calm goal.',
+    takeaway: 'Intuitive cue: Smooth out-breaths past the -12 goal steadily recharge your Calm Reserve.'
   },
 
   vagal_age: {

@@ -291,12 +291,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     shortTitle: 'Calming Brake',
     howTo: {
       summary:
-        'Follows the Breath & Brake Dial, your 4-Breath Exhale Curve below the -12 bpm target floor, and your live Calm Reserve.',
-      target: 'Smooth exhale drops below the -12 bpm floor',
+        'Combines a Living Breath-Heart Orb, a labeled Exhale Drop goal bar (-12 goal), your 4-Breath Exhale Curve, and your live Calm Reserve.',
+      target: 'Smooth Exhale Drop crossing the -12 goal marker',
       steps: [
-        'Watch the orbiting bead on the dial: warm amber signals inhale rise, while cool cyan-teal shows exhale slowing.',
-        'Aim each out-breath curve smoothly beneath the dashed -12 bpm floor to build a Deep Streak.',
-        'Pick Resonance, Deep Brake, or Steady in the bottom dock and tap Start to pace alongside your Calm Reserve.'
+        'Breathe with the orb: it warms and expands on inhale, then settles cool emerald-teal on exhale while showing your high-to-low heart swing.',
+        'Watch the Exhale Drop bar beneath the orb cross the -12 goal marker as each out-breath dips into the calm floor.',
+        'Pick Resonance, Deep Brake, or Steady in the bottom dock and tap Start to add a gentle progress rim around the orb.'
       ]
     }
   },

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeCalmReservePct,
   computeDialPhaseReadout,
+  computeRecentHrSwing,
   extractRecentBreathDrops
 } from '../components/modules/vagal/vagalIntuitiveCanvas.ts';
 import { computeLiveBrakeState, computeRsa } from '../components/modules/vagalDynamicsAnalytics.ts';
@@ -100,4 +101,20 @@ test('computeDialPhaseReadout reports accurate paced inhale/exhale countdown and
   const freeReadout = computeDialPhaseReadout(null, liveBrake, 6.0, 0.45, 'FREE_SURF', 0, 0.5);
   assert.equal(freeReadout.isPaced, false);
   assert.ok(freeReadout.phaseLabel === 'EXHALE BRAKE' || freeReadout.phaseLabel === 'INHALE RISE');
+});
+
+test('computeRecentHrSwing gates stale/warming buffers and reports exact peak-to-low swing', () => {
+  const rr = synthRespRr(24, 900, 110, 10);
+  const rsa = computeRsa(rr);
+  const liveBrake = computeLiveBrakeState(rr, rsa, 6.0, 24);
+
+  const shortRr = [900, 910, 895];
+  const shortBrake = computeLiveBrakeState(shortRr, computeRsa(shortRr), 6.0, 3);
+  assert.equal(computeRecentHrSwing(rr, liveBrake, false), null);
+  assert.equal(computeRecentHrSwing(shortRr, shortBrake, true), null);
+
+  const swing = computeRecentHrSwing(rr, liveBrake, true);
+  assert.ok(swing !== null);
+  assert.ok(swing.peakHr > swing.lowHr, `Expected peakHr (${swing.peakHr}) > lowHr (${swing.lowHr})`);
+  assert.ok(swing.dropBpm >= 14 && swing.dropBpm <= 19, `Expected ~16.5 bpm swing, got ${swing.dropBpm}`);
 });
