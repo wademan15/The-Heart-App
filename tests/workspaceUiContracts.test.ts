@@ -320,6 +320,11 @@ test('AlienAudioMixerPopover uses progressive-disclosure presets, live meters, p
     );
   }
   assert.match(mixer, /aria-expanded=\{open\}/);
+  assert.equal((mixer.match(/role="tablist"/g) ?? []).length, 1, 'Only Mix | Advanced switcher may use role="tablist"');
+  assert.equal((mixer.match(/overflow-y-auto/g) ?? []).length, 1, 'AlienAudioMixerPopover must use a single scroll body');
+  assert.equal(mixer.includes('Warm Rhodes'), false, 'Sound Mixer must use clean natural product naming');
+  assert.match(mixer, /<HeartbeatSoundEditor/);
+  assert.match(mixer, /\.heartmix\.json/);
 
   // Click-to-open audio dock (never hover-open Sound Mixer)
   assert.equal(

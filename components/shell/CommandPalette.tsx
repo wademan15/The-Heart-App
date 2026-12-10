@@ -5,6 +5,11 @@ import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { QUICK_MIX_PRESETS } from '../alien/AlienAudioMixerPopover';
+import {
+  ALL_SOUND_MIX_PRESETS,
+  applyPresetToConfig,
+  loadCustomMixPresets
+} from '../../services/soundMixPresets';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 
 interface CommandItem {
@@ -163,17 +168,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onClose();
         }
       },
-      ...QUICK_MIX_PRESETS.slice(0, 4).map((preset) => ({
-        id: `act-mix-${preset.id}`,
-        label: `Sound Mix: ${preset.label}`,
-        sublabel: 'Apply Sound Studio starting mix and activate audio biofeedback',
-        category: 'Action' as const,
-        onSelect: () => {
-          alienAudioEngine.updateConfig(preset.patch);
-          if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
-          onClose();
-        }
-      })),
+      ...(!q
+        ? QUICK_MIX_PRESETS.slice(0, 4).map((preset) => ({
+            id: `act-mix-${preset.id}`,
+            label: `Sound Mix: ${preset.label}`,
+            sublabel: 'Apply Sound Studio starting mix and activate audio biofeedback',
+            category: 'Action' as const,
+            onSelect: () => {
+              alienAudioEngine.updateConfig(preset.patch);
+              if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
+              onClose();
+            }
+          }))
+        : []),
       {
         id: 'act-cues',
         label: sensoryCueEngine.getConfig().chimesEnabled ? 'Turn Audio Cues Off' : 'Turn Audio Cues On',
@@ -200,6 +207,40 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     for (const act of actions) {
       if (!q || act.label.toLowerCase().includes(q) || act.sublabel.toLowerCase().includes(q)) {
         list.push(act);
+      }
+    }
+
+    if (q) {
+      for (const preset of ALL_SOUND_MIX_PRESETS) {
+        const hay = `${preset.label} ${preset.subtitle} ${preset.category} ${preset.tags.join(' ')}`.toLowerCase();
+        if (hay.includes(q)) {
+          list.push({
+            id: `mix-preset-${preset.id}`,
+            label: `Sound Mix: ${preset.label}`,
+            sublabel: `${preset.category.toUpperCase()} · ${preset.subtitle}`,
+            category: 'Action',
+            onSelect: () => {
+              alienAudioEngine.updateConfig(applyPresetToConfig(alienAudioEngine.getConfig(), preset));
+              if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
+              onClose();
+            }
+          });
+        }
+      }
+      for (const custom of loadCustomMixPresets()) {
+        if (custom.label.toLowerCase().includes(q) || 'saved custom mix'.includes(q)) {
+          list.push({
+            id: `mix-custom-${custom.id}`,
+            label: `Saved Mix: ${custom.label}`,
+            sublabel: 'User saved Sound Studio mix',
+            category: 'Action',
+            onSelect: () => {
+              alienAudioEngine.updateConfig({ ...custom.config, activePresetId: custom.id });
+              if (!alienAudioEngine.isActive()) alienAudioEngine.start('horizon');
+              onClose();
+            }
+          });
+        }
       }
     }
 

@@ -15,7 +15,17 @@ export type SampledInstrumentId =
   | 'upright_piano'
   | 'bowed_cello'
   | 'concert_harp'
-  | 'bowed_glass';
+  | 'bowed_glass'
+  | 'concert_marimba'
+  | 'concert_vibraphone'
+  | 'bowed_vibraphone'
+  | 'warm_flute'
+  | 'warm_clarinet'
+  | 'muted_horn'
+  | 'bowed_contrabass'
+  | 'dan_tranh'
+  | 'kalimba'
+  | 'hand_chimes';
 
 export interface SamplePitchZone {
   filename: string;
@@ -25,7 +35,21 @@ export interface SamplePitchZone {
 }
 
 export const INSTRUMENT_ZONE_BANKS: Record<
-  'upright_piano' | 'bowed_cello' | 'violin_section' | 'concert_harp' | 'bowed_glass',
+  | 'upright_piano'
+  | 'bowed_cello'
+  | 'violin_section'
+  | 'concert_harp'
+  | 'bowed_glass'
+  | 'concert_marimba'
+  | 'concert_vibraphone'
+  | 'bowed_vibraphone'
+  | 'warm_flute'
+  | 'warm_clarinet'
+  | 'muted_horn'
+  | 'bowed_contrabass'
+  | 'dan_tranh'
+  | 'kalimba'
+  | 'hand_chimes',
   readonly SamplePitchZone[]
 > = {
   upright_piano: [
@@ -63,6 +87,66 @@ export const INSTRUMENT_ZONE_BANKS: Record<
     { filename: 'glass_fs4.mp3', rootHz: 369.994, gainTrim: 0.78, sustained: true },
     { filename: 'glass_as4.mp3', rootHz: 466.164, gainTrim: 0.76, sustained: true },
     { filename: 'glass_d5.mp3', rootHz: 587.33, gainTrim: 0.74, sustained: true }
+  ],
+  concert_marimba: [
+    { filename: 'marimba_g2.mp3', rootHz: 195.998, gainTrim: 0.92, sustained: false },
+    { filename: 'marimba_f3.mp3', rootHz: 349.228, gainTrim: 0.90, sustained: false },
+    { filename: 'marimba_c4.mp3', rootHz: 523.251, gainTrim: 0.86, sustained: false },
+    { filename: 'marimba_g4.mp3', rootHz: 783.991, gainTrim: 0.82, sustained: false }
+  ],
+  concert_vibraphone: [
+    { filename: 'vibe_c3.mp3', rootHz: 261.626, gainTrim: 0.88, sustained: false },
+    { filename: 'vibe_g3.mp3', rootHz: 391.995, gainTrim: 0.86, sustained: false },
+    { filename: 'vibe_d4.mp3', rootHz: 587.33, gainTrim: 0.84, sustained: false },
+    { filename: 'vibe_a4.mp3', rootHz: 880.0, gainTrim: 0.80, sustained: false }
+  ],
+  bowed_vibraphone: [
+    { filename: 'bowedvibe_e3.mp3', rootHz: 329.628, gainTrim: 0.80, sustained: true },
+    { filename: 'bowedvibe_g3.mp3', rootHz: 391.995, gainTrim: 0.80, sustained: true },
+    { filename: 'bowedvibe_d4.mp3', rootHz: 587.33, gainTrim: 0.78, sustained: true },
+    { filename: 'bowedvibe_a4.mp3', rootHz: 880.0, gainTrim: 0.74, sustained: true }
+  ],
+  warm_flute: [
+    { filename: 'flute_c4.mp3', rootHz: 261.626, gainTrim: 0.84, sustained: true },
+    { filename: 'flute_e4.mp3', rootHz: 329.628, gainTrim: 0.84, sustained: true },
+    { filename: 'flute_a4.mp3', rootHz: 440.0, gainTrim: 0.80, sustained: true },
+    { filename: 'flute_e5.mp3', rootHz: 659.255, gainTrim: 0.76, sustained: true }
+  ],
+  warm_clarinet: [
+    { filename: 'clarinet_d3.mp3', rootHz: 146.832, gainTrim: 0.88, sustained: true },
+    { filename: 'clarinet_as3.mp3', rootHz: 233.082, gainTrim: 0.86, sustained: true },
+    { filename: 'clarinet_f4.mp3', rootHz: 349.228, gainTrim: 0.84, sustained: true },
+    { filename: 'clarinet_d5.mp3', rootHz: 587.33, gainTrim: 0.78, sustained: true }
+  ],
+  muted_horn: [
+    { filename: 'horn_as2.mp3', rootHz: 116.541, gainTrim: 0.88, sustained: true },
+    { filename: 'horn_f3.mp3', rootHz: 174.614, gainTrim: 0.86, sustained: true },
+    { filename: 'horn_c4.mp3', rootHz: 261.626, gainTrim: 0.84, sustained: true },
+    { filename: 'horn_gs4.mp3', rootHz: 415.305, gainTrim: 0.80, sustained: true }
+  ],
+  bowed_contrabass: [
+    { filename: 'contrabass_e1.mp3', rootHz: 82.407, gainTrim: 0.96, sustained: true },
+    { filename: 'contrabass_a1.mp3', rootHz: 110.0, gainTrim: 0.94, sustained: true },
+    { filename: 'contrabass_e2.mp3', rootHz: 164.814, gainTrim: 0.92, sustained: true },
+    { filename: 'contrabass_b2.mp3', rootHz: 246.942, gainTrim: 0.90, sustained: true }
+  ],
+  dan_tranh: [
+    { filename: 'zither_cs3.mp3', rootHz: 277.183, gainTrim: 0.88, sustained: false },
+    { filename: 'zither_fs3.mp3', rootHz: 369.994, gainTrim: 0.86, sustained: false },
+    { filename: 'zither_b3.mp3', rootHz: 493.883, gainTrim: 0.84, sustained: false },
+    { filename: 'zither_fs4.mp3', rootHz: 739.989, gainTrim: 0.80, sustained: false }
+  ],
+  kalimba: [
+    { filename: 'kalimba_b2.mp3', rootHz: 246.942, gainTrim: 0.88, sustained: false },
+    { filename: 'kalimba_fs3.mp3', rootHz: 382.05, gainTrim: 0.86, sustained: false },
+    { filename: 'kalimba_a4.mp3', rootHz: 431.32, gainTrim: 0.84, sustained: false },
+    { filename: 'kalimba_cs4.mp3', rootHz: 554.365, gainTrim: 0.82, sustained: false }
+  ],
+  hand_chimes: [
+    { filename: 'chimes_c3.mp3', rootHz: 261.626, gainTrim: 0.82, sustained: false },
+    { filename: 'chimes_gs3.mp3', rootHz: 415.305, gainTrim: 0.80, sustained: false },
+    { filename: 'chimes_a4.mp3', rootHz: 440.0, gainTrim: 0.78, sustained: false },
+    { filename: 'chimes_d4.mp3', rootHz: 587.33, gainTrim: 0.76, sustained: false }
   ]
 };
 
@@ -71,7 +155,17 @@ export const ALL_INSTRUMENT_SAMPLE_FILES: readonly string[] = [
   ...INSTRUMENT_ZONE_BANKS.bowed_cello.map((z) => z.filename),
   ...INSTRUMENT_ZONE_BANKS.violin_section.map((z) => z.filename),
   ...INSTRUMENT_ZONE_BANKS.concert_harp.map((z) => z.filename),
-  ...INSTRUMENT_ZONE_BANKS.bowed_glass.map((z) => z.filename)
+  ...INSTRUMENT_ZONE_BANKS.bowed_glass.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.concert_marimba.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.concert_vibraphone.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.bowed_vibraphone.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.warm_flute.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.warm_clarinet.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.muted_horn.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.bowed_contrabass.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.dan_tranh.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.kalimba.map((z) => z.filename),
+  ...INSTRUMENT_ZONE_BANKS.hand_chimes.map((z) => z.filename)
 ];
 
 const clamp = (v: number, lo: number, hi: number) =>
@@ -145,15 +239,26 @@ export interface PlaySampledNoteOptions {
   wetSend?: number;
   tapeSendBus?: AudioNode | null;
   tapeSend?: number;
+  shimmerBus?: AudioNode | null;
+  shimmerSend?: number;
+  isShimmerGhost?: boolean;
 }
+
+export const MAX_CONCURRENT_SHIMMER_VOICES = 12;
 
 export class InstrumentSampleEngine {
   private bufferCache = new Map<string, AudioBuffer>();
   private inflight = new Map<string, Promise<AudioBuffer | null>>();
   private activeCtx: AudioContext | null = null;
+  private activeShimmerCount = 0;
 
   detach() {
     this.activeCtx = null;
+    this.activeShimmerCount = 0;
+  }
+
+  getActiveShimmerCount(): number {
+    return this.activeShimmerCount;
   }
 
   preloadInstrument(ctx: AudioContext, id: SampledInstrumentId) {
@@ -219,6 +324,33 @@ export class InstrumentSampleEngine {
     const delaySec = Math.max(0, opts.delaySec);
     const t0 = ctx.currentTime + delaySec;
 
+    // Zero-warble +12 st octave ghost voice routed strictly 100% wet into shimmerBus
+    if (
+      !opts.isShimmerGhost &&
+      opts.shimmerBus &&
+      (opts.shimmerSend ?? 0) > 0.01 &&
+      this.activeShimmerCount < MAX_CONCURRENT_SHIMMER_VOICES
+    ) {
+      const octHz = clamp(targetHz * 2.0, 180, 1320);
+      this.activeShimmerCount++;
+      const okGhost = this.playSampledNote({
+        ctx,
+        instrument,
+        targetHz: octHz,
+        peakGain: effPeak * clamp(opts.shimmerSend ?? 0, 0, 1) * 0.42,
+        attackSec: Math.max(0.85, opts.attackSec),
+        releaseSec: Math.max(2.6, opts.releaseSec),
+        lpfHz: Math.min(2400, opts.lpfHz),
+        pan: -opts.pan * 0.6,
+        delaySec: delaySec + 0.08,
+        destBus: opts.shimmerBus,
+        isShimmerGhost: true
+      });
+      if (!okGhost) {
+        this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
+      }
+    }
+
     // Subtle deterministic pitch dispersion (+/- 1.2 cents) keeps layered chords alive
     const detuneCents = Math.sin(targetHz * 13.7 + delaySec * 19.3) * 1.2;
 
@@ -271,6 +403,9 @@ export class InstrumentSampleEngine {
       src.connect(g);
       g.connect(lpf);
       src.onended = () => {
+        if (opts.isShimmerGhost) {
+          this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
+        }
         try {
           src.disconnect();
           g.disconnect();
@@ -310,6 +445,9 @@ export class InstrumentSampleEngine {
       src.connect(g);
       g.connect(lpf);
       src.onended = () => {
+        if (opts.isShimmerGhost) {
+          this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
+        }
         try {
           src.disconnect();
           g.disconnect();
@@ -373,6 +511,9 @@ export class InstrumentSampleEngine {
       }
     };
     src2.onended = () => {
+      if (opts.isShimmerGhost) {
+        this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
+      }
       try {
         src2.disconnect();
         g2.disconnect();

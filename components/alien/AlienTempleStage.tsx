@@ -1198,7 +1198,14 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           harmonicRatio: st.smoothHarmonicRatio,
           dyadicPlv: st.smoothDyadicPlv,
           neuroCap: st.smoothNeuroCap,
-          pacerActive: p.isPacerRunning
+          pacerActive: p.isPacerRunning,
+          rrIntervalMs: rrMs,
+          cardioRespPhaseLock: clamp(p.diagnostics.cardioPulmonary?.phaseLockIndex ?? effectiveCoh, 0, 1),
+          vagalAirRatio: clamp((p.diagnostics.hfNu || 50) / 100, 0, 1),
+          vascularPttMs: p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 240,
+          postureTiltBias: clamp((st.smoothPosture || 0) / 45, -1, 1),
+          geomagneticKpNorm: clamp((sw.kp || 2) / 9, 0, 1),
+          signalQualityGate: hasLiveSignal ? clamp((p.diagnostics.signalQualityIndex ?? 90) / 100, 0, 1) : 1
         });
       }
 

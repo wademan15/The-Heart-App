@@ -9,8 +9,8 @@
  * - Tracks all scheduled oscillators/noise sources for immediate silence on stop/mute/hide/power-off.
  * - Suspends its AudioContext cleanly when stopped or after cue tails finish.
  */
-import { audioArbiter, createAudioContext } from './audioArbiter';
-import { sensoryCueEngine } from './sensoryCueEngine';
+import { audioArbiter, createAudioContext } from './audioArbiter.ts';
+import { sensoryCueEngine } from './sensoryCueEngine.ts';
 
 const CHANNEL_ID = 'prestimulus-lab-stimuli';
 
@@ -52,6 +52,10 @@ class PreStimulusLabAudioEngine {
         : 0.65;
       this.syncGain();
     });
+  }
+
+  public setBlindLock(locked: boolean): void {
+    audioArbiter.setBlindTrialLock('prestimulus-lab', locked);
   }
 
   public isMuted(): boolean {
@@ -222,6 +226,7 @@ class PreStimulusLabAudioEngine {
   }
 
   private stopInternal(notify: boolean, reason: PreStimulusAudioInterruptReason = 'PREEMPTED'): void {
+    audioArbiter.setBlindTrialLock('prestimulus-lab', false);
     audioArbiter.clearSoundscapeDuck('prestimulus-lab');
     if (this.idleSuspendTimer !== null) {
       clearTimeout(this.idleSuspendTimer);

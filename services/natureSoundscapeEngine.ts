@@ -18,7 +18,14 @@ export type AlienNatureBreathModel =
   | 'woodland_trickle'
   | 'meadow_stream'
   | 'crackling_hearth'
-  | 'rain_thunder';
+  | 'rain_thunder'
+  | 'kelp_surge'
+  | 'ice_shelf_hum'
+  | 'alpine_snow_wind'
+  | 'desert_night_wind'
+  | 'bamboo_fountain'
+  | 'canvas_rain'
+  | 'distant_thunder_roll';
 
 export type AlienLivingDroneTimbre =
   | 'cat_purr'
@@ -27,20 +34,24 @@ export type AlienLivingDroneTimbre =
   | 'stream_birds'
   | 'songbirds'
   | 'night_crickets'
-  | 'frogs_pond';
+  | 'frogs_pond'
+  | 'boreal_dawn_chorus'
+  | 'cicada_dusk';
 
 export type AlienWildlifeSyncTimbre =
   | 'whale_song'
   | 'blackbird_song'
   | 'loon_call'
-  | 'owl_hoot';
+  | 'owl_hoot'
+  | 'mourning_dove';
 
 export type AlienWildlifeTurnaroundTimbre =
   | 'blackbird_cue'
   | 'whale_call'
   | 'owl_call'
   | 'loon_turn'
-  | 'songbird_cue';
+  | 'songbird_cue'
+  | 'mourning_dove_cue';
 
 export interface BiofeedbackSampleMeta<T extends string> {
   id: T;
@@ -195,6 +206,83 @@ export const NATURE_BREATH_META: readonly BiofeedbackSampleMeta<AlienNatureBreat
     lpfHz: 8600,
     wetSend: 0.20,
     gainTrim: 1.14
+  },
+  {
+    id: 'kelp_surge',
+    label: 'Kelp Surge',
+    vibe: 'Warm sub-surface ocean swell rises on inhale and settles on exhale',
+    filename: 'kelp_surge.mp3',
+    minCutoffHz: 1520,
+    maxCutoffHz: 3200,
+    lpfHz: 3200,
+    wetSend: 0.24,
+    gainTrim: 1.08
+  },
+  {
+    id: 'ice_shelf_hum',
+    label: 'Ice Shelf Hum',
+    vibe: 'Deep sub-glacial water column resonance swells softly with breath',
+    filename: 'ice_shelf_hum.mp3',
+    minCutoffHz: 1520,
+    maxCutoffHz: 2800,
+    lpfHz: 2800,
+    wetSend: 0.26,
+    gainTrim: 1.10
+  },
+  {
+    id: 'alpine_snow_wind',
+    label: 'Alpine Snow Wind',
+    vibe: 'High-altitude ridge breeze lifts on inhale and quiets on exhale',
+    filename: 'alpine_snow_wind.mp3',
+    minCutoffHz: 1600,
+    maxCutoffHz: 6200,
+    lpfHz: 6200,
+    wetSend: 0.22,
+    gainTrim: 1.08
+  },
+  {
+    id: 'desert_night_wind',
+    label: 'Desert Night Wind',
+    vibe: 'Warm dry canyon air currents swell smoothly with every breath',
+    filename: 'desert_night_wind.mp3',
+    minCutoffHz: 1600,
+    maxCutoffHz: 5800,
+    lpfHz: 5800,
+    wetSend: 0.20,
+    gainTrim: 1.08
+  },
+  {
+    id: 'bamboo_fountain',
+    label: 'Bamboo Fountain',
+    vibe: 'Rounded courtyard water basin flows upward on inhale and softens on exhale',
+    filename: 'bamboo_fountain.mp3',
+    minCutoffHz: 1850,
+    maxCutoffHz: 7600,
+    lpfHz: 7600,
+    wetSend: 0.18,
+    gainTrim: 1.04
+  },
+  {
+    id: 'canvas_rain',
+    label: 'Canvas Rain',
+    vibe: 'Warm sheltered rain on canvas swells gently with your breathing',
+    filename: 'canvas_rain.mp3',
+    minCutoffHz: 1750,
+    maxCutoffHz: 6800,
+    lpfHz: 6800,
+    wetSend: 0.14,
+    gainTrim: 1.08
+  },
+  {
+    id: 'distant_thunder_roll',
+    label: 'Distant Thunder Roll',
+    vibe: 'Low barometric horizon rumble swells gently on inhale and rests on exhale',
+    filename: 'distant_thunder_roll.mp3',
+    minCutoffHz: 1520,
+    maxCutoffHz: 3400,
+    lpfHz: 3400,
+    wetSend: 0.22,
+    gainTrim: 1.12
   }
 ];
 
@@ -261,6 +349,24 @@ export const LIVING_DRONE_META: readonly BiofeedbackSampleMeta<AlienLivingDroneT
     lpfHz: 8800,
     wetSend: 0.22,
     gainTrim: 0.96
+  },
+  {
+    id: 'boreal_dawn_chorus',
+    label: 'Boreal Dawn Chorus',
+    vibe: 'Northern morning birdsong blooms calmly as heart and breath lock',
+    filename: 'boreal_dawn_chorus.mp3',
+    lpfHz: 5600,
+    wetSend: 0.24,
+    gainTrim: 0.84
+  },
+  {
+    id: 'cicada_dusk',
+    label: 'Cicada Dusk',
+    vibe: 'Warm evening meadow chorus settles smoothly as coherence builds',
+    filename: 'cicada_dusk.mp3',
+    lpfHz: 4400,
+    wetSend: 0.20,
+    gainTrim: 0.86
   }
 ];
 
@@ -308,6 +414,17 @@ export const WILDLIFE_SYNC_META: readonly BiofeedbackSampleMeta<AlienWildlifeSyn
     gainTrim: 0.86,
     maxHfRatio: 0.20,
     fadeInSec: 0.38
+  },
+  {
+    id: 'mourning_dove',
+    label: 'Mourning Dove',
+    vibe: 'Soft woodland mourning dove coos answer when heart and breath sync',
+    filename: 'mourning_dove_pool.mp3',
+    lpfHz: 2300,
+    wetSend: 0.38,
+    gainTrim: 0.86,
+    maxHfRatio: 0.28,
+    fadeInSec: 0.36
   }
 ];
 
@@ -364,6 +481,17 @@ export const WILDLIFE_TURNAROUND_META: readonly BiofeedbackSampleMeta<AlienWildl
     lpfHz: 6400,
     wetSend: 0.26,
     gainTrim: 0.78
+  },
+  {
+    id: 'mourning_dove_cue',
+    label: 'Mourning Dove',
+    vibe: 'Warm soft mourning dove coos mark calm breath turns',
+    filename: 'mourning_dove_pool.mp3',
+    lpfHz: 2300,
+    wetSend: 0.38,
+    gainTrim: 0.86,
+    maxHfRatio: 0.28,
+    fadeInSec: 0.36
   }
 ];
 

@@ -23,13 +23,22 @@ export interface SoundStudioSteeringVector {
   sourceId: string;
   sourceLabel: { intuitive: string; empirical: string };
   summaryText: string;
-  coherence: number;  // 0..1 -> harmonic openness vs suspended mist
-  mayerLock: number;  // 0..1 -> sync chime hysteresis & drone swell
-  alphaT: number;     // 0.5..1.5 -> fractal motif character
-  distEn: number;     // 0..1 -> harmonic richness
-  pip: number;        // 0..100 -> fragmentation / tension factor
-  stillness: number;  // 0..1 -> reverb / soft dynamics
-  consonance: number; // 0..1 -> harmonic lock
+  coherence: number;            // 0..1 -> harmonic openness vs suspended mist
+  mayerLock: number;            // 0..1 -> sync chime hysteresis & drone swell
+  alphaT: number;               // 0.5..1.5 -> fractal motif character
+  distEn: number;               // 0..1 -> harmonic richness
+  pip: number;                  // 0..100 -> fragmentation / tension factor
+  stillness: number;            // 0..1 -> reverb / soft dynamics
+  consonance: number;           // 0..1 -> harmonic lock
+  // Extended 44-module physiological bridge dimensions
+  cardioRespPhaseLock: number;  // 0..1 -> Harmonic Gravity RSA voice-leading
+  vagalAirRatio: number;        // 0..1 -> HF/LF vagal balance -> Living Tone EQ
+  rrIntervalMs: number;         // 400..1500 -> Pulse-Sync Echo clock & S2 gap
+  vascularPttMs: number;        // 120..380 -> Vascular PTT Echo offset
+  postureTiltBias: number;      // -1..+1 -> Spatial Cardiac Vector subtle tilt
+  dyadicPlv: number;            // 0..1 -> Dyadic two-heart convergence
+  geomagneticKpNorm: number;    // 0..1 -> Space weather Kp shimmer & air
+  signalQualityGate: number;    // 0..1 -> SQI < 0.45 silently freezes mod matrix
 }
 
 interface PushedModulation {
@@ -40,6 +49,14 @@ interface PushedModulation {
   pip?: number;
   stillness?: number;
   consonance?: number;
+  cardioRespPhaseLock?: number;
+  vagalAirRatio?: number;
+  rrIntervalMs?: number;
+  vascularPttMs?: number;
+  postureTiltBias?: number;
+  dyadicPlv?: number;
+  geomagneticKpNorm?: number;
+  signalQualityGate?: number;
   summaryText?: string;
   updatedAtMs: number;
 }
@@ -47,7 +64,7 @@ interface PushedModulation {
 const clamp = (v: number, lo: number, hi: number): number =>
   Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
 
-const MODULE_FOCUS_LABELS: Record<string, { intuitive: string; empirical: string }> = {
+export const MODULE_FOCUS_LABELS: Record<string, { intuitive: string; empirical: string }> = {
   auto: { intuitive: 'Holistic Balance', empirical: 'Auto (Holistic Composite)' },
   holistic_dashboard: { intuitive: 'Holistic Balance', empirical: 'Holistic Biofeedback Console' },
   vagal_dynamics: { intuitive: 'Vagal Calm', empirical: 'Vagal Brake & PRSA' },
@@ -72,7 +89,94 @@ const MODULE_FOCUS_LABELS: Record<string, { intuitive: string; empirical: string
   zeropoint: { intuitive: 'Resting Stillness', empirical: 'Diastolic Zero-Point' },
   heart_dna: { intuitive: 'Harmonic Braid', empirical: 'Heart-DNA Phi Coupler' },
   coherence_memory: { intuitive: 'Personal Baseline', empirical: 'Coherence Memory' },
-  diagnostics: { intuitive: 'Signal Clarity', empirical: 'Master DSP Diagnostics' }
+  diagnostics: { intuitive: 'Signal Clarity', empirical: 'Master DSP Diagnostics' },
+  bentov_wave: { intuitive: '7 Hz Resonance', empirical: 'Bentov Aortic Standing Wave' },
+  time_dilation: { intuitive: 'Felt Time Flow', empirical: 'Subjective Time-Dilation Lab' },
+  interoception_lab: { intuitive: 'Inner Heart Sense', empirical: 'Interoception & HEP Lab' },
+  prestimulus_lab: { intuitive: 'Anticipation Calm', empirical: 'Pre-Stimulus HRV Lab' },
+  pacer: { intuitive: 'Breath Rhythm', empirical: 'Resonant Breath Pacer' },
+  hvmb_heart: { intuitive: 'Heart Twist Flow', empirical: '3D Helical Heart (HVMB)' },
+  dyadic_sync: { intuitive: 'Two-Heart Sync', empirical: 'Dyadic PLV Sync Lab' },
+  bioinfo_carrier: { intuitive: '4-Channel Flow', empirical: 'Bio-Information Carrier' },
+  mcg_dipole: { intuitive: 'Magnetic Torus', empirical: 'MCG Magnetic Dipole' },
+  space_weather: { intuitive: 'Earth & Solar Field', empirical: 'Space Weather & Kp Coupler' },
+  ecg: { intuitive: 'Live Heart Wave', empirical: '130 Hz Live ECG' },
+  pulse: { intuitive: 'Live Pulse Rhythm', empirical: 'Pulse & Tachogram' },
+  vascular: { intuitive: 'Vascular Pulse Wave', empirical: 'Vascular Transit (PPG/PTT)' },
+  telemetry: { intuitive: 'Sensor Signal', empirical: 'Hardware Telemetry & SQI' },
+  loop: { intuitive: 'Electrical Loop', empirical: 'VCG Phase Loop' },
+  seismic: { intuitive: 'Valve Motion', empirical: 'Seismocardiogram (SCG)' },
+  spark: { intuitive: 'Heart Spark', empirical: 'Electromechanical PEP' },
+  biomechanical: { intuitive: 'Posture & Stillness', empirical: 'Thoracic Biomechanics' },
+  sonic: { intuitive: 'Voice Resonance', empirical: 'Sonic Voice Mirror' },
+  tuner: { intuitive: 'Earth Harmonics', empirical: 'Planetary & Schumann Tuner' },
+  harmonics: { intuitive: 'Harmonic Ratios', empirical: 'Cardiac Interval Harmonics' }
+};
+
+export const MODULE_SUGGESTED_PRESETS: Record<string, readonly [string, string]> = {
+  auto: ['velvet_muse', 'amber_conservatory'],
+  holistic_dashboard: ['velvet_muse', 'amber_conservatory'],
+  master_vagal_hub: ['candlelight_strings', 'quiet_library'],
+  resonance_suite: ['baroreflex_tide', 'pebble_tide_lullaby'],
+  clinical_ecg_suite: ['pulse_wood_cadence', 'moonlit_upright'],
+  nonlinear_suite: ['fractal_harp_lattice', 'glass_and_pendulum'],
+  mechanics_somatic_suite: ['valve_aorta_pulse', 'postural_stillness'],
+  acoustic_harmonic_suite: ['chest_vocal_anchor', 'pure_ratio_study'],
+  contemplative_lab_suite: ['thoracic_sub_anchor', 'time_horizon_drift'],
+  frontier_3d_suite: ['toroidal_stillness', 'submerged_cathedral'],
+  dyadic_memory_suite: ['two_heart_orbit', 'solar_wind_choir'],
+  diagnostics_telemetry_suite: ['evening_soliloquy', 'breath_only'],
+  // 5 Alien Chambers
+  horizon: ['baroreflex_tide', 'velvet_muse'],
+  cymatic: ['fractal_harp_lattice', 'glass_and_pendulum'],
+  vessel: ['thoracic_sub_anchor', 'valve_aorta_pulse'],
+  mind: ['chapel_81_glass', 'chest_vocal_anchor'],
+  peace: ['schumann_horizon', 'two_heart_orbit'],
+  // Individual 44 Modules
+  bentov_wave: ['thoracic_sub_anchor', 'open_pelagic_swell'],
+  time_dilation: ['time_horizon_drift', 'ice_shelf_vibraphone'],
+  interoception_lab: ['breath_only', 'woolen_dawn'],
+  zeropoint: ['submerged_cathedral', 'woolen_dawn'],
+  pacer: ['baroreflex_tide', 'high_meadow_brook'],
+  coherence_memory: ['chrono_strata_memory', 'moonlit_upright'],
+  hvmb_heart: ['candlelight_strings', 'contrabass_felt_hammer'],
+  dyadic_sync: ['two_heart_orbit', 'amber_conservatory'],
+  bioinfo_carrier: ['fractal_harp_lattice', 'brass_reed_vespers'],
+  mcg_dipole: ['toroidal_stillness', 'monastery_nave'],
+  space_weather: ['solar_wind_choir', 'schumann_horizon'],
+  prestimulus_lab: ['breath_only', 'quiet_library'],
+  syntropy_wave: ['chapel_81_glass', 'silver_adagio'],
+  heart_dna: ['pure_ratio_study', 'chapel_81_glass'],
+  ecg: ['pulse_wood_cadence', 'evening_soliloquy'],
+  pulse: ['pulse_wood_cadence', 'pebble_tide_lullaby'],
+  spectral: ['baroreflex_tide', 'high_ridge_flute'],
+  mayer: ['baroreflex_tide', 'pebble_tide_lullaby'],
+  poincare: ['harp_marimba_lattice', 'candlelight_strings'],
+  vagal_dynamics: ['candlelight_strings', 'chest_vocal_anchor'],
+  vagal_age: ['silver_adagio', 'chrono_strata_memory'],
+  polyvagal: ['ember_descent_478', 'cozy_hearth'],
+  vascular: ['valve_aorta_pulse', 'kelp_forest_drift'],
+  alternans: ['moonlit_upright', 'vibraphone_mist'],
+  cardiopulmonary: ['baroreflex_tide', 'high_ridge_flute'],
+  telemetry: ['evening_soliloquy', 'breath_only'],
+  lorenz: ['fractal_harp_lattice', 'bowed_metal_air'],
+  distribution: ['quiet_library', 'silk_zither_courtyard'],
+  recurrence: ['glass_and_pendulum', 'vibraphone_mist'],
+  resilience: ['fractal_harp_lattice', 'glacier_pine_ridge'],
+  hysteresis: ['kelp_forest_drift', 'amber_conservatory'],
+  lens: ['fern_canopy_shower', 'cedar_moss_kalimba'],
+  strata: ['chrono_strata_memory', 'ice_shelf_vibraphone'],
+  neuro: ['quiet_library', 'harp_marimba_lattice'],
+  loop: ['contrabass_felt_hammer', 'bowed_metal_air'],
+  carrier: ['high_ridge_flute', 'desert_tanpura_dusk'],
+  seismic: ['valve_aorta_pulse', 'thoracic_sub_anchor'],
+  spark: ['valve_aorta_pulse', 'pulse_wood_cadence'],
+  biomechanical: ['postural_stillness', 'cedar_moss_kalimba'],
+  sonic: ['chest_vocal_anchor', 'monastery_nave'],
+  resonance: ['baroreflex_tide', 'himalayan_bronze'],
+  tuner: ['schumann_horizon', 'desert_tanpura_dusk'],
+  harmonics: ['pure_ratio_study', 'chapel_81_glass'],
+  diagnostics: ['evening_soliloquy', 'breath_only']
 };
 
 export function getFocusDisplayLabel(
@@ -121,6 +225,21 @@ export function evaluateFocusFromDiagnostics(
   let pip = basePip;
   let stillness = baseStillness;
   let consonance = clamp((d.harmonicConsonance ?? baseCoh * 100) / 100, 0, 1);
+  let cardioRespPhaseLock = clamp(
+    d.cardioPulmonary?.phaseLockIndex !== undefined
+      ? d.cardioPulmonary.phaseLockIndex
+      : baseMayer,
+    0,
+    1
+  );
+  const hfNorm01 = clamp((d.hfNu ?? 50) / 100, 0, 1);
+  let vagalAirRatio = clamp(hfNorm01 * (1 - clamp(basePip / 140, 0, 0.65)), 0, 1);
+  const rrIntervalMs = clamp(bpm > 25 ? 60000 / bpm : 920, 400, 1500);
+  const vascularPttMs = clamp(d.hemo?.pttMs ?? d.pulseTransitTime ?? 210, 120, 380);
+  let postureTiltBias = clamp((d.postureAngle ?? 0) / 45, -1, 1);
+  let dyadicPlv = 0;
+  let geomagneticKpNorm = 0.22;
+  const signalQualityGate = clamp((d.signalQualityIndex ?? 90) / 100, 0, 1);
   let summaryText = `${Math.round(coherence * 100)}% Sync`;
 
   switch (id) {
@@ -317,6 +436,104 @@ export function evaluateFocusFromDiagnostics(
       summaryText = `SQI ${Math.round(sqi * 100)}% · Sync ${Math.round(baseCoh * 100)}%`;
       break;
     }
+    case 'bentov_wave': {
+      coherence = clamp(0.6 * baseStillness + 0.4 * baseMayer, 0, 1);
+      summaryText = `7 Hz Wave Lock ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'time_dilation': {
+      coherence = clamp(0.55 * baseCoh + 0.45 * baseStillness, 0, 1);
+      summaryText = `Temporal Stillness ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'interoception_lab': {
+      coherence = baseCoh;
+      summaryText = `Interoception Focus`;
+      break;
+    }
+    case 'prestimulus_lab': {
+      coherence = baseCoh;
+      summaryText = `Anticipation Baseline`;
+      break;
+    }
+    case 'pacer': {
+      coherence = clamp(0.5 * baseCoh + 0.5 * baseMayer, 0, 1);
+      cardioRespPhaseLock = clamp(0.5 * cardioRespPhaseLock + 0.5 * baseMayer, 0, 1);
+      summaryText = `Breath Lock ${Math.round(cardioRespPhaseLock * 100)}%`;
+      break;
+    }
+    case 'hvmb_heart': {
+      const twist01 = clamp(Math.abs(d.hvmb?.apicalTwistDeg ?? 14) / 28, 0, 1);
+      coherence = clamp(0.55 * baseCoh + 0.45 * twist01, 0, 1);
+      summaryText = `Helical Torsion ${Math.round(twist01 * 100)}%`;
+      break;
+    }
+    case 'dyadic_sync': {
+      dyadicPlv = clamp(baseCoh * 0.9, 0, 1);
+      coherence = dyadicPlv;
+      summaryText = `Dyadic Sync ${Math.round(dyadicPlv * 100)}%`;
+      break;
+    }
+    case 'bioinfo_carrier': {
+      const integ = clamp((d.carrierIntegrity ?? 75) / 100, 0, 1);
+      coherence = clamp(0.5 * integ + 0.5 * baseCoh, 0, 1);
+      summaryText = `Carrier Sync ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'mcg_dipole': {
+      coherence = clamp(0.6 * baseCoh + 0.4 * baseStillness, 0, 1);
+      summaryText = `Dipole Field ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'space_weather': {
+      geomagneticKpNorm = clamp(0.28 + (1 - baseCoh) * 0.25, 0, 1);
+      coherence = baseCoh;
+      summaryText = `Earth Field ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'ecg':
+    case 'pulse':
+    case 'loop': {
+      coherence = baseCoh;
+      summaryText = bpm > 0 ? `${Math.round(bpm)} BPM · ${Math.round(rrIntervalMs)} ms` : `ECG Ready`;
+      break;
+    }
+    case 'vascular': {
+      coherence = clamp(0.5 * baseCoh + 0.5 * clamp(vascularPttMs / 320, 0.2, 1), 0, 1);
+      summaryText = `Transit ${Math.round(vascularPttMs)} ms`;
+      break;
+    }
+    case 'telemetry': {
+      coherence = clamp(0.6 * signalQualityGate + 0.4 * baseCoh, 0, 1);
+      summaryText = `Signal Quality ${Math.round(signalQualityGate * 100)}%`;
+      break;
+    }
+    case 'seismic':
+    case 'spark': {
+      const pep01 = clamp(1 - Math.abs((d.hvmb?.pepMs ?? d.pepLatency ?? 95) - 95) / 60, 0.2, 1);
+      coherence = clamp(0.5 * pep01 + 0.5 * baseStillness, 0, 1);
+      summaryText = `Valve Motion ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'biomechanical': {
+      stillness = baseStillness;
+      coherence = clamp(0.65 * baseStillness + 0.35 * (1 - Math.abs(postureTiltBias)), 0, 1);
+      summaryText = `Stillness ${Math.round(baseStillness * 100)}%`;
+      break;
+    }
+    case 'sonic': {
+      const hnr01 = clamp((d.voice?.hnr ?? 14) / 24, 0, 1);
+      coherence = clamp(0.55 * hnr01 + 0.45 * baseCoh, 0, 1);
+      consonance = coherence;
+      summaryText = `Voice Clarity ${Math.round(coherence * 100)}%`;
+      break;
+    }
+    case 'tuner':
+    case 'harmonics': {
+      coherence = clamp(0.55 * consonance + 0.45 * baseCoh, 0, 1);
+      summaryText = `Harmonic Lock ${Math.round(consonance * 100)}%`;
+      break;
+    }
     default: {
       // Holistic / Auto composite blend
       coherence = clamp(0.55 * baseCoh + 0.45 * baseMayer, 0, 1);
@@ -336,7 +553,15 @@ export function evaluateFocusFromDiagnostics(
     distEn,
     pip,
     stillness,
-    consonance
+    consonance,
+    cardioRespPhaseLock,
+    vagalAirRatio,
+    rrIntervalMs,
+    vascularPttMs,
+    postureTiltBias,
+    dyadicPlv,
+    geomagneticKpNorm,
+    signalQualityGate
   };
 }
 
@@ -344,9 +569,30 @@ class ModuleAudioFocusService {
   private focusId: string | null = null;
   private listeners = new Set<(focusId: string | null) => void>();
   private modulations = new Map<string, PushedModulation>();
+  private detectedVoicePitchHz: number | null = null;
+  private detectedVoiceUpdatedAtMs = 0;
 
   getFocusId(): string | null {
     return this.focusId;
+  }
+
+  setDetectedVoicePitchHz(hz: number | null): void {
+    if (hz === null) {
+      this.detectedVoicePitchHz = null;
+      this.detectedVoiceUpdatedAtMs = 0;
+      return;
+    }
+    if (!Number.isFinite(hz) || hz < 70 || hz > 380) {
+      return;
+    }
+    this.detectedVoicePitchHz = hz;
+    this.detectedVoiceUpdatedAtMs = Date.now();
+  }
+
+  getDetectedVoicePitchHz(): number | null {
+    if (this.detectedVoicePitchHz === null) return null;
+    if (Date.now() - this.detectedVoiceUpdatedAtMs > 60_000) return null;
+    return this.detectedVoicePitchHz;
   }
 
   getFocusLabel(lens: 'INTUITIVE' | 'CLASSICAL' = 'INTUITIVE'): string {
@@ -398,6 +644,31 @@ class ModuleAudioFocusService {
       pip: pushed.pip !== undefined ? clamp(pushed.pip, 0, 100) : base.pip,
       stillness: pushed.stillness !== undefined ? clamp(pushed.stillness, 0, 1) : base.stillness,
       consonance: pushed.consonance !== undefined ? clamp(pushed.consonance, 0, 1) : base.consonance,
+      cardioRespPhaseLock:
+        pushed.cardioRespPhaseLock !== undefined
+          ? clamp(pushed.cardioRespPhaseLock, 0, 1)
+          : base.cardioRespPhaseLock,
+      vagalAirRatio:
+        pushed.vagalAirRatio !== undefined ? clamp(pushed.vagalAirRatio, 0, 1) : base.vagalAirRatio,
+      rrIntervalMs:
+        pushed.rrIntervalMs !== undefined ? clamp(pushed.rrIntervalMs, 400, 1500) : base.rrIntervalMs,
+      vascularPttMs:
+        pushed.vascularPttMs !== undefined
+          ? clamp(pushed.vascularPttMs, 120, 380)
+          : base.vascularPttMs,
+      postureTiltBias:
+        pushed.postureTiltBias !== undefined
+          ? clamp(pushed.postureTiltBias, -1, 1)
+          : base.postureTiltBias,
+      dyadicPlv: pushed.dyadicPlv !== undefined ? clamp(pushed.dyadicPlv, 0, 1) : base.dyadicPlv,
+      geomagneticKpNorm:
+        pushed.geomagneticKpNorm !== undefined
+          ? clamp(pushed.geomagneticKpNorm, 0, 1)
+          : base.geomagneticKpNorm,
+      signalQualityGate:
+        pushed.signalQualityGate !== undefined
+          ? clamp(pushed.signalQualityGate, 0, 1)
+          : base.signalQualityGate,
       summaryText: pushed.summaryText || base.summaryText
     };
   }

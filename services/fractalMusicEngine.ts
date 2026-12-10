@@ -10,6 +10,7 @@
 export type GoldenChordVoicing = 'open_fifth' | 'golden_69' | 'lydian_alien' | 'chapel_81';
 export type FractalMusicScale = 'lydian' | 'pentatonic' | 'dorian' | 'overtone';
 export type FractalMusicStyle = 'fractal' | 'minimal';
+export type MusicalTemperamentId = 'just' | 'chapel_81' | 'pythagorean' | 'equal';
 
 export const FRACTAL_SCALES: Record<FractalMusicScale, readonly number[]> = {
   // Warm floating #11 (45/32) & luminous major 7th (15/8) over pure 5th (3/2) and 6th (5/3)
@@ -71,6 +72,48 @@ function mapToChapel81(r: number): number {
   if (Math.abs(r - 9 / 4) < 1e-4) return 180 / 81;
   if (Math.abs(r - 5 / 2) < 1e-4) return 204 / 81;
   return r;
+}
+
+/**
+ * Maps a rational frequency multiplier onto the selected tuning temperament.
+ * Default `'just'` preserves exact rational ratios (1:1, 3:2, 5:3, 5:4).
+ */
+export function applyTemperamentRatio(ratio: number, temperament: MusicalTemperamentId = 'just'): number {
+  if (!Number.isFinite(ratio) || ratio <= 0 || temperament === 'just') return ratio;
+  if (temperament === 'chapel_81') {
+    let oct = 1;
+    let norm = ratio;
+    while (norm >= 2) {
+      norm *= 0.5;
+      oct *= 2;
+    }
+    while (norm < 1) {
+      norm *= 2;
+      oct *= 0.5;
+    }
+    return mapToChapel81(norm) * oct;
+  }
+  if (temperament === 'pythagorean') {
+    // Snap common 5-limit thirds/sixths/sevenths onto pure 3-limit Pythagorean ratios
+    let oct = 1;
+    let norm = ratio;
+    while (norm >= 2) {
+      norm *= 0.5;
+      oct *= 2;
+    }
+    while (norm < 1) {
+      norm *= 2;
+      oct *= 0.5;
+    }
+    if (Math.abs(norm - 5 / 4) < 0.015) norm = 81 / 64;
+    else if (Math.abs(norm - 6 / 5) < 0.015) norm = 32 / 27;
+    else if (Math.abs(norm - 5 / 3) < 0.015) norm = 27 / 16;
+    else if (Math.abs(norm - 15 / 8) < 0.015) norm = 243 / 128;
+    return norm * oct;
+  }
+  // Equal temperament (12-TET)
+  const semis = Math.round(12 * Math.log2(ratio));
+  return Math.pow(2, semis / 12);
 }
 
 // Six voice-led modal centers organized by Merrick Even (tonic resolution) / Odd (anticipation) polarity,
@@ -186,23 +229,26 @@ export class FractalMusicComposer {
     bloom: number;
     coherence: number;
     alphaT?: number;
+    temperament?: MusicalTemperamentId;
   }): GoldenChordOutput {
     const rootHz = clamp(opts.rootHz, 65, 420);
     const bloom = clamp(opts.bloom, 0, 1);
+    const temp = opts.temperament ?? 'just';
     const spec = GOLDEN_CHORD_VOICINGS[opts.voicing] ?? GOLDEN_CHORD_VOICINGS.golden_69;
     const bar = HARMONIC_CENTERS[this.barIndex] ?? HARMONIC_CENTERS[0];
     const p = this.nextPink(opts.alphaT ?? 1.0);
+    const tune = (r: number) => applyTemperamentRatio(r, opts.voicing === 'chapel_81' && temp === 'just' ? 'just' : temp);
 
     const notes: GoldenChordNote[] = [
       {
-        freqHz: rootHz * spec.core[0],
+        freqHz: rootHz * tune(spec.core[0]),
         ratio: spec.core[0],
         weight: 1.0,
         pan: -0.16,
         delaySec: 0
       },
       {
-        freqHz: rootHz * spec.core[1], // Pure 3:2 Perfect Fifth!
+        freqHz: rootHz * tune(spec.core[1]), // Pure 3:2 Perfect Fifth!
         ratio: spec.core[1],
         weight: 0.78,
         pan: 0.22,
@@ -452,6 +498,9 @@ export type AmbientPadLoopId =
   | 'chamber_strings'
   | 'upright_piano_chords'
   | 'bowed_glass'
+  | 'muted_horn_choir'
+  | 'bowed_vibe_pad'
+  | 'clarinet_choir'
   | 'velvet_pad'
   | 'tape_strings'
   | 'rhodes_cloud'
@@ -459,6 +508,8 @@ export type AmbientPadLoopId =
 
 export type AmbientBassLoopId =
   | 'bowed_cello'
+  | 'bowed_contrabass'
+  | 'muted_horn_pedal'
   | 'breath_pulse'
   | 'warm_pedal'
   | 'fifth_drift'
@@ -468,6 +519,14 @@ export type AmbientMelodyLoopId =
   | 'upright_piano'
   | 'concert_harp'
   | 'bowed_cello_melody'
+  | 'concert_marimba'
+  | 'concert_vibraphone'
+  | 'bowed_vibraphone_lead'
+  | 'warm_flute'
+  | 'warm_clarinet'
+  | 'dan_tranh'
+  | 'kalimba'
+  | 'hand_chimes'
   | 'swell_guitar'
   | 'felt_piano'
   | 'glass_harmonics'
@@ -712,12 +771,16 @@ export class ProceduralAmbientLoopEngine {
     textureLoop: AmbientTextureLoopId;
     phaseZone?: BreathPhaseZone;
     forcePreview?: boolean;
+    temperament?: MusicalTemperamentId;
+    harmonicGravityBias?: number;
   }): AmbientStepEvent {
     const rootHz = clamp(opts.rootHz, 65, 380);
     const bloom = clamp(opts.bloom, 0, 1);
     const style: AmbientMusicStyleId = opts.style ?? 'velvet_drift';
-    const suspension = computeSuspensionFactor(opts.coherence);
+    const gravBias = clamp(opts.harmonicGravityBias ?? 0, -0.35, 0.35);
+    const suspension = clamp(computeSuspensionFactor(opts.coherence) - gravBias, 0, 1);
     const mood = classifyAmbientMood(suspension);
+    const temperament = opts.temperament ?? 'just';
     const pink = this.innerComposer.nextPink(opts.alphaT ?? 1.0);
     const forcePreview = Boolean(opts.forcePreview);
 
@@ -769,21 +832,30 @@ export class ProceduralAmbientLoopEngine {
     };
 
     const anchorHz = foldRatioHzToBand(rootHz, 110, 215);
-    const chordRootMid = foldRatioHzToBand(anchorHz * bar.rootRatio, 104, 208);
+    const chordRootMid = foldRatioHzToBand(
+      anchorHz * applyTemperamentRatio(bar.rootRatio, temperament),
+      104,
+      208
+    );
     const isChordChange = zone === 0 || forcePreview;
     const isRisingInhale = zone === 0 || zone === 1;
+
+    const tunedVoicingMults =
+      temperament === 'just'
+        ? bar.voicingMultipliers
+        : bar.voicingMultipliers.map((m) => applyTemperamentRatio(m, temperament));
 
     let padFreqsHz: number[] | null = null;
     if (opts.padLoop !== 'off') {
       if (isChordChange) {
         const effBloom = style === 'cinematic_strings' ? Math.max(0.75, bloom) : bloom;
-        padFreqsHz = buildWidePadFreqs(chordRootMid, bar.voicingMultipliers, effBloom);
+        padFreqsHz = buildWidePadFreqs(chordRootMid, tunedVoicingMults, effBloom);
       } else if (
         style === 'chamber_nocturne' &&
         opts.padLoop === 'upright_piano_chords' &&
         zone === 2
       ) {
-        const upperVoices = buildWidePadFreqs(chordRootMid, bar.voicingMultipliers, bloom).slice(1, 4);
+        const upperVoices = buildWidePadFreqs(chordRootMid, tunedVoicingMults, bloom).slice(1, 4);
         if (upperVoices.length >= 2) {
           padFreqsHz = upperVoices;
         }
@@ -808,7 +880,12 @@ export class ProceduralAmbientLoopEngine {
               : rootBassHz;
           bassAccent = 0.78;
         }
-      } else if (opts.bassLoop === 'warm_pedal' || opts.bassLoop === 'bowed_cello') {
+      } else if (
+        opts.bassLoop === 'warm_pedal' ||
+        opts.bassLoop === 'bowed_cello' ||
+        opts.bassLoop === 'bowed_contrabass' ||
+        opts.bassLoop === 'muted_horn_pedal'
+      ) {
         if (isChordChange) {
           bassFreqHz = rootBassHz;
           bassAccent = 1.0;
@@ -828,7 +905,11 @@ export class ProceduralAmbientLoopEngine {
     if (opts.melodyLoop !== 'off') {
       const pool = bar.accentMultipliers;
       const toMelodyHz = (mult: number, lo = 210, hi = 880) =>
-        clamp(foldRatioHzToBand(chordRootMid * mult, lo, hi), lo, hi);
+        clamp(
+          foldRatioHzToBand(chordRootMid * applyTemperamentRatio(mult, temperament), lo, hi),
+          lo,
+          hi
+        );
       const nextPan = (scale = 1.0) => {
         this.panSign = -this.panSign;
         return this.panSign * (0.24 + suspension * 0.16) * scale;

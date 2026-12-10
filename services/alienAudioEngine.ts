@@ -17,6 +17,7 @@ import type { AlienChamberId } from '../components/alien/alienTypes.ts';
 import {
   FractalMusicComposer,
   ProceduralAmbientLoopEngine,
+  applyTemperamentRatio,
   classifyAmbientMood,
   computeBreathPhaseZone,
   computeJazzinessFactor,
@@ -30,7 +31,8 @@ import {
   type BreathPhaseZone,
   type FractalMusicScale,
   type FractalMusicStyle,
-  type GoldenChordVoicing
+  type GoldenChordVoicing,
+  type MusicalTemperamentId
 } from './fractalMusicEngine.ts';
 import {
   ALL_INSTRUMENT_SAMPLE_FILES,
@@ -67,6 +69,7 @@ export type {
   FractalMusicScale,
   FractalMusicStyle,
   GoldenChordVoicing,
+  MusicalTemperamentId,
   SampledInstrumentId
 };
 export {
@@ -76,6 +79,7 @@ export {
   ProceduralAmbientLoopEngine,
   WILDLIFE_SYNC_META,
   WILDLIFE_TURNAROUND_META,
+  applyTemperamentRatio,
   classifyAmbientMood,
   computeBreathPhaseZone,
   computeJazzinessFactor,
@@ -109,6 +113,10 @@ export type AlienDroneTimbre =
   | 'cello_fifth'
   | 'tanpura'
   | 'singing_bowl'
+  | 'contrabass_fifth'
+  | 'muted_horn_bed'
+  | 'bowed_vibe_bed'
+  | 'warm_flute_air'
   | AlienLivingDroneTimbre;
 export type AlienDroneBehavior = 'coherence_swell' | 'steady';
 export type AlienSyncTimbre =
@@ -117,6 +125,10 @@ export type AlienSyncTimbre =
   | 'vocal_ooh'
   | 'tibetan_triad'
   | 'quartz_bloom'
+  | 'harp_golden_bloom'
+  | 'horn_fifth_swell'
+  | 'bowed_vibe_halo'
+  | 'hand_chime_triad'
   | AlienWildlifeSyncTimbre;
 export type AlienTurnaroundTimbre =
   | 'off'
@@ -125,13 +137,73 @@ export type AlienTurnaroundTimbre =
   | 'temple_gong'
   | 'felt_chord'
   | 'breath_swell'
+  | 'hand_chime_cue'
+  | 'harp_pluck_cue'
+  | 'marimba_tap_cue'
+  | 'kalimba_drop_cue'
+  | 'clarinet_sigh_cue'
   | AlienWildlifeTurnaroundTimbre;
 export type AlienHeartbeatTimbre = 'off' | 'stethoscope' | 'sub_pulse' | 'wood_tap' | 'felt_tap';
 export type AlienBreathSource = 'guided' | 'match_h10';
+export type ReverbSpaceId = 'velvet_hall' | 'stone_chapel' | 'intimate_felt' | 'infinite_canyon';
+export type EchoSyncMode = 'free' | 'heart_rr' | 'vascular_ptt' | 'breath_half';
+export type BreathAsymmetryMode = 'balanced' | 'soft_exhale' | 'hold_plateau';
+export type SessionArcMode = 'steady' | 'settle_5m' | 'deepen_10m' | 'dissolve_20m' | 'sleep_fade';
+export type HarmonicGravityMode = 'off' | 'gentle' | 'expressive';
+export type LivingToneEqMode = 'off' | 'soft' | 'adaptive';
+export type BinauralUnderlayerMode =
+  | 'off'
+  | 'theta_45'
+  | 'bentov_70'
+  | 'schumann_783'
+  | 'alpha_100'
+  | 'coherence_adaptive';
+export type ReferencePitchMode = 'c128' | 'a432' | 'a440';
+export type SpatialVectorMode = 'off' | 'posture_balance' | 'dyadic_converge';
+
+export type ModMatrixSourceId =
+  | 'off'
+  | 'coherence'
+  | 'mayer_lock'
+  | 'alpha_t'
+  | 'dist_en'
+  | 'pip'
+  | 'stillness'
+  | 'consonance'
+  | 'cardio_resp_lock'
+  | 'vagal_air'
+  | 'dyadic_plv'
+  | 'geomagnetic_kp';
+
+export type ModMatrixTargetId =
+  | 'harmonic_bloom'
+  | 'tape_echo_send'
+  | 'filter_openness'
+  | 'shimmer_send'
+  | 'stereo_width'
+  | 'breath_swell'
+  | 'binaural_shift'
+  | 'warmth_drive';
+
+export interface ModMatrixSlot {
+  source: ModMatrixSourceId;
+  target: ModMatrixTargetId;
+  depth: number; // -1..+1
+}
 
 export interface AlienAudioMixerConfig {
+  activePresetId?: string | null;
+  lockVoiceKey?: boolean;
   masterVolume: number;       // 0.05..1.0
   reverbMix: number;          // 0.0..1.0
+  reverbSpace?: ReverbSpaceId;
+  reverbPreDelayMs?: number;  // 0..120
+  reverbDecaySec?: number;    // 0.8..10.0
+  shimmerSend?: number;       // 0.0..1.0
+  tapeEchoFeedback?: number;  // 0.10..0.58
+  tapeWowDepth?: number;      // 0.0..1.0
+  tapeToneHz?: number;        // 600..2400
+  echoSyncMode?: EchoSyncMode;
   rootPitchHz: number;        // 80..340 Hz vocal humming & harmonic anchor
   voiceRange: AlienVoiceRangeId;
   breathSource: AlienBreathSource;
@@ -139,6 +211,20 @@ export interface AlienAudioMixerConfig {
   breathVolume: number;       // 0.0..1.0
   breathBrightness: number;   // 0.0..1.0
   breathDepth: number;        // 0.1..1.0
+  breathAsymmetry?: BreathAsymmetryMode;
+  exhaleWarmth?: number;      // 0.0..1.0
+  breathStereoOrbit?: number; // 0.0..1.0
+  stillnessQuietude?: number; // 0.0..1.0
+  sessionArc?: SessionArcMode;
+  harmonicGravity?: HarmonicGravityMode;
+  livingToneEq?: LivingToneEqMode;
+  binauralMode?: BinauralUnderlayerMode;
+  binauralDepth?: number;     // 0.0..1.0
+  temperament?: MusicalTemperamentId;
+  referencePitch?: ReferencePitchMode;
+  rsaPulseCoupling?: boolean;
+  spatialVectorMode?: SpatialVectorMode;
+  modMatrix?: readonly [ModMatrixSlot, ModMatrixSlot, ModMatrixSlot];
   droneTimbre: AlienDroneTimbre;
   droneBehavior: AlienDroneBehavior;
   droneVolume: number;        // 0.0..1.0
@@ -270,11 +356,80 @@ export function resolveMusicalPreviewTimbre(
     syncTimbre === 'cello_swell' ||
     syncTimbre === 'vocal_ooh' ||
     syncTimbre === 'tibetan_triad' ||
-    syncTimbre === 'quartz_bloom'
+    syncTimbre === 'quartz_bloom' ||
+    syncTimbre === 'harp_golden_bloom' ||
+    syncTimbre === 'horn_fifth_swell' ||
+    syncTimbre === 'bowed_vibe_halo' ||
+    syncTimbre === 'hand_chime_triad'
   ) {
     return syncTimbre;
   }
   return 'cello_swell';
+}
+
+export const EMPTY_MOD_MATRIX: readonly [ModMatrixSlot, ModMatrixSlot, ModMatrixSlot] = [
+  { source: 'off', target: 'harmonic_bloom', depth: 0 },
+  { source: 'off', target: 'tape_echo_send', depth: 0 },
+  { source: 'off', target: 'filter_openness', depth: 0 }
+];
+
+export const EMPTY_MOD_OFFSETS: Record<ModMatrixTargetId, number> = {
+  harmonic_bloom: 0,
+  tape_echo_send: 0,
+  filter_openness: 0,
+  shimmer_send: 0,
+  stereo_width: 0,
+  breath_swell: 0,
+  binaural_shift: 0,
+  warmth_drive: 0
+};
+
+/**
+ * Computes unconditional-stability Hadamard FDN feedback gain for a given RT60 (0.8..12s).
+ */
+export function computeHadamardFdnFeedback(targetRt60Sec: number, meanDelaySec = 0.0714): number {
+  const rt60 = Number.isFinite(targetRt60Sec) ? Math.max(0.8, Math.min(12.0, targetRt60Sec)) : 5.6;
+  const g = Math.pow(10, (-3 * meanDelaySec) / rt60);
+  return Math.max(0.12, Math.min(0.962, g));
+}
+
+/**
+ * Evaluates the 3-slot Biometric Modulation Matrix with strict [-0.55, +0.45] headroom clamping,
+ * blind-trial cardiac isolation, and silent SQI freeze when signal quality drops below 0.45.
+ */
+export function computeClampedModMatrixOffsets(
+  slots: readonly ModMatrixSlot[],
+  sourceValues: Partial<Record<ModMatrixSourceId, number>>,
+  blindLocked: boolean,
+  sqiGate: number,
+  prevOffsets: Record<ModMatrixTargetId, number> = EMPTY_MOD_OFFSETS
+): Record<ModMatrixTargetId, number> {
+  if (sqiGate < 0.45) {
+    return { ...prevOffsets };
+  }
+  const out: Record<ModMatrixTargetId, number> = { ...EMPTY_MOD_OFFSETS };
+  for (let i = 0; i < Math.min(3, slots.length); i++) {
+    const slot = slots[i];
+    if (!slot || slot.source === 'off' || Math.abs(slot.depth) < 0.005) continue;
+    if (
+      blindLocked &&
+      (slot.source === 'cardio_resp_lock' ||
+        slot.source === 'coherence' ||
+        slot.source === 'mayer_lock' ||
+        slot.target === 'binaural_shift')
+    ) {
+      continue;
+    }
+    const raw = sourceValues[slot.source];
+    const norm = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw as number)) : 0.5;
+    // Center around 0.5 so neutral baselines produce 0 offset
+    const centered = (norm - 0.5) * 1.4;
+    out[slot.target] += slot.depth * centered;
+  }
+  (Object.keys(out) as ModMatrixTargetId[]).forEach((k) => {
+    out[k] = Math.max(-0.55, Math.min(0.45, out[k]));
+  });
+  return out;
 }
 
 export interface AlienNoiseProfileMeta {
@@ -414,8 +569,18 @@ export const VOICE_RANGE_PRESETS: {
 ];
 
 export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
+  activePresetId: 'velvet_muse',
+  lockVoiceKey: false,
   masterVolume: 0.78,
   reverbMix: 0.64,
+  reverbSpace: 'velvet_hall',
+  reverbPreDelayMs: 22,
+  reverbDecaySec: 5.6,
+  shimmerSend: 0.0,
+  tapeEchoFeedback: 0.30,
+  tapeWowDepth: 0.25,
+  tapeToneHz: 1180,
+  echoSyncMode: 'free',
   rootPitchHz: 128,
   voiceRange: 'baritone',
   breathSource: 'guided',
@@ -423,6 +588,20 @@ export const DEFAULT_ALIEN_AUDIO_MIXER_CONFIG: AlienAudioMixerConfig = {
   breathVolume: 0.34,
   breathBrightness: 0.38,
   breathDepth: 0.80,
+  breathAsymmetry: 'balanced',
+  exhaleWarmth: 0.20,
+  breathStereoOrbit: 0.0,
+  stillnessQuietude: 0.25,
+  sessionArc: 'steady',
+  harmonicGravity: 'gentle',
+  livingToneEq: 'soft',
+  binauralMode: 'off',
+  binauralDepth: 0.35,
+  temperament: 'just',
+  referencePitch: 'c128',
+  rsaPulseCoupling: false,
+  spatialVectorMode: 'off',
+  modMatrix: EMPTY_MOD_MATRIX,
   droneTimbre: 'off',
   droneBehavior: 'coherence_swell',
   droneVolume: 0.46,
@@ -461,6 +640,14 @@ export interface AlienAudioTelemetry {
   dyadicPlv: number; // 0..1
   neuroCap: number; // 0..1
   pacerActive: boolean;
+  // Extended physiological bridge fields
+  cardioRespPhaseLock?: number; // 0..1
+  vagalAirRatio?: number; // 0..1
+  rrIntervalMs?: number; // 400..1500
+  vascularPttMs?: number; // 120..380
+  postureTiltBias?: number; // -1..+1
+  geomagneticKpNorm?: number; // 0..1
+  signalQualityGate?: number; // 0..1
 }
 
 const CHANNEL_ID = 'alien_meditative_synth';
@@ -534,6 +721,10 @@ export function clampAlienAudioMixerConfig(
     'cello_fifth',
     'tanpura',
     'singing_bowl',
+    'contrabass_fifth',
+    'muted_horn_bed',
+    'bowed_vibe_bed',
+    'warm_flute_air',
     ...LIVING_DRONE_META.map((d) => d.id)
   ];
   const validBehavior: AlienDroneBehavior[] = ['coherence_swell', 'steady'];
@@ -543,6 +734,10 @@ export function clampAlienAudioMixerConfig(
     'vocal_ooh',
     'tibetan_triad',
     'quartz_bloom',
+    'harp_golden_bloom',
+    'horn_fifth_swell',
+    'bowed_vibe_halo',
+    'hand_chime_triad',
     ...WILDLIFE_SYNC_META.map((s) => s.id)
   ];
   const validTurn: AlienTurnaroundTimbre[] = [
@@ -552,6 +747,11 @@ export function clampAlienAudioMixerConfig(
     'temple_gong',
     'felt_chord',
     'breath_swell',
+    'hand_chime_cue',
+    'harp_pluck_cue',
+    'marimba_tap_cue',
+    'kalimba_drop_cue',
+    'clarinet_sigh_cue',
     ...WILDLIFE_TURNAROUND_META.map((t) => t.id)
   ];
   const validHb: AlienHeartbeatTimbre[] = ['off', 'stethoscope', 'sub_pulse', 'wood_tap', 'felt_tap'];
@@ -569,6 +769,9 @@ export function clampAlienAudioMixerConfig(
     'chamber_strings',
     'upright_piano_chords',
     'bowed_glass',
+    'muted_horn_choir',
+    'bowed_vibe_pad',
+    'clarinet_choir',
     'velvet_pad',
     'tape_strings',
     'rhodes_cloud',
@@ -576,6 +779,8 @@ export function clampAlienAudioMixerConfig(
   ];
   const validBassLoops: AmbientBassLoopId[] = [
     'bowed_cello',
+    'bowed_contrabass',
+    'muted_horn_pedal',
     'breath_pulse',
     'warm_pedal',
     'fifth_drift',
@@ -585,6 +790,14 @@ export function clampAlienAudioMixerConfig(
     'upright_piano',
     'concert_harp',
     'bowed_cello_melody',
+    'concert_marimba',
+    'concert_vibraphone',
+    'bowed_vibraphone_lead',
+    'warm_flute',
+    'warm_clarinet',
+    'dan_tranh',
+    'kalimba',
+    'hand_chimes',
     'swell_guitar',
     'felt_piano',
     'glass_harmonics',
@@ -592,6 +805,58 @@ export function clampAlienAudioMixerConfig(
     'off'
   ];
   const validTextureLoops: AmbientTextureLoopId[] = ['tape_echo', 'shimmer_wash', 'warm_air', 'off'];
+  const validReverbSpaces: ReverbSpaceId[] = [
+    'velvet_hall',
+    'stone_chapel',
+    'intimate_felt',
+    'infinite_canyon'
+  ];
+  const validEchoSync: EchoSyncMode[] = ['free', 'heart_rr', 'vascular_ptt', 'breath_half'];
+  const validBreathAsym: BreathAsymmetryMode[] = ['balanced', 'soft_exhale', 'hold_plateau'];
+  const validSessionArc: SessionArcMode[] = [
+    'steady',
+    'settle_5m',
+    'deepen_10m',
+    'dissolve_20m',
+    'sleep_fade'
+  ];
+  const validHarmonicGravity: HarmonicGravityMode[] = ['off', 'gentle', 'expressive'];
+  const validLivingEq: LivingToneEqMode[] = ['off', 'soft', 'adaptive'];
+  const validBinauralModes: BinauralUnderlayerMode[] = [
+    'off',
+    'theta_45',
+    'bentov_70',
+    'schumann_783',
+    'alpha_100',
+    'coherence_adaptive'
+  ];
+  const validTemperaments: MusicalTemperamentId[] = ['just', 'chapel_81', 'pythagorean', 'equal'];
+  const validRefPitches: ReferencePitchMode[] = ['c128', 'a432', 'a440'];
+  const validSpatialModes: SpatialVectorMode[] = ['off', 'posture_balance', 'dyadic_converge'];
+  const validModSources: ModMatrixSourceId[] = [
+    'off',
+    'coherence',
+    'mayer_lock',
+    'alpha_t',
+    'dist_en',
+    'pip',
+    'stillness',
+    'consonance',
+    'cardio_resp_lock',
+    'vagal_air',
+    'dyadic_plv',
+    'geomagnetic_kp'
+  ];
+  const validModTargets: ModMatrixTargetId[] = [
+    'harmonic_bloom',
+    'tape_echo_send',
+    'filter_openness',
+    'shimmer_send',
+    'stereo_width',
+    'breath_swell',
+    'binaural_shift',
+    'warmth_drive'
+  ];
 
   const rawPad = partial.ambientPadLoop as string | undefined;
   const migratedPad: AmbientPadLoopId | undefined =
@@ -657,9 +922,49 @@ export function clampAlienAudioMixerConfig(
   const nextRoot = snappedKey.pitchHz;
   const voiceRange = detectVoiceRangePreset(nextRoot);
 
+  const clampModMatrix = (
+    raw?: readonly ModMatrixSlot[],
+    fallback: readonly [ModMatrixSlot, ModMatrixSlot, ModMatrixSlot] = EMPTY_MOD_MATRIX
+  ): readonly [ModMatrixSlot, ModMatrixSlot, ModMatrixSlot] => {
+    const srcArr = Array.isArray(raw) ? raw : fallback;
+    const normSlot = (idx: number): ModMatrixSlot => {
+      const s = srcArr[idx];
+      const fb = fallback[idx] ?? { source: 'off', target: 'harmonic_bloom', depth: 0 };
+      if (!s || typeof s !== 'object') return { ...fb };
+      return {
+        source: validModSources.includes(s.source) ? s.source : fb.source,
+        target: validModTargets.includes(s.target) ? s.target : fb.target,
+        depth: clamp(s.depth ?? fb.depth, -1, 1)
+      };
+    };
+    return [normSlot(0), normSlot(1), normSlot(2)];
+  };
+
   return {
+    activePresetId:
+      partial.activePresetId === null
+        ? null
+        : typeof partial.activePresetId === 'string'
+          ? partial.activePresetId.slice(0, 64)
+          : (base.activePresetId ?? null),
+    lockVoiceKey:
+      typeof partial.lockVoiceKey === 'boolean' ? partial.lockVoiceKey : (base.lockVoiceKey ?? false),
     masterVolume: clamp(partial.masterVolume ?? base.masterVolume, 0.05, 1.0),
     reverbMix: clamp(partial.reverbMix ?? base.reverbMix, 0.0, 1.0),
+    reverbSpace:
+      partial.reverbSpace && validReverbSpaces.includes(partial.reverbSpace)
+        ? partial.reverbSpace
+        : (base.reverbSpace ?? 'velvet_hall'),
+    reverbPreDelayMs: clamp(partial.reverbPreDelayMs ?? base.reverbPreDelayMs ?? 22, 0, 120),
+    reverbDecaySec: clamp(partial.reverbDecaySec ?? base.reverbDecaySec ?? 5.6, 0.8, 10.0),
+    shimmerSend: clamp(partial.shimmerSend ?? base.shimmerSend ?? 0, 0, 1),
+    tapeEchoFeedback: clamp(partial.tapeEchoFeedback ?? base.tapeEchoFeedback ?? 0.3, 0.1, 0.58),
+    tapeWowDepth: clamp(partial.tapeWowDepth ?? base.tapeWowDepth ?? 0.25, 0, 1),
+    tapeToneHz: clamp(partial.tapeToneHz ?? base.tapeToneHz ?? 1180, 600, 2400),
+    echoSyncMode:
+      partial.echoSyncMode && validEchoSync.includes(partial.echoSyncMode)
+        ? partial.echoSyncMode
+        : (base.echoSyncMode ?? 'free'),
     rootPitchHz: nextRoot,
     voiceRange,
     breathSource:
@@ -671,6 +976,47 @@ export function clampAlienAudioMixerConfig(
     breathVolume: clamp(partial.breathVolume ?? base.breathVolume, 0.0, 1.0),
     breathBrightness: clamp(partial.breathBrightness ?? base.breathBrightness, 0.0, 1.0),
     breathDepth: clamp(partial.breathDepth ?? base.breathDepth, 0.1, 1.0),
+    breathAsymmetry:
+      partial.breathAsymmetry && validBreathAsym.includes(partial.breathAsymmetry)
+        ? partial.breathAsymmetry
+        : (base.breathAsymmetry ?? 'balanced'),
+    exhaleWarmth: clamp(partial.exhaleWarmth ?? base.exhaleWarmth ?? 0.2, 0, 1),
+    breathStereoOrbit: clamp(partial.breathStereoOrbit ?? base.breathStereoOrbit ?? 0, 0, 1),
+    stillnessQuietude: clamp(partial.stillnessQuietude ?? base.stillnessQuietude ?? 0.25, 0, 1),
+    sessionArc:
+      partial.sessionArc && validSessionArc.includes(partial.sessionArc)
+        ? partial.sessionArc
+        : (base.sessionArc ?? 'steady'),
+    harmonicGravity:
+      partial.harmonicGravity && validHarmonicGravity.includes(partial.harmonicGravity)
+        ? partial.harmonicGravity
+        : (base.harmonicGravity ?? 'gentle'),
+    livingToneEq:
+      partial.livingToneEq && validLivingEq.includes(partial.livingToneEq)
+        ? partial.livingToneEq
+        : (base.livingToneEq ?? 'soft'),
+    binauralMode:
+      partial.binauralMode && validBinauralModes.includes(partial.binauralMode)
+        ? partial.binauralMode
+        : (base.binauralMode ?? 'off'),
+    binauralDepth: clamp(partial.binauralDepth ?? base.binauralDepth ?? 0.35, 0, 1),
+    temperament:
+      partial.temperament && validTemperaments.includes(partial.temperament)
+        ? partial.temperament
+        : (base.temperament ?? 'just'),
+    referencePitch:
+      partial.referencePitch && validRefPitches.includes(partial.referencePitch)
+        ? partial.referencePitch
+        : (base.referencePitch ?? 'c128'),
+    rsaPulseCoupling:
+      typeof partial.rsaPulseCoupling === 'boolean'
+        ? partial.rsaPulseCoupling
+        : (base.rsaPulseCoupling ?? false),
+    spatialVectorMode:
+      partial.spatialVectorMode && validSpatialModes.includes(partial.spatialVectorMode)
+        ? partial.spatialVectorMode
+        : (base.spatialVectorMode ?? 'off'),
+    modMatrix: clampModMatrix(partial.modMatrix, base.modMatrix ?? EMPTY_MOD_MATRIX),
     droneTimbre:
       partial.droneTimbre && validDrone.includes(partial.droneTimbre) ? partial.droneTimbre : base.droneTimbre,
     droneBehavior:
@@ -899,30 +1245,55 @@ export function generateNormalizedNoiseSamples(
   return out;
 }
 
-function buildHallReverbIR(ctx: AudioContext, durationSec = 5.6): AudioBuffer {
+const EARLY_ROOM_DUR_SEC: Record<ReverbSpaceId, number> = {
+  intimate_felt: 1.0,
+  stone_chapel: 1.4,
+  velvet_hall: 1.7,
+  infinite_canyon: 1.8
+};
+
+function buildEarlyRoomIR(ctx: AudioContext, space: ReverbSpaceId): AudioBuffer {
   const sr = ctx.sampleRate;
-  const len = Math.floor(sr * durationSec);
+  const durationSec = EARLY_ROOM_DUR_SEC[space] ?? 1.7;
+  const len = Math.max(1024, Math.floor(sr * durationSec));
   const buf = ctx.createBuffer(2, len, sr);
+  const brightScale =
+    space === 'stone_chapel' ? 0.18 : space === 'intimate_felt' ? 0.07 : space === 'infinite_canyon' ? 0.10 : 0.13;
+  const attackSec = space === 'intimate_felt' ? 0.014 : space === 'stone_chapel' ? 0.022 : 0.042;
+  const decayRate = space === 'intimate_felt' ? 4.8 : space === 'stone_chapel' ? 3.2 : 2.6;
+
   for (let ch = 0; ch < 2; ch++) {
     const data = buf.getChannelData(ch);
     let lp1 = 0;
     let lp2 = 0;
-    let seed = ch === 0 ? 0x2a7f13 : 0x9c4e71;
+    let seed = (ch === 0 ? 0x2a7f13 : 0x9c4e71) ^ (space.length * 0x1357);
     const rand = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return (seed / 4294967296) * 2 - 1;
     };
     for (let i = 0; i < len; i++) {
       const t = i / len;
-      const attack = Math.min(1, i / (sr * 0.055));
-      const decay = 0.58 * Math.exp(-t * 3.8) + 0.42 * Math.exp(-t * 1.45);
-      const alpha = 0.045 + 0.14 * Math.pow(1 - t, 1.6);
+      const attack = Math.min(1, i / (sr * attackSec));
+      const decay = 0.62 * Math.exp(-t * decayRate) + 0.38 * Math.exp(-t * (decayRate * 0.55));
+      const alpha = 0.035 + brightScale * Math.pow(1 - t, 1.5);
       lp1 += alpha * (rand() - lp1);
       lp2 += alpha * (lp1 - lp2);
-      data[i] = lp2 * attack * decay * 0.34;
+      data[i] = lp2 * attack * decay * 0.30;
     }
   }
   return buf;
+}
+
+function buildSoftLimiterClipCurve(): Float32Array<ArrayBuffer> {
+  const n = 257;
+  const buf = new ArrayBuffer(n * 4);
+  const curve = new Float32Array(buf);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    // Smooth 3rd-order soft clip: f(x) = 1.5 * (x - x^3 / 3) * 0.68 -> strictly bounded below 1.0
+    curve[i] = Math.max(-0.96, Math.min(0.96, x - (x * x * x) / 6));
+  }
+  return curve;
 }
 
 function buildSoftTapeSaturationCurve(): Float32Array<ArrayBuffer> {
@@ -958,13 +1329,31 @@ class AlienMeditativeAudioEngine {
   private legacyListeners = new Set<(active: boolean, volume: number, mode: AlienAudioMode) => void>();
   private configListeners = new Set<(cfg: AlienAudioMixerConfig, active: boolean) => void>();
 
-  // Master safety stage (peak safety limiter — never pumps the breath wave)
+  // Master safety stage (3-Band Autonomic EQ -> soft-clip -> peak safety limiter -> masterGain)
+  private mixPreEqBus: GainNode | null = null;
+  private eqLow: BiquadFilterNode | null = null;
+  private eqMid: BiquadFilterNode | null = null;
+  private eqHigh: BiquadFilterNode | null = null;
   private safetyBus: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private wetBus: GainNode | null = null;
   private wetGain: GainNode | null = null;
+  private preDelayNode: DelayNode | null = null;
+  private earlyConvA: ConvolverNode | null = null;
+  private earlyConvB: ConvolverNode | null = null;
+  private earlyGainA: GainNode | null = null;
+  private earlyGainB: GainNode | null = null;
+  private activeEarlySlot: 'A' | 'B' = 'A';
+  private activeReverbSpace: ReverbSpaceId = 'velvet_hall';
+  private reverbIrCache = new Map<string, AudioBuffer>();
+  private fdnFbGains: GainNode[] = [];
+  private fdnLpfNodes: BiquadFilterNode[] = [];
+  private fdnLfoOscs: OscillatorNode[] = [];
+  private shimmerBus: GainNode | null = null;
+  private shimmerGain: GainNode | null = null;
+  private softClipNode: WaveShaperNode | null = null;
 
-  // Dedicated Breath Wave bus (38 Hz HPF + 2-pole LPF cascade)
+  // Dedicated Breath Wave bus (38 Hz HPF + 2-pole LPF cascade + stereo orbit panner)
   private noiseCache = new Map<Exclude<AlienNoiseModel, 'off'>, AudioBuffer>();
   private activeNoiseModel: AlienNoiseModel = 'off';
   private noiseSrc: AudioBufferSourceNode | null = null;
@@ -972,8 +1361,9 @@ class AlienMeditativeAudioEngine {
   private breathLpf1: BiquadFilterNode | null = null;
   private breathLpf2: BiquadFilterNode | null = null;
   private breathGain: GainNode | null = null;
+  private breathOrbitPanner: StereoPannerNode | null = null;
 
-  // Dedicated Polyvagal Humming Drone bus
+  // Dedicated Polyvagal Humming Drone bus + acoustic sustained drone bus
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
   private droneOsc3: OscillatorNode | null = null;
@@ -985,6 +1375,16 @@ class AlienMeditativeAudioEngine {
   private droneFormant: BiquadFilterNode | null = null;
   private droneLpf: BiquadFilterNode | null = null;
   private droneGain: GainNode | null = null;
+  private acousticDroneBus: GainNode | null = null;
+  private lastAcousticDroneAt = -100;
+
+  // Safety-gated internal Binaural & Earth Resonance Layer
+  private binOscL: OscillatorNode | null = null;
+  private binOscR: OscillatorNode | null = null;
+  private binPanL: StereoPannerNode | null = null;
+  private binPanR: StereoPannerNode | null = null;
+  private binFilter: BiquadFilterNode | null = null;
+  private binGain: GainNode | null = null;
 
   // Telemetry smoothing, 1/f composer & cadence state
   private composer = new FractalMusicComposer();
@@ -1028,6 +1428,13 @@ class AlienMeditativeAudioEngine {
   private tapeSendGain: GainNode | null = null;
   private tapeDelayL: DelayNode | null = null;
   private tapeDelayR: DelayNode | null = null;
+  private tapeDelayLB: DelayNode | null = null;
+  private tapeDelayRB: DelayNode | null = null;
+  private tapeBankAGain: GainNode | null = null;
+  private tapeBankBGain: GainNode | null = null;
+  private activeTapeBank: 'A' | 'B' = 'A';
+  private activeTapeDelayLSec = 0.54;
+  private activeTapeDelayRSec = 0.78;
   private tapeLpf: BiquadFilterNode | null = null;
   private tapeFeedback: GainNode | null = null;
   private tapePanL: StereoPannerNode | null = null;
@@ -1040,6 +1447,12 @@ class AlienMeditativeAudioEngine {
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
   private unsubSamples: (() => void) | null = null;
   private sessionFadeFactor = 1.0;
+  private sessionStartedAtSec = 0;
+  private lastBreathPhaseValue = 0;
+  private latestTelemetry: AlienAudioTelemetry | null = null;
+  private modOffsets: Record<ModMatrixTargetId, number> = { ...EMPTY_MOD_OFFSETS };
+  private externalBinauralActive = false;
+  private externalBinauralOwnerLabel: string | null = null;
   private syncingExternal = false;
   private cueCtx: AudioContext | null = null;
   private cueCtxTimer: number | null = null;
@@ -1055,9 +1468,21 @@ class AlienMeditativeAudioEngine {
       }
     });
 
+    audioArbiter.subscribeLayers((layers) => {
+      const extBin = layers.find(
+        (l) => l.id !== CHANNEL_ID && (l.group === 'BINAURAL' || l.group === 'SOLO_LAB')
+      );
+      this.externalBinauralActive = Boolean(extBin);
+      this.externalBinauralOwnerLabel = extBin?.label ?? null;
+      if (this.running && this.ctx) {
+        this.applyBinauralUnderlayer(this.ctx.currentTime);
+      }
+    });
+
     audioArbiter.subscribeBlindLock((locked) => {
       if (this.running && this.ctx) {
         this.applyEffectiveMasterGain(this.ctx.currentTime);
+        this.applyBinauralUnderlayer(this.ctx.currentTime);
         if (locked) {
           this.samples.setLivingDroneTrack(null);
           this.samples.setLivingDroneGain(this.ctx.currentTime, 0.0001, 0.08, 6000);
@@ -1191,6 +1616,10 @@ class AlienMeditativeAudioEngine {
     };
   }
 
+  public getExternalBinauralOwner(): string | null {
+    return this.externalBinauralOwnerLabel;
+  }
+
   private preloadActiveSampleCues() {
     const syncMeta = WILDLIFE_SYNC_MAP[this.config.syncTimbre as AlienWildlifeSyncTimbre];
     this.samples.preloadCue('sync', syncMeta ? syncMeta.filename : null, syncMeta?.maxHfRatio);
@@ -1199,23 +1628,70 @@ class AlienMeditativeAudioEngine {
   }
 
   private preloadActiveInstrumentSamples() {
-    if (!this.ctx || !this.config.ambientMusicEnabled) return;
-    if (this.config.ambientPadLoop === 'chamber_strings') {
-      this.instruments.preloadInstrument(this.ctx, 'chamber_strings');
-    } else if (this.config.ambientPadLoop === 'upright_piano_chords') {
-      this.instruments.preloadInstrument(this.ctx, 'upright_piano');
-    } else if (this.config.ambientPadLoop === 'bowed_glass') {
-      this.instruments.preloadInstrument(this.ctx, 'bowed_glass');
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const padInstMap: Partial<Record<AmbientPadLoopId, SampledInstrumentId>> = {
+      chamber_strings: 'chamber_strings',
+      upright_piano_chords: 'upright_piano',
+      bowed_glass: 'bowed_glass',
+      muted_horn_choir: 'muted_horn',
+      bowed_vibe_pad: 'bowed_vibraphone',
+      clarinet_choir: 'warm_clarinet'
+    };
+    const bassInstMap: Partial<Record<AmbientBassLoopId, SampledInstrumentId>> = {
+      bowed_cello: 'bowed_cello',
+      bowed_contrabass: 'bowed_contrabass',
+      muted_horn_pedal: 'muted_horn'
+    };
+    const melInstMap: Partial<Record<AmbientMelodyLoopId, SampledInstrumentId>> = {
+      upright_piano: 'upright_piano',
+      concert_harp: 'concert_harp',
+      bowed_cello_melody: 'bowed_cello',
+      concert_marimba: 'concert_marimba',
+      concert_vibraphone: 'concert_vibraphone',
+      bowed_vibraphone_lead: 'bowed_vibraphone',
+      warm_flute: 'warm_flute',
+      warm_clarinet: 'warm_clarinet',
+      dan_tranh: 'dan_tranh',
+      kalimba: 'kalimba',
+      hand_chimes: 'hand_chimes'
+    };
+    if (this.config.ambientMusicEnabled) {
+      const pInst = padInstMap[this.config.ambientPadLoop];
+      if (pInst) this.instruments.preloadInstrument(ctx, pInst);
+      const bInst = bassInstMap[this.config.ambientBassLoop];
+      if (bInst) this.instruments.preloadInstrument(ctx, bInst);
+      const mInst = melInstMap[this.config.ambientMelodyLoop];
+      if (mInst) this.instruments.preloadInstrument(ctx, mInst);
     }
-    if (this.config.ambientBassLoop === 'bowed_cello') {
-      this.instruments.preloadInstrument(this.ctx, 'bowed_cello');
+    if (this.config.droneTimbre === 'contrabass_fifth') {
+      this.instruments.preloadInstrument(ctx, 'bowed_contrabass');
+    } else if (this.config.droneTimbre === 'muted_horn_bed') {
+      this.instruments.preloadInstrument(ctx, 'muted_horn');
+    } else if (this.config.droneTimbre === 'bowed_vibe_bed') {
+      this.instruments.preloadInstrument(ctx, 'bowed_vibraphone');
+    } else if (this.config.droneTimbre === 'warm_flute_air') {
+      this.instruments.preloadInstrument(ctx, 'warm_flute');
     }
-    if (this.config.ambientMelodyLoop === 'upright_piano') {
-      this.instruments.preloadInstrument(this.ctx, 'upright_piano');
-    } else if (this.config.ambientMelodyLoop === 'concert_harp') {
-      this.instruments.preloadInstrument(this.ctx, 'concert_harp');
-    } else if (this.config.ambientMelodyLoop === 'bowed_cello_melody') {
-      this.instruments.preloadInstrument(this.ctx, 'bowed_cello');
+    if (this.config.syncTimbre === 'harp_golden_bloom') {
+      this.instruments.preloadInstrument(ctx, 'concert_harp');
+    } else if (this.config.syncTimbre === 'horn_fifth_swell') {
+      this.instruments.preloadInstrument(ctx, 'muted_horn');
+    } else if (this.config.syncTimbre === 'bowed_vibe_halo') {
+      this.instruments.preloadInstrument(ctx, 'bowed_vibraphone');
+    } else if (this.config.syncTimbre === 'hand_chime_triad') {
+      this.instruments.preloadInstrument(ctx, 'hand_chimes');
+    }
+    if (this.config.turnaroundTimbre === 'hand_chime_cue') {
+      this.instruments.preloadInstrument(ctx, 'hand_chimes');
+    } else if (this.config.turnaroundTimbre === 'harp_pluck_cue') {
+      this.instruments.preloadInstrument(ctx, 'concert_harp');
+    } else if (this.config.turnaroundTimbre === 'marimba_tap_cue') {
+      this.instruments.preloadInstrument(ctx, 'concert_marimba');
+    } else if (this.config.turnaroundTimbre === 'kalimba_drop_cue') {
+      this.instruments.preloadInstrument(ctx, 'kalimba');
+    } else if (this.config.turnaroundTimbre === 'clarinet_sigh_cue') {
+      this.instruments.preloadInstrument(ctx, 'warm_clarinet');
     }
   }
 
@@ -1320,9 +1796,9 @@ class AlienMeditativeAudioEngine {
       if (this.masterGain) {
         this.applyEffectiveMasterGain(now);
       }
-      if (this.wetGain) {
-        this.wetGain.gain.setTargetAtTime(this.config.reverbMix * 0.55, now, 0.08);
-      }
+      this.applySpaceAndTapeParameters(now);
+      this.applyBinauralUnderlayer(now);
+      this.applyAutonomicEq(now);
       if (this.config.noiseModel !== prevNoise || this.config.noiseModel !== this.activeNoiseModel) {
         this.applyNoiseModel(this.config.noiseModel);
       }
@@ -1398,7 +1874,29 @@ class AlienMeditativeAudioEngine {
 
     const now = ctx.currentTime;
 
-    // 1. Transparent peak safety limiter (normal signals stay cleanly below -2.5 dB -> zero pumping!)
+    // 1. Pre-limiter 3-Band Autonomic EQ -> Soft Clipper -> Transparent Peak Safety Limiter (-2.5 dB)
+    const mixPreEqBus = ctx.createGain();
+    mixPreEqBus.gain.setValueAtTime(1.0, now);
+
+    const eqLow = ctx.createBiquadFilter();
+    eqLow.type = 'lowshelf';
+    eqLow.frequency.setValueAtTime(140, now);
+    eqLow.gain.setValueAtTime(0, now);
+
+    const eqMid = ctx.createBiquadFilter();
+    eqMid.type = 'peaking';
+    eqMid.frequency.setValueAtTime(620, now);
+    eqMid.Q.setValueAtTime(0.65, now);
+    eqMid.gain.setValueAtTime(0, now);
+
+    const eqHigh = ctx.createBiquadFilter();
+    eqHigh.type = 'highshelf';
+    eqHigh.frequency.setValueAtTime(2400, now);
+    eqHigh.gain.setValueAtTime(0, now);
+
+    const softClip = ctx.createWaveShaper();
+    softClip.curve = buildSoftLimiterClipCurve();
+
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.setValueAtTime(-2.5, now);
     limiter.knee.setValueAtTime(6, now);
@@ -1413,22 +1911,158 @@ class AlienMeditativeAudioEngine {
       now,
       0.08
     );
+
+    mixPreEqBus.connect(eqLow);
+    eqLow.connect(eqMid);
+    eqMid.connect(eqHigh);
+    eqHigh.connect(softClip);
+    softClip.connect(limiter);
     limiter.connect(masterGain);
     masterGain.connect(ctx.destination);
+
+    this.mixPreEqBus = mixPreEqBus;
+    this.eqLow = eqLow;
+    this.eqMid = eqMid;
+    this.eqHigh = eqHigh;
+    this.softClipNode = softClip;
     this.safetyBus = limiter;
     this.masterGain = masterGain;
 
-    // 2. Dark Velvet Hall Reverb Bus (5.6 s cavernous hall)
-    const convolver = ctx.createConvolver();
-    convolver.buffer = buildHallReverbIR(ctx, 5.6);
+    // 2. Acoustic Space Designer: Pre-Delay -> Dual Crossfading Early-Room IR (<= 1.8 s) + 4-Ch Hadamard FDN Tail
+    const wetBus = ctx.createGain();
+    wetBus.gain.setValueAtTime(1.0, now);
+    const mudTrim = ctx.createBiquadFilter();
+    mudTrim.type = 'peaking';
+    mudTrim.frequency.setValueAtTime(210, now);
+    mudTrim.Q.setValueAtTime(0.8, now);
+    mudTrim.gain.setValueAtTime(-2.5, now);
+
+    const preDelayNode = ctx.createDelay(0.20);
+    preDelayNode.delayTime.setValueAtTime(
+      clamp((this.config.reverbPreDelayMs ?? 22) / 1000, 0, 0.12),
+      now
+    );
+
+    const initialSpace = this.config.reverbSpace ?? 'velvet_hall';
+    const initialIr = this.getOrBuildEarlyRoomIR(ctx, initialSpace);
+    const convA = ctx.createConvolver();
+    convA.buffer = initialIr;
+    const convB = ctx.createConvolver();
+    convB.buffer = initialIr;
+    const earlyGainA = ctx.createGain();
+    earlyGainA.gain.setValueAtTime(0.68, now);
+    const earlyGainB = ctx.createGain();
+    earlyGainB.gain.setValueAtTime(0.0, now);
+
     const wetGain = ctx.createGain();
     wetGain.gain.setValueAtTime(this.config.reverbMix * 0.55, now);
-    convolver.connect(wetGain);
-    wetGain.connect(limiter);
+
+    wetBus.connect(mudTrim);
+    mudTrim.connect(preDelayNode);
+    preDelayNode.connect(convA);
+    preDelayNode.connect(convB);
+    convA.connect(earlyGainA);
+    convB.connect(earlyGainB);
+    earlyGainA.connect(wetGain);
+    earlyGainB.connect(wetGain);
+
+    // 4-channel Hadamard Feedback Delay Network for smooth 0.8..10 s RT60 without FFT buffer stalls
+    const fdnDelaysSec = [0.0473, 0.0617, 0.0791, 0.0974];
+    const fdnDelays = fdnDelaysSec.map((d) => {
+      const dn = ctx.createDelay(0.25);
+      dn.delayTime.setValueAtTime(d, now);
+      return dn;
+    });
+    const fdnLpfs = fdnDelaysSec.map(() => {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(4800, now);
+      f.Q.setValueAtTime(0.5, now);
+      return f;
+    });
+    const fdnSumIn = ctx.createGain();
+    fdnSumIn.gain.setValueAtTime(0.32, now);
+    preDelayNode.connect(fdnSumIn);
+    earlyGainA.connect(fdnSumIn);
+    earlyGainB.connect(fdnSumIn);
+
+    const fdnFbGains: GainNode[] = [];
+    const fdnLfoOscs: OscillatorNode[] = [];
+    const gFb = computeHadamardFdnFeedback(this.config.reverbDecaySec ?? 5.6);
+    const hadamard = [
+      [1, 1, 1, 1],
+      [1, -1, 1, -1],
+      [1, 1, -1, -1],
+      [1, -1, -1, 1]
+    ];
+    for (let i = 0; i < 4; i++) {
+      fdnSumIn.connect(fdnDelays[i]);
+      fdnDelays[i].connect(fdnLpfs[i]);
+      // Gentle modulation prevents metallic ring
+      const modOsc = ctx.createOscillator();
+      modOsc.type = 'sine';
+      modOsc.frequency.setValueAtTime(0.11 + i * 0.043, now);
+      const modGain = ctx.createGain();
+      modGain.gain.setValueAtTime(0.00055, now);
+      modOsc.connect(modGain);
+      modGain.connect(fdnDelays[i].delayTime);
+      modOsc.start(now);
+      fdnLfoOscs.push(modOsc);
+
+      for (let j = 0; j < 4; j++) {
+        const gNode = ctx.createGain();
+        gNode.gain.setValueAtTime(hadamard[j][i] * 0.5 * gFb, now);
+        fdnLpfs[i].connect(gNode);
+        gNode.connect(fdnDelays[j]);
+        fdnFbGains.push(gNode);
+      }
+    }
+    const fdnOutPanL = ctx.createStereoPanner();
+    fdnOutPanL.pan.setValueAtTime(-0.55, now);
+    const fdnOutPanR = ctx.createStereoPanner();
+    fdnOutPanR.pan.setValueAtTime(0.55, now);
+    const fdnOutGain = ctx.createGain();
+    fdnOutGain.gain.setValueAtTime(0.32, now);
+    fdnLpfs[0].connect(fdnOutPanL);
+    fdnLpfs[2].connect(fdnOutPanL);
+    fdnLpfs[1].connect(fdnOutPanR);
+    fdnLpfs[3].connect(fdnOutPanR);
+    fdnOutPanL.connect(fdnOutGain);
+    fdnOutPanR.connect(fdnOutGain);
+    fdnOutGain.connect(wetGain);
+    wetGain.connect(mixPreEqBus);
+
+    // 100%-Wet Shimmer Bus (+12 st ghost partials -> HPF -> LPF -> preDelay)
+    const shimmerBus = ctx.createGain();
+    shimmerBus.gain.setValueAtTime(1.0, now);
+    const shimHpf = ctx.createBiquadFilter();
+    shimHpf.type = 'highpass';
+    shimHpf.frequency.setValueAtTime(260, now);
+    const shimLpf = ctx.createBiquadFilter();
+    shimLpf.type = 'lowpass';
+    shimLpf.frequency.setValueAtTime(2400, now);
+    shimLpf.Q.setValueAtTime(0.55, now);
+    const shimmerGain = ctx.createGain();
+    shimmerGain.gain.setValueAtTime(clamp(this.config.shimmerSend ?? 0, 0, 1) * 0.48, now);
+    shimmerBus.connect(shimHpf);
+    shimHpf.connect(shimLpf);
+    shimLpf.connect(shimmerGain);
+    shimmerGain.connect(preDelayNode);
+
+    this.wetBus = wetBus;
     this.wetGain = wetGain;
-    this.wetBus = ctx.createGain();
-    this.wetBus.gain.setValueAtTime(1.0, now);
-    this.wetBus.connect(convolver);
+    this.preDelayNode = preDelayNode;
+    this.earlyConvA = convA;
+    this.earlyConvB = convB;
+    this.earlyGainA = earlyGainA;
+    this.earlyGainB = earlyGainB;
+    this.activeEarlySlot = 'A';
+    this.activeReverbSpace = initialSpace;
+    this.fdnFbGains = fdnFbGains;
+    this.fdnLpfNodes = fdnLpfs;
+    this.fdnLfoOscs = fdnLfoOscs;
+    this.shimmerBus = shimmerBus;
+    this.shimmerGain = shimmerGain;
 
     // 2b. Dedicated Breath-Following Analog Tape Ambient Bus
     const ambientBusIn = ctx.createGain();
@@ -1451,7 +2085,7 @@ class AlienMeditativeAudioEngine {
     ambientWarmthShaper.connect(ambientBreathLpf);
     ambientBreathLpf.connect(ambientBreathGain);
     ambientBreathGain.connect(ambientDryGain);
-    ambientDryGain.connect(limiter);
+    ambientDryGain.connect(mixPreEqBus);
     ambientBreathGain.connect(ambientWetSend);
     ambientWetSend.connect(this.wetBus);
 
@@ -1462,52 +2096,80 @@ class AlienMeditativeAudioEngine {
     this.ambientDryGain = ambientDryGain;
     this.ambientWetSend = ambientWetSend;
 
-    // 2c. Stereo Ping-Pong Analog Tape Echo with Wow Drift
+    // 2c. Dual-Tap Doppler-Free Stereo Ping-Pong Analog Tape Echo with Wow Drift
     const tapeSend = ctx.createGain();
     tapeSend.gain.setValueAtTime(0.36, now);
+    const tapeBankAGain = ctx.createGain();
+    tapeBankAGain.gain.setValueAtTime(1.0, now);
+    const tapeBankBGain = ctx.createGain();
+    tapeBankBGain.gain.setValueAtTime(0.0, now);
+
     const tapeDelayL = ctx.createDelay(2.0);
     tapeDelayL.delayTime.setValueAtTime(0.54, now);
     const tapeDelayR = ctx.createDelay(2.0);
     tapeDelayR.delayTime.setValueAtTime(0.78, now);
+    const tapeDelayLB = ctx.createDelay(2.0);
+    tapeDelayLB.delayTime.setValueAtTime(0.54, now);
+    const tapeDelayRB = ctx.createDelay(2.0);
+    tapeDelayRB.delayTime.setValueAtTime(0.78, now);
+
     const tapeLpf = ctx.createBiquadFilter();
     tapeLpf.type = 'lowpass';
-    tapeLpf.frequency.setValueAtTime(1180, now);
+    tapeLpf.frequency.setValueAtTime(clamp(this.config.tapeToneHz ?? 1180, 600, 2400), now);
     tapeLpf.Q.setValueAtTime(0.65, now);
     const tapeFb = ctx.createGain();
-    tapeFb.gain.setValueAtTime(0.30, now);
+    tapeFb.gain.setValueAtTime(clamp(this.config.tapeEchoFeedback ?? 0.30, 0.1, 0.58), now);
     const tapePanL = ctx.createStereoPanner();
     tapePanL.pan.setValueAtTime(-0.64, now);
     const tapePanR = ctx.createStereoPanner();
     tapePanR.pan.setValueAtTime(0.64, now);
     const tapeWetTap = ctx.createGain();
-    tapeWetTap.gain.setValueAtTime(0.38, now);
+    tapeWetTap.gain.setValueAtTime(0.36, now);
 
     const tapeWowLfo = ctx.createOscillator();
     tapeWowLfo.type = 'sine';
     tapeWowLfo.frequency.setValueAtTime(0.23, now);
     const tapeWowGain = ctx.createGain();
-    tapeWowGain.gain.setValueAtTime(0.0018, now);
+    tapeWowGain.gain.setValueAtTime(0.0004 + clamp(this.config.tapeWowDepth ?? 0.25, 0, 1) * 0.0042, now);
     tapeWowLfo.connect(tapeWowGain);
     tapeWowGain.connect(tapeDelayL.delayTime);
     tapeWowGain.connect(tapeDelayR.delayTime);
+    tapeWowGain.connect(tapeDelayLB.delayTime);
+    tapeWowGain.connect(tapeDelayRB.delayTime);
     tapeWowLfo.start(now);
 
-    tapeSend.connect(tapeDelayL);
+    tapeSend.connect(tapeBankAGain);
+    tapeSend.connect(tapeBankBGain);
+    tapeBankAGain.connect(tapeDelayL);
+    tapeBankBGain.connect(tapeDelayLB);
+
     tapeDelayL.connect(tapeLpf);
+    tapeDelayLB.connect(tapeLpf);
     tapeLpf.connect(tapePanL);
-    tapePanL.connect(limiter);
+    tapePanL.connect(mixPreEqBus);
     tapePanL.connect(tapeWetTap);
     tapeLpf.connect(tapeDelayR);
+    tapeLpf.connect(tapeDelayRB);
     tapeDelayR.connect(tapePanR);
-    tapePanR.connect(limiter);
+    tapeDelayRB.connect(tapePanR);
+    tapePanR.connect(mixPreEqBus);
     tapePanR.connect(tapeWetTap);
     tapeWetTap.connect(this.wetBus);
     tapeDelayR.connect(tapeFb);
+    tapeDelayRB.connect(tapeFb);
     tapeFb.connect(tapeDelayL);
+    tapeFb.connect(tapeDelayLB);
 
     this.tapeSendGain = tapeSend;
     this.tapeDelayL = tapeDelayL;
     this.tapeDelayR = tapeDelayR;
+    this.tapeDelayLB = tapeDelayLB;
+    this.tapeDelayRB = tapeDelayRB;
+    this.tapeBankAGain = tapeBankAGain;
+    this.tapeBankBGain = tapeBankBGain;
+    this.activeTapeBank = 'A';
+    this.activeTapeDelayLSec = 0.54;
+    this.activeTapeDelayRSec = 0.78;
     this.tapeLpf = tapeLpf;
     this.tapeFeedback = tapeFb;
     this.tapePanL = tapePanL;
@@ -1516,7 +2178,7 @@ class AlienMeditativeAudioEngine {
     this.tapeWowLfo = tapeWowLfo;
     this.tapeWowGain = tapeWowGain;
 
-    // 3. Dedicated Breath Wave Bus (38 Hz HPF + smooth dual-pole LPF cascade)
+    // 3. Dedicated Breath Wave Bus (38 Hz HPF + smooth dual-pole LPF cascade + Stereo Orbit)
     const hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
     hpf.frequency.setValueAtTime(38, now);
@@ -1535,25 +2197,30 @@ class AlienMeditativeAudioEngine {
     const bGain = ctx.createGain();
     bGain.gain.setValueAtTime(0.0001, now);
 
+    const breathOrbitPanner = ctx.createStereoPanner();
+    breathOrbitPanner.pan.setValueAtTime(0, now);
+
     const breathWetSend = ctx.createGain();
     breathWetSend.gain.setValueAtTime(0.20, now);
 
     hpf.connect(lpf1);
     lpf1.connect(lpf2);
     lpf2.connect(bGain);
-    bGain.connect(limiter);
-    bGain.connect(breathWetSend);
+    bGain.connect(breathOrbitPanner);
+    breathOrbitPanner.connect(mixPreEqBus);
+    breathOrbitPanner.connect(breathWetSend);
     breathWetSend.connect(this.wetBus);
 
     this.breathHpf = hpf;
     this.breathLpf1 = lpf1;
     this.breathLpf2 = lpf2;
     this.breathGain = bGain;
-    this.samples.attach(ctx, hpf, limiter, this.wetBus);
+    this.breathOrbitPanner = breathOrbitPanner;
+    this.samples.attach(ctx, hpf, mixPreEqBus, this.wetBus);
     this.activeNoiseModel = 'off';
     this.applyNoiseModel(this.config.noiseModel);
 
-    // 4. Dedicated Tunable Polyvagal Vocal-Humming Drone Bus
+    // 4. Dedicated Tunable Polyvagal Vocal-Humming Drone Bus + Acoustic Sustained Drone Bus
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
     const osc3 = ctx.createOscillator();
@@ -1575,6 +2242,9 @@ class AlienMeditativeAudioEngine {
     const dGain = ctx.createGain();
     dGain.gain.setValueAtTime(0.0001, now);
 
+    const acousticDroneBus = ctx.createGain();
+    acousticDroneBus.gain.setValueAtTime(1.0, now);
+
     const droneWetSend = ctx.createGain();
     droneWetSend.gain.setValueAtTime(0.36, now);
 
@@ -1594,7 +2264,8 @@ class AlienMeditativeAudioEngine {
     g3.connect(formant);
     formant.connect(dLpf);
     dLpf.connect(dGain);
-    dGain.connect(limiter);
+    acousticDroneBus.connect(dGain);
+    dGain.connect(mixPreEqBus);
     dGain.connect(droneWetSend);
     droneWetSend.connect(this.wetBus);
 
@@ -1614,7 +2285,43 @@ class AlienMeditativeAudioEngine {
     this.droneFormant = formant;
     this.droneLpf = dLpf;
     this.droneGain = dGain;
+    this.acousticDroneBus = acousticDroneBus;
+    this.lastAcousticDroneAt = now - 10;
 
+    // 5. Safety-Gated Subtle Binaural & Earth Resonance Layer (<= -22.5 dBFS)
+    const binOscL = ctx.createOscillator();
+    const binOscR = ctx.createOscillator();
+    binOscL.type = 'sine';
+    binOscR.type = 'sine';
+    const baseCarrier = foldHzToRange(this.getActiveRootPitch(), 96, 192);
+    binOscL.frequency.setValueAtTime(baseCarrier - 3.5, now);
+    binOscR.frequency.setValueAtTime(baseCarrier + 3.5, now);
+    const binPanL = ctx.createStereoPanner();
+    binPanL.pan.setValueAtTime(-0.85, now);
+    const binPanR = ctx.createStereoPanner();
+    binPanR.pan.setValueAtTime(0.85, now);
+    const binFilter = ctx.createBiquadFilter();
+    binFilter.type = 'lowpass';
+    binFilter.frequency.setValueAtTime(420, now);
+    const binGain = ctx.createGain();
+    binGain.gain.setValueAtTime(0.0001, now);
+    binOscL.connect(binPanL);
+    binOscR.connect(binPanR);
+    binPanL.connect(binFilter);
+    binPanR.connect(binFilter);
+    binFilter.connect(binGain);
+    binGain.connect(mixPreEqBus);
+    binOscL.start(now);
+    binOscR.start(now);
+    this.binOscL = binOscL;
+    this.binOscR = binOscR;
+    this.binPanL = binPanL;
+    this.binPanR = binPanR;
+    this.binFilter = binFilter;
+    this.binGain = binGain;
+
+    this.sessionStartedAtSec = now;
+    this.modOffsets = { ...EMPTY_MOD_OFFSETS };
     this.prevBreathVal = 0.5;
     this.breathRising = true;
     this.breathCycleCount = 0;
@@ -1640,6 +2347,9 @@ class AlienMeditativeAudioEngine {
     this.ambientAuditionUntil = 0;
 
     this.running = true;
+    this.applySpaceAndTapeParameters(now);
+    this.applyBinauralUnderlayer(now);
+    this.applyAutonomicEq(now);
     this.applyDroneParameters(now);
     this.applyBreathShape(now);
     this.applyAmbientBusShape(now);
@@ -1673,7 +2383,10 @@ class AlienMeditativeAudioEngine {
         this.droneOsc2,
         this.droneOsc3,
         this.droneLfo,
-        this.tapeWowLfo
+        this.tapeWowLfo,
+        this.binOscL,
+        this.binOscR,
+        ...this.fdnLfoOscs
       ].filter(Boolean) as OscillatorNode[];
       setTimeout(() => {
         try {
@@ -1693,10 +2406,34 @@ class AlienMeditativeAudioEngine {
     }
 
     this.ctx = null;
+    this.mixPreEqBus = null;
+    this.eqLow = null;
+    this.eqMid = null;
+    this.eqHigh = null;
+    this.softClipNode = null;
     this.safetyBus = null;
     this.masterGain = null;
     this.wetBus = null;
     this.wetGain = null;
+    this.preDelayNode = null;
+    this.earlyConvA = null;
+    this.earlyConvB = null;
+    this.earlyGainA = null;
+    this.earlyGainB = null;
+    this.reverbIrCache.clear();
+    this.fdnFbGains = [];
+    this.fdnLpfNodes = [];
+    this.fdnLfoOscs = [];
+    this.shimmerBus = null;
+    this.shimmerGain = null;
+    this.breathOrbitPanner = null;
+    this.acousticDroneBus = null;
+    this.binOscL = null;
+    this.binOscR = null;
+    this.binPanL = null;
+    this.binPanR = null;
+    this.binFilter = null;
+    this.binGain = null;
     try {
       this.ambientBusIn?.disconnect();
       this.ambientWarmthShaper?.disconnect();
@@ -1705,8 +2442,12 @@ class AlienMeditativeAudioEngine {
       this.ambientDryGain?.disconnect();
       this.ambientWetSend?.disconnect();
       this.tapeSendGain?.disconnect();
+      this.tapeBankAGain?.disconnect();
+      this.tapeBankBGain?.disconnect();
       this.tapeDelayL?.disconnect();
       this.tapeDelayR?.disconnect();
+      this.tapeDelayLB?.disconnect();
+      this.tapeDelayRB?.disconnect();
       this.tapeLpf?.disconnect();
       this.tapeFeedback?.disconnect();
       this.tapePanL?.disconnect();
@@ -1724,8 +2465,12 @@ class AlienMeditativeAudioEngine {
     this.ambientDryGain = null;
     this.ambientWetSend = null;
     this.tapeSendGain = null;
+    this.tapeBankAGain = null;
+    this.tapeBankBGain = null;
     this.tapeDelayL = null;
     this.tapeDelayR = null;
+    this.tapeDelayLB = null;
+    this.tapeDelayRB = null;
     this.tapeLpf = null;
     this.tapeFeedback = null;
     this.tapePanL = null;
@@ -1818,6 +2563,282 @@ class AlienMeditativeAudioEngine {
     this.noiseSrc = src;
   }
 
+  private getOrBuildEarlyRoomIR(ctx: AudioContext, space: ReverbSpaceId): AudioBuffer {
+    const key = `${ctx.sampleRate}:${space}`;
+    let ir = this.reverbIrCache.get(key);
+    if (!ir) {
+      ir = buildEarlyRoomIR(ctx, space);
+      this.reverbIrCache.set(key, ir);
+    }
+    return ir;
+  }
+
+  private applySpaceAndTapeParameters(now: number) {
+    if (!this.ctx) return;
+    const space = this.config.reverbSpace ?? 'velvet_hall';
+    if (
+      space !== this.activeReverbSpace &&
+      this.earlyConvA &&
+      this.earlyConvB &&
+      this.earlyGainA &&
+      this.earlyGainB
+    ) {
+      const nextIr = this.getOrBuildEarlyRoomIR(this.ctx, space);
+      if (this.activeEarlySlot === 'A') {
+        this.earlyConvB.buffer = nextIr;
+        this.earlyGainA.gain.setTargetAtTime(0.0001, now, 0.14);
+        this.earlyGainB.gain.setTargetAtTime(0.68, now, 0.14);
+        this.activeEarlySlot = 'B';
+      } else {
+        this.earlyConvA.buffer = nextIr;
+        this.earlyGainB.gain.setTargetAtTime(0.0001, now, 0.14);
+        this.earlyGainA.gain.setTargetAtTime(0.68, now, 0.14);
+        this.activeEarlySlot = 'A';
+      }
+      this.activeReverbSpace = space;
+    }
+
+    if (this.preDelayNode) {
+      this.preDelayNode.delayTime.setTargetAtTime(
+        clamp((this.config.reverbPreDelayMs ?? 22) / 1000, 0, 0.12),
+        now,
+        0.08
+      );
+    }
+    if (this.wetGain) {
+      const wetLevel = clamp(this.config.reverbMix + this.modOffsets.shimmer_send * 0.08, 0, 1) * 0.55;
+      this.wetGain.gain.setTargetAtTime(wetLevel, now, 0.10);
+    }
+    if (this.fdnFbGains.length === 16) {
+      const gFb = computeHadamardFdnFeedback(this.config.reverbDecaySec ?? 5.6);
+      const hadamard = [
+        [1, 1, 1, 1],
+        [1, -1, 1, -1],
+        [1, 1, -1, -1],
+        [1, -1, -1, 1]
+      ];
+      let idx = 0;
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          this.fdnFbGains[idx].gain.setTargetAtTime(hadamard[j][i] * 0.5 * gFb, now, 0.12);
+          idx++;
+        }
+      }
+    }
+    const fdnCutoff =
+      space === 'stone_chapel'
+        ? 5200
+        : space === 'intimate_felt'
+          ? 2900
+          : space === 'infinite_canyon'
+            ? 3900
+            : 4500;
+    for (const lpf of this.fdnLpfNodes) {
+      lpf.frequency.setTargetAtTime(fdnCutoff, now, 0.14);
+    }
+    if (this.shimmerGain) {
+      const shimTarget = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1) * 0.48;
+      this.shimmerGain.gain.setTargetAtTime(shimTarget, now, 0.14);
+    }
+    if (this.tapeSendGain) {
+      const sendLevel = clamp(0.36 + this.modOffsets.tape_echo_send * 0.28, 0.06, 0.72);
+      this.tapeSendGain.gain.setTargetAtTime(sendLevel, now, 0.14);
+    }
+    if (this.tapeLpf) {
+      const toneHz = clamp((this.config.tapeToneHz ?? 1180) + this.modOffsets.filter_openness * 420, 600, 2400);
+      this.tapeLpf.frequency.setTargetAtTime(toneHz, now, 0.14);
+    }
+    if (this.tapeFeedback) {
+      this.tapeFeedback.gain.setTargetAtTime(clamp(this.config.tapeEchoFeedback ?? 0.30, 0.10, 0.58), now, 0.14);
+    }
+    if (this.tapeWowGain) {
+      const wowDepth = 0.0004 + clamp(this.config.tapeWowDepth ?? 0.25, 0, 1) * 0.0042;
+      this.tapeWowGain.gain.setTargetAtTime(wowDepth, now, 0.16);
+    }
+    if (this.tapePanL && this.tapePanR) {
+      let width = clamp(0.64 + this.modOffsets.stereo_width * 0.22, 0.25, 0.88);
+      let bias = 0;
+      const spatialMode = this.config.spatialVectorMode ?? 'off';
+      if (spatialMode === 'dyadic_converge') {
+        const plv = clamp(this.latestTelemetry?.dyadicPlv ?? 0, 0, 1);
+        width *= 1 - 0.55 * plv;
+      } else if (spatialMode === 'posture_balance') {
+        bias = clamp(this.latestTelemetry?.postureTiltBias ?? 0, -1, 1) * 0.22;
+      }
+      this.tapePanL.pan.setTargetAtTime(clamp(-width + bias, -0.92, 0.2), now, 0.22);
+      this.tapePanR.pan.setTargetAtTime(clamp(width + bias, -0.2, 0.92), now, 0.22);
+    }
+  }
+
+  private updateTapeDelaySync(now: number) {
+    if (!this.tapeDelayL || !this.tapeDelayR || !this.tapeDelayLB || !this.tapeDelayRB || !this.tapeBankAGain || !this.tapeBankBGain) {
+      return;
+    }
+    const mode = this.config.echoSyncMode ?? 'free';
+    let targetL = 0.54;
+    let targetR = 0.78;
+    if (mode === 'heart_rr') {
+      const bpm = Math.max(42, this.latestTelemetry?.bpm || 64);
+      const rrSec = clamp((this.latestTelemetry?.rrIntervalMs ?? 60000 / bpm) / 1000, 0.45, 1.45);
+      targetL = clamp(rrSec * 0.5, 0.22, 1.2);
+      targetR = clamp(rrSec * 0.75, 0.32, 1.6);
+    } else if (mode === 'vascular_ptt') {
+      const pttSec = clamp((this.latestTelemetry?.vascularPttMs ?? 240) / 1000, 0.16, 0.48);
+      targetL = clamp(pttSec * 1.5, 0.22, 0.85);
+      targetR = clamp(pttSec * 2.25, 0.32, 1.25);
+    } else if (mode === 'breath_half') {
+      targetL = 0.68;
+      targetR = 1.02;
+    }
+    if (Math.abs(targetL - this.activeTapeDelayLSec) <= 0.035 && Math.abs(targetR - this.activeTapeDelayRSec) <= 0.035) {
+      return;
+    }
+    // Crossfade silent bank after instant delayTime update to avoid Doppler pitch chirp
+    if (this.activeTapeBank === 'A') {
+      this.tapeDelayLB.delayTime.setValueAtTime(targetL, now);
+      this.tapeDelayRB.delayTime.setValueAtTime(targetR, now);
+      this.tapeBankAGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.tapeBankBGain.gain.setTargetAtTime(1.0, now, 0.16);
+      this.activeTapeBank = 'B';
+    } else {
+      this.tapeDelayL.delayTime.setValueAtTime(targetL, now);
+      this.tapeDelayR.delayTime.setValueAtTime(targetR, now);
+      this.tapeBankBGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.tapeBankAGain.gain.setTargetAtTime(1.0, now, 0.16);
+      this.activeTapeBank = 'A';
+    }
+    this.activeTapeDelayLSec = targetL;
+    this.activeTapeDelayRSec = targetR;
+  }
+
+  private applyBinauralUnderlayer(now: number) {
+    if (!this.binOscL || !this.binOscR || !this.binGain) return;
+    const mode = this.config.binauralMode ?? 'off';
+    const depth = clamp(this.config.binauralDepth ?? 0.35, 0, 1);
+    if (mode === 'off' || depth <= 0.005 || this.externalBinauralActive || audioArbiter.isBlindTrialLocked()) {
+      this.binGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      return;
+    }
+    let baseBeatHz = 7.0;
+    if (mode === 'theta_45') baseBeatHz = 4.5;
+    else if (mode === 'bentov_70') baseBeatHz = 7.0;
+    else if (mode === 'schumann_783') baseBeatHz = 7.83;
+    else if (mode === 'alpha_100') baseBeatHz = 10.0;
+    else if (mode === 'coherence_adaptive') baseBeatHz = 10.0 - 5.5 * clamp(this.smoothLock, 0, 1);
+
+    const beatHz = clamp(baseBeatHz + clamp(this.modOffsets.binaural_shift * 2.0, -2.0, 2.0), 2.5, 12.0);
+    const carrier = foldHzToRange(this.getActiveRootPitch(), 96, 192);
+    this.binOscL.frequency.setTargetAtTime(carrier - beatHz * 0.5, now, 0.25);
+    this.binOscR.frequency.setTargetAtTime(carrier + beatHz * 0.5, now, 0.25);
+    // Strictly below -22.8 dBFS (<= 0.072 linear)
+    const targetGain = Math.min(0.072, depth * 0.072);
+    this.binGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, 0.22);
+  }
+
+  private applyAutonomicEq(now: number) {
+    if (!this.eqLow || !this.eqMid || !this.eqHigh) return;
+    const mode = this.config.livingToneEq ?? 'soft';
+    if (mode === 'off') {
+      this.eqLow.gain.setTargetAtTime(0, now, 0.25);
+      this.eqMid.gain.setTargetAtTime(0, now, 0.25);
+      this.eqHigh.gain.setTargetAtTime(0, now, 0.25);
+      return;
+    }
+    const s = mode === 'adaptive' ? 1.0 : 0.55;
+    const vagal = clamp(this.latestTelemetry?.vagalAirRatio ?? this.smoothLock, 0, 1);
+    const warmDrive = clamp(this.modOffsets.warmth_drive, -0.5, 0.5);
+    const exWarmth = clamp(this.config.exhaleWarmth ?? 0.2, 0, 1);
+    const lowDb = clamp(((0.5 - vagal) * 2.2 + warmDrive * 2.4) * s, -3.5, 3.5);
+    const midDb = clamp((warmDrive * 1.4 - this.smoothLock * 0.6) * s, -2.5, 2.5);
+    const highDb = clamp(((vagal - 0.45) * 2.4 - (1 - this.smoothBreath) * exWarmth * 1.8) * s, -3.5, 3.5);
+    this.eqLow.gain.setTargetAtTime(lowDb, now, 0.28);
+    this.eqMid.gain.setTargetAtTime(midDb, now, 0.28);
+    this.eqHigh.gain.setTargetAtTime(highDb, now, 0.28);
+  }
+
+  private getSessionArcProgress(now: number): { darken01: number; sleepGain: number } {
+    const el = Math.max(0, now - this.sessionStartedAtSec);
+    const arc = this.config.sessionArc ?? 'steady';
+    if (arc === 'settle_5m') {
+      return { darken01: clamp(el / 300, 0, 1) * 0.45, sleepGain: 1 };
+    }
+    if (arc === 'deepen_10m') {
+      return { darken01: clamp(el / 600, 0, 1) * 0.65, sleepGain: 1 };
+    }
+    if (arc === 'dissolve_20m') {
+      return {
+        darken01: clamp(el / 1200, 0, 1) * 0.8,
+        sleepGain: 1 - clamp((el - 900) / 300, 0, 1) * 0.35
+      };
+    }
+    if (arc === 'sleep_fade') {
+      return {
+        darken01: clamp(el / 900, 0, 1) * 0.9,
+        sleepGain: Math.max(0.04, 1 - clamp(el / 1200, 0, 1) * 0.96)
+      };
+    }
+    return { darken01: 0, sleepGain: 1 };
+  }
+
+  private triggerAcousticDroneStep(now: number, rootHz: number, effVol: number, lockFactor: number, breathMod: number) {
+    if (!this.ctx || !this.acousticDroneBus || !this.wetBus) return;
+    if (now - this.lastAcousticDroneAt < 4.6) return;
+    const timbre = this.config.droneTimbre;
+    const instMap: Partial<Record<AlienDroneTimbre, SampledInstrumentId>> = {
+      contrabass_fifth: 'bowed_contrabass',
+      muted_horn_bed: 'muted_horn',
+      bowed_vibe_bed: 'bowed_vibraphone',
+      warm_flute_air: 'warm_flute'
+    };
+    const inst = instMap[timbre];
+    if (!inst) return;
+    this.lastAcousticDroneAt = now;
+    const baseHz =
+      inst === 'bowed_contrabass'
+        ? foldHzToRange(rootHz, 64, 130)
+        : inst === 'warm_flute'
+          ? foldHzToRange(rootHz * 2, 220, 440)
+          : foldHzToRange(rootHz, 110, 260);
+    const fifthHz = baseHz * applyTemperamentRatio(1.5, this.config.temperament ?? 'just');
+    const gainPerVoice = clamp(effVol * 0.08 * lockFactor * breathMod, 0.005, 0.22);
+    const shimmerSend = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1);
+
+    const ok1 = this.instruments.playSampledNote({
+      ctx: this.ctx,
+      instrument: inst,
+      targetHz: baseHz,
+      peakGain: gainPerVoice,
+      attackSec: 1.6,
+      releaseSec: 4.8,
+      lpfHz: inst === 'warm_flute' ? 1850 : 1280,
+      pan: -0.2,
+      delaySec: 0,
+      destBus: this.acousticDroneBus,
+      wetBus: this.wetBus,
+      wetSend: 0.44,
+      shimmerBus: this.shimmerBus ?? undefined,
+      shimmerSend
+    });
+    if (ok1) {
+      this.instruments.playSampledNote({
+        ctx: this.ctx,
+        instrument: inst,
+        targetHz: fifthHz,
+        peakGain: gainPerVoice * 0.62,
+        attackSec: 1.9,
+        releaseSec: 5.0,
+        lpfHz: inst === 'warm_flute' ? 1650 : 1120,
+        pan: 0.22,
+        delaySec: 0.28,
+        destBus: this.acousticDroneBus,
+        wetBus: this.wetBus,
+        wetSend: 0.48,
+        shimmerBus: this.shimmerBus ?? undefined,
+        shimmerSend
+      });
+    }
+  }
+
   private applyBreathShape(now: number) {
     if (!this.breathLpf1 || !this.breathLpf2 || !this.breathGain) return;
     const isAuditioning = now < this.breathAuditionUntil;
@@ -1828,24 +2849,40 @@ class AlienMeditativeAudioEngine {
     const effectiveModel = this.config.noiseModel === 'off' ? 'brown' : this.config.noiseModel;
     const profile = ALIEN_NOISE_PROFILE_MAP[effectiveModel] ?? ALIEN_NOISE_PROFILE_MAP.brown;
     const rawBreath = isAuditioning ? 0.92 : clamp(this.smoothBreath, 0, 1);
-    const env = Math.pow(rawBreath, 1.18);
-    const bright = 0.24 + 0.76 * this.config.breathBrightness;
+    const asym = this.config.breathAsymmetry ?? 'balanced';
+    let shaped = rawBreath;
+    if (asym === 'soft_exhale' && !this.breathRising) {
+      shaped = Math.pow(rawBreath, 1.42);
+    } else if (asym === 'hold_plateau') {
+      shaped = smoothstep(0.08, 0.92, rawBreath);
+    }
+    const env = Math.pow(clamp(shaped + this.modOffsets.breath_swell * 0.25, 0, 1), 1.18);
+    const exWarmth = !this.breathRising && !isAuditioning ? clamp(this.config.exhaleWarmth ?? 0.2, 0, 1) * 0.32 : 0;
+    const bright = clamp((0.24 + 0.76 * this.config.breathBrightness + this.modOffsets.filter_openness * 0.25) * (1 - exWarmth), 0.14, 1.15);
     const cutoff =
       profile.minCutoffHz +
       env * (profile.maxCutoffHz - profile.minCutoffHz) * bright +
       this.smoothLock * 75;
+    const stillness = clamp(this.latestTelemetry?.stillness ?? 0.5, 0, 1);
+    const stillnessTrim = 1 - stillness * clamp(this.config.stillnessQuietude ?? 0.25, 0, 1) * 0.22;
     const floorFrac = Math.max(0.08, 1.0 - this.config.breathDepth * 0.88);
     const effVol = isAuditioning ? Math.max(0.36, this.config.breathVolume) : this.config.breathVolume;
     const targetGain =
       effVol *
       profile.gainTrim *
       0.44 *
+      stillnessTrim *
       (floorFrac + (1 - floorFrac) * env);
 
     const tau = isAuditioning ? 0.08 : 0.14;
     this.breathLpf1.frequency.setTargetAtTime(cutoff, now, tau);
     this.breathLpf2.frequency.setTargetAtTime(cutoff * 1.12, now, tau);
     this.breathGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, isAuditioning ? 0.08 : 0.16);
+    if (this.breathOrbitPanner) {
+      const orbitDepth = clamp(this.config.breathStereoOrbit ?? 0, 0, 1);
+      const orbitPan = Math.sin(this.lastBreathPhaseValue) * orbitDepth * 0.58;
+      this.breathOrbitPanner.pan.setTargetAtTime(orbitPan, now, 0.18);
+    }
   }
 
   private applyDroneParameters(now: number) {
@@ -1868,7 +2905,11 @@ class AlienMeditativeAudioEngine {
     const timbre = this.config.droneTimbre;
     const isAuditioning = now < this.droneAuditionUntil;
 
-    if ((timbre === 'off' && !isAuditioning) || (this.config.droneVolume <= 0.005 && !isAuditioning)) {
+    if (
+      audioArbiter.isBlindTrialLocked() ||
+      (timbre === 'off' && !isAuditioning) ||
+      (this.config.droneVolume <= 0.005 && !isAuditioning)
+    ) {
       this.samples.setLivingDroneTrack(null);
       this.samples.setLivingDroneGain(now, 0.0001, 0.18, 6000);
       this.droneGain.gain.setTargetAtTime(0.0001, now, 0.18);
@@ -1895,6 +2936,27 @@ class AlienMeditativeAudioEngine {
 
     this.samples.setLivingDroneTrack(null);
     this.samples.setLivingDroneGain(now, 0.0001, 0.14, 6000);
+
+    if (
+      timbre === 'contrabass_fifth' ||
+      timbre === 'muted_horn_bed' ||
+      timbre === 'bowed_vibe_bed' ||
+      timbre === 'warm_flute_air'
+    ) {
+      this.droneG1.gain.setTargetAtTime(0.0001, now, 0.12);
+      this.droneG2.gain.setTargetAtTime(0.0001, now, 0.12);
+      this.droneG3.gain.setTargetAtTime(0.0001, now, 0.12);
+      this.droneGain.gain.setTargetAtTime(clamp(effVol * 0.85, 0.05, 1.0), now, tau);
+      const harmonicRoot =
+        this.config.ambientMusicEnabled &&
+        this.config.ambientBassLoop !== 'off' &&
+        this.currentChordRootRatio > 0
+          ? foldHzToRange(root * this.currentChordRootRatio, 65, 340)
+          : root;
+      this.triggerAcousticDroneStep(now, harmonicRoot, effVol, lockFactor, breathMod);
+      return;
+    }
+
     const effectiveTimbre = timbre === 'off' ? 'vocal_hum' : timbre;
     const harmonicRoot =
       this.config.ambientMusicEnabled &&
@@ -1902,6 +2964,7 @@ class AlienMeditativeAudioEngine {
       this.currentChordRootRatio > 0
         ? foldHzToRange(root * this.currentChordRootRatio, 65, 340)
         : root;
+    const fifthMul = applyTemperamentRatio(1.5, this.config.temperament ?? 'just');
     const setOscType = (osc: OscillatorNode, next: OscillatorType) => {
       if (osc.type !== next) osc.type = next;
     };
@@ -1911,7 +2974,7 @@ class AlienMeditativeAudioEngine {
       setOscType(this.droneOsc2, 'sine');
       setOscType(this.droneOsc3, 'sine');
       this.droneOsc1.frequency.setTargetAtTime(harmonicRoot, now, 0.24);
-      this.droneOsc2.frequency.setTargetAtTime(harmonicRoot * 1.5, now, 0.24);
+      this.droneOsc2.frequency.setTargetAtTime(harmonicRoot * fifthMul, now, 0.24);
       this.droneOsc3.frequency.setTargetAtTime(harmonicRoot * 2.0, now, 0.24);
       this.droneG1.gain.setTargetAtTime(0.68, now, 0.1);
       this.droneG2.gain.setTargetAtTime(0.24, now, 0.1);
@@ -1925,7 +2988,7 @@ class AlienMeditativeAudioEngine {
       setOscType(this.droneOsc2, 'sawtooth');
       setOscType(this.droneOsc3, 'triangle');
       this.droneOsc1.frequency.setTargetAtTime(harmonicRoot, now, 0.24);
-      this.droneOsc2.frequency.setTargetAtTime(harmonicRoot * 1.5, now, 0.24);
+      this.droneOsc2.frequency.setTargetAtTime(harmonicRoot * fifthMul, now, 0.24);
       this.droneOsc3.frequency.setTargetAtTime(harmonicRoot * 2.0, now, 0.24);
       this.droneG1.gain.setTargetAtTime(0.46, now, 0.1);
       this.droneG2.gain.setTargetAtTime(0.26, now, 0.1);
@@ -1939,7 +3002,7 @@ class AlienMeditativeAudioEngine {
       setOscType(this.droneOsc2, 'triangle');
       setOscType(this.droneOsc3, 'sine');
       this.droneOsc1.frequency.setTargetAtTime(harmonicRoot, now, 0.24);
-      this.droneOsc2.frequency.setTargetAtTime(harmonicRoot * 1.5, now, 0.24);
+      this.droneOsc2.frequency.setTargetAtTime(harmonicRoot * fifthMul, now, 0.24);
       this.droneOsc3.frequency.setTargetAtTime(harmonicRoot * 2.0, now, 0.24);
       this.droneG1.gain.setTargetAtTime(0.38, now, 0.1);
       this.droneG2.gain.setTargetAtTime(0.36, now, 0.1);
@@ -1972,6 +3035,7 @@ class AlienMeditativeAudioEngine {
     if (!this.ambientBreathLpf || !this.ambientBreathGain) return;
     const isAuditioning = now < this.ambientAuditionUntil;
     if (
+      audioArbiter.isBlindTrialLocked() ||
       (!this.config.ambientMusicEnabled && !isAuditioning) ||
       (this.config.ambientMusicVolume <= 0.005 && !isAuditioning)
     ) {
@@ -1981,12 +3045,13 @@ class AlienMeditativeAudioEngine {
     }
     const rawBreath = isAuditioning ? 0.85 : clamp(this.smoothBreath, 0, 1);
     const suspension = computeSuspensionFactor(this.smoothLock);
+    const arc = isAuditioning ? { darken01: 0, sleepGain: 1 } : this.getSessionArcProgress(now);
     const minCut = 740 - suspension * 160;
-    const maxCut = 2050 - suspension * 680;
+    const maxCut = clamp(2050 - suspension * 680 - arc.darken01 * 520 + this.modOffsets.filter_openness * 380, minCut + 120, 2600);
     const cutoff = minCut + Math.pow(rawBreath, 1.15) * (maxCut - minCut);
-    const tidalGain = 0.76 + 0.26 * rawBreath;
+    const tidalGain = (0.76 + 0.26 * rawBreath) * arc.sleepGain;
     this.ambientBreathLpf.frequency.setTargetAtTime(cutoff, now, 0.22);
-    this.ambientBreathGain.gain.setTargetAtTime(tidalGain, now, 0.22);
+    this.ambientBreathGain.gain.setTargetAtTime(Math.max(0.0001, tidalGain), now, 0.22);
   }
 
   /**
@@ -2030,7 +3095,11 @@ class AlienMeditativeAudioEngine {
 
   private getActiveRootPitch(): number {
     // Axiom 9: Strict single persistent Harmonic Center across all 5 chambers (zero drift vs drone)
-    return snapToMusicalRoot(this.config.rootPitchHz).pitchHz;
+    const baseHz = snapToMusicalRoot(this.config.rootPitchHz).pitchHz;
+    const ref = this.config.referencePitch ?? 'c128';
+    if (ref === 'a432') return baseHz * (432 / 430.53896);
+    if (ref === 'a440') return baseHz * (440 / 430.53896);
+    return baseHz;
   }
 
   /**
@@ -2047,6 +3116,7 @@ class AlienMeditativeAudioEngine {
     }
 
     this.chamber = t.chamber;
+    this.latestTelemetry = t;
 
     const coh = clamp(t.coherence, 0, 1);
     const lock = clamp(t.mayerLock, 0, 1);
@@ -2058,29 +3128,60 @@ class AlienMeditativeAudioEngine {
     this.smoothLock += (combinedLock - this.smoothLock) * 0.14;
     this.latestAlphaT = clamp(t.alphaT || 1.0, 0.5, 1.5);
 
-    if (t.chamber === 'horizon') {
-      const st = evaluateHorizonAudioState(combinedLock, this.horizonIgnited, breath);
-      this.horizonIgnited = st.ignited;
-      if (st.justIgnited && now - this.lastSyncSwellAt >= 3.0) {
-        this.lastSyncSwellAt = now;
-        this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
-      }
-    } else {
-      const prevIgnited = this.horizonIgnited;
-      this.horizonIgnited = prevIgnited ? combinedLock >= 0.62 : combinedLock >= 0.78;
-      if (!prevIgnited && this.horizonIgnited && now - this.lastSyncSwellAt >= 3.0) {
-        this.lastSyncSwellAt = now;
-        this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
+    const hasPhase =
+      typeof t.breathPhaseRad === 'number' && Number.isFinite(t.breathPhaseRad);
+    if (hasPhase) {
+      this.lastBreathPhaseValue = t.breathPhaseRad as number;
+    }
+
+    const blindLocked = audioArbiter.isBlindTrialLocked();
+    const sourceValues: Partial<Record<ModMatrixSourceId, number>> = {
+      coherence: coh,
+      mayer_lock: lock,
+      alpha_t: clamp((t.alphaT - 0.5) / 1.0, 0, 1),
+      dist_en: clamp(t.distEn, 0, 1),
+      pip: clamp(t.pip / 100, 0, 1),
+      stillness: clamp(t.stillness, 0, 1),
+      consonance: clamp(t.consonance, 0, 1),
+      cardio_resp_lock: clamp(t.cardioRespPhaseLock ?? coh, 0, 1),
+      vagal_air: clamp(t.vagalAirRatio ?? t.neuroCap, 0, 1),
+      dyadic_plv: clamp(t.dyadicPlv, 0, 1),
+      geomagnetic_kp: clamp(t.geomagneticKpNorm ?? 0.25, 0, 1)
+    };
+    this.modOffsets = computeClampedModMatrixOffsets(
+      this.config.modMatrix ?? EMPTY_MOD_MATRIX,
+      sourceValues,
+      blindLocked,
+      t.signalQualityGate ?? 1,
+      this.modOffsets
+    );
+
+    if (!blindLocked) {
+      if (t.chamber === 'horizon') {
+        const st = evaluateHorizonAudioState(combinedLock, this.horizonIgnited, breath);
+        this.horizonIgnited = st.ignited;
+        if (st.justIgnited && now - this.lastSyncSwellAt >= 3.0) {
+          this.lastSyncSwellAt = now;
+          this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
+        }
+      } else {
+        const prevIgnited = this.horizonIgnited;
+        this.horizonIgnited = prevIgnited ? combinedLock >= 0.62 : combinedLock >= 0.78;
+        if (!prevIgnited && this.horizonIgnited && now - this.lastSyncSwellAt >= 3.0) {
+          this.lastSyncSwellAt = now;
+          this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume);
+        }
       }
     }
 
+    this.applySpaceAndTapeParameters(now);
+    this.applyBinauralUnderlayer(now);
+    this.applyAutonomicEq(now);
     this.applyBreathShape(now);
     this.applyDroneParameters(now);
     this.applyAmbientBusShape(now);
     this.samples.tick(now);
 
-    const hasPhase =
-      typeof t.breathPhaseRad === 'number' && Number.isFinite(t.breathPhaseRad);
     if (!this.breathPrimed) {
       this.breathPrimed = true;
       this.prevBreathVal = breath;
@@ -2088,7 +3189,6 @@ class AlienMeditativeAudioEngine {
       return;
     }
 
-    const blindLocked = audioArbiter.isBlindTrialLocked();
     if (this.mode !== 'air' && !blindLocked) {
       if (hasPhase && this.prevBreathPhaseRad !== null) {
         const phaseTurn = detectBreathPhaseTurnaround(
@@ -2098,6 +3198,7 @@ class AlienMeditativeAudioEngine {
         if (phaseTurn !== null && now - this.lastTurnChimeAt >= 2.0) {
           this.lastTurnChimeAt = now;
           const isCrest = phaseTurn === 'crest';
+          this.updateTapeDelaySync(now);
           if (!isCrest) {
             this.breathCycleCount++;
             if (this.breathCycleCount % 2 === 0 && this.config.syncTimbre === 'off') {
@@ -2121,6 +3222,7 @@ class AlienMeditativeAudioEngine {
             const isNadir = nextRising && breath < 0.15;
             if (isCrest || isNadir) {
               this.lastTurnChimeAt = now;
+              this.updateTapeDelaySync(now);
               if (isNadir) {
                 this.breathCycleCount++;
                 if (this.breathCycleCount % 2 === 0 && this.config.syncTimbre === 'off') {
@@ -2144,7 +3246,7 @@ class AlienMeditativeAudioEngine {
         this.triggerSyncCue(this.getActiveRootPitch(), this.config.syncVolume * 0.85);
       }
 
-      // Breath-phase-locked Weightless ambient engine (changes chords on inhale dawn, breathes with smoothBreath)
+      // Breath-phase-locked ambient engine (changes chords on inhale dawn, breathes with smoothBreath)
       const hasAnyLoopLayer =
         this.config.ambientPadLoop !== 'off' ||
         this.config.ambientBassLoop !== 'off' ||
@@ -2399,16 +3501,48 @@ class AlienMeditativeAudioEngine {
     }
 
     this.composer.advanceHarmony(this.smoothLock);
+    const effectiveBloom = clamp(this.config.goldenBloom + this.modOffsets.harmonic_bloom, 0, 1);
     const chord = this.composer.nextGoldenChord({
       rootHz,
       voicing: this.config.goldenChord,
       scale: this.config.musicScale,
-      bloom: this.config.goldenBloom,
+      bloom: effectiveBloom,
       coherence: this.smoothLock,
-      alphaT: this.latestAlphaT
+      alphaT: this.latestAlphaT,
+      temperament: this.config.temperament ?? 'just'
     });
+    const shimmerSend = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1);
+    const sampledSyncMap: Partial<Record<AlienSyncTimbre, SampledInstrumentId>> = {
+      harp_golden_bloom: 'concert_harp',
+      horn_fifth_swell: 'muted_horn',
+      bowed_vibe_halo: 'bowed_vibraphone',
+      hand_chime_triad: 'hand_chimes'
+    };
+    const sampledSyncInst = sampledSyncMap[timbre];
+
     for (const n of chord.notes) {
-      if (timbre === 'cello_swell') {
+      if (sampledSyncInst && this.ctx && this.safetyBus && this.wetBus) {
+        const played = this.instruments.playSampledNote({
+          ctx: this.ctx,
+          instrument: sampledSyncInst,
+          targetHz: foldRatioSafeHz(n.freqHz, sampledSyncInst === 'muted_horn' ? 110 : 180, 920),
+          peakGain: baseVol * 0.088 * n.weight,
+          attackSec: sampledSyncInst === 'concert_harp' || sampledSyncInst === 'hand_chimes' ? 0.014 : 0.72,
+          releaseSec: 4.8,
+          lpfHz: sampledSyncInst === 'muted_horn' ? 1850 : 3200,
+          pan: n.pan,
+          delaySec: n.delaySec,
+          destBus: this.mixPreEqBus ?? this.safetyBus,
+          wetBus: this.wetBus,
+          wetSend: 0.45,
+          tapeSendBus: this.tapeSendGain,
+          tapeSend: 0.24,
+          shimmerBus: this.shimmerBus ?? undefined,
+          shimmerSend
+        });
+        if (played) continue;
+      }
+      if (timbre === 'cello_swell' || sampledSyncInst) {
         this.playStereoEnsembleVoice(
           n.freqHz,
           n.ratio > 1.8 ? 'triangle' : 'sawtooth',
@@ -2465,7 +3599,7 @@ class AlienMeditativeAudioEngine {
     if (chord.shimmerHz !== null) {
       this.playCelestialGlassNote(
         chord.shimmerHz,
-        baseVol * 0.036 * Math.max(0.35, this.config.goldenBloom),
+        baseVol * 0.036 * Math.max(0.35, effectiveBloom),
         0.24,
         0.95
       );
@@ -2476,7 +3610,7 @@ class AlienMeditativeAudioEngine {
         rootHz,
         scale: this.config.musicScale,
         voicing: this.config.goldenChord,
-        bloom: this.config.goldenBloom,
+        bloom: effectiveBloom,
         coherence: this.smoothLock,
         alphaT: this.latestAlphaT
       });
@@ -2524,9 +3658,40 @@ class AlienMeditativeAudioEngine {
       isCrest,
       scale: this.config.musicScale,
       voicing: this.config.goldenChord,
-      bloom: this.config.goldenBloom,
+      bloom: clamp(this.config.goldenBloom + this.modOffsets.harmonic_bloom, 0, 1),
       alphaT: this.latestAlphaT
     });
+
+    const sampledTurnMap: Partial<Record<AlienTurnaroundTimbre, SampledInstrumentId>> = {
+      hand_chime_cue: 'hand_chimes',
+      harp_pluck_cue: 'concert_harp',
+      marimba_tap_cue: 'concert_marimba',
+      kalimba_drop_cue: 'kalimba',
+      clarinet_sigh_cue: 'warm_clarinet'
+    };
+    const sampledTurnInst = sampledTurnMap[timbre];
+    if (sampledTurnInst && this.ctx && this.safetyBus && this.wetBus) {
+      const shimmerSend = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1);
+      const played = this.instruments.playSampledNote({
+        ctx: this.ctx,
+        instrument: sampledTurnInst,
+        targetHz: foldRatioSafeHz(phrase.endHz, sampledTurnInst === 'warm_clarinet' ? 185 : 220, 880),
+        peakGain: baseVol * 0.11,
+        attackSec: sampledTurnInst === 'warm_clarinet' ? 0.16 : 0.012,
+        releaseSec: 3.4,
+        lpfHz: sampledTurnInst === 'concert_marimba' ? 2200 : 3200,
+        pan: phrase.pan,
+        delaySec: 0,
+        destBus: this.mixPreEqBus ?? this.safetyBus,
+        wetBus: this.wetBus,
+        wetSend: 0.44,
+        tapeSendBus: this.tapeSendGain,
+        tapeSend: 0.28,
+        shimmerBus: this.shimmerBus ?? undefined,
+        shimmerSend
+      });
+      if (played) return;
+    }
 
     if (timbre === 'prosody_glide') {
       this.playGlidePadVoice(phrase.startHz, phrase.endHz, 0.34, 2.8, baseVol * 0.125, 860, phrase.pan);
@@ -2949,18 +4114,29 @@ class AlienMeditativeAudioEngine {
     const textureLoop = this.config.ambientTextureLoop;
     const style = this.config.ambientMusicStyle;
 
+    const gravMode = this.config.harmonicGravity ?? 'gentle';
+    const harmonicGravityBias =
+      gravMode === 'off'
+        ? 0
+        : gravMode === 'expressive'
+          ? (this.smoothBreath - 0.5) * 1.0
+          : (this.smoothBreath - 0.5) * 0.55;
+    const effectiveBloom = clamp(this.config.goldenBloom + this.modOffsets.harmonic_bloom, 0, 1);
+
     const ev = this.loopEngine.nextStep({
       rootHz: this.getActiveRootPitch(),
       coherence: this.smoothLock,
       alphaT: this.latestAlphaT,
-      bloom: this.config.goldenBloom,
+      bloom: effectiveBloom,
       style,
       padLoop,
       bassLoop,
       melodyLoop,
       textureLoop,
       phaseZone,
-      forcePreview: immediatePreview
+      forcePreview: immediatePreview,
+      temperament: this.config.temperament ?? 'just',
+      harmonicGravityBias
     });
 
     this.currentAnchorHz = ev.anchorHz;
@@ -2972,7 +4148,12 @@ class AlienMeditativeAudioEngine {
     }
 
     if (this.tapeFeedback) {
-      this.tapeFeedback.gain.setTargetAtTime(clamp(ev.tapeEchoFeedback, 0.2, 0.52), now, 0.3);
+      const fbBase = clamp(
+        (this.config.tapeEchoFeedback ?? 0.30) * 0.55 + ev.tapeEchoFeedback * 0.45,
+        0.10,
+        0.58
+      );
+      this.tapeFeedback.gain.setTargetAtTime(fbBase, now, 0.3);
     }
 
     const baseVol = clamp(volume, 0, 1);
@@ -3011,35 +4192,58 @@ class AlienMeditativeAudioEngine {
     if (!this.ctx || !this.safetyBus || !this.wetBus || padLoop === 'off' || volume <= 0.01) return;
     const ctx = this.ctx;
     const bus = this.ambientBusIn ?? this.safetyBus;
+    const shimmerSend = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1);
 
     if (
       padLoop === 'chamber_strings' ||
       padLoop === 'upright_piano_chords' ||
-      padLoop === 'bowed_glass'
+      padLoop === 'bowed_glass' ||
+      padLoop === 'muted_horn_choir' ||
+      padLoop === 'bowed_vibe_pad' ||
+      padLoop === 'clarinet_choir'
     ) {
       const sampleInst: SampledInstrumentId =
-        padLoop === 'upright_piano_chords' ? 'upright_piano' : padLoop;
+        padLoop === 'upright_piano_chords'
+          ? 'upright_piano'
+          : padLoop === 'muted_horn_choir'
+            ? 'muted_horn'
+            : padLoop === 'bowed_vibe_pad'
+              ? 'bowed_vibraphone'
+              : padLoop === 'clarinet_choir'
+                ? 'warm_clarinet'
+                : padLoop;
       const fallbackPad: AmbientPadLoopId =
-        padLoop === 'chamber_strings'
+        padLoop === 'chamber_strings' || padLoop === 'muted_horn_choir' || padLoop === 'clarinet_choir'
           ? 'tape_strings'
           : padLoop === 'upright_piano_chords'
             ? 'rhodes_cloud'
             : 'velvet_pad';
       const atk =
-        padLoop === 'upright_piano_chords' ? 0.014 : padLoop === 'bowed_glass' ? 2.8 : 2.6;
-      const rel =
-        padLoop === 'upright_piano_chords' ? 4.6 : padLoop === 'bowed_glass' ? 8.0 : 8.4;
+        padLoop === 'upright_piano_chords'
+          ? 0.014
+          : padLoop === 'muted_horn_choir' || padLoop === 'clarinet_choir'
+            ? 1.15
+            : padLoop === 'bowed_glass' || padLoop === 'bowed_vibe_pad'
+              ? 2.6
+              : 2.6;
+      const rel = padLoop === 'upright_piano_chords' ? 4.6 : 8.0;
       const lpfHz =
-        padLoop === 'bowed_glass'
+        padLoop === 'bowed_glass' || padLoop === 'bowed_vibe_pad'
           ? 3200 - suspension * 400
-          : padLoop === 'upright_piano_chords'
-            ? 2400 - suspension * 450
-            : 2500 - suspension * 500;
+          : padLoop === 'muted_horn_choir' || padLoop === 'clarinet_choir'
+            ? 2100 - suspension * 380
+            : padLoop === 'upright_piano_chords'
+              ? 2400 - suspension * 450
+              : 2500 - suspension * 500;
       const peakPerVoice =
         volume *
-        (padLoop === 'upright_piano_chords' ? 0.052 : padLoop === 'bowed_glass' ? 0.036 : 0.046);
-      const wetSend = padLoop === 'bowed_glass' ? 0.52 : padLoop === 'upright_piano_chords' ? 0.36 : 0.42;
-      const tapeSend = padLoop === 'bowed_glass' ? 0.26 : padLoop === 'upright_piano_chords' ? 0.22 : 0.18;
+        (padLoop === 'upright_piano_chords'
+          ? 0.052
+          : padLoop === 'bowed_glass' || padLoop === 'bowed_vibe_pad'
+            ? 0.036
+            : 0.046);
+      const wetSend = padLoop === 'bowed_glass' || padLoop === 'bowed_vibe_pad' ? 0.52 : padLoop === 'upright_piano_chords' ? 0.36 : 0.42;
+      const tapeSend = padLoop === 'bowed_glass' || padLoop === 'bowed_vibe_pad' ? 0.26 : padLoop === 'upright_piano_chords' ? 0.22 : 0.18;
       const rollStep =
         padLoop === 'upright_piano_chords' ? 0.11 : padLoop === 'bowed_glass' ? 0.18 : 0.16;
 
@@ -3060,7 +4264,9 @@ class AlienMeditativeAudioEngine {
           wetBus: this.wetBus,
           wetSend,
           tapeSendBus: this.tapeSendGain,
-          tapeSend
+          tapeSend,
+          shimmerBus: this.shimmerBus ?? undefined,
+          shimmerSend
         });
         if (!played) {
           this.playAmbientPadChord([f0], fallbackPad, volume, suspension, delaySec + i * rollStep);
@@ -3185,18 +4391,31 @@ class AlienMeditativeAudioEngine {
     const bus = this.ambientBusIn ?? this.safetyBus;
     const t0 = ctx.currentTime + delaySec;
 
-    if (bassLoop === 'bowed_cello') {
-      const f0 = foldHzToRange(freqHz, 58, 130);
+    if (
+      bassLoop === 'bowed_cello' ||
+      bassLoop === 'bowed_contrabass' ||
+      bassLoop === 'muted_horn_pedal'
+    ) {
+      const inst: SampledInstrumentId =
+        bassLoop === 'bowed_contrabass'
+          ? 'bowed_contrabass'
+          : bassLoop === 'muted_horn_pedal'
+            ? 'muted_horn'
+            : 'bowed_cello';
+      const f0 =
+        bassLoop === 'muted_horn_pedal'
+          ? foldHzToRange(freqHz, 85, 195)
+          : foldHzToRange(freqHz, 58, 130);
       const atk = style === 'cinematic_strings' ? 1.8 : 1.4;
       const rel = 6.8;
       const played = this.instruments.playSampledNote({
         ctx,
-        instrument: 'bowed_cello',
+        instrument: inst,
         targetHz: f0,
-        peakGain: volume * 0.145,
+        peakGain: volume * (inst === 'muted_horn' ? 0.115 : 0.145),
         attackSec: atk,
         releaseSec: rel,
-        lpfHz: 950,
+        lpfHz: inst === 'muted_horn' ? 1250 : 950,
         pan: 0,
         delaySec,
         destBus: bus,
@@ -3300,37 +4519,57 @@ class AlienMeditativeAudioEngine {
     const ctx = this.ctx;
     const bus = this.ambientBusIn ?? this.safetyBus;
 
-    if (
-      melodyLoop === 'upright_piano' ||
-      melodyLoop === 'concert_harp' ||
-      melodyLoop === 'bowed_cello_melody'
-    ) {
+    const shimmerSend = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1);
+    const sampledMelMap: Partial<Record<AmbientMelodyLoopId, SampledInstrumentId>> = {
+      upright_piano: 'upright_piano',
+      concert_harp: 'concert_harp',
+      bowed_cello_melody: 'bowed_cello',
+      concert_marimba: 'concert_marimba',
+      concert_vibraphone: 'concert_vibraphone',
+      bowed_vibraphone_lead: 'bowed_vibraphone',
+      warm_flute: 'warm_flute',
+      warm_clarinet: 'warm_clarinet',
+      dan_tranh: 'dan_tranh',
+      kalimba: 'kalimba',
+      hand_chimes: 'hand_chimes'
+    };
+    const sampleInst = sampledMelMap[melodyLoop];
+    if (sampleInst) {
       const targetHz =
-        melodyLoop === 'bowed_cello_melody'
-          ? foldHzToRange(freqHz, 130, 440)
+        melodyLoop === 'bowed_cello_melody' || melodyLoop === 'warm_clarinet'
+          ? foldHzToRange(freqHz, 145, 520)
           : foldRatioSafeHz(freqHz, 210, 880);
-      const sampleInst: SampledInstrumentId =
-        melodyLoop === 'bowed_cello_melody' ? 'bowed_cello' : melodyLoop;
       const fallbackMel: AmbientMelodyLoopId =
-        melodyLoop === 'upright_piano'
+        melodyLoop === 'upright_piano' || melodyLoop === 'concert_marimba'
           ? 'felt_piano'
-          : melodyLoop === 'concert_harp'
+          : melodyLoop === 'concert_harp' || melodyLoop === 'dan_tranh' || melodyLoop === 'hand_chimes' || melodyLoop === 'kalimba'
             ? 'glass_harmonics'
-            : 'swell_guitar';
-      const atk = melodyLoop === 'bowed_cello_melody' ? 0.95 : 0.008;
+            : melodyLoop === 'concert_vibraphone' || melodyLoop === 'bowed_vibraphone_lead'
+              ? 'vibraphone'
+              : 'swell_guitar';
+      const atk =
+        melodyLoop === 'bowed_cello_melody'
+          ? 0.95
+          : melodyLoop === 'bowed_vibraphone_lead' || melodyLoop === 'warm_flute' || melodyLoop === 'warm_clarinet'
+            ? 0.24
+            : 0.008;
       const rel = melodyLoop === 'upright_piano' ? 4.6 : 4.4;
       const peakGain =
         volume *
-        (melodyLoop === 'upright_piano' ? 0.072 : melodyLoop === 'concert_harp' ? 0.068 : 0.064);
+        (melodyLoop === 'upright_piano'
+          ? 0.072
+          : melodyLoop === 'concert_harp' || melodyLoop === 'hand_chimes' || melodyLoop === 'kalimba'
+            ? 0.068
+            : 0.064);
       const lpfHz =
-        melodyLoop === 'concert_harp'
+        melodyLoop === 'concert_harp' || melodyLoop === 'hand_chimes' || melodyLoop === 'dan_tranh'
           ? 3400 - suspension * 500
-          : melodyLoop === 'upright_piano'
+          : melodyLoop === 'upright_piano' || melodyLoop === 'concert_marimba' || melodyLoop === 'kalimba'
             ? 2650 - suspension * 500
-            : 1850 - suspension * 350;
+            : 2150 - suspension * 350;
       const wetSend = melodyLoop === 'upright_piano' ? 0.35 : 0.42;
       const tapeSend =
-        melodyLoop === 'concert_harp' ? 0.48 : melodyLoop === 'bowed_cello_melody' ? 0.44 : 0.42;
+        melodyLoop === 'concert_harp' || melodyLoop === 'dan_tranh' ? 0.48 : 0.42;
 
       const played = this.instruments.playSampledNote({
         ctx,
@@ -3346,7 +4585,9 @@ class AlienMeditativeAudioEngine {
         wetBus: this.wetBus,
         wetSend,
         tapeSendBus: this.tapeSendGain,
-        tapeSend
+        tapeSend,
+        shimmerBus: this.shimmerBus ?? undefined,
+        shimmerSend
       });
       if (!played) {
         this.playAmbientMelodyNote(targetHz, fallbackMel, volume, pan, suspension, delaySec);

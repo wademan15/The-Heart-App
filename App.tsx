@@ -538,9 +538,16 @@ export const App: React.FC = () => {
               stillness: vec.stillness,
               consonance: harm.consonanceScore > 0 ? Math.min(1, harm.consonanceScore / 100) : vec.consonance,
               harmonicRatio: harm.currentInterval?.ratio && harm.currentInterval.ratio > 0 ? harm.currentInterval.ratio : 1.0 + vec.consonance * 0.5,
-              dyadicPlv: 0,
+              dyadicPlv: vec.dyadicPlv,
               neuroCap,
               pacerActive,
+              cardioRespPhaseLock: vec.cardioRespPhaseLock,
+              vagalAirRatio: vec.vagalAirRatio,
+              rrIntervalMs: vec.rrIntervalMs,
+              vascularPttMs: vec.vascularPttMs,
+              postureTiltBias: vec.postureTiltBias,
+              geomagneticKpNorm: vec.geomagneticKpNorm,
+              signalQualityGate: vec.signalQualityGate,
           });
       }, 50);
       return () => window.clearInterval(id);

@@ -32,6 +32,7 @@ import {
   vowelHint
 } from '../../services/voicePitch';
 import { audioArbiter } from '../../services/audioArbiter';
+import { moduleAudioFocus } from '../../services/moduleAudioFocus';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { sonicHumAudio } from '../../services/sonicAudio';
 import {
@@ -777,6 +778,9 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
       : detectPitchYin(yinWin, sr);
     const pert = frame.voiced && !live.clipping ? measurePerturbation(pertWin, sr, frame.f0) : null;
     const { f0, finished } = trackerRef.current.push(now, frame, pert, target);
+    if (frame.voiced && f0 >= 75 && f0 <= 360 && !live.clipping) {
+      moduleAudioFocus.setDetectedVoicePitchHz(f0);
+    }
     if (!live.clipping) finishHum(finished);
 
     const cents = f0 > 0 ? centsBetween(f0, target) : null;

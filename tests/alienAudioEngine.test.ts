@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ALL_INSTRUMENT_SAMPLE_FILES,
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
+  EMPTY_MOD_MATRIX,
   LIVING_DRONE_META,
   MUSICAL_ROOT_LADDER,
   NATURE_BREATH_META,
@@ -13,9 +14,12 @@ import {
   WILDLIFE_SYNC_META,
   WILDLIFE_TURNAROUND_META,
   alienAudioEngine,
+  applyTemperamentRatio,
   clampAlienAudioMixerConfig,
   classifyAmbientMood,
   computeBreathPhaseZone,
+  computeClampedModMatrixOffsets,
+  computeHadamardFdnFeedback,
   computePacerBreathPhaseRad,
   computeSuspensionFactor,
   detectBreathPhaseTurnaround,
@@ -332,7 +336,7 @@ test('Nature & Animal CC0 recordings integrate cleanly as biofeedback options wi
     ...WILDLIFE_TURNAROUND_META
   ];
   const uniqueFiles = new Set(allMetas.map((m) => m.filename));
-  assert.equal(uniqueFiles.size, 23, 'Expected all 23 curated CC0/PD audio files referenced');
+  assert.equal(uniqueFiles.size, 33, 'Expected all 33 curated CC0/PD audio files referenced');
 
   const bedFiles = new Set([...NATURE_BREATH_META, ...LIVING_DRONE_META].map((m) => m.filename));
 
@@ -610,7 +614,7 @@ test('Breath turnarounds lock strictly to exact crest/nadir phase crossings with
 });
 
 test('CC0 acoustic multi-sample instruments exist, decode cleanly via URL/pitch mapping, and are licensed', () => {
-  assert.equal(ALL_INSTRUMENT_SAMPLE_FILES.length, 26);
+  assert.equal(ALL_INSTRUMENT_SAMPLE_FILES.length, 66);
   const instDir = path.join(ROOT, 'public/audio/instruments');
   const licenseDoc = fs.readFileSync(path.join(instDir, 'LICENSES.md'), 'utf8');
 
@@ -628,7 +632,7 @@ test('CC0 acoustic multi-sample instruments exist, decode cleanly via URL/pitch 
     assert.ok(isId3OrSync, `${fname} does not start with valid MP3 ID3/frame sync header`);
     assert.ok(licenseDoc.includes(fname), `LICENSES.md missing provenance row for ${fname}`);
   }
-  assert.ok(totalBytes <= 3.5 * 1024 * 1024, `Instrument bundle exceeded 3.5 MB budget: ${totalBytes}`);
+  assert.ok(totalBytes <= 4.5 * 1024 * 1024, `Instrument bundle exceeded 4.5 MB budget: ${totalBytes}`);
 
   assert.equal(
     resolveInstrumentAssetUrl('piano_c4.mp3', 'https://wademan15.github.io/The-Heart-App/'),
@@ -910,4 +914,87 @@ test('ProceduralAmbientLoopEngine follows breath cycles across 5 styles and morp
   assert.ok(['open_stillness', 'settling', 'suspended_mist'].includes(snap.ambientMood));
   assert.equal(typeof snap.ambientChordName, 'string');
   assert.ok(Number.isFinite(snap.lastMusicStepAtMs));
+});
+
+test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial safety, and Advanced DSP config clamping', () => {
+  assert.equal(applyTemperamentRatio(1.5, 'just'), 1.5);
+  assert.equal(applyTemperamentRatio(1.5, 'pythagorean'), 1.5);
+  assert.ok(Math.abs(applyTemperamentRatio(1.25, 'equal') - Math.pow(2, 4 / 12)) < 1e-6);
+  assert.ok(Math.abs(applyTemperamentRatio(5 / 3, 'chapel_81') - 136 / 81) < 1e-6);
+
+  const gShort = computeHadamardFdnFeedback(0.8);
+  const gLong = computeHadamardFdnFeedback(10.0);
+  assert.ok(gShort >= 0.12 && gShort < gLong && gLong <= 0.962);
+
+  const slots = [
+    { source: 'coherence' as const, target: 'harmonic_bloom' as const, depth: 1 },
+    { source: 'geomagnetic_kp' as const, target: 'tape_echo_send' as const, depth: 0.8 },
+    { source: 'dyadic_plv' as const, target: 'binaural_shift' as const, depth: 0.6 }
+  ];
+  const liveMod = computeClampedModMatrixOffsets(
+    slots,
+    { coherence: 1.0, geomagnetic_kp: 1.0, dyadic_plv: 1.0 },
+    false,
+    0.95
+  );
+  assert.ok(liveMod.harmonic_bloom > 0 && liveMod.harmonic_bloom <= 0.45);
+  assert.ok(liveMod.tape_echo_send > 0 && liveMod.tape_echo_send <= 0.45);
+  assert.ok(liveMod.binaural_shift > 0 && liveMod.binaural_shift <= 0.45);
+
+  // Silent SQI freeze (< 0.45) holds previous offsets untouched
+  const frozenMod = computeClampedModMatrixOffsets(
+    slots,
+    { coherence: 0.0, geomagnetic_kp: 0.0, dyadic_plv: 0.0 },
+    false,
+    0.3,
+    liveMod
+  );
+  assert.equal(frozenMod.harmonic_bloom, liveMod.harmonic_bloom);
+
+  // Blind trial locks out cardiac/coherence sources and binaural shift
+  const blindMod = computeClampedModMatrixOffsets(
+    slots,
+    { coherence: 1.0, geomagnetic_kp: 1.0, dyadic_plv: 1.0 },
+    true,
+    0.95
+  );
+  assert.equal(blindMod.harmonic_bloom, 0);
+  assert.equal(blindMod.binaural_shift, 0);
+  assert.ok(blindMod.tape_echo_send > 0);
+
+  const advCfg = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
+    reverbSpace: 'stone_chapel',
+    reverbPreDelayMs: 999,
+    reverbDecaySec: 25,
+    shimmerSend: 2.0,
+    echoSyncMode: 'heart_rr',
+    breathAsymmetry: 'soft_exhale',
+    sessionArc: 'dissolve_20m',
+    harmonicGravity: 'expressive',
+    livingToneEq: 'adaptive',
+    binauralMode: 'schumann_783',
+    temperament: 'chapel_81',
+    referencePitch: 'a432',
+    spatialVectorMode: 'dyadic_converge',
+    ambientPadLoop: 'muted_horn_choir',
+    ambientBassLoop: 'bowed_contrabass',
+    ambientMelodyLoop: 'concert_marimba',
+    droneTimbre: 'warm_flute_air',
+    syncTimbre: 'harp_golden_bloom',
+    turnaroundTimbre: 'kalimba_drop_cue',
+    noiseModel: 'kelp_surge',
+    modMatrix: EMPTY_MOD_MATRIX
+  });
+  assert.equal(advCfg.reverbSpace, 'stone_chapel');
+  assert.equal(advCfg.reverbPreDelayMs, 120);
+  assert.equal(advCfg.reverbDecaySec, 10);
+  assert.equal(advCfg.shimmerSend, 1);
+  assert.equal(advCfg.echoSyncMode, 'heart_rr');
+  assert.equal(advCfg.ambientPadLoop, 'muted_horn_choir');
+  assert.equal(advCfg.ambientBassLoop, 'bowed_contrabass');
+  assert.equal(advCfg.ambientMelodyLoop, 'concert_marimba');
+  assert.equal(advCfg.droneTimbre, 'warm_flute_air');
+  assert.equal(advCfg.syncTimbre, 'harp_golden_bloom');
+  assert.equal(advCfg.turnaroundTimbre, 'kalimba_drop_cue');
+  assert.equal(advCfg.noiseModel, 'kelp_surge');
 });

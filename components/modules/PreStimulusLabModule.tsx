@@ -626,6 +626,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     phaseRef.current = next;
     phaseStartRef.current = now;
     phaseEndRef.current = now + durationSec * 1000;
+    prestimulusLabAudio.setBlindLock(next === 'BASELINE' || next === 'ANTICIPATION');
     if (next === 'BASELINE') {
       trialSqiDegradedRef.current = sqiRef.current.signalNoisy;
     }
@@ -638,6 +639,7 @@ export const PreStimulusLabModule: React.FC<PreStimulusLabModuleProps> = ({
     activeSessionIdRef.current = null;
     activeSessionPersistableRef.current = false;
     trialSqiDegradedRef.current = false;
+    prestimulusLabAudio.setBlindLock(false);
     setPhase('IDLE');
     prestimulusLabAudio.stopAll();
     sensoryCueEngine.cancelSpeech();

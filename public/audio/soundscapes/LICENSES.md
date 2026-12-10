@@ -2,7 +2,7 @@
 
 All bundled nature and animal audio files in `public/audio/soundscapes/` are strictly **CC0 1.0 Universal (Public Domain Dedication)** or **Public Domain** field recordings, mastered locally with `ffmpeg` (`-18` to `-19 LUFS`, `-2.0 dBTP` ceiling, zero clipping).
 
-The 19 continuous beds are **68–82 s** long-form recordings (driven by randomized non-repeating deck offsets in `BiofeedbackSampleEngine`), and the 4 wildlife cue files each bundle distinct vocalizations separated by silence so every breath turnaround and coherence sync draws a fresh, spectrally warm call from a no-repeat shuffle bag.
+The 26 continuous beds are **68–82 s** long-form recordings (driven by randomized non-repeating deck offsets in `BiofeedbackSampleEngine`), and the 5 wildlife cue files each bundle distinct vocalizations separated by silence so every breath turnaround and coherence sync draws a fresh, spectrally warm call from a no-repeat shuffle bag.
 
 | File | Label | Mode | Duration | Creator(s) | License | Source |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,3 +29,13 @@ The 19 continuous beds are **68–82 s** long-form recordings (driven by randomi
 | `whale_song.mp3` | Whale Song | filtered calm pool | 70.7 s | Spyrogumas / RebekahDay / Archive WhaleSong_928 | [CC0 1.0](https://commons.wikimedia.org/w/index.php?curid=10502979) / [CC0 1.0](https://freesound.org/people/RebekahDay/sounds/171945) / [PDM 1.0](https://archive.org/details/WhaleSong_928) | Wikimedia Commons / Freesound / Archive.org |
 | `owl_hoot.mp3` | Night Owl | filtered hoot pool | 63.9 s | BlueDelta / HootOwl / dandman3039 / Leeper House | [CC0 1.0](https://freesound.org/people/BlueDelta/sounds/367964) / [CC0 1.0](https://freesound.org/people/HootOwl/sounds/67206) / [CC0 1.0](https://freesound.org/people/dandman3039/sounds/528623) / [PDM 1.0](https://archive.org/details/aporee_55185_63075) | Freesound / Archive.org |
 | `loon_call.mp3` | Lake Loon | filtered wail pool | 57.3 s | U.S. National Park Service / U.S. Fish & Wildlife Service / Xeno-Canto XC838057 | [Public Domain](https://archive.org/details/nps-yell-sounds-commonloon) / [Public Domain](https://archive.org/details/CommonLoon) / [CC0 1.0](https://archive.org/details/xc-838057-exp-2023-06-17-06-yblo-02) | National Park Service / USFWS / Archive.org |
+| `kelp_surge.mp3` | Kelp Surge | long bed | 74.0 s | jhumbucker | [CC0 1.0](https://freesound.org/people/jhumbucker/sounds/193822) | Freesound (via Openverse) |
+| `ice_shelf_hum.mp3` | Ice Shelf Hum | long bed | 74.0 s | CCCanary | [CC0 1.0](https://freesound.org/people/CCCanary/sounds/271008) | Freesound (via Openverse) |
+| `alpine_snow_wind.mp3` | Alpine Snow Wind | long bed | 74.0 s | kyles | [CC0 1.0](https://freesound.org/people/kyles/sounds/454092) | Freesound (via Openverse) |
+| `desert_night_wind.mp3` | Desert Night Wind | long bed | 74.0 s | kyles | [CC0 1.0](https://freesound.org/people/kyles/sounds/454361) | Freesound (via Openverse) |
+| `bamboo_fountain.mp3` | Bamboo Fountain | long bed | 74.0 s | dpaddytech | [CC0 1.0](https://freesound.org/people/dpaddytech/sounds/660413) | Freesound (via Openverse) |
+| `canvas_rain.mp3` | Canvas Rain | long bed | 74.0 s | nickcase | [CC0 1.0](https://freesound.org/people/nickcase/sounds/552698) | Freesound (via Openverse) |
+| `boreal_dawn_chorus.mp3` | Boreal Dawn Chorus | long bed | 74.0 s | squashy555 | [CC0 1.0](https://freesound.org/people/squashy555/sounds/573080) | Freesound (via Openverse) |
+| `distant_thunder_roll.mp3` | Distant Thunder Roll | long bed | 74.0 s | richwise | [CC0 1.0](https://freesound.org/people/richwise/sounds/361401) | Freesound (via Openverse) |
+| `cicada_dusk.mp3` | Cicada Dusk | long bed | 74.0 s | jymdavis | [CC0 1.0](https://freesound.org/people/jymdavis/sounds/197328) | Freesound (via Openverse) |
+| `mourning_dove_pool.mp3` | Mourning Dove | filtered coo pool | 62.0 s | nathankwright | [CC0 1.0](https://freesound.org/people/nathankwright/sounds/456930) | Freesound (via Openverse) |

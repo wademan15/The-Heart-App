@@ -6,12 +6,17 @@ import {
   alienAudioEngine,
   computePacerBreathPhaseRad
 } from '../services/alienAudioEngine.ts';
+import { MODULE_CATALOG } from '../config/moduleCatalog.ts';
 import {
+  MODULE_FOCUS_LABELS,
+  MODULE_SUGGESTED_PRESETS,
   createTierAAudioAdapter,
   evaluateFocusFromDiagnostics,
   getFocusDisplayLabel,
   moduleAudioFocus
 } from '../services/moduleAudioFocus.ts';
+import { prestimulusLabAudio } from '../services/prestimulus_labAudio.ts';
+import { SOUND_MIX_PRESET_MAP } from '../services/soundMixPresets.ts';
 import type { DiagnosticsMetrics } from '../types.ts';
 
 function makeMinimalDiagnostics(overrides: Partial<DiagnosticsMetrics> = {}): DiagnosticsMetrics {
@@ -234,4 +239,32 @@ test('alienAudioEngine supports breathSource selection, setSessionFade, and acti
       rootPitchHz: prevCfg.rootPitchHz
     });
   }
+});
+
+test('All 44 modules have focus labels, suggested presets, blind-trial lock, and voice pitch tracking', () => {
+  const diag = makeMinimalDiagnostics();
+  for (const mod of MODULE_CATALOG) {
+    assert.ok(MODULE_FOCUS_LABELS[mod.id], `Missing MODULE_FOCUS_LABELS entry for ${mod.id}`);
+    const pair = MODULE_SUGGESTED_PRESETS[mod.id];
+    assert.ok(pair && pair.length === 2, `Missing MODULE_SUGGESTED_PRESETS pair for ${mod.id}`);
+    assert.ok(SOUND_MIX_PRESET_MAP[pair[0]], `Unknown suggested preset ${pair[0]} for ${mod.id}`);
+    assert.ok(SOUND_MIX_PRESET_MAP[pair[1]], `Unknown suggested preset ${pair[1]} for ${mod.id}`);
+
+    const vec = evaluateFocusFromDiagnostics(mod.id, diag, 64);
+    assert.ok(Number.isFinite(vec.coherence) && vec.coherence >= 0 && vec.coherence <= 1);
+    assert.ok(Number.isFinite(vec.cardioRespPhaseLock));
+    assert.ok(Number.isFinite(vec.signalQualityGate));
+  }
+
+  prestimulusLabAudio.setBlindLock(true);
+  assert.equal(audioArbiter.isBlindTrialLocked(), true);
+  prestimulusLabAudio.setBlindLock(false);
+  assert.equal(audioArbiter.isBlindTrialLocked(), false);
+
+  moduleAudioFocus.setDetectedVoicePitchHz(142);
+  assert.equal(moduleAudioFocus.getDetectedVoicePitchHz(), 142);
+  moduleAudioFocus.setDetectedVoicePitchHz(25);
+  assert.equal(moduleAudioFocus.getDetectedVoicePitchHz(), 142);
+  moduleAudioFocus.setDetectedVoicePitchHz(null);
+  assert.equal(moduleAudioFocus.getDetectedVoicePitchHz(), null);
 });

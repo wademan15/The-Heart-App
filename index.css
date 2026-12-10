@@ -34,7 +34,9 @@
 }
 .sound-mixer-day select,
 .sound-mixer-day optgroup,
-.sound-mixer-day option {
+.sound-mixer-day option,
+.sound-mixer-day input[type="search"],
+.sound-mixer-day input[type="text"] {
   background-color: #ffffff !important;
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
@@ -42,10 +44,16 @@
 .sound-mixer-day input[type="range"] {
   background-color: #cbd5e1 !important;
 }
+.sound-mixer-day [class*="bg-slate-950"],
 .sound-mixer-day [class*="bg-slate-900"],
 .sound-mixer-day [class*="bg-slate-800"],
-.sound-mixer-day [class*="bg-\[#060d1"] {
+.sound-mixer-day [class*="bg-\[#060d1"],
+.sound-mixer-day [class*="bg-\[#04081"] {
   background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+.sound-mixer-day [role="tablist"] {
+  background-color: #f1f5f9 !important;
   border-color: #cbd5e1 !important;
 }
 .sound-mixer-day [class*="bg-cyan-400/20"] {
