@@ -427,13 +427,22 @@ export function computeWebAudioLowpassMagSq(
 }
 
 /**
- * Computes unconditional-stability Hadamard FDN feedback gain for a given RT60 (0.8..10s).
- * Capped strictly <= 0.91 so combined passive damping never exceeds unit loop gain.
+ * Six mutually coprime delay times (47.3..103.9 ms, mean 74.83 ms) for decoupled 1x1
+ * Moorer parallel damped combs. Decoupled 1x1 self-loops avoid Chromium Blink's DFS
+ * 128-sample cycle-breaking phase shift across off-diagonal FDN edges.
  */
-export function computeHadamardFdnFeedback(targetRt60Sec: number, meanDelaySec = 0.0714): number {
-  const rt60 = Number.isFinite(targetRt60Sec) ? Math.max(0.8, Math.min(12.0, targetRt60Sec)) : 5.6;
-  const g = Math.pow(10, (-3 * meanDelaySec) / rt60);
-  return Math.max(0.12, Math.min(0.91, g));
+export const MOORER_COMB_DELAYS_SEC = [0.0473, 0.0587, 0.0683, 0.0797, 0.0911, 0.1039] as const;
+
+/**
+ * Computes unconditional-stability comb feedback gain for a user decay setting (0.8..12.0 s).
+ * Maps onto a uniform 0.8..4.5 s late-comb RT60 atop the early-room ConvolverNode IR and caps
+ * linear feedback <= 0.90 so every decoupled loop decays monotonically to zero.
+ */
+export function computeHadamardFdnFeedback(targetRt60Sec: number, delaySec = 0.07483): number {
+  const userRt60 = Number.isFinite(targetRt60Sec) ? Math.max(0.8, Math.min(12.0, targetRt60Sec)) : 5.6;
+  const effRt60 = 0.8 + (Math.min(10.0, userRt60) - 0.8) * (3.7 / 9.2);
+  const g = Math.pow(10, (-3 * delaySec) / effRt60);
+  return Math.max(0.12, Math.min(0.90, g));
 }
 
 /**
@@ -1393,8 +1402,14 @@ class AlienMeditativeAudioEngine {
   private fdnHpfNodes: BiquadFilterNode[] = [];
   private fdnLpfNodes: BiquadFilterNode[] = [];
   private fdnLfoOscs: OscillatorNode[] = [];
+  private fdnOutPans: StereoPannerNode[] = [];
   private shimmerBus: GainNode | null = null;
   private shimmerGain: GainNode | null = null;
+  private ambientWetGate: GainNode | null = null;
+  private ambientShimmerGate: GainNode | null = null;
+  private ambientTapeGate: GainNode | null = null;
+  private droneWetGate: GainNode | null = null;
+  private droneShimmerGate: GainNode | null = null;
   private softClipNode: WaveShaperNode | null = null;
 
   // Dedicated Breath Wave bus (38 Hz HPF + 2-pole LPF cascade + stereo orbit panner)
@@ -2018,21 +2033,20 @@ class AlienMeditativeAudioEngine {
     earlyGainA.connect(wetGain);
     earlyGainB.connect(wetGain);
 
-    // 4-channel Hadamard Feedback Delay Network (strictly passive DAMPED_LOOP_Q_DB filters <= 0 dB peak)
-    const fdnDelaysSec = [0.0473, 0.0617, 0.0791, 0.0974];
-    const fdnDelays = fdnDelaysSec.map((d) => {
+    // 6-line Decoupled 1x1 Moorer Parallel Damped Comb Tail (zero off-diagonal DFS cycle coupling; strictly passive DAMPED_LOOP_Q_DB filters)
+    const combDelays = MOORER_COMB_DELAYS_SEC.map((d) => {
       const dn = ctx.createDelay(0.25);
       dn.delayTime.setValueAtTime(d, now);
       return dn;
     });
-    const fdnHpfs = fdnDelaysSec.map(() => {
+    const combHpfs = MOORER_COMB_DELAYS_SEC.map(() => {
       const f = ctx.createBiquadFilter();
       f.type = 'highpass';
       f.frequency.setValueAtTime(55, now);
       f.Q.setValueAtTime(DAMPED_LOOP_Q_DB, now);
       return f;
     });
-    const fdnLpfs = fdnDelaysSec.map(() => {
+    const combLpfs = MOORER_COMB_DELAYS_SEC.map(() => {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
       f.frequency.setValueAtTime(4500, now);
@@ -2047,48 +2061,44 @@ class AlienMeditativeAudioEngine {
 
     const fdnFbGains: GainNode[] = [];
     const fdnLfoOscs: OscillatorNode[] = [];
-    const gFb = computeHadamardFdnFeedback(this.config.reverbDecaySec ?? 5.6);
-    const hadamard = [
-      [1, 1, 1, 1],
-      [1, -1, 1, -1],
-      [1, 1, -1, -1],
-      [1, -1, -1, 1]
-    ];
-    for (let i = 0; i < 4; i++) {
-      fdnSumIn.connect(fdnDelays[i]);
-      fdnDelays[i].connect(fdnHpfs[i]);
-      fdnHpfs[i].connect(fdnLpfs[i]);
-      // Gentle modulation prevents metallic ring
+    const combOutPans: StereoPannerNode[] = [];
+    const combPanPositions = [-0.66, 0.66, -0.38, 0.38, -0.52, 0.52];
+    const fdnOutGain = ctx.createGain();
+    fdnOutGain.gain.setValueAtTime(0.19, now);
+    const targetDecaySec = this.config.reverbDecaySec ?? 5.6;
+
+    for (let i = 0; i < MOORER_COMB_DELAYS_SEC.length; i++) {
+      fdnSumIn.connect(combDelays[i]);
+      combDelays[i].connect(combHpfs[i]);
+      combHpfs[i].connect(combLpfs[i]);
+
+      // Gentle modulation softens metallic comb modes without cross-channel coupling
       const modOsc = ctx.createOscillator();
       modOsc.type = 'sine';
-      modOsc.frequency.setValueAtTime(0.11 + i * 0.043, now);
+      modOsc.frequency.setValueAtTime(0.09 + i * 0.037, now);
       const modGain = ctx.createGain();
-      modGain.gain.setValueAtTime(0.00055, now);
+      modGain.gain.setValueAtTime(0.00038, now);
       modOsc.connect(modGain);
-      modGain.connect(fdnDelays[i].delayTime);
+      modGain.connect(combDelays[i].delayTime);
       modOsc.start(now);
       fdnLfoOscs.push(modOsc);
 
-      for (let j = 0; j < 4; j++) {
-        const gNode = ctx.createGain();
-        gNode.gain.setValueAtTime(hadamard[j][i] * 0.5 * gFb, now);
-        fdnLpfs[i].connect(gNode);
-        gNode.connect(fdnDelays[j]);
-        fdnFbGains.push(gNode);
-      }
+      // Strict diagonal 1x1 self-feedback (zero cross-channel edges)
+      const gNode = ctx.createGain();
+      gNode.gain.setValueAtTime(
+        computeHadamardFdnFeedback(targetDecaySec, MOORER_COMB_DELAYS_SEC[i]),
+        now
+      );
+      combLpfs[i].connect(gNode);
+      gNode.connect(combDelays[i]);
+      fdnFbGains.push(gNode);
+
+      const panNode = ctx.createStereoPanner();
+      panNode.pan.setValueAtTime(combPanPositions[i] ?? 0, now);
+      combLpfs[i].connect(panNode);
+      panNode.connect(fdnOutGain);
+      combOutPans.push(panNode);
     }
-    const fdnOutPanL = ctx.createStereoPanner();
-    fdnOutPanL.pan.setValueAtTime(-0.55, now);
-    const fdnOutPanR = ctx.createStereoPanner();
-    fdnOutPanR.pan.setValueAtTime(0.55, now);
-    const fdnOutGain = ctx.createGain();
-    fdnOutGain.gain.setValueAtTime(0.26, now);
-    fdnLpfs[0].connect(fdnOutPanL);
-    fdnLpfs[2].connect(fdnOutPanL);
-    fdnLpfs[1].connect(fdnOutPanR);
-    fdnLpfs[3].connect(fdnOutPanR);
-    fdnOutPanL.connect(fdnOutGain);
-    fdnOutPanR.connect(fdnOutGain);
     fdnOutGain.connect(wetGain);
     wetGain.connect(mixPreEqBus);
 
@@ -2120,9 +2130,10 @@ class AlienMeditativeAudioEngine {
     this.activeEarlySlot = 'A';
     this.activeReverbSpace = initialSpace;
     this.fdnFbGains = fdnFbGains;
-    this.fdnHpfNodes = fdnHpfs;
-    this.fdnLpfNodes = fdnLpfs;
+    this.fdnHpfNodes = combHpfs;
+    this.fdnLpfNodes = combLpfs;
     this.fdnLfoOscs = fdnLfoOscs;
+    this.fdnOutPans = combOutPans;
     this.shimmerBus = shimmerBus;
     this.shimmerGain = shimmerGain;
 
@@ -2284,6 +2295,21 @@ class AlienMeditativeAudioEngine {
     this.tapeWowLfo = tapeWowLfo;
     this.tapeWowGain = tapeWowGain;
 
+    // Channel FX send gates so muting Ambient immediately silences in-flight 8-10s sends
+    const ambientGateInit = this.config.ambientMusicEnabled ? 1.0 : 0.0;
+    const ambientWetGate = ctx.createGain();
+    ambientWetGate.gain.setValueAtTime(ambientGateInit, now);
+    ambientWetGate.connect(this.wetBus);
+    const ambientShimmerGate = ctx.createGain();
+    ambientShimmerGate.gain.setValueAtTime(ambientGateInit, now);
+    ambientShimmerGate.connect(this.shimmerBus);
+    const ambientTapeGate = ctx.createGain();
+    ambientTapeGate.gain.setValueAtTime(ambientGateInit, now);
+    ambientTapeGate.connect(this.tapeSendGain);
+    this.ambientWetGate = ambientWetGate;
+    this.ambientShimmerGate = ambientShimmerGate;
+    this.ambientTapeGate = ambientTapeGate;
+
     // 3. Dedicated Breath Wave Bus (38 Hz HPF + smooth dual-pole LPF cascade + Stereo Orbit)
     const hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
@@ -2391,7 +2417,16 @@ class AlienMeditativeAudioEngine {
     this.droneFormant = formant;
     this.droneLpf = dLpf;
     this.droneGain = dGain;
+    const droneWetGate = ctx.createGain();
+    droneWetGate.gain.setValueAtTime(1.0, now);
+    droneWetGate.connect(this.wetBus);
+    const droneShimmerGate = ctx.createGain();
+    droneShimmerGate.gain.setValueAtTime(1.0, now);
+    droneShimmerGate.connect(this.shimmerBus);
+
     this.acousticDroneBus = acousticDroneBus;
+    this.droneWetGate = droneWetGate;
+    this.droneShimmerGate = droneShimmerGate;
     this.lastAcousticDroneAt = now - 10;
 
     // 5. Safety-Gated Subtle Binaural & Earth Resonance Layer (<= -22.5 dBFS)
@@ -2532,10 +2567,25 @@ class AlienMeditativeAudioEngine {
     this.fdnHpfNodes = [];
     this.fdnLpfNodes = [];
     this.fdnLfoOscs = [];
+    this.fdnOutPans = [];
     this.shimmerBus = null;
     this.shimmerGain = null;
     this.breathOrbitPanner = null;
     this.acousticDroneBus = null;
+    try {
+      this.ambientWetGate?.disconnect();
+      this.ambientShimmerGate?.disconnect();
+      this.ambientTapeGate?.disconnect();
+      this.droneWetGate?.disconnect();
+      this.droneShimmerGate?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.ambientWetGate = null;
+    this.ambientShimmerGate = null;
+    this.ambientTapeGate = null;
+    this.droneWetGate = null;
+    this.droneShimmerGate = null;
     this.binOscL = null;
     this.binOscR = null;
     this.binPanL = null;
@@ -2733,20 +2783,11 @@ class AlienMeditativeAudioEngine {
       const wetLevel = clamp(this.config.reverbMix + this.modOffsets.shimmer_send * 0.08, 0, 1) * 0.55;
       this.wetGain.gain.setTargetAtTime(wetLevel, now, 0.10);
     }
-    if (this.fdnFbGains.length === 16) {
-      const gFb = computeHadamardFdnFeedback(this.config.reverbDecaySec ?? 5.6);
-      const hadamard = [
-        [1, 1, 1, 1],
-        [1, -1, 1, -1],
-        [1, 1, -1, -1],
-        [1, -1, -1, 1]
-      ];
-      let idx = 0;
-      for (let i = 0; i < 4; i++) {
-        for (let j = 0; j < 4; j++) {
-          this.fdnFbGains[idx].gain.setTargetAtTime(hadamard[j][i] * 0.5 * gFb, now, 0.12);
-          idx++;
-        }
+    if (this.fdnFbGains.length === MOORER_COMB_DELAYS_SEC.length) {
+      const targetDecaySec = this.config.reverbDecaySec ?? 5.6;
+      for (let i = 0; i < MOORER_COMB_DELAYS_SEC.length; i++) {
+        const gFb = computeHadamardFdnFeedback(targetDecaySec, MOORER_COMB_DELAYS_SEC[i]);
+        this.fdnFbGains[i].gain.setTargetAtTime(gFb, now, 0.12);
       }
     }
     const fdnCutoff =
@@ -2949,9 +2990,9 @@ class AlienMeditativeAudioEngine {
       pan: -0.2,
       delaySec: 0,
       destBus: this.acousticDroneBus,
-      wetBus: this.wetBus,
+      wetBus: this.droneWetGate ?? this.wetBus,
       wetSend: 0.44,
-      shimmerBus: this.shimmerBus ?? undefined,
+      shimmerBus: this.droneShimmerGate ?? this.shimmerBus ?? undefined,
       shimmerSend
     });
     if (ok1) {
@@ -2966,9 +3007,9 @@ class AlienMeditativeAudioEngine {
         pan: 0.22,
         delaySec: 0.28,
         destBus: this.acousticDroneBus,
-        wetBus: this.wetBus,
+        wetBus: this.droneWetGate ?? this.wetBus,
         wetSend: 0.48,
-        shimmerBus: this.shimmerBus ?? undefined,
+        shimmerBus: this.droneShimmerGate ?? this.shimmerBus ?? undefined,
         shimmerSend
       });
     }
@@ -3048,6 +3089,8 @@ class AlienMeditativeAudioEngine {
       this.samples.setLivingDroneTrack(null);
       this.samples.setLivingDroneGain(now, 0.0001, 0.18, 6000);
       this.droneGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      this.droneWetGate?.gain.setTargetAtTime(0, now, 0.14);
+      this.droneShimmerGate?.gain.setTargetAtTime(0, now, 0.14);
       return;
     }
 
@@ -3063,6 +3106,8 @@ class AlienMeditativeAudioEngine {
     const livingMeta = LIVING_DRONE_MAP[timbre as AlienLivingDroneTimbre];
     if (livingMeta) {
       this.droneGain.gain.setTargetAtTime(0.0001, now, 0.14);
+      this.droneWetGate?.gain.setTargetAtTime(0, now, 0.14);
+      this.droneShimmerGate?.gain.setTargetAtTime(0, now, 0.14);
       this.samples.setLivingDroneTrack(livingMeta.filename);
       const livingTarget = effVol * livingMeta.gainTrim * 0.46 * lockFactor * breathMod;
       this.samples.setLivingDroneGain(now, livingTarget, tau, livingMeta.lpfHz, livingMeta.wetSend);
@@ -3082,6 +3127,8 @@ class AlienMeditativeAudioEngine {
       this.droneG2.gain.setTargetAtTime(0.0001, now, 0.12);
       this.droneG3.gain.setTargetAtTime(0.0001, now, 0.12);
       this.droneGain.gain.setTargetAtTime(clamp(effVol * 0.85, 0.05, 1.0), now, tau);
+      this.droneWetGate?.gain.setTargetAtTime(1.0, now, 0.14);
+      this.droneShimmerGate?.gain.setTargetAtTime(1.0, now, 0.14);
       const harmonicRoot =
         this.config.ambientMusicEnabled &&
         this.config.ambientBassLoop !== 'off' &&
@@ -3174,7 +3221,10 @@ class AlienMeditativeAudioEngine {
       (!this.config.ambientMusicEnabled && !isAuditioning) ||
       (this.config.ambientMusicVolume <= 0.005 && !isAuditioning)
     ) {
-      this.ambientBreathGain.gain.setTargetAtTime(0.0001, now, 0.24);
+      this.ambientBreathGain.gain.setTargetAtTime(0.0001, now, 0.16);
+      this.ambientWetGate?.gain.setTargetAtTime(0, now, 0.14);
+      this.ambientShimmerGate?.gain.setTargetAtTime(0, now, 0.14);
+      this.ambientTapeGate?.gain.setTargetAtTime(0, now, 0.14);
       this.ambientPrimed = false;
       return;
     }
@@ -3187,6 +3237,9 @@ class AlienMeditativeAudioEngine {
     const tidalGain = (0.76 + 0.26 * rawBreath) * arc.sleepGain;
     this.ambientBreathLpf.frequency.setTargetAtTime(cutoff, now, 0.22);
     this.ambientBreathGain.gain.setTargetAtTime(Math.max(0.0001, tidalGain), now, 0.22);
+    this.ambientWetGate?.gain.setTargetAtTime(arc.sleepGain, now, 0.16);
+    this.ambientShimmerGate?.gain.setTargetAtTime(arc.sleepGain, now, 0.16);
+    this.ambientTapeGate?.gain.setTargetAtTime(arc.sleepGain, now, 0.16);
   }
 
   /**
@@ -4397,11 +4450,11 @@ class AlienMeditativeAudioEngine {
           pan,
           delaySec: delaySec + i * rollStep,
           destBus: bus,
-          wetBus: this.wetBus,
+          wetBus: this.ambientWetGate ?? this.wetBus,
           wetSend,
-          tapeSendBus: this.tapeSendGain,
+          tapeSendBus: this.ambientTapeGate ?? this.tapeSendGain,
           tapeSend,
-          shimmerBus: this.shimmerBus ?? undefined,
+          shimmerBus: this.ambientShimmerGate ?? this.shimmerBus ?? undefined,
           shimmerSend
         });
         if (!played) {
@@ -4483,9 +4536,9 @@ class AlienMeditativeAudioEngine {
       lpf.connect(env);
       env.connect(panner);
       panner.connect(bus);
-      if (this.tapeSendGain) {
+      if (this.ambientTapeGate ?? this.tapeSendGain) {
         panner.connect(tapeSend);
-        tapeSend.connect(this.tapeSendGain);
+        tapeSend.connect((this.ambientTapeGate ?? this.tapeSendGain) as AudioNode);
       }
 
       oscL.onended = () => {
@@ -4555,9 +4608,9 @@ class AlienMeditativeAudioEngine {
         pan: 0,
         delaySec,
         destBus: bus,
-        wetBus: this.wetBus,
+        wetBus: this.ambientWetGate ?? this.wetBus,
         wetSend: 0.25,
-        tapeSendBus: this.tapeSendGain,
+        tapeSendBus: this.ambientTapeGate ?? this.tapeSendGain,
         tapeSend: 0.08
       });
       if (!played) {
@@ -4622,7 +4675,7 @@ class AlienMeditativeAudioEngine {
     lpf.connect(env);
     env.connect(bus);
     if (!isPulse) {
-      env.connect(this.wetBus);
+      env.connect(this.ambientWetGate ?? this.wetBus);
     }
 
     oscMain.onended = () => {
@@ -4718,11 +4771,11 @@ class AlienMeditativeAudioEngine {
         pan,
         delaySec,
         destBus: bus,
-        wetBus: this.wetBus,
+        wetBus: this.ambientWetGate ?? this.wetBus,
         wetSend,
-        tapeSendBus: this.tapeSendGain,
+        tapeSendBus: this.ambientTapeGate ?? this.tapeSendGain,
         tapeSend,
-        shimmerBus: this.shimmerBus ?? undefined,
+        shimmerBus: this.ambientShimmerGate ?? this.shimmerBus ?? undefined,
         shimmerSend
       });
       if (!played) {
@@ -4744,10 +4797,10 @@ class AlienMeditativeAudioEngine {
     tapeSend.gain.setValueAtTime(isGuitar ? 0.54 : isGlass ? 0.50 : 0.38, t0);
 
     panner.connect(bus);
-    panner.connect(this.wetBus);
-    if (this.tapeSendGain) {
+    panner.connect(this.ambientWetGate ?? this.wetBus);
+    if (this.ambientTapeGate ?? this.tapeSendGain) {
       panner.connect(tapeSend);
-      tapeSend.connect(this.tapeSendGain);
+      tapeSend.connect((this.ambientTapeGate ?? this.tapeSendGain) as AudioNode);
     }
 
     if (isGuitar) {
@@ -5074,7 +5127,7 @@ class AlienMeditativeAudioEngine {
 
       src.connect(lpf);
       lpf.connect(g);
-      g.connect(this.wetBus);
+      g.connect(this.ambientWetGate ?? this.wetBus);
       g.connect(bus);
 
       src.onended = () => {
@@ -5111,9 +5164,9 @@ class AlienMeditativeAudioEngine {
         panner.pan.setValueAtTime(v.pan, t0);
         osc.connect(g);
         g.connect(panner);
-        panner.connect(this.wetBus);
-        if (this.tapeSendGain) {
-          panner.connect(this.tapeSendGain);
+        panner.connect(this.ambientWetGate ?? this.wetBus);
+        if (this.ambientTapeGate ?? this.tapeSendGain) {
+          panner.connect(this.ambientTapeGate ?? (this.tapeSendGain as AudioNode));
         }
         osc.onended = () => {
           try {
@@ -5158,7 +5211,7 @@ class AlienMeditativeAudioEngine {
       oscL.connect(g);
       oscR.connect(g);
       g.connect(panner);
-      panner.connect(this.wetBus);
+      panner.connect(this.ambientWetGate ?? this.wetBus);
 
       oscL.onended = () => {
         try {

@@ -10,6 +10,7 @@ import {
   DEFAULT_ALIEN_AUDIO_MIXER_CONFIG,
   EMPTY_MOD_MATRIX,
   LIVING_DRONE_META,
+  MOORER_COMB_DELAYS_SEC,
   MUSICAL_ROOT_LADDER,
   NATURE_BREATH_META,
   ProceduralAmbientLoopEngine,
@@ -1003,7 +1004,7 @@ test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial saf
   assert.equal(advCfg.noiseModel, 'kelp_surge');
 });
 
-test('Web Audio lowpass Q-in-dB closed-loop FDN & isolated Tape Echo remain strictly < 1.0 loop gain across all 58 presets', () => {
+test('Decoupled 1x1 Moorer comb lines & isolated Tape Echo remain strictly < 1.0 loop gain across all 58 presets while Blink DFS 4x4 Hadamard matrix exceeds 1.0 near 234 Hz', () => {
   // Verify why linear positive Q=0.5 dB caused +1.59 dB (1.20x) cutoff bump while passive dB Q stays <= 1.0
   let peakBuggyMag = 0;
   let peakButterMag = 0;
@@ -1023,7 +1024,39 @@ test('Web Audio lowpass Q-in-dB closed-loop FDN & isolated Tape Echo remain stri
   assert.ok(peakButterMag <= 1.0005, `Butterworth Q_dB must never peak above unity, got ${peakButterMag}`);
   assert.ok(peakDampedMag <= 1.0001, `Damped loop Q_dB must never peak above unity, got ${peakDampedMag}`);
 
-  // Sweep every preset and worst-case extreme settings across all frequencies
+  // Prove why 4x4 cross-coupled Hadamard DelayNode matrices blow up near 234 Hz under Blink's DFS 128-sample cycle back-edge delay:
+  // M(w) = 0.5 * 0.91 * (L + exp(-j * 2*pi*hz * 128/48000) * U) breaks orthogonality and pushes spectral norm > 1.0.
+  const hadamard4 = [
+    [1, 1, 1, 1],
+    [1, -1, 1, -1],
+    [1, 1, -1, -1],
+    [1, -1, -1, 1]
+  ];
+  const omega234 = (2 * Math.PI * 234 * 128) / 48000;
+  const reD = Math.cos(omega234);
+  const imD = -Math.sin(omega234);
+  const x = [1, 1, -1, 1]; // probe vector in upper/lower split subspace
+  const xNorm = Math.sqrt(4);
+  const yRe = [0, 0, 0, 0];
+  const yIm = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      const w = hadamard4[j][i] * 0.5 * 0.91 * x[j];
+      if (j > i) {
+        yRe[i] += w * reD;
+        yIm[i] += w * imD;
+      } else {
+        yRe[i] += w;
+      }
+    }
+  }
+  const outNorm = Math.sqrt(yRe.reduce((s, r, idx) => s + r * r + yIm[idx] * yIm[idx], 0));
+  assert.ok(
+    outNorm / xNorm > 1.0,
+    `Expected Blink DFS 128-sample split Hadamard norm > 1.0 near 234 Hz, got ${outNorm / xNorm}`
+  );
+
+  // Sweep every preset and worst-case extreme settings across all 6 Moorer comb lines & frequencies
   const extremeCfg = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
     reverbDecaySec: 20,
     tapeEchoFeedback: 0.99,
@@ -1035,24 +1068,28 @@ test('Web Audio lowpass Q-in-dB closed-loop FDN & isolated Tape Echo remain stri
     extremeCfg,
     ...ALL_SOUND_MIX_PRESETS.map((p) => applyPresetToConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, p))
   ]) {
-    const fdnGain = computeHadamardFdnFeedback(cfg.reverbDecaySec ?? 5.6);
     const fdnCut = cfg.reverbSpace === 'stone_chapel' ? 5200 : 4500;
     const tapeGain = cfg.tapeEchoFeedback ?? 0.3;
     const tapeCut = cfg.tapeToneHz ?? 1180;
 
-    let maxFdnLoop = 0;
+    let maxCombLoop = 0;
     let maxTapeLoop = 0;
+    for (const delaySec of MOORER_COMB_DELAYS_SEC) {
+      const combGain = computeHadamardFdnFeedback(cfg.reverbDecaySec ?? 5.6, delaySec);
+      for (let hz = 20; hz <= 22000; hz += 60) {
+        maxCombLoop = Math.max(
+          maxCombLoop,
+          combGain * Math.sqrt(computeWebAudioLowpassMagSq(hz, fdnCut, DAMPED_LOOP_Q_DB))
+        );
+      }
+    }
     for (let hz = 20; hz <= 22000; hz += 60) {
-      maxFdnLoop = Math.max(
-        maxFdnLoop,
-        fdnGain * Math.sqrt(computeWebAudioLowpassMagSq(hz, fdnCut, DAMPED_LOOP_Q_DB))
-      );
       maxTapeLoop = Math.max(
         maxTapeLoop,
         tapeGain * Math.sqrt(computeWebAudioLowpassMagSq(hz, tapeCut, DAMPED_LOOP_Q_DB))
       );
     }
-    assert.ok(maxFdnLoop <= 0.915, `FDN loop gain >= 0.915 for ${cfg.activePresetId}: ${maxFdnLoop}`);
+    assert.ok(maxCombLoop <= 0.905, `Moorer comb loop gain >= 0.905 for ${cfg.activePresetId}: ${maxCombLoop}`);
     assert.ok(maxTapeLoop <= 0.525, `Tape loop gain >= 0.525 for ${cfg.activePresetId}: ${maxTapeLoop}`);
   }
 });
