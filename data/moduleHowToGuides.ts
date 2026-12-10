@@ -366,14 +366,14 @@ export const MODULE_HOW_TO_GUIDES: Record<string, ModuleHowToGuide> = {
 
   vagal_dynamics: {
     summary:
-      'Quantifies beat-to-beat parasympathetic braking speed using RMSSD and Phase-Rectified Signal Averaging (PRSA) deceleration vs. acceleration capacity.',
-    target: 'Strong Deceleration Capacity · Elevated RMSSD',
+      'Pairs live Bauer PRSA Deceleration/Acceleration Capacity curves with a continuous beat-to-beat RR/BPM tachogram, RMSSD, and Kiviniemi V_index saturation handling.',
+    target: 'Clear PRSA DC separation · Strong RSA deceleration',
     sensorNote: 'Continuous RR Interval Stream',
     accentColor: '#10b981',
     steps: [
-      'Monitor RMSSD and Deceleration Capacity (DC) as real-time gauges of how rapidly your vagus nerve slows the heart on exhale.',
-      'Lengthen your exhalations slightly past your inhales (e.g., 4 s in, 6 s out) to engage the vagal brake.',
-      'Compare acceleration vs. deceleration symmetry to spot sympathetic overdrive vs. calm recovery.'
+      'Inspect Bauer PRSA DC (teals) vs AC (amber) side-by-side with the beat-to-beat RR/BPM tachogram and per-breath deceleration drops.',
+      'Toggle Pacer or start a timed 1m/2m/5m protocol in the bottom dock to overlay unified exhale corridors onto live RSA cycles.',
+      'Compare RMSSD against Kiviniemi V_index when high tonic vagal saturation compresses beat-to-beat differences.'
     ]
   },
 

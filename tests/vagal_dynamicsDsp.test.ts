@@ -275,14 +275,15 @@ test('resolveBreathRateSource prioritizes Unified Pacer > Chest ACC > RSA > NONE
   );
 });
 
-test('resetWaveSurferAnimState completely clears stale wave series, bounds, zone lock, and spray particles', () => {
+test('resetWaveSurferAnimState completely clears stale wave series, bounds, and zone lock', () => {
   const anim = createWaveSurferAnimState();
   anim.minHr = 52;
   anim.maxHr = 78;
   anim.headHr = 64;
+  anim.windowSec = 32;
+  anim.peakRefHr = 74;
   anim.brakeInZoneSec = 4.5;
   anim.liveZoneLockPct = 88;
-  anim.particles[0].active = true;
   anim.beatSeries.push({ tSec: 1, targetHr: 64, displayHr: 64, rrMs: 937 });
 
   resetWaveSurferAnimState(anim);
@@ -291,7 +292,8 @@ test('resetWaveSurferAnimState completely clears stale wave series, bounds, zone
   assert.ok(Number.isNaN(anim.minHr));
   assert.ok(Number.isNaN(anim.maxHr));
   assert.ok(Number.isNaN(anim.headHr));
+  assert.ok(Number.isNaN(anim.windowSec));
+  assert.ok(Number.isNaN(anim.peakRefHr));
   assert.equal(anim.brakeInZoneSec, 0);
   assert.equal(anim.liveZoneLockPct, 0);
-  assert.equal(anim.particles.some(p => p.active), false);
 });

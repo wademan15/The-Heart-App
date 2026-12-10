@@ -290,12 +290,13 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Your Heart’s Calming Brake',
     shortTitle: 'Calming Brake',
     howTo: {
-      summary: 'Shows how quickly your body’s natural calming brake slows your heart when you breathe out.',
-      target: 'A strong, steady brake',
+      summary:
+        'Follows the Breath & Brake Dial, your 4-Breath Exhale Curve below the -12 bpm target floor, and your live Calm Reserve.',
+      target: 'Smooth exhale drops below the -12 bpm floor',
       steps: [
-        'Watch the brake readings as you breathe normally.',
-        'Make your out-breath a little longer than your in-breath, like 4 in and 6 out.',
-        'See the brake get stronger as you relax.'
+        'Watch the orbiting bead on the dial: warm amber signals inhale rise, while cool cyan-teal shows exhale slowing.',
+        'Aim each out-breath curve smoothly beneath the dashed -12 bpm floor to build a Deep Streak.',
+        'Pick Resonance, Deep Brake, or Steady in the bottom dock and tap Start to pace alongside your Calm Reserve.'
       ]
     }
   },

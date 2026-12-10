@@ -134,8 +134,8 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   vagal_dynamics: {
     title: 'Testing Your Body’s Built-In Calming Brake Pedal',
-    body: 'Your vagus nerve acts like a fast, gentle brake pedal that slows your heart down on every exhale so you don’t stay stuck in fight-or-flight. This gauge measures how quickly and strongly that calming brake kicks in from one beat to the next.',
-    takeaway: 'Intuitive cue: Higher RMSSD and stronger braking scores mean your nervous system recovers from stress quickly.'
+    body: 'Your vagus nerve acts like a fast, gentle brake pedal that slows your heart down on every exhale so you do not stay stuck in fight-or-flight. The Breath & Brake Dial and 4-Breath Exhale Curve track how smoothly and deeply that calming drop engages on every out-breath.',
+    takeaway: 'Intuitive cue: Smooth out-breaths dipping below the calm floor steadily recharge your Calm Reserve.'
   },
 
   vagal_age: {

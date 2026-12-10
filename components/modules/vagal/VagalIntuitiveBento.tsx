@@ -62,6 +62,8 @@ interface VagalIntuitiveBentoProps {
   liveRmssd: number;
   baselineRmssd: number | null;
   vagalEfficiency: number;
+  vIndex?: number;
+  satRatio?: number;
   breathRateBpm: number;
   gate: VagalGateState;
   drillId: DrillId;
@@ -72,12 +74,11 @@ interface VagalIntuitiveBentoProps {
   remainingSec: number;
   gameMode: GameMode;
   countdownSec: number;
-  streak: number;
-  freeStreak: number;
+  deepStreak: number;
   currentBest: DrillPersonalBest;
   summary: IntuitiveRoundSummary | null;
   chimesOn: boolean;
-  isDroneOn: boolean;
+  isSoundActive: boolean;
   savedToMemory: boolean;
   canSaveHardwareNow: boolean;
   audioNotice: string | null;
@@ -107,6 +108,8 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
   liveRmssd,
   baselineRmssd,
   vagalEfficiency,
+  vIndex,
+  satRatio,
   breathRateBpm,
   gate,
   drillId,
@@ -117,12 +120,11 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
   remainingSec,
   gameMode,
   countdownSec,
-  streak,
-  freeStreak,
+  deepStreak,
   currentBest,
   summary,
   chimesOn,
-  isDroneOn,
+  isSoundActive,
   savedToMemory,
   canSaveHardwareNow,
   audioNotice,
@@ -236,8 +238,11 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
     [readLinkedPacer]
   );
 
-  // Honest telemetry readouts
-  const reservePct = computeCalmReservePct(liveRmssd, vagalEfficiency, gate.hasFreshSignal);
+  // Honest telemetry readouts (incorporates Kiviniemi V_index when high-tone ACh saturation applies)
+  const reservePct = computeCalmReservePct(liveRmssd, vagalEfficiency, gate.hasFreshSignal, {
+    vIndex,
+    satRatio
+  });
   const baselineReservePct =
     baselineRmssd !== null && baselineRmssd > 0
       ? computeCalmReservePct(baselineRmssd, vagalEfficiency, true)
@@ -246,7 +251,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
     reservePct !== null && baselineReservePct !== null ? reservePct - baselineReservePct : null;
   const filledReserveSegs = reservePct !== null ? Math.max(1, Math.round(reservePct / 10)) : 0;
 
-  const displayedStreak = gameMode === 'PLAYING' ? streak : freeStreak;
+  const displayedStreak = deepStreak;
   const litDots = Math.min(8, Math.max(0, displayedStreak));
 
   const minsLeft = Math.floor(remainingSec / 60);
@@ -341,7 +346,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
             />
           </div>
 
-          {isDroneOn && (
+          {isSoundActive && (
             <div
               className={`mt-1 pt-2 border-t flex items-center justify-center gap-1.5 text-[11px] font-mono ${
                 isDarkMode ? 'border-slate-800/80 text-teal-300' : 'border-slate-200 text-teal-700'

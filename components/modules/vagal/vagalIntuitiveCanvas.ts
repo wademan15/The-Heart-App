@@ -47,6 +47,7 @@ export interface IntuitiveCanvasAnimState {
   minHr: number;
   maxHr: number;
   peakRefHr: number;
+  windowSec: number;
   unpacedPhase01: number;
   lastBeatsLen: number;
   lastTailSig: string;
@@ -92,13 +93,14 @@ function drawRoundedRectPath(
 }
 
 /**
- * Maps real RMSSD (and optional vagalEfficiency %) onto a calm reserve 0-100 gauge.
- * Returns null while warming up or when fresh telemetry is unavailable.
+ * Maps real RMSSD, optional vagalEfficiency %, and optional Kiviniemi V_index ACh saturation
+ * onto a calm reserve 0-100 gauge. Returns null while warming up or when fresh telemetry is unavailable.
  */
 export function computeCalmReservePct(
   rmssdMs: number,
   vagalEfficiencyPct: number,
-  hasFreshSignal: boolean
+  hasFreshSignal: boolean,
+  options?: { vIndex?: number; satRatio?: number }
 ): number | null {
   if (!hasFreshSignal || !Number.isFinite(rmssdMs) || rmssdMs <= 0) {
     return null;
@@ -107,11 +109,25 @@ export function computeCalmReservePct(
   const rmssdNorm = clamp((Math.log(safeRmssd) - LOG_RMSSD_MIN) / LOG_RMSSD_SPAN, 0, 1.08);
   const rawRmssdScore = 15 + rmssdNorm * 79;
 
-  if (Number.isFinite(vagalEfficiencyPct) && vagalEfficiencyPct > 0) {
-    const effScore = clamp(20 + vagalEfficiencyPct * 5.2, 5, 99);
-    return Math.round(clamp(0.82 * rawRmssdScore + 0.18 * effScore, 5, 99));
+  const baseScore =
+    Number.isFinite(vagalEfficiencyPct) && vagalEfficiencyPct > 0
+      ? clamp(0.82 * rawRmssdScore + 0.18 * clamp(20 + vagalEfficiencyPct * 5.2, 5, 99), 5, 99)
+      : clamp(rawRmssdScore, 5, 99);
+
+  if (
+    options &&
+    typeof options.satRatio === 'number' &&
+    options.satRatio > 0.5 &&
+    typeof options.vIndex === 'number' &&
+    Number.isFinite(options.vIndex) &&
+    options.vIndex > 0
+  ) {
+    const vIndexScore = clamp(30 + ((options.vIndex - 3.5) / 6.0) * 66, 15, 99);
+    const w = clamp((options.satRatio - 0.5) / 0.4, 0, 1) * 0.5;
+    return Math.round(clamp(Math.max(baseScore, (1 - w) * baseScore + w * vIndexScore), 5, 99));
   }
-  return Math.round(clamp(rawRmssdScore, 5, 99));
+
+  return Math.round(baseScore);
 }
 
 /**
@@ -276,6 +292,7 @@ export function createIntuitiveCanvasAnimState(): IntuitiveCanvasAnimState {
     minHr: NaN,
     maxHr: NaN,
     peakRefHr: NaN,
+    windowSec: NaN,
     unpacedPhase01: 0.55,
     lastBeatsLen: 0,
     lastTailSig: '',
@@ -298,6 +315,7 @@ export function resetIntuitiveCanvasAnimState(anim: IntuitiveCanvasAnimState): v
   anim.minHr = NaN;
   anim.maxHr = NaN;
   anim.peakRefHr = NaN;
+  anim.windowSec = NaN;
   anim.unpacedPhase01 = 0.55;
   anim.lastBeatsLen = 0;
   anim.lastTailSig = '';
@@ -892,8 +910,15 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
   }
   anim.floorPulse = Math.max(0, anim.floorPulse - (reducedMotion ? 1 : dt / 0.85));
 
-  const windowSec = 42;
   const nowSec = anim.clockSec;
+  const availableSec = Math.max(0, nowSec - series[0].tSec);
+  const targetWindowSec = clamp(availableSec + 2.5, 16, 42);
+  anim.windowSec = Number.isFinite(anim.windowSec)
+    ? reducedMotion
+      ? targetWindowSec
+      : glide(anim.windowSec, targetWindowSec, 3.5, dt)
+    : targetWindowSec;
+  const windowSec = clamp(anim.windowSec, 16, 42);
   const tStart = nowSec - windowSec;
   const nowXFrac = linkedPacer ? 0.86 : 0.94;
   const nowX = padL + plotW * nowXFrac;
@@ -921,7 +946,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
 
   const targetFloorHr = anim.peakRefHr - deepDropBpm;
   const spanMin = Math.min(rawMin, targetFloorHr) - 5;
-  const spanMax = Math.max(rawMax, anim.peakRefHr) + 4;
+  const spanMax = Math.max(rawMax + 4, targetFloorHr + Math.max(8, deepDropBpm * 0.7));
   anim.minHr = Number.isFinite(anim.minHr) ? glide(anim.minHr, spanMin, 3.0, dt) : spanMin;
   anim.maxHr = Number.isFinite(anim.maxHr) ? glide(anim.maxHr, spanMax, 3.0, dt) : spanMax;
 
@@ -930,7 +955,7 @@ export function drawVagalExhaleCurve(p: DrawVagalExhaleCurveParams): void {
   const mapX = (tSec: number) => padL + ((tSec - tStart) / windowSec) * (nowX - padL);
   const mapY = (hr: number) => baseY - ((hr - minHr) / (maxHr - minHr)) * plotH;
 
-  const floorY = clamp(mapY(targetFloorHr), padT + 14, baseY - 26);
+  const floorY = clamp(mapY(targetFloorHr), padT + Math.round(plotH * 0.3), baseY - 26);
 
   // 1. Shaded target catch floor zone + dashed line
   ctx.save();

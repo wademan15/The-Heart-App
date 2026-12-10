@@ -29,6 +29,14 @@ test('computeCalmReservePct gates warmup/disconnected signals and scales monoton
   assert.ok(low !== null && mid !== null && high !== null);
   assert.ok(low >= 5 && high <= 99);
   assert.ok(low < mid && mid < high, `Expected low (${low}) < mid (${mid}) < high (${high})`);
+
+  // Kiviniemi V_index ACh saturation blending protects high-vagal-tone reserve when RMSSD plateaus
+  const flattenedRmssd = computeCalmReservePct(34, 4.0, true);
+  const saturatedBoosted = computeCalmReservePct(34, 4.0, true, { vIndex: 8.9, satRatio: 0.85 });
+  assert.ok(
+    flattenedRmssd !== null && saturatedBoosted !== null && saturatedBoosted > flattenedRmssd,
+    `Expected high-tone saturation V_index reserve (${saturatedBoosted}) > compressed RMSSD (${flattenedRmssd})`
+  );
 });
 
 test('extractRecentBreathDrops detects up to 4 real RSA exhale troughs and filters flat micro-jitter', () => {

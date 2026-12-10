@@ -1,5 +1,14 @@
 import { alienAudioEngine } from './alienAudioEngine.ts';
+import { audioArbiter } from './audioArbiter.ts';
 import { createTierAAudioAdapter } from './moduleAudioFocus.ts';
+
+export interface VagalDroneModulationInput {
+  brakeIntensity: number;
+  smoothnessPct: number;
+  phaseLock01?: number;
+  rrIntervalMs?: number;
+  sqiClean?: boolean;
+}
 
 class VagalDynamicsAudioService {
   private adapter = createTierAAudioAdapter('vagal_dynamics');
@@ -12,19 +21,61 @@ class VagalDynamicsAudioService {
     return this.adapter.subscribe(listener);
   }
 
+  public isSoundscapeActive(): boolean {
+    return alienAudioEngine.isActive() && !audioArbiter.isMuted();
+  }
+
+  public subscribeSoundscape(listener: (active: boolean) => void): () => void {
+    let last = this.isSoundscapeActive();
+    listener(last);
+    const notify = () => {
+      const next = this.isSoundscapeActive();
+      if (next !== last) {
+        last = next;
+        listener(next);
+      }
+    };
+    const unsubCfg = alienAudioEngine.subscribeConfig(() => notify());
+    const unsubMute = audioArbiter.subscribeMute(() => notify());
+    return () => {
+      unsubCfg();
+      unsubMute();
+    };
+  }
+
   public startDrone(): boolean {
     return this.adapter.start();
   }
 
-  public updateDrone(brakeIntensity: number, smoothnessPct: number): void {
-    const brake = Math.max(0, Math.min(1, Number.isFinite(brakeIntensity) ? brakeIntensity : 0));
-    const smooth = Math.max(0, Math.min(1, (Number.isFinite(smoothnessPct) ? smoothnessPct : 50) / 100));
+  public updateDrone(
+    params: VagalDroneModulationInput | number,
+    legacySmoothness?: number
+  ): void {
+    const rawBrake = typeof params === 'number' ? params : params.brakeIntensity;
+    const rawSmooth = typeof params === 'number' ? (legacySmoothness ?? 50) : params.smoothnessPct;
+    const phaseLock = typeof params === 'number' ? undefined : params.phaseLock01;
+    const rrMs = typeof params === 'number' ? undefined : params.rrIntervalMs;
+    const sqiClean = typeof params === 'number' ? true : params.sqiClean !== false;
+
+    const brake = Math.max(0, Math.min(1, Number.isFinite(rawBrake) ? rawBrake : 0));
+    const smooth = Math.max(0, Math.min(1, (Number.isFinite(rawSmooth) ? rawSmooth : 50) / 100));
     const coh = 0.55 * brake + 0.45 * smooth;
+
     this.adapter.push({
       coherence: coh,
       stillness: smooth,
       pip: (1 - smooth) * 45,
-      summaryText: `Vagal Smoothness ${Math.round(smooth * 100)}%`
+      vagalAirRatio: 0.35 + 0.65 * brake,
+      cardioRespPhaseLock:
+        typeof phaseLock === 'number' && Number.isFinite(phaseLock)
+          ? Math.max(0, Math.min(1, phaseLock))
+          : coh,
+      rrIntervalMs:
+        typeof rrMs === 'number' && Number.isFinite(rrMs) && rrMs >= 300 && rrMs <= 2000
+          ? rrMs
+          : undefined,
+      signalQualityGate: sqiClean ? 0.95 : 0.25,
+      summaryText: `Vagal Brake · ${Math.round(smooth * 100)}% smooth`
     });
   }
 
