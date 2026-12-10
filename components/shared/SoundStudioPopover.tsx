@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   alienAudioEngine,
   type AlienAudioMixerConfig,
@@ -51,32 +51,59 @@ export const SoundStudioPopover: React.FC<SoundStudioPopoverProps> = ({
   onBeforeMutate
 }) => {
   const { active, config, loadingState } = useSoundStudioState();
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const shiftRef = useRef(0);
+  const [shiftX, setShiftX] = useState(0);
+
+  useLayoutEffect(() => {
+    const clampToViewport = () => {
+      const el = wrapRef.current;
+      if (!el || typeof window === 'undefined') return;
+      const rect = el.getBoundingClientRect();
+      const baseLeft = rect.left - shiftRef.current;
+      const baseRight = rect.right - shiftRef.current;
+      const vw = window.innerWidth;
+      let next = 0;
+      if (baseLeft < 8) next = 8 - baseLeft;
+      else if (baseRight > vw - 8) next = vw - 8 - baseRight;
+      const rounded = Math.round(next);
+      if (rounded !== shiftRef.current) {
+        shiftRef.current = rounded;
+        setShiftX(rounded);
+      }
+    };
+    clampToViewport();
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, []);
 
   return (
-    <AlienAudioMixerPopover
-      active={active}
-      config={config}
-      loadingState={loadingState}
-      isDarkMode={isDarkMode}
-      showWorkspaceExtras
-      globalLens={globalLens}
-      onToggleActive={() => {
-        onBeforeMutate?.();
-        alienAudioEngine.toggle('horizon');
-      }}
-      onUpdateConfig={(partial) => {
-        onBeforeMutate?.();
-        alienAudioEngine.updateConfig(partial);
-      }}
-      onReset={() => {
-        onBeforeMutate?.();
-        alienAudioEngine.resetConfig();
-      }}
-      onAudition={(ch) => {
-        onBeforeMutate?.();
-        alienAudioEngine.audition(ch);
-      }}
-      onClose={onClose}
-    />
+    <div ref={wrapRef} style={shiftX ? { transform: `translateX(${shiftX}px)` } : undefined}>
+      <AlienAudioMixerPopover
+        active={active}
+        config={config}
+        loadingState={loadingState}
+        isDarkMode={isDarkMode}
+        showWorkspaceExtras
+        globalLens={globalLens}
+        onToggleActive={() => {
+          onBeforeMutate?.();
+          alienAudioEngine.toggle('horizon');
+        }}
+        onUpdateConfig={(partial) => {
+          onBeforeMutate?.();
+          alienAudioEngine.updateConfig(partial);
+        }}
+        onReset={() => {
+          onBeforeMutate?.();
+          alienAudioEngine.resetConfig();
+        }}
+        onAudition={(ch) => {
+          onBeforeMutate?.();
+          alienAudioEngine.audition(ch);
+        }}
+        onClose={onClose}
+      />
+    </div>
   );
 };

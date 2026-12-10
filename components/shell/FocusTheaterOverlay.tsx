@@ -193,7 +193,7 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
               </button>
 
               {soundPopoverOpen && (
-                <div className="absolute right-0 top-full mt-2 max-w-[95vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto z-[100]">
+                <div className="absolute right-0 top-full mt-2 z-[100]">
                   <SoundStudioPopover
                     isDarkMode={isDarkMode}
                     onClose={() => setSoundPopoverOpen(false)}

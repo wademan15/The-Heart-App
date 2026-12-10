@@ -640,7 +640,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
   return (
     <div
-      className={`w-[min(29.5rem,calc(100vw-1.25rem))] max-h-[min(82dvh,46rem)] flex flex-col rounded-2xl border ${
+      className={`w-[min(29.5rem,calc(100vw-1.25rem))] max-h-[min(calc(100dvh-7.5rem),44rem)] flex flex-col rounded-2xl border ${
         isDarkMode
           ? 'bg-[#040814]/[0.97] border-amber-300/25 shadow-[0_0_48px_rgba(0,0,0,0.92)] text-slate-100'
           : 'sound-mixer-day bg-white/[0.98] border-slate-300 shadow-[0_12px_40px_rgba(15,23,42,0.18)] text-slate-900'

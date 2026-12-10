@@ -564,9 +564,9 @@ class ModuleAudioEngineService {
       };
     }
 
-    if (alienAudioEngine.isActive()) {
-      const focusId = moduleAudioFocus.getFocusId();
-      const targetId = focusId || 'holistic_dashboard';
+    const focusId = moduleAudioFocus.getFocusId();
+    if (alienAudioEngine.isActive() && focusId) {
+      const targetId = focusId;
       const meta = MODULE_MAP[targetId];
       const cfg = alienAudioEngine.getConfig();
       return {

@@ -377,6 +377,76 @@ async function main() {
     }
   }
 
+  // Desktop & tablet canvas-height + open Sound Mixer geometry & clipping gate
+  for (const [vw, vh] of [
+    [960, 900],
+    [1280, 900]
+  ]) {
+    const dCtx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: 2 });
+    const dPage = await dCtx.newPage();
+    dPage.on('pageerror', err => pageErrors.push(err.message));
+    await dPage.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await dPage.waitForTimeout(2000);
+    const dMain = dPage.locator('button:has-text("Main")').first();
+    if (await dMain.count()) {
+      await dMain.click();
+      await dPage.waitForTimeout(1000);
+    }
+    const waveBox = await dPage.locator('canvas:visible').first().boundingBox();
+    const chev = dPage.locator('[aria-label="Open Sound Studio Mixer"]').first();
+    if (await chev.count()) await chev.click();
+    await dPage.waitForTimeout(250);
+    const popoverAudit = await dPage.evaluate(() => {
+      const dlg = document.querySelector('[role="dialog"][aria-label="Sound Mixer"]');
+      if (!dlg) return { missingDialog: true, clippingAncestors: [] };
+      const r = dlg.getBoundingClientRect();
+      const clippingAncestors = [];
+      let p = dlg.parentElement;
+      while (p && p !== document.body) {
+        const cs = getComputedStyle(p);
+        if (
+          ['hidden', 'clip', 'auto', 'scroll'].some(v => cs.overflowX === v || cs.overflowY === v)
+        ) {
+          clippingAncestors.push(`${p.tagName.toLowerCase()}(${cs.overflowX}/${cs.overflowY})`);
+        }
+        p = p.parentElement;
+      }
+      return {
+        missingDialog: false,
+        rect: {
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+          right: Math.round(r.right),
+          bottom: Math.round(r.bottom)
+        },
+        clippingAncestors
+      };
+    });
+    const dFlags = [];
+    if (!waveBox || waveBox.height > 260) {
+      dFlags.push(`CANVAS_HEIGHT_BLOAT(${waveBox ? Math.round(waveBox.height) : 'none'})`);
+    }
+    if (popoverAudit.missingDialog) {
+      dFlags.push('MISSING_SOUND_MIXER');
+    } else {
+      const r = popoverAudit.rect;
+      if (r.x < 4 || r.right > vw - 4) dFlags.push(`POPOVER_X_OUT_OF_BOUNDS(${r.x}..${r.right})`);
+      if (r.bottom > vh - 4) dFlags.push(`POPOVER_BOTTOM_CLIPPED(${r.bottom}>${vh - 4})`);
+      if (popoverAudit.clippingAncestors.length) {
+        dFlags.push(`CLIPPING_ANCESTORS(${popoverAudit.clippingAncestors.join(',')})`);
+      }
+    }
+    checks.push({
+      view: `Desktop UI & Sound Mixer (${vw}x${vh})`,
+      waveHeightPx: waveBox ? Math.round(waveBox.height) : null,
+      popoverRect: popoverAudit.rect || null,
+      flags: dFlags
+    });
+    await dCtx.close();
+  }
+
   await browser.close();
 
   const failures = checks.filter(c => {
@@ -384,6 +454,7 @@ async function main() {
     if (c.squishedHeaders?.length || c.clippedTablists?.length) return true;
     if (c.flags?.includes('DARK_IN_DAY')) return true;
     if (c.view === 'Holistic Biofeedback Console' && c.flags?.length) return true;
+    if (c.view.startsWith('Desktop UI & Sound Mixer') && c.flags?.length) return true;
     if (c.view === 'Valve Motion (Seismic)' && c.canvasYDriftPx > 0) return true;
     return false;
   });

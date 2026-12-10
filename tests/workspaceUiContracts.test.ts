@@ -107,8 +107,13 @@ test('WorkspaceHeader enforces optional onCloseStyleEditor, scrollable popovers,
 
   const scrollablePopoverMatches = header.match(/max-h-\[min\(78vh,calc\(100dvh-6rem\)\)\]\s+overflow-y-auto/g) ?? [];
   assert.ok(
-    scrollablePopoverMatches.length >= 2,
-    `Expected Voice Studio and Audio Mixer popovers to use max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto, found ${scrollablePopoverMatches.length}`
+    scrollablePopoverMatches.length >= 1,
+    `Expected Voice Studio popover to use max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto, found ${scrollablePopoverMatches.length}`
+  );
+  assert.equal(
+    /SoundStudioPopover/.test(readRepoFile('components/modules/PrimaryBiofeedbackDashboard.tsx')),
+    false,
+    'PrimaryBiofeedbackDashboard must not dock SoundStudioPopover inside its overflow-hidden visualizer card'
   );
 
   assert.match(header, /const closeAllPopovers = \(\) => \{/);
