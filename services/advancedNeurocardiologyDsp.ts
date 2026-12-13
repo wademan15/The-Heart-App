@@ -44,7 +44,20 @@ import type {
   TvArPole
 } from '../types';
 
-const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const clamp = (v: number, lo: number, hi: number) =>
+  !Number.isFinite(v) ? lo : v < lo ? lo : v > hi ? hi : v;
+
+function filterFiniteRr(rrMs: ArrayLike<number>, lo = 250, hi = 2400): number[] {
+  const out: number[] = [];
+  const len = rrMs ? rrMs.length : 0;
+  for (let i = 0; i < len; i++) {
+    const v = rrMs[i];
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      out.push(v < lo ? lo : v > hi ? hi : v);
+    }
+  }
+  return out;
+}
 
 function nextPow2(n: number): number {
   let p = 1;
@@ -109,12 +122,13 @@ function mulberry32(seed: number): () => number {
 }
 
 function resampleUniformLocal(rrMs: ArrayLike<number>, fs = 4, maxSec = 180): Float64Array {
-  const n = rrMs.length;
+  const clean = filterFiniteRr(rrMs, 280, 2200);
+  const n = clean.length;
   if (n < 8) return new Float64Array(0);
   const beatT = new Float64Array(n);
   let acc = 0;
   for (let i = 0; i < n; i++) {
-    acc += clamp(Number.isFinite(rrMs[i]) ? rrMs[i] : 850, 280, 2200) / 1000;
+    acc += clean[i] / 1000;
     beatT[i] = acc;
   }
   const startSec = Math.max(beatT[0], acc - maxSec);
@@ -128,10 +142,10 @@ function resampleUniformLocal(rrMs: ArrayLike<number>, fs = 4, maxSec = 180): Fl
     while (idx < n - 2 && beatT[idx + 1] < t) idx++;
     const dt = Math.max(1e-6, beatT[idx + 1] - beatT[idx]);
     const u = clamp((t - beatT[idx]) / dt, 0, 1);
-    const y0 = rrMs[Math.max(0, idx - 1)];
-    const y1 = rrMs[idx];
-    const y2 = rrMs[idx + 1];
-    const y3 = rrMs[Math.min(n - 1, idx + 2)];
+    const y0 = clean[Math.max(0, idx - 1)];
+    const y1 = clean[idx];
+    const y2 = clean[idx + 1];
+    const y3 = clean[Math.min(n - 1, idx + 2)];
     const m1 = 0.5 * (y2 - y0);
     const m2 = 0.5 * (y3 - y1);
     const u2 = u * u;
@@ -464,7 +478,8 @@ export function computeHdigPointProcess(
   order = 6,
   options: { rsaInLfContaminated?: boolean; respRateBpm?: number } = {}
 ): HdigPointProcessMetrics {
-  const n = rrMs.length;
+  const clean = filterFiniteRr(rrMs, 250, 2200);
+  const n = clean.length;
   if (n < 24) {
     return {
       ready: false,
@@ -488,7 +503,7 @@ export function computeHdigPointProcess(
   const rr = new Float64Array(len);
   let globalMean = 0;
   for (let i = 0; i < len; i++) {
-    rr[i] = clamp(rrMs[n - len + i], 250, 2200);
+    rr[i] = clean[n - len + i];
     globalMean += rr[i];
   }
   globalMean /= len;
@@ -1456,7 +1471,8 @@ export function computePorgesBohrerRsa(
   };
 
   const fs = 4;
-  const u = resampleUniformLocal(rrMs, fs, 90);
+  const cleanRr = filterFiniteRr(rrMs, 280, 2200);
+  const u = resampleUniformLocal(cleanRr, fs, 90);
   if (u.length < 48) return empty;
   const N = u.length;
 
@@ -1563,15 +1579,15 @@ export function computePorgesBohrerRsa(
   }
   const pbRsaLnMs2 = Math.log(Math.max(1, rsaPow));
 
-  // Peak-to-trough RSA on raw RR in respiratory-adaptive beat epochs
+  // Peak-to-trough RSA on cleaned RR in respiratory-adaptive beat epochs
   let p2tSum = 0;
   let p2tCnt = 0;
   const epochBeats = rsaInLfBand ? Math.min(16, Math.max(8, Math.round(60 / Math.max(4, resolvedRespBpm)))) : 6;
-  for (let i = 0; i + epochBeats <= rrMs.length; i += Math.max(2, Math.floor(epochBeats / 2))) {
+  for (let i = 0; i + epochBeats <= cleanRr.length; i += Math.max(2, Math.floor(epochBeats / 2))) {
     let mn = Infinity;
     let mx = -Infinity;
     for (let j = 0; j < epochBeats; j++) {
-      const v = rrMs[i + j];
+      const v = cleanRr[i + j];
       if (v < mn) mn = v;
       if (v > mx) mx = v;
     }
@@ -1804,7 +1820,21 @@ export function computeQtvi(
   qtIntervalsMs: ArrayLike<number>,
   rrIntervalsMs: ArrayLike<number>
 ): QtviMetrics {
-  const n = Math.min(qtIntervalsMs.length, rrIntervalsMs.length);
+  const rawN = Math.min(
+    qtIntervalsMs ? qtIntervalsMs.length : 0,
+    rrIntervalsMs ? rrIntervalsMs.length : 0
+  );
+  const cleanQt: number[] = [];
+  const cleanRr: number[] = [];
+  for (let i = 0; i < rawN; i++) {
+    const q = qtIntervalsMs[qtIntervalsMs.length - rawN + i];
+    const r = rrIntervalsMs[rrIntervalsMs.length - rawN + i];
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
+      cleanQt.push(clamp(q, 200, 640));
+      cleanRr.push(clamp(r, 250, 2200));
+    }
+  }
+  const n = cleanQt.length;
   if (n < 60) {
     return {
       ready: false,
@@ -1824,8 +1854,8 @@ export function computeQtvi(
   let hrMean = 0;
   const hrs = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const q = clamp(qtIntervalsMs[qtIntervalsMs.length - n + i], 200, 640);
-    const r = clamp(rrIntervalsMs[rrIntervalsMs.length - n + i], 250, 2200);
+    const q = cleanQt[i];
+    const r = cleanRr[i];
     qtMean += q;
     rrMean += r;
     const hr = 60000 / r;
@@ -1840,8 +1870,8 @@ export function computeQtvi(
   let rrVar = 0;
   let hrVar = 0;
   for (let i = 0; i < n; i++) {
-    const dq = clamp(qtIntervalsMs[qtIntervalsMs.length - n + i], 200, 640) - qtMean;
-    const dr = clamp(rrIntervalsMs[rrIntervalsMs.length - n + i], 250, 2200) - rrMean;
+    const dq = cleanQt[i] - qtMean;
+    const dr = cleanRr[i] - rrMean;
     const dh = hrs[i] - hrMean;
     qtVar += dq * dq;
     rrVar += dr * dr;
@@ -1933,7 +1963,9 @@ export function computeMaestriNonlinear(
   surrogateCount = 12,
   seed = 1995
 ): MaestriNonlinearMetrics {
-  const n = rrMs.length;
+  const safeLam = Number.isFinite(rqaLaminarityPct) ? rqaLaminarityPct : 0;
+  const clean = filterFiniteRr(rrMs, 250, 2400);
+  const n = clean.length;
   if (n < 32) {
     return {
       ready: false,
@@ -1944,7 +1976,7 @@ export function computeMaestriNonlinear(
       saaR2: 0,
       zipfTauMax: 0,
       zipfExponent: 0,
-      rqaLaminarityPct,
+      rqaLaminarityPct: safeLam,
       hurstObserved: 0.5,
       hurstSurrogateMean: 0.5,
       hurstSurrogateZ: 0,
@@ -1956,13 +1988,13 @@ export function computeMaestriNonlinear(
   let mn = Infinity;
   let mx = -Infinity;
   for (let i = 0; i < n; i++) {
-    if (rrMs[i] < mn) mn = rrMs[i];
-    if (rrMs[i] > mx) mx = rrMs[i];
+    if (clean[i] < mn) mn = clean[i];
+    if (clean[i] > mx) mx = clean[i];
   }
   const span = Math.max(1e-6, mx - mn);
   const syms = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    syms[i] = Math.min(5, Math.floor(((rrMs[i] - mn) / span) * 6));
+    syms[i] = Math.min(5, Math.floor(((clean[i] - mn) / span) * 6));
   }
   let oneVCount = 0;
   const words = n - 2;
@@ -1977,7 +2009,7 @@ export function computeMaestriNonlinear(
   const symbolic1VP = (oneVCount / Math.max(1, words)) * 100;
 
   // 2. EMD Intrinsic Mode Function 1 (sifting approximation) -> IMAI2 (power of IMF1 below LF1 / higher modes)
-  const det = detrendLinear(rrMs);
+  const det = detrendLinear(clean);
   let imf1 = Float64Array.from(det);
   for (let sift = 0; sift < 3; sift++) {
     // Approximate upper/lower local envelope mean via 5-beat extrema midpoint smoothing
@@ -2009,12 +2041,12 @@ export function computeMaestriNonlinear(
   const imai2 = clamp(residPow / Math.max(1e-6, imf1Pow + residPow), 0, 1);
 
   // 3. Sample Asymmetry Analysis (SAA: Kovatchev R2 / R1 around median RR)
-  const sorted = Array.from(rrMs).sort((a, b) => a - b);
+  const sorted = clean.slice().sort((a, b) => a - b);
   const med = sorted[Math.floor(sorted.length / 2)];
   let r1 = 0;
   let r2 = 0;
   for (let i = 0; i < n; i++) {
-    const d = rrMs[i] - med;
+    const d = clean[i] - med;
     if (d < 0) r1 += d * d; // Short RR (acceleration) tail
     else if (d > 0) r2 += d * d; // Long RR (deceleration) tail
   }
@@ -2027,7 +2059,7 @@ export function computeMaestriNonlinear(
   let curRun = 0;
   let zipfTauMax = 0;
   for (let i = 1; i < n; i++) {
-    if (Math.abs(rrMs[i] - rrMs[i - 1]) <= 12) {
+    if (Math.abs(clean[i] - clean[i - 1]) <= 12) {
       curRun++;
     } else if (curRun > 0) {
       if (curRun > zipfTauMax) zipfTauMax = curRun;
@@ -2059,9 +2091,9 @@ export function computeMaestriNonlinear(
   }
 
   // 5. Shuffled-Surrogate Fractal Validation (Hurst R/S)
-  const hurstObserved = estimateHurstRs(rrMs);
+  const hurstObserved = estimateHurstRs(clean);
   const rng = mulberry32(seed);
-  const arr = Array.from(rrMs);
+  const arr = clean.slice();
   const surrH: number[] = [];
   for (let s = 0; s < surrogateCount; s++) {
     const copy = arr.slice();
@@ -2089,7 +2121,7 @@ export function computeMaestriNonlinear(
     saaR2: r2,
     zipfTauMax,
     zipfExponent,
-    rqaLaminarityPct,
+    rqaLaminarityPct: safeLam,
     hurstObserved,
     hurstSurrogateMean,
     hurstSurrogateZ,

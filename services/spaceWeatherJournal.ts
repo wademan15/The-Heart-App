@@ -97,8 +97,13 @@ export function clearGeoHrvJournal() {
 
 export function geoHrvJournalToCsv(entries: GeoHrvEntry[]): string {
   const esc = (v: unknown) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s.trim())) {
+      s = `'${s}`;
+    }
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = ['timestamp_utc', 'kp', 'g_scale', 'imf_bz_nt', 'wind_km_s', 'coherence', 'rmssd_ms', 'vlf_pct', 'schumann', 'source', 'auto', 'note'];
   const rows = entries.map(e => {

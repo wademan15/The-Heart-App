@@ -202,8 +202,16 @@ export function monotoneTangents(xs: ArrayLike<number>, ys: ArrayLike<number>, n
   if (n < 2) return m;
   const d = new Float32Array(n - 1);
   for (let i = 0; i < n - 1; i++) {
-    const dx = xs[i + 1] - xs[i];
-    d[i] = dx !== 0 ? (ys[i + 1] - ys[i]) / dx : 0;
+    const x0 = xs[i];
+    const x1 = xs[i + 1];
+    const y0 = ys[i];
+    const y1 = ys[i + 1];
+    const dx = x1 - x0;
+    const slope =
+      Number.isFinite(dx) && dx !== 0 && Number.isFinite(y0) && Number.isFinite(y1)
+        ? (y1 - y0) / dx
+        : 0;
+    d[i] = Number.isFinite(slope) ? slope : 0;
   }
   m[0] = d[0];
   m[n - 1] = d[n - 2];
@@ -282,18 +290,19 @@ export function traceMonotoneSplineReverse(
  */
 export function sampleMonotoneCubic(arr: ArrayLike<number>, pos: number): number {
   const n = arr.length;
-  if (n === 0) return 0;
-  if (n === 1 || pos <= 0) return arr[0];
-  if (pos >= n - 1) return arr[n - 1];
+  if (n === 0 || !Number.isFinite(pos)) return 0;
+  const at = (k: number) => (Number.isFinite(arr[k]) ? arr[k] : 0);
+  if (n === 1 || pos <= 0) return at(0);
+  if (pos >= n - 1) return at(n - 1);
 
   const i = Math.floor(pos);
   const t = pos - i;
-  if (t <= 1e-7) return arr[i];
+  if (t <= 1e-7) return at(i);
 
-  const y1 = arr[i];
-  const y2 = arr[i + 1];
-  const y0 = i > 0 ? arr[i - 1] : y1;
-  const y3 = i + 2 < n ? arr[i + 2] : y2;
+  const y1 = at(i);
+  const y2 = at(i + 1);
+  const y0 = i > 0 ? at(i - 1) : y1;
+  const y3 = i + 2 < n ? at(i + 2) : y2;
 
   const d0 = y1 - y0;
   const d1 = y2 - y1;
@@ -533,7 +542,7 @@ export function smoothGaussian1D(signal: ArrayLike<number>, sigmaSamples = 1.4):
   const out = new Float64Array(n);
   if (n === 0) return out;
   if (n < 3 || !(sigmaSamples > 0.1)) {
-    for (let i = 0; i < n; i++) out[i] = signal[i];
+    for (let i = 0; i < n; i++) out[i] = Number.isFinite(signal[i]) ? signal[i] : 0;
     return out;
   }
 
@@ -554,7 +563,8 @@ export function smoothGaussian1D(signal: ArrayLike<number>, sigmaSamples = 1.4):
       let idx = i + d;
       if (idx < 0) idx = -idx;
       if (idx >= n) idx = Math.max(0, 2 * n - 2 - idx);
-      acc += signal[idx] * kernel[d + radius];
+      const s = signal[idx];
+      acc += (Number.isFinite(s) ? s : 0) * kernel[d + radius];
     }
     out[i] = acc;
   }

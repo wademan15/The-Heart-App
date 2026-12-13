@@ -568,7 +568,12 @@ export function computeOptimalResonance(
 }
 
 function escapeCsvCell(val: string | number | undefined): string {
-  const s = val === undefined ? '' : String(val);
+  if (val === undefined) return '';
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : '';
+  let s = String(val);
+  if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s.trim())) {
+    s = `'${s}`;
+  }
   if (/[",\n\r]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

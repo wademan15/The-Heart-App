@@ -17,7 +17,8 @@
 import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
 import type { BerntsonAutonomicMetrics, BerntsonQuadrant } from '../types';
 
-const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const clamp = (v: number, lo: number, hi: number) =>
+  !Number.isFinite(v) ? lo : v < lo ? lo : v > hi ? hi : v;
 
 function mean(a: ArrayLike<number>): number {
   if (!a.length) return 0;
@@ -232,7 +233,13 @@ export function computeAtrecOscillations(rrMs: ArrayLike<number>): {
   loMs: number;
   ratio: number;
 } {
-  const n = rrMs.length;
+  const clean: number[] = [];
+  const rawLen = rrMs ? rrMs.length : 0;
+  for (let i = 0; i < rawLen; i++) {
+    const v = rrMs[i];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 250 && v <= 2400) clean.push(v);
+  }
+  const n = clean.length;
   if (n < 20) return { soMs: 0, loMs: 0, ratio: 0 };
 
   const ma = (halfWin: number): Float64Array => {
@@ -241,7 +248,7 @@ export function computeAtrecOscillations(rrMs: ArrayLike<number>): {
       let s = 0;
       let c = 0;
       for (let j = Math.max(0, i - halfWin); j <= Math.min(n - 1, i + halfWin); j++) {
-        s += rrMs[j];
+        s += clean[j];
         c++;
       }
       out[i] = s / c;
@@ -257,7 +264,7 @@ export function computeAtrecOscillations(rrMs: ArrayLike<number>): {
   const so = new Float64Array(n);
   const lo = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    so[i] = rrMs[i] - maShort[i];
+    so[i] = clean[i] - maShort[i];
     lo[i] = maShort[i] - maLong[i];
   }
 

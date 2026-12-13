@@ -292,6 +292,19 @@ import { alienAudioEngine, computeClampedModMatrixOffsets } from '../services/al
 import { ALL_SOUND_MIX_PRESETS, applyPresetToConfig } from '../services/soundMixPresets.ts';
 import { BiofeedbackSampleEngine } from '../services/natureSoundscapeEngine.ts';
 import { sensoryCueEngine } from '../services/sensoryCueEngine.ts';
+import {
+  computeHdigPointProcess,
+  computeMaestriNonlinear,
+  computePorgesBohrerRsa,
+  computeQtvi
+} from '../services/advancedNeurocardiologyDsp.ts';
+import { computeAtrecOscillations } from '../services/bivariateAutonomic.ts';
+import {
+  monotoneTangents,
+  sampleMonotoneCubic,
+  smoothGaussian1D
+} from '../services/superfluidSpectrum.ts';
+import { geoHrvJournalToCsv } from '../services/spaceWeatherJournal.ts';
 
 function makeSineRr(beats: number, bpm = 60, ampMs = 85, respHz = 0.1): number[] {
   const meanRr = 60000 / bpm;
@@ -706,4 +719,111 @@ test('Wave 4: Sensory binaural preempts/mutes Alien binaural and blind-lock/mute
 
   alienAudioEngine.stop();
   await new Promise((r) => setTimeout(r, 520));
+});
+
+// ===========================================================================
+// PASS 3: Secondary DSP Finite Guards & CSV Formula Neutralization
+// ===========================================================================
+test('Pass-3 defensive hardening: secondary DSP NaN/Infinity guards and CSV formula neutralization', () => {
+  const allNan = Array.from({ length: 80 }, () => Number.NaN);
+  const allInf = Array.from({ length: 80 }, () => Number.POSITIVE_INFINITY);
+  const interleaved = Array.from({ length: 80 }, (_, i) =>
+    i % 4 === 0 ? Number.NaN : i % 4 === 2 ? Number.POSITIVE_INFINITY : 880 + (i % 5) * 12
+  );
+
+  for (const series of [allNan, allInf, interleaved]) {
+    const hdig = computeHdigPointProcess(series);
+    const pb = computePorgesBohrerRsa(series);
+    const qtvi = computeQtvi(series, series);
+    const maestri = computeMaestriNonlinear(series, Number.NaN);
+    const atrec = computeAtrecOscillations(series);
+
+    for (const obj of [hdig, pb, qtvi, maestri, atrec]) {
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === 'number') {
+          assert.ok(Number.isFinite(v), `expected finite ${k}, got ${v}`);
+        }
+      }
+    }
+  }
+
+  assert.equal(computeHdigPointProcess(allNan).ready, false);
+  assert.equal(computePorgesBohrerRsa(allNan).ready, false);
+  assert.equal(computeQtvi(allNan, allNan).ready, false);
+  assert.equal(computeMaestriNonlinear(allNan).ready, false);
+
+  const tangents = monotoneTangents([0, 1, 2], [1, Number.NaN, 3], 3);
+  for (let i = 0; i < tangents.length; i++) {
+    assert.ok(Number.isFinite(tangents[i]), `monotoneTangents[${i}] non-finite`);
+  }
+  assert.ok(Number.isFinite(sampleMonotoneCubic([1, Number.NaN, 3, Number.POSITIVE_INFINITY], 1.5)));
+  assert.equal(sampleMonotoneCubic([1, 2, 3], Number.NaN), 0);
+
+  const smoothed = smoothGaussian1D([1, Number.NaN, Number.POSITIVE_INFINITY, 4, 5], 1.4);
+  for (let i = 0; i < smoothed.length; i++) {
+    assert.ok(Number.isFinite(smoothed[i]), `smoothGaussian1D[${i}] non-finite`);
+  }
+
+  const geoCsv = geoHrvJournalToCsv([
+    {
+      id: 'g1',
+      t: 1700000000000,
+      kp: 4.3,
+      gScale: 1,
+      bz: -4.2,
+      windSpeed: 420,
+      coherence: 74,
+      rmssd: 48,
+      vlfPct: 22,
+      schumann: 7.83,
+      source: 'NOAA_LIVE',
+      auto: true,
+      note: "=cmd|'/C calc'!A0"
+    },
+    {
+      id: 'g2',
+      t: 1700000060000,
+      kp: 2.0,
+      gScale: 0,
+      bz: -1.5,
+      windSpeed: 350,
+      coherence: 80,
+      rmssd: 55,
+      vlfPct: 18,
+      schumann: 7.83,
+      source: 'CACHED',
+      auto: false,
+      note: '@SUM(A1:A5)'
+    }
+  ]);
+  assert.ok(geoCsv.includes(",-4.2,"), 'negative telemetry number must stay unprefixed');
+  assert.ok(geoCsv.includes("'=cmd|'/C calc'!A0"), 'leading = formula must be neutralized');
+  assert.ok(geoCsv.includes("'@SUM(A1:A5)"), 'leading @ formula must be neutralized');
+
+  const cohCsv = buildCoherenceCsv([
+    {
+      id: 'c1',
+      timestamp: 1700000000000,
+      circadianBucket: 'MORNING',
+      bpm: 62,
+      rmssd: 48,
+      coherenceScore: 81,
+      syntropyIndex: 76,
+      breathCadenceBpm: 6.0,
+      note: '-1+1'
+    },
+    {
+      id: 'c2',
+      timestamp: 1700000060000,
+      circadianBucket: 'EVENING',
+      bpm: 60,
+      rmssd: 52,
+      coherenceScore: 84,
+      syntropyIndex: 79,
+      breathCadenceBpm: 5.5,
+      note: '+cmd|calc'
+    }
+  ]);
+  assert.ok(cohCsv.includes("'-1+1"), 'leading - formula must be neutralized');
+  assert.ok(cohCsv.includes("'+cmd|calc"), 'leading + formula must be neutralized');
 });

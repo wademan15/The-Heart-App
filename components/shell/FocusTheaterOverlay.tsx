@@ -102,11 +102,18 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
   useEffect(() => {
     if (!moduleId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (voicePopoverOpen || soundPopoverOpen) {
+        e.stopPropagation();
+        setVoicePopoverOpen(false);
+        setSoundPopoverOpen(false);
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [moduleId, onClose]);
+  }, [moduleId, onClose, voicePopoverOpen, soundPopoverOpen]);
 
   if (!moduleId) return null;
 
