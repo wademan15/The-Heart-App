@@ -1200,9 +1200,19 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           neuroCap: st.smoothNeuroCap,
           pacerActive: p.isPacerRunning,
           rrIntervalMs: rrMs,
-          cardioRespPhaseLock: clamp(p.diagnostics.cardioPulmonary?.phaseLockIndex ?? effectiveCoh, 0, 1),
-          vagalAirRatio: clamp((p.diagnostics.hfNu || 50) / 100, 0, 1),
-          vascularPttMs: p.diagnostics.hemo?.pttMs || p.diagnostics.pulseTransitTime || 240,
+          cardioRespPhaseLock: p.diagnostics.cardioPulmonary?.ready
+            ? clamp(p.diagnostics.cardioPulmonary.phaseLockIndex, 0, 1)
+            : effectiveCoh,
+          vagalAirRatio:
+            (p.diagnostics.hfNu || 0) > 0 || (p.diagnostics.lfNu || 0) > 0
+              ? clamp(p.diagnostics.hfNu / 100, 0, 1)
+              : 0.5,
+          vascularPttMs:
+            (p.diagnostics.hemo?.pttMs ?? 0) > 0
+              ? p.diagnostics.hemo!.pttMs
+              : (p.diagnostics.pulseTransitTime || 0) > 0
+                ? p.diagnostics.pulseTransitTime
+                : 210,
           postureTiltBias: clamp((st.smoothPosture || 0) / 45, -1, 1),
           geomagneticKpNorm: clamp((sw.kp || 2) / 9, 0, 1),
           signalQualityGate: hasLiveSignal ? clamp((p.diagnostics.signalQualityIndex ?? 90) / 100, 0, 1) : 1

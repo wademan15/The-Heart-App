@@ -3067,7 +3067,7 @@ export const BentovStandingWaveModule: React.FC<BentovStandingWaveModuleProps> =
           <span className="min-w-0 break-words">
             {isIntuitive
               ? 'Keep every breath pause soft and effortless (capped at 10-20 seconds). Press Spacebar or tap Breathe Now the moment you want air. For wellness exploration -- not a medical device.'
-              : 'Safety guardrail: Exhale-pauses are strictly capped at 10-20 seconds and should remain effortless and unstrained. Press Spacebar or tap Release immediately at any sign of air hunger or lightheadedness. Experimental biofeedback model -- not a medical diagnostic tool.'}
+              : 'Practice note: Exhale-pauses are strictly capped at 10-20 seconds and should remain effortless and unstrained. Press Spacebar or tap Release immediately at any sign of air hunger or lightheadedness. Experimental biofeedback model -- not a medical diagnostic tool.'}
           </span>
         </div>
 

@@ -40,7 +40,7 @@ export interface HvmbMetricsInput {
   pepMs?: number;
   lvetMs?: number;
   shearThrustRatio?: number;
-  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL';
+  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL' | 'RR_ONLY';
   mobiusState: HvmbMobiusState;
 }
 
@@ -461,7 +461,7 @@ export function resolveHvmbProvenance(input: {
   hasFreshSignal: boolean;
   qtcFridericia: number;
   qrsDuration: number;
-  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL';
+  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL' | 'RR_ONLY';
   isAccActive?: boolean;
 }): HvmbProvenanceReport {
   const isConnected = input.isConnected === true;

@@ -2573,7 +2573,7 @@ export const AutonomicCompassModule: React.FC<AutonomicCompassModuleProps> = ({
                           : 'border-cyan-400 bg-cyan-50 text-cyan-800'
                       }`}
                     >
-                      {isIntuitive ? 'Shift vs your normal' : 'C-GRASP Personal dZ'}:{' '}
+                      {isIntuitive ? 'Shift vs your normal' : 'Personal Baseline dZ'}:{' '}
                       {guardrails.personalDeltaZRmssd >= 0 ? '+' : ''}
                       {guardrails.personalDeltaZRmssd.toFixed(2)} SD
                     </span>

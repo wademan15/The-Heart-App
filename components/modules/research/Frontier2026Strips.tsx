@@ -25,7 +25,10 @@ export const CGraspGuardrailBanner: React.FC<{
   const g = metrics.dynamicHrvGuardrails;
   if (!g) return null;
 
-  const hasAlerts = g.activeWarnings.length > 0;
+  const actionableWarnings = g.activeWarnings.filter(
+    (w) => !w.startsWith('Window settling') && !w.startsWith('Short window')
+  );
+  const hasAlerts = actionableWarnings.length > 0;
   const scoreColor =
     g.reliabilityScore >= 85
       ? isDarkMode
@@ -126,7 +129,7 @@ export const CGraspGuardrailBanner: React.FC<{
 
       {!plain && hasAlerts && (
         <ul className="space-y-0.5 text-[11px] font-mono leading-snug">
-          {g.activeWarnings.map((w, idx) => (
+          {actionableWarnings.map((w, idx) => (
             <li key={idx}>- {w}</li>
           ))}
         </ul>

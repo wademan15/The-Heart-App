@@ -207,11 +207,12 @@ export function evaluateFocusFromDiagnostics(
     empirical: MODULE_MAP[id]?.title || 'Holistic Composite'
   };
 
-  const baseCoh = clamp((d.coherence60s ?? d.coherenceScore ?? 55) / 100, 0, 1);
-  const baseMayer = clamp((d.mayerPurity ?? d.lissajousLock ?? d.coherenceScore ?? 50) / 100, 0, 1);
-  const baseAlpha = clamp(d.ddfa?.alphaT ?? d.alpha1 ?? 1.0, 0.5, 1.5);
-  const baseDistEn = clamp(d.distEntropy?.distEn ?? 0.65, 0, 1);
-  const basePip = clamp(d.costaHrf?.pip ?? 32, 0, 100);
+  const hasLiveRr = bpm > 25 || (d.meanRr ?? 0) > 250;
+  const baseCoh = hasLiveRr ? clamp((d.coherence60s || d.coherenceScore || 55) / 100, 0, 1) : 0.55;
+  const baseMayer = hasLiveRr ? clamp((d.mayerPurity || d.lissajousLock || d.coherenceScore || 50) / 100, 0, 1) : 0.50;
+  const baseAlpha = hasLiveRr ? clamp(d.ddfa?.alphaT || d.alpha1 || 1.0, 0.5, 1.5) : 1.0;
+  const baseDistEn = hasLiveRr && (d.distEntropy?.distEn ?? 0) > 0 ? clamp(d.distEntropy!.distEn, 0, 1) : 0.65;
+  const basePip = hasLiveRr && d.costaHrf?.ready ? clamp(d.costaHrf.pip, 0, 100) : 32;
   const baseStillness = clamp(
     d.accTotalPower > 0 ? 1 - clamp(d.accTotalPower / 25, 0, 0.85) : 0.78,
     0.15,
@@ -224,22 +225,22 @@ export function evaluateFocusFromDiagnostics(
   let distEn = baseDistEn;
   let pip = basePip;
   let stillness = baseStillness;
-  let consonance = clamp((d.harmonicConsonance ?? baseCoh * 100) / 100, 0, 1);
+  let consonance = hasLiveRr && d.harmonicConsonance > 0 ? clamp(d.harmonicConsonance / 100, 0, 1) : baseCoh;
   let cardioRespPhaseLock = clamp(
-    d.cardioPulmonary?.phaseLockIndex !== undefined
-      ? d.cardioPulmonary.phaseLockIndex
-      : baseMayer,
+    d.cardioPulmonary?.ready ? d.cardioPulmonary.phaseLockIndex : baseMayer,
     0,
     1
   );
-  const hfNorm01 = clamp((d.hfNu ?? 50) / 100, 0, 1);
+  // Treat zeroed idle hfNu as neutral 0.5 so unconnected/warmup does not mud-boost EQ low shelf
+  const hfNorm01 = hasLiveRr && (d.hfNu > 0 || d.lfNu > 0) ? clamp(d.hfNu / 100, 0, 1) : 0.5;
   let vagalAirRatio = clamp(hfNorm01 * (1 - clamp(basePip / 140, 0, 0.65)), 0, 1);
   const rrIntervalMs = clamp(bpm > 25 ? 60000 / bpm : 920, 400, 1500);
-  const vascularPttMs = clamp(d.hemo?.pttMs ?? d.pulseTransitTime ?? 210, 120, 380);
+  const rawPttMs = (d.hemo?.pttMs ?? 0) > 0 ? d.hemo!.pttMs : d.pulseTransitTime > 0 ? d.pulseTransitTime : 210;
+  const vascularPttMs = clamp(rawPttMs, 120, 380);
   let postureTiltBias = clamp((d.postureAngle ?? 0) / 45, -1, 1);
   let dyadicPlv = 0;
   let geomagneticKpNorm = 0.22;
-  const signalQualityGate = clamp((d.signalQualityIndex ?? 90) / 100, 0, 1);
+  const signalQualityGate = hasLiveRr ? clamp((d.signalQualityIndex ?? 90) / 100, 0, 1) : 0.9;
   let summaryText = `${Math.round(coherence * 100)}% Sync`;
 
   switch (id) {

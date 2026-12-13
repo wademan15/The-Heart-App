@@ -36,6 +36,11 @@ import { CHAKRA_CONFIG } from '../constants.ts';
 import { sampleEntropy, calculateMSE } from './complexity.ts';
 import { vagalAgeFromLn, zScoreFor } from './vagalAgeNorms.ts';
 import { parabolicRPeakFit } from './beatReconstruction.ts';
+import {
+  evaluateRhythmSmoothness,
+  TASK_FORCE_LF_HF_BOUNDARY_BPM,
+  type RhythmSmoothnessCoordinate
+} from './rhythmSmoothness.ts';
 
 export const PHI = 1.61803398875;
 
@@ -578,7 +583,11 @@ export class SpectralAnalyzer {
     return { freqs, psd };
   }
 
-  static analyze(psd: number[], freqs: number[]): SpectralMetrics {
+  static analyze(
+    psd: number[],
+    freqs: number[],
+    smoothness?: RhythmSmoothnessCoordinate
+  ): SpectralMetrics {
     if (freqs.length < 2 || psd.length < 2) {
       return {
         vlfPower: 0,
@@ -624,7 +633,9 @@ export class SpectralAnalyzer {
     const vlf = integrateBand(0.0033, 0.04);
     const lf = integrateBand(0.04, 0.15);
     const hf = integrateBand(0.15, 0.4);
+    const uhf = integrateBand(0.4, 0.5);
     const total = vlf + lf + hf;
+    const effectiveTotal = total + uhf;
 
     // Prefer interior local maxima so monotonic VLF skirts at 0.04 Hz cannot fake a resonance peak
     let maxP = 0;
@@ -667,10 +678,14 @@ export class SpectralAnalyzer {
     }
     const cohPeakF = cohLocalF > 0 ? cohLocalF : cohEdgeF;
 
-    // Resolution-independent coherence: integrated power in +/- 0.015 Hz around resonance peak [0.04..0.26 Hz] / total power
+    // Resolution-independent coherence: integrated power in +/- 0.015 Hz around resonance peak [0.04..0.26 Hz] / total power,
+    // gated by physiological variance floor (excludes flatlines/sub-ms dust) and optional Nyquist-safe HRF smoothness.
     const peakBandPower =
       cohPeakF > 0 ? integrateBand(Math.max(0.04, cohPeakF - 0.015), Math.min(0.275, cohPeakF + 0.015)) : 0;
-    const coherenceScore = total > 0 ? Math.min(100, (peakBandPower / total) * 100) : 0;
+    const rawRatio = effectiveTotal > 0 ? Math.min(100, (peakBandPower / effectiveTotal) * 100) : 0;
+    const ampGate = total <= 0.5 ? 0 : total >= 4.0 ? 1 : (total - 0.5) / 3.5;
+    const smoothGate = smoothness ? smoothness.combinedFactor : 1;
+    const coherenceScore = rawRatio * ampGate * smoothGate;
 
     const lfHfSum = lf + hf;
     const lfNu = lfHfSum > 0 ? (lf / lfHfSum) * 100 : 0;
@@ -753,15 +768,56 @@ export class VagalAnalyzer {
     const meanRr = MathCore.mean(rr);
     const meanHr = meanRr > 0 ? 60000 / meanRr : 0;
     const lnRmssd = rmssd > 1 ? Math.log(rmssd) : 0;
-    // Shared norm model (services/vagalAgeNorms.ts) so engine and VagalAgeModule agree
-    const vagalAgeEst = vagalAgeFromLn(lnRmssd, 'pooled');
-    const physioAge = isFinite(vagalAgeEst.age) ? vagalAgeEst.age : age;
-    let zScore = zScoreFor(lnRmssd, age, 'pooled');
-    if (!isFinite(zScore)) zScore = -3.0;
 
     // Exact Poincare geometry (Brennan et al., 2001): SD1 = SDSD / sqrt(2)
     const sd1 = Math.sqrt(0.5 * sdsd * sdsd);
     const sd2 = Math.sqrt(Math.max(0, 2 * sdnn * sdnn - 0.5 * sdsd * sdsd));
+    const visuals: VagalVisuals = {
+      rsaWave: rr.map((r, i) => ({ i, bpm: r > 0 ? 60000 / r : 0 })),
+      poincare: rr.slice(0, -1).map((r, i) => ({ x: r, y: rr[i + 1] })),
+      avgRr: meanRr
+    };
+    const pnn50 = signedDiffs.length > 0 ? (nn50 / signedDiffs.length) * 100 : 0;
+
+    if (rr.length < 16) {
+      return {
+        metrics: {
+          rmssd,
+          lnRmssd,
+          sdnn,
+          meanRr,
+          meanHr,
+          sd1,
+          sd2,
+          sd1Sd2Ratio: sd2 > 0 ? sd1 / sd2 : 0,
+          pnn50,
+          sdsd,
+          zScore: 0,
+          physioAge: 0,
+          chronologicalAge: age,
+          state: 'CALIBRATING'
+        },
+        visuals,
+        nn50
+      };
+    }
+
+    // Fragmentation-guarded biological interpretation (raw rmssd / lnRmssd stay exact)
+    const sm = evaluateRhythmSmoothness(rr);
+    const effRmssd = Math.max(1, rmssd * sm.smoothnessFactor);
+    const effLn = effRmssd > 1 ? Math.log(effRmssd) : 0;
+    const vagalAgeEst = vagalAgeFromLn(effLn, 'pooled');
+    const physioAge = sm.amplitudeFactor < 0.25 ? 0 : isFinite(vagalAgeEst.age) ? vagalAgeEst.age : age;
+    let zScore = sm.amplitudeFactor < 0.25 ? 0 : zScoreFor(effLn, age, 'pooled');
+    if (!isFinite(zScore)) zScore = -3.0;
+    const state: VagalMetrics['state'] =
+      sm.amplitudeFactor < 0.25
+        ? 'CALIBRATING'
+        : zScore > 0.5
+          ? 'ELITE'
+          : zScore > -0.5
+            ? 'NORMAL'
+            : 'REDUCED';
 
     return {
       metrics: {
@@ -773,18 +829,14 @@ export class VagalAnalyzer {
         sd1,
         sd2,
         sd1Sd2Ratio: sd2 > 0 ? sd1 / sd2 : 0,
-        pnn50: signedDiffs.length > 0 ? (nn50 / signedDiffs.length) * 100 : 0,
+        pnn50,
         sdsd,
         zScore,
         physioAge,
         chronologicalAge: age,
-        state: zScore > 0.5 ? 'ELITE' : zScore > -0.5 ? 'NORMAL' : 'REDUCED'
+        state
       },
-      visuals: {
-        rsaWave: rr.map((r, i) => ({ i, bpm: r > 0 ? 60000 / r : 0 })),
-        poincare: rr.slice(0, -1).map((r, i) => ({ x: r, y: rr[i + 1] })),
-        avgRr: meanRr
-      },
+      visuals,
       nn50
     };
   }
@@ -2021,6 +2073,13 @@ export class FeatureExtractor {
 
 export class AdvancedBioMetrics {
   analyzeCognitive(hfPower: number, accActivity: number, lfPower: number = 0, respRateBpm: number = 12): CognitiveMetrics {
+    if ((!Number.isFinite(hfPower) || hfPower <= 0) && (!Number.isFinite(lfPower) || lfPower <= 0)) {
+      return {
+        capacitance: 0,
+        state: 'CALIBRATING',
+        flowCoherence: 0
+      };
+    }
     // During slow paced breathing (< 9 bpm), RSA shifts from HF into LF; use total RSA power so resonance is not penalized as overload.
     const effectiveVagalPower = respRateBpm > 0 && respRateBpm < 9 ? hfPower + lfPower : hfPower;
     const vagalReserve = Math.min(1, effectiveVagalPower / 1000);
@@ -2149,27 +2208,142 @@ export class CausalityAnalyzer {
       return { transferEntropy: 0, phaseSlopeIndex: 0, direction: 'CALIBRATING' };
     }
 
-    const r = rr.slice(-n);
-    const b = breath.slice(-n);
+    const len = Math.min(240, n);
+    const r = rr.slice(-len);
+    const b = breath.slice(-len);
 
-    const rFuture = r.slice(1);
-    const rPast = r.slice(0, -1);
-    const bFuture = b.slice(1);
-    const bPast = b.slice(0, -1);
+    // 1. AR(1) self-history whitening so autocorrelation cannot masquerade as cross-causality
+    const ar1Resid = (arr: number[]): Float64Array => {
+      const m = arr.length;
+      const out = new Float64Array(m - 1);
+      let mx = 0;
+      let my = 0;
+      for (let i = 0; i < m - 1; i++) {
+        mx += arr[i];
+        my += arr[i + 1];
+      }
+      mx /= m - 1;
+      my /= m - 1;
+      let sxx = 0;
+      let sxy = 0;
+      for (let i = 0; i < m - 1; i++) {
+        const dx = arr[i] - mx;
+        sxx += dx * dx;
+        sxy += dx * (arr[i + 1] - my);
+      }
+      const phi = sxx > 1e-9 ? Math.max(-0.95, Math.min(0.95, sxy / sxx)) : 0;
+      const intercept = my - phi * mx;
+      for (let i = 0; i < m - 1; i++) {
+        out[i] = arr[i + 1] - (intercept + phi * arr[i]);
+      }
+      return out;
+    };
 
-    const bh = MathCore.correlate(bPast, rFuture);
-    const hb = MathCore.correlate(rPast, bFuture);
+    const eR = ar1Resid(r);
+    const eB = ar1Resid(b);
+    const m = eR.length;
 
-    const psi = bh - hb;
-    const te = Math.abs(psi);
+    // Innovation-conditioned predictive gain across physiological RSA lags 1..6 (0.25..1.50 s at 4 Hz)
+    const corrSqLag = (src: Float64Array, dst: Float64Array, lag: number): number => {
+      const count = m - lag;
+      if (count < 16) return 0;
+      let ms = 0;
+      let md = 0;
+      for (let i = 0; i < count; i++) {
+        ms += src[i];
+        md += dst[i + lag];
+      }
+      ms /= count;
+      md /= count;
+      let sss = 0;
+      let sdd = 0;
+      let ssd = 0;
+      for (let i = 0; i < count; i++) {
+        const xs = src[i] - ms;
+        const yd = dst[i + lag] - md;
+        sss += xs * xs;
+        sdd += yd * yd;
+        ssd += xs * yd;
+      }
+      const denom = sss * sdd;
+      if (denom <= 1e-12) return 0;
+      const c = ssd / Math.sqrt(denom);
+      return Math.min(0.95, c * c);
+    };
+
+    let peakR2BtoR = 0;
+    let peakR2RtoB = 0;
+    for (let lag = 1; lag <= 6; lag++) {
+      const r2br = corrSqLag(eB, eR, lag);
+      const r2rb = corrSqLag(eR, eB, lag);
+      if (r2br > peakR2BtoR) peakR2BtoR = r2br;
+      if (r2rb > peakR2RtoB) peakR2RtoB = r2rb;
+    }
+    const grangerBtoR = -0.5 * Math.log(Math.max(0.05, 1 - peakR2BtoR));
+    const grangerRtoB = -0.5 * Math.log(Math.max(0.05, 1 - peakR2RtoB));
+    const te = Math.abs(grangerBtoR - grangerRtoB);
+
+    // 2. Multi-bin spectral Phase Slope Index (Nolte 2008) over respiratory band 0.05..0.40 Hz (fs = 4 Hz)
+    const nfft = nextPow2(Math.max(64, len));
+    const reR = new Float64Array(nfft);
+    const imR = new Float64Array(nfft);
+    const reB = new Float64Array(nfft);
+    const imB = new Float64Array(nfft);
+    let meanR = 0;
+    let meanB = 0;
+    for (let i = 0; i < len; i++) {
+      meanR += r[i];
+      meanB += b[i];
+    }
+    meanR /= len;
+    meanB /= len;
+    for (let i = 0; i < len; i++) {
+      const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / Math.max(1, len - 1)));
+      reR[i] = (r[i] - meanR) * w;
+      reB[i] = (b[i] - meanB) * w;
+    }
+    fftRadix2(reR, imR);
+    fftRadix2(reB, imB);
+
+    const kLo = Math.max(1, Math.ceil((0.05 * nfft) / 4));
+    const kHi = Math.min((nfft >> 1) - 1, Math.floor((0.40 * nfft) / 4));
+    let psiNum = 0;
+    let psiDen = 0;
+    let prevCRe = 0;
+    let prevCIm = 0;
+    let hasPrev = false;
+    for (let k = kLo; k <= kHi; k++) {
+      const xr = reR[k], xi = imR[k], br = reB[k], bi = imB[k];
+      const pr = xr * xr + xi * xi;
+      const pb = br * br + bi * bi;
+      const den = Math.sqrt(pr * pb);
+      if (den <= 1e-12) {
+        hasPrev = false;
+        continue;
+      }
+      // Coherency C_{r,b}(f) = (X_r * conj(X_b)) / sqrt(P_r * P_b)
+      const cRe = (xr * br + xi * bi) / den;
+      const cIm = (xi * br - xr * bi) / den;
+      if (hasPrev) {
+        // Im(conj(C(f_k)) * C(f_{k+1}))
+        psiNum += prevCRe * cIm - prevCIm * cRe;
+        psiDen += Math.hypot(cRe, cIm) * Math.hypot(prevCRe, prevCIm);
+      }
+      prevCRe = cRe;
+      prevCIm = cIm;
+      hasPrev = true;
+    }
+
+    const netPsi = psiDen > 1e-9 ? psiNum / psiDen : grangerBtoR - grangerRtoB;
+    const psi = Math.abs(netPsi) > 1e-6 ? netPsi : grangerBtoR - grangerRtoB;
 
     let direction: CausalityMetrics['direction'] = 'BALANCED';
-    if (psi > 0.08) direction = 'TOP_DOWN';
-    else if (psi < -0.08) direction = 'BOTTOM_UP';
+    if (grangerBtoR - grangerRtoB > 0.04 || psi > 0.08) direction = 'TOP_DOWN';
+    else if (grangerRtoB - grangerBtoR > 0.04 || psi < -0.08) direction = 'BOTTOM_UP';
 
     return {
-      transferEntropy: te,
-      phaseSlopeIndex: psi,
+      transferEntropy: safeNum(te),
+      phaseSlopeIndex: safeNum(psi),
       direction
     };
   }
@@ -2706,6 +2880,7 @@ export class HysteresisAnalyzer {
     const hrLo = Math.max(Math.min(...pre.map(p => p.hr)), Math.min(...post.map(p => p.hr)));
     const hrHi = maxHR;
     let integral = 0;
+    let absIntegral = 0;
     let validBins = 0;
     if (hrHi - hrLo > 2) {
       const dHr = (hrHi - hrLo) / bins;
@@ -2714,12 +2889,23 @@ export class HysteresisAnalyzer {
         const loadV = evalBranch(pre, h);
         const recV = evalBranch(post, h);
         if (loadV !== null && recV !== null) {
-          integral += ((loadV - recV) / hrvSpan) * (dHr / hrSpan);
+          const slice = ((loadV - recV) / hrvSpan) * (dHr / hrSpan);
+          integral += slice;
+          absIntegral += Math.abs(slice);
           validBins++;
         }
       }
     }
-    const lagIndex = validBins >= 4 ? Math.min(100, Math.abs(integral) * 200) : 0;
+    // Normalized temporal shoelace enclosed area (separates net circulation from figure-8 wobble)
+    let shoelace2 = 0;
+    for (let i = 0; i < sm.length; i++) {
+      const p0 = sm[i];
+      const p1 = sm[(i + 1) % sm.length];
+      shoelace2 += (p0.hr / hrSpan) * (p1.hrv / hrvSpan) - (p1.hr / hrSpan) * (p0.hrv / hrvSpan);
+    }
+    const netShoelace = 0.5 * Math.abs(shoelace2);
+    const circPurity = absIntegral > 1e-6 ? Math.min(1, netShoelace / absIntegral) : 0;
+    const lagIndex = validBins >= 4 ? Math.min(100, Math.abs(integral) * 200 * circPurity) : 0;
 
     const deficit = baseHRV - nadirHRV;
     if (deficit <= 2) return { area: lagIndex, elasticity: 0 };
@@ -3705,13 +3891,15 @@ export function analyzeHRV(
     freqs = psdResult.freqs;
     psd = psdResult.psd;
 
-    spectralData = SpectralAnalyzer.analyze(psd, freqs);
+    const stationarySmoothness = evaluateRhythmSmoothness(stationaryRr);
+    spectralData = SpectralAnalyzer.analyze(psd, freqs, stationarySmoothness);
     mayer = MayerAnalyzer.analyze(psd, freqs);
 
     // 60 s (240-sample @ 4 Hz) short-horizon coherence for Auto-Pace & reactive feedback
     if (resampled4Hz.length >= 64) {
       const shortPsd = SpectralAnalyzer.generatePSD(resampled4Hz.slice(-240), 4);
-      coherence60s = SpectralAnalyzer.analyze(shortPsd.psd, shortPsd.freqs).coherenceScore;
+      const shortSmooth = evaluateRhythmSmoothness(stationaryRr.slice(-64));
+      coherence60s = SpectralAnalyzer.analyze(shortPsd.psd, shortPsd.freqs, shortSmooth).coherenceScore;
     }
 
     if (isPowered('heart_dna') || isPowered('diagnostics')) {
@@ -3960,7 +4148,10 @@ export function analyzeHRV(
       readiness.statusReason = 'ACTIVE';
       readiness.isReliable = true;
     }
-    const isResonantSlow = effRespBpm > 0 && effRespBpm < 9 && spectralData.coherenceScore > 45;
+    const isResonantSlow =
+      effRespBpm > 0 &&
+      effRespBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM &&
+      spectralData.coherenceScore > 45;
     const deviation = Math.abs(alpha1 - 1.0);
     readiness.readinessScore = isResonantSlow && alpha1 > 1.15
       ? Math.max(70, Math.min(100, Math.round(spectralData.coherenceScore)))
@@ -3985,11 +4176,20 @@ export function analyzeHRV(
   }
 
   const latestAcc = accMetrics?.getLatest() || { x: 0, y: 0, z: 0 };
+  const hasAcc = Boolean(accMetrics && accMetrics.timestamps.length > 0);
   const rrRange = correctedRr.length >= 2 ? Math.max(...correctedRr) - Math.min(...correctedRr) : 0;
   const cviProduct = vagal.metrics.sd1 * vagal.metrics.sd2;
   const somaticJitter = accMetrics ? accMetrics.kineticEnergy : 0;
-  const somaticScore = Math.max(0, Math.min(100, Math.round(100 - Math.max(0, somaticJitter - 0.015) * 400)));
-  const somaticState = somaticScore > 80 ? 'TUNED' : somaticScore > 50 ? 'MINOR STATIC' : 'INTERFERENCE';
+  const somaticScore = hasAcc
+    ? Math.max(0, Math.min(100, Math.round(100 - Math.max(0, somaticJitter - 0.015) * 400)))
+    : 0;
+  const somaticState = !hasAcc
+    ? 'CALIBRATING'
+    : somaticScore > 80
+      ? 'TUNED'
+      : somaticScore > 50
+        ? 'MINOR STATIC'
+        : 'INTERFERENCE';
 
   const diagnostics: DiagnosticsMetrics = {
     sdnn: safeNum(vagal.metrics.sdnn),
@@ -4113,7 +4313,7 @@ export function analyzeHRV(
     inspiratoryDutyCycle: safeNum(accMetrics?.inspiratoryDutyCycle || 0.4),
     qtc: 0,
     qrsDuration: 0,
-    qtState: 'NORMAL',
+    qtState: 'CALIBRATING',
     vagalLogRmssd: safeNum(vagal.metrics.lnRmssd),
     vagalZScore: safeNum(vagal.metrics.zScore),
     vagalPhysioAge: safeNum(vagal.metrics.physioAge),
@@ -4144,7 +4344,7 @@ export function analyzeHRV(
     turbulenceSlope: 0,
     cpcCoherence: safeNum(cpcData.coherence),
     cpcSpectrum: cpcData.spectrum,
-    pulseTransitTime: safeNum(hemoMetrics?.pttMs || accMetrics?.pepLatency || 0),
+    pulseTransitTime: safeNum(hemoMetrics && hemoMetrics.ppgSignalQuality > 0 ? hemoMetrics.pttMs : 0),
     signalQualityIndex: safeNum(sqi),
     mlFeatures,
     wavelet,
@@ -4156,7 +4356,7 @@ export function analyzeHRV(
       murmurIndex: safeNum(accMetrics?.murmurIndex || 0)
     },
     gait: {
-      symmetryIndex: accMetrics?.symmetryIndex || 100,
+      symmetryIndex: hasAcc ? accMetrics!.symmetryIndex || 0 : 0,
       leftImpact: accMetrics?.leftImpact || 0,
       rightImpact: accMetrics?.rightImpact || 0,
       cadence: accMetrics?.cadenceSpm || 0,
@@ -4179,7 +4379,17 @@ export function analyzeHRV(
     hemo: hemoMetrics,
     hysteresisArea: safeNum(hysteresis.area),
     recoveryElasticity: safeNum(hysteresis.elasticity),
-    lissajousLock: safeNum(lissajousLock)
+    lissajousLock: safeNum(lissajousLock),
+    readinessContract: {
+      cardiacReady: correctedRr.length >= 16,
+      spectralReady: totalPower > 0 && correctedRr.length >= 24,
+      nonlinearReady: alpha1Ready && correctedRr.length >= 64,
+      respirationIndependent: hasAcc && (accMetrics?.mechRespRate || 0) > 0,
+      somaticReady: hasAcc,
+      hemodynamicReady: Boolean(hemoMetrics && hemoMetrics.ppgSignalQuality > 0 && hemoMetrics.pttMs > 0),
+      mechanicalSource: hasAcc && (accMetrics?.pepLatency || 0) >= 35 ? 'SCG_LIVE' : 'RR_ONLY',
+      warmupProgress01: Math.min(1, correctedRr.length / 64)
+    }
   };
 
   const chakrasMap = CHAKRA_CONFIG.map(config => {

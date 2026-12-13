@@ -1424,7 +1424,10 @@ const MATCH_COMPARE_KEYS: readonly (keyof AlienAudioMixerConfig)[] = [
   'binauralMode',
   'temperament',
   'referencePitch',
-  'spatialVectorMode'
+  'spatialVectorMode',
+  'rsaPulseCoupling',
+  'reverbDecaySec',
+  'tapeEchoFeedback'
 ];
 
 export function getPresetMatchState(
@@ -1440,6 +1443,15 @@ export function getPresetMatchState(
           return config.activePresetId === preset.id ? 'edited' : 'none';
         }
       } else if (curVal !== targetVal) {
+        return config.activePresetId === preset.id ? 'edited' : 'none';
+      }
+    }
+  }
+  if (preset.config.modMatrix && config.modMatrix) {
+    for (let i = 0; i < 3; i++) {
+      const a = config.modMatrix[i];
+      const b = preset.config.modMatrix[i];
+      if (!a || !b || a.source !== b.source || a.target !== b.target || Math.abs(a.depth - b.depth) > 0.04) {
         return config.activePresetId === preset.id ? 'edited' : 'none';
       }
     }

@@ -67,6 +67,7 @@ export interface SpectralCouplingResult {
   phaseDeg: number; // RR relative to respiration at breath frequency (-180..180)
   phaseStability: number; // Mean resultant length R * 100 (0..100)
   hfcLfcRatio: number;
+  phaseSlopePsi?: number; // Multi-bin Phase Slope Index across breath band (-1..+1)
 }
 
 export interface OrbitFrameCache {
@@ -310,7 +311,8 @@ function fftRadix2(re: Float64Array, im: Float64Array): void {
 export function analyzeCoupling(
   rr: ArrayLike<number>,
   br: ArrayLike<number>,
-  fs = CPC_FS
+  fs = CPC_FS,
+  options?: { motionArtifactRatio?: number }
 ): SpectralCouplingResult | null {
   const n = Math.min(rr.length, br.length);
   const segLen = Math.round(16 * fs);
@@ -474,6 +476,25 @@ export function analyzeCoupling(
     else hfc += v;
   }
 
+  // Multi-bin cross-spectral Phase Slope Index around breath peak
+  let psiNum = 0;
+  let psiDen = 0;
+  const psiLo = Math.max(0, peakB - 2);
+  const psiHi = Math.min(nb - 2, peakB + 1);
+  for (let b = psiLo; b <= psiHi; b++) {
+    const denA = Math.sqrt(Math.max(1e-18, pxx[b] * pyy[b]));
+    const denB = Math.sqrt(Math.max(1e-18, pxx[b + 1] * pyy[b + 1]));
+    const c1Re = pxyRe[b] / denA;
+    const c1Im = pxyIm[b] / denA;
+    const c2Re = pxyRe[b + 1] / denB;
+    const c2Im = pxyIm[b + 1] / denB;
+    psiNum += c1Re * c2Im - c1Im * c2Re;
+    psiDen += Math.hypot(c1Re, c1Im) * Math.hypot(c2Re, c2Im);
+  }
+  const phaseSlopePsi = psiDen > 1e-9 ? clamp(psiNum / psiDen, -1, 1) : 0;
+  const motionRatio = options?.motionArtifactRatio ?? 0;
+  const motionAtten = motionRatio > 2.5 ? clamp(1 - (motionRatio - 2.5) / 5.0, 0.25, 1) : 1;
+
   return {
     freqs,
     coherence,
@@ -482,10 +503,11 @@ export function analyzeCoupling(
     segments,
     breathHz,
     breathProminence,
-    cpcAtBreath: (cohSum / Math.max(1, cohN)) * 100,
+    cpcAtBreath: (cohSum / Math.max(1, cohN)) * 100 * motionAtten,
     phaseDeg,
     phaseStability: clamp(R * 100, 0, 100),
-    hfcLfcRatio: lfc > 1e-18 ? hfc / lfc : 0
+    hfcLfcRatio: lfc > 1e-18 ? hfc / lfc : 0,
+    phaseSlopePsi
   };
 }
 

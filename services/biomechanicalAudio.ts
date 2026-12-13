@@ -228,7 +228,7 @@ class BiomechanicalAudioService {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(240 + 420 * this.lastAlignment, now);
-    filter.Q.setValueAtTime(0.7, now);
+    filter.Q.setValueAtTime(-3.0103, now);
 
     const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
     if (panner) {

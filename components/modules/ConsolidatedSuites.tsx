@@ -23,6 +23,7 @@ import {
 } from './research/RescuedMetricsPanels';
 import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import type { DiagnosticsMetrics, OracleMetrics } from '../../types';
+import { useLens } from '../shared/lens';
 
 export type TabbedSuiteId = Exclude<ConsolidatedSuiteId, 'holistic_dashboard'>;
 
@@ -83,6 +84,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
   theme,
   isDarkMode
 }) => {
+  const { isIntuitive } = useLens();
   const shellProps = {
     id: suiteId,
     index,
@@ -129,11 +131,17 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           diagnostics.poincareExtended?.ready && diagnostics.poincareExtended.espererDescription ? (
             <div className={smallBannerCls(isDarkMode)}>
               <span>
-                <strong className="text-cyan-400">Esperer Morphology ({diagnostics.poincareExtended.espererClass}):</strong>{' '}
+                <strong className="text-cyan-400">
+                  {isIntuitive
+                    ? `Rhythm Shape (${diagnostics.poincareExtended.espererClass}):`
+                    : `Esperer Morphology (${diagnostics.poincareExtended.espererClass}):`}
+                </strong>{' '}
                 {diagnostics.poincareExtended.espererDescription}
               </span>
               <span className="text-slate-500">
-                HRVF {(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}% · Curv {diagnostics.poincareExtended.curvilinearitySlope.toFixed(2)}
+                {isIntuitive
+                  ? `Flexibility ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}%`
+                  : `HRVF ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}% · Curv ${diagnostics.poincareExtended.curvilinearitySlope.toFixed(2)}`}
               </span>
             </div>
           ) : null
@@ -162,11 +170,19 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           diagnostics.cognitive ? (
             <div className={smallBannerCls(isDarkMode)}>
               <span>
-                Neuro-Cardiac Flow Coherence:{' '}
-                <strong className="text-cyan-400">{(diagnostics.cognitive.flowCoherence * 100).toFixed(0)}%</strong>
+                {isIntuitive ? 'Calm Focus Sync: ' : 'Neuro-Cardiac Flow Coherence: '}
+                <strong className="text-cyan-400">
+                  {diagnostics.cognitive.state === 'CALIBRATING' ||
+                  diagnostics.cognitive.state === 'DISENGAGED'
+                    ? 'Warming up'
+                    : `${Math.round(diagnostics.cognitive.flowCoherence)}%`}
+                </strong>
               </span>
               <span className="text-slate-500">
-                State: {diagnostics.cognitive.state} · Reserve {diagnostics.cognitive.capacitance.toFixed(0)}/100
+                {diagnostics.cognitive.state === 'CALIBRATING' ||
+                diagnostics.cognitive.state === 'DISENGAGED'
+                  ? 'Awaiting calm rhythm baseline'
+                  : `State: ${diagnostics.cognitive.state} · Reserve ${diagnostics.cognitive.capacitance.toFixed(0)}/100`}
               </span>
             </div>
           ) : null
@@ -611,10 +627,14 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         ml ? (
           <div className={smallBannerCls(isDarkMode)}>
             <span>
-              Raw Signal ML Kinematics: ZCR(ACC {ml.zcrAcc.toFixed(2)} / ECG {ml.zcrEcg.toFixed(2)}) · Kurt(ACC {ml.kurtosisAcc.toFixed(2)} / ECG {ml.kurtosisEcg.toFixed(2)})
+              {isIntuitive
+                ? `Signal Balance: Motion ${ml.zcrAcc.toFixed(2)} · Heart ${ml.zcrEcg.toFixed(2)}`
+                : `Raw Signal ML Kinematics: ZCR(ACC ${ml.zcrAcc.toFixed(2)} / ECG ${ml.zcrEcg.toFixed(2)}) · Kurt(ACC ${ml.kurtosisAcc.toFixed(2)} / ECG ${ml.kurtosisEcg.toFixed(2)})`}
             </span>
             <span className="text-slate-500">
-              Skew({ml.skewAcc.toFixed(2)} / {ml.skewEcg.toFixed(2)}) · Jerk {ml.jerkMetric.toFixed(2)}
+              {isIntuitive
+                ? `Steadiness Jerk ${ml.jerkMetric.toFixed(2)}`
+                : `Skew(${ml.skewAcc.toFixed(2)} / ${ml.skewEcg.toFixed(2)}) · Jerk ${ml.jerkMetric.toFixed(2)}`}
             </span>
           </div>
         ) : null
@@ -631,7 +651,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       }}
       subtitle={{
         intuitive: 'Chest strap connection status, signal clarity check & live sensor readouts',
-        empirical: 'Polar H10 BLE/PMD Telemetry · Kamath Beat Sanitizer & HRT · C-GRASP Guardrails · Raw 204-Field DSP Inspector'
+        empirical: 'Polar H10 BLE/PMD Telemetry · Kamath Beat Sanitizer & HRT · Dynamic Signal Quality · Raw 204-Field DSP Inspector'
       }}
       icon={<Cpu size={16} />}
       tabs={tabs}

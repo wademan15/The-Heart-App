@@ -24,6 +24,7 @@
  *             and shuffled-surrogate fractal Hurst validation.
  */
 
+import { TASK_FORCE_LF_HF_BOUNDARY_BPM } from './rhythmSmoothness.ts';
 import type {
   BaselliClosedLoopMetrics,
   BaselliPole,
@@ -481,7 +482,7 @@ export function computeHdigPointProcess(
 
   const slowBreathGated =
     Boolean(options.rsaInLfContaminated) ||
-    (options.respRateBpm !== undefined && options.respRateBpm > 2 && options.respRateBpm < 9.0);
+    (options.respRateBpm !== undefined && options.respRateBpm > 2 && options.respRateBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM);
 
   const len = Math.min(n, 160);
   const rr = new Float64Array(len);
@@ -1255,11 +1256,16 @@ export function computeCgsa(rrMs: ArrayLike<number>, fs = 4): CgsaMetrics {
 export function computeCardioPulmonaryCoupling(
   rrMs: ArrayLike<number>,
   respRateBpm: number,
-  options: { speechActive?: boolean; voiceHnrDb?: number; voiceFormantAlignPct?: number } = {}
+  options: {
+    speechActive?: boolean;
+    voiceHnrDb?: number;
+    voiceFormantAlignPct?: number;
+    hasIndependentResp?: boolean;
+  } = {}
 ): CardioPulmonaryCouplingMetrics {
   const n = rrMs.length;
   const speechConfoundActive = Boolean(options.speechActive);
-  if (n < 16 || !Number.isFinite(respRateBpm) || respRateBpm <= 2) {
+  if (n < 16 || !Number.isFinite(respRateBpm) || respRateBpm <= 2 || options.hasIndependentResp === false) {
     return {
       ready: false,
       lockingRatioLabel: 'CALIBRATING',
@@ -1275,6 +1281,24 @@ export function computeCardioPulmonaryCoupling(
   let meanRr = 0;
   for (let i = 0; i < n; i++) meanRr += rrMs[i];
   meanRr /= n;
+  let varCheck = 0;
+  for (let i = 0; i < n; i++) {
+    const dv = rrMs[i] - meanRr;
+    varCheck += dv * dv;
+  }
+  const sdnnCheck = Math.sqrt(varCheck / n);
+  if (!Number.isFinite(sdnnCheck) || sdnnCheck < 2.0) {
+    return {
+      ready: false,
+      lockingRatioLabel: 'CALIBRATING',
+      integerN: 0,
+      phaseLockIndex: 0,
+      dornhorstLagBeats: 0,
+      dornhorstLagSec: 0,
+      vocalizationSyncScore: 0,
+      speechConfoundActive
+    };
+  }
   const hrBpm = 60000 / Math.max(300, meanRr);
   const rawRatio = hrBpm / respRateBpm;
   const integerN = Math.max(2, Math.min(16, Math.round(rawRatio)));
@@ -1477,7 +1501,7 @@ export function computePorgesBohrerRsa(
       : slopeRangeEdrBpm > 3
         ? slopeRangeEdrBpm
         : peakRespHz * 60;
-  const rsaInLfBand = resolvedRespBpm > 3 && resolvedRespBpm < 9.0;
+  const rsaInLfBand = resolvedRespBpm > 3 && resolvedRespBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM;
   const respHz = clamp(resolvedRespBpm / 60, 0.055, 0.42);
   const rsaLoHz = rsaInLfBand ? Math.max(0.055, respHz - 0.04) : 0.12;
   const rsaHiHz = rsaInLfBand ? Math.min(0.45, respHz + 0.1) : 0.4;

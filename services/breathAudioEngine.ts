@@ -375,11 +375,11 @@ class BreathAudioEngine {
       master.connect(ctx.destination);
       this.masterGain = master;
 
-      // Noise Ocean-Wave Bus
+      // Noise Ocean-Wave Bus (passive Butterworth Q = -3.0103 dB per LM-005)
       const nFilter = ctx.createBiquadFilter();
       nFilter.type = 'lowpass';
       nFilter.frequency.value = 260;
-      nFilter.Q.value = 0.85;
+      nFilter.Q.value = -3.0103;
 
       const nGain = ctx.createGain();
       nGain.gain.value = 0.0001;
@@ -389,11 +389,11 @@ class BreathAudioEngine {
       this.noiseFilter = nFilter;
       this.noiseGain = nGain;
 
-      // Warm Harmonic Tone Bus
+      // Warm Harmonic Tone Bus (passive Butterworth Q = -3.0103 dB per LM-005)
       const tFilter = ctx.createBiquadFilter();
       tFilter.type = 'lowpass';
       tFilter.frequency.value = 520;
-      tFilter.Q.value = 0.9;
+      tFilter.Q.value = -3.0103;
 
       const tGain = ctx.createGain();
       tGain.gain.value = 0.0001;
@@ -468,12 +468,12 @@ class BreathAudioEngine {
 
   private playPhaseChime(phase: string, cfg: BreathAudioConfig): void {
     if (!this.ctx || !this.masterGain) return;
-    const chimeVol = Math.max(0, Math.min(1, cfg.chimeVolume ?? 0));
+    const chimeVol = Number.isFinite(cfg.chimeVolume) ? Math.max(0, Math.min(1, cfg.chimeVolume)) : 0;
     if (chimeVol <= 0.02) return;
 
     const now = this.ctx.currentTime;
-    const inPitch = Math.max(110, cfg.inhalePitch || 220);
-    const exPitch = Math.max(110, cfg.exhalePitch || 330);
+    const inPitch = Math.max(110, Number.isFinite(cfg.inhalePitch) ? cfg.inhalePitch : 220);
+    const exPitch = Math.max(110, Number.isFinite(cfg.exhalePitch) ? cfg.exhalePitch : 330);
     const bellType = cfg.bellType || 'bell';
 
     let freq = inPitch;
@@ -555,7 +555,7 @@ class BreathAudioEngine {
     }
 
     const now = this.ctx.currentTime;
-    const p = Math.max(0, Math.min(1, progress));
+    const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
     const profile = NOISE_PROFILE_MAP[noiseColor] || NOISE_PROFILE_MAP.brown;
 
     // Cosine-eased ocean-wave intensity (0 = quiet shore, 1 = full ocean crest)
@@ -573,7 +573,7 @@ class BreathAudioEngine {
     }
 
     // Drive stereo colored noise ocean-wave envelope
-    const waveVol = Math.max(0, Math.min(1, cfg.waveVolume ?? 0.75));
+    const waveVol = Number.isFinite(cfg.waveVolume) ? Math.max(0, Math.min(1, cfg.waveVolume)) : 0.75;
     if (noiseColor === 'off' || phase === 'IDLE') {
       this.noiseGain.gain.setTargetAtTime(0.0001, now, 0.16);
     } else {
@@ -589,9 +589,12 @@ class BreathAudioEngine {
     }
 
     // Drive optional warm harmonic pad (off by default — 0 unless user enables Tone)
-    const toneVol = Math.max(0, Math.min(1, cfg.toneVolume ?? 0)) * 0.26;
-    const lowHz = Math.max(80, Math.min(cfg.inhalePitch || 220, cfg.exhalePitch || 330)) * 0.55;
-    const highHz = Math.max(110, Math.max(cfg.inhalePitch || 220, cfg.exhalePitch || 330));
+    const rawTone = Number.isFinite(cfg.toneVolume) ? (cfg.toneVolume as number) : 0;
+    const toneVol = Math.max(0, Math.min(1, rawTone)) * 0.26;
+    const safeIn = Math.max(110, Number.isFinite(cfg.inhalePitch) ? cfg.inhalePitch : 220);
+    const safeEx = Math.max(110, Number.isFinite(cfg.exhalePitch) ? cfg.exhalePitch : 330);
+    const lowHz = Math.max(80, Math.min(safeIn, safeEx)) * 0.55;
+    const highHz = Math.max(110, Math.max(safeIn, safeEx));
 
     if (toneVol <= 0.002 || phase === 'IDLE') {
       this.toneGain.gain.setTargetAtTime(0.0001, now, 0.18);

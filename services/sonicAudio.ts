@@ -170,7 +170,7 @@ class SonicHumAudioService {
 
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(480, now);
-    filter.Q.setValueAtTime(1.1, now);
+    filter.Q.setValueAtTime(-3.0103, now);
 
     const level = Math.max(0.0001, HUM_LEVEL * this.masterVolume);
     gain.gain.setValueAtTime(0.0001, now);

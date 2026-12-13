@@ -336,7 +336,7 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     results.diagnostics.qtc = cw.qtc;
     results.diagnostics.qrsDuration = cw.qrsDuration;
     results.diagnostics.qtState =
-      cw.qtc > 450 ? 'PROLONGED' : cw.qtc > 0 && cw.qtc < 350 ? 'SHORT' : 'NORMAL';
+      cw.qtc <= 0 ? 'CALIBRATING' : cw.qtc > 450 ? 'PROLONGED' : cw.qtc < 350 ? 'SHORT' : 'NORMAL';
     results.diagnostics.carrierAmp = cw.amplitude_mv;
     results.diagnostics.carrierJitter = cw.jitter_percent;
     results.diagnostics.carrierIntegrity = cw.integrity_score;
@@ -445,6 +445,11 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   results.diagnostics.syntropy = syntropy;
   results.diagnostics.hvmb = hvmb;
   results.diagnostics.heartDna = heartDna;
+  if (results.diagnostics.readinessContract) {
+    results.diagnostics.readinessContract.mechanicalSource = hvmb.mechanicalSource ?? 'RR_ONLY';
+    results.diagnostics.readinessContract.somaticReady =
+      accSnapshot.length > 0 && results.diagnostics.somaticState !== 'CALIBRATING';
+  }
 
   // Pillar 1: Recursive TV-AR complex z-plane pole tracking
   if (caps.tvArPoles) {
@@ -581,13 +586,20 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     ecgFs > 20 ? ecgFs : 130,
     respBpmNow
   );
+  const hasLiveEdr = pmdEcgActive && (state.ecgProc.analyze().edr?.confidence ?? 0) >= 0.25;
+  const hasIndependentResp = Boolean(
+    state.kinematic.accResp4Hz.length >= 16 ||
+      hasLiveEdr ||
+      contextTags?.speechActive
+  );
   results.diagnostics.cardioPulmonary = computeCardioPulmonaryCoupling(
     cleanNn,
     respBpmNow,
     {
       speechActive: Boolean(contextTags?.speechActive),
       voiceHnrDb: voiceMetrics?.hnr ?? 0,
-      voiceFormantAlignPct: voiceMetrics?.formantTuning ?? 0
+      voiceFormantAlignPct: voiceMetrics?.formantTuning ?? 0,
+      hasIndependentResp
     }
   );
   results.diagnostics.stepArtifact = detectStepFrequencyArtifact(
@@ -604,6 +616,9 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     state.hemo.getFootVsPeakDeltaMs(),
     state.hemo.getPairedRrPtt()
   );
+  if (results.diagnostics.readinessContract) {
+    results.diagnostics.readinessContract.respirationIndependent = hasIndependentResp;
+  }
   const ecgQtHist = state.ecgProc.getQtHistory();
   const qtHist = ecgQtHist.qt.length >= 12 ? ecgQtHist : state.carrier.getQtHistory();
   results.diagnostics.qtvi = computeQtvi(qtHist.qt, qtHist.rr);

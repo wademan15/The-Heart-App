@@ -2,6 +2,42 @@
 // Ingests raw photon flux from the smartphone camera to detect volumetric blood flow (PPG).
 // Uses the Red Channel average of the center of the frame.
 
+export interface OpticalRoiSample {
+    invertedPpg: number;
+    redness: number;
+    avgRed: number;
+}
+
+/**
+ * Extracts Beer-Lambert inverted PPG intensity and red-channel ratio from a
+ * 32x32 center RGBA image buffer. Safe to unit-test without DOM <video>.
+ */
+export function extractOpticalRoiPpg(rgbaData: ArrayLike<number>): OpticalRoiSample {
+    let sumRed = 0;
+    let sumGreen = 0;
+    let sumBlue = 0;
+    let count = 0;
+
+    for (let i = 0; i < rgbaData.length; i += 4) {
+        sumRed += rgbaData[i];
+        sumGreen += rgbaData[i + 1];
+        sumBlue += rgbaData[i + 2];
+        count++;
+    }
+
+    const avgRed = count > 0 ? sumRed / count : 0;
+    const avgGreen = count > 0 ? sumGreen / count : 0;
+    const avgBlue = count > 0 ? sumBlue / count : 0;
+    const total = avgRed + avgGreen + avgBlue || 1;
+    const redness = avgRed / total;
+
+    // Beer-Lambert inversion: arterial systolic blood volume increases optical absorption,
+    // lowering transmitted/reflected red intensity; invert so systolic peaks point upward.
+    // Preserve low-DC lens-uncovered gate (<10 raw red maps near 0).
+    const invertedPpg = avgRed < 10 ? avgRed : Math.max(0.1, 255 - avgRed);
+    return { invertedPpg, redness, avgRed };
+}
+
 export class OpticalGate {
     stream: MediaStream | null = null;
     track: MediaStreamTrack | null = null;
@@ -199,30 +235,7 @@ export class OpticalGate {
         const rx = Math.floor((this.processingWidth - roiSize) / 2);
         const ry = Math.floor((this.processingHeight - roiSize) / 2);
         const imgData = this.ctx.getImageData(rx, ry, roiSize, roiSize);
-        const data = imgData.data;
-
-        let sumRed = 0;
-        let sumGreen = 0;
-        let sumBlue = 0;
-        let count = 0;
-
-        for (let i = 0; i < data.length; i += 4) {
-            sumRed += data[i];
-            sumGreen += data[i + 1];
-            sumBlue += data[i + 2];
-            count++;
-        }
-
-        const avgRed = count > 0 ? sumRed / count : 0;
-        const avgGreen = count > 0 ? sumGreen / count : 0;
-        const avgBlue = count > 0 ? sumBlue / count : 0;
-        const total = avgRed + avgGreen + avgBlue || 1;
-        const redness = avgRed / total;
-
-        // Beer-Lambert inversion: arterial systolic blood volume increases optical absorption,
-        // lowering transmitted/reflected red intensity; invert so systolic peaks point upward.
-        // Preserve low-DC lens-uncovered gate (<10 raw red maps near 0).
-        const invertedPpg = avgRed < 10 ? avgRed : Math.max(0.1, 255 - avgRed);
+        const { invertedPpg, redness } = extractOpticalRoiPpg(imgData.data);
         this.onSample(invertedPpg, Date.now(), redness);
     }
 }

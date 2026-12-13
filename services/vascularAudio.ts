@@ -122,7 +122,7 @@ class VascularTransitAudio {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(360 + relaxedBloom * 180, now);
-    filter.Q.setValueAtTime(0.7, now);
+    filter.Q.setValueAtTime(-3.0103, now);
     filter.connect(ctx.destination);
 
     let liveOscs = 0;

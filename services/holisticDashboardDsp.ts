@@ -95,6 +95,32 @@ export function synthesizeHolisticState(args: {
     };
   }
 
+  const cleanBeatCount = diagnostics.sanitizerReport?.validNnBeats ?? 0;
+  const isEarlyWarmup =
+    diagnostics.readinessContract
+      ? !diagnostics.readinessContract.cardiacReady
+      : diagnostics.vagalState === 'CALIBRATING' &&
+        (diagnostics.meanRr <= 0 || (cleanBeatCount > 0 && cleanBeatCount < 12));
+  if (isEarlyWarmup && !irregularRhythmFlag) {
+    return {
+      ready: false,
+      holisticScore: 0,
+      scoringMode,
+      mayerLockPct: 0,
+      mayerPeakHz: 0,
+      detuningMHz: 0,
+      stateLabel: 'WARMING UP',
+      plainStateLabel: 'Warming Up',
+      plainGuidance: 'Listening to your first few heartbeats — breathe naturally while readings settle.',
+      empiricalGuidance: `Warming up (${cleanBeatCount}/16 clean NN intervals): autonomic rhythm settling.`,
+      frontierGuidance: 'Collecting initial inter-beat trajectory before phase and spectral lock.',
+      accentHex: '#38bdf8',
+      sqiValidPct,
+      sqiGated: false,
+      irregularRhythmFlag: false
+    };
+  }
+
   const mayerLockPct = clamp(
     mayer?.lockScore ?? mayer?.resonanceScore ?? 0,
     0,
@@ -145,10 +171,11 @@ export function synthesizeHolisticState(args: {
     // penalize synthetic zero-variability rigidity if DistEn collapses.
     const rigidSinePenalty = distEnVal > 0 && distEnVal < 0.48 ? 18 : 0;
     rawHolistic =
-      0.42 * mayerLockPct +
-      0.23 * coh +
+      0.36 * mayerLockPct +
+      0.17 * coh +
       0.20 * vagalReserve +
-      0.15 * sqiValidPct -
+      0.15 * sqiValidPct +
+      0.12 * smoothnessScore -
       rigidSinePenalty;
   } else {
     // Spontaneous Rest Mode: NEVER penalize calm 12-16 bpm breathing for lacking a 0.10 Hz Mayer peak!
@@ -205,7 +232,7 @@ export function synthesizeHolisticState(args: {
       mayerLockPct,
       mayerPeakHz,
       detuningMHz,
-      stateLabel: 'SQI GATE ACTIVE',
+      stateLabel: 'SIGNAL SETTLING',
       plainStateLabel: 'Check Strap Contact',
       plainGuidance: 'Strap contact or movement noise is affecting the signal — adjust your strap and hold still for a few seconds.',
       empiricalGuidance: `Signal quality low (${sqiValidPct.toFixed(0)}% valid NN). Composite capped <= 35 & persistence paused.`,

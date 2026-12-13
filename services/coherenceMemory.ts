@@ -5,6 +5,8 @@
  * cadence resonance optimization.
  */
 
+import { MAX_GUIDED_RESONANCE_CADENCE_BPM } from './rhythmSmoothness.ts';
+
 export type CircadianBucket = 'MORNING' | 'AFTERNOON' | 'EVENING' | 'NIGHT';
 
 export type SessionContextTag =
@@ -154,8 +156,8 @@ export function getCircadianBucket(date: Date = new Date()): CircadianBucket {
 
 function sanitizePacedCadence(val: number | null | undefined): number | null {
   if (typeof val !== 'number' || !Number.isFinite(val)) return null;
-  // Spontaneous/unpaced breathing (> 8.5 BPM) or invalid rates (< 3.5 BPM) must remain null
-  if (val < 3.5 || val > 8.5) return null;
+  // Spontaneous/unpaced breathing (> 8.5 BPM guided ceiling) or invalid rates (< 3.5 BPM) remain null
+  if (val < 3.5 || val > MAX_GUIDED_RESONANCE_CADENCE_BPM) return null;
   return +val.toFixed(1);
 }
 

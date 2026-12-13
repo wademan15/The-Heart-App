@@ -10,6 +10,8 @@
  *   so the 60 fps canvas draw loop performs zero heavy per-frame recomputation.
  */
 
+import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
+
 export interface TimestampedBeat {
   t: number;
   rr: number;
@@ -27,6 +29,7 @@ export interface CaptureBeatMetrics {
   totalCount: number;
   validFrac: number;
   pairCount: number;
+  pas?: number;
 }
 
 export interface ExtractRrResult {
@@ -270,6 +273,7 @@ export function analyzeCapturedBeats(rawRrs: readonly number[]): CaptureBeatMetr
   const hrDriftBpm = computeLinearHrDriftBpm(hrs);
 
   if (!(rmssd >= 3 && rmssd <= 250 && meanHr >= 35 && meanHr <= 125)) return null;
+  const smooth = evaluateRhythmSmoothness(clean);
 
   return {
     rmssd,
@@ -281,7 +285,8 @@ export function analyzeCapturedBeats(rawRrs: readonly number[]): CaptureBeatMetr
     validCount: clean.length,
     totalCount,
     validFrac: clean.length / Math.max(1, totalCount),
-    pairCount
+    pairCount,
+    pas: smooth.pas
   };
 }
 
@@ -290,7 +295,7 @@ export function analyzeCapturedBeats(rawRrs: readonly number[]): CaptureBeatMetr
  * and external epoch artifact rate. Stationary high-HRV captures score near 100.
  */
 export function computeCaptureQuality(
-  stats: Pick<CaptureBeatMetrics, 'validFrac' | 'hrDriftBpm'>,
+  stats: Pick<CaptureBeatMetrics, 'validFrac' | 'hrDriftBpm'> & { rmssd?: number; pas?: number },
   externalArtifactRate = 0
 ): number {
   const validFrac = Math.max(0, Math.min(1, Number.isFinite(stats.validFrac) ? stats.validFrac : 0));
@@ -301,7 +306,8 @@ export function computeCaptureQuality(
   const effectiveDrift = Math.max(0, drift - 1.5);
   const stationarityScore = Math.max(0, 1 - effectiveDrift / 12.5);
   const cleanFactor = Math.min(validFrac, 1 - extArt);
-  return Math.max(0, Math.min(100, 100 * cleanFactor * stationarityScore));
+  const hrfParadoxPenalty = (stats.rmssd ?? 0) >= 42 && (stats.pas ?? 0) >= 28 ? 0.35 : 1.0;
+  return Math.max(0, Math.min(100, 100 * cleanFactor * stationarityScore * hrfParadoxPenalty));
 }
 
 /**

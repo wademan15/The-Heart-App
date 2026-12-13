@@ -929,7 +929,7 @@ test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial saf
 
   const gShort = computeHadamardFdnFeedback(0.8);
   const gLong = computeHadamardFdnFeedback(10.0);
-  assert.ok(gShort >= 0.12 && gShort < gLong && gLong <= 0.962);
+  assert.ok(gShort >= 0.12 && gShort < gLong && gLong <= 0.90);
 
   const slots = [
     { source: 'coherence' as const, target: 'harmonic_bloom' as const, depth: 1 },
@@ -946,7 +946,7 @@ test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial saf
   assert.ok(liveMod.tape_echo_send > 0 && liveMod.tape_echo_send <= 0.45);
   assert.ok(liveMod.binaural_shift > 0 && liveMod.binaural_shift <= 0.45);
 
-  // Silent SQI freeze (< 0.45) holds previous offsets untouched
+  // Silent SQI freeze (< 0.45) holds active slots untouched while zeroing inactive targets
   const frozenMod = computeClampedModMatrixOffsets(
     slots,
     { coherence: 0.0, geomagnetic_kp: 0.0, dyadic_plv: 0.0 },
@@ -956,7 +956,22 @@ test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial saf
   );
   assert.equal(frozenMod.harmonic_bloom, liveMod.harmonic_bloom);
 
-  // Blind trial locks out cardiac/coherence sources and binaural shift
+  const shrunkLowSqiMod = computeClampedModMatrixOffsets(
+    [
+      { source: 'off', target: 'harmonic_bloom', depth: 0 },
+      { source: 'geomagnetic_kp', target: 'tape_echo_send', depth: 0.8 },
+      { source: 'off', target: 'binaural_shift', depth: 0 }
+    ],
+    { coherence: 0.0, geomagnetic_kp: 0.0, dyadic_plv: 0.0 },
+    false,
+    0.3,
+    liveMod
+  );
+  assert.equal(shrunkLowSqiMod.harmonic_bloom, 0);
+  assert.equal(shrunkLowSqiMod.binaural_shift, 0);
+  assert.equal(shrunkLowSqiMod.tape_echo_send, liveMod.tape_echo_send);
+
+  // Blind trial locks out all cardiac/HRV/dyadic sources and binaural shift even during low SQI
   const blindMod = computeClampedModMatrixOffsets(
     slots,
     { coherence: 1.0, geomagnetic_kp: 1.0, dyadic_plv: 1.0 },
@@ -966,6 +981,21 @@ test('Temperament ratios, Hadamard FDN stability, Mod Matrix SQI/blind-trial saf
   assert.equal(blindMod.harmonic_bloom, 0);
   assert.equal(blindMod.binaural_shift, 0);
   assert.ok(blindMod.tape_echo_send > 0);
+
+  const blindExtendedMod = computeClampedModMatrixOffsets(
+    [
+      { source: 'vagal_air', target: 'filter_openness', depth: 0.9 },
+      { source: 'alpha_t', target: 'warmth_drive', depth: 0.9 },
+      { source: 'geomagnetic_kp', target: 'tape_echo_send', depth: 0.8 }
+    ],
+    { vagal_air: 1.0, alpha_t: 1.0, geomagnetic_kp: 1.0 },
+    true,
+    0.3,
+    { ...liveMod, filter_openness: 0.3, warmth_drive: 0.25 }
+  );
+  assert.equal(blindExtendedMod.filter_openness, 0);
+  assert.equal(blindExtendedMod.warmth_drive, 0);
+  assert.equal(blindExtendedMod.tape_echo_send, liveMod.tape_echo_send);
 
   const advCfg = clampAlienAudioMixerConfig(DEFAULT_ALIEN_AUDIO_MIXER_CONFIG, {
     reverbSpace: 'stone_chapel',

@@ -28,6 +28,7 @@ export interface DyadicMetrics {
   traceB: number[];         // Band-limited BPM deviation trace B (last 64 pts @ 2 Hz = 32 s)
   staleStream?: boolean;    // true when A/B wall-clock skew exceeds MAX_ALIGN_SKEW_SEC (6 s)
   skewSec?: number;         // absolute wall-clock skew in seconds when staleStream is true
+  syncMode?: 'SHARED_PACE_ZERO_LAG' | 'LEADER_FOLLOWER' | 'ANTI_PHASE' | 'UNCOUPLED';
 }
 
 export interface DyadicTiming {
@@ -323,17 +324,54 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const anA = bandAnalytic(sigA, fs, DYADIC_BAND_HZ);
   const anB = bandAnalytic(sigB, fs, DYADIC_BAND_HZ);
   const trim = 12;
+  const midIdx = trim + Math.floor((N - 2 * trim) / 2);
   let sumCos = 0;
   let sumSin = 0;
+  let cos1 = 0, sin1 = 0;
+  let cos2 = 0, sin2 = 0;
+  let unwrappedDrift = 0;
+  let prevPhi = 0;
   let count = 0;
   for (let i = trim; i < N - trim; i++) {
     const dPhi = Math.atan2(anA.im[i], anA.re[i]) - Math.atan2(anB.im[i], anB.re[i]);
-    sumCos += Math.cos(dPhi);
-    sumSin += Math.sin(dPhi);
+    const c = Math.cos(dPhi);
+    const s = Math.sin(dPhi);
+    sumCos += c;
+    sumSin += s;
+    if (i < midIdx) {
+      cos1 += c;
+      sin1 += s;
+    } else {
+      cos2 += c;
+      sin2 += s;
+    }
+    if (count > 0) {
+      let step = dPhi - prevPhi;
+      while (step > Math.PI) step -= 2 * Math.PI;
+      while (step < -Math.PI) step += 2 * Math.PI;
+      unwrappedDrift += step;
+    }
+    prevPhi = dPhi;
     count++;
   }
-  const plv = Math.min(1, Math.sqrt(sumCos * sumCos + sumSin * sumSin) / Math.max(1, count));
+  const rawPlv = Math.min(1, Math.sqrt(sumCos * sumCos + sumSin * sumSin) / Math.max(1, count));
   const phaseDiffDeg = (Math.atan2(sumSin, sumCos) * 180) / Math.PI;
+
+  // Split-half phase stationarity: reject nearby independent frequencies (e.g. 0.100 vs 0.106 Hz)
+  // that yield artificially high narrowband PLV/MSC while steadily drifting apart over 64 s,
+  // preserving genuine 0-deg co-breathing and fixed-lag partner entrainment.
+  const phiHalf1 = Math.atan2(sin1, cos1);
+  const phiHalf2 = Math.atan2(sin2, cos2);
+  let halfDiffRad = phiHalf2 - phiHalf1;
+  while (halfDiffRad > Math.PI) halfDiffRad -= 2 * Math.PI;
+  while (halfDiffRad < -Math.PI) halfDiffRad += 2 * Math.PI;
+  const absHalfShiftDeg = Math.abs((halfDiffRad * 180) / Math.PI);
+  const unwrappedDriftDeg = Math.abs((unwrappedDrift * 180) / Math.PI);
+  const driftAtten =
+    unwrappedDriftDeg > 65 && absHalfShiftDeg > 38
+      ? Math.max(0.25, Math.min(1, 1 - (absHalfShiftDeg - 32) / 55))
+      : 1;
+  const plv = rawPlv * driftAtten;
 
   // 2. Lead/lag on the band-passed signals (interior only)
   const innerA = anA.re.subarray(trim, N - trim);
@@ -341,13 +379,21 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const lag = bestLag(innerA, innerB, fs);
 
   // 3. Welch cross-spectral coherence on the detrended (unfiltered) signals
-  const coh = welchBandCoherence(sigA, sigB, fs, DYADIC_BAND_HZ);
+  const coh = welchBandCoherence(sigA, sigB, fs, DYADIC_BAND_HZ) * driftAtten;
   const crossCoherence = Math.round(coh * 100);
 
   const traceLen = 64;
   const antiPhase = lag.r < -0.3 && Math.abs(phaseDiffDeg) > 120;
   // Locked but inverted (one heart speeds up while the other slows) is its own state, not "deep sync"
   const state: DyadicState = antiPhase && plv >= 0.55 ? 'ANTI_PHASE' : classifyDyadicState(plv, crossCoherence);
+  const syncMode: DyadicMetrics['syncMode'] =
+    state === 'ANTI_PHASE'
+      ? 'ANTI_PHASE'
+      : state === 'DEEP_SYNC' || state === 'ENTRAINING'
+        ? Math.abs(lag.lagSec) <= 0.4
+          ? 'SHARED_PACE_ZERO_LAG'
+          : 'LEADER_FOLLOWER'
+        : 'UNCOUPLED';
   return {
     ready: true,
     crossCoherence,
@@ -357,6 +403,7 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
     antiPhase,
     phaseDiffDeg: +phaseDiffDeg.toFixed(1),
     state,
+    syncMode,
     traceA: Array.from(anA.re.subarray(N - traceLen)).map(v => +v.toFixed(2)),
     traceB: Array.from(anB.re.subarray(N - traceLen)).map(v => +v.toFixed(2))
   };

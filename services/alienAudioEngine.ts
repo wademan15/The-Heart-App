@@ -445,6 +445,18 @@ export function computeHadamardFdnFeedback(targetRt60Sec: number, delaySec = 0.0
   return Math.max(0.12, Math.min(0.90, g));
 }
 
+const CARDIAC_BLIND_BLOCKED_SOURCES = new Set<ModMatrixSourceId>([
+  'coherence',
+  'mayer_lock',
+  'alpha_t',
+  'dist_en',
+  'pip',
+  'consonance',
+  'cardio_resp_lock',
+  'vagal_air',
+  'dyadic_plv'
+]);
+
 /**
  * Evaluates the 3-slot Biometric Modulation Matrix with strict [-0.55, +0.45] headroom clamping,
  * blind-trial cardiac isolation, and silent SQI freeze when signal quality drops below 0.45.
@@ -456,19 +468,34 @@ export function computeClampedModMatrixOffsets(
   sqiGate: number,
   prevOffsets: Record<ModMatrixTargetId, number> = EMPTY_MOD_OFFSETS
 ): Record<ModMatrixTargetId, number> {
-  if (sqiGate < 0.45) {
-    return { ...prevOffsets };
+  const activeUnblockedTargets = new Set<ModMatrixTargetId>();
+  for (let i = 0; i < Math.min(3, slots.length); i++) {
+    const slot = slots[i];
+    if (!slot || slot.source === 'off' || Math.abs(slot.depth) < 0.005) continue;
+    if (
+      blindLocked &&
+      (CARDIAC_BLIND_BLOCKED_SOURCES.has(slot.source) || slot.target === 'binaural_shift')
+    ) {
+      continue;
+    }
+    activeUnblockedTargets.add(slot.target);
   }
+
+  if (!Number.isFinite(sqiGate) || sqiGate < 0.45) {
+    const frozen: Record<ModMatrixTargetId, number> = { ...EMPTY_MOD_OFFSETS };
+    activeUnblockedTargets.forEach((target) => {
+      frozen[target] = prevOffsets[target] ?? 0;
+    });
+    return frozen;
+  }
+
   const out: Record<ModMatrixTargetId, number> = { ...EMPTY_MOD_OFFSETS };
   for (let i = 0; i < Math.min(3, slots.length); i++) {
     const slot = slots[i];
     if (!slot || slot.source === 'off' || Math.abs(slot.depth) < 0.005) continue;
     if (
       blindLocked &&
-      (slot.source === 'cardio_resp_lock' ||
-        slot.source === 'coherence' ||
-        slot.source === 'mayer_lock' ||
-        slot.target === 'binaural_shift')
+      (CARDIAC_BLIND_BLOCKED_SOURCES.has(slot.source) || slot.target === 'binaural_shift')
     ) {
       continue;
     }
@@ -1389,6 +1416,7 @@ class AlienMeditativeAudioEngine {
   private safetyBus: DynamicsCompressorNode | null = null;
   private masterGain: GainNode | null = null;
   private wetBus: GainNode | null = null;
+  private wetHpf: BiquadFilterNode | null = null;
   private wetGain: GainNode | null = null;
   private preDelayNode: DelayNode | null = null;
   private earlyConvA: ConvolverNode | null = null;
@@ -1410,6 +1438,12 @@ class AlienMeditativeAudioEngine {
   private ambientTapeGate: GainNode | null = null;
   private droneWetGate: GainNode | null = null;
   private droneShimmerGate: GainNode | null = null;
+  private syncWetGate: GainNode | null = null;
+  private syncShimmerGate: GainNode | null = null;
+  private syncTapeGate: GainNode | null = null;
+  private turnaroundWetGate: GainNode | null = null;
+  private turnaroundShimmerGate: GainNode | null = null;
+  private turnaroundTapeGate: GainNode | null = null;
   private softClipNode: WaveShaperNode | null = null;
 
   // Dedicated Breath Wave bus (38 Hz HPF + 2-pole LPF cascade + stereo orbit panner)
@@ -1421,6 +1455,7 @@ class AlienMeditativeAudioEngine {
   private breathLpf2: BiquadFilterNode | null = null;
   private breathGain: GainNode | null = null;
   private breathOrbitPanner: StereoPannerNode | null = null;
+  private breathWetSend: GainNode | null = null;
 
   // Dedicated Polyvagal Humming Drone bus + acoustic sustained drone bus
   private droneOsc1: OscillatorNode | null = null;
@@ -1518,6 +1553,12 @@ class AlienMeditativeAudioEngine {
   private lastBreathPhaseValue = 0;
   private latestTelemetry: AlienAudioTelemetry | null = null;
   private modOffsets: Record<ModMatrixTargetId, number> = { ...EMPTY_MOD_OFFSETS };
+  private smoothModSources: Partial<Record<ModMatrixSourceId, number>> = {};
+  private lastUpdateAudioSec = 0;
+  private transientWetDuckUntilSec = 0;
+  private ambientTapeFeedbackOffset = 0;
+  private smoothTapeRrSec = 0.9375;
+  private lastTapeSwapSec = -10;
   private externalBinauralActive = false;
   private externalBinauralOwnerLabel: string | null = null;
   private syncingExternal = false;
@@ -1548,16 +1589,34 @@ class AlienMeditativeAudioEngine {
 
     audioArbiter.subscribeBlindLock((locked) => {
       if (this.running && this.ctx) {
-        this.applyEffectiveMasterGain(this.ctx.currentTime);
-        this.applyBinauralUnderlayer(this.ctx.currentTime);
+        const now = this.ctx.currentTime;
+        this.applyEffectiveMasterGain(now);
+        this.applyBinauralUnderlayer(now);
         if (locked) {
           this.samples.setLivingDroneTrack(null);
-          this.samples.setLivingDroneGain(this.ctx.currentTime, 0.0001, 0.08, 6000);
-          this.droneGain?.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.08);
-          this.ambientBreathGain?.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.08);
+          this.samples.setLivingDroneGain(now, 0.0001, 0.08, 6000);
+          this.droneGain?.gain.setTargetAtTime(0.0001, now, 0.08);
+          this.ambientBreathGain?.gain.setTargetAtTime(0.0001, now, 0.08);
+          this.droneWetGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.droneShimmerGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.ambientWetGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.ambientShimmerGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.ambientTapeGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.syncWetGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.syncShimmerGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.syncTapeGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.turnaroundWetGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.turnaroundShimmerGate?.gain.setTargetAtTime(0.0001, now, 0.06);
+          this.turnaroundTapeGate?.gain.setTargetAtTime(0.0001, now, 0.06);
         } else {
-          this.applyDroneParameters(this.ctx.currentTime);
-          this.applyAmbientBusShape(this.ctx.currentTime);
+          this.syncWetGate?.gain.setTargetAtTime(1.0, now, 0.12);
+          this.syncShimmerGate?.gain.setTargetAtTime(1.0, now, 0.12);
+          this.syncTapeGate?.gain.setTargetAtTime(1.0, now, 0.12);
+          this.turnaroundWetGate?.gain.setTargetAtTime(1.0, now, 0.12);
+          this.turnaroundShimmerGate?.gain.setTargetAtTime(1.0, now, 0.12);
+          this.turnaroundTapeGate?.gain.setTargetAtTime(1.0, now, 0.12);
+          this.applyDroneParameters(now);
+          this.applyAmbientBusShape(now);
         }
       }
     });
@@ -1653,11 +1712,47 @@ class AlienMeditativeAudioEngine {
   private applyEffectiveMasterGain(now: number) {
     if (!this.masterGain) return;
     const duck = audioArbiter.getSoundscapeDuckFactor();
+    const arc = this.getSessionArcProgress(now);
+    const breathW = this.config.noiseModel !== 'off' ? clamp(this.config.breathVolume, 0, 1) * 0.35 : 0;
+    const droneW = this.config.droneTimbre !== 'off' ? clamp(this.config.droneVolume, 0, 1) * 0.42 : 0;
+    const ambientW = this.config.ambientMusicEnabled ? clamp(this.config.ambientMusicVolume, 0, 1) * 0.48 : 0;
+    const binW = (this.config.binauralMode ?? 'off') !== 'off' ? 0.08 : 0;
+    const cueW = now < this.transientWetDuckUntilSec ? 0.2 : 0;
+    const activeWeight = breathW + droneW + ambientW + binW + cueW;
+    if (this.mixPreEqBus) {
+      const headroomTrim = activeWeight > 0.85 ? 1 / (1 + (activeWeight - 0.85) * 0.55) : 1.0;
+      this.mixPreEqBus.gain.setTargetAtTime(headroomTrim, now, 0.12);
+    }
     const target = Math.max(
       0.0001,
-      this.config.masterVolume * 0.88 * clamp(this.sessionFadeFactor, 0, 1) * duck
+      this.config.masterVolume * 0.88 * clamp(this.sessionFadeFactor, 0, 1) * duck * arc.masterFade
     );
     this.masterGain.gain.setTargetAtTime(target, now, 0.08);
+  }
+
+  private buildModSourceSnapshot(t: AlienAudioTelemetry | null): Partial<Record<ModMatrixSourceId, number>> {
+    if (!t) return {};
+    return {
+      coherence: clamp(t.coherence, 0, 1),
+      mayer_lock: clamp(t.mayerLock, 0, 1),
+      alpha_t: clamp((t.alphaT - 0.5) / 1.0, 0, 1),
+      dist_en: clamp(t.distEn, 0, 1),
+      pip: clamp(t.pip / 100, 0, 1),
+      stillness: clamp(t.stillness, 0, 1),
+      consonance: clamp(t.consonance, 0, 1),
+      cardio_resp_lock: clamp(t.cardioRespPhaseLock ?? t.coherence, 0, 1),
+      vagal_air: clamp(t.vagalAirRatio ?? t.neuroCap, 0, 1),
+      dyadic_plv: clamp(t.dyadicPlv, 0, 1),
+      geomagnetic_kp: clamp(t.geomagneticKpNorm ?? 0.25, 0, 1)
+    };
+  }
+
+  private triggerCueWetDuck(now: number) {
+    this.transientWetDuckUntilSec = Math.max(this.transientWetDuckUntilSec, now + 0.38);
+    if (this.ctx) {
+      this.applySpaceAndTapeParameters(now);
+      this.applyEffectiveMasterGain(now);
+    }
   }
 
   public getActiveRootHz(): number {
@@ -1860,10 +1955,20 @@ class AlienMeditativeAudioEngine {
 
     if (this.running && this.ctx) {
       const now = this.ctx.currentTime;
+      const blindLocked = audioArbiter.isBlindTrialLocked();
+      const rawSources = this.buildModSourceSnapshot(this.latestTelemetry);
+      this.modOffsets = computeClampedModMatrixOffsets(
+        this.config.modMatrix ?? EMPTY_MOD_MATRIX,
+        rawSources,
+        blindLocked,
+        this.latestTelemetry?.signalQualityGate ?? 1,
+        this.modOffsets
+      );
       if (this.masterGain) {
         this.applyEffectiveMasterGain(now);
       }
       this.applySpaceAndTapeParameters(now);
+      this.updateTapeDelaySync(now);
       this.applyBinauralUnderlayer(now);
       this.applyAutonomicEq(now);
       if (this.config.noiseModel !== prevNoise || this.config.noiseModel !== this.activeNoiseModel) {
@@ -1995,9 +2100,13 @@ class AlienMeditativeAudioEngine {
     this.safetyBus = limiter;
     this.masterGain = masterGain;
 
-    // 2. Acoustic Space Designer: Pre-Delay -> Dual Crossfading Early-Room IR (<= 1.8 s) + 4-Ch Hadamard FDN Tail
+    // 2. Acoustic Space Designer: Pre-Delay -> Dual Crossfading Early-Room IR (<= 1.8 s) + 6-Ch Decoupled Moorer Combs
     const wetBus = ctx.createGain();
     wetBus.gain.setValueAtTime(1.0, now);
+    const wetHpf = ctx.createBiquadFilter();
+    wetHpf.type = 'highpass';
+    wetHpf.frequency.setValueAtTime(85, now);
+    wetHpf.Q.setValueAtTime(BUTTERWORTH_Q_DB, now);
     const mudTrim = ctx.createBiquadFilter();
     mudTrim.type = 'peaking';
     mudTrim.frequency.setValueAtTime(210, now);
@@ -2024,7 +2133,8 @@ class AlienMeditativeAudioEngine {
     const wetGain = ctx.createGain();
     wetGain.gain.setValueAtTime(this.config.reverbMix * 0.55, now);
 
-    wetBus.connect(mudTrim);
+    wetBus.connect(wetHpf);
+    wetHpf.connect(mudTrim);
     mudTrim.connect(preDelayNode);
     preDelayNode.connect(convA);
     preDelayNode.connect(convB);
@@ -2121,6 +2231,7 @@ class AlienMeditativeAudioEngine {
     shimmerGain.connect(preDelayNode);
 
     this.wetBus = wetBus;
+    this.wetHpf = wetHpf;
     this.wetGain = wetGain;
     this.preDelayNode = preDelayNode;
     this.earlyConvA = convA;
@@ -2310,6 +2421,33 @@ class AlienMeditativeAudioEngine {
     this.ambientShimmerGate = ambientShimmerGate;
     this.ambientTapeGate = ambientTapeGate;
 
+    const cueGateInit = audioArbiter.isBlindTrialLocked() ? 0.0001 : 1.0;
+    const syncWetGate = ctx.createGain();
+    syncWetGate.gain.setValueAtTime(cueGateInit, now);
+    syncWetGate.connect(this.wetBus);
+    const syncShimmerGate = ctx.createGain();
+    syncShimmerGate.gain.setValueAtTime(cueGateInit, now);
+    syncShimmerGate.connect(this.shimmerBus);
+    const syncTapeGate = ctx.createGain();
+    syncTapeGate.gain.setValueAtTime(cueGateInit, now);
+    syncTapeGate.connect(this.tapeSendGain);
+    this.syncWetGate = syncWetGate;
+    this.syncShimmerGate = syncShimmerGate;
+    this.syncTapeGate = syncTapeGate;
+
+    const turnaroundWetGate = ctx.createGain();
+    turnaroundWetGate.gain.setValueAtTime(cueGateInit, now);
+    turnaroundWetGate.connect(this.wetBus);
+    const turnaroundShimmerGate = ctx.createGain();
+    turnaroundShimmerGate.gain.setValueAtTime(cueGateInit, now);
+    turnaroundShimmerGate.connect(this.shimmerBus);
+    const turnaroundTapeGate = ctx.createGain();
+    turnaroundTapeGate.gain.setValueAtTime(cueGateInit, now);
+    turnaroundTapeGate.connect(this.tapeSendGain);
+    this.turnaroundWetGate = turnaroundWetGate;
+    this.turnaroundShimmerGate = turnaroundShimmerGate;
+    this.turnaroundTapeGate = turnaroundTapeGate;
+
     // 3. Dedicated Breath Wave Bus (38 Hz HPF + smooth dual-pole LPF cascade + Stereo Orbit)
     const hpf = ctx.createBiquadFilter();
     hpf.type = 'highpass';
@@ -2348,6 +2486,7 @@ class AlienMeditativeAudioEngine {
     this.breathLpf2 = lpf2;
     this.breathGain = bGain;
     this.breathOrbitPanner = breathOrbitPanner;
+    this.breathWetSend = breathWetSend;
     this.samples.attach(ctx, hpf, mixPreEqBus, this.wetBus);
     this.activeNoiseModel = 'off';
     this.applyNoiseModel(this.config.noiseModel);
@@ -2556,6 +2695,12 @@ class AlienMeditativeAudioEngine {
     this.safetyBus = null;
     this.masterGain = null;
     this.wetBus = null;
+    try {
+      this.wetHpf?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.wetHpf = null;
     this.wetGain = null;
     this.preDelayNode = null;
     this.earlyConvA = null;
@@ -2578,6 +2723,13 @@ class AlienMeditativeAudioEngine {
       this.ambientTapeGate?.disconnect();
       this.droneWetGate?.disconnect();
       this.droneShimmerGate?.disconnect();
+      this.syncWetGate?.disconnect();
+      this.syncShimmerGate?.disconnect();
+      this.syncTapeGate?.disconnect();
+      this.turnaroundWetGate?.disconnect();
+      this.turnaroundShimmerGate?.disconnect();
+      this.turnaroundTapeGate?.disconnect();
+      this.breathWetSend?.disconnect();
     } catch {
       // ignore
     }
@@ -2586,6 +2738,17 @@ class AlienMeditativeAudioEngine {
     this.ambientTapeGate = null;
     this.droneWetGate = null;
     this.droneShimmerGate = null;
+    this.syncWetGate = null;
+    this.syncShimmerGate = null;
+    this.syncTapeGate = null;
+    this.turnaroundWetGate = null;
+    this.turnaroundShimmerGate = null;
+    this.turnaroundTapeGate = null;
+    this.breathWetSend = null;
+    this.lastUpdateAudioSec = 0;
+    this.smoothModSources = {};
+    this.transientWetDuckUntilSec = 0;
+    this.ambientTapeFeedbackOffset = 0;
     this.binOscL = null;
     this.binOscR = null;
     this.binPanL = null;
@@ -2780,14 +2943,31 @@ class AlienMeditativeAudioEngine {
       );
     }
     if (this.wetGain) {
-      const wetLevel = clamp(this.config.reverbMix + this.modOffsets.shimmer_send * 0.08, 0, 1) * 0.55;
+      const duckScale = now < this.transientWetDuckUntilSec ? 0.84 : 1.0;
+      const wetLevel = clamp(this.config.reverbMix, 0, 1) * 0.55 * duckScale;
       this.wetGain.gain.setTargetAtTime(wetLevel, now, 0.10);
+    }
+    if (this.breathWetSend) {
+      const natureBreath = NATURE_BREATH_MAP[this.config.noiseModel as AlienNatureBreathModel];
+      const breathWet = natureBreath ? clamp(natureBreath.wetSend, 0, 0.45) : 0.20;
+      this.breathWetSend.gain.setTargetAtTime(breathWet, now, 0.14);
     }
     if (this.fdnFbGains.length === MOORER_COMB_DELAYS_SEC.length) {
       const targetDecaySec = this.config.reverbDecaySec ?? 5.6;
       for (let i = 0; i < MOORER_COMB_DELAYS_SEC.length; i++) {
         const gFb = computeHadamardFdnFeedback(targetDecaySec, MOORER_COMB_DELAYS_SEC[i]);
         this.fdnFbGains[i].gain.setTargetAtTime(gFb, now, 0.12);
+      }
+    }
+    if (this.fdnOutPans.length === MOORER_COMB_DELAYS_SEC.length) {
+      const basePans = [-0.66, 0.66, -0.38, 0.38, -0.52, 0.52];
+      const widthMul = clamp(1 + this.modOffsets.stereo_width * 0.45, 0.35, 1.35);
+      for (let i = 0; i < this.fdnOutPans.length; i++) {
+        this.fdnOutPans[i].pan.setTargetAtTime(
+          clamp((basePans[i] ?? 0) * widthMul, -0.92, 0.92),
+          now,
+          0.18
+        );
       }
     }
     const fdnCutoff =
@@ -2806,7 +2986,14 @@ class AlienMeditativeAudioEngine {
       this.shimmerGain.gain.setTargetAtTime(shimTarget, now, 0.14);
     }
     if (this.tapeSendGain) {
-      const sendLevel = clamp(0.36 + this.modOffsets.tape_echo_send * 0.28, 0.06, 0.72);
+      const hasTapeMod = (this.config.modMatrix ?? EMPTY_MOD_MATRIX).some(
+        (s) => s.source !== 'off' && Math.abs(s.depth) >= 0.005 && s.target === 'tape_echo_send'
+      );
+      const hasRecentCue = now < this.transientWetDuckUntilSec + 4.5;
+      const sendLevel =
+        this.config.ambientTextureLoop === 'off' && !hasTapeMod && !hasRecentCue
+          ? 0.0001
+          : clamp(0.36 + this.modOffsets.tape_echo_send * 0.28, 0.06, 0.72);
       this.tapeSendGain.gain.setTargetAtTime(sendLevel, now, 0.14);
     }
     if (this.tapeLpf || this.tapeLpfB) {
@@ -2815,9 +3002,9 @@ class AlienMeditativeAudioEngine {
       this.tapeLpfB?.frequency.setTargetAtTime(toneHz, now, 0.14);
     }
     if (this.tapeFeedback || this.tapeFeedbackB) {
-      const fb = clamp(this.config.tapeEchoFeedback ?? 0.30, 0.10, 0.52);
-      this.tapeFeedback?.gain.setTargetAtTime(fb, now, 0.14);
-      this.tapeFeedbackB?.gain.setTargetAtTime(fb, now, 0.14);
+      const fb = clamp((this.config.tapeEchoFeedback ?? 0.30) + this.ambientTapeFeedbackOffset, 0.10, 0.52);
+      this.tapeFeedback?.gain.setTargetAtTime(fb, now, 0.18);
+      this.tapeFeedbackB?.gain.setTargetAtTime(fb, now, 0.18);
     }
     if (this.tapeWowGain) {
       const wowDepth = 0.0004 + clamp(this.config.tapeWowDepth ?? 0.25, 0, 1) * 0.0042;
@@ -2846,8 +3033,13 @@ class AlienMeditativeAudioEngine {
     let targetL = 0.54;
     let targetR = 0.78;
     if (mode === 'heart_rr') {
+      const sqi = this.latestTelemetry?.signalQualityGate ?? 1;
       const bpm = Math.max(42, this.latestTelemetry?.bpm || 64);
-      const rrSec = clamp((this.latestTelemetry?.rrIntervalMs ?? 60000 / bpm) / 1000, 0.45, 1.45);
+      const rawRrSec = clamp((this.latestTelemetry?.rrIntervalMs ?? 60000 / bpm) / 1000, 0.45, 1.45);
+      if (Number.isFinite(sqi) && sqi >= 0.45) {
+        this.smoothTapeRrSec += (rawRrSec - this.smoothTapeRrSec) * 0.22;
+      }
+      const rrSec = clamp(this.smoothTapeRrSec, 0.45, 1.45);
       targetL = clamp(rrSec * 0.5, 0.22, 1.2);
       targetR = clamp(rrSec * 0.75, 0.32, 1.6);
     } else if (mode === 'vascular_ptt') {
@@ -2861,6 +3053,10 @@ class AlienMeditativeAudioEngine {
     if (Math.abs(targetL - this.activeTapeDelayLSec) <= 0.035 && Math.abs(targetR - this.activeTapeDelayRSec) <= 0.035) {
       return;
     }
+    if (now - this.lastTapeSwapSec < 1.8) {
+      return;
+    }
+    this.lastTapeSwapSec = now;
     // Crossfade isolated output taps and inputs after instant delayTime update to avoid Doppler chirp
     if (this.activeTapeBank === 'A') {
       this.tapeDelayLB.delayTime.setValueAtTime(targetL, now);
@@ -2914,15 +3110,17 @@ class AlienMeditativeAudioEngine {
   private applyAutonomicEq(now: number) {
     if (!this.eqLow || !this.eqMid || !this.eqHigh) return;
     const mode = this.config.livingToneEq ?? 'soft';
+    const warmDrive = clamp(this.modOffsets.warmth_drive, -0.5, 0.5);
     if (mode === 'off') {
-      this.eqLow.gain.setTargetAtTime(0, now, 0.25);
-      this.eqMid.gain.setTargetAtTime(0, now, 0.25);
+      const lowDriveDb = Math.abs(warmDrive) >= 0.005 ? clamp(warmDrive * 2.4, -3.5, 3.5) : 0;
+      const midDriveDb = Math.abs(warmDrive) >= 0.005 ? clamp(warmDrive * 1.4, -2.5, 2.5) : 0;
+      this.eqLow.gain.setTargetAtTime(lowDriveDb, now, 0.25);
+      this.eqMid.gain.setTargetAtTime(midDriveDb, now, 0.25);
       this.eqHigh.gain.setTargetAtTime(0, now, 0.25);
       return;
     }
     const s = mode === 'adaptive' ? 1.0 : 0.55;
     const vagal = clamp(this.latestTelemetry?.vagalAirRatio ?? this.smoothLock, 0, 1);
-    const warmDrive = clamp(this.modOffsets.warmth_drive, -0.5, 0.5);
     const exWarmth = clamp(this.config.exhaleWarmth ?? 0.2, 0, 1);
     const lowDb = clamp(((0.5 - vagal) * 2.2 + warmDrive * 2.4) * s, -3.5, 3.5);
     const midDb = clamp((warmDrive * 1.4 - this.smoothLock * 0.6) * s, -2.5, 2.5);
@@ -2932,28 +3130,30 @@ class AlienMeditativeAudioEngine {
     this.eqHigh.gain.setTargetAtTime(highDb, now, 0.28);
   }
 
-  private getSessionArcProgress(now: number): { darken01: number; sleepGain: number } {
+  private getSessionArcProgress(now: number): { darken01: number; sleepGain: number; masterFade: number } {
     const el = Math.max(0, now - this.sessionStartedAtSec);
     const arc = this.config.sessionArc ?? 'steady';
     if (arc === 'settle_5m') {
-      return { darken01: clamp(el / 300, 0, 1) * 0.45, sleepGain: 1 };
+      return { darken01: clamp(el / 300, 0, 1) * 0.45, sleepGain: 1, masterFade: 1 };
     }
     if (arc === 'deepen_10m') {
-      return { darken01: clamp(el / 600, 0, 1) * 0.65, sleepGain: 1 };
+      return { darken01: clamp(el / 600, 0, 1) * 0.65, sleepGain: 1, masterFade: 1 };
     }
     if (arc === 'dissolve_20m') {
       return {
         darken01: clamp(el / 1200, 0, 1) * 0.8,
-        sleepGain: 1 - clamp((el - 900) / 300, 0, 1) * 0.35
+        sleepGain: 1 - clamp((el - 900) / 300, 0, 1) * 0.35,
+        masterFade: 1
       };
     }
     if (arc === 'sleep_fade') {
       return {
         darken01: clamp(el / 900, 0, 1) * 0.9,
-        sleepGain: Math.max(0.04, 1 - clamp(el / 1200, 0, 1) * 0.96)
+        sleepGain: Math.max(0.08, 1 - clamp(el / 1200, 0, 1) * 0.92),
+        masterFade: Math.max(0.12, 1 - clamp(el / 1200, 0, 1) * 0.88)
       };
     }
-    return { darken01: 0, sleepGain: 1 };
+    return { darken01: 0, sleepGain: 1, masterFade: 1 };
   }
 
   private triggerAcousticDroneStep(now: number, rootHz: number, effVol: number, lockFactor: number, breathMod: number) {
@@ -2976,7 +3176,7 @@ class AlienMeditativeAudioEngine {
           ? foldHzToRange(rootHz * 2, 220, 440)
           : foldHzToRange(rootHz, 110, 260);
     const fifthHz = baseHz * applyTemperamentRatio(1.5, this.config.temperament ?? 'just');
-    const gainPerVoice = clamp(effVol * 0.08 * lockFactor * breathMod, 0.005, 0.22);
+    const gainPerVoice = clamp(effVol * 0.085 * lockFactor * breathMod, 0.004, 0.18);
     const shimmerSend = clamp((this.config.shimmerSend ?? 0) + this.modOffsets.shimmer_send, 0, 1);
 
     const ok1 = this.instruments.playSampledNote({
@@ -3126,7 +3326,7 @@ class AlienMeditativeAudioEngine {
       this.droneG1.gain.setTargetAtTime(0.0001, now, 0.12);
       this.droneG2.gain.setTargetAtTime(0.0001, now, 0.12);
       this.droneG3.gain.setTargetAtTime(0.0001, now, 0.12);
-      this.droneGain.gain.setTargetAtTime(clamp(effVol * 0.85, 0.05, 1.0), now, tau);
+      this.droneGain.gain.setTargetAtTime(0.85, now, tau);
       this.droneWetGate?.gain.setTargetAtTime(1.0, now, 0.14);
       this.droneShimmerGate?.gain.setTargetAtTime(1.0, now, 0.14);
       const harmonicRoot =
@@ -3311,9 +3511,16 @@ class AlienMeditativeAudioEngine {
     const breath = clamp(t.breathVal, 0, 1);
     const combinedLock = Math.max(coh, lock);
 
-    // Smooth telemetry so breath LPF and drone swelling never jitter
-    this.smoothBreath += (breath - this.smoothBreath) * 0.24;
-    this.smoothLock += (combinedLock - this.smoothLock) * 0.14;
+    // dt-invariant EMA smoothing so breath LPF, drone swell, and Bio-Routing stay frame-rate independent
+    const dtSec =
+      this.lastUpdateAudioSec > 0 ? clamp(now - this.lastUpdateAudioSec, 0.008, 0.25) : 0.05;
+    this.lastUpdateAudioSec = now;
+    const alphaBreath = 1 - Math.exp(-dtSec / 0.14);
+    const alphaLock = 1 - Math.exp(-dtSec / 0.24);
+    const alphaMod = 1 - Math.exp(-dtSec / 0.18);
+
+    this.smoothBreath += (breath - this.smoothBreath) * alphaBreath;
+    this.smoothLock += (combinedLock - this.smoothLock) * alphaLock;
     this.latestAlphaT = clamp(t.alphaT || 1.0, 0.5, 1.5);
 
     const hasPhase =
@@ -3323,26 +3530,22 @@ class AlienMeditativeAudioEngine {
     }
 
     const blindLocked = audioArbiter.isBlindTrialLocked();
-    const sourceValues: Partial<Record<ModMatrixSourceId, number>> = {
-      coherence: coh,
-      mayer_lock: lock,
-      alpha_t: clamp((t.alphaT - 0.5) / 1.0, 0, 1),
-      dist_en: clamp(t.distEn, 0, 1),
-      pip: clamp(t.pip / 100, 0, 1),
-      stillness: clamp(t.stillness, 0, 1),
-      consonance: clamp(t.consonance, 0, 1),
-      cardio_resp_lock: clamp(t.cardioRespPhaseLock ?? coh, 0, 1),
-      vagal_air: clamp(t.vagalAirRatio ?? t.neuroCap, 0, 1),
-      dyadic_plv: clamp(t.dyadicPlv, 0, 1),
-      geomagnetic_kp: clamp(t.geomagneticKpNorm ?? 0.25, 0, 1)
-    };
+    const rawSources = this.buildModSourceSnapshot(t);
+    for (const [key, rawVal] of Object.entries(rawSources) as [ModMatrixSourceId, number][]) {
+      const prevVal = this.smoothModSources[key];
+      this.smoothModSources[key] =
+        typeof prevVal === 'number' && Number.isFinite(prevVal)
+          ? prevVal + (rawVal - prevVal) * alphaMod
+          : rawVal;
+    }
     this.modOffsets = computeClampedModMatrixOffsets(
       this.config.modMatrix ?? EMPTY_MOD_MATRIX,
-      sourceValues,
+      this.smoothModSources,
       blindLocked,
       t.signalQualityGate ?? 1,
       this.modOffsets
     );
+    this.applyEffectiveMasterGain(now);
 
     if (!blindLocked) {
       if (t.chamber === 'horizon') {
@@ -3687,6 +3890,7 @@ class AlienMeditativeAudioEngine {
     if (!fallbackToCello) {
       this.lastSyncAtMs = nowMs;
     }
+    this.triggerCueWetDuck(this.ctx ? this.ctx.currentTime : 0);
 
     this.composer.advanceHarmony(this.smoothLock);
     const effectiveBloom = clamp(this.config.goldenBloom + this.modOffsets.harmonic_bloom, 0, 1);
@@ -3721,11 +3925,11 @@ class AlienMeditativeAudioEngine {
           pan: n.pan,
           delaySec: n.delaySec,
           destBus: this.mixPreEqBus ?? this.safetyBus,
-          wetBus: this.wetBus,
-          wetSend: 0.45,
-          tapeSendBus: this.tapeSendGain,
-          tapeSend: 0.24,
-          shimmerBus: this.shimmerBus ?? undefined,
+          wetBus: this.syncWetGate ?? this.wetBus,
+          wetSend: 0.40,
+          tapeSendBus: this.syncTapeGate ?? this.tapeSendGain,
+          tapeSend: 0.22,
+          shimmerBus: this.syncShimmerGate ?? this.shimmerBus ?? undefined,
           shimmerSend
         });
         if (played) continue;
@@ -3840,6 +4044,7 @@ class AlienMeditativeAudioEngine {
 
     this.lastTurnaroundAtMs = nowMs;
     this.lastTurnaroundCrest = isCrest;
+    this.triggerCueWetDuck(nowSec);
 
     const phrase = this.composer.nextTurnaroundPhrase({
       rootHz,
@@ -3871,11 +4076,11 @@ class AlienMeditativeAudioEngine {
         pan: phrase.pan,
         delaySec: 0,
         destBus: this.mixPreEqBus ?? this.safetyBus,
-        wetBus: this.wetBus,
-        wetSend: 0.44,
-        tapeSendBus: this.tapeSendGain,
-        tapeSend: 0.28,
-        shimmerBus: this.shimmerBus ?? undefined,
+        wetBus: this.turnaroundWetGate ?? this.wetBus,
+        wetSend: 0.38,
+        tapeSendBus: this.turnaroundTapeGate ?? this.tapeSendGain,
+        tapeSend: 0.24,
+        shimmerBus: this.turnaroundShimmerGate ?? this.shimmerBus ?? undefined,
         shimmerSend
       });
       if (played) return;
@@ -3937,7 +4142,10 @@ class AlienMeditativeAudioEngine {
     if (timbre === 'off' || volume <= 0.01) return;
 
     this.lastHeartbeatAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const gain = clamp(volume, 0, 1) * (0.65 + 0.35 * stillness);
+    const rsaScale = this.config.rsaPulseCoupling
+      ? 0.68 + 0.32 * clamp(this.smoothBreath, 0, 1)
+      : 1.0;
+    const gain = clamp(volume, 0, 1) * (0.65 + 0.35 * stillness) * rsaScale;
     const root = this.getActiveRootPitch();
     const subRoot = foldHzToRange(root, 46, 92);
     if (timbre === 'stethoscope') {
@@ -3946,10 +4154,10 @@ class AlienMeditativeAudioEngine {
     } else if (timbre === 'sub_pulse') {
       this.playCardiacThump(subRoot, gain * 0.30, 0.16, 0, false);
     } else if (timbre === 'wood_tap') {
-      this.playSlowPadVoice(foldHzToRange(root * 1.5, 180, 360), 'triangle', 0.012, 0.14, gain * 0.20, 620);
+      this.playSlowPadVoice(foldHzToRange(root * 1.5, 180, 360), 'triangle', 0.012, 0.14, gain * 0.20, 620, 0.06);
     } else {
       // felt_tap
-      this.playSlowPadVoice(root, 'sine', 0.025, 0.26, gain * 0.18, 480);
+      this.playSlowPadVoice(root, 'sine', 0.025, 0.26, gain * 0.18, 480, 0.06);
     }
   }
 
@@ -3959,9 +4167,10 @@ class AlienMeditativeAudioEngine {
     attackSec: number,
     decaySec: number,
     peakGain: number,
-    lpfHz: number
+    lpfHz: number,
+    wetSendLevel = 0.38
   ) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
+    if (!this.ctx || !this.safetyBus || !this.wetBus || !Number.isFinite(peakGain) || peakGain <= 0.001) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime;
 
@@ -3979,16 +4188,21 @@ class AlienMeditativeAudioEngine {
     g.gain.linearRampToValueAtTime(peakGain, t0 + attackSec);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + attackSec + decaySec);
 
+    const wetSend = ctx.createGain();
+    wetSend.gain.setValueAtTime(clamp(wetSendLevel, 0, 0.65), t0);
+
     osc.connect(lpf);
     lpf.connect(g);
-    g.connect(this.safetyBus);
-    g.connect(this.wetBus);
+    g.connect(this.mixPreEqBus ?? this.safetyBus);
+    g.connect(wetSend);
+    wetSend.connect(this.wetBus);
 
     osc.onended = () => {
       try {
         osc.disconnect();
         lpf.disconnect();
         g.disconnect();
+        wetSend.disconnect();
       } catch {
         // ignore
       }
@@ -4006,9 +4220,10 @@ class AlienMeditativeAudioEngine {
     lpfHz: number,
     pan: number,
     delaySec = 0,
-    detuneCents = 3.5
+    detuneCents = 3.5,
+    wetSendLevel = 0.38
   ) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.0008) return;
+    if (!this.ctx || !this.safetyBus || !this.wetBus || !Number.isFinite(peakGain) || peakGain <= 0.0008) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime + delaySec;
 
@@ -4035,12 +4250,16 @@ class AlienMeditativeAudioEngine {
     oscL.detune.setValueAtTime(-detuneCents, t0);
     oscR.detune.setValueAtTime(detuneCents, t0);
 
+    const wetSend = ctx.createGain();
+    wetSend.gain.setValueAtTime(clamp(wetSendLevel, 0, 0.65), t0);
+
     oscL.connect(lpf);
     oscR.connect(lpf);
     lpf.connect(g);
     g.connect(panner);
-    panner.connect(this.safetyBus);
-    panner.connect(this.wetBus);
+    panner.connect(this.mixPreEqBus ?? this.safetyBus);
+    panner.connect(wetSend);
+    wetSend.connect(this.wetBus);
 
     oscL.onended = () => {
       try {
@@ -4049,6 +4268,7 @@ class AlienMeditativeAudioEngine {
         lpf.disconnect();
         g.disconnect();
         panner.disconnect();
+        wetSend.disconnect();
       } catch {
         // ignore
       }
@@ -4059,8 +4279,14 @@ class AlienMeditativeAudioEngine {
     oscR.stop(t0 + attackSec + decaySec + 0.12);
   }
 
-  private playCelestialGlassNote(freqHz: number, peakGain: number, pan: number, delaySec = 0) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.0008) return;
+  private playCelestialGlassNote(
+    freqHz: number,
+    peakGain: number,
+    pan: number,
+    delaySec = 0,
+    wetSendLevel = 0.38
+  ) {
+    if (!this.ctx || !this.safetyBus || !this.wetBus || !Number.isFinite(peakGain) || peakGain <= 0.0008) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime + delaySec;
     const atk = 0.22;
@@ -4093,13 +4319,17 @@ class AlienMeditativeAudioEngine {
     g2.gain.linearRampToValueAtTime(peakGain * 0.15, t0 + atk);
     g2.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec * 0.65);
 
+    const wetSend = ctx.createGain();
+    wetSend.gain.setValueAtTime(clamp(wetSendLevel, 0, 0.65), t0);
+
     osc1.connect(g1);
     osc2.connect(g2);
     g1.connect(lpf);
     g2.connect(lpf);
     lpf.connect(panner);
-    panner.connect(this.safetyBus);
-    panner.connect(this.wetBus);
+    panner.connect(this.mixPreEqBus ?? this.safetyBus);
+    panner.connect(wetSend);
+    wetSend.connect(this.wetBus);
 
     osc1.onended = () => {
       try {
@@ -4109,6 +4339,7 @@ class AlienMeditativeAudioEngine {
         g2.disconnect();
         lpf.disconnect();
         panner.disconnect();
+        wetSend.disconnect();
       } catch {
         // ignore
       }
@@ -4126,9 +4357,10 @@ class AlienMeditativeAudioEngine {
     decaySec: number,
     peakGain: number,
     lpfHz: number,
-    pan = 0
+    pan = 0,
+    wetSendLevel = 0.38
   ) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
+    if (!this.ctx || !this.safetyBus || !this.wetBus || !Number.isFinite(peakGain) || peakGain <= 0.001) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime;
 
@@ -4161,11 +4393,15 @@ class AlienMeditativeAudioEngine {
     const panner = ctx.createStereoPanner();
     panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
 
+    const wetSend = ctx.createGain();
+    wetSend.gain.setValueAtTime(clamp(wetSendLevel, 0, 0.65), t0);
+
     osc.connect(lpf);
     lpf.connect(g);
     g.connect(panner);
-    panner.connect(this.safetyBus);
-    panner.connect(this.wetBus);
+    panner.connect(this.mixPreEqBus ?? this.safetyBus);
+    panner.connect(wetSend);
+    wetSend.connect(this.wetBus);
 
     osc.onended = () => {
       try {
@@ -4173,6 +4409,7 @@ class AlienMeditativeAudioEngine {
         lpf.disconnect();
         g.disconnect();
         panner.disconnect();
+        wetSend.disconnect();
       } catch {
         // ignore
       }
@@ -4187,9 +4424,10 @@ class AlienMeditativeAudioEngine {
     attackSec: number,
     decaySec: number,
     pan = 0,
-    delaySec = 0
+    delaySec = 0,
+    wetSendLevel = 0.38
   ) {
-    if (!this.ctx || !this.safetyBus || !this.wetBus || peakGain <= 0.001) return;
+    if (!this.ctx || !this.safetyBus || !this.wetBus || !Number.isFinite(peakGain) || peakGain <= 0.001) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime + delaySec;
 
@@ -4217,12 +4455,16 @@ class AlienMeditativeAudioEngine {
     const panner = ctx.createStereoPanner();
     panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), t0);
 
+    const wetSend = ctx.createGain();
+    wetSend.gain.setValueAtTime(clamp(wetSendLevel, 0, 0.65), t0);
+
     osc.connect(f1);
     f1.connect(lpf);
     lpf.connect(g);
     g.connect(panner);
-    panner.connect(this.safetyBus);
-    panner.connect(this.wetBus);
+    panner.connect(this.mixPreEqBus ?? this.safetyBus);
+    panner.connect(wetSend);
+    wetSend.connect(this.wetBus);
 
     osc.onended = () => {
       try {
@@ -4231,6 +4473,7 @@ class AlienMeditativeAudioEngine {
         lpf.disconnect();
         g.disconnect();
         panner.disconnect();
+        wetSend.disconnect();
       } catch {
         // ignore
       }
@@ -4246,7 +4489,7 @@ class AlienMeditativeAudioEngine {
     delaySec: number,
     includeWarmHarmonic: boolean
   ) {
-    if (!this.ctx || !this.safetyBus || peakGain <= 0.001) return;
+    if (!this.ctx || !this.safetyBus || !Number.isFinite(peakGain) || peakGain <= 0.001) return;
     const ctx = this.ctx;
     const t0 = ctx.currentTime + delaySec;
 
@@ -4269,7 +4512,7 @@ class AlienMeditativeAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + decaySec);
 
       osc.connect(g);
-      g.connect(this.safetyBus);
+      g.connect(this.mixPreEqBus ?? this.safetyBus);
       osc.onended = () => {
         try {
           osc.disconnect();
@@ -4335,15 +4578,12 @@ class AlienMeditativeAudioEngine {
       this.lastMusicStepAtMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     }
 
-    if (this.tapeFeedback || this.tapeFeedbackB) {
-      const fbBase = clamp(
-        (this.config.tapeEchoFeedback ?? 0.30) * 0.55 + ev.tapeEchoFeedback * 0.45,
-        0.10,
-        0.52
-      );
-      this.tapeFeedback?.gain.setTargetAtTime(fbBase, now, 0.3);
-      this.tapeFeedbackB?.gain.setTargetAtTime(fbBase, now, 0.3);
-    }
+    this.ambientTapeFeedbackOffset = clamp(
+      (ev.tapeEchoFeedback - (this.config.tapeEchoFeedback ?? 0.30)) * 0.45,
+      -0.15,
+      0.15
+    );
+    this.applySpaceAndTapeParameters(now);
 
     const baseVol = clamp(volume, 0, 1);
     const delaySec = immediatePreview ? 0.02 : 0.04;
@@ -4533,9 +4773,14 @@ class AlienMeditativeAudioEngine {
         gOver.connect(lpf);
       }
 
+      const padWetSend = ctx.createGain();
+      padWetSend.gain.setValueAtTime(isStrings ? 0.24 : 0.28, t0);
+
       lpf.connect(env);
       env.connect(panner);
       panner.connect(bus);
+      panner.connect(padWetSend);
+      padWetSend.connect(this.ambientWetGate ?? this.wetBus);
       if (this.ambientTapeGate ?? this.tapeSendGain) {
         panner.connect(tapeSend);
         tapeSend.connect((this.ambientTapeGate ?? this.tapeSendGain) as AudioNode);
@@ -4551,6 +4796,7 @@ class AlienMeditativeAudioEngine {
           lpf.disconnect();
           env.disconnect();
           panner.disconnect();
+          padWetSend.disconnect();
           tapeSend.disconnect();
         } catch {
           // ignore
@@ -4674,8 +4920,12 @@ class AlienMeditativeAudioEngine {
     gHarm.connect(lpf);
     lpf.connect(env);
     env.connect(bus);
+    let bassWetSend: GainNode | null = null;
     if (!isPulse) {
-      env.connect(this.ambientWetGate ?? this.wetBus);
+      bassWetSend = ctx.createGain();
+      bassWetSend.gain.setValueAtTime(0.12, t0);
+      env.connect(bassWetSend);
+      bassWetSend.connect(this.ambientWetGate ?? this.wetBus);
     }
 
     oscMain.onended = () => {
@@ -4685,6 +4935,7 @@ class AlienMeditativeAudioEngine {
         gHarm.disconnect();
         lpf.disconnect();
         env.disconnect();
+        bassWetSend?.disconnect();
       } catch {
         // ignore
       }
@@ -4796,8 +5047,12 @@ class AlienMeditativeAudioEngine {
     const tapeSend = ctx.createGain();
     tapeSend.gain.setValueAtTime(isGuitar ? 0.54 : isGlass ? 0.50 : 0.38, t0);
 
+    const melWetSend = ctx.createGain();
+    melWetSend.gain.setValueAtTime(0.32, t0);
+
     panner.connect(bus);
-    panner.connect(this.ambientWetGate ?? this.wetBus);
+    panner.connect(melWetSend);
+    melWetSend.connect(this.ambientWetGate ?? this.wetBus);
     if (this.ambientTapeGate ?? this.tapeSendGain) {
       panner.connect(tapeSend);
       tapeSend.connect((this.ambientTapeGate ?? this.tapeSendGain) as AudioNode);
@@ -4860,6 +5115,7 @@ class AlienMeditativeAudioEngine {
           lpf.disconnect();
           env.disconnect();
           panner.disconnect();
+          melWetSend.disconnect();
           tapeSend.disconnect();
         } catch {
           // ignore
@@ -4951,6 +5207,7 @@ class AlienMeditativeAudioEngine {
           thudLpf.disconnect();
           lpf.disconnect();
           panner.disconnect();
+          melWetSend.disconnect();
           tapeSend.disconnect();
         } catch {
           // ignore
@@ -5009,6 +5266,7 @@ class AlienMeditativeAudioEngine {
           gOct.disconnect();
           lpf.disconnect();
           panner.disconnect();
+          melWetSend.disconnect();
           tapeSend.disconnect();
         } catch {
           // ignore
@@ -5077,6 +5335,7 @@ class AlienMeditativeAudioEngine {
         tremLfo.disconnect();
         tremDepth.disconnect();
         panner.disconnect();
+        melWetSend.disconnect();
         tapeSend.disconnect();
       } catch {
         // ignore
@@ -5125,9 +5384,13 @@ class AlienMeditativeAudioEngine {
       g.gain.linearRampToValueAtTime(volume * 0.038, t0 + atk);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + atk + dec);
 
+      const texWetSend = ctx.createGain();
+      texWetSend.gain.setValueAtTime(0.16, t0);
+
       src.connect(lpf);
       lpf.connect(g);
-      g.connect(this.ambientWetGate ?? this.wetBus);
+      g.connect(texWetSend);
+      texWetSend.connect(this.ambientWetGate ?? this.wetBus);
       g.connect(bus);
 
       src.onended = () => {
@@ -5135,6 +5398,7 @@ class AlienMeditativeAudioEngine {
           src.disconnect();
           lpf.disconnect();
           g.disconnect();
+          texWetSend.disconnect();
         } catch {
           // ignore
         }

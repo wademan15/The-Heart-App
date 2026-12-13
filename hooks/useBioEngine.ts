@@ -392,14 +392,21 @@ export const useBioEngine = ({
     setMlConfidence(r.mlConfidence);
     setZeroPointMetrics(r.zeroPoint);
     setCarrierWaveMetrics(r.carrier);
+    const somaticReady = r.diagnostics.readinessContract
+      ? r.diagnostics.readinessContract.somaticReady
+      : r.diagnostics.somaticState !== 'CALIBRATING';
     setSomaticMetrics({
-      status: 'ACTIVE',
-      progress: 100,
+      status: somaticReady ? 'ACTIVE' : 'BUFFERING',
+      progress: somaticReady ? 100 : Math.round((r.diagnostics.readinessContract?.warmupProgress01 ?? 0) * 100),
       currentNoise: 0,
       noiseRatio: 0,
       score: r.diagnostics.somaticScore,
       state: r.diagnostics.somaticState as any,
-      message: r.diagnostics.somaticState === 'TUNED' ? 'Low Tension' : 'Movement Detected',
+      message: !somaticReady
+        ? 'Awaiting motion sensor...'
+        : r.diagnostics.somaticState === 'TUNED'
+          ? 'Low Tension'
+          : 'Movement Detected',
       internal: {
         jerk: r.diagnostics.somaticJerk,
         tension: 0,

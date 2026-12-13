@@ -142,7 +142,7 @@ class SeismicAuscultationAudio {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(Math.min(420, baseHz * 3.4), startSec);
-      filter.Q.setValueAtTime(0.9, startSec);
+      filter.Q.setValueAtTime(-3.0103, startSec);
 
       const bodyGain = ctx.createGain();
       bodyGain.gain.setValueAtTime(0.0001, startSec);

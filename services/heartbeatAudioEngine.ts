@@ -216,6 +216,92 @@ export const computeHrPitchMultiplier = (bpm?: number, enabled?: boolean): numbe
   return Math.pow(2, ((clampedBpm - 65) / 55) * 0.28);
 };
 
+export interface HeartbeatScheduleResult {
+  scheduleTimesSec: number[];
+  effectiveRrsMs: number[];
+  nextLastScheduledSec: number;
+}
+
+/**
+ * Computes strictly monotonic, flutter-free audio schedule timestamps for live
+ * single-beat or multi-beat BLE Polar H10 RR bursts.
+ */
+export function computeHeartbeatScheduleTimes(params: {
+  now: number;
+  lastScheduledSec: number;
+  rrIntervalsMs: number[];
+  bpm: number;
+}): HeartbeatScheduleResult {
+  const safeNow = Number.isFinite(params.now) ? params.now : 0;
+  const safeLast = Number.isFinite(params.lastScheduledSec) ? params.lastScheduledSec : 0;
+  const safeBpm = Number.isFinite(params.bpm) && params.bpm > 25 && params.bpm < 240 ? params.bpm : 0;
+  const fallbackRr = safeBpm > 0 ? 60000 / safeBpm : 850;
+
+  const validRrs: number[] = [];
+  if (params.rrIntervalsMs && params.rrIntervalsMs.length > 0) {
+    const cap = Math.min(4, params.rrIntervalsMs.length);
+    for (let i = 0; i < cap; i++) {
+      const r = params.rrIntervalsMs[i];
+      validRrs.push(r && Number.isFinite(r) && r > 240 && r < 2400 ? r : fallbackRr);
+    }
+  } else {
+    validRrs.push(fallbackRr);
+  }
+
+  const firstRrSec = validRrs[0] / 1000;
+  const isStalled =
+    safeLast <= 0 || safeNow - safeLast > Math.max(2.5, firstRrSec * 2.2);
+  const backlogSec = safeLast - safeNow;
+
+  // Drop stale front beats on stall recovery or backlog overrun to prevent machine-gun bursts
+  let effectiveRrsMs = validRrs;
+  if (isStalled && validRrs.length > 2) {
+    effectiveRrsMs = validRrs.slice(-2);
+  } else if (!isStalled && backlogSec > 0.95 && validRrs.length > 1) {
+    effectiveRrsMs = validRrs.slice(-1);
+  }
+
+  const minBeatGapSec = 0.24;
+  const effFirstRrSec = effectiveRrsMs[0] / 1000;
+  const targetLeadSec = 0.045;
+  let cursor: number;
+  if (isStalled) {
+    cursor = Math.max(safeNow + 0.008, safeLast > 0 ? safeLast + minBeatGapSec : safeNow + 0.008);
+  } else {
+    const ideal = safeLast + effFirstRrSec;
+    const targetNow = safeNow + targetLeadSec;
+    const damped =
+      ideal - safeNow > 0.16 ? ideal - 0.3 * (ideal - targetNow) : ideal;
+    cursor = Math.max(safeNow + 0.006, safeLast + minBeatGapSec, damped);
+  }
+
+  // Softly compress multi-beat inter-RR spacing when approaching horizon without violating minBeatGapSec
+  const maxBacklogSec = 1.35;
+  let extraSpanSec = 0;
+  for (let i = 1; i < effectiveRrsMs.length; i++) extraSpanSec += effectiveRrsMs[i] / 1000;
+  let paceScale = 1;
+  if (cursor + extraSpanSec - safeNow > maxBacklogSec && extraSpanSec > 0) {
+    const minExtra = minBeatGapSec * (effectiveRrsMs.length - 1);
+    const avail = Math.max(minExtra, maxBacklogSec - (cursor - safeNow));
+    paceScale = clamp(avail / extraSpanSec, 0.75, 1);
+  }
+
+  const scheduleTimesSec: number[] = [];
+  for (let i = 0; i < effectiveRrsMs.length; i++) {
+    const rr = effectiveRrsMs[i];
+    const startSec =
+      i === 0 ? cursor : cursor + Math.max(minBeatGapSec, (rr / 1000) * paceScale);
+    scheduleTimesSec.push(startSec);
+    cursor = startSec;
+  }
+
+  return {
+    scheduleTimesSec,
+    effectiveRrsMs,
+    nextLastScheduledSec: cursor
+  };
+}
+
 const loadPersistedConfig = (): HeartbeatSoundConfig => {
   if (typeof window === 'undefined' || !window.localStorage) {
     return { ...DEFAULT_HEARTBEAT_CONFIG };
@@ -241,6 +327,7 @@ class HeartbeatAudioEngineService {
   private listeners = new Set<ConfigListener>();
   private pulseListeners = new Set<PulseListener>();
   private ctx: AudioContext | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private lastScheduledAudioSec = 0;
   private previewTimer: ReturnType<typeof setInterval> | null = null;
@@ -359,8 +446,19 @@ class HeartbeatAudioEngineService {
     if (typeof window === 'undefined') return null;
     if (!this.ctx || this.ctx.state === 'closed') {
       this.ctx = createAudioContext();
+      this.limiter = null;
       this.noiseBuffer = null;
       this.lastScheduledAudioSec = 0;
+    }
+    if (this.ctx && !this.limiter && typeof this.ctx.createDynamicsCompressor === 'function') {
+      const lim = this.ctx.createDynamicsCompressor();
+      lim.threshold.setValueAtTime(-2.5, this.ctx.currentTime);
+      lim.knee.setValueAtTime(3, this.ctx.currentTime);
+      lim.ratio.setValueAtTime(12, this.ctx.currentTime);
+      lim.attack.setValueAtTime(0.002, this.ctx.currentTime);
+      lim.release.setValueAtTime(0.09, this.ctx.currentTime);
+      lim.connect(this.ctx.destination);
+      this.limiter = lim;
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -395,63 +493,24 @@ class HeartbeatAudioEngineService {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const now = ctx.currentTime;
-    const fallbackRr = bpm > 25 ? 60000 / bpm : 850;
-    const validRrs: number[] = [];
-    if (rrIntervalsMs.length > 0) {
-      const cap = Math.min(4, rrIntervalsMs.length);
-      for (let i = 0; i < cap; i++) {
-        const r = rrIntervalsMs[i];
-        validRrs.push(r && Number.isFinite(r) && r > 240 && r < 2400 ? r : fallbackRr);
-      }
-    } else {
-      validRrs.push(fallbackRr);
+    const { scheduleTimesSec, effectiveRrsMs, nextLastScheduledSec } = computeHeartbeatScheduleTimes({
+      now: ctx.currentTime,
+      lastScheduledSec: this.lastScheduledAudioSec,
+      rrIntervalsMs,
+      bpm
+    });
+    if (scheduleTimesSec.length === 0) return;
+
+    const safeBpm = Number.isFinite(bpm) && bpm > 25 && bpm < 240 ? bpm : 0;
+    for (let i = 0; i < effectiveRrsMs.length; i++) {
+      const rr = effectiveRrsMs[i];
+      const beatBpm = rr > 0 ? 60000 / rr : safeBpm || 70;
+      this.scheduleSingleBeat(ctx, scheduleTimesSec[i], rr, beatBpm);
     }
 
-    const firstRrSec = validRrs[0] / 1000;
-    const targetLeadSec = 0.045;
-    let cursor: number;
-    if (
-      this.lastScheduledAudioSec <= 0 ||
-      now - this.lastScheduledAudioSec > Math.max(2.5, firstRrSec * 2.2)
-    ) {
-      cursor = now + 0.008;
-    } else {
-      // Bounded leaky target PLL: preserves natural RR cadence while decaying transient BLE drift
-      const ideal = this.lastScheduledAudioSec + firstRrSec;
-      const targetNow = now + targetLeadSec;
-      if (ideal - now > 0.16) {
-        cursor = Math.max(now + 0.006, ideal - 0.3 * (ideal - targetNow));
-      } else {
-        cursor = Math.max(now + 0.006, ideal);
-      }
-    }
-
-    // Hard-cap total scheduling horizon to 1.35 s so backlog never sticks after packet stalls
-    const maxBacklogSec = 1.35;
-    let extraSpanSec = 0;
-    for (let i = 1; i < validRrs.length; i++) extraSpanSec += validRrs[i] / 1000;
-    let paceScale = 1;
-    if (cursor + extraSpanSec - now > maxBacklogSec) {
-      if (cursor - now > maxBacklogSec) {
-        cursor = now + Math.max(0.18, maxBacklogSec - extraSpanSec);
-      }
-      if (extraSpanSec > 0) {
-        const avail = Math.max(0.24 * (validRrs.length - 1), maxBacklogSec - (cursor - now));
-        paceScale = clamp(avail / extraSpanSec, 0.75, 1);
-      }
-    }
-
-    for (let i = 0; i < validRrs.length; i++) {
-      const rr = validRrs[i];
-      const beatBpm = rr > 0 ? 60000 / rr : bpm;
-      const startSec = i === 0 ? cursor : cursor + (rr / 1000) * paceScale;
-      this.scheduleSingleBeat(ctx, startSec, rr, beatBpm);
-      cursor = startSec;
-    }
-
-    this.lastScheduledAudioSec = cursor;
-    this.emitPulse(bpm > 0 ? bpm : 60000 / fallbackRr, false);
+    this.lastScheduledAudioSec = nextLastScheduledSec;
+    const pulseBpm = safeBpm > 0 ? safeBpm : 60000 / effectiveRrsMs[0];
+    this.emitPulse(pulseBpm, false);
   }
 
   /**
@@ -513,22 +572,24 @@ class HeartbeatAudioEngineService {
     const baseFreq = clamp(cfg.pitchHz * pitchMult, 36, 1300);
     const decaySec = cfg.decayMs / 1000;
 
-    // Master output chain for this beat: Low-pass filter -> Panner -> Destination
+    // Master output chain for this beat: Low-pass filter -> Panner -> Safety Limiter -> Destination
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     // Exponential tone sweep from 160 Hz (dark chest resonance) up to 4800 Hz (crisp clinical transient)
     const cutoffHz = 160 * Math.pow(30, cfg.toneWarmth);
     filter.frequency.setValueAtTime(Math.max(cutoffHz, baseFreq * 1.45), startSec);
-    filter.Q.setValueAtTime(cfg.waveform === 'organic' ? 1.8 : 0.9, startSec);
+    // LM-005 passive Butterworth Q (-3.0103 dB): avoids resonant sub-bass buildup
+    filter.Q.setValueAtTime(-3.0103, startSec);
 
+    const outDest = this.limiter ?? ctx.destination;
     const panner =
       typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
     if (panner) {
       panner.pan.setValueAtTime(cfg.pan, startSec);
       filter.connect(panner);
-      panner.connect(ctx.destination);
+      panner.connect(outDest);
     } else {
-      filter.connect(ctx.destination);
+      filter.connect(outDest);
     }
 
     const masterVol = Math.max(0.15, sensoryCueEngine.getConfig().masterVolume);
@@ -537,7 +598,29 @@ class HeartbeatAudioEngineService {
     const endSec =
       startSec + (cfg.doubleBeat ? s2DelaySec + decaySec * 0.9 : decaySec) + 0.12;
 
-    this.synthesizeStrike(ctx, filter, startSec, baseFreq, s1Gain, decaySec, cfg, false);
+    let cleaned = false;
+    const disconnectChain = () => {
+      if (cleaned) return;
+      cleaned = true;
+      try {
+        filter.disconnect();
+        panner?.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
+
+    this.synthesizeStrike(
+      ctx,
+      filter,
+      startSec,
+      baseFreq,
+      s1Gain,
+      decaySec,
+      cfg,
+      false,
+      cfg.doubleBeat ? undefined : disconnectChain
+    );
 
     if (cfg.doubleBeat) {
       // S2 (aortic/pulmonic valve closure) is physiologically higher pitched & slightly tighter than S1
@@ -546,19 +629,22 @@ class HeartbeatAudioEngineService {
       const s2Freq = clamp(baseFreq * s2PitchFactor, 42, 1600);
       const s2Gain = s1Gain * cfg.s2Ratio;
       const s2Decay = Math.max(0.03, decaySec * 0.78);
-      this.synthesizeStrike(ctx, filter, startSec + s2DelaySec, s2Freq, s2Gain, s2Decay, cfg, true);
+      this.synthesizeStrike(
+        ctx,
+        filter,
+        startSec + s2DelaySec,
+        s2Freq,
+        s2Gain,
+        s2Decay,
+        cfg,
+        true,
+        disconnectChain
+      );
     }
 
-    // Disconnect shared filter & panner cleanly once the beat finishes
+    // Fallback cleanup timer only if Web Audio mock omits onended callback firing
     const cleanupMs = Math.max(120, Math.ceil((endSec - ctx.currentTime) * 1000) + 60);
-    setTimeout(() => {
-      try {
-        filter.disconnect();
-        panner?.disconnect();
-      } catch {
-        // Already disconnected
-      }
-    }, cleanupMs);
+    setTimeout(disconnectChain, cleanupMs);
   }
 
   private synthesizeStrike(
@@ -569,7 +655,8 @@ class HeartbeatAudioEngineService {
     peakGain: number,
     decaySec: number,
     cfg: HeartbeatSoundConfig,
-    isS2: boolean
+    isS2: boolean,
+    onEndedCleanup?: () => void
   ): void {
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
@@ -607,6 +694,7 @@ class HeartbeatAudioEngineService {
       } catch {
         // Ignore
       }
+      onEndedCleanup?.();
     };
     osc.start(t0);
     osc.stop(t0 + attackSec + decaySec + 0.03);

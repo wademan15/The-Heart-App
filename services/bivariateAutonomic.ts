@@ -14,6 +14,7 @@
  *     Long (8-15 beats) Oscillations
  */
 
+import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
 import type { BerntsonAutonomicMetrics, BerntsonQuadrant } from '../types';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -332,11 +333,12 @@ export function computeBerntsonAutonomic(inputs: BivariateInputs): BerntsonAuton
   const coumel = computeCoumelHarmony(rrMs);
   const atrec = computeAtrecOscillations(rrMs);
 
-  // 1. Orthogonal Parasympathetic Axis (0..100) from Kiviniemi V_index + ln(RMSSD)
-  // Typical V_index ln(1+HF) spans ~3.0 (low vagal) to ~8.5 (strong vagal)
+  // 1. Orthogonal Parasympathetic Axis (0..100) from Kiviniemi V_index + ln(RMSSD),
+  // gated by amplitude floor and Nyquist-safe Costa alternation smoothness.
+  const sm = evaluateRhythmSmoothness(rrMs);
   const vIndexScore = clamp(((kiv.vIndex - 2.5) / 6.0) * 100, 0, 100);
   const lnRmssdScore = clamp(((Math.log(Math.max(1, rmssdMs)) - 2.1) / 2.6) * 100, 0, 100);
-  const parasympatheticAxis = clamp(0.65 * vIndexScore + 0.35 * lnRmssdScore, 0, 100);
+  const parasympatheticAxis = clamp((0.65 * vIndexScore + 0.35 * lnRmssdScore) * sm.combinedFactor, 0, 100);
 
   // 2. Orthogonal Sympathetic Axis (0..100) from PEP / RPI (beta-adrenergic & vascular tone)
   const hasPep = pepMs >= 45 && pepMs <= 165;

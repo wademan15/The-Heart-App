@@ -936,7 +936,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     {
       suiteId: 'diagnostics_telemetry_suite',
       title: isIntuitive ? 'Sensor & Raw Data' : 'Diagnostics & Telemetry',
-      metric: isIntuitive ? `${holistic.sqiValidPct.toFixed(0)}% clean` : `SQI ${holistic.sqiValidPct.toFixed(0)}%`,
+      metric: !hasLiveSignal || !holistic.ready
+        ? isIntuitive
+          ? 'Warming up'
+          : 'Calibrating'
+        : isIntuitive
+          ? `${holistic.sqiValidPct.toFixed(0)}% clean`
+          : `SQI ${holistic.sqiValidPct.toFixed(0)}%`,
       sub: isIntuitive ? 'Strap connection, signal quality & data export' : 'Kamath Sanitizer, HRT, Raw DSP & CSV/JSON',
       accent: isDarkMode ? 'text-slate-300' : 'text-slate-700'
     }
@@ -954,7 +960,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       }}
       subtitle={{
         intuitive: 'Watch your heart and breath sync in real time',
-        empirical: `${holistic.stateLabel} · Balance ${holistic.holisticScore}/100 · Mayer ${holistic.mayerLockPct.toFixed(0)}% · SQI ${holistic.sqiValidPct.toFixed(0)}%`
+        empirical:
+          !hasLiveSignal || !holistic.ready
+            ? 'Standby — connect sensor or start demo'
+            : `${holistic.stateLabel} · Balance ${holistic.holisticScore}/100 · Mayer ${holistic.mayerLockPct.toFixed(0)}% · SQI ${holistic.sqiValidPct.toFixed(0)}%`
       }}
       icon={<HeartPulse size={16} />}
       headerContent={
@@ -1490,7 +1499,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <div className={`text-[10px] font-mono flex justify-between ${mutedText}`}>
                 <span>
                   {isIntuitive
-                    ? `Signal ${holistic.sqiValidPct.toFixed(0)}% clean`
+                    ? holistic.ready
+                      ? `Signal ${holistic.sqiValidPct.toFixed(0)}% clean`
+                      : 'Signal warming up'
                     : `DistEn ${distEn?.ready ? distEn.distEn.toFixed(2) : '--'}`}
                 </span>
                 <span>

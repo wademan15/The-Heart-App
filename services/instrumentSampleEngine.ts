@@ -328,16 +328,17 @@ export class InstrumentSampleEngine {
     if (
       !opts.isShimmerGhost &&
       opts.shimmerBus &&
-      (opts.shimmerSend ?? 0) > 0.01 &&
+      (opts.shimmerSend ?? 0) > 0.015 &&
       this.activeShimmerCount < MAX_CONCURRENT_SHIMMER_VOICES
     ) {
       const octHz = clamp(targetHz * 2.0, 180, 1320);
       this.activeShimmerCount++;
+      // Keep ghost voice linear and control shimmer mix exclusively via shimmerGain (no x^2 scaling)
       const okGhost = this.playSampledNote({
         ctx,
         instrument,
         targetHz: octHz,
-        peakGain: effPeak * clamp(opts.shimmerSend ?? 0, 0, 1) * 0.42,
+        peakGain: effPeak * 0.40,
         attackSec: Math.max(0.85, opts.attackSec),
         releaseSec: Math.max(2.6, opts.releaseSec),
         lpfHz: Math.min(2400, opts.lpfHz),

@@ -71,15 +71,15 @@ export const HdigAndPrsaClinicalStrip: React.FC<{
             <div className="text-[10px] text-slate-500 flex items-center justify-between gap-1">
               <span>{plain ? 'Live Brake vs. Gas (HDIG)' : 'HDIG BAND (Vagal / Symp)'}</span>
               {hdig?.sympatheticGatedSlowBreath && (
-                <span className="px-1 rounded bg-amber-500/15 text-amber-400 text-[9px]" title="Slow breathing (<9 bpm) moves RSA into LF; sympathetic LF ratio is gated out.">
-                  RSA-in-LF Gated
+                <span className="px-1 rounded bg-amber-500/15 text-amber-400 text-[9px]" title="Slow breathing (<9 bpm) moves RSA into LF; sympathetic LF ratio is adjusted quietly.">
+                  {plain ? 'Slow-breath adjusted' : 'Slow-breath LF shift'}
                 </span>
               )}
             </div>
             <div className="font-semibold text-cyan-400 mt-0.5">
               {hdig?.ready
                 ? hdig.sympatheticGatedSlowBreath
-                  ? `${hdig.bandVagal.toFixed(0)} / Gated (<9 bpm)`
+                  ? `${hdig.bandVagal.toFixed(0)} / ${plain ? 'Slow breath' : 'LF shifted (<9 bpm)'}`
                   : `${hdig.bandVagal.toFixed(0)} / ${hdig.bandSympathetic.toFixed(0)}`
                 : '--'}
             </div>

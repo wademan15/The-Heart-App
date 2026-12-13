@@ -181,7 +181,7 @@ export class PlanetaryAudioEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 1800;
-    filter.Q.value = 0.7;
+    filter.Q.value = -3.0103;
     this.filterNode = filter;
 
     masterBus.connect(filter);
@@ -577,7 +577,7 @@ export class PlanetaryAudioEngine {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.value = kickConfig.lpfCutoff;
-    lpf.Q.value = 1.0;
+    lpf.Q.value = -3.0103;
 
     const shaper = ctx.createWaveShaper();
     shaper.curve = this.getDistortionCurve(Math.round(kickConfig.saturation));
@@ -619,6 +619,7 @@ export class PlanetaryAudioEngine {
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = 1100;
+      hp.Q.value = -3.0103;
 
       const clickGain = ctx.createGain();
       const clickVol = Math.max(0.001, kickConfig.clickLevel * masterVol * 0.45);

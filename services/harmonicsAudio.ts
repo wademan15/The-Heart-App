@@ -182,7 +182,7 @@ class HarmonicsAudioEngine {
     const warmthFilter = ctx.createBiquadFilter();
     warmthFilter.type = 'lowpass';
     warmthFilter.frequency.setValueAtTime(1450, now);
-    warmthFilter.Q.setValueAtTime(0.65, now);
+    warmthFilter.Q.setValueAtTime(-3.0103, now);
     warmthFilter.connect(masterGain);
 
     const reverb = ctx.createConvolver();

@@ -996,7 +996,17 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       { ...modSlots[1] },
       { ...modSlots[2] }
     ];
-    next[index] = { ...next[index], ...patch };
+    const prevSlot = next[index];
+    const merged: ModMatrixSlot = { ...prevSlot, ...patch };
+    if (
+      patch.source !== undefined &&
+      patch.source !== 'off' &&
+      prevSlot.source === 'off' &&
+      Math.abs(merged.depth) < 0.01
+    ) {
+      merged.depth = 0.35;
+    }
+    next[index] = merged;
     onUpdateConfig({ modMatrix: next });
   };
 

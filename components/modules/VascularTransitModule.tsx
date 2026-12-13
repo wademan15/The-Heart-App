@@ -1922,7 +1922,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             <span className="break-words min-w-0">
               {isIntuitive
                 ? `Signal quality dropped (${Math.round(gate.effectiveArtifactRate * 100)}% irregular beats). Cuff calibration and saving are paused until your pulse settles.`
-                : `SQI Guardrail Active (${effectiveEpochRejected ? 'epoch rejected · ' : ''}${Math.round(gate.effectiveArtifactRate * 100)}% artifact/rejected rate > ${Math.round(ARTIFACT_GATE_RATE * 100)}% limit): cuff anchor locking, baseline settling, and hardware persistence are paused.`}
+                : `Signal Quality Hold (${effectiveEpochRejected ? 'epoch rejected · ' : ''}${Math.round(gate.effectiveArtifactRate * 100)}% artifact/rejected rate > ${Math.round(ARTIFACT_GATE_RATE * 100)}% limit): cuff anchor locking, baseline settling, and hardware persistence are paused.`}
             </span>
           </div>
         )}
@@ -1970,7 +1970,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
             <span className="break-words min-w-0">
               {isIntuitive
                 ? `Fingertip pulse timing is drifting from chest ECG (${sanitizerReport.prvDivergenceRatio.toFixed(2)}x). Stress or motion changes artery travel time, so rely on the chest strap for HRV.`
-                : `Schafer-Vagedes PRV/HRV Divergence Guardrail (${sanitizerReport.prvDivergenceRatio.toFixed(2)}x): peripheral PTT jitter is inflating optical pulse-rate variability relative to chest ECG RR. Prefer chest ECG for HF/RMSSD under stress or movement.`}
+                : `Schafer-Vagedes PRV/HRV Divergence Note (${sanitizerReport.prvDivergenceRatio.toFixed(2)}x): peripheral PTT jitter is inflating optical pulse-rate variability relative to chest ECG RR. Prefer chest ECG for HF/RMSSD under stress or movement.`}
             </span>
           </div>
         )}

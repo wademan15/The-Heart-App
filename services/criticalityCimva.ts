@@ -12,6 +12,7 @@
  *     inside Ahmad & Seely's rolling CIMVA engine (10-min window, 2-min step, localStorage baseline)
  */
 
+import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
 import type { AdvancedComplexityMetrics, CimvaCsdMetrics, CimvaWindowPoint } from '../types';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -724,7 +725,8 @@ export class CimvaCsdEngine {
       dsq += d * d;
     }
     const rmssd = Math.sqrt(dsq / Math.max(1, win.length - 1));
-    const weberFastRecovery = rmssd >= WEBER_RMSSD_RECOVERY_SPLIT_MS;
+    const sm = evaluateRhythmSmoothness(win);
+    const weberFastRecovery = rmssd * sm.smoothnessFactor >= WEBER_RMSSD_RECOVERY_SPLIT_MS;
 
     // Detect narrowband coherent periodic RSA pacing (e.g. 4.5-9 bpm resonant breathing):
     // A smooth periodic sinusoid has high lag-1 AC (> 0.65) YET strongly inverts to negative AC
@@ -835,7 +837,8 @@ export class CimvaCsdEngine {
     }
     const empiricalRecovery = recCnt > 0 ? (recSum / recCnt) * 100 : 50;
     const postPerturbationRecoveryRate = clamp(
-      0.6 * empiricalRecovery + 0.4 * clamp((rmssd / WEBER_RMSSD_RECOVERY_SPLIT_MS) * 60, 0, 100),
+      (0.6 * empiricalRecovery + 0.4 * clamp((rmssd / WEBER_RMSSD_RECOVERY_SPLIT_MS) * 60, 0, 100)) *
+        sm.combinedFactor,
       0,
       100
     );

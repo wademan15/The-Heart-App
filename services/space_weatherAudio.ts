@@ -142,7 +142,7 @@ class SpaceWeatherAudioEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(520, now);
-    filter.Q.setValueAtTime(0.7, now);
+    filter.Q.setValueAtTime(-3.0103, now);
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, now);

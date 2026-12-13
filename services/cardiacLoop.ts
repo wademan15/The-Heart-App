@@ -37,6 +37,7 @@ export interface LoopBeat {
 export interface LoopShapeMetrics {
   area: number; // mV², QRS loop (shoelace)
   openness: number; // 0..1, minor/major axis ratio of QRS loop
+  circulationPurity?: number; // 0..1, scale-invariant signed circulation ratio
 }
 
 export interface StoredTemplate {
@@ -153,7 +154,7 @@ export function detectRPeaks(samples: EcgSample[], fs: number): number[] {
   return peaks;
 }
 
-/** Linear-interpolated beat on the 200 Hz grid, baseline = segment median. */
+/** Linear-interpolated beat on the 200 Hz grid, linear endpoint tilt + baseline removed. */
 export function extractBeat(samples: EcgSample[], rT: number): Float32Array | null {
   const t0 = rT - BEAT_PRE_MS;
   const t1 = rT + BEAT_POST_MS;
@@ -168,6 +169,24 @@ export function extractBeat(samples: EcgSample[], rT: number): Float32Array | nu
     const span = b.i - a.i;
     const f = span > 0 ? Math.min(1, Math.max(0, (t - a.i) / span)) : 0;
     out[k] = a.v + (b.v - a.v) * f;
+  }
+  const medOf = (vals: number[]) => {
+    vals.sort((x, y) => x - y);
+    return vals[vals.length >> 1];
+  };
+  const anchorLen = Math.min(8, Math.floor(BEAT_POINTS / 6));
+  const preAnchors: number[] = [];
+  const postAnchors: number[] = [];
+  for (let k = 0; k < anchorLen; k++) {
+    preAnchors.push(out[k]);
+    postAnchors.push(out[BEAT_POINTS - 1 - k]);
+  }
+  const vStart = medOf(preAnchors);
+  const vEnd = medOf(postAnchors);
+  const denom = Math.max(1, BEAT_POINTS - anchorLen);
+  for (let k = 0; k < BEAT_POINTS; k++) {
+    const frac = Math.max(0, Math.min(1, (k - anchorLen * 0.5) / denom));
+    out[k] -= vStart + (vEnd - vStart) * frac;
   }
   const sorted = Array.from(out).sort((x, y) => x - y);
   const med = sorted[Math.floor(sorted.length / 2)];
@@ -279,22 +298,31 @@ export function loopShape(beat: Float32Array, tauSteps: number): LoopShapeMetric
   if (n < 3) return { area: 0, openness: 0 };
   mx /= n;
   my /= n;
-  let sxx = 0, syy = 0, sxy = 0;
+  let sxx = 0, syy = 0, sxy = 0, perim = 0;
   for (let k = a; k <= b; k++) {
     const x = beat[k];
     const y = beat[k - tauSteps];
     const kn = k === b ? a : k + 1;
-    area += x * beat[kn - tauSteps] - beat[kn] * y;
+    const xn = beat[kn];
+    const yn = beat[kn - tauSteps];
+    area += x * yn - xn * y;
+    perim += Math.hypot(xn - x, yn - y);
     sxx += (x - mx) ** 2;
     syy += (y - my) ** 2;
     sxy += (x - mx) * (y - my);
   }
+  const signedArea = Math.abs(area) / 2;
+  const isoperimetric = perim > 1e-9 ? Math.min(1, (4 * Math.PI * signedArea) / (perim * perim)) : 0;
   const tr = sxx + syy;
   const det = sxx * syy - sxy * sxy;
   const disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
   const l1 = tr / 2 + disc;
   const l2 = Math.max(0, tr / 2 - disc);
-  return { area: Math.abs(area) / 2, openness: l1 > 1e-12 ? Math.sqrt(l2 / l1) : 0 };
+  return {
+    area: signedArea,
+    openness: l1 > 1e-12 ? Math.sqrt(l2 / l1) : 0,
+    circulationPurity: isoperimetric
+  };
 }
 
 /**
@@ -303,10 +331,13 @@ export function loopShape(beat: Float32Array, tauSteps: number): LoopShapeMetric
  */
 export class LoopBeatTracker {
   beats: LoopBeat[] = [];
+  private maxBeats: number;
   private lastR = -Infinity;
   private lastSeenEnd = -Infinity;
   fs = 130;
-  constructor(private maxBeats = 30) {}
+  constructor(maxBeats = 30) {
+    this.maxBeats = maxBeats;
+  }
 
   reset() {
     this.beats = [];

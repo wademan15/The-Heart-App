@@ -507,8 +507,14 @@ export const App: React.FC = () => {
               breathPhaseRad = spontaneousPhaseRef.current;
               pacerActive = true;
           } else if (guidedActive && guidedRad !== null) {
-              breathPhaseRad = guidedRad;
-              spontaneousPhaseRef.current = guidedRad;
+              // Slew-blend spontaneous phase toward guided pacer so losing H10 EDR never snaps turnarounds
+              let phaseErr = (guidedRad - spontaneousPhaseRef.current) % (2 * Math.PI);
+              if (phaseErr > Math.PI) phaseErr -= 2 * Math.PI;
+              if (phaseErr < -Math.PI) phaseErr += 2 * Math.PI;
+              const blendAlpha = Math.min(1, dtSec / 0.35);
+              spontaneousPhaseRef.current =
+                  (spontaneousPhaseRef.current + phaseErr * blendAlpha + 2 * Math.PI) % (2 * Math.PI);
+              breathPhaseRad = Math.abs(phaseErr) < 0.04 ? guidedRad : spontaneousPhaseRef.current;
               pacerActive = true;
           } else {
               spontaneousPhaseRef.current =
@@ -554,6 +560,7 @@ export const App: React.FC = () => {
   }, []);
 
   const lastAudioRPeakSeqRef = useRef<number>(0);
+  const lastAudioBeatWallMsRef = useRef<number>(0);
   const hrmBpmRef = useRef<number>(hrmData.bpm);
   hrmBpmRef.current = hrmData.bpm;
 
@@ -561,6 +568,9 @@ export const App: React.FC = () => {
   useEffect(() => {
       if (isSimulating || !isConnected || !latestRPeak || latestRPeak.time <= 0) return;
       if (latestRPeak.seq === lastAudioRPeakSeqRef.current) return;
+      const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (nowWall - lastAudioBeatWallMsRef.current < 220) return;
+      lastAudioBeatWallMsRef.current = nowWall;
       lastAudioRPeakSeqRef.current = latestRPeak.seq;
       const curBpm = hrmBpmRef.current;
       const rrs = rrBufferRef.current;
@@ -898,10 +908,13 @@ export const App: React.FC = () => {
                   if (r > 0) cursorT += addedRRs[r];
                   notifyBeat(cursorT, 1.0, 'BLE_HRS');
               }
+              const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
               const pmdAudioFresh =
-                  lastPmdRPeakMsRef.current > 0 &&
-                  cleanData.timestamp - lastPmdRPeakMsRef.current < (pmdStatsRef.current?.ecgActive ? 3800 : 2000);
+                  (lastPmdRPeakMsRef.current > 0 &&
+                      cleanData.timestamp - lastPmdRPeakMsRef.current < (pmdStatsRef.current?.ecgActive ? 3800 : 2000)) ||
+                  nowWall - lastAudioBeatWallMsRef.current < 220;
               if (!pmdAudioFresh) {
+                  lastAudioBeatWallMsRef.current = nowWall;
                   heartbeatAudioEngine.triggerLiveBeats(addedRRs, cleanData.bpm);
                   if (activeLayoutIdRef.current !== 'alien_temple' && alienAudioEngine.isActive()) {
                       const coh01 = Math.max(0, Math.min(1, spectralMetricsRef.current.coherenceScore / 100));
@@ -1402,6 +1415,7 @@ export const App: React.FC = () => {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.value = 400;
+      filter.Q.setValueAtTime(-3.0103, ctx.currentTime);
       const gain = ctx.createGain();
       src.connect(filter).connect(gain).connect(ctx.destination);
       const t = ctx.currentTime;

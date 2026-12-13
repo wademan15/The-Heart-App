@@ -110,7 +110,7 @@ export interface WaveletMetrics {
 
 export interface CognitiveMetrics {
   capacitance: number; // Cognitive Reserve (0-100) - WAS cli
-  state: 'FOCUSED' | 'OVERLOAD' | 'FLOW' | 'DISENGAGED';
+  state: 'CALIBRATING' | 'FOCUSED' | 'OVERLOAD' | 'FLOW' | 'DISENGAGED';
   flowCoherence: number; // Respiratory-RSA Phase Lock
 }
 
@@ -246,8 +246,8 @@ export interface HvmbMetrics {
   lvetMs?: number;
   /** Lateral X/Y thoracic shear relative to Z-axis recoil thrust (dimensionless). */
   shearThrustRatio?: number;
-  /** Provenance of mechanical timing: live Polar H10 SCG vs ECG-only timing model. */
-  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL';
+  /** Provenance of mechanical timing: live Polar H10 SCG vs ECG-only timing model vs RR-only abstention. */
+  mechanicalSource?: 'SCG_LIVE' | 'ECG_MODEL' | 'RR_ONLY';
   mobiusState:
     | 'CALIBRATING'
     | 'PHASE_CONJUGATE'
@@ -576,7 +576,7 @@ export interface DiagnosticsMetrics {
   // Morphological (ECG)
   qtc: number;              
   qrsDuration: number;      
-  qtState: 'NORMAL' | 'PROLONGED' | 'SHORT';
+  qtState: 'CALIBRATING' | 'NORMAL' | 'PROLONGED' | 'SHORT';
 
   // Somatic Core
   somaticScore: number;     
@@ -718,6 +718,18 @@ export interface DiagnosticsMetrics {
   alpha2Ready?: boolean;     // True only when DFA alpha2 actually executed on >= 150 beats
   pmdEcgRPeakMs?: number;    // Latest hardware-clocked physical R-peak timestamp (ms)
   pmdEcgActive?: boolean;    // True when 130 Hz PMD ECG or 130 Hz sim ECG drives R-peaks
+  readinessContract?: ReadinessContract;
+}
+
+export interface ReadinessContract {
+  cardiacReady: boolean;
+  spectralReady: boolean;
+  nonlinearReady: boolean;
+  respirationIndependent: boolean;
+  somaticReady: boolean;
+  hemodynamicReady: boolean;
+  mechanicalSource: 'SCG_LIVE' | 'ECG_MODEL' | 'RR_ONLY';
+  warmupProgress01: number;
 }
 
 // --- 9-TRACK NEUROCARDIOLOGY & ADVANCED DSP INTERFACES ---

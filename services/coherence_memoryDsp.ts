@@ -25,6 +25,7 @@ import {
   computePersonalZScores,
   getCircadianBucket
 } from './coherenceMemory.ts';
+import { MAX_GUIDED_RESONANCE_CADENCE_BPM } from './rhythmSmoothness.ts';
 import type {
   PersonalResonanceProfile,
   ResonanceStepSummary
@@ -74,7 +75,7 @@ export const SIGNAL_STALE_MS = 10_000;
 export const ROLLING_WINDOW_SEC = 15;
 export const MIN_SETTLED_SAMPLES = 3;
 export const MIN_PACED_CADENCE_BPM = 3.5;
-export const MAX_PACED_CADENCE_BPM = 8.5;
+export const MAX_PACED_CADENCE_BPM = MAX_GUIDED_RESONANCE_CADENCE_BPM;
 
 export function isValidPacedCadence(val: number | null | undefined): val is number {
   return (

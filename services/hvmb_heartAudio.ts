@@ -167,7 +167,7 @@ class HvmbHeartAudioEngine {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(340 + this.coherenceNorm * 260, now);
-    filter.Q.setValueAtTime(0.75, now);
+    filter.Q.setValueAtTime(-3.0103, now);
 
     const bedGain = ctx.createGain();
     bedGain.gain.setValueAtTime(0.65, now);

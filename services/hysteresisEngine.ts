@@ -388,8 +388,8 @@ export function computeEpisodeMetrics(
           prevDiff = diff;
         }
         signedHysteresisArea = signedIntegral;
-        // A maximally lagged loop spans ~0.5 of the normalized unit square -> map to 0..100
-        lagIndex = clip((absIntegral / 0.5) * 100, 0, 100);
+        // True closed-loop hysteresis requires net signed area rather than symmetric figure-8 cross-ups
+        lagIndex = clip((Math.abs(signedIntegral) / 0.5) * 100, 0, 100);
       } else {
         signedHysteresisArea = 0;
         lagIndex = 0;

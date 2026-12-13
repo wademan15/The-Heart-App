@@ -2,6 +2,7 @@
 // Computes mathematically grounded Dual-Lens metrics (Classical DSP + Oschman 2015 Frontier Models)
 // Runs cleanly in both Web Worker and main-thread fallback.
 
+import { evaluateRhythmSmoothness, TASK_FORCE_LF_HF_BOUNDARY_BPM } from './rhythmSmoothness.ts';
 import type {
   SyntropyMetrics,
   HvmbMetrics,
@@ -64,7 +65,10 @@ function evalRrAsymAndMi(arr: ArrayLike<number>): { asymBias: number; mi: number
   }
 
   const r1 = den > 1e-6 ? clamp(num / den, -0.99, 0.99) : 0;
-  const mi = clamp(-0.5 * Math.log(Math.max(0.01, 1 - r1 * r1)), 0, 2.5);
+  // Positive lag-1 predictability reflects smooth respiratory-vagal flow; negative alternation
+  // (r1 < 0) represents dispersive sawtooth fragmentation rather than syntropic convergence.
+  const posR1 = Math.max(0, r1);
+  const mi = clamp(-0.5 * Math.log(Math.max(0.01, 1 - posR1 * posR1)), 0, 2.5);
   const porta = nonZeroDiff > 0 ? (accelCount / nonZeroDiff) * 100 : 50;
   const guzik = totalSq > 1e-9 ? (posSq / totalSq) * 100 : 50;
   const asymBias = clamp(((Math.abs(porta - 50) + Math.abs(guzik - 50)) / 100) * 100, 0, 100);
@@ -351,6 +355,7 @@ export function computeSyntropyMetrics(
   const entropyDispersion = inputsReady.sampEn ? clamp((sampEn / 2.2) * 100, 0, 100) : 0;
 
   // 5. Converging (Advanced / Syntropic) Wave Gain (0..100), weights renormalized over ready inputs
+  const sm = evaluateRhythmSmoothness(slice, options?.respRate);
   const cohNorm = clamp((coherenceScore || 0) / 100, 0, 1);
   const miNorm = clamp(predictiveMutualInfo / 1.5, 0, 1);
   const convTerms: Array<[number, number]> = [
@@ -360,11 +365,13 @@ export function computeSyntropyMetrics(
   if (inputsReady.alpha1) convTerms.push([0.25, fractalOrder]);
   if (inputsReady.alpha2) convTerms.push([0.1, longRangeMemory]);
   const convW = convTerms.reduce((acc, [w]) => acc + w, 0);
-  const convergingGain = clamp(
-    (convTerms.reduce((acc, [w, v]) => acc + w * v, 0) / convW) * 100,
+  const asymBonus = asymSignificant && sm.smoothnessFactor > 0.8 ? clamp(timeAsymmetryBias / 100, 0, 1) * 0.04 : 0;
+  const rawConvGain = clamp(
+    ((convTerms.reduce((acc, [w, v]) => acc + w * v, 0) / convW) + asymBonus) * 100,
     0,
     100
   );
+  const convergingGain = clamp(rawConvGain * sm.combinedFactor, 0, 100);
 
   // 6. Retarded (Diverging / Entropic) Wave Intensity (0..100)
   const retardedDivergence = inputsReady.sampEn
@@ -373,14 +380,15 @@ export function computeSyntropyMetrics(
 
   // 7. Composite Syntropy Index & Net Negentropy
   const syntropyIndex = clamp(
-    convergingGain * 0.7 + (100 - retardedDivergence) * 0.3,
+    convergingGain * 0.7 + (100 - retardedDivergence) * 0.3 * sm.amplitudeFactor,
     0,
     100
   );
   const netNegentropy = clamp(convergingGain - retardedDivergence, -100, 100);
 
   let regime: SyntropyMetrics['regime'] = 'BALANCED';
-  const slowBreathActive = (options?.respRate ?? 0) > 2 && (options?.respRate ?? 0) < 9.0;
+  const slowBreathActive =
+    (options?.respRate ?? 0) > 2 && (options?.respRate ?? 0) < TASK_FORCE_LF_HF_BOUNDARY_BPM;
   if (syntropyIndex >= 68 && netNegentropy >= 10) regime = 'SYNTROPIC_ATTRACTOR';
   else if (retardedDivergence >= 65 && netNegentropy <= -15) regime = 'ENTROPIC_DISPERSION';
   else if (inputsReady.alpha1 && inputsReady.sampEn && alpha1 > 1.25 && entropyDispersion < 25 && !slowBreathActive) {
@@ -487,8 +495,16 @@ export function computeHvmbMetrics(
     100
   );
 
+  const hasEcgMorphology = safeQtcB > 0 || (qrsDuration || 0) > 0;
+  const mechanicalSource: HvmbMetrics['mechanicalSource'] = hasLiveScg
+    ? 'SCG_LIVE'
+    : hasEcgMorphology
+      ? 'ECG_MODEL'
+      : 'RR_ONLY';
+
   let mobiusState: HvmbMetrics['mobiusState'] = 'CALIBRATING';
-  if (safeQtcB === 0 && coherenceScore === 0) mobiusState = 'CALIBRATING';
+  if (!hasLiveScg && !hasEcgMorphology) mobiusState = 'CALIBRATING';
+  else if (safeQtcB === 0 && coherenceScore === 0) mobiusState = 'CALIBRATING';
   else if (scalarCancellationIndex >= 72) mobiusState = 'PHASE_CONJUGATE';
   else if (scalarCancellationIndex >= 45) mobiusState = 'COILED_FLOW';
   else mobiusState = 'TURBULENT_VORTEX';
@@ -504,7 +520,7 @@ export function computeHvmbMetrics(
     pepMs: Number(pepMs.toFixed(0)),
     lvetMs: Number(lvetMs.toFixed(0)),
     shearThrustRatio: Number(shearThrustRatio.toFixed(2)),
-    mechanicalSource: hasLiveScg ? 'SCG_LIVE' : 'ECG_MODEL',
+    mechanicalSource,
     mobiusState
   };
 }

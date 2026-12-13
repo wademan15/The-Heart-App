@@ -123,6 +123,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
+  const isIntuitive = globalLens === 'INTUITIVE';
+  const hasLiveBpm = bpm > 0;
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
@@ -291,7 +293,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     : 'text-slate-700'
               }
             >
-              {Math.round(coherenceScore)}%
+              {hasLiveBpm ? `${Math.round(coherenceScore)}%` : '--'}
             </span>
           </div>
 
@@ -385,11 +387,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       : 'text-slate-800'
                 }
               >
-                {Math.round(coherenceScore)}% <span className="text-slate-500 font-normal">Coherence</span>
+                {hasLiveBpm ? `${Math.round(coherenceScore)}%` : '--'}{' '}
+                <span className="text-slate-500 font-normal">Coherence</span>
               </span>
               <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden xl:inline`} aria-hidden="true">·</span>
               <span className={`hidden xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                {Math.round(rmssd)} <span className="text-slate-500">ms RMSSD</span>
+                {hasLiveBpm ? Math.round(rmssd) : '--'}{' '}
+                <span className="text-slate-500">{isIntuitive ? 'ms HRV' : 'ms RMSSD'}</span>
               </span>
             </div>
 

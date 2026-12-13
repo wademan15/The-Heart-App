@@ -2393,7 +2393,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
       }
       coachingPrefix={
         sqi.signalNoisy
-          ? isIntuitive ? 'Signal Noise' : 'SQI Gate Active'
+          ? isIntuitive ? 'Signal Noise' : 'Signal Settling'
           : isStale
             ? isIntuitive ? 'Feed Paused' : 'Signal Stale'
             : !sum
@@ -2706,7 +2706,7 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
             tooltip={
               isIntuitive
                 ? 'Compares slow swings with fast, breath-paced swings. Below 9 breaths/min your vagal breathing wave moves into the slow band, so this ratio is dimmed.'
-                : 'C-GRASP Guardrail: below 9 breaths/min (<0.15 Hz), vagal respiratory sinus arrhythmia moves directly into the LF band (0.04-0.15 Hz), invalidating LF/HF as a sympathovagal index.'
+                : 'Slow-Breath Band Note: below 9 breaths/min (<0.15 Hz), vagal respiratory sinus arrhythmia moves directly into the LF band (0.04-0.15 Hz), invalidating LF/HF as a sympathovagal index.'
             }
             accentColor={diagnostics?.dynamicHrvGuardrails?.rsaInLfContaminated ? pal.warn : pal.ok}
             isDarkMode={isDarkMode}

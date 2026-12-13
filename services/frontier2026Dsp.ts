@@ -19,6 +19,7 @@
  *     arXiv:2502.07535v1, arXiv:2602.03886v4, PMC11539922)
  */
 
+import { TASK_FORCE_LF_HF_BOUNDARY_BPM } from './rhythmSmoothness.ts';
 import type {
   DdfaMetrics,
   DistEntropyMetrics,
@@ -324,7 +325,7 @@ export function computeDdfa(
 
   const slowBreathingActive =
     Boolean(options.pacerActive) ||
-    (options.respRateBpm !== undefined && options.respRateBpm > 2 && options.respRateBpm < 9.0);
+    (options.respRateBpm !== undefined && options.respRateBpm > 2 && options.respRateBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM);
 
   const lastThreeBelow =
     mLen >= 3 &&
@@ -615,10 +616,11 @@ export function computeDistAndRateEntropy(
   } else if (effAlpha1 < 0.65 && (h1 >= 0.86 || sampEn >= 1.25)) {
     // Uncorrelated white-noise / erratic rhythm (DFA alpha ~ 0.5 + high fine-scale entropy rate)
     quadrant = 'RANDOM_DECOUPLED';
-  } else if (sampEn > 0) {
-    if (distEn >= 0.72 && sampEn >= 1.0) quadrant = 'COMPLEX_ADAPTIVE';
-    else if (distEn >= 0.72 && sampEn < 1.0) quadrant = 'COMPLEX_ORDERED';
-    else if (distEn < 0.72 && sampEn >= 1.0) quadrant = 'RANDOM_DECOUPLED';
+  } else {
+    const effEntropy = sampEn > 0 ? sampEn : h1 * 1.45;
+    if (distEn >= 0.72 && effEntropy >= 1.0) quadrant = 'COMPLEX_ADAPTIVE';
+    else if (distEn >= 0.72 && effEntropy < 1.0) quadrant = 'COMPLEX_ORDERED';
+    else if (distEn < 0.72 && effEntropy >= 1.0) quadrant = 'RANDOM_DECOUPLED';
     else quadrant = 'RIGID_COLLAPSED';
   }
 
@@ -1133,7 +1135,7 @@ export function evaluateCGraspGuardrails(
       )
     : null;
 
-  const rsaInLfContaminated = inputs.respRateBpm > 0 && inputs.respRateBpm < 9;
+  const rsaInLfContaminated = inputs.respRateBpm > 0 && inputs.respRateBpm < TASK_FORCE_LF_HF_BOUNDARY_BPM;
   const shortWindowNonlinearInvalid = inputs.cleanBeatCount < 120;
   const prvPostureDivergenceWarning =
     inputs.isOpticalPpgActive &&
@@ -1151,9 +1153,8 @@ export function evaluateCGraspGuardrails(
   }
   if (shortWindowNonlinearInvalid) {
     activeWarnings.push(
-      `Short window (${inputs.cleanBeatCount}/120 clean beats): nonlinear entropy/fractal metrics stabilizing.`
+      `Window settling (${inputs.cleanBeatCount}/120 clean beats): nonlinear metrics warming up.`
     );
-    reliability -= 18;
   }
   if (iqr.lowBurdenEctopyAlert) {
     activeWarnings.push(
