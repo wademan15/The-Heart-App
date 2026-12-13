@@ -543,8 +543,14 @@ export function buildSpectralCsv(
   const ghostValid = Boolean(opts.ghostPsd && opts.ghostPsd.length === snapshot.freqs.length);
 
   const segSec = opts.segmentSec ?? SPECTRAL_SEGMENT_SEC;
+  const takenIso =
+    Number.isFinite(snapshot.takenAt) &&
+    snapshot.takenAt >= -8.64e15 &&
+    snapshot.takenAt <= 8.64e15
+      ? new Date(snapshot.takenAt).toISOString()
+      : '';
   const lines = [
-    `# Spectral Coherence export ${new Date(snapshot.takenAt).toISOString()}`,
+    `# Spectral Coherence export ${takenIso}`,
     `# provenance=${opts.provenance},sqi_gated=${opts.sqiGated},window_s=${snapshot.windowSec},data_s=${snapshot.dataSec.toFixed(0)},segments=${snapshot.segments},segment_s=${segSec},overlap=50%+,window_fn=hann,resample_hz=4,artifacts_corrected=${snapshot.artifacts},artifact_pct=${snapshot.artifactPct.toFixed(1)}`,
     `# vlf_ms2=${n(s.vlf, 2)},lf_ms2=${s.lf.toFixed(2)},hf_ms2=${s.hf.toFixed(2)},total_ms2=${s.total.toFixed(2)},lf_hf=${n(s.lfHf, 3)},lf_nu=${s.lfNu.toFixed(1)},hf_nu=${s.hfNu.toFixed(1)}`,
     `# peak_hz=${n(s.peakFreq, 4)},peak_power_ms2=${s.peakPower.toFixed(2)},coherence_ratio=${s.coherenceRatio.toFixed(3)},peak_share=${s.peakShare.toFixed(3)},fwhm_hz=${n(s.peakFwhm, 4)}`,

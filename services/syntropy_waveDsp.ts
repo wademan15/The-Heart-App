@@ -854,7 +854,9 @@ export function formatSnapshotsCsv(snapshots: readonly SyntropyHorizonEntry[]): 
   const header = 'timestamp,syntropyIndex,netNegentropy,alpha1,alpha2,sampEn,regime,windowSec,source,note';
   const rows = snapshots.map(s =>
     [
-      new Date(s.timestamp).toISOString(),
+      Number.isFinite(s.timestamp) && s.timestamp >= -8.64e15 && s.timestamp <= 8.64e15
+        ? new Date(s.timestamp).toISOString()
+        : '',
       s.syntropyIndex,
       s.netNegentropy,
       s.alpha1,

@@ -751,7 +751,10 @@ export function formatVascularCsv(readings: readonly VascularReading[]): string 
   ].join(',');
 
   const rows = readings.map(r => {
-    const iso = new Date(r.ts).toISOString();
+    const iso =
+      Number.isFinite(r.ts) && r.ts >= -8.64e15 && r.ts <= 8.64e15
+        ? new Date(r.ts).toISOString()
+        : '';
     const hasCalBp = Boolean(r.calibrated) && r.sys > 0 && r.dia > 0;
     return [
       iso,

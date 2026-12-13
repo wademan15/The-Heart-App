@@ -803,7 +803,12 @@ export function serializeSnapshotsToCsv(snapshots: readonly HeartDnaSnapshot[]):
     'confidence'
   ];
   const escapeCell = (val: unknown): string => {
-    const s = String(val ?? '');
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'number') return Number.isFinite(val) ? String(val) : '';
+    let s = String(val);
+    if (/^[=+\-@\t\r]/.test(s) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s.trim())) {
+      s = `'${s}`;
+    }
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = cols.join(',');

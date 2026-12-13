@@ -31,7 +31,7 @@ class SpectralCoherenceAudio {
       mayerLock: eff,
       pip: telemetry.signalNoisy ? 58 : (1 - eff) * 50,
       summaryText:
-        telemetry.peakFreqHz !== null
+        telemetry.peakFreqHz !== null && Number.isFinite(telemetry.peakFreqHz)
           ? `Peak ${telemetry.peakFreqHz.toFixed(2)} Hz · ${Math.round(eff * 100)}%`
           : `Spectral ${Math.round(eff * 100)}%`
     });

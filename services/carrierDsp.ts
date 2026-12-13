@@ -1115,18 +1115,20 @@ export function formatCarrierCsv(
   model: CarrierEnvelopeVisualModel,
   meta: { sourceMode: CarrierSourceMode; edrBpm: number; jitterPct: number; rsaCoupling: number }
 ): string {
+  const fin = (v: number, fallback = 0) => (Number.isFinite(v) ? v : fallback);
+  const fmt = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : '');
   const lines = [
-    `# source=${meta.sourceMode},edr_bpm=${meta.edrBpm.toFixed(2)},jitter_pct=${meta.jitterPct.toFixed(2)},rsa_coherence_pct=${Math.round(meta.rsaCoupling * 100)}`,
+    `# source=${meta.sourceMode},edr_bpm=${fin(meta.edrBpm).toFixed(2)},jitter_pct=${fin(meta.jitterPct).toFixed(2)},rsa_coherence_pct=${Math.round(fin(meta.rsaCoupling) * 100)}`,
     'beat_idx,rel_sec,raw_r_mv,smooth_env_mv,edr_fit_mv'
   ];
   for (let i = 0; i < model.count; i++) {
-    const edrVal = model.edrFit ? model.edrFit.evalAt(model.timesMs[i]).toFixed(4) : '';
+    const edrVal = model.edrFit ? fmt(model.edrFit.evalAt(model.timesMs[i]), 4) : '';
     lines.push(
       [
         i + 1,
-        model.timesSecRel[i].toFixed(3),
-        model.rawAmps[i].toFixed(4),
-        model.smoothAmps[i].toFixed(4),
+        fmt(model.timesSecRel[i], 3),
+        fmt(model.rawAmps[i], 4),
+        fmt(model.smoothAmps[i], 4),
         edrVal
       ].join(',')
     );

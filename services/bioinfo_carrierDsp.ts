@@ -928,19 +928,20 @@ export function buildBioinfoCarrierCsv(
 ): string {
   const header =
     'beat_index,source_mode,source_timestamp_ms,rr_ms,qrs_ms,qt_ms,pep_ms,lvet_ms,pat_ms,ptt_ms,modeled_twist_deg';
+  const f1 = (v: number | null) => (v !== null && Number.isFinite(v) ? v.toFixed(1) : '');
   const rows = beats.map((b, idx) =>
     [
       idx + 1,
       sourceMode,
-      Math.round(b.srcT),
-      b.rr !== null ? b.rr.toFixed(1) : '',
-      b.qrs !== null ? b.qrs.toFixed(1) : '',
-      b.qt !== null ? b.qt.toFixed(1) : '',
-      b.pep !== null ? b.pep.toFixed(1) : '',
-      b.lvet !== null ? b.lvet.toFixed(1) : '',
-      b.pat !== null ? b.pat.toFixed(1) : '',
-      b.ptt !== null ? b.ptt.toFixed(1) : '',
-      b.twist.toFixed(1)
+      Number.isFinite(b.srcT) ? Math.round(b.srcT) : '',
+      f1(b.rr),
+      f1(b.qrs),
+      f1(b.qt),
+      f1(b.pep),
+      f1(b.lvet),
+      f1(b.pat),
+      f1(b.ptt),
+      Number.isFinite(b.twist) ? b.twist.toFixed(1) : '0.0'
     ].join(',')
   );
   return [header, ...rows].join('\n');

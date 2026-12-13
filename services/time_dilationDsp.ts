@@ -630,21 +630,25 @@ export function formatTrialsCsv(trials: readonly TimeDilationTrial[]): string {
   const rows = trials
     .slice()
     .reverse()
-    .map((t, idx) =>
-      [
+    .map((t, idx) => {
+      const iso =
+        Number.isFinite(t.timestamp) && t.timestamp >= -8.64e15 && t.timestamp <= 8.64e15
+          ? new Date(t.timestamp).toISOString()
+          : '';
+      return [
         idx + 1,
-        new Date(t.timestamp).toISOString(),
+        iso,
         t.mode,
-        t.targetSec,
-        t.objectiveSec.toFixed(2),
-        t.ratio.toFixed(3),
-        t.psiDeg.toFixed(1),
-        t.meanCoherence,
-        t.meanPurity,
+        Number.isFinite(t.targetSec) ? t.targetSec : '',
+        Number.isFinite(t.objectiveSec) ? t.objectiveSec.toFixed(2) : '',
+        Number.isFinite(t.ratio) ? t.ratio.toFixed(3) : '',
+        Number.isFinite(t.psiDeg) ? t.psiDeg.toFixed(1) : '',
+        Number.isFinite(t.meanCoherence) ? t.meanCoherence : '',
+        Number.isFinite(t.meanPurity) ? t.meanPurity : '',
         t.sqiDegraded ? 1 : 0,
         t.pacedBreathing ? 1 : 0,
-        t.respBpm !== undefined ? t.respBpm.toFixed(1) : ''
-      ].join(',')
-    );
+        t.respBpm !== undefined && Number.isFinite(t.respBpm) ? t.respBpm.toFixed(1) : ''
+      ].join(',');
+    });
   return [header, ...rows].join('\n');
 }

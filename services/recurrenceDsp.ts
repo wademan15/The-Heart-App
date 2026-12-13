@@ -676,11 +676,12 @@ export function buildRecurrenceCsv(params: {
 
   lines.push('');
   lines.push('trend_time_iso,DET_pct,LAM_pct,REC_pct');
-  trend.forEach(p =>
-    lines.push(
-      `${new Date(p.t).toISOString()},${p.det.toFixed(2)},${p.lam.toFixed(2)},${p.rec.toFixed(2)}`
-    )
-  );
+  trend.forEach(p => {
+    const iso =
+      Number.isFinite(p.t) && p.t >= -8.64e15 && p.t <= 8.64e15 ? new Date(p.t).toISOString() : '';
+    const f2 = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '');
+    lines.push(`${iso},${f2(p.det)},${f2(p.lam)},${f2(p.rec)}`);
+  });
 
   lines.push('');
   lines.push('beat_index,rr_ms');

@@ -305,6 +305,19 @@ import {
   smoothGaussian1D
 } from '../services/superfluidSpectrum.ts';
 import { geoHrvJournalToCsv } from '../services/spaceWeatherJournal.ts';
+import { buildLensCsv } from '../services/lensDsp.ts';
+import { formatResilienceLogCsv } from '../services/resilienceDsp.ts';
+import { formatSeismicCsv } from '../services/seismicDsp.ts';
+import { buildSpectralCsv } from '../services/spectralDsp.ts';
+import { formatSnapshotsCsv } from '../services/syntropy_waveDsp.ts';
+import { formatTrialsCsv } from '../services/time_dilationDsp.ts';
+import { formatVascularCsv } from '../services/vascularDsp.ts';
+import { buildRecurrenceCsv } from '../services/recurrenceDsp.ts';
+import { buildBioinfoCarrierCsv } from '../services/bioinfo_carrierDsp.ts';
+import { formatCarrierCsv } from '../services/carrierDsp.ts';
+import { buildDiagnosticsCsv, buildSessionRecordingCsv } from '../services/diagnosticsDsp.ts';
+import { serializeSnapshotsToCsv } from '../services/heart_dnaDsp.ts';
+import { spectralCoherenceAudio } from '../services/spectralAudio.ts';
 
 function makeSineRr(beats: number, bpm = 60, ampMs = 85, respHz = 0.1): number[] {
   const meanRr = 60000 / bpm;
@@ -826,4 +839,143 @@ test('Pass-3 defensive hardening: secondary DSP NaN/Infinity guards and CSV form
   ]);
   assert.ok(cohCsv.includes("'-1+1"), 'leading - formula must be neutralized');
   assert.ok(cohCsv.includes("'+cmd|calc"), 'leading + formula must be neutralized');
+});
+
+// ===========================================================================
+// PASS 4: Remaining CSV Exporters & spectralAudio NaN Display Guards
+// ===========================================================================
+test('Pass-4 defensive hardening: CSV exporters guard invalid timestamps, non-finite numbers, and formula prefixes, and spectralAudio guards NaN peakFreqHz', () => {
+  const noNaNTokens = (csv: string, name: string) => {
+    assert.ok(!/\bNaN\b|\bInfinity\b/.test(csv), `${name} must never emit literal NaN or Infinity`);
+  };
+
+  noNaNTokens(
+    buildLensCsv(
+      [{ t: Number.NaN, pas: Number.NaN, pip: 40, pss: Number.POSITIVE_INFINITY } as any, { t: 9e20, pas: 10, pip: 42, pss: 20 } as any],
+      { metrics: { nBeats: 50, pas: 10, pip: 40, pss: 20, ials: 0.4 }, windowRmssd: 35, validEpochPct: 90 } as any,
+      '5M' as any
+    ),
+    'buildLensCsv'
+  );
+  const resCsv = formatResilienceLogCsv([
+    { ts: Number.NaN, ci: Number.NaN, meanSe: 1.2, persistence: -0.25, beats: 60, auto: true } as any,
+    { ts: 9e20, ci: 0.6, meanSe: Number.POSITIVE_INFINITY, persistence: null, beats: 60, auto: false } as any
+  ]);
+  noNaNTokens(resCsv, 'formatResilienceLogCsv');
+  assert.ok(resCsv.includes(',-0.250,'), 'negative persistence numeric slope must remain unprefixed');
+
+  noNaNTokens(
+    formatSeismicCsv(
+      [{ tMs: Number.NaN, valvePct: 50, stillness: Number.NaN, consistency: 70, ivctMs: 30, lvetMs: 280, pepMs: 90, pepLvetRatio: Number.NaN, bpm: 64 } as any],
+      'SIMULATOR' as any,
+      'SCG' as any
+    ),
+    'formatSeismicCsv'
+  );
+  noNaNTokens(
+    buildSpectralCsv(
+      { takenAt: 9e20, windowSec: 60, dataSec: 60, segments: 1, artifacts: 0, artifactPct: 0, freqs: [0.1], psd: [10], summary: { vlf: 1, lf: 5, hf: 4, total: 10, lfHf: 1.25, lfNu: 55, hfNu: 45, peakFreq: 0.1, peakPower: 8, coherenceRatio: 0.7, peakShare: 0.6, peakFwhm: 0.02 } } as any,
+      { provenance: 'MODEL', sqiGated: false }
+    ),
+    'buildSpectralCsv'
+  );
+  noNaNTokens(
+    formatSnapshotsCsv([
+      { id: 's1', timestamp: Number.NaN, syntropyIndex: 60, netNegentropy: 0.5, alpha1: 1, alpha2: 0.9, sampEn: 1.2, regime: 'HARMONIC', windowSec: 60, ephemeral: true, note: '=cmd|calc' } as any
+    ]),
+    'formatSnapshotsCsv'
+  );
+  noNaNTokens(
+    formatTrialsCsv([
+      { timestamp: 9e20, mode: 'BREATH', targetSec: 10, objectiveSec: Number.NaN, ratio: 1.0, psiDeg: Number.POSITIVE_INFINITY, meanCoherence: 75, meanPurity: 80, sqiDegraded: false, pacedBreathing: true, respBpm: 6.0 } as any
+    ] as any),
+    'formatTrialsCsv'
+  );
+  noNaNTokens(
+    formatVascularCsv([
+      { ts: Number.NaN, pat: 200, ptt: 140, pwv: 6.2, sqi: 85, calibrated: false, sys: 0, dia: 0, pepMeasured: false, source: 'HARDWARE' } as any
+    ] as any),
+    'formatVascularCsv'
+  );
+  noNaNTokens(
+    buildRecurrenceCsv({
+      settings: { m: 3, tau: 2, eps: 10, lMin: 2, vMin: 2 } as any,
+      result: { n: 50, beats: 60, eps: 10, rec: 10, det: 50, lMean: 3, lmax: 5, entr: 1, lam: 60, tt: 3, vmax: 4, rr: [800, 810] } as any,
+      surrogate: { detMean: 40, detSd: 5, detZ: 2, lamZ: 1, detP: 0.02, lamP: 0.2 } as any,
+      enrichment: { divergence: 0.2, trappingIndex: 0.1, rqaRatio: 5 } as any,
+      effectiveState: 'COHERENT' as any,
+      trend: [{ t: Number.NaN, det: Number.NaN, lam: 60, rec: 10 } as any],
+      sqiGated: false,
+      artifactRate: 0
+    }),
+    'buildRecurrenceCsv'
+  );
+
+  noNaNTokens(
+    buildBioinfoCarrierCsv(
+      [{ srcT: Number.NaN, rr: Number.NaN, qrs: 90, qt: null, pep: null, lvet: null, pat: null, ptt: null, twist: Number.NaN } as any],
+      'ECG_LIVE' as any
+    ),
+    'buildBioinfoCarrierCsv'
+  );
+  noNaNTokens(
+    formatCarrierCsv(
+      { count: 1, timesMs: [0], timesSecRel: [Number.NaN], rawAmps: [Number.POSITIVE_INFINITY], smoothAmps: [0.5], edrFit: null } as any,
+      { sourceMode: 'ECG' as any, edrBpm: Number.NaN, jitterPct: 0, rsaCoupling: 0.5 }
+    ),
+    'formatCarrierCsv'
+  );
+
+  const diagCsv = buildDiagnosticsCsv({
+    timestamp: '=cmd|calc',
+    sourceMode: 'SIMULATOR' as any,
+    isSimulating: true,
+    sqiTier: 'CLEAN' as any,
+    epochRejected: false,
+    rows: [
+      { category: 'C', section: 'S', label: '=cmd|calc', val: '--', unit: '', provenance: 'MODEL', status: 'typical', desc: '-2.5 ms' } as any,
+      { category: 'C', section: 'S', label: 'BadNum', val: 'NaN', unit: '', provenance: 'MODEL', status: 'typical', desc: 'safe' } as any
+    ]
+  });
+  noNaNTokens(diagCsv, 'buildDiagnosticsCsv');
+  assert.ok(diagCsv.includes('"\'=cmd|calc"'), 'diagnostics CSV must neutralize formula prefix');
+  assert.ok(diagCsv.includes('"--"') && diagCsv.includes('"-2.5 ms"'), 'diagnostics CSV must preserve -- and signed unit values');
+
+  noNaNTokens(
+    buildSessionRecordingCsv({
+      keys: ['=cmd|calc'],
+      samples: [{ t: '=cmd|calc', source: 'SIMULATOR' as any, sqiValid: true, bpm: Number.NaN, values: { '=cmd|calc': '=cmd|calc' } }]
+    }),
+    'buildSessionRecordingCsv'
+  );
+
+  const dnaCsv = serializeSnapshotsToCsv([
+    {
+      timestamp: '2026-12-01T00:00:00Z',
+      dataSource: '=cmd|calc',
+      sqiClean: true,
+      fundamentalHz: Number.NaN,
+      integerLock: 0,
+      phiLock: 0,
+      controlLock: 0,
+      phiAdvantage: 0,
+      phiZScore: -0.45,
+      phiPValue: 0.2,
+      couplingIndex: 0.5,
+      fundamentalSnr: 10,
+      peakPowerFraction: 0.3,
+      measuredPhiRatio: 1.618,
+      peakQuefrency: 1.0,
+      coherence: 80,
+      dominantMode: 'PHI',
+      confidence: 0.9
+    } as any
+  ]);
+  noNaNTokens(dnaCsv, 'serializeSnapshotsToCsv');
+  assert.ok(dnaCsv.includes("'=cmd|calc"), 'heart_dna CSV must neutralize formula prefix');
+  assert.ok(dnaCsv.includes(',-0.45,'), 'heart_dna CSV must preserve negative z-score');
+
+  assert.doesNotThrow(() => {
+    spectralCoherenceAudio.update({ coherenceNorm: 0.75, peakFreqHz: Number.NaN });
+  });
 });

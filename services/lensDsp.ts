@@ -931,9 +931,13 @@ export function buildLensCsv(
     `# Window=${windowMode},CleanNN=${m.nBeats},PAS=${m.pas.toFixed(2)}%,PIP=${m.pip.toFixed(2)}%,PSS=${m.pss.toFixed(2)}%,IALS=${m.ials.toFixed(3)},WindowRMSSD=${analysis.windowRmssd.toFixed(1)}ms,KamathValidPct=${analysis.validEpochPct.toFixed(1)}%`,
     'timestamp_iso,pas_pct,pip_pct,pss_pct'
   ];
-  const rows = points.map(
-    pt =>
-      `${new Date(pt.t).toISOString()},${pt.pas.toFixed(2)},${pt.pip.toFixed(2)},${pt.pss.toFixed(2)}`
-  );
+  const nFin = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : '');
+  const rows = points.map(pt => {
+    const iso =
+      Number.isFinite(pt.t) && pt.t >= -8.64e15 && pt.t <= 8.64e15
+        ? new Date(pt.t).toISOString()
+        : '';
+    return `${iso},${nFin(pt.pas, 2)},${nFin(pt.pip, 2)},${nFin(pt.pss, 2)}`;
+  });
   return [...header, ...rows].join('\n');
 }

@@ -1796,20 +1796,26 @@ export function formatSeismicCsv(
     'pep_lvet_ratio',
     'scg_bpm'
   ].join(',');
-  const rows = history.map(h =>
-    [
-      new Date(h.tMs).toISOString(),
+  const nVal = (v: number | null | undefined) =>
+    v !== null && v !== undefined && Number.isFinite(v) ? v : '';
+  const rows = history.map(h => {
+    const iso =
+      Number.isFinite(h.tMs) && h.tMs >= -8.64e15 && h.tMs <= 8.64e15
+        ? new Date(h.tMs).toISOString()
+        : '';
+    return [
+      iso,
       sourceMode,
       detectionMode,
-      h.valvePct,
-      h.stillness,
-      h.consistency,
-      h.ivctMs ?? '',
-      h.lvetMs ?? '',
-      h.pepMs ?? '',
-      h.pepLvetRatio !== null ? h.pepLvetRatio.toFixed(3) : '',
-      h.bpm ?? ''
-    ].join(',')
-  );
+      nVal(h.valvePct),
+      nVal(h.stillness),
+      nVal(h.consistency),
+      nVal(h.ivctMs),
+      nVal(h.lvetMs),
+      nVal(h.pepMs),
+      h.pepLvetRatio !== null && Number.isFinite(h.pepLvetRatio) ? h.pepLvetRatio.toFixed(3) : '',
+      nVal(h.bpm)
+    ].join(',');
+  });
   return [header, ...rows].join('\n');
 }

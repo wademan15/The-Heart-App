@@ -466,7 +466,17 @@ export function classifyMetricRow(opts: {
 }
 
 export function escapeCsvCell(value: string | number | boolean | null | undefined): string {
-  const s = value === null || value === undefined ? '' : String(value);
+  if (value === null || value === undefined) return '""';
+  if (typeof value === 'number') return Number.isFinite(value) ? `"${value}"` : '""';
+  let s = String(value);
+  if (s === 'NaN' || s === 'Infinity' || s === '-Infinity') {
+    s = '';
+  } else if (
+    /^[=+\-@\t\r]/.test(s) &&
+    !/^(--|[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?(\s*[a-zA-Z%/\u00b5\u00b0]+)?)$/.test(s.trim())
+  ) {
+    s = `'${s}`;
+  }
   return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -555,7 +565,7 @@ export function buildSessionRecordingCsv(opts: {
         s.t,
         s.source,
         s.sqiValid ? 'VALID' : 'GATED',
-        String(Math.round(s.bpm)),
+        Number.isFinite(s.bpm) ? String(Math.round(s.bpm)) : '',
         ...keys.map((k) => s.values[k] ?? '')
       ]
         .map(escapeCsvCell)

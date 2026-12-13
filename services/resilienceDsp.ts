@@ -704,25 +704,32 @@ export function computeResilienceZScore(
 }
 
 function escapeCsvCell(val: string): string {
-  const safe = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+  const safe =
+    /^[=+\-@\t\r]/.test(val) && !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(val.trim())
+      ? `'${val}`
+      : val;
   if (/[",\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
   return safe;
 }
 
 export function formatResilienceLogCsv(log: ResilienceLogRecord[]): string {
   const header = ['timestamp_iso', 'complexity_index', 'mean_sampen', 'slope_vs_surrogate', 'beats', 'mode'].join(',');
-  const rows = log.map(r =>
-    [
-      new Date(r.ts).toISOString(),
-      r.ci.toFixed(3),
-      r.meanSe.toFixed(3),
-      r.persistence !== null ? r.persistence.toFixed(3) : '',
-      String(r.beats),
+  const rows = log.map(r => {
+    const iso =
+      Number.isFinite(r.ts) && r.ts >= -8.64e15 && r.ts <= 8.64e15
+        ? new Date(r.ts).toISOString()
+        : '';
+    return [
+      iso,
+      Number.isFinite(r.ci) ? r.ci.toFixed(3) : '',
+      Number.isFinite(r.meanSe) ? r.meanSe.toFixed(3) : '',
+      r.persistence !== null && Number.isFinite(r.persistence) ? r.persistence.toFixed(3) : '',
+      Number.isFinite(r.beats) ? String(r.beats) : '',
       r.auto ? 'AUTO' : 'MANUAL'
     ]
       .map(escapeCsvCell)
-      .join(',')
-  );
+      .join(',');
+  });
   return [header, ...rows].join('\n');
 }
 
