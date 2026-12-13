@@ -56,7 +56,9 @@ interface WorkspaceHeaderProps {
   pmdStats: PolarPmdStats | null;
   bpm: number;
   coherenceScore: number;
+  coherenceReady?: boolean;
   rmssd: number;
+  vagalReady?: boolean;
   globalLens: ScienceLens;
   onChangeGlobalLens: (lens: ScienceLens) => void;
   gridMode: 'bento' | 'stack';
@@ -100,7 +102,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   pmdStats,
   bpm,
   coherenceScore,
+  coherenceReady,
   rmssd,
+  vagalReady,
   globalLens,
   onChangeGlobalLens,
   gridMode,
@@ -125,6 +129,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const [masterMuted, setMasterMuted] = useMasterMute();
   const isIntuitive = globalLens === 'INTUITIVE';
   const hasLiveBpm = bpm > 0;
+  const showCoherence = hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
+  const showVagal = hasLiveBpm && (vagalReady ?? rmssd > 0);
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
@@ -284,7 +290,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
             <span
               className={
-                coherenceScore >= 70
+                showCoherence && coherenceScore >= 70
                   ? isDarkMode
                     ? 'text-emerald-400 font-semibold'
                     : 'text-emerald-700 font-semibold'
@@ -293,7 +299,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     : 'text-slate-700'
               }
             >
-              {hasLiveBpm ? `${Math.round(coherenceScore)}%` : '--'}
+              {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
             </span>
           </div>
 
@@ -378,7 +384,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
               <span
                 className={
-                  coherenceScore >= 70
+                  showCoherence && coherenceScore >= 70
                     ? isDarkMode
                       ? 'text-emerald-400 font-semibold'
                       : 'text-emerald-700 font-semibold'
@@ -387,12 +393,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       : 'text-slate-800'
                 }
               >
-                {hasLiveBpm ? `${Math.round(coherenceScore)}%` : '--'}{' '}
+                {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}{' '}
                 <span className="text-slate-500 font-normal">Coherence</span>
               </span>
               <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden xl:inline`} aria-hidden="true">·</span>
               <span className={`hidden xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                {hasLiveBpm ? Math.round(rmssd) : '--'}{' '}
+                {showVagal ? Math.round(rmssd) : '--'}{' '}
                 <span className="text-slate-500">{isIntuitive ? 'ms HRV' : 'ms RMSSD'}</span>
               </span>
             </div>

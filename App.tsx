@@ -2129,7 +2129,17 @@ export const App: React.FC = () => {
               pmdStats={pmdStats}
               bpm={hrmData.bpm}
               coherenceScore={spectralMetrics.coherenceScore}
+              coherenceReady={
+                diagnosticsMetrics.readinessContract
+                  ? diagnosticsMetrics.readinessContract.spectralReady
+                  : spectralMetrics.totalPower > 0
+              }
               rmssd={vagalMetrics.rmssd}
+              vagalReady={
+                diagnosticsMetrics.readinessContract
+                  ? diagnosticsMetrics.readinessContract.cardiacReady
+                  : vagalMetrics.state !== 'CALIBRATING'
+              }
               globalLens={globalLens}
               onChangeGlobalLens={handleChangeGlobalLens}
               gridMode={gridMode}

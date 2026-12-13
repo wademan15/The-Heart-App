@@ -286,13 +286,13 @@ async function main() {
   const pageErrors = [];
   page.on('pageerror', err => pageErrors.push(err.message));
 
-  await page.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.waitForTimeout(2500);
-
-  const mainBtn = page.locator('button:has-text("Console"), button:has-text("Main")').first();
+  await page.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
+  const mainBtn = page.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
+  await mainBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
   if (await mainBtn.count()) {
     await mainBtn.click();
-    await page.waitForTimeout(1200);
+    await page.waitForSelector('canvas', { state: 'visible', timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(900);
   }
 
   const wantedThemeLabel = opts.theme === 'night' ? 'Night' : 'Day';
@@ -385,15 +385,17 @@ async function main() {
     const dCtx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: 2 });
     const dPage = await dCtx.newPage();
     dPage.on('pageerror', err => pageErrors.push(err.message));
-    await dPage.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await dPage.waitForTimeout(2000);
-    const dMain = dPage.locator('button:has-text("Console"), button:has-text("Main")').first();
+    await dPage.goto(opts.url, { waitUntil: 'networkidle', timeout: 45000 });
+    const dMain = dPage.locator('button[title*="Return to Main Setup"], button:has-text("Main")').first();
+    await dMain.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     if (await dMain.count()) {
       await dMain.click();
-      await dPage.waitForTimeout(1000);
+      await dPage.waitForSelector('canvas', { state: 'visible', timeout: 10000 }).catch(() => {});
+      await dPage.waitForTimeout(800);
     }
     const waveBox = await dPage.locator('canvas:visible').first().boundingBox();
     const chev = dPage.locator('[aria-label="Open Sound Studio Mixer"]').first();
+    await chev.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
     if (await chev.count()) await chev.click();
     await dPage.waitForTimeout(250);
     const popoverAudit = await dPage.evaluate(() => {
