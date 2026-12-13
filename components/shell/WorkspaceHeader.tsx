@@ -213,7 +213,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   useEffect(() => {
     if (!effectivePacerRunning) {
       if (desktopPhaseRef.current) {
-        desktopPhaseRef.current.textContent = isIntuitive ? 'Pace Breath' : 'Pacer';
+        desktopPhaseRef.current.textContent = 'Pacer';
       }
       if (progressFillRef.current) {
         progressFillRef.current.style.transform = 'scaleX(0)';
@@ -259,7 +259,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         const phaseDur = inhale * 1000;
         const p = phaseDur > 0 ? elapsed / phaseDur : 0;
         timeLeft = (phaseDur - elapsed) / 1000;
-        fill = Math.max(0.02, 0.5 - 0.5 * Math.cos(Math.PI * p));
+        fill = 0.015 + 0.985 * (0.5 - 0.5 * Math.cos(Math.PI * p));
         color = '#06b6d4';
       } else if (elapsed < (inhale + holdIn) * 1000) {
         phase = 'Hold (Full)';
@@ -272,13 +272,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         const phaseDur = exhale * 1000;
         const p = phaseDur > 0 ? (elapsed - (inhale + holdIn) * 1000) / phaseDur : 0;
         timeLeft = (phaseDur - (elapsed - (inhale + holdIn) * 1000)) / 1000;
-        fill = Math.max(0.02, 0.5 + 0.5 * Math.cos(Math.PI * p));
+        fill = 0.015 + 0.985 * (0.5 + 0.5 * Math.cos(Math.PI * p));
         color = '#10b981';
       } else {
         phase = 'Hold (Empty)';
         const phaseDur = holdOut * 1000;
         timeLeft = (phaseDur - (elapsed - (inhale + holdIn + exhale) * 1000)) / 1000;
-        fill = 0.03;
+        fill = 0.015;
         color = '#a855f7';
       }
 
@@ -558,10 +558,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
       {/* DESKTOP-ONLY TELEMETRY & UTILITY RIBBON (Wraps cleanly so controls never overlap) */}
       <div className={`hidden md:block w-full border-b ${toolbarBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-4 lg:px-6 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <div className="max-w-[1600px] mx-auto px-4 lg:px-6 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-x-2 2xl:gap-x-3 gap-y-1.5">
           {/* Left: Live Unboxed Telemetry Readout + Source / Sim Controls */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 shrink-0 max-w-full">
-            <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
+          <div className="flex flex-wrap items-center gap-x-2 2xl:gap-x-3 gap-y-1.5 shrink-0 max-w-full">
+            <div className="flex items-center gap-2 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
                 {bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
               </span>
@@ -580,19 +580,19 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}{' '}
                 <span className="text-slate-500 font-normal">Coherence</span>
               </span>
-              <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden xl:inline`} aria-hidden="true">·</span>
-              <span className={`hidden xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+              <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden 2xl:inline`} aria-hidden="true">·</span>
+              <span className={`hidden 2xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
                 {showVagal ? Math.round(rmssd) : '--'}{' '}
                 <span className="text-slate-500">{isIntuitive ? 'ms HRV' : 'ms RMSSD'}</span>
               </span>
             </div>
 
             {!isConnected && !isReplaying && (
-              <div className={`flex items-center gap-1.5 border-l pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+              <div className={`flex items-center gap-1.5 border-l pl-2 2xl:pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                 <button
                   type="button"
                   onClick={onToggleSim}
-                  className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                  className={`h-7 px-2 2xl:px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
                     isSimulating
                       ? isDarkMode
                         ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
@@ -604,7 +604,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   title={isSimulating ? 'Pause live ODE simulator' : 'Start live ODE simulator'}
                 >
                   {isSimulating ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-                  <span>{isSimulating ? 'Live Demo' : 'Start Demo'}</span>
+                  {isSimulating ? (
+                    <>
+                      <span className="2xl:hidden">Demo</span>
+                      <span className="hidden 2xl:inline">Live Demo</span>
+                    </>
+                  ) : (
+                    <span>Start Demo</span>
+                  )}
                 </button>
 
                 {isSimulating && (
@@ -612,7 +619,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     aria-label="Simulation physiological state"
                     value={simPreset}
                     onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
-                    className={`h-7 px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 w-auto ${
+                    className={`h-7 px-1.5 2xl:px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 max-w-[116px] 2xl:max-w-none w-auto ${
                       isDarkMode
                         ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
                         : 'bg-white border-slate-300 text-slate-800'
@@ -629,7 +636,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             )}
 
             {isConnected && (
-              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-3 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
+              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-2 2xl:pl-3 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
                 <span>
                   {pmdStats?.ecgActive
                     ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
@@ -645,7 +652,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             )}
 
             {/* Flight Recorder & Raw Session Replay (.json) */}
-            <div className={`flex items-center gap-1.5 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+            <div className={`flex items-center gap-1 2xl:gap-1.5 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -775,32 +782,34 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label="Load recorded session JSON"
-                    title="Load a saved session .json file for live playback"
-                    className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                      isDarkMode
-                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                        : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Upload size={10} />
-                    <span>Load</span>
-                  </button>
+                  {!isRecordingSession && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      aria-label="Load recorded session JSON"
+                      title="Load a saved session .json file for live playback"
+                      className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                        isDarkMode
+                          ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                          : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Upload size={10} />
+                      <span>Load</span>
+                    </button>
+                  )}
                 </>
               )}
 
               {sessionNotice && (
-                <span className={`hidden xl:inline text-[10px] font-mono truncate max-w-[170px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
+                <span className={`hidden 2xl:inline text-[10px] font-mono truncate max-w-[170px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
                   {sessionNotice}
                 </span>
               )}
             </div>
 
             {/* Unified Sticky Header Breath Pacer + Cadence Selector */}
-            <div className={`flex items-center gap-1 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+            <div className={`flex items-center gap-1 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -822,7 +831,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               >
                 {effectivePacerRunning ? <Square size={9} fill="currentColor" /> : <Wind size={11} />}
                 <span ref={desktopPhaseRef} className="tabular-nums">
-                  {isIntuitive ? 'Pace Breath' : 'Pacer'}
+                  Pacer
                 </span>
               </button>
 
@@ -847,7 +856,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </div>
 
           {/* Right: Command Jump, Global Lens, Bento Density, Eyes-Closed Dim, Audio Popover, PNG Card, Style, Guide */}
-          <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+          <div className="flex flex-wrap items-center gap-1 2xl:gap-1.5 max-w-full">
             <button
               type="button"
               onClick={onOpenSearch}
@@ -856,8 +865,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               aria-label="Search instruments"
             >
               <Search size={13} />
-              <span className="hidden lg:inline text-slate-400">Jump</span>
-              <kbd className="hidden xl:inline text-[10px] font-mono text-slate-500 ml-0.5">⌘K</kbd>
+              <span className="hidden 2xl:inline text-slate-400">Jump</span>
+              <kbd className="hidden 2xl:inline text-[10px] font-mono text-slate-500 ml-0.5">⌘K</kbd>
             </button>
 
             <div
@@ -870,7 +879,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('INTUITIVE')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-1.5 2xl:px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   globalLens === 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-emerald-300'
@@ -885,7 +894,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-1.5 2xl:px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   globalLens !== 'INTUITIVE'
                     ? isDarkMode
                       ? 'bg-slate-800 text-cyan-300'
@@ -902,7 +911,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             <button
               type="button"
               onClick={onToggleGridMode}
-              className={`hidden xl:inline-flex ${iconBtn}`}
+              className={`hidden 2xl:inline-flex ${iconBtn}`}
               title={gridMode === 'bento' ? 'Switch to 1-Column Stack' : 'Switch to 2-Column Bento Grid'}
             >
               {gridMode === 'bento' ? <LayoutGrid size={13} /> : <Rows3 size={13} />}
@@ -927,7 +936,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 title={soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
               >
                 {soundState.active ? <Headphones size={13} /> : <VolumeX size={13} />}
-                <span>Sound {soundState.active ? 'On' : 'Off'}</span>
+                <span>
+                  Sound<span className="hidden 2xl:inline"> {soundState.active ? 'On' : 'Off'}</span>
+                </span>
               </button>
               <button
                 type="button"
@@ -989,7 +1000,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 title={cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
               >
                 <MessageSquare size={13} />
-                <span>Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
+                <span className="hidden 2xl:inline">Voice {cueCfg.voiceEnabled ? 'On' : 'Off'}</span>
               </button>
               <button
                 type="button"
@@ -1049,7 +1060,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               title={masterMuted ? 'Unmute all sound' : 'Mute all sound (chimes, voice, tones)'}
             >
               {masterMuted ? <BellOff size={13} /> : <Bell size={13} />}
-              <span>{masterMuted ? 'Muted' : 'Mute All'}</span>
+              <span className="hidden 2xl:inline">{masterMuted ? 'Muted' : 'Mute All'}</span>
             </button>
 
             {/* Day / Night Mode Toggle */}
