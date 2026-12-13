@@ -289,7 +289,7 @@ async function main() {
   await page.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForTimeout(2500);
 
-  const mainBtn = page.locator('button:has-text("Main")').first();
+  const mainBtn = page.locator('button:has-text("Console"), button:has-text("Main")').first();
   if (await mainBtn.count()) {
     await mainBtn.click();
     await page.waitForTimeout(1200);
@@ -387,7 +387,7 @@ async function main() {
     dPage.on('pageerror', err => pageErrors.push(err.message));
     await dPage.goto(opts.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await dPage.waitForTimeout(2000);
-    const dMain = dPage.locator('button:has-text("Main")').first();
+    const dMain = dPage.locator('button:has-text("Console"), button:has-text("Main")').first();
     if (await dMain.count()) {
       await dMain.click();
       await dPage.waitForTimeout(1000);

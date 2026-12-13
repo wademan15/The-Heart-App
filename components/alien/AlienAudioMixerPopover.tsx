@@ -6,7 +6,7 @@
  *    Dynamics, Biometric Routing & JSON I/O) with live meters and plain-language (i) guides.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ALIEN_NOISE_PROFILES,
   LIVING_DRONE_META,
@@ -800,6 +800,31 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const isEmpirical = globalLens !== 'INTUITIVE';
   const [activeTab, setActiveTab] = useState<MixerTabId>('mix');
   const [advancedSection, setAdvancedSection] = useState<AdvancedSectionId>('channels');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const shiftRef = useRef(0);
+  const [shiftX, setShiftX] = useState(0);
+
+  useLayoutEffect(() => {
+    const clampToViewport = () => {
+      const el = dialogRef.current;
+      if (!el || typeof window === 'undefined') return;
+      const rect = el.getBoundingClientRect();
+      const baseLeft = rect.left - shiftRef.current;
+      const baseRight = rect.right - shiftRef.current;
+      const vw = window.innerWidth;
+      let next = 0;
+      if (baseLeft < 8) next = 8 - baseLeft;
+      else if (baseRight > vw - 8) next = vw - 8 - baseRight;
+      const rounded = Math.round(next);
+      if (rounded !== shiftRef.current) {
+        shiftRef.current = rounded;
+        setShiftX(rounded);
+      }
+    };
+    clampToViewport();
+    window.addEventListener('resize', clampToViewport);
+    return () => window.removeEventListener('resize', clampToViewport);
+  }, []);
   const [presetFilter, setPresetFilter] = useState<PresetFilterId>('starting');
   const [presetSearch, setPresetSearch] = useState<string>('');
   const [customPresets, setCustomPresets] = useState<CustomMixPreset[]>(() => loadCustomMixPresets());
@@ -1136,6 +1161,8 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
 
   return (
     <div
+      ref={dialogRef}
+      style={shiftX ? { transform: `translateX(${shiftX}px)` } : undefined}
       className={`w-[min(42rem,calc(100vw-1.25rem))] max-h-[min(calc(100dvh-7.5rem),45rem)] flex flex-col rounded-2xl border backdrop-blur-xl overflow-hidden ${
         isDarkMode
           ? 'bg-[#090d16]/[0.97] border-white/[0.11] shadow-[0_24px_80px_rgba(0,0,0,0.85)] text-slate-100'

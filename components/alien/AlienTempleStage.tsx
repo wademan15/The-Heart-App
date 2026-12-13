@@ -2088,7 +2088,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
 
             {activeDockPopover === 'audio' && (
-              <div className="absolute bottom-full right-[-3rem] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto pb-3 z-[35]">
+              <div className="absolute bottom-full right-[-3rem] sm:right-[-5rem] md:right-[-8rem] lg:left-1/2 lg:-translate-x-1/2 lg:right-auto pb-3 z-[35]">
                 <AlienAudioMixerPopover
                   active={audioOn}
                   config={audioConfig}
