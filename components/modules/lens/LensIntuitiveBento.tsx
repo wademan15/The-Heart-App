@@ -278,7 +278,7 @@ export const LensIntuitiveBento: React.FC<LensIntuitiveBentoProps> = ({
               <button
                 type="button"
                 onClick={onOpenBreathPacer}
-                className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
+                className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline whitespace-nowrap shrink-0 ${
                   isDarkMode ? 'text-teal-300' : 'text-teal-700'
                 }`}
               >
