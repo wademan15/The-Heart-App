@@ -131,7 +131,7 @@ export interface LockHysteresisStep {
 }
 
 const clamp = (v: number, lo: number, hi: number): number =>
-  v < lo ? lo : v > hi ? hi : v;
+  Number.isFinite(v) ? (v < lo ? lo : v > hi ? hi : v) : lo;
 
 export const safeFinite = (n: number, fb = 0): number => (Number.isFinite(n) ? n : fb);
 
@@ -345,24 +345,53 @@ export function analyzeCoupling(
   const yRe = new Float64Array(nfft);
   const yIm = new Float64Array(nfft);
 
+  const segMeanIdx = (segLen - 1) / 2;
+  let segS2 = 0;
+  let segS4 = 0;
+  for (let i = 0; i < segLen; i++) {
+    const di = i - segMeanIdx;
+    const di2 = di * di;
+    segS2 += di2;
+    segS4 += di2 * di2;
+  }
+  const segQuadDet = segLen * segS4 - segS2 * segS2;
   let segments = 0;
   for (let start = 0; start + segLen <= n; start += segStep) {
-    let mx = 0;
-    let my = 0;
+    let sx0 = 0;
+    let sy0 = 0;
+    let sx1 = 0;
+    let sy1 = 0;
+    let sx2 = 0;
+    let sy2 = 0;
     for (let i = 0; i < segLen; i++) {
-      mx += rr[start + i];
-      my += br[start + i];
+      const rx = safeFinite(rr[start + i], 0);
+      const bx = safeFinite(br[start + i], 0);
+      const di = i - segMeanIdx;
+      const di2 = di * di;
+      sx0 += rx;
+      sy0 += bx;
+      sx1 += di * rx;
+      sy1 += di * bx;
+      sx2 += di2 * rx;
+      sy2 += di2 * bx;
     }
-    mx /= segLen;
-    my /= segLen;
+    const b1x = segS2 > 0 ? sx1 / segS2 : 0;
+    const b1y = segS2 > 0 ? sy1 / segS2 : 0;
+    const b2x = segQuadDet > 1e-9 ? (segLen * sx2 - segS2 * sx0) / segQuadDet : 0;
+    const b2y = segQuadDet > 1e-9 ? (segLen * sy2 - segS2 * sy0) / segQuadDet : 0;
+    const b0x = (sx0 - b2x * segS2) / segLen;
+    const b0y = (sy0 - b2y * segS2) / segLen;
 
     xRe.fill(0);
     xIm.fill(0);
     yRe.fill(0);
     yIm.fill(0);
     for (let i = 0; i < segLen; i++) {
-      xRe[i] = (rr[start + i] - mx) * hann[i];
-      yRe[i] = (br[start + i] - my) * hann[i];
+      const rx = safeFinite(rr[start + i], b0x);
+      const bx = safeFinite(br[start + i], b0y);
+      const di = i - segMeanIdx;
+      xRe[i] = (rx - (b0x + b1x * di + b2x * di * di)) * hann[i];
+      yRe[i] = (bx - (b0y + b1y * di + b2y * di * di)) * hann[i];
     }
     fftRadix2(xRe, xIm);
     fftRadix2(yRe, yIm);
@@ -521,7 +550,7 @@ export function resampleRrOntoGrid(
 ): number[] {
   const n = rrIntervals.length;
   const gLen = gridMs.length;
-  if (n < 4 || gLen === 0) return [];
+  if (n < 4 || gLen === 0 || !Number.isFinite(anchorTsMs)) return [];
 
   const clean = new Float64Array(n);
   for (let i = 0; i < n; i++) {
@@ -538,6 +567,10 @@ export function resampleRrOntoGrid(
   let j = 0;
   for (let g = 0; g < gLen; g++) {
     const tg = gridMs[g];
+    if (!Number.isFinite(tg)) {
+      out[g] = clean[n - 1];
+      continue;
+    }
     if (tg <= times[0]) {
       out[g] = clean[0];
       continue;
@@ -701,19 +734,19 @@ export function buildOrbitFrame(
   const statB = new Float64Array(statLen);
   const statR = new Float64Array(statLen);
   for (let i = 0; i < statLen; i++) {
-    statB[i] = fBreath[n - statLen + i];
-    statR[i] = fRr[n - statLen + i];
+    statB[i] = safeFinite(fBreath[n - statLen + i], 0);
+    statR[i] = safeFinite(fRr[n - statLen + i], 0);
   }
 
-  const sb = Math.max(1e-6, stdOf(statB) * 2.4);
-  const sr = Math.max(1e-6, stdOf(statR) * 2.4);
+  const sb = Math.max(1e-6, safeFinite(stdOf(statB), 0) * 2.4);
+  const sr = Math.max(1e-6, safeFinite(stdOf(statR), 0) * 2.4);
 
   const xNorm = new Float32Array(span);
   const yNorm = new Float32Array(span);
   const offset = n - span;
   for (let i = 0; i < span; i++) {
-    xNorm[i] = clamp(fBreath[offset + i] / sb, -1.15, 1.15);
-    yNorm[i] = clamp(fRr[offset + i] / sr, -1.15, 1.15);
+    xNorm[i] = clamp(safeFinite(fBreath[offset + i], 0) / sb, -1.15, 1.15);
+    yNorm[i] = clamp(safeFinite(fRr[offset + i], 0) / sr, -1.15, 1.15);
   }
 
   return {

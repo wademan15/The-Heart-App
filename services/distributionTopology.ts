@@ -98,7 +98,11 @@ function baevskyOf(rr: number[], rangeMs: number): { metrics: BaevskyMetrics; si
 }
 
 /** Task Force (1996) HTI + TINN on 1/128 s (7.8125 ms) bins, keeping fitted N, M, and modal center. */
-function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: number; modeMs: number } {
+function geometricOf(rawRr: number[]): { hti: number; tinn: number; n: number; m: number; modeMs: number } {
+  const rr = rawRr.filter(v => Number.isFinite(v) && v >= 200 && v <= 4000);
+  if (rr.length === 0) {
+    return { hti: 0, tinn: 0, n: 0, m: 0, modeMs: 0 };
+  }
   const binSize = 1000 / 128;
   const bins = new Map<number, number>();
   let maxCount = 0;
@@ -116,11 +120,20 @@ function geometricOf(rr: number[]): { hti: number; tinn: number; n: number; m: n
     if (b < minBin) minBin = b;
     if (b > maxBin) maxBin = b;
   }
+  if (maxCount <= 0 || !Number.isFinite(minBin) || !Number.isFinite(maxBin)) {
+    return { hti: 0, tinn: 0, n: 0, m: 0, modeMs: 0 };
+  }
   const hti = rr.length / maxCount;
   const modeMs = (modeBin + 0.5) * binSize;
   const span = maxBin - minBin + 1;
+  if (!Number.isFinite(span) || span <= 0) {
+    return { hti: 0, tinn: 0, n: 0, m: 0, modeMs: 0 };
+  }
   if (span < 3) {
     return { hti, tinn: span * binSize, n: minBin * binSize, m: (maxBin + 1) * binSize, modeMs };
+  }
+  if (span > 512) {
+    return { hti, tinn: Math.min(4000, span * binSize), n: minBin * binSize, m: (maxBin + 1) * binSize, modeMs };
   }
   const hist = new Float64Array(span);
   bins.forEach((count, idx) => {

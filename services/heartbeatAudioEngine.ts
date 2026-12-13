@@ -252,6 +252,15 @@ export function computeHeartbeatScheduleTimes(params: {
   const isStalled =
     safeLast <= 0 || safeNow - safeLast > Math.max(2.5, firstRrSec * 2.2);
   const backlogSec = safeLast - safeNow;
+  const maxBacklogSec = 1.35;
+
+  if (!isStalled && backlogSec >= maxBacklogSec) {
+    return {
+      scheduleTimesSec: [],
+      effectiveRrsMs: [],
+      nextLastScheduledSec: safeLast
+    };
+  }
 
   // Drop stale front beats on stall recovery or backlog overrun to prevent machine-gun bursts
   let effectiveRrsMs = validRrs;
@@ -276,7 +285,6 @@ export function computeHeartbeatScheduleTimes(params: {
   }
 
   // Softly compress multi-beat inter-RR spacing when approaching horizon without violating minBeatGapSec
-  const maxBacklogSec = 1.35;
   let extraSpanSec = 0;
   for (let i = 1; i < effectiveRrsMs.length; i++) extraSpanSec += effectiveRrsMs[i] / 1000;
   let paceScale = 1;
@@ -291,13 +299,16 @@ export function computeHeartbeatScheduleTimes(params: {
     const rr = effectiveRrsMs[i];
     const startSec =
       i === 0 ? cursor : cursor + Math.max(minBeatGapSec, (rr / 1000) * paceScale);
+    if (i > 0 && startSec - safeNow > maxBacklogSec + minBeatGapSec) {
+      break;
+    }
     scheduleTimesSec.push(startSec);
     cursor = startSec;
   }
 
   return {
     scheduleTimesSec,
-    effectiveRrsMs,
+    effectiveRrsMs: effectiveRrsMs.slice(0, scheduleTimesSec.length),
     nextLastScheduledSec: cursor
   };
 }
@@ -521,9 +532,10 @@ class HeartbeatAudioEngineService {
     if (audioArbiter.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const rrMs = 60000 / clamp(bpm, 40, 140);
-    this.scheduleSingleBeat(ctx, ctx.currentTime + 0.005, rrMs, bpm);
-    this.emitPulse(bpm, true);
+    const safeBpm = Number.isFinite(bpm) && bpm > 0 ? clamp(bpm, 40, 140) : 68;
+    const rrMs = 60000 / safeBpm;
+    this.scheduleSingleBeat(ctx, ctx.currentTime + 0.005, rrMs, safeBpm);
+    this.emitPulse(safeBpm, true);
   }
 
   public startPreviewLoop(bpm: number = 68): void {
@@ -599,9 +611,14 @@ class HeartbeatAudioEngineService {
       startSec + (cfg.doubleBeat ? s2DelaySec + decaySec * 0.9 : decaySec) + 0.12;
 
     let cleaned = false;
+    let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
     const disconnectChain = () => {
       if (cleaned) return;
       cleaned = true;
+      if (cleanupTimer !== null) {
+        clearTimeout(cleanupTimer);
+        cleanupTimer = null;
+      }
       try {
         filter.disconnect();
         panner?.disconnect();
@@ -644,7 +661,7 @@ class HeartbeatAudioEngineService {
 
     // Fallback cleanup timer only if Web Audio mock omits onended callback firing
     const cleanupMs = Math.max(120, Math.ceil((endSec - ctx.currentTime) * 1000) + 60);
-    setTimeout(disconnectChain, cleanupMs);
+    cleanupTimer = setTimeout(disconnectChain, cleanupMs);
   }
 
   private synthesizeStrike(

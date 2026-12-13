@@ -31,11 +31,16 @@ const coarseGrain = (data: number[], scale: number): number[] => {
  * series standard deviation is held constant across coarse-grained scales.
  */
 export const sampleEntropy = (
-    data: number[],
+    rawData: number[],
     m: number = 2,
     r: number = 0.2,
     fixedSd?: number
 ): number => {
+    const start = Math.max(0, rawData.length - 600);
+    const data: number[] = [];
+    for (let i = start; i < rawData.length; i++) {
+        if (Number.isFinite(rawData[i])) data.push(rawData[i]);
+    }
     const N = data.length;
     if (N < m + 5) return 0;
 
@@ -88,7 +93,12 @@ export const sampleEntropy = (
  * Computes SampEn across coarse-grained scales using the original series' SD
  * for tolerance `r * SD_orig`.
  */
-export const calculateMSE = (rrIntervals: number[], maxScale: number = 5): MSEMetrics => {
+export const calculateMSE = (rawRrIntervals: number[], maxScale: number = 5): MSEMetrics => {
+    const start = Math.max(0, rawRrIntervals.length - 600);
+    const rrIntervals: number[] = [];
+    for (let i = start; i < rawRrIntervals.length; i++) {
+        if (Number.isFinite(rawRrIntervals[i])) rrIntervals.push(rawRrIntervals[i]);
+    }
     const N = rrIntervals.length;
     if (N < 60) {
         return { scales: [], entropy: [], complexityIndex: 0 };

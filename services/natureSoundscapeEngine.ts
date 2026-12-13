@@ -952,6 +952,32 @@ export class BiofeedbackSampleEngine {
     turnaround: false
   };
   private loadingListeners = new Set<(state: SoundscapeLoadingState) => void>();
+  private cleanupsByCtx = new Map<AudioContext, Set<() => void>>();
+
+  private registerCleanup(ctx: AudioContext, fn: () => void): () => void {
+    let set = this.cleanupsByCtx.get(ctx);
+    if (!set) {
+      set = new Set();
+      this.cleanupsByCtx.set(ctx, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+    };
+  }
+
+  public releaseContext(ctx: AudioContext): void {
+    const set = this.cleanupsByCtx.get(ctx);
+    if (!set) return;
+    this.cleanupsByCtx.delete(ctx);
+    set.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    });
+  }
 
   getLoadingState(): SoundscapeLoadingState {
     return { ...this.loadingState };
@@ -999,6 +1025,15 @@ export class BiofeedbackSampleEngine {
     this.livingGain = g;
     this.livingWetSend = wetSend;
     this.droneSlot.outputNode = lpf;
+    this.registerCleanup(ctx, () => {
+      try {
+        lpf.disconnect();
+        g.disconnect();
+        wetSend.disconnect();
+      } catch {
+        // ignore
+      }
+    });
 
     if (this.watchdogId !== null) clearInterval(this.watchdogId);
     this.watchdogId = setInterval(() => {
@@ -1018,6 +1053,13 @@ export class BiofeedbackSampleEngine {
     this.clearLoopSlot(this.droneSlot, 0.08);
     this.clearCueSlot(this.syncCueSlot);
     this.clearCueSlot(this.turnaroundCueSlot);
+    try {
+      this.livingLpf?.disconnect();
+      this.livingGain?.disconnect();
+      this.livingWetSend?.disconnect();
+    } catch {
+      // ignore
+    }
 
     this.breathSlot.outputNode = null;
     this.droneSlot.outputNode = null;
@@ -1204,11 +1246,19 @@ export class BiofeedbackSampleEngine {
     const decks = st.decks.splice(0, st.decks.length);
     for (const d of decks) {
       try {
-        d.gain.gain.cancelScheduledValues(now);
+        if (typeof (d.gain.gain as any).cancelAndHoldAtTime === 'function') {
+          (d.gain.gain as any).cancelAndHoldAtTime(now);
+        } else {
+          d.gain.gain.cancelScheduledValues(now);
+        }
         d.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.02, fadeSec * 0.35));
+      } catch {
+        // ignore overlapping curve param error so src.stop() always executes
+      }
+      try {
         d.src.stop(now + fadeSec + 0.08);
       } catch {
-        // ignore
+        // ignore already stopped
       }
     }
   }
@@ -1225,12 +1275,21 @@ export class BiofeedbackSampleEngine {
     }
     const now = this.ctx?.currentTime ?? 0;
     if (st.activeVoice && st.activeVoice.stopAt > now) {
+      const voice = st.activeVoice;
       try {
-        st.activeVoice.gain.gain.cancelScheduledValues(now);
-        st.activeVoice.gain.gain.setTargetAtTime(0.0001, now, 0.06);
-        st.activeVoice.src.stop(now + 0.24);
+        if (typeof (voice.gain.gain as any).cancelAndHoldAtTime === 'function') {
+          (voice.gain.gain as any).cancelAndHoldAtTime(now);
+        } else {
+          voice.gain.gain.cancelScheduledValues(now);
+        }
+        voice.gain.gain.setTargetAtTime(0.0001, now, 0.06);
       } catch {
-        // ignore
+        // ignore overlapping curve param error so src.stop() always executes
+      }
+      try {
+        voice.src.stop(now + 0.24);
+      } catch {
+        // ignore already stopped
       }
     }
     st.activeVoice = null;
@@ -1364,7 +1423,13 @@ export class BiofeedbackSampleEngine {
 
     st.decks.push({ src, gain: g, endAt: atTime + realDur });
 
-    src.onended = () => {
+    const deckCtx = this.ctx;
+    let cleaned = false;
+    let unregister: (() => void) | null = null;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      unregister?.();
       try {
         src.disconnect();
         g.disconnect();
@@ -1373,6 +1438,8 @@ export class BiofeedbackSampleEngine {
         // ignore
       }
     };
+    unregister = this.registerCleanup(deckCtx, cleanup);
+    src.onended = cleanup;
     src.start(atTime, startSec, spanSec);
   }
 
@@ -1430,12 +1497,21 @@ export class BiofeedbackSampleEngine {
 
     const now = this.ctx.currentTime;
     if (st.activeVoice && st.activeVoice.stopAt > now + 0.05) {
+      const prevVoice = st.activeVoice;
       try {
-        st.activeVoice.gain.gain.cancelScheduledValues(now);
-        st.activeVoice.gain.gain.setTargetAtTime(0.0001, now, 0.07);
-        st.activeVoice.src.stop(now + 0.28);
+        if (typeof (prevVoice.gain.gain as any).cancelAndHoldAtTime === 'function') {
+          (prevVoice.gain.gain as any).cancelAndHoldAtTime(now);
+        } else {
+          prevVoice.gain.gain.cancelScheduledValues(now);
+        }
+        prevVoice.gain.gain.setTargetAtTime(0.0001, now, 0.07);
       } catch {
-        // ignore
+        // ignore overlapping curve param error so src.stop() always executes
+      }
+      try {
+        prevVoice.src.stop(now + 0.28);
+      } catch {
+        // ignore already stopped
       }
       st.activeVoice = null;
     }
@@ -1479,7 +1555,13 @@ export class BiofeedbackSampleEngine {
 
     st.activeVoice = { src, gain: g, stopAt: now + realDur };
 
-    src.onended = () => {
+    const cueCtx = this.ctx;
+    let cleaned = false;
+    let unregister: (() => void) | null = null;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      unregister?.();
       if (st.activeVoice?.src === src) {
         st.activeVoice = null;
       }
@@ -1494,6 +1576,8 @@ export class BiofeedbackSampleEngine {
         // ignore
       }
     };
+    unregister = this.registerCleanup(cueCtx, cleanup);
+    src.onended = cleanup;
     src.start(now, win.startSec, win.durSec);
   }
 }

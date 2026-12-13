@@ -2,7 +2,8 @@
 import {
   analyzeBentovStandingWave,
   AccSamplePoint,
-  EMPTY_BENTOV_ANALYSIS
+  EMPTY_BENTOV_ANALYSIS,
+  resetBentovCache
 } from './bentovDsp';
 import {
   createBeatPipelineState,
@@ -15,15 +16,17 @@ import type { HemodynamicMetrics } from '../types';
 
 const ctx: Worker = self as any;
 let bentovAccRing: AccSamplePoint[] = [];
+let workerEpoch = 0;
 
 const onRPeak = (rPeakMs: number, amp: number) => {
-  ctx.postMessage({ type: 'R_PEAK_DETECTED', payload: { time: rPeakMs, amp } });
+  ctx.postMessage({ type: 'R_PEAK_DETECTED', payload: { time: rPeakMs, amp }, epoch: workerEpoch });
 };
 
 const state = createBeatPipelineState(onRPeak);
 
 self.onmessage = (e: MessageEvent) => {
   const { type, payload, epoch } = e.data;
+  if (typeof epoch === 'number') workerEpoch = epoch;
 
   // --- A. MAIN PHYSICS LOOP (Unified Beat Pipeline) ---
   if (type === 'PROCESS_BEAT') {
@@ -149,6 +152,7 @@ self.onmessage = (e: MessageEvent) => {
   // --- F. RESET ---
   if (type === 'RESET_ENGINES') {
     resetBeatPipelineState(state, onRPeak);
+    resetBentovCache();
     bentovAccRing = [];
     ctx.postMessage({ type: 'BENTOV_READY', payload: EMPTY_BENTOV_ANALYSIS, epoch });
     ctx.postMessage({ type: 'RESET_COMPLETE', epoch });

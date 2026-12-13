@@ -148,8 +148,10 @@ export const App: React.FC = () => {
              const savedPresets = localStorage.getItem('ui_presets');
              if (savedPresets) {
                  const parsed = JSON.parse(savedPresets) as UIPreset[];
-                 const found = parsed.find(p => p.id === defaultId);
-                 if (found) return found.config;
+                 const found = Array.isArray(parsed) ? parsed.find(p => p && p.id === defaultId) : undefined;
+                 if (found && found.config && typeof found.config === 'object' && typeof found.config.appBgColor === 'string') {
+                   return found.config;
+                 }
              }
              // 2. Check Factory
              const factory = FACTORY_PRESETS.find(p => p.id === defaultId);
@@ -2064,7 +2066,17 @@ export const App: React.FC = () => {
               moduleId={focusedModuleId}
               bpm={hrmData.bpm}
               coherenceScore={spectralMetrics.coherenceScore}
+              coherenceReady={
+                diagnosticsMetrics.readinessContract
+                  ? diagnosticsMetrics.readinessContract.spectralReady
+                  : spectralMetrics.totalPower > 0
+              }
               rmssd={vagalMetrics.rmssd}
+              vagalReady={
+                diagnosticsMetrics.readinessContract
+                  ? diagnosticsMetrics.readinessContract.cardiacReady
+                  : vagalMetrics.state !== 'CALIBRATING'
+              }
               themeMode={themeMode}
               onToggleDayNight={handleToggleDayNight}
               onClose={() => setFocusedModuleId(null)}

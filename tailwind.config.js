@@ -12,7 +12,12 @@ export default {
     './utils/**/*.{ts,tsx}'
   ],
   theme: {
-    extend: {}
+    extend: {
+      opacity: {
+        ...Object.fromEntries(Array.from({ length: 101 }, (_, i) => [String(i), (i / 100).toString()])),
+        ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`0${i + 1}`, ((i + 1) / 100).toString()]))
+      }
+    }
   },
   plugins: []
 };

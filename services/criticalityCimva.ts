@@ -15,7 +15,8 @@
 import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
 import type { AdvancedComplexityMetrics, CimvaCsdMetrics, CimvaWindowPoint } from '../types';
 
-const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const clamp = (v: number, lo: number, hi: number) =>
+  Number.isFinite(v) ? (v < lo ? lo : v > hi ? hi : v) : lo;
 
 function mean(a: ArrayLike<number>): number {
   if (!a.length) return 0;
@@ -70,12 +71,19 @@ function lag1Autocorr(a: ArrayLike<number>): number {
  * D_ij^m = exp(-(d_ij / r)^n) rather than SampEn's brittle Heaviside step cutoff.
  */
 export function fuzzyEntropy(
-  data: ArrayLike<number>,
+  rawData: ArrayLike<number>,
   m = 2,
   rRatio = 0.15,
   powerN = 2,
   fixedSd?: number
 ): number {
+  const cap = 600;
+  const start = Math.max(0, rawData.length - cap);
+  const data: number[] = [];
+  for (let i = start; i < rawData.length; i++) {
+    const v = rawData[i];
+    if (Number.isFinite(v)) data.push(v);
+  }
   const N = data.length;
   if (N < m + 6) return 0;
   const sd = fixedSd ?? Math.sqrt(variance(data));
@@ -638,8 +646,29 @@ export function loadCimvaBaseline(): CimvaPersonalBaseline | null {
     const raw = localStorage.getItem(CIMVA_BASELINE_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
-    if (p && typeof p.rmssd === 'number' && p.rmssd > 0 && typeof p.lag1Ac === 'number') {
-      return p as CimvaPersonalBaseline;
+    if (
+      p &&
+      typeof p === 'object' &&
+      typeof p.rmssd === 'number' &&
+      Number.isFinite(p.rmssd) &&
+      p.rmssd > 0 &&
+      typeof p.lag1Ac === 'number' &&
+      Number.isFinite(p.lag1Ac)
+    ) {
+      return {
+        rmssd: p.rmssd,
+        lag1Ac: p.lag1Ac,
+        variance:
+          typeof p.variance === 'number' && Number.isFinite(p.variance) && p.variance >= 0
+            ? p.variance
+            : p.rmssd * p.rmssd,
+        skewness:
+          typeof p.skewness === 'number' && Number.isFinite(p.skewness) ? p.skewness : 0,
+        capturedAt:
+          typeof p.capturedAt === 'number' && Number.isFinite(p.capturedAt)
+            ? p.capturedAt
+            : Date.now()
+      };
     }
     return null;
   } catch {
@@ -726,7 +755,7 @@ export class CimvaCsdEngine {
     }
     const rmssd = Math.sqrt(dsq / Math.max(1, win.length - 1));
     const sm = evaluateRhythmSmoothness(win);
-    const weberFastRecovery = rmssd * sm.smoothnessFactor >= WEBER_RMSSD_RECOVERY_SPLIT_MS;
+    const weberFastRecovery = !sm.isFragmented && rmssd * sm.smoothnessFactor >= WEBER_RMSSD_RECOVERY_SPLIT_MS;
 
     // Detect narrowband coherent periodic RSA pacing (e.g. 4.5-9 bpm resonant breathing):
     // A smooth periodic sinusoid has high lag-1 AC (> 0.65) YET strongly inverts to negative AC

@@ -312,13 +312,18 @@ const D2_RADII = 12;
  * radii mostly measure the noise on the loop, larger ones the cloud's edge.
  */
 export function correlationDimension(
-  x: ArrayLike<number>,
+  rawX: ArrayLike<number>,
   tau: number,
   theiler: number,
   qLo = D2_Q_LO,
   qHi = D2_Q_HI
 ): D2Result {
   const bad: D2Result = { d2: 0, r2: 0, valid: false, pairs: 0, logR: [], logC: [] };
+  const start = Math.max(0, rawX.length - 512);
+  const x: number[] = [];
+  for (let i = start; i < rawX.length; i++) {
+    if (Number.isFinite(rawX[i])) x.push(rawX[i]);
+  }
   const M = embedCount(x.length, tau);
   const w = Math.max(0, Math.floor(theiler));
   const span = M - w - 1;
@@ -427,7 +432,12 @@ export interface LyapunovResult {
  * Noise also gives a positive slope, so this is only a Lyapunov exponent when
  * the surrogate test supports deterministic structure.
  */
-export function lyapunovRosenstein(x: ArrayLike<number>, tau: number, theiler: number, horizon = 8, fitSteps = 4): LyapunovResult {
+export function lyapunovRosenstein(rawX: ArrayLike<number>, tau: number, theiler: number, horizon = 8, fitSteps = 4): LyapunovResult {
+  const start = Math.max(0, rawX.length - 512);
+  const x: number[] = [];
+  for (let i = start; i < rawX.length; i++) {
+    if (Number.isFinite(rawX[i])) x.push(rawX[i]);
+  }
   const M = embedCount(x.length, tau);
   const limit = M - horizon;
   const bad: LyapunovResult = { perBeat: 0, curve: [], valid: false };

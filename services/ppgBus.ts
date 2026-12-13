@@ -17,6 +17,12 @@ let lastPushPerf = 0;
 
 export function pushPpgSample(v: number, t: number): void {
   if (!Number.isFinite(v) || !Number.isFinite(t)) return;
+  if (sampleCount > 0) {
+    const newestIdx = (sampleHead - 1 + SAMPLE_CAP) % SAMPLE_CAP;
+    if (t < sampleT[newestIdx] - 1000) {
+      clearPpgBus();
+    }
+  }
   sampleT[sampleHead] = t;
   sampleV[sampleHead] = v;
   sampleHead = (sampleHead + 1) % SAMPLE_CAP;
@@ -28,7 +34,11 @@ export function pushRPeak(t: number): void {
   if (!Number.isFinite(t)) return;
   if (beatCount > 0) {
     const prevT = beatT[(beatHead - 1 + BEAT_CAP) % BEAT_CAP];
-    if (Math.abs(t - prevT) < 220) return;
+    if (t < prevT - 1000) {
+      beatHead = beatCount = 0;
+    } else if (Math.abs(t - prevT) < 220) {
+      return;
+    }
   }
   beatT[beatHead] = t;
   beatHead = (beatHead + 1) % BEAT_CAP;
@@ -63,14 +73,14 @@ export function readPpgWindow(windowMs: number): PpgWindow {
 
   for (let k = sampleCount; k >= 1; k--) {
     const idx = (sampleHead - k + SAMPLE_CAP) % SAMPLE_CAP;
-    if (sampleT[idx] >= cutoff) {
+    if (sampleT[idx] >= cutoff && sampleT[idx] <= latestT) {
       t.push(sampleT[idx]);
       v.push(sampleV[idx]);
     }
   }
   for (let k = beatCount; k >= 1; k--) {
     const idx = (beatHead - k + BEAT_CAP) % BEAT_CAP;
-    if (beatT[idx] >= cutoff - 1000) rPeaks.push(beatT[idx]);
+    if (beatT[idx] >= cutoff - 1000 && beatT[idx] <= latestT + 250) rPeaks.push(beatT[idx]);
   }
   return { t, v, rPeaks, latestT, latestPerf: lastPushPerf };
 }

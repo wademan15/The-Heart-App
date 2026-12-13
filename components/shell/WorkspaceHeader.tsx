@@ -203,7 +203,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     <div ref={shellHeaderRef} className="sticky top-0 z-[60] w-full">
       {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2.5 md:gap-4 lg:gap-6">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2 md:gap-2.5 lg:gap-6">
           {/* Zone 1: Permanent Sidebar Trigger + Brand Wordmark */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
@@ -239,7 +239,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Zone 2: Desktop Workspace Links OR Mobile Quiet Vitals */}
           <nav
             aria-label="Workspace presets"
-            className="hidden md:flex flex-wrap items-center justify-center gap-x-4 lg:gap-x-6 gap-y-1 min-w-0"
+            className="hidden md:flex flex-wrap items-center justify-center gap-x-2.5 lg:gap-x-5 xl:gap-x-6 gap-y-1 min-w-0"
           >
             {WORKSPACE_PRESETS.map(preset => {
               const active = activeLayoutId === preset.id;
@@ -251,14 +251,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   onClick={() => onSelectLayout(preset.id)}
                   className={
                     isAlien
-                      ? `px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all ${
+                      ? `px-2.5 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all ${
                           active
                             ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
                             : isDarkMode
                               ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
                               : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
                         }`
-                      : `relative py-2.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      : `relative py-2.5 text-xs lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                           active
                             ? isDarkMode
                               ? 'text-white'

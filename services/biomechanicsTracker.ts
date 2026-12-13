@@ -723,7 +723,15 @@ export function loadStillnessSessions(): StillnessSessionRecord[] {
   try {
     const raw = localStorage.getItem(LEDGER_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (r: unknown): r is StillnessSessionRecord =>
+            Boolean(r) &&
+            typeof r === 'object' &&
+            typeof (r as StillnessSessionRecord).timestamp === 'number' &&
+            Number.isFinite((r as StillnessSessionRecord).timestamp)
+        )
+      : [];
   } catch {
     return [];
   }
@@ -744,7 +752,7 @@ export function appendStillnessSession(rec: Omit<StillnessSessionRecord, 'id' | 
 export function baselineSwayArea(records: StillnessSessionRecord[]): number | null {
   const vals = records
     .slice(0, 10)
-    .map(r => r.swayAreaDeg2)
+    .map(r => (r && typeof r === 'object' ? r.swayAreaDeg2 : null))
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
     .sort((a, b) => a - b);
   if (vals.length < 2) return null;

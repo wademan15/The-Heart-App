@@ -436,10 +436,12 @@ export class PlanetaryAudioEngine {
     if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     if (this.wetGain) {
-      this.wetGain.gain.setTargetAtTime(config.wetness, now, 0.08);
+      const wet = Number.isFinite(config.wetness) ? Math.max(0, Math.min(1, config.wetness)) : 0.25;
+      this.wetGain.gain.setTargetAtTime(wet, now, 0.08);
     }
     if (this.reverbModGain) {
-      this.reverbModGain.gain.setTargetAtTime(config.modulation * 0.005, now, 0.08);
+      const mod = Number.isFinite(config.modulation) ? Math.max(0, Math.min(1, config.modulation)) : 0.2;
+      this.reverbModGain.gain.setTargetAtTime(mod * 0.005, now, 0.08);
     }
 
     const token = this.sessionToken;
@@ -483,13 +485,17 @@ export class PlanetaryAudioEngine {
   ): void {
     if (!this.active || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
+    const safeAtk = Number.isFinite(attackTime) ? Math.max(0.02, attackTime) : 0.08;
+    const safeRel = Number.isFinite(releaseTime) ? Math.max(0.05, releaseTime) : 0.2;
     this.voices.forEach((node, id) => {
       const isWinner = id === winnerId && !audioArbiter.isMuted();
-      const target = isWinner ? (volumes[id] ?? 0.5) * HEADROOM_SCALER : 0;
+      const rawVol = volumes[id];
+      const safeVol = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.5;
+      const target = isWinner ? safeVol * HEADROOM_SCALER : 0;
       node.g.gain.setTargetAtTime(
         target,
         now,
-        isWinner ? Math.max(0.02, attackTime) : Math.max(0.05, releaseTime)
+        isWinner ? safeAtk : safeRel
       );
     });
   }
@@ -567,8 +573,11 @@ export class PlanetaryAudioEngine {
     wetOut: AudioNode | null,
     when?: number
   ): void {
-    const now = Math.max(ctx.currentTime, when ?? ctx.currentTime);
-    const masterVol = Math.max(0.001, volume * 0.78);
+    const safeWhen = Number.isFinite(when) ? when! : ctx.currentTime;
+    const now = Math.max(ctx.currentTime, safeWhen);
+    const safeVol = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0;
+    if (safeVol <= 0.0005) return;
+    const masterVol = Math.max(0.001, safeVol * 0.78);
 
     const osc = ctx.createOscillator();
     osc.type = kickConfig.waveType;
@@ -576,11 +585,12 @@ export class PlanetaryAudioEngine {
     const oscGain = ctx.createGain();
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.value = kickConfig.lpfCutoff;
+    lpf.frequency.value = Number.isFinite(kickConfig.lpfCutoff) ? Math.max(40, Math.min(12000, kickConfig.lpfCutoff)) : 240;
     lpf.Q.value = -3.0103;
 
+    const safeSat = Number.isFinite(kickConfig.saturation) ? Math.max(0, Math.min(100, kickConfig.saturation)) : 0;
     const shaper = ctx.createWaveShaper();
-    shaper.curve = this.getDistortionCurve(Math.round(kickConfig.saturation));
+    shaper.curve = this.getDistortionCurve(Math.round(safeSat));
     shaper.oversample = '2x';
 
     osc.connect(oscGain);
@@ -589,15 +599,18 @@ export class PlanetaryAudioEngine {
     shaper.connect(dryOut);
     if (wetOut) shaper.connect(wetOut);
 
-    osc.frequency.setValueAtTime(Math.max(25, kickConfig.pitchStart), now);
-    osc.frequency.exponentialRampToValueAtTime(
-      Math.max(20, kickConfig.baseFreq),
-      now + Math.max(0.01, kickConfig.pitchDecay)
-    );
+    const pStart = Number.isFinite(kickConfig.pitchStart) ? Math.max(25, kickConfig.pitchStart) : 110;
+    const pBase = Number.isFinite(kickConfig.baseFreq) ? Math.max(20, kickConfig.baseFreq) : 50;
+    const pDecay = Number.isFinite(kickConfig.pitchDecay) ? Math.max(0.01, kickConfig.pitchDecay) : 0.08;
+    const aAtk = Number.isFinite(kickConfig.ampAttack) ? Math.max(0.002, kickConfig.ampAttack) : 0.005;
+    const aDec = Number.isFinite(kickConfig.ampDecay) ? Math.max(0.05, kickConfig.ampDecay) : 0.25;
+
+    osc.frequency.setValueAtTime(pStart, now);
+    osc.frequency.exponentialRampToValueAtTime(pBase, now + pDecay);
 
     oscGain.gain.setValueAtTime(0.0001, now);
-    oscGain.gain.linearRampToValueAtTime(masterVol, now + Math.max(0.002, kickConfig.ampAttack));
-    oscGain.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(0.05, kickConfig.ampDecay));
+    oscGain.gain.linearRampToValueAtTime(masterVol, now + aAtk);
+    oscGain.gain.exponentialRampToValueAtTime(0.0008, now + aDec);
 
     osc.onended = () => {
       [osc, oscGain, lpf, shaper].forEach((n) => {
@@ -610,7 +623,7 @@ export class PlanetaryAudioEngine {
     };
 
     osc.start(now);
-    osc.stop(now + Math.max(0.05, kickConfig.ampDecay) + 0.08);
+    osc.stop(now + aDec + 0.08);
 
     if (kickConfig.clickLevel > 0.01 && this.noiseBuffer) {
       const noiseSrc = ctx.createBufferSource();

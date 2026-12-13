@@ -199,109 +199,141 @@ const smoothnessPriorsDetrend = (signal: number[], sampleRate = 4, fcHz = 0.030)
 
 export class MathCore {
   static mean(data: number[]): number {
-    if (!data.length) return 0;
     let sum = 0;
-    for (let i = 0; i < data.length; i++) sum += data[i];
-    return sum / data.length;
+    let count = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      if (Number.isFinite(v)) {
+        sum += v;
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : 0;
   }
 
   static stdDev(data: number[]): number {
-    if (data.length < 2) return 0;
-    const m = this.mean(data);
+    let count = 0;
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      if (Number.isFinite(v)) {
+        sum += v;
+        count++;
+      }
+    }
+    if (count < 2) return 0;
+    const m = sum / count;
     let sq = 0;
     for (let i = 0; i < data.length; i++) {
-      const d = data[i] - m;
+      const v = data[i];
+      if (!Number.isFinite(v)) continue;
+      const d = v - m;
       sq += d * d;
     }
-    return Math.sqrt(sq / (data.length - 1));
+    return Math.sqrt(sq / (count - 1));
   }
 
   static skewness(data: number[]): number {
-    if (data.length < 3) return 0;
-    const m = this.mean(data);
-    const s = this.stdDev(data);
-    if (s === 0) return 0;
-    const n = data.length;
+    const clean = data.filter(Number.isFinite);
+    if (clean.length < 3) return 0;
+    const m = this.mean(clean);
+    const s = this.stdDev(clean);
+    if (!(s > 1e-12)) return 0;
+    const n = clean.length;
     let acc = 0;
     for (let i = 0; i < n; i++) {
-      const z = (data[i] - m) / s;
+      const z = (clean[i] - m) / s;
       acc += z * z * z;
     }
-    return (n / ((n - 1) * (n - 2))) * acc;
+    return safeNum((n / ((n - 1) * (n - 2))) * acc);
   }
 
   static kurtosis(data: number[]): number {
-    if (data.length < 4) return 0;
-    const m = this.mean(data);
-    const s = this.stdDev(data);
-    if (s === 0) return 0;
-    const n = data.length;
+    const clean = data.filter(Number.isFinite);
+    if (clean.length < 4) return 0;
+    const m = this.mean(clean);
+    const s = this.stdDev(clean);
+    if (!(s > 1e-12)) return 0;
+    const n = clean.length;
     let fourthDiff = 0;
     for (let i = 0; i < n; i++) {
-      const z = (data[i] - m) / s;
+      const z = (clean[i] - m) / s;
       const z2 = z * z;
       fourthDiff += z2 * z2;
     }
-    return (
+    return safeNum(
       ((n * (n + 1)) / ((n - 1) * (n - 2) * (n - 3))) * fourthDiff -
-      (3 * Math.pow(n - 1, 2)) / ((n - 2) * (n - 3))
+        (3 * Math.pow(n - 1, 2)) / ((n - 2) * (n - 3))
     );
   }
 
   static spectralEntropy(psd: number[]): number {
     if (psd.length < 2) return 0;
     let sum = 0;
-    for (let i = 0; i < psd.length; i++) sum += psd[i];
+    for (let i = 0; i < psd.length; i++) {
+      const v = psd[i];
+      if (Number.isFinite(v) && v > 0) sum += v;
+    }
     if (sum <= 0) return 0;
     let entropy = 0;
     for (let i = 0; i < psd.length; i++) {
-      const p = psd[i] / sum;
-      if (p > 0) entropy -= p * Math.log2(p);
+      const v = psd[i];
+      if (!Number.isFinite(v) || v <= 0) continue;
+      const p = v / sum;
+      entropy -= p * Math.log2(p);
     }
     const denom = Math.log2(psd.length);
-    return denom > 0 ? entropy / denom : 0;
+    return denom > 0 ? safeNum(entropy / denom) : 0;
   }
 
   static turningPointRatio(data: number[]): number {
-    if (data.length < 3) return 0;
+    const clean = data.filter(Number.isFinite);
+    if (clean.length < 3) return 0;
     let turns = 0;
-    for (let i = 1; i < data.length - 1; i++) {
+    for (let i = 1; i < clean.length - 1; i++) {
       if (
-        (data[i] > data[i - 1] && data[i] > data[i + 1]) ||
-        (data[i] < data[i - 1] && data[i] < data[i + 1])
+        (clean[i] > clean[i - 1] && clean[i] > clean[i + 1]) ||
+        (clean[i] < clean[i - 1] && clean[i] < clean[i + 1])
       ) {
         turns++;
       }
     }
-    return turns / (data.length - 2);
+    return turns / (clean.length - 2);
   }
 
   static zeroCrossingRate(data: number[]): number {
-    if (data.length < 2) return 0;
+    const clean = data.filter(Number.isFinite);
+    if (clean.length < 2) return 0;
     let count = 0;
-    for (let i = 1; i < data.length; i++) {
-      if ((data[i] >= 0 && data[i - 1] < 0) || (data[i] < 0 && data[i - 1] >= 0)) {
+    for (let i = 1; i < clean.length; i++) {
+      if ((clean[i] >= 0 && clean[i - 1] < 0) || (clean[i] < 0 && clean[i - 1] >= 0)) {
         count++;
       }
     }
-    return count / (data.length - 1);
+    return count / (clean.length - 1);
   }
 
   static correlate(x: number[], y: number[]): number {
-    const n = Math.min(x.length, y.length);
-    if (n < 2) return 0;
+    const rawN = Math.min(x.length, y.length);
+    if (rawN < 2) return 0;
     let sx = 0;
     let sy = 0;
-    for (let i = 0; i < n; i++) {
-      sx += x[i];
-      sy += y[i];
+    let n = 0;
+    for (let i = 0; i < rawN; i++) {
+      if (Number.isFinite(x[i]) && Number.isFinite(y[i])) {
+        sx += x[i];
+        sy += y[i];
+        n++;
+      }
     }
+    if (n < 2) return 0;
     const mx = sx / n;
     const my = sy / n;
     let num = 0;
     let den1 = 0;
     let den2 = 0;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < rawN; i++) {
+      if (!Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
       const dx = x[i] - mx;
       const dy = y[i] - my;
       num += dx * dy;
@@ -309,25 +341,31 @@ export class MathCore {
       den2 += dy * dy;
     }
     const den = Math.sqrt(den1 * den2);
-    return den === 0 ? 0 : num / den;
+    return den === 0 ? 0 : safeNum(num / den);
   }
 
   static linearSlope(x: number[], y: number[]): number {
-    const n = x.length;
-    if (n !== y.length || n < 2) return 0;
+    const rawN = Math.min(x.length, y.length);
+    if (x.length !== y.length || rawN < 2) return 0;
     let sumX = 0;
     let sumY = 0;
     let sumXY = 0;
     let sumXX = 0;
-    for (let i = 0; i < n; i++) {
-      sumX += x[i];
-      sumY += y[i];
-      sumXY += x[i] * y[i];
-      sumXX += x[i] * x[i];
+    let n = 0;
+    for (let i = 0; i < rawN; i++) {
+      const xi = x[i];
+      const yi = y[i];
+      if (!Number.isFinite(xi) || !Number.isFinite(yi)) continue;
+      sumX += xi;
+      sumY += yi;
+      sumXY += xi * yi;
+      sumXX += xi * xi;
+      n++;
     }
+    if (n < 2) return 0;
     const denom = n * sumXX - sumX * sumX;
     if (Math.abs(denom) < 1e-12) return 0;
-    return (n * sumXY - sumX * sumY) / denom;
+    return safeNum((n * sumXY - sumX * sumY) / denom);
   }
 }
 
@@ -337,7 +375,10 @@ export class SignalConditioner {
    * physiological beat timestamps. Eliminates linear-interp HF sinc^4 roll-off (-15..-38%)
    * while guaranteeing zero overshoot/ringing adjacent to brisk vagal transitions.
    */
-  static resample(rr: number[], targetHz: number = 4): number[] {
+  static resample(rawRr: number[], targetHz: number = 4): number[] {
+    if (!Number.isFinite(targetHz) || targetHz <= 0) return [];
+    const safeHz = Math.min(64, targetHz);
+    const rr = rawRr.filter(v => Number.isFinite(v) && v >= 200 && v <= 5000);
     const n = rr.length;
     if (n < 2) return [];
     const tAxis = new Float64Array(n);
@@ -381,11 +422,12 @@ export class SignalConditioner {
     }
 
     const output: number[] = [];
-    const step = 1 / targetHz;
+    const step = 1 / safeHz;
     let t = tAxis[0];
     const endTime = tAxis[n - 1];
     let idx = 0;
-    while (t <= endTime && idx < n - 1) {
+    const MAX_RESAMPLED_POINTS = 65536;
+    while (t <= endTime && idx < n - 1 && output.length < MAX_RESAMPLED_POINTS) {
       while (idx < n - 1 && t > tAxis[idx + 1]) idx++;
       if (idx >= n - 1) break;
       const t0 = tAxis[idx];
@@ -493,10 +535,14 @@ export class SpectralAnalyzer {
    * tapered to zero by a single multi-minute Hann window.
    */
   static generatePSD(
-    signal: number[],
+    rawSignal: number[],
     sampleRate: number,
     maxFreq: number = 0.5
   ): { freqs: number[]; psd: number[] } {
+    if (!Number.isFinite(sampleRate) || sampleRate <= 0 || !Number.isFinite(maxFreq) || maxFreq <= 0) {
+      return { freqs: [], psd: [] };
+    }
+    const signal = rawSignal.filter(Number.isFinite);
     const N = signal.length;
     if (N < 32) return { freqs: [], psd: [] };
 
@@ -584,11 +630,15 @@ export class SpectralAnalyzer {
   }
 
   static analyze(
-    psd: number[],
-    freqs: number[],
+    rawPsd: number[],
+    rawFreqs: number[],
     smoothness?: RhythmSmoothnessCoordinate
   ): SpectralMetrics {
-    if (freqs.length < 2 || psd.length < 2) {
+    const len = Math.min(rawFreqs.length, rawPsd.length);
+    const psd = rawPsd.slice(0, len).map(v => (Number.isFinite(v) && v >= 0 ? v : 0));
+    const freqs = rawFreqs.slice(0, len);
+    const validFreqs = freqs.every(Number.isFinite);
+    if (freqs.length < 2 || psd.length < 2 || !validFreqs) {
       return {
         vlfPower: 0,
         lfPower: 0,
@@ -700,12 +750,12 @@ export class SpectralAnalyzer {
       stateDescription = 'Very low frequency thermoregulatory / humic baseline.';
       stateColor = '#f59e0b';
     } else if (peakF <= 0.15) {
-      spectralState = coherenceScore > 50 ? 'RESONANT' : 'LF_DOMINANT';
-      stateDescription =
-        coherenceScore > 50
-          ? 'Baroreflex resonance locked near 0.1 Hz.'
-          : 'Low-frequency sympathetic / baroreflex activity.';
-      stateColor = coherenceScore > 50 ? '#38bdf8' : '#a78bfa';
+      const isResonantBand = peakF >= 0.065 && peakF <= 0.145 && coherenceScore > 50;
+      spectralState = isResonantBand ? 'RESONANT' : 'LF_DOMINANT';
+      stateDescription = isResonantBand
+        ? 'Baroreflex resonance locked near 0.1 Hz.'
+        : 'Low-frequency sympathetic / baroreflex activity.';
+      stateColor = isResonantBand ? '#38bdf8' : '#a78bfa';
     }
 
     return {
@@ -728,7 +778,9 @@ export class SpectralAnalyzer {
 }
 
 export class VagalAnalyzer {
-  static process(rr: number[], age: number): { metrics: VagalMetrics; visuals: VagalVisuals; nn50: number } {
+  static process(rawRr: number[], age: number): { metrics: VagalMetrics; visuals: VagalVisuals; nn50: number } {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
+    const safeAge = Number.isFinite(age) ? age : 35;
     if (rr.length < 2) {
       return {
         metrics: {
@@ -743,8 +795,8 @@ export class VagalAnalyzer {
           pnn50: 0,
           sdsd: 0,
           zScore: 0,
-          physioAge: age,
-          chronologicalAge: age,
+          physioAge: safeAge,
+          chronologicalAge: safeAge,
           state: 'CALIBRATING'
         },
         visuals: { rsaWave: [], poincare: [], avgRr: 0 },
@@ -807,13 +859,17 @@ export class VagalAnalyzer {
     const effRmssd = Math.max(1, rmssd * sm.smoothnessFactor);
     const effLn = effRmssd > 1 ? Math.log(effRmssd) : 0;
     const vagalAgeEst = vagalAgeFromLn(effLn, 'pooled');
-    const physioAge = sm.amplitudeFactor < 0.25 ? 0 : isFinite(vagalAgeEst.age) ? vagalAgeEst.age : age;
-    let zScore = sm.amplitudeFactor < 0.25 ? 0 : zScoreFor(effLn, age, 'pooled');
+    let physioAge = sm.amplitudeFactor < 0.25 ? 0 : isFinite(vagalAgeEst.age) ? vagalAgeEst.age : safeAge;
+    let zScore = sm.amplitudeFactor < 0.25 ? 0 : zScoreFor(effLn, safeAge, 'pooled');
     if (!isFinite(zScore)) zScore = -3.0;
+    if (sm.isFragmented) {
+      physioAge = Math.max(physioAge, safeAge);
+      zScore = Math.min(zScore, 0);
+    }
     const state: VagalMetrics['state'] =
       sm.amplitudeFactor < 0.25
         ? 'CALIBRATING'
-        : zScore > 0.5
+        : zScore > 0.5 && !sm.isFragmented
           ? 'ELITE'
           : zScore > -0.5
             ? 'NORMAL'
@@ -833,7 +889,7 @@ export class VagalAnalyzer {
         sdsd,
         zScore,
         physioAge,
-        chronologicalAge: age,
+        chronologicalAge: safeAge,
         state
       },
       visuals,
@@ -843,7 +899,8 @@ export class VagalAnalyzer {
 }
 
 export class BaevskyAnalyzer {
-  static analyze(rr: number[]): BaevskyMetrics {
+  static analyze(rawRr: number[]): BaevskyMetrics {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v >= 200 && v <= 4000);
     if (rr.length < 20) return { si: 0, amo: 0, mo: 0, mxdm: 0, zone: 'READY' };
     const bins: Record<number, number> = {};
     let modeCount = 0;
@@ -1048,7 +1105,8 @@ export class ComplexityAnalyzer {
 }
 
 export class GeometricAnalyzer {
-  static analyze(rr: number[]): { hti: number; tinn: number } {
+  static analyze(rawRr: number[]): { hti: number; tinn: number } {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v >= 200 && v <= 4000);
     if (rr.length < 20) return { hti: 0, tinn: 0 };
     const binSize = (1 / 128) * 1000; // 7.8125 ms standard Task Force bin width
     const bins = new Map<number, number>();
@@ -1069,13 +1127,17 @@ export class GeometricAnalyzer {
       if (b > maxBin) maxBin = b;
     }
 
-    if (maxCount === 0) return { hti: 0, tinn: 0 };
+    if (maxCount <= 0 || !Number.isFinite(minBin) || !Number.isFinite(maxBin)) return { hti: 0, tinn: 0 };
     const hti = rr.length / maxCount;
 
     // Task Force (1996) Triangular Interpolation of NN histogram (least-squares fit)
     const span = maxBin - minBin + 1;
+    if (!Number.isFinite(span) || span <= 0) return { hti: 0, tinn: 0 };
     if (span < 3) {
       return { hti, tinn: span * binSize };
+    }
+    if (span > 512) {
+      return { hti, tinn: Math.min(4000, span * binSize) };
     }
 
     const hist = new Float64Array(span);
@@ -1128,7 +1190,8 @@ export class GeometricAnalyzer {
 }
 
 export class AsymmetryAnalyzer {
-  static analyze(rr: number[]) {
+  static analyze(rawRr: number[]) {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
     if (rr.length < 4) {
       return { porta: 50, guzik: 50, mad: 0, pas: 0, timeIrreversibility: 0 };
     }
@@ -1206,7 +1269,8 @@ export class AsymmetryAnalyzer {
 }
 
 export class LorenzAnalyzer {
-  static analyze(rr: number[]): LorenzMetrics {
+  static analyze(rawRr: number[]): LorenzMetrics {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
     const points: { x: number; y: number; z: number }[] = [];
     for (let i = 0; i < rr.length - 2; i++) {
       points.push({ x: rr[i], y: rr[i + 1], z: rr[i + 2] });
@@ -1289,7 +1353,8 @@ export class LorenzAnalyzer {
 }
 
 export class HarmonicAnalyzer {
-  static analyze(rr: number[], tuning: string): HarmonicMetrics {
+  static analyze(rawRr: number[], tuning: string): HarmonicMetrics {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
     if (rr.length < 2) {
       return {
         currentInterval: null,
@@ -1837,6 +1902,7 @@ export class ZeroPointAnalyzer {
   }
 
   processSample(mv: number, timestamp: number) {
+    if (!Number.isFinite(mv) || !Number.isFinite(timestamp)) return;
     if (this.lastSampleT > 0) {
       const dt = timestamp - this.lastSampleT;
       if (dt > 2 && dt < 50) {
@@ -2058,7 +2124,9 @@ export class WaveletAnalyzer {
 }
 
 export class FeatureExtractor {
-  compute(accBuffer: number[], ecgBuffer: number[]): MLFeatures {
+  compute(rawAcc: number[], rawEcg: number[]): MLFeatures {
+    const accBuffer = rawAcc.filter(Number.isFinite);
+    const ecgBuffer = rawEcg.filter(Number.isFinite);
     return {
       zcrAcc: MathCore.zeroCrossingRate(accBuffer),
       zcrEcg: MathCore.zeroCrossingRate(ecgBuffer),
@@ -2471,7 +2539,39 @@ export class HemodynamicAnalyzer {
   private thermalState: 'NORMAL' | 'WARM' | 'COOLING' = 'NORMAL';
   private cameraState: 'OFF' | 'SEARCHING' | 'COVER_LENS' | 'MEASURING' | 'COOLDOWN' = 'OFF';
   private sqiBuffer: number[] = [];
+  private pulseWaveRing: number[] = [];
+  private lastRednessPct = 0;
   private calibration: { sys: number; dia: number; ptt: number } | null = null;
+
+  clearEcgTransit() {
+    this.ecgRPeakTimes = [];
+    this.patHistory = [];
+    this.pttHistory = [];
+    this.beatPat = [];
+    this.beatPtt = [];
+    this.pairedRrPtt = [];
+    this.lastAlignedRTime = 0;
+    this.consecutiveRejects = 0;
+    this.lastPep = 0;
+  }
+
+  private estimatePpgFps(): number {
+    const n = this.ppgBuffer.length;
+    if (n < 8) return 30;
+    const spanMs = this.ppgBuffer[n - 1].t - this.ppgBuffer[0].t;
+    if (!Number.isFinite(spanMs) || spanMs <= 50) return 30;
+    const fps = ((n - 1) * 1000) / spanMs;
+    return Math.max(15, Math.min(240, fps));
+  }
+
+  private hasConfirmedPeriodicPulse(nowMs: number): boolean {
+    const m = this.ppgPeakTimes.length;
+    if (m < 2) return false;
+    const latest = this.ppgPeakTimes[m - 1];
+    const prev = this.ppgPeakTimes[m - 2];
+    const interval = latest - prev;
+    return interval >= 280 && interval <= 2000 && nowMs - latest <= 2500;
+  }
 
   setThermalState(thermal: 'NORMAL' | 'WARM' | 'COOLING', cam?: HemodynamicMetrics['cameraState']) {
     this.thermalState = thermal;
@@ -2507,17 +2607,34 @@ export class HemodynamicAnalyzer {
   }
 
   processPPG(val: number, time: number, redness: number) {
+    if (!Number.isFinite(val) || !Number.isFinite(time) || !Number.isFinite(redness)) return;
+
+    const lastT = this.ppgBuffer.length > 0 ? this.ppgBuffer[this.ppgBuffer.length - 1].t : null;
+    const lastPeakT = this.ppgPeakTimes.length > 0 ? this.ppgPeakTimes[this.ppgPeakTimes.length - 1] : 0;
+    if ((lastT !== null && time < lastT - 1000) || (lastPeakT > 0 && time < lastPeakT - 1000)) {
+      this.ppgBuffer = [];
+      this.sqiBuffer = [];
+      this.pulseWaveRing = [];
+      this.ppgPeakTimes = [];
+      this.ppgFootTimes = [];
+      this.footToPeakDeltas = [];
+      this.clearEcgTransit();
+    }
+
     this.ppgBuffer.push({ t: time, v: val });
-    if (this.ppgBuffer.length > 300) this.ppgBuffer.shift();
+    if (this.ppgBuffer.length > 360) this.ppgBuffer.shift();
+
+    const fps = this.estimatePpgFps();
+    const acWindowSamples = Math.min(this.ppgBuffer.length, Math.max(45, Math.round(fps * 2.0)));
 
     let acAmplitude = 0;
     let recentMin = 0;
     let recentDc = 0;
-    if (this.ppgBuffer.length > 30) {
+    if (this.ppgBuffer.length >= 16) {
       let min = Infinity;
       let max = -Infinity;
       let sum = 0;
-      const start = Math.max(0, this.ppgBuffer.length - 60);
+      const start = Math.max(0, this.ppgBuffer.length - acWindowSamples);
       for (let i = start; i < this.ppgBuffer.length; i++) {
         const v = this.ppgBuffer[i].v;
         if (v < min) min = v;
@@ -2529,18 +2646,18 @@ export class HemodynamicAnalyzer {
       recentDc = sum / (this.ppgBuffer.length - start);
     }
 
-    // Guided placement: lens not covered -> covered but no pulse yet (hold still) -> measuring
-    const dcLevel = this.ppgBuffer.length > 30 ? recentDc : val;
-    if (redness < 0.3 || dcLevel < 10) {
-      this.cameraState = 'COVER_LENS';
-    } else if (acAmplitude > 2) {
-      this.cameraState = 'MEASURING';
+    const dcLevel = this.ppgBuffer.length >= 16 ? recentDc : val;
+    const lensCovered = redness >= 0.3 && dcLevel >= 10;
+    this.lastRednessPct = Math.max(0, Math.min(100, redness * 100));
+    if (lensCovered) {
+      this.pulseWaveRing.push(val);
+      if (this.pulseWaveRing.length > 360) this.pulseWaveRing.shift();
     } else {
-      this.cameraState = 'SEARCHING';
+      this.pulseWaveRing = [];
     }
 
     // Parabolic sub-frame peak interpolation using true inter-frame timestamp spacing
-    if (this.ppgBuffer.length >= 5) {
+    if (lensCovered && this.ppgBuffer.length >= 5) {
       const l = this.ppgBuffer.length;
       const s_2 = this.ppgBuffer[l - 5];
       const s_1 = this.ppgBuffer[l - 4];
@@ -2581,15 +2698,36 @@ export class HemodynamicAnalyzer {
       }
     }
 
+    // Guided placement: require periodic pulsatile confirmation (>=2 peaks in [280..2000] ms)
+    // or >=1 peak inside a non-saturating pulsatile buffer before transitioning to MEASURING
+    const plausibleAc = acAmplitude > 2 && acAmplitude <= dcLevel * 0.85;
+    if (!lensCovered) {
+      this.cameraState = 'COVER_LENS';
+    } else if (
+      plausibleAc &&
+      (this.hasConfirmedPeriodicPulse(time) ||
+        (this.ppgPeakTimes.length >= 1 &&
+          time - this.ppgPeakTimes[this.ppgPeakTimes.length - 1] <= 1800 &&
+          this.pulseWaveRing.length >= 45))
+    ) {
+      this.cameraState = 'MEASURING';
+    } else {
+      this.cameraState = 'SEARCHING';
+    }
+
     if (this.cameraState !== 'MEASURING') {
-      this.sqiBuffer.push(redness * 100);
+      this.sqiBuffer.push(this.lastRednessPct);
     } else {
       this.sqiBuffer.push(val);
     }
-    if (this.sqiBuffer.length > 120) this.sqiBuffer.shift();
+    if (this.sqiBuffer.length > 360) this.sqiBuffer.shift();
   }
 
   registerRPeak(time: number, _ecgVal: number) {
+    if (!Number.isFinite(time)) return;
+    if (this.ecgRPeakTimes.length > 0 && time < this.ecgRPeakTimes[this.ecgRPeakTimes.length - 1] - 1000) {
+      this.ecgRPeakTimes = [];
+    }
     this.ecgRPeakTimes.push(time);
     if (this.ecgRPeakTimes.length > 20) this.ecgRPeakTimes.shift();
     this.alignPatterns();
@@ -2627,7 +2765,7 @@ export class HemodynamicAnalyzer {
   }
 
   private alignPatterns() {
-    if (this.ecgRPeakTimes.length < 1 || this.ppgFootTimes.length < 1) return;
+    if (this.ppgPeakTimes.length < 2 || this.ecgRPeakTimes.length < 1 || this.ppgFootTimes.length < 1) return;
 
     // Match the newest PPG foot to the most recent preceding R-peak within [50, 600] ms
     const latestFoot = this.ppgFootTimes[this.ppgFootTimes.length - 1];
@@ -2693,28 +2831,31 @@ export class HemodynamicAnalyzer {
 
   private computePpgSqi(): number {
     if (this.cameraState !== 'MEASURING') {
-      return this.sqiBuffer.length > 0 ? this.sqiBuffer[this.sqiBuffer.length - 1] : 0;
+      return this.lastRednessPct;
     }
-    if (this.sqiBuffer.length < 30) return 0;
+    const wave = this.pulseWaveRing;
+    const minNeeded = Math.max(30, Math.round(this.estimatePpgFps() * 1.1));
+    if (wave.length < minNeeded) return 0;
 
     // Perfusion AC/DC + periodicity autocorrelation (sinusoidal PPG scores high, noise scores low)
-    const mean = MathCore.mean(this.sqiBuffer);
-    const std = MathCore.stdDev(this.sqiBuffer);
+    const mean = MathCore.mean(wave);
+    const std = MathCore.stdDev(wave);
     if (std < 1e-4) return 0;
 
     // Normalize detrended series
-    const n = this.sqiBuffer.length;
+    const n = wave.length;
     const centered = new Float64Array(n);
     let energy = 0;
     for (let i = 0; i < n; i++) {
-      centered[i] = this.sqiBuffer[i] - mean;
+      centered[i] = wave[i] - mean;
       energy += centered[i] * centered[i];
     }
     if (energy <= 0) return 0;
 
-    // Best normalized autocorrelation peak in physiological HR lag range (approx 0.35s - 1.5s)
-    const minLag = Math.min(n - 5, 15);
-    const maxLag = Math.min(n - 2, 75);
+    // Best normalized autocorrelation peak in physiological HR lag range (0.30s - 1.55s, FPS-scaled)
+    const fps = this.estimatePpgFps();
+    const minLag = Math.max(4, Math.min(n - 5, Math.round(fps * 0.30)));
+    const maxLag = Math.max(minLag, Math.min(n - Math.max(6, Math.round(fps * 0.35)), Math.round(fps * 1.55)));
     let bestCorr = 0;
     for (let lag = minLag; lag <= maxLag; lag++) {
       let num = 0;
@@ -3006,6 +3147,7 @@ export class KinematicAnalyzer {
   private prevRPeakTime: number = 0;
 
   pushSample(t: number, x: number, y: number, z: number) {
+    if (!Number.isFinite(t) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
     // Handle backward clock jump OR long forward reconnect gap (> 5 s hole) cleanly
     const lastT = this.timestamps.length > 0 ? this.timestamps[this.timestamps.length - 1] : null;
     if (lastT !== null && (t < lastT - 2000 || t > lastT + 5000)) {
@@ -3030,6 +3172,18 @@ export class KinematicAnalyzer {
       this.decSumZ = 0;
       this.decCount = 0;
       this.gravInit = false;
+      this.pepLatency = 0;
+      this.mechRespRate = 0;
+      this.swayFreq = 0;
+      this.kineticEnergy = 0;
+      this.contractilityScore = 0;
+      this.scgShearThrustRatio = 0;
+      this.verticalOscillation = 0;
+      this.microTremor = 0;
+      this.valveCrispness = 0;
+      this.murmurIndex = 0;
+      this.lastRPeakTime = 0;
+      this.prevRPeakTime = 0;
     }
 
     this.timestamps.push(t);
@@ -3462,7 +3616,8 @@ export class RecurrenceAnalyzer {
    * The matrix is not shipped from here; the module rebuilds it from `series`
    * with the user's own settings so postMessage stays small.
    */
-  static analyze(rr: number[]): RQAMetrics {
+  static analyze(rawRr: number[]): RQAMetrics {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
     const series = rr.slice(-RQA_SERIES_RETAIN);
     const r = computeRqa(series, RQA_KUBIOS_DEFAULTS);
     if (!r.ok) {
@@ -3496,7 +3651,8 @@ export class PRSAAnalyzer {
    * Anchor points for AC: RR[i] < RR[i-1] (acceleration).
    * DC = (X(0) + X(1) - X(-1) - X(-2)) / 4 (in ms).
    */
-  static calculate(rr: number[]): { dc: number; ac: number; curve: number[] } {
+  static calculate(rawRr: number[]): { dc: number; ac: number; curve: number[] } {
+    const rr = rawRr.filter(v => Number.isFinite(v) && v > 0);
     const L = 10; // Window half-width -> 21-point averaged curve [-10..+10]
     if (rr.length < 2 * L + 5) return { dc: 0, ac: 0, curve: [] };
 
@@ -4374,7 +4530,14 @@ export function analyzeHRV(
       velocityRatio: breathVelocityRatio,
       rsaGain: safeNum(rsaGain)
     },
-    voice: voiceMetrics || { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 },
+    voice: voiceMetrics
+      ? {
+          formantTuning: safeNum(voiceMetrics.formantTuning),
+          jitter: safeNum(voiceMetrics.jitter),
+          shimmer: safeNum(voiceMetrics.shimmer),
+          hnr: safeNum(voiceMetrics.hnr)
+        }
+      : { formantTuning: 0, jitter: 0, shimmer: 0, hnr: 0 },
     causality,
     hemo: hemoMetrics,
     hysteresisArea: safeNum(hysteresis.area),

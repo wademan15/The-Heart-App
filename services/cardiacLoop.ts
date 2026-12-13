@@ -70,12 +70,21 @@ export function estimateSampleRate(buf: EcgSample[], maxSamples = 200): number {
 
 /** Returns the trailing monotonic run of samples within the last `windowMs`. */
 export function recentMonotonic(buf: EcgSample[], windowMs: number): EcgSample[] {
-  if (!buf.length) return [];
-  const tEnd = buf[buf.length - 1].i;
+  if (!buf.length || !Number.isFinite(windowMs)) return [];
+  const last = buf[buf.length - 1];
+  if (!Number.isFinite(last.i) || !Number.isFinite(last.v)) return [];
+  const tEnd = last.i;
   let start = buf.length - 1;
   while (start > 0) {
     const prev = buf[start - 1];
-    if (prev.i > buf[start].i || tEnd - prev.i > windowMs || !Number.isFinite(prev.v)) break;
+    if (
+      !Number.isFinite(prev.i) ||
+      !Number.isFinite(prev.v) ||
+      prev.i > buf[start].i ||
+      tEnd - prev.i > windowMs
+    ) {
+      break;
+    }
     start--;
   }
   return buf.slice(start);
@@ -86,7 +95,10 @@ export function movingMean(vals: number[], half: number): number[] {
   const n = vals.length;
   const out = new Array<number>(n);
   const prefix = new Float64Array(n + 1);
-  for (let k = 0; k < n; k++) prefix[k + 1] = prefix[k] + vals[k];
+  for (let k = 0; k < n; k++) {
+    const v = Number.isFinite(vals[k]) ? vals[k] : k > 0 && Number.isFinite(vals[k - 1]) ? vals[k - 1] : 0;
+    prefix[k + 1] = prefix[k] + v;
+  }
   for (let k = 0; k < n; k++) {
     const a = Math.max(0, k - half);
     const b = Math.min(n - 1, k + half);
@@ -97,8 +109,9 @@ export function movingMean(vals: number[], half: number): number[] {
 
 /** High-pass (subtract ~0.6 s moving mean) for live sweep display. */
 export function detrend(samples: EcgSample[], fs: number): number[] {
-  const vals = samples.map(s => s.v);
-  const base = movingMean(vals, Math.max(2, Math.round(fs * 0.3)));
+  const safeFs = Number.isFinite(fs) && fs > 0 ? fs : 130;
+  const vals = samples.map(s => (Number.isFinite(s?.v) ? s.v : 0));
+  const base = movingMean(vals, Math.max(2, Math.round(safeFs * 0.3)));
   return vals.map((v, k) => v - base[k]);
 }
 
@@ -156,9 +169,17 @@ export function detectRPeaks(samples: EcgSample[], fs: number): number[] {
 
 /** Linear-interpolated beat on the 200 Hz grid, linear endpoint tilt + baseline removed. */
 export function extractBeat(samples: EcgSample[], rT: number): Float32Array | null {
+  if (!Number.isFinite(rT) || samples.length < 2) return null;
   const t0 = rT - BEAT_PRE_MS;
   const t1 = rT + BEAT_POST_MS;
-  if (!samples.length || samples[0].i > t0 || samples[samples.length - 1].i < t1) return null;
+  if (
+    !Number.isFinite(samples[0].i) ||
+    !Number.isFinite(samples[samples.length - 1].i) ||
+    samples[0].i > t0 ||
+    samples[samples.length - 1].i < t1
+  ) {
+    return null;
+  }
   const out = new Float32Array(BEAT_POINTS);
   let j = 0;
   for (let k = 0; k < BEAT_POINTS; k++) {
@@ -166,6 +187,9 @@ export function extractBeat(samples: EcgSample[], rT: number): Float32Array | nu
     while (j < samples.length - 2 && samples[j + 1].i < t) j++;
     const a = samples[j];
     const b = samples[j + 1];
+    if (!a || !b || !Number.isFinite(a.i) || !Number.isFinite(b.i) || !Number.isFinite(a.v) || !Number.isFinite(b.v)) {
+      return null;
+    }
     const span = b.i - a.i;
     const f = span > 0 ? Math.min(1, Math.max(0, (t - a.i) / span)) : 0;
     out[k] = a.v + (b.v - a.v) * f;
@@ -235,12 +259,19 @@ export function scoreBeat(
   pts: Float32Array,
   ref: Float32Array | null
 ): { pts: Float32Array; corr: number; ampRatio: number; odd: boolean } {
+  const cleanZero = () => ({ pts: new Float32Array(pts.length), corr: 0, ampRatio: 0, odd: true });
+  for (let k = 0; k < pts.length; k++) {
+    if (!Number.isFinite(pts[k])) return cleanZero();
+  }
   if (!ref) return { pts, corr: 1, ampRatio: 1, odd: false };
+  for (let k = 0; k < ref.length; k++) {
+    if (!Number.isFinite(ref[k])) return cleanZero();
+  }
   let best = -Infinity;
   let bestShift = 0;
   for (let s = -MAX_ALIGN_SHIFT; s <= MAX_ALIGN_SHIFT; s++) {
     const c = pearson(pts, ref, s);
-    if (c > best) {
+    if (Number.isFinite(c) && c > best) {
       best = c;
       bestShift = s;
     }
@@ -248,9 +279,10 @@ export function scoreBeat(
   const aligned = shifted(pts, bestShift);
   const refP2p = peakToPeak(ref);
   const ampRatio = refP2p > 1e-6 ? peakToPeak(aligned) / refP2p : 1;
-  const corr = Math.max(0, best);
-  const odd = corr < 0.8 || ampRatio < 0.6 || ampRatio > 1.6;
-  return { pts: aligned, corr, ampRatio, odd };
+  const corr = Number.isFinite(best) ? Math.max(0, best) : 0;
+  const safeAmpRatio = Number.isFinite(ampRatio) ? ampRatio : 0;
+  const odd = corr < 0.8 || safeAmpRatio < 0.6 || safeAmpRatio > 1.6;
+  return { pts: aligned, corr, ampRatio: safeAmpRatio, odd };
 }
 
 /** Pointwise median of beats. */
@@ -286,25 +318,29 @@ export function autoTauSteps(beat: Float32Array | null): number {
 
 /** QRS loop area (shoelace) and openness (minor/major axis) for delay τ. */
 export function loopShape(beat: Float32Array, tauSteps: number): LoopShapeMetrics {
-  const a = Math.max(tauSteps, R_INDEX - QRS_HALF_POINTS);
+  const safeTau = Number.isFinite(tauSteps) ? Math.max(1, Math.round(tauSteps)) : 4;
+  const a = Math.max(safeTau, R_INDEX - QRS_HALF_POINTS);
   const b = Math.min(beat.length - 1, R_INDEX + QRS_HALF_POINTS);
   let area = 0;
   let mx = 0, my = 0, n = 0;
   for (let k = a; k <= b; k++) {
-    mx += beat[k];
-    my += beat[k - tauSteps];
+    const bx = beat[k];
+    const by = beat[k - safeTau];
+    if (!Number.isFinite(bx) || !Number.isFinite(by)) return { area: 0, openness: 0, circulationPurity: 0 };
+    mx += bx;
+    my += by;
     n++;
   }
-  if (n < 3) return { area: 0, openness: 0 };
+  if (n < 3) return { area: 0, openness: 0, circulationPurity: 0 };
   mx /= n;
   my /= n;
   let sxx = 0, syy = 0, sxy = 0, perim = 0;
   for (let k = a; k <= b; k++) {
     const x = beat[k];
-    const y = beat[k - tauSteps];
+    const y = beat[k - safeTau];
     const kn = k === b ? a : k + 1;
     const xn = beat[kn];
-    const yn = beat[kn - tauSteps];
+    const yn = beat[kn - safeTau];
     area += x * yn - xn * y;
     perim += Math.hypot(xn - x, yn - y);
     sxx += (x - mx) ** 2;

@@ -242,6 +242,7 @@ export interface PlaySampledNoteOptions {
   shimmerBus?: AudioNode | null;
   shimmerSend?: number;
   isShimmerGhost?: boolean;
+  onCleanupReady?: (cleanup: () => void) => void;
 }
 
 export const MAX_CONCURRENT_SHIMMER_VOICES = 12;
@@ -251,8 +252,37 @@ export class InstrumentSampleEngine {
   private inflight = new Map<string, Promise<AudioBuffer | null>>();
   private activeCtx: AudioContext | null = null;
   private activeShimmerCount = 0;
+  private cleanupsByCtx = new Map<AudioContext, Set<() => void>>();
+
+  private registerCleanup(ctx: AudioContext, fn: () => void): () => void {
+    let set = this.cleanupsByCtx.get(ctx);
+    if (!set) {
+      set = new Set();
+      this.cleanupsByCtx.set(ctx, set);
+    }
+    set.add(fn);
+    return () => {
+      set?.delete(fn);
+    };
+  }
+
+  public releaseContext(ctx: AudioContext): void {
+    const set = this.cleanupsByCtx.get(ctx);
+    if (!set) return;
+    this.cleanupsByCtx.delete(ctx);
+    set.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    });
+  }
 
   detach() {
+    if (this.activeCtx) {
+      this.releaseContext(this.activeCtx);
+    }
     this.activeCtx = null;
     this.activeShimmerCount = 0;
   }
@@ -312,26 +342,33 @@ export class InstrumentSampleEngine {
     if (!ctx || peakGain <= 0.0005) return false;
     this.activeCtx = ctx;
 
-    const zones = resolveZonesForInstrument(instrument, targetHz);
-    const { zone, playbackRate } = selectNearestPitchZone(zones, targetHz);
+    const safeHz = Number.isFinite(targetHz) && targetHz > 0 ? clamp(targetHz, 40, 3520) : 220;
+    const safePeakGain = Number.isFinite(peakGain) ? peakGain : 0.05;
+    const zones = resolveZonesForInstrument(instrument, safeHz);
+    const { zone, playbackRate } = selectNearestPitchZone(zones, safeHz);
     const buffer = this.bufferCache.get(zone.filename);
     if (!buffer) {
       this.preloadInstrument(ctx, instrument);
       return false;
     }
 
-    const effPeak = clamp(peakGain * zone.gainTrim, 0.0005, 0.9);
-    const delaySec = Math.max(0, opts.delaySec);
+    const effPeak = clamp(safePeakGain * zone.gainTrim, 0.0005, 0.9);
+    const delaySec = Number.isFinite(opts.delaySec) ? Math.max(0, opts.delaySec) : 0;
+    const safeLpfHz = Number.isFinite(opts.lpfHz) ? opts.lpfHz : 2400;
+    const safePan = Number.isFinite(opts.pan) ? opts.pan : 0;
+    const safeAtkOpt = Number.isFinite(opts.attackSec) && opts.attackSec > 0 ? opts.attackSec : 0.02;
+    const safeRelOpt = Number.isFinite(opts.releaseSec) && opts.releaseSec > 0 ? opts.releaseSec : 2.0;
     const t0 = ctx.currentTime + delaySec;
 
     // Zero-warble +12 st octave ghost voice routed strictly 100% wet into shimmerBus
     if (
       !opts.isShimmerGhost &&
       opts.shimmerBus &&
+      Number.isFinite(opts.shimmerSend ?? 0) &&
       (opts.shimmerSend ?? 0) > 0.015 &&
       this.activeShimmerCount < MAX_CONCURRENT_SHIMMER_VOICES
     ) {
-      const octHz = clamp(targetHz * 2.0, 180, 1320);
+      const octHz = clamp(safeHz * 2.0, 180, 1320);
       this.activeShimmerCount++;
       // Keep ghost voice linear and control shimmer mix exclusively via shimmerGain (no x^2 scaling)
       const okGhost = this.playSampledNote({
@@ -339,13 +376,14 @@ export class InstrumentSampleEngine {
         instrument,
         targetHz: octHz,
         peakGain: effPeak * 0.40,
-        attackSec: Math.max(0.85, opts.attackSec),
-        releaseSec: Math.max(2.6, opts.releaseSec),
-        lpfHz: Math.min(2400, opts.lpfHz),
-        pan: -opts.pan * 0.6,
+        attackSec: Math.max(0.85, safeAtkOpt),
+        releaseSec: Math.max(2.6, safeRelOpt),
+        lpfHz: Math.min(2400, safeLpfHz),
+        pan: -safePan * 0.6,
         delaySec: delaySec + 0.08,
         destBus: opts.shimmerBus,
-        isShimmerGhost: true
+        isShimmerGhost: true,
+        onCleanupReady: opts.onCleanupReady
       });
       if (!okGhost) {
         this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
@@ -353,15 +391,15 @@ export class InstrumentSampleEngine {
     }
 
     // Subtle deterministic pitch dispersion (+/- 1.2 cents) keeps layered chords alive
-    const detuneCents = Math.sin(targetHz * 13.7 + delaySec * 19.3) * 1.2;
+    const detuneCents = Math.sin(safeHz * 13.7 + delaySec * 19.3) * 1.2;
 
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
-    lpf.frequency.setValueAtTime(clamp(opts.lpfHz, 260, 8500), t0);
+    lpf.frequency.setValueAtTime(clamp(safeLpfHz, 260, 8500), t0);
     lpf.Q.setValueAtTime(-3.0103, t0);
 
     const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(clamp(opts.pan, -0.78, 0.78), t0);
+    panner.pan.setValueAtTime(clamp(safePan, -0.78, 0.78), t0);
 
     lpf.connect(panner);
     panner.connect(destBus);
@@ -385,8 +423,8 @@ export class InstrumentSampleEngine {
     const strokeDur = Math.max(0.5, (buffer.duration / playbackRate) - 0.14);
 
     if (!zone.sustained) {
-      const targetDur = Math.max(0.45, Math.min(strokeDur, opts.attackSec + opts.releaseSec));
-      const atk = Math.max(0.006, Math.min(opts.attackSec, targetDur * 0.35));
+      const targetDur = Math.max(0.45, Math.min(strokeDur, safeAtkOpt + safeRelOpt));
+      const atk = Math.max(0.006, Math.min(safeAtkOpt, targetDur * 0.35));
       const tailFade = Math.min(1.4, Math.max(0.35, targetDur * 0.38));
 
       const src = ctx.createBufferSource();
@@ -403,7 +441,12 @@ export class InstrumentSampleEngine {
 
       src.connect(g);
       g.connect(lpf);
-      src.onended = () => {
+      let cleaned = false;
+      let unregister: (() => void) | null = null;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        unregister?.();
         if (opts.isShimmerGhost) {
           this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
         }
@@ -418,18 +461,21 @@ export class InstrumentSampleEngine {
           // ignore
         }
       };
+      unregister = this.registerCleanup(ctx, cleanup);
+      opts.onCleanupReady?.(cleanup);
+      src.onended = cleanup;
       src.start(t0, 0, targetDur * playbackRate + 0.08);
       return true;
     }
 
     // Sustained bowed instruments (cello, violin, bowed glass) crossfade two strokes seamlessly
-    const totalDur = Math.max(0.9, opts.attackSec + opts.releaseSec);
+    const totalDur = Math.max(0.9, safeAtkOpt + safeRelOpt);
     const needsDivisiOverlap = totalDur > strokeDur + 0.3 && buffer.duration > 1.8;
 
     if (!needsDivisiOverlap) {
       const dur = Math.min(strokeDur, totalDur);
-      const atk = Math.max(0.04, Math.min(opts.attackSec, dur * 0.45));
-      const rel = Math.max(0.35, Math.min(opts.releaseSec, dur - atk));
+      const atk = Math.max(0.04, Math.min(safeAtkOpt, dur * 0.45));
+      const rel = Math.max(0.35, Math.min(safeRelOpt, dur - atk));
 
       const src = ctx.createBufferSource();
       src.buffer = buffer;
@@ -445,7 +491,12 @@ export class InstrumentSampleEngine {
 
       src.connect(g);
       g.connect(lpf);
-      src.onended = () => {
+      let cleaned = false;
+      let unregister: (() => void) | null = null;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        unregister?.();
         if (opts.isShimmerGhost) {
           this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
         }
@@ -460,6 +511,9 @@ export class InstrumentSampleEngine {
           // ignore
         }
       };
+      unregister = this.registerCleanup(ctx, cleanup);
+      opts.onCleanupReady?.(cleanup);
+      src.onended = cleanup;
       src.start(t0, 0, dur * playbackRate + 0.08);
       return true;
     }
@@ -478,7 +532,7 @@ export class InstrumentSampleEngine {
     src1.detune.setValueAtTime(detuneCents, t0);
 
     const g1 = ctx.createGain();
-    const atk1 = Math.max(0.08, Math.min(opts.attackSec, (xfadeStart - t0) * 0.75));
+    const atk1 = Math.max(0.08, Math.min(safeAtkOpt, (xfadeStart - t0) * 0.75));
     g1.gain.setValueAtTime(0.0001, t0);
     g1.gain.linearRampToValueAtTime(effPeak, t0 + atk1);
     g1.gain.setValueAtTime(effPeak, xfadeStart);
@@ -491,7 +545,7 @@ export class InstrumentSampleEngine {
 
     const g2 = ctx.createGain();
     const xfadeInDone = Math.min(xfadeStart + xfade, stroke2End - 0.45);
-    const tailFade = Math.min(opts.releaseSec * 0.65, Math.max(0.5, stroke2Dur * 0.42));
+    const tailFade = Math.min(safeRelOpt * 0.65, Math.max(0.5, stroke2Dur * 0.42));
     const fade2OutStart = Math.max(xfadeInDone + 0.05, stroke2End - tailFade);
     g2.gain.setValueAtTime(0.0001, xfadeStart);
     g2.gain.linearRampToValueAtTime(effPeak, xfadeInDone);
@@ -503,7 +557,12 @@ export class InstrumentSampleEngine {
     src2.connect(g2);
     g2.connect(lpf);
 
-    src1.onended = () => {
+    let cleaned1 = false;
+    let unregister1: (() => void) | null = null;
+    const cleanup1 = () => {
+      if (cleaned1) return;
+      cleaned1 = true;
+      unregister1?.();
       try {
         src1.disconnect();
         g1.disconnect();
@@ -511,7 +570,16 @@ export class InstrumentSampleEngine {
         // ignore
       }
     };
-    src2.onended = () => {
+    unregister1 = this.registerCleanup(ctx, cleanup1);
+    opts.onCleanupReady?.(cleanup1);
+    src1.onended = cleanup1;
+
+    let cleaned2 = false;
+    let unregister2: (() => void) | null = null;
+    const cleanup2 = () => {
+      if (cleaned2) return;
+      cleaned2 = true;
+      unregister2?.();
       if (opts.isShimmerGhost) {
         this.activeShimmerCount = Math.max(0, this.activeShimmerCount - 1);
       }
@@ -526,6 +594,9 @@ export class InstrumentSampleEngine {
         // ignore
       }
     };
+    unregister2 = this.registerCleanup(ctx, cleanup2);
+    opts.onCleanupReady?.(cleanup2);
+    src2.onended = cleanup2;
 
     src1.start(t0, 0, Math.min(buffer.duration, (stroke1End - t0) * playbackRate + 0.08));
     src2.start(xfadeStart, offset2Sec, Math.min(buffer.duration - offset2Sec, stroke2Dur * playbackRate + 0.08));

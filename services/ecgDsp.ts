@@ -436,6 +436,7 @@ export class EcgProcessor {
     const shortGapMs = Math.max(120, dt * 8);
     for (let k = start; k < buffer.length; k++) {
       const s = buffer[k];
+      if (!s || !Number.isFinite(s.i) || !Number.isFinite(s.v)) continue;
       const hasHwT = typeof s.hwT === 'number' && Number.isFinite(s.hwT);
       let tIn = hasHwT ? alignSharedHwTime(s.hwT as number, s.i) : s.i;
       if (!hasHwT && this.lastInT > 0) {
@@ -478,6 +479,7 @@ export class EcgProcessor {
   }
 
   private pushSample(t: number, v: number) {
+    if (!Number.isFinite(t) || !Number.isFinite(v)) return;
     if (this.dcOffset === null) this.dcOffset = v;
     const x = v - this.dcOffset;
     const d = this.dispChain.process(x);

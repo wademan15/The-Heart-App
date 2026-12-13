@@ -183,7 +183,7 @@ class SensoryCueEngineService {
   private lastSpokenAt = 0;
 
   constructor() {
-    audioArbiter.register('sensory-binaural', 'DRONE', () => {
+    audioArbiter.register('sensory-binaural', 'BINAURAL', () => {
       this.stopBinauralInternal();
       if (this.config.binauralEnabled) {
         this.config.binauralEnabled = false;
@@ -466,10 +466,13 @@ class SensoryCueEngineService {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const vol = Math.max(0.02, this.config.masterVolume * (options?.gainScale ?? 1));
+    const gainScale =
+      typeof options?.gainScale === 'number' && Number.isFinite(options.gainScale) ? options.gainScale : 1;
+    const vol = Math.max(0.02, this.config.masterVolume * gainScale);
+    const rawPan = typeof options?.pan === 'number' && Number.isFinite(options.pan) ? options.pan : 0;
     const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
     if (panner) {
-      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, options?.pan ?? 0)), now);
+      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, rawPan)), now);
       panner.connect(ctx.destination);
     }
     const out = panner || ctx.destination;
@@ -483,14 +486,19 @@ class SensoryCueEngineService {
       type: OscillatorType = 'sine',
       delaySec = 0
     ) => {
+      const safeFreq = Number.isFinite(freq) && freq > 0 ? Math.max(40, Math.min(4000, freq)) : 528;
+      const safePeak = Number.isFinite(peakGain) && peakGain > 0 ? peakGain : 0.1;
+      const safeAtk = Number.isFinite(attackSec) && attackSec >= 0 ? attackSec : 0.015;
+      const safeDec = Number.isFinite(decaySec) && decaySec > 0 ? decaySec : 0.5;
+      const safeDelay = Number.isFinite(delaySec) && delaySec >= 0 ? delaySec : 0;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, now + delaySec);
+      osc.frequency.setValueAtTime(safeFreq, now + safeDelay);
 
-      g.gain.setValueAtTime(0.0001, now + delaySec);
-      g.gain.linearRampToValueAtTime(peakGain * vol, now + delaySec + attackSec);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + delaySec + attackSec + decaySec);
+      g.gain.setValueAtTime(0.0001, now + safeDelay);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, safePeak * vol), now + safeDelay + safeAtk);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + safeDelay + safeAtk + safeDec);
 
       osc.connect(g);
       g.connect(out);
@@ -511,11 +519,14 @@ class SensoryCueEngineService {
           }
         }
       };
-      osc.start(now + delaySec);
-      osc.stop(now + delaySec + attackSec + decaySec + 0.04);
+      osc.start(now + safeDelay);
+      osc.stop(now + safeDelay + safeAtk + safeDec + 0.04);
     };
 
-    const base = options?.freqHz;
+    const base =
+      typeof options?.freqHz === 'number' && Number.isFinite(options.freqHz) && options.freqHz > 0
+        ? options.freqHz
+        : undefined;
 
     switch (kind) {
       case 'bowl': {
@@ -568,17 +579,23 @@ class SensoryCueEngineService {
     durationMs: number = 65,
     pan: number = 0
   ): void {
+    if (audioArbiter.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const start = ctx.currentTime + Math.max(0, offsetMs) / 1000;
-    const dur = Math.max(0.02, durationMs / 1000);
+    const safeOffset = Number.isFinite(offsetMs) ? Math.max(0, offsetMs) : 0;
+    const safeFreq = Number.isFinite(freqHz) && freqHz > 0 ? Math.max(40, Math.min(4000, freqHz)) : 587.33;
+    const safeDurMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 65;
+    const safePan = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+
+    const start = ctx.currentTime + safeOffset / 1000;
+    const dur = Math.max(0.02, safeDurMs / 1000);
     const vol = Math.max(0.04, this.config.masterVolume * 0.24);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(freqHz, start);
+    osc.frequency.setValueAtTime(safeFreq, start);
 
     gain.gain.setValueAtTime(0.0001, start);
     gain.gain.linearRampToValueAtTime(vol, start + 0.008);
@@ -587,7 +604,7 @@ class SensoryCueEngineService {
     let panner: StereoPannerNode | null = null;
     if (typeof ctx.createStereoPanner === 'function') {
       panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), start);
+      panner.pan.setValueAtTime(safePan, start);
       osc.connect(gain);
       gain.connect(panner);
       panner.connect(ctx.destination);
@@ -615,11 +632,14 @@ class SensoryCueEngineService {
    * Left ear receives `baseHz`, right ear receives `baseHz + beatHz` (f_beat = |f_b - f_a|).
    */
   public startOrUpdateBinaural(ownerId: string, baseHz: number, beatHz: number): void {
+    if (audioArbiter.isMuted()) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const clampedBase = Math.max(90, Math.min(440, baseHz));
-    const clampedBeat = Math.max(0.5, Math.min(20, beatHz));
+    const safeBase = Number.isFinite(baseHz) ? baseHz : 144;
+    const safeBeat = Number.isFinite(beatHz) ? beatHz : 7.0;
+    const clampedBase = Math.max(90, Math.min(440, safeBase));
+    const clampedBeat = Math.max(0.5, Math.min(20, safeBeat));
 
     if (!this.config.binauralEnabled) {
       this.config.binauralEnabled = true;
@@ -636,7 +656,7 @@ class SensoryCueEngineService {
     }
 
     this.stopBinauralInternal();
-    audioArbiter.claim('sensory-binaural', 'DRONE');
+    audioArbiter.claim('sensory-binaural', 'BINAURAL');
 
     const now = ctx.currentTime;
     const leftOsc = ctx.createOscillator();

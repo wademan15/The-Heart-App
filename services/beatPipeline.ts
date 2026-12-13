@@ -26,6 +26,8 @@ import {
   computeHeartDnaMetrics
 } from './frontierMetrics.ts';
 import { TwaAnalyzer } from './twaAnalyzer.ts';
+import { resetSharedHwTime } from './polarPmd.ts';
+import { resetBentovCache } from './bentovDsp.ts';
 import {
   computeBaselliArxSplit,
   computeMbdCplFromRr,
@@ -213,6 +215,8 @@ export function resetBeatPipelineState(
   state.cachedDistEntropy = undefined;
   state.lastPostureAngleDeg = 0;
   resetResilienceMSE();
+  resetSharedHwTime();
+  resetBentovCache();
 }
 
 export function hasLiveEcgClock(state: BeatPipelineState, nowMs = Date.now()): boolean {
@@ -258,6 +262,28 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
   const expandedPowered = expandPoweredModules(poweredModules);
   const caps = resolveEngineCapabilities(poweredModules);
 
+  // Expire retained sensor-specific analyzers cleanly on live downgrade (e.g. PMD ECG+ACC -> BLE_HRM RR-only)
+  if (telemetryMeta) {
+    const ecgOff =
+      telemetryMeta.ecgSampleRate === 0 && (!rawEcgBuffer || rawEcgBuffer.length === 0);
+    const accOff =
+      telemetryMeta.accSampleRate === 0 && (!accSnapshot || accSnapshot.length === 0);
+    if (ecgOff) {
+      state.ecgProc = new EcgProcessor(130);
+      attachEcgOnBeat(state);
+      state.ecgIngestRing = [];
+      state.lastEcgSampleWallMs = 0;
+      state.lastPmdRPeakMs = 0;
+      state.carrier = new CarrierWaveAnalyzer();
+      state.twa = new TwaAnalyzer();
+      state.zeroPoint = new ZeroPointAnalyzer();
+      state.hemo.clearEcgTransit();
+    }
+    if (accOff) {
+      state.kinematic = new KinematicAnalyzer();
+    }
+  }
+
   // Feed any incremental accelerometer samples not yet delivered via PROCESS_ACC
   if (accSnapshot && accSnapshot.length > 0) {
     const lastKinT =
@@ -288,7 +314,8 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     rawEcgSamples: rawEcgBuffer,
     ecgRrIntervalsMs: ecgRrForXval
   });
-  const cleanNn = preSanitized.nnIntervals.length >= 5 ? preSanitized.nnIntervals : rrBuffer;
+  const safeFallbackNn = rrBuffer.filter(v => Number.isFinite(v) && v >= 240 && v <= 2400);
+  const cleanNn = preSanitized.nnIntervals.length >= 5 ? preSanitized.nnIntervals : safeFallbackNn;
   const unsmoothedNn =
     preSanitized.nnUnsmoothedIntervals.length >= 5 ? preSanitized.nnUnsmoothedIntervals : cleanNn;
   const totalCorrections =
@@ -297,8 +324,8 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     preSanitized.report.splineRepairedCount;
 
   const results = analyzeHRV(
-    rrBuffer,
-    bpm,
+    safeFallbackNn,
+    Number.isFinite(bpm) ? bpm : 0,
     userAge,
     tuningSystem,
     state.kinematic,
@@ -369,10 +396,14 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
     const matchedHr =
       results.diagnostics.meanHr30s && results.diagnostics.meanHr30s > 30
         ? results.diagnostics.meanHr30s
-        : bpm;
+        : Number.isFinite(bpm)
+          ? bpm
+          : 0;
     const matchedHrv = results.diagnostics.rmssd30s ?? results.diagnostics.rmssd;
-    state.hysteresis.push({ hr: matchedHr, hrv: matchedHrv });
-    if (state.hysteresis.length > 180) state.hysteresis.shift();
+    if (Number.isFinite(matchedHr) && matchedHr > 0 && Number.isFinite(matchedHrv)) {
+      state.hysteresis.push({ hr: matchedHr, hrv: matchedHrv });
+      if (state.hysteresis.length > 180) state.hysteresis.shift();
+    }
   }
 
   // Stationary nonlinear & entropy solvers operate on a 5-minute physiological window (<= 360 NN beats)
@@ -669,13 +700,23 @@ export function runBeatPipeline(state: BeatPipelineState, payload: BeatPipelineP
       state.cachedTakensInfo = computeTakensInfoFlow(stationaryNn, 1, 40);
     }
   }
-  if (state.cachedMbdCpl) results.diagnostics.mbdCpl = state.cachedMbdCpl;
-  if (state.cachedAdvComplexity) results.diagnostics.advancedComplexity = state.cachedAdvComplexity;
-  if (state.cachedTakensInfo) results.diagnostics.takensInfoFlow = state.cachedTakensInfo;
-  if (state.cachedIciPrecision) results.diagnostics.iciPrecision = state.cachedIciPrecision;
-  if (state.cachedCgsa) results.diagnostics.cgsa = state.cachedCgsa;
-  if (state.cachedMaestri) results.diagnostics.maestriNonlinear = state.cachedMaestri;
-  if (state.cachedDistEntropy) results.diagnostics.distEntropy = state.cachedDistEntropy;
+  if (stationaryNn.length >= 24) {
+    if (caps.mbdAndIci && state.cachedMbdCpl) results.diagnostics.mbdCpl = state.cachedMbdCpl;
+    if (caps.mbdAndIci && state.cachedIciPrecision) results.diagnostics.iciPrecision = state.cachedIciPrecision;
+    if (caps.cgsa && state.cachedCgsa) results.diagnostics.cgsa = state.cachedCgsa;
+    if (caps.nonlinearHeavy && state.cachedAdvComplexity) results.diagnostics.advancedComplexity = state.cachedAdvComplexity;
+    if (caps.nonlinearHeavy && state.cachedMaestri) results.diagnostics.maestriNonlinear = state.cachedMaestri;
+    if (caps.nonlinearHeavy && state.cachedDistEntropy) results.diagnostics.distEntropy = state.cachedDistEntropy;
+    if (caps.takensInfoFlow && state.cachedTakensInfo) results.diagnostics.takensInfoFlow = state.cachedTakensInfo;
+  } else {
+    state.cachedMbdCpl = undefined;
+    state.cachedAdvComplexity = undefined;
+    state.cachedTakensInfo = undefined;
+    state.cachedIciPrecision = undefined;
+    state.cachedCgsa = undefined;
+    state.cachedMaestri = undefined;
+    state.cachedDistEntropy = undefined;
+  }
 
   // Apply authentic hardware / simulator telemetry metadata
   if (telemetryMeta) {

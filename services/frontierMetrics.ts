@@ -380,7 +380,7 @@ export function computeSyntropyMetrics(
 
   // 7. Composite Syntropy Index & Net Negentropy
   const syntropyIndex = clamp(
-    convergingGain * 0.7 + (100 - retardedDivergence) * 0.3 * sm.amplitudeFactor,
+    convergingGain * 0.7 + (100 - retardedDivergence) * 0.3 * sm.combinedFactor,
     0,
     100
   );
@@ -389,7 +389,7 @@ export function computeSyntropyMetrics(
   let regime: SyntropyMetrics['regime'] = 'BALANCED';
   const slowBreathActive =
     (options?.respRate ?? 0) > 2 && (options?.respRate ?? 0) < TASK_FORCE_LF_HF_BOUNDARY_BPM;
-  if (syntropyIndex >= 68 && netNegentropy >= 10) regime = 'SYNTROPIC_ATTRACTOR';
+  if (syntropyIndex >= 68 && netNegentropy >= 10 && !sm.isFragmented) regime = 'SYNTROPIC_ATTRACTOR';
   else if (retardedDivergence >= 65 && netNegentropy <= -15) regime = 'ENTROPIC_DISPERSION';
   else if (inputsReady.alpha1 && inputsReady.sampEn && alpha1 > 1.25 && entropyDispersion < 25 && !slowBreathActive) {
     regime = 'RIGID_LOCK';
@@ -495,7 +495,8 @@ export function computeHvmbMetrics(
     100
   );
 
-  const hasEcgMorphology = safeQtcB > 0 || (qrsDuration || 0) > 0;
+  const safeQrs = Number.isFinite(qrsDuration) && qrsDuration >= 0 ? qrsDuration : 0;
+  const hasEcgMorphology = safeQtcB > 0 || safeQrs > 0;
   const mechanicalSource: HvmbMetrics['mechanicalSource'] = hasLiveScg
     ? 'SCG_LIVE'
     : hasEcgMorphology
@@ -504,7 +505,7 @@ export function computeHvmbMetrics(
 
   let mobiusState: HvmbMetrics['mobiusState'] = 'CALIBRATING';
   if (!hasLiveScg && !hasEcgMorphology) mobiusState = 'CALIBRATING';
-  else if (safeQtcB === 0 && coherenceScore === 0) mobiusState = 'CALIBRATING';
+  else if (safeQtcB === 0 && (!Number.isFinite(coherenceScore) || coherenceScore === 0)) mobiusState = 'CALIBRATING';
   else if (scalarCancellationIndex >= 72) mobiusState = 'PHASE_CONJUGATE';
   else if (scalarCancellationIndex >= 45) mobiusState = 'COILED_FLOW';
   else mobiusState = 'TURBULENT_VORTEX';
@@ -513,7 +514,7 @@ export function computeHvmbMetrics(
     qtcBazett: Number(safeQtcB.toFixed(1)),
     qtcFridericia: Number(qtcFridericia.toFixed(1)),
     rawQtMs: Number(rawQtMs.toFixed(1)),
-    qrsDuration: Number((qrsDuration || 0).toFixed(1)),
+    qrsDuration: Number(safeQrs.toFixed(1)),
     apicalTwistDeg: Number(apicalTwistDeg.toFixed(1)),
     basalCoilRatio: Number(basalCoilRatio.toFixed(2)),
     scalarCancellationIndex: Number(scalarCancellationIndex.toFixed(1)),
@@ -543,7 +544,10 @@ export function computeHeartDnaMetrics(
   coherenceScore: number,
   peakQuefrency: number
 ): HeartDnaMetrics {
-  if (!spectrum || spectrum.length < 10 || fundamentalFreq <= 0.02) {
+  const safeFund = Number.isFinite(fundamentalFreq) ? fundamentalFreq : 0;
+  const safeCohScore = Number.isFinite(coherenceScore) ? clamp(coherenceScore, 0, 100) : 0;
+  const safeQuef = Number.isFinite(peakQuefrency) && peakQuefrency >= 0 ? peakQuefrency : 0;
+  if (!spectrum || spectrum.length < 10 || safeFund <= 0.02) {
     return {
       fundamentalHz: 0,
       integerHarmonicLock: 0,
@@ -568,7 +572,7 @@ export function computeHeartDnaMetrics(
     };
   }
 
-  const f0 = fundamentalFreq;
+  const f0 = safeFund;
   const F_MAX = 0.5;
 
   // Frequency resolution & global median floor (for visualization reference) + 1/f^beta log-log slope
@@ -792,9 +796,9 @@ export function computeHeartDnaMetrics(
     integerHarmonicLock: Number(integerHarmonicLock.toFixed(1)),
     phiCascadeLock: Number(phiCascadeLock.toFixed(1)),
     measuredPhiRatio: Number(measuredPhiRatio.toFixed(3)),
-    spectralCoherence: Number((coherenceScore || 0).toFixed(1)),
+    spectralCoherence: Number(safeCohScore.toFixed(1)),
     conformationalCouplingIndex: Number(conformationalCouplingIndex.toFixed(1)),
-    peakQuefrency: Number((peakQuefrency || 0).toFixed(3)),
+    peakQuefrency: Number(safeQuef.toFixed(3)),
     dominantMode,
     controlLock: Number(controlLock.toFixed(1)),
     phiAdvantage: Number(phiAdvantage.toFixed(1)),

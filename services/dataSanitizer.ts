@@ -37,10 +37,12 @@ export const sanitizeHeartRate = (
             offset += 1;
         }
 
+        const safeTimestamp = Number.isFinite(currentTimestamp) ? currentTimestamp : Date.now();
+
         // 4. Physiological Reality Check (The "Air Gap")
         // Always report BLE transport/contact flags BEFORE rejecting bpm === 0 so skin-contact loss is tracked.
         if (bpm < 24 || bpm > 250) {
-            telemetryHealth.notePacket(flags, 0, 0, currentTimestamp);
+            telemetryHealth.notePacket(flags, 0, 0, safeTimestamp);
             console.warn(`[SANITIZER] Rejected Physiological Impossibility: BPM ${bpm}`);
             return null;
         }
@@ -52,13 +54,15 @@ export const sanitizeHeartRate = (
             offset += 2;
         }
 
-        // 6. Extract and Validate RR Intervals
+        // 6. Extract and Validate RR Intervals (cap single-packet RR burst <= 12)
         const rrs: number[] = [];
         let rejectedRr = 0;
+        let extractedCount = 0;
         if (rrPresent) {
-            while (offset + 1 < value.byteLength) {
+            while (offset + 1 < value.byteLength && extractedCount < 12) {
                 const rrRaw = value.getUint16(offset, true);
                 offset += 2;
+                extractedCount++;
                 
                 // Convert 1024-tick units to Milliseconds
                 const rrMs = (rrRaw / 1024.0) * 1000.0;
@@ -74,13 +78,13 @@ export const sanitizeHeartRate = (
         }
 
         // 7. Feed transport/contact health (flags bits 1-2 = skin-contact status)
-        telemetryHealth.notePacket(flags, rrs.length, rejectedRr, currentTimestamp);
+        telemetryHealth.notePacket(flags, rrs.length, rejectedRr, safeTimestamp);
 
         // 8. Final Payload Construction
         return {
             bpm,
             rrIntervals: rrs,
-            timestamp: currentTimestamp,
+            timestamp: safeTimestamp,
             rrFlagPresent: Boolean(rrPresent)
         };
 

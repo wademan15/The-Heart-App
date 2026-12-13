@@ -238,21 +238,37 @@ let lastCacheKey = '';
 let lastCacheResult: BentovAnalysisResult | null = null;
 let lastBentovSensorVec: [number, number, number] = [0, 0, 1];
 
+export function resetBentovCache(): void {
+  lastCacheKey = '';
+  lastCacheResult = null;
+  lastBentovSensorVec = [0, 0, 1];
+}
+
 /**
  * Compute zero-phase Butterworth-filtered, Hann-windowed narrowband DFT across
  * 4.5–9.5 Hz (0.1 Hz spacing + parabolic peak refinement) and sample-rate-invariant
  * mechanical rest-point detection from recent 3-axis thoracic ACC samples.
  */
 export function analyzeBentovStandingWave(
-  samples: AccSamplePoint[],
+  rawSamples: AccSamplePoint[],
   windowSec: number = 4.0
 ): BentovAnalysisResult {
-  if (!samples || samples.length < 40) {
+  if (!rawSamples || rawSamples.length < 40 || !Number.isFinite(windowSec) || windowSec <= 0) {
+    return EMPTY_BENTOV_ANALYSIS;
+  }
+  const samples = rawSamples.filter(
+    s => s && Number.isFinite(s.t) && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.z)
+  );
+  if (samples.length < 40) {
     return EMPTY_BENTOV_ANALYSIS;
   }
 
-  const latestT = samples[samples.length - 1].t;
-  const cacheKey = `${samples.length}:${latestT.toFixed(1)}:${windowSec}`;
+  const first = samples[0];
+  const mid = samples[samples.length >> 1];
+  const last = samples[samples.length - 1];
+  const latestT = last.t;
+  const fp = `${first.x.toFixed(4)},${first.y.toFixed(4)},${first.z.toFixed(4)}|${mid.x.toFixed(4)},${mid.y.toFixed(4)},${mid.z.toFixed(4)}|${last.x.toFixed(4)},${last.y.toFixed(4)},${last.z.toFixed(4)}`;
+  const cacheKey = `${samples.length}:${latestT.toFixed(1)}:${windowSec}:${fp}`;
   if (cacheKey === lastCacheKey && lastCacheResult) {
     return lastCacheResult;
   }

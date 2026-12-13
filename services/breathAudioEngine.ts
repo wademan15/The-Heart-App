@@ -229,7 +229,8 @@ class BreathAudioEngine {
   private deferredCloseTimer: number | null = null;
 
   public setSessionFade(factor: number): void {
-    const clamped = Math.max(0, Math.min(1, factor));
+    const safeFactor = Number.isFinite(factor) ? factor : 1.0;
+    const clamped = Math.max(0, Math.min(1, safeFactor));
     this.sessionFade = clamped;
     if (alienAudioEngine.isActive()) {
       alienAudioEngine.setSessionFade(clamped);
@@ -302,8 +303,16 @@ class BreathAudioEngine {
       ctx.resume().catch(() => {});
     }
     const now = ctx.currentTime;
-    const baseFreq = Math.max(128, (cfg?.inhalePitch || 220) * 0.75);
-    const vol = Math.max(0.18, (cfg?.chimeVolume ?? 0.6) * 0.28);
+    const safeInhale =
+      typeof cfg?.inhalePitch === 'number' && Number.isFinite(cfg.inhalePitch) && cfg.inhalePitch > 0
+        ? cfg.inhalePitch
+        : 220;
+    const safeChimeVol =
+      typeof cfg?.chimeVolume === 'number' && Number.isFinite(cfg.chimeVolume)
+        ? Math.max(0, Math.min(1, cfg.chimeVolume))
+        : 0.6;
+    const baseFreq = Math.max(128, Math.min(1200, safeInhale * 0.75));
+    const vol = Math.max(0.18, safeChimeVol * 0.28);
 
     this.closingBowlUntilMs = Date.now() + 4500;
 

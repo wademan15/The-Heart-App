@@ -792,8 +792,9 @@ export function normHrX(hr: number): number {
 }
 
 export function normRmssdY(rv: number): number {
+  const safeRv = Number.isFinite(rv) && rv > 0 ? rv : 1;
   return clamp(
-    1 - (Math.log(Math.max(1, rv)) - LN_RV_MIN) / (LN_RV_MAX - LN_RV_MIN),
+    1 - (Math.log(Math.max(1, safeRv)) - LN_RV_MIN) / (LN_RV_MAX - LN_RV_MIN),
     0.02,
     0.98
   );

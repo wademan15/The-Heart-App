@@ -679,15 +679,19 @@ export function computeGaussianOInfoAndPid(
   const Y = new Float64Array(n);
   const Z = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    X[i] = targetRr[s0 + i];
-    Y[i] = driverResp[s1 + i];
-    Z[i] = driverVasc[s2 + i];
+    const xv = targetRr[s0 + i];
+    const yv = driverResp[s1 + i];
+    const zv = driverVasc[s2 + i];
+    if (!Number.isFinite(xv) || !Number.isFinite(yv) || !Number.isFinite(zv)) return empty;
+    X[i] = xv;
+    Y[i] = yv;
+    Z[i] = zv;
   }
 
   const sdX = stdDevArr(X);
   const sdY = stdDevArr(Y);
   const sdZ = stdDevArr(Z);
-  if (sdX <= 1e-9 || sdY <= 1e-9 || sdZ <= 1e-9) return empty;
+  if (!(sdX > 1e-9) || !(sdY > 1e-9) || !(sdZ > 1e-9)) return empty;
 
   const mX = meanArr(X);
   const mY = meanArr(Y);
@@ -784,6 +788,17 @@ export function resampleUniformSeriesToBeats(
   const nB = rrTailMs.length;
   if (nU < 4 || nB < 4 || !Number.isFinite(sampleRateHz) || sampleRateHz <= 0) {
     return { alignedResp: new Float64Array(0), startBeatIdx: nB };
+  }
+  for (let i = 0; i < nU; i++) {
+    if (!Number.isFinite(uniformSeries[i])) {
+      return { alignedResp: new Float64Array(0), startBeatIdx: nB };
+    }
+  }
+  for (let i = 0; i < nB; i++) {
+    const rr = rrTailMs[i];
+    if (!Number.isFinite(rr) || rr <= 0) {
+      return { alignedResp: new Float64Array(0), startBeatIdx: nB };
+    }
   }
 
   // Cumulative beat timestamps in seconds (ending at t = 0 for the most recent beat)

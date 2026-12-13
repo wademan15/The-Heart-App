@@ -33,7 +33,19 @@ export function loadGeoHrvJournal(): GeoHrvEntry[] {
   try {
     const raw = localStorage.getItem(KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    memo = Array.isArray(parsed) ? parsed.filter(e => e && typeof e.t === 'number' && typeof e.kp === 'number') : [];
+    memo = Array.isArray(parsed)
+      ? parsed.filter(
+          (e): e is GeoHrvEntry =>
+            Boolean(e) &&
+            typeof e === 'object' &&
+            typeof e.t === 'number' &&
+            Number.isFinite(e.t) &&
+            e.t >= 0 &&
+            e.t <= 8.64e15 &&
+            typeof e.kp === 'number' &&
+            Number.isFinite(e.kp)
+        )
+      : [];
   } catch {
     memo = [];
   }
@@ -89,11 +101,13 @@ export function geoHrvJournalToCsv(entries: GeoHrvEntry[]): string {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const header = ['timestamp_utc', 'kp', 'g_scale', 'imf_bz_nt', 'wind_km_s', 'coherence', 'rmssd_ms', 'vlf_pct', 'schumann', 'source', 'auto', 'note'];
-  const rows = entries.map(e =>
-    [new Date(e.t).toISOString(), e.kp, e.gScale, e.bz, e.windSpeed, e.coherence, e.rmssd, e.vlfPct, e.schumann, e.source, e.auto, e.note]
+  const rows = entries.map(e => {
+    const iso =
+      Number.isFinite(e.t) && e.t >= -8.64e15 && e.t <= 8.64e15 ? new Date(e.t).toISOString() : '';
+    return [iso, e.kp, e.gScale, e.bz, e.windSpeed, e.coherence, e.rmssd, e.vlfPct, e.schumann, e.source, e.auto, e.note]
       .map(esc)
-      .join(',')
-  );
+      .join(',');
+  });
   return [header.join(','), ...rows].join('\n');
 }
 
@@ -126,9 +140,13 @@ export function summarizeByKpBand(entries: GeoHrvEntry[]): KpBandStats[] {
     return Math.sqrt(varSum / (xs.length - 1));
   };
   return bands.map(b => {
-    const sel = entries.filter(e => b.test(e.kp));
-    const cohs = sel.map(e => e.coherence);
-    const rmssds = sel.map(e => e.rmssd).filter((x): x is number => typeof x === 'number' && x > 0);
+    const sel = entries.filter(e => e && typeof e.kp === 'number' && Number.isFinite(e.kp) && b.test(e.kp));
+    const cohs = sel
+      .map(e => e.coherence)
+      .filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+    const rmssds = sel
+      .map(e => e.rmssd)
+      .filter((x): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0);
     const coherenceMean = mean(cohs);
     const coherenceSd = sampleSd(cohs, coherenceMean);
     const rmssdMean = mean(rmssds);

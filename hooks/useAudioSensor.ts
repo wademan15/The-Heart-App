@@ -71,6 +71,7 @@ export const useAudioSensor = (isEnabled: boolean) => {
         animationFrameRef.current = requestAnimationFrame(loop);
       } catch (err) {
         console.error('Microphone Access Denied', err);
+        cleanup();
       }
     };
 

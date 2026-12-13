@@ -4,7 +4,8 @@ import { pushPpgSample, pushRPeak, clearPpgBus } from '../services/ppgBus';
 import {
   analyzeBentovStandingWave,
   BentovAnalysisResult,
-  EMPTY_BENTOV_ANALYSIS
+  EMPTY_BENTOV_ANALYSIS,
+  resetBentovCache
 } from '../services/bentovDsp';
 import { PolarPmdStats } from '../services/polarPmd';
 import {
@@ -459,6 +460,9 @@ export const useBioEngine = ({
           isBentovBusyRef.current = false;
           setBentovMetrics(payload);
         } else if (type === 'R_PEAK_DETECTED') {
+          if (typeof epoch === 'number' && epoch !== engineEpochRef.current) {
+            return;
+          }
           if (payload && typeof payload.time === 'number') {
             emitRPeak(payload.time);
           }
@@ -563,6 +567,9 @@ export const useBioEngine = ({
 
     const allAcc = accBufferRef.current;
     const newAcc: { t: number; x: number; y: number; z: number }[] = [];
+    if (allAcc.length > 0 && allAcc[allAcc.length - 1].t < lastAccTimestampRef.current - 1000) {
+      lastAccTimestampRef.current = -Infinity;
+    }
     const lastTs = lastAccTimestampRef.current;
     for (let i = 0; i < allAcc.length; i++) {
       if (allAcc[i].t > lastTs) newAcc.push(allAcc[i]);
@@ -752,6 +759,7 @@ export const useBioEngine = ({
     lastPmdRPeakMsRef.current = 0;
     setLatestRPeak(null);
     clearBuffers();
+    resetBentovCache();
     resetBeatPipelineState(fallbackStateRef.current, handleFallbackRPeak);
     if (mode === 'WORKER' && workerRef.current) {
       workerRef.current.postMessage({ type: 'RESET_ENGINES', epoch: engineEpochRef.current });
@@ -805,10 +813,14 @@ export const useBioEngine = ({
   const processAccBatch = useCallback(
     (samples: { t: number; x: number; y: number; z: number }[]) => {
       if (!samples || samples.length === 0) return;
-      lastAccTimestampRef.current = Math.max(
-        lastAccTimestampRef.current,
-        samples[samples.length - 1].t
-      );
+      const latestT = samples[samples.length - 1].t;
+      if (Number.isFinite(latestT)) {
+        if (latestT < lastAccTimestampRef.current - 1000) {
+          lastAccTimestampRef.current = latestT;
+        } else {
+          lastAccTimestampRef.current = Math.max(lastAccTimestampRef.current, latestT);
+        }
+      }
       if (mode === 'WORKER' && workerRef.current) {
         workerRef.current.postMessage({ type: 'PROCESS_ACC', payload: samples });
       } else {

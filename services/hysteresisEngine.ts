@@ -133,7 +133,7 @@ export function pushSample(
   rawHrv: number,
   now = Date.now()
 ): HysteresisEpisode | null {
-  if (!isValidSample(rawHr, rawHrv)) return null;
+  if (!Number.isFinite(now) || !isValidSample(rawHr, rawHrv)) return null;
 
   // Gentle EMA smoothing (beat-level jitter would otherwise fake loop area).
   const prev = s.traj[s.traj.length - 1];
@@ -303,13 +303,24 @@ function sampleBranchAtX(branch: { x: number; y: number }[], targetX: number): n
 
 /** Live or final metrics for an episode trajectory. */
 export function computeEpisodeMetrics(
-  pts: TrajPoint[],
+  rawPts: TrajPoint[],
   base: Baseline,
   _peakAt: number,
   now = Date.now(),
   phase: HysteresisPhase = 'RECOVERY'
 ): EpisodeMetrics | null {
-  if (pts.length < 4) return null;
+  const pts = rawPts.filter(
+    p => p && Number.isFinite(p.t) && Number.isFinite(p.hr) && Number.isFinite(p.hrv)
+  );
+  if (
+    pts.length < 4 ||
+    !base ||
+    !Number.isFinite(base.hr) ||
+    !Number.isFinite(base.hrv) ||
+    !Number.isFinite(now)
+  ) {
+    return null;
+  }
   const peakPt = pts.reduce((a, b) => (b.hr > a.hr ? b : a), pts[0]);
   const peakHr = peakPt.hr;
   const rise = Math.max(0, peakHr - base.hr);
@@ -469,7 +480,9 @@ export function saveGhostId(id: string | null) {
   }
 }
 
-const n1 = (v: number | null) => (v == null ? '' : v.toFixed(1));
+const n1 = (v: number | null) => (v == null || !Number.isFinite(v) ? '' : v.toFixed(1));
+const isoSafe = (ts: number): string =>
+  Number.isFinite(ts) && ts >= -8.64e15 && ts <= 8.64e15 ? new Date(ts).toISOString() : '';
 
 export function episodesToCsv(eps: HysteresisEpisode[]): string {
   const head = [
@@ -493,7 +506,7 @@ export function episodesToCsv(eps: HysteresisEpisode[]): string {
   const rows = eps.map(e => {
     const m = e.metrics;
     return [
-      new Date(e.startedAt).toISOString(),
+      isoSafe(e.startedAt),
       e.manual ? 1 : 0,
       n1(m.baseHr),
       n1(m.baseHrv),
@@ -504,10 +517,10 @@ export function episodesToCsv(eps: HysteresisEpisode[]): string {
       n1(m.hrr60),
       n1(m.hrTau),
       n1(m.hrvTau),
-      m.hrvRecovery == null ? '' : (m.hrvRecovery * 100).toFixed(0),
-      m.elasticity == null ? '' : m.elasticity.toFixed(2),
-      m.lagIndex == null ? '' : m.lagIndex.toFixed(0),
-      m.durationLoadS.toFixed(0),
+      m.hrvRecovery == null || !Number.isFinite(m.hrvRecovery) ? '' : (m.hrvRecovery * 100).toFixed(0),
+      m.elasticity == null || !Number.isFinite(m.elasticity) ? '' : m.elasticity.toFixed(2),
+      m.lagIndex == null || !Number.isFinite(m.lagIndex) ? '' : m.lagIndex.toFixed(0),
+      Number.isFinite(m.durationLoadS) ? m.durationLoadS.toFixed(0) : '0',
       m.durationRecoveryS.toFixed(0)
     ].join(',');
   });

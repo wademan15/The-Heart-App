@@ -191,12 +191,13 @@ class SonicHumAudioService {
     this.cueMode = asCue;
 
     if (asCue) {
+      const safeCueSec = Number.isFinite(cueSec) && cueSec > 0 ? cueSec : 3;
       this.gateUntilMs = Number.POSITIVE_INFINITY;
       if (typeof window !== 'undefined') {
         this.cueTimer = window.setTimeout(() => {
           this.cueTimer = null;
           this.stop();
-        }, Math.max(500, cueSec * 1000));
+        }, Math.max(500, safeCueSec * 1000));
       }
     } else {
       this.gateUntilMs = 0;

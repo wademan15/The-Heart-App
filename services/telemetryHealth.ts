@@ -43,14 +43,21 @@ class TelemetryHealthBus {
   }
 
   notePacket(flags: number, validRr: number, rejectedRr: number, now: number = Date.now()): void {
+    const safeNow = Number.isFinite(now) ? now : Date.now();
     this.contact = TelemetryHealthBus.decodeContact(flags);
-    this.lastPacketAt = now;
-    this.packetTimes.push(now);
-    for (let i = 0; i < validRr; i++) this.beatTimes.push(now);
-    for (let i = 0; i < rejectedRr; i++) this.rejectTimes.push(now);
-    if (validRr > 0) this.lastRrAt = now;
-    this.prune(now);
-    this.emit();
+    if (this.lastPacketAt > 0 && safeNow < this.lastPacketAt - 1000) {
+      this.packetTimes = this.packetTimes.filter(t => t <= safeNow);
+      this.beatTimes = this.beatTimes.filter(t => t <= safeNow);
+      this.rejectTimes = this.rejectTimes.filter(t => t <= safeNow);
+      if (this.lastRrAt > safeNow) this.lastRrAt = safeNow;
+    }
+    this.lastPacketAt = safeNow;
+    this.packetTimes.push(safeNow);
+    for (let i = 0; i < validRr; i++) this.beatTimes.push(safeNow);
+    for (let i = 0; i < rejectedRr; i++) this.rejectTimes.push(safeNow);
+    if (validRr > 0) this.lastRrAt = safeNow;
+    this.prune(safeNow);
+    this.emit(safeNow);
   }
 
   reset(): void {
@@ -60,13 +67,19 @@ class TelemetryHealthBus {
     this.packetTimes = [];
     this.beatTimes = [];
     this.rejectTimes = [];
-    this.emit();
+    this.emit(Date.now());
   }
 
   getSnapshot(now: number = Date.now()): TelemetryHealthSnapshot {
-    this.prune(now);
+    const safeNow = Number.isFinite(now) ? now : Date.now();
+    this.prune(safeNow);
     let pps = 0;
-    for (let i = this.packetTimes.length - 1; i >= 0 && now - this.packetTimes[i] <= 1000; i--) pps++;
+    for (let i = this.packetTimes.length - 1; i >= 0; i--) {
+      const age = safeNow - this.packetTimes[i];
+      if (age < 0) continue;
+      if (age > 1000) break;
+      pps++;
+    }
     return {
       contact: this.contact,
       lastPacketAt: this.lastPacketAt,
@@ -96,9 +109,9 @@ class TelemetryHealthBus {
     trim(this.rejectTimes);
   }
 
-  private emit(): void {
+  private emit(now: number = Date.now()): void {
     if (this.listeners.size === 0) return;
-    const snap = this.getSnapshot();
+    const snap = this.getSnapshot(now);
     this.listeners.forEach(fn => fn(snap));
   }
 }

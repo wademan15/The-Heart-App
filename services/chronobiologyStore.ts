@@ -133,7 +133,20 @@ export function loadChronobiologyEpochs(): ChronobiologyEpoch[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e: unknown): e is ChronobiologyEpoch =>
+        Boolean(e) &&
+        typeof e === 'object' &&
+        typeof (e as ChronobiologyEpoch).timestampMs === 'number' &&
+        Number.isFinite((e as ChronobiologyEpoch).timestampMs) &&
+        typeof (e as ChronobiologyEpoch).hourOfDay === 'number' &&
+        Number.isFinite((e as ChronobiologyEpoch).hourOfDay) &&
+        typeof (e as ChronobiologyEpoch).meanHrBpm === 'number' &&
+        Number.isFinite((e as ChronobiologyEpoch).meanHrBpm) &&
+        typeof (e as ChronobiologyEpoch).rmssdMs === 'number' &&
+        Number.isFinite((e as ChronobiologyEpoch).rmssdMs)
+    );
   } catch {
     return [];
   }
@@ -170,7 +183,37 @@ export function loadContextTags(): ContextTagsState {
   let parsed = fallback;
   if (raw) {
     try {
-      parsed = { ...fallback, ...JSON.parse(raw) };
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        const ex = obj.lastExercise;
+        const validEx =
+          ex === null
+            ? null
+            : ex &&
+                typeof ex === 'object' &&
+                typeof ex.timestampMs === 'number' &&
+                Number.isFinite(ex.timestampMs) &&
+                typeof ex.label === 'string' &&
+                (ex.intensity === 'MODERATE' || ex.intensity === 'HIGH' || ex.intensity === 'MAXIMAL')
+              ? { timestampMs: ex.timestampMs, intensity: ex.intensity, label: ex.label }
+              : fallback.lastExercise;
+        parsed = {
+          lastExercise: validEx,
+          speechActive: typeof obj.speechActive === 'boolean' ? obj.speechActive : fallback.speechActive,
+          dyadicContext:
+            obj.dyadicContext === 'SOLO' ||
+            obj.dyadicContext === 'CO_BREATHING' ||
+            obj.dyadicContext === 'DYAD_INTERACTION'
+              ? obj.dyadicContext
+              : fallback.dyadicContext,
+          thermalContext:
+            obj.thermalContext === 'NEUTRAL' ||
+            obj.thermalContext === 'COOLING' ||
+            obj.thermalContext === 'WARM'
+              ? obj.thermalContext
+              : fallback.thermalContext
+        };
+      }
     } catch {
       parsed = fallback;
     }

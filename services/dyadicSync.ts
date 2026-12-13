@@ -11,6 +11,8 @@
  * Pure functions with no imports so they can be unit-tested directly (see tests/dyadicSync.test.ts).
  */
 
+import { evaluateRhythmSmoothness } from './rhythmSmoothness.ts';
+
 export type PartnerSourceMode = 'IDLE' | 'BLE_HRM_B' | 'SIM_COUPLED';
 export type SimPartnerRegime = 'COUPLED_MIRROR' | 'LEAD_LAG' | 'INDEPENDENT' | 'ANTI_PHASE';
 export type DyadicState = 'CALIBRATING' | 'DEEP_SYNC' | 'ENTRAINING' | 'PARTIAL' | 'INDEPENDENT' | 'ANTI_PHASE';
@@ -65,14 +67,20 @@ interface BeatSeries {
 }
 
 function buildBeatSeries(rrMs: number[], endSec: number): BeatSeries | null {
-  if (!rrMs || rrMs.length < 8) return null;
-  const n = rrMs.length;
+  if (!rrMs || rrMs.length < 8 || !Number.isFinite(endSec)) return null;
+  const clean: number[] = [];
+  for (let i = 0; i < rrMs.length; i++) {
+    const v = rrMs[i];
+    if (!Number.isFinite(v) || v <= 0) return null;
+    clean.push(Math.max(320, Math.min(1800, v)));
+  }
+  const n = clean.length;
   const times = new Float64Array(n);
   const bpms = new Float64Array(n);
   // Walk backwards from the last beat so its timestamp is exactly endSec
   let t = endSec;
   for (let i = n - 1; i >= 0; i--) {
-    const rr = Math.max(320, Math.min(1800, rrMs[i]));
+    const rr = clean[i];
     times[i] = t;
     bpms[i] = 60000 / rr;
     t -= rr / 1000;
@@ -295,32 +303,62 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   // never silently zero skew and fabricate synchrony between a stale buffer and a live strap.
   let endA = 0;
   let endB = 0;
-  if (timing.endTimeA && timing.endTimeB) {
-    const skew = (timing.endTimeA - timing.endTimeB) / 1000;
-    if (Math.abs(skew) > MAX_ALIGN_SKEW_SEC) {
-      return {
-        ...EMPTY_DYADIC_METRICS,
-        ready: false,
-        state: 'CALIBRATING',
-        staleStream: true,
-        skewSec: +Math.abs(skew).toFixed(1)
-      };
+  if (timing.endTimeA !== undefined || timing.endTimeB !== undefined) {
+    const tA = timing.endTimeA;
+    const tB = timing.endTimeB;
+    if ((tA !== undefined && !Number.isFinite(tA)) || (tB !== undefined && !Number.isFinite(tB))) {
+      return EMPTY_DYADIC_METRICS;
     }
-    endA = skew > 0 ? skew : 0;
-    endB = skew > 0 ? 0 : -skew;
+    if (tA !== undefined && tB !== undefined && (tA > 0 || tB > 0)) {
+      const skew = (tA - tB) / 1000;
+      if (!Number.isFinite(skew)) return EMPTY_DYADIC_METRICS;
+      if (Math.abs(skew) > MAX_ALIGN_SKEW_SEC) {
+        return {
+          ...EMPTY_DYADIC_METRICS,
+          ready: false,
+          state: 'CALIBRATING',
+          staleStream: true,
+          skewSec: +Math.abs(skew).toFixed(1)
+        };
+      }
+      endA = skew > 0 ? skew : 0;
+      endB = skew > 0 ? 0 : -skew;
+    }
   }
+  const tailA = rrA.slice(-140);
+  const tailB = rrB.slice(-140);
   const gridEnd = Math.min(endA, endB);
-  const seriesA = buildBeatSeries(rrA.slice(-140), endA);
-  const seriesB = buildBeatSeries(rrB.slice(-140), endB);
+  const seriesA = buildBeatSeries(tailA, endA);
+  const seriesB = buildBeatSeries(tailB, endB);
   if (!seriesA || !seriesB) return EMPTY_DYADIC_METRICS;
   const rawA = resampleOnGrid(seriesA, gridEnd, N, fs);
   const rawB = resampleOnGrid(seriesB, gridEnd, N, fs);
   if (!rawA || !rawB) return EMPTY_DYADIC_METRICS;
 
+  const smA = evaluateRhythmSmoothness(tailA);
+  const smB = evaluateRhythmSmoothness(tailB);
+  const pairSmooth = Math.sqrt(smA.combinedFactor * smB.combinedFactor);
+
   const sigA = linearDetrend(rawA);
   const sigB = linearDetrend(rawB);
 
-  // 1. Band-limited analytic signals → PLV over the interior (edges carry FFT wrap-around)
+  // Amplitude floor: flatlines or sub-millisecond noise have zero real oscillatory coupling
+  let eA = 0;
+  let eB = 0;
+  for (let i = 0; i < N; i++) {
+    eA += sigA[i] * sigA[i];
+    eB += sigB[i] * sigB[i];
+  }
+  if (Math.sqrt(eA / N) < 0.08 || Math.sqrt(eB / N) < 0.08 || pairSmooth < 0.12) {
+    return {
+      ...EMPTY_DYADIC_METRICS,
+      ready: true,
+      state: 'INDEPENDENT',
+      syncMode: 'UNCOUPLED'
+    };
+  }
+
+  // 1. Band-limited analytic signals -> PLV over the interior (edges carry FFT wrap-around)
   const anA = bandAnalytic(sigA, fs, DYADIC_BAND_HZ);
   const anB = bandAnalytic(sigB, fs, DYADIC_BAND_HZ);
   const trim = 12;
@@ -332,7 +370,11 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   let unwrappedDrift = 0;
   let prevPhi = 0;
   let count = 0;
+  let bandAmpSqA = 0;
+  let bandAmpSqB = 0;
   for (let i = trim; i < N - trim; i++) {
+    bandAmpSqA += anA.re[i] * anA.re[i] + anA.im[i] * anA.im[i];
+    bandAmpSqB += anB.re[i] * anB.re[i] + anB.im[i] * anB.im[i];
     const dPhi = Math.atan2(anA.im[i], anA.re[i]) - Math.atan2(anB.im[i], anB.re[i]);
     const c = Math.cos(dPhi);
     const s = Math.sin(dPhi);
@@ -354,10 +396,18 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
     prevPhi = dPhi;
     count++;
   }
+  if (Math.sqrt(bandAmpSqA / Math.max(1, count)) < 0.08 || Math.sqrt(bandAmpSqB / Math.max(1, count)) < 0.08) {
+    return {
+      ...EMPTY_DYADIC_METRICS,
+      ready: true,
+      state: 'INDEPENDENT',
+      syncMode: 'UNCOUPLED'
+    };
+  }
   const rawPlv = Math.min(1, Math.sqrt(sumCos * sumCos + sumSin * sumSin) / Math.max(1, count));
   const phaseDiffDeg = (Math.atan2(sumSin, sumCos) * 180) / Math.PI;
 
-  // Split-half phase stationarity: reject nearby independent frequencies (e.g. 0.100 vs 0.106 Hz)
+  // Split-half phase stationarity: reject nearby independent frequencies (e.g. 0.100 vs 0.104 Hz)
   // that yield artificially high narrowband PLV/MSC while steadily drifting apart over 64 s,
   // preserving genuine 0-deg co-breathing and fixed-lag partner entrainment.
   const phiHalf1 = Math.atan2(sin1, cos1);
@@ -368,10 +418,10 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const absHalfShiftDeg = Math.abs((halfDiffRad * 180) / Math.PI);
   const unwrappedDriftDeg = Math.abs((unwrappedDrift * 180) / Math.PI);
   const driftAtten =
-    unwrappedDriftDeg > 65 && absHalfShiftDeg > 38
-      ? Math.max(0.25, Math.min(1, 1 - (absHalfShiftDeg - 32) / 55))
+    unwrappedDriftDeg > 42 && absHalfShiftDeg > 24
+      ? Math.max(0.25, Math.min(1, 1 - (absHalfShiftDeg - 18) / 36))
       : 1;
-  const plv = rawPlv * driftAtten;
+  const plv = rawPlv * driftAtten * pairSmooth;
 
   // 2. Lead/lag on the band-passed signals (interior only)
   const innerA = anA.re.subarray(trim, N - trim);
@@ -379,13 +429,15 @@ export function computeDyadicSync(rrA: number[], rrB: number[], timing: DyadicTi
   const lag = bestLag(innerA, innerB, fs);
 
   // 3. Welch cross-spectral coherence on the detrended (unfiltered) signals
-  const coh = welchBandCoherence(sigA, sigB, fs, DYADIC_BAND_HZ) * driftAtten;
+  const coh = welchBandCoherence(sigA, sigB, fs, DYADIC_BAND_HZ) * driftAtten * pairSmooth;
   const crossCoherence = Math.round(coh * 100);
 
   const traceLen = 64;
   const antiPhase = lag.r < -0.3 && Math.abs(phaseDiffDeg) > 120;
   // Locked but inverted (one heart speeds up while the other slows) is its own state, not "deep sync"
-  const state: DyadicState = antiPhase && plv >= 0.55 ? 'ANTI_PHASE' : classifyDyadicState(plv, crossCoherence);
+  const rawState: DyadicState = antiPhase && plv >= 0.55 ? 'ANTI_PHASE' : classifyDyadicState(plv, crossCoherence);
+  const state: DyadicState =
+    (smA.isFragmented || smB.isFragmented) && rawState === 'DEEP_SYNC' ? 'PARTIAL' : rawState;
   const syncMode: DyadicMetrics['syncMode'] =
     state === 'ANTI_PHASE'
       ? 'ANTI_PHASE'
@@ -425,9 +477,15 @@ export function rmssdOf(rrMs: number[], n = 60): number {
  * Parse standard BLE Heart Rate Measurement characteristic (0x2A37) for Partner B strap.
  */
 export function parseBleHeartRatePacket(value: DataView): { bpm: number; rrs: number[] } {
+  if (!value || value.byteLength < 2) return { bpm: 0, rrs: [] };
   const flags = value.getUint8(0);
   const is16Bit = (flags & 0x01) !== 0;
   let offset = 1;
+  if (is16Bit) {
+    if (offset + 2 > value.byteLength) return { bpm: 0, rrs: [] };
+  } else if (offset + 1 > value.byteLength) {
+    return { bpm: 0, rrs: [] };
+  }
   const bpm = is16Bit ? value.getUint16(offset, true) : value.getUint8(offset);
   offset += is16Bit ? 2 : 1;
 

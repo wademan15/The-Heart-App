@@ -19,6 +19,8 @@ export interface RhythmSmoothnessCoordinate {
   pip: number;
   pas: number;
   lag1Autocorr: number;
+  diffLag1Autocorr: number;
+  isFragmented: boolean;
   beatsPerBreath: number;
   amplitudeFactor: number;
   smoothnessFactor: number;
@@ -57,6 +59,8 @@ export function evaluateRhythmSmoothness(
       pip: 0,
       pas: 0,
       lag1Autocorr: 0,
+      diffLag1Autocorr: 0,
+      isFragmented: false,
       beatsPerBreath: 4,
       amplitudeFactor: 0,
       smoothnessFactor: 1,
@@ -71,6 +75,13 @@ export function evaluateRhythmSmoothness(
   let varSum = 0;
   let acNum = 0;
   let diffSqSum = 0;
+  let zeroDiffs = 0;
+  let posSq = 0;
+  let posN = 0;
+  let negSq = 0;
+  let negN = 0;
+  let maxAbsDiff = 0;
+  const diffs = new Float64Array(n - 1);
   const signs = new Int8Array(n - 1);
 
   for (let i = 0; i < n; i++) {
@@ -79,15 +90,64 @@ export function evaluateRhythmSmoothness(
     if (i < n - 1) {
       acNum += dev * (valid[i + 1] - mean);
       const d = valid[i + 1] - valid[i];
+      diffs[i] = d;
       diffSqSum += d * d;
+      const ad = Math.abs(d);
+      if (ad > maxAbsDiff) maxAbsDiff = ad;
       // 0.5 ms deadband prevents sub-millisecond floating-point rounding dust from counting as reversals
-      signs[i] = Math.abs(d) <= 0.5 ? 0 : d > 0 ? 1 : -1;
+      if (ad <= 0.5) {
+        signs[i] = 0;
+        zeroDiffs++;
+      } else if (d > 0) {
+        signs[i] = 1;
+        posSq += d * d;
+        posN++;
+      } else {
+        signs[i] = -1;
+        negSq += d * d;
+        negN++;
+      }
     }
   }
 
   const sdnnMs = Math.sqrt(varSum / n);
   const rmssdMs = Math.sqrt(diffSqSum / Math.max(1, n - 1));
   const lag1Autocorr = varSum > 1e-6 ? clamp(acNum / varSum, -0.99, 0.99) : 0;
+
+  let diffMean = 0;
+  for (let i = 0; i < diffs.length; i++) diffMean += diffs[i];
+  diffMean /= Math.max(1, diffs.length);
+  let diffVar = 0;
+  let diffAcNum = 0;
+  for (let i = 0; i < diffs.length; i++) {
+    const dv = diffs[i] - diffMean;
+    diffVar += dv * dv;
+    if (i + 1 < diffs.length) {
+      diffAcNum += dv * (diffs[i + 1] - diffMean);
+    }
+  }
+  const diffLag1Autocorr = diffVar > 1e-6 ? clamp(diffAcNum / diffVar, -0.99, 0.99) : 0;
+
+  // Ramp/cliff asymmetry (e.g. trigeminy, quadrigeminy, period-3/4 sawtooth)
+  const posRms = posN > 0 ? Math.sqrt(posSq / posN) : 0;
+  const negRms = negN > 0 ? Math.sqrt(negSq / negN) : 0;
+  const dirRmsRatio =
+    posRms > 1 && negRms > 1 ? Math.max(posRms, negRms) / Math.min(posRms, negRms) : 1;
+  const zeroFraction = diffs.length > 0 ? zeroDiffs / diffs.length : 0;
+  const maxStepRatio = rmssdMs > 1e-6 ? maxAbsDiff / rmssdMs : 0;
+
+  // Second-difference cusp concentration (rectified-sine bounce cusps & square-wave corners)
+  let d2SqSum = 0;
+  let d2MaxAbs = 0;
+  const d2Count = Math.max(0, diffs.length - 1);
+  for (let i = 0; i < d2Count; i++) {
+    const d2 = diffs[i + 1] - diffs[i];
+    const ad2 = Math.abs(d2);
+    d2SqSum += d2 * d2;
+    if (ad2 > d2MaxAbs) d2MaxAbs = ad2;
+  }
+  const d2Rms = d2Count > 0 ? Math.sqrt(d2SqSum / d2Count) : 0;
+  const cuspRatio = d2Rms > 1e-6 ? d2MaxAbs / d2Rms : 0;
 
   let inflectionCount = 0;
   let prevNonZero = 0;
@@ -145,27 +205,63 @@ export function evaluateRhythmSmoothness(
   const ampSpread = Math.max(sdnnMs, rmssdMs);
   const amplitudeFactor = ampSpread <= 1.5 ? 0 : smoothstep(1.5, 4.5, ampSpread);
 
-  // Nyquist-safe fragmentation gate:
-  // Bradycardic athletes breathing ~16.5/min (~3 beats/breath) legitimately have PIP ~62-68%
-  // with low sustained PAS (<15%) and positive lag-1 autocorrelation -> keep smoothnessFactor = 1.
+  // Nyquist-safe fragmentation & impostor separation gate:
+  // Bradycardic athletes breathing ~15-16.5/min (~2.5-3.3 beats/breath) legitimately have
+  // symmetric sinusoid transitions (dirRmsRatio <= 1.55, low plateaus, smooth cusps) -> keep smoothnessFactor = 1.
+  const isBradyNyquist =
+    meanHrBpm < 53 &&
+    beatsPerBreath < 4.5 &&
+    dirRmsRatio <= 1.55 &&
+    zeroFraction < 0.25 &&
+    cuspRatio < 2.35 &&
+    !(diffLag1Autocorr < -0.35 && pas > 22 && pip > 62);
+
   let fragSeverity = 0;
-  if (pas > 28) {
-    fragSeverity = Math.max(fragSeverity, (pas - 28) / 55);
-  }
-  if (lag1Autocorr < -0.35 && pas > 18) {
-    fragSeverity = Math.max(fragSeverity, ((-lag1Autocorr - 0.35) / 0.5) * clamp(pas / 40, 0, 1));
-  }
-  if (beatsPerBreath >= 4.0 && pip > 68 && pas > 16) {
-    fragSeverity = Math.max(fragSeverity, ((pip - 68) / 28) * clamp((pas - 16) / 24, 0, 1));
+  if (!isBradyNyquist) {
+    if (pas > 28) {
+      fragSeverity = Math.max(fragSeverity, (pas - 28) / 48);
+    }
+    if (lag1Autocorr < -0.35 && pas > 18) {
+      fragSeverity = Math.max(fragSeverity, ((-lag1Autocorr - 0.35) / 0.5) * clamp(pas / 36, 0, 1));
+    }
+    if (beatsPerBreath >= 4.0 && pip > 68 && pas > 16) {
+      fragSeverity = Math.max(fragSeverity, ((pip - 68) / 26) * clamp((pas - 16) / 22, 0, 1));
+    }
+    // Uncorrelated Gaussian white noise / drift + white noise (rho_Delta(1) ~ -0.50, PIP ~ 67%, PAS ~ 20-35%)
+    if (diffLag1Autocorr < -0.32 && pip >= 56 && pas >= 16 && lag1Autocorr < 0.72) {
+      const acTerm = clamp((-diffLag1Autocorr - 0.25) / 0.25, 0, 1);
+      const turnTerm = clamp((pip - 52) / 14, 0, 1) * clamp((pas - 14) / 12, 0, 1);
+      fragSeverity = Math.max(fragSeverity, 0.72 + 0.28 * acTerm * turnTerm);
+    }
+    // Asymmetric ramp/cliff waveforms (trigeminy, quadrigeminy, period-3/4+ sawtooth)
+    if (dirRmsRatio > 1.65) {
+      fragSeverity = Math.max(fragSeverity, clamp((dirRmsRatio - 1.55) / 0.5, 0, 1));
+    }
+    // Plateau + step waveforms (square wave, sporadic ectopic jumps on flat baselines)
+    if (zeroFraction > 0.30 || (zeroFraction >= 0.20 && maxStepRatio > 1.68)) {
+      const zTerm = zeroFraction > 0.30 ? clamp((zeroFraction - 0.25) / 0.35, 0, 1) : 0;
+      const sTerm =
+        zeroFraction >= 0.20 && maxStepRatio > 1.68
+          ? clamp((maxStepRatio - 1.6) / 0.65, 0, 1)
+          : 0;
+      fragSeverity = Math.max(fragSeverity, zTerm, sTerm);
+    }
+    // Sharp second-difference cusps (rectified-sine half-wave flips, piecewise corners)
+    if (cuspRatio > 2.35 && meanHrBpm >= 53) {
+      fragSeverity = Math.max(fragSeverity, clamp((cuspRatio - 2.3) / 0.8, 0, 0.92));
+    }
   }
 
-  const smoothnessFactor = clamp(1 - fragSeverity * 0.82, 0.18, 1);
+  const smoothnessFactor = clamp(1 - fragSeverity * 0.96, 0.04, 1);
+  const isFragmented = fragSeverity >= 0.55;
   return {
     sdnnMs,
     rmssdMs,
     pip,
     pas,
     lag1Autocorr,
+    diffLag1Autocorr,
+    isFragmented,
     beatsPerBreath,
     amplitudeFactor,
     smoothnessFactor,

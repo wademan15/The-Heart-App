@@ -37,7 +37,24 @@ export function loadResonanceSweeps(): ResonanceSweepRecord[] {
   try {
     const raw = localStorage.getItem(KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((r) => r && typeof r.bestFreq === 'number') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (r): r is ResonanceSweepRecord =>
+            Boolean(r) &&
+            typeof r === 'object' &&
+            typeof r.bestFreq === 'number' &&
+            Number.isFinite(r.bestFreq) &&
+            typeof r.timestamp === 'number' &&
+            Number.isFinite(r.timestamp) &&
+            r.timestamp >= 0 &&
+            r.timestamp <= 8.64e15 &&
+            typeof r.confidence === 'number' &&
+            Number.isFinite(r.confidence) &&
+            typeof r.meanHr === 'number' &&
+            Number.isFinite(r.meanHr) &&
+            Array.isArray(r.steps)
+        )
+      : [];
   } catch {
     return [];
   }
@@ -78,24 +95,31 @@ export function buildResonanceCsv(records: ResonanceSweepRecord[]): string {
   const head = 'timestamp,protocol,step_sec,best_bpm,refined_bpm,confidence,mean_hr,step_bpm,pass,rsa_bpm,lf_ms2,phase_deg,rmssd_ms,quality,score,valid';
   const rows: string[] = [head];
   for (const r of records) {
+    if (!r || !Array.isArray(r.steps)) continue;
+    const iso =
+      Number.isFinite(r.timestamp) && r.timestamp >= -8.64e15 && r.timestamp <= 8.64e15
+        ? new Date(r.timestamp).toISOString()
+        : '';
     for (const s of r.steps) {
+      if (!s) continue;
+      const nOr = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
       rows.push(
         [
-          new Date(r.timestamp).toISOString(),
-          r.protocol,
-          r.stepSec,
-          r.bestFreq,
-          r.refinedFreq,
-          r.confidence.toFixed(2),
-          r.meanHr.toFixed(1),
-          s.frequency,
-          s.pass,
-          s.rsaAmplitude.toFixed(2),
-          s.lfPower.toFixed(0),
-          s.phaseDeg.toFixed(0),
-          s.rmssd.toFixed(1),
-          s.quality.toFixed(2),
-          s.score.toFixed(3),
+          iso,
+          r.protocol || '',
+          nOr(r.stepSec),
+          nOr(r.bestFreq),
+          nOr(r.refinedFreq, nOr(r.bestFreq)),
+          nOr(r.confidence).toFixed(2),
+          nOr(r.meanHr).toFixed(1),
+          nOr(s.frequency),
+          nOr(s.pass),
+          nOr(s.rsaAmplitude).toFixed(2),
+          nOr(s.lfPower).toFixed(0),
+          nOr(s.phaseDeg).toFixed(0),
+          nOr(s.rmssd).toFixed(1),
+          nOr(s.quality).toFixed(2),
+          nOr(s.score).toFixed(3),
           s.valid ? 1 : 0
         ].join(',')
       );

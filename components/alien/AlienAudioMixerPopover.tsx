@@ -803,6 +803,8 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const shiftRef = useRef(0);
   const [shiftX, setShiftX] = useState(0);
+  const maxHeightRef = useRef<number | null>(null);
+  const [maxHeightPx, setMaxHeightPx] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     const clampToViewport = () => {
@@ -812,6 +814,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
       const baseLeft = rect.left - shiftRef.current;
       const baseRight = rect.right - shiftRef.current;
       const vw = window.innerWidth;
+      const vh = window.innerHeight;
       let next = 0;
       if (baseLeft < 8) next = 8 - baseLeft;
       else if (baseRight > vw - 8) next = vw - 8 - baseRight;
@@ -820,11 +823,20 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
         shiftRef.current = rounded;
         setShiftX(rounded);
       }
+
+      const parentStyle = el.parentElement ? window.getComputedStyle(el.parentElement) : null;
+      const opensUpward = Boolean(parentStyle && parentStyle.bottom !== 'auto' && parentStyle.top === 'auto');
+      const availH = opensUpward ? Math.floor(rect.bottom - 12) : Math.floor(vh - rect.top - 12);
+      const clampedH = Math.min(720, Math.max(220, availH));
+      if (clampedH !== maxHeightRef.current) {
+        maxHeightRef.current = clampedH;
+        setMaxHeightPx(clampedH);
+      }
     };
     clampToViewport();
     window.addEventListener('resize', clampToViewport);
     return () => window.removeEventListener('resize', clampToViewport);
-  }, []);
+  }, [activeTab, advancedSection]);
   const [presetFilter, setPresetFilter] = useState<PresetFilterId>('starting');
   const [presetSearch, setPresetSearch] = useState<string>('');
   const [customPresets, setCustomPresets] = useState<CustomMixPreset[]>(() => loadCustomMixPresets());
@@ -1162,7 +1174,10 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   return (
     <div
       ref={dialogRef}
-      style={shiftX ? { transform: `translateX(${shiftX}px)` } : undefined}
+      style={{
+        ...(shiftX ? { transform: `translateX(${shiftX}px)` } : {}),
+        ...(maxHeightPx ? { maxHeight: `${maxHeightPx}px` } : {})
+      }}
       className={`w-[min(42rem,calc(100vw-1.25rem))] max-h-[min(calc(100dvh-7.5rem),45rem)] flex flex-col rounded-2xl border backdrop-blur-xl overflow-hidden ${
         isDarkMode
           ? 'bg-[#090d16]/[0.97] border-white/[0.11] shadow-[0_24px_80px_rgba(0,0,0,0.85)] text-slate-100'

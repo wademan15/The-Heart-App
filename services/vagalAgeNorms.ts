@@ -166,9 +166,11 @@ export function loadVagalProfile(): VagalAgeProfile | null {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object' || p.age === '' || p.age === null || p.age === undefined) return null;
+    if (typeof p.age === 'string' && !p.age.trim()) return null;
     const age = Number(p.age);
     const sex: VagalSex = p.sex === 'male' || p.sex === 'female' ? p.sex : 'pooled';
-    if (!isFinite(age)) return null;
+    if (!Number.isFinite(age) || age <= 0) return null;
     return { age: Math.round(Math.max(NORM_MIN_AGE, Math.min(NORM_MAX_AGE, age))), sex };
   } catch {
     return null;
@@ -188,7 +190,17 @@ export function loadVagalLog(): VagalAgeEntry[] {
     const raw = localStorage.getItem(LOG_KEY);
     const arr = raw ? JSON.parse(raw) : [];
     return Array.isArray(arr)
-      ? arr.filter((e: any) => e && typeof e.timestamp === 'number' && typeof e.lnRmssd === 'number')
+      ? arr.filter(
+          (e: any) =>
+            e &&
+            typeof e === 'object' &&
+            typeof e.timestamp === 'number' &&
+            Number.isFinite(e.timestamp) &&
+            e.timestamp >= 0 &&
+            e.timestamp <= 8.64e15 &&
+            typeof e.lnRmssd === 'number' &&
+            Number.isFinite(e.lnRmssd)
+        )
       : [];
   } catch {
     return [];
@@ -222,23 +234,28 @@ export function clearVagalLog(): VagalAgeEntry[] {
 
 export function vagalLogToCsv(entries: VagalAgeEntry[]): string {
   const header = 'timestamp_iso,duration_s,rmssd_ms,ln_rmssd,mean_hr_bpm,vagal_age_yr,chrono_age_yr,sex,z_score,percentile,quality,morning,paced_breathing';
-  const rows = entries.map(e =>
-    [
-      new Date(e.timestamp).toISOString(),
-      e.durationSec,
-      e.rmssd.toFixed(1),
-      e.lnRmssd.toFixed(3),
-      e.meanHr.toFixed(1),
-      e.vagalAge.toFixed(1),
-      e.chronoAge,
-      e.sex,
-      e.zScore.toFixed(2),
-      e.percentile.toFixed(1),
-      Math.round(e.quality),
+  const rows = entries.map(e => {
+    const iso =
+      Number.isFinite(e.timestamp) && e.timestamp >= -8.64e15 && e.timestamp <= 8.64e15
+        ? new Date(e.timestamp).toISOString()
+        : '';
+    const nOr = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+    return [
+      iso,
+      nOr(e.durationSec),
+      nOr(e.rmssd).toFixed(1),
+      nOr(e.lnRmssd).toFixed(3),
+      nOr(e.meanHr).toFixed(1),
+      nOr(e.vagalAge).toFixed(1),
+      nOr(e.chronoAge),
+      e.sex || 'pooled',
+      nOr(e.zScore).toFixed(2),
+      nOr(e.percentile).toFixed(1),
+      Math.round(nOr(e.quality)),
       e.morning ? 1 : 0,
       e.pacedBreathing ? 1 : 0
-    ].join(',')
-  );
+    ].join(',');
+  });
   return [header, ...rows].join('\n');
 }
 

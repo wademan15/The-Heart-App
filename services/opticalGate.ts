@@ -18,10 +18,14 @@ export function extractOpticalRoiPpg(rgbaData: ArrayLike<number>): OpticalRoiSam
     let sumBlue = 0;
     let count = 0;
 
-    for (let i = 0; i < rgbaData.length; i += 4) {
-        sumRed += rgbaData[i];
-        sumGreen += rgbaData[i + 1];
-        sumBlue += rgbaData[i + 2];
+    for (let i = 0; i + 3 < rgbaData.length; i += 4) {
+        const r = rgbaData[i];
+        const g = rgbaData[i + 1];
+        const b = rgbaData[i + 2];
+        if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) continue;
+        sumRed += Math.max(0, Math.min(255, r));
+        sumGreen += Math.max(0, Math.min(255, g));
+        sumBlue += Math.max(0, Math.min(255, b));
         count++;
     }
 

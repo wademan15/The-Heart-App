@@ -171,12 +171,21 @@ export function loadCoherenceSessions(): CoherenceSessionRecord[] {
       .filter(
         (r: unknown): r is CoherenceSessionRecord =>
           Boolean(r) &&
+          typeof r === 'object' &&
           typeof (r as CoherenceSessionRecord).timestamp === 'number' &&
+          Number.isFinite((r as CoherenceSessionRecord).timestamp) &&
+          (r as CoherenceSessionRecord).timestamp >= 0 &&
+          (r as CoherenceSessionRecord).timestamp <= 8.64e15 &&
           typeof (r as CoherenceSessionRecord).coherenceScore === 'number' &&
-          typeof (r as CoherenceSessionRecord).rmssd === 'number'
+          Number.isFinite((r as CoherenceSessionRecord).coherenceScore) &&
+          typeof (r as CoherenceSessionRecord).rmssd === 'number' &&
+          Number.isFinite((r as CoherenceSessionRecord).rmssd)
       )
       .map(r => ({
         ...r,
+        bpm: typeof r.bpm === 'number' && Number.isFinite(r.bpm) ? r.bpm : 0,
+        syntropyIndex:
+          typeof r.syntropyIndex === 'number' && Number.isFinite(r.syntropyIndex) ? r.syntropyIndex : 0,
         breathCadenceBpm: sanitizePacedCadence(r.breathCadenceBpm)
       }));
   } catch {
@@ -258,9 +267,10 @@ export function computeCircadianBaselines(
     }
 
     const n = sub.length;
-    const meanCoh = sub.reduce((a, b) => a + b.coherenceScore, 0) / n;
-    const meanR = sub.reduce((a, b) => a + b.rmssd, 0) / n;
-    const validBpms = sub.filter(r => r.bpm > 0);
+    const numOr = (v: unknown, fb = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
+    const meanCoh = sub.reduce((a, b) => a + numOr(b.coherenceScore), 0) / n;
+    const meanR = sub.reduce((a, b) => a + numOr(b.rmssd), 0) / n;
+    const validBpms = sub.filter(r => typeof r.bpm === 'number' && Number.isFinite(r.bpm) && r.bpm > 0);
     const meanBpm =
       validBpms.length > 0
         ? validBpms.reduce((a, b) => a + b.bpm, 0) / validBpms.length
@@ -270,13 +280,13 @@ export function computeCircadianBaselines(
     const denom = n > 1 ? n - 1 : 1;
     const varCoh =
       n > 1
-        ? sub.reduce((a, b) => a + Math.pow(b.coherenceScore - meanCoh, 2), 0) / denom
+        ? sub.reduce((a, b) => a + Math.pow(numOr(b.coherenceScore) - meanCoh, 2), 0) / denom
         : 0;
     const varR =
-      n > 1 ? sub.reduce((a, b) => a + Math.pow(b.rmssd - meanR, 2), 0) / denom : 0;
+      n > 1 ? sub.reduce((a, b) => a + Math.pow(numOr(b.rmssd) - meanR, 2), 0) / denom : 0;
 
     // Log-transformed RMSSD stats for skew-corrected Z-scores
-    const lnRmssds = sub.filter(r => r.rmssd > 0).map(r => Math.log(r.rmssd));
+    const lnRmssds = sub.filter(r => typeof r.rmssd === 'number' && Number.isFinite(r.rmssd) && r.rmssd > 0).map(r => Math.log(r.rmssd));
     let meanLnRmssd: number | null = null;
     let sdLnRmssd: number | null = null;
     if (lnRmssds.length > 0) {
@@ -297,7 +307,7 @@ export function computeCircadianBaselines(
       const cad = sanitizePacedCadence(r.breathCadenceBpm);
       if (cad === null) return;
       const bin = Math.round(Math.max(4.0, Math.min(8.0, cad)) * 2) / 2;
-      const reward = r.coherenceScore * 0.65 + r.syntropyIndex * 0.35;
+      const reward = numOr(r.coherenceScore) * 0.65 + numOr(r.syntropyIndex) * 0.35;
       const prev = binMap.get(bin) || { scoreSum: 0, count: 0 };
       binMap.set(bin, { scoreSum: prev.scoreSum + reward, count: prev.count + 1 });
     });
@@ -410,9 +420,13 @@ export function computeOptimalResonance(
   optRecords.forEach(r => {
     const cad = sanitizePacedCadence(r.breathCadenceBpm);
     if (cad === null) return;
-    const ageDays = Math.max(0, (nowMs - r.timestamp) / 86_400_000);
+    const ts = typeof r.timestamp === 'number' && Number.isFinite(r.timestamp) ? r.timestamp : nowMs;
+    const cohVal = typeof r.coherenceScore === 'number' && Number.isFinite(r.coherenceScore) ? r.coherenceScore : 0;
+    const synVal = typeof r.syntropyIndex === 'number' && Number.isFinite(r.syntropyIndex) ? r.syntropyIndex : 0;
+    const rmssdVal = typeof r.rmssd === 'number' && Number.isFinite(r.rmssd) ? r.rmssd : 0;
+    const ageDays = Math.max(0, (nowMs - ts) / 86_400_000);
     const recencyWeight = Math.exp(-ageDays / 14);
-    const reward = r.coherenceScore * 0.65 + r.syntropyIndex * 0.35;
+    const reward = cohVal * 0.65 + synVal * 0.35;
     globalWeightedSum += reward * recencyWeight;
     globalWeightTotal += recencyWeight;
     const bin = Math.round(Math.max(4.0, Math.min(8.0, cad)) * 2) / 2;
@@ -428,8 +442,8 @@ export function computeOptimalResonance(
       weightSum: prev.weightSum + recencyWeight,
       scoreSum: prev.scoreSum + reward * recencyWeight,
       rawScoreSum: prev.rawScoreSum + reward,
-      cohSum: prev.cohSum + r.coherenceScore,
-      rmssdSum: prev.rmssdSum + r.rmssd,
+      cohSum: prev.cohSum + cohVal,
+      rmssdSum: prev.rmssdSum + rmssdVal,
       count: prev.count + 1
     });
   });
@@ -576,14 +590,18 @@ export function buildCoherenceCsv(records: CoherenceSessionRecord[]): string {
     'note'
   ].join(',');
 
-  const rows = records.map(r =>
-    [
-      new Date(r.timestamp).toISOString(),
+  const rows = records.map(r => {
+    const iso =
+      Number.isFinite(r.timestamp) && r.timestamp >= -8.64e15 && r.timestamp <= 8.64e15
+        ? new Date(r.timestamp).toISOString()
+        : '';
+    return [
+      iso,
       r.circadianBucket,
-      Math.round(r.coherenceScore),
-      r.rmssd.toFixed(1),
-      Math.round(r.bpm),
-      Math.round(r.syntropyIndex),
+      Number.isFinite(r.coherenceScore) ? Math.round(r.coherenceScore) : 0,
+      Number.isFinite(r.rmssd) ? r.rmssd.toFixed(1) : '0.0',
+      Number.isFinite(r.bpm) ? Math.round(r.bpm) : 0,
+      Number.isFinite(r.syntropyIndex) ? Math.round(r.syntropyIndex) : 0,
       r.breathCadenceBpm !== null && Number.isFinite(r.breathCadenceBpm)
         ? r.breathCadenceBpm.toFixed(1)
         : '',
@@ -593,8 +611,8 @@ export function buildCoherenceCsv(records: CoherenceSessionRecord[]): string {
       r.note || ''
     ]
       .map(escapeCsvCell)
-      .join(',')
-  );
+      .join(',');
+  });
 
   return [header, ...rows].join('\n');
 }

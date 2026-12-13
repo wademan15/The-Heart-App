@@ -188,6 +188,11 @@ export class PolarClockSync {
    */
   align(hwNs: bigint, receiveTimeMs: number): { hostEndMs: number; hwEndMs: number } | null {
     if (hwNs <= 0n) return null;
+    if (!Number.isFinite(receiveTimeMs)) {
+      return this.locked
+        ? { hostEndMs: this.clockOffsetMs + this.lastHwElapsedMs, hwEndMs: this.lastHwElapsedMs }
+        : null;
+    }
 
     if (this.originHwNs === null) {
       this.originHwNs = hwNs;
@@ -223,10 +228,13 @@ export class PolarClockSync {
     }
 
     // Causal lower-envelope tracking: packets can be delayed by BLE queueing, never arrive early.
-    // Snap immediately downward on lower-latency packets; cap upward drift tracking <= 60 ppm on forward packets.
+    // Snap immediately downward on lower-latency packets; re-anchor on large host jump (>5s sleep/wake);
+    // cap small upward drift tracking <= 60 ppm on forward packets.
     const isOutOfOrder = this.lastHwNs !== null && hwNs < this.lastHwNs;
     const err = rawOffsetMs - this.clockOffsetMs;
     if (err < 0) {
+      this.clockOffsetMs = rawOffsetMs;
+    } else if (!isOutOfOrder && err > 5000) {
       this.clockOffsetMs = rawOffsetMs;
     } else if (!isOutOfOrder) {
       const dtHwSec = Math.max(0, (hwElapsedMs - this.lastHwElapsedMs) / 1000);
@@ -304,18 +312,20 @@ export function parsePolarEcgPacket(
 ): PolarEcgSample[] {
   if (view.byteLength < 13) return [];
   const frameType = view.getUint8(9);
-  if ((frameType & 0x80) !== 0) {
-    // Polar H10 sends uncompressed 0x00 ECG; guard against unknown compressed ECG frame types.
+  if (frameType !== 0x00) {
+    // Polar H10 sends uncompressed 0x00 ECG; guard against unknown compressed/invalid ECG frame types.
     return [];
   }
 
+  const safeRateHz = Number.isFinite(sampleRateHz) && sampleRateHz > 0 ? sampleRateHz : 130;
+  const safeReceiveMs = Number.isFinite(receiveTimeMs) ? receiveTimeMs : Date.now();
   const payloadBytes = view.byteLength - 10;
   const sampleCount = Math.floor(payloadBytes / 3);
   if (sampleCount <= 0) return [];
 
-  const nominalDtMs = 1000 / Math.max(1, sampleRateHz);
+  const nominalDtMs = 1000 / Math.max(1, safeRateHz);
   const hwNs = clock ? readPolarTimestampNs(view) : 0n;
-  const aligned = clock ? clock.align(hwNs, receiveTimeMs) : null;
+  const aligned = clock ? clock.align(hwNs, safeReceiveMs) : null;
   let dtMs = nominalDtMs;
   if (clock && hwNs > 0n && prevPacketHwNs !== undefined && prevPacketHwNs !== null && hwNs > prevPacketHwNs) {
     const deltaMs = Number(hwNs - prevPacketHwNs) / 1e6;
@@ -324,7 +334,7 @@ export function parsePolarEcgPacket(
       dtMs = deltaMs / sampleCount;
     }
   }
-  const endHostMs = aligned ? aligned.hostEndMs : receiveTimeMs;
+  const endHostMs = aligned ? aligned.hostEndMs : safeReceiveMs;
   const startHostMs = endHostMs - (sampleCount - 1) * dtMs;
   const startHwMs = aligned ? aligned.hwEndMs - (sampleCount - 1) * dtMs : undefined;
 
@@ -359,6 +369,8 @@ function accBytesPerAxis(baseType: number): number {
  * Supports raw uncompressed frames (frameType 0x00: 8-bit, 0x01: 16-bit, 0x02: 24-bit LE per axis)
  * and delta-compressed frames (frameType bit7 set, including deltaSize === 0 zero-change runs).
  */
+const MAX_PMD_ACC_SAMPLES = 512;
+
 export function parsePolarAccPacket(
   view: DataView,
   receiveTimeMs: number,
@@ -370,11 +382,14 @@ export function parsePolarAccPacket(
   const frameType = view.getUint8(9);
   const isCompressed = (frameType & 0x80) !== 0;
   const baseType = frameType & 0x7f;
+  if (baseType > 0x02) return [];
   const axisBytes = accBytesPerAxis(baseType);
   const sampleBytes = axisBytes * 3;
   if (view.byteLength < 10 + sampleBytes) return [];
 
-  const nominalDtMs = 1000 / Math.max(1, sampleRateHz);
+  const safeRateHz = Number.isFinite(sampleRateHz) && sampleRateHz > 0 ? sampleRateHz : 200;
+  const safeReceiveMs = Number.isFinite(receiveTimeMs) ? receiveTimeMs : Date.now();
+  const nominalDtMs = 1000 / Math.max(1, safeRateHz);
   const rawSamples: { x: number; y: number; z: number }[] = [];
 
   if (isCompressed) {
@@ -388,18 +403,19 @@ export function parsePolarAccPacket(
     const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
     let offset = 10 + sampleBytes;
 
-    while (offset + 2 <= bytes.length) {
+    while (offset + 2 <= bytes.length && rawSamples.length < MAX_PMD_ACC_SAMPLES) {
       const deltaSize = bytes[offset];
       const sampleCount = bytes[offset + 1];
       offset += 2;
       if (deltaSize > 24 || sampleCount === 0) break;
 
       if (deltaSize === 0) {
-        // Zero-bit delta chunk: repeat current reference sampleCount times (0 payload bytes).
+        // Zero-bit delta chunk: repeat current reference sampleCount times (0 payload bytes), capped to packet limit.
         const gx = refX / 1000;
         const gy = refY / 1000;
         const gz = refZ / 1000;
-        for (let i = 0; i < sampleCount; i++) {
+        const repeat = Math.min(sampleCount, MAX_PMD_ACC_SAMPLES - rawSamples.length);
+        for (let i = 0; i < repeat; i++) {
           rawSamples.push({ x: gx, y: gy, z: gz });
         }
         continue;
@@ -411,7 +427,8 @@ export function parsePolarAccPacket(
 
       const chunk = bytes.subarray(offset, offset + totalBytes);
       let bitPos = 0;
-      for (let i = 0; i < sampleCount; i++) {
+      const cappedCount = Math.min(sampleCount, MAX_PMD_ACC_SAMPLES - rawSamples.length);
+      for (let i = 0; i < cappedCount; i++) {
         const dx = readSignedBits(chunk, bitPos, deltaSize);
         bitPos += deltaSize;
         const dy = readSignedBits(chunk, bitPos, deltaSize);
@@ -427,7 +444,7 @@ export function parsePolarAccPacket(
     }
   } else {
     // Uncompressed signed LE (in mG)
-    const sampleCount = Math.floor((view.byteLength - 10) / sampleBytes);
+    const sampleCount = Math.min(MAX_PMD_ACC_SAMPLES, Math.floor((view.byteLength - 10) / sampleBytes));
     for (let i = 0; i < sampleCount; i++) {
       const base = 10 + i * sampleBytes;
       const x = readAccAxisValue(view, base, baseType) / 1000;
@@ -439,7 +456,7 @@ export function parsePolarAccPacket(
 
   if (rawSamples.length === 0) return [];
   const hwNs = clock ? readPolarTimestampNs(view) : 0n;
-  const aligned = clock ? clock.align(hwNs, receiveTimeMs) : null;
+  const aligned = clock ? clock.align(hwNs, safeReceiveMs) : null;
   let dtMs = nominalDtMs;
   if (clock && hwNs > 0n && prevPacketHwNs !== undefined && prevPacketHwNs !== null && hwNs > prevPacketHwNs) {
     const deltaMs = Number(hwNs - prevPacketHwNs) / 1e6;
@@ -448,7 +465,7 @@ export function parsePolarAccPacket(
       dtMs = deltaMs / rawSamples.length;
     }
   }
-  const endHostMs = aligned ? aligned.hostEndMs : receiveTimeMs;
+  const endHostMs = aligned ? aligned.hostEndMs : safeReceiveMs;
   const startHostMs = endHostMs - (rawSamples.length - 1) * dtMs;
   const startHwMs = aligned ? aligned.hwEndMs - (rawSamples.length - 1) * dtMs : undefined;
 
@@ -500,6 +517,7 @@ export function buildStartCommandFromSettings(
   preferred: Record<number, number>
 ): { cmd: Uint8Array; chosen: Record<number, number> } | null {
   if (!responseBytes || responseBytes.length < 7) return null;
+  if (responseBytes[0] === 0xf0 && responseBytes[3] !== 0) return null;
   // Byte 4 is the "more frames" flag; TLV entries start at byte 5.
   const entries: { type: number; fieldSize: number; values: number[] }[] = [];
   let offset = 5;
