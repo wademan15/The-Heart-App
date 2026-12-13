@@ -4,7 +4,6 @@ import {
   Play,
   Square,
   Sliders,
-  Minimize2,
   Fingerprint,
   Infinity as InfinityIcon,
   ArrowUp,
@@ -3006,20 +3005,6 @@ export const BreathStudioModule: React.FC<Props> = ({
               >
                 <Sliders size={12} />
                 <span>{isIntuitive ? 'Sounds' : 'Mixer'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsPacerDocked(true)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  isDarkMode
-                    ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-cyan-300 hover:border-cyan-500/40'
-                    : 'border-slate-200 bg-white text-slate-700 hover:text-slate-900 hover:border-slate-300'
-                }`}
-                title={isIntuitive ? 'Shrink to a small bar at the bottom of the screen' : 'Dock as a floating pill along the bottom of the screen'}
-              >
-                <Minimize2 size={12} />
-                <span>{isIntuitive ? 'Shrink' : 'Dock Pill'}</span>
               </button>
 
               {(studioMode === 'STANDARD' || studioMode === 'COMPOSER') && (

@@ -22,7 +22,12 @@ import {
   Headphones,
   SlidersHorizontal,
   HeartPulse,
-  Sparkles
+  Sparkles,
+  Wind,
+  Circle,
+  Upload,
+  RotateCcw,
+  Pause
 } from 'lucide-react';
 import {
   CHAPTER_META,
@@ -80,6 +85,25 @@ interface InstrumentRailProps {
   onOpenGuide: () => void;
   primaryColor: string;
   isDarkMode: boolean;
+  // Unified Breath Pacer + Raw Session Recorder/Replay
+  breathConfig: { inhale: number; holdIn: number; exhale: number; holdOut: number };
+  isPacerRunning: boolean;
+  onTogglePacer: () => void;
+  onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  isRecordingSession: boolean;
+  recordingElapsedSec: number;
+  onToggleRecordSession: () => void;
+  hasLoadedRecording: boolean;
+  isReplaying: boolean;
+  isReplayPaused: boolean;
+  replayProgressMs: number;
+  replayDurationMs: number;
+  replaySpeed: 1 | 2;
+  onToggleReplay: () => void;
+  onStopReplay: () => void;
+  onSeekReplay: (ms: number) => void;
+  onToggleReplaySpeed: () => void;
+  onLoadRecordingFile: (file: File) => void;
 }
 
 /**
@@ -110,8 +134,38 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   onToggleStyleEditor,
   onOpenGuide,
   primaryColor,
-  isDarkMode
+  isDarkMode,
+  breathConfig,
+  isPacerRunning,
+  onTogglePacer,
+  onSetPacerRate,
+  isRecordingSession,
+  recordingElapsedSec,
+  onToggleRecordSession,
+  hasLoadedRecording,
+  isReplaying,
+  isReplayPaused,
+  replayProgressMs,
+  replayDurationMs,
+  replaySpeed,
+  onToggleReplay,
+  onStopReplay,
+  onSeekReplay,
+  onToggleReplaySpeed,
+  onLoadRecordingFile
 }) => {
+  const railFileInputRef = React.useRef<HTMLInputElement>(null);
+  const railCycleSec =
+    breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
+  const railRateBpm = railCycleSec > 0 ? Math.round((60 / railCycleSec) * 10) / 10 : 6.0;
+  const railRates = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0];
+  const railCadenceOptions = railRates.includes(railRateBpm)
+    ? railRates
+    : [...railRates, railRateBpm].sort((a, b) => a - b);
+  const fmtRailTime = (ms: number) => {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    return `${Math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
+  };
   const [query, setQuery] = useState('');
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [showLegacyLabs, setShowLegacyLabs] = useState(true);
@@ -241,7 +295,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
           </div>
 
           {/* Demo Signal & Regime */}
-          {!isConnected && (
+          {!isConnected && !isReplaying && (
             <div>
               <div className={`text-[11px] font-semibold mb-1.5 px-0.5 ${sectionLabelCls}`}>Signal Source</div>
               <div className="flex items-center gap-1.5">
@@ -280,6 +334,145 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
               </div>
             </div>
           )}
+
+          {/* Breath Pacer & Session Recorder / Replay */}
+          <div className="space-y-2">
+            <div className={`text-[11px] font-semibold px-0.5 ${sectionLabelCls}`}>Breath Guide & Session Capture</div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onTogglePacer}
+                aria-pressed={isPacerRunning}
+                className={`flex-1 h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-medium ${
+                  isPacerRunning
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : idleBtnCls
+                }`}
+              >
+                {isPacerRunning ? <Square size={10} fill="currentColor" /> : <Wind size={13} />}
+                <span>{isPacerRunning ? 'Stop Pacer' : 'Pace Breath'}</span>
+              </button>
+              <select
+                aria-label="Mobile breath pacer cadence"
+                value={railRateBpm}
+                onChange={e => onSetPacerRate(Number(e.target.value), isPacerRunning, 0.42)}
+                className={`h-9 px-2 rounded-lg border text-xs font-mono focus:outline-none shrink-0 ${
+                  isDarkMode
+                    ? 'bg-slate-900 border-slate-800 text-slate-200'
+                    : 'bg-white border-slate-300 text-slate-800'
+                }`}
+              >
+                {railCadenceOptions.map(rate => (
+                  <option key={rate} value={rate}>
+                    {`${rate.toFixed(1)}/m`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <input
+              ref={railFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={e => {
+                const f = e.target.files?.[0];
+                if (f) onLoadRecordingFile(f);
+                e.target.value = '';
+              }}
+            />
+
+            {isReplaying ? (
+              <div className={`p-2 rounded-lg border space-y-2 ${isDarkMode ? 'border-cyan-500/35 bg-cyan-500/10' : 'border-cyan-300 bg-cyan-50/70'}`}>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onToggleReplay}
+                    className={`flex-1 h-8 px-2 inline-flex items-center justify-center gap-1 rounded-md border text-xs font-mono ${
+                      isDarkMode ? 'border-cyan-500/45 bg-slate-900 text-cyan-300' : 'border-cyan-500 bg-white text-cyan-800'
+                    }`}
+                  >
+                    {isReplayPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
+                    <span>{isReplayPaused ? 'Resume' : 'Pause'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleReplaySpeed}
+                    className={`h-8 px-2 rounded-md border text-xs font-mono ${idleBtnCls}`}
+                  >
+                    {replaySpeed}x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onStopReplay}
+                    aria-label="Exit mobile session replay"
+                    className={`h-8 px-2 rounded-md border text-xs ${idleBtnCls}`}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(100, replayDurationMs)}
+                  value={Math.min(replayDurationMs, Math.max(0, replayProgressMs))}
+                  onChange={e => onSeekReplay(Number(e.target.value))}
+                  aria-label="Mobile replay timeline"
+                  className="w-full h-1.5 accent-cyan-400 cursor-pointer"
+                />
+                <div className="text-[10px] font-mono text-right text-slate-400">
+                  {fmtRailTime(replayProgressMs)} / {fmtRailTime(replayDurationMs)}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleRecordSession}
+                  disabled={!isRecordingSession && !isConnected && !isSimulating}
+                  className={`flex-1 h-9 px-2 inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-mono disabled:opacity-45 ${
+                    isRecordingSession
+                      ? isDarkMode
+                        ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
+                        : 'border-rose-400 bg-rose-50 text-rose-700'
+                      : idleBtnCls
+                  }`}
+                >
+                  {isRecordingSession ? (
+                    <>
+                      <Square size={9} fill="currentColor" />
+                      <span>{`Save ${fmtRailTime(recordingElapsedSec * 1000)}`}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Circle size={9} fill="currentColor" className="text-rose-500" />
+                      <span>Rec Raw</span>
+                    </>
+                  )}
+                </button>
+                {hasLoadedRecording && !isRecordingSession && (
+                  <button
+                    type="button"
+                    onClick={onToggleReplay}
+                    className={`h-9 px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-mono ${idleBtnCls}`}
+                  >
+                    <RotateCcw size={11} />
+                    <span>Replay</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => railFileInputRef.current?.click()}
+                  className={`h-9 px-2.5 inline-flex items-center gap-1 rounded-lg border text-xs font-mono ${idleBtnCls}`}
+                >
+                  <Upload size={11} />
+                  <span>Load</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Global Science Lens */}
           <div>

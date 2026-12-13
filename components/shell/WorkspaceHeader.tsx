@@ -19,11 +19,18 @@ import {
   ImageDown,
   ChevronDown,
   BellOff,
-  Headphones
+  Headphones,
+  Wind,
+  Circle,
+  Upload,
+  Pause,
+  RotateCcw,
+  X
 } from 'lucide-react';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
-import { SimPreset } from '../../types';
+import { BreathPhase, SimPreset } from '../../types';
+import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
@@ -31,6 +38,15 @@ import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
 import { SoundStudioPopover, useSoundStudioState } from '../shared/SoundStudioPopover';
 import { useMasterMute } from '../../hooks/useSettled';
+
+const PACER_CADENCE_OPTIONS = [4.5, 5.0, 5.5, 6.0, 6.5, 7.0];
+
+function formatMmSs(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
 
 const SIM_PRESET_OPTIONS: { id: SimPreset; label: string }[] = [
   { id: 'RESONANCE_FLOW', label: 'Resonance Flow' },
@@ -75,6 +91,28 @@ interface WorkspaceHeaderProps {
   onOpenGuide: () => void;
   primaryColor: string;
   isDarkMode: boolean;
+  // Unified Breath Pacer (Header + Full-Width Under-Header Bar)
+  breathConfig: { inhale: number; holdIn: number; exhale: number; holdOut: number };
+  isPacerRunning: boolean;
+  cycleStartMsRef: React.MutableRefObject<number>;
+  onTogglePacer: () => void;
+  onSetPacerRate: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
+  // Raw Polar H10 Session Flight Recorder & Replay
+  isRecordingSession: boolean;
+  recordingElapsedSec: number;
+  onToggleRecordSession: () => void;
+  hasLoadedRecording: boolean;
+  isReplaying: boolean;
+  isReplayPaused: boolean;
+  replayProgressMs: number;
+  replayDurationMs: number;
+  replaySpeed: 1 | 2;
+  onToggleReplay: () => void;
+  onStopReplay: () => void;
+  onSeekReplay: (ms: number) => void;
+  onToggleReplaySpeed: () => void;
+  onLoadRecordingFile: (file: File) => void;
+  sessionNotice?: string | null;
 }
 
 /**
@@ -120,13 +158,47 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   showStyleEditor,
   onOpenGuide,
   primaryColor,
-  isDarkMode
+  isDarkMode,
+  breathConfig,
+  isPacerRunning,
+  cycleStartMsRef,
+  onTogglePacer,
+  onSetPacerRate,
+  isRecordingSession,
+  recordingElapsedSec,
+  onToggleRecordSession,
+  hasLoadedRecording,
+  isReplaying,
+  isReplayPaused,
+  replayProgressMs,
+  replayDurationMs,
+  replaySpeed,
+  onToggleReplay,
+  onStopReplay,
+  onSeekReplay,
+  onToggleReplaySpeed,
+  onLoadRecordingFile,
+  sessionNotice
 }) => {
   const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
+  const bridgeSnap = useDockedBreathSnapshot();
+  const useBridgePacer = Boolean(bridgeSnap && bridgeSnap.mode !== 'STANDARD');
+  const effectivePacerRunning = useBridgePacer ? Boolean(bridgeSnap?.isRunning) : isPacerRunning;
+  const cycleSec =
+    breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
+  const baseRateBpm = cycleSec > 0 ? Math.round((60 / cycleSec) * 10) / 10 : 6.0;
+  const activeCadenceBpm =
+    useBridgePacer && bridgeSnap?.rateBpm && bridgeSnap.rateBpm > 2
+      ? Math.round(bridgeSnap.rateBpm * 10) / 10
+      : baseRateBpm;
+  const cadenceOptions = PACER_CADENCE_OPTIONS.includes(activeCadenceBpm)
+    ? PACER_CADENCE_OPTIONS
+    : [...PACER_CADENCE_OPTIONS, activeCadenceBpm].sort((a, b) => a - b);
+
   const isIntuitive = globalLens === 'INTUITIVE';
   const hasLiveBpm = bpm > 0;
   const showCoherence = hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
@@ -134,6 +206,97 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
+  const progressFillRef = useRef<HTMLDivElement>(null);
+  const desktopPhaseRef = useRef<HTMLSpanElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!effectivePacerRunning) {
+      if (desktopPhaseRef.current) {
+        desktopPhaseRef.current.textContent = isIntuitive ? 'Pace Breath' : 'Pacer';
+      }
+      if (progressFillRef.current) {
+        progressFillRef.current.style.transform = 'scaleX(0)';
+      }
+      return;
+    }
+
+    let rafId = 0;
+    let lastLabelMs = 0;
+    const renderFrame = (nowPerf: number) => {
+      rafId = requestAnimationFrame(renderFrame);
+      const fillEl = progressFillRef.current;
+      const labelEl = desktopPhaseRef.current;
+
+      if (useBridgePacer) {
+        const snap = breathSessionBridge.getSnapshot();
+        if (snap) {
+          const fill = Math.max(0.03, Math.min(1, (snap.orbScale - 0.28) / 0.72));
+          if (fillEl) {
+            fillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
+            fillEl.style.backgroundColor = snap.accentHex || '#06b6d4';
+          }
+          if (labelEl && nowPerf - lastLabelMs >= 90) {
+            lastLabelMs = nowPerf;
+            labelEl.textContent = `${snap.phaseLabel} · ${snap.timeText}`;
+          }
+        }
+        return;
+      }
+
+      const { inhale, holdIn, exhale, holdOut } = breathConfig;
+      const durMs = (inhale + holdIn + exhale + holdOut) * 1000;
+      if (durMs <= 0) return;
+
+      const elapsed = (((Date.now() - cycleStartMsRef.current) % durMs) + durMs) % durMs;
+      let phase: BreathPhase = 'Inhale';
+      let timeLeft = 0;
+      let fill = 0;
+      let color = '#06b6d4';
+
+      if (elapsed < inhale * 1000) {
+        phase = 'Inhale';
+        const phaseDur = inhale * 1000;
+        const p = phaseDur > 0 ? elapsed / phaseDur : 0;
+        timeLeft = (phaseDur - elapsed) / 1000;
+        fill = Math.max(0.02, 0.5 - 0.5 * Math.cos(Math.PI * p));
+        color = '#06b6d4';
+      } else if (elapsed < (inhale + holdIn) * 1000) {
+        phase = 'Hold (Full)';
+        const phaseDur = holdIn * 1000;
+        timeLeft = (phaseDur - (elapsed - inhale * 1000)) / 1000;
+        fill = 1;
+        color = '#f59e0b';
+      } else if (elapsed < (inhale + holdIn + exhale) * 1000) {
+        phase = 'Exhale';
+        const phaseDur = exhale * 1000;
+        const p = phaseDur > 0 ? (elapsed - (inhale + holdIn) * 1000) / phaseDur : 0;
+        timeLeft = (phaseDur - (elapsed - (inhale + holdIn) * 1000)) / 1000;
+        fill = Math.max(0.02, 0.5 + 0.5 * Math.cos(Math.PI * p));
+        color = '#10b981';
+      } else {
+        phase = 'Hold (Empty)';
+        const phaseDur = holdOut * 1000;
+        timeLeft = (phaseDur - (elapsed - (inhale + holdIn + exhale) * 1000)) / 1000;
+        fill = 0.03;
+        color = '#a855f7';
+      }
+
+      if (fillEl) {
+        fillEl.style.transform = `scaleX(${fill.toFixed(4)})`;
+        fillEl.style.backgroundColor = color;
+      }
+      if (labelEl && nowPerf - lastLabelMs >= 90) {
+        lastLabelMs = nowPerf;
+        const shortPhase =
+          phase === 'Hold (Full)' ? 'Hold' : phase === 'Hold (Empty)' ? 'Rest' : phase;
+        labelEl.textContent = `${shortPhase} ${Math.max(0, timeLeft).toFixed(1)}s`;
+      }
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [effectivePacerRunning, useBridgePacer, breathConfig, cycleStartMsRef, isIntuitive]);
 
   useEffect(() => {
     const el = shellHeaderRef.current;
@@ -281,7 +444,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             })}
           </nav>
 
-          {/* Mobile-Only Quiet Live Telemetry (Zero boxes, instant glanceable HR & Coherence) */}
+          {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
           <div className="md:hidden flex items-center gap-1.5 text-xs font-mono tabular-nums min-w-0">
             <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
               {bpm > 0 ? Math.round(bpm) : '--'}
@@ -301,6 +464,27 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             >
               {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
+                else onTogglePacer();
+              }}
+              aria-pressed={effectivePacerRunning}
+              aria-label="Toggle breath pacer"
+              title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)}/m)`}
+              className={`ml-1 h-7 w-7 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 ${
+                effectivePacerRunning
+                  ? isDarkMode
+                    ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                    : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                  : isDarkMode
+                    ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200'
+                    : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Wind size={13} />
+            </button>
           </div>
 
           {/* Zone 3: Single Primary Hardware Action */}
@@ -403,7 +587,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               </span>
             </div>
 
-            {!isConnected && (
+            {!isConnected && !isReplaying && (
               <div className={`flex items-center gap-1.5 border-l pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                 <button
                   type="button"
@@ -459,6 +643,207 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 )}
               </div>
             )}
+
+            {/* Flight Recorder & Raw Session Replay (.json) */}
+            <div className={`flex items-center gap-1.5 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Upload recorded session JSON"
+                className="hidden"
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (file) onLoadRecordingFile(file);
+                  e.target.value = '';
+                }}
+              />
+
+              {isReplaying ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={onToggleReplay}
+                    aria-label={isReplayPaused ? 'Resume session replay' : 'Pause session replay'}
+                    className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono whitespace-nowrap shrink-0 ${
+                      isDarkMode
+                        ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                        : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                    }`}
+                  >
+                    {isReplayPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
+                    <span>{isReplayPaused ? 'Resume' : 'Replay'}</span>
+                  </button>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={Math.max(100, replayDurationMs)}
+                    value={Math.min(replayDurationMs, Math.max(0, replayProgressMs))}
+                    onChange={e => onSeekReplay(Number(e.target.value))}
+                    aria-label="Replay timeline"
+                    className="w-20 lg:w-28 h-1.5 accent-cyan-400 cursor-pointer shrink-0"
+                  />
+
+                  <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                    {formatMmSs(replayProgressMs)} / {formatMmSs(replayDurationMs)}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={onToggleReplaySpeed}
+                    title="Toggle replay speed (1x / 2x)"
+                    aria-label="Toggle replay speed"
+                    className={`h-7 px-1.5 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                      replaySpeed === 2
+                        ? isDarkMode
+                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                          : 'border-amber-400 bg-amber-50 text-amber-800'
+                        : isDarkMode
+                          ? 'border-slate-800 bg-slate-900 text-slate-300'
+                          : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {replaySpeed}x
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onStopReplay}
+                    aria-label="Exit session replay"
+                    title="Exit session replay"
+                    className={`h-7 px-1.5 inline-flex items-center justify-center rounded-md border text-[11px] transition-colors shrink-0 ${
+                      isDarkMode
+                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-rose-300 hover:border-rose-500/40'
+                        : 'border-slate-300 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-300'
+                    }`}
+                  >
+                    <X size={11} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={onToggleRecordSession}
+                    disabled={!isRecordingSession && !isConnected && !isSimulating}
+                    aria-label={isRecordingSession ? 'Stop and save session recording' : 'Record raw session'}
+                    title={
+                      isRecordingSession
+                        ? 'Stop recording and save raw ECG/ACC/RR session (.json)'
+                        : isConnected || isSimulating
+                          ? 'Record raw 130 Hz ECG, 200 Hz ACC, RR & pacer session (.json)'
+                          : 'Connect Polar H10 or Start Demo to record'
+                    }
+                    className={`h-7 px-2 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                      isRecordingSession
+                        ? isDarkMode
+                          ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
+                          : 'border-rose-400 bg-rose-50 text-rose-700 animate-pulse'
+                        : isDarkMode
+                          ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
+                          : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    {isRecordingSession ? (
+                      <>
+                        <Square size={9} fill="currentColor" />
+                        <span>{`Stop & Save ${formatMmSs(recordingElapsedSec * 1000)}`}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Circle size={9} fill="currentColor" className="text-rose-500" />
+                        <span>Rec</span>
+                      </>
+                    )}
+                  </button>
+
+                  {hasLoadedRecording && !isRecordingSession && (
+                    <button
+                      type="button"
+                      onClick={onToggleReplay}
+                      aria-label="Replay recorded session"
+                      title="Play back the most recently recorded or loaded session"
+                      className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                        isDarkMode
+                          ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                          : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                      }`}
+                    >
+                      <RotateCcw size={10} />
+                      <span>Replay</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Load recorded session JSON"
+                    title="Load a saved session .json file for live playback"
+                    className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                      isDarkMode
+                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                        : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Upload size={10} />
+                    <span>Load</span>
+                  </button>
+                </>
+              )}
+
+              {sessionNotice && (
+                <span className={`hidden xl:inline text-[10px] font-mono truncate max-w-[170px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
+                  {sessionNotice}
+                </span>
+              )}
+            </div>
+
+            {/* Unified Sticky Header Breath Pacer + Cadence Selector */}
+            <div className={`flex items-center gap-1 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
+                  else onTogglePacer();
+                }}
+                aria-pressed={effectivePacerRunning}
+                aria-label="Toggle breath pacer"
+                title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`}
+                className={`h-7 px-2 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                  effectivePacerRunning
+                    ? isDarkMode
+                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                    : isDarkMode
+                      ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
+                      : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                {effectivePacerRunning ? <Square size={9} fill="currentColor" /> : <Wind size={11} />}
+                <span ref={desktopPhaseRef} className="tabular-nums">
+                  {isIntuitive ? 'Pace Breath' : 'Pacer'}
+                </span>
+              </button>
+
+              <select
+                aria-label="Breath pacer cadence"
+                value={activeCadenceBpm}
+                onChange={e => onSetPacerRate(Number(e.target.value), effectivePacerRunning, 0.42)}
+                title="Breathing pace (breaths per minute)"
+                className={`h-7 px-1.5 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 w-auto ${
+                  isDarkMode
+                    ? 'bg-slate-900/90 border-slate-800 text-slate-300'
+                    : 'bg-white border-slate-300 text-slate-800'
+                }`}
+              >
+                {cadenceOptions.map(rate => (
+                  <option key={rate} value={rate}>
+                    {`${rate.toFixed(1)}/m`}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Right: Command Jump, Global Lens, Bento Density, Eyes-Closed Dim, Audio Popover, PNG Card, Style, Guide */}
@@ -727,6 +1112,21 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </div>
         </div>
       </div>
+
+      {/* FULL-WIDTH UNDER-HEADER BREATH PACER PROGRESS BAR (All viewports: <md & md+) */}
+      {effectivePacerRunning && (
+        <div
+          aria-hidden="true"
+          data-testid="header-breath-progress-bar"
+          className={`h-[3px] w-full overflow-hidden ${isDarkMode ? 'bg-slate-900/90' : 'bg-slate-200/90'}`}
+        >
+          <div
+            ref={progressFillRef}
+            className="h-full w-full origin-left will-change-transform"
+            style={{ transform: 'scaleX(0)', backgroundColor: '#06b6d4' }}
+          />
+        </div>
+      )}
     </div>
   );
 };

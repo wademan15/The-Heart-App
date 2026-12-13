@@ -62,6 +62,7 @@ interface BioEngineProps {
   simPreset?: SimPreset;
   pmdStats?: PolarPmdStats | null;
   isConnected?: boolean;
+  isReplaying?: boolean;
   voiceMetrics: VoiceMetrics;
   poweredModules?: Record<string, boolean>;
   activeVisualTabs?: string[];
@@ -75,6 +76,7 @@ export const useBioEngine = ({
   simPreset = 'RESONANCE_FLOW',
   pmdStats = null,
   isConnected = false,
+  isReplaying = false,
   voiceMetrics,
   poweredModules = {},
   activeVisualTabs = []
@@ -250,6 +252,8 @@ export const useBioEngine = ({
   pmdStatsRef.current = pmdStats;
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
+  const isReplayingRef = useRef(isReplaying);
+  isReplayingRef.current = isReplaying;
   const userAgeRef = useRef(userAge);
   userAgeRef.current = userAge;
   const tuningSystemRef = useRef(tuningSystem);
@@ -292,6 +296,32 @@ export const useBioEngine = ({
 
   const buildTelemetryMeta = useCallback(() => {
     const pmd = pmdStatsRef.current;
+    if (isReplayingRef.current) {
+      if (pmd && (pmd.ecgActive || pmd.accActive)) {
+        return {
+          source: 'POLAR_H10_PMD' as SensorSource,
+          deviceName: `${pmd.deviceName || 'Polar H10'} (Replay)`,
+          ecgSource: `${pmd.deviceName || 'Polar H10'} (Replay)`,
+          ecgProtocol: 'REPLAY · BLE PMD 130Hz ECG + 200Hz ACC',
+          ecgSampleRate: pmd.ecgSampleRate || (pmd.ecgActive ? 130 : 0),
+          accSampleRate: pmd.accSampleRate || (pmd.accActive ? 200 : 0),
+          packetsPerSec: pmd.packetsPerSec || 4,
+          batteryLevel: pmd.batteryLevel ?? 100,
+          hasBattery: pmd.batteryLevel !== null && pmd.batteryLevel !== undefined
+        };
+      }
+      return {
+        source: 'BLE_HRM' as SensorSource,
+        deviceName: `${pmd?.deviceName || 'BLE Heart Rate Monitor'} (Replay)`,
+        ecgSource: `${pmd?.deviceName || 'BLE HRM'} (Replay)`,
+        ecgProtocol: 'REPLAY · BLE Standard HRM (RR Only)',
+        ecgSampleRate: 0,
+        accSampleRate: 0,
+        packetsPerSec: 1,
+        batteryLevel: pmd?.batteryLevel ?? 100,
+        hasBattery: false
+      };
+    }
     if (isSimulatingRef.current) {
       const label = simPresetRef.current.replace(/_/g, ' ');
       return {
@@ -769,7 +799,7 @@ export const useBioEngine = ({
   }, [clearBuffers, handleFallbackRPeak, mode]);
 
   const captureCimvaBaseline = useCallback(() => {
-    if (isSimulatingRef.current) return;
+    if (isSimulatingRef.current || isReplayingRef.current) return;
     const csd = metrics.cimvaCsd;
     const latest = csd?.history?.[csd.history.length - 1];
     const snap: CimvaPersonalBaseline = {
