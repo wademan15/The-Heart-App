@@ -205,7 +205,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
         <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2 md:gap-2.5 lg:gap-6">
           {/* Zone 1: Permanent Sidebar Trigger + Brand Wordmark */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
             <button
               type="button"
               onClick={onToggleRail}
@@ -228,7 +228,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             <button
               type="button"
               onClick={() => onSelectLayout('holistic_biofeedback')}
-              className={`text-[15px] sm:text-base font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+              className={`text-sm lg:text-base font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
@@ -239,7 +239,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Zone 2: Desktop Workspace Links OR Mobile Quiet Vitals */}
           <nav
             aria-label="Workspace presets"
-            className="hidden md:flex flex-wrap items-center justify-center gap-x-2.5 lg:gap-x-5 xl:gap-x-6 gap-y-1 min-w-0"
+            className="hidden md:flex flex-wrap items-center justify-center gap-x-2 lg:gap-x-5 xl:gap-x-6 gap-y-1 min-w-0"
           >
             {WORKSPACE_PRESETS.map(preset => {
               const active = activeLayoutId === preset.id;
@@ -251,14 +251,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   onClick={() => onSelectLayout(preset.id)}
                   className={
                     isAlien
-                      ? `px-2.5 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all ${
+                      ? `px-2 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all ${
                           active
                             ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
                             : isDarkMode
                               ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
                               : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
                         }`
-                      : `relative py-2.5 text-xs lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      : `relative py-2.5 text-[11px] lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                           active
                             ? isDarkMode
                               ? 'text-white'
@@ -309,61 +309,61 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={onDisconnect}
-                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                   isDarkMode
                     ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
                     : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
                 }`}
               >
                 <Unplug size={13} />
-                <span className="hidden sm:inline">Disconnect Sensor</span>
-                <span className="sm:hidden">Disconnect</span>
+                <span className="hidden lg:inline">Disconnect Sensor</span>
+                <span className="lg:hidden">Disconnect</span>
               </button>
             ) : btState === 'reconnecting' ? (
               <button
                 type="button"
                 onClick={onDisconnect}
                 title="Cancel automatic reconnection"
-                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                   isDarkMode
                     ? 'border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                     : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
                 }`}
               >
                 <Bluetooth size={13} />
-                <span className="hidden sm:inline">Reconnecting... (Cancel)</span>
-                <span className="sm:hidden">Reconnecting...</span>
+                <span className="hidden lg:inline">Reconnecting... (Cancel)</span>
+                <span className="lg:hidden">Reconnecting...</span>
               </button>
             ) : btState === 'connecting' ? (
               <button
                 type="button"
                 onClick={onDisconnect}
                 title="Cancel connection attempt"
-                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                   isDarkMode
                     ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
                     : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
                 }`}
               >
                 <Bluetooth size={13} />
-                <span className="hidden sm:inline">Connecting... (Cancel)</span>
-                <span className="sm:hidden">Connecting...</span>
+                <span className="hidden lg:inline">Connecting... (Cancel)</span>
+                <span className="lg:hidden">Connecting...</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onConnectBluetooth}
                 disabled={isConnecting}
-                className={`h-9 inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 ${
+                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 ${
                   isDarkMode ? 'text-slate-950' : 'text-white'
                 }`}
                 style={{ backgroundColor: primaryColor }}
               >
                 <Bluetooth size={13} />
-                <span className="hidden sm:inline">
+                <span className="hidden lg:inline">
                   {isConnecting ? 'Choosing Sensor...' : 'Connect Polar H10'}
                 </span>
-                <span className="sm:hidden">
+                <span className="lg:hidden">
                   {isConnecting ? 'Choosing...' : 'Polar H10'}
                 </span>
               </button>

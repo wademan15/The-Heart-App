@@ -161,7 +161,10 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setVoicePopoverOpen(o => !o)}
+                onClick={() => {
+                  setSoundPopoverOpen(false);
+                  setVoicePopoverOpen(o => !o);
+                }}
                 aria-expanded={voicePopoverOpen}
                 aria-label="Customize voice settings"
                 title="Customize Voice (Speaker, Speed, Pitch, Level)"
