@@ -1,14 +1,12 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Pause, Play, Bookmark, Eye, EyeOff, Wind, Square } from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, MetricReadout, GlobalLensContext } from '../shared/DualLensCard';
-import {
-  HeaderStatusReadout,
-  ModuleActionStrip,
-  ActionSegmentedControl,
-  ActionToggleButton
-} from '../shared/ModuleTemplatePrimitives';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
+import { PoincareIntuitiveBento } from './poincare/PoincareIntuitiveBento';
+import { PoincareEmpiricalBento } from './poincare/PoincareEmpiricalBento';
+import { computeBeatFlexibilityPct } from './poincare/poincareIntuitiveCanvas';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { analyzePoincare, PoincareBaseline, PoincareStats } from '../../services/poincareAnalysis';
 import {
@@ -1472,23 +1470,28 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
   })();
 
   const artifactPct = quality.localArtifactRate * 100;
-  const panelBg = isDarkMode ? 'bg-slate-900/50 border-slate-800/90' : 'bg-slate-50 border-slate-200';
-  const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
+  const flexPct = computeBeatFlexibilityPct(sd1, hasLocal, quality.hasSignal);
 
   const headerValue = !quality.hasSignal
     ? '--'
     : quality.sqiGated
-      ? 'SQI'
+      ? plain
+        ? 'Noise'
+        : 'SQI'
       : !hasLocal
         ? `${Math.round(quality.warmupEllipsePct)}`
-        : sd1.toFixed(1);
+        : plain
+          ? `${flexPct ?? Math.round(sd1)}`
+          : sd1.toFixed(1);
   const headerUnit = !quality.hasSignal
     ? undefined
     : quality.sqiGated
       ? undefined
       : !hasLocal
         ? '% cal'
-        : 'ms';
+        : plain
+          ? '%'
+          : 'ms';
   const headerAccent = quality.sqiGated
     ? '#f59e0b'
     : !hasLocal
@@ -1526,8 +1529,8 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           accentColor={headerAccent}
         />
       }
-      coachingCue={coachingCue}
-      coachingPrefix={plain ? 'Beat Map' : 'Poincare'}
+      coachingCue={plain ? undefined : coachingCue}
+      coachingPrefix={plain ? undefined : 'Poincare'}
       coachingAccentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
       haloAccentHex="#22d3ee"
       audioOverride={{
@@ -1539,7 +1542,9 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
           ? 'Heartbeat Flexibility Tone (174 Hz)'
           : 'Poincare SD1/SD2 Convergent Triad (174 Hz)',
         tuningSummary: hasLocal
-          ? `SD1 ${sd1.toFixed(1)} ms · Ratio ${ratio.toFixed(2)}`
+          ? plain
+            ? `Flexibility ${flexPct ?? '--'}%`
+            : `SD1 ${sd1.toFixed(1)} ms · Ratio ${ratio.toFixed(2)}`
           : 'Warming up'
       }}
       isMinimized={isMinimized}
@@ -1555,570 +1560,104 @@ export const PoincareModule: React.FC<PoincareModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Banner (pauses trend & baseline persistence on >20% artifacts or rejected epoch) */}
-        {quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="font-medium leading-snug break-words min-w-0">
-              {plain
-                ? 'Signal noise detected — sit still and check strap fit. Trend & calm reference saving are paused until beats settle.'
-                : 'SQI gate active (>20% beat artifacts or epoch rejected) — session trend & baseline persistence paused until clean NN intervals return.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {quality.effectiveArtifactRate > 0
-                ? `${Math.round(quality.effectiveArtifactRate * 100)}% artifacts`
-                : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Signal Freshness Notice (beats stalled > 8 s while unfrozen) */}
-        {quality.isStale && !quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-slate-700 bg-slate-900/70 text-slate-300'
-                : 'border-slate-300 bg-slate-100 text-slate-700'
-            }`}
-          >
-            <span className="leading-snug break-words min-w-0">
-              {plain
-                ? 'No new heartbeat received recently — holding last map and pausing trend updates.'
-                : 'Beat stream paused (>8 s since last RR interval) — trend & baseline saving suspended.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">Stale</span>
-          </div>
-        )}
-
-        {/* Transient status notice (audio mute guard or hardware/demo baseline save feedback) */}
-        {statusNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              statusNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-cyan-500/35 bg-cyan-950/20 text-cyan-200'
-                  : 'border-cyan-300 bg-cyan-50 text-cyan-900'
-            }`}
-          >
-            <span className="leading-snug break-words min-w-0">{statusNotice.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Layer 2 Action Strip 1: View Mode, Beat Window, Artifacts & Freeze */}
-        <ModuleActionStrip
-          left={
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <ActionSegmentedControl<PoincareViewMode>
-                ariaLabel="Poincare display mode"
-                options={[
-                  { value: 'MULTILAG_HRVF', label: L.viewMulti },
-                  { value: 'CLASSIC', label: L.viewClassic }
-                ]}
-                value={viewMode}
-                onChange={setViewMode}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-              <ActionSegmentedControl<TrailWindow>
-                ariaLabel="Poincare beat window"
-                options={[
-                  { value: 30, label: '30 beats' },
-                  { value: 60, label: '60 beats' },
-                  { value: 120, label: '120 beats' }
-                ]}
-                value={trailWindow}
-                onChange={setTrailWindow}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </div>
-          }
-          right={
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              {viewMode === 'CLASSIC' && (
-                <ActionToggleButton
-                  active={showArtifacts}
-                  onClick={() => setShowArtifacts(v => !v)}
-                  icon={showArtifacts ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  label={plain ? 'Glitches' : 'Artifacts'}
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                  title={
-                    plain
-                      ? 'Show skipped glitchy beats as faint rings'
-                      : 'Show rejected (ectopic / out-of-range) beat pairs as faint rings'
-                  }
-                />
-              )}
-              <ActionToggleButton
-                active={Boolean(frozenRr)}
-                onClick={toggleFreeze}
-                icon={frozenRr ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenRr ? 'Resume' : plain ? 'Pause' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </div>
-          }
+      {plain ? (
+        <PoincareIntuitiveBento
+          hasSignal={quality.hasSignal}
+          sqiGated={quality.sqiGated}
+          hasLocal={hasLocal}
+          hasExtended={quality.hasExtended}
+          isFrozen={Boolean(frozenRr)}
+          stats={stats}
+          sd1={sd1}
+          sd2={sd2}
+          dSd1Pct={dSd1}
+          espererClass={ext.espererClass}
+          guzikGiPct={enrichment.guzikGi}
+          hraDefined={enrichment.hraDefined}
+          reference={reference}
+          refName={refName}
+          compare={compare}
+          hasRestBaseline={Boolean(activeRestBaseline)}
+          hasLastBaseline={Boolean(savedBaselines.last)}
+          trailWindow={trailWindow}
+          trend={trend}
+          canSaveBaseline={quality.canSaveBaseline}
+          confirmOverwrite={confirmOverwrite}
+          canStartLinkedPacer={canStartLinkedPacer}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          audioActive={audioActive}
+          statusNotice={statusNotice}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onChangeTrailWindow={setTrailWindow}
+          onChangeCompare={setCompare}
+          onToggleFreeze={toggleFreeze}
+          onSaveRest={handleSaveRest}
+          onTogglePacer={handleBreathLinkToggle}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onToggleAudio={handleToggleAudio}
+          onDismissNotice={() => setStatusNotice(null)}
         />
-
-        {/* Layer 2 Action Strip 2: Baseline Compare, Save Baseline & Single Unified Breath Pacer Link */}
-        <ModuleActionStrip
-          left={
-            <ActionSegmentedControl<CompareMode>
-              ariaLabel="Compare against baseline"
-              options={[
-                { value: 'off', label: 'No compare' },
-                {
-                  value: 'rest',
-                  label: activeRestBaseline
-                    ? sessionRest
-                      ? plain
-                        ? 'Calm ref (session)'
-                        : 'Rest (session)'
-                      : plain
-                        ? 'Calm ref'
-                        : 'Rest'
-                    : plain
-                      ? 'Calm ref (none)'
-                      : 'Rest (none)'
-                },
-                {
-                  value: 'last',
-                  label: savedBaselines.last
-                    ? plain
-                      ? 'Last time'
-                      : 'Last session'
-                    : plain
-                      ? 'Last (none)'
-                      : 'Last (none)'
-                }
-              ]}
-              value={compare}
-              onChange={setCompare}
-              accent="amber"
-              isDarkMode={isDarkMode}
-            />
-          }
-          right={
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              {(canStartLinkedPacer || linkedPacerRunning) && (
-                <ActionToggleButton
-                  active={linkedPacerRunning}
-                  onClick={handleBreathLinkToggle}
-                  icon={linkedPacerRunning ? <Square className="w-3 h-3" /> : <Wind className="w-3.5 h-3.5" />}
-                  label={
-                    linkedPacerRunning
-                      ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''} · Stop`
-                      : plain
-                        ? 'Pace 6/min'
-                        : 'Pace 6.0/m'
-                  }
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                  title={
-                    linkedPacerRunning
-                      ? 'Stop the unified central Breath Pacer'
-                      : 'Start the unified central Breath Pacer at 6.0 breaths/min (42/58 exhale bias) to widen SD1'
-                  }
-                />
-              )}
-              {onOpenBreathPacer && (
-                <button
-                  type="button"
-                  onClick={onOpenBreathPacer}
-                  className={`text-[11px] font-medium px-1.5 py-1 hover:underline shrink-0 ${subtleText}`}
-                >
-                  {plain ? 'Breath Guide ->' : 'Breath Studio ->'}
-                </button>
-              )}
-              <ActionToggleButton
-                active={confirmOverwrite}
-                onClick={handleSaveRest}
-                icon={<Bookmark className="w-3.5 h-3.5" />}
-                label={
-                  confirmOverwrite
-                    ? 'Tap again to overwrite'
-                    : activeRestBaseline
-                      ? plain
-                        ? 'Update calm ref'
-                        : 'Update rest'
-                      : plain
-                        ? 'Save calm ref'
-                        : 'Save rest baseline'
-                }
-                accent="amber"
-                isDarkMode={isDarkMode}
-                disabled={!quality.canSaveBaseline}
-                title={
-                  quality.sqiGated
-                    ? 'Disabled while SQI artifact gate is active'
-                    : !hasLocal
-                      ? `Collect at least ${POINCARE_MIN_ELLIPSE_PAIRS} clean pairs first`
-                      : quality.canPersistHardware
-                        ? plain
-                          ? 'Save this as your calm reference on this device'
-                          : 'Save the current ellipse as your resting hardware baseline'
-                        : 'Demo / offline: sets a temporary in-memory comparison only (never saved to device)'
-                }
-              />
-            </div>
-          }
-        />
-
-        {/* Warmup Progress Strip (no misleading zeros during initial beat collection) */}
-        {showWarmupStrip && (
-          <div className={`rounded-lg border px-3 py-2 flex flex-col gap-1.5 ${panelBg}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={isDarkMode ? 'text-slate-200 font-medium' : 'text-slate-800 font-medium'}>
-                {!hasLocal
-                  ? plain
-                    ? `Collecting clean heartbeats (${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS})`
-                    : `Warming up SD1/SD2 ellipse (${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS} clean pairs)`
-                  : plain
-                    ? `Refining full density & rhythm map (${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS})`
-                    : `Warming up 16x16 HRVF & Multi-Lag m=1..8 (${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS} clean pairs)`}
-              </span>
-              <span className={`font-mono text-[10px] tabular-nums ${subtleText}`}>
-                {Math.round(warmupStripPct)}%
-              </span>
-            </div>
-            <div className={`h-1 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className="h-full bg-cyan-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, warmupStripPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Primary 60 fps Return Map / Multi-Lag & HRVF Canvas */}
-        <div
-          className={`w-full h-80 sm:h-72 rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
+      ) : (
+        <PoincareEmpiricalBento
+          quality={quality}
+          statusNotice={statusNotice}
+          viewMode={viewMode}
+          trailWindow={trailWindow}
+          showArtifacts={showArtifacts}
+          frozen={Boolean(frozenRr)}
+          compare={compare}
+          activeRestBaseline={activeRestBaseline}
+          sessionRest={Boolean(sessionRest)}
+          hasLastBaseline={Boolean(savedBaselines.last)}
+          canStartLinkedPacer={canStartLinkedPacer}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          confirmOverwrite={confirmOverwrite}
+          hasLocal={hasLocal}
+          stats={stats}
+          showWarmupStrip={showWarmupStrip}
+          warmupStripPct={warmupStripPct}
+          artifactPct={artifactPct}
+          reference={reference}
+          refName={refName}
+          sd1={sd1}
+          sd2={sd2}
+          ratio={ratio}
+          cvi={cvi}
+          csi={csi}
+          dSd1={dSd1}
+          dSd2={dSd2}
+          ext={ext}
+          morphInfo={morphInfo}
+          enrichment={enrichment}
+          geoProvenance={geoProvenance}
+          modelProvenance={modelProvenance}
+          exploratoryProvenance={exploratoryProvenance}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onDismissNotice={() => setStatusNotice(null)}
+          onChangeViewMode={setViewMode}
+          onChangeTrailWindow={setTrailWindow}
+          onToggleArtifacts={() => setShowArtifacts(v => !v)}
+          onToggleFreeze={toggleFreeze}
+          onChangeCompare={setCompare}
+          onTogglePacer={handleBreathLinkToggle}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onSaveRest={handleSaveRest}
+          onDrawMain={handleDraw}
+          onDrawTrend={drawTrend}
           onPointerMove={onPointerMove}
           onPointerLeave={onPointerLeave}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={handleDraw}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel={
-              viewMode === 'MULTILAG_HRVF'
-                ? '16x16 HRVF density heatmap and multi-lag m=1..8 SD1 and SD2 curves'
-                : 'Poincare RR_n versus RR_n+1 return map with SD1 and SD2 ellipse'
-            }
-          />
-        </div>
-
-        {/* Context-Accurate Legend matching the Active View Mode */}
-        <div
-          className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] ${plain ? '' : 'font-mono'} ${subtleText} -mt-1.5`}
-        >
-          {viewMode === 'MULTILAG_HRVF' ? (
-            <>
-              <span>
-                <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>●</span>{' '}
-                {plain ? 'lower density' : 'low-density bin'}
-              </span>
-              <span>
-                <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>●</span>{' '}
-                {plain ? 'most common beats' : 'modal 3x3 peak'}
-              </span>
-              <span>
-                <span className={isDarkMode ? 'text-teal-400' : 'text-teal-700'}>—</span>{' '}
-                {plain ? 'Flexibility (SD1)' : 'SD1 (m=1..8)'}
-              </span>
-              <span>
-                <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>- -</span>{' '}
-                {plain ? 'Slow range (SD2)' : 'SD2 (m=1..8)'}
-              </span>
-            </>
-          ) : (
-            <>
-              <span>
-                <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>●</span>{' '}
-                {plain ? 'heartbeats' : 'clean beats'}
-              </span>
-              {showArtifacts && (
-                <span>
-                  <span className={isDarkMode ? 'text-pink-400' : 'text-rose-700'}>○</span>{' '}
-                  {plain ? 'glitches' : 'artifacts'} ({artifactPct.toFixed(0)}%)
-                </span>
-              )}
-              <span>
-                <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>●</span>{' '}
-                {plain ? 'newest beat' : 'latest'}
-              </span>
-              {reference && (
-                <span>
-                  <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>- -</span> {refName}
-                </span>
-              )}
-              <span>{plain ? 'oval = your usual spread' : 'ellipse +/-2 SD'}</span>
-            </>
-          )}
-        </div>
-
-        {/* 60 fps Superfluid Session Trend Strip with Interactive Hover Probe */}
-        <div
-          className={`w-full h-20 rounded-lg border overflow-hidden cursor-crosshair ${panelBg}`}
-          onPointerMove={onTrendPointerMove}
-          onPointerLeave={onTrendPointerLeave}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={drawTrend}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel="Session trend of SD1 and SD1/SD2 ratio over time"
-          />
-        </div>
-
-        {/* Primary 4 Telemetry Cards with Honest Provenance Badges */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 min-w-0">
-          <MetricReadout
-            label={L.sd1}
-            value={hasLocal ? sd1.toFixed(1) : '--'}
-            unit={hasLocal ? 'ms' : undefined}
-            provenance={geoProvenance}
-            sublabel={
-              !hasLocal
-                ? `Collecting ${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS} pairs`
-                : dSd1 !== null
-                  ? `${fmtPct(dSd1)} vs ${refName}`
-                  : plain
-                    ? 'How easily your heart adjusts'
-                    : 'Transverse · Vagal'
-            }
-            accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.sd2}
-            value={hasLocal ? sd2.toFixed(1) : '--'}
-            unit={hasLocal ? 'ms' : undefined}
-            provenance={geoProvenance}
-            sublabel={
-              !hasLocal
-                ? `Collecting ${stats.validCount}/${POINCARE_MIN_ELLIPSE_PAIRS} pairs`
-                : dSd2 !== null
-                  ? `${fmtPct(dSd2)} vs ${refName}`
-                  : plain
-                    ? 'Overall swing range'
-                    : 'Longitudinal · Overall'
-            }
-            accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.ratio}
-            value={hasLocal ? ratio.toFixed(2) : '--'}
-            provenance={geoProvenance}
-            sublabel={plain ? 'Higher = more relaxed' : 'Autonomic balance'}
-            accentColor={isDarkMode ? '#22d3ee' : '#0284c7'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.cvi}
-            value={hasLocal && cvi > 0 ? cvi.toFixed(2) : '--'}
-            provenance={modelProvenance}
-            sublabel={
-              plain
-                ? `Stress index ${hasLocal && csi > 0 ? csi.toFixed(2) : '--'}`
-                : `CSI ${hasLocal && csi > 0 ? csi.toFixed(2) : '--'}`
-            }
-            tooltip="Toichi Cardiac Vagal Index: log10(16 * SD1 * SD2), paired with Sympathetic Index CSI = SD2 / SD1."
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Multi-Lag Curvilinearity, 3D HRVF & Esperer 10-Class Morphology (Full Tri-Lens Parity) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 min-w-0">
-          <MetricReadout
-            label={L.morph}
-            value={quality.hasExtended ? morphInfo.label : '--'}
-            provenance={modelProvenance}
-            sublabel={
-              quality.hasExtended
-                ? morphInfo.description
-                : `Collecting ${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS} pairs`
-            }
-            accentColor={isDarkMode ? '#38bdf8' : '#0369a1'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.hrvf}
-            value={quality.hasExtended ? (ext.hrvf * 100).toFixed(1) : '--'}
-            unit={quality.hasExtended ? '%' : undefined}
-            provenance={geoProvenance}
-            sublabel={
-              quality.hasExtended
-                ? plain
-                  ? 'Beats outside the tightest cluster'
-                  : '16x16 (0.1s) 3D density'
-                : `Warming up (${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS})`
-            }
-            accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.curve}
-            value={quality.hasExtended ? ext.curvilinearitySlope.toFixed(2) : '--'}
-            provenance={modelProvenance}
-            sublabel={
-              !quality.hasExtended
-                ? `Warming up (${stats.validCount}/${POINCARE_MIN_EXTENDED_PAIRS})`
-                : ext.curvilinearitySlope < 0.08
-                  ? plain
-                    ? 'Flat (stiff rhythm)'
-                    : 'flattened (uncoupled)'
-                  : plain
-                    ? 'Curved (flexible rhythm)'
-                    : 'healthy curved memory'
-            }
-            accentColor={
-              !quality.hasExtended
-                ? undefined
-                : ext.curvilinearitySlope < 0.08
-                  ? isDarkMode
-                    ? '#fbbf24'
-                    : '#b45309'
-                  : isDarkMode
-                    ? '#22d3ee'
-                    : '#0284c7'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.sd12}
-            value={
-              quality.hasExtended && ext.lags.length >= 8
-                ? `${ext.lags[0].sd12.toFixed(2)} -> ${ext.lags[7].sd12.toFixed(2)}`
-                : '--'
-            }
-            provenance={geoProvenance}
-            sublabel={plain ? 'Flexibility across 1 to 8 beats' : 'multi-lag aspect ratio'}
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Empirical + Frontier Heart-Rate Asymmetry & Phase-Space Area Panel (Zero Chart Duplication) */}
-        {lens !== 'INTUITIVE' && (
-          <div className={`rounded-lg border p-3 flex flex-col gap-3 min-w-0 ${panelBg}`}>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 min-w-0">
-              <MetricReadout
-                label="Guzik GI (HRA)"
-                value={enrichment.guzikGi !== null ? enrichment.guzikGi.toFixed(0) : '--'}
-                unit={enrichment.guzikGi !== null ? '%' : undefined}
-                provenance={geoProvenance}
-                sublabel={
-                  enrichment.hraDefined
-                    ? 'Deceleration share · ~50% symmetric'
-                    : `Needs ${POINCARE_MIN_ELLIPSE_PAIRS}+ non-flat pairs`
-                }
-                tooltip="Share of off-identity squared distance from beats that lengthen (above the identity line). Healthy rest often exceeds 50%."
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label="Porta PI (HRA)"
-                value={enrichment.portaPi !== null ? enrichment.portaPi.toFixed(0) : '--'}
-                unit={enrichment.portaPi !== null ? '%' : undefined}
-                provenance={geoProvenance}
-                sublabel={
-                  enrichment.hraDefined
-                    ? 'Acceleration count share'
-                    : `Needs ${POINCARE_MIN_ELLIPSE_PAIRS}+ non-flat pairs`
-                }
-                tooltip="Percentage of off-identity beat pairs below the identity line (beats that shorten)."
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label="Ehlers EI (Skew)"
-                value={enrichment.ehlersEi !== null ? enrichment.ehlersEi.toFixed(2) : '--'}
-                provenance={exploratoryProvenance}
-                sublabel={
-                  enrichment.asymmetryBias === 'DECELERATION'
-                    ? 'Deceleration-dominant'
-                    : enrichment.asymmetryBias === 'ACCELERATION'
-                      ? 'Acceleration-dominant'
-                      : enrichment.asymmetryBias === 'SYMMETRIC'
-                        ? 'Near-symmetric delta-RR'
-                        : 'Awaiting asymmetry spread'
-                }
-                tooltip="Third-moment skewness of beat-to-beat delta-RR intervals characterizing temporal irreversibility."
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label="Ellipse Area (S)"
-                value={hasLocal && enrichment.ellipseAreaMs2 > 0 ? enrichment.ellipseAreaMs2.toFixed(0) : '--'}
-                unit={hasLocal && enrichment.ellipseAreaMs2 > 0 ? 'ms^2' : undefined}
-                provenance={geoProvenance}
-                sublabel="pi * SD1 * SD2 phase footprint"
-                isDarkMode={isDarkMode}
-              />
-            </div>
-
-            {/* Compact HRA Symmetry Balance Bar (non-duplicated phase asymmetry gauge) */}
-            <div className="flex flex-col gap-1 min-w-0">
-              <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${subtleText}`}>
-                <span>Acceleration (below line)</span>
-                <span>
-                  {enrichment.guzikGi !== null
-                    ? `Guzik GI ${enrichment.guzikGi.toFixed(1)}% · ${enrichment.offIdentityCount} off-diagonal pairs`
-                    : 'Collecting off-diagonal pairs for HRA balance'}
-                </span>
-                <span>Deceleration (above line)</span>
-              </div>
-              <div className={`relative h-2 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-                <div
-                  className="absolute top-0 bottom-0 left-1/2 w-px bg-slate-400/70 z-10"
-                  aria-hidden="true"
-                />
-                {enrichment.guzikGi !== null && (
-                  <div
-                    className={`h-full transition-all duration-500 ${isDarkMode ? 'bg-teal-400/75' : 'bg-teal-600/75'}`}
-                    style={{ width: `${Math.max(2, Math.min(98, enrichment.guzikGi))}%` }}
-                  />
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        <DualLensPanel
-          classicalTitle="Multi-Lag Poincare (m=1..8), 3D HRVF & Esperer Morphology"
-          classicalBody="Extending lag-1 Brennan ellipses across lags m = 1..8 reveals autonomic curvilinearity — healthy vagal-baroreflex coupling curves SD1/SD2 across lags, whereas uncoupled rhythms flatten. The 16x16 (0.1 s) 3D density grid computes Malik & Sosnowski's HRV Fraction (HRVF), and Esperer's 10-class taxonomy classifies scatter geometry (Comet, Torpedo, Fan, Island, Side-Lobe, etc.) to distinguish healthy respiratory modulation from ectopy."
-          classicalFormula="SD1(m) = SD((RR_{n+m} - RR_n)/sqrt(2)) · S = pi * SD1 * SD2 · HRVF = 1 - (3x3 modal peak / N)"
-          frontierTitle="Phase-Space Elasticity & Heart-Rate Asymmetry"
-          frontierBody="Accelerations and decelerations are not mirror images: Guzik's index measures how much of the off-diagonal variance comes from lengthening beats, Porta's index counts shortening beats, and Ehlers' skewness quantifies time-irreversibility. Multi-lag curvilinearity maps how beat-to-beat vagal memory unfolds into slower baroreflex orbital motion."
-          frontierCitation="Brennan (2001) · Malik & Sosnowski · Esperer (2008) · Guzik (2006) · Porta (2008) · Ehlers (1998)"
-          isDarkMode={isDarkMode}
+          onTrendPointerMove={onTrendPointerMove}
+          onTrendPointerLeave={onTrendPointerLeave}
         />
-      </div>
+      )}
     </ModuleWrapper>
   );
 };

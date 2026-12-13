@@ -1,32 +1,40 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Play, Square, RotateCcw, Download, CheckCircle2, AlertTriangle } from 'lucide-react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { Activity } from 'lucide-react';
 import type { DiagnosticsMetrics } from '../../../types';
+import { ModuleFocusContext, ModuleWrapper } from '../../ModuleWrapper';
+import { useLens } from '../../shared/DualLensCard';
+import { HeaderStatusReadout } from '../../shared/ModuleTemplatePrimitives';
+import { audioArbiter } from '../../../services/audioArbiter';
+import { sensoryCueEngine } from '../../../services/sensoryCueEngine';
+import { ReflexIntuitiveBento } from '../reflex/ReflexIntuitiveBento';
+import {
+  ReflexEmpiricalBento,
+  type EmpiricalReflexStepDef
+} from '../reflex/ReflexEmpiricalBento';
+import {
+  INTUITIVE_REFLEX_STEPS,
+  computeReflexSubPhase,
+  type ReflexStepId
+} from '../reflex/reflexIntuitiveCanvas';
 
-interface ReflexStepDef {
-  id: 'deep_breath' | 'valsalva' | 'stand_30_15' | 'cold_face' | 'bellavere_sl';
-  title: string;
-  durationSec: number;
-  targetArm: string;
-  normalRule: string;
-  instruction: string;
-}
-
-const REFLEX_STEPS: ReflexStepDef[] = [
+const REFLEX_STEPS: EmpiricalReflexStepDef[] = [
   {
     id: 'deep_breath',
     title: '1. Deep Breath Test (6 BPM)',
     durationSec: 60,
     targetArm: 'Vagal Efferent',
-    normalRule: 'ΔHR > 15 bpm',
-    instruction: 'Breathe smoothly at 5s inhale / 5s exhale (6 breaths/min) for 60s. Maximal E:I heart-rate swing indexes parasympathetic reserve.'
+    normalRule: 'dHR > 15 bpm',
+    instruction:
+      'Breathe smoothly at 5s inhale / 5s exhale (6 breaths/min) for 60s. Maximal E:I heart-rate swing indexes parasympathetic reserve.'
   },
   {
     id: 'valsalva',
     title: '2. 4-Phase Valsalva Maneuver',
     durationSec: 60,
-    targetArm: 'Baroreflex (Phases I–IV)',
+    targetArm: 'Baroreflex (Phases I-IV)',
     normalRule: 'Valsalva Ratio > 1.20',
-    instruction: 'Rest 10s (Baseline) → Exhale gently against closed glottis 15s (Phases I–II) → Release & breathe normally 35s (Phases III–IV overshoot).'
+    instruction:
+      'Rest 10s (Baseline) -> Exhale gently against closed glottis 15s (Phases I-II) -> Release & breathe normally 35s (Phases III-IV overshoot).'
   },
   {
     id: 'stand_30_15',
@@ -34,7 +42,8 @@ const REFLEX_STEPS: ReflexStepDef[] = [
     durationSec: 60,
     targetArm: 'Vagal Orthostatic Reflex',
     normalRule: '30:15 Ratio > 1.04',
-    instruction: 'Begin supine for 15s, then stand briskly at t=15s. Tracks shortest RR near beat 15 (tachycardia peak) vs longest RR near beat 30 (vagal rebound).'
+    instruction:
+      'Begin supine for 15s, then stand briskly at t=15s. Tracks shortest RR near beat 15 (tachycardia peak) vs longest RR near beat 30 (vagal rebound).'
   },
   {
     id: 'cold_face',
@@ -42,7 +51,8 @@ const REFLEX_STEPS: ReflexStepDef[] = [
     durationSec: 45,
     targetArm: 'Trigeminal-Vagal',
     normalRule: 'HR Drop >= 6 bpm',
-    instruction: 'Rest 10s (Baseline) -> Apply cool compress to forehead/cheeks without breath-holding strain for 25s (Stressor) -> Remove for 10s recovery.'
+    instruction:
+      'Rest 10s (Baseline) -> Apply cool compress to forehead/cheeks without breath-holding strain for 25s (Stressor) -> Remove for 10s recovery.'
   },
   {
     id: 'bellavere_sl',
@@ -50,7 +60,8 @@ const REFLEX_STEPS: ReflexStepDef[] = [
     durationSec: 60,
     targetArm: 'Sympathetic Withdrawal',
     normalRule: 'S/L Ratio > 1.10',
-    instruction: 'Stand quietly 15s, then lie flat smoothly at t=15s. Ratio of longest RR in beats 20–25 to shortest RR in beats 1–5 isolates sympathetic withdrawal.'
+    instruction:
+      'Stand quietly 15s, then lie flat smoothly at t=15s. Ratio of longest RR in beats 20-25 to shortest RR in beats 1-5 isolates sympathetic withdrawal.'
   }
 ];
 
@@ -61,7 +72,7 @@ interface TimestampedBeat {
 }
 
 export interface ReflexStepOutcome {
-  id: ReflexStepDef['id'];
+  id: ReflexStepId;
   title: string;
   value: number;
   unit: string;
@@ -74,27 +85,94 @@ interface Props {
   metrics: DiagnosticsMetrics;
   rrIntervals: number[];
   bpm: number;
+  id?: string;
+  index?: number;
+  lastBeatTime?: number;
+  isConnected?: boolean;
+  isSimulating?: boolean;
+  epochRejected?: boolean;
+  artifactRate?: number;
+  isMinimized?: boolean;
+  isPowered?: boolean;
+  onToggleMinimize?: (id: string) => void;
+  onTogglePower?: (id: string) => void;
+  onOpenInfo?: () => void;
+  onDragStart?: (e: React.DragEvent, index: number) => void;
+  onDragOver?: (e: React.DragEvent, index: number) => void;
+  onDrop?: (e: React.DragEvent, index: number) => void;
+  isDragOver?: boolean;
+  mode?: any;
+  theme?: any;
+  isDarkMode?: boolean;
 }
 
-export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals, bpm }) => {
+export const ProvocativeReflexBattery: React.FC<Props> = ({
+  metrics,
+  rrIntervals,
+  bpm,
+  id = 'reflex_battery',
+  index = 0,
+  lastBeatTime: _lastBeatTime,
+  isConnected = true,
+  isSimulating = false,
+  epochRejected = false,
+  artifactRate = 0,
+  isMinimized = false,
+  isPowered = true,
+  onToggleMinimize = () => {},
+  onTogglePower = () => {},
+  onOpenInfo = () => {},
+  onDragStart = () => {},
+  onDragOver = () => {},
+  onDrop = () => {},
+  isDragOver = false,
+  mode,
+  theme,
+  isDarkMode = true
+}) => {
+  const { isIntuitive } = useLens();
+  const { focusedModuleId } = useContext(ModuleFocusContext);
+  const isHidden = isMinimized && focusedModuleId !== id;
+
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [running, setRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [outcomes, setOutcomes] = useState<Record<string, ReflexStepOutcome>>({});
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [chimeEnabled, setChimeEnabled] = useState<boolean>(false);
+  const [isMasterMuted, setIsMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
 
   const capturedBeatsRef = useRef<TimestampedBeat[]>([]);
   const prevRrArrayRef = useRef<number[] | null>(null);
   const stepStartMsRef = useRef<number>(0);
   const lastIngestMsRef = useRef<number>(0);
   const scoringLockRef = useRef<boolean>(false);
+  const lastPhaseKeyRef = useRef<string>('ready');
+  const chimeEnabledRef = useRef<boolean>(false);
+  chimeEnabledRef.current = chimeEnabled;
+
+  useEffect(() => {
+    return audioArbiter.subscribeMute(muted => {
+      setIsMasterMuted(muted);
+      if (muted) setChimeEnabled(false);
+    });
+  }, []);
 
   const step = REFLEX_STEPS[activeIdx];
-  const hasLiveSignal = bpm > 0 && rrIntervals.length > 0;
+  const sqiGated = Boolean(epochRejected || artifactRate > 0.2);
+  const hasLiveSignal = (isConnected || isSimulating) && bpm > 0 && rrIntervals.length > 0;
 
-  // Record real beats monotonically using array length / ring-buffer shift (never dropping identical consecutive RR values)
+  // Pause & reset active capture if device powers off
   useEffect(() => {
-    if (!running) {
+    if (!isPowered && running) {
+      setRunning(false);
+      setElapsedSec(0);
+    }
+  }, [isPowered, running]);
+
+  // Record real beats monotonically using array length / ring-buffer shift
+  useEffect(() => {
+    if (!running || !isPowered || sqiGated) {
       prevRrArrayRef.current = rrIntervals;
       return;
     }
@@ -112,7 +190,6 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
     } else if (rrIntervals.length > prev.length) {
       fresh = rrIntervals.slice(prev.length);
     } else if (rrIntervals.length === prev.length) {
-      // Rolling capped buffer: detect shift k in 1..5
       const len = rrIntervals.length;
       let shiftK = 0;
       for (let k = 1; k <= Math.min(5, len - 1); k++) {
@@ -129,7 +206,6 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         }
       }
       if (shiftK > 0) {
-        // Distinguish true beat shift from spurious array clone with identical content
         let exactSame = true;
         for (let j = 0; j < len; j++) {
           if (prev[j] !== rrIntervals[j]) {
@@ -145,7 +221,6 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         fresh = [rrIntervals[len - 1]];
       }
     } else {
-      // Buffer reset / shortened
       fresh = [rrIntervals[rrIntervals.length - 1]];
     }
 
@@ -155,7 +230,12 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         lastIngestMsRef.current = nowMs;
       }
     }
-  }, [running, rrIntervals]);
+  }, [running, isPowered, sqiGated, rrIntervals]);
+
+  const maybeChime = (freqHz: number) => {
+    if (!chimeEnabledRef.current || isHidden || !isPowered || audioArbiter.isMuted()) return;
+    sensoryCueEngine.playChime('bowl', { freqHz, gainScale: 0.25, force: true });
+  };
 
   const scoreCurrentStep = () => {
     if (scoringLockRef.current) return;
@@ -164,7 +244,11 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
 
     const beats = capturedBeatsRef.current;
     if (beats.length < 6) {
-      setStatusNotice(`Insufficient live beats captured (${beats.length}/6 minimum). Keep sensor connected and retry.`);
+      setStatusNotice(
+        isIntuitive
+          ? `Only ${beats.length}/6 heartbeats gathered. Keep your strap connected and try that step again.`
+          : `Insufficient live beats captured (${beats.length}/6 minimum). Keep sensor connected and retry.`
+      );
       scoringLockRef.current = false;
       return;
     }
@@ -190,11 +274,14 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         detail: `Max ${p95.toFixed(0)} / Min ${p05.toFixed(0)} bpm across ${beats.length} real beats`
       };
     } else if (step.id === 'valsalva') {
-      // Wall-clock phases: Baseline 0-10s, Strain (Phases I-II) 10-25s, Release (Phases III-IV) >=25s
       const strainBeats = beats.filter(b => b.tSec >= 10 && b.tSec < 25);
       const releaseBeats = beats.filter(b => b.tSec >= 25);
       if (strainBeats.length < 2 || releaseBeats.length < 2) {
-        setStatusNotice('Valsalva requires beats across both Strain (10-25s) and Release (>=25s) phases.');
+        setStatusNotice(
+          isIntuitive
+            ? 'This step needs heartbeats across both the gentle hold (10-25s) and calm release (25s+) parts.'
+            : 'Valsalva requires beats across both Strain (10-25s) and Release (>=25s) phases.'
+        );
         scoringLockRef.current = false;
         return;
       }
@@ -212,10 +299,13 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         detail: `Strain (10-25s) min RR ${strainMinRr.toFixed(0)} ms -> Release (>=25s) max RR ${releaseMaxRr.toFixed(0)} ms`
       };
     } else if (step.id === 'stand_30_15') {
-      // Wall-clock phases: Supine 0-15s, Standing >=15s
       const postStand = beats.filter(b => b.tSec >= 15).map(b => b.rrMs);
       if (postStand.length < 15) {
-        setStatusNotice(`Lying-to-Standing requires >=15 post-stand beats after t=15s (captured ${postStand.length}).`);
+        setStatusNotice(
+          isIntuitive
+            ? `Stand step needs at least 15 heartbeats after standing (${postStand.length} gathered). Let the timer run longer.`
+            : `Lying-to-Standing requires >=15 post-stand beats after t=15s (captured ${postStand.length}).`
+        );
         scoringLockRef.current = false;
         return;
       }
@@ -235,13 +325,16 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         detail: `Post-stand beat ~15 nadir ${rr15.toFixed(0)} ms -> beat ~30 rebound ${rr30.toFixed(0)} ms (${postStand.length} post-stand beats)`
       };
     } else if (step.id === 'cold_face') {
-      // Wall-clock phases: Baseline 0-10s, Cold Compress Stressor 10-35s, Recovery 35-45s
       const baseBeats = beats.filter(b => b.tSec < 10);
       const stressorBeats = beats.filter(b => b.tSec >= 10 && b.tSec < 35);
       const baseSlice = baseBeats.length >= 2 ? baseBeats : beats.slice(0, Math.min(3, beats.length));
       const stressSlice = stressorBeats.length >= 2 ? stressorBeats : beats.slice(baseSlice.length);
       if (baseSlice.length === 0 || stressSlice.length === 0) {
-        setStatusNotice('Cold Face requires beats in both Baseline (0-10s) and Stressor (10-35s) phases.');
+        setStatusNotice(
+          isIntuitive
+            ? 'Cool forehead check needs beats before and during the cool pack phase.'
+            : 'Cold Face requires beats in both Baseline (0-10s) and Stressor (10-35s) phases.'
+        );
         scoringLockRef.current = false;
         return;
       }
@@ -259,11 +352,13 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
         detail: `Baseline (0-10s, n=${baseSlice.length}) ${baseHr.toFixed(0)} -> Stressor nadir ${minHr.toFixed(0)} bpm`
       };
     } else {
-      // Bellavere's Standing-to-Lying (S/L) Reverse Maneuver:
-      // Wall-clock phases: Standing 0-15s, Lying >=15s -> Longest RR in beats 20-25 / Shortest RR in beats 1-5
       const postLie = beats.filter(b => b.tSec >= 15).map(b => b.rrMs);
       if (postLie.length < 10) {
-        setStatusNotice(`Bellavere S/L requires >=10 post-lying beats after t=15s (captured ${postLie.length}).`);
+        setStatusNotice(
+          isIntuitive
+            ? `Lie-down check needs at least 10 beats after lying flat (${postLie.length} gathered).`
+            : `Bellavere S/L requires >=10 post-lying beats after t=15s (captured ${postLie.length}).`
+        );
         scoringLockRef.current = false;
         return;
       }
@@ -288,30 +383,47 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
     }
 
     setOutcomes(prev => ({ ...prev, [step.id]: outcome }));
+    maybeChime(320);
     scoringLockRef.current = false;
   };
 
-  // Wall-clock timer: cleanly outside state updaters, never injects synthetic beats
   const scoreRef = useRef(scoreCurrentStep);
   scoreRef.current = scoreCurrentStep;
   useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
+    if (!running || !isPowered) return;
+    const timer = window.setInterval(() => {
       const elapsed = (performance.now() - stepStartMsRef.current) / 1000;
+      const sub = computeReflexSubPhase(step.id, elapsed, true);
+      if (sub.phaseKey !== lastPhaseKeyRef.current) {
+        lastPhaseKeyRef.current = sub.phaseKey;
+        if (step.id !== 'deep_breath') maybeChime(256);
+      }
       if (elapsed >= step.durationSec) {
-        window.clearInterval(id);
+        window.clearInterval(timer);
         setElapsedSec(step.durationSec);
         scoreRef.current();
       } else {
         setElapsedSec(elapsed);
       }
     }, 250);
-    return () => window.clearInterval(id);
-  }, [running, step]);
+    return () => window.clearInterval(timer);
+  }, [running, isPowered, step]);
 
   const startStep = (idx = activeIdx) => {
     if (!hasLiveSignal) {
-      setStatusNotice('Live heart-rate and RR stream required before starting a provocative reflex maneuver.');
+      setStatusNotice(
+        isIntuitive
+          ? 'Connect your heart strap or start Demo mode before beginning a guided check.'
+          : 'Live heart-rate and RR stream required before starting a provocative reflex maneuver.'
+      );
+      return;
+    }
+    if (sqiGated) {
+      setStatusNotice(
+        isIntuitive
+          ? 'Signal looks noisy — adjust your chest strap briefly before starting.'
+          : 'SQI gate active (>20% beat artifacts or epoch rejected) — stabilize strap before starting.'
+      );
       return;
     }
     setActiveIdx(idx);
@@ -321,8 +433,22 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
     stepStartMsRef.current = performance.now();
     lastIngestMsRef.current = 0;
     scoringLockRef.current = false;
+    lastPhaseKeyRef.current = 'ready';
     setElapsedSec(0);
     setRunning(true);
+    maybeChime(256);
+  };
+
+  const toggleChime = () => {
+    if (!chimeEnabled && audioArbiter.isMuted()) {
+      setStatusNotice(
+        isIntuitive
+          ? 'App sound is muted — unmute global sound to hear optional step chimes.'
+          : 'Global master audio is muted — unmute app audio to enable phase chimes.'
+      );
+      return;
+    }
+    setChimeEnabled(v => !v);
   };
 
   const exportBattery = () => {
@@ -342,236 +468,147 @@ export const ProvocativeReflexBattery: React.FC<Props> = ({ metrics, rrIntervals
     URL.revokeObjectURL(url);
   };
 
-  // Visual phase cue for active maneuver
   const phaseCue = (() => {
-    if (!running) return 'READY — Press Start Maneuver';
+    if (!running) return 'READY -- Press Start Maneuver';
     if (step.id === 'deep_breath') {
       const cyc = elapsedSec % 10;
       return cyc < 5 ? `INHALE (${(5 - cyc).toFixed(1)}s)` : `EXHALE (${(10 - cyc).toFixed(1)}s)`;
     }
     if (step.id === 'valsalva') {
       if (elapsedSec < 10) return `BASELINE REST (${(10 - elapsedSec).toFixed(0)}s)`;
-      if (elapsedSec < 25) return `PHASE I–II STRAIN (${(25 - elapsedSec).toFixed(0)}s)`;
-      return `PHASE III–IV RELEASE & OVERSHOOT (${(60 - elapsedSec).toFixed(0)}s)`;
+      if (elapsedSec < 25) return `PHASE I-II STRAIN (${(25 - elapsedSec).toFixed(0)}s)`;
+      return `PHASE III-IV RELEASE & OVERSHOOT (${(60 - elapsedSec).toFixed(0)}s)`;
     }
     if (step.id === 'stand_30_15') {
       return elapsedSec < 15
         ? `STAY SUPINE (${(15 - elapsedSec).toFixed(0)}s)`
-        : `STAND UPRIGHT — TRACKING 30:15 (${(60 - elapsedSec).toFixed(0)}s)`;
+        : `STAND UPRIGHT -- TRACKING 30:15 (${(60 - elapsedSec).toFixed(0)}s)`;
     }
     if (step.id === 'cold_face') {
       if (elapsedSec < 10) return `BASELINE REST (${(10 - elapsedSec).toFixed(0)}s)`;
       if (elapsedSec < 35) return `COLD COMPRESS ON FOREHEAD (${(35 - elapsedSec).toFixed(0)}s)`;
-      return `REMOVE COMPRESS — RECOVERY (${(45 - elapsedSec).toFixed(0)}s)`;
+      return `REMOVE COMPRESS -- RECOVERY (${(45 - elapsedSec).toFixed(0)}s)`;
     }
     return elapsedSec < 15
       ? `STAY STANDING (${(15 - elapsedSec).toFixed(0)}s)`
-      : `LIE FLAT — BELLAVERE S/L BEATS 1–5 vs 20–25 (${(60 - elapsedSec).toFixed(0)}s)`;
+      : `LIE FLAT -- BELLAVERE S/L BEATS 1-5 vs 20-25 (${(60 - elapsedSec).toFixed(0)}s)`;
   })();
 
-  const progressPct = Math.min(100, (elapsedSec / step.durationSec) * 100);
+  const completedCount = Object.keys(outcomes).length;
+  const sub = computeReflexSubPhase(step.id, elapsedSec, running);
+  const accentColor = running
+    ? sub.tone === 'amber'
+      ? isDarkMode
+        ? '#fbbf24'
+        : '#d97706'
+      : isDarkMode
+        ? '#2dd4bf'
+        : '#0d9488'
+    : completedCount > 0
+      ? isDarkMode
+        ? '#2dd4bf'
+        : '#0d9488'
+      : isDarkMode
+        ? '#38bdf8'
+        : '#0284c7';
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
-            Guided 5-Minute Provocative Reflex Battery
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Dynamic autonomic challenges including Bellavere&apos;s Standing-to-Lying (S/L) sympathetic withdrawal maneuver.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={exportBattery}
-            disabled={Object.keys(outcomes).length === 0}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:border-cyan-500 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Export Scorecard
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setRunning(false);
-              setElapsedSec(0);
-              setOutcomes({});
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-slate-400"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset
-          </button>
-        </div>
-      </div>
-
-      {/* Step selector strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-        {REFLEX_STEPS.map((s, idx) => {
-          const done = outcomes[s.id];
-          const isCur = idx === activeIdx;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => {
-                setRunning(false);
-                setElapsedSec(0);
-                setActiveIdx(idx);
-              }}
-              className={`text-left p-2.5 rounded border transition-colors ${
-                isCur
-                  ? 'border-cyan-500 bg-cyan-50/70 dark:bg-cyan-950/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 hover:border-slate-400 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                <span>{s.durationSec}s</span>
-                {done ? (
-                  <span
-                    className={
-                      done.status === 'NORMAL'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : done.status === 'BORDERLINE'
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                    }
-                  >
-                    ● {done.value}
-                  </span>
-                ) : (
-                  <span>—</span>
-                )}
-              </div>
-              <div className="text-xs font-medium text-slate-900 dark:text-slate-100 mt-1 leading-snug">
-                {s.title}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{s.targetArm}</div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Active maneuver runner */}
-      <div className="p-4 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1119] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-mono uppercase tracking-wider text-cyan-600 dark:text-cyan-400">
-              {step.targetArm} · Normal: {step.normalRule}
-            </div>
-            <div className="text-base font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
-              {step.title}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {!running ? (
-              <button
-                type="button"
-                onClick={() => startStep(activeIdx)}
-                disabled={!hasLiveSignal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-semibold rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-45 disabled:cursor-not-allowed text-white"
-              >
-                <Play className="w-3.5 h-3.5" />
-                {hasLiveSignal ? 'Start Maneuver' : 'No Live Signal'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={scoreCurrentStep}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-semibold rounded bg-amber-600 hover:bg-amber-500 text-white"
-              >
-                <Square className="w-3.5 h-3.5" />
-                Finish &amp; Score Now
-              </button>
-            )}
-          </div>
-        </div>
-
-        {!hasLiveSignal && (
-          <div className="px-2.5 py-1.5 rounded border border-amber-500/40 bg-amber-950/20 text-[11px] font-mono text-amber-400">
-            NO SIGNAL — Connect a live chest strap (Polar H10 / BLE HRM) or enable the simulator before running reflex challenges.
-          </div>
-        )}
-
-        {statusNotice && (
-          <div className="px-2.5 py-1.5 rounded border border-rose-500/40 bg-rose-950/20 text-[11px] font-mono text-rose-400">
-            {statusNotice}
-          </div>
-        )}
-
-        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{step.instruction}</p>
-
-        {/* Live cue + progress bar */}
-        <div className="p-3 rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
-          <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-            <span className="font-semibold text-slate-900 dark:text-slate-100">{phaseCue}</span>
-            <span className="text-slate-500 dark:text-slate-400">
-              {elapsedSec.toFixed(1)}s / {step.durationSec}s · Live HR {bpm ? `${bpm.toFixed(0)} bpm` : '—'}
-            </span>
-          </div>
-          <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded mt-2 overflow-hidden">
-            <div
-              className="h-full bg-cyan-500 transition-all duration-300"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Completed scorecard table */}
-        {Object.keys(outcomes).length > 0 && (
-          <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded">
-            <table className="w-full text-xs font-mono tabular-nums">
-              <thead className="bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400 text-[11px] uppercase">
-                <tr>
-                  <th className="text-left py-2 px-3">Maneuver</th>
-                  <th className="text-right py-2 px-3">Measured</th>
-                  <th className="text-left py-2 px-3">Reference</th>
-                  <th className="text-left py-2 px-3">Status</th>
-                  <th className="text-left py-2 px-3">Notes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {REFLEX_STEPS.map(def => {
-                  const res = outcomes[def.id];
-                  if (!res) return null;
-                  return (
-                    <tr key={def.id} className="text-slate-800 dark:text-slate-200">
-                      <td className="py-2 px-3 font-sans font-medium">{res.title}</td>
-                      <td className="py-2 px-3 text-right font-semibold">
-                        {res.value} <span className="text-slate-400">{res.unit}</span>
-                      </td>
-                      <td className="py-2 px-3 text-slate-500 dark:text-slate-400">{res.normalRule}</td>
-                      <td className="py-2 px-3">
-                        <span
-                          className={`inline-flex items-center gap-1 ${
-                            res.status === 'NORMAL'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : res.status === 'BORDERLINE'
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {res.status === 'NORMAL' ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          ) : (
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                          )}
-                          {res.status}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-slate-500 dark:text-slate-400 font-sans text-[11px]">
-                        {res.detail}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
+    <ModuleWrapper
+      id={id}
+      index={index}
+      title={{
+        intuitive: '5-Min Reflex Check',
+        empirical: 'Provocative Reflex Battery',
+        frontier: 'Dynamic Autonomic Reflex Battery'
+      }}
+      subtitle={{
+        intuitive: running
+          ? `${INTUITIVE_REFLEX_STEPS[activeIdx]?.shortTitle ?? 'Step'} · ${sub.headline}`
+          : `${completedCount}/5 checks complete · live heart response`,
+        empirical: `Ewing & Bellavere Challenge Protocol · ${completedCount}/5 scored`
+      }}
+      icon={<Activity className="w-4 h-4 text-teal-400" />}
+      headerContent={
+        <HeaderStatusReadout
+          label={isIntuitive ? 'CHECK' : 'DONE'}
+          value={`${completedCount}/5`}
+          unit={running ? `${Math.max(0, Math.ceil(step.durationSec - elapsedSec))}s` : undefined}
+          accentColor={accentColor}
+        />
+      }
+      isMinimized={isMinimized}
+      isPowered={isPowered}
+      onToggleMinimize={onToggleMinimize}
+      onTogglePower={onTogglePower}
+      onOpenInfo={onOpenInfo}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      isDragOver={isDragOver}
+      mode={mode}
+      theme={theme}
+      isDarkMode={isDarkMode}
+    >
+      {isIntuitive ? (
+        <ReflexIntuitiveBento
+          activeIdx={activeIdx}
+          running={running}
+          elapsedSec={elapsedSec}
+          hasLiveSignal={hasLiveSignal}
+          sqiGated={sqiGated}
+          bpm={bpm}
+          chimeEnabled={chimeEnabled}
+          isMasterMuted={isMasterMuted}
+          statusNotice={statusNotice}
+          outcomes={outcomes}
+          capturedPoints={capturedBeatsRef.current}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onSelectStep={idx => {
+            setRunning(false);
+            setElapsedSec(0);
+            setActiveIdx(idx);
+          }}
+          onStartStep={startStep}
+          onFinishNow={scoreCurrentStep}
+          onResetAll={() => {
+            setRunning(false);
+            setElapsedSec(0);
+            setOutcomes({});
+            setStatusNotice(null);
+          }}
+          onToggleChime={toggleChime}
+          onDismissNotice={() => setStatusNotice(null)}
+        />
+      ) : (
+        <ReflexEmpiricalBento
+          steps={REFLEX_STEPS}
+          activeIdx={activeIdx}
+          running={running}
+          elapsedSec={elapsedSec}
+          hasLiveSignal={hasLiveSignal}
+          bpm={bpm}
+          phaseCue={phaseCue}
+          statusNotice={statusNotice}
+          outcomes={outcomes}
+          isDarkMode={isDarkMode}
+          onSelectStep={idx => {
+            setRunning(false);
+            setElapsedSec(0);
+            setActiveIdx(idx);
+          }}
+          onStartStep={startStep}
+          onFinishNow={scoreCurrentStep}
+          onResetAll={() => {
+            setRunning(false);
+            setElapsedSec(0);
+            setOutcomes({});
+            setStatusNotice(null);
+          }}
+          onExportBattery={exportBattery}
+        />
+      )}
+    </ModuleWrapper>
   );
 };

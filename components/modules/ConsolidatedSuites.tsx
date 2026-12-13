@@ -36,6 +36,11 @@ export interface ConsolidatedSuiteRendererProps {
   oracle: OracleMetrics;
   bpm: number;
   rrIntervals: number[];
+  lastBeatTime?: number;
+  isConnected?: boolean;
+  isSimulating?: boolean;
+  epochRejected?: boolean;
+  artifactRate?: number;
   holisticConsoleActive?: boolean;
   // ModuleWrapper shell props
   index: number;
@@ -69,6 +74,11 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
   oracle,
   bpm,
   rrIntervals,
+  lastBeatTime,
+  isConnected,
+  isSimulating,
+  epochRejected,
+  artifactRate,
   holisticConsoleActive = false,
   index,
   isMinimized,
@@ -111,45 +121,50 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       {
         id: 'vagal_dynamics',
         label: { intuitive: 'Vagal Brake', empirical: 'Vagal Brake & PRSA', frontier: 'Vagal Wave Surfer' },
-        badge: prsa?.ready ? `DC ${prsa.dcMs.toFixed(1)}` : undefined,
+        badge: !isIntuitive && prsa?.ready ? `DC ${prsa.dcMs.toFixed(1)}` : undefined,
         render: () => renderLegacyModule('vagal_dynamics')
       },
       {
         id: 'polyvagal',
         label: { intuitive: 'Autonomic Compass', empirical: 'Berntson & O-Info', frontier: 'Bivariate & PID' },
-        badge: diagnostics.highOrderInfo?.ready
-          ? `${diagnostics.highOrderInfo.oInfoNats >= 0 ? '+' : ''}${diagnostics.highOrderInfo.oInfoNats.toFixed(2)}`
-          : undefined,
+        badge:
+          !isIntuitive && diagnostics.highOrderInfo?.ready
+            ? `${diagnostics.highOrderInfo.oInfoNats >= 0 ? '+' : ''}${diagnostics.highOrderInfo.oInfoNats.toFixed(2)}`
+            : undefined,
         render: () => renderLegacyModule('polyvagal')
       },
       {
         id: 'poincare',
         label: { intuitive: 'Beat Scatter Map', empirical: 'Poincare Multi-Lag', frontier: 'HRVF & Esperer' },
-        badge: diagnostics.poincareExtended?.ready ? diagnostics.poincareExtended.espererClass : undefined,
+        badge: !isIntuitive && diagnostics.poincareExtended?.ready ? diagnostics.poincareExtended.espererClass : undefined,
         render: () => renderLegacyModule('poincare'),
-        footer: () =>
-          diagnostics.poincareExtended?.ready && diagnostics.poincareExtended.espererDescription ? (
-            <div className={smallBannerCls(isDarkMode)}>
-              <span>
-                <strong className="text-cyan-400">
-                  {isIntuitive
-                    ? `Rhythm Shape (${diagnostics.poincareExtended.espererClass}):`
-                    : `Esperer Morphology (${diagnostics.poincareExtended.espererClass}):`}
-                </strong>{' '}
-                {diagnostics.poincareExtended.espererDescription}
-              </span>
-              <span className="text-slate-500">
-                {isIntuitive
-                  ? `Flexibility ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}%`
-                  : `HRVF ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}% · Curv ${diagnostics.poincareExtended.curvilinearitySlope.toFixed(2)}`}
-              </span>
-            </div>
-          ) : null
+        footer: isIntuitive
+          ? undefined
+          : () =>
+              diagnostics.poincareExtended?.ready && diagnostics.poincareExtended.espererDescription ? (
+                <div className={smallBannerCls(isDarkMode)}>
+                  <span>
+                    <strong className="text-cyan-400">
+                      {`Esperer Morphology (${diagnostics.poincareExtended.espererClass}):`}
+                    </strong>{' '}
+                    {diagnostics.poincareExtended.espererDescription}
+                  </span>
+                  <span className="text-slate-500">
+                    {`HRVF ${(diagnostics.poincareExtended.hrvf * 100).toFixed(1)}% · Curv ${diagnostics.poincareExtended.curvilinearitySlope.toFixed(2)}`}
+                  </span>
+                </div>
+              ) : null
       },
       {
         id: 'lens',
         label: { intuitive: 'Beat Smoothness', empirical: 'Costa HRF Lens', frontier: 'Wavefront Continuity' },
-        badge: hrf?.paradoxFlag ? 'PARADOX' : hrf?.ready ? `PIP ${hrf.pip.toFixed(0)}%` : undefined,
+        badge: !isIntuitive
+          ? hrf?.paradoxFlag
+            ? 'PARADOX'
+            : hrf?.ready
+              ? `PIP ${hrf.pip.toFixed(0)}%`
+              : undefined
+          : undefined,
         render: () => renderLegacyModule('lens')
       },
       {
@@ -166,35 +181,53 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         id: 'neuro',
         label: { intuitive: 'Focus Reserve', empirical: 'Neuro Capacitance', frontier: 'Cognitive-Vagal Flow' },
         render: () => renderLegacyModule('neuro'),
-        footer: () =>
-          diagnostics.cognitive ? (
-            <div className={smallBannerCls(isDarkMode)}>
-              <span>
-                {isIntuitive ? 'Calm Focus Sync: ' : 'Neuro-Cardiac Flow Coherence: '}
-                <strong className="text-cyan-400">
-                  {diagnostics.cognitive.state === 'CALIBRATING' ||
-                  diagnostics.cognitive.state === 'DISENGAGED'
-                    ? 'Warming up'
-                    : `${Math.round(diagnostics.cognitive.flowCoherence)}%`}
-                </strong>
-              </span>
-              <span className="text-slate-500">
-                {diagnostics.cognitive.state === 'CALIBRATING' ||
-                diagnostics.cognitive.state === 'DISENGAGED'
-                  ? 'Awaiting calm rhythm baseline'
-                  : `State: ${diagnostics.cognitive.state} · Reserve ${diagnostics.cognitive.capacitance.toFixed(0)}/100`}
-              </span>
-            </div>
-          ) : null
+        footer: isIntuitive
+          ? undefined
+          : () =>
+              diagnostics.cognitive ? (
+                <div className={smallBannerCls(isDarkMode)}>
+                  <span>
+                    {'Neuro-Cardiac Flow Coherence: '}
+                    <strong className="text-cyan-400">
+                      {diagnostics.cognitive.state === 'CALIBRATING' ||
+                      diagnostics.cognitive.state === 'DISENGAGED'
+                        ? 'Warming up'
+                        : `${Math.round(diagnostics.cognitive.flowCoherence)}%`}
+                    </strong>
+                  </span>
+                  <span className="text-slate-500">
+                    {diagnostics.cognitive.state === 'CALIBRATING' ||
+                    diagnostics.cognitive.state === 'DISENGAGED'
+                      ? 'Awaiting calm rhythm baseline'
+                      : `State: ${diagnostics.cognitive.state} · Reserve ${diagnostics.cognitive.capacitance.toFixed(0)}/100`}
+                  </span>
+                </div>
+              ) : null
       },
       {
         id: 'reflex_battery',
-        label: { intuitive: '5-Min Reflex Test', empirical: 'Provocative Reflex Battery', frontier: 'Autonomic Reflex Battery' },
-        badge: '5 Steps',
+        label: { intuitive: '5-Min Reflex Check', empirical: 'Provocative Reflex Battery', frontier: 'Autonomic Reflex Battery' },
+        badge: isIntuitive ? undefined : '5 Steps',
         render: () => (
-          <div className="p-4">
-            <ProvocativeReflexBattery metrics={diagnostics} rrIntervals={rrIntervals} bpm={bpm} />
-          </div>
+          <ProvocativeReflexBattery
+            metrics={diagnostics}
+            rrIntervals={rrIntervals}
+            bpm={bpm}
+            lastBeatTime={lastBeatTime}
+            isConnected={isConnected}
+            isSimulating={isSimulating}
+            epochRejected={epochRejected}
+            artifactRate={artifactRate}
+            index={0}
+            isMinimized={false}
+            isPowered={isPowered}
+            onToggleMinimize={onToggleMinimize}
+            onTogglePower={onTogglePower}
+            onOpenInfo={onOpenInfo}
+            mode={mode}
+            theme={theme}
+            isDarkMode={isDarkMode}
+          />
         )
       }
     ];
@@ -208,13 +241,13 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           frontier: 'Master Vagal, Bivariate & Network Autonomic Hub'
         }}
         subtitle={{
-          intuitive: 'All 7 vagal labs plus the guided 5-minute reflex test in one place',
+          intuitive: 'All 7 vagal labs plus the guided 5-minute reflex checkup in one place',
           empirical: 'Vagal Brake · Berntson + O-Info/PID · Poincare · Costa HRF · Hysteresis/mHRA · Vagal Age · Reflex Battery',
           frontier: 'HDIG BAND · Short-Term PRSA · Fixed 3-Ch O-Information · Kamath-Gated HRF · Bellavere S/L'
         }}
         icon={<Compass size={16} />}
         topBanner={
-          holisticConsoleActive ? undefined : (
+          isIntuitive || holisticConsoleActive ? undefined : (
             <HdigAndPrsaClinicalStrip metrics={diagnostics} isDarkMode={isDarkMode} />
           )
         }

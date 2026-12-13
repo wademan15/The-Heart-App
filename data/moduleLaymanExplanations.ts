@@ -127,9 +127,9 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
   },
 
   poincare: {
-    title: 'A Scatter Portrait of Your Heart’s Flexibility',
-    body: 'Each dot compares one heartbeat’s timing to the very next heartbeat. A tight little clump means your heart is stuck on one rigid gear under stress, while a wider comet or fan shape means your nervous system can shift gears smoothly and effortlessly.',
-    takeaway: 'Intuitive cue: A wider, fuller cloud across the diagonal means stronger moment-to-moment relaxation capacity.'
+    title: 'A Live Flexibility Cloud of Your Heartbeat Shifts',
+    body: 'Each dot plots one heartbeat alongside the very next beat. The teal Live Spread oval opens wider when your nervous system pivots effortlessly between slowing and speeding beats, while comparing it against your Saved Calm Oval shows today’s room to relax.',
+    takeaway: 'Intuitive cue: A higher Beat Flexibility % and open teal oval mean strong moment-to-moment calming flexibility.'
   },
 
   vagal_dynamics: {
@@ -140,14 +140,14 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   vagal_age: {
     title: 'How Youthful Is Your Nervous System’s Flexibility?',
-    body: 'Heart-rate flexibility naturally softens as we get older, just like joint flexibility—but good sleep, fitness, and calm breathing keep it younger. This compares your resting recovery score against typical ranges for your age group.',
-    takeaway: 'Intuitive cue: Landing in the green zone means your resting recovery looks stronger than average for your age.'
+    body: 'Heart-rate recovery naturally softens with age, yet restful sleep, aerobic conditioning, and unhurried breathing keep your nervous system reading younger. Sit quietly for a settled 2-to-5 minute reading to compare your resting calm against typical peers your age.',
+    takeaway: 'Intuitive cue: Track calm readings on rested mornings for the cleanest view of your 7-day trend.'
   },
 
   polyvagal: {
-    title: 'A Live Weather Compass for Your Nervous System',
-    body: 'Your body shifts between three main survival modes: calm & connected (Ventral Vagal), revved up for action or stress (Sympathetic), or shut down to save energy (Dorsal). This compass shows which gear your physiology is leaning toward right now.',
-    takeaway: 'Intuitive cue: Slow, unhurried exhales gently steer the compass needle back toward the calm, safe zone.'
+    title: 'A Live Calm-vs-Drive Compass for Your Nervous System',
+    body: 'Your nervous system naturally glides between calm and socially connected rest, revved-up alertness for challenges, and a quiet energy-saving state. This compass shows which gear your body is leaning toward right now and how evenly your calm reserve balances daily drive.',
+    takeaway: 'Intuitive cue: Slow, unhurried out-breaths steadily guide the compass needle toward Safe & Engaged.'
   },
 
   vascular: {
@@ -207,14 +207,14 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
 
   hysteresis: {
     title: 'How Cleanly Does Your Heart Bounce Back?',
-    body: 'Think of stretching a fresh rubber band versus a worn-out one: a fresh band snaps right back along the same path without sagging. This loop watches your heart speed up and slow back down to see how cleanly and effortlessly it recovers.',
-    takeaway: 'Intuitive cue: A tighter, cleaner loop means snappy, low-lag recovery back to baseline.'
+    body: 'Think of stretching a fresh rubber band versus a tired one: a fresh band snaps right back smoothly without sagging. This bounce-back loop watches your heart speed up during effort and curve back into your calm zone as you rest.',
+    takeaway: 'Intuitive cue: A tighter, narrower loop with a higher Bounce-Back Score means fast, clean recovery.'
   },
 
   lens: {
-    title: 'Spotting Smooth Calm vs. Choppy "Fake" Variability',
-    body: 'Sometimes a heart-rate score looks high only because the beat is jittering back and forth erratically—not because you are relaxed. This lens separates smooth, gentle waves from choppy zig-zag jumps so you know the calm is genuine.',
-    takeaway: 'Intuitive cue: Lower fragmentation (a clearer lens) means your heart variability is genuinely smooth and restful.'
+    title: 'Wave Smoothness: Genuine Calm vs. Jittery Steps',
+    body: 'A genuinely calm heart speeds up and slows down across several breaths in smooth, rolling waves. Sometimes variability looks big only because beats jitter back and forth step-by-step; the 72-Beat Halo and Genuine Calm Check separate smooth waves from jittery flips.',
+    takeaway: 'Intuitive cue: Higher Wave Smoothness % and 3+ beats per wave confirm genuine breath-linked calm.'
   },
 
   strata: {
@@ -282,6 +282,18 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
     title: 'Turning Your Heartbeat Rhythm Into Live Music',
     body: 'When two consecutive heartbeats have a smooth, simple timing ratio, they form the same pleasant ratios musicians use for pure octaves and chords. This module translates your pulse ratios into musical consonance you can see and optionally hear.',
     takeaway: 'Intuitive cue: Higher consonance means your heart rhythm is flowing like harmonious music instead of clashing notes.'
+  },
+
+  reflex_battery: {
+    title: 'Five Short Everyday Checks on Your Heart’s Agility',
+    body: 'Rather than only sitting still, these 5 short guided maneuvers test how quickly your heart pivots between effort, gentle breathing, posture shifts, and calm settle. Educational wellness feedback — perform comfortably and stop anytime.',
+    takeaway: 'Intuitive cue: Watch how smoothly your Live Heart Curve responds to each cue and settles back down.'
+  },
+
+  master_vagal_hub: {
+    title: 'All Eight Nervous-System & Recovery Instruments Together',
+    body: 'Brings your Calming Brake, Autonomic Compass, Brain Battery, Calm Age, Bounce-Back Loop, Beat Scatter, Rhythm Smoothness, and 5-Min Reflex Check into one organized hub.',
+    takeaway: 'Intuitive cue: Switch tabs smoothly to see both live nervous-system calm and long-term recovery flexibility.'
   }
 };
 

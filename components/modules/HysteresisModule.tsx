@@ -1,28 +1,11 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  RefreshCcw,
-  Navigation,
-  Pause,
-  Play,
-  Flag,
-  TrendingDown,
-  Square,
-  ChevronDown,
-  ChevronUp,
-  Download,
-  Trash2,
-  Ghost,
-  Wind,
-  ShieldAlert
-} from 'lucide-react';
+import { RefreshCcw } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
-import {
-  HeaderStatusReadout,
-  ModuleActionStrip,
-  ActionToggleButton
-} from '../shared/ModuleTemplatePrimitives';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
+import { HysteresisIntuitiveBento } from './hysteresis/HysteresisIntuitiveBento';
+import { HysteresisEmpiricalBento } from './hysteresis/HysteresisEmpiricalBento';
 import { glide } from '../../services/superfluidSpectrum';
 import {
   Baseline,
@@ -43,7 +26,6 @@ import {
   pushSample
 } from '../../services/hysteresisEngine';
 import {
-  HYSTERESIS_CALIBRATE_MS,
   PhaseSplinePoint,
   PhaseViewportBounds,
   HistoryFingerprint,
@@ -66,7 +48,6 @@ import {
 import { hysteresisHarmonicAudio } from '../../services/hysteresisAudio';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import type { BreathPhase, CimvaCsdMetrics, DiagnosticsMetrics } from '../../types';
-import { HrCorrectionToggleStrip } from './research/ResearchTelemetryStrips';
 
 interface HysteresisPoint {
   hr: number;
@@ -270,7 +251,6 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
   const [ghostId, setGhostId] = useState<string | null>(() => readHardwareGhostId());
   const [showArrows, setShowArrows] = useState(true);
   const [frozen, setFrozen] = useState<FrozenView | null>(null);
-  const [ledgerOpen, setLedgerOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [audioActive, setAudioActive] = useState<boolean>(() => hysteresisHarmonicAudio.isActive());
   const [statusNotice, setStatusNotice] = useState<{ text: string; tone: 'cyan' | 'amber' } | null>(null);
@@ -970,29 +950,44 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     );
     ctx.restore();
 
-    // Dynamic zero-overlap top legend using measured text widths
+    // Dynamic zero-overlap top legend using painted dots/dashes and measured widths
     ctx.textAlign = 'left';
     ctx.font = '10px monospace';
-    const legendItems: { label: string; color: string }[] = [
-      { label: plain ? '● effort' : '● load', color: rgba(pal.load, 1) },
-      {
-        label: plain ? '● bounce-back' : '● recovery',
-        color: rgba(pal.recovery, 1)
-      }
+    const legendItems: { label: string; color: string; dashed?: boolean }[] = [
+      { label: plain ? 'effort' : 'load', color: rgba(pal.load, 1) },
+      { label: plain ? 'bounce-back' : 'recovery', color: rgba(pal.recovery, 1) }
     ];
     if (sc.ghostSpline.length >= 3) {
       legendItems.push({
-        label: plain ? '┄ earlier' : '┄ ghost',
-        color: rgba(pal.ghost, 1)
+        label: plain ? 'earlier' : 'ghost',
+        color: rgba(pal.ghost, 1),
+        dashed: true
       });
     }
 
     let lxCursor = padL + 2;
     for (const item of legendItems) {
-      const w = ctx.measureText(item.label).width;
+      const markerW = 10;
+      const w = markerW + ctx.measureText(item.label).width;
       if (lxCursor + w > padL + plotW) break;
+      ctx.save();
+      if (item.dashed) {
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath();
+        ctx.moveTo(lxCursor, padT - 11);
+        ctx.lineTo(lxCursor + 7, padT - 11);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = item.color;
+        ctx.beginPath();
+        ctx.arc(lxCursor + 3.5, padT - 11.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
       ctx.fillStyle = item.color;
-      ctx.fillText(item.label, lxCursor, padT - 8);
+      ctx.fillText(item.label, lxCursor + markerW, padT - 8);
       lxCursor += w + 12;
     }
 
@@ -1047,25 +1042,6 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
     }
     setVer(v => v + 1);
   };
-
-  const phaseBtn =
-    phase === 'LOAD'
-      ? {
-          label: isIntuitive ? 'Start Cool-down' : 'Start Recovery',
-          icon: <TrendingDown className="w-3.5 h-3.5" />,
-          accent: 'emerald' as const
-        }
-      : phase === 'RECOVERY'
-        ? {
-            label: isIntuitive ? 'Done' : 'End Episode',
-            icon: <Square className="w-3.5 h-3.5" />,
-            accent: 'cyan' as const
-          }
-        : {
-            label: isIntuitive ? 'Start Effort' : 'Start Load',
-            icon: <Flag className="w-3.5 h-3.5" />,
-            accent: 'amber' as const
-          };
 
   const toggleFreeze = () => {
     setFrozen(prev =>
@@ -1291,24 +1267,6 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
       : `Slow recovery: HRR60 ${fmt(m?.hrr60)} bpm, RMSSD ${m?.hrvRecovery != null ? `${fmt(m.hrvRecovery * 100)}%` : '--'} regained. Compare against prior episodes before reading into it; fatigue, heat, and caffeine all widen the loop.`;
   })();
 
-  const L = isIntuitive
-    ? {
-        hrr: 'Heart Slow-down (60 s)',
-        rec: 'Calm Signal Back',
-        el: 'Bounce-back Score',
-        lag: 'Loop Width',
-        tau: 'Calm Return Time',
-        rise: 'Effort Size'
-      }
-    : {
-        hrr: 'HRR60',
-        rec: 'RMSSD Recovery',
-        el: 'Elasticity',
-        lag: 'Lag Index',
-        tau: 'RMSSD τ63',
-        rise: 'HR Rise'
-      };
-
   const metricSrcLabel = hasEpisodeNow
     ? view.phase === 'LOAD' || view.phase === 'RECOVERY'
       ? isIntuitive
@@ -1321,25 +1279,21 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         ? 'no effort yet'
         : 'no episode yet';
 
-  // Trend sparkline across episodes (oldest -> newest)
   const trend = episodes.slice().reverse();
-
-  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const heading = isDarkMode ? 'text-slate-200' : 'text-slate-800';
-  const panel = isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-white border-slate-200';
-  const btn = `inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
-    isDarkMode
-      ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-      : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-  }`;
 
   const headerValue = quality.isCalibrating
     ? `${quality.warmupPct}`
     : hasEpisodeNow && m?.elasticity != null
-      ? m.elasticity.toFixed(2)
+      ? isIntuitive
+        ? `${Math.round(m.elasticity * 100)}`
+        : m.elasticity.toFixed(2)
       : '--';
 
-  const headerUnit = quality.isCalibrating ? '% cal' : undefined;
+  const headerUnit = quality.isCalibrating
+    ? '% cal'
+    : isIntuitive && hasEpisodeNow && m?.elasticity != null
+      ? '%'
+      : undefined;
 
   return (
     <ModuleWrapper
@@ -1366,8 +1320,8 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
           accentColor={quality.isCalibrating ? '#38bdf8' : elast.color}
         />
       }
-      coachingCue={coachingCue}
-      coachingPrefix={isIntuitive ? 'Bounce-back' : 'Hysteresis'}
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : 'Hysteresis'}
       coachingAccentColor={quality.sqiGated ? '#f59e0b' : elast.color}
       haloAccentHex={quality.sqiGated ? '#f59e0b' : elast.color}
       audioOverride={{
@@ -1383,745 +1337,100 @@ export const HysteresisModule: React.FC<HysteresisModuleProps> = ({
         }`
       }}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Signal Quality Gate Notice (shown only when connected hardware strap is noisy) */}
-        {quality.sqiGated && isConnected && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="inline-flex items-center gap-1.5 font-medium leading-snug">
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {isIntuitive
-                  ? 'Signal noise detected — adjust your chest strap and stay still briefly. Bounce-back tracking is paused until beats settle.'
-                  : 'Signal quality gate active (>20% beat artifacts or epoch rejected) — baseline calibration and episode persistence paused until clean NN returns.'}
-              </span>
-            </span>
-            <span className="font-mono text-[10px] shrink-0">
-              {quality.effectiveArtifactRate > 0
-                ? `${Math.round(quality.effectiveArtifactRate * 100)}% artifacts`
-                : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Stale Signal Notice */}
-        {quality.isStale && !quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-slate-700 bg-slate-900/70 text-slate-300'
-                : 'border-slate-300 bg-slate-100 text-slate-700'
-            }`}
-          >
-            <span>
-              {isIntuitive
-                ? 'Heartbeat feed paused for more than 8 seconds — waiting for live beats to resume.'
-                : 'Telemetry stale (>8 s since last HR/RMSSD sample) — episode persistence paused until stream resumes.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">STALE</span>
-          </div>
-        )}
-
-        {/* Transient status notice (audio mute or hardware ledger protection) */}
-        {statusNotice && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-1.5 text-[11px] ${
-              statusNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-400 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-cyan-500/40 bg-cyan-950/25 text-cyan-200'
-                  : 'border-cyan-400 bg-cyan-50 text-cyan-900'
-            }`}
-          >
-            {statusNotice.text}
-          </div>
-        )}
-
-        {/* Layer 2 Tactile Action Strip (including Single Unified Breath Pacer Linkage) */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionToggleButton
-                active={phase === 'LOAD' || phase === 'RECOVERY'}
-                onClick={onPhaseAction}
-                icon={phaseBtn.icon}
-                label={phaseBtn.label}
-                accent={phaseBtn.accent}
-                isDarkMode={isDarkMode}
-                disabled={Boolean(frozen) || eng.traj.length < 3 || quality.sqiGated}
-                title={
-                  isIntuitive
-                    ? 'Tell it when you start and stop an effort (it also notices on its own)'
-                    : 'Mark the episode phase manually (auto-detection also runs)'
-                }
-              />
-              {canControlPacer && (
-                <ActionToggleButton
-                  active={linkedPacerRunning}
-                  onClick={handleToggleRecoveryPacer}
-                  icon={<Wind className="w-3.5 h-3.5" />}
-                  label={
-                    linkedPacerRunning
-                      ? `${isIntuitive ? 'Pacer' : 'Pacer'}: ${linkedPhaseLabel ?? 'On'}${
-                          linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''
-                        }`
-                      : isIntuitive
-                        ? 'Slow Breath Guide'
-                        : 'Recovery Pace (6/m)'
-                  }
-                  accent="violet"
-                  isDarkMode={isDarkMode}
-                  title={
-                    isIntuitive
-                      ? 'Starts the shared slow breathing guide (longer exhales help your heart settle faster)'
-                      : 'Links to the central Breath Pacer at 6.0 breaths/min (38/62 extended exhale) for vagal recovery'
-                  }
-                />
-              )}
-            </>
-          }
-          right={
-            <>
-              <ActionToggleButton
-                active={showArrows}
-                onClick={() => setShowArrows(v => !v)}
-                icon={<Navigation className="w-3.5 h-3.5" />}
-                label={isIntuitive ? 'Arrows' : 'Vectors'}
-                accent="emerald"
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={Boolean(frozen)}
-                onClick={toggleFreeze}
-                icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-        />
-
-        {/* Explicit Warmup Progress Strip during 30 s Baseline Calibration */}
-        {quality.isCalibrating && !frozen && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 ${
-              isDarkMode
-                ? 'border-slate-800/90 bg-slate-900/50'
-                : 'border-slate-200 bg-slate-50'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium ${heading}`}>
-                {isIntuitive
-                  ? `Learning your calm zone · ~${quality.warmupRemainingSec}s left`
-                  : `Calibrating resting HR x RMSSD baseline · ~${quality.warmupRemainingSec}s remaining`}
-              </span>
-              <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
-                {quality.warmupPct}% · {eng.restPool.length} pts / {Math.round(HYSTERESIS_CALIBRATE_MS / 1000)}s
-              </span>
-            </div>
-            <div
-              className={`h-1.5 w-full rounded-full overflow-hidden ${
-                isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-              }`}
-            >
-              <div
-                className="h-full bg-cyan-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, quality.warmupPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Primary 60 fps Smooth Phase-Loop Stage */}
-        <div
-          onMouseMove={handleCanvasPointerMove}
-          onMouseLeave={handleCanvasPointerLeave}
-          className={`w-full h-64 rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={handleDraw}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel={
-              isIntuitive
-                ? 'Smooth loop showing your heart going up with effort and coming back down'
-                : '60 fps heart rate versus RMSSD hysteresis loop with resting baseline zone and smooth load and recovery splines'
-            }
-          />
-        </div>
-
-        {/* Context Telemetry Strip */}
-        <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] ${subtle} -mt-1.5`}>
-          <span className="leading-snug break-words">
-            {isIntuitive ? 'Numbers from' : 'Metrics'}: {metricSrcLabel}
-            {eng.baseline && (
-              <>
-                {' '}
-                · {isIntuitive ? 'calm' : 'baseline'}{' '}
-                {fmt(eng.baseline.hr)} bpm / {fmt(eng.baseline.hrv)} ms
-              </>
-            )}
-            {chestRespBpm != null && Number.isFinite(chestRespBpm) && chestRespBpm > 0 && (
-              <> · {isIntuitive ? 'breath' : 'chest resp'} {chestRespBpm.toFixed(1)}/m</>
-            )}
-          </span>
-          {!hardwarePersistAllowed && (
-            <span
-              className={`font-mono text-[10px] ${
-                isDarkMode ? 'text-amber-400/90' : 'text-amber-700'
-              }`}
-            >
-              {isSimulating
-                ? isIntuitive
-                  ? 'Demo mode · sensor history protected'
-                  : 'SIMULATION · hardware ledger read-only'
-                : isIntuitive
-                  ? 'Offline · sensor history protected'
-                  : 'OFFLINE · hardware ledger read-only'}
-            </span>
-          )}
-        </div>
-
-        {/* 6-Card Provenance-Tagged Telemetry Readout Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5">
-          <MetricReadout
-            label={L.el}
-            value={fmt(shownMetrics?.elasticity, 2)}
-            provenance={modelProvenance}
-            sublabel={
-              shownMetrics?.elasticity != null
-                ? elasticityState(shownMetrics.elasticity, lens).label
-                : view.phase === 'LOAD'
-                  ? isIntuitive
-                    ? 'measured on recovery'
-                    : 'withheld during load'
-                  : quality.isCalibrating
-                    ? isIntuitive
-                      ? 'calibrating baseline'
-                      : 'warming up baseline'
-                    : isIntuitive
-                      ? 'do an effort first'
-                      : 'needs an episode'
-            }
-            tooltip={
-              isIntuitive
-                ? '0 to 1. How well your heart rate came back down and your calm signal came back after effort. Closer to 1 is better.'
-                : '0-1. Half from how far HR fell in 60 s vs. how far it rose, half from how much RMSSD has returned to baseline.'
-            }
-            accentColor={
-              shownMetrics?.elasticity != null
-                ? elasticityState(shownMetrics.elasticity, lens).color
-                : undefined
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.hrr}
-            value={fmt(shownMetrics?.hrr60)}
-            unit={shownMetrics?.hrr60 != null ? (isIntuitive ? 'beats/min' : 'bpm') : undefined}
-            provenance={directProvenance}
-            sublabel={
-              isIntuitive
-                ? `after 30 s: ${fmt(shownMetrics?.hrr30)}`
-                : `30 s: ${fmt(shownMetrics?.hrr30)} bpm`
-            }
-            tooltip={
-              isIntuitive
-                ? 'How much your heart rate dropped in the minute after you stopped. Bigger is better.'
-                : 'Heart-rate recovery: drop from peak HR 60 s after the peak (Cole et al. 1999).'
-            }
-            accentColor={isDarkMode ? '#2dd4bf' : '#0d9488'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.rec}
-            value={shownMetrics?.hrvRecovery != null ? fmt(shownMetrics.hrvRecovery * 100) : '--'}
-            unit={shownMetrics?.hrvRecovery != null ? '%' : undefined}
-            provenance={directProvenance}
-            sublabel={
-              isIntuitive
-                ? `lowest ${fmt(shownMetrics?.nadirHrv)} ms`
-                : `nadir ${fmt(shownMetrics?.nadirHrv)} ms`
-            }
-            tooltip={
-              isIntuitive
-                ? 'How much of your calm signal has come back since the effort.'
-                : 'Share of the RMSSD drop regained toward resting baseline (withheld during LOAD or deficit <= 2 ms).'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.tau}
-            value={fmt(shownMetrics?.hrvTau)}
-            unit={shownMetrics?.hrvTau != null ? (isIntuitive ? 'sec' : 's') : undefined}
-            provenance={directProvenance}
-            sublabel={
-              isIntuitive
-                ? `heart rate: ${fmt(shownMetrics?.hrTau)} sec`
-                : `HR τ ${fmt(shownMetrics?.hrTau)} s`
-            }
-            tooltip={
-              isIntuitive
-                ? 'About how long it takes to get most of the way back to calm. Shorter is better.'
-                : 'Time to regain 63% of the RMSSD deficit (and of the HR rise).'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.lag}
-            value={fmt(shownMetrics?.lagIndex)}
-            unit={shownMetrics?.lagIndex != null ? '/100' : undefined}
-            provenance={exploratoryProvenance}
-            sublabel={
-              isIntuitive
-                ? 'lower = cleaner return'
-                : 'load-vs-recovery integral'
-            }
-            tooltip={
-              isIntuitive
-                ? 'How far apart the way up and the way back are. A thin loop means you returned along the same path.'
-                : 'Interpolated integral between load and recovery branches in normalized HR x RMSSD space (withheld during unclosed LOAD).'
-            }
-            accentColor={isDarkMode ? '#fbbf24' : '#d97706'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.rise}
-            value={fmt(shownMetrics?.rise)}
-            unit={shownMetrics?.rise != null ? (isIntuitive ? 'beats/min' : 'bpm') : undefined}
-            provenance={directProvenance}
-            sublabel={
-              isIntuitive
-                ? `top ${fmt(shownMetrics?.peakHr)}`
-                : `peak ${fmt(shownMetrics?.peakHr)} bpm`
-            }
-            tooltip={
-              isIntuitive
-                ? 'How many beats per minute your heart climbed above your calm zone during effort.'
-                : 'Peak heart-rate elevation above the resting baseline during the loading branch.'
-            }
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Weber RMSSD 35.5 ms Recovery Split & Critical Slowing Down Status */}
-        {cimvaCsd?.ready && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${panel}`}
-          >
-            <span className={subtle}>
-              {isIntuitive ? 'Recovery speed group' : 'Weber Split (35.5 ms)'}:{' '}
-              <strong
-                className={
-                  cimvaCsd.weberFastRecovery
-                    ? isDarkMode
-                      ? 'text-teal-400'
-                      : 'text-teal-700'
-                    : isDarkMode
-                      ? 'text-amber-400'
-                      : 'text-amber-700'
-                }
-              >
-                {cimvaCsd.weberFastRecovery
-                  ? isIntuitive
-                    ? 'Fast Bounce-Back Profile'
-                    : 'Fast Post-Stress Recovery'
-                  : isIntuitive
-                    ? 'Slower Settling Profile'
-                    : 'Slow Recovery Cohort'}
-              </strong>
-            </span>
-            <span className={subtle}>
-              {isIntuitive ? 'Stability watch' : 'CSD State'}:{' '}
-              <strong
-                className={
-                  cimvaCsd.csdRiskLevel === 'TIPPING_RISK'
-                    ? isDarkMode
-                      ? 'text-rose-400'
-                      : 'text-rose-700'
-                    : cimvaCsd.csdRiskLevel === 'EARLY_WARNING'
-                      ? isDarkMode
-                        ? 'text-amber-400'
-                        : 'text-amber-700'
-                      : isDarkMode
-                        ? 'text-teal-400'
-                        : 'text-teal-700'
-                }
-              >
-                {cimvaCsd.csdRiskLevel.replace(/_/g, ' ')}
-              </strong>{' '}
-              · Lag-1 AC {cimvaCsd.lag1Autocorr.toFixed(2)} · Rec Rate{' '}
-              {cimvaCsd.postPerturbationRecoveryRate.toFixed(1)}%
-            </span>
-          </div>
-        )}
-
-        {/* Track 2: Multiscale Heart Rate Asymmetry (PI/GI/EI lags 1-4 & scales 1-4) + RR Decel/Accel Ramp Ratio */}
-        {diagnostics?.multiscaleHra && (
-          <div className={`rounded-xl border p-3 space-y-2.5 ${panel}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-              <span
-                className={`uppercase tracking-wider font-semibold ${
-                  isDarkMode ? 'text-cyan-300' : 'text-cyan-700'
-                }`}
-              >
-                {isIntuitive
-                  ? 'Slowing vs. Speeding Asymmetry'
-                  : 'Multiscale HRA (Porta PI · Guzik GI · Ehlers EI)'}
-              </span>
-              <span className={subtle}>
-                {isIntuitive ? 'Slowing / Speeding Ratio' : 'RR Decel/Accel Ramp Ratio'}:{' '}
-                <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>
-                  {diagnostics.multiscaleHra.ready
-                    ? diagnostics.multiscaleHra.baroreflexHysteresisRatio.toFixed(2)
-                    : '--'}
-                </strong>
-                {diagnostics.multiscaleHra.ready && (
-                  <>
-                    {' '}
-                    · Decel {diagnostics.multiscaleHra.pressorGainSlope.toFixed(1)} / Accel{' '}
-                    {diagnostics.multiscaleHra.depressorGainSlope.toFixed(1)} ms
-                  </>
-                )}
-              </span>
-            </div>
-            {diagnostics.multiscaleHra.ready ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px] font-mono tabular-nums">
-                <div className="overflow-x-auto min-w-0">
-                  <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>
-                    {isIntuitive ? 'By Beat Step (1-4)' : 'By Beat Lag (m = 1..4)'}
-                  </div>
-                  <table className="w-full">
-                    <thead className={subtle}>
-                      <tr className="text-left">
-                        <th className="py-0.5 pr-2 font-normal">Lag</th>
-                        <th className="py-0.5 pr-2 font-normal">PI%</th>
-                        <th className="py-0.5 pr-2 font-normal">GI%</th>
-                        <th className="py-0.5 font-normal">EI</th>
-                      </tr>
-                    </thead>
-                    <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-700'}>
-                      {diagnostics.multiscaleHra.byLag.map(row => (
-                        <tr
-                          key={`lag-${row.lagOrScale}`}
-                          className={
-                            isDarkMode
-                              ? 'border-t border-slate-800/70'
-                              : 'border-t border-slate-200'
-                          }
-                        >
-                          <td className={`py-0.5 pr-2 ${subtle}`}>m={row.lagOrScale}</td>
-                          <td className="py-0.5 pr-2">{row.portaPi.toFixed(1)}%</td>
-                          <td
-                            className={`py-0.5 pr-2 ${
-                              isDarkMode ? 'text-teal-400' : 'text-teal-700'
-                            }`}
-                          >
-                            {row.guzikGi.toFixed(1)}%
-                          </td>
-                          <td
-                            className={`py-0.5 ${
-                              isDarkMode ? 'text-amber-400' : 'text-amber-700'
-                            }`}
-                          >
-                            {row.ehlersEi >= 0 ? '+' : ''}
-                            {row.ehlersEi.toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="overflow-x-auto min-w-0">
-                  <div className={`text-[10px] uppercase tracking-wider mb-1 ${subtle}`}>
-                    {isIntuitive ? 'Multi-Beat Scales (1-4)' : 'Coarse-Grained Scales (τ = 1..4)'}
-                  </div>
-                  <table className="w-full">
-                    <thead className={subtle}>
-                      <tr className="text-left">
-                        <th className="py-0.5 pr-2 font-normal">Scale</th>
-                        <th className="py-0.5 pr-2 font-normal">PI%</th>
-                        <th className="py-0.5 pr-2 font-normal">GI%</th>
-                        <th className="py-0.5 font-normal">EI</th>
-                      </tr>
-                    </thead>
-                    <tbody className={isDarkMode ? 'text-slate-200' : 'text-slate-700'}>
-                      {diagnostics.multiscaleHra.byScale.map(row => (
-                        <tr
-                          key={`scale-${row.lagOrScale}`}
-                          className={
-                            isDarkMode
-                              ? 'border-t border-slate-800/70'
-                              : 'border-t border-slate-200'
-                          }
-                        >
-                          <td className={`py-0.5 pr-2 ${subtle}`}>τ={row.lagOrScale}</td>
-                          <td className="py-0.5 pr-2">{row.portaPi.toFixed(1)}%</td>
-                          <td
-                            className={`py-0.5 pr-2 ${
-                              isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                            }`}
-                          >
-                            {row.guzikGi.toFixed(1)}%
-                          </td>
-                          <td
-                            className={`py-0.5 ${
-                              isDarkMode ? 'text-amber-400' : 'text-amber-700'
-                            }`}
-                          >
-                            {row.ehlersEi >= 0 ? '+' : ''}
-                            {row.ehlersEi.toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ) : (
-              <div className={`text-[11px] font-mono ${subtle}`}>
-                {isIntuitive
-                  ? 'Gathering beats to compare slowing vs. speeding heart rhythms...'
-                  : 'Gathering beats for multiscale HRA & decel/accel ramp asymmetry...'}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Per-module Sacha/de Geus HR-Corrected HRV Toggle */}
-        {diagnostics && <HrCorrectionToggleStrip metrics={diagnostics} compact />}
-
-        {/* Episode Ledger (Hardware-persisted + Session-only demo entries clearly distinguished) */}
-        <div className={`rounded-xl border ${panel}`}>
-          <button
-            type="button"
-            onClick={() => setLedgerOpen(o => !o)}
-            className={`w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px] font-medium ${heading}`}
-          >
-            <span>
-              {isIntuitive ? 'Past bounce-backs' : 'Episode ledger'} ({episodes.length}/
-              {MAX_EPISODES})
-            </span>
-            <span className="flex items-center gap-3 shrink-0">
-              {(() => {
-                const validTrend = trend.filter(e => e.metrics.elasticity != null);
-                if (validTrend.length < 2) return null;
-                return (
-                  <svg
-                    width="84"
-                    height="20"
-                    viewBox="0 0 84 20"
-                    aria-label={
-                      isIntuitive
-                        ? 'Bounce-back score over time'
-                        : 'Elasticity trend across episodes'
-                    }
-                  >
-                    <polyline
-                      fill="none"
-                      stroke={isDarkMode ? '#2dd4bf' : '#0d9488'}
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      points={validTrend
-                        .map(
-                          (e, i) =>
-                            `${(i / (validTrend.length - 1)) * 80 + 2},${
-                              18 - (e.metrics.elasticity ?? 0) * 16
-                            }`
-                        )
-                        .join(' ')}
-                    />
-                  </svg>
-                );
-              })()}
-              {ledgerOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </span>
-          </button>
-
-          {ledgerOpen && (
-            <div className="px-3 pb-3 flex flex-col gap-2">
-              {episodes.length === 0 ? (
-                <div className={`text-[11px] ${subtle}`}>
-                  {isIntuitive
-                    ? 'Nothing saved yet. Real sensor bounce-backs are saved automatically when an effort and cool-down finish.'
-                    : 'No episodes yet. Completed real-hardware load and recovery episodes are saved automatically.'}
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[11px] tabular-nums">
-                    <thead className={subtle}>
-                      <tr className="text-left">
-                        <th className="py-1 pr-2 font-normal">When</th>
-                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Top' : 'Peak'}</th>
-                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Drop' : 'HRR60'}</th>
-                        <th className="py-1 pr-2 font-normal">
-                          {isIntuitive ? 'Calm back' : 'RMSSD'}
-                        </th>
-                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Score' : 'Elast'}</th>
-                        <th className="py-1 pr-2 font-normal">{isIntuitive ? 'Loop' : 'Lag'}</th>
-                        <th className="py-1 font-normal" />
-                      </tr>
-                    </thead>
-                    <tbody className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>
-                      {episodes.map(e => (
-                        <tr
-                          key={e.id}
-                          className={
-                            isDarkMode
-                              ? 'border-t border-slate-800'
-                              : 'border-t border-slate-200'
-                          }
-                        >
-                          <td className="py-1 pr-2 whitespace-nowrap">
-                            {timeLabel(e.startedAt)}
-                            {e.manual ? (isIntuitive ? ' · by hand' : ' ·m') : ''}
-                            {!e.persisted && (
-                              <span
-                                className={`ml-1.5 font-mono text-[9px] uppercase ${
-                                  isDarkMode ? 'text-amber-400' : 'text-amber-700'
-                                }`}
-                              >
-                                {isIntuitive ? 'demo' : 'session'}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-1 pr-2">{fmt(e.metrics.peakHr)}</td>
-                          <td className="py-1 pr-2">{fmt(e.metrics.hrr60)}</td>
-                          <td className="py-1 pr-2">
-                            {e.metrics.hrvRecovery != null
-                              ? `${fmt(e.metrics.hrvRecovery * 100)}%`
-                              : '--'}
-                          </td>
-                          <td
-                            className="py-1 pr-2 font-medium"
-                            style={{ color: elasticityState(e.metrics.elasticity, lens).color }}
-                          >
-                            {fmt(e.metrics.elasticity, 2)}
-                          </td>
-                          <td className="py-1 pr-2">{fmt(e.metrics.lagIndex)}</td>
-                          <td className="py-1 whitespace-nowrap text-right">
-                            <button
-                              type="button"
-                              onClick={() => toggleGhost(e.id)}
-                              title={
-                                isIntuitive
-                                  ? 'Show this one faintly on the chart to compare'
-                                  : 'Overlay this episode as a ghost reference'
-                              }
-                              className={`p-1 rounded ${
-                                ghostId === e.id
-                                  ? isDarkMode
-                                    ? 'text-violet-400'
-                                    : 'text-violet-700'
-                                  : subtle
-                              }`}
-                              aria-pressed={ghostId === e.id}
-                            >
-                              <Ghost className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteEpisode(e.id, e.persisted)}
-                              title={
-                                !e.persisted || hardwarePersistAllowed
-                                  ? isIntuitive
-                                    ? 'Delete this one'
-                                    : 'Delete this episode'
-                                  : 'Connect live hardware to edit saved ledger'
-                              }
-                              className={`p-1 rounded ${subtle} hover:text-rose-400`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={btn}
-                    onClick={exportCsv}
-                    disabled={!episodes.length}
-                  >
-                    <Download className="w-3.5 h-3.5" /> {isIntuitive ? 'Spreadsheet' : 'CSV'}
-                  </button>
-                  <button
-                    type="button"
-                    className={btn}
-                    onClick={exportJson}
-                    disabled={!episodes.length}
-                  >
-                    <Download className="w-3.5 h-3.5" /> {isIntuitive ? 'Data file' : 'JSON'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${btn} ${
-                      confirmClear ? '!border-rose-500 !text-rose-400' : ''
-                    }`}
-                    onClick={onClear}
-                    disabled={
-                      hardwarePersistAllowed ? !episodes.length : !sessionEpisodes.length
-                    }
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />{' '}
-                    {confirmClear
-                      ? isIntuitive
-                        ? 'Tap again to clear'
-                        : 'Tap again to confirm'
-                      : hardwarePersistAllowed
-                        ? isIntuitive
-                          ? 'Delete all'
-                          : 'Clear'
-                        : isIntuitive
-                          ? 'Clear demo items'
-                          : 'Clear session'}
-                  </button>
-                </div>
-                {!hardwarePersistAllowed && (
-                  <span className={`text-[10px] font-mono ${subtle}`}>
-                    Saved real-sensor episodes are never overwritten in demo or offline mode.
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <DualLensPanel
-          laymanTitle="How Cleanly Does Your Heart Bounce Back?"
-          laymanBody="Think of stretching a fresh rubber band versus a worn-out one: a fresh band snaps right back along the same path without sagging. This smooth loop watches your heart speed up during effort and slow back down during rest to see how quickly your calm signal catches up."
-          laymanTakeaway="Intuitive cue: A tighter, narrower loop with a higher bounce-back score means faster, low-lag recovery back into your calm zone."
-          classicalTitle="Heart-Rate Recovery & Vagal Reactivation Lag"
-          classicalBody="Plots smoothed heart rate against RMSSD on a 60 fps centripetal phase spline. During load (amber) HR climbs while RMSSD falls; during recovery (teal) HR usually drops faster than vagal tone returns, so the return path sits below the outbound one and the two enclose a loop. The module detects episodes against your resting ±2σ baseline, gates out epochs exceeding 20% beat artifacts, and reports HRR30/60, 63% recovery time constants, RMSSD restoration share, and a normalized branch-separation integral."
-          classicalFormula="Elasticity = 1/2 * min(1, HRR60 / ΔHR) + 1/2 * min(1, ΔRMSSD_regained / ΔRMSSD_lost) · Lag = 200 * ∫|y_load(x) - y_rec(x)| dx"
-          frontierTitle="Autonomic Stress-Strain Work Loop"
-          frontierBody="Read as a viscoelastic stress-strain curve, the loading and unloading branches enclose autonomic work dissipated rather than elastically returned. A narrow loop closing cleanly back into the ±2σ equilibrium manifold behaves like an elastic system; a wide loop stopping short suggests residual allostatic strain (fatigue, heat, or sleep debt). Longitudinal ghost overlays track recovery elasticity across days. This thermodynamic framing is a heuristic analogy rather than an established clinical metric."
-          frontierCitation="Cole et al. (1999) NEJM HRR · Imai et al. (1994) JACC vagal reactivation · Stanley et al. (2013) Sports Med"
+      {isIntuitive ? (
+        <HysteresisIntuitiveBento
+          hasSignal={quality.hasSignal}
+          sqiGated={quality.sqiGated}
+          isCalibrating={quality.isCalibrating}
+          warmupPct={quality.warmupPct}
+          warmupRemainingSec={quality.warmupRemainingSec}
+          phase={phase}
+          viewPhase={view.phase}
+          elasticityLabel={elast.label}
+          elasticityColor={elast.color}
+          shownMetrics={shownMetrics}
+          baseline={eng.baseline}
+          isFrozen={Boolean(frozen)}
+          showArrows={showArrows}
+          canPhaseAction={!frozen && eng.traj.length >= 3 && !quality.sqiGated}
+          audioActive={audioActive}
+          statusNotice={statusNotice}
+          canControlPacer={canControlPacer}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          episodes={episodes}
+          ghostId={ghostId}
+          hardwarePersistAllowed={hardwarePersistAllowed}
+          isSimulating={isSimulating}
+          confirmClear={confirmClear}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onDrawLoop={handleDraw}
+          onCanvasPointerMove={handleCanvasPointerMove}
+          onCanvasPointerLeave={handleCanvasPointerLeave}
+          onPhaseAction={onPhaseAction}
+          onTogglePacer={handleToggleRecoveryPacer}
+          onToggleArrows={() => setShowArrows(v => !v)}
+          onToggleFreeze={toggleFreeze}
+          onToggleAudio={handleToggleAudio}
+          onToggleGhost={toggleGhost}
+          onDeleteEpisode={deleteEpisode}
+          onClearEpisodes={onClear}
+          onDismissNotice={() => setStatusNotice(null)}
+          formatTime={timeLabel}
         />
-      </div>
+      ) : (
+        <HysteresisEmpiricalBento
+          quality={quality}
+          isConnected={isConnected}
+          isSimulating={isSimulating}
+          hardwarePersistAllowed={hardwarePersistAllowed}
+          statusNotice={statusNotice}
+          phase={phase}
+          viewPhase={view.phase}
+          frozen={Boolean(frozen)}
+          trajLen={eng.traj.length}
+          restPoolLen={eng.restPool.length}
+          showArrows={showArrows}
+          canControlPacer={canControlPacer}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          shownMetrics={shownMetrics}
+          baseline={eng.baseline}
+          metricSrcLabel={metricSrcLabel}
+          chestRespBpm={chestRespBpm}
+          cimvaCsd={cimvaCsd}
+          diagnostics={diagnostics}
+          episodes={episodes}
+          sessionEpisodeCount={sessionEpisodes.length}
+          trend={trend}
+          ghostId={ghostId}
+          confirmClear={confirmClear}
+          directProvenance={directProvenance}
+          modelProvenance={modelProvenance}
+          exploratoryProvenance={exploratoryProvenance}
+          elasticityStateFor={e => elasticityState(e, lens)}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onPhaseAction={onPhaseAction}
+          onTogglePacer={handleToggleRecoveryPacer}
+          onToggleArrows={() => setShowArrows(v => !v)}
+          onToggleFreeze={toggleFreeze}
+          onDrawLoop={handleDraw}
+          onCanvasPointerMove={handleCanvasPointerMove}
+          onCanvasPointerLeave={handleCanvasPointerLeave}
+          onToggleGhost={toggleGhost}
+          onDeleteEpisode={deleteEpisode}
+          onExportCsv={exportCsv}
+          onExportJson={exportJson}
+          onClearEpisodes={onClear}
+          formatTime={timeLabel}
+        />
+      )}
     </ModuleWrapper>
   );
 };

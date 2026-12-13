@@ -1,33 +1,13 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Bookmark,
-  Download,
-  Pause,
-  Play,
-  ScanEye,
-  ShieldCheck,
-  Square,
-  Wind,
-  X
-} from 'lucide-react';
+import { ScanEye } from 'lucide-react';
 import type { BreathPhase, DiagnosticsMetrics } from '../../types';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
-import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricReadout,
-  ScienceLens
-} from '../shared/DualLensCard';
-import {
-  ActionRangeControl,
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
-import { HrCorrectionToggleStrip } from './research/ResearchTelemetryStrips';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext, type ScienceLens } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
+import { LensIntuitiveBento } from './lens/LensIntuitiveBento';
+import { LensEmpiricalBento } from './lens/LensEmpiricalBento';
+import { computeWaveSmoothnessPct } from './lens/lensIntuitiveCanvas';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { lensFluencyAudio } from '../../services/lensAudio';
@@ -1325,18 +1305,6 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       ? trendRef.current[hoveredTrendIdx]
       : null;
 
-  const fullHrfReady = quality.calibrated && !usingLegacy;
-  const showPas = (v: number, digits = 1) => (quality.calibrated ? v.toFixed(digits) : '--');
-  const showFullMetric = (v: number, digits = 1) => (fullHrfReady ? v.toFixed(digits) : '--');
-
-  const subtle = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const cardBg = isDarkMode
-    ? 'bg-[#070a11] border-slate-800/80'
-    : 'bg-slate-50 border-slate-200';
-  const stripBg = isDarkMode
-    ? 'bg-slate-900/50 border-slate-800/90'
-    : 'bg-slate-50 border-slate-200';
-
   const hasChestResp =
     typeof chestRespBpm === 'number' &&
     Number.isFinite(chestRespBpm) &&
@@ -1351,24 +1319,48 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       bridgeSnap?.onToggleRun
   );
 
+  const smoothnessPct = computeWaveSmoothnessPct(
+    m.pip,
+    pasValue,
+    quality.calibrated,
+    quality.hasSignal,
+    quality.isFlatline
+  );
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: 'Choppy Heartbeat Check',
+        intuitive: 'Rhythm Smoothness',
         empirical: 'Heart Rate Fragmentation Lens'
       }}
       subtitle={{
-        intuitive: `Smooth waves or flip-flopping beats? · ${status.label}${frozenSnapshot ? ' · Paused' : ''}`,
+        intuitive: `Smooth breath waves vs choppy steps · ${status.label}${frozenSnapshot ? ' · Paused' : ''}`,
         empirical: `Costa HRF · Kamath SQI · ${status.label}${frozenSnapshot ? ' · Frozen' : ''}`
       }}
       icon={<ScanEye className="w-4 h-4 text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
-          label={copy.headerLabel}
-          value={quality.calibrated ? pasValue.toFixed(0) : '--'}
-          unit={quality.calibrated ? '%' : ''}
+          label={isIntuitive ? 'SMOOTH' : copy.headerLabel}
+          value={
+            isIntuitive
+              ? smoothnessPct !== null
+                ? `${smoothnessPct}`
+                : '--'
+              : quality.calibrated
+                ? pasValue.toFixed(0)
+                : '--'
+          }
+          unit={
+            isIntuitive
+              ? smoothnessPct !== null
+                ? '%'
+                : ''
+              : quality.calibrated
+                ? '%'
+                : ''
+          }
           accentColor={status.color}
         />
       }
@@ -1379,11 +1371,13 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
         onPreempt: () => lensFluencyAudio.stop(),
         profileLabel: copy.audioProfile,
         tuningSummary: quality.calibrated
-          ? `PAS ${pasValue.toFixed(0)}% · PIP ${m.pip.toFixed(0)}%`
+          ? isIntuitive
+            ? `Smoothness ${smoothnessPct ?? '--'}%`
+            : `PAS ${pasValue.toFixed(0)}% · PIP ${m.pip.toFixed(0)}%`
           : 'Warming up'
       }}
-      coachingCue={coachingCue}
-      coachingPrefix={copy.coachingPrefix}
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
       coachingAccentColor={status.color}
       haloAccentHex={status.color}
       isMinimized={isMinimized}
@@ -1399,527 +1393,90 @@ export const FragmentationLensModule: React.FC<FragmentationLensModuleProps> = (
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Pillar 3: Hard Kamath SQI Gate Banner (>20% artifact or rejected epoch) */}
-        {quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
-              <span className="leading-snug break-words font-medium">
-                {isIntuitive
-                  ? 'Signal noise detected — adjust your chest strap and stay still briefly. Trend recording and saved normal marks are paused until beats settle.'
-                  : 'Kamath SQI gate active (>20% beat artifacts or epoch rejected) — HRF trend recording, paradox flags, and hardware reference saving paused until clean NN returns.'}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] tabular-nums shrink-0">
-              {quality.artifactPct.toFixed(0)}% artifacts · A:{snapshot.typeACount} B:{snapshot.typeBCount} S:{snapshot.splineRepairedCount}
-            </span>
-          </div>
-        )}
-
-        {/* Pillar 3: Stale feed or flatline integrity notice */}
-        {!quality.sqiGated && (quality.isStale || quality.isFlatline) && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'border-amber-500/35 bg-amber-950/20 text-amber-200'
-                : 'border-amber-300 bg-amber-50/90 text-amber-900'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              {quality.isStale
-                ? isIntuitive
-                  ? 'No new heartbeats received for over 8 seconds — readings are held until your strap reconnects.'
-                  : 'Signal freshness gate: >8 s since last RR arrival. Trend and baseline writes paused.'
-                : isIntuitive
-                  ? 'Beats are identical with no natural variation — check sensor contact before reading choppiness.'
-                  : `Flatline detected (${m.nonZeroCount} non-zero delta-NN across ${m.nBeats} beats) — HRF indices suppressed rather than reporting 0% fragmentation.`}
-            </span>
-          </div>
-        )}
-
-        {/* Pillar 3: Explicit Warmup Progress Bar (never shows misleading 0% before 60 clean NN) */}
-        {!usingLegacy && quality.hasSignal && !quality.calibrated && !quality.isFlatline && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 min-w-0 ${stripBg}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-                {isIntuitive
-                  ? `Warming up your smoothness check — ${quality.beatsRemaining} more beats needed`
-                  : `Calibrating Costa HRF window · ${quality.beatsRemaining} Kamath-clean NN beats remaining`}
-              </span>
-              <span className={`font-mono tabular-nums text-[10px] shrink-0 ${subtle}`}>
-                {m.nBeats} / {LENS_MIN_BEATS} NN ({Math.round(quality.warmupPct)}%)
-              </span>
-            </div>
-            <div
-              className={`h-1.5 w-full rounded-full overflow-hidden ${
-                isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-              }`}
-            >
-              <div
-                className="h-full bg-teal-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, quality.warmupPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Action feedback toast (audio mute guard, hardware vs session baseline notice, CSV export) */}
-        {statusNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2 min-w-0 ${
-              statusNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-teal-500/40 bg-teal-950/25 text-teal-200'
-                  : 'border-teal-300 bg-teal-50 text-teal-900'
-            }`}
-          >
-            <span className="leading-snug break-words">{statusNotice.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              aria-label="Dismiss notice"
-              className="opacity-70 hover:opacity-100 shrink-0"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        )}
-
-        {/* Layer 2 Action Strip */}
-        <ModuleActionStrip
-          left={
-            <ActionSegmentedControl<LensWindowMode>
-              ariaLabel={isIntuitive ? 'How much time to look at' : 'Fragmentation analysis window'}
-              options={[
-                { value: '2M', label: '2 min' },
-                { value: '5M', label: '5 min' },
-                { value: 'ALL', label: copy.windowAll }
-              ]}
-              value={windowMode}
-              onChange={setWindowMode}
-              accent="emerald"
-              isDarkMode={isDarkMode}
-            />
-          }
-          right={
-            <>
-              <ActionRangeControl
-                label={copy.gateLabel}
-                value={alertGate}
-                min={10}
-                max={50}
-                step={5}
-                valueLabel={`${alertGate}%`}
-                onChange={setAlertGate}
-                accent="rose"
-                isDarkMode={isDarkMode}
-              />
-              {pacerLinkAvailable && (
-                <ActionToggleButton
-                  active={linkedPacerRunning}
-                  onClick={handleToggleLinkedPacer}
-                  icon={linkedPacerRunning ? <Square size={11} /> : <Wind size={12} />}
-                  label={linkedPacerRunning ? copy.paceStop : copy.paceStart}
-                  accent="violet"
-                  isDarkMode={isDarkMode}
-                  title="Link to the single central Breath Pacer at 6.0 breaths/min (42/58) to restore smooth multi-beat RSA waves"
-                />
-              )}
-              <ActionToggleButton
-                active={activeBaseline !== null}
-                onClick={handleToggleBaseline}
-                disabled={activeBaseline === null && !quality.canSaveBaseline}
-                icon={
-                  activeBaseline !== null ? (
-                    <X className="w-3.5 h-3.5" />
-                  ) : (
-                    <Bookmark className="w-3.5 h-3.5" />
-                  )
-                }
-                label={activeBaseline !== null ? copy.anchorClear : copy.anchorSet}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                title={
-                  quality.canPersistHardware
-                    ? 'Save current HRF reference to hardware baseline'
-                    : 'Set session-only reference (hardware persistence requires connected non-simulated sensor)'
-                }
-              />
-              <ActionToggleButton
-                active={frozenSnapshot !== null}
-                onClick={() =>
-                  setFrozenSnapshot(prev => (prev !== null ? null : liveAnalysis))
-                }
-                icon={
-                  frozenSnapshot !== null ? (
-                    <Play className="w-3.5 h-3.5" />
-                  ) : (
-                    <Pause className="w-3.5 h-3.5" />
-                  )
-                }
-                label={frozenSnapshot !== null ? 'Resume' : copy.freezeLabel}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={false}
-                onClick={handleExportCsv}
-                disabled={!quality.calibrated && trendRef.current.length === 0}
-                icon={<Download className="w-3.5 h-3.5" />}
-                label="CSV"
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                title="Download HRF summary and session trend as CSV"
-              />
-            </>
-          }
-        />
-
-        {/* Pillar 5: Linked Breath Pacer Live Sync Strip (appears cleanly only when unified pacer is running) */}
-        {linkedPacerRunning && (
-          <div
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono min-w-0 ${
-              isDarkMode
-                ? 'border-violet-500/35 bg-violet-950/20 text-violet-200'
-                : 'border-violet-300 bg-violet-50 text-violet-900'
-            }`}
-          >
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <Wind size={12} className="shrink-0 text-violet-400" />
-              <span>
-                {isIntuitive ? 'Synced with Breath Pacer' : 'Unified Breath Pacer Linked'}
-                {linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/min` : ''}
-                {linkedPhaseLabel ? ` · ${linkedPhaseLabel}` : ''}
-              </span>
-            </span>
-            {onOpenBreathPacer && (
-              <button
-                type="button"
-                onClick={onOpenBreathPacer}
-                className="text-[10px] underline underline-offset-2 shrink-0 hover:opacity-80"
-              >
-                Open Breath Studio
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Pillar 2 & 8: Dual 60 fps Fluid Canvas Stage (Zero Overlap Legends) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-          {/* Canvas 1: 60 fps Radial Beat Fragmentation Ring */}
-          <div className={`w-full rounded-xl border overflow-hidden flex flex-col min-w-0 ${cardBg}`}>
-            <div className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono min-w-0">
-              <span className={subtle}>
-                {isIntuitive
-                  ? `Latest ${LENS_RING_BEATS} beats · outer ring = flips`
-                  : `72-beat HRF ring · inner = dNN · outer = PIP (66.7% tick)`}
-              </span>
-              {hoveredBeatInfo && (
-                <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
-                  -{hoveredBeatInfo.beatsAgo}b · {hoveredBeatInfo.deltaMs >= 0 ? '+' : ''}
-                  {hoveredBeatInfo.deltaMs.toFixed(0)} ms ·{' '}
-                  {hoveredBeatInfo.cls === SEG_ALT
-                    ? copy.legendAlt
-                    : hoveredBeatInfo.cls === SEG_DECEL
-                      ? copy.legendDecel
-                      : hoveredBeatInfo.cls === SEG_ACCEL
-                        ? copy.legendAccel
-                        : copy.legendFlat}
-                </span>
-              )}
-            </div>
-            <div
-              className="h-48 w-full cursor-crosshair"
-              onPointerMove={handleRingPointerMove}
-              onPointerLeave={() => setHoveredSlot(null)}
-            >
-              <CanvasStage
-                mode="continuous"
-                maxFps={60}
-                onDraw={drawRing}
-                isMinimized={isHidden}
-                isPowered={isPowered}
-                ariaLabel={
-                  isIntuitive
-                    ? 'Live 60 fps ring of your latest 72 heartbeats coloured by slowing, speeding or flip-flopping'
-                    : 'Live 60 fps radial ring of the 72 most recent beat transitions coloured by deceleration, acceleration or alternation'
-                }
-              />
-            </div>
-            <div
-              className={`px-2.5 py-1.5 border-t flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] font-mono ${
-                isDarkMode
-                  ? 'border-slate-800/70 text-slate-400'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="inline-block w-2 h-2 rounded-sm bg-teal-400" aria-hidden="true" />
-                {copy.legendDecel}
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="inline-block w-2 h-2 rounded-sm bg-sky-400" aria-hidden="true" />
-                {copy.legendAccel}
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="inline-block w-2 h-2 rounded-sm bg-pink-400" aria-hidden="true" />
-                {copy.legendAlt}
-              </span>
-              <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                <span className="inline-block w-2 h-2 rounded-sm bg-slate-500" aria-hidden="true" />
-                {copy.legendFlat}
-              </span>
-            </div>
-          </div>
-
-          {/* Canvas 2: 60 fps Superfluid PAS & PIP Trend Trajectory */}
-          <div className={`w-full rounded-xl border overflow-hidden flex flex-col min-w-0 ${cardBg}`}>
-            <div className="px-2.5 pt-2 pb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono min-w-0">
-              <span className={subtle}>
-                {hoveredTrendPoint ? (
-                  <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
-                    {new Date(hoveredTrendPoint.t).toLocaleTimeString([], {
-                      minute: '2-digit',
-                      second: '2-digit'
-                    })}{' '}
-                    · PAS {hoveredTrendPoint.pas.toFixed(1)}% · PIP {hoveredTrendPoint.pip.toFixed(1)}% · PSS{' '}
-                    {hoveredTrendPoint.pss.toFixed(0)}%
-                  </span>
-                ) : isIntuitive ? (
-                  `Choppiness (pink) · flips (grey) · dashed = alert${baselinePas !== null ? ' · band = normal' : ''}`
-                ) : (
-                  `PAS (pink) · PIP (grey) · 30m max · gate dashed${baselinePas !== null ? ' · ref band' : ''}`
-                )}
-              </span>
-              {trendSummary.count >= 2 && !hoveredTrendPoint && (
-                <span className={`tabular-nums shrink-0 ${subtle}`}>
-                  {trendSummary.smoothPct}% smooth
-                  {trendSummary.direction === 'SMOOTHING'
-                    ? ' · smoothing'
-                    : trendSummary.direction === 'FRAGMENTING'
-                      ? ' · rising'
-                      : ''}
-                </span>
-              )}
-            </div>
-            <div
-              className="flex-1 min-h-[192px] cursor-crosshair"
-              onPointerMove={handleTrendPointerMove}
-              onPointerLeave={() => setHoveredTrendIdx(null)}
-            >
-              <CanvasStage
-                mode="continuous"
-                maxFps={60}
-                onDraw={drawTrend}
-                isMinimized={isHidden}
-                isPowered={isPowered}
-                ariaLabel={
-                  isIntuitive
-                    ? 'Smooth choppiness trend over time'
-                    : 'Superfluid PAS and PIP fragmentation trend over time'
-                }
-              />
-            </div>
-            <div
-              className={`px-2.5 py-1.5 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] font-mono ${
-                isDarkMode
-                  ? 'border-slate-800/70 text-slate-400'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              <span>
-                {trendSummary.count >= 2
-                  ? `Mean ${trendSummary.meanPas.toFixed(1)}% · Range ${trendSummary.minPas.toFixed(0)}-${trendSummary.maxPas.toFixed(0)}%`
-                  : '5 s trend sampling · 66.7% white-noise line'}
-              </span>
-              {activeBaseline && (
-                <span className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}>
-                  {isSessionBaseline ? 'Session ref' : 'Hardware ref'} {activeBaseline.pas.toFixed(1)}%
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Pillar 7 & 8: 4 Core HRF KPI Readouts with Honest Provenance & Tri-Lens Parity */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 min-w-0">
-          <MetricReadout
-            label={copy.pasLabel}
-            value={showPas(pasValue, 1)}
-            unit={quality.calibrated ? '%' : ''}
-            provenance={directProvenance}
-            tooltip={copy.pasTooltip}
-            sublabel={
-              deltaPas !== null
-                ? isIntuitive
-                  ? `${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)} vs ${isSessionBaseline ? 'session mark' : 'your normal'}`
-                  : `delta ${deltaPas >= 0 ? '+' : ''}${deltaPas.toFixed(1)} pts vs ref`
-                : copy.pasSubDefault
-            }
-            accentColor={status.color}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.pipLabel}
-            value={showFullMetric(m.pip, 1)}
-            unit={fullHrfReady ? '%' : ''}
-            provenance={directProvenance}
-            tooltip={copy.pipTooltip}
-            sublabel={copy.pipSub}
-            accentColor={isDarkMode ? '#cbd5e1' : '#334155'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.pssLabel}
-            value={showFullMetric(m.pss, 0)}
-            unit={fullHrfReady ? '%' : ''}
-            provenance={directProvenance}
-            tooltip={copy.pssTooltip}
-            sublabel={copy.pssSub}
-            accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.ialsLabel}
-            value={showFullMetric(m.ials, 2)}
-            provenance={directProvenance}
-            tooltip={copy.ialsTooltip}
-            sublabel={
-              fullHrfReady
-                ? isIntuitive
-                  ? `avg ${m.meanRunLength.toFixed(1)} beats/wave · ${m.nBeats} beats`
-                  : `mean run ${m.meanRunLength.toFixed(2)} b · ${m.nBeats} NN`
-                : usingLegacy
-                  ? 'Requires raw RR stream'
-                  : `${m.nBeats}/${LENS_MIN_BEATS} Kamath NN`
-            }
-            accentColor={
-              quality.sqiGated
-                ? isDarkMode
-                  ? '#f59e0b'
-                  : '#b45309'
-                : quality.artifactWarn
-                  ? isDarkMode
-                    ? '#a78bfa'
-                    : '#7c3aed'
-                  : isDarkMode
-                    ? '#2dd4bf'
-                    : '#0d9488'
-            }
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Monotonic Run Breakdown + Kamath SQI + Frontier Wavefront Continuity Strip */}
-        <div
-          className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] font-mono tabular-nums min-w-0 ${stripBg}`}
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-            <span className={`inline-flex items-center gap-1 font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-              <ShieldCheck
-                size={12}
-                className={
-                  quality.sqiGated
-                    ? 'text-amber-500'
-                    : quality.artifactWarn
-                      ? 'text-violet-400'
-                      : 'text-teal-500'
-                }
-              />
-              {isIntuitive ? 'Signal Quality' : 'Kamath SQI'}{' '}
-              {quality.hasSignal ? `${snapshot.validEpochPct.toFixed(0)}%` : '--'}
-            </span>
-            <span className={subtle}>
-              Type A:{snapshot.typeACount} · B:{snapshot.typeBCount} · Spline:{snapshot.splineRepairedCount}
-            </span>
-            {hasChestResp && (
-              <span className={isDarkMode ? 'text-sky-300' : 'text-sky-700'}>
-                {isIntuitive ? 'Breath' : 'Chest Resp'} {chestRespBpm!.toFixed(1)}/min
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-            {fullHrfReady ? (
-              <>
-                <span className={isDarkMode ? 'text-teal-300' : 'text-teal-700'}>
-                  {isIntuitive ? 'Smooth (>=3b)' : 'Runs >=3'}{' '}
-                  {m.runBreakdown.len3PlusPct.toFixed(0)}%
-                </span>
-                <span className={subtle}>
-                  {isIntuitive ? 'Short (2b)' : 'Len 2'} {m.runBreakdown.len2Pct.toFixed(0)}%
-                </span>
-                <span className={isDarkMode ? 'text-pink-300' : 'text-pink-700'}>
-                  {isIntuitive ? '1-beat flips' : 'Len 1'} {m.runBreakdown.len1Pct.toFixed(0)}%
-                </span>
-                {!isIntuitive && (
-                  <span
-                    className={isDarkMode ? 'text-amber-300' : 'text-amber-700'}
-                    title={`Exploratory provenance (${exploratoryProvenance}): fractional margin below 66.7% white-noise PIP limit.`}
-                  >
-                    Order {m.wavefrontOrderPct.toFixed(0)}% ({exploratoryProvenance.toLowerCase()})
-                  </span>
-                )}
-              </>
-            ) : (
-              <span className={subtle}>
-                {usingLegacy
-                  ? 'Run-length spectrum requires raw RR stream'
-                  : isIntuitive
-                    ? 'Wave-length mix appears once calibrated'
-                    : 'Run-length spectrum awaits >=60 clean NN'}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* HRF vs RMSSD Paradox Warning (strictly gated on clean SQI & calibration) */}
-        {quality.paradoxFlag && (
-          <div
-            role="alert"
-            className={`p-2.5 rounded-lg border text-xs font-mono leading-relaxed break-words ${
-              isDarkMode
-                ? 'border-rose-500/50 bg-rose-500/10 text-rose-300'
-                : 'border-rose-300 bg-rose-50 text-rose-800'
-            }`}
-          >
-            {isIntuitive
-              ? `Heads up: Standard variability looks high (${snapshot.windowRmssd.toFixed(0)} ms), but beats are flip-flopping rapidly (Choppiness ${pasValue.toFixed(0)}%). That is jagged jitter rather than calm breathing waves.`
-              : quality.paradoxReason}
-          </div>
-        )}
-
-        {/* Preserved Sacha / de Geus HR-Corrected HRV Strip */}
-        {diagnostics && <HrCorrectionToggleStrip metrics={diagnostics} compact />}
-
-        <DualLensPanel
-          laymanTitle="Smooth waves vs. flip-flopping"
-          laymanBody="A healthy resting heartbeat speeds up and slows down in smooth waves that follow your breath. Fragmentation means the beat flips faster-slower-faster-slower from one beat to the next. That can look like high variability on other meters, but it is not the good kind."
-          laymanTakeaway="Lower choppiness at rest is better. Noisy contact or movement can fake it, so check the Signal Quality bar first, and try slow 6/min nasal breathing to smooth the rhythm."
-          classicalTitle="Costa Heart Rate Fragmentation (HRF)"
-          classicalBody="HRF separates vagally mediated multi-beat respiratory oscillation from non-vagal beat-to-beat alternation downstream of Kamath Type A/B and bounded spline beat reconstruction. PIP is the share of inflection points, IALS the inverse mean length of acceleration/deceleration segments, PSS the share of delta-NN in short segments (<3 beats), and PAS the share in alternation runs of >=4. An uncorrelated white-noise series gives PIP = 66.7%. Fragmentation inflates RMSSD and HF power, so read those alongside it."
-          classicalFormula="PAS = 100 * (delta-NN in alternation runs >= 4) / N(delta-NN != 0) · PIP_random = 66.7%"
-          frontierTitle="Sinoatrial Wavefront Continuity"
-          frontierBody="Fluent beat-to-beat continuity preserves clean phase propagation along the cardiac cycle. Beat-to-beat alternation acts like high-frequency phase noise that fractures lower-frequency cardiorespiratory coherence; the gap between live PIP and the 66.7% white-noise ceiling indexes how much structured, multi-beat order remains."
-          frontierCitation="Costa, Davis & Goldberger (2017) Frontiers in Physiology 8:255 — Heart Rate Fragmentation"
+      {isIntuitive ? (
+        <LensIntuitiveBento
+          quality={quality}
+          pip={m.pip}
+          pasValue={pasValue}
+          meanRunLength={m.meanRunLength}
+          windowRmssd={snapshot.windowRmssd}
+          ringCount={ringCache.count}
+          ringClasses={ringCache.classes}
+          ringNormDelta={ringCache.normDelta}
+          trendPoints={trendRef.current}
+          baselinePas={baselinePas}
+          baselinePip={activeBaseline?.pip ?? null}
+          isSessionBaseline={isSessionBaseline}
+          windowMode={windowMode}
+          isFrozen={frozenSnapshot !== null}
+          canSaveBaseline={quality.canSaveBaseline}
+          hasActiveBaseline={activeBaseline !== null}
+          pacerLinkAvailable={pacerLinkAvailable}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          linkedOrbScale={linkedOrbScale}
+          audioActive={audioActive}
+          statusNotice={statusNotice}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onChangeWindowMode={setWindowMode}
+          onToggleBaseline={handleToggleBaseline}
+          onToggleFreeze={() => setFrozenSnapshot(prev => (prev !== null ? null : liveAnalysis))}
+          onTogglePacer={handleToggleLinkedPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onToggleAudio={handleAudioToggle}
+          onDismissNotice={() => setStatusNotice(null)}
         />
-      </div>
+      ) : (
+        <LensEmpiricalBento
+          quality={quality}
+          usingLegacy={usingLegacy}
+          snapshot={snapshot}
+          m={m}
+          pasValue={pasValue}
+          deltaPas={deltaPas}
+          statusColor={status.color}
+          statusNotice={statusNotice}
+          windowMode={windowMode}
+          alertGate={alertGate}
+          activeBaseline={activeBaseline}
+          baselinePas={baselinePas}
+          isSessionBaseline={isSessionBaseline}
+          frozen={frozenSnapshot !== null}
+          trendCount={trendRef.current.length}
+          pacerLinkAvailable={pacerLinkAvailable}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          chestRespBpm={chestRespBpm}
+          hasChestResp={hasChestResp}
+          hoveredBeatInfo={hoveredBeatInfo}
+          hoveredTrendPoint={hoveredTrendPoint}
+          trendSummary={trendSummary}
+          directProvenance={directProvenance}
+          exploratoryProvenance={exploratoryProvenance}
+          diagnostics={diagnostics}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onDismissNotice={() => setStatusNotice(null)}
+          onChangeWindowMode={setWindowMode}
+          onChangeAlertGate={setAlertGate}
+          onToggleLinkedPacer={handleToggleLinkedPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onToggleBaseline={handleToggleBaseline}
+          onToggleFreeze={() => setFrozenSnapshot(prev => (prev !== null ? null : liveAnalysis))}
+          onExportCsv={handleExportCsv}
+          onDrawRing={drawRing}
+          onDrawTrend={drawTrend}
+          onRingPointerMove={handleRingPointerMove}
+          onRingPointerLeave={() => setHoveredSlot(null)}
+          onTrendPointerMove={handleTrendPointerMove}
+          onTrendPointerLeave={() => setHoveredTrendIdx(null)}
+        />
+      )}
     </ModuleWrapper>
   );
 };

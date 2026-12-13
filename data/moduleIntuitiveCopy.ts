@@ -274,15 +274,16 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   poincare: {
-    title: 'Heartbeat Pattern Map',
-    shortTitle: 'Beat Map',
+    title: 'Beat Scatter Map',
+    shortTitle: 'Beat Scatter',
     howTo: {
-      summary: 'Places a dot for every pair of heartbeats, so you can see how flexible your rhythm is.',
-      target: 'A wide, relaxed cloud of dots',
+      summary:
+        'Turns every pair of heartbeats into a live cloud showing Beat Flexibility %, cloud shape, and slowing vs. speeding balance.',
+      target: 'Open teal oval matching or widening past your Saved Calm Oval',
       steps: [
-        'Let about 50 heartbeats collect into a cloud of dots.',
-        'A wider cloud means your heart adjusts easily from beat to beat.',
-        'A tight little clump suggests stress. Slow breathing usually opens it up.'
+        'Watch the Live Spread teal oval open outward as each breath gives your heart more beat-to-beat room.',
+        'Save a calm baseline to draw the amber dashed Saved Calm Oval behind your live rhythm.',
+        'Slow 6-breaths/min exhales smoothly widen flexibility and tip the slowing-vs-speeding balance toward calm rest.'
       ]
     }
   },
@@ -301,28 +302,30 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   vagal_age: {
-    title: 'Your Heart’s Calm Age',
+    title: 'Nervous System Age',
     shortTitle: 'Calm Age',
     howTo: {
-      summary: 'Compares how relaxed your heart rhythm is with people your age to give a rough “calm age”.',
-      target: 'Younger than your real age',
+      summary:
+        'Pairs a live Calm Age dial with an interactive comparison map and 7-day trend showing how young your resting recovery reads.',
+      target: 'Steady calm reading younger than or matching your calendar age',
       steps: [
-        'Enter your age if asked, then sit calmly and breathe normally for 1 to 2 minutes.',
-        'Read your calm age and how you compare with others your age.',
-        'Measure at the same time and position each day for a fair comparison.'
+        'Confirm your age and peer group in the dock, then sit calmly for 30 seconds while your heart settles.',
+        'Tap Start reading for a settled 2, 3, or 5 minute calm check and switch between Age map, 7-day curve, and Live 60s.',
+        'Compare weekly mornings for the cleanest picture of your resting progress.'
       ]
     }
   },
   polyvagal: {
-    title: 'Your Nervous System Compass',
+    title: 'Autonomic Compass',
     shortTitle: 'Calm Compass',
     howTo: {
-      summary: 'A compass that shows whether your body feels safe and calm, revved up, or shut down.',
-      target: 'Needle resting in the calm, safe zone',
+      summary:
+        'A live nervous-system compass with calm-vs-drive balance and safety zone cues instead of clinical jargon.',
+      target: 'Needle resting smoothly in Safe & Engaged',
       steps: [
-        'See where the needle points: calm, revved up or shut down.',
-        'If revved up, try slow out-breaths or a soft hum.',
-        'Notice how posture, thoughts and breathing move the needle.'
+        'Check whether the compass rests in Safe & Engaged, Fired Up, or Conserve Mode.',
+        'Use the Calm vs Drive bar and Recovery Strength vs Focus Tension tiles to see what moves your needle.',
+        'Slow, unhurried out-breaths gently guide the compass back into Safe & Engaged.'
       ]
     }
   },
@@ -435,28 +438,30 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   hysteresis: {
-    title: 'How Fast You Bounce Back',
+    title: 'Bounce-Back Loop',
     shortTitle: 'Bounce Back',
     howTo: {
-      summary: 'Shows how quickly your heart rate returns to calm after a deep breath or a small effort.',
-      target: 'A small, tight loop',
+      summary:
+        'Tracks a live Bounce-Back Score alongside an effort-to-cool-down loop so you can see how cleanly your heart returns to calm.',
+      target: 'Tight, narrow loop returning smoothly into your calm zone',
       steps: [
-        'Take one deep breath or do a small effort, then relax into slow breathing.',
-        'Watch the loop go up as you activate and come back down as you recover.',
-        'A smaller loop means you bounce back quickly.'
+        'Let the loop learn your calm baseline first, then tap Start Effort or climb stairs for 20-40 seconds.',
+        'Stop effort or tap Start Cool-down and breathe gently using the Slow Breath Guide.',
+        'Check 1-Min Heart Drop, Calm Refill Speed, and compare against Past bounce-backs.'
       ]
     }
   },
   lens: {
-    title: 'Heartbeat Smoothness',
+    title: 'Rhythm Smoothness',
     shortTitle: 'Smoothness',
     howTo: {
-      summary: 'Checks whether your heart speeds up and slows down smoothly or in a choppy way.',
-      target: 'Low choppiness',
+      summary:
+        'Shows positive 0-99% Wave Smoothness, a 72-beat halo ring, and a Genuine Calm Check so you know variability flows smoothly.',
+      target: 'High smoothness percentage with Genuine Calm Waves',
       steps: [
-        'Watch the choppiness reading. Lower means smoother.',
-        'If the reading is very high, check the strap fit first.',
-        'Slow breathing through the nose usually makes it smoother.'
+        'Watch the 72-Beat Halo: smooth waves hug the main ring in teal/sky while single-beat flip steps lift outward.',
+        'Check Avg Wave Length (3+ beats/wave) and Genuine Calm Check to verify restful breath waves.',
+        'If waves look choppy, check chest-strap contact first or try slow 6/min nasal breathing.'
       ]
     }
   },
@@ -477,12 +482,41 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Brain Battery',
     shortTitle: 'Brain Battery',
     howTo: {
-      summary: 'A battery gauge that shows how much calm mental energy you have in reserve.',
-      target: 'A steady, well-charged battery',
+      summary:
+        'Pairs a live 0-100 Brain Battery dial with a 5-minute charge wave and an optional 3-minute mental focus & recharge check.',
+      target: 'Steady, well-charged battery above your low line',
       steps: [
-        'Check the battery before and after focused work.',
-        'Recharge with 2 to 3 minutes of calm, slow breathing.',
-        'Watch the trend, not every small jump.'
+        'Check your Brain Battery before and after deep focus work.',
+        'Use Breath Recharge (6/min) whenever the battery dips below your low line.',
+        'Run the 3-minute Stroop or Math brain test to measure effort drop and recovery rebound.'
+      ]
+    }
+  },
+  reflex_battery: {
+    title: '5-Min Reflex Check',
+    shortTitle: 'Reflex Check',
+    howTo: {
+      summary:
+        'Walks you through 5 brief guided checks — deep breathing, gentle breath-hold release, standing up, cool face reflex, and lying down.',
+      target: 'Smooth heart speed shifts and clean bounce-back across each step',
+      steps: [
+        'Follow the Live Action Coach ring on each 45-60s step and stop anytime if uncomfortable.',
+        'Watch your Live Heart Response Curve trace how quickly your pulse responds and settles.',
+        'Review your non-diagnostic Reflex Check scorecard to spot rested vs fatigued mornings.'
+      ]
+    }
+  },
+  master_vagal_hub: {
+    title: 'Master Vagal & Nervous System Hub',
+    shortTitle: 'Vagal Hub',
+    howTo: {
+      summary:
+        'Eight unified instruments — Calming Brake, Autonomic Compass, Brain Battery, Calm Age, Bounce-Back Loop, Beat Scatter, Rhythm Smoothness, and 5-Min Reflex Check.',
+      target: 'Consistent Intuitive Bento cards across all 8 nervous-system views',
+      steps: [
+        'Switch cleanly among all 8 tabs to view calming brake strength, balance, reserve battery, calm age, recovery, flexibility, smoothness, and guided checks.',
+        'Use the shared Slow Breath Guide anytime to practice slow, unhurried recovery.',
+        'Toggle the top header lens whenever you want underlying equations and empirical clinical benchmarks.'
       ]
     }
   },
