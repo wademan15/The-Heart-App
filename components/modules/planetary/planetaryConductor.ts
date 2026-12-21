@@ -26,6 +26,7 @@ export interface ConductorInput {
   isSimulatingBpm: boolean;
   localBpm: number;
   isConnected?: boolean;
+  isSimulating?: boolean;
   sqiGated?: boolean;
   volumes: Record<string, number>;
   mutes: Record<string, boolean>;
@@ -272,7 +273,8 @@ export class PlanetaryConductor {
 
     const bufferCleared = this.ingestRr(input.rrIntervals, t, nowWallMs);
 
-    const disconnectedLive = !input.isSimulatingBpm && input.isConnected === false;
+    const disconnectedLive =
+      !input.isSimulatingBpm && !input.isSimulating && input.isConnected === false;
     if (disconnectedLive && (this.smoothBpm > 0 || this.validRrCount > 0)) {
       this.clearRrState();
       this.smoothBpm = 0;

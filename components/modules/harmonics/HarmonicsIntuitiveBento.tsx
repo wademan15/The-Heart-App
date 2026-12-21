@@ -377,7 +377,7 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
                     </div>
                     <div className={`flex items-center justify-between text-[10px] font-medium ${subtleText}`}>
                       <span>Slightly Flat</span>
-                      <span>{summary.tuningLabel}</span>
+                      <span>Right in Tune</span>
                       <span>Slightly Sharp</span>
                     </div>
                   </div>

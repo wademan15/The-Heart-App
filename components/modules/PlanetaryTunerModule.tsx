@@ -356,6 +356,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     isSimulatingBpm,
     localBpm,
     isConnected,
+    isSimulating,
     sqiGated: sqiGatedLive,
     volumes,
     mutes,
