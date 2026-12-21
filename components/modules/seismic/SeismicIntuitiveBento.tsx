@@ -183,7 +183,7 @@ export const SeismicIntuitiveBento: React.FC<SeismicIntuitiveBentoProps> = ({
             <div
               role="group"
               aria-label="Valve motion view"
-              className={`inline-flex items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
+              className={`inline-flex flex-wrap max-w-full items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
             >
               <button type="button" onClick={() => setView('BEAT')} className={pillCls(view === 'BEAT')}>
                 Single Beat Shape

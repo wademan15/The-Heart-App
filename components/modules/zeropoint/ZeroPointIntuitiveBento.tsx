@@ -160,7 +160,7 @@ export const ZeroPointIntuitiveBento: React.FC<ZeroPointIntuitiveBentoProps> = (
             <div
               role="group"
               aria-label="Rest stillness view"
-              className={`inline-flex items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
+              className={`inline-flex flex-wrap max-w-full items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
             >
               <button type="button" onClick={() => setView('POND')} className={pillCls(view === 'POND')}>
                 Stillness Pond

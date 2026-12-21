@@ -175,7 +175,7 @@ export const SparkIntuitiveBento: React.FC<SparkIntuitiveBentoProps> = ({
             <div
               role="group"
               aria-label="Spark-to-beat view"
-              className={`inline-flex items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
+              className={`inline-flex flex-wrap max-w-full items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
             >
               <button type="button" onClick={() => setView('BEAT')} className={pillCls(view === 'BEAT')}>
                 Averaged Beat

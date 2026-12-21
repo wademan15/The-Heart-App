@@ -205,7 +205,7 @@ export const BiomechanicalIntuitiveBento: React.FC<BiomechanicalIntuitiveBentoPr
             <div
               role="group"
               aria-label="Posture and motion view"
-              className={`inline-flex items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
+              className={`inline-flex flex-wrap max-w-full items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
             >
               <button type="button" onClick={() => onChangeView('POSTURE')} className={pillCls(view === 'POSTURE')}>
                 Posture Level

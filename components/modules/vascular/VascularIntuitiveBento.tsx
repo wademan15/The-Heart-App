@@ -241,7 +241,7 @@ export const VascularIntuitiveBento: React.FC<VascularIntuitiveBentoProps> = ({
             <div
               role="group"
               aria-label="Pulse travel view"
-              className={`inline-flex items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
+              className={`inline-flex flex-wrap max-w-full items-center gap-1 p-0.5 rounded-xl border ${innerSurface}`}
             >
               <button type="button" onClick={() => setView('WAVE')} className={pillCls(view === 'WAVE')}>
                 Live Pulse Wave
