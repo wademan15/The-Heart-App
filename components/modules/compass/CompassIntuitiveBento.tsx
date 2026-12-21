@@ -15,8 +15,7 @@ import type { BerntsonAutonomicMetrics, BerntsonQuadrant } from '../../../types'
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import {
@@ -244,11 +243,135 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
     (viewMode === 'CLASSIC' && snap.state === 'VENTRAL');
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={statusNotice?.text ?? null} onDismiss={onDismissNotice} isDarkMode={isDarkMode} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,350px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          <>
+            {canStartBreathGuide && (
+              <button
+                type="button"
+                onClick={onToggleBreathGuide}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                  linkedPacer
+                    ? isDarkMode
+                      ? 'border border-teal-500/50 bg-slate-900 text-teal-200'
+                      : 'border border-teal-500 bg-white text-teal-900'
+                    : 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+                }`}
+              >
+                {linkedPacer ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
+                <span>{linkedPacer ? 'Stop Guide' : breathRateLabel}</span>
+              </button>
+            )}
+            <div
+              role="tablist"
+              aria-label="Compass view"
+              className={`inline-flex items-center p-0.5 rounded-xl border ${innerSurface}`}
+            >
+              {(
+                [
+                  { value: 'BERNTSON', label: 'Stress & Calm' },
+                  { value: 'CLASSIC', label: 'Rate & Reserve' }
+                ] as const
+              ).map(opt => {
+                const active = viewMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onSelectViewMode(opt.value)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      active
+                        ? isDarkMode
+                          ? 'bg-slate-800 text-teal-300'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : subtleText
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        }
+        controls={
+          <div className="flex flex-wrap items-center gap-2">
+            {snap.captureProgress !== null ? (
+              <button
+                type="button"
+                onClick={onCancelCapture}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium ${innerSurface} ${headingText}`}
+              >
+                <Square size={11} />
+                <span>Cancel</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!isPowered || !quality.canPersistBaseline}
+                onClick={onStartCapture}
+                title={
+                  quality.canPersistBaseline
+                    ? 'Sit still for 1 minute to save your personal normal zone'
+                    : 'Connect your heart strap with a clean signal to save your normal zone'
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${innerSurface} ${headingText}`}
+              >
+                <Crosshair size={12} />
+                <span>{baseline ? 'Relearn Normal' : 'Learn Normal (1m)'}</span>
+              </button>
+            )}
+
+            {baseline && (
+              <button
+                type="button"
+                onClick={onClearBaseline}
+                aria-label="Clear saved normal"
+                title="Forget saved normal"
+                className={`p-1.5 rounded-xl border ${innerSurface} ${subtleText}`}
+              >
+                <RotateCcw size={12} />
+              </button>
+            )}
+          </div>
+        }
+        utilities={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleFreeze}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${innerSurface} ${headingText}`}
+            >
+              {isFrozen ? <Play size={12} /> : <Pause size={12} />}
+              <span>{isFrozen ? 'Resume' : 'Pause'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              aria-pressed={audioActive}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                audioActive
+                  ? isDarkMode
+                    ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
+                    : 'bg-teal-50 border-teal-400 text-teal-800'
+                  : `${innerSurface} ${subtleText}`
+              }`}
+            >
+              {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+              <span>Tone</span>
+            </button>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,320px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Live Nervous-System Compass + Calm vs Drive Balance Bar */}
         <IntuitiveBentoCard
           title="Live Nervous-System Compass"
@@ -456,132 +579,6 @@ export const CompassIntuitiveBento: React.FC<CompassIntuitiveBentoProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Bottom Whisper-Clean Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <div
-            role="tablist"
-            aria-label="Compass view"
-            className={`inline-flex items-center p-0.5 rounded-xl border ${innerSurface}`}
-          >
-            {(
-              [
-                { value: 'BERNTSON', label: 'Stress & Calm' },
-                { value: 'CLASSIC', label: 'Rate & Reserve' }
-              ] as const
-            ).map(opt => {
-              const active = viewMode === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSelectViewMode(opt.value)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    active
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-slate-900 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        }
-        center={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleFreeze}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${innerSurface} ${headingText}`}
-            >
-              {isFrozen ? <Play size={12} /> : <Pause size={12} />}
-              <span>{isFrozen ? 'Resume' : 'Pause'}</span>
-            </button>
-
-            {snap.captureProgress !== null ? (
-              <button
-                type="button"
-                onClick={onCancelCapture}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium ${innerSurface} ${headingText}`}
-              >
-                <Square size={11} />
-                <span>Cancel</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!isPowered || !quality.canPersistBaseline}
-                onClick={onStartCapture}
-                title={
-                  quality.canPersistBaseline
-                    ? 'Sit still for 1 minute to save your personal normal zone'
-                    : 'Connect your heart strap with a clean signal to save your normal zone'
-                }
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${innerSurface} ${headingText}`}
-              >
-                <Crosshair size={12} />
-                <span>{baseline ? 'Relearn Normal' : 'Learn Normal (1m)'}</span>
-              </button>
-            )}
-
-            {baseline && (
-              <button
-                type="button"
-                onClick={onClearBaseline}
-                aria-label="Clear saved normal"
-                title="Forget saved normal"
-                className={`p-1.5 rounded-xl border ${innerSurface} ${subtleText}`}
-              >
-                <RotateCcw size={12} />
-              </button>
-            )}
-          </div>
-        }
-        right={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onToggleAudio}
-              aria-pressed={audioActive}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                audioActive
-                  ? isDarkMode
-                    ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
-                    : 'bg-teal-50 border-teal-400 text-teal-800'
-                  : `${innerSurface} ${subtleText}`
-              }`}
-            >
-              {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              <span>Tone</span>
-            </button>
-
-            {canStartBreathGuide && (
-              <button
-                type="button"
-                onClick={onToggleBreathGuide}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                  linkedPacer
-                    ? isDarkMode
-                      ? 'border border-teal-500/50 bg-slate-900 text-teal-200'
-                      : 'border border-teal-500 bg-white text-teal-900'
-                    : 'bg-teal-500 hover:bg-teal-400 text-slate-950'
-                }`}
-              >
-                {linkedPacer ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
-                <span>{linkedPacer ? 'Stop Guide' : breathRateLabel}</span>
-              </button>
-            )}
-          </div>
-        }
-        hint="Stress & Calm shows your balance between energy drive and calming brake; Rate & Reserve plots heart speed against calm reserve."
-      />
     </div>
   );
 };

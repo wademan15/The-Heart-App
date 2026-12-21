@@ -19,8 +19,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -344,9 +343,185 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
   const noticeText = cueNotice ? `${cueNotice.soundLabel} - ${cueNotice.reason}` : savedNote;
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={noticeText} onDismiss={onDismissCueNotice} isDarkMode={isDarkMode} />
+
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          <>
+            {finderActive ? (
+              <button type="button" className={btnCls} onClick={onStopFinder}>
+                <Square size={11} /> Stop Pace Check
+              </button>
+            ) : !isGuidedActive ? (
+              <>
+                <button type="button" className={primaryBtnCls} onClick={() => onStartTrainer(savedPaceBpm ?? 6.0)}>
+                  <Wind size={12} /> Start {(savedPaceBpm ?? 6.0).toFixed(1)}/m Guide
+                </button>
+                <button type="button" className={btnCls} onClick={onToggleSweepPreflight}>
+                  <Target size={12} /> Find My Pace
+                </button>
+              </>
+            ) : (
+              <button type="button" className={btnCls} onClick={onStopGuided}>
+                <Square size={11} /> {isTrainerActive ? 'Finish Guide' : 'Stop Guide'}
+              </button>
+            )}
+            {isGuidedActive && !finderActive && (
+              <button
+                type="button"
+                className={blindFlightOn ? primaryBtnCls : btnCls}
+                onClick={onToggleBlindFlight}
+                aria-pressed={blindFlightOn}
+              >
+                {blindFlightOn ? <EyeOff size={11} /> : <Eye size={11} />}
+                Blind Feel
+              </button>
+            )}
+          </>
+        }
+        controls={
+          <>
+            <button type="button" className={btnCls} onClick={onSaveSnapshot}>
+              <Save size={11} /> Save Snapshot
+            </button>
+            <button type="button" className={btnCls} onClick={onResetSession}>
+              <RotateCcw size={11} /> Reset
+            </button>
+          </>
+        }
+        utilities={
+          <>
+            <button type="button" className={btnCls} onClick={onToggleFreeze}>
+              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              {isFrozen ? 'Resume' : 'Pause'}
+            </button>
+            <button type="button" className={activeAudioCount > 0 || showAudioDrawer ? primaryBtnCls : btnCls} onClick={onToggleAudioDrawer}>
+              {activeAudioCount > 0 ? <Volume2 size={11} /> : <VolumeX size={11} />}
+              {activeAudioCount > 0 ? `Sounds (${activeAudioCount})` : 'Sounds'}
+            </button>
+          </>
+        }
+      />
+
+      {/* Inline Pre-flight Pace Finder Panel */}
+      {showSweepPreflight && !finderActive && (
+        <IntuitiveBentoCard title="Find Your Best Calming Pace" isDarkMode={isDarkMode}>
+          <p className={`text-xs leading-snug ${subtleText}`}>
+            Follow the breathing orb for 2 minutes per pace. We measure which slow rhythm creates your smoothest, widest heart wave.
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
+              {(
+                [
+                  { id: 'QUICK' as const, label: 'Quick (6 min)' },
+                  { id: 'FULL' as const, label: 'Full (10 min)' }
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onSelectSweepPreset(opt.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    sweepPreset === opt.id
+                      ? isDarkMode
+                        ? 'bg-slate-800 text-teal-300'
+                        : 'bg-white text-teal-800 shadow-xs'
+                      : subtleText
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" className={btnCls} onClick={onToggleSweepPreflight}>
+                Cancel
+              </button>
+              <button type="button" className={primaryBtnCls} onClick={() => onStartFinder(sweepPreset)}>
+                <Play size={11} /> Start Pace Check
+              </button>
+            </div>
+          </div>
+        </IntuitiveBentoCard>
+      )}
+
+      {/* Optional Audio Drawer */}
+      {showAudioDrawer && (
+        <IntuitiveBentoCard
+          title="Optional Sound Layers"
+          caption="Everything starts silent. Enable only the sounds you want."
+          rightHeader={
+            <div className="flex items-center gap-1.5">
+              {activeAudioCount > 0 && (
+                <button type="button" onClick={onSilenceAllAudio} className={btnCls}>
+                  <VolumeX size={11} /> Silence All
+                </button>
+              )}
+              <button type="button" onClick={onToggleAudioDrawer} className={btnCls}>
+                Done
+              </button>
+            </div>
+          }
+          isDarkMode={isDarkMode}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {[
+              {
+                key: 'harmonicHum' as const,
+                title: 'Warm Harmonic Hum',
+                desc: 'Deepens gently as your wave locks in.',
+                onClick: () => onUpdateAudioPrefs({ harmonicHum: !audioPrefs.harmonicHum }),
+                btnLabel: audioPrefs.harmonicHum ? 'Stop' : 'Start'
+              },
+              {
+                key: 'spokenGuide' as const,
+                title: 'Spoken Callouts',
+                desc: 'Calm voice announces lock and pace shifts.',
+                onClick: () => onPreviewCue('spoken'),
+                btnLabel: 'Hear'
+              },
+              {
+                key: 'milestoneChimes' as const,
+                title: 'Lock & Streak Chimes',
+                desc: 'Soft bowl chime on wave lock and milestones.',
+                onClick: () => onPreviewCue('lock'),
+                btnLabel: 'Hear'
+              },
+              {
+                key: 'breathTicks' as const,
+                title: 'Breath Turn Ticks',
+                desc: 'Soft high/low tone on each inhale and exhale.',
+                onClick: () => onPreviewCue('ticks'),
+                btnLabel: 'Hear'
+              }
+            ].map(item => (
+              <div
+                key={item.key}
+                className={`flex items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px] ${innerSurface}`}
+              >
+                <label className="flex items-start gap-2 cursor-pointer min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={audioPrefs[item.key]}
+                    onChange={e => onUpdateAudioPrefs({ [item.key]: e.target.checked })}
+                    className="mt-0.5 accent-teal-500"
+                  />
+                  <span className="flex flex-col min-w-0">
+                    <span className={`font-semibold ${headingText}`}>{item.title}</span>
+                    <span className={`text-[10px] leading-snug ${subtleText}`}>{item.desc}</span>
+                  </span>
+                </label>
+                <button type="button" onClick={item.onClick} className={btnCls}>
+                  <Headphones size={10} /> {item.btnLabel}
+                </button>
+              </div>
+            ))}
+          </div>
+        </IntuitiveBentoCard>
+      )}
 
       {recap && (
         <IntuitiveBentoCard isDarkMode={isDarkMode}>
@@ -427,7 +602,7 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
       )}
 
       {/* Main 2-Column Bento */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: 10-Second Wave Lock */}
         <IntuitiveBentoCard
           title="10-Second Wave Lock"
@@ -601,184 +776,6 @@ export const MayerIntuitiveBento: React.FC<MayerIntuitiveBentoProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Inline Pre-flight Pace Finder Panel */}
-      {showSweepPreflight && !finderActive && (
-        <IntuitiveBentoCard title="Find Your Best Calming Pace" isDarkMode={isDarkMode}>
-          <p className={`text-xs leading-snug ${subtleText}`}>
-            Follow the breathing orb for 2 minutes per pace. We measure which slow rhythm creates your smoothest, widest heart wave.
-          </p>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
-              {(
-                [
-                  { id: 'QUICK' as const, label: 'Quick (6 min)' },
-                  { id: 'FULL' as const, label: 'Full (10 min)' }
-                ] as const
-              ).map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onSelectSweepPreset(opt.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    sweepPreset === opt.id
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-teal-800 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" className={btnCls} onClick={onToggleSweepPreflight}>
-                Cancel
-              </button>
-              <button type="button" className={primaryBtnCls} onClick={() => onStartFinder(sweepPreset)}>
-                <Play size={11} /> Start Pace Check
-              </button>
-            </div>
-          </div>
-        </IntuitiveBentoCard>
-      )}
-
-      {/* Optional Audio Drawer */}
-      {showAudioDrawer && (
-        <IntuitiveBentoCard
-          title="Optional Sound Layers"
-          caption="Everything starts silent. Enable only the sounds you want."
-          rightHeader={
-            <div className="flex items-center gap-1.5">
-              {activeAudioCount > 0 && (
-                <button type="button" onClick={onSilenceAllAudio} className={btnCls}>
-                  <VolumeX size={11} /> Silence All
-                </button>
-              )}
-              <button type="button" onClick={onToggleAudioDrawer} className={btnCls}>
-                Done
-              </button>
-            </div>
-          }
-          isDarkMode={isDarkMode}
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {[
-              {
-                key: 'harmonicHum' as const,
-                title: 'Warm Harmonic Hum',
-                desc: 'Deepens gently as your wave locks in.',
-                onClick: () => onUpdateAudioPrefs({ harmonicHum: !audioPrefs.harmonicHum }),
-                btnLabel: audioPrefs.harmonicHum ? 'Stop' : 'Start'
-              },
-              {
-                key: 'spokenGuide' as const,
-                title: 'Spoken Callouts',
-                desc: 'Calm voice announces lock and pace shifts.',
-                onClick: () => onPreviewCue('spoken'),
-                btnLabel: 'Hear'
-              },
-              {
-                key: 'milestoneChimes' as const,
-                title: 'Lock & Streak Chimes',
-                desc: 'Soft bowl chime on wave lock and milestones.',
-                onClick: () => onPreviewCue('lock'),
-                btnLabel: 'Hear'
-              },
-              {
-                key: 'breathTicks' as const,
-                title: 'Breath Turn Ticks',
-                desc: 'Soft high/low tone on each inhale and exhale.',
-                onClick: () => onPreviewCue('ticks'),
-                btnLabel: 'Hear'
-              }
-            ].map(item => (
-              <div
-                key={item.key}
-                className={`flex items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px] ${innerSurface}`}
-              >
-                <label className="flex items-start gap-2 cursor-pointer min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={audioPrefs[item.key]}
-                    onChange={e => onUpdateAudioPrefs({ [item.key]: e.target.checked })}
-                    className="mt-0.5 accent-teal-500"
-                  />
-                  <span className="flex flex-col min-w-0">
-                    <span className={`font-semibold ${headingText}`}>{item.title}</span>
-                    <span className={`text-[10px] leading-snug ${subtleText}`}>{item.desc}</span>
-                  </span>
-                </label>
-                <button type="button" onClick={item.onClick} className={btnCls}>
-                  <Headphones size={10} /> {item.btnLabel}
-                </button>
-              </div>
-            ))}
-          </div>
-        </IntuitiveBentoCard>
-      )}
-
-      {/* Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <>
-            {finderActive ? (
-              <button type="button" className={btnCls} onClick={onStopFinder}>
-                <Square size={11} /> Stop Pace Check
-              </button>
-            ) : !isGuidedActive ? (
-              <>
-                <button type="button" className={primaryBtnCls} onClick={() => onStartTrainer(savedPaceBpm ?? 6.0)}>
-                  <Wind size={12} /> Start {(savedPaceBpm ?? 6.0).toFixed(1)}/m Guide
-                </button>
-                <button type="button" className={btnCls} onClick={onToggleSweepPreflight}>
-                  <Target size={12} /> Find My Pace
-                </button>
-              </>
-            ) : (
-              <button type="button" className={btnCls} onClick={onStopGuided}>
-                <Square size={11} /> {isTrainerActive ? 'Finish Guide' : 'Stop Guide'}
-              </button>
-            )}
-          </>
-        }
-        center={
-          <>
-            {isGuidedActive && !finderActive && (
-              <button
-                type="button"
-                className={blindFlightOn ? primaryBtnCls : btnCls}
-                onClick={onToggleBlindFlight}
-                aria-pressed={blindFlightOn}
-              >
-                {blindFlightOn ? <EyeOff size={11} /> : <Eye size={11} />}
-                Blind Feel
-              </button>
-            )}
-            <button type="button" className={btnCls} onClick={onSaveSnapshot}>
-              <Save size={11} /> Save Snapshot
-            </button>
-            <button type="button" className={btnCls} onClick={onResetSession}>
-              <RotateCcw size={11} /> Reset
-            </button>
-          </>
-        }
-        right={
-          <>
-            <button type="button" className={btnCls} onClick={onToggleFreeze}>
-              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
-              {isFrozen ? 'Resume' : 'Pause'}
-            </button>
-            <button type="button" className={activeAudioCount > 0 || showAudioDrawer ? primaryBtnCls : btnCls} onClick={onToggleAudioDrawer}>
-              {activeAudioCount > 0 ? <Volume2 size={11} /> : <VolumeX size={11} />}
-              {activeAudioCount > 0 ? `Sounds (${activeAudioCount})` : 'Sounds'}
-            </button>
-          </>
-        }
-        hint="Breathe smoothly around 5 seconds in and 5 seconds out so your heart rate settles into one steady 10-second wave."
-      />
     </div>
   );
 };

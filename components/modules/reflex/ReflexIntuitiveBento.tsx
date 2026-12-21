@@ -12,8 +12,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -158,10 +157,79 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
   const hasNextIncomplete = activeIdx < INTUITIVE_REFLEX_STEPS.length - 1;
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coach} isDarkMode={isDarkMode} />
-
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={statusNotice} onDismiss={onDismissNotice} isDarkMode={isDarkMode} />
+
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coach}
+        primary={
+          <div className="flex flex-wrap items-center gap-2">
+            {!running ? (
+              <button
+                type="button"
+                onClick={() => onStartStep(activeIdx)}
+                disabled={!hasLiveSignal || sqiGated}
+                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${
+                  isDarkMode
+                    ? 'border-teal-500/60 bg-teal-950/50 text-teal-200 hover:bg-teal-900/50'
+                    : 'border-teal-500 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                }`}
+              >
+                <Play size={12} /> {hasLiveSignal ? 'Start check' : 'No signal'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onFinishNow}
+                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                  isDarkMode
+                    ? 'border-amber-500/60 bg-amber-950/45 text-amber-200'
+                    : 'border-amber-500 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <Square size={11} /> Finish step now
+              </button>
+            )}
+
+            {hasNextIncomplete && !running && (
+              <button
+                type="button"
+                onClick={() => onSelectStep(activeIdx + 1)}
+                className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1 ${s.innerSurface} ${s.headingText}`}
+              >
+                Next step <ChevronRight size={12} />
+              </button>
+            )}
+          </div>
+        }
+        utilities={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleChime}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
+                chimeEnabled && !isMasterMuted
+                  ? isDarkMode
+                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
+                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                  : `${s.innerSurface} ${s.subtleText}`
+              }`}
+            >
+              {chimeEnabled && !isMasterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
+              {isMasterMuted ? 'Muted' : chimeEnabled ? 'Chimes On' : 'Chimes'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetAll}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${s.innerSurface} ${s.subtleText}`}
+            >
+              <RotateCcw size={12} /> Reset
+            </button>
+          </div>
+        }
+      />
 
       {/* 5-Step Guided Progress Bar Chips */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 min-w-0">
@@ -213,7 +281,7 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
       </div>
 
       {/* 2-Column Bento Stage */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Card: Live Action Coach */}
         <IntuitiveBentoCard
           title="Live action coach"
@@ -343,78 +411,6 @@ export const ReflexIntuitiveBento: React.FC<ReflexIntuitiveBentoProps> = ({
           )}
         </IntuitiveBentoCard>
       </div>
-
-      {/* Micro-Dock Controls */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        hint="Follow each short check at your own pace. Skip or stop anytime if you feel lightheaded."
-        left={
-          <div className="flex flex-wrap items-center gap-2">
-            {!running ? (
-              <button
-                type="button"
-                onClick={() => onStartStep(activeIdx)}
-                disabled={!hasLiveSignal || sqiGated}
-                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${
-                  isDarkMode
-                    ? 'border-teal-500/60 bg-teal-950/50 text-teal-200 hover:bg-teal-900/50'
-                    : 'border-teal-500 bg-teal-50 text-teal-900 hover:bg-teal-100'
-                }`}
-              >
-                <Play size={12} /> {hasLiveSignal ? 'Start check' : 'No signal'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onFinishNow}
-                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
-                  isDarkMode
-                    ? 'border-amber-500/60 bg-amber-950/45 text-amber-200'
-                    : 'border-amber-500 bg-amber-50 text-amber-900'
-                }`}
-              >
-                <Square size={11} /> Finish step now
-              </button>
-            )}
-
-            {hasNextIncomplete && !running && (
-              <button
-                type="button"
-                onClick={() => onSelectStep(activeIdx + 1)}
-                className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1 ${s.innerSurface} ${s.headingText}`}
-              >
-                Next step <ChevronRight size={12} />
-              </button>
-            )}
-          </div>
-        }
-        right={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleChime}
-              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                chimeEnabled && !isMasterMuted
-                  ? isDarkMode
-                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                  : `${s.innerSurface} ${s.subtleText}`
-              }`}
-            >
-              {chimeEnabled && !isMasterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              {isMasterMuted ? 'Muted' : chimeEnabled ? 'Chimes On' : 'Chimes'}
-            </button>
-
-            <button
-              type="button"
-              onClick={onResetAll}
-              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${s.innerSurface} ${s.subtleText}`}
-            >
-              <RotateCcw size={12} /> Reset
-            </button>
-          </div>
-        }
-      />
     </div>
   );
 };

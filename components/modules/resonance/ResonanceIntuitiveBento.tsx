@@ -18,8 +18,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -236,12 +235,172 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
       : 'Use This Pace';
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={noticeText} onDismiss={onDismissNotice} isDarkMode={isDarkMode} />
 
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          <>
+            {status === 'SCANNING' ? (
+              <button type="button" onClick={onStopSweep} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0">
+                <Square size={11} fill="currentColor" /> Stop Sweep
+              </button>
+            ) : (
+              <button type="button" onClick={onStartSweep} className={primaryBtnCls}>
+                {status === 'IDLE' ? <Play size={11} fill="currentColor" /> : <RotateCcw size={11} />}
+                {status === 'IDLE' ? `Start Sweep (${fmtMin(totalSec)})` : 'Run Again'}
+              </button>
+            )}
+            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface} ${status === 'SCANNING' ? 'opacity-55 pointer-events-none' : ''}`}>
+              {presets.map(p => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSelectPreset(p.id)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    selectedPresetId === p.id
+                      ? isDarkMode
+                        ? 'bg-slate-800 text-teal-300'
+                        : 'bg-white text-teal-800 shadow-xs'
+                      : subtleText
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            {savedProfileRateBpm !== null && status !== 'SCANNING' && (
+              <button type="button" onClick={onTogglePracticePacer} className={btnCls}>
+                {linkedPacerNow ? <Square size={10} fill="currentColor" /> : <Wind size={11} />}
+                {linkedPacerNow ? 'Stop Guide' : `Practice ${savedProfileRateBpm.toFixed(1)}/m`}
+              </button>
+            )}
+          </>
+        }
+        controls={
+          <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
+            {(
+              [
+                { value: 0.5 as const, label: 'Even 50/50' },
+                { value: 0.6 as const, label: 'Longer Exhale' }
+              ] as const
+            ).map(opt => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onSelectExhaleRatio(opt.value)}
+                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  exhaleRatio === opt.value
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-teal-300'
+                      : 'bg-white text-teal-800 shadow-xs'
+                    : subtleText
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        }
+        utilities={
+          <>
+            <label className={`inline-flex items-center gap-1.5 text-[11px] cursor-pointer select-none ${subtleText} ${status === 'SCANNING' ? 'opacity-55' : ''}`}>
+              <input
+                type="checkbox"
+                checked={refineEnabled}
+                disabled={status === 'SCANNING'}
+                onChange={e => onToggleRefine(e.target.checked)}
+                className="accent-teal-500"
+              />
+              Fine-tune
+            </label>
+            <button type="button" onClick={onToggleAudioDrawer} className={activeAudioCount > 0 || showAudioDrawer ? primaryBtnCls : btnCls}>
+              {activeAudioCount > 0 ? <Volume2 size={11} /> : <VolumeX size={11} />}
+              {activeAudioCount > 0 ? `Sounds (${activeAudioCount})` : 'Sounds'}
+            </button>
+          </>
+        }
+      />
+
+      {/* Optional Audio Drawer */}
+      {showAudioDrawer && (
+        <IntuitiveBentoCard
+          title="Optional Sweep Sounds"
+          caption="All layers start silent and follow global app mute."
+          rightHeader={
+            <div className="flex items-center gap-1.5">
+              {activeAudioCount > 0 && (
+                <button type="button" onClick={onSilenceAllAudio} className={btnCls}>
+                  <VolumeX size={11} /> Silence All
+                </button>
+              )}
+              <button type="button" onClick={onToggleAudioDrawer} className={btnCls}>
+                Done
+              </button>
+            </div>
+          }
+          isDarkMode={isDarkMode}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {[
+              {
+                key: 'resonanceDrone' as const,
+                title: 'Warm Calm Hum',
+                desc: 'Blooms softly as your heart wave smooths out.',
+                onClick: () => onUpdateAudioPrefs({ resonanceDrone: !audioPrefs.resonanceDrone }),
+                btnLabel: audioPrefs.resonanceDrone ? 'Stop' : 'Start'
+              },
+              {
+                key: 'stepChimes' as const,
+                title: 'Pace Shift Chimes',
+                desc: 'Soft chime when stepping to the next speed.',
+                onClick: () => onPreviewAudio('chime'),
+                btnLabel: 'Hear'
+              },
+              {
+                key: 'breathTicks' as const,
+                title: 'Breath Turn Ticks',
+                desc: 'High/low cue on each inhale and exhale turn.',
+                onClick: () => onPreviewAudio('tick'),
+                btnLabel: 'Hear'
+              },
+              {
+                key: 'spokenGuide' as const,
+                title: 'Spoken Callouts',
+                desc: 'Calm voice announces pace changes and winner.',
+                onClick: () => onPreviewAudio('spoken'),
+                btnLabel: 'Hear'
+              }
+            ].map(item => (
+              <div
+                key={item.key}
+                className={`flex items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px] ${innerSurface}`}
+              >
+                <label className="flex items-start gap-2 cursor-pointer min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={audioPrefs[item.key]}
+                    onChange={e => onUpdateAudioPrefs({ [item.key]: e.target.checked })}
+                    className="mt-0.5 accent-teal-500"
+                  />
+                  <span className="flex flex-col min-w-0">
+                    <span className={`font-semibold ${headingText}`}>{item.title}</span>
+                    <span className={`text-[10px] leading-snug ${subtleText}`}>{item.desc}</span>
+                  </span>
+                </label>
+                <button type="button" onClick={item.onClick} className={btnCls}>
+                  <Headphones size={10} /> {item.btnLabel}
+                </button>
+              </div>
+            ))}
+          </div>
+        </IntuitiveBentoCard>
+      )}
+
       {/* Main 2-Column Bento */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Live Pace Coach */}
         <IntuitiveBentoCard
           title="Live Pace Coach"
@@ -407,260 +566,109 @@ export const ResonanceIntuitiveBento: React.FC<ResonanceIntuitiveBentoProps> = (
         </div>
       </div>
 
-      {/* Optional Audio Drawer */}
-      {showAudioDrawer && (
-        <IntuitiveBentoCard
-          title="Optional Sweep Sounds"
-          caption="All layers start silent and follow global app mute."
-          rightHeader={
-            <div className="flex items-center gap-1.5">
-              {activeAudioCount > 0 && (
-                <button type="button" onClick={onSilenceAllAudio} className={btnCls}>
-                  <VolumeX size={11} /> Silence All
+      {/* Collapsible Past Runs */}
+      <IntuitiveBentoCard isDarkMode={isDarkMode}>
+        <button
+          type="button"
+          onClick={onToggleHistory}
+          className="w-full flex items-center justify-between gap-2 text-left"
+          aria-expanded={showHistory}
+        >
+          <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
+            <History size={12} /> Past Runs ({history.length})
+          </span>
+          <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${subtleText}`}>
+            {showHistory ? 'Hide' : 'Show'}
+            {showHistory ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          </span>
+        </button>
+
+        {showHistory && (
+          <div className="flex flex-col gap-2.5 pt-1">
+            <div className="w-full h-[80px]">
+              <CanvasStage
+                onDraw={onDrawTrend}
+                mode="ondemand"
+                redrawKey={trendRedrawKey}
+                isMinimized={isHidden}
+                isPowered={isPowered}
+                ariaLabel="Your best breathing pace across past runs"
+              />
+            </div>
+            {history.length === 0 ? (
+              <p className={`text-xs ${subtleText}`}>
+                No saved runs yet. Complete a sweep with your chest strap connected to build your trend.
+              </p>
+            ) : (
+              <div className="max-h-44 overflow-y-auto overflow-x-auto">
+                <table className="w-full text-[11px] font-mono tabular-nums">
+                  <thead className={subtleText}>
+                    <tr className="text-left">
+                      <th className="py-1 pr-2 font-medium">Date</th>
+                      <th className="pr-2 font-medium">Best Pace</th>
+                      <th className="pr-2 font-medium">Match</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody className={headingText}>
+                    {history.map(r => (
+                      <tr key={r.id} className={`border-t ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
+                        <td className="py-1 pr-2 whitespace-nowrap">
+                          {new Date(r.timestamp).toLocaleString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </td>
+                        <td className="pr-2">{r.refinedFreq.toFixed(2)}/m</td>
+                        <td className="pr-2">{Math.round(r.confidence * 100)}%</td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRun(r.id)}
+                            className={`p-1 hover:text-rose-500 ${subtleText}`}
+                            aria-label="Delete this run"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button type="button" onClick={onExportJson} disabled={!history.length} className={`${btnCls} disabled:opacity-40`}>
+                <Download size={11} /> Save Data
+              </button>
+              <button type="button" onClick={onExportCsv} disabled={!history.length} className={`${btnCls} disabled:opacity-40`}>
+                <Download size={11} /> Spreadsheet
+              </button>
+              {confirmClear ? (
+                <>
+                  <button type="button" onClick={onClearHistory} className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 text-[11px] font-semibold">
+                    <Trash2 size={11} /> Confirm Clear
+                  </button>
+                  <button type="button" onClick={() => onSetConfirmClear(false)} className={btnCls}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSetConfirmClear(true)}
+                  disabled={!history.length}
+                  className={`${btnCls} disabled:opacity-40`}
+                >
+                  <Trash2 size={11} /> Clear All
                 </button>
               )}
-              <button type="button" onClick={onToggleAudioDrawer} className={btnCls}>
-                Done
-              </button>
             </div>
-          }
-          isDarkMode={isDarkMode}
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {[
-              {
-                key: 'resonanceDrone' as const,
-                title: 'Warm Calm Hum',
-                desc: 'Blooms softly as your heart wave smooths out.',
-                onClick: () => onUpdateAudioPrefs({ resonanceDrone: !audioPrefs.resonanceDrone }),
-                btnLabel: audioPrefs.resonanceDrone ? 'Stop' : 'Start'
-              },
-              {
-                key: 'stepChimes' as const,
-                title: 'Pace Shift Chimes',
-                desc: 'Soft chime when stepping to the next speed.',
-                onClick: () => onPreviewAudio('chime'),
-                btnLabel: 'Hear'
-              },
-              {
-                key: 'breathTicks' as const,
-                title: 'Breath Turn Ticks',
-                desc: 'High/low cue on each inhale and exhale turn.',
-                onClick: () => onPreviewAudio('tick'),
-                btnLabel: 'Hear'
-              },
-              {
-                key: 'spokenGuide' as const,
-                title: 'Spoken Callouts',
-                desc: 'Calm voice announces pace changes and winner.',
-                onClick: () => onPreviewAudio('spoken'),
-                btnLabel: 'Hear'
-              }
-            ].map(item => (
-              <div
-                key={item.key}
-                className={`flex items-start justify-between gap-2 rounded-xl border px-2.5 py-2 text-[11px] ${innerSurface}`}
-              >
-                <label className="flex items-start gap-2 cursor-pointer min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={audioPrefs[item.key]}
-                    onChange={e => onUpdateAudioPrefs({ [item.key]: e.target.checked })}
-                    className="mt-0.5 accent-teal-500"
-                  />
-                  <span className="flex flex-col min-w-0">
-                    <span className={`font-semibold ${headingText}`}>{item.title}</span>
-                    <span className={`text-[10px] leading-snug ${subtleText}`}>{item.desc}</span>
-                  </span>
-                </label>
-                <button type="button" onClick={item.onClick} className={btnCls}>
-                  <Headphones size={10} /> {item.btnLabel}
-                </button>
-              </div>
-            ))}
           </div>
-        </IntuitiveBentoCard>
-      )}
-
-      {/* Collapsible Past Runs */}
-      {showHistory && (
-        <IntuitiveBentoCard title={`Past Runs (${history.length})`} isDarkMode={isDarkMode}>
-          <div className="w-full h-[80px]">
-            <CanvasStage
-              onDraw={onDrawTrend}
-              mode="ondemand"
-              redrawKey={trendRedrawKey}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel="Your best breathing pace across past runs"
-            />
-          </div>
-          {history.length === 0 ? (
-            <p className={`text-xs ${subtleText}`}>
-              No saved runs yet. Complete a sweep with your chest strap connected to build your trend.
-            </p>
-          ) : (
-            <div className="max-h-44 overflow-y-auto overflow-x-auto">
-              <table className="w-full text-[11px] font-mono tabular-nums">
-                <thead className={subtleText}>
-                  <tr className="text-left">
-                    <th className="py-1 pr-2 font-medium">Date</th>
-                    <th className="pr-2 font-medium">Best Pace</th>
-                    <th className="pr-2 font-medium">Match</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody className={headingText}>
-                  {history.map(r => (
-                    <tr key={r.id} className={`border-t ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
-                      <td className="py-1 pr-2 whitespace-nowrap">
-                        {new Date(r.timestamp).toLocaleString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </td>
-                      <td className="pr-2">{r.refinedFreq.toFixed(2)}/m</td>
-                      <td className="pr-2">{Math.round(r.confidence * 100)}%</td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteRun(r.id)}
-                          className={`p-1 hover:text-rose-500 ${subtleText}`}
-                          aria-label="Delete this run"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button type="button" onClick={onExportJson} disabled={!history.length} className={`${btnCls} disabled:opacity-40`}>
-              <Download size={11} /> Save Data
-            </button>
-            <button type="button" onClick={onExportCsv} disabled={!history.length} className={`${btnCls} disabled:opacity-40`}>
-              <Download size={11} /> Spreadsheet
-            </button>
-            {confirmClear ? (
-              <>
-                <button type="button" onClick={onClearHistory} className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 text-[11px] font-semibold">
-                  <Trash2 size={11} /> Confirm Clear
-                </button>
-                <button type="button" onClick={() => onSetConfirmClear(false)} className={btnCls}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onSetConfirmClear(true)}
-                disabled={!history.length}
-                className={`${btnCls} disabled:opacity-40`}
-              >
-                <Trash2 size={11} /> Clear All
-              </button>
-            )}
-          </div>
-        </IntuitiveBentoCard>
-      )}
-
-      {/* Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <>
-            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface} ${status === 'SCANNING' ? 'opacity-55 pointer-events-none' : ''}`}>
-              {presets.map(p => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onSelectPreset(p.id)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    selectedPresetId === p.id
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-teal-800 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            {status === 'SCANNING' ? (
-              <button type="button" onClick={onStopSweep} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0">
-                <Square size={11} fill="currentColor" /> Stop Sweep
-              </button>
-            ) : (
-              <button type="button" onClick={onStartSweep} className={primaryBtnCls}>
-                {status === 'IDLE' ? <Play size={11} fill="currentColor" /> : <RotateCcw size={11} />}
-                {status === 'IDLE' ? `Start Sweep (${fmtMin(totalSec)})` : 'Run Again'}
-              </button>
-            )}
-            {savedProfileRateBpm !== null && status !== 'SCANNING' && (
-              <button type="button" onClick={onTogglePracticePacer} className={btnCls}>
-                {linkedPacerNow ? <Square size={10} fill="currentColor" /> : <Wind size={11} />}
-                {linkedPacerNow ? 'Stop Guide' : `Practice ${savedProfileRateBpm.toFixed(1)}/m`}
-              </button>
-            )}
-          </>
-        }
-        center={
-          <>
-            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
-              {(
-                [
-                  { value: 0.5 as const, label: 'Even 50/50' },
-                  { value: 0.6 as const, label: 'Longer Exhale' }
-                ] as const
-              ).map(opt => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => onSelectExhaleRatio(opt.value)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                    exhaleRatio === opt.value
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-teal-800 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <label className={`inline-flex items-center gap-1.5 text-[11px] cursor-pointer select-none ${subtleText} ${status === 'SCANNING' ? 'opacity-55' : ''}`}>
-              <input
-                type="checkbox"
-                checked={refineEnabled}
-                disabled={status === 'SCANNING'}
-                onChange={e => onToggleRefine(e.target.checked)}
-                className="accent-teal-500"
-              />
-              Fine-tune
-            </label>
-          </>
-        }
-        right={
-          <>
-            <button type="button" onClick={onToggleHistory} className={showHistory ? primaryBtnCls : btnCls}>
-              <History size={11} /> Past Runs ({history.length})
-              {showHistory ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-            </button>
-            <button type="button" onClick={onToggleAudioDrawer} className={activeAudioCount > 0 || showAudioDrawer ? primaryBtnCls : btnCls}>
-              {activeAudioCount > 0 ? <Volume2 size={11} /> : <VolumeX size={11} />}
-              {activeAudioCount > 0 ? `Sounds (${activeAudioCount})` : 'Sounds'}
-            </button>
-          </>
-        }
-        hint="Follow the breathing guide comfortably at each speed; your strongest calm pace syncs automatically across Breath Studio and 10-Second Wave."
-      />
+        )}
+      </IntuitiveBentoCard>
     </div>
   );
 };

@@ -25,8 +25,7 @@ import {
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -204,16 +203,97 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
           };
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coach} isDarkMode={isDarkMode} />
-
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice
         notice={statusNotice?.text ?? null}
         onDismiss={onDismissNotice}
         isDarkMode={isDarkMode}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coach}
+        primary={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onPhaseAction}
+              disabled={!canPhaseAction}
+              className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${primaryBtn.cls}`}
+            >
+              {primaryBtn.icon} {primaryBtn.label}
+            </button>
+
+            {canControlPacer && (
+              <button
+                type="button"
+                onClick={onTogglePacer}
+                className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
+                  linkedPacerRunning
+                    ? isDarkMode
+                      ? 'border-violet-500/50 bg-violet-950/40 text-violet-200'
+                      : 'border-violet-400 bg-violet-50 text-violet-800'
+                    : `${s.innerSurface} ${s.headingText}`
+                }`}
+              >
+                <Wind size={12} />
+                {linkedPacerRunning
+                  ? `${linkedPhaseLabel ?? 'Breathing'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}`
+                  : 'Slow Breath Guide'}
+              </button>
+            )}
+          </div>
+        }
+        controls={
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleArrows}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1 ${
+                showArrows
+                  ? isDarkMode
+                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
+                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                  : `${s.innerSurface} ${s.subtleText}`
+              }`}
+            >
+              <Navigation size={11} /> Arrows
+            </button>
+            <button
+              type="button"
+              onClick={onToggleFreeze}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1 ${
+                isFrozen
+                  ? isDarkMode
+                    ? 'border-sky-500/50 bg-sky-950/40 text-sky-200'
+                    : 'border-sky-400 bg-sky-50 text-sky-800'
+                  : `${s.innerSurface} ${s.subtleText}`
+              }`}
+            >
+              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              {isFrozen ? 'Resume' : 'Pause'}
+            </button>
+          </div>
+        }
+        utilities={
+          <button
+            type="button"
+            onClick={onToggleAudio}
+            className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
+              audioActive
+                ? isDarkMode
+                  ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
+                  : 'border-teal-500 bg-teal-50 text-teal-800'
+                : `${s.innerSurface} ${s.subtleText}`
+            }`}
+          >
+            {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+            Sound
+          </button>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Card: Bounce-Back Coach Ring */}
         <IntuitiveBentoCard
           title="Bounce-back score"
@@ -269,37 +349,6 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
         <IntuitiveBentoCard
           title="Effort & recovery loop"
           caption="Amber climbs during effort; teal curves back toward calm as you settle"
-          rightHeader={
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onToggleArrows}
-                className={`px-2 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 ${
-                  showArrows
-                    ? isDarkMode
-                      ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                      : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                    : `${s.innerSurface} ${s.subtleText}`
-                }`}
-              >
-                <Navigation size={11} /> Arrows
-              </button>
-              <button
-                type="button"
-                onClick={onToggleFreeze}
-                className={`px-2 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 ${
-                  isFrozen
-                    ? isDarkMode
-                      ? 'border-sky-500/50 bg-sky-950/40 text-sky-200'
-                      : 'border-sky-400 bg-sky-50 text-sky-800'
-                    : `${s.innerSurface} ${s.subtleText}`
-                }`}
-              >
-                {isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                {isFrozen ? 'Resume' : 'Pause'}
-              </button>
-            </div>
-          }
           isDarkMode={isDarkMode}
         >
           <div
@@ -465,59 +514,6 @@ export const HysteresisIntuitiveBento: React.FC<HysteresisIntuitiveBentoProps> =
           </div>
         )}
       </div>
-
-      {/* Unified Bottom Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        hint="Like a fresh rubber band bouncing back cleanly, a narrow loop with a higher score means quick, steady recovery after effort."
-        left={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onPhaseAction}
-              disabled={!canPhaseAction}
-              className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${primaryBtn.cls}`}
-            >
-              {primaryBtn.icon} {primaryBtn.label}
-            </button>
-
-            {canControlPacer && (
-              <button
-                type="button"
-                onClick={onTogglePacer}
-                className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
-                  linkedPacerRunning
-                    ? isDarkMode
-                      ? 'border-violet-500/50 bg-violet-950/40 text-violet-200'
-                      : 'border-violet-400 bg-violet-50 text-violet-800'
-                    : `${s.innerSurface} ${s.headingText}`
-                }`}
-              >
-                <Wind size={12} />
-                {linkedPacerRunning
-                  ? `${linkedPhaseLabel ?? 'Breathing'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}`
-                  : 'Slow Breath Guide'}
-              </button>
-            )}
-          </div>
-        }
-        right={
-          <button
-            type="button"
-            onClick={onToggleAudio}
-            className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
-              audioActive
-                ? isDarkMode
-                  ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
-                  : 'border-teal-500 bg-teal-50 text-teal-800'
-                : `${s.innerSurface} ${s.subtleText}`
-            }`}
-          >
-            {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
-            Sound
-          </button>
-        }
-      />
     </div>
   );
 };

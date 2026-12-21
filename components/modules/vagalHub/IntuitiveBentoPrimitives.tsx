@@ -24,58 +24,58 @@ export function getIntuitiveBentoSurface(isDarkMode: boolean): IntuitiveBentoSur
   };
 }
 
+function getCoachingToneClasses(tone: IntuitiveLiveCoaching['tone'], isDarkMode: boolean): {
+  banner: string;
+  text: string;
+  dot: string;
+} {
+  if (tone === 'amber') {
+    return {
+      banner: isDarkMode ? 'border-amber-500/35 bg-amber-950/20 text-amber-100' : 'border-amber-300 bg-amber-50 text-amber-950',
+      text: isDarkMode ? 'text-amber-200' : 'text-amber-900',
+      dot: isDarkMode ? 'bg-amber-400' : 'bg-amber-600'
+    };
+  }
+  if (tone === 'rose') {
+    return {
+      banner: isDarkMode ? 'border-rose-500/35 bg-rose-950/20 text-rose-100' : 'border-rose-300 bg-rose-50 text-rose-950',
+      text: isDarkMode ? 'text-rose-200' : 'text-rose-900',
+      dot: isDarkMode ? 'bg-rose-400' : 'bg-rose-600'
+    };
+  }
+  if (tone === 'sky') {
+    return {
+      banner: isDarkMode ? 'border-sky-500/35 bg-sky-950/20 text-sky-100' : 'border-sky-300 bg-sky-50 text-sky-950',
+      text: isDarkMode ? 'text-sky-200' : 'text-sky-900',
+      dot: isDarkMode ? 'bg-sky-400' : 'bg-sky-600'
+    };
+  }
+  if (tone === 'teal') {
+    return {
+      banner: isDarkMode ? 'border-teal-500/30 bg-teal-950/20 text-teal-100' : 'border-teal-300 bg-teal-50/75 text-teal-950',
+      text: isDarkMode ? 'text-teal-200' : 'text-teal-900',
+      dot: isDarkMode ? 'bg-teal-400' : 'bg-teal-600'
+    };
+  }
+  return {
+    banner: isDarkMode ? 'border-slate-800 bg-slate-900/60 text-slate-200' : 'border-slate-200 bg-slate-50 text-slate-800',
+    text: isDarkMode ? 'text-slate-300' : 'text-slate-700',
+    dot: isDarkMode ? 'bg-slate-400' : 'bg-slate-500'
+  };
+}
+
 export const IntuitiveCoachingBanner: React.FC<{
   coaching: IntuitiveLiveCoaching;
   isDarkMode: boolean;
 }> = ({ coaching, isDarkMode }) => {
-  const bannerStyles =
-    coaching.tone === 'amber'
-      ? isDarkMode
-        ? 'border-amber-500/35 bg-amber-950/20 text-amber-100'
-        : 'border-amber-300 bg-amber-50 text-amber-950'
-      : coaching.tone === 'rose'
-        ? isDarkMode
-          ? 'border-rose-500/35 bg-rose-950/20 text-rose-100'
-          : 'border-rose-300 bg-rose-50 text-rose-950'
-        : coaching.tone === 'sky'
-          ? isDarkMode
-            ? 'border-sky-500/35 bg-sky-950/20 text-sky-100'
-            : 'border-sky-300 bg-sky-50 text-sky-950'
-          : coaching.tone === 'teal'
-            ? isDarkMode
-              ? 'border-teal-500/30 bg-teal-950/20 text-teal-100'
-              : 'border-teal-300 bg-teal-50/75 text-teal-950'
-            : isDarkMode
-              ? 'border-slate-800 bg-slate-900/60 text-slate-200'
-              : 'border-slate-200 bg-slate-50 text-slate-800';
-
-  const dotColor =
-    coaching.tone === 'amber'
-      ? isDarkMode
-        ? 'bg-amber-400'
-        : 'bg-amber-600'
-      : coaching.tone === 'rose'
-        ? isDarkMode
-          ? 'bg-rose-400'
-          : 'bg-rose-600'
-        : coaching.tone === 'sky'
-          ? isDarkMode
-            ? 'bg-sky-400'
-            : 'bg-sky-600'
-          : coaching.tone === 'teal'
-            ? isDarkMode
-              ? 'bg-teal-400'
-              : 'bg-teal-600'
-            : isDarkMode
-              ? 'bg-slate-400'
-              : 'bg-slate-500';
+  const styles = getCoachingToneClasses(coaching.tone, isDarkMode);
 
   return (
     <div
       role="status"
-      className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs leading-snug min-w-0 ${bannerStyles}`}
+      className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs leading-snug min-w-0 ${styles.banner}`}
     >
-      <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+      <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${styles.dot}`} />
       <span className="min-w-0 break-words">{coaching.text}</span>
     </div>
   );
@@ -175,28 +175,40 @@ export const SegmentedReserveBar: React.FC<{
   );
 };
 
-export const IntuitiveMicroDock: React.FC<{
-  left?: React.ReactNode;
-  center?: React.ReactNode;
-  right?: React.ReactNode;
-  hint: string;
+export const IntuitiveCommandBar: React.FC<{
+  primary?: React.ReactNode;
+  controls?: React.ReactNode;
+  utilities?: React.ReactNode;
+  coaching?: IntuitiveLiveCoaching;
   isDarkMode: boolean;
-}> = ({ left, center, right, hint, isDarkMode }) => {
+}> = ({ primary, controls, utilities, coaching, isDarkMode }) => {
   const { cardSurface } = getIntuitiveBentoSurface(isDarkMode);
+  const coachingStyles = coaching ? getCoachingToneClasses(coaching.tone, isDarkMode) : null;
   return (
-    <div className={`rounded-2xl border px-3 py-2.5 flex flex-col gap-2 min-w-0 ${cardSurface}`}>
+    <div
+      data-intuitive-command-bar="true"
+      className={`rounded-2xl border px-3 py-2 flex flex-col gap-2 min-w-0 ${cardSurface}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        {left && <div className="flex flex-wrap items-center gap-2 min-w-0">{left}</div>}
-        {center && <div className="flex flex-wrap items-center gap-2 min-w-0">{center}</div>}
-        {right && <div className="flex flex-wrap items-center gap-2 ml-auto">{right}</div>}
+        {primary && (
+          <div data-intuitive-primary="true" className="flex flex-wrap items-center gap-2 min-w-0">
+            {primary}
+          </div>
+        )}
+        {controls && <div className="flex flex-wrap items-center gap-2 min-w-0">{controls}</div>}
+        {utilities && <div className="flex flex-wrap items-center gap-2 ml-auto">{utilities}</div>}
       </div>
-      <div
-        className={`pt-2 border-t text-[11px] leading-snug ${
-          isDarkMode ? 'border-slate-800/75 text-slate-400' : 'border-slate-200 text-slate-600'
-        }`}
-      >
-        {hint}
-      </div>
+      {coaching && coachingStyles && (
+        <div
+          role="status"
+          className={`pt-1.5 border-t flex items-center gap-2 text-xs leading-snug min-w-0 ${
+            isDarkMode ? 'border-slate-800/75' : 'border-slate-200'
+          } ${coachingStyles.text}`}
+        >
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${coachingStyles.dot}`} />
+          <span className="min-w-0 break-words">{coaching.text}</span>
+        </div>
+      )}
     </div>
   );
 };

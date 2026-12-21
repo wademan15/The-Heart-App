@@ -24,8 +24,7 @@ import { VAGAL_WARMUP_SEC, type VagalReadinessState } from '../../../services/va
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -243,19 +242,140 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
         : '--';
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner
-        coaching={{
-          text: `${coach.title}: ${coach.detail}`,
-          tone: coach.tone
-        }}
-        isDarkMode={isDarkMode}
-      />
-
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice
         notice={captureNotice?.text ?? null}
         onDismiss={onDismissCaptureNotice}
         isDarkMode={isDarkMode}
+      />
+
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={{
+          text: `${coach.title}: ${coach.detail}`,
+          tone: coach.tone
+        }}
+        primary={
+          <div className="flex flex-wrap items-center gap-2">
+            {capture ? (
+              <button
+                type="button"
+                onClick={onCancelCapture}
+                className={`h-8 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 ${
+                  isDarkMode
+                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
+                    : 'border-rose-400 bg-rose-50 text-rose-800'
+                }`}
+              >
+                <Square size={11} /> Stop
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onStartCapture}
+                disabled={!isPowered || readiness.count < 4 || readiness.signalNoisy}
+                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${
+                  isDarkMode
+                    ? 'border-teal-500/60 bg-teal-950/50 text-teal-200 hover:bg-teal-900/50'
+                    : 'border-teal-500 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                }`}
+              >
+                <Play size={11} /> Start reading
+              </button>
+            )}
+            {!capture && (
+              <ActionSegmentedControl<number>
+                ariaLabel="Reading duration"
+                value={durationSec}
+                onChange={onSetDurationSec}
+                accent="cyan"
+                isDarkMode={isDarkMode}
+                options={[
+                  { value: 120, label: '2m' },
+                  { value: 180, label: '3m' },
+                  { value: 300, label: '5m' }
+                ]}
+              />
+            )}
+          </div>
+        }
+        controls={
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className={`text-[11px] font-medium ${s.subtleText}`}>Age</span>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onUpdateAge(userAge - 1)}
+                className={`p-1.5 rounded-lg border ${s.innerSurface} ${s.headingText}`}
+                aria-label="Decrease age"
+              >
+                <Minus size={11} />
+              </button>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={NORM_MIN_AGE}
+                max={NORM_MAX_AGE}
+                value={ageDraft}
+                onChange={e => onAgeDraftChange(e.target.value)}
+                onBlur={() => {
+                  const n = parseInt(ageDraft, 10);
+                  if (Number.isFinite(n)) onUpdateAge(n);
+                  else onAgeDraftChange(String(userAge));
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+                className={`w-12 text-center text-xs font-semibold tabular-nums rounded-lg border py-1 ${
+                  isDarkMode
+                    ? 'bg-slate-950 border-slate-700 text-slate-100'
+                    : 'bg-white border-slate-300 text-slate-900'
+                }`}
+                aria-label="Your age"
+              />
+              <button
+                type="button"
+                onClick={() => onUpdateAge(userAge + 1)}
+                className={`p-1.5 rounded-lg border ${s.innerSurface} ${s.headingText}`}
+                aria-label="Increase age"
+              >
+                <Plus size={11} />
+              </button>
+            </div>
+
+            <ActionSegmentedControl<VagalSex>
+              ariaLabel="Compare with"
+              value={sex}
+              onChange={onUpdateSex}
+              accent="cyan"
+              isDarkMode={isDarkMode}
+              options={[
+                { value: 'female', label: 'Women' },
+                { value: 'male', label: 'Men' },
+                { value: 'pooled', label: 'All' }
+              ]}
+            />
+            {profileSessionOnlyNote && (
+              <span className={`text-[10px] ${s.subtleText}`}>preview only</span>
+            )}
+          </div>
+        }
+        utilities={
+          <button
+            type="button"
+            onClick={onToggleCaptureChime}
+            className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
+              captureChime && !isMasterMuted
+                ? isDarkMode
+                  ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
+                  : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                : `${s.innerSurface} ${s.subtleText}`
+            }`}
+          >
+            {captureChime && !isMasterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
+            {isMasterMuted ? 'Muted' : captureChime ? 'Chime On' : 'Chime'}
+          </button>
+        }
       />
 
       {!capture && lastResultId && latest?.id === lastResultId && (
@@ -298,7 +418,7 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Card: Hero Age Dial + Peer Comparison */}
         <IntuitiveBentoCard
           title="Nervous-system age"
@@ -533,133 +653,6 @@ export const VagalAgeIntuitiveBento: React.FC<VagalAgeIntuitiveBentoProps> = ({
           </div>
         )}
       </div>
-
-      {/* Unified Bottom Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        hint="Sit or lie still and breathe naturally during a calm reading. Morning readings give the cleanest trend over time."
-        left={
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className={`text-[11px] font-medium ${s.subtleText}`}>Age</span>
-            <div className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onUpdateAge(userAge - 1)}
-                className={`p-1.5 rounded-lg border ${s.innerSurface} ${s.headingText}`}
-                aria-label="Decrease age"
-              >
-                <Minus size={11} />
-              </button>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={NORM_MIN_AGE}
-                max={NORM_MAX_AGE}
-                value={ageDraft}
-                onChange={e => onAgeDraftChange(e.target.value)}
-                onBlur={() => {
-                  const n = parseInt(ageDraft, 10);
-                  if (Number.isFinite(n)) onUpdateAge(n);
-                  else onAgeDraftChange(String(userAge));
-                }}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                }}
-                className={`w-12 text-center text-xs font-semibold tabular-nums rounded-lg border py-1 ${
-                  isDarkMode
-                    ? 'bg-slate-950 border-slate-700 text-slate-100'
-                    : 'bg-white border-slate-300 text-slate-900'
-                }`}
-                aria-label="Your age"
-              />
-              <button
-                type="button"
-                onClick={() => onUpdateAge(userAge + 1)}
-                className={`p-1.5 rounded-lg border ${s.innerSurface} ${s.headingText}`}
-                aria-label="Increase age"
-              >
-                <Plus size={11} />
-              </button>
-            </div>
-
-            <ActionSegmentedControl<VagalSex>
-              ariaLabel="Compare with"
-              value={sex}
-              onChange={onUpdateSex}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-              options={[
-                { value: 'female', label: 'Women' },
-                { value: 'male', label: 'Men' },
-                { value: 'pooled', label: 'All' }
-              ]}
-            />
-            {profileSessionOnlyNote && (
-              <span className={`text-[10px] ${s.subtleText}`}>preview only</span>
-            )}
-          </div>
-        }
-        right={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!capture && (
-              <ActionSegmentedControl<number>
-                ariaLabel="Reading duration"
-                value={durationSec}
-                onChange={onSetDurationSec}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                options={[
-                  { value: 120, label: '2m' },
-                  { value: 180, label: '3m' },
-                  { value: 300, label: '5m' }
-                ]}
-              />
-            )}
-
-            <button
-              type="button"
-              onClick={onToggleCaptureChime}
-              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
-                captureChime && !isMasterMuted
-                  ? isDarkMode
-                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                  : `${s.innerSurface} ${s.subtleText}`
-              }`}
-            >
-              {captureChime && !isMasterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              {isMasterMuted ? 'Muted' : captureChime ? 'Chime On' : 'Chime'}
-            </button>
-
-            {capture ? (
-              <button
-                type="button"
-                onClick={onCancelCapture}
-                className={`h-8 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 ${
-                  isDarkMode
-                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-200'
-                    : 'border-rose-400 bg-rose-50 text-rose-800'
-                }`}
-              >
-                <Square size={11} /> Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onStartCapture}
-                disabled={!isPowered || readiness.count < 4 || readiness.signalNoisy}
-                className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${
-                  isDarkMode
-                    ? 'border-teal-500/60 bg-teal-950/50 text-teal-200 hover:bg-teal-900/50'
-                    : 'border-teal-500 bg-teal-50 text-teal-900 hover:bg-teal-100'
-                }`}
-              >
-                <Play size={11} /> Start reading
-              </button>
-            )}
-          </div>
-        }
-      />
     </div>
   );
 };

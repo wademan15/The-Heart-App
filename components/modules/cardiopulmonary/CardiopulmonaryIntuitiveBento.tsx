@@ -4,8 +4,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -195,11 +194,63 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
   }`;
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={statusNotice} onDismiss={onDismissNotice} isDarkMode={isDarkMode} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          canControlPacer ? (
+            <button type="button" onClick={onToggleUnifiedPacer} className={linkedPacerRunning ? btnCls : primaryBtnCls}>
+              {linkedPacerRunning ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
+              {linkedPacerRunning
+                ? linkedRateBpm
+                  ? `Stop Guide (${linkedRateBpm.toFixed(1)}/m)`
+                  : 'Stop Guide'
+                : 'Start 6/min Breath Guide'}
+            </button>
+          ) : undefined
+        }
+        controls={
+          <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
+            {[55, 60, 65, 75].map(goal => (
+              <button
+                key={goal}
+                type="button"
+                onClick={() => onChangeLockThreshold(goal)}
+                className={`px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-colors ${
+                  lockThreshold === goal
+                    ? isDarkMode
+                      ? 'bg-slate-800 text-teal-300'
+                      : 'bg-white text-teal-800 shadow-xs'
+                    : subtleText
+                }`}
+              >
+                {goal}%
+              </button>
+            ))}
+          </div>
+        }
+        utilities={
+          <>
+            <button type="button" onClick={onToggleChime} className={chimeOn ? primaryBtnCls : btnCls}>
+              {chimeOn ? <Bell size={11} /> : <BellOff size={11} />}
+              {chimeOn ? 'Chime On' : 'Chime Off'}
+            </button>
+            <button type="button" onClick={onLogToMemory} disabled={!canLogToMemory} className={`${btnCls} disabled:opacity-45`}>
+              {loggedAt !== null ? <Check size={11} /> : <BookmarkPlus size={11} />}
+              {loggedAt !== null ? 'Saved' : 'Save to Calm Journal'}
+            </button>
+            <button type="button" onClick={onToggleFreeze} className={btnCls}>
+              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              {isFrozen ? 'Resume' : 'Pause'}
+            </button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Breath-Heart Sync */}
         <IntuitiveBentoCard
           title="Breath-Heart Sync"
@@ -323,61 +374,6 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
           </div>
         </div>
       </div>
-
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <>
-            {canControlPacer && (
-              <button type="button" onClick={onToggleUnifiedPacer} className={linkedPacerRunning ? btnCls : primaryBtnCls}>
-                {linkedPacerRunning ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
-                {linkedPacerRunning
-                  ? linkedRateBpm
-                    ? `Stop Guide (${linkedRateBpm.toFixed(1)}/m)`
-                    : 'Stop Guide'
-                  : 'Start 6/min Breath Guide'}
-              </button>
-            )}
-            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
-              {[55, 60, 65, 75].map(goal => (
-                <button
-                  key={goal}
-                  type="button"
-                  onClick={() => onChangeLockThreshold(goal)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-mono font-semibold transition-colors ${
-                    lockThreshold === goal
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-teal-800 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {goal}%
-                </button>
-              ))}
-            </div>
-          </>
-        }
-        center={
-          <>
-            <button type="button" onClick={onToggleChime} className={chimeOn ? primaryBtnCls : btnCls}>
-              {chimeOn ? <Bell size={11} /> : <BellOff size={11} />}
-              {chimeOn ? 'Chime On' : 'Chime Off'}
-            </button>
-            <button type="button" onClick={onLogToMemory} disabled={!canLogToMemory} className={`${btnCls} disabled:opacity-45`}>
-              {loggedAt !== null ? <Check size={11} /> : <BookmarkPlus size={11} />}
-              {loggedAt !== null ? 'Saved' : 'Save to Calm Journal'}
-            </button>
-          </>
-        }
-        right={
-          <button type="button" onClick={onToggleFreeze} className={btnCls}>
-            {isFrozen ? <Play size={11} /> : <Pause size={11} />}
-            {isFrozen ? 'Resume' : 'Pause'}
-          </button>
-        }
-        hint="Smooth, unhurried turns between breathing in and breathing out fold the comet trail into one steady, repeating oval."
-      />
     </div>
   );
 };

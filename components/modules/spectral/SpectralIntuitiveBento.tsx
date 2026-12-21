@@ -4,8 +4,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -203,11 +202,74 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
   ];
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={audioNotice} onDismiss={onDismissAudioNotice} isDarkMode={isDarkMode} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          <>
+            {canLinkPacer && (
+              <button type="button" onClick={onToggleBreathPacer} className={pacerRunningNow ? btnCls : primaryBtnCls}>
+                {pacerRunningNow ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
+                {pacerRunningNow
+                  ? `Stop Guide${activeBreathBpm ? ` (${activeBreathBpm.toFixed(1)}/m)` : ''}`
+                  : 'Start 6/min Breath Guide'}
+              </button>
+            )}
+            {onOpenBreathPacer && pacerRunningNow && (
+              <button type="button" onClick={onOpenBreathPacer} className={btnCls}>
+                Breath Studio
+              </button>
+            )}
+          </>
+        }
+        controls={
+          <>
+            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
+              {(
+                [
+                  { w: 64 as const, label: '1m' },
+                  { w: 150 as const, label: '2.5m' },
+                  { w: 300 as const, label: '5m' }
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.w}
+                  type="button"
+                  onClick={() => onChangeWindowSec(opt.w)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    windowSec === opt.w
+                      ? isDarkMode
+                        ? 'bg-slate-800 text-teal-300'
+                        : 'bg-white text-teal-800 shadow-xs'
+                      : subtleText
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={onToggleLogY} className={logY ? primaryBtnCls : btnCls}>
+              Show Small Waves
+            </button>
+          </>
+        }
+        utilities={
+          <>
+            <button type="button" onClick={onToggleFreeze} className={btnCls} disabled={!summary && !isFrozen}>
+              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              {isFrozen ? 'Resume' : 'Pause'}
+            </button>
+            <button type="button" onClick={onExportPng} className={btnCls} disabled={!summary}>
+              <Download size={11} /> Save Picture
+            </button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Heart Rhythm Equalizer */}
         <IntuitiveBentoCard
           title="Heart Rhythm Equalizer"
@@ -353,70 +415,6 @@ export const SpectralIntuitiveBento: React.FC<SpectralIntuitiveBentoProps> = ({
           </div>
         </div>
       </div>
-
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <>
-            {canLinkPacer && (
-              <button type="button" onClick={onToggleBreathPacer} className={pacerRunningNow ? btnCls : primaryBtnCls}>
-                {pacerRunningNow ? <Square size={11} fill="currentColor" /> : <Wind size={12} />}
-                {pacerRunningNow
-                  ? `Stop Guide${activeBreathBpm ? ` (${activeBreathBpm.toFixed(1)}/m)` : ''}`
-                  : 'Start 6/min Breath Guide'}
-              </button>
-            )}
-            {onOpenBreathPacer && pacerRunningNow && (
-              <button type="button" onClick={onOpenBreathPacer} className={btnCls}>
-                Breath Studio
-              </button>
-            )}
-          </>
-        }
-        center={
-          <>
-            <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
-              {(
-                [
-                  { w: 64 as const, label: '1m' },
-                  { w: 150 as const, label: '2.5m' },
-                  { w: 300 as const, label: '5m' }
-                ] as const
-              ).map(opt => (
-                <button
-                  key={opt.w}
-                  type="button"
-                  onClick={() => onChangeWindowSec(opt.w)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    windowSec === opt.w
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-teal-800 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <button type="button" onClick={onToggleLogY} className={logY ? primaryBtnCls : btnCls}>
-              Show Small Waves
-            </button>
-          </>
-        }
-        right={
-          <>
-            <button type="button" onClick={onToggleFreeze} className={btnCls} disabled={!summary && !isFrozen}>
-              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
-              {isFrozen ? 'Resume' : 'Pause'}
-            </button>
-            <button type="button" onClick={onExportPng} className={btnCls} disabled={!summary}>
-              <Download size={11} /> Save Picture
-            </button>
-          </>
-        }
-        hint="Steady 6-breaths-per-minute breathing gathers scattered rhythm bars into one tall, clean mountain inside the Calm Sweet Spot."
-      />
     </div>
   );
 };

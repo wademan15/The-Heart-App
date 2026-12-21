@@ -7,8 +7,7 @@ import type { PoincareBaseline, PoincareStats } from '../../../services/poincare
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -191,16 +190,119 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
           : 'Compact cluster';
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coach} isDarkMode={isDarkMode} />
-
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice
         notice={statusNotice?.text ?? null}
         onDismiss={onDismissNotice}
         isDarkMode={isDarkMode}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,350px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coach}
+        primary={
+          (canStartLinkedPacer || linkedPacerRunning) ? (
+            <button
+              type="button"
+              onClick={onTogglePacer}
+              className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                linkedPacerRunning
+                  ? isDarkMode
+                    ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
+                    : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                  : isDarkMode
+                    ? 'border-teal-500/60 bg-teal-950/60 text-teal-200 hover:bg-teal-900/60'
+                    : 'border-teal-600/60 bg-teal-600 text-white hover:bg-teal-700'
+              }`}
+            >
+              {linkedPacerRunning ? <Square size={11} /> : <Wind size={12} />}
+              {linkedPacerRunning
+                ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}`
+                : 'Pace 6/min'}
+            </button>
+          ) : undefined
+        }
+        controls={
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionSegmentedControl<TrailWindow>
+              ariaLabel="Beat history trail"
+              options={[
+                { value: 30, label: '30 beats' },
+                { value: 60, label: '60 beats' },
+                { value: 120, label: '120 beats' }
+              ]}
+              value={trailWindow}
+              onChange={onChangeTrailWindow}
+              accent="cyan"
+              isDarkMode={isDarkMode}
+            />
+
+            <ActionSegmentedControl<CompareMode>
+              ariaLabel="Compare oval"
+              options={[
+                { value: 'off', label: 'Live only' },
+                { value: 'rest', label: hasRestBaseline ? 'Calm ref' : 'No calm ref' },
+                { value: 'last', label: hasLastBaseline ? 'Last session' : 'No prior' }
+              ]}
+              value={compare}
+              onChange={onChangeCompare}
+              accent="amber"
+              isDarkMode={isDarkMode}
+            />
+          </div>
+        }
+        utilities={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onSaveRest}
+              disabled={!canSaveBaseline}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${
+                confirmOverwrite
+                  ? isDarkMode
+                    ? 'border-amber-500/60 bg-amber-950/45 text-amber-200'
+                    : 'border-amber-500 bg-amber-50 text-amber-900'
+                  : `${s.innerSurface} ${s.headingText}`
+              }`}
+            >
+              <Bookmark size={12} />
+              {confirmOverwrite ? 'Tap to update' : hasRestBaseline ? 'Update Calm' : 'Save Calm'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleFreeze}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
+                isFrozen
+                  ? isDarkMode
+                    ? 'border-sky-500/50 bg-sky-950/40 text-sky-200'
+                    : 'border-sky-400 bg-sky-50 text-sky-800'
+                  : `${s.innerSurface} ${s.subtleText}`
+              }`}
+            >
+              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
+              {isFrozen ? 'Resume' : 'Pause'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
+                audioActive
+                  ? isDarkMode
+                    ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
+                    : 'border-teal-500 bg-teal-50 text-teal-800'
+                  : `${s.innerSurface} ${s.subtleText}`
+              }`}
+            >
+              {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+              Sound
+            </button>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,320px)_1fr] gap-3.5 min-w-0">
         {/* Left Card: Beat Flexibility + Slowing/Speeding Balance + Shape + Wave */}
         <IntuitiveBentoCard
           title="Beat flexibility"
@@ -363,109 +465,6 @@ export const PoincareIntuitiveBento: React.FC<PoincareIntuitiveBentoProps> = ({
           </div>
         </IntuitiveBentoCard>
       </div>
-
-      {/* Bottom Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        hint="Each dot plots one heartbeat next to the following beat. Slow, easy out-breaths smoothly open the teal cloud."
-        left={
-          <div className="flex flex-wrap items-center gap-2">
-            <ActionSegmentedControl<TrailWindow>
-              ariaLabel="Beat history trail"
-              options={[
-                { value: 30, label: '30 beats' },
-                { value: 60, label: '60 beats' },
-                { value: 120, label: '120 beats' }
-              ]}
-              value={trailWindow}
-              onChange={onChangeTrailWindow}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-            />
-
-            <ActionSegmentedControl<CompareMode>
-              ariaLabel="Compare oval"
-              options={[
-                { value: 'off', label: 'Live only' },
-                { value: 'rest', label: hasRestBaseline ? 'Calm ref' : 'No calm ref' },
-                { value: 'last', label: hasLastBaseline ? 'Last session' : 'No prior' }
-              ]}
-              value={compare}
-              onChange={onChangeCompare}
-              accent="amber"
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        }
-        right={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(canStartLinkedPacer || linkedPacerRunning) && (
-              <button
-                type="button"
-                onClick={onTogglePacer}
-                className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition ${
-                  linkedPacerRunning
-                    ? isDarkMode
-                      ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
-                      : 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                    : `${s.innerSurface} ${s.headingText}`
-                }`}
-              >
-                {linkedPacerRunning ? <Square size={11} /> : <Wind size={12} />}
-                {linkedPacerRunning
-                  ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}`
-                  : 'Pace 6/min'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={onSaveRest}
-              disabled={!canSaveBaseline}
-              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 transition disabled:opacity-45 disabled:cursor-not-allowed ${
-                confirmOverwrite
-                  ? isDarkMode
-                    ? 'border-amber-500/60 bg-amber-950/45 text-amber-200'
-                    : 'border-amber-500 bg-amber-50 text-amber-900'
-                  : `${s.innerSurface} ${s.headingText}`
-              }`}
-            >
-              <Bookmark size={12} />
-              {confirmOverwrite ? 'Tap to update' : hasRestBaseline ? 'Update Calm' : 'Save Calm'}
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleFreeze}
-              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                isFrozen
-                  ? isDarkMode
-                    ? 'border-sky-500/50 bg-sky-950/40 text-sky-200'
-                    : 'border-sky-400 bg-sky-50 text-sky-800'
-                  : `${s.innerSurface} ${s.subtleText}`
-              }`}
-            >
-              {isFrozen ? <Play size={11} /> : <Pause size={11} />}
-              {isFrozen ? 'Resume' : 'Pause'}
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleAudio}
-              className={`h-8 px-2.5 rounded-xl border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                audioActive
-                  ? isDarkMode
-                    ? 'border-teal-500/50 bg-teal-950/40 text-teal-200'
-                    : 'border-teal-500 bg-teal-50 text-teal-800'
-                  : `${s.innerSurface} ${s.subtleText}`
-              }`}
-            >
-              {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              Sound
-            </button>
-          </div>
-        }
-      />
     </div>
   );
 };

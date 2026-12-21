@@ -14,8 +14,7 @@ import {
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
 import {
@@ -287,12 +286,121 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
         : 'Part 3 of 3 · Breath Rebound';
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={audioNotice} onDismiss={onDismissAudioNotice} isDarkMode={isDarkMode} />
       <IntuitiveAudioNotice notice={testNotice} onDismiss={onDismissTestNotice} isDarkMode={isDarkMode} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,350px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={(calibrating || quality.sqiGated) && testPhase === 'idle'}
+              onClick={testPhase === 'idle' ? onStartTest : onCancelTest}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 ${
+                testPhase !== 'idle'
+                  ? isDarkMode
+                    ? 'border border-amber-500/45 bg-amber-500/15 text-amber-200'
+                    : 'border border-amber-400 bg-amber-50 text-amber-900'
+                  : 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+              }`}
+            >
+              {testPhase === 'idle' ? <Play size={12} fill="currentColor" /> : <Square size={11} />}
+              <span>{testPhase === 'idle' ? 'Start Brain Test' : 'Stop Test'}</span>
+            </button>
+            {canDrivePacer && (
+              <button
+                type="button"
+                onClick={onTogglePacer}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                  linkedPacerRunning
+                    ? isDarkMode
+                      ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
+                      : 'bg-teal-50 border-teal-400 text-teal-800'
+                    : `${innerSurface} ${headingText}`
+                }`}
+              >
+                {linkedPacerRunning ? <Square size={11} /> : <Wind size={12} />}
+                <span>{linkedPacerRunning ? 'Stop Breath' : `Recharge ${personalRfBpm.toFixed(1)}/m`}</span>
+              </button>
+            )}
+          </div>
+        }
+        controls={
+          <div
+            role="tablist"
+            aria-label="Select brain challenge"
+            className={`inline-flex items-center p-0.5 rounded-xl border ${innerSurface}`}
+          >
+            {(
+              [
+                { value: 'STROOP', label: 'Color Match' },
+                { value: 'MATH', label: 'Quick Math' }
+              ] as const
+            ).map(opt => {
+              const active = taskMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  disabled={testPhase !== 'idle'}
+                  onClick={() => onSelectTaskMode(opt.value)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
+                    active
+                      ? isDarkMode
+                        ? 'bg-slate-800 text-teal-300'
+                        : 'bg-white text-slate-900 shadow-xs'
+                      : subtleText
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        }
+        utilities={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={(calibrating || quality.sqiGated) && baselineAnchor === null}
+              onClick={onToggleAnchor}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors disabled:opacity-45 ${
+                baselineAnchor !== null
+                  ? isDarkMode
+                    ? 'bg-amber-500/15 border-amber-500/45 text-amber-200'
+                    : 'bg-amber-50 border-amber-400 text-amber-900'
+                  : `${innerSurface} ${headingText}`
+              }`}
+            >
+              {baselineAnchor !== null ? <X size={12} /> : <Bookmark size={12} />}
+              <span>{baselineAnchor !== null ? `Clear ${Math.round(baselineAnchor)}` : 'Mark Level'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              aria-pressed={audioActive}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
+                audioActive
+                  ? isDarkMode
+                    ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
+                    : 'bg-teal-50 border-teal-400 text-teal-800'
+                  : `${innerSurface} ${subtleText}`
+              }`}
+            >
+              {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
+              <span>Tone</span>
+            </button>
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,320px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Live Brain Battery Gauge + Calm Focus Sync Bar */}
         <IntuitiveBentoCard
           title="Live Brain Battery"
@@ -538,118 +646,6 @@ export const NeuroIntuitiveBento: React.FC<NeuroIntuitiveBentoProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Bottom Whisper-Clean Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <div
-            role="tablist"
-            aria-label="Select brain challenge"
-            className={`inline-flex items-center p-0.5 rounded-xl border ${innerSurface}`}
-          >
-            {(
-              [
-                { value: 'STROOP', label: 'Color Match' },
-                { value: 'MATH', label: 'Quick Math' }
-              ] as const
-            ).map(opt => {
-              const active = taskMode === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  disabled={testPhase !== 'idle'}
-                  onClick={() => onSelectTaskMode(opt.value)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
-                    active
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-slate-900 shadow-xs'
-                      : subtleText
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        }
-        center={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={(calibrating || quality.sqiGated) && baselineAnchor === null}
-              onClick={onToggleAnchor}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors disabled:opacity-45 ${
-                baselineAnchor !== null
-                  ? isDarkMode
-                    ? 'bg-amber-500/15 border-amber-500/45 text-amber-200'
-                    : 'bg-amber-50 border-amber-400 text-amber-900'
-                  : `${innerSurface} ${headingText}`
-              }`}
-            >
-              {baselineAnchor !== null ? <X size={12} /> : <Bookmark size={12} />}
-              <span>{baselineAnchor !== null ? `Clear ${Math.round(baselineAnchor)}` : 'Mark Level'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleAudio}
-              aria-pressed={audioActive}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
-                audioActive
-                  ? isDarkMode
-                    ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
-                    : 'bg-teal-50 border-teal-400 text-teal-800'
-                  : `${innerSurface} ${subtleText}`
-              }`}
-            >
-              {audioActive ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              <span>Tone</span>
-            </button>
-          </div>
-        }
-        right={
-          <div className="flex flex-wrap items-center gap-2">
-            {canDrivePacer && (
-              <button
-                type="button"
-                onClick={onTogglePacer}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                  linkedPacerRunning
-                    ? isDarkMode
-                      ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
-                      : 'bg-teal-50 border-teal-400 text-teal-800'
-                    : `${innerSurface} ${headingText}`
-                }`}
-              >
-                {linkedPacerRunning ? <Square size={11} /> : <Wind size={12} />}
-                <span>{linkedPacerRunning ? 'Stop Breath' : `Recharge ${personalRfBpm.toFixed(1)}/m`}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={(calibrating || quality.sqiGated) && testPhase === 'idle'}
-              onClick={testPhase === 'idle' ? onStartTest : onCancelTest}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-45 ${
-                testPhase !== 'idle'
-                  ? isDarkMode
-                    ? 'border border-amber-500/45 bg-amber-500/15 text-amber-200'
-                    : 'border border-amber-400 bg-amber-50 text-amber-900'
-                  : 'bg-teal-500 hover:bg-teal-400 text-slate-950'
-              }`}
-            >
-              {testPhase === 'idle' ? <Play size={12} fill="currentColor" /> : <Square size={11} />}
-              <span>{testPhase === 'idle' ? 'Start Brain Test' : 'Stop Test'}</span>
-            </button>
-          </div>
-        }
-        hint="Brain Test runs 1m calm rest, 90s Color Match or Quick Math focus, and 90s breath rebound to measure mental recovery."
-      />
     </div>
   );
 };

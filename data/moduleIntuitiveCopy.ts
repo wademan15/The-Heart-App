@@ -88,7 +88,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       steps: [
         'Pick a breathing style (Guided, Custom, Smooth Taper, or Breath Hold) and choose a preset pace or drag the timing sliders.',
         'Press Start Breathing and follow the rising and softening orb.',
-        'Use the bottom dock to turn on ocean waves, glide tones, chimes, or a gentle fade-out timer.'
+        'Use the top bar to turn on ocean waves, glide tones, chimes, or a gentle fade-out timer.'
       ],
       tips: ['Breathe in softly through your nose. Smooth matters more than deep.']
     }
@@ -269,7 +269,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       steps: [
         'Watch the mountain gather as you breathe steadily for about a minute.',
         'Aim to bring the peak into the shaded 4.5 to 7.5 breaths/min Calm Zone.',
-        'Use the 6/min Breath Guide in the bottom dock to lift your single-wave calm share.'
+        'Use the 6/min Breath Guide in the top bar to lift your single-wave calm share.'
       ]
     }
   },
@@ -310,7 +310,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       steps: [
         'Breathe with the orb: it warms and expands on inhale, then settles cool emerald-teal on exhale while showing your high-to-low heart swing.',
         'Watch the Exhale Drop bar beneath the orb cross the -12 goal marker as each out-breath dips into the calm floor.',
-        'Pick Resonance, Deep Brake, or Steady in the bottom dock and tap Start to add a gentle progress rim around the orb.'
+        'Pick Resonance, Deep Brake, or Steady in the top bar and tap Start to add a gentle progress rim around the orb.'
       ]
     }
   },
@@ -322,7 +322,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
         'Pairs a live Calm Age dial with an interactive comparison map and 7-day trend showing how young your resting recovery reads.',
       target: 'Steady calm reading younger than or matching your calendar age',
       steps: [
-        'Confirm your age and peer group in the dock, then sit calmly for 30 seconds while your heart settles.',
+        'Confirm your age and peer group in the top bar, then sit calmly for 30 seconds while your heart settles.',
         'Tap Start reading for a settled 2, 3, or 5 minute calm check and switch between Age map, 7-day curve, and Live 60s.',
         'Compare weekly mornings for the cleanest picture of your resting progress.'
       ]

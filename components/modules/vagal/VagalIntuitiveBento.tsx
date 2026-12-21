@@ -11,6 +11,9 @@ import {
   GameMode
 } from './waveSurferEngine';
 import {
+  IntuitiveCommandBar
+} from '../vagalHub/IntuitiveBentoPrimitives';
+import {
   buildIntuitiveLiveCoachingLine,
   computeCalmReservePct,
   createIntuitiveCanvasAnimState,
@@ -318,42 +321,185 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
     deepDropBpm: activeDrill.deepDropBpm
   });
 
-  const bannerStyles =
-    coachingLine.tone === 'amber'
-      ? isDarkMode
-        ? 'border-amber-500/35 bg-amber-950/20 text-amber-100'
-        : 'border-amber-300 bg-amber-50 text-amber-950'
-      : coachingLine.tone === 'teal'
-        ? isDarkMode
-          ? 'border-teal-500/30 bg-teal-950/20 text-teal-100'
-          : 'border-teal-300 bg-teal-50/75 text-teal-950'
-        : isDarkMode
-          ? 'border-slate-800 bg-slate-900/60 text-slate-200'
-          : 'border-slate-200 bg-slate-50 text-slate-800';
-
-  const bannerDotColor =
-    coachingLine.tone === 'amber'
-      ? isDarkMode
-        ? 'bg-amber-400'
-        : 'bg-amber-600'
-      : coachingLine.tone === 'teal'
-        ? isDarkMode
-          ? 'bg-teal-400'
-          : 'bg-teal-600'
-        : isDarkMode
-          ? 'bg-slate-400'
-          : 'bg-slate-500';
-
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      {/* Dynamic 1-Line Plain-English Explanation Banner */}
-      <div
-        role="status"
-        className={`rounded-xl border px-3.5 py-2.5 flex items-center gap-2.5 text-xs leading-snug ${bannerStyles}`}
-      >
-        <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${bannerDotColor}`} />
-        <span className="min-w-0">{coachingLine.text}</span>
-      </div>
+    <div className="flex flex-col gap-3 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={{
+          text: coachingLine.text,
+          tone: coachingLine.tone
+        }}
+        primary={
+          <>
+            {gameMode === 'PLAYING' ? (
+              <button
+                type="button"
+                onClick={onStopDrill}
+                className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums transition-colors whitespace-nowrap ${
+                  isDarkMode
+                    ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-rose-400/60'
+                    : 'border-teal-500 bg-white text-teal-900 hover:border-rose-500'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 transition-[width] duration-500 ${
+                    isDarkMode ? 'bg-teal-500/20' : 'bg-teal-500/15'
+                  }`}
+                  style={{ width: `${elapsedPct}%` }}
+                />
+                <Square size={11} fill="currentColor" className="relative z-10" />
+                <span className="relative z-10">
+                  {minsLeft}:{secsLeft} · Finish
+                </span>
+              </button>
+            ) : gameMode === 'COUNTDOWN' ? (
+              <button
+                type="button"
+                onClick={onStopDrill}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors whitespace-nowrap ${
+                  isDarkMode
+                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
+                    : 'border-amber-400 bg-amber-50 text-amber-900'
+                }`}
+              >
+                <X size={12} />
+                <span>Cancel ({countdownSec}s)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartDrill(drillId)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Play size={12} fill="currentColor" />
+                <span>Start {Math.round(drillDurationSec / 60)}m</span>
+              </button>
+            )}
+
+            <div
+              role="tablist"
+              aria-label="Select breathing brake mode"
+              className={`inline-flex flex-wrap items-center p-0.5 rounded-xl border ${
+                isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              {DRILL_ORDER.map(dId => {
+                const active = drillId === dId;
+                return (
+                  <button
+                    key={dId}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onSelectDrill(dId)}
+                    title={INTUITIVE_DRILL_HINTS[dId]}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      active
+                        ? isDarkMode
+                          ? 'bg-slate-800 text-teal-300'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : isDarkMode
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {INTUITIVE_DRILL_LABELS[dId]}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        }
+        controls={
+          <>
+            <div
+              className={`inline-flex items-center rounded-xl border text-xs font-mono tabular-nums ${
+                isDarkMode ? 'bg-[#070d18] border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onNudgeCadence(-0.5)}
+                disabled={targetCadenceBpm <= 4.5}
+                aria-label="Slower breathing pace"
+                className="px-2 py-1 hover:text-teal-400 disabled:opacity-35 transition-colors"
+              >
+                <Minus size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={onResetCadence}
+                title={customCadenceBpm !== null ? 'Tap to reset to default pace' : 'Target breath pace'}
+                className="px-1.5 text-[11px] whitespace-nowrap"
+              >
+                {targetCadenceBpm.toFixed(1)} <span className={subtleText}>/m</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNudgeCadence(0.5)}
+                disabled={targetCadenceBpm >= 7.5}
+                aria-label="Faster breathing pace"
+                className="px-2 py-1 hover:text-teal-400 disabled:opacity-35 transition-colors"
+              >
+                <Plus size={11} />
+              </button>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Session length"
+              className={`inline-flex items-center p-0.5 rounded-xl border ${
+                isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              {DURATION_OPTIONS.map(opt => {
+                const active = drillDurationSec === opt.sec;
+                return (
+                  <button
+                    key={opt.sec}
+                    type="button"
+                    onClick={() => onSelectDuration(opt.sec)}
+                    disabled={gameMode === 'PLAYING' || gameMode === 'COUNTDOWN'}
+                    aria-pressed={active}
+                    className={`px-2 py-1 text-[11px] font-mono rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
+                      active
+                        ? isDarkMode
+                          ? 'bg-slate-800 text-teal-300'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : isDarkMode
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        }
+        utilities={
+          <button
+            type="button"
+            onClick={onToggleChimes}
+            aria-pressed={chimesOn}
+            title={chimesOn ? 'Mute breath catch chimes' : 'Enable subtle breath catch chimes'}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+              chimesOn
+                ? isDarkMode
+                  ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
+                  : 'bg-teal-50 border-teal-400 text-teal-800'
+                : isDarkMode
+                  ? 'bg-[#070d18] border-slate-800 text-slate-400 hover:text-slate-200'
+                  : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {chimesOn ? <Bell size={12} /> : <BellOff size={12} />}
+            <span>Chimes</span>
+          </button>
+        }
+      />
 
       {audioNotice && (
         <div
@@ -377,7 +523,7 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
       )}
 
       {/* Main 2-Column 30J Bento Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,350px)_1fr] gap-3.5 min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,320px)_1fr] gap-3.5 min-w-0">
         {/* Left Bento Card: Live Heart & Breath Orb + Labeled Exhale Drop Bar */}
         <div className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2 min-w-0 ${cardSurface}`}>
           <div className="flex flex-col gap-0.5 min-w-0">
@@ -743,184 +889,6 @@ export const VagalIntuitiveBento: React.FC<VagalIntuitiveBentoProps> = ({
           </div>
         </div>
       )}
-
-      {/* Single Whisper-Clean Bottom Drill & Pace Micro-Dock with Selected Mode Hint */}
-      <div className={`rounded-2xl border px-3 py-2.5 flex flex-col gap-2 min-w-0 ${cardSurface}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-          {/* Drill Selector */}
-          <div
-            role="tablist"
-            aria-label="Select breathing brake mode"
-            className={`inline-flex flex-wrap items-center p-0.5 rounded-xl border ${
-              isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
-            }`}
-          >
-            {DRILL_ORDER.map(dId => {
-              const active = drillId === dId;
-              return (
-                <button
-                  key={dId}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSelectDrill(dId)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    active
-                      ? isDarkMode
-                        ? 'bg-slate-800 text-teal-300'
-                        : 'bg-white text-slate-900 shadow-xs'
-                      : isDarkMode
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {INTUITIVE_DRILL_LABELS[dId]}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Center: Compact Pace Stepper + Duration Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className={`inline-flex items-center rounded-xl border text-xs font-mono tabular-nums ${
-                isDarkMode ? 'bg-[#070d18] border-slate-800/90 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => onNudgeCadence(-0.5)}
-                disabled={targetCadenceBpm <= 4.5}
-                aria-label="Slower breathing pace"
-                className="px-2.5 py-1.5 hover:text-teal-400 disabled:opacity-35 transition-colors"
-              >
-                <Minus size={11} />
-              </button>
-              <button
-                type="button"
-                onClick={onResetCadence}
-                title={customCadenceBpm !== null ? 'Tap to reset to default pace' : 'Target breath pace'}
-                className="px-1.5 text-[11px] whitespace-nowrap"
-              >
-                {targetCadenceBpm.toFixed(1)} <span className={subtleText}>/m</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNudgeCadence(0.5)}
-                disabled={targetCadenceBpm >= 7.5}
-                aria-label="Faster breathing pace"
-                className="px-2.5 py-1.5 hover:text-teal-400 disabled:opacity-35 transition-colors"
-              >
-                <Plus size={11} />
-              </button>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Session length"
-              className={`inline-flex items-center p-0.5 rounded-xl border ${
-                isDarkMode ? 'bg-[#070d18] border-slate-800/90' : 'bg-slate-100 border-slate-200'
-              }`}
-            >
-              {DURATION_OPTIONS.map(opt => {
-                const active = drillDurationSec === opt.sec;
-                return (
-                  <button
-                    key={opt.sec}
-                    type="button"
-                    onClick={() => onSelectDuration(opt.sec)}
-                    disabled={gameMode === 'PLAYING' || gameMode === 'COUNTDOWN'}
-                    aria-pressed={active}
-                    className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition-colors whitespace-nowrap disabled:opacity-45 ${
-                      active
-                        ? isDarkMode
-                          ? 'bg-slate-800 text-teal-300'
-                          : 'bg-white text-slate-900 shadow-xs'
-                        : isDarkMode
-                          ? 'text-slate-400 hover:text-slate-200'
-                          : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Right: Quiet Chimes + Primary CTA with inline progress */}
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              type="button"
-              onClick={onToggleChimes}
-              aria-pressed={chimesOn}
-              title={chimesOn ? 'Mute breath catch chimes' : 'Enable subtle breath catch chimes'}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                chimesOn
-                  ? isDarkMode
-                    ? 'bg-teal-500/15 border-teal-500/45 text-teal-200'
-                    : 'bg-teal-50 border-teal-400 text-teal-800'
-                  : isDarkMode
-                    ? 'bg-[#070d18] border-slate-800 text-slate-400 hover:text-slate-200'
-                    : 'bg-white border-slate-300 text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {chimesOn ? <Bell size={12} /> : <BellOff size={12} />}
-              <span>Chimes</span>
-            </button>
-
-            {gameMode === 'PLAYING' ? (
-              <button
-                type="button"
-                onClick={onStopDrill}
-                className={`relative overflow-hidden inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums transition-colors whitespace-nowrap ${
-                  isDarkMode
-                    ? 'border-teal-500/45 bg-slate-900 text-teal-200 hover:border-rose-400/60'
-                    : 'border-teal-500 bg-white text-teal-900 hover:border-rose-500'
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`absolute inset-y-0 left-0 transition-[width] duration-500 ${
-                    isDarkMode ? 'bg-teal-500/20' : 'bg-teal-500/15'
-                  }`}
-                  style={{ width: `${elapsedPct}%` }}
-                />
-                <Square size={11} fill="currentColor" className="relative z-10" />
-                <span className="relative z-10">
-                  {minsLeft}:{secsLeft} · Finish
-                </span>
-              </button>
-            ) : gameMode === 'COUNTDOWN' ? (
-              <button
-                type="button"
-                onClick={onStopDrill}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-mono font-semibold transition-colors whitespace-nowrap ${
-                  isDarkMode
-                    ? 'border-amber-500/45 bg-amber-500/15 text-amber-200'
-                    : 'border-amber-400 bg-amber-50 text-amber-900'
-                }`}
-              >
-                <X size={12} />
-                <span>Cancel ({countdownSec}s)</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onStartDrill(drillId)}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                <Play size={12} fill="currentColor" />
-                <span>Start {Math.round(drillDurationSec / 60)}m</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className={`pt-2 border-t text-[11px] leading-snug ${isDarkMode ? 'border-slate-800/75 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
-          {INTUITIVE_DRILL_HINTS[drillId]}
-        </div>
-      </div>
     </div>
   );
 };

@@ -20,8 +20,7 @@ import { CanvasDrawContext, CanvasStage } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
   IntuitiveBentoCard,
-  IntuitiveCoachingBanner,
-  IntuitiveMicroDock,
+  IntuitiveCommandBar,
   SegmentedReserveBar,
   getIntuitiveBentoSurface
 } from '../vagalHub/IntuitiveBentoPrimitives';
@@ -238,11 +237,206 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
   }`;
 
   return (
-    <div className="flex flex-col gap-3.5 min-w-0">
-      <IntuitiveCoachingBanner coaching={coaching} isDarkMode={isDarkMode} />
+    <div className="flex flex-col gap-3 min-w-0">
       <IntuitiveAudioNotice notice={audioNotice} onDismiss={onDismissAudioNotice} isDarkMode={isDarkMode} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(280px,340px)_1fr] gap-3.5 min-w-0">
+      <IntuitiveCommandBar
+        isDarkMode={isDarkMode}
+        coaching={coaching}
+        primary={
+          <>
+            {(studioMode === 'STANDARD' || studioMode === 'COMPOSER') && (
+              <button
+                type="button"
+                onClick={onStartStopPrimary}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  isAnyRunning
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : isDarkMode
+                      ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+                      : 'bg-teal-600 hover:bg-teal-700 text-white'
+                }`}
+              >
+                {isAnyRunning ? <Square size={11} fill="currentColor" /> : <Play size={11} fill="currentColor" />}
+                {isAnyRunning ? 'Stop Breathing' : 'Start Breathing'}
+              </button>
+            )}
+            <button type="button" onClick={onToggleAudio} className={effectiveAudioActive ? primaryBtnCls : btnCls}>
+              {effectiveAudioActive ? <Volume2 size={11} /> : <VolumeX size={11} />}
+              {isMasterMuted ? 'Muted' : effectiveAudioActive ? 'Sound On' : 'Sound Off'}
+            </button>
+            <button
+              type="button"
+              onClick={onDockPacer}
+              className={btnCls}
+              title="Minimize guide into the floating bottom pill while exploring other labs"
+            >
+              <Minimize2 size={11} /> Dock Pill
+            </button>
+          </>
+        }
+        controls={
+          <>
+            <div className={`inline-flex flex-wrap items-center gap-1 ${subtleText}`}>
+              <Waves size={12} className="shrink-0" />
+              {NOISE_PROFILES.map(n => {
+                const active = (audioConfig.noiseType || 'brown') === n.id;
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => onSelectNoiseColor(n.id)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap ${
+                      active
+                        ? isDarkMode
+                          ? 'bg-slate-800 border-teal-500/50 text-teal-200'
+                          : 'bg-teal-50 border-teal-500 text-teal-900'
+                        : `${innerSurface} ${subtleText}`
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.colorHex }} />
+                    {n.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" onClick={onToggleTone} className={isToneOn ? primaryBtnCls : btnCls}>
+              <AudioWaveform size={11} /> {isToneOn ? 'Tone On' : 'Tone Off'}
+            </button>
+            <button type="button" onClick={onToggleChime} className={isChimeOn ? primaryBtnCls : btnCls}>
+              {isChimeOn ? <Bell size={11} /> : <BellOff size={11} />} Chimes
+            </button>
+          </>
+        }
+        utilities={
+          <>
+            <button type="button" onClick={onToggleAudioSettings} className={showAudioSettings ? primaryBtnCls : btnCls}>
+              <Sliders size={11} /> Sound Mixer
+            </button>
+            <div className="inline-flex flex-wrap items-center gap-1">
+              <Timer size={12} className={subtleText} />
+              {timerOptions.map(opt => (
+                <button
+                  key={opt.minutes}
+                  type="button"
+                  onClick={() => onSelectTargetMinutes(opt.minutes)}
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${
+                    targetMinutes === opt.minutes
+                      ? isDarkMode
+                        ? 'border-teal-500/50 bg-teal-950/40 text-teal-300'
+                        : 'border-teal-500 bg-teal-50 text-teal-800'
+                      : `${innerSurface} ${subtleText}`
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </>
+        }
+      />
+
+      {/* Collapsible Sound Mixer Drawer */}
+      {showAudioSettings && (
+        <IntuitiveBentoCard
+          title="Breath Sound Mixer"
+          caption={`Master volume ${Math.round(sensoryMasterVol * 100)}%`}
+          rightHeader={
+            <button type="button" onClick={onToggleAudioSettings} className={btnCls}>
+              Done
+            </button>
+          }
+          isDarkMode={isDarkMode}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="min-w-0">
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className={subtleText}>Ocean Wave</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>{Math.round(audioConfig.waveVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audioConfig.waveVolume}
+                onChange={e => setAudioConfig(p => ({ ...p, waveVolume: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-teal-500"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className={subtleText}>Glide Tone</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>{Math.round((audioConfig.toneVolume ?? 0) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audioConfig.toneVolume ?? 0}
+                onChange={e => setAudioConfig(p => ({ ...p, toneVolume: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-sky-500"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex justify-between text-[11px] mb-1">
+                <span className={subtleText}>Phase Chime</span>
+                <span className={`font-mono tabular-nums ${headingText}`}>{Math.round(audioConfig.chimeVolume * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audioConfig.chimeVolume}
+                onChange={e => setAudioConfig(p => ({ ...p, chimeVolume: parseFloat(e.target.value) }))}
+                className="w-full h-1.5 accent-amber-500"
+              />
+            </div>
+            <div className="min-w-0">
+              <div className={`text-[11px] mb-1 ${subtleText}`}>Chime Voice</div>
+              <div className="grid grid-cols-3 gap-1">
+                {(['bowl', 'bell', 'chime'] as BellType[]).map(bt => (
+                  <button
+                    key={bt}
+                    type="button"
+                    onClick={() => setAudioConfig(p => ({ ...p, bellType: bt }))}
+                    className={`py-1 rounded border text-[10px] font-semibold capitalize ${
+                      audioConfig.bellType === bt
+                        ? isDarkMode
+                          ? 'border-teal-500/50 bg-teal-950/40 text-teal-300'
+                          : 'border-teal-500 bg-teal-50 text-teal-800'
+                        : `${innerSurface} ${subtleText}`
+                    }`}
+                  >
+                    {bt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className={`flex flex-wrap items-center gap-2 pt-2 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
+            <button
+              type="button"
+              onClick={() => setAudioConfig(p => ({ ...p, voiceCues: !p.voiceCues }))}
+              className={audioConfig.voiceCues ? primaryBtnCls : btnCls}
+            >
+              <Mic size={11} /> Whisper Voice {audioConfig.voiceCues ? 'On' : 'Off'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudioConfig(p => ({ ...p, hapticCues: !p.hapticCues }))}
+              className={audioConfig.hapticCues ? primaryBtnCls : btnCls}
+            >
+              <Smartphone size={11} /> Haptic Pulse {audioConfig.hapticCues ? 'On' : 'Off'}
+            </button>
+          </div>
+        </IntuitiveBentoCard>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(250px,315px)_1fr] gap-3.5 min-w-0">
         {/* Left Hero Card: Living Breath Guide */}
         <IntuitiveBentoCard
           title="Living Breath Guide"
@@ -255,7 +449,7 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
           isDarkMode={isDarkMode}
           className="justify-between"
         >
-          <div className={`relative w-full h-[236px] sm:h-[252px] rounded-xl border overflow-hidden ${innerSurface}`}>
+          <div className={`relative w-full h-[204px] sm:h-[220px] rounded-xl border overflow-hidden ${innerSurface}`}>
             <CanvasStage
               onDraw={onDrawBreathOrb}
               isMinimized={isHidden}
@@ -301,33 +495,6 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
             </div>
 
             <SegmentedReserveBar pct={summary.calmSyncPct} isDarkMode={isDarkMode} ariaLabel="Heart-breath calm sync gauge" />
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              {(studioMode === 'STANDARD' || studioMode === 'COMPOSER') && (
-                <button
-                  type="button"
-                  onClick={onStartStopPrimary}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    isAnyRunning
-                      ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                      : isDarkMode
-                        ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
-                        : 'bg-teal-600 hover:bg-teal-700 text-white'
-                  }`}
-                >
-                  {isAnyRunning ? <Square size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
-                  {isAnyRunning ? 'Stop Breathing' : 'Start Breathing'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onDockPacer}
-                className={btnCls}
-                title="Minimize guide into the floating bottom pill while exploring other labs"
-              >
-                <Minimize2 size={12} /> Dock Pill
-              </button>
-            </div>
           </div>
         </IntuitiveBentoCard>
 
@@ -483,177 +650,6 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Collapsible Sound Mixer Drawer */}
-      {showAudioSettings && (
-        <IntuitiveBentoCard
-          title="Breath Sound Mixer"
-          caption={`Master volume ${Math.round(sensoryMasterVol * 100)}%`}
-          rightHeader={
-            <button type="button" onClick={onToggleAudioSettings} className={btnCls}>
-              Done
-            </button>
-          }
-          isDarkMode={isDarkMode}
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="min-w-0">
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className={subtleText}>Ocean Wave</span>
-                <span className={`font-mono tabular-nums ${headingText}`}>{Math.round(audioConfig.waveVolume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioConfig.waveVolume}
-                onChange={e => setAudioConfig(p => ({ ...p, waveVolume: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-teal-500"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className={subtleText}>Glide Tone</span>
-                <span className={`font-mono tabular-nums ${headingText}`}>{Math.round((audioConfig.toneVolume ?? 0) * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioConfig.toneVolume ?? 0}
-                onChange={e => setAudioConfig(p => ({ ...p, toneVolume: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-sky-500"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="flex justify-between text-[11px] mb-1">
-                <span className={subtleText}>Phase Chime</span>
-                <span className={`font-mono tabular-nums ${headingText}`}>{Math.round(audioConfig.chimeVolume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={audioConfig.chimeVolume}
-                onChange={e => setAudioConfig(p => ({ ...p, chimeVolume: parseFloat(e.target.value) }))}
-                className="w-full h-1.5 accent-amber-500"
-              />
-            </div>
-            <div className="min-w-0">
-              <div className={`text-[11px] mb-1 ${subtleText}`}>Chime Voice</div>
-              <div className="grid grid-cols-3 gap-1">
-                {(['bowl', 'bell', 'chime'] as BellType[]).map(bt => (
-                  <button
-                    key={bt}
-                    type="button"
-                    onClick={() => setAudioConfig(p => ({ ...p, bellType: bt }))}
-                    className={`py-1 rounded border text-[10px] font-semibold capitalize ${
-                      audioConfig.bellType === bt
-                        ? isDarkMode
-                          ? 'border-teal-500/50 bg-teal-950/40 text-teal-300'
-                          : 'border-teal-500 bg-teal-50 text-teal-800'
-                        : `${innerSurface} ${subtleText}`
-                    }`}
-                  >
-                    {bt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className={`flex flex-wrap items-center gap-2 pt-2 border-t ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
-            <button
-              type="button"
-              onClick={() => setAudioConfig(p => ({ ...p, voiceCues: !p.voiceCues }))}
-              className={audioConfig.voiceCues ? primaryBtnCls : btnCls}
-            >
-              <Mic size={11} /> Whisper Voice {audioConfig.voiceCues ? 'On' : 'Off'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAudioConfig(p => ({ ...p, hapticCues: !p.hapticCues }))}
-              className={audioConfig.hapticCues ? primaryBtnCls : btnCls}
-            >
-              <Smartphone size={11} /> Haptic Pulse {audioConfig.hapticCues ? 'On' : 'Off'}
-            </button>
-          </div>
-        </IntuitiveBentoCard>
-      )}
-
-      {/* Micro-Dock */}
-      <IntuitiveMicroDock
-        isDarkMode={isDarkMode}
-        left={
-          <>
-            <button type="button" onClick={onToggleAudio} className={effectiveAudioActive ? primaryBtnCls : btnCls}>
-              {effectiveAudioActive ? <Volume2 size={11} /> : <VolumeX size={11} />}
-              {isMasterMuted ? 'Muted' : effectiveAudioActive ? 'Sound On' : 'Sound Off'}
-            </button>
-            <div className={`inline-flex flex-wrap items-center gap-1 ${subtleText}`}>
-              <Waves size={12} className="shrink-0" />
-              {NOISE_PROFILES.map(n => {
-                const active = (audioConfig.noiseType || 'brown') === n.id;
-                return (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => onSelectNoiseColor(n.id)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold whitespace-nowrap ${
-                      active
-                        ? isDarkMode
-                          ? 'bg-slate-800 border-teal-500/50 text-teal-200'
-                          : 'bg-teal-50 border-teal-500 text-teal-900'
-                        : `${innerSurface} ${subtleText}`
-                    }`}
-                  >
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.colorHex }} />
-                    {n.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        }
-        center={
-          <>
-            <button type="button" onClick={onToggleTone} className={isToneOn ? primaryBtnCls : btnCls}>
-              <AudioWaveform size={11} /> {isToneOn ? 'Tone On' : 'Tone Off'}
-            </button>
-            <button type="button" onClick={onToggleChime} className={isChimeOn ? primaryBtnCls : btnCls}>
-              {isChimeOn ? <Bell size={11} /> : <BellOff size={11} />} Chimes
-            </button>
-            <button type="button" onClick={onToggleAudioSettings} className={showAudioSettings ? primaryBtnCls : btnCls}>
-              <Sliders size={11} /> Sound Mixer
-            </button>
-          </>
-        }
-        right={
-          <div className="inline-flex flex-wrap items-center gap-1">
-            <Timer size={12} className={subtleText} />
-            {timerOptions.map(opt => (
-              <button
-                key={opt.minutes}
-                type="button"
-                onClick={() => onSelectTargetMinutes(opt.minutes)}
-                className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${
-                  targetMinutes === opt.minutes
-                    ? isDarkMode
-                      ? 'border-teal-500/50 bg-teal-950/40 text-teal-300'
-                      : 'border-teal-500 bg-teal-50 text-teal-800'
-                    : `${innerSurface} ${subtleText}`
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        }
-        hint="Breathe softly through your nose — gentle, unforced breaths sync your heart and lungs far better than deep, effortful breaths."
-      />
     </div>
   );
 };
