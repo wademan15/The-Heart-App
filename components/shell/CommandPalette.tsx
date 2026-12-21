@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2 } from 'lucide-react';
-import { MODULE_CATALOG, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
+import { CHAPTER_META, MODULE_CATALOG, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
@@ -246,15 +246,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     // 11 Consolidated Suites
     for (const suite of SUITE_CATALOG) {
+      const plain = getModuleIntuitiveCopy(suite.id);
       if (
         !q ||
         suite.title.toLowerCase().includes(q) ||
         suite.shortTitle.toLowerCase().includes(q) ||
+        (plain?.title.toLowerCase().includes(q) ?? false) ||
+        (plain?.shortTitle.toLowerCase().includes(q) ?? false) ||
         suite.keywords.some(k => k.includes(q))
       ) {
         list.push({
           id: `suite-${suite.id}`,
-          label: suite.title,
+          label: (globalLens === 'INTUITIVE' && plain?.title) || suite.title,
           sublabel: `CONSOLIDATED SUITE · Jump to suite`,
           category: 'Instrument',
           onSelect: () => {
@@ -268,17 +271,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // All 44 Instruments (deep-links directly to suite tab or standalone lab)
     for (const mod of MODULE_CATALOG) {
       const plain = getModuleIntuitiveCopy(mod.id);
+      const ch = CHAPTER_META.find(c => c.id === mod.chapter);
+      const chapterLabel = ch ? (globalLens === 'INTUITIVE' ? ch.intuitiveLabel : ch.label) : mod.chapter;
       if (
         !q ||
         mod.title.toLowerCase().includes(q) ||
         (plain?.title.toLowerCase().includes(q) ?? false) ||
+        (plain?.shortTitle.toLowerCase().includes(q) ?? false) ||
         mod.shortTitle.toLowerCase().includes(q) ||
         mod.keywords.some(k => k.includes(q))
       ) {
         list.push({
           id: `mod-${mod.id}`,
-          label: (globalLens === 'INTUITIVE' && plain?.title) || mod.title,
-          sublabel: `${mod.chapter} · Jump to instrument (Shift+Enter for Focus Theater)`,
+          label: (globalLens === 'INTUITIVE' && plain?.title) || mod.shortTitle,
+          sublabel: `${chapterLabel} · Jump to instrument (Shift+Enter for Focus Theater)`,
           category: 'Instrument',
           onSelect: () => {
             onJumpToModule(mod.id);

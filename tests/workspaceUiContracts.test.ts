@@ -178,7 +178,7 @@ test('StyleEditor and ModuleInfo satisfy accessible close buttons and wrapping c
 
   assert.match(
     moduleInfo,
-    /<div className="min-w-0 flex-1">\s*<h3 className=\{`text-sm font-bold[^`]*\bbreak-words\b[^`]*`\}>\{data\.title\}<\/h3>/,
+    /<div className="min-w-0 flex-1">\s*<h3 className=\{`text-sm font-bold[^`]*\bbreak-words\b[^`]*`\}>\{[^}]*data\.title\}<\/h3>/,
     'ModuleInfo suite card title container must use min-w-0 flex-1 and break-words on <h3>'
   );
 });

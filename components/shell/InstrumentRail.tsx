@@ -185,12 +185,16 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   const filteredSuites = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return SUITE_CATALOG;
-    return SUITE_CATALOG.filter(
-      s =>
+    return SUITE_CATALOG.filter(s => {
+      const plain = getModuleIntuitiveCopy(s.id);
+      return (
         s.title.toLowerCase().includes(q) ||
         s.shortTitle.toLowerCase().includes(q) ||
+        (plain?.title.toLowerCase().includes(q) ?? false) ||
+        (plain?.shortTitle.toLowerCase().includes(q) ?? false) ||
         s.keywords.some(k => k.includes(q))
-    );
+      );
+    });
   }, [query]);
 
   const filteredByChapter = useMemo(() => {
@@ -203,11 +207,13 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
       SOMATIC: []
     };
     for (const m of MODULE_CATALOG) {
+      const plain = getModuleIntuitiveCopy(m.id);
       if (
         q &&
         !m.title.toLowerCase().includes(q) &&
         !m.shortTitle.toLowerCase().includes(q) &&
-        !(getModuleIntuitiveCopy(m.id)?.title.toLowerCase().includes(q) ?? false) &&
+        !(plain?.title.toLowerCase().includes(q) ?? false) &&
+        !(plain?.shortTitle.toLowerCase().includes(q) ?? false) &&
         !m.keywords.some(k => k.includes(q))
       ) {
         continue;
@@ -799,6 +805,9 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 {filteredSuites.map(item => {
                   const inDeck = activeSet.has(item.id);
                   const powered = poweredModules[item.id] !== false;
+                  const displayTitle =
+                    (globalLens === 'INTUITIVE' && getModuleIntuitiveCopy(item.id)?.shortTitle) ||
+                    item.shortTitle;
                   return (
                     <li key={item.id} className="group flex items-center gap-1">
                       <button
@@ -817,7 +826,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                         }`}
                       >
-                        <span className="truncate font-medium">{item.shortTitle}</span>
+                        <span className="break-words font-medium leading-snug">{displayTitle}</span>
                         <span className="text-[10px] font-mono shrink-0 text-slate-500">
                           {inDeck ? (
                             powered ? (
@@ -837,8 +846,8 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                           onCloseMobile();
                         }}
                         className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
-                        title={`Open ${item.shortTitle} in Focus Theater`}
-                        aria-label={`Focus ${item.shortTitle}`}
+                        title={`Open ${displayTitle} in Focus Theater`}
+                        aria-label={`Focus ${displayTitle}`}
                       >
                         <Expand size={11} />
                       </button>
@@ -890,7 +899,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                   isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <span>{chapter.label}</span>
+                <span>{globalLens === 'INTUITIVE' ? chapter.intuitiveLabel : chapter.label}</span>
                 <span className="flex items-center gap-1 font-mono text-[10px] text-slate-500">
                   {items.length}
                   {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
@@ -903,6 +912,9 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                     const inDeck = activeSet.has(item.id);
                     const powered = poweredModules[item.id] !== false;
                     const isAudioHere = audioState.activeModuleId === item.id;
+                    const displayTitle =
+                      (globalLens === 'INTUITIVE' && getModuleIntuitiveCopy(item.id)?.shortTitle) ||
+                      item.shortTitle;
                     return (
                       <li key={item.id} className="group flex items-center gap-1">
                         <button
@@ -923,7 +935,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                         >
                           <span className="inline-flex items-start gap-1.5 min-w-0 leading-snug">
                             {isAudioHere && <Headphones size={11} className="text-amber-400 shrink-0 mt-0.5" />}
-                            <span className="break-words">{(globalLens === 'INTUITIVE' && getModuleIntuitiveCopy(item.id)?.shortTitle) || item.shortTitle}</span>
+                            <span className="break-words">{displayTitle}</span>
                           </span>
                           <span className="text-[10px] font-mono shrink-0 text-slate-500">
                             {isAudioHere ? (
@@ -946,8 +958,8 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                             onCloseMobile();
                           }}
                           className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
-                          title={`Open ${item.shortTitle} in Focus Theater`}
-                          aria-label={`Focus ${item.shortTitle}`}
+                          title={`Open ${displayTitle} in Focus Theater`}
+                          aria-label={`Focus ${displayTitle}`}
                         >
                           <Expand size={11} />
                         </button>

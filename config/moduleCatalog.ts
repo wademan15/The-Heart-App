@@ -20,19 +20,19 @@ export interface WorkspacePreset {
   minimized?: string[];
 }
 
-export const CHAPTER_META: { id: ModuleChapter; label: string }[] = [
-  { id: 'SANCTUARY', label: '01. Resonance & Inner Sense' },
-  { id: 'FRONTIER', label: '02. Frontier Biophysics' },
-  { id: 'CLINICAL', label: '03. Clinical ECG & HRV' },
-  { id: 'NONLINEAR', label: '04. Nonlinear & Phase' },
-  { id: 'SOMATIC', label: '05. Acoustic & Somatic' }
+export const CHAPTER_META: { id: ModuleChapter; label: string; intuitiveLabel: string }[] = [
+  { id: 'SANCTUARY', label: '01. Resonance & Inner Sense', intuitiveLabel: '01. Inner Sense & Breath' },
+  { id: 'FRONTIER', label: '02. Frontier Biophysics', intuitiveLabel: '02. 3D Heart, Fields & Sync' },
+  { id: 'CLINICAL', label: '03. Clinical ECG & HRV', intuitiveLabel: '03. Heartbeat & Vagal Calm' },
+  { id: 'NONLINEAR', label: '04. Nonlinear & Phase', intuitiveLabel: '04. Adaptability & Patterns' },
+  { id: 'SOMATIC', label: '05. Acoustic & Somatic', intuitiveLabel: '05. Valves, Posture & Sound' }
 ];
 
 export const MODULE_CATALOG: ModuleMeta[] = [
   // 01. Eyes-Closed Sanctuary
   {
     id: 'bentov_wave',
-    title: 'Bentov Aortic Standing-Wave & LV Vortex',
+    title: 'Bentov Standing Wave',
     shortTitle: 'Bentov Standing Wave',
     chapter: 'SANCTUARY',
     span: 'wide',
@@ -42,8 +42,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'time_dilation',
-    title: 'Subjective Time-Dilation & Psychomotor Lab',
-    shortTitle: 'Time Dilation Lab',
+    title: 'Time-Dilation Lab',
+    shortTitle: 'Time-Dilation Lab',
     chapter: 'SANCTUARY',
     span: 'wide',
     keywords: ['time', 'dilation', 'bentov', 'interval', 'psi', 'meditation', 'eyes closed'],
@@ -51,8 +51,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'interoception_lab',
-    title: 'Interoception & HEP Calibration Lab',
-    shortTitle: 'Interoception & HEP',
+    title: 'Interoception & Exhale-HEP',
+    shortTitle: 'Interoception & Exhale-HEP',
     chapter: 'SANCTUARY',
     span: 'wide',
     keywords: ['schandry', 'whitehead', 'hep', 'heartbeat', 'counting', 'eyes closed', 'interoception'],
@@ -60,7 +60,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'zeropoint',
-    title: 'Diastolic Zero-Point & Mechanical Rest',
+    title: 'Zero-Point Stillness',
     shortTitle: 'Zero-Point Stillness',
     chapter: 'SANCTUARY',
     span: 'compact',
@@ -69,8 +69,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'pacer',
-    title: 'Resonant Breath Pacer Studio',
-    shortTitle: 'Breath Pacer',
+    title: 'Breath Pacer Studio',
+    shortTitle: 'Breath Pacer Studio',
     chapter: 'SANCTUARY',
     span: 'wide',
     keywords: ['breath', 'pacer', 'resonance', 'inhale', 'exhale', '0.1hz'],
@@ -78,8 +78,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'coherence_memory',
-    title: 'Adaptive Coherence Memory & Baselines',
-    shortTitle: 'Coherence Memory',
+    title: 'Adaptive Coherence Memory',
+    shortTitle: 'Adaptive Coherence Memory',
     chapter: 'SANCTUARY',
     span: 'compact',
     keywords: ['memory', 'circadian', 'baseline', 'z-score', 'history', 'export', 'json'],
@@ -89,8 +89,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   // 02. Frontier Biophysics
   {
     id: 'hvmb_heart',
-    title: '3D Helical Ventricular Myocardial Band',
-    shortTitle: '3D Helical Heart (HVMB)',
+    title: '3D HVMB Myocardial Band',
+    shortTitle: '3D HVMB Myocardial Band',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['hvmb', '3d', 'heart', 'helical', 'torrent-guasp', 'torsion', 'torus'],
@@ -98,7 +98,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'dyadic_sync',
-    title: 'Dyadic Two-Heart Synchronization Lab',
+    title: 'Dyadic Two-Heart Sync',
     shortTitle: 'Dyadic Two-Heart Sync',
     chapter: 'FRONTIER',
     span: 'wide',
@@ -108,16 +108,16 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'bioinfo_carrier',
-    title: 'Multi-Channel Bio-Information Carrier',
-    shortTitle: 'Bio-Info 4-Channel',
+    title: '4-Channel Bio-Info Carrier',
+    shortTitle: '4-Channel Bio-Info Carrier',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['carrier', '4 channel', 'torsion', 'ecg', 'scg', 'ppg', 'oscilloscope', 'matrix']
   },
   {
     id: 'mcg_dipole',
-    title: 'Toroidal Magnetic Field & Dipole',
-    shortTitle: 'Magnetic Dipole',
+    title: 'MCG Dipole Simulator',
+    shortTitle: 'MCG Dipole Simulator',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['mcg', 'squid', 'dipole', 'magnetic', 'scalar', 'vector potential', 'bentov', '4 inch'],
@@ -125,23 +125,23 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'space_weather',
-    title: 'Live Space-Weather & Geomagnetic Coupler',
-    shortTitle: 'Space Weather & Kp',
+    title: 'NOAA Space Weather & Kp',
+    shortTitle: 'NOAA Space Weather & Kp',
     chapter: 'FRONTIER',
     span: 'compact',
     keywords: ['noaa', 'kp', 'geomagnetic', 'solar wind', 'schumann', 'imf', 'bz']
   },
   {
     id: 'prestimulus_lab',
-    title: 'Pre-Stimulus Anticipatory HRV Lab',
-    shortTitle: 'Pre-Stimulus Lab',
+    title: 'Pre-Stimulus & IG Oracle',
+    shortTitle: 'Pre-Stimulus & IG Oracle',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['prestimulus', 'presentiment', 'anticipatory', 'hrv', 'trial']
   },
   {
     id: 'syntropy_wave',
-    title: 'Syntropy & Retrocausal Entropy Wave',
+    title: 'Syntropy Wave',
     shortTitle: 'Syntropy Wave',
     chapter: 'FRONTIER',
     span: 'compact',
@@ -149,8 +149,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'heart_dna',
-    title: 'Heart–DNA Harmonic Braid Coupler',
-    shortTitle: 'Heart–DNA Coupler',
+    title: 'Heart-DNA Harmonic Braid',
+    shortTitle: 'Heart-DNA Harmonic Braid',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['dna', 'harmonic', 'cepstrum', 'phi', 'braid', '3d'],
@@ -160,7 +160,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   // 03. Clinical ECG & HRV
   {
     id: 'ecg',
-    title: 'Live 130 Hz Electrocardiogram (ECG)',
+    title: '130 Hz Live ECG',
     shortTitle: '130 Hz Live ECG',
     chapter: 'CLINICAL',
     span: 'wide',
@@ -168,7 +168,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'pulse',
-    title: 'Live Pulse & Tachogram Monitor',
+    title: 'Pulse & Tachogram',
     shortTitle: 'Pulse & Tachogram',
     chapter: 'CLINICAL',
     span: 'compact',
@@ -176,15 +176,15 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'spectral',
-    title: 'Spectral HRV Coherence & Power Bands',
-    shortTitle: 'Spectral Coherence',
+    title: 'Spectral · MBD · CGSA',
+    shortTitle: 'Spectral · MBD · CGSA',
     chapter: 'CLINICAL',
     span: 'compact',
     keywords: ['fft', 'vlf', 'lf', 'hf', 'coherence', 'spectrum']
   },
   {
     id: 'mayer',
-    title: '0.1 Hz Mayer Wave Baroreflex Resonator',
+    title: 'Mayer Wave (0.1 Hz)',
     shortTitle: 'Mayer Wave (0.1 Hz)',
     chapter: 'CLINICAL',
     span: 'compact',
@@ -192,15 +192,15 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'poincare',
-    title: 'Poincaré Return Map (SD1 / SD2)',
-    shortTitle: 'Poincaré Map',
+    title: 'Poincare Multi-Lag',
+    shortTitle: 'Poincare Multi-Lag',
     chapter: 'CLINICAL',
     span: 'compact',
     keywords: ['poincare', 'sd1', 'sd2', 'scatter', 'vagal']
   },
   {
     id: 'vagal_dynamics',
-    title: 'Vagal Brake Dynamics & PRSA',
+    title: 'Vagal Brake & PRSA',
     shortTitle: 'Vagal Brake & PRSA',
     chapter: 'CLINICAL',
     span: 'compact',
@@ -208,23 +208,23 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'vagal_age',
-    title: 'Autonomic & Vagal Age Estimator',
-    shortTitle: 'Vagal Age',
+    title: 'Vagal Age & Norms',
+    shortTitle: 'Vagal Age & Norms',
     chapter: 'CLINICAL',
     span: 'compact',
     keywords: ['age', 'vagal', 'longevity', 'rmssd']
   },
   {
     id: 'polyvagal',
-    title: 'Autonomic Polyvagal Compass',
-    shortTitle: 'Autonomic Compass',
+    title: 'Berntson & O-Info',
+    shortTitle: 'Berntson & O-Info',
     chapter: 'CLINICAL',
     span: 'compact',
-    keywords: ['polyvagal', 'ventral', 'sympathetic', 'dorsal', 'nervous system']
+    keywords: ['polyvagal', 'ventral', 'sympathetic', 'dorsal', 'nervous system', 'berntson', 'o-info', 'autonomic compass']
   },
   {
     id: 'vascular',
-    title: 'Vascular Pulse Transit & Optical PPG',
+    title: 'Vascular Transit (PPG)',
     shortTitle: 'Vascular Transit (PPG)',
     chapter: 'CLINICAL',
     span: 'compact',
@@ -232,7 +232,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'alternans',
-    title: 'T-Wave Alternans (TWA) Microvolt Monitor',
+    title: 'T-Wave Alternans',
     shortTitle: 'T-Wave Alternans',
     chapter: 'CLINICAL',
     span: 'compact',
@@ -240,16 +240,16 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'cardiopulmonary',
-    title: 'Cardiopulmonary Coupling (CPC)',
-    shortTitle: 'Cardiopulmonary Lock',
+    title: 'Cardiopulmonary ARX',
+    shortTitle: 'Cardiopulmonary ARX',
     chapter: 'CLINICAL',
     span: 'compact',
     keywords: ['cpc', 'respiration', 'rsa', 'coupling']
   },
   {
     id: 'telemetry',
-    title: 'Hardware Telemetry & Signal Quality',
-    shortTitle: 'Hardware Telemetry',
+    title: 'Hardware Telemetry & SQI',
+    shortTitle: 'Hardware Telemetry & SQI',
     chapter: 'CLINICAL',
     span: 'compact',
     keywords: ['battery', 'sqi', 'polar', 'ble', 'artifacts', 'sensor']
@@ -258,8 +258,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   // 04. Nonlinear & Phase Dynamics
   {
     id: 'lorenz',
-    title: 'Takens Phase-Space Attractor',
-    shortTitle: 'Takens Attractor',
+    title: 'Takens 3D Attractor',
+    shortTitle: 'Takens 3D Attractor',
     chapter: 'NONLINEAR',
     span: 'wide',
     keywords: ['takens', 'lorenz', 'chaos', 'attractor', '3d', 'phase space', 'correlation dimension', 'surrogate'],
@@ -267,7 +267,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'distribution',
-    title: 'RR Distribution Topology & Baevsky Stress',
+    title: 'Distribution & Baevsky',
     shortTitle: 'Distribution & Baevsky',
     chapter: 'NONLINEAR',
     span: 'compact',
@@ -275,47 +275,47 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'recurrence',
-    title: 'Recurrence Quantification Analysis (RQA)',
-    shortTitle: 'Recurrence Plot (RQA)',
+    title: 'RQA · Symbolic · Topology',
+    shortTitle: 'RQA · Symbolic · Topology',
     chapter: 'NONLINEAR',
     span: 'compact',
     keywords: ['rqa', 'recurrence', 'determinism', 'laminarity']
   },
   {
     id: 'resilience',
-    title: 'Multiscale Entropy (MSE) Resilience',
-    shortTitle: 'Multiscale Entropy',
+    title: 'MSE · DDFA · DistEn · CIMVA',
+    shortTitle: 'MSE · DDFA · DistEn · CIMVA',
     chapter: 'NONLINEAR',
     span: 'compact',
     keywords: ['mse', 'entropy', 'complexity', 'resilience']
   },
   {
     id: 'hysteresis',
-    title: 'Autonomic Recovery Hysteresis Loop',
-    shortTitle: 'Recovery Hysteresis',
+    title: 'Hysteresis & mHRA',
+    shortTitle: 'Hysteresis & mHRA',
     chapter: 'NONLINEAR',
     span: 'compact',
     keywords: ['hysteresis', 'elasticity', 'recovery']
   },
   {
     id: 'lens',
-    title: 'Heart Rate Fragmentation Lens (PAS)',
-    shortTitle: 'Fragmentation Lens',
+    title: 'Costa HRF Lens',
+    shortTitle: 'Costa HRF Lens',
     chapter: 'NONLINEAR',
     span: 'compact',
-    keywords: ['fragmentation', 'pas', 'inflection']
+    keywords: ['fragmentation', 'pas', 'inflection', 'costa', 'hrf']
   },
   {
     id: 'strata',
-    title: 'Wavelet Chrono-Strata Decomposition',
-    shortTitle: 'Chrono-Strata Wavelet',
+    title: 'Chrono-Strata & 24h',
+    shortTitle: 'Chrono-Strata & 24h',
     chapter: 'NONLINEAR',
     span: 'compact',
     keywords: ['wavelet', 'd3', 'd4', 'a4', 'multiresolution']
   },
   {
     id: 'neuro',
-    title: 'Neuro-Cardiac Capacitance Gauge',
+    title: 'Neuro Capacitance',
     shortTitle: 'Neuro Capacitance',
     chapter: 'NONLINEAR',
     span: 'compact',
@@ -323,7 +323,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'loop',
-    title: 'Vectorcardiogram Phase Loop',
+    title: 'VCG Phase Loop',
     shortTitle: 'VCG Phase Loop',
     chapter: 'NONLINEAR',
     span: 'compact',
@@ -331,8 +331,8 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'carrier',
-    title: 'ECG Envelope Carrier Wave',
-    shortTitle: 'Carrier Wave',
+    title: 'ECG Carrier Wave',
+    shortTitle: 'ECG Carrier Wave',
     chapter: 'NONLINEAR',
     span: 'compact',
     keywords: ['carrier', 'envelope', 'modulation', 'am']
@@ -341,7 +341,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   // 05. Acoustic & Somatic
   {
     id: 'seismic',
-    title: 'Seismocardiogram (SCG) Valve Kinematics',
+    title: 'Seismocardiogram (SCG)',
     shortTitle: 'Seismocardiogram (SCG)',
     chapter: 'SOMATIC',
     span: 'compact',
@@ -349,7 +349,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'spark',
-    title: 'Electromechanical Spark-Thud (PEP)',
+    title: 'Spark-Thud (PEP)',
     shortTitle: 'Spark-Thud (PEP)',
     chapter: 'SOMATIC',
     span: 'compact',
@@ -357,15 +357,15 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'biomechanical',
-    title: 'Thoracic Biomechanics, Posture & Sway',
-    shortTitle: 'Biomechanical Field',
+    title: 'Biomechanics & Step Guard',
+    shortTitle: 'Biomechanics & Step Guard',
     chapter: 'SOMATIC',
     span: 'compact',
     keywords: ['posture', 'gait', 'sway', 'tremor', 'acc', 'somatic']
   },
   {
     id: 'sonic',
-    title: 'Voice Formant & Acoustic Mirror',
+    title: 'Sonic Voice Mirror',
     shortTitle: 'Sonic Voice Mirror',
     chapter: 'SOMATIC',
     span: 'compact',
@@ -373,7 +373,7 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'resonance',
-    title: 'Personal Resonance Frequency Sweeper',
+    title: 'Resonance Sweeper',
     shortTitle: 'Resonance Sweeper',
     chapter: 'SOMATIC',
     span: 'compact',
@@ -381,27 +381,27 @@ export const MODULE_CATALOG: ModuleMeta[] = [
   },
   {
     id: 'tuner',
-    title: 'Planetary & Schumann Harmonic Tuner',
-    shortTitle: 'Planetary Tuner',
+    title: 'Planetary & Schumann Tuner',
+    shortTitle: 'Planetary & Schumann Tuner',
     chapter: 'SOMATIC',
     span: 'compact',
     keywords: ['schumann', 'planetary', 'drone', 'audio', '7.83']
   },
   {
     id: 'harmonics',
-    title: 'Cardiac Interval Musical Harmonics',
-    shortTitle: 'Musical Harmonics',
+    title: 'Cardiac Harmonics & CGSA',
+    shortTitle: 'Cardiac Harmonics & CGSA',
     chapter: 'SOMATIC',
     span: 'compact',
     keywords: ['harmonics', 'just intonation', 'pythagorean', 'scale', 'synth']
   },
   {
     id: 'diagnostics',
-    title: 'Master System Diagnostics & Raw DSP',
-    shortTitle: 'System Diagnostics',
+    title: 'Master Raw DSP Diagnostics',
+    shortTitle: 'Master Raw DSP Diagnostics',
     chapter: 'CLINICAL',
     span: 'wide',
-    keywords: ['diagnostics', 'raw', 'debug', 'dsp', 'metrics']
+    keywords: ['diagnostics', 'system diagnostics', 'raw', 'debug', 'dsp', 'metrics']
   }
 ];
 
@@ -409,7 +409,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'holistic_dashboard',
     title: 'Holistic Biofeedback Console',
-    shortTitle: 'Biofeedback Console',
+    shortTitle: 'Holistic Biofeedback Console',
     chapter: 'CLINICAL',
     span: 'wide',
     keywords: ['dashboard', 'holistic', 'console', 'biofeedback', 'mayer', 'ddfa', 'c-grasp', 'vagal', 'pacer', 'home']
@@ -417,7 +417,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'master_vagal_hub',
     title: 'Master Vagal & Autonomic Hub',
-    shortTitle: 'Master Vagal Hub',
+    shortTitle: 'Master Vagal & Autonomic Hub',
     chapter: 'CLINICAL',
     span: 'wide',
     keywords: ['vagal', 'master', 'prsa', 'hdig', 'berntson', 'o-info', 'pid', 'poincare', 'hrf', 'hysteresis', 'reflex', 'valsalva', 'age', 'neuro']
@@ -425,7 +425,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'resonance_suite',
     title: 'Resonance & Cardiopulmonary Suite',
-    shortTitle: 'Resonance & Breath',
+    shortTitle: 'Resonance & Cardiopulmonary Suite',
     chapter: 'CLINICAL',
     span: 'wide',
     keywords: ['mayer', 'resonance', 'spectral', 'mbd', 'ici', 'cgsa', 'cardiopulmonary', 'arx', 'cpc', 'pacer', 'breath']
@@ -433,7 +433,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'clinical_ecg_suite',
     title: 'Clinical 130 Hz ECG & Electrophysiology',
-    shortTitle: '130 Hz ECG Suite',
+    shortTitle: 'Clinical 130 Hz ECG & Electrophysiology',
     chapter: 'CLINICAL',
     span: 'wide',
     keywords: ['ecg', 'ekg', 'qtvi', 'pulse', 'twa', 'alternans', 'vcg', 'loop', 'carrier', 'wavelet', 'chronobiology', '24h']
@@ -441,7 +441,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'nonlinear_suite',
     title: 'Nonlinear Complexity & Phase-Space Suite',
-    shortTitle: 'Nonlinear & Phase',
+    shortTitle: 'Nonlinear Complexity & Phase-Space Suite',
     chapter: 'NONLINEAR',
     span: 'wide',
     keywords: ['mse', 'ddfa', 'disten', 'cimva', 'maestri', 'takens', 'lorenz', 'rqa', 'symbolic', 'visibility', 'baevsky', 'syntropy'],
@@ -450,7 +450,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'mechanics_somatic_suite',
     title: 'Cardiac Mechanics, Vascular & Somatic Suite',
-    shortTitle: 'Mechanics & Somatic',
+    shortTitle: 'Cardiac Mechanics, Vascular & Somatic Suite',
     chapter: 'SOMATIC',
     span: 'wide',
     keywords: ['scg', 'seismic', 'pep', 'spark', 'vascular', 'ppg', 'ptt', 'posture', 'gait', 'step', 'zeropoint']
@@ -458,7 +458,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'acoustic_harmonic_suite',
     title: 'Acoustic, Voice & Harmonic Biofeedback',
-    shortTitle: 'Acoustic & Harmonics',
+    shortTitle: 'Acoustic, Voice & Harmonic Biofeedback',
     chapter: 'SOMATIC',
     span: 'wide',
     keywords: ['voice', 'sonic', 'formant', 'schumann', 'planetary', 'tuner', 'harmonics', 'music'],
@@ -467,7 +467,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'contemplative_lab_suite',
     title: 'Contemplative & Psychophysics Lab',
-    shortTitle: 'Contemplative Lab',
+    shortTitle: 'Contemplative & Psychophysics Lab',
     chapter: 'SANCTUARY',
     span: 'wide',
     keywords: ['bentov', '7hz', 'interoception', 'hep', 'exhale', 'schandry', 'whitehead', 'time dilation', 'prestimulus', 'oracle'],
@@ -477,7 +477,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'frontier_3d_suite',
     title: 'Frontier 3D Biophysics & Field Suite',
-    shortTitle: 'Frontier 3D Fields',
+    shortTitle: 'Frontier 3D Biophysics & Field Suite',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['hvmb', '3d', 'helical', 'mcg', 'dipole', 'heart-dna', 'phi', 'bioinfo', 'carrier'],
@@ -486,7 +486,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'dyadic_memory_suite',
     title: 'Dyadic Sync, Space Weather & Personal Memory',
-    shortTitle: 'Dyadic & Memory',
+    shortTitle: 'Dyadic Sync, Space Weather & Personal Memory',
     chapter: 'FRONTIER',
     span: 'wide',
     keywords: ['dyadic', 'partner', 'space weather', 'noaa', 'kp', 'coherence memory', 'circadian', 'baseline'],
@@ -496,7 +496,7 @@ export const SUITE_CATALOG: ModuleMeta[] = [
   {
     id: 'diagnostics_telemetry_suite',
     title: 'System Diagnostics & Hardware Telemetry',
-    shortTitle: 'Diagnostics & SQI',
+    shortTitle: 'System Diagnostics & Hardware Telemetry',
     chapter: 'CLINICAL',
     span: 'wide',
     keywords: ['telemetry', 'sqi', 'kamath', 'sanitizer', 'hrt', 'diagnostics', 'raw', 'dsp', 'polar h10']

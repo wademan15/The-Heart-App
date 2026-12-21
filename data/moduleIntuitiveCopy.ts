@@ -21,8 +21,8 @@ export interface ModuleIntuitiveCopy {
 export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   // ── 01. EYES-CLOSED SANCTUARY ─────────────────────────────────────────────
   bentov_wave: {
-    title: 'Bentov Pulse Echo & Heart Wave',
-    shortTitle: 'Pulse Echo',
+    title: 'Chest Pulse Echo',
+    shortTitle: 'Chest Pulse Echo',
     howTo: {
       summary: 'Listens for the gentle echo your heartbeat makes in your chest, which rings more clearly when you sit still and pause softly after breathing out.',
       target: 'A short, easy pause after each out-breath',
@@ -37,8 +37,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   time_dilation: {
-    title: 'How Calm Changes Your Sense of Time',
-    shortTitle: 'Time Sense',
+    title: 'Time Perception',
+    shortTitle: 'Time Perception',
     howTo: {
       summary: 'Checks whether feeling calm makes time seem to pass faster or slower, by asking you to guess when a few seconds have gone by with your eyes closed.',
       target: 'A few guesses while calm and while normal',
@@ -51,8 +51,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   interoception_lab: {
-    title: 'Can You Feel Your Own Heartbeat?',
-    shortTitle: 'Feel Your Heartbeat',
+    title: 'Heartbeat Sense',
+    shortTitle: 'Heartbeat Sense',
     howTo: {
       summary: 'Tests how well you can feel your heartbeat from the inside, without touching your wrist or neck.',
       target: 'Get closer to your real heartbeat each round',
@@ -66,8 +66,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   zeropoint: {
-    title: 'The Quiet Pause Between Heartbeats',
-    shortTitle: 'Quiet Pause',
+    title: 'Rest Stillness',
+    shortTitle: 'Rest Stillness',
     howTo: {
       summary: 'Shows the short moment of rest between heartbeats, which gets longer and stiller as you relax.',
       target: 'A long, quiet rest between beats',
@@ -95,7 +95,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
   resonance_suite: {
     title: 'Resonance & Breath Suite',
-    shortTitle: 'Resonance Suite',
+    shortTitle: 'Resonance & Breath Suite',
     howTo: {
       summary: 'Five unified breathing and rhythm instruments — 10-Second Wave, Pace Finder, Rhythm Equalizer, Breath-Heart Sync, and Breath Studio.',
       target: 'Consistent Intuitive Bento cards across all 5 breath and calm-wave views',
@@ -107,7 +107,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   coherence_memory: {
-    title: 'Your Calm Journal',
+    title: 'Calm Journal',
     shortTitle: 'Calm Journal',
     howTo: {
       summary: 'Saves short snapshots of your sessions on this device so you can compare today with your own normal.',
@@ -123,8 +123,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
 
   // ── 02. FRONTIER BIOPHYSICS ───────────────────────────────────────────────
   hvmb_heart: {
-    title: 'Your Heart’s Twisting Squeeze',
-    shortTitle: 'Twisting Heart',
+    title: '3D Twisting Heart',
+    shortTitle: '3D Twisting Heart',
     howTo: {
       summary: 'A 3D heart that twists and untwists with your real heartbeat, like wringing out a towel.',
       target: 'A smooth, steady twist',
@@ -136,8 +136,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   dyadic_sync: {
-    title: 'Two Hearts in Step',
-    shortTitle: 'Two Hearts',
+    title: 'Two-Heart Sync',
+    shortTitle: 'Two-Heart Sync',
     howTo: {
       summary: 'Shows how closely two people’s heart rhythms move together.',
       target: 'Both hearts moving in step',
@@ -150,7 +150,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   bioinfo_carrier: {
-    title: 'Four Views of One Heartbeat',
+    title: 'Four Heart Views',
     shortTitle: 'Four Heart Views',
     howTo: {
       summary: 'Shows four views of the same heartbeat side by side: its electrical spark, the chest tap, the pulse and the twist.',
@@ -164,8 +164,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   mcg_dipole: {
-    title: 'Your Heart’s Magnetic Field',
-    shortTitle: 'Heart Field',
+    title: 'Magnetic Field',
+    shortTitle: 'Magnetic Field',
     howTo: {
       summary: 'Shows the tiny magnetic field your heart makes with each beat, and how quickly it fades with distance.',
       target: 'A steady field shape',
@@ -177,7 +177,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   space_weather: {
-    title: 'Space Weather & You',
+    title: 'Space Weather',
     shortTitle: 'Space Weather',
     howTo: {
       summary: 'Shows today’s activity from the Sun and Earth’s magnetic field next to how calm your heart is.',
@@ -191,8 +191,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   prestimulus_lab: {
-    title: 'Does Your Heart Sense What’s Coming?',
-    shortTitle: 'Heart Hunch Test',
+    title: 'Heart Hunch Check',
+    shortTitle: 'Heart Hunch Check',
     howTo: {
       summary: 'A fair, hidden-picture test that checks whether your heart reacts a moment before you see a calm or exciting image.',
       target: 'Finish all 10 or 20 rounds without stopping',
@@ -206,8 +206,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   nonlinear_suite: {
-    title: 'Resilience, Complexity & Phase Patterns',
-    shortTitle: 'Phase & Resilience',
+    title: 'Resilience & Phase Patterns',
+    shortTitle: 'Resilience & Phase Patterns',
     howTo: {
       summary:
         'Five unified pattern and flexibility instruments: Adaptability, 3D Rhythm Shape, Pattern Echoes, Spread & Calm, and Order vs. Chaos.',
@@ -221,7 +221,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
   syntropy_wave: {
     title: 'Order vs. Chaos',
-    shortTitle: 'Order & Flow',
+    shortTitle: 'Order vs. Chaos',
     howTo: {
       summary: 'Shows an Organized Flow Score dial, Order vs. Scatter balance bar, and live Dual-Wave Flow Field.',
       target: 'Sweet-Spot Flow between rigid lock and scattered drift',
@@ -233,8 +233,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   heart_dna: {
-    title: 'Heart Rhythm Braid',
-    shortTitle: 'Heart Braid',
+    title: 'Harmonic Braid',
+    shortTitle: 'Harmonic Braid',
     howTo: {
       summary: 'Turns the patterns in your heartbeat into a 3D braid that gets tighter and brighter when your rhythm is smooth.',
       target: 'A tight, bright braid',
@@ -248,8 +248,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
 
   // ── 03. CLINICAL ECG & HRV ────────────────────────────────────────────────
   clinical_ecg_suite: {
-    title: 'Live Heartbeat & Rhythm Suite',
-    shortTitle: 'Heartbeat Suite',
+    title: 'Live Heartbeat & Rhythm',
+    shortTitle: 'Live Heartbeat & Rhythm',
     howTo: {
       summary: 'Six unified heartbeat and daily rhythm instruments: Heartbeat Trace, Pulse & Rhythm, Beat Steadiness, Heart Loop, Breath Envelope, and Signal Layers & Body Clock.',
       target: 'Clear, steady signals across every heartbeat and rhythm view',
@@ -288,7 +288,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   spectral: {
-    title: 'Heart Rhythm Equalizer',
+    title: 'Rhythm Equalizer',
     shortTitle: 'Rhythm Equalizer',
     howTo: {
       summary: 'Pairs a 3-band Heart Rhythm Equalizer (Slow Drift, Calm Breath Zone, Fast Breath) with a live Smooth Coherence Mountain.',
@@ -301,7 +301,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   mayer: {
-    title: '10-Second Calm Wave',
+    title: '10-Second Wave',
     shortTitle: '10-Second Wave',
     howTo: {
       summary: 'Pairs a live 10-Second Wave Lock orb and sync bar with your 90-second heart and breath wave curve.',
@@ -315,7 +315,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
   poincare: {
     title: 'Beat Scatter Map',
-    shortTitle: 'Beat Scatter',
+    shortTitle: 'Beat Scatter Map',
     howTo: {
       summary:
         'Turns every pair of heartbeats into a live cloud showing Beat Flexibility %, cloud shape, and slowing vs. speeding balance.',
@@ -328,8 +328,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   vagal_dynamics: {
-    title: 'Your Heart’s Calming Brake',
-    shortTitle: 'Calming Brake',
+    title: 'Vagal Brake',
+    shortTitle: 'Vagal Brake',
     howTo: {
       summary:
         'Combines a Living Breath-Heart Orb, a labeled Exhale Drop goal bar (-12 goal), your 4-Breath Exhale Curve, and your live Calm Reserve.',
@@ -342,8 +342,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   vagal_age: {
-    title: 'Nervous System Age',
-    shortTitle: 'Calm Age',
+    title: 'Vagal Age',
+    shortTitle: 'Vagal Age',
     howTo: {
       summary:
         'Pairs a live Calm Age dial with an interactive comparison map and 7-day trend showing how young your resting recovery reads.',
@@ -357,7 +357,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
   polyvagal: {
     title: 'Autonomic Compass',
-    shortTitle: 'Calm Compass',
+    shortTitle: 'Autonomic Compass',
     howTo: {
       summary:
         'A live nervous-system compass with calm-vs-drive balance and safety zone cues instead of clinical jargon.',
@@ -370,7 +370,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   vascular: {
-    title: 'Pulse Travel Time',
+    title: 'Pulse Travel',
     shortTitle: 'Pulse Travel',
     howTo: {
       summary: 'Uses your camera to see your pulse in your fingertip and measures how long each heartbeat takes to get there.',
@@ -410,8 +410,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   telemetry: {
-    title: 'Sensor Connection Check',
-    shortTitle: 'Sensor Check',
+    title: 'Strap & Signal Quality',
+    shortTitle: 'Strap & Signal Quality',
     howTo: {
       summary: 'Shows whether your heart strap is connected well: battery, signal and data flow.',
       target: 'Good signal, no dropouts',
@@ -438,7 +438,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   distribution: {
-    title: 'Beat Spread & Calm',
+    title: 'Spread & Calm',
     shortTitle: 'Spread & Calm',
     howTo: {
       summary: 'Shows a positive Calm Comfort Score dial beside your live Heartbeat Spread Hill.',
@@ -477,8 +477,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   hysteresis: {
-    title: 'Bounce-Back Loop',
-    shortTitle: 'Bounce Back',
+    title: 'Recovery Loop',
+    shortTitle: 'Recovery Loop',
     howTo: {
       summary:
         'Tracks a live Bounce-Back Score alongside an effort-to-cool-down loop so you can see how cleanly your heart returns to calm.',
@@ -491,8 +491,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   lens: {
-    title: 'Rhythm Smoothness',
-    shortTitle: 'Smoothness',
+    title: 'Beat Smoothness',
+    shortTitle: 'Beat Smoothness',
     howTo: {
       summary:
         'Shows positive 0-99% Wave Smoothness, a 72-beat halo ring, and a Genuine Calm Check so you know variability flows smoothly.',
@@ -506,7 +506,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
   strata: {
     title: 'Signal Layers & Body Clock',
-    shortTitle: 'Signal Layers',
+    shortTitle: 'Signal Layers & Body Clock',
     howTo: {
       summary: 'Separates your heartbeat into four live layers alongside a 24-hour Daily Body Clock showing when calm recovery peaks.',
       target: 'Strong heart spark with quiet chest and shoulder muscles',
@@ -518,8 +518,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   neuro: {
-    title: 'Brain Battery',
-    shortTitle: 'Brain Battery',
+    title: 'Focus Reserve',
+    shortTitle: 'Focus Reserve',
     howTo: {
       summary:
         'Pairs a live 0-100 Brain Battery dial with a 5-minute charge wave and an optional 3-minute mental focus & recharge check.',
@@ -533,7 +533,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
   reflex_battery: {
     title: '5-Min Reflex Check',
-    shortTitle: 'Reflex Check',
+    shortTitle: '5-Min Reflex Check',
     howTo: {
       summary:
         'Walks you through 5 brief guided checks — deep breathing, gentle breath-hold release, standing up, cool face reflex, and lying down.',
@@ -546,8 +546,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   master_vagal_hub: {
-    title: 'Master Vagal & Nervous System Hub',
-    shortTitle: 'Vagal Hub',
+    title: 'Vagal & Nervous System Hub',
+    shortTitle: 'Vagal & Nervous System Hub',
     howTo: {
       summary:
         'Eight unified instruments — Calming Brake, Autonomic Compass, Brain Battery, Calm Age, Bounce-Back Loop, Beat Scatter, Rhythm Smoothness, and 5-Min Reflex Check.',
@@ -588,8 +588,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   seismic: {
-    title: 'Heart Valve Taps',
-    shortTitle: 'Valve Taps',
+    title: 'Valve Motion',
+    shortTitle: 'Valve Motion',
     howTo: {
       summary: 'Picks up the tiny taps in your chest each time your heart valves close.',
       target: 'Two clear taps per heartbeat',
@@ -601,8 +601,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   spark: {
-    title: 'Spark to Squeeze Delay',
-    shortTitle: 'Spark to Squeeze',
+    title: 'Spark-to-Beat Delay',
+    shortTitle: 'Spark-to-Beat Delay',
     howTo: {
       summary: 'Measures the short delay between your heart’s electrical spark and the moment it pushes blood out.',
       target: 'A longer, relaxed delay',
@@ -614,8 +614,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   biomechanical: {
-    title: 'Posture, Sway & Breathing',
-    shortTitle: 'Posture & Sway',
+    title: 'Posture & Motion',
+    shortTitle: 'Posture & Motion',
     howTo: {
       summary: 'Shows how you are sitting, how much you sway and how your chest moves when you breathe.',
       target: 'Upright, still and breathing smoothly',
@@ -627,8 +627,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   sonic: {
-    title: 'Hum & Voice Mirror',
-    shortTitle: 'Hum Mirror',
+    title: 'Voice Mirror',
+    shortTitle: 'Voice Mirror',
     howTo: {
       summary: 'Listens to your hum or voice and shows how steady and clear it is.',
       target: 'A steady, clear hum',
@@ -641,7 +641,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   resonance: {
-    title: 'Personal Pace Finder',
+    title: 'Pace Finder',
     shortTitle: 'Pace Finder',
     howTo: {
       summary: 'Guides you through several slow breathing paces with a live Pace Coach orb and response curve to find your calmest rhythm.',
@@ -654,8 +654,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   tuner: {
-    title: 'Earth & Planet Sound Bath',
-    shortTitle: 'Sound Bath',
+    title: 'Harmonic Drone',
+    shortTitle: 'Harmonic Drone',
     howTo: {
       summary: 'Plays a calm sound tuned to Earth and planet rhythms that follows your heartbeat.',
       target: 'Eyes closed, settled breathing',
@@ -667,7 +667,7 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   harmonics: {
-    title: 'Your Heartbeat as Music',
+    title: 'Heart Music',
     shortTitle: 'Heart Music',
     howTo: {
       summary: 'Turns the timing between your heartbeats into musical notes, which sound sweeter when your rhythm is smooth.',
@@ -680,8 +680,8 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   diagnostics: {
-    title: 'Behind the Scenes',
-    shortTitle: 'Behind the Scenes',
+    title: 'All Raw Numbers',
+    shortTitle: 'All Raw Numbers',
     howTo: {
       summary: 'Shows every number the app is working out in the background. You don’t need it for practice.',
       target: 'Only for checking or saving data',
@@ -689,6 +689,97 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
         'Open it when you want to check a number or save your data.',
         'Tap the info icon to look up any word you don’t know.',
         'Keep it closed during calm practice.'
+      ]
+    }
+  },
+  // ── CONSOLIDATED SUITES ───────────────────────────────────────────────────
+  holistic_dashboard: {
+    title: 'Holistic Biofeedback Console',
+    shortTitle: 'Holistic Biofeedback Console',
+    howTo: {
+      summary: 'Your calm home view with a live heart-and-breath wave, three simple biofeedback gauges, and one-tap jumps to every suite.',
+      target: 'Smooth rolling waves in step with easy slow breathing',
+      steps: [
+        'Sit comfortably and press Start Breathing Guide to pace your breath gently.',
+        'Watch the live wave smooth out as your heart and breathing align.',
+        'Tap any suite card below to explore a specific view in more depth.'
+      ]
+    }
+  },
+  mechanics_somatic_suite: {
+    title: 'Heart Valves, Pulse & Posture',
+    shortTitle: 'Heart Valves, Pulse & Posture',
+    howTo: {
+      summary: 'Five body-and-pulse instruments: Valve Motion, Spark-to-Beat Delay, Pulse Travel, Posture & Motion, and Rest Stillness.',
+      target: 'Steady sitting posture, calm chest motion, and quiet pauses between beats',
+      steps: [
+        'Check Valve Motion and Spark-to-Beat Delay while sitting still with a snug chest strap.',
+        'Use Pulse Travel with your camera to watch your fingertip pulse wave.',
+        'Review Posture & Motion and Rest Stillness to settle into easy, upright calm.'
+      ]
+    }
+  },
+  acoustic_harmonic_suite: {
+    title: 'Voice & Sound Biofeedback',
+    shortTitle: 'Voice & Sound Biofeedback',
+    howTo: {
+      summary: 'Three sound instruments: Voice Mirror, Harmonic Drone, and Heart Music.',
+      target: 'Steady relaxed humming and smooth, pleasant musical harmony',
+      steps: [
+        'Use Voice Mirror with headphones to practice relaxed humming on slow out-breaths.',
+        'Open Harmonic Drone for a calm background tone that moves gently with your heart.',
+        'Listen to Heart Music to hear smoother timing turn into sweeter chords.'
+      ]
+    }
+  },
+  contemplative_lab_suite: {
+    title: 'Contemplative & Inner Sense',
+    shortTitle: 'Contemplative & Inner Sense',
+    howTo: {
+      summary: 'Four quiet awareness practices: Chest Pulse Echo, Heartbeat Sense, Time Perception, and Heart Hunch Check.',
+      target: 'Still attention on internal body cues with relaxed breathing',
+      steps: [
+        'Start in Chest Pulse Echo for a guided gentle-pause practice.',
+        'Try Heartbeat Sense and Time Perception to explore inner awareness with eyes closed.',
+        'Run Heart Hunch Check when you want a short, still anticipation game.'
+      ]
+    }
+  },
+  frontier_3d_suite: {
+    title: '3D Heart & Field Visuals',
+    shortTitle: '3D Heart & Field Visuals',
+    howTo: {
+      summary: 'Four interactive visualizers: 3D Twisting Heart, Magnetic Field, Harmonic Braid, and Four Heart Views.',
+      target: 'Smooth, aligned visual rhythms moving in step with calm breathing',
+      steps: [
+        'Drag the 3D Twisting Heart, Magnetic Field, or Harmonic Braid to inspect from any angle.',
+        'Follow slow breathing to watch the twisting motion and braid settle smoothly.',
+        'Open Four Heart Views to compare spark, chest tap, pulse, and twist side by side.'
+      ]
+    }
+  },
+  dyadic_memory_suite: {
+    title: 'Memory, Partner Sync & Solar',
+    shortTitle: 'Memory, Partner Sync & Solar',
+    howTo: {
+      summary: 'Three tracking views: Calm Journal, Two-Heart Sync, and Space Weather.',
+      target: 'Consistent snapshots across rested days, calm partner sessions, and quiet skies',
+      steps: [
+        'Save settled sessions in Calm Journal to build your personal normal range.',
+        'Use Two-Heart Sync to breathe in step with a second strap or demo partner.',
+        'Check Space Weather to compare today’s solar activity with your heart calm.'
+      ]
+    }
+  },
+  diagnostics_telemetry_suite: {
+    title: 'Signal Quality & Raw Data',
+    shortTitle: 'Signal Quality & Raw Data',
+    howTo: {
+      summary: 'Two setup and inspection tabs: Strap & Signal Quality and All Raw Numbers.',
+      target: 'Clean strap contact with steady incoming heartbeats and zero dropouts',
+      steps: [
+        'Open Strap & Signal Quality anytime to check battery, contact, and signal flow.',
+        'Use All Raw Numbers only when you want to inspect or export background readings.'
       ]
     }
   }

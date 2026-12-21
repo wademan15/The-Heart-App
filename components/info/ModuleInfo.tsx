@@ -2498,7 +2498,7 @@ export const ModuleInfo: React.FC<Props> = ({ moduleId, onClose, theme, mode }) 
                                   <data.icon size={20} />
                               </div>
                               <div className="min-w-0 flex-1">
-                                  <h3 className={`text-sm font-bold ${mode.text} group-hover:text-${data.color} transition-colors uppercase tracking-wider break-words`}>{data.title}</h3>
+                                  <h3 className={`text-sm font-bold ${mode.text} group-hover:text-${data.color} transition-colors uppercase tracking-wider break-words`}>{(isIntuitive && getModuleIntuitiveCopy(key)?.title) || data.title}</h3>
                                   <p className={`text-[10px] ${mode.muted} mt-1 leading-relaxed break-words`}>{data.subtitle}</p>
                               </div>
                           </button>

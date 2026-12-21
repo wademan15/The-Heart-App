@@ -26,6 +26,8 @@ import { pacedBreathVolume } from '../../services/mayerDsp';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { computeOptimalResonance, loadCoherenceSessions } from '../../services/coherenceMemory';
 import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
+import { MODULE_MAP } from '../../config/moduleCatalog';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import type {
   BreathPhase,
@@ -843,6 +845,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     : 'bg-white border-slate-200';
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
+  const launcherTitle = (suiteId: ConsolidatedSuiteId) =>
+    isIntuitive
+      ? getModuleIntuitiveCopy(suiteId)?.title ?? MODULE_MAP[suiteId]?.shortTitle ?? suiteId
+      : MODULE_MAP[suiteId]?.shortTitle ?? suiteId;
+
   const suiteLaunchers: {
     suiteId: ConsolidatedSuiteId;
     title: string;
@@ -852,7 +859,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   }[] = [
     {
       suiteId: 'master_vagal_hub',
-      title: isIntuitive ? 'Calm & Recovery Hub' : 'Master Vagal & Autonomic Hub',
+      title: launcherTitle('master_vagal_hub'),
       metric: isIntuitive
         ? shownRmssd > 0
           ? `${shownRmssd.toFixed(0)} ms HRV`
@@ -865,7 +872,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     },
     {
       suiteId: 'resonance_suite',
-      title: isIntuitive ? 'Breath & Resonance' : 'Resonance & Cardiopulmonary',
+      title: launcherTitle('resonance_suite'),
       metric: isIntuitive
         ? `${Math.round(holistic.mayerLockPct)}% match`
         : `Lock ${holistic.mayerLockPct.toFixed(0)}%`,
@@ -874,7 +881,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     },
     {
       suiteId: 'clinical_ecg_suite',
-      title: isIntuitive ? 'Live Heartbeat (ECG)' : 'Clinical 130 Hz ECG Suite',
+      title: launcherTitle('clinical_ecg_suite'),
       metric: isIntuitive
         ? `${bpm > 0 ? Math.round(bpm) : '--'} bpm`
         : diagnostics.qtc > 0
@@ -885,7 +892,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     },
     {
       suiteId: 'nonlinear_suite',
-      title: isIntuitive ? 'Resilience & Complexity' : 'Nonlinear & Complexity Suite',
+      title: launcherTitle('nonlinear_suite'),
       metric: isIntuitive
         ? plainEffortLabel
         : ddfaVal !== null
@@ -896,7 +903,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     },
     {
       suiteId: 'mechanics_somatic_suite',
-      title: isIntuitive ? 'Pulse, Motion & Posture' : 'Mechanics, Vascular & Somatic',
+      title: launcherTitle('mechanics_somatic_suite'),
       metric: isIntuitive
         ? `${Math.round(diagnostics.postureAngle || 0)}° tilt`
         : diagnostics.pepLatency > 0
@@ -907,35 +914,35 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     },
     {
       suiteId: 'acoustic_harmonic_suite',
-      title: isIntuitive ? 'Sound & Voice' : 'Acoustic & Harmonic Suite',
+      title: launcherTitle('acoustic_harmonic_suite'),
       metric: isIntuitive ? 'Audio' : diagnostics.harmonicInterval || 'Harmonics',
       sub: isIntuitive ? 'Voice mirror, harmonic tones & calming soundscapes' : 'Sonic Mirror, Planetary Tuner, Harmonics',
       accent: 'text-sky-400'
     },
     {
       suiteId: 'contemplative_lab_suite',
-      title: isIntuitive ? 'Eyes-Closed Practice' : 'Contemplative & HEP Lab',
+      title: launcherTitle('contemplative_lab_suite'),
       metric: isIntuitive ? 'Guided' : 'Exhale-HEP',
       sub: isIntuitive ? 'Heartbeat awareness, focus & time perception' : 'Bentov 7Hz, Interoception, Time, Oracle',
       accent: 'text-indigo-400'
     },
     {
       suiteId: 'frontier_3d_suite',
-      title: isIntuitive ? '3D Heart Visualizer' : 'Frontier 3D Biophysics',
+      title: launcherTitle('frontier_3d_suite'),
       metric: isIntuitive ? '3D View' : `Twist ${diagnostics.hvmb?.apicalTwistDeg ? diagnostics.hvmb.apicalTwistDeg.toFixed(0) : '--'}°`,
       sub: isIntuitive ? 'Interactive 3D beating heart & dipole views' : 'HVMB 3D, Dipole Model, Heart-DNA, 4-Ch',
       accent: 'text-fuchsia-400'
     },
     {
       suiteId: 'dyadic_memory_suite',
-      title: isIntuitive ? 'History & Partner Sync' : 'Dyadic, Space Weather & Memory',
+      title: launcherTitle('dyadic_memory_suite'),
       metric: optimalRec ? `${optimalRec.recommendedCadenceBpm.toFixed(1)}/m` : isIntuitive ? 'Journal' : 'Baselines',
       sub: isIntuitive ? 'Session history, two-person sync & solar weather' : 'Two-Heart Sync, NOAA Kp, Coherence Memory',
       accent: 'text-rose-400'
     },
     {
       suiteId: 'diagnostics_telemetry_suite',
-      title: isIntuitive ? 'Sensor & Raw Data' : 'Diagnostics & Telemetry',
+      title: launcherTitle('diagnostics_telemetry_suite'),
       metric: !hasLiveSignal || !holistic.ready
         ? isIntuitive
           ? 'Warming up'

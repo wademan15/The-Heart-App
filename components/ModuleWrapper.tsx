@@ -23,6 +23,7 @@ import { VoiceCustomizerPanel } from './shared/VoiceCustomizerPanel';
 import { ModuleHowToDrawer } from './shared/ModuleHowToDrawer';
 import { getModuleHowToGuide, ModuleHowToGuide } from '../data/moduleHowToGuides';
 import { getModuleIntuitiveCopy } from '../data/moduleIntuitiveCopy';
+import { MODULE_MAP } from '../config/moduleCatalog';
 import { GlobalLensContext, LensText, pickLens } from './shared/lens';
 
 export interface ModuleFocusContextValue {
@@ -137,7 +138,12 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const intuitiveCopy = getModuleIntuitiveCopy(id);
     const resolveText = (v: string | LensText | undefined): string | undefined =>
         v === undefined ? undefined : typeof v === 'string' ? v : pickLens(globalLens, v);
-    const title = (isIntuitive && intuitiveCopy?.title) || resolveText(titleProp) || '';
+    const catalogEntry = MODULE_MAP[id];
+    const title = isIntuitive
+        ? intuitiveCopy?.title || resolveText(titleProp) || ''
+        : globalLens === 'FRONTIER' && typeof titleProp === 'object' && titleProp.frontier
+          ? resolveText(titleProp) || ''
+          : catalogEntry?.shortTitle || resolveText(titleProp) || '';
     const subtitle = resolveText(subtitleProp);
     const coachingCue = resolveText(coachingCueProp);
     const coachingPrefix = resolveText(coachingPrefixProp);

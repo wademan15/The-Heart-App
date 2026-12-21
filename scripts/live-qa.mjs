@@ -257,10 +257,10 @@ async function sampleCanvas(page, locator, { numFrames, intervalMs, stripMode, s
   };
 }
 
-async function openSuiteFromSidebar(page, nameSubstr) {
+async function openSuiteFromSidebar(page, nameMatcher) {
   await page.locator('button[aria-label*="instrument menu sidebar"]').first().click();
   await page.waitForTimeout(450);
-  const btn = page.locator('button:visible').filter({ hasText: nameSubstr }).last();
+  const btn = page.locator('button:visible').filter({ hasText: nameMatcher }).last();
   await btn.scrollIntoViewIfNeeded();
   await btn.click();
   await page.waitForTimeout(900);
@@ -322,10 +322,10 @@ async function main() {
   checks.push({ view: 'Holistic Biofeedback Console', ...consoleLayout, ...holisticMotion });
 
   if (opts.mode === 'quick') {
-    await openSuiteFromSidebar(page, 'Contemplative');
+    await openSuiteFromSidebar(page, /Contemplative & Inner Sense|Contemplative & Psychophysics Lab/i);
     checks.push({ view: 'Contemplative Lab', ...(await auditLayout(page)) });
 
-    await openSuiteFromSidebar(page, 'Mechanics & Somatic');
+    await openSuiteFromSidebar(page, /Heart Valves, Pulse & Posture|Cardiac Mechanics, Vascular & Somatic Suite/i);
     const sc0 = page.locator('[role="tabpanel"] canvas:visible').first();
     const seismicMotion = (await sc0.count())
       ? await sampleCanvas(page, sc0, {
@@ -339,7 +339,7 @@ async function main() {
       : { error: 'no_canvas' };
     checks.push({ view: 'Valve Motion (Seismic)', ...(await auditLayout(page)), ...seismicMotion });
 
-    await openSuiteFromSidebar(page, 'Master Vagal Hub');
+    await openSuiteFromSidebar(page, /Vagal & Nervous System Hub|Master Vagal & Autonomic Hub/i);
     checks.push({ view: 'Master Vagal Hub', ...(await auditLayout(page)) });
   } else {
     await openSuiteFromSidebar(page, '11 Suites');

@@ -23,7 +23,24 @@ import {
 } from './research/RescuedMetricsPanels';
 import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import type { DiagnosticsMetrics, OracleMetrics } from '../../types';
+import { MODULE_MAP } from '../../config/moduleCatalog';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
 import { useLens } from '../shared/lens';
+
+const suiteTitleFor = (suiteId: string, frontier: string) => ({
+  intuitive: getModuleIntuitiveCopy(suiteId)?.title ?? MODULE_MAP[suiteId]?.shortTitle ?? suiteId,
+  empirical: MODULE_MAP[suiteId]?.shortTitle ?? suiteId,
+  frontier
+});
+
+const tabLabelFor = (tabId: string, frontier: string, empiricalFallback?: string) => {
+  const empirical = empiricalFallback ?? MODULE_MAP[tabId]?.shortTitle ?? tabId;
+  return {
+    intuitive: getModuleIntuitiveCopy(tabId)?.title ?? empirical,
+    empirical,
+    frontier
+  };
+};
 
 export type TabbedSuiteId = Exclude<ConsolidatedSuiteId, 'holistic_dashboard'>;
 
@@ -120,13 +137,13 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'vagal_dynamics',
-        label: { intuitive: 'Vagal Brake', empirical: 'Vagal Brake & PRSA', frontier: 'Vagal Wave Surfer' },
+        label: tabLabelFor('vagal_dynamics', 'Vagal Wave Surfer'),
         badge: !isIntuitive && prsa?.ready ? `DC ${prsa.dcMs.toFixed(1)}` : undefined,
         render: () => renderLegacyModule('vagal_dynamics')
       },
       {
         id: 'polyvagal',
-        label: { intuitive: 'Autonomic Compass', empirical: 'Berntson & O-Info', frontier: 'Bivariate & PID' },
+        label: tabLabelFor('polyvagal', 'Bivariate & PID'),
         badge:
           !isIntuitive && diagnostics.highOrderInfo?.ready
             ? `${diagnostics.highOrderInfo.oInfoNats >= 0 ? '+' : ''}${diagnostics.highOrderInfo.oInfoNats.toFixed(2)}`
@@ -135,7 +152,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'poincare',
-        label: { intuitive: 'Beat Scatter Map', empirical: 'Poincare Multi-Lag', frontier: 'HRVF & Esperer' },
+        label: tabLabelFor('poincare', 'HRVF & Esperer'),
         badge: !isIntuitive && diagnostics.poincareExtended?.ready ? diagnostics.poincareExtended.espererClass : undefined,
         render: () => renderLegacyModule('poincare'),
         footer: isIntuitive
@@ -157,7 +174,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'lens',
-        label: { intuitive: 'Beat Smoothness', empirical: 'Costa HRF Lens', frontier: 'Wavefront Continuity' },
+        label: tabLabelFor('lens', 'Wavefront Continuity'),
         badge: !isIntuitive
           ? hrf?.paradoxFlag
             ? 'PARADOX'
@@ -169,17 +186,17 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'hysteresis',
-        label: { intuitive: 'Recovery Loop', empirical: 'Hysteresis & mHRA', frontier: 'Baroreflex Asymmetry' },
+        label: tabLabelFor('hysteresis', 'Baroreflex Asymmetry'),
         render: () => renderLegacyModule('hysteresis')
       },
       {
         id: 'vagal_age',
-        label: { intuitive: 'Vagal Age', empirical: 'Vagal Age & Norms', frontier: 'Autonomic Longevity' },
+        label: tabLabelFor('vagal_age', 'Autonomic Longevity'),
         render: () => renderLegacyModule('vagal_age')
       },
       {
         id: 'neuro',
-        label: { intuitive: 'Focus Reserve', empirical: 'Neuro Capacitance', frontier: 'Cognitive-Vagal Flow' },
+        label: tabLabelFor('neuro', 'Cognitive-Vagal Flow'),
         render: () => renderLegacyModule('neuro'),
         footer: isIntuitive
           ? undefined
@@ -206,7 +223,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'reflex_battery',
-        label: { intuitive: '5-Min Reflex Check', empirical: 'Provocative Reflex Battery', frontier: 'Autonomic Reflex Battery' },
+        label: tabLabelFor('reflex_battery', 'Autonomic Reflex Battery', 'Provocative Reflex Battery'),
         badge: isIntuitive ? undefined : '5 Steps',
         render: () => (
           <ProvocativeReflexBattery
@@ -235,11 +252,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Master Vagal & Nervous System Hub',
-          empirical: 'Master Vagal & Autonomic Hub',
-          frontier: 'Master Vagal, Bivariate & Network Autonomic Hub'
-        }}
+        title={suiteTitleFor('master_vagal_hub', 'Master Vagal, Bivariate & Network Autonomic Hub')}
         subtitle={{
           intuitive: 'All 7 vagal labs plus the guided 5-minute reflex checkup in one place',
           empirical: 'Vagal Brake · Berntson + O-Info/PID · Poincare · Costa HRF · Hysteresis/mHRA · Vagal Age · Reflex Battery',
@@ -260,22 +273,22 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'mayer',
-        label: { intuitive: '10-Second Wave', empirical: 'Mayer Wave (0.1 Hz)', frontier: 'Mayer Resonator' },
+        label: tabLabelFor('mayer', 'Mayer Resonator'),
         render: () => renderLegacyModule('mayer')
       },
       {
         id: 'resonance',
-        label: { intuitive: 'Pace Finder', empirical: 'Resonance Sweeper', frontier: 'PB-RSA Sweeper' },
+        label: tabLabelFor('resonance', 'PB-RSA Sweeper'),
         render: () => renderLegacyModule('resonance')
       },
       {
         id: 'spectral',
-        label: { intuitive: 'Rhythm Equalizer', empirical: 'Spectral · MBD · CGSA', frontier: 'TFD / ICI / CGSA' },
+        label: tabLabelFor('spectral', 'TFD / ICI / CGSA'),
         render: () => renderLegacyModule('spectral')
       },
       {
         id: 'cardiopulmonary',
-        label: { intuitive: 'Breath-Heart Sync', empirical: 'Cardiopulmonary ARX', frontier: 'ARX · CPC · TE/PSI' },
+        label: tabLabelFor('cardiopulmonary', 'ARX · CPC · TE/PSI'),
         render: () => renderLegacyModule('cardiopulmonary'),
         footer: isIntuitive
           ? undefined
@@ -283,7 +296,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'pacer',
-        label: { intuitive: 'Breath Studio', empirical: 'Breath Pacer Studio', frontier: 'Resonant Breath Studio' },
+        label: tabLabelFor('pacer', 'Resonant Breath Studio'),
         render: () => renderLegacyModule('pacer')
       }
     ];
@@ -291,11 +304,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Resonance & Breath Suite',
-          empirical: 'Resonance & Cardiopulmonary Suite',
-          frontier: 'Baroreflex Resonance, Time-Frequency & ARX Suite'
-        }}
+        title={suiteTitleFor('resonance_suite', 'Baroreflex Resonance, Time-Frequency & ARX Suite')}
         subtitle={{
           intuitive: '10-second calm wave, personal pace finder, rhythm equalizer, breath-heart sync & breath studio',
           empirical: '0.1 Hz Mayer Wave · Personal Sweeper · MBD/ICI/CGSA Spectrum · ARX/CPC/Causality · Breath Studio'
@@ -310,32 +319,32 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'ecg',
-        label: { intuitive: 'Heartbeat Trace', empirical: '130 Hz Live ECG', frontier: 'ECG · QTVI · EDR' },
+        label: tabLabelFor('ecg', 'ECG · QTVI · EDR'),
         render: () => renderLegacyModule('ecg')
       },
       {
         id: 'pulse',
-        label: { intuitive: 'Pulse & Rhythm', empirical: 'Pulse & Tachogram', frontier: 'Beat-to-Beat IBI' },
+        label: tabLabelFor('pulse', 'Beat-to-Beat IBI'),
         render: () => renderLegacyModule('pulse')
       },
       {
         id: 'alternans',
-        label: { intuitive: 'Beat Steadiness', empirical: 'T-Wave Alternans', frontier: 'MMA TWA & QTVI' },
+        label: tabLabelFor('alternans', 'MMA TWA & QTVI'),
         render: () => renderLegacyModule('alternans')
       },
       {
         id: 'loop',
-        label: { intuitive: 'Heart Loop', empirical: 'VCG Phase Loop', frontier: 'VCG & Baselli 4-Pole' },
+        label: tabLabelFor('loop', 'VCG & Baselli 4-Pole'),
         render: () => renderLegacyModule('loop')
       },
       {
         id: 'carrier',
-        label: { intuitive: 'Breath Envelope', empirical: 'ECG Carrier Wave', frontier: 'AM Carrier & EDR' },
+        label: tabLabelFor('carrier', 'AM Carrier & EDR'),
         render: () => renderLegacyModule('carrier')
       },
       {
         id: 'strata',
-        label: { intuitive: 'Signal Layers & Body Clock', empirical: 'Chrono-Strata & 24h', frontier: 'Wavelet & Cosinor/CWT' },
+        label: tabLabelFor('strata', 'Wavelet & Cosinor/CWT'),
         render: () => renderLegacyModule('strata'),
         footer: isIntuitive
           ? undefined
@@ -359,11 +368,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Live Heartbeat & Rhythm Suite',
-          empirical: 'Clinical 130 Hz ECG & Electrophysiology',
-          frontier: 'Electrophysiology, Repolarization & Chronobiology Suite'
-        }}
+        title={suiteTitleFor('clinical_ecg_suite', 'Electrophysiology, Repolarization & Chronobiology Suite')}
         subtitle={{
           intuitive: 'Live electrical heartbeat trace, pulse curve & beat recovery steadiness',
           empirical: '130 Hz ECG/QTVI · Tachogram · T-Wave Alternans · VCG Loop · Carrier Envelope · Wavelet & 24h Chronobiology'
@@ -378,18 +383,18 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'resilience',
-        label: { intuitive: 'Adaptability', empirical: 'MSE · DDFA · DistEn · CIMVA', frontier: 'Multiscale Criticality' },
+        label: tabLabelFor('resilience', 'Multiscale Criticality'),
         render: () => renderLegacyModule('resilience'),
         footer: isIntuitive ? undefined : () => <MaestriFrontierPanel metrics={diagnostics} />
       },
       {
         id: 'lorenz',
-        label: { intuitive: '3D Rhythm Shape', empirical: 'Takens 3D Attractor', frontier: 'Takens Info Flow' },
+        label: tabLabelFor('lorenz', 'Takens Info Flow'),
         render: () => renderLegacyModule('lorenz')
       },
       {
         id: 'recurrence',
-        label: { intuitive: 'Pattern Echoes', empirical: 'RQA · Symbolic · Topology', frontier: 'RQA & Visibility Graph' },
+        label: tabLabelFor('recurrence', 'RQA & Visibility Graph'),
         render: () => renderLegacyModule('recurrence'),
         footer: isIntuitive
           ? undefined
@@ -397,12 +402,12 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'distribution',
-        label: { intuitive: 'Spread & Calm', empirical: 'Distribution & Baevsky', frontier: 'RR Topology & Stress' },
+        label: tabLabelFor('distribution', 'RR Topology & Stress'),
         render: () => renderLegacyModule('distribution')
       },
       {
         id: 'syntropy_wave',
-        label: { intuitive: 'Order vs. Chaos', empirical: 'Syntropy Wave', frontier: 'Negentropy & Asymmetry' },
+        label: tabLabelFor('syntropy_wave', 'Negentropy & Asymmetry'),
         render: () => renderLegacyModule('syntropy_wave')
       }
     ];
@@ -410,11 +415,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Resilience, Complexity & Phase Patterns',
-          empirical: 'Nonlinear Complexity & Phase-Space Suite',
-          frontier: 'DDFA, DistEn, Takens, RQA, Symbolic & Criticality Suite'
-        }}
+        title={suiteTitleFor('nonlinear_suite', 'DDFA, DistEn, Takens, RQA, Symbolic & Criticality Suite')}
         subtitle={{
           intuitive: '3D rhythm shape, repeating beat patterns & overall heart adaptability',
           empirical: 'RCMSE + DDFA + DistEn/h + CIMVA · Takens 3D · RQA + Porta Symbolic + Visibility Graph · Baevsky · Syntropy'
@@ -429,17 +430,17 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'seismic',
-        label: { intuitive: 'Valve Motion', empirical: 'Seismocardiogram (SCG)', frontier: 'SCG Valve Kinematics' },
+        label: tabLabelFor('seismic', 'SCG Valve Kinematics'),
         render: () => renderLegacyModule('seismic')
       },
       {
         id: 'spark',
-        label: { intuitive: 'Spark-to-Beat Delay', empirical: 'Spark-Thud (PEP)', frontier: 'Electromechanical PEP' },
+        label: tabLabelFor('spark', 'Electromechanical PEP'),
         render: () => renderLegacyModule('spark')
       },
       {
         id: 'vascular',
-        label: { intuitive: 'Pulse Travel', empirical: 'Vascular Transit (PPG)', frontier: 'PTT · Baselli · PRV Guard' },
+        label: tabLabelFor('vascular', 'PTT · Baselli · PRV Guard'),
         render: () => renderLegacyModule('vascular'),
         footer: isIntuitive
           ? undefined
@@ -447,7 +448,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'biomechanical',
-        label: { intuitive: 'Posture & Motion', empirical: 'Biomechanics & Step Guard', frontier: 'Thoracic Kinematics' },
+        label: tabLabelFor('biomechanical', 'Thoracic Kinematics'),
         render: () => renderLegacyModule('biomechanical'),
         footer: isIntuitive
           ? undefined
@@ -455,7 +456,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'zeropoint',
-        label: { intuitive: 'Rest Stillness', empirical: 'Zero-Point Stillness', frontier: 'Diastolic Rest-Point' },
+        label: tabLabelFor('zeropoint', 'Diastolic Rest-Point'),
         render: () => renderLegacyModule('zeropoint')
       }
     ];
@@ -463,11 +464,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Heart Valves, Blood Vessels & Posture',
-          empirical: 'Cardiac Mechanics, Vascular & Somatic Suite',
-          frontier: 'Electromechanical SCG/PEP, Hemodynamics & Somatic Suite'
-        }}
+        title={suiteTitleFor('mechanics_somatic_suite', 'Electromechanical SCG/PEP, Hemodynamics & Somatic Suite')}
         subtitle={{
           intuitive: 'Heart valve taps, pulse travel timing, breathing posture & resting pause',
           empirical: 'SCG Valves · Spark-Thud PEP · Optical PPG/PTT & Baselli Loop · Biomechanics/Step Guard · Diastolic Zero-Point'
@@ -483,7 +480,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'sonic',
-        label: { intuitive: 'Voice Mirror', empirical: 'Sonic Voice Mirror', frontier: 'Formants & Cysarz Sync' },
+        label: tabLabelFor('sonic', 'Formants & Cysarz Sync'),
         render: () => renderLegacyModule('sonic'),
         footer: isIntuitive
           ? undefined
@@ -504,12 +501,12 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'tuner',
-        label: { intuitive: 'Harmonic Drone', empirical: 'Planetary & Schumann Tuner', frontier: 'Schumann Harmonic Lattice' },
+        label: tabLabelFor('tuner', 'Schumann Harmonic Lattice'),
         render: () => renderLegacyModule('tuner')
       },
       {
         id: 'harmonics',
-        label: { intuitive: 'Heart Music', empirical: 'Cardiac Harmonics & CGSA', frontier: 'Temperaments & 1/f CGSA' },
+        label: tabLabelFor('harmonics', 'Temperaments & 1/f CGSA'),
         render: () => renderLegacyModule('harmonics')
       }
     ];
@@ -517,11 +514,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Voice & Sound Biofeedback',
-          empirical: 'Acoustic, Voice & Harmonic Biofeedback',
-          frontier: 'Vocal Formant, Schumann & Cardiac Musicality Suite'
-        }}
+        title={suiteTitleFor('acoustic_harmonic_suite', 'Vocal Formant, Schumann & Cardiac Musicality Suite')}
         subtitle={{
           intuitive: 'Voice resonance mirror, soothing harmonic drone & heartbeat music',
           empirical: 'Sonic Voice Mirror (YIN/Formants/Cysarz) · Planetary Schumann Tuner · Cardiac Musical Harmonics & CGSA'
@@ -536,23 +529,23 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'bentov_wave',
-        label: { intuitive: 'Chest Pulse Echo', empirical: 'Bentov Standing Wave', frontier: 'Aortic 7 Hz & LV Vortex' },
+        label: tabLabelFor('bentov_wave', 'Aortic 7 Hz & LV Vortex'),
         render: () => renderLegacyModule('bentov_wave')
       },
       {
         id: 'interoception_lab',
-        label: { intuitive: 'Heartbeat Sense', empirical: 'Interoception & Exhale-HEP', frontier: 'Schandry / Whitehead HEP' },
+        label: tabLabelFor('interoception_lab', 'Schandry / Whitehead HEP'),
         badge: isIntuitive ? undefined : 'Exhale-HEP',
         render: () => renderLegacyModule('interoception_lab')
       },
       {
         id: 'time_dilation',
-        label: { intuitive: 'Time Perception', empirical: 'Time-Dilation Lab', frontier: 'Cardiac-Phase Psychophysics' },
+        label: tabLabelFor('time_dilation', 'Cardiac-Phase Psychophysics'),
         render: () => renderLegacyModule('time_dilation')
       },
       {
         id: 'prestimulus_lab',
-        label: { intuitive: 'Heart Hunch Check', empirical: 'Pre-Stimulus & IG Oracle', frontier: 'Anticipatory HRV & IG PP' },
+        label: tabLabelFor('prestimulus_lab', 'Anticipatory HRV & IG PP'),
         render: () => renderLegacyModule('prestimulus_lab'),
         footer: isIntuitive
           ? undefined
@@ -563,11 +556,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Contemplative & Interoception Lab',
-          empirical: 'Contemplative & Psychophysics Lab',
-          frontier: 'Bentov, Exhale-Gated HEP, Time-Dilation & Oracle Lab'
-        }}
+        title={suiteTitleFor('contemplative_lab_suite', 'Bentov, Exhale-Gated HEP, Time-Dilation & Oracle Lab')}
         subtitle={{
           intuitive: 'Standing pulse wave, heartbeat awareness, time feel & intuition practice',
           empirical: 'Bentov 7 Hz Standing Wave · Exhale-Gated Interoception (PMC11016802) · Time-Dilation · Pre-Stimulus + Inverse Gaussian Oracle'
@@ -582,22 +571,22 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'hvmb_heart',
-        label: { intuitive: '3D Twisting Heart', empirical: '3D HVMB Myocardial Band', frontier: 'Torrent-Guasp Helical Torsion' },
+        label: tabLabelFor('hvmb_heart', 'Torrent-Guasp Helical Torsion'),
         render: () => renderLegacyModule('hvmb_heart')
       },
       {
         id: 'mcg_dipole',
-        label: { intuitive: 'Magnetic Field', empirical: 'MCG Dipole Simulator', frontier: 'MCG & Vector Potential' },
+        label: tabLabelFor('mcg_dipole', 'MCG & Vector Potential'),
         render: () => renderLegacyModule('mcg_dipole')
       },
       {
         id: 'heart_dna',
-        label: { intuitive: 'Harmonic Braid', empirical: 'Heart-DNA Harmonic Braid', frontier: 'Phi Cascade & Cepstrum' },
+        label: tabLabelFor('heart_dna', 'Phi Cascade & Cepstrum'),
         render: () => renderLegacyModule('heart_dna')
       },
       {
         id: 'bioinfo_carrier',
-        label: { intuitive: 'Four Heart Views', empirical: '4-Channel Bio-Info Carrier', frontier: 'ECG·SCG·PPG·Torsion Matrix' },
+        label: tabLabelFor('bioinfo_carrier', 'ECG·SCG·PPG·Torsion Matrix'),
         render: () => renderLegacyModule('bioinfo_carrier')
       }
     ];
@@ -605,11 +594,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: '3D Heart & Field Visualizers',
-          empirical: 'Frontier 3D Biophysics & Field Suite',
-          frontier: 'HVMB 3D Torsion, MCG Dipole, Phi Braid & 4-Channel Carrier'
-        }}
+        title={suiteTitleFor('frontier_3d_suite', 'HVMB 3D Torsion, MCG Dipole, Phi Braid & 4-Channel Carrier')}
         subtitle={{
           intuitive: 'Interactive 3D heart twist, magnetic field glow & harmonic rhythm braid',
           empirical: '3D Helical Ventricular Band · MCG Magnetic Dipole · Heart-DNA Harmonic Braid · 4-Channel Bio-Info Matrix'
@@ -624,17 +609,17 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'coherence_memory',
-        label: { intuitive: 'My Rhythm Memory', empirical: 'Adaptive Coherence Memory', frontier: 'Empirical-Bayes Cadence' },
+        label: tabLabelFor('coherence_memory', 'Empirical-Bayes Cadence'),
         render: () => renderLegacyModule('coherence_memory')
       },
       {
         id: 'dyadic_sync',
-        label: { intuitive: 'Two-Heart Sync', empirical: 'Dyadic Two-Heart Sync', frontier: 'Interpersonal PLV Sync' },
+        label: tabLabelFor('dyadic_sync', 'Interpersonal PLV Sync'),
         render: () => renderLegacyModule('dyadic_sync')
       },
       {
         id: 'space_weather',
-        label: { intuitive: 'Space Weather', empirical: 'NOAA Space Weather & Kp', frontier: 'Geomagnetic Geo-HRV' },
+        label: tabLabelFor('space_weather', 'Geomagnetic Geo-HRV'),
         render: () => renderLegacyModule('space_weather')
       }
     ];
@@ -642,11 +627,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     return (
       <ConsolidatedSuiteShell
         {...shellProps}
-        title={{
-          intuitive: 'Personal Memory, Partner Sync & Space Weather',
-          empirical: 'Dyadic Sync, Space Weather & Personal Memory',
-          frontier: 'Circadian Memory, Interpersonal PLV & Geomagnetic Suite'
-        }}
+        title={suiteTitleFor('dyadic_memory_suite', 'Circadian Memory, Interpersonal PLV & Geomagnetic Suite')}
         subtitle={{
           intuitive: 'Personal calm journal, two-heart partner sync & solar activity watch',
           empirical: 'Empirical-Bayes Personal Cadence & Circadian Baselines · Two-Heart Dyadic Sync · Live NOAA Kp Geo-HRV Journal'
@@ -662,7 +643,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
   const tabs: SuiteTabDefinition[] = [
     {
       id: 'telemetry',
-      label: { intuitive: 'Strap & Signal Quality', empirical: 'Hardware Telemetry & SQI', frontier: 'Kamath Sanitizer & HRT' },
+      label: tabLabelFor('telemetry', 'Kamath Sanitizer & HRT'),
       render: () => renderLegacyModule('telemetry'),
       footer: isIntuitive
         ? undefined
@@ -670,7 +651,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     },
     {
       id: 'diagnostics',
-      label: { intuitive: 'All Raw Numbers', empirical: 'Master Raw DSP Diagnostics', frontier: 'Full 204-Field DSP Core' },
+      label: tabLabelFor('diagnostics', 'Full 204-Field DSP Core'),
       render: () => renderLegacyModule('diagnostics'),
       footer: isIntuitive
         ? undefined
@@ -691,11 +672,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
   return (
     <ConsolidatedSuiteShell
       {...shellProps}
-      title={{
-        intuitive: 'Signal Quality & Raw Sensor Data',
-        empirical: 'System Diagnostics & Hardware Telemetry',
-        frontier: 'BLE/PMD Acquisition, Kamath Sanitizer & Raw DSP Inspector'
-      }}
+      title={suiteTitleFor('diagnostics_telemetry_suite', 'BLE/PMD Acquisition, Kamath Sanitizer & Raw DSP Inspector')}
       subtitle={{
         intuitive: 'Chest strap connection status, signal clarity check & live sensor readouts',
         empirical: 'Polar H10 BLE/PMD Telemetry · Kamath Beat Sanitizer & HRT · Dynamic Signal Quality · Raw 204-Field DSP Inspector'

@@ -58,6 +58,8 @@ import {
 } from '../../services/coherenceMemory';
 import { fetchLiveSpaceWeather } from '../../services/spaceWeather';
 import { MODULE_MAP } from '../../config/moduleCatalog';
+import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { useLens } from '../shared/lens';
 
 const CHAMBER_STORAGE_KEY = 'heartapp_alien_temple_state_v2';
 const HORIZON_1A_TUNING_KEY = 'heartapp_horizon_1a_tuning_v2';
@@ -161,6 +163,7 @@ function loadSavedSelection(): {
 }
 
 export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) => {
+  const { isIntuitive } = useLens();
   const initial = useMemo(() => loadSavedSelection(), []);
   const [activeChamber, setActiveChamber] = useState<AlienChamberId>(initial.chamber);
   const [lookByChamber, setLookByChamber] = useState<Record<AlienChamberId, AlienLookIndex>>(initial.looks);
@@ -1839,7 +1842,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <div className="grid grid-cols-1 gap-1">
               {chamberSpec.underlyingModules.map((modId) => {
                 const meta = MODULE_MAP[modId];
-                const label = meta ? meta.title : modId.replace(/_/g, ' ');
+                const label = (isIntuitive && getModuleIntuitiveCopy(modId)?.title) || meta?.shortTitle || modId.replace(/_/g, ' ');
                 return (
                   <button
                     key={modId}
