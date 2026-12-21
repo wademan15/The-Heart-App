@@ -18,6 +18,8 @@ import type { BreathPhase } from '../../types';
 import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { pulseCadenceAudio } from '../../services/pulseAudio';
+import { PulseEmpiricalBento } from './pulse/PulseEmpiricalBento';
+import { PulseIntuitiveBento } from './pulse/PulseIntuitiveBento';
 import {
   ARTIFACT_GATE_RATE,
   BASELINE_WINDOW_MS,
@@ -551,6 +553,29 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
       );
     }
   }, [flashAudioNotice, plain]);
+
+  const handleToggleUnifiedPacer = useCallback(() => {
+    const snap = breathSessionBridge.getSnapshot();
+    if (snap?.isRunning) {
+      if (snap.onToggleRun) snap.onToggleRun();
+      return;
+    }
+    if (snap?.onSetRateBpm) {
+      snap.onSetRateBpm(6.0, true, 0.42);
+      return;
+    }
+    if (snap?.onToggleRun) {
+      snap.onToggleRun();
+      return;
+    }
+    onOpenBreathPacer?.();
+  }, [onOpenBreathPacer]);
+
+  const canControlUnifiedPacer = Boolean(
+    onOpenBreathPacer ||
+      breathSessionBridge.getSnapshot()?.onSetRateBpm ||
+      breathSessionBridge.getSnapshot()?.onToggleRun
+  );
 
   const handleExportCsv = useCallback(() => {
     const sourceLabel = isRealNativeHardware
@@ -1244,9 +1269,9 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           accentColor={isDarkMode ? '#fb7185' : '#e11d48'}
         />
       }
-      coachingPrefix={copy.prefix}
+      coachingPrefix={plain ? undefined : copy.prefix}
       coachingAccentColor={isDarkMode ? '#fb7185' : '#e11d48'}
-      coachingCue={coachingCue}
+      coachingCue={plain ? undefined : coachingCue}
       audioOverride={{
         active: audioActive,
         onToggle: handleToggleAudio,
@@ -1261,7 +1286,61 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
             : 'Awaiting clean beats'
       }}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {plain ? (
+        <PulseIntuitiveBento
+          bpm={effectiveHeroBpm}
+          rsa={stats.rsa}
+          cleanPct={stats.cleanPct}
+          cleanCount={stats.clean.length}
+          winLen={stats.win.length}
+          isWarmupReady={stats.isWarmupReady}
+          isSignalFresh={isSignalFresh}
+          signalNoisy={signalNoisy}
+          isDerivedRr={isDerivedRr}
+          isFrozen={isFrozen}
+          view={view}
+          windowBeats={windowBeats}
+          pacerRunning={linkedPacerMeta.running}
+          pacerRateBpm={linkedPacerMeta.rateBpm > 0 ? linkedPacerMeta.rateBpm : null}
+          canControlPacer={canControlUnifiedPacer}
+          activeBaselineHr={activeBaseline ? activeBaseline.meanHr : null}
+          deltaText={deltaText}
+          canSaveBaseline={stats.settled30 !== null && !isFrozen && !signalNoisy}
+          warmupSec={warmupSec}
+          baselineWindowSec={BASELINE_WINDOW_SEC}
+          warmupProgress={stats.warmupProgress}
+          showWarmupStrip={showWarmupStrip}
+          restingToday={resting.today}
+          restingPriorAvg={resting.priorAvg}
+          restingTrend={resting.recentTrend}
+          canPersistHardware={canPersistHardware}
+          isSimulating={isSimulating}
+          audioActive={audioActive}
+          audioNotice={audioNotice}
+          statusNote={statusNote}
+          onTogglePacer={handleToggleUnifiedPacer}
+          onChangeView={setView}
+          onChangeWindowBeats={setWindowBeats}
+          onSaveBaseline={pinBaseline}
+          onClearBaseline={clearBaseline}
+          onToggleFreeze={toggleFreeze}
+          onToggleAudio={handleToggleAudio}
+          onDismissAudioNotice={() => {
+            setAudioNotice(null);
+            setStatusNote(null);
+          }}
+          onDrawTachogram={handleDrawTachogram}
+          onPlotPointerMove={onPlotPointerMove}
+          onPlotPointerLeave={() => {
+            hoverFracRef.current = null;
+          }}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+        />
+      ) : (
+        <PulseEmpiricalBento>
+          <div className="flex flex-col gap-3.5 min-w-0">
         {/* SQI Artifact Gate Notice */}
         {signalNoisy && (
           <div
@@ -1636,7 +1715,7 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                       }`}
                     >
                       <Wind size={11} />
-                      {plain ? 'Open Breathing Guide →' : 'Breath Pacer Studio →'}
+                      {plain ? 'Open Breathing Guide' : 'Breath Pacer Studio'}
                     </button>
                   )}
                 </div>
@@ -1646,8 +1725,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
                   className={`font-medium hover:underline ${subtleCls}`}
                 >
                   {plain
-                    ? 'Show beat steps, resting pace & full details →'
-                    : 'Open Lab Inspector (ΔNN, 6-KPI, Resting Log, CSV) →'}
+                    ? 'Show beat steps, resting pace & full details'
+                    : 'Open Lab Inspector (ΔNN, 6-KPI, Resting Log, CSV)'}
                 </button>
               </div>
             </div>
@@ -1859,6 +1938,8 @@ export const PulseModule: React.FC<PulseModuleProps> = ({
           isDarkMode={isDarkMode}
         />
       </div>
+        </PulseEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

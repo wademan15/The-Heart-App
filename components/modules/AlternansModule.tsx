@@ -52,6 +52,9 @@ import {
   saveAlternansHardwareBaseline,
   summarizeAlternansTrend
 } from '../../services/alternansDsp';
+import { AlternansEmpiricalBento } from './alternans/AlternansEmpiricalBento';
+import { AlternansIntuitiveBento } from './alternans/AlternansIntuitiveBento';
+import { computeAlternansSteadinessSummary } from './alternans/alternansIntuitiveCanvas';
 
 interface AlternansModuleProps {
   id: string;
@@ -75,6 +78,7 @@ interface AlternansModuleProps {
   onSetPacerRate?: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
   onStopPacer?: () => void;
   onOpenBreathPacer?: () => void;
+  onOpenPulse?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -241,6 +245,7 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   onSetPacerRate,
   onStopPacer,
   onOpenBreathPacer,
+  onOpenPulse,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -1551,13 +1556,54 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
   })();
 
   const qtvi = diagnostics?.qtvi;
+  const intuitiveSummary = computeAlternansSteadinessSummary({
+    gateOpen: gate.gateOpen,
+    sourceMode: gate.sourceMode,
+    phase: gate.phase,
+    sqiGated: gate.sqiGated,
+    isStale: gate.isStale,
+    cleanTracking,
+    deltaUv,
+    noiseUv,
+    kScore,
+    progress: activeMetrics.progress ?? 0,
+    validBeats,
+    respAliasingAtRisk: respAliasing.atRisk,
+    respBpm: respAliasing.respBpm ?? undefined,
+    isSimulating: gate.isSimulating
+  });
+  const intuitiveTrendPoints = useMemo(() => {
+    const raw = gate.gateOpen && Array.isArray(activeMetrics.trend) ? activeMetrics.trend : [];
+    const total = raw.length;
+    return raw.map((pt, idx) => ({
+      ageSec: (total - 1 - idx) * 5,
+      deltaUv: pt.d,
+      noiseUv: pt.n
+    }));
+  }, [gate.gateOpen, activeMetrics.trend]);
+
+  const effectiveHeaderLabel = isIntuitive ? 'Steady' : 'ΔV';
+  const effectiveHeaderValue = isIntuitive
+    ? intuitiveSummary.steadinessPct !== null
+      ? `${intuitiveSummary.steadinessPct}`
+      : gate.phase === 'ACQUIRING'
+        ? `${Math.round((activeMetrics.progress ?? 0) * 100)}`
+        : '--'
+    : headerValue;
+  const effectiveHeaderUnit = isIntuitive
+    ? intuitiveSummary.steadinessPct !== null
+      ? '%'
+      : gate.phase === 'ACQUIRING'
+        ? '% cal'
+        : undefined
+    : headerUnit;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={moduleTitle}
-      subtitle={moduleSubtitle}
+      title={isIntuitive ? 'Beat Steadiness' : moduleTitle}
+      subtitle={isIntuitive ? 'Do your heartbeats recover the same way each time?' : moduleSubtitle}
       icon={<Activity className="w-4 h-4 text-emerald-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1573,9 +1619,9 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout
-          label={isIntuitive ? 'Gap' : 'ΔV'}
-          value={headerValue}
-          unit={headerUnit}
+          label={effectiveHeaderLabel}
+          value={effectiveHeaderValue}
+          unit={effectiveHeaderUnit}
           accentColor={palette.accent}
         />
       }
@@ -1588,19 +1634,70 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           ? 'Recovery Steadiness Tone (172 Hz)'
           : 'Repolarization Alternans Monitor (172 Hz)',
         tuningSummary: cleanTracking
-          ? `ΔV ${deltaUv.toFixed(1)} µV · K ${kScore.toFixed(1)}`
+          ? isIntuitive
+            ? `Steady ${intuitiveSummary.steadinessPct ?? '--'}%`
+            : `ΔV ${deltaUv.toFixed(1)} µV · K ${kScore.toFixed(1)}`
           : gate.sqiGated
-            ? 'SQI Gated'
+            ? isIntuitive
+              ? 'Paused'
+              : 'SQI Gated'
             : gate.gateOpen
               ? 'Warming up'
               : 'Standby'
       }}
-      coachingPrefix={verdictLabel}
+      coachingPrefix={isIntuitive ? undefined : verdictLabel}
       coachingAccentColor={palette.accent}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? undefined : coachingCue}
       haloAccentHex={palette.accent}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {isIntuitive ? (
+        <AlternansIntuitiveBento
+          gateOpen={gate.gateOpen}
+          sourceMode={gate.sourceMode}
+          phase={gate.phase}
+          sqiGated={gate.sqiGated}
+          isStale={gate.isStale}
+          cleanTracking={cleanTracking}
+          deltaUv={deltaUv}
+          noiseUv={noiseUv}
+          kScore={kScore}
+          progress={activeMetrics.progress ?? 0}
+          validBeats={validBeats}
+          respAliasingAtRisk={respAliasing.atRisk}
+          respBpm={respAliasing.respBpm ?? undefined}
+          isSimulating={gate.isSimulating}
+          hasTemplates={tpl.hasTemplates}
+          times={compactVectors.times}
+          evenVals={compactVectors.even}
+          oddVals={compactVectors.odd}
+          winIndices={compactVectors.winIndices}
+          trendPoints={intuitiveTrendPoints}
+          qtviReady={Boolean(gate.qtviAllowed && qtvi?.ready)}
+          qtMeanMs={qtvi?.qtMeanMs}
+          qtviBand={qtvi?.riskBand}
+          hasActiveBaseline={Boolean(activeBaseline)}
+          baselineDeltaUv={baselineDiffUv}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedRateBpm={linkedRateBpm ?? null}
+          hasPacerControl={hasPacerControl}
+          audioActive={audioActive}
+          isFrozen={isFrozen}
+          statusNotice={statusNotice ? statusNotice.text : null}
+          onStartCalmBreath={handleStartCalmBreath}
+          onStopLinkedPacer={handleStopLinkedPacer}
+          onSaveBaseline={handleSaveBaseline}
+          onClearBaseline={handleClearBaseline}
+          onToggleFreeze={handleToggleFreeze}
+          onToggleAudio={handleToggleAudio}
+          onDismissNotice={() => setStatusNotice(null)}
+          onOpenPulse={onOpenPulse}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+        />
+      ) : (
+        <AlternansEmpiricalBento>
+          <div className="flex flex-col gap-3.5 min-w-0">
         {/* SQI Protection Banner (epochRejected or >20% artifact / beat rejection) */}
         {gate.sqiGated && (
           <div
@@ -2214,6 +2311,8 @@ export const AlternansModule: React.FC<AlternansModuleProps> = ({
           isDarkMode={isDarkMode}
         />
       </div>
+        </AlternansEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

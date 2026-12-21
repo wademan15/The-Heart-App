@@ -69,6 +69,8 @@ import {
 } from '../../services/strataDsp';
 import type { BreathPhase, DiagnosticsMetrics } from '../../types';
 import { ChronobiologySuitePanel } from './research/ChronobiologySuitePanel';
+import { StrataEmpiricalBento } from './strata/StrataEmpiricalBento';
+import { StrataIntuitiveBento } from './strata/StrataIntuitiveBento';
 
 interface ChronoStrataModuleProps {
   id: string;
@@ -92,6 +94,7 @@ interface ChronoStrataModuleProps {
   onSetPacerRate?: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
   onStopPacer?: () => void;
   onOpenBreathPacer?: () => void;
+  onOpenPulse?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -377,6 +380,7 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   onSetPacerRate,
   onStopPacer,
   onOpenBreathPacer,
+  onOpenPulse,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -1539,24 +1543,36 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
   }${frozen ? (plain ? ' · Paused' : ' · Frozen') : ''}`;
 
   const showLiveCanvas = gate.hasLiveSignal && frame !== null && shares !== null;
+  const hasPacerControl = Boolean(
+    onSetPacerRate ||
+      onOpenBreathPacer ||
+      breathSessionBridge.getSnapshot()?.onSetRateBpm ||
+      breathSessionBridge.getSnapshot()?.onToggleRun
+  );
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={copy.title}
-      subtitle={subtitleText}
+      title={plain ? 'Signal Layers & Body Clock' : copy.title}
+      subtitle={plain ? 'Your heartbeat peeled into calm layers and daily rhythm.' : subtitleText}
       icon={<Layers className="w-4 h-4 text-sky-400" />}
       headerContent={
         <HeaderStatusReadout
-          label={copy.headerLabel}
-          value={headerValue}
-          unit={headerUnit}
+          label={plain ? 'PURE' : copy.headerLabel}
+          value={
+            plain
+              ? shares && gate.hasLiveSignal && !gate.isWarmingUp
+                ? `${Math.round((shares.QRS + shares.SLOPE) * 100)}`
+                : '--'
+              : headerValue
+          }
+          unit={plain ? (shares && gate.hasLiveSignal && !gate.isWarmingUp ? '%' : undefined) : headerUnit}
           accentColor={headerAccent}
         />
       }
-      coachingCue={coachingCue}
-      coachingPrefix={copy.qualityLabels[gate.quality]}
+      coachingCue={plain ? undefined : coachingCue}
+      coachingPrefix={plain ? undefined : copy.qualityLabels[gate.quality]}
       coachingAccentColor={gate.sqiGated ? '#f59e0b' : '#38bdf8'}
       haloAccentHex={gate.sqiGated ? '#f59e0b' : '#38bdf8'}
       audioOverride={{
@@ -1567,7 +1583,9 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
         profileLabel: plain ? 'Heartbeat Layer Hum (165 Hz)' : 'Chrono-Strata Harmonic Monitor (165 Hz)',
         tuningSummary:
           shares && gate.hasLiveSignal
-            ? `QRS ${pct(shares.QRS)}% · EMG ${pct(shares.SURFACE)}%`
+            ? plain
+              ? `Purity ${Math.round((shares.QRS + shares.SLOPE) * 100)}%`
+              : `QRS ${pct(shares.QRS)}% · EMG ${pct(shares.SURFACE)}%`
             : copy.qualityLabels[gate.quality]
       }}
       isMinimized={isMinimized}
@@ -1583,7 +1601,48 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {plain ? (
+        <StrataIntuitiveBento
+          suiteTab={suiteTab}
+          onChangeSuiteTab={setSuiteTab}
+          sourceMode={gate.sourceMode}
+          hasLiveSignal={gate.hasLiveSignal}
+          isWarmingUp={gate.isWarmingUp}
+          warmupProgress={gate.warmupProgress}
+          sqiGated={gate.sqiGated}
+          isStale={gate.isStale}
+          shares={shares}
+          emgIndex={emg}
+          cleanStreakSec={cleanStreakSec}
+          reconRef={cachedReconRef}
+          focus={focus}
+          onChangeFocus={setFocus}
+          hasActiveBaseline={Boolean(activeReference)}
+          baselineQrsDeltaPct={baselineDelta ? baselineDelta.qrsDeltaPct : null}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedRateBpm={linkedRateBpm}
+          hasPacerControl={hasPacerControl}
+          frozen={frozen}
+          audioActive={audioActive}
+          statusNotice={statusNotice ? statusNotice.text : null}
+          diagnostics={metrics}
+          isConnected={isConnected}
+          isSimulating={isSimulating}
+          onStartCalmPacer={handleStartCalmPacer}
+          onStopLinkedPacer={handleStopLinkedPacer}
+          onSaveBaseline={handleSaveBaseline}
+          onClearBaseline={handleClearBaseline}
+          onToggleFreeze={() => setFrozen(v => !v)}
+          onToggleAudio={handleToggleAudio}
+          onDismissNotice={() => setStatusNotice(null)}
+          onOpenPulse={onOpenPulse}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+        />
+      ) : (
+        <StrataEmpiricalBento>
+          <div className="flex flex-col gap-3.5 min-w-0">
         {/* Top Suite Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
           <ActionSegmentedControl<SuiteTab>
@@ -2097,6 +2156,8 @@ export const ChronoStrataModule: React.FC<ChronoStrataModuleProps> = ({
           </>
         )}
       </div>
+        </StrataEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

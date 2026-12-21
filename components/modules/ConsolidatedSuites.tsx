@@ -335,7 +335,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'strata',
-        label: { intuitive: 'Signal Layers & 24h', empirical: 'Chrono-Strata & 24h', frontier: 'Wavelet & Cosinor/CWT' },
+        label: { intuitive: 'Signal Layers & Body Clock', empirical: 'Chrono-Strata & 24h', frontier: 'Wavelet & Cosinor/CWT' },
         render: () => renderLegacyModule('strata'),
         footer: isIntuitive
           ? undefined

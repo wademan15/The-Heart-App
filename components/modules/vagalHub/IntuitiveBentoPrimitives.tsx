@@ -175,6 +175,51 @@ export const SegmentedReserveBar: React.FC<{
   );
 };
 
+export const IntuitiveRrOnlyFallbackCard: React.FC<{
+  featureTitle: string;
+  deviceName?: string;
+  isDarkMode: boolean;
+  onOpenPulse?: () => void;
+}> = ({ featureTitle, deviceName, isDarkMode, onOpenPulse }) => {
+  const { cardSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  return (
+    <div
+      className={`rounded-2xl border p-5 flex flex-col items-center justify-center text-center gap-2.5 min-h-[212px] min-w-0 ${cardSurface}`}
+    >
+      <span
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[10px] font-semibold tracking-wide ${
+          isDarkMode
+            ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
+            : 'border-amber-400 bg-amber-50 text-amber-900'
+        }`}
+      >
+        Beat-Timing Strap Connected
+      </span>
+      <h4 className={`text-sm font-semibold leading-snug ${headingText}`}>
+        {featureTitle} needs a Polar H10 electrical wave
+      </h4>
+      <p className={`text-xs leading-relaxed max-w-md ${subtleText}`}>
+        {deviceName ? `${deviceName} sends` : 'Your connected strap sends'} beat-to-beat timing rather than the full
+        electrical heartbeat wave, so this view stays paused instead of guessing. Your live heart rate and breathing
+        swing work right now in Pulse &amp; Rhythm.
+      </p>
+      {onOpenPulse && (
+        <button
+          type="button"
+          onClick={onOpenPulse}
+          className={`mt-1 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+            isDarkMode
+              ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+              : 'bg-teal-600 hover:bg-teal-700 text-white'
+          }`}
+        >
+          Open Pulse &amp; Rhythm
+        </button>
+      )}
+    </div>
+  );
+};
+
 export const IntuitiveCommandBar: React.FC<{
   primary?: React.ReactNode;
   controls?: React.ReactNode;

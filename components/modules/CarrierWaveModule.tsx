@@ -68,6 +68,8 @@ import {
   saveCarrierUiPrefs,
   saveHardwareBaselineMv
 } from '../../services/carrierDsp';
+import { CarrierEmpiricalBento } from './carrier/CarrierEmpiricalBento';
+import { CarrierIntuitiveBento } from './carrier/CarrierIntuitiveBento';
 
 interface CarrierWaveModuleProps {
   id: string;
@@ -91,6 +93,7 @@ interface CarrierWaveModuleProps {
   onSetPacerRate?: (rateBpm: number, startIfStopped?: boolean, inhaleFrac?: number) => void;
   onStopPacer?: () => void;
   onOpenBreathPacer?: () => void;
+  onOpenPulse?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -211,6 +214,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
   onSetPacerRate,
   onStopPacer,
   onOpenBreathPacer,
+  onOpenPulse,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -1618,8 +1622,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title={{ intuitive: 'Heartbeat Strength & Breath', empirical: 'ECG Envelope Carrier Wave' }}
-      subtitle={`${isIntuitive ? 'How your breathing shows up in each heartbeat' : 'R-Peak AM Envelope · EDR'} · ${stateLabel}${frozenMetrics ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
+      title={{ intuitive: 'Breath Envelope', empirical: 'ECG Envelope Carrier Wave' }}
+      subtitle={isIntuitive ? 'How your breathing gently shapes each heartbeat.' : `R-Peak AM Envelope · EDR · ${stateLabel}${frozenMetrics ? ' · Frozen' : ''}`}
       icon={<Waves className="w-4 h-4 text-teal-400" />}
       headerContent={
         <HeaderStatusReadout
@@ -1633,8 +1637,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           accentColor={accent}
         />
       }
-      coachingCue={coachingCue}
-      coachingPrefix={isIntuitive ? 'Signal' : 'Carrier'}
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : 'Carrier'}
       coachingAccentColor={accent}
       haloAccentHex={accent}
       audioOverride={{
@@ -1642,7 +1646,7 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
         onToggle: () => updateAudioPrefs({ carrierTone: !audioPrefs.carrierTone }),
         onStop: () => updateAudioPrefs({ carrierTone: false }),
         onPreempt: () => updateAudioPrefs({ carrierTone: false }),
-        profileLabel: isIntuitive ? 'Carrier Calm Tone (128 Hz)' : 'ECG Carrier AM Tone (128 Hz)',
+        profileLabel: isIntuitive ? 'Calm Breath Hum' : 'ECG Carrier AM Tone (128 Hz)',
         tuningSummary: evalState.envelopeReady
           ? `Integrity ${evalState.integrity.toFixed(0)}% · ${evalState.edrReady ? `EDR ${evalState.edrBpm.toFixed(1)}/m` : 'EDR settling'}`
           : stateLabel
@@ -1660,7 +1664,63 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {isIntuitive ? (
+        <CarrierIntuitiveBento
+          opState={evalState.opState}
+          sourceMode={provenance.sourceMode}
+          envelopeReady={evalState.envelopeReady}
+          edrReady={evalState.edrReady}
+          isStale={provenance.isStale}
+          isSqiGated={provenance.isSqiGated}
+          integrity={evalState.integrity}
+          edrBpm={evalState.edrBpm}
+          modIndex={evalState.modIndex}
+          rsaCoupling={evalState.rsaCoupling}
+          streakSec={streakSec}
+          cleanBeatCount={evalState.cleanBeatCount}
+          minEnvelopeBeats={CARRIER_MIN_ENVELOPE_BEATS}
+          minEdrBeats={CARRIER_MIN_EDR_BEATS}
+          spanSec={evalState.spanSec}
+          minEdrSpanSec={CARRIER_MIN_EDR_SPAN_SEC}
+          deltaMv={evalState.deltaMv}
+          hasActiveAnchor={activeBaselineMv !== null}
+          canAnchor={evalState.envelopeReady && evalState.settledAmpMv > 0}
+          showCorridor={uiPrefs.showCorridor}
+          showEdr={uiPrefs.showEdr}
+          isFrozen={frozenMetrics !== null}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedRateBpm={bridgeSnap?.isRunning && bridgeSnap.rateBpm ? bridgeSnap.rateBpm : null}
+          canStartCentralPacer={canStartCentralPacer}
+          showAudioDrawer={showAudioDrawer}
+          carrierToneOn={audioPrefs.carrierTone}
+          lockChimeOn={audioPrefs.lockChime}
+          noticeText={notice ? `${notice.title}: ${notice.detail}` : null}
+          onToggleCentralPacer={handleToggleCentralPacer}
+          onToggleCorridor={() => setUiPrefs(p => ({ ...p, showCorridor: !p.showCorridor }))}
+          onToggleEdr={() => setUiPrefs(p => ({ ...p, showEdr: !p.showEdr }))}
+          onToggleAnchor={handleToggleAnchor}
+          onClearAnchor={() => {
+            if (activeBaselineMv !== null) handleToggleAnchor();
+          }}
+          onToggleFreeze={toggleFreeze}
+          onToggleAudioDrawer={() => setShowAudioDrawer(v => !v)}
+          onToggleCarrierTone={() => updateAudioPrefs({ carrierTone: !audioPrefs.carrierTone })}
+          onToggleLockChime={() => updateAudioPrefs({ lockChime: !audioPrefs.lockChime })}
+          onSilenceAllAudio={silenceAllAudio}
+          onDismissNotice={() => setNotice(null)}
+          onDrawEnvelope={handleDrawEnvelope}
+          onEnvPointerMove={handleEnvPointer}
+          onEnvPointerLeave={() => {
+            envHoverRef.current = null;
+          }}
+          onOpenPulse={onOpenPulse}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+        />
+      ) : (
+        <CarrierEmpiricalBento>
+          <div className="flex flex-col gap-3.5 min-w-0">
         {/* Strict Provenance Notice: Demo Simulator */}
         {provenance.sourceMode === 'DEMO_SIMULATOR' && (
           <div
@@ -2354,6 +2414,8 @@ export const CarrierWaveModule: React.FC<CarrierWaveModuleProps> = ({
           isDarkMode={isDarkMode}
         />
       </div>
+        </CarrierEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

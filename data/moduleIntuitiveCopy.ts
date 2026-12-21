@@ -233,30 +233,43 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
   },
 
   // ── 03. CLINICAL ECG & HRV ────────────────────────────────────────────────
+  clinical_ecg_suite: {
+    title: 'Live Heartbeat & Rhythm Suite',
+    shortTitle: 'Heartbeat Suite',
+    howTo: {
+      summary: 'Six unified heartbeat and daily rhythm instruments: Heartbeat Trace, Pulse & Rhythm, Beat Steadiness, Heart Loop, Breath Envelope, and Signal Layers & Body Clock.',
+      target: 'Clear, steady signals across every heartbeat and rhythm view',
+      steps: [
+        'Start in Heartbeat Trace or Pulse & Rhythm to confirm your chest strap has clean, steady contact.',
+        'Check Beat Steadiness and Heart Loop to see how evenly each heartbeat fires and recovers.',
+        'Explore Breath Envelope and Signal Layers & Body Clock to watch breathing waves and daily rhythm patterns.'
+      ]
+    }
+  },
   ecg: {
-    title: 'Live Heartbeat Trace',
+    title: 'Heartbeat Trace',
     shortTitle: 'Heartbeat Trace',
     howTo: {
-      summary: 'Shows the electrical signal of each heartbeat as a moving line, the same kind of trace a doctor’s monitor shows.',
-      target: 'A flat, clean line with sharp spikes',
+      summary: 'Shows each heartbeat spark on a smooth live trace alongside your averaged single beat shape and signal clarity bar.',
+      target: 'Clear trace with steady beat spacing',
       steps: [
-        'Check that the line is flat between beats with one tall spike per beat.',
-        'Use freeze and zoom to look closely at a single beat.',
-        'If the line is fuzzy or wanders, wet the strap and sit still.'
+        'Check that the clarity gauge sits in the steady teal range.',
+        'Tap Pause & Measure anytime to drag across two beats and check spacing.',
+        'Use Small, Normal, or Big height pills to frame your beat comfortably.'
       ],
-      tips: ['This is for exploring, not for medical diagnosis. See a doctor about any health worry.']
+      tips: ['This view is for personal rhythm exploration, not medical diagnosis.']
     }
   },
   pulse: {
-    title: 'Your Pulse, Beat by Beat',
-    shortTitle: 'Pulse',
+    title: 'Pulse & Rhythm',
+    shortTitle: 'Pulse & Rhythm',
     howTo: {
-      summary: 'Shows your heart rate and how it speeds up when you breathe in and slows down when you breathe out.',
-      target: 'Smooth, gentle waves',
+      summary: 'Pairs a live Breath-to-Pulse Swing dial with your beat-by-beat pulse wave and resting floor.',
+      target: 'Smooth, rolling waves moving gently with your breathing',
       steps: [
-        'Watch the line rise as you breathe in and fall as you breathe out.',
-        'Aim for smooth, wide waves rather than jagged or flat ones.',
-        'Try breathing slower and see the waves get bigger.'
+        'Start the 6/min Breath Guide to watch your pulse rise on inhale and soften on exhale.',
+        'Toggle between Heart Rate and Beat Gap views and pick 30, 60, or 120 beats.',
+        'Save your calm normal average once it settles for 30 steady seconds.'
       ]
     }
   },
@@ -357,17 +370,16 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   alternans: {
-    title: 'Heartbeat Recovery Steadiness',
+    title: 'Beat Steadiness',
     shortTitle: 'Beat Steadiness',
     howTo: {
-      summary: 'Checks whether the recovery part of each heartbeat stays the same size from one beat to the next.',
-      target: 'Steady, matching beats',
+      summary: 'Compares even and odd heartbeat recovery hills with a concentric harmony dial and 0-100% steadiness trend.',
+      target: 'Twin rings aligned smoothly at 88% or higher',
       steps: [
-        'Make sure the heartbeat trace is clean first.',
-        'Sit still for about a minute so enough beats can be compared.',
-        'Watch the steadiness reading while you breathe calmly.'
-      ],
-      tips: ['Moving or a loose strap can make beats look uneven. Check the trace first.']
+        'Check that your chest strap is snug and sit still while clean beats collect.',
+        'Watch the Even and Odd recovery hills overlap cleanly into one smooth curve.',
+        'Try the 6/min Breath Guide for the clearest check away from breathing overlap.'
+      ]
     }
   },
   cardiopulmonary: {
@@ -479,15 +491,15 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   strata: {
-    title: 'Heartbeat Layers',
-    shortTitle: 'Beat Layers',
+    title: 'Signal Layers & Body Clock',
+    shortTitle: 'Signal Layers',
     howTo: {
-      summary: 'Splits your heartbeat signal into layers, from fast ripples to slow tides, so you can see each one on its own.',
-      target: 'Calm middle layers, quiet fast layer',
+      summary: 'Separates your heartbeat into four live layers alongside a 24-hour Daily Body Clock showing when calm recovery peaks.',
+      target: 'Strong heart spark with quiet chest and shoulder muscles',
       steps: [
-        'Look at the stacked layers, fastest at the top and slowest at the bottom.',
-        'Slow breathing should light up the middle layers smoothly.',
-        'Use the layers to spot changes before they show in your heart rate.'
+        'Spotlight Heart Spark, Recovery, Breath Tide, or Muscle Static using the top layer pills.',
+        'Relax your shoulders if Muscle Static rises so the purity bar climbs into the teal zone.',
+        'Switch to Daily Body Clock to explore your 24-hour calm curve and save real-strap check-ins.'
       ]
     }
   },
@@ -534,30 +546,30 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   loop: {
-    title: 'Heartbeat Loop Shape',
-    shortTitle: 'Beat Loop',
+    title: 'Heart Loop',
+    shortTitle: 'Heart Loop',
     howTo: {
-      summary: 'Draws each heartbeat as a loop, so you can see whether every beat has the same shape.',
-      target: 'Loops that sit neatly on top of each other',
+      summary: 'Folds each heartbeat into a repeating loop with a circular match gauge to show beat-to-beat shape consistency.',
+      target: 'Tightly overlapping teal loops',
       steps: [
-        'Watch each beat draw a big loop and a smaller one.',
-        'Loops that overlap neatly mean steady beats and good strap contact.',
-        'Freeze the view to compare single beats.'
+        'Switch between Last 8 Loops and Live Ribbon to watch each beat trace its orbit.',
+        'Use Color QRS / T to highlight the main spark versus the recovery hill.',
+        'Save a calm loop at rest so future beats compare against your own baseline.'
       ]
     }
   },
 
   // ── 05. ACOUSTIC & SOMATIC ────────────────────────────────────────────────
   carrier: {
-    title: 'Heartbeat Strength & Breathing',
-    shortTitle: 'Beat Strength',
+    title: 'Breath Envelope',
+    shortTitle: 'Breath Envelope',
     howTo: {
-      summary: 'Shows how the size of each heartbeat signal rises and falls with your breathing.',
-      target: 'A smooth, gentle rise and fall',
+      summary: 'Tracks how your breathing gently lifts and softens each heartbeat with a live clarity dial and breath wave overlay.',
+      target: 'Smooth, steady breath wave riding inside your normal range',
       steps: [
-        'Watch the slow wave rise and fall over your heartbeats.',
-        'Breathe slower and deeper to make it smoother.',
-        'Check the signal reading to make sure the strap is in good contact.'
+        'Toggle Normal Range and Breath Wave in the top bar to highlight your breathing swell.',
+        'Start the 6/min Breath Guide to boost Breath-Heart Sync.',
+        'Open Sounds anytime for optional Calm Breath Hum or Clear Contact Chime feedback.'
       ]
     }
   },

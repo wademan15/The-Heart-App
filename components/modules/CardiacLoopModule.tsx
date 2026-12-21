@@ -67,6 +67,8 @@ import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import type { DiagnosticsMetrics } from '../../types';
 import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
+import { LoopEmpiricalBento } from './loop/LoopEmpiricalBento';
+import { LoopIntuitiveBento } from './loop/LoopIntuitiveBento';
 
 interface CardiacLoopModuleProps {
   id: string;
@@ -81,6 +83,7 @@ interface CardiacLoopModuleProps {
   artifactRate?: number;
   chestRespBpm?: number;
   onOpenBreathPacer?: () => void;
+  onOpenPulse?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -359,6 +362,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   artifactRate,
   chestRespBpm,
   onOpenBreathPacer,
+  onOpenPulse,
   isMinimized,
   isPowered,
   onToggleMinimize,
@@ -518,9 +522,10 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     ]
   );
 
+  const effectiveTauOption: TauOption = isIntuitive ? 'auto' : tauOption;
   const liveRef = useRef({
     view,
-    tauOption,
+    tauOption: effectiveTauOption,
     phaseColorOn,
     frozenSnap,
     isDarkMode,
@@ -532,7 +537,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   });
   liveRef.current = {
     view,
-    tauOption,
+    tauOption: effectiveTauOption,
     phaseColorOn,
     frozenSnap,
     isDarkMode,
@@ -619,7 +624,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
   useEffect(() => {
     const tracker = trackerRef.current;
     const ref = templatePtsRef.current ?? tracker.rollingReference();
-    const steps = resolveLoopTauSteps(tauOption, ref);
+    const steps = resolveLoopTauSteps(effectiveTauOption, ref);
     tauStepsRef.current = steps;
     setTauStepsState(steps);
     tracker.recomputeBeatShapes(steps);
@@ -629,7 +634,7 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     } else if (tracker.beats.length > 0) {
       setStats(summarizeLoopStats(tracker.beats, steps));
     }
-  }, [tauOption, frozenSnap]);
+  }, [effectiveTauOption, frozenSnap]);
 
   // 4 Hz cached DSP ingestion, beat extraction & quality tick (strictly paused when hidden or powered off)
   useEffect(() => {
@@ -1567,8 +1572,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
     <ModuleWrapper
       id={id}
       index={index}
-      title={L.title}
-      subtitle={`${L.subtitlePrefix} · tau ${tauMs} ms · ${fs} Hz`}
+      title={isIntuitive ? 'Heart Loop' : L.title}
+      subtitle={isIntuitive ? 'Each heartbeat folded into a live shape.' : `${L.subtitlePrefix} · tau ${tauMs} ms · ${fs} Hz`}
       icon={<Activity className={`w-4 h-4 ${isDarkMode ? 'text-teal-400' : 'text-teal-700'}`} />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1628,9 +1633,9 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           ? 'Clear tone on steady beats, low tap on odd beats'
           : 'Pitch tracks morphology rho; low pulse flags outlier beats'
       }}
-      coachingPrefix={coachingPrefix}
+      coachingPrefix={isIntuitive ? undefined : coachingPrefix}
       coachingAccentColor={coachingColor}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? undefined : coachingCue}
       howToUse={
         isIntuitive
           ? undefined
@@ -1651,7 +1656,43 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
             }
       }
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {isIntuitive ? (
+        <LoopIntuitiveBento
+          sourceMode={status.sourceMode}
+          isFresh={status.isFresh}
+          isWarmingUp={status.isWarmingUp}
+          warmupPct={status.warmupPct}
+          sqiGated={status.sqiGated}
+          isStale={status.isStale}
+          isFrozen={isFrozen}
+          consistency={cons}
+          openness={showLiveMetrics ? stats.openness : null}
+          beats={showLiveMetrics ? stats.beats : 0}
+          oddCount={showLiveMetrics ? stats.oddCount : 0}
+          view={view}
+          phaseColorOn={phaseColorOn}
+          hasSavedTemplate={Boolean(activeTemplate)}
+          isDemoRefActive={isDemoRefActive}
+          canCaptureRef={canCaptureRef}
+          confirmClear={confirmClear}
+          audioOn={audioOn}
+          audioNotice={audioNotice}
+          onChangeView={setView}
+          onTogglePhaseColor={() => setPhaseColorOn(v => !v)}
+          onSetTemplate={handleSetTemplate}
+          onClearTemplate={handleClearTemplate}
+          onToggleFreeze={handleToggleFreeze}
+          onToggleAudio={handleToggleAudio}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onDrawLoop={handleDrawLoop}
+          onOpenPulse={onOpenPulse}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+        />
+      ) : (
+        <LoopEmpiricalBento>
+          <div className="flex flex-col gap-3.5 min-w-0">
         {/* Global Mute / Audio Notice */}
         {audioNotice && (
           <div
@@ -2206,6 +2247,8 @@ export const CardiacLoopModule: React.FC<CardiacLoopModuleProps> = ({
           isDarkMode={isDarkMode}
         />
       </div>
+        </LoopEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

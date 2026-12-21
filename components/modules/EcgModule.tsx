@@ -65,6 +65,8 @@ import {
   drawFluidOverview,
   drawRhythmEdrStrip
 } from './ecg/ecgFluidRender';
+import { EcgEmpiricalBento } from './ecg/EcgEmpiricalBento';
+import { EcgIntuitiveBento } from './ecg/EcgIntuitiveBento';
 import type { DiagnosticsMetrics } from '../../types';
 
 interface EcgSample {
@@ -87,6 +89,7 @@ interface EcgModuleProps {
   artifactRate?: number;
   chestRespBpm?: number;
   onOpenBreathPacer?: () => void;
+  onOpenPulse?: () => void;
   isMinimized: boolean;
   isPowered: boolean;
   onToggleMinimize: (id: string) => void;
@@ -270,6 +273,7 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   artifactRate,
   chestRespBpm,
   onOpenBreathPacer,
+  onOpenPulse,
   isDarkMode = true,
   ...props
 }) => {
@@ -1126,13 +1130,20 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
   const accentPr = isDarkMode ? '#a78bfa' : '#7c3aed';
   const accentQtc = isDarkMode ? '#fb7185' : '#e11d48';
   const accentAmber = isDarkMode ? '#fbbf24' : '#b45309';
+  const ecgRrIntervalsMs = useMemo(
+    () => tachogram.points.map(p => p.rrMs).filter(v => Number.isFinite(v) && v > 0),
+    [tachogram.points]
+  );
+  const stripRedrawKey = `${isDarkMode ? 'd' : 'l'}-${isFrozen ? 'f' : 'r'}-${gain}-${sweepMode}-${snap ? 1 : 0}-${marchOut ? 1 : 0}-${Math.round(viewEndT)}-${caliperA?.t ?? ''}-${caliperB?.t ?? ''}-${streamMeta.sampleCount}`;
+  const templateRedrawKey = `${isDarkMode ? 'd' : 'l'}-${streamMeta.sampleCount}-${streamMeta.peakCount}-${analysis?.hrBpm ?? ''}`;
+  const overviewRedrawKey = `${isDarkMode ? 'd' : 'l'}-${isFrozen ? Math.round(viewEndT) : 0}-${frozenRange?.first ?? 0}-${frozenRange?.last ?? 0}`;
 
   return (
     <ModuleWrapper
       {...props}
       isDarkMode={isDarkMode}
-      title={L.title}
-      subtitle={`${L.subtitlePrefix} · ${sourceLabel}`}
+      title={plain ? 'Heartbeat Trace' : L.title}
+      subtitle={plain ? 'Each heartbeat spark drawn live.' : `${L.subtitlePrefix} · ${sourceLabel}`}
       icon={<Activity className={`w-4 h-4 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-600'}`} />}
       headerContent={
         <div className="flex items-center gap-2">
@@ -1180,9 +1191,9 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           ? 'Soft tick on each heartbeat'
           : 'Soft 660 Hz pulse on each detected R peak'
       }}
-      coachingPrefix={isFrozen ? L.frozenPrefix : L.livePrefix}
+      coachingPrefix={plain ? undefined : isFrozen ? L.frozenPrefix : L.livePrefix}
       coachingAccentColor={accentHr}
-      coachingCue={coachingCue}
+      coachingCue={plain ? undefined : coachingCue}
       howToUse={
         plain
           ? undefined
@@ -1203,7 +1214,66 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
             }
       }
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {plain ? (
+        <EcgIntuitiveBento
+          hasFreshEcg={status.isFresh}
+          isWarmingUp={status.isWarmingUp}
+          warmupPct={status.warmupPct}
+          peakCount={streamMeta.peakCount}
+          sqiGated={status.sqiGated}
+          isStale={status.isStale}
+          isRrOnlyStrap={status.sourceMode === 'POLAR_HRM'}
+          qualityLevel={status.effectiveQualityLevel}
+          noiseUv={quality ? Math.round(quality.noiseMv * 1000) : 0}
+          liveHr={liveHr}
+          rrMs={status.isFresh ? (analysis?.rrMs ?? null) : null}
+          rrIntervalsMs={ecgRrIntervalsMs}
+          isFrozen={isFrozen}
+          gain={gain}
+          sweepMode={sweepMode}
+          snap={snap}
+          marchOut={marchOut}
+          caliperA={caliperA}
+          caliperB={caliperB}
+          dtMs={dtMs}
+          caliperRate={caliperRate}
+          frozenRange={frozenRange ? { first: frozenRange.first, last: frozenRange.last } : null}
+          viewEndT={viewEndT}
+          clickOn={clickOn}
+          audioNotice={audioNotice}
+          hasExportData={hasExportData}
+          stripRedrawKey={stripRedrawKey}
+          templateRedrawKey={templateRedrawKey}
+          overviewRedrawKey={overviewRedrawKey}
+          stageWrapRef={stageWrapRef}
+          overviewWrapRef={overviewWrapRef}
+          onDrawStrip={handleDrawStrip}
+          onDrawTemplate={handleDrawTemplate}
+          onDrawOverview={handleDrawOverview}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onSeekOverview={seekOverview}
+          onToggleFreeze={toggleFreeze}
+          onChangeSweepMode={setSweepMode}
+          onChangeGain={setGain}
+          onToggleSnap={() => setSnap(v => !v)}
+          onToggleMarchOut={() => setMarchOut(v => !v)}
+          onClearCalipers={() => {
+            setCaliperA(null);
+            setCaliperB(null);
+          }}
+          onToggleClick={toggleClick}
+          onExportPng={exportPng}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onOpenPulse={onOpenPulse}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={props.isPowered}
+        />
+      ) : (
+        <EcgEmpiricalBento>
+          <div className="flex flex-col gap-3.5 min-w-0">
         {/* Global Mute / Audio Feedback Notice */}
         {audioNotice && (
           <div
@@ -1981,6 +2051,8 @@ export const EcgModule: React.FC<EcgModuleProps> = ({
           isDarkMode={isDarkMode}
         />
       </div>
+        </EcgEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };
