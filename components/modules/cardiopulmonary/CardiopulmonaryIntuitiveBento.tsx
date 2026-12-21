@@ -339,7 +339,7 @@ export const CardiopulmonaryIntuitiveBento: React.FC<CardiopulmonaryIntuitiveBen
               </button>
             )}
             <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${innerSurface}`}>
-              {[55, 65, 75].map(goal => (
+              {[55, 60, 65, 75].map(goal => (
                 <button
                   key={goal}
                   type="button"

@@ -1257,19 +1257,20 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           ctx.fillText(pl ? 'YOUR SAVED PACE' : 'SYNCED RF PROFILE', cx, cy + 12);
         } else {
           ctx.beginPath();
-          ctx.arc(cx, cy, maxR * 0.54, 0, Math.PI * 2);
+          ctx.arc(cx, cy, maxR * 0.74, 0, Math.PI * 2);
           ctx.strokeStyle = p.breathStroke;
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.6;
           ctx.stroke();
           ctx.fillStyle = p.textStrong;
-          ctx.font = '600 11px "IBM Plex Mono", ui-monospace, monospace';
-          ctx.fillText(pl ? '7.0 -> 4.5 /min' : '7.0 -> 4.5 BPM', cx, cy - 6);
+          ctx.font = '600 12px "IBM Plex Mono", ui-monospace, monospace';
+          ctx.fillText(pl ? '7.0 -> 4.5 /min' : '7.0 -> 4.5 BPM', cx, cy - 6, maxR * 1.32);
           ctx.fillStyle = p.text;
           ctx.font = '500 10px "Plus Jakarta Sans", system-ui, sans-serif';
           ctx.fillText(
             pl ? `tests ${RESONANCE_STEPS.length} slow paces` : `${RESONANCE_STEPS.length}-step sweep`,
             cx,
-            cy + 12
+            cy + 13,
+            maxR * 1.28
           );
         }
       }

@@ -2642,13 +2642,14 @@ export const BreathStudioModule: React.FC<Props> = ({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
-    ctx.font = '600 22px "IBM Plex Mono", ui-monospace, monospace';
-    ctx.fillText(lv.countdownText, cx, cy - 8);
+    const numFontPx = Math.max(14, Math.min(22, r * 0.36));
+    ctx.font = `600 ${numFontPx.toFixed(1)}px "IBM Plex Mono", ui-monospace, monospace`;
+    ctx.fillText(lv.countdownText, cx, cy - 7, Math.max(44, r * 1.56));
 
     ctx.fillStyle = labelRgb;
-    const labelFontPx = Math.max(8.5, Math.min(10.5, r * 0.21));
+    const labelFontPx = Math.max(8, Math.min(10.5, r * 0.19));
     ctx.font = `600 ${labelFontPx.toFixed(1)}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    ctx.fillText(lv.phaseLabel.toUpperCase(), cx, cy + 12, Math.max(46, r * 1.66));
+    ctx.fillText(lv.phaseLabel.toUpperCase(), cx, cy + 12, Math.max(44, r * 1.56));
 
     ctx.fillStyle = dark ? '#94a3b8' : '#475569';
     ctx.font = '500 10px "IBM Plex Mono", ui-monospace, monospace';

@@ -441,11 +441,11 @@ export const PacerIntuitiveBento: React.FC<PacerIntuitiveBentoProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
             {/* Tile 1: Live Heart & Breath Wave */}
             <IntuitiveBentoCard isDarkMode={isDarkMode} className="justify-between">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className={`text-[11px] font-semibold tracking-wider uppercase ${subtleText}`}>
-                  Live Heart & Breath Wave
+              <div className="flex items-baseline justify-between gap-2 min-w-0">
+                <span className={`text-[11px] font-semibold tracking-wider uppercase whitespace-nowrap ${subtleText}`}>
+                  Heart & Breath Wave
                 </span>
-                <span className={`text-[11px] font-mono tabular-nums ${subtleText}`}>
+                <span className={`text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${subtleText}`}>
                   {hasLiveBio && !signalNoisy && isOscWarmupReady ? `${liveOscAmpBpm.toFixed(1)} bpm` : 'Live'}
                 </span>
               </div>
