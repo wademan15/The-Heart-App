@@ -64,6 +64,8 @@ import {
   type PersonalResonanceProfile
 } from '../../services/resonanceProfileStore';
 import { MayerResonanceDeck } from './mayer/MayerResonanceDeck';
+import { MayerIntuitiveBento } from './mayer/MayerIntuitiveBento';
+import { MayerEmpiricalBento } from './mayer/MayerEmpiricalBento';
 
 interface Props {
   metrics: MayerWaveMetrics;
@@ -1773,7 +1775,7 @@ export const MayerModule: React.FC<Props> = ({
 
       if (rawRr.length < 16) {
         ctx.textAlign = 'center';
-        ctx.fillText(plainRef.current ? 'Waiting for your heartbeat…' : 'Awaiting RR oscillation…', padL + w / 2, padT + h / 2);
+        ctx.fillText(plainRef.current ? 'Waiting for your heartbeat...' : 'Awaiting RR oscillation…', padL + w / 2, padT + h / 2);
         return;
       }
 
@@ -1921,7 +1923,7 @@ export const MayerModule: React.FC<Props> = ({
       ctx.fillStyle = pal.text;
       ctx.fillText(`+${isBpm ? scale.toFixed(1) : scale.toFixed(0)}`, padL - 5, padT + 9);
       ctx.fillText(`-${isBpm ? scale.toFixed(1) : scale.toFixed(0)}`, padL - 5, padT + h);
-      ctx.fillText(isBpm ? 'Δbpm' : 'ms', padL - 5, yOf(0) + 3);
+      ctx.fillText(isBpm ? (plainRef.current ? 'bpm' : 'Δbpm') : 'ms', padL - 5, yOf(0) + 3);
 
       // Ghost Personal Best swing envelope in BPM mode
       const pbSwing = recordsRef.current.bestSwingBpm;
@@ -2897,9 +2899,15 @@ export const MayerModule: React.FC<Props> = ({
           accentColor={isWarmingUp ? '#94a3b8' : accent}
         />
       }
-      coachingPrefix={ui.locked ? copy.prefixOn : copy.prefixOff}
+      coachingPrefix={plain ? undefined : ui.locked ? copy.prefixOn : copy.prefixOff}
       coachingAccentColor={accent}
-      coachingCue={ui.locked ? copy.coachingOn(bandLabel, ui.lock) : copy.coachingOff(ui.peakHz, targetRateBpm)}
+      coachingCue={
+        plain
+          ? undefined
+          : ui.locked
+            ? copy.coachingOn(bandLabel, ui.lock)
+            : copy.coachingOff(ui.peakHz, targetRateBpm)
+      }
       audioOverride={{
         active: audioPrefs.harmonicHum,
         onToggle: () => updateAudioPrefs({ harmonicHum: !audioPrefs.harmonicHum }),
@@ -2910,7 +2918,95 @@ export const MayerModule: React.FC<Props> = ({
       }}
       {...props}
     >
-      <div className="flex flex-col gap-3.5">
+      {plain ? (
+        <MayerIntuitiveBento
+          hasData={ui.hasData}
+          signalNoisy={ui.signalNoisy}
+          isStale={waveTimeRef.current > 0 && performance.now() - waveTimeRef.current > SIGNAL_STALE_MS}
+          isWarmingUp={isWarmingUp}
+          warmupPct={warmupPct}
+          warmupLeftSec={warmupLeftSec}
+          dataSec={ui.dataSec}
+          warmupSec={WARMUP_SEC}
+          lockScore={ui.lock}
+          locked={ui.locked}
+          swingBpm={ui.swing}
+          bestSwingBpm={records.bestSwingBpm}
+          longestStreakSec={records.longestStreakSec}
+          currentStreakSec={ui.currentStreakSec}
+          unassistedStreakSec={ui.unassistedStreakSec}
+          breathBpm={ui.breathBpm}
+          phaseDeg={ui.phaseDeg}
+          phaseSubLabel={phaseSub}
+          isGuidedActive={isGuidedActive}
+          isTrainerActive={trainerView.active}
+          targetPaceBpm={targetRateBpm}
+          chestRespBpm={isAccActive ? (chestRespBpm ?? 0) : 0}
+          savedPaceBpm={profile?.rateBpm ?? null}
+          blindFlightOn={blindFlightOn}
+          blindFlightEngageSec={BLIND_FLIGHT_ENGAGE_SEC}
+          isFrozen={isFrozen}
+          finderActive={finderView.active}
+          finderStepIdx={finderView.stepIdx}
+          finderRates={finderView.rates}
+          finderResults={finderView.results}
+          finderElapsedSec={ui.finderElapsedSec}
+          finderStepSec={FINDER_STEP_SEC}
+          finderSettleSec={FINDER_SETTLE_SEC}
+          finderLiveSwing={ui.finderLiveSwing}
+          finderLiveLock={ui.finderLiveLock}
+          maxComposite={maxComposite}
+          showSweepPreflight={showSweepPreflight}
+          sweepPreset={sweepPreset}
+          showAudioDrawer={showAudioDrawer}
+          audioPrefs={audioPrefs}
+          activeAudioCount={activeAudioCount}
+          cueNotice={cueNotice}
+          savedNote={savedNote}
+          recap={recap}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={props.isPowered}
+          readLinkedPacer={readLinkedPacer}
+          onDrawTrace={drawTrace}
+          onTracePointerMove={handleTracePointer}
+          onTracePointerLeave={() => {
+            traceHoverRef.current = null;
+          }}
+          onStartTrainer={startPersonalTrainer}
+          onStopGuided={trainerView.active ? finishPersonalTrainer : () => onStopPacer?.()}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onToggleSweepPreflight={() => setShowSweepPreflight(v => !v)}
+          onSelectSweepPreset={setSweepPreset}
+          onStartFinder={startFinder}
+          onStopFinder={stopFinder}
+          onToggleBlindFlight={() => setBlindFlightOn(v => !v)}
+          onToggleFreeze={handleToggleFreeze}
+          onToggleAudioDrawer={() => setShowAudioDrawer(v => !v)}
+          onUpdateAudioPrefs={updateAudioPrefs}
+          onSilenceAllAudio={muteAllAudio}
+          onPreviewCue={kind => {
+            if (kind === 'spoken') {
+              sensoryCueEngine.speak('In the groove. Stay relaxed.', { interrupt: true, force: true });
+              flashCueNotice('Spoken guide', 'Preview: calm voice announces lock and pace changes', 'emerald');
+            } else if (kind === 'lock') {
+              triggerEventCue('lock', { preview: true, reason: 'Preview: Rising chord means Wave Locked' });
+            } else {
+              triggerEventCue('breathInhale', { preview: true });
+              window.setTimeout(() => triggerEventCue('breathExhale', { preview: true }), 550);
+            }
+          }}
+          onSaveSnapshot={saveSnapshot}
+          onResetSession={resetSession}
+          onDismissCueNotice={() => {
+            setCueNotice(null);
+            setSavedNote(null);
+          }}
+          onDismissRecap={() => setRecap(null)}
+        />
+      ) : (
+        <MayerEmpiricalBento>
+        <div className="flex flex-col gap-3.5">
         {/* Signal Quality Gate Notice (pauses lock streaks & PRs on >22% artifacts / contact loss) */}
         {ui.signalNoisy && (
           <div
@@ -3883,7 +3979,9 @@ export const MayerModule: React.FC<Props> = ({
             />
           </div>
         )}
-      </div>
+        </div>
+        </MayerEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

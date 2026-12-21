@@ -260,28 +260,30 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'mayer',
-        label: { intuitive: '0.1 Hz Wave', empirical: 'Mayer Wave (0.1 Hz)', frontier: 'Mayer Resonator' },
+        label: { intuitive: '10-Second Wave', empirical: 'Mayer Wave (0.1 Hz)', frontier: 'Mayer Resonator' },
         render: () => renderLegacyModule('mayer')
       },
       {
         id: 'resonance',
-        label: { intuitive: 'Cadence Finder', empirical: 'Resonance Sweeper', frontier: 'PB-RSA Sweeper' },
+        label: { intuitive: 'Pace Finder', empirical: 'Resonance Sweeper', frontier: 'PB-RSA Sweeper' },
         render: () => renderLegacyModule('resonance')
       },
       {
         id: 'spectral',
-        label: { intuitive: 'Frequency Map', empirical: 'Spectral · MBD · CGSA', frontier: 'TFD / ICI / CGSA' },
+        label: { intuitive: 'Rhythm Equalizer', empirical: 'Spectral · MBD · CGSA', frontier: 'TFD / ICI / CGSA' },
         render: () => renderLegacyModule('spectral')
       },
       {
         id: 'cardiopulmonary',
-        label: { intuitive: 'Breath-Heart Lock', empirical: 'Cardiopulmonary ARX', frontier: 'ARX · CPC · TE/PSI' },
+        label: { intuitive: 'Breath-Heart Sync', empirical: 'Cardiopulmonary ARX', frontier: 'ARX · CPC · TE/PSI' },
         render: () => renderLegacyModule('cardiopulmonary'),
-        footer: () => <CardioCausalRescuedPanel metrics={diagnostics} isDarkMode={isDarkMode} />
+        footer: isIntuitive
+          ? undefined
+          : () => <CardioCausalRescuedPanel metrics={diagnostics} isDarkMode={isDarkMode} />
       },
       {
         id: 'pacer',
-        label: { intuitive: 'Breath Pacer', empirical: 'Breath Pacer Studio', frontier: 'Resonant Breath Studio' },
+        label: { intuitive: 'Breath Studio', empirical: 'Breath Pacer Studio', frontier: 'Resonant Breath Studio' },
         render: () => renderLegacyModule('pacer')
       }
     ];
@@ -295,7 +297,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
           frontier: 'Baroreflex Resonance, Time-Frequency & ARX Suite'
         }}
         subtitle={{
-          intuitive: 'Live blood-pressure wave, breathing cadence finder & breath-heart sync',
+          intuitive: '10-second calm wave, personal pace finder, rhythm equalizer, breath-heart sync & breath studio',
           empirical: '0.1 Hz Mayer Wave · Personal Sweeper · MBD/ICI/CGSA Spectrum · ARX/CPC/Causality · Breath Studio'
         }}
         icon={<Activity size={16} />}
@@ -308,7 +310,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'ecg',
-        label: { intuitive: 'Live ECG', empirical: '130 Hz Live ECG', frontier: 'ECG · QTVI · EDR' },
+        label: { intuitive: 'Heartbeat Trace', empirical: '130 Hz Live ECG', frontier: 'ECG · QTVI · EDR' },
         render: () => renderLegacyModule('ecg')
       },
       {
@@ -318,7 +320,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'alternans',
-        label: { intuitive: 'T-Wave Steadiness', empirical: 'T-Wave Alternans', frontier: 'MMA TWA & QTVI' },
+        label: { intuitive: 'Beat Steadiness', empirical: 'T-Wave Alternans', frontier: 'MMA TWA & QTVI' },
         render: () => renderLegacyModule('alternans')
       },
       {
@@ -328,27 +330,29 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'carrier',
-        label: { intuitive: 'R-Wave Envelope', empirical: 'ECG Carrier Wave', frontier: 'AM Carrier & EDR' },
+        label: { intuitive: 'Breath Envelope', empirical: 'ECG Carrier Wave', frontier: 'AM Carrier & EDR' },
         render: () => renderLegacyModule('carrier')
       },
       {
         id: 'strata',
-        label: { intuitive: 'Wavelet & 24h Rhythm', empirical: 'Chrono-Strata & 24h', frontier: 'Wavelet & Cosinor/CWT' },
+        label: { intuitive: 'Signal Layers & 24h', empirical: 'Chrono-Strata & 24h', frontier: 'Wavelet & Cosinor/CWT' },
         render: () => renderLegacyModule('strata'),
-        footer: () =>
-          diagnostics.wavelet ? (
-            <div className={smallBannerCls(isDarkMode)}>
-              <span>
-                Wavelet Ectopic / PVC Morphology Index:{' '}
-                <strong className={diagnostics.wavelet.pvcIndex > 0.35 ? 'text-amber-400' : 'text-emerald-400'}>
-                  {(diagnostics.wavelet.pvcIndex * 100).toFixed(1)}%
-                </strong>
-              </span>
-              <span className="text-slate-500">
-                D3 {diagnostics.wavelet.d3Energy.toFixed(1)} · D4 {diagnostics.wavelet.d4Energy.toFixed(1)} · A4 {diagnostics.wavelet.a4Energy.toFixed(1)}
-              </span>
-            </div>
-          ) : null
+        footer: isIntuitive
+          ? undefined
+          : () =>
+              diagnostics.wavelet ? (
+                <div className={smallBannerCls(isDarkMode)}>
+                  <span>
+                    Wavelet Ectopic / PVC Morphology Index:{' '}
+                    <strong className={diagnostics.wavelet.pvcIndex > 0.35 ? 'text-amber-400' : 'text-emerald-400'}>
+                      {(diagnostics.wavelet.pvcIndex * 100).toFixed(1)}%
+                    </strong>
+                  </span>
+                  <span className="text-slate-500">
+                    D3 {diagnostics.wavelet.d3Energy.toFixed(1)} · D4 {diagnostics.wavelet.d4Energy.toFixed(1)} · A4 {diagnostics.wavelet.a4Energy.toFixed(1)}
+                  </span>
+                </div>
+              ) : null
       }
     ];
 
@@ -356,7 +360,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       <ConsolidatedSuiteShell
         {...shellProps}
         title={{
-          intuitive: 'Live Heart ECG & Rhythm Suite',
+          intuitive: 'Live Heartbeat & Rhythm Suite',
           empirical: 'Clinical 130 Hz ECG & Electrophysiology',
           frontier: 'Electrophysiology, Repolarization & Chronobiology Suite'
         }}
@@ -374,9 +378,9 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'resilience',
-        label: { intuitive: 'Resilience & DDFA', empirical: 'MSE · DDFA · DistEn · CIMVA', frontier: 'Multiscale Criticality' },
+        label: { intuitive: 'Adaptability', empirical: 'MSE · DDFA · DistEn · CIMVA', frontier: 'Multiscale Criticality' },
         render: () => renderLegacyModule('resilience'),
-        footer: () => <MaestriFrontierPanel metrics={diagnostics} />
+        footer: isIntuitive ? undefined : () => <MaestriFrontierPanel metrics={diagnostics} />
       },
       {
         id: 'lorenz',
@@ -387,7 +391,9 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         id: 'recurrence',
         label: { intuitive: 'Pattern Echoes', empirical: 'RQA · Symbolic · Topology', frontier: 'RQA & Visibility Graph' },
         render: () => renderLegacyModule('recurrence'),
-        footer: () => <SymbolicAndTopologyPanel metrics={diagnostics} isDarkMode={isDarkMode} />
+        footer: isIntuitive
+          ? undefined
+          : () => <SymbolicAndTopologyPanel metrics={diagnostics} isDarkMode={isDarkMode} />
       },
       {
         id: 'distribution',
@@ -433,15 +439,19 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'vascular',
-        label: { intuitive: 'Pulse Travel (PPG)', empirical: 'Vascular Transit (PPG)', frontier: 'PTT · Baselli · PRV Guard' },
+        label: { intuitive: 'Pulse Travel', empirical: 'Vascular Transit (PPG)', frontier: 'PTT · Baselli · PRV Guard' },
         render: () => renderLegacyModule('vascular'),
-        footer: () => <SomaticStepAndVascularRescuedStrip metrics={diagnostics} isDarkMode={isDarkMode} />
+        footer: isIntuitive
+          ? undefined
+          : () => <SomaticStepAndVascularRescuedStrip metrics={diagnostics} isDarkMode={isDarkMode} />
       },
       {
         id: 'biomechanical',
         label: { intuitive: 'Posture & Motion', empirical: 'Biomechanics & Step Guard', frontier: 'Thoracic Kinematics' },
         render: () => renderLegacyModule('biomechanical'),
-        footer: () => <SomaticStepAndVascularRescuedStrip metrics={diagnostics} isDarkMode={isDarkMode} />
+        footer: isIntuitive
+          ? undefined
+          : () => <SomaticStepAndVascularRescuedStrip metrics={diagnostics} isDarkMode={isDarkMode} />
       },
       {
         id: 'zeropoint',
@@ -475,20 +485,22 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
         id: 'sonic',
         label: { intuitive: 'Voice Mirror', empirical: 'Sonic Voice Mirror', frontier: 'Formants & Cysarz Sync' },
         render: () => renderLegacyModule('sonic'),
-        footer: () =>
-          cp?.ready ? (
-            <div className={smallBannerCls(isDarkMode)}>
-              <span>
-                Cysarz Vocalization Cardiorespiratory Sync:{' '}
-                <strong className="text-cyan-400">{cp.vocalizationSyncScore.toFixed(0)}/100</strong>
-              </span>
-              <span className={cp.speechConfoundActive ? 'text-amber-400' : 'text-emerald-400'}>
-                {cp.speechConfoundActive
-                  ? 'Speech Confound Active (resting HF/LF gated)'
-                  : 'Quiet / Vocal Sync Clean'}
-              </span>
-            </div>
-          ) : null
+        footer: isIntuitive
+          ? undefined
+          : () =>
+              cp?.ready ? (
+                <div className={smallBannerCls(isDarkMode)}>
+                  <span>
+                    Cysarz Vocalization Cardiorespiratory Sync:{' '}
+                    <strong className="text-cyan-400">{cp.vocalizationSyncScore.toFixed(0)}/100</strong>
+                  </span>
+                  <span className={cp.speechConfoundActive ? 'text-amber-400' : 'text-emerald-400'}>
+                    {cp.speechConfoundActive
+                      ? 'Speech Confound Active (resting HF/LF gated)'
+                      : 'Quiet / Vocal Sync Clean'}
+                  </span>
+                </div>
+              ) : null
       },
       {
         id: 'tuner',
@@ -524,13 +536,13 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'bentov_wave',
-        label: { intuitive: '7 Hz Standing Wave', empirical: 'Bentov Standing Wave', frontier: 'Aortic 7 Hz & LV Vortex' },
+        label: { intuitive: 'Chest Pulse Echo', empirical: 'Bentov Standing Wave', frontier: 'Aortic 7 Hz & LV Vortex' },
         render: () => renderLegacyModule('bentov_wave')
       },
       {
         id: 'interoception_lab',
         label: { intuitive: 'Heartbeat Sense', empirical: 'Interoception & Exhale-HEP', frontier: 'Schandry / Whitehead HEP' },
-        badge: 'Exhale-HEP',
+        badge: isIntuitive ? undefined : 'Exhale-HEP',
         render: () => renderLegacyModule('interoception_lab')
       },
       {
@@ -540,9 +552,11 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'prestimulus_lab',
-        label: { intuitive: 'Anticipation & Oracle', empirical: 'Pre-Stimulus & IG Oracle', frontier: 'Anticipatory HRV & IG PP' },
+        label: { intuitive: 'Heart Hunch Check', empirical: 'Pre-Stimulus & IG Oracle', frontier: 'Anticipatory HRV & IG PP' },
         render: () => renderLegacyModule('prestimulus_lab'),
-        footer: () => <OracleInverseGaussianPanel oracle={oracle} isDarkMode={isDarkMode} />
+        footer: isIntuitive
+          ? undefined
+          : () => <OracleInverseGaussianPanel oracle={oracle} isDarkMode={isDarkMode} />
       }
     ];
 
@@ -568,7 +582,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
     const tabs: SuiteTabDefinition[] = [
       {
         id: 'hvmb_heart',
-        label: { intuitive: '3D Helical Heart', empirical: '3D HVMB Myocardial Band', frontier: 'Torrent-Guasp Helical Torsion' },
+        label: { intuitive: '3D Twisting Heart', empirical: '3D HVMB Myocardial Band', frontier: 'Torrent-Guasp Helical Torsion' },
         render: () => renderLegacyModule('hvmb_heart')
       },
       {
@@ -583,7 +597,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'bioinfo_carrier',
-        label: { intuitive: '4-Channel Matrix', empirical: '4-Channel Bio-Info Carrier', frontier: 'ECG·SCG·PPG·Torsion Matrix' },
+        label: { intuitive: 'Four Heart Views', empirical: '4-Channel Bio-Info Carrier', frontier: 'ECG·SCG·PPG·Torsion Matrix' },
         render: () => renderLegacyModule('bioinfo_carrier')
       }
     ];
@@ -650,27 +664,27 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       id: 'telemetry',
       label: { intuitive: 'Strap & Signal Quality', empirical: 'Hardware Telemetry & SQI', frontier: 'Kamath Sanitizer & HRT' },
       render: () => renderLegacyModule('telemetry'),
-      footer: () => <SomaticStepAndVascularRescuedStrip metrics={diagnostics} isDarkMode={isDarkMode} />
+      footer: isIntuitive
+        ? undefined
+        : () => <SomaticStepAndVascularRescuedStrip metrics={diagnostics} isDarkMode={isDarkMode} />
     },
     {
       id: 'diagnostics',
       label: { intuitive: 'All Raw Numbers', empirical: 'Master Raw DSP Diagnostics', frontier: 'Full 204-Field DSP Core' },
       render: () => renderLegacyModule('diagnostics'),
-      footer: () =>
-        ml ? (
-          <div className={smallBannerCls(isDarkMode)}>
-            <span>
-              {isIntuitive
-                ? `Signal Balance: Motion ${ml.zcrAcc.toFixed(2)} · Heart ${ml.zcrEcg.toFixed(2)}`
-                : `Raw Signal ML Kinematics: ZCR(ACC ${ml.zcrAcc.toFixed(2)} / ECG ${ml.zcrEcg.toFixed(2)}) · Kurt(ACC ${ml.kurtosisAcc.toFixed(2)} / ECG ${ml.kurtosisEcg.toFixed(2)})`}
-            </span>
-            <span className="text-slate-500">
-              {isIntuitive
-                ? `Steadiness Jerk ${ml.jerkMetric.toFixed(2)}`
-                : `Skew(${ml.skewAcc.toFixed(2)} / ${ml.skewEcg.toFixed(2)}) · Jerk ${ml.jerkMetric.toFixed(2)}`}
-            </span>
-          </div>
-        ) : null
+      footer: isIntuitive
+        ? undefined
+        : () =>
+            ml ? (
+              <div className={smallBannerCls(isDarkMode)}>
+                <span>
+                  {`Raw Signal ML Kinematics: ZCR(ACC ${ml.zcrAcc.toFixed(2)} / ECG ${ml.zcrEcg.toFixed(2)}) · Kurt(ACC ${ml.kurtosisAcc.toFixed(2)} / ECG ${ml.kurtosisEcg.toFixed(2)})`}
+                </span>
+                <span className="text-slate-500">
+                  {`Skew(${ml.skewAcc.toFixed(2)} / ${ml.skewEcg.toFixed(2)}) · Jerk ${ml.jerkMetric.toFixed(2)}`}
+                </span>
+              </div>
+            ) : null
     }
   ];
 

@@ -80,17 +80,30 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   pacer: {
-    title: 'Breathing Guide',
-    shortTitle: 'Breathing Guide',
+    title: 'Breath Studio',
+    shortTitle: 'Breath Studio',
     howTo: {
-      summary: 'A moving guide that helps you breathe slowly and smoothly at a pace that calms your heart.',
-      target: 'About 5 to 6 slow breaths a minute',
+      summary: 'A living breath guide with Guided, Custom, Smooth Taper, and Breath Hold styles paired with your live heart-breath calm sync.',
+      target: 'Smooth, unforced breaths near 5 to 6 per minute',
       steps: [
-        'Pick a breathing pattern, or drag the blocks to make your own.',
-        'Press Play and breathe in and out with the rising and falling guide.',
-        'Turn on sound if you want to breathe with your eyes closed.'
+        'Pick a breathing style (Guided, Custom, Smooth Taper, or Breath Hold) and choose a preset pace or drag the timing sliders.',
+        'Press Start Breathing and follow the rising and softening orb.',
+        'Use the bottom dock to turn on ocean waves, glide tones, chimes, or a gentle fade-out timer.'
       ],
-      tips: ['Breathe in gently, not all the way. Smooth matters more than deep.']
+      tips: ['Breathe in softly through your nose. Smooth matters more than deep.']
+    }
+  },
+  resonance_suite: {
+    title: 'Resonance & Breath Suite',
+    shortTitle: 'Resonance Suite',
+    howTo: {
+      summary: 'Five unified breathing and rhythm instruments — 10-Second Wave, Pace Finder, Rhythm Equalizer, Breath-Heart Sync, and Breath Studio.',
+      target: 'Consistent Intuitive Bento cards across all 5 breath and calm-wave views',
+      steps: [
+        'Switch tabs to ride your 10-second calm wave, find your personal best breathing pace, and view your Heart Rhythm Equalizer.',
+        'Use Breath-Heart Sync to fold your heart and lungs into one repeating oval loop.',
+        'Open Breath Studio anytime for guided breathing with optional ocean waves and fade-out timers.'
+      ]
     }
   },
   coherence_memory: {
@@ -248,28 +261,28 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   spectral: {
-    title: 'Heart Rhythm Calm Meter',
-    shortTitle: 'Calm Meter',
+    title: 'Heart Rhythm Equalizer',
+    shortTitle: 'Rhythm Equalizer',
     howTo: {
-      summary: 'Shows whether your heart rhythm has settled into one smooth, calm wave.',
-      target: 'One tall, narrow peak',
+      summary: 'Pairs a 3-band Heart Rhythm Equalizer (Slow Drift, Calm Breath Zone, Fast Breath) with a live Smooth Coherence Mountain.',
+      target: 'One tall peak inside the Calm Sweet Spot (4.5 to 7.5 breaths/min)',
       steps: [
-        'Breathe steadily for about a minute so the chart can settle.',
-        'Look for one tall peak to form in the middle zone.',
-        'Make your breathing smoother and watch the calm score rise.'
+        'Watch the mountain gather as you breathe steadily for about a minute.',
+        'Aim to bring the peak into the shaded 4.5 to 7.5 breaths/min Calm Zone.',
+        'Use the 6/min Breath Guide in the bottom dock to lift your single-wave calm share.'
       ]
     }
   },
   mayer: {
-    title: 'Your Blood-Pressure Wave',
-    shortTitle: 'Pressure Wave',
+    title: '10-Second Calm Wave',
+    shortTitle: '10-Second Wave',
     howTo: {
-      summary: 'Shows the slow natural wave in your blood pressure and when your breathing falls in step with it.',
-      target: 'Breathing in step with the wave',
+      summary: 'Pairs a live 10-Second Wave Lock orb and sync bar with your 90-second heart and breath wave curve.',
+      target: 'Breathing smoothly in step with your 10-second wave',
       steps: [
-        'Breathe in for about 5 seconds and out for about 5 seconds.',
-        'Watch the peak slide into the highlighted zone.',
-        'Breathe a little slower or faster until the lock light turns green.'
+        'Start the breathing guide near 5 seconds in and 5 seconds out.',
+        'Watch the sky heart line and violet breath curve rise and fall together.',
+        'Use Find My Pace to test several slow rhythms and save your best one.'
       ]
     }
   },
@@ -358,15 +371,15 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   cardiopulmonary: {
-    title: 'Breath & Heart Lock',
-    shortTitle: 'Breath-Heart Lock',
+    title: 'Breath-Heart Sync',
+    shortTitle: 'Breath-Heart Sync',
     howTo: {
-      summary: 'Shows how closely your heartbeat follows your breathing, drawn as a looping shape.',
-      target: 'A clean, repeating loop',
+      summary: 'Pairs a live Breath-Heart Sync dial with a smooth comet loop showing how closely your heartbeat follows your breathing.',
+      target: 'A clean, repeating oval loop in step with your goal',
       steps: [
         'Breathe at a steady, slow pace with smooth turns at the top and bottom.',
-        'Watch the shape become a clean, repeating oval.',
-        'See the lock score rise as heart and breath move together.'
+        'Watch the twin markers line up on the dial and the loop form a clean oval.',
+        'Save settled real-strap readings to your Calm Journal.'
       ]
     }
   },
@@ -602,15 +615,15 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     }
   },
   resonance: {
-    title: 'Find Your Best Breathing Pace',
-    shortTitle: 'Best Breath Pace',
+    title: 'Personal Pace Finder',
+    shortTitle: 'Pace Finder',
     howTo: {
-      summary: 'Tries a few slow breathing paces one after another to find the one your heart likes best.',
-      target: 'Find your best pace',
+      summary: 'Guides you through several slow breathing paces with a live Pace Coach orb and response curve to find your calmest rhythm.',
+      target: 'Identify and sync your personal best calming pace',
       steps: [
-        'Press Start and breathe along with each pace.',
-        'Stay seated and relaxed the same way for every pace.',
-        'At the end, note your best pace and use it in the Breathing Guide.'
+        'Pick a sweep length (Quick, Standard, or Deep) and press Start Sweep.',
+        'Stay seated and follow the breathing guide comfortably at each speed.',
+        'Tap Use This Pace at the end to sync your winning rhythm across the app.'
       ]
     }
   },

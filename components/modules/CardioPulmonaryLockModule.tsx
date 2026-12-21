@@ -80,6 +80,8 @@ import type {
   SpectralCouplingResult
 } from '../../services/cardiopulmonaryDsp';
 import { cardiopulmonaryAudio } from '../../services/cardiopulmonaryAudio';
+import { CardiopulmonaryIntuitiveBento } from './cardiopulmonary/CardiopulmonaryIntuitiveBento';
+import { CardiopulmonaryEmpiricalBento } from './cardiopulmonary/CardiopulmonaryEmpiricalBento';
 import type { ArxRespSplitMetrics, BreathPhase, DiagnosticsMetrics } from '../../types';
 
 interface CardioPulmonaryLockModuleProps {
@@ -2069,22 +2071,55 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
         />
       }
       coachingPrefix={
-        ui.signalNoisy
-          ? plain
-            ? 'Signal Noise'
-            : 'SQI Gated'
-          : locked
-            ? plain
-              ? 'In sync'
-              : 'Phase locked'
-            : plain
-              ? 'Settling in'
+        plain
+          ? undefined
+          : ui.signalNoisy
+            ? 'SQI Gated'
+            : locked
+              ? 'Phase locked'
               : 'Aligning'
       }
       coachingAccentColor={ui.signalNoisy ? (isDarkMode ? '#fbbf24' : '#d97706') : accent}
-      coachingCue={coachingCue}
+      coachingCue={plain ? undefined : coachingCue}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {plain ? (
+        <CardiopulmonaryIntuitiveBento
+          cpc={ui.cpc}
+          stability={ui.stability}
+          phaseDeg={ui.phaseDeg}
+          breathBpm={ui.breathBpm}
+          locked={locked}
+          lockThreshold={lockThreshold}
+          isWarmingUp={ui.isWarmingUp}
+          warmupSec={ui.warmupSec}
+          warmupPct={ui.warmupPct}
+          signalNoisy={ui.signalNoisy}
+          rrFresh={ui.rrFresh}
+          sourceLabel={sourceLabel}
+          beatsPerBreath={cpTrack4?.ready ? cpTrack4.integerN : null}
+          canControlPacer={canControlPacer}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedRateBpm={linkedRateBpm}
+          chimeOn={chimeOn}
+          isFrozen={isFrozen}
+          loggedAt={loggedAt}
+          canLogToMemory={ui.canLogToMemory}
+          statusNotice={statusNotice?.text ?? null}
+          orbitCacheRef={orbitCacheRef}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onToggleUnifiedPacer={handleToggleUnifiedPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onChangeLockThreshold={setLockThreshold}
+          onToggleChime={handleToggleChime}
+          onToggleFreeze={() => setIsFrozen(v => !v)}
+          onLogToMemory={logToMemory}
+          onDismissNotice={() => setStatusNotice(null)}
+        />
+      ) : (
+        <CardiopulmonaryEmpiricalBento>
+        <div className="flex flex-col gap-3.5 min-w-0">
         {/* SQI Gate Banner (>20% beat artifacts or rejected epoch) */}
         {ui.signalNoisy && (
           <div
@@ -2536,6 +2571,8 @@ export const CardioPulmonaryLockModule: React.FC<CardioPulmonaryLockModuleProps>
           isDarkMode={isDarkMode}
         />
       </div>
+        </CardiopulmonaryEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

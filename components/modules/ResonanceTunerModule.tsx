@@ -68,6 +68,8 @@ import { breathSessionBridge } from '../../services/breathSessionBridge';
 import { audioArbiter } from '../../services/audioArbiter';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { resonanceAudio } from '../../services/resonanceAudio';
+import { ResonanceIntuitiveBento } from './resonance/ResonanceIntuitiveBento';
+import { ResonanceEmpiricalBento } from './resonance/ResonanceEmpiricalBento';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
 import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
 import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
@@ -1655,7 +1657,7 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(`RF ${prep.savedRateBpm.toFixed(2)}`, rx, padT - 2);
+      ctx.fillText(`${intuitiveRef.current ? 'Saved' : 'RF'} ${prep.savedRateBpm.toFixed(2)}`, rx, padT - 2);
       ctx.restore();
     }
 
@@ -2145,8 +2147,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
-      coachingPrefix={coachingPrefix}
-      coachingCue={coachingCueText}
+      coachingPrefix={intuitive ? undefined : coachingPrefix}
+      coachingCue={intuitive ? undefined : coachingCueText}
       coachingAccentColor={
         gate.signalNoisy ? '#f59e0b' : status === 'COMPLETE' ? '#10b981' : '#ec4899'
       }
@@ -2182,7 +2184,98 @@ export const ResonanceTunerModule: React.FC<Props> = ({
               : 'Opt-in harmonic biofeedback'
       }}
     >
-      <div className="space-y-3.5 min-w-0">
+      {intuitive ? (
+        <ResonanceIntuitiveBento
+          status={status}
+          signalNoisy={gate.signalNoisy}
+          isSignalFresh={gate.isSignalFresh}
+          settling={settling}
+          settleLeftSec={settleLeft}
+          stepNumber={stepNumber}
+          plannedSteps={plannedSteps}
+          stepPct={stepPct}
+          activeStepRateBpm={currentStep.frequency}
+          totalSec={totalSec}
+          presets={RESONANCE_PROTOCOL_PRESETS.map(p => ({ id: p.id, label: p.intuitiveLabel }))}
+          selectedPresetId={prefs.presetId}
+          refineEnabled={prefs.refine}
+          exhaleRatio={prefs.exhaleRatio}
+          rsaAmplitude={shown && shown.cycles > 0 ? shown.rsaAmplitude : null}
+          smoothnessPct={shown ? Math.round((shown.smoothness ?? 0) * 100) : null}
+          qualityPct={shown ? Math.round(shown.quality * 100) : null}
+          outcomeRateBpm={outcome ? outcome.refined : null}
+          outcomeConfidence={outcome ? outcome.confidence : null}
+          savedProfileRateBpm={savedProfile ? savedProfile.rateBpm : null}
+          showingSavedProfile={preparedCurve.showingSavedProfile}
+          linkedPacerNow={linkedPacerNow}
+          lockedBanner={lockedBanner}
+          persistenceNotice={persistenceNotice}
+          audioNotice={audioNotice}
+          showAudioDrawer={showAudioDrawer}
+          audioPrefs={audioPrefs}
+          activeAudioCount={activeAudioCount}
+          showHistory={showHistory}
+          history={history}
+          confirmClear={confirmClear}
+          curveRedrawKey={`${status}_${results.length}_${currentStep.frequency}_${outcome?.refined ?? 0}_${savedProfile?.rateBpm ?? 0}_${isDarkMode}_${intuitive}_${curveGliding}_${curveHovering}`}
+          curveContinuous={status === 'SCANNING' || curveGliding || curveHovering}
+          trendRedrawKey={`${history.length}_${history[0]?.id ?? ''}_${savedProfile?.rateBpm ?? 0}_${isDarkMode}`}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onDrawOrb={drawPacerOrb}
+          onDrawCurve={drawCurve}
+          onDrawTrend={drawTrend}
+          onCurvePointerEnter={() => setCurveHovering(true)}
+          onCurvePointerMove={handleCurvePointer}
+          onCurvePointerLeave={() => {
+            curveHoverRef.current = null;
+            setCurveHovering(false);
+          }}
+          onSelectPreset={idVal => updatePrefs({ presetId: idVal as ResonanceProtocolPreset['id'] })}
+          onToggleRefine={next => updatePrefs({ refine: next })}
+          onSelectExhaleRatio={r => updatePrefs({ exhaleRatio: r })}
+          onStartSweep={handleStartSweep}
+          onStopSweep={handleStopSweep}
+          onTogglePracticePacer={handleTogglePracticePacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onApplyToPacer={handleApplyToPacer}
+          onToggleAudioDrawer={() => setShowAudioDrawer(v => !v)}
+          onUpdateAudioPrefs={updateAudioPrefs}
+          onSilenceAllAudio={silenceAllAudio}
+          onPreviewAudio={kind => {
+            if (kind === 'chime') {
+              const ok = resonanceAudio.playStepChime(false);
+              if (!ok) flashAudioNotice('Master audio muted', 'Unmute global app audio to hear chimes.', 'amber');
+            } else if (kind === 'tick') {
+              const ok = resonanceAudio.playBreathTick(true, audioConfig?.inhalePitch);
+              if (!ok) flashAudioNotice('Master audio muted', 'Unmute global app audio to hear ticks.', 'amber');
+              else window.setTimeout(() => resonanceAudio.playBreathTick(false, audioConfig?.exhalePitch), 420);
+            } else {
+              if (audioArbiter.isMuted()) {
+                flashAudioNotice('Master audio muted', 'Unmute global app audio to hear spoken callouts.', 'amber');
+                return;
+              }
+              sensoryCueEngine.speak('Next pace: 6 breaths per minute.', { interrupt: true, force: true });
+            }
+          }}
+          onToggleHistory={() => setShowHistory(s => !s)}
+          onDeleteRun={deleteResonanceSweep}
+          onExportJson={exportJson}
+          onExportCsv={exportCsv}
+          onSetConfirmClear={setConfirmClear}
+          onClearHistory={() => {
+            clearResonanceSweeps();
+            setConfirmClear(false);
+          }}
+          onDismissNotice={() => {
+            setPersistenceNotice(null);
+            setAudioNotice(null);
+          }}
+        />
+      ) : (
+        <ResonanceEmpiricalBento>
+        <div className="space-y-3.5 min-w-0">
         {/* Signal Quality Gate Notice (>20% beat artifacts or epoch rejected) */}
         {gate.signalNoisy && (
           <div
@@ -3106,6 +3199,8 @@ export const ResonanceTunerModule: React.FC<Props> = ({
           isDarkMode={isDarkMode}
         />
       </div>
+        </ResonanceEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };

@@ -115,9 +115,9 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
   },
 
   spectral: {
-    title: 'A Music Equalizer for Your Heart Rhythm',
-    body: 'Just like a stereo equalizer splits music into bass, mid, and treble bars, this chart splits your heart-rate swings into slow, medium, and fast rhythms. When you breathe calmly around 6 breaths a minute, scattered energy gathers into one tall, clean peak in the middle.',
-    takeaway: 'Intuitive cue: One sharp, clean mountain near 0.10 Hz means high heart-breath coherence.'
+    title: 'A Heart Rhythm Equalizer & Coherence Mountain',
+    body: 'Just like a stereo equalizer splits music into slow, middle, and fast bars, this view splits your heart-rate swings into Slow Drift, Calm Breath Zone, and Fast Breath. When you breathe calmly around 6 breaths a minute, scattered energy gathers into one tall, smooth mountain inside the shaded Calm Zone.',
+    takeaway: 'Intuitive cue: One tall, clean mountain between 4.5 and 7.5 breaths per minute means strong heart-breath calm.'
   },
 
   mayer: {
@@ -294,6 +294,12 @@ export const MODULE_LAYMAN_EXPLANATIONS: Record<string, ModuleLaymanExplanation>
     title: 'All Eight Nervous-System & Recovery Instruments Together',
     body: 'Brings your Calming Brake, Autonomic Compass, Brain Battery, Calm Age, Bounce-Back Loop, Beat Scatter, Rhythm Smoothness, and 5-Min Reflex Check into one organized hub.',
     takeaway: 'Intuitive cue: Switch tabs smoothly to see both live nervous-system calm and long-term recovery flexibility.'
+  },
+
+  resonance_suite: {
+    title: 'All Five Breathing & Rhythm Instruments Together',
+    body: 'Combines your 10-Second Wave, Personal Pace Finder, Heart Rhythm Equalizer, Breath-Heart Sync, and Breath Studio into one unified workspace.',
+    takeaway: 'Intuitive cue: Find your best slow pace once, then practice smoothly across every view.'
   }
 };
 

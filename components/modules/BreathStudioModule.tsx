@@ -44,6 +44,8 @@ import {
   ScienceLens
 } from '../shared/DualLensCard';
 import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
+import { PacerIntuitiveBento } from './pacer/PacerIntuitiveBento';
+import { PacerEmpiricalBento } from './pacer/PacerEmpiricalBento';
 import { BreathDawTimeline } from '../shared/BreathDawTimeline';
 import { audioArbiter } from '../../services/audioArbiter';
 import {
@@ -2800,9 +2802,9 @@ export const BreathStudioModule: React.FC<Props> = ({
           />
         ) : undefined
       }
-      coachingPrefix={lensCopy.coachingPrefix}
+      coachingPrefix={isIntuitive ? undefined : lensCopy.coachingPrefix}
       coachingAccentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
-      coachingCue={coachingText}
+      coachingCue={isIntuitive ? undefined : coachingText}
       audioOverride={{
         active: effectiveAudioActive,
         onToggle: handleToggleAudio,
@@ -2843,7 +2845,389 @@ export const BreathStudioModule: React.FC<Props> = ({
             Restore Full Studio
           </button>
         </div>
+      ) : isIntuitive ? (
+        <PacerIntuitiveBento
+          studioMode={studioMode}
+          onSelectStudioMode={handleModeSwitch}
+          breathConfig={breathConfig}
+          onUpdateBreathConfig={patch => setBreathConfig(prev => ({ ...prev, ...patch }))}
+          presets={STANDARD_PRESETS.map(p => ({
+            id: p.id,
+            label: p.intuitiveLabel,
+            inhale: p.inhale,
+            holdIn: p.holdIn,
+            exhale: p.exhale,
+            holdOut: p.holdOut
+          }))}
+          activePresetId={activePresetId}
+          targetBpm={targetBpm}
+          resonantFreq={resonantFreq}
+          inSweetSpot={inSweetSpot}
+          biofeedbackOn={biofeedbackOn}
+          biofeedbackNote={biofeedbackNote}
+          onToggleBiofeedback={() => {
+            setBiofeedbackOn(v => !v);
+            setBiofeedbackNote(signalNoisy ? 'Paused - signal noise' : 'Listening...');
+          }}
+          onSyncToResonantFreq={syncToResonantFreq}
+          hasLiveBio={hasLiveBio}
+          signalNoisy={signalNoisy}
+          coherenceScore={coherenceScore}
+          bpm={bpm}
+          rrIntervals={rrIntervals}
+          liveOscAmpBpm={liveOscAmpBpm}
+          isOscWarmupReady={pacerBioStats.isOscWarmupReady}
+          isAnyRunning={isAnyRunning}
+          completedBreaths={completedBreaths}
+          sessionSec={sessionSec}
+          sessionRemainingSec={sessionRemainingSec}
+          sessionCompletedNotice={sessionCompletedNotice}
+          timerOptions={SESSION_TIMER_OPTIONS}
+          targetMinutes={targetMinutes}
+          onSelectTargetMinutes={setTargetMinutes}
+          audioConfig={audioConfig}
+          setAudioConfig={setAudioConfig}
+          effectiveAudioActive={effectiveAudioActive}
+          isMasterMuted={isMasterMuted}
+          isToneOn={isToneOn}
+          isChimeOn={isChimeOn}
+          showAudioSettings={showAudioSettings}
+          sensoryMasterVol={sensoryMasterVol}
+          audioNotice={audioNotice}
+          onToggleAudio={handleToggleAudio}
+          onToggleTone={toggleTone}
+          onToggleChime={toggleChime}
+          onToggleAudioSettings={() => setShowAudioSettings(!showAudioSettings)}
+          onSelectNoiseColor={selectNoiseColor}
+          onStartStopPrimary={studioMode === 'STANDARD' ? togglePacer : toggleComposerPlayback}
+          onDockPacer={() => setIsPacerDocked(true)}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onDrawBreathOrb={drawBreathOrb}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          nonStandardControls={
+            studioMode === 'COMPOSER' ? (
+              <div className="space-y-2.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'COHERENT', label: '5.5s Sync' },
+                      { id: 'SIGH', label: 'Deep Sigh' },
+                      { id: 'BOX', label: 'Box 4s' },
+                      { id: '478', label: '4-7-8' },
+                      { id: 'RAMP', label: 'Calm Ramp' },
+                      { id: 'WIMHOF', label: 'Energize' }
+                    ] as const
+                  ).map(preset => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => loadComposerPreset(preset.id)}
+                      className={`px-2 py-1 rounded border text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        isDarkMode
+                          ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-teal-500/40'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={appendBlockToEnd}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
+                      isDarkMode
+                        ? 'border-teal-500/40 bg-teal-500/10 text-teal-300'
+                        : 'border-teal-400 bg-teal-50 text-teal-800'
+                    }`}
+                  >
+                    <Plus size={11} /> Add
+                  </button>
+                  <button
+                    type="button"
+                    onClick={packBlocksGapless}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
+                      isDarkMode ? 'border-slate-800 text-slate-300' : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    <AlignHorizontalJustifyStart size={11} /> Pack
+                  </button>
+                  <button
+                    type="button"
+                    onClick={duplicateSequence}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium ${
+                      isDarkMode ? 'border-slate-800 text-slate-300' : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    <Copy size={11} /> x2
+                  </button>
+                  <button
+                    type="button"
+                    onClick={undoBlocks}
+                    disabled={undoStack.length === 0}
+                    className={`p-1.5 rounded border disabled:opacity-40 ${
+                      isDarkMode ? 'border-slate-800 text-slate-300' : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                    title="Undo"
+                  >
+                    <Undo2 size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsComposerPlaying(false);
+                      setSelectedBlockId(null);
+                      commitBlocks(() => []);
+                    }}
+                    className={`p-1.5 rounded border ${
+                      isDarkMode ? 'border-rose-500/30 text-rose-400' : 'border-rose-300 bg-white text-rose-700'
+                    }`}
+                    title="Clear timeline"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+                <BreathDawTimeline
+                  blocks={blocks}
+                  onChangeBlocks={setBlocks}
+                  onPushUndo={pushUndoSnapshot}
+                  playheadSec={composerPlayhead}
+                  isPlaying={isComposerPlaying}
+                  onScrub={handleScrubComposer}
+                  selectedBlockId={selectedBlockId}
+                  onSelectBlock={setSelectedBlockId}
+                  onSelectType={setSelectedType}
+                  isDarkMode={isDarkMode}
+                />
+                <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${mutedTextCls}`}>
+                  <span>Loop {loopDurationSeconds.toFixed(1)}s{composerStats.avgBpm > 0 ? ` · ${composerStats.avgBpm.toFixed(1)}/m` : ''}</span>
+                  <span className="font-sans">Drag lanes to draw · Click to adjust</span>
+                </div>
+              </div>
+            ) : studioMode === 'CADUCEUS' ? (
+              <div className="space-y-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className={`inline-flex flex-wrap p-0.5 rounded-lg border ${isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
+                    {(
+                      [
+                        { id: 'DOWN' as const, label: 'Wind Down' },
+                        { id: 'HOURGLASS' as const, label: 'Hourglass' },
+                        { id: 'UP' as const, label: 'Wake Up' }
+                      ] as const
+                    ).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={goldenPhase !== 'IDLE'}
+                        onClick={() => handleSelectGoldenDirection(opt.id)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                          goldenDirection === opt.id
+                            ? isDarkMode
+                              ? 'bg-teal-600 text-white'
+                              : 'bg-teal-600 text-white'
+                            : mutedTextCls
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setGoldenIeMode(goldenIeMode === '1:1' ? 'PHI' : '1:1')}
+                      disabled={goldenPhase !== 'IDLE'}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold ${
+                        isDarkMode ? 'border-slate-700 text-slate-200' : 'border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      {goldenIeMode === '1:1' ? 'Even' : 'Longer Out-Breath'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsLooping(l => !l)}
+                      className={`px-2 py-1 rounded-md border text-[11px] font-semibold ${
+                        isLooping ? activeEmeraldCls : isDarkMode ? 'border-slate-700 text-slate-400' : 'border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      {isLooping ? 'Loop' : 'Once'}
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Starting Pace</div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(goldenDirection === 'UP' ? [2, 3, 5, 8] : [5, 8, 13, 21]).map(sec => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={goldenPhase !== 'IDLE'}
+                          onClick={() => {
+                            setMeasuredSeedSec(null);
+                            setStartFib(sec);
+                          }}
+                          className={`py-1 rounded border font-mono text-[11px] font-semibold ${
+                            measuredSeedSec === null && startFib === sec
+                              ? activeCyanCls
+                              : isDarkMode
+                                ? 'border-slate-800 text-slate-400'
+                                : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Quiet Pause</div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {[3, 5, 8, 13].map(sp => (
+                        <button
+                          key={sp}
+                          type="button"
+                          disabled={goldenPhase !== 'IDLE'}
+                          onClick={() => setStillPointSec(sp)}
+                          className={`py-1 rounded border font-mono text-[11px] font-semibold ${
+                            stillPointSec === sp
+                              ? activeAmberCls
+                              : isDarkMode
+                                ? 'border-slate-800 text-slate-400'
+                                : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {sp}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (goldenPhase === 'IDLE') startGoldenCascade();
+                    else stopAllLocalEngines();
+                  }}
+                  className={`w-full py-2 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 ${
+                    goldenPhase === 'IDLE'
+                      ? 'bg-teal-600 hover:bg-teal-500 text-white'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  }`}
+                >
+                  {goldenPhase === 'IDLE' ? <Play size={12} fill="currentColor" /> : <RotateCcw size={12} />}
+                  {goldenPhase === 'IDLE'
+                    ? `Start ${effectiveCaduceusSeed}s ${goldenDirection === 'HOURGLASS' ? 'Hourglass' : goldenDirection === 'UP' ? 'Wake Up' : 'Wind Down'}`
+                    : 'Stop Sequence'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5 min-w-0">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className={`p-2 rounded-lg border ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Charge Breaths</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {[20, 30, 40].map(n => (
+                        <button
+                          key={n}
+                          type="button"
+                          disabled={retPhase !== 'IDLE'}
+                          onClick={() => setRetChargeTarget(n)}
+                          className={`py-1 rounded border font-mono text-[11px] font-semibold ${
+                            retChargeTarget === n ? activeOrangeCls : isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className={`p-2 rounded-lg border ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Tempo</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {[
+                        { label: 'Fast', sec: 2.2 },
+                        { label: 'Std', sec: 2.6 },
+                        { label: 'Slow', sec: 3.2 }
+                      ].map(opt => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          disabled={retPhase !== 'IDLE'}
+                          onClick={() => setRetChargePaceSec(opt.sec)}
+                          className={`py-1 rounded border text-[11px] font-medium ${
+                            Math.abs(retChargePaceSec - opt.sec) < 0.05 ? activeCyanCls : isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className={`p-2 rounded-lg border ${isDarkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                    <div className={`text-[10px] mb-1 ${mutedTextCls}`}>Recovery Pause</div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {[15, 20].map(sec => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={retPhase !== 'IDLE'}
+                          onClick={() => setRetRecoveryHoldSec(sec)}
+                          className={`py-1 rounded border font-mono text-[11px] font-semibold ${
+                            retRecoveryHoldSec === sec ? activeAmberCls : isDarkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {retPhase === 'IDLE' ? (
+                    <button
+                      type="button"
+                      onClick={startRetentionRound}
+                      className="sm:col-span-2 py-2 px-4 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-2"
+                    >
+                      <Flame size={13} /> Start Round {retRoundNum} ({retChargeTarget} breaths)
+                    </button>
+                  ) : retPhase === 'CHARGE_IN' || retPhase === 'CHARGE_OUT' ? (
+                    <>
+                      <button type="button" onClick={enterRetentionNow} className="py-2 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">
+                        Skip to Hold ({retBreathCount}/{retChargeTarget})
+                      </button>
+                      <button type="button" onClick={stopAllLocalEngines} className="py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
+                        Stop Round
+                      </button>
+                    </>
+                  ) : retPhase === 'RETENTION' ? (
+                    <>
+                      <button type="button" onClick={triggerRecoveryBreath} className="py-2 px-4 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-bold">
+                        Take Recovery Breath ({formatTimer(retHoldElapsedSec)})
+                      </button>
+                      <button type="button" onClick={stopAllLocalEngines} className="py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
+                        Cancel Round
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={stopAllLocalEngines} className="sm:col-span-2 py-2 px-4 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold">
+                      Stop Recovery Hold
+                    </button>
+                  )}
+                </div>
+                {bestRetentionSec > 0 && (
+                  <div className={`text-[11px] font-mono ${mutedTextCls}`}>
+                    Best Hold: <strong className={strongTextCls}>{formatTimer(bestRetentionSec)}</strong>
+                  </div>
+                )}
+              </div>
+            )
+          }
+        />
       ) : (
+        <PacerEmpiricalBento>
         <div className="space-y-3 min-w-0">
           {/* SQI Protection Banner (pauses Auto-Pace & Osc+ records on noisy/rejected epochs) */}
           {signalNoisy && isSignalFresh && (
@@ -4664,6 +5048,7 @@ export const BreathStudioModule: React.FC<Props> = ({
             isDarkMode={isDarkMode}
           />
         </div>
+        </PacerEmpiricalBento>
       )}
     </ModuleWrapper>
   );

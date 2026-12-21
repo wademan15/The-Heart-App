@@ -29,6 +29,8 @@ import { computeIciPrecisionTfd } from '../../services/advancedNeurocardiologyDs
 import { reconstructBeatsKamath } from '../../services/beatReconstruction';
 import { breathSessionBridge, type DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { spectralCoherenceAudio } from '../../services/spectralAudio';
+import { SpectralIntuitiveBento } from './spectral/SpectralIntuitiveBento';
+import { SpectralEmpiricalBento } from './spectral/SpectralEmpiricalBento';
 import {
   HeaderStatusReadout,
   ModuleActionStrip,
@@ -2392,27 +2394,62 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
         />
       }
       coachingPrefix={
-        sqi.signalNoisy
-          ? isIntuitive ? 'Signal Noise' : 'Signal Settling'
-          : isStale
-            ? isIntuitive ? 'Feed Paused' : 'Signal Stale'
-            : !sum
-              ? mbdLiveWhileWelchWarming
-                ? isIntuitive ? `Live Waves · ${welchWarmupLabel}` : `Live MBD · ${welchWarmupLabel}`
-                : polesLiveWhileWelchWarming
-                  ? isIntuitive ? `Live Focus · ${welchWarmupLabel}` : `Live Poles · ${welchWarmupLabel}`
-                  : cgsaLiveWhileWelchWarming
-                    ? isIntuitive ? `Live Split · ${welchWarmupLabel}` : `Live CGSA · ${welchWarmupLabel}`
-                    : 'Warming Up'
-              : isIntuitive
-                ? locked ? 'In Rhythm' : 'Settling'
+        isIntuitive
+          ? undefined
+          : sqi.signalNoisy
+            ? 'Signal Settling'
+            : isStale
+              ? 'Signal Stale'
+              : !sum
+                ? mbdLiveWhileWelchWarming
+                  ? `Live MBD · ${welchWarmupLabel}`
+                  : polesLiveWhileWelchWarming
+                    ? `Live Poles · ${welchWarmupLabel}`
+                    : cgsaLiveWhileWelchWarming
+                      ? `Live CGSA · ${welchWarmupLabel}`
+                      : 'Warming Up'
                 : cohState.empiricalWord
       }
       coachingAccentColor={accent}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? undefined : coachingCue}
       {...props}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      {isIntuitive ? (
+        <SpectralIntuitiveBento
+          hasBeats={hasBeats}
+          signalNoisy={sqi.signalNoisy}
+          isStale={isStale}
+          summary={sum}
+          freqs={shown?.freqs ?? null}
+          psd={shown?.psd ?? null}
+          ghostFreqs={showGhost && ghost ? ghost.freqs : null}
+          ghostPsd={showGhost && ghost ? ghost.psd : null}
+          mbdCpl={mbdCpl}
+          warmupSec={warmupSec}
+          segmentSec={SEGMENT_SEC}
+          windowSec={windowSec}
+          logY={logY}
+          isFrozen={Boolean(frozen)}
+          sessionLockSec={sessionLockSec}
+          bestPeakSharePct={records.bestPeakSharePct}
+          canLinkPacer={canLinkPacer}
+          pacerRunningNow={pacerRunningNow}
+          activeBreathBpm={activeBreathBpm}
+          audioNotice={audioNotice}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          onChangeWindowSec={setWindowSec}
+          onToggleLogY={() => setLogY(v => !v)}
+          onToggleFreeze={handleToggleFreeze}
+          onToggleBreathPacer={handleToggleBreathPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onExportPng={exportPng}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+        />
+      ) : (
+        <SpectralEmpiricalBento>
+        <div className="flex flex-col gap-3.5 min-w-0">
         {/* Signal Quality Gate Notice (pauses lock streaks, PRs, and waterfall rows on >20% artifacts) */}
         {sqi.signalNoisy && (
           <div
@@ -3133,6 +3170,8 @@ export const SpectralCoherenceModule: React.FC<Props> = ({
           frontierCitation="Dong et al. (2012) IEEE ISSPA · Cerutti, Bianchi & Mainardi (1995) · Yamamoto & Hughson (1991) · Task Force (1996)"
         />
       </div>
+        </SpectralEmpiricalBento>
+      )}
     </ModuleWrapper>
   );
 };
