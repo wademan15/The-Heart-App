@@ -48,7 +48,7 @@ export function computeDistributionIntuitiveSummary(args: {
     calmComfortPct === null
       ? isDerivedRr
         ? 'Beat Rate Only'
-        : quality.sqiGated
+        : quality.sqiGated && quality.hasData
           ? 'Adjust Strap'
           : 'Warming Up'
       : calmComfortPct >= 72
@@ -61,7 +61,7 @@ export function computeDistributionIntuitiveSummary(args: {
 
   const tierTone: DistributionIntuitiveSummary['tierTone'] =
     calmComfortPct === null
-      ? isDerivedRr || quality.sqiGated
+      ? isDerivedRr || (quality.sqiGated && quality.hasData)
         ? 'amber'
         : 'slate'
       : calmComfortPct >= 72
@@ -138,7 +138,7 @@ export function buildDistributionIntuitiveCoaching(args: {
       text: 'Spread hill paused for inspection — tap Resume to continue tracking live heartbeat room.'
     };
   }
-  if (quality.sqiGated) {
+  if (quality.sqiGated && quality.hasData) {
     return {
       tone: 'amber',
       text: 'Extra movement or strap noise detected — sit still briefly while calm outline saving pauses.'

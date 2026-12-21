@@ -70,7 +70,7 @@ export function computeResilienceIntuitiveSummary(args: {
     adaptabilityScorePct === null
       ? isDerivedRr
         ? 'Beat Rate Only'
-        : quality.sqiGated
+        : quality.sqiGated && quality.warmupStage === 'READY'
           ? 'Adjust Strap'
           : 'Warming Up'
       : adaptabilityScorePct >= 72
@@ -81,7 +81,7 @@ export function computeResilienceIntuitiveSummary(args: {
 
   const tierTone: ResilienceIntuitiveSummary['tierTone'] =
     adaptabilityScorePct === null
-      ? quality.sqiGated || isDerivedRr
+      ? isDerivedRr || (quality.sqiGated && quality.warmupStage === 'READY')
         ? 'amber'
         : 'slate'
       : adaptabilityScorePct >= 72
@@ -177,7 +177,7 @@ export function buildResilienceIntuitiveCoaching(args: {
       text: 'View paused for inspection — tap Resume to continue tracking all 5 time scales live.'
     };
   }
-  if (quality.sqiGated) {
+  if (quality.sqiGated && quality.warmupStage === 'READY') {
     return {
       tone: 'amber',
       text: 'Extra movement or strap noise detected — sit still briefly while check-ins pause silently.'
@@ -330,8 +330,9 @@ export function drawResilienceHorizonCanvas(
   const { display, activeAnchor, hoverIdx, isDarkMode } = opts;
   ctx.clearRect(0, 0, w, h);
 
-  const padL = 22;
-  const padR = 22;
+  const compact = w < 440;
+  const padL = compact ? 28 : 48;
+  const padR = compact ? 28 : 48;
   const padT = 22;
   const padB = 34;
   const plotW = Math.max(80, w - padL - padR);
@@ -453,9 +454,9 @@ export function drawResilienceHorizonCanvas(
   // Bottom zoom scale labels
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.font = w < 380 ? '500 9px ui-sans-serif, system-ui, sans-serif' : '500 10.5px ui-sans-serif, system-ui, sans-serif';
+  ctx.font = compact ? '500 9px ui-sans-serif, system-ui, sans-serif' : '500 10.5px ui-sans-serif, system-ui, sans-serif';
   for (let i = 0; i < 5; i++) {
-    const lbl = w < 380 ? RESILIENCE_SCALE_LABELS[i].replace('Beat-to-Beat', 'Beats').replace('Breath Wave', 'Breath').replace('10s Rhythm', '10s').replace('20s Flow', '20s').replace('Minute Tide', '1m') : RESILIENCE_SCALE_LABELS[i];
+    const lbl = compact ? RESILIENCE_SCALE_LABELS[i].replace('Beat-to-Beat', 'Beats').replace('Breath Wave', 'Breath').replace('10s Rhythm', '10s').replace('20s Flow', '20s').replace('Minute Tide', '1m') : RESILIENCE_SCALE_LABELS[i];
     ctx.fillStyle = hoverIdx === i ? (isDarkMode ? '#5eead4' : '#0f766e') : isDarkMode ? '#94a3b8' : '#475569';
     ctx.fillText(lbl, xAt(i), h - padB + 10);
   }

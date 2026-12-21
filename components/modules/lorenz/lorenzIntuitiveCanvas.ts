@@ -63,7 +63,7 @@ export function computeLorenzIntuitiveSummary(
     loopClarityPct === null
       ? isDerivedRr
         ? 'Beat Rate Only'
-        : sqiGated
+        : sqiGated && rawReady
           ? 'Adjust Strap'
           : 'Warming Up'
       : state === 'ORBIT'
@@ -74,7 +74,7 @@ export function computeLorenzIntuitiveSummary(
 
   const tierTone: LorenzIntuitiveSummary['tierTone'] =
     loopClarityPct === null
-      ? sqiGated || isDerivedRr
+      ? isDerivedRr || (sqiGated && rawReady)
         ? 'amber'
         : 'slate'
       : state === 'ORBIT'
@@ -151,7 +151,7 @@ export function buildLorenzIntuitiveCoaching(args: {
       text: 'Your sensor sends averaged heart speed rather than individual beat gaps — connect a beat-timing chest strap for 3D rhythm shapes.'
     };
   }
-  if (sqiGated) {
+  if (sqiGated && beatsAvailable >= minBeats) {
     return {
       tone: 'amber',
       text: 'Extra movement or strap noise detected — sit still briefly while shape updates and outline saving pause.'

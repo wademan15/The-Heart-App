@@ -42,7 +42,7 @@ export function computeSyntropyWaveIntuitiveSummary(args: {
   if (isDerivedRr) {
     regimeBadge = 'Beat Rate Only';
     tierTone = 'amber';
-  } else if (signalState.signalNoisy) {
+  } else if (signalState.signalNoisy && signalState.coreReady) {
     regimeBadge = 'Adjust Strap';
     tierTone = 'amber';
   } else if (ready) {
@@ -122,7 +122,7 @@ export function buildSyntropyWaveIntuitiveCoaching(args: {
       text: 'Wave field paused for inspection — tap Resume to continue tracking live organized flow.'
     };
   }
-  if (signalState.signalNoisy) {
+  if (signalState.signalNoisy && signalState.coreReady) {
     return {
       tone: 'amber',
       text: 'Extra movement or strap noise detected — sit still briefly while flow streaks and moment saving pause.'

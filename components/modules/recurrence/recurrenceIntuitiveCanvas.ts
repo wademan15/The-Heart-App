@@ -71,7 +71,7 @@ export function computeRecurrenceIntuitiveSummary(args: {
     textureLabel = 'Beat Rate Only';
     textureSub = 'Needs true beat timing';
     tierTone = 'amber';
-  } else if (quality.sqiGated) {
+  } else if (quality.sqiGated && quality.matrixReady) {
     textureLabel = 'Adjust Strap';
     textureSub = 'Paused briefly for noise';
     tierTone = 'amber';
@@ -129,7 +129,7 @@ export function buildRecurrenceIntuitiveCoaching(args: {
       text: 'Echo weave paused for inspection — tap Resume to continue tracking repeating patterns live.'
     };
   }
-  if (quality.sqiGated) {
+  if (quality.sqiGated && quality.matrixReady) {
     return {
       tone: 'amber',
       text: 'Extra movement or strap noise detected — sit still briefly while trend updates pause.'
@@ -272,11 +272,13 @@ export function drawRecurrenceEchoWeaveCanvas(
   const n = result.n;
   const cells = result.cells;
   if (!result.ok || !cells || n < 2) {
+    const maxTextW = Math.max(60, size - 24);
     ctx.fillStyle = isDarkMode ? '#94a3b8' : '#475569';
     ctx.font = '500 11.5px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Weaving repeating heart rhythm stripes...', ox + size / 2, oy + size / 2);
+    ctx.fillText('Weaving repeating', ox + size / 2, oy + size / 2 - 8, maxTextW);
+    ctx.fillText('heart rhythm stripes...', ox + size / 2, oy + size / 2 + 8, maxTextW);
     ctx.restore();
     return;
   }

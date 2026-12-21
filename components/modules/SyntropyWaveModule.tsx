@@ -1103,7 +1103,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       const sig = signalStateRef.current;
       const liveBeats = syntropyRef.current.beatCount ?? 0;
       const calibrating = !s.init || !sig.coreReady;
-      const noisy = sig.signalNoisy;
+      const noisy = sig.signalNoisy && !calibrating;
       const safeDt = Math.min(0.1, Math.max(0, dt || 1 / 60));
 
       // Glide visual scalars smoothly at 60 fps (zero stepped jumping between 1 Hz updates)
