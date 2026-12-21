@@ -69,14 +69,14 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Rest Stillness',
     shortTitle: 'Rest Stillness',
     howTo: {
-      summary: 'Shows the short moment of rest between heartbeats, which gets longer and stiller as you relax.',
-      target: 'A long, quiet rest between beats',
+      summary: 'Pairs a live Rest Stillness Score dial with your Stillness Pond and 90-second calm curve to track the quiet pause between beats.',
+      target: 'Deep Stillness (82% or higher) with a wide, calm pause between heartbeats',
       steps: [
-        'Relax your shoulders and jaw and breathe gently.',
-        'Watch the rest window between beats get wider and the stillness score rise.',
-        'Turn on sound if you want to practice with your eyes closed.'
+        'Start the 5.5/m Slow Breath guide in the top bar to gently widen each resting pause.',
+        'Watch the Stillness Pond ripples flatten into calm concentric circles as your chest settles.',
+        'Open Sounds in the top bar anytime for optional Stillness Hum, Lock Shimmer, or spoken milestones.'
       ],
-      tips: ['Long, slow out-breaths make the pause longer.']
+      tips: ['Long, unhurried out-breaths naturally widen the quiet pause between beats.']
     }
   },
   pacer: {
@@ -373,14 +373,14 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Pulse Travel',
     shortTitle: 'Pulse Travel',
     howTo: {
-      summary: 'Uses your camera to see your pulse in your fingertip and measures how long each heartbeat takes to get there.',
-      target: 'A clear pulse wave and a longer travel time',
+      summary: 'Pairs a live Vessel Relaxation & Ease dial with your fingertip pulse wave and 60-beat travel trend.',
+      target: 'A clear pulse wave and gently slower arrival time from your session start',
       steps: [
-        'Turn on the camera and rest a fingertip lightly over the lens.',
-        'Wait for a clear, repeating pulse wave.',
-        'A longer travel time usually means relaxed, flexible blood vessels.'
+        'Tap Start Fingertip Camera and rest one fingertip lightly over the rear lens and flash.',
+        'Switch between Live Pulse Wave and 60-Beat Travel Trend to watch your arrival shift soften.',
+        'Open Match to Cuff in the top bar anytime you want to pair a same-session cuff reading.'
       ],
-      tips: ['Don’t press hard on the lens. It squeezes the blood out and flattens the wave.']
+      tips: ['Do not press hard on the lens; gentle contact keeps the pulse wave tall and clear.']
     }
   },
   alternans: {
@@ -591,39 +591,42 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Valve Motion',
     shortTitle: 'Valve Motion',
     howTo: {
-      summary: 'Picks up the tiny taps in your chest each time your heart valves close.',
-      target: 'Two clear taps per heartbeat',
+      summary: 'Pairs a Valve Tap Clarity dial with your Single Beat Shape, Live Valve Wave, and 5-minute trend to highlight each lub and dub tap.',
+      target: 'Crisp, repeating First Tap (Lub) and Second Tap (Dub) shapes while sitting still',
       steps: [
-        'Sit still with the strap snug on your chest.',
-        'Watch for two clear taps with every heartbeat.',
-        'Try a short, gentle breath pause to make the taps stand out.'
-      ]
+        'Keep the chest strap snug and rest your back calmly while clean beats gather.',
+        'Compare Single Beat Shape with Live Valve Wave or 5-Min Trend directly from the top bar.',
+        'Tap Save Calm Ref when settled to keep a rested outline for later comparison.'
+      ],
+      tips: ['Start the 6/min Breath Guide in the top bar to soften chest sway between taps.']
     }
   },
   spark: {
     title: 'Spark-to-Beat Delay',
     shortTitle: 'Spark-to-Beat Delay',
     howTo: {
-      summary: 'Measures the short delay between your heart’s electrical spark and the moment it pushes blood out.',
-      target: 'A longer, relaxed delay',
+      summary: 'Pairs a Relaxed Pacing Score dial with your averaged Electrical Spark and Chest Beat waves so you can see the calm gap between them.',
+      target: 'An unhurried, steady gap that gently lengthens during slow out-breaths',
       steps: [
-        'Make sure both the heart and motion signals are on.',
-        'A shorter delay means your body is revved up. A longer one means it is resting.',
-        'Breathe out slowly and watch the delay grow over a minute.'
-      ]
+        'Confirm both heart wave and chest motion are streaming steadily from your strap.',
+        'Switch between Averaged Beat, Live Dual Wave, and 5-Min Trend in the top bar.',
+        'Tap Learn My Rest for a quiet 60-second personal reference to compare future sessions.'
+      ],
+      tips: ['Long, easy exhales gently lengthen the calm gap between spark and beat.']
     }
   },
   biomechanical: {
     title: 'Posture & Motion',
     shortTitle: 'Posture & Motion',
     howTo: {
-      summary: 'Shows how you are sitting, how much you sway and how your chest moves when you breathe.',
-      target: 'Upright, still and breathing smoothly',
+      summary: 'Pairs an Upright Stillness Score dial with your live Posture Level bullseye, Chest Breath curve, and Body Sway halo.',
+      target: 'Tall, soft alignment resting smoothly inside your upright zone',
       steps: [
-        'Sit comfortably and set your upright position as the center.',
-        'Relax your neck and shoulders and watch the sway settle.',
-        'Follow the breathing line to check your breaths are smooth.'
-      ]
+        'Sit comfortably and tap Set Upright in the top bar to lock your neutral center.',
+        'Pick 1m, 2m, or 5m and tap Start Stillness Hold right at the top to run a quiet check-in.',
+        'Switch between Posture Level, Chest Breath, and Body Sway while breathing softly.'
+      ],
+      tips: ['Turn on Posture Hum or Drift Chimes in the top bar for eyes-closed alignment practice.']
     }
   },
   sonic: {

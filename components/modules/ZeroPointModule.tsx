@@ -1,37 +1,19 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  Award,
-  Bell,
-  Headphones,
-  Pause,
-  Play,
-  RotateCcw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Square,
-  Trash2,
-  Volume2,
-  VolumeX,
-  Wind,
-  Zap
-} from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { BreathPhase, ZeroPointMetrics } from '../../types';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext, MetricProvenance } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricProvenance,
-  MetricReadout
-} from '../shared/DualLensCard';
+  ZeroPointAudioPrefs,
+  ZeroPointIntuitiveBento
+} from './zeropoint/ZeroPointIntuitiveBento';
 import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
+  ZeroPointEmpiricalBento,
+  ZeroPointViewMode
+} from './zeropoint/ZeroPointEmpiricalBento';
+import { computeZeroPointIntuitiveSummary } from './zeropoint/zeropointIntuitiveCanvas';
 import {
   AccSamplePoint,
   analyzeBentovStandingWave,
@@ -112,15 +94,7 @@ interface ZeroPointModuleProps {
   isDarkMode?: boolean;
 }
 
-type ViewMode = 'FOCUS' | 'LAB';
-
-interface AudioPrefs {
-  stillnessDrone: boolean;
-  lockChime: boolean;
-  spokenCues: boolean;
-}
-
-const DEFAULT_AUDIO_PREFS: AudioPrefs = {
+const DEFAULT_AUDIO_PREFS: ZeroPointAudioPrefs = {
   stillnessDrone: false,
   lockChime: false,
   spokenCues: false
@@ -243,11 +217,11 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   const isIntuitive = globalLens === 'INTUITIVE';
   const copy = LENS_COPY[isIntuitive ? 'INTUITIVE' : 'CLASSICAL'];
 
-  const [viewMode, setViewMode] = useState<ViewMode>('FOCUS');
+  const [viewMode, setViewMode] = useState<ZeroPointViewMode>('FOCUS');
   const [isFrozen, setIsFrozen] = useState(false);
   const [manualRefraction, setManualRefraction] = useState<number | null>(null);
   const [showAudioDrawer, setShowAudioDrawer] = useState(false);
-  const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>({ ...DEFAULT_AUDIO_PREFS });
+  const [audioPrefs, setAudioPrefs] = useState<ZeroPointAudioPrefs>({ ...DEFAULT_AUDIO_PREFS });
   const [isMasterMuted, setIsMasterMuted] = useState<boolean>(() => audioArbiter.isMuted());
   const [cueNotice, setCueNotice] = useState<CueNotice | null>(null);
 
@@ -316,7 +290,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   const trendHoverRef = useRef<number | null>(null);
   const ecgTraceCacheRef = useRef<CachedEcgDiastoleTrace | null>(null);
   const spectrumFluidRef = useRef<SpectrumFluid>(new SpectrumFluid({ omega: 6.2, floor: 0 }));
-  const audioPrefsRef = useRef<AudioPrefs>(audioPrefs);
+  const audioPrefsRef = useRef<ZeroPointAudioPrefs>(audioPrefs);
   audioPrefsRef.current = audioPrefs;
   const isFrozenRef = useRef<boolean>(isFrozen);
   isFrozenRef.current = isFrozen;
@@ -495,6 +469,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   }, [mechStats.hasAcc, mechStats.spectrum.length]);
 
   // Resolve strict provenance, SQI gate, staleness, and evaluation state
+  const effectiveManualRefraction = isIntuitive ? null : manualRefraction;
   const hasActiveEcg = metrics.status === 'ACTIVE' && metrics.lastBeatTimestamp > 0;
   const provenance = useMemo(
     () =>
@@ -505,7 +480,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         hasAccData: mechStats.hasAcc,
         isConnected,
         isSimulating,
-        isSandbox: manualRefraction !== null,
+        isSandbox: effectiveManualRefraction !== null,
         epochRejected,
         artifactRate,
         lastBeatWallMs: lastBeatWallMsRef.current,
@@ -518,7 +493,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       mechStats.hasAcc,
       isConnected,
       isSimulating,
-      manualRefraction,
+      effectiveManualRefraction,
       epochRejected,
       artifactRate,
       nowWallMs
@@ -530,11 +505,11 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       evaluateZeroPointState({
         metrics,
         provenance,
-        manualRefraction,
+        manualRefraction: effectiveManualRefraction,
         warmupBeatCount: warmupBeats,
         prevLocked: prevLockedRef.current
       }),
-    [metrics, provenance, manualRefraction, warmupBeats]
+    [metrics, provenance, effectiveManualRefraction, warmupBeats]
   );
 
   useEffect(() => {
@@ -547,6 +522,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
       !props.isPowered ||
       isHidden ||
       !isVisible ||
+      isIntuitive ||
       viewMode !== 'LAB' ||
       isFrozen ||
       !ecgBuffer ||
@@ -570,19 +546,19 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
     updateTrace();
     const timer = window.setInterval(updateTrace, 220);
     return () => window.clearInterval(timer);
-  }, [props.isPowered, isHidden, isVisible, viewMode, isFrozen, ecgBuffer, provenance.canMeasureEcg]);
+  }, [props.isPowered, isHidden, isVisible, isIntuitive, viewMode, isFrozen, ecgBuffer, provenance.canMeasureEcg]);
 
   // Latest state snapshot ref for 1 Hz streak, history, audio, and record persistence loop
   const liveTickRef = useRef({
     evalState,
     provenance,
-    isSandbox: manualRefraction !== null,
+    isSandbox: effectiveManualRefraction !== null,
     isFrozen
   });
   liveTickRef.current = {
     evalState,
     provenance,
-    isSandbox: manualRefraction !== null,
+    isSandbox: effectiveManualRefraction !== null,
     isFrozen
   };
 
@@ -733,7 +709,7 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
   ]);
 
   const updateAudioPrefs = useCallback(
-    (patch: Partial<AudioPrefs>) => {
+    (patch: Partial<ZeroPointAudioPrefs>) => {
       if (patch.stillnessDrone === true) {
         if (audioArbiter.isMuted()) {
           flashCueNotice(
@@ -1226,8 +1202,17 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
     // Centered standby/gate pill inside well when not actively measuring
     if (standby || prov.isSqiGated) {
-      const pillText =
-        ev.lockState === 'WARMUP'
+      const pillText = intuitive
+        ? ev.lockState === 'WARMUP'
+          ? `Warming Up ${ZP_WARMUP_BEATS - ev.warmupBeatsRemaining}/${ZP_WARMUP_BEATS}`
+          : ev.lockState === 'NO_ECG'
+            ? 'Needs Heart Wave'
+            : ev.lockState === 'SQI_GATED'
+              ? 'Settling Signal'
+              : ev.lockState === 'STALE'
+                ? 'Signal Paused'
+                : 'Ready'
+        : ev.lockState === 'WARMUP'
           ? `WARMUP ${ZP_WARMUP_BEATS - ev.warmupBeatsRemaining}/${ZP_WARMUP_BEATS}`
           : ev.lockState === 'NO_ECG'
             ? 'NEEDS PMD ECG'
@@ -1294,14 +1279,14 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         standby ? null : anim.elec,
         topY,
         p.teal,
-        ev.lockState === 'NO_ECG' ? 'No PMD ECG' : '--'
+        ev.lockState === 'NO_ECG' ? (intuitive ? 'Needs Heart Wave' : 'No PMD ECG') : '--'
       );
       drawSubBar(
         lensCopy.wellRightMech,
         standby || ev.mechanicalStillness === null ? null : anim.mech,
         topY + 34,
         p.gold,
-        'No ACC'
+        intuitive ? 'Not Active' : 'No ACC'
       );
 
       // Diastolic TP Window + Duty Cycle
@@ -1333,36 +1318,44 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         topY + 112
       );
 
-      // Bottom provenance tag inside wide canvas
-      ctx.fillStyle = p.canvasMuted;
-      ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
-      const provTag =
-        prov.sourceMode === 'LIVE_PMD_FULL'
-          ? 'POLAR H10 PMD · 130 Hz ECG + ACC'
-          : prov.sourceMode === 'LIVE_PMD_ECG_ONLY'
-            ? 'POLAR H10 PMD · 130 Hz ECG ONLY'
-            : prov.sourceMode === 'DEMO_SIMULATOR'
-              ? 'SIMULATOR · 130 Hz ODE MODEL'
-              : prov.sourceMode === 'SANDBOX_PREVIEW'
-                ? 'SANDBOX PREVIEW · MANUAL SLIDER'
-                : prov.sourceMode === 'RR_ONLY_UNSUPPORTED'
-                  ? 'BLE HRS RR-ONLY · NO TP VOLTAGE'
-                  : 'SENSOR STANDBY';
-      ctx.fillText(provTag, rx, height - 12);
+      // Bottom provenance tag inside wide canvas (Empirical mode only)
+      if (!intuitive) {
+        ctx.fillStyle = p.canvasMuted;
+        ctx.font = '9px JetBrains Mono, ui-monospace, monospace';
+        const provTag =
+          prov.sourceMode === 'LIVE_PMD_FULL'
+            ? 'POLAR H10 PMD · 130 Hz ECG + ACC'
+            : prov.sourceMode === 'LIVE_PMD_ECG_ONLY'
+              ? 'POLAR H10 PMD · 130 Hz ECG ONLY'
+              : prov.sourceMode === 'DEMO_SIMULATOR'
+                ? 'SIMULATOR · 130 Hz ODE MODEL'
+                : prov.sourceMode === 'SANDBOX_PREVIEW'
+                  ? 'SANDBOX PREVIEW · MANUAL SLIDER'
+                  : prov.sourceMode === 'RR_ONLY_UNSUPPORTED'
+                    ? 'BLE HRS RR-ONLY · NO TP VOLTAGE'
+                    : 'SENSOR STANDBY';
+        ctx.fillText(provTag, rx, height - 12);
+      }
     } else {
       // Narrow mobile viewport: place compact non-overlapping footer along bottom edge
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
       ctx.fillStyle = p.canvasFg;
       ctx.textAlign = 'left';
       ctx.fillText(
-        !standby && ev.diastoleMs > 0 ? `TP ${ev.diastoleMs} ms` : 'TP -- ms',
+        !standby && ev.diastoleMs > 0
+          ? intuitive
+            ? `Rest ${ev.diastoleMs} ms`
+            : `TP ${ev.diastoleMs} ms`
+          : intuitive
+            ? 'Rest -- ms'
+            : 'TP -- ms',
         12,
         height - 10
       );
       ctx.fillStyle = inBentovBand ? p.gold : p.canvasMuted;
       ctx.textAlign = 'right';
       ctx.fillText(
-        mech.hasAcc ? `Rest ${mech.restPointsPerSec.toFixed(1)}/s` : 'No ACC',
+        mech.hasAcc ? `Rest ${mech.restPointsPerSec.toFixed(1)}/s` : intuitive ? 'No Motion Sensor' : 'No ACC',
         width - 12,
         height - 10
       );
@@ -1552,9 +1545,13 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
         ctx.arc(px, py, 3, 0, Math.PI * 2);
         ctx.fill();
 
-        const label = pt.sqiGated
-          ? `SQI gated · ${Math.round(pt.vacuumScore)}%`
-          : `${Math.round(pt.vacuumScore)}% · ${pt.noiseUv.toFixed(1)} uV · TP ${pt.diastoleMs} ms`;
+        const label = intuitive
+          ? pt.sqiGated
+            ? `Settling · ${Math.round(pt.vacuumScore)}%`
+            : `${Math.round(pt.vacuumScore)}% calm stillness · ${pt.diastoleMs} ms pause`
+          : pt.sqiGated
+            ? `SQI gated · ${Math.round(pt.vacuumScore)}%`
+            : `${Math.round(pt.vacuumScore)}% · ${pt.noiseUv.toFixed(1)} uV · TP ${pt.diastoleMs} ms`;
         ctx.font = '9.5px JetBrains Mono, ui-monospace, monospace';
         const tw = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - tw - 2, Math.max(padL + 2, px + 8));
@@ -1853,771 +1850,175 @@ export const ZeroPointModule: React.FC<ZeroPointModuleProps> = ({
 
   const ecgReadoutProvenance: MetricProvenance = provenance.ecgProvenance;
   const exploratoryOrModelProvenance: MetricProvenance =
-    manualRefraction !== null || provenance.sourceMode === 'DEMO_SIMULATOR'
+    effectiveManualRefraction !== null || provenance.sourceMode === 'DEMO_SIMULATOR'
       ? 'MODEL'
       : 'EXPLORATORY';
 
   const bestDisplayStreak = Math.max(sessionBestStreakSec, records.bestStreakSec);
 
+  const intuitiveSummary = useMemo(
+    () =>
+      computeZeroPointIntuitiveSummary({
+        evalState,
+        provenance,
+        streakSec,
+        bestDisplayStreak
+      }),
+    [evalState, provenance, streakSec, bestDisplayStreak]
+  );
+
+  const handlePreviewChime = useCallback(() => {
+    if (audioArbiter.isMuted()) {
+      flashCueNotice('Master audio muted', 'Unmute global app audio to preview.', 'amber');
+      return;
+    }
+    sensoryCueEngine.playChime('crystal', { freqHz: 528, gainScale: 0.45, force: true });
+  }, [flashCueNotice]);
+
+  const handlePreviewVoice = useCallback(() => {
+    if (audioArbiter.isMuted()) {
+      flashCueNotice('Master audio muted', 'Unmute global app audio to preview.', 'amber');
+      return;
+    }
+    sensoryCueEngine.speak(
+      isIntuitive ? 'Deep stillness locked. Stay relaxed.' : 'Zero point stillness locked.',
+      { interrupt: true, force: true }
+    );
+  }, [flashCueNotice, isIntuitive]);
+
+  const handleResetRecords = useCallback(() => {
+    clearZeroPointRecords();
+    setRecords({ ...EMPTY_ZEROPOINT_RECORDS });
+  }, []);
+
+  const handleTrendPointerLeave = useCallback(() => {
+    trendHoverRef.current = null;
+  }, []);
+
   return (
     <ModuleWrapper
       {...props}
-      title={copy.title}
-      subtitle={copy.subtitle(stateBadge.label)}
+      title={isIntuitive ? 'Rest Stillness' : LENS_COPY.CLASSICAL.title}
+      subtitle={
+        isIntuitive
+          ? 'Measures the quiet resting pause between every heartbeat'
+          : LENS_COPY.CLASSICAL.subtitle(stateBadge.label)
+      }
       icon={<Zap className="w-4 h-4 text-amber-400" />}
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout
-          label={copy.headerLabel}
-          value={!displayNumericReady ? '--' : `${Math.round(evalState.vacuumScore)}%`}
+          label={isIntuitive ? 'Stillness' : LENS_COPY.CLASSICAL.headerLabel}
+          value={
+            isIntuitive
+              ? intuitiveSummary.restStillnessPct !== null
+                ? `${intuitiveSummary.restStillnessPct}%`
+                : '--'
+              : !displayNumericReady
+                ? '--'
+                : `${Math.round(evalState.vacuumScore)}%`
+          }
           accentColor={stateBadge.accent}
         />
       }
-      coachingPrefix={copy.coachingPrefix}
+      coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
       coachingAccentColor={stateBadge.accent}
-      coachingCue={coachingText}
+      coachingCue={isIntuitive ? undefined : coachingText}
       audioOverride={{
         active: audioPrefs.stillnessDrone,
         onToggle: () => updateAudioPrefs({ stillnessDrone: !audioPrefs.stillnessDrone }),
         onStop: () => updateAudioPrefs({ stillnessDrone: false }),
         onPreempt: () => setAudioPrefs(prev => ({ ...prev, stillnessDrone: false })),
         profileLabel: isIntuitive
-          ? 'Stillness Drone (108 Hz)'
+          ? 'Stillness Hum'
           : 'Zero-Point Stillness Harmonic Drone (108 Hz)',
         tuningSummary: !displayNumericReady
           ? `Standby · Trigger >= ${ZP_LOCK_ENTER}%`
-          : `Stillness ${Math.round(evalState.vacuumScore)}% · TP ${evalState.noiseUv.toFixed(1)} uV`
+          : isIntuitive
+            ? `Stillness ${Math.round(evalState.vacuumScore)}%`
+            : `Stillness ${Math.round(evalState.vacuumScore)}% · TP ${evalState.noiseUv.toFixed(1)} uV`
       }}
     >
       <div ref={containerRef} className="flex flex-col gap-3.5 min-w-0">
-        {/* Provenance & Sensor Gating Banners (Strict PMD ECG/ACC Honesty) */}
-        {provenance.sourceMode === 'RR_ONLY_UNSUPPORTED' && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-amber-950/35 border-amber-500/45 text-amber-200'
-                : 'bg-amber-50 border-amber-400 text-amber-900'
-            }`}
-          >
-            <span className="flex items-start gap-2 min-w-0">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-              <span className="leading-snug break-words">
-                {isIntuitive
-                  ? 'Raw Polar H10 heart signal required — standard heart-rate straps only send beat timing without the quiet rest-window wave.'
-                  : 'Raw 130 Hz PMD ECG required (Polar H10) — standard BLE HRS straps send beat-to-beat RR intervals without diastolic TP-segment voltage.'}
-              </span>
-            </span>
-            <span className="font-mono text-[10px] shrink-0">RR-Only BLE HRS</span>
-          </div>
-        )}
-
-        {provenance.sourceMode === 'DEMO_SIMULATOR' && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-sky-950/30 border-sky-500/40 text-sky-200'
-                : 'bg-sky-50 border-sky-300 text-sky-900'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              {isIntuitive
-                ? 'Demo Mode active — showing a simulated heartbeat so you can explore the stillness pond. Personal bests are not saved in Demo Mode.'
-                : 'Demo Mode (McSharry-Clifford 130 Hz ODE Simulator) — telemetry is marked Model and personal records are not persisted to local storage.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">Simulated · Model</span>
-          </div>
-        )}
-
-        {provenance.sourceMode === 'LIVE_PMD_ECG_ONLY' && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-slate-900/70 border-cyan-500/35 text-cyan-200'
-                : 'bg-cyan-50 border-cyan-300 text-cyan-900'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              {isIntuitive
-                ? 'Heart signal is live, but chest motion sensor (ACC) is not streaming yet — showing electrical stillness only.'
-                : 'Polar H10 PMD ECG live (ACC inactive) — TP-segment electrical stillness is measured; mechanical stillness & Bentov rest points await 3-axis ACC.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">ECG Only</span>
-          </div>
-        )}
-
-        {provenance.sourceMode === 'DISCONNECTED' && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-slate-900/60 border-slate-700 text-slate-300'
-                : 'bg-slate-100 border-slate-300 text-slate-700'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              {isIntuitive
-                ? 'No chest strap connected yet — connect a Polar H10 (or open Lab Inspector to try the preview slider).'
-                : 'Sensor disconnected — connect Polar H10 PMD (130 Hz ECG + 200 Hz ACC) for measured diastolic stillness, or open Lab Inspector for Sandbox Preview.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">Standby</span>
-          </div>
-        )}
-
-        {/* SQI Gate Notice Banner (pauses streaks, PRs & chimes when epochRejected or artifactRate > 20%) */}
-        {provenance.isSqiGated && manualRefraction === null && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-amber-950/35 border-amber-500/45 text-amber-200'
-                : 'bg-amber-50 border-amber-400 text-amber-900'
-            }`}
-          >
-            <span className="flex items-start gap-2 min-w-0">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-              <span className="font-medium leading-snug break-words">
-                {isIntuitive
-                  ? 'Signal noise detected — adjust your chest strap and settle briefly. Stillness streaks & bests are paused until beats clean up.'
-                  : 'SQI gate active (>20% beat artifacts or rejected epoch) — stillness streaks, lock chimes & PR recording paused until clean NN intervals return.'}
-              </span>
-            </span>
-            <span className="font-mono text-[10px] shrink-0">
-              {provenance.artifactPct > 0 ? `${provenance.artifactPct}% artifacts` : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Top Canonical Action Strip */}
-        <ModuleActionStrip
-          left={
-            <div className="flex flex-wrap items-center gap-2">
-              <ActionSegmentedControl
-                ariaLabel="Zero-Point instrument view mode"
-                value={viewMode}
-                onChange={setViewMode}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                options={[
-                  { value: 'FOCUS', label: isIntuitive ? 'Focus View' : 'Focus' },
-                  { value: 'LAB', label: isIntuitive ? 'Full Science' : 'Lab Inspector' }
-                ]}
-              />
-              <span
-                className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-mono font-medium whitespace-nowrap ${stateBadge.cls}`}
-              >
-                {stateBadge.label}
-              </span>
-              {manualRefraction !== null && (
-                <span
-                  className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-mono whitespace-nowrap ${
-                    isDarkMode
-                      ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'
-                      : 'bg-cyan-50 border-cyan-400 text-cyan-800'
-                  }`}
-                >
-                  {isIntuitive ? 'Preview slider' : 'Sandbox Preview'}
-                </span>
-              )}
-              {(streakSec > 0 || bestDisplayStreak > 0) && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap ${
-                    streakSec > 0
-                      ? isDarkMode
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                        : 'bg-amber-50 border-amber-400 text-amber-800'
-                      : isDarkMode
-                        ? 'bg-slate-900/50 border-slate-800 text-slate-400'
-                        : 'bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  <Award size={11} />
-                  <span>
-                    {streakSec > 0
-                      ? `${isIntuitive ? 'Still' : 'Locked'} ${fmtDuration(streakSec)}`
-                      : `${isIntuitive ? 'Best' : 'Best Lock'} ${fmtDuration(bestDisplayStreak)}`}
-                    {streakSec > 0 && bestDisplayStreak > streakSec
-                      ? ` · Best ${fmtDuration(bestDisplayStreak)}`
-                      : ''}
-                  </span>
-                </span>
-              )}
-            </div>
-          }
-          right={
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(canControlPacer || linkedPacerRunning || onOpenBreathPacer) && (
-                <ActionToggleButton
-                  active={linkedPacerRunning}
-                  onClick={handleToggleLinkedPacer}
-                  icon={linkedPacerRunning ? <Square size={10} /> : <Wind size={11} />}
-                  label={
-                    linkedPacerRunning
-                      ? bridgeSnap?.phaseLabel
-                        ? `Pacer · ${bridgeSnap.phaseLabel}`
-                        : 'Stop Pacer'
-                      : isIntuitive
-                        ? 'Slow Breath 5.5/m'
-                        : 'Exhale Pacer 5.5/m'
-                  }
-                  accent="violet"
-                  isDarkMode={isDarkMode}
-                  title="Links directly to the central Breath Pacer (extended 40/60 exhale widens diastole)"
-                />
-              )}
-              <ActionToggleButton
-                active={showAudioDrawer || activeAudioCount > 0}
-                onClick={() => setShowAudioDrawer(v => !v)}
-                icon={
-                  isMasterMuted || activeAudioCount === 0 ? (
-                    <VolumeX size={11} />
-                  ) : (
-                    <Volume2 size={11} />
-                  )
-                }
-                label={
-                  isMasterMuted
-                    ? 'Audio (Muted)'
-                    : activeAudioCount > 0
-                      ? `Audio (${activeAudioCount})`
-                      : 'Audio'
-                }
-                accent="amber"
-                isDarkMode={isDarkMode}
-                title="Opt-in stillness audio layers — all sound starts silent until you turn it on"
-              />
-              <ActionToggleButton
-                active={isFrozen}
-                onClick={() => setIsFrozen(v => !v)}
-                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </div>
-          }
-        />
-
-        {/* Inline Cue / Mute Feedback Banner */}
-        {cueNotice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              cueNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'bg-amber-950/30 border-amber-500/40 text-amber-200'
-                  : 'bg-amber-50 border-amber-400 text-amber-900'
-                : isDarkMode
-                  ? 'bg-slate-900/70 border-slate-700 text-slate-200'
-                  : 'bg-slate-50 border-slate-300 text-slate-800'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              <strong className="font-semibold">{cueNotice.title}</strong> · {cueNotice.detail}
-            </span>
-            <button
-              type="button"
-              onClick={() => setCueNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Opt-In Audio Drawer (Zero Mystery Sounds, Full audioArbiter Hygiene) */}
-        {showAudioDrawer && (
-          <div className={`rounded-xl border p-3 flex flex-col gap-2.5 text-[11px] ${pal.bgCard}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-col min-w-0">
-                <span className={`font-semibold ${pal.heading}`}>
-                  {isIntuitive ? 'Optional Stillness Sounds' : 'Opt-In Biofeedback Audio Layers'}
-                </span>
-                <span className={`text-[10px] leading-snug ${pal.muted}`}>
-                  All layers start silent on load and respect global app mute unconditionally.
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {activeAudioCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={silenceAllAudio}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
-                      isDarkMode
-                        ? 'border-slate-700 text-slate-300 hover:text-white'
-                        : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    <VolumeX size={11} /> Silence All
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowAudioDrawer(false)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] transition-colors ${
-                    isDarkMode
-                      ? 'border-slate-700 text-slate-300 hover:text-white'
-                      : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {[
-                {
-                  key: 'stillnessDrone' as const,
-                  title: isIntuitive ? 'Stillness Hum' : '108 Hz Stillness Drone',
-                  desc: 'Softens and clears into a pure harmonic cushion as diastolic stillness locks.',
-                  previewLabel: audioPrefs.stillnessDrone ? 'Stop' : 'Start',
-                  onPreview: () =>
-                    updateAudioPrefs({ stillnessDrone: !audioPrefs.stillnessDrone })
-                },
-                {
-                  key: 'lockChime' as const,
-                  title: isIntuitive ? 'Lock Shimmer' : '528 Hz Lock Chime',
-                  desc: `Plays a gentle crystal chime when stillness holds >= ${ZP_LOCK_ENTER}% (eyes-closed ready).`,
-                  previewLabel: 'Hear',
-                  onPreview: () => {
-                    if (audioArbiter.isMuted()) {
-                      flashCueNotice('Master audio muted', 'Unmute global app audio to preview.', 'amber');
-                      return;
-                    }
-                    sensoryCueEngine.playChime('crystal', { freqHz: 528, gainScale: 0.45, force: true });
-                  }
-                },
-                {
-                  key: 'spokenCues' as const,
-                  title: isIntuitive ? 'Spoken Milestones' : 'Voice Callouts',
-                  desc: 'Calmly announces lock onset and 30 s / 1:00 / 2:00 stillness milestones.',
-                  previewLabel: 'Hear',
-                  onPreview: () => {
-                    if (audioArbiter.isMuted()) {
-                      flashCueNotice('Master audio muted', 'Unmute global app audio to preview.', 'amber');
-                      return;
-                    }
-                    sensoryCueEngine.speak(
-                      isIntuitive ? 'Deep stillness locked. Stay relaxed.' : 'Zero point stillness locked.',
-                      { interrupt: true, force: true }
-                    );
-                  }
-                }
-              ].map(item => (
-                <div
-                  key={item.key}
-                  className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 min-w-0 ${
-                    audioPrefs[item.key]
-                      ? isDarkMode
-                        ? 'border-amber-500/40 bg-amber-950/20'
-                        : 'border-amber-400 bg-amber-50/70'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-950/50'
-                        : 'border-slate-200 bg-slate-50'
-                  }`}
-                >
-                  <label className="flex items-start gap-2 cursor-pointer min-w-0">
-                    <input
-                      type="checkbox"
-                      checked={audioPrefs[item.key]}
-                      onChange={e => updateAudioPrefs({ [item.key]: e.target.checked })}
-                      className="mt-0.5 accent-amber-500 shrink-0"
-                    />
-                    <span className="flex flex-col min-w-0">
-                      <span className={`font-semibold leading-snug break-words ${pal.heading}`}>
-                        {item.title}
-                      </span>
-                      <span className={`text-[10px] leading-snug break-words ${pal.muted}`}>
-                        {item.desc}
-                      </span>
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={item.onPreview}
-                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0 transition-colors ${
-                      isDarkMode
-                        ? 'border-slate-700 text-slate-300 hover:border-slate-500'
-                        : 'border-slate-300 text-slate-700 hover:border-slate-500'
-                    }`}
-                  >
-                    {item.key === 'lockChime' ? <Bell size={10} /> : <Headphones size={10} />}
-                    {item.previewLabel}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Warmup Progress Strip (Explicit calibration state instead of misleading zeros) */}
-        {evalState.isWarmingUp && provenance.canMeasureEcg && (
-          <div className="flex flex-col gap-1">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium ${pal.heading}`}>
-                {isIntuitive
-                  ? `Settling sensor · ${evalState.warmupBeatsRemaining} beats until live stillness`
-                  : `Sampling consecutive R-peaks for TP-segment baseline · ${evalState.warmupBeatsRemaining} beats remaining`}
-              </span>
-              <span className={`font-mono tabular-nums text-[10px] ${pal.muted}`}>
-                {ZP_WARMUP_BEATS - evalState.warmupBeatsRemaining} / {ZP_WARMUP_BEATS} beats
-              </span>
-            </div>
-            <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className="h-full bg-amber-500 transition-all duration-300"
-                style={{ width: `${Math.max(8, Math.round(evalState.warmupProgress * 100))}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Primary 60 FPS Hero Canvas: Diastolic Zero-Point Stillness Well */}
-        <div className={`w-full h-56 sm:h-60 rounded-xl border overflow-hidden ${pal.bgCanvas}`}>
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={handleDrawHero}
-            isMinimized={isHidden}
-            isPowered={props.isPowered}
-            ariaLabel={
-              isIntuitive
-                ? 'A stillness pond that flattens into calm circles as your heart and body settle'
-                : 'Superfluid 60 fps diastolic zero-point stillness well and Bentov mechanical rest-point visualizer'
-            }
-          />
-        </div>
-
-        {/* Rolling 90 s Stillness & Sub-Channel Trajectory (with hover inspector) */}
-        <div className={`rounded-xl border p-2.5 flex flex-col gap-1.5 ${pal.bgCard}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px]">
-            <span className={`font-medium ${pal.heading}`}>{copy.trendTitle}</span>
-            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
-              <span style={{ color: pal.gold }}>Composite</span>
-              <span style={{ color: pal.teal }}>TP Quiet</span>
-              {mechStats.hasAcc && <span className={pal.muted}>ACC</span>}
-              {sessionSummary.validCount > 0 && (
-                <span className={pal.muted}>
-                  Lock {Math.round(sessionSummary.timeInLockPct)}%
-                </span>
-              )}
-              {isFrozen && <span style={{ color: pal.gold }}>Frozen</span>}
-            </div>
-          </div>
-          <div
-            className="w-full h-24 cursor-crosshair"
-            onPointerMove={handleTrendPointer}
-            onPointerLeave={() => {
-              trendHoverRef.current = null;
-            }}
-          >
-            <CanvasStage
-              mode="continuous"
-              maxFps={60}
-              onDraw={handleDrawTrend}
-              isMinimized={isHidden}
-              isPowered={props.isPowered}
-              ariaLabel="Rolling 90-second diastolic stillness history graph"
-            />
-          </div>
-        </div>
-
-        {/* Lens-Adaptive Telemetry Readouts (Strict Provenance, Zero Truncation) */}
         {isIntuitive ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <MetricReadout
-              label={copy.scoreLabel}
-              value={!displayNumericReady ? '--' : Math.round(evalState.vacuumScore)}
-              unit={!displayNumericReady ? undefined : '%'}
-              sublabel={stateBadge.label}
-              provenance={exploratoryOrModelProvenance}
-              accentColor={stateBadge.accent}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.windowLabel}
-              value={displayNumericReady && evalState.diastoleMs > 0 ? evalState.diastoleMs : '--'}
-              unit={displayNumericReady && evalState.diastoleMs > 0 ? 'ms' : undefined}
-              sublabel={
-                displayNumericReady && evalState.diastoleDutyPct > 0
-                  ? `${evalState.diastoleDutyPct.toFixed(0)}% of every beat is quiet rest`
-                  : 'Quiet gap between beats'
-              }
-              provenance={ecgReadoutProvenance}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.streakLabel}
-              value={fmtDuration(streakSec)}
-              sublabel={
-                bestDisplayStreak > 0
-                  ? `Best: ${fmtDuration(bestDisplayStreak)}${provenance.sourceMode === 'DEMO_SIMULATOR' ? ' (demo unsaved)' : ''}`
-                  : `Hold >= ${ZP_LOCK_ENTER}% to lock`
-              }
-              provenance={exploratoryOrModelProvenance}
-              accentColor={streakSec > 0 ? pal.gold : undefined}
-              isDarkMode={isDarkMode}
-            />
-          </div>
+          <ZeroPointIntuitiveBento
+            evalState={evalState}
+            provenance={provenance}
+            streakSec={streakSec}
+            bestDisplayStreak={bestDisplayStreak}
+            isFrozen={isFrozen}
+            pacerRunning={linkedPacerRunning}
+            canDrivePacer={canControlPacer || linkedPacerRunning || Boolean(onOpenBreathPacer)}
+            audioPrefs={audioPrefs}
+            activeAudioCount={activeAudioCount}
+            isMasterMuted={isMasterMuted}
+            noticeText={cueNotice ? `${cueNotice.title}: ${cueNotice.detail}` : null}
+            onTogglePacer={handleToggleLinkedPacer}
+            onUpdateAudioPrefs={updateAudioPrefs}
+            onSilenceAllAudio={silenceAllAudio}
+            onPreviewChime={handlePreviewChime}
+            onPreviewVoice={handlePreviewVoice}
+            onToggleFreeze={() => setIsFrozen(v => !v)}
+            onDismissNotice={() => setCueNotice(null)}
+            onDrawHero={handleDrawHero}
+            onDrawTrend={handleDrawTrend}
+            onTrendPointerMove={handleTrendPointer}
+            onTrendPointerLeave={handleTrendPointerLeave}
+            isDarkMode={isDarkMode}
+            isHidden={isHidden}
+            isPowered={props.isPowered}
+          />
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            <MetricReadout
-              label={copy.scoreLabel}
-              value={!displayNumericReady ? '--' : Math.round(evalState.vacuumScore)}
-              unit={!displayNumericReady ? undefined : '%'}
-              tooltip={
-                evalState.mechanicalStillness !== null
-                  ? `Composite Stillness = (Electrical TP ${Math.round(evalState.electricalStillness)}% x Mechanical ACC ${Math.round(evalState.mechanicalStillness)}%) / 100. Values >= ${ZP_LOCK_ENTER}% enter Lock (hysteresis exit < 76%).`
-                  : `Electrical TP Stillness only (ACC inactive). Values >= ${ZP_LOCK_ENTER}% enter Lock.`
-              }
-              sublabel={stateBadge.label}
-              provenance={exploratoryOrModelProvenance}
-              accentColor={stateBadge.accent}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.floorLabel}
-              value={!displayNumericReady ? '--' : evalState.noiseUv.toFixed(1)}
-              unit={!displayNumericReady ? undefined : 'uV'}
-              tooltip="Linearly detrended, 50/60 Hz notch-filtered RMS electrical floor across the rate-adapted Bazett TP segment (~8 uV Polar H10 AFE hardware floor)."
-              sublabel={
-                displayNumericReady
-                  ? `+${evalState.excessNoiseUv.toFixed(1)} uV over ${evalState.afeFloorUv.toFixed(0)} uV AFE floor`
-                  : 'Bazett TP-segment RMS'
-              }
-              provenance={ecgReadoutProvenance}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.mechLabel}
-              value={mechStats.hasAcc ? mechStats.restPointsPerSec.toFixed(1) : '--'}
-              unit={mechStats.hasAcc ? '/s' : undefined}
-              tooltip="Zero-velocity turning points per second in the 4.5-9.5 Hz thoracic accelerometer band (~14/s corresponds to a ~7 Hz Bentov standing wave)."
-              sublabel={
-                mechStats.hasAcc
-                  ? `Peak ${mechStats.peakFreqHz.toFixed(2)} Hz · Purity ${Math.round(mechStats.purity)}%`
-                  : 'Awaiting thoracic ACC'
-              }
-              provenance={mechStats.hasAcc ? provenance.accProvenance : 'MODEL'}
-              accentColor={
-                mechStats.hasAcc && isInBentovRestBand(mechStats.restPointsPerSec)
-                  ? pal.gold
-                  : undefined
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.windowLabel}
-              value={displayNumericReady && evalState.diastoleMs > 0 ? evalState.diastoleMs : '--'}
-              unit={displayNumericReady && evalState.diastoleMs > 0 ? 'ms' : undefined}
-              tooltip="Rate-adapted Bazett TP isoelectric rest interval between T-wave end and next P-wave onset, plus percentage of the RR cardiac cycle."
-              sublabel={
-                displayNumericReady && evalState.diastoleMs > 0
-                  ? `${evalState.diastoleDutyPct.toFixed(0)}% of beat · Drift ${Math.round(evalState.refraction)}%`
-                  : `Gate ${metrics.phase}`
-              }
-              provenance={ecgReadoutProvenance}
-              accentColor={stateBadge.accent}
-              isDarkMode={isDarkMode}
-            />
-          </div>
+          <ZeroPointEmpiricalBento
+            isDarkMode={isDarkMode}
+            isHidden={isHidden}
+            isPowered={props.isPowered}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            provenance={provenance}
+            evalState={evalState}
+            stateBadge={stateBadge}
+            manualRefraction={manualRefraction}
+            onChangeManualRefraction={setManualRefraction}
+            streakSec={streakSec}
+            bestDisplayStreak={bestDisplayStreak}
+            fmtDuration={fmtDuration}
+            canControlPacer={canControlPacer}
+            linkedPacerRunning={linkedPacerRunning}
+            bridgePhaseLabel={bridgeSnap?.phaseLabel}
+            hasOpenBreathPacer={Boolean(onOpenBreathPacer)}
+            onToggleLinkedPacer={handleToggleLinkedPacer}
+            showAudioDrawer={showAudioDrawer}
+            onToggleAudioDrawer={() => setShowAudioDrawer(v => !v)}
+            audioPrefs={audioPrefs}
+            activeAudioCount={activeAudioCount}
+            isMasterMuted={isMasterMuted}
+            onUpdateAudioPrefs={updateAudioPrefs}
+            onSilenceAllAudio={silenceAllAudio}
+            onPreviewChime={handlePreviewChime}
+            onPreviewVoice={handlePreviewVoice}
+            isFrozen={isFrozen}
+            onToggleFreeze={() => setIsFrozen(v => !v)}
+            cueNotice={cueNotice}
+            onDismissCueNotice={() => setCueNotice(null)}
+            onDrawHero={handleDrawHero}
+            onDrawTrend={handleDrawTrend}
+            onDrawSpectrum={handleDrawSpectrum}
+            onDrawEcgGate={handleDrawEcgGate}
+            onTrendPointerMove={handleTrendPointer}
+            onTrendPointerLeave={handleTrendPointerLeave}
+            mechStats={mechStats}
+            sessionSummary={sessionSummary}
+            displayNumericReady={displayNumericReady}
+            ecgReadoutProvenance={ecgReadoutProvenance}
+            exploratoryOrModelProvenance={exploratoryOrModelProvenance}
+            hasEcgBuffer={Boolean(ecgBuffer)}
+            phaseLabel={metrics.phase}
+            records={records}
+            onResetRecords={handleResetRecords}
+            pal={pal}
+          />
         )}
-
-        {/* LAB INSPECTOR VIEW: Narrowband ACC Spectrum, Live ECG TP Gate Strip, Sandbox & Hardware Records */}
-        {viewMode === 'LAB' && (
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Lab Panel A: 60 FPS Bentov 4.5-9.5 Hz Mechanical Standing-Wave Spectrum */}
-              <div className={`rounded-xl border p-3 flex flex-col gap-2 min-w-0 ${pal.bgCard}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className={`font-semibold flex items-center gap-1.5 ${pal.heading}`}>
-                    <Activity size={12} style={{ color: pal.gold }} />
-                    <span>{copy.spectrumTitle}</span>
-                  </span>
-                  <span className={`font-mono text-[10px] tabular-nums ${pal.muted}`}>
-                    {mechStats.hasAcc
-                      ? `${mechStats.bandAmplitudeMg.toFixed(2)} mG · 6.5-7.8 Hz band`
-                      : 'ACC Offline'}
-                  </span>
-                </div>
-                <div className={`w-full h-36 rounded-lg border overflow-hidden ${pal.bgCanvas}`}>
-                  <CanvasStage
-                    mode="continuous"
-                    maxFps={60}
-                    onDraw={handleDrawSpectrum}
-                    isMinimized={isHidden}
-                    isPowered={props.isPowered}
-                    ariaLabel="Thoracic accelerometer narrowband spectrum across 4.5 to 9.5 Hz"
-                  />
-                </div>
-              </div>
-
-              {/* Lab Panel B: Live 130 Hz ECG with Shaded Bazett TP Gates (or ACC Turning-Point Trace when ECG buffer not supplied) */}
-              <div className={`rounded-xl border p-3 flex flex-col gap-2 min-w-0 ${pal.bgCard}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className={`font-semibold flex items-center gap-1.5 ${pal.heading}`}>
-                    <Zap size={12} style={{ color: ecgBuffer ? pal.sky : pal.teal }} />
-                    <span>
-                      {ecgBuffer
-                        ? copy.ecgTitle
-                        : isIntuitive
-                          ? 'Chest Motion & Zero-Velocity Rest Points (1.5 s)'
-                          : 'Thoracic ACC Oscillation & Rest Points (1.5 s)'}
-                    </span>
-                  </span>
-                  <span className={`font-mono text-[10px] tabular-nums ${pal.muted}`}>
-                    {ecgBuffer
-                      ? displayNumericReady
-                        ? `${Math.round(evalState.liveBpm)} BPM · TP ${evalState.diastoleMs} ms`
-                        : 'Awaiting PMD ECG'
-                      : mechStats.hasAcc
-                        ? `${mechStats.restPointsPerSec.toFixed(1)}/s turning points`
-                        : 'Awaiting ACC'}
-                  </span>
-                </div>
-                <div className={`w-full h-36 rounded-lg border overflow-hidden ${pal.bgCanvas}`}>
-                  <CanvasStage
-                    mode="continuous"
-                    maxFps={60}
-                    onDraw={handleDrawEcgGate}
-                    isMinimized={isHidden}
-                    isPowered={props.isPowered}
-                    ariaLabel={
-                      ecgBuffer
-                        ? 'Live 3-second ECG trace with shaded Bazett diastolic TP-segment measurement gates'
-                        : 'Bandpassed thoracic acceleration trace with highlighted zero-velocity mechanical rest points'
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Lab Panel C: Refraction Sandbox Preview + Hardware-Only Personal Records */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Sandbox Slider */}
-              <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${pal.bgCard}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className={`font-semibold flex items-center gap-1.5 ${pal.heading}`}>
-                    <SlidersHorizontal size={12} style={{ color: pal.gold }} />
-                    <span>{isIntuitive ? 'Stillness Preview Slider' : 'Refraction Sandbox Preview'}</span>
-                  </span>
-                  {manualRefraction !== null ? (
-                    <button
-                      type="button"
-                      onClick={() => setManualRefraction(null)}
-                      className={`inline-flex items-center gap-1 text-[11px] font-mono ${
-                        isDarkMode ? 'text-cyan-400 hover:text-cyan-300' : 'text-cyan-700 hover:text-cyan-900'
-                      }`}
-                    >
-                      <RotateCcw size={11} /> {isIntuitive ? 'Back to live' : 'Return to Live'}
-                    </button>
-                  ) : (
-                    <span className={`text-[10px] font-mono ${pal.muted}`}>Following live sensor</span>
-                  )}
-                </div>
-                <p className={`text-[11px] leading-snug ${pal.muted}`}>
-                  Drag to preview how the stillness well and 108 Hz drone respond across quiet and noisy states. Sandbox overrides never count toward streaks or saved records.
-                </p>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    aria-label="Simulated refraction percentage"
-                    value={Math.round(evalState.refraction)}
-                    onChange={e => setManualRefraction(parseFloat(e.target.value))}
-                    className="flex-1 accent-amber-500 cursor-pointer"
-                  />
-                  <span className={`font-mono text-xs tabular-nums shrink-0 ${pal.heading}`}>
-                    {Math.round(evalState.refraction)}% drift
-                  </span>
-                </div>
-              </div>
-
-              {/* Real-Hardware-Only Personal Records Card */}
-              <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${pal.bgCard}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className={`font-semibold flex items-center gap-1.5 ${pal.heading}`}>
-                    <ShieldCheck size={12} style={{ color: pal.teal }} />
-                    <span>Hardware Personal Records</span>
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`font-mono text-[10px] ${
-                        provenance.canPersistRecords
-                          ? isDarkMode
-                            ? 'text-emerald-400'
-                            : 'text-emerald-700'
-                          : pal.muted
-                      }`}
-                    >
-                      {provenance.canPersistRecords ? 'Saving live Polar H10' : 'Live hardware only'}
-                    </span>
-                    {(records.bestStreakSec > 0 || records.totalLockedSec > 0) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearZeroPointRecords();
-                          setRecords({ ...EMPTY_ZEROPOINT_RECORDS });
-                        }}
-                        className={`inline-flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                          isDarkMode
-                            ? 'border-slate-700 text-slate-400 hover:text-rose-300'
-                            : 'border-slate-300 text-slate-600 hover:text-rose-700'
-                        }`}
-                        title="Clear locally stored Polar H10 Zero-Point personal records"
-                      >
-                        <Trash2 size={10} /> Reset
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums">
-                  <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                    <div className={`text-[9px] uppercase ${pal.muted}`}>Best Lock</div>
-                    <div className={`text-sm font-semibold ${pal.heading}`}>
-                      {records.bestStreakSec > 0 ? fmtDuration(records.bestStreakSec) : '--'}
-                    </div>
-                  </div>
-                  <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                    <div className={`text-[9px] uppercase ${pal.muted}`}>Total Lock</div>
-                    <div className={`text-sm font-semibold ${pal.heading}`}>
-                      {records.totalLockedSec > 0 ? fmtDuration(records.totalLockedSec) : '--'}
-                    </div>
-                  </div>
-                  <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                    <div className={`text-[9px] uppercase ${pal.muted}`}>Lowest Floor</div>
-                    <div className={`text-sm font-semibold ${pal.heading}`}>
-                      {records.lowestNoiseUv !== null ? `${records.lowestNoiseUv.toFixed(1)} uV` : '--'}
-                    </div>
-                  </div>
-                  <div className={`rounded-lg border p-2 ${isDarkMode ? 'border-slate-800 bg-slate-950/50' : 'border-slate-200 bg-slate-50'}`}>
-                    <div className={`text-[9px] uppercase ${pal.muted}`}>Max Diastole</div>
-                    <div className={`text-sm font-semibold ${pal.heading}`}>
-                      {records.longestDiastoleMs > 0 ? `${records.longestDiastoleMs} ms` : '--'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <DualLensPanel
-          moduleId="zeropoint"
-          classicalTitle="TP-Segment Electrical Stillness & Thoracic Turning Points"
-          classicalBody="Combines linearly detrended, 50/60 Hz mains notch-filtered ventricular diastolic ECG RMS (rate-adapted Bazett TP-segment between T-wave end and next P-wave onset; Polar H10 AFE hardware floor ~8 uV) with 4.5-9.5 Hz thoracic accelerometer zero-velocity turning points. Residual diastolic microvolts distinguish thoracic EMG, strap electrode-skin contact noise, and ambient interference. Requires raw 130 Hz PMD ECG; standard BLE HRS straps do not carry ECG voltage."
-          classicalFormula="Stillness = (100 - Drift_TP) * (100 - Noise_ACC) / 100 · QT = 390 * sqrt(RR) · Duty = TP / RR"
-          frontierTitle="Bentov Mechanical Rest-Point & Isoelectric Ground State"
-          frontierBody="In Itzhak Bentov's pendulum mechanics (Ch. 3), a pure ~7 Hz aortic standing wave brings the body-brain system to instantaneous zero velocity roughly 14 times per second at each turning point. Pairing diastolic electrical quietness with rhythmic mechanical rest points models the synchronous stillness window explored in contemplative biofeedback."
-          frontierCitation="Bentov (1977) Ch. 3 · Oschman & Oschman (2015) Ground-State Stillness"
-          isDarkMode={isDarkMode}
-        />
       </div>
     </ModuleWrapper>
   );

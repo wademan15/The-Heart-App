@@ -1,17 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  BookmarkPlus,
-  Check,
-  Pause,
-  Play,
-  Square,
-  Target,
-  Volume2,
-  VolumeX,
-  Wind,
-  Zap
-} from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { appendCoherenceSession } from '../../services/coherenceMemory';
 import {
   breathSessionBridge,
@@ -51,25 +39,18 @@ import {
   selectSyncTimelineSamples
 } from '../../services/sparkDsp';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
-import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricReadout,
-  ScienceLens
-} from '../shared/DualLensCard';
-import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import {
   EnsembleResult,
   PepBaseline,
   SparkPepEngine,
   TrendPoint
 } from './spark/sparkPepEngine';
+import { SparkIntuitiveBento } from './spark/SparkIntuitiveBento';
+import { SparkEmpiricalBento, SparkEnsembleN, SparkViewMode } from './spark/SparkEmpiricalBento';
+import { computeSparkIntuitiveSummary } from './spark/sparkIntuitiveCanvas';
 
 import type { BreathPhase, DiagnosticsMetrics } from '../../types';
 
@@ -116,8 +97,8 @@ interface SparkThudModuleProps {
   isDarkMode?: boolean;
 }
 
-type ViewMode = 'ENSEMBLE' | 'LIVE';
-type EnsembleN = 8 | 12 | 16;
+type ViewMode = SparkViewMode;
+type EnsembleN = SparkEnsembleN;
 
 interface FrozenSnapshot {
   ensemble: EnsembleResult | null;
@@ -463,13 +444,14 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
   }, [gate.sourceMode, gate.isSimulating, resetAllBuffersAndVisuals]);
 
   // ---- SparkPepEngine wiring (per-beat DSP cached outside 60 fps canvas loop) ----
+  const effectiveEnsembleN: EnsembleN = isIntuitive ? 12 : ensembleN;
   useEffect(() => {
-    engineRef.current!.ensembleSize = ensembleN;
+    engineRef.current!.ensembleSize = effectiveEnsembleN;
     engineRef.current!.recompute();
     if (engineRef.current!.latest) {
       setEnsemble(refineEnsembleFiducials(engineRef.current!.latest));
     }
-  }, [ensembleN]);
+  }, [effectiveEnsembleN]);
 
   useEffect(() => {
     const engine = engineRef.current!;
@@ -959,8 +941,12 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     const intuitive = activeLens === 'INTUITIVE';
     const isFrozenNow = Boolean(snap);
 
-    ctx.fillStyle = P.canvasBg;
-    ctx.fillRect(0, 0, width, height);
+    if (intuitive) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = P.canvasBg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const padL = 10;
     const padR = 10;
@@ -1025,16 +1011,17 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
               : intuitive
                 ? 'Connect a Polar H10 chest strap or start Demo Mode'
                 : 'Awaiting synchronized Polar H10 ECG + ACC (or Demo Mode)';
-      ctx.fillText(headline, width / 2, padT + plotH * 0.44);
+      ctx.fillText(headline, width / 2, padT + plotH * 0.44, Math.max(80, width - 32));
 
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.fillStyle = P.muted;
       ctx.fillText(
         intuitive
-          ? 'Both signals are needed to measure the real spark-to-thud gap'
+          ? 'Both signals are needed to measure the real spark-to-beat gap'
           : 'No fallback PEP is fabricated when raw ECG or SCG is absent',
         width / 2,
-        padT + plotH * 0.62
+        padT + plotH * 0.62,
+        Math.max(80, width - 32)
       );
       ctx.textAlign = 'left';
       return;
@@ -1232,33 +1219,35 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     }
 
     // Non-overlapping lane legends & right-side mode tag
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = intuitive ? '600 10.5px ui-sans-serif, system-ui, sans-serif' : '10px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = P.amber;
     ctx.fillText(
-      intuitive ? 'SPARK · electrical' : `ECG · ${ens.beats}-beat avg${ens.qOnsetMs !== null ? ' · Q' : ''}`,
+      intuitive ? 'Electrical Spark' : `ECG · ${ens.beats}-beat avg${ens.qOnsetMs !== null ? ' · Q' : ''}`,
       padL + 2,
       padT + 11
     );
     ctx.fillStyle = P.sky;
     ctx.fillText(
-      intuitive ? 'THUD · valve opening' : `SCG Z (5-35 Hz) · ${ens.beats}-beat avg · AO`,
+      intuitive ? 'Chest Beat' : `SCG Z (5-35 Hz) · ${ens.beats}-beat avg · AO`,
       padL + 2,
       laneDivY + 13
     );
 
-    const statusTag = isFrozenNow
-      ? intuitive
+    const statusTag = intuitive
+      ? isFrozenNow
         ? 'Paused'
-        : 'FROZEN'
-      : g.sqiGated
-        ? 'SQI GATED'
-        : g.isStale
-          ? 'STALE'
-          : g.hwClockLocked
-            ? 'H10 CRYSTAL'
-            : g.isSimulating
-              ? 'SIM MODEL'
-              : '';
+        : ''
+      : isFrozenNow
+        ? 'FROZEN'
+        : g.sqiGated
+          ? 'SQI GATED'
+          : g.isStale
+            ? 'STALE'
+            : g.hwClockLocked
+              ? 'H10 CRYSTAL'
+              : g.isSimulating
+                ? 'SIM MODEL'
+                : '';
     if (statusTag) {
       ctx.textAlign = 'right';
       ctx.fillStyle = g.sqiGated ? P.amber : g.hwClockLocked ? P.teal : P.muted;
@@ -1290,7 +1279,9 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       const inPep =
         ens.qOnsetMs !== null && ens.aoMs !== null && tMs >= ens.qOnsetMs && tMs <= ens.aoMs;
       const line1 = `t ${tMs >= 0 ? '+' : ''}${Math.round(tMs)} ms${inPep ? (intuitive ? ' · inside gap' : ' · inside PEP') : ''}`;
-      const line2 = `ECG ${ecgFluid.values[idx].toFixed(2)} mV · SCG ${(scgFluid.values[idx] * 1000).toFixed(1)} mG`;
+      const line2 = intuitive
+        ? `Spark ${ecgFluid.values[idx].toFixed(2)} · Beat ${(scgFluid.values[idx] * 1000).toFixed(1)}`
+        : `ECG ${ecgFluid.values[idx].toFixed(2)} mV · SCG ${(scgFluid.values[idx] * 1000).toFixed(1)} mG`;
       ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
       const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) + 14;
       const th = 32;
@@ -1316,8 +1307,12 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     const intuitive = activeLens === 'INTUITIVE';
     const isFrozenNow = Boolean(snap);
 
-    ctx.fillStyle = P.canvasBg;
-    ctx.fillRect(0, 0, width, height);
+    if (intuitive) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = P.canvasBg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const sweepMs = 4000;
     const now = snap ? snap.now : Date.now();
@@ -1439,8 +1434,13 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     }
 
     // Wipe erase bar + subtle cursor line
-    ctx.fillStyle = P.canvasBg;
-    ctx.fillRect(cursorX + 1, 0, Math.min(16, Math.max(0, width - cursorX)), height);
+    const wipeW = Math.min(16, Math.max(0, width - cursorX));
+    if (intuitive) {
+      ctx.clearRect(cursorX + 1, 0, wipeW, height);
+    } else {
+      ctx.fillStyle = P.canvasBg;
+      ctx.fillRect(cursorX + 1, 0, wipeW, height);
+    }
     if (!isFrozenNow && (ecgPts.length >= 2 || accPts.length >= 2)) {
       ctx.strokeStyle = P.divider;
       ctx.lineWidth = 1;
@@ -1450,17 +1450,17 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       ctx.stroke();
     }
 
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.font = intuitive ? '600 10.5px ui-sans-serif, system-ui, sans-serif' : '10px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = P.amber;
     ctx.fillText(
       intuitive
-        ? `Spark · electrical signal${snap ? ' · paused' : ''}`
+        ? `Electrical Spark${snap ? ' · paused' : ''}`
         : `CH1 · ECG (mV) · 4.0 s${snap ? ' · FROZEN' : ''}`,
       10,
       14
     );
     ctx.fillStyle = P.sky;
-    ctx.fillText(intuitive ? 'Thud · chest motion' : 'CH2 · SCG Z (g)', 10, midY + 14);
+    ctx.fillText(intuitive ? 'Chest Beat' : 'CH2 · SCG Z (g)', 10, midY + 14);
   }, [ecgBuffer, accBuffer]);
 
   // ---- 60 fps Fluid 5-Minute Trend Canvas ----
@@ -1476,8 +1476,12 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
     const intuitive = activeLens === 'INTUITIVE';
     const isFrozenNow = Boolean(snap);
 
-    ctx.fillStyle = P.canvasBg;
-    ctx.fillRect(0, 0, width, height);
+    if (intuitive) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = P.canvasBg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const now = snap ? snap.now : Date.now();
     const spanMs = 5 * 60 * 1000;
@@ -1788,29 +1792,49 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
   const pepDisplay = gate.pepAvailable && gate.pepMs !== null ? Math.round(gate.pepMs) : '--';
   const effectiveArtifactPct = Math.round(gate.effectiveArtifactRate * 100);
 
-  const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const subtleCardBg = isDarkMode
-    ? 'bg-slate-950/55 border-slate-800/80 text-slate-300'
-    : 'bg-slate-50 border-slate-200 text-slate-700';
+  const intuitiveSummary = useMemo(
+    () =>
+      computeSparkIntuitiveSummary({
+        gate,
+        zScore,
+        slope,
+        activeBaseline,
+        calibActive,
+        calibRemainingSec
+      }),
+    [gate, zScore, slope, activeBaseline, calibActive, calibRemainingSec]
+  );
+
+  const redrawKeyEnsemble = `${shownEnsemble?.version ?? 0}-${gate.phase}-${gate.sqiGated}-${isDarkMode}-${lens}-${Boolean(frozen)}-${frozen ? hoverTick : 0}`;
+  const redrawKeyLive = `${Boolean(frozen)}-${isDarkMode}-${lens}`;
+  const redrawKeyTrend = `${smoothedTrend.length}-${smoothedTrend[smoothedTrend.length - 1]?.t ?? 0}-${activeBaseline?.timestamp ?? 0}-${isDarkMode}-${lens}-${Boolean(frozen)}-${frozen ? hoverTick : 0}`;
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: 'Spark to Thud',
+        intuitive: 'Spark-to-Beat Delay',
         empirical: 'Electromechanical Coupling (PEP)'
       }}
       subtitle={`${
         isIntuitive
-          ? 'The gap between each heartbeat spark and valve thud'
-          : 'ECG Q-onset -> SCG aortic opening'
-      } · ${driveLabel}${gate.isSimulating && gate.hasBothRawStreams ? ' · Demo Model' : ''}${
-        gate.hwClockLocked ? ' · H10 Crystal' : ''
+          ? 'The calm gap between each electrical spark and chest beat'
+          : 'ECG Q-onset to SCG aortic opening'
+      }${!isIntuitive ? ` · ${driveLabel}` : ''}${!isIntuitive && gate.isSimulating && gate.hasBothRawStreams ? ' · Demo Model' : ''}${
+        !isIntuitive && gate.hwClockLocked ? ' · H10 Crystal' : ''
       }${frozen ? (isIntuitive ? ' · Paused' : ' · Frozen') : ''}`}
       icon={<Zap className="w-4 h-4 text-amber-400" />}
       headerContent={
-        <HeaderStatusReadout label={headerLabel} value={pepDisplay} unit="ms" accentColor={driveColor} />
+        isIntuitive ? (
+          <HeaderStatusReadout
+            label="Calm"
+            value={intuitiveSummary.relaxedPacingPct !== null ? `${intuitiveSummary.relaxedPacingPct}%` : '--'}
+            accentColor={driveColor}
+          />
+        ) : (
+          <HeaderStatusReadout label={headerLabel} value={pepDisplay} unit="ms" accentColor={driveColor} />
+        )
       }
       audioOverride={{
         active: beatCueActive,
@@ -1818,18 +1842,16 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
         onStop: () => sparkAudio.stop(),
         onPreempt: () => sparkAudio.stop(),
         buttonLabel: beatCueActive ? (isIntuitive ? 'Beat On' : 'Cue On') : isIntuitive ? 'Beat Audio' : 'Beat Cue',
-        profileLabel: isIntuitive ? 'Spark-Thud Beat Sound' : 'Spark-Thud Beat Cue',
+        profileLabel: isIntuitive ? 'Spark-Beat Sound' : 'Spark-Thud Beat Cue',
         tuningSummary:
           gate.pepAvailable && gate.pepMs !== null
-            ? `PEP ${Math.round(gate.pepMs)} ms · L spark / R thud`
-            : gate.sqiGated
-              ? 'SQI Gated'
-              : gate.phase === 'WARMUP'
-                ? 'Warming up'
-                : 'Standby'
+            ? `${Math.round(gate.pepMs)} ms gap`
+            : gate.phase === 'WARMUP'
+              ? 'Warming up'
+              : 'Standby'
       }}
-      coachingCue={coachingCue}
-      coachingPrefix={isIntuitive ? 'Feel' : 'Coupling'}
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : 'Coupling'}
       coachingAccentColor={driveColor}
       haloAccentHex={driveColor}
       isMinimized={isMinimized}
@@ -1845,620 +1867,128 @@ export const SparkThudModule: React.FC<SparkThudModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Notice Banner */}
-        {gate.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-start justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="min-w-0 leading-snug break-words">
-                <div className="font-semibold">{sqiReasonTitle}</div>
-                <div className="mt-0.5 opacity-90">
-                  {isIntuitive
-                    ? 'Sit still, relax your shoulders, and confirm snug chest strap contact until clean beats return.'
-                    : 'PEP readouts, 5-minute trend updates, baseline calibration, and persistence are suspended until signal quality recovers.'}
-                </div>
-              </div>
-            </div>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {effectiveArtifactPct > 0 ? `${effectiveArtifactPct}% artifact` : `Q ${gate.quality}%`}
-            </span>
-          </div>
-        )}
-
-        {/* Stale Stream Banner */}
-        {gate.isStale && !gate.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-slate-700 bg-slate-900/75 text-slate-300'
-                : 'border-slate-300 bg-slate-100 text-slate-700'
-            }`}
-          >
-            <span className="leading-snug break-words min-w-0">
-              {isIntuitive
-                ? 'No new heartbeat data arrived in the last 5 seconds — holding last reading until the strap resumes.'
-                : 'ECG + ACC stream stalled (> 5 s without fresh beats) — calibration and persistence paused.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">Stale</span>
-          </div>
-        )}
-
-        {/* Honest Dual-Stream Availability Banner (BLE HRM RR-only / partial stream) */}
-        {gate.phase === 'UNAVAILABLE' &&
-          (gate.sourceMode === 'BLE_HRM_RR_ONLY' ||
-            gate.sourceMode === 'ECG_ONLY' ||
-            gate.sourceMode === 'ACC_ONLY') && (
-            <div
-              role="status"
-              className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-                isDarkMode
-                  ? 'border-cyan-500/35 bg-cyan-950/20 text-cyan-200'
-                  : 'border-cyan-300 bg-cyan-50 text-cyan-900'
-              }`}
-            >
-              <span className="leading-snug break-words min-w-[min(210px,100%)] flex-1">
-                {gate.sourceMode === 'BLE_HRM_RR_ONLY'
-                  ? isIntuitive
-                    ? `${gate.deviceName} only sends beat intervals. Measuring spark-to-thud requires both raw ECG and chest motion (Polar H10).`
-                    : `${gate.deviceName} (BLE HRM RR-only): PEP requires synchronized raw ECG + 200 Hz chest ACC (Polar H10 PMD). No placeholder or BLE-clock estimate is substituted.`
-                  : gate.sourceMode === 'ECG_ONLY'
-                    ? isIntuitive
-                      ? 'Electrical ECG is active, but chest motion (SCG) is inactive. Both are required to locate the valve thud.'
-                      : 'Raw ECG is streaming without chest ACC/SCG. PEP stays unavailable until SCG aortic opening is present.'
-                    : isIntuitive
-                      ? 'Chest motion is active, but raw ECG is inactive. Both are required to anchor the electrical spark.'
-                      : 'Chest ACC is streaming without raw ECG. PEP stays unavailable until ECG Q-onset is present.'}
-              </span>
-              <span className="font-mono text-[10px] shrink-0 uppercase">PEP Gated</span>
-            </div>
-          )}
-
-        {/* Transient Notice Banner (Mute guard / Calibration / Persistence status) */}
-        {statusNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              statusNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-cyan-500/35 bg-cyan-950/20 text-cyan-200'
-                  : 'border-cyan-300 bg-cyan-50 text-cyan-900'
-            }`}
-          >
-            <span className="leading-snug break-words min-w-0">{statusNotice.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Action Strip 1: View Switch, Ensemble Size, Audio & Freeze */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionSegmentedControl<ViewMode>
-                ariaLabel={isIntuitive ? 'View' : 'Spark-Thud view'}
-                options={[
-                  { value: 'ENSEMBLE', label: isIntuitive ? 'Averaged beat' : 'Ensemble' },
-                  { value: 'LIVE', label: isIntuitive ? 'Live signal' : 'Live scope' }
-                ]}
-                value={view}
-                onChange={setView}
-                accent="amber"
-                isDarkMode={isDarkMode}
-              />
-              <ActionSegmentedControl<EnsembleN>
-                ariaLabel={isIntuitive ? 'How many beats to average' : 'Beats averaged'}
-                options={[
-                  { value: 8, label: '8' },
-                  { value: 12, label: '12' },
-                  { value: 16, label: '16' }
-                ]}
-                value={ensembleN}
-                onChange={setEnsembleN}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-          right={
-            <>
-              <ActionToggleButton
-                active={beatCueActive}
-                onClick={handleToggleBeatCue}
-                icon={beatCueActive ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                label={
-                  beatCueActive
-                    ? isIntuitive
-                      ? 'Beat sound on'
-                      : 'Beat cue on'
-                    : isIntuitive
-                      ? 'Beat sound off'
-                      : 'Beat cue off'
-                }
-                accent="violet"
-                isDarkMode={isDarkMode}
-                title={
-                  isIntuitive
-                    ? 'Soft spark-to-thud sound on every clean beat (off by default, respects app mute)'
-                    : 'Opt-in stereo spark->thud pair on each clean beat (off by default; respects master mute)'
-                }
-              />
-              <ActionToggleButton
-                onClick={handleHearSparkThud}
-                icon={<Volume2 className="w-3.5 h-3.5" />}
-                label={
-                  gate.pepAvailable && gate.pepMs !== null
-                    ? `Hear ${Math.round(gate.pepMs)}ms`
-                    : isIntuitive
-                      ? 'Hear 95ms example'
-                      : 'Preview 95ms'
-                }
-                accent="amber"
-                isDarkMode={isDarkMode}
-                title={
-                  gate.pepAvailable
-                    ? isIntuitive
-                      ? 'Play your measured spark-to-thud delay once'
-                      : 'Audition your measured Q->AO delay once'
-                    : isIntuitive
-                      ? 'Audition an example 95 ms resting spark-to-thud interval'
-                      : 'Audition a reference 95 ms example interval (live PEP unavailable)'
-                }
-              />
-              <ActionToggleButton
-                active={Boolean(frozen)}
-                onClick={toggleFreeze}
-                icon={frozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
+      {isIntuitive ? (
+        <SparkIntuitiveBento
+          gate={gate}
+          zScore={zScore}
+          slope={slope}
+          activeBaseline={activeBaseline}
+          calibActive={calibActive}
+          calibRemainingSec={calibRemainingSec}
+          isFrozen={Boolean(frozen)}
+          pacerRunning={linkedPacerRunning}
+          canDrivePacer={hasPacerControl}
+          beatCueActive={beatCueActive}
+          logged={logged}
+          noticeText={statusNotice?.text ?? null}
+          redrawKeyEnsemble={redrawKeyEnsemble}
+          redrawKeyLive={redrawKeyLive}
+          redrawKeyTrend={redrawKeyTrend}
+          onDrawEnsemble={drawEnsemble}
+          onDrawLive={drawLive}
+          onDrawTrend={drawTrend}
+          onEnsemblePointerMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            ensembleHoverRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            if (frozen) setHoverTick(t => t + 1);
+          }}
+          onEnsemblePointerLeave={() => {
+            ensembleHoverRef.current = null;
+            if (frozen) setHoverTick(t => t + 1);
+          }}
+          onTrendPointerMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            trendHoverRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            if (frozen) setHoverTick(t => t + 1);
+          }}
+          onTrendPointerLeave={() => {
+            trendHoverRef.current = null;
+            if (frozen) setHoverTick(t => t + 1);
+          }}
+          onTogglePacer={linkedPacerRunning ? handleStopLinkedPacer : handleStartCalmBreath}
+          onToggleCalib={toggleCalibration}
+          onClearBaseline={handleClearBaseline}
+          onLogCheckIn={logToMemory}
+          onHearGap={handleHearSparkThud}
+          onToggleBeatCue={handleToggleBeatCue}
+          onToggleFreeze={toggleFreeze}
+          onDismissNotice={() => setStatusNotice(null)}
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
         />
-
-        {/* Action Strip 2: Stream Telemetry Status + Unified Breath Pacer Linkage */}
-        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-          <div className={`text-[11px] font-mono leading-snug break-words min-w-0 ${mutedText}`}>
-            {gate.isRealHardware
-              ? isIntuitive
-                ? `Polar H10 live · ${gate.beatsUsed} beats averaged${gate.hwClockLocked ? ' · crystal synced' : ''}`
-                : `Polar H10 PMD · ECG ${gate.ecgSampleRateHz || 130} Hz + ACC ${gate.accSampleRateHz || 200} Hz${
-                    gate.hwClockLocked ? ' · hwT locked' : ''
-                  }`
-              : gate.isSimulating && gate.hasBothRawStreams
-                ? isIntuitive
-                  ? `Demo model active · ${gate.beatsUsed} simulated beats (not saved)`
-                  : `Simulated ECG + SCG model · ${gate.beatsUsed} beats · persistence locked`
-                : `${gate.deviceName} · ${driveLabel}`}
-            {effectiveRespBpm !== null && (
-              <span className="ml-2 tabular-nums">
-                · {isIntuitive ? 'Breath' : 'Resp'} {effectiveRespBpm.toFixed(1)}/min
-              </span>
-            )}
-          </div>
-
-          {hasPacerControl && (
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              {linkedPacerRunning ? (
-                <>
-                  <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded-md border ${
-                      isDarkMode
-                        ? 'border-teal-500/35 bg-teal-950/25 text-teal-300'
-                        : 'border-teal-400 bg-teal-50 text-teal-800'
-                    }`}
-                  >
-                    {isIntuitive ? 'Breath guide' : 'Pacer'}
-                    {linkedPhaseLabel ? ` · ${linkedPhaseLabel}` : ''}
-                    {linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''}
-                  </span>
-                  <ActionToggleButton
-                    active
-                    onClick={handleStopLinkedPacer}
-                    icon={<Square className="w-3 h-3" />}
-                    label={isIntuitive ? 'Stop guide' : 'Stop Pacer'}
-                    accent="rose"
-                    isDarkMode={isDarkMode}
-                  />
-                </>
-              ) : (
-                <ActionToggleButton
-                  onClick={handleStartCalmBreath}
-                  icon={<Wind className="w-3.5 h-3.5" />}
-                  label={isIntuitive ? 'Slow 6/min breath' : 'Pace 6.0/min'}
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                  title={
-                    isIntuitive
-                      ? 'Start the main breathing guide at 6 slow breaths per minute to watch your gap lengthen'
-                      : 'Link to the unified Breath Pacer at 6.0 breaths/min (42/58 exhale bias) to probe sympathetic PEP lengthening'
-                  }
-                />
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Primary 60 fps Fluid Canvas Stage (Ensemble or Live Scope) */}
-        <div
-          className={`w-full h-56 rounded-xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-          onMouseMove={e => {
+      ) : (
+        <SparkEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          gate={gate}
+          sqiReasonTitle={sqiReasonTitle}
+          effectiveArtifactPct={effectiveArtifactPct}
+          statusNotice={statusNotice}
+          onDismissStatusNotice={() => setStatusNotice(null)}
+          view={view}
+          onChangeView={setView}
+          ensembleN={ensembleN}
+          onChangeEnsembleN={setEnsembleN}
+          beatCueActive={beatCueActive}
+          onToggleBeatCue={handleToggleBeatCue}
+          onHearSparkThud={handleHearSparkThud}
+          isFrozen={Boolean(frozen)}
+          onToggleFreeze={toggleFreeze}
+          effectiveRespBpm={effectiveRespBpm}
+          driveLabel={driveLabel}
+          driveColor={driveColor}
+          hasPacerControl={hasPacerControl}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          onStopLinkedPacer={handleStopLinkedPacer}
+          onStartCalmBreath={handleStartCalmBreath}
+          redrawKeyEnsemble={redrawKeyEnsemble}
+          redrawKeyLive={redrawKeyLive}
+          redrawKeyTrend={redrawKeyTrend}
+          onDrawEnsemble={drawEnsemble}
+          onDrawLive={drawLive}
+          onDrawTrend={drawTrend}
+          onEnsembleMouseMove={e => {
             if (view !== 'ENSEMBLE') return;
             const rect = e.currentTarget.getBoundingClientRect();
             ensembleHoverRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
             if (frozen) setHoverTick(t => t + 1);
           }}
-          onMouseLeave={() => {
+          onEnsembleMouseLeave={() => {
             ensembleHoverRef.current = null;
             if (frozen) setHoverTick(t => t + 1);
           }}
-        >
-          {view === 'ENSEMBLE' ? (
-            <CanvasStage
-              mode={frozen ? 'ondemand' : 'continuous'}
-              maxFps={60}
-              redrawKey={`${shownEnsemble?.version ?? 0}-${gate.phase}-${gate.sqiGated}-${isDarkMode}-${lens}-${Boolean(frozen)}-${frozen ? hoverTick : 0}`}
-              onDraw={drawEnsemble}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Your averaged heartbeat showing electrical spark and chest thud after it'
-                  : 'Beat-locked averaged ECG and zero-phase bandpassed SCG with Q-onset and aortic-opening markers'
-              }
-            />
-          ) : (
-            <CanvasStage
-              mode={frozen ? 'ondemand' : 'continuous'}
-              maxFps={60}
-              redrawKey={`${Boolean(frozen)}-${isDarkMode}-${lens}`}
-              onDraw={drawLive}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Live electrical and chest motion signals'
-                  : 'Live 60 fps ECG and seismocardiogram Z-axis wipe oscilloscope'
-              }
-            />
-          )}
-        </div>
-
-        {/* Telemetry Metric Grid with Explicit Provenance Tags */}
-        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-2.5 min-w-0">
-          <MetricReadout
-            label={isIntuitive ? 'Spark -> Thud gap' : 'PEP (Q -> AO)'}
-            value={pepDisplay}
-            unit="ms"
-            provenance={directProv}
-            tooltip={
-              gate.isRealHardware
-                ? 'Measured directly from beat-locked Polar H10 ECG Q-onset to SCG Z aortic opening.'
-                : 'Model / simulator telemetry or unavailable stream; real Polar H10 ECG + ACC required for MEASURED provenance.'
-            }
-            sublabel={
-              gate.phase === 'UNAVAILABLE'
-                ? isIntuitive
-                  ? 'Needs ECG + motion'
-                  : 'Dual ECG + ACC required'
-                : gate.phase === 'SQI_GATED'
-                  ? isIntuitive
-                    ? 'Paused (noisy)'
-                    : 'Paused by SQI gate'
-                  : gate.phase === 'STALE'
-                    ? 'Stream stale'
-                    : gate.phase === 'WARMUP'
-                      ? isIntuitive
-                        ? `Warming up (${gate.warmupBeats}/${SPARK_MIN_BEATS})`
-                        : `Warmup ${gate.warmupBeats}/${SPARK_MIN_BEATS} beats`
-                      : gate.isSimulating
-                        ? isIntuitive
-                          ? 'Simulated beat gap'
-                          : 'Simulator Q-onset -> AO'
-                        : isIntuitive
-                          ? 'Electrical spark to valve open'
-                          : 'Q-onset to aortic opening'
-            }
-            accentColor={driveColor}
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={
-              isIntuitive
-                ? 'Compared with rest'
-                : zScore !== null
-                  ? gate.isSimulating
-                    ? 'vs. Demo Ref (z)'
-                    : 'vs. Rest (z)'
-                  : 'R -> AO'
-            }
-            value={
-              zScore !== null
-                ? isIntuitive
-                  ? zScore <= -1.5
-                    ? 'Quicker'
-                    : zScore >= 1.5
-                      ? 'Slower'
-                      : 'Usual'
-                  : `${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)}`
-                : isIntuitive
-                  ? activeBaseline
-                    ? '--'
-                    : 'Not set'
-                  : gate.rAoMs !== null
-                    ? Math.round(gate.rAoMs)
-                    : '--'
-            }
-            unit={zScore === null && !isIntuitive && gate.rAoMs !== null ? 'ms' : undefined}
-            provenance={directProv}
-            sublabel={
-              activeBaseline
-                ? isIntuitive
-                  ? `${gate.isSimulating ? 'Demo ref' : 'Your rest'}: ~${Math.round(activeBaseline.mean)} ms`
-                  : `${gate.isSimulating ? 'Demo' : 'Rest'} ${Math.round(activeBaseline.mean)} ± ${Math.round(activeBaseline.sd)} ms`
-                : isIntuitive
-                  ? 'Tap "Learn my rest"'
-                  : 'Reads ~20–40 ms below Q->AO PEP'
-            }
-            accentColor={driveColor}
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={isIntuitive ? 'Share of each beat' : 'PEP / RR'}
-            value={gate.pepRrPct !== null ? gate.pepRrPct.toFixed(1) : '--'}
-            unit="%"
-            provenance={cycleProv}
-            sublabel={
-              gate.meanRrMs > 0
-                ? isIntuitive
-                  ? `Beat lasts ${Math.round(gate.meanRrMs)} ms`
-                  : `Mean RR ${Math.round(gate.meanRrMs)} ms`
-                : isIntuitive
-                  ? 'Waiting for beats'
-                  : 'Awaiting beat window'
-            }
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={isIntuitive ? 'Signal clarity' : 'Ensemble quality'}
-            value={gate.hasBothRawStreams && gate.beatsUsed > 0 ? gate.quality : '--'}
-            unit="%"
-            provenance={directProv}
-            sublabel={
-              gate.hasBothRawStreams
-                ? `${gate.beatsUsed} beats${gate.rejectedRecent > 0 ? ` · ${gate.rejectedRecent} skipped` : ''}`
-                : isIntuitive
-                  ? 'Awaiting sensors'
-                  : 'No active ensemble'
-            }
-            accentColor={
-              gate.sqiGated
-                ? palette.amber
-                : gate.quality >= 70
-                  ? palette.teal
-                  : gate.quality >= 50
-                    ? palette.amber
-                    : palette.slate
-            }
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Five-Minute PEP Trend + Calibration & Hardware-Only Logging Controls */}
-        <div className="flex flex-col gap-2 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-            <div className={`text-[11px] font-medium leading-snug break-words min-w-0 ${mutedText}`}>
-              {isIntuitive ? 'Last 5 minutes' : 'PEP trend · rolling median'}
-              {slope !== null && (
-                <span className="ml-2 tabular-nums font-mono" style={{ color: palette.slate }}>
-                  {isIntuitive
-                    ? Math.abs(slope) < 1
-                      ? '· holding steady'
-                      : slope > 0
-                        ? '· settling down'
-                        : '· speeding up'
-                    : `· ${slope >= 0 ? '+' : ''}${slope.toFixed(1)} ms/min`}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <ActionToggleButton
-                active={calibActive}
-                onClick={toggleCalibration}
-                icon={<Target className="w-3.5 h-3.5" />}
-                label={
-                  calibActive
-                    ? isIntuitive
-                      ? `Learning ${calibRemainingSec}s · Cancel`
-                      : `Calibrating ${calibRemainingSec}s · Cancel`
-                    : gate.isSimulating
-                      ? demoBaseline
-                        ? 'Recalibrate demo ref'
-                        : 'Demo ref (60s, unsaved)'
-                      : hardwareBaseline
-                        ? isIntuitive
-                          ? 'Relearn my rest'
-                          : 'Recalibrate rest'
-                        : isIntuitive
-                          ? 'Learn my rest (1 min)'
-                          : 'Calibrate rest (60s)'
-                }
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                disabled={!calibActive && !gate.canCalibrate}
-                title={
-                  gate.isSimulating
-                    ? 'Captures an in-memory session reference only — never writes to localStorage during Demo Mode'
-                    : isIntuitive
-                      ? 'Sit still for a minute so readings compare with your own normal Polar H10 baseline'
-                      : 'Record a 60 s clean resting baseline (persisted to localStorage only on live Polar H10 hardware)'
-                }
-              />
-
-              {activeBaseline && !calibActive && (
-                <ActionToggleButton
-                  onClick={handleClearBaseline}
-                  label={
-                    gate.isSimulating
-                      ? 'Clear demo ref'
-                      : isIntuitive
-                        ? 'Forget my rest'
-                        : 'Clear baseline'
-                  }
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                />
-              )}
-
-              <ActionToggleButton
-                onClick={logToMemory}
-                icon={logged ? <Check className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-                label={
-                  logged
-                    ? 'Saved'
-                    : gate.isSimulating
-                      ? 'Demo (not saved)'
-                      : isIntuitive
-                        ? 'Save to history'
-                        : 'Log to Memory'
-                }
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                disabled={!gate.canLogToMemory}
-                title={
-                  gate.isSimulating
-                    ? 'Simulator sessions are never saved to real Coherence Memory'
-                    : !gate.isRealHardware
-                      ? 'Connect a Polar H10 chest strap streaming ECG + ACC to log real PEP snapshots'
-                      : gate.sqiGated
-                        ? 'Logging is paused while SQI gate is active'
-                        : isIntuitive
-                          ? 'Save this resting spark-to-thud reading to your history'
-                          : 'Save this clean Polar H10 PEP snapshot to Coherence Memory'
-                }
-              />
-            </div>
-          </div>
-
-          <div
-            className={`w-full h-20 rounded-lg border overflow-hidden ${
-              isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-            }`}
-            onMouseMove={e => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              trendHoverRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-              if (frozen) setHoverTick(t => t + 1);
-            }}
-            onMouseLeave={() => {
-              trendHoverRef.current = null;
-              if (frozen) setHoverTick(t => t + 1);
-            }}
-          >
-            <CanvasStage
-              mode={frozen ? 'ondemand' : 'continuous'}
-              maxFps={60}
-              redrawKey={`${smoothedTrend.length}-${smoothedTrend[smoothedTrend.length - 1]?.t ?? 0}-${activeBaseline?.timestamp ?? 0}-${isDarkMode}-${lens}-${Boolean(frozen)}-${frozen ? hoverTick : 0}`}
-              onDraw={drawTrend}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Your spark-to-thud gap over the last 5 minutes'
-                  : 'Five-minute PEP trend with resting baseline corridor'
-              }
-            />
-          </div>
-        </div>
-
-        {/* Weissler Systolic Contractility Model Strip (Explicit MODEL Provenance + Dual-Lens Parity) */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border px-3 py-2 text-xs font-mono tabular-nums min-w-0 ${subtleCardBg}`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <span className={`text-[10px] uppercase tracking-wider font-semibold ${mutedText}`}>
-              {isIntuitive ? 'Pump Strength Estimate' : 'Systolic Contractility Index'}
-            </span>
-            <span
-              title="LVET is estimated from heart rate using the Weissler regression (413 - 1.7 * HR), not directly measured."
-              className={`inline-flex items-center gap-1 text-[9px] uppercase tracking-wider ${
-                isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 opacity-85" aria-hidden="true" />
-              {modelProv}
-            </span>
-            <span className={`leading-snug break-words ${mutedText}`}>
-              {isIntuitive ? 'Gap' : 'PEP'}{' '}
-              {gate.pepAvailable && gate.pepMs !== null ? `${Math.round(gate.pepMs)} ms` : '--'} ·{' '}
-              {isIntuitive ? 'Est. push' : 'Est. LVET (Weissler)'}{' '}
-              {weissler.lvetEstMs !== null ? `${Math.round(weissler.lvetEstMs)} ms` : '--'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <span className={`text-[10px] uppercase ${mutedText}`}>
-              {isIntuitive ? 'Gap / Est. Push' : 'PEP / Est. LVET'}
-            </span>
-            <span
-              className={`font-semibold ${
-                weissler.pepLvetRatio === null
-                  ? mutedText
-                  : weissler.state === 'PROLONGED'
-                    ? isDarkMode
-                      ? 'text-amber-400'
-                      : 'text-amber-700'
-                    : isDarkMode
-                      ? 'text-emerald-400'
-                      : 'text-emerald-700'
-              }`}
-            >
-              {weissler.pepLvetRatio !== null ? weissler.pepLvetRatio.toFixed(2) : '--'}
-            </span>
-            <span className={`text-[10px] ${mutedText}`}>
-              {isIntuitive
-                ? '(typical rest 0.28–0.40)'
-                : '(HR-regressed LVET · ref 0.28–0.40)'}
-            </span>
-          </div>
-        </div>
-
-        {/* Tri-Lens Scientific Panel */}
-        <DualLensPanel
-          laymanTitle="The split-second gap between spark and thud"
-          laymanBody="Each beat starts with an electrical 'go' signal (the spark). A moment later the aortic valve snaps open and blood launches out (the thud). Adrenaline shortens that gap; calm lengthens it. We average clean heartbeats from both the electrical and chest-motion signals so one wobble cannot fool the reading."
-          laymanTakeaway="Calibrate once while relaxed on a real Polar H10 chest strap, then watch whether slow exhales lengthen your gap relative to your own normal."
-          classicalTitle="Pre-Ejection Period (Sympathetic Inotropy)"
-          classicalBody="R-peaks are detected on raw ECG and aligned with thoracic SCG Z-axis epochs (-120 to +420 ms) on a 2 ms grid using the Polar H10 shared onboard crystal clock when available. Ectopic (ΔRR > 25%) and motion-corrupted beats are rejected, then remaining beats are ensemble-averaged and zero-phase 5–35 Hz Butterworth bandpassed. Q-onset is found via slope-threshold walk-back before R; aortic opening (AO) is the dominant systolic SCG peak 40–210 ms after R. PEP is strictly gated whenever either raw stream is missing or SQI fails—never substituted with a 50 ms fallback."
-          classicalFormula="PEP = t(SCG_AO) − t(ECG_Q-onset)   ·   R→AO ≈ PEP − QR   ·   Est. LVET = 413 − 1.7·HR   [typical rest PEP: 80–120 ms]"
-          frontierTitle="Electromechanical Transduction Bridge"
-          frontierBody="The spark-to-thud interval measures the time required for myocardial depolarization to become helical ventricular torsion and chamber pressure exceeding aortic diastolic pressure. Normalized by cycle length (PEP/RR) and tracked alongside slow-exhale vagal pacing, it captures moment-to-moment excitation-contraction coupling without fabricating readings when mechanical or electrical channels drop."
-          frontierCitation="Cacioppo et al. (1994) Psychophysiology; Inan et al. (2015) IEEE JBHI — SCG ensemble averaging; Weissler et al. (1968)"
-          isDarkMode={isDarkMode}
+          onTrendMouseMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            trendHoverRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+            if (frozen) setHoverTick(t => t + 1);
+          }}
+          onTrendMouseLeave={() => {
+            trendHoverRef.current = null;
+            if (frozen) setHoverTick(t => t + 1);
+          }}
+          pepDisplay={pepDisplay}
+          directProv={directProv}
+          cycleProv={cycleProv}
+          modelProv={modelProv}
+          zScore={zScore}
+          activeBaseline={activeBaseline}
+          hardwareBaseline={hardwareBaseline}
+          demoBaseline={demoBaseline}
+          slope={slope}
+          calibActive={calibActive}
+          calibRemainingSec={calibRemainingSec}
+          onToggleCalibration={toggleCalibration}
+          onClearBaseline={handleClearBaseline}
+          logged={logged}
+          onLogToMemory={logToMemory}
+          weissler={weissler}
+          palette={palette}
         />
-      </div>
+      )}
     </ModuleWrapper>
   );
 };

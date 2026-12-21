@@ -249,6 +249,47 @@ export const IntuitiveDerivedRrNoticeCard: React.FC<{
   );
 };
 
+export const IntuitiveSensorFallbackCard: React.FC<{
+  badgeLabel: string;
+  title: string;
+  description: string;
+  isDarkMode: boolean;
+  actionLabel?: string;
+  onAction?: () => void;
+}> = ({ badgeLabel, title, description, isDarkMode, actionLabel, onAction }) => {
+  const { cardSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  return (
+    <div
+      className={`rounded-2xl border p-5 flex flex-col items-center justify-center text-center gap-2.5 min-h-[208px] min-w-0 ${cardSurface}`}
+    >
+      <span
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[10px] font-semibold tracking-wide ${
+          isDarkMode
+            ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
+            : 'border-amber-400 bg-amber-50 text-amber-900'
+        }`}
+      >
+        {badgeLabel}
+      </span>
+      <h4 className={`text-sm font-semibold leading-snug ${headingText}`}>{title}</h4>
+      <p className={`text-xs leading-relaxed max-w-md ${subtleText}`}>{description}</p>
+      {actionLabel && onAction && (
+        <button
+          type="button"
+          onClick={onAction}
+          className={`mt-1 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+            isDarkMode
+              ? 'bg-teal-500 hover:bg-teal-400 text-slate-950'
+              : 'bg-teal-600 hover:bg-teal-700 text-white'
+          }`}
+        >
+          {actionLabel}
+        </button>
+      )}
+    </div>
+  );
+};
+
 export const IntuitiveCommandBar: React.FC<{
   primary?: React.ReactNode;
   controls?: React.ReactNode;

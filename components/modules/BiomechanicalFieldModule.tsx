@@ -1,19 +1,8 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Move,
-  Compass,
-  Volume2,
-  VolumeX,
-  RotateCcw,
-  Play,
-  Square,
-  Wind,
-  AlertTriangle,
-  Award
-} from 'lucide-react';
+import { Move } from 'lucide-react';
 import { BreathPhase, GaitMetrics, SomaticMetrics } from '../../types';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { CanvasDrawContext } from '../shared/CanvasStage';
 import {
   SpectrumFluid,
   WaveformFluid,
@@ -21,15 +10,12 @@ import {
   smoothGaussian1D,
   traceMonotoneSpline
 } from '../../services/superfluidSpectrum';
-import { DualLensPanel, GlobalLensContext, MetricReadout } from '../shared/DualLensCard';
-import {
-  HeaderStatusReadout,
-  ModuleActionStrip,
-  ActionToggleButton,
-  ActionSegmentedControl,
-  ActionRangeControl
-} from '../shared/ModuleTemplatePrimitives';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { BiomechanicalIntuitiveBento, BiomechFieldView } from './biomechanical/BiomechanicalIntuitiveBento';
+import { BiomechanicalEmpiricalBento } from './biomechanical/BiomechanicalEmpiricalBento';
+import { computeBiomechanicalIntuitiveSummary } from './biomechanical/biomechanicalIntuitiveCanvas';
 import {
   BiomechanicsTracker,
   BiomechSnapshot,
@@ -113,7 +99,7 @@ interface BiomechanicalFieldModuleProps {
   isDarkMode?: boolean;
 }
 
-type FieldView = 'POSTURE' | 'BREATH' | 'SWAY';
+type FieldView = BiomechFieldView;
 
 interface SessionAccumulator {
   targetSec: number;
@@ -312,6 +298,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
 
   const [view, setView] = useState<FieldView>('POSTURE');
   const [toleranceDeg, setToleranceDeg] = useState<number>(8);
+  const effectiveToleranceDeg = isIntuitive ? 8 : toleranceDeg;
   const [droneActive, setDroneActive] = useState<boolean>(() => biomechanicalAudio.isDroneActive());
   const [cuesArmed, setCuesArmed] = useState<boolean>(() => biomechanicalAudio.isCuesArmed());
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
@@ -348,8 +335,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   const sessionRef = useRef<SessionAccumulator | null>(null);
   const baselineRef = useRef<number | null>(baseline);
   baselineRef.current = baseline;
-  const toleranceRef = useRef<number>(toleranceDeg);
-  toleranceRef.current = toleranceDeg;
+  const toleranceRef = useRef<number>(effectiveToleranceDeg);
+  toleranceRef.current = effectiveToleranceDeg;
   const isSimulatingRef = useRef<boolean>(isSimulating);
   isSimulatingRef.current = isSimulating;
   const isConnectedRef = useRef<boolean | undefined>(isConnected);
@@ -1013,7 +1000,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   // ------------------------------------------------------------------ 60 FPS Canvas
   const liveRef = useRef({
     view,
-    toleranceDeg,
+    toleranceDeg: effectiveToleranceDeg,
     isDarkMode,
     pal,
     baseline,
@@ -1027,7 +1014,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
   });
   liveRef.current = {
     view,
-    toleranceDeg,
+    toleranceDeg: effectiveToleranceDeg,
     isDarkMode,
     pal,
     baseline,
@@ -1068,7 +1055,7 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
           : L.hasAccProp
             ? 'Awaiting raw chest accelerometer stream (Polar H10 ACC or Simulator)'
             : 'No raw ACC buffer connected';
-      ctx.fillText(msg, width / 2, height / 2);
+      ctx.fillText(msg, width / 2, height / 2, Math.max(80, width - 32));
       ctx.textAlign = 'left';
       return;
     }
@@ -1211,16 +1198,28 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       ctx.fillText(
         compact
           ? L.isIntuitive
-            ? 'Lean map'
+            ? 'Upright Zone'
             : 'Pitch / Roll'
           : L.isIntuitive
-            ? 'Forward/back & side lean'
+            ? 'Upright Zone'
             : 'Pitch (Y) / Roll (X)',
-        10,
-        15
+        12,
+        16
       );
-      ctx.textAlign = 'right';
-      ctx.fillText(`+/-${fullDeg.toFixed(0)} deg`, width - 10, 15);
+      if (L.isIntuitive) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = P.muted;
+        ctx.font = '500 9.5px ui-sans-serif, system-ui, sans-serif';
+        ctx.fillText('Forward', cx, Math.max(18, cy - R - 6));
+        ctx.fillText('Back', cx, Math.min(height - 6, cy + R + 12));
+        ctx.textAlign = 'right';
+        ctx.fillText('Left', Math.max(28, cx - R - 6), cy + 3);
+        ctx.textAlign = 'left';
+        ctx.fillText('Right', Math.min(width - 28, cx + R + 6), cy + 3);
+      } else {
+        ctx.textAlign = 'right';
+        ctx.fillText(`+/-${fullDeg.toFixed(0)} deg`, width - 10, 15);
+      }
     } else if (L.view === 'BREATH') {
       const padL = 12;
       const padR = 12;
@@ -1376,8 +1375,8 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         ctx.fillText(`Warming ${Math.round(q.breathWarmupPct)}%`, width - 10, 15);
       }
     } else {
-      // SWAY view: 2D 95% confidence ellipse + integrated slow-sway spectrum when width >= 440
-      const showSplitSpec = width >= 440;
+      // SWAY view: 2D 95% confidence ellipse + integrated slow-sway spectrum when width >= 440 (Empirical only)
+      const showSplitSpec = !L.isIntuitive && width >= 440;
       const mapW = showSplitSpec ? Math.round(width * 0.58) : width;
       const cx = mapW / 2;
       const cy = height / 2 + 4;
@@ -1817,12 +1816,28 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
     }
   };
 
+  const intuitiveSummary = useMemo(
+    () =>
+      computeBiomechanicalIntuitiveSummary({
+        quality,
+        snap: effectiveSnap,
+        tilt,
+        pitch,
+        roll,
+        referenced,
+        isConnected,
+        isSimulating,
+        isStale
+      }),
+    [quality, effectiveSnap, tilt, pitch, roll, referenced, isConnected, isSimulating, isStale]
+  );
+
   return (
     <ModuleWrapper
       {...props}
       isDarkMode={isDarkMode}
       title={{
-        intuitive: 'Posture, Breathing & Stillness',
+        intuitive: 'Posture & Motion',
         empirical: 'Thoracic Biomechanics, Posture & Sway'
       }}
       subtitle={{
@@ -1831,29 +1846,35 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
       }}
       icon={<Move className="w-4 h-4 text-cyan-400" />}
       headerContent={
-        <HeaderStatusReadout
-          label={
-            !quality.streamActive
-              ? 'STATUS'
-              : !quality.postureReady
-                ? 'CAL'
-                : isIntuitive
-                  ? 'Lean'
+        isIntuitive ? (
+          <HeaderStatusReadout
+            label="Stillness"
+            value={intuitiveSummary.postureCalmPct !== null ? `${intuitiveSummary.postureCalmPct}%` : '--'}
+            accentColor={accent}
+          />
+        ) : (
+          <HeaderStatusReadout
+            label={
+              !quality.streamActive
+                ? 'STATUS'
+                : !quality.postureReady
+                  ? 'CAL'
                   : referenced
                     ? 'Delta Tilt'
                     : 'Tilt'
-          }
-          value={
-            !quality.streamActive
-              ? isStale
-                ? 'Stalled'
-                : 'Offline'
-              : !quality.postureReady
-                ? `${Math.round(quality.postureWarmupPct)}%`
-                : `${tilt!.toFixed(1)} deg`
-          }
-          accentColor={accent}
-        />
+            }
+            value={
+              !quality.streamActive
+                ? isStale
+                  ? 'Stalled'
+                  : 'Offline'
+                : !quality.postureReady
+                  ? `${Math.round(quality.postureWarmupPct)}%`
+                  : `${tilt!.toFixed(1)} deg`
+            }
+            accentColor={accent}
+          />
+        )
       }
       audioOverride={{
         active: droneActive,
@@ -1861,541 +1882,124 @@ export const BiomechanicalFieldModule: React.FC<BiomechanicalFieldModuleProps> =
         onStop: () => biomechanicalAudio.stopDrone(),
         onPreempt: () => biomechanicalAudio.stopDrone(),
         profileLabel: isIntuitive
-          ? 'Posture Horizon Hum (128 Hz)'
+          ? 'Posture Hum (128 Hz)'
           : 'Thoracic Posture Horizon Drone (128 Hz)',
         tuningSummary:
           quality.postureReady && tilt !== null
-            ? `Tilt ${tilt.toFixed(1)} deg · Gate +/-${toleranceDeg} deg`
-            : `Gate +/-${toleranceDeg} deg`
+            ? `Tilt ${tilt.toFixed(1)} deg · Gate +/-${effectiveToleranceDeg} deg`
+            : `Gate +/-${effectiveToleranceDeg} deg`
       }}
       haloAccentHex={accent}
       haloIntensity={haloIntensity}
       coachingPrefix={
-        !quality.streamActive
-          ? isStale
-            ? 'ACC Stalled'
-            : 'Offline / No ACC'
-          : quality.sqiDegraded
-            ? 'SQI Gate'
-            : isIntuitive
-              ? 'Posture'
+        isIntuitive
+          ? undefined
+          : !quality.streamActive
+            ? isStale
+              ? 'ACC Stalled'
+              : 'Offline / No ACC'
+            : quality.sqiDegraded
+              ? 'SQI Gate'
               : 'Thoracic Kinematics'
       }
       coachingAccentColor={accent}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? undefined : coachingCue}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Honest ACC Provenance & Unified Pacer Context Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono leading-snug break-words ${sourceBadgeCls}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${sourceDotCls}`} aria-hidden="true" />
-              <span>{sourceDesc.label}</span>
-            </span>
-
-            {pacerActive && (
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono leading-snug ${
-                  isDarkMode
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                }`}
-              >
-                <Wind size={11} className="shrink-0" />
-                <span>
-                  {isIntuitive
-                    ? `Pacer on (${pacerRateBpm.toFixed(1)}/min${pacerPhaseLabel ? ` · ${pacerPhaseLabel}` : ''})`
-                    : `Unified Pacer ${pacerRateBpm.toFixed(1)} br/m${pacerPhaseLabel ? ` · ${pacerPhaseLabel}` : ''}`}
-                </span>
-              </span>
-            )}
-          </div>
-
-          {canControlPacer && (
-            <ActionToggleButton
-              active={pacerActive}
-              accent="emerald"
-              isDarkMode={isDarkMode}
-              onClick={handleToggleUnifiedPacer}
-              icon={<Wind size={12} />}
-              label={
-                pacerActive
-                  ? isIntuitive
-                    ? 'Stop Pacer'
-                    : 'Stop Unified Pacer'
-                  : isIntuitive
-                    ? `Guide Breath (${RESONANCE_PACE_BPM.toFixed(0)}/m)`
-                    : `Link Pacer (${RESONANCE_PACE_BPM.toFixed(1)} br/m)`
-              }
-              title={
-                isIntuitive
-                  ? 'Uses the app’s single Breath Pacer so you can match your chest breathing to a smooth 6 breaths/min pace.'
-                  : 'Starts or stops the single central Breath Pacer at 6.0 br/m (42/58 ratio) and overlays it on the Breath Tide canvas.'
-              }
-            />
-          )}
-        </div>
-
-        {/* SQI Protection Banner (pauses stillness scoring & baseline persistence on >20% artifact / rejected epoch) */}
-        {quality.sqiDegraded && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
-              <span className="break-words">
-                {isIntuitive
-                  ? 'Signal quality dipped (strap noise or movement). Stillness scoring and saved baselines are paused until contact settles.'
-                  : `SQI gate active (${Math.round(quality.effectiveArtifactRate * 100)}% artifacts${epochRejected ? ' · epoch rejected' : ''}). Stillness session scoring and baseline writes are paused.`}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Audio mute notice (prevents silent UI desync when master mute is active) */}
-        {audioNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 text-[11px] leading-snug ${
-              isDarkMode
-                ? 'border-amber-500/35 bg-amber-950/25 text-amber-200'
-                : 'border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            {audioNotice}
-          </div>
-        )}
-
-        {/* Primary Action Strip */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionSegmentedControl
-                value={view}
-                onChange={v => setView(v as FieldView)}
-                options={[
-                  { value: 'POSTURE' as const, label: copy.tabPosture },
-                  { value: 'BREATH' as const, label: copy.tabBreath },
-                  { value: 'SWAY' as const, label: copy.tabSway }
-                ]}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                ariaLabel={isIntuitive ? 'View' : 'Biomechanical view'}
-              />
-              <ActionToggleButton
-                active={referenced}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                disabled={!quality.streamActive}
-                onClick={handleCalibrate}
-                icon={<Compass size={12} />}
-                label={
-                  referenced
-                    ? isIntuitive
-                      ? 'Reset upright'
-                      : 'Recalibrate'
-                    : isIntuitive
-                      ? 'Set my upright'
-                      : 'Calibrate Upright'
-                }
-                title={
-                  isIntuitive
-                    ? 'Sit how you want to sit, then tap to save it as your upright center'
-                    : 'Capture current chest gravity vector as neutral upright reference'
-                }
-              />
-              {referenced && (
-                <ActionToggleButton
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                  onClick={handleClearRef}
-                  icon={<RotateCcw size={11} />}
-                  label={isIntuitive ? 'Forget upright' : 'Clear Ref'}
-                />
-              )}
-            </>
-          }
-          right={
-            <>
-              <ActionToggleButton
-                active={cuesArmed}
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                onClick={handleToggleCues}
-                icon={cuesArmed ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={cuesArmed ? 'Cues On' : 'Cues Off'}
-                title={
-                  isIntuitive
-                    ? 'Soft chimes when you set your upright, slouch for 3+ seconds, or finish a hold. Off by default.'
-                    : 'Opt-in chimes for neutral lock, sustained posture drift (3 s+), and stillness completion. Off by default.'
-                }
-              />
-              <ActionRangeControl
-                label={isIntuitive ? 'Allowed lean' : 'Gate'}
-                value={toleranceDeg}
-                min={3}
-                max={20}
-                step={1}
-                valueLabel={`+/-${toleranceDeg} deg`}
-                onChange={setToleranceDeg}
-                accent="amber"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-        />
-
-        {/* Primary 60 FPS Fluid CanvasStage + Non-Overlapping Live Context Footer */}
-        <div
-          className={`w-full rounded-xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <div className="w-full h-56 sm:h-64">
-            <CanvasStage
-              mode="continuous"
-              maxFps={60}
-              onDraw={handleDraw}
-              isMinimized={isHidden}
-              isPowered={props.isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Live posture balance, chest breathing tide, and slow body sway'
-                  : 'Real-time posture level, chest-wall breathing spline, and 95% slow sway map with Hann PSD'
-              }
-            />
-          </div>
-
-          {/* Responsive DOM Telemetry Caption Bar (zero canvas text collision on narrow mobile widths) */}
-          <div
-            className={`px-3 py-1.5 border-t flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-mono leading-snug ${
-              isDarkMode
-                ? 'border-slate-800/80 bg-slate-950/60 text-slate-400'
-                : 'border-slate-200 bg-white/80 text-slate-600'
-            }`}
-          >
-            {view === 'POSTURE' ? (
-              <>
-                <span className="break-words">
-                  {quality.postureReady && pitch !== null && roll !== null
-                    ? isIntuitive
-                      ? `${referenced ? 'vs. your upright' : 'vs. vertical'} · forward ${fmtSigned(pitch)} deg · side ${fmtSigned(roll)} deg`
-                      : `${referenced ? 'Ref: Neutral' : 'Ref: Sensor vertical'} · pitch ${fmtSigned(pitch)} deg · roll ${fmtSigned(roll)} deg`
-                    : quality.streamActive
-                      ? `Settling posture level (${Math.round(quality.postureWarmupPct)}%)`
-                      : 'Awaiting ACC stream'}
-                </span>
-                {quality.streamActive && effectiveSnap && (
-                  <span className="tabular-nums shrink-0">
-                    {isIntuitive
-                      ? `Motion ${effectiveSnap.motionMg.toFixed(0)} mG`
-                      : `|a-g| ${effectiveSnap.motionMg.toFixed(1)} mG`}
-                  </span>
-                )}
-              </>
-            ) : view === 'BREATH' ? (
-              <>
-                <span className="break-words">
-                  {quality.breathReady && breath
-                    ? isIntuitive
-                      ? `${breath.rateBpm!.toFixed(1)} breaths/min · ${Math.round(breath.regularity! * 100)}% even`
-                      : `${breath.rateBpm!.toFixed(1)} br/m · depth ${breath.depthMg!.toFixed(1)} mG · regularity ${Math.round(breath.regularity! * 100)}%`
-                    : quality.streamActive
-                      ? isIntuitive
-                        ? 'Breathe quietly for ~20 seconds to lock chest breathing rate'
-                        : 'Settling: requires ~20 s of quiet breathing (0.08-0.60 Hz)'
-                      : 'Awaiting ACC stream'}
-                </span>
-                {pacerActive && (
-                  <span className={`tabular-nums shrink-0 ${isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                    Pacer {pacerRateBpm.toFixed(1)} br/m
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                <span className="break-words">
-                  {quality.swayReady && sway
-                    ? isIntuitive
-                      ? `Sway area ${sway.areaDeg2!.toFixed(2)} · path ${sway.pathDegPerSec!.toFixed(2)} deg/s`
-                      : `Area ${sway.areaDeg2!.toFixed(2)} deg^2 · path ${sway.pathDegPerSec!.toFixed(2)} deg/s${swaySpecMeta.peakHz ? ` · PSD peak ${swaySpecMeta.peakHz.toFixed(3)} Hz` : ''}`
-                    : quality.streamActive
-                      ? isIntuitive
-                        ? 'Stay still for ~30 seconds to map your sway ellipse'
-                        : 'Settling: requires ~30 s stillness (<0.15 Hz slow sway)'
-                      : 'Awaiting ACC stream'}
-                </span>
-                {swaySpecMeta.confident && (
-                  <span className="tabular-nums shrink-0">
-                    0.08-0.12 Hz: {Math.round(swaySpecMeta.mayerBandFraction * 100)}%
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* 4 Precision Telemetry Readouts with Honest Provenance */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 min-w-0">
-          <MetricReadout
-            label={tiltLabel}
-            value={quality.postureReady && tilt !== null ? tilt.toFixed(1) : '--'}
-            unit={quality.postureReady ? 'deg' : undefined}
-            provenance={postureProvenance}
-            sublabel={
-              !quality.streamActive
-                ? isStale
-                  ? 'ACC stalled'
-                  : 'Offline / No ACC'
-                : !quality.postureReady
-                  ? `Warming ${Math.round(quality.postureWarmupPct)}%`
-                  : moving
-                    ? 'Moving'
-                    : isIntuitive
-                      ? isDrifting
-                        ? 'Leaning past gate'
-                        : 'Nicely upright'
-                      : isDrifting
-                        ? `Beyond +/-${toleranceDeg} deg`
-                        : `Within +/-${toleranceDeg} deg`
-            }
-            tooltip={
-              isIntuitive
-                ? 'How far you are leaning compared with your saved upright center.'
-                : 'Angle between current low-passed (0.3 Hz) chest gravity vector and your calibrated neutral (or sensor vertical).'
-            }
-            accentColor={
-              !quality.streamActive || !quality.postureReady
-                ? pal.slate
-                : isDrifting
-                  ? pal.amber
-                  : pal.teal
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.breath}
-            value={quality.breathReady && breath?.rateBpm != null ? breath.rateBpm.toFixed(1) : '--'}
-            unit={quality.breathReady ? (isIntuitive ? 'per min' : 'br/m') : undefined}
-            provenance={breathProvenance}
-            sublabel={breathSub}
-            tooltip={
-              isIntuitive
-                ? 'Breaths per minute read directly from your chest rising and falling.'
-                : 'Chest-wall respiration rate from the principal axis of 0.08-0.60 Hz ACC motion (median peak interval over 30 s).'
-            }
-            accentColor={quality.breathReady ? pal.cyan : pal.slate}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.sway}
-            value={quality.swayReady && sway?.areaDeg2 != null ? sway.areaDeg2.toFixed(2) : '--'}
-            unit={quality.swayReady && !isIntuitive ? 'deg^2' : undefined}
-            provenance={swayProvenance}
-            sublabel={swaySub}
-            tooltip={
-              isIntuitive
-                ? 'How much your torso slowly drifts around over 30 seconds. Smaller means stiller.'
-                : '95% confidence-ellipse area of slow (<0.15 Hz) respiration-orthogonalized chest sway over 30 s. Smaller means stiller.'
-            }
-            accentColor={quality.swayReady ? pal.violet : pal.slate}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.tremor}
-            value={
-              quality.tremorReady && effectiveSnap?.tremorMg != null
-                ? effectiveSnap.tremorMg.toFixed(1)
-                : '--'
-            }
-            unit={quality.tremorReady && !isIntuitive ? 'mG' : undefined}
-            provenance={tremorProvenance}
-            sublabel={tremorSub}
-            tooltip={
-              isIntuitive
-                ? 'Tiny shakes and fidgets. Short pauses between heartbeats help keep heartbeat thumps separate.'
-                : '4-12 Hz acceleration floor (15th percentile of 200 ms diastolic-resolving RMS bins; requires >=30 Hz ACC). Cardiac SCG harmonics can still elevate the floor at high heart rates.'
-            }
-            accentColor={quality.tremorReady ? pal.sky : pal.slate}
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Stillness Session Panel (Real-Hardware-Only Persistence) */}
-        <div
-          className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${
-            isDarkMode ? 'border-slate-800/80 bg-slate-900/40' : 'border-slate-200 bg-white'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span
-                className={`text-[11px] font-semibold uppercase tracking-wider ${
-                  isDarkMode ? 'text-slate-300' : 'text-slate-700'
-                }`}
-              >
-                {copy.stillnessTitle}
-              </span>
-              {!quality.canPersistHardware && (
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                    isDarkMode
-                      ? 'border-slate-700 bg-slate-900 text-slate-400'
-                      : 'border-slate-200 bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {isSimulating
-                    ? isIntuitive
-                      ? 'Demo · unsaved'
-                      : 'Demo mode · no localStorage write'
-                    : isIntuitive
-                      ? 'Strap offline · unsaved'
-                      : 'Hardware required to save'}
-                </span>
-              )}
-              {sessionPausedBySqi && sessionRemaining !== null && (
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
-                    isDarkMode
-                      ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
-                      : 'border-amber-300 bg-amber-50 text-amber-800'
-                  }`}
-                >
-                  SQI paused
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <ActionSegmentedControl
-                value={sessionLenMin}
-                onChange={v => sessionRemaining === null && setSessionLenMin(v)}
-                options={[1, 2, 3, 5].map(m => ({
-                  value: m,
-                  label: isIntuitive ? `${m} min` : `${m}m`
-                }))}
-                accent="violet"
-                isDarkMode={isDarkMode}
-                ariaLabel={isIntuitive ? 'Hold length' : 'Stillness session length'}
-              />
-              {sessionRemaining === null ? (
-                <ActionToggleButton
-                  accent="violet"
-                  isDarkMode={isDarkMode}
-                  disabled={!quality.streamActive}
-                  onClick={startSession}
-                  icon={<Play size={11} />}
-                  label="Start"
-                  title={
-                    isIntuitive
-                      ? 'Sets your upright if needed, then scores how still and upright you stay'
-                      : 'Calibrates neutral if needed, then scores stillness, posture hold, and sway area'
-                  }
-                />
-              ) : (
-                <ActionToggleButton
-                  active
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                  onClick={stopSession}
-                  icon={<Square size={11} />}
-                  label={`Stop · ${fmtCountdown(sessionRemaining)}`}
-                />
-              )}
-            </div>
-          </div>
-
-          {lastResult && (
-            <div className="flex flex-col gap-1.5">
-              <div
-                className={`grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] ${
-                  isDarkMode ? 'text-slate-300' : 'text-slate-700'
-                }`}
-              >
-                <div className="min-w-0">
-                  <span className="opacity-65">Score </span>
-                  <span className="font-mono font-semibold">{lastResult.record.score}</span>
-                </div>
-                <div className="min-w-0">
-                  <span className="opacity-65">
-                    {isIntuitive ? 'Held upright ' : 'Posture hold '}
-                  </span>
-                  <span className="font-mono font-semibold">{lastResult.record.postureHoldPct}%</span>
-                </div>
-                <div className="min-w-0">
-                  <span className="opacity-65">{isIntuitive ? 'Stayed still ' : 'Still '}</span>
-                  <span className="font-mono font-semibold">{lastResult.record.stillPct}%</span>
-                </div>
-                <div className="min-w-0">
-                  <span className="opacity-65">Sway </span>
-                  <span className="font-mono font-semibold">
-                    {lastResult.record.swayAreaDeg2 !== null
-                      ? `${lastResult.record.swayAreaDeg2.toFixed(2)}${isIntuitive ? '' : ' deg^2'}`
-                      : '--'}
-                  </span>
-                </div>
-              </div>
-              {!lastResult.persisted && (
-                <div
-                  className={`text-[10px] font-mono leading-snug ${
-                    isDarkMode ? 'text-amber-300/90' : 'text-amber-700'
-                  }`}
-                >
-                  {blockReasonText(lastResult.blockReason)}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Real-Hardware Personal Baseline & Best Summary */}
-          <div
-            className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] leading-snug ${
-              isDarkMode ? 'text-slate-400' : 'text-slate-600'
-            }`}
-          >
-            <span className="break-words">
-              {ledgerSummary.count > 0
-                ? isIntuitive
-                  ? `${ledgerSummary.count} real-strap session${ledgerSummary.count === 1 ? '' : 's'} saved${baseline ? ` · your usual sway ${baseline.toFixed(2)}` : ' · usual sway unlocks after 2 sessions'}`
-                  : `${ledgerSummary.count} hardware session${ledgerSummary.count === 1 ? '' : 's'} saved${baseline ? ` · sway baseline ${baseline.toFixed(2)} deg^2` : ' · baseline after 2 hardware sessions'}`
-                : isIntuitive
-                  ? 'Real chest-strap sessions are saved on this device to learn your usual sway (Demo Mode is never saved).'
-                  : 'Verified Polar H10 sessions save locally to build your personal sway baseline (Demo/disconnected sessions are blocked).'}
-            </span>
-            {ledgerSummary.bestScore !== null && (
-              <span className="inline-flex items-center gap-1.5 font-mono shrink-0">
-                <Award size={11} className={isDarkMode ? 'text-amber-400' : 'text-amber-600'} />
-                <span>
-                  Best {ledgerSummary.bestScore}
-                  {ledgerSummary.calmestSwayDeg2 !== null
-                    ? ` · Min sway ${ledgerSummary.calmestSwayDeg2.toFixed(2)}`
-                    : ''}
-                </span>
-              </span>
-            )}
-          </div>
-        </div>
-
-        <DualLensPanel
-          laymanTitle="Posture Balance, Chest Breathing & Quiet Stillness"
-          laymanBody="Your chest strap doubles as a gentle carpenter's level. It tracks leaning forward or sideways from your saved upright, traces the rise and fall of your ribs as you breathe, and maps how much your torso slowly sways over 30 seconds. Keeping your spine tall and shoulders soft calms the body and improves heart-signal quality."
-          laymanTakeaway="Intuitive cue: Tap Set my upright when sitting comfortably, soften your shoulders, and let the breathing curve move smoothly."
-          classicalTitle="Chest Accelerometry: Posture, Respiration, Slow Sway & Diastolic Tremor"
-          classicalBody="The raw chest ACC stream is bin-averaged to 25 Hz. Cascaded 0.3 Hz low-pass poles extract gravity for signed pitch and roll relative to your calibrated neutral. A 0.08-0.60 Hz band projected onto its principal covariance axis yields the chest-wall respiratory waveform and median peak-interval rate. Slow sway (<0.15 Hz) has synchronous chest-wall respiration orthogonalized out before estimating the 95% confidence-ellipse area and Hann-windowed 0.02-0.15 Hz PSD. Micro-tremor uses the 15th percentile of 200 ms diastolic-resolving 4-12 Hz RMS windows (requiring >=30 Hz ACC) to minimize heartbeat SCG bleed. Breath and sway estimates are gated above 40 mG gross motion."
-          classicalFormula="tilt = acos(g_hat · g_ref)  |  A_95 = pi · chi^2_0.95(2) · sqrt(det Sigma)  |  PSD(f) = Hann-windowed DFT (0.02-0.15 Hz)"
-          frontierTitle="Somatic Tensegrity & Slow Postural Rhythms"
-          frontierBody="Quiet axial alignment reduces tonic postural effort and myofascial micro-noise. Slow postural sway occasionally exhibits a narrow peak near 0.10 Hz in the cardiovascular Mayer-wave corridor; because paced slow breathing can mechanically enter the same band, respiration is regressed out before flagging exploratory 0.10 Hz alignment. This is an observational hypothesis, not a clinical finding."
-          frontierCitation="Oschman (2015), Connective Tissue Tensegrity & Mechanotransduction; Prieto et al. (1996), Stabilogram Measures"
+      {isIntuitive ? (
+        <BiomechanicalIntuitiveBento
+          view={view}
+          onChangeView={setView}
+          sessionLenMin={sessionLenMin}
+          onChangeSessionLenMin={setSessionLenMin}
+          sessionRemaining={sessionRemaining}
+          fmtCountdown={fmtCountdown}
+          quality={quality}
+          snap={effectiveSnap}
+          tilt={tilt}
+          pitch={pitch}
+          roll={roll}
+          referenced={referenced}
+          isConnected={isConnected}
+          isSimulating={isSimulating}
+          isStale={isStale}
+          pacerActive={pacerActive}
+          canControlPacer={canControlPacer}
+          droneActive={droneActive}
+          cuesArmed={cuesArmed}
+          audioNotice={audioNotice}
+          lastResult={lastResult}
+          ledgerSummary={ledgerSummary}
+          onStartSession={startSession}
+          onStopSession={stopSession}
+          onCalibrate={handleCalibrate}
+          onClearRef={handleClearRef}
+          onTogglePacer={handleToggleUnifiedPacer}
+          onToggleDrone={handleToggleDrone}
+          onToggleCues={handleToggleCues}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onDraw={handleDraw}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={props.isPowered}
         />
-      </div>
+      ) : (
+        <BiomechanicalEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={props.isPowered}
+          sourceBadgeCls={sourceBadgeCls}
+          sourceDotCls={sourceDotCls}
+          sourceLabel={sourceDesc.label}
+          pacerActive={pacerActive}
+          pacerRateBpm={pacerRateBpm}
+          pacerPhaseLabel={pacerPhaseLabel}
+          canControlPacer={canControlPacer}
+          onToggleUnifiedPacer={handleToggleUnifiedPacer}
+          quality={quality}
+          epochRejected={epochRejected}
+          audioNotice={audioNotice}
+          view={view}
+          onChangeView={setView}
+          referenced={referenced}
+          onCalibrate={handleCalibrate}
+          onClearRef={handleClearRef}
+          cuesArmed={cuesArmed}
+          onToggleCues={handleToggleCues}
+          toleranceDeg={toleranceDeg}
+          onChangeToleranceDeg={setToleranceDeg}
+          onDraw={handleDraw}
+          pitch={pitch}
+          roll={roll}
+          tilt={tilt}
+          moving={moving}
+          isDrifting={isDrifting}
+          isStale={isStale}
+          isSimulating={isSimulating}
+          effectiveSnap={effectiveSnap}
+          breath={breath}
+          sway={sway}
+          swaySpecMeta={swaySpecMeta}
+          postureProvenance={postureProvenance}
+          breathProvenance={breathProvenance}
+          swayProvenance={swayProvenance}
+          tremorProvenance={tremorProvenance}
+          breathSub={breathSub}
+          swaySub={swaySub}
+          tremorSub={tremorSub}
+          pal={pal}
+          sessionLenMin={sessionLenMin}
+          onChangeSessionLenMin={setSessionLenMin}
+          sessionRemaining={sessionRemaining}
+          sessionPausedBySqi={sessionPausedBySqi}
+          fmtCountdown={fmtCountdown}
+          onStartSession={startSession}
+          onStopSession={stopSession}
+          lastResult={lastResult}
+          blockReasonText={blockReasonText}
+          ledgerSummary={ledgerSummary}
+          baseline={baseline}
+        />
+      )}
     </ModuleWrapper>
   );
 };

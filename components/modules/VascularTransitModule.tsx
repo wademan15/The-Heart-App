@@ -1,21 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Camera,
-  CameraOff,
-  Download,
-  Droplet,
-  Lock,
-  Pause,
-  Play,
-  Save,
-  Sliders,
-  Trash2,
-  Vibrate,
-  VibrateOff,
-  Wind,
-  X
-} from 'lucide-react';
+import { Droplet } from 'lucide-react';
 import type {
   BreathPhase,
   DiagnosticsMetrics,
@@ -23,19 +7,9 @@ import type {
   SanitizerReport
 } from '../../types';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
-import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricReadout,
-  ScienceLens
-} from '../shared/DualLensCard';
-import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { PpgWindow, readPpgWindow } from '../../services/ppgBus';
 import { breathSessionBridge, DockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
@@ -46,7 +20,6 @@ import {
   BASELINE_WARMUP_BEATS,
   BEAT_STALE_MS,
   BeatMarks,
-  CAL_SETTLE_SEC,
   CAL_STALE_HOURS,
   CuffAnchor,
   MIN_PPG_SQI,
@@ -65,7 +38,9 @@ import {
   isCuffAnchorValid,
   resolveLinkedPacerInfo
 } from '../../services/vascularDsp';
-import { BaselliClosedLoopPanel } from './research/ResearchTelemetryStrips';
+import { VascularIntuitiveBento } from './vascular/VascularIntuitiveBento';
+import { VascularEmpiricalBento, VascularViewMode } from './vascular/VascularEmpiricalBento';
+import { computeVascularIntuitiveSummary } from './vascular/vascularIntuitiveCanvas';
 
 export interface VascularTransitModuleProps {
   id: string;
@@ -114,7 +89,7 @@ export interface VascularTransitModuleProps {
   isDarkMode?: boolean;
 }
 
-type ViewMode = 'FOCUS' | 'LAB';
+type ViewMode = VascularViewMode;
 
 const SCOPE_WINDOW_MS = 5000;
 const ANCHOR_KEY = 'heart.vascular.cuffAnchor.v1';
@@ -195,7 +170,7 @@ const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', VascularLensCopy> = {
     perfusionLabel: 'Blood flow strength',
     coachingPrefix: 'Pulse Travel',
     steps: ['Cover lens & flash', 'Hold still', 'Reading your pulse'],
-    legend: ['start', 'top', 'bounce', 'beat'],
+    legend: ['Wave Foot', 'Peak', 'Soft Rebound Notch', 'Heart Spark'],
     audioProfileLabel: 'Pulse Travel Soft Tone'
   },
   CLASSICAL: {
@@ -1199,7 +1174,7 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
     ctx.fillText(srcTag, lx, 14);
     lx -= ctx.measureText(srcTag).width + 10;
 
-    if (width >= 340) {
+    if (width >= 460) {
       for (let i = legendEntries.length - 1; i >= 0; i--) {
         const [color, label] = legendEntries[i];
         ctx.fillStyle = muted;
@@ -1611,19 +1586,27 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
 
   const haloIntensity = gate.signalOk ? Math.max(0.25, Math.min(1, sqi / 100)) : 0.15;
 
-  // High-contrast theme-aware helpers
-  const panelSurface = isDarkMode
-    ? 'bg-slate-900/60 border-slate-800'
-    : 'bg-slate-50 border-slate-200';
-  const subtleText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const strongText = isDarkMode ? 'text-slate-100' : 'text-slate-900';
+  const intuitiveSummary = useMemo(
+    () =>
+      computeVascularIntuitiveSummary({
+        gate,
+        sqi,
+        perfusion,
+        primaryTransitMs,
+        primaryDeltaMs,
+        pwv,
+        sys,
+        dia
+      }),
+    [gate, sqi, perfusion, primaryTransitMs, primaryDeltaMs, pwv, sys, dia]
+  );
 
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: LENS_COPY.INTUITIVE.title,
+        intuitive: 'Pulse Travel',
         empirical: LENS_COPY.CLASSICAL.title
       }}
       subtitle={{
@@ -1651,943 +1634,174 @@ export const VascularTransitModule: React.FC<VascularTransitModuleProps> = ({
         profileLabel: copy.audioProfileLabel,
         tuningSummary: audioTuningSummary
       }}
-      coachingCue={coachingCue}
-      coachingPrefix={copy.coachingPrefix}
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
       coachingAccentColor={gate.thermalCooling ? '#f59e0b' : '#f43f5e'}
       haloAccentHex={gate.signalOk ? '#2dd4bf' : '#f43f5e'}
       haloIntensity={haloIntensity}
       headerContent={
-        <HeaderStatusReadout
-          label={headerLabel}
-          value={headerValue}
-          unit={headerUnit}
-          accentColor={gate.thermalCooling ? '#f59e0b' : pttColor}
-        />
+        isIntuitive ? (
+          <HeaderStatusReadout
+            label="Ease"
+            value={intuitiveSummary.vesselEasePct !== null ? `${intuitiveSummary.vesselEasePct}%` : '--'}
+            accentColor={gate.thermalCooling ? '#f59e0b' : pttColor}
+          />
+        ) : (
+          <HeaderStatusReadout
+            label={headerLabel}
+            value={headerValue}
+            unit={headerUnit}
+            accentColor={gate.thermalCooling ? '#f59e0b' : pttColor}
+          />
+        )
       }
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Layer 2 Canonical Action Strip */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionSegmentedControl<ViewMode>
-                value={viewMode}
-                onChange={setViewMode}
-                accent="rose"
-                isDarkMode={isDarkMode}
-                ariaLabel="Vascular view mode"
-                options={[
-                  { value: 'FOCUS', label: 'Focus' },
-                  { value: 'LAB', label: 'Lab' }
-                ]}
-              />
-              {onToggleCamera && (
-                <ActionToggleButton
-                  active={isCameraActive}
-                  onClick={onToggleCamera}
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                  icon={isCameraActive ? <CameraOff size={12} /> : <Camera size={12} />}
-                  label={
-                    isCameraActive
-                      ? isIntuitive
-                        ? 'Stop camera'
-                        : 'Stop Camera PPG'
-                      : isIntuitive
-                        ? 'Use camera'
-                        : 'Start Camera PPG'
-                  }
-                />
-              )}
-              <ActionToggleButton
-                active={isFrozen}
-                onClick={handleToggleFreeze}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                label={isFrozen ? 'Resume' : 'Freeze'}
-                title={
-                  isFrozen
-                    ? 'Resume live optical PPG & PTT stream'
-                    : 'Freeze waveform and trend to inspect fiducials'
-                }
-              />
-            </>
-          }
-          right={
-            <>
-              {canControlLinkedPacer && (
-                <ActionToggleButton
-                  active={Boolean(linkedPacer?.running)}
-                  onClick={handleLinkedPacerAction}
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                  icon={<Wind size={12} />}
-                  label={
-                    linkedPacer?.running
-                      ? `${linkedPacer.phaseLabel} · ${linkedPacer.rateBpm > 0 ? `${linkedPacer.rateBpm.toFixed(1)}/m` : 'Pacer On'}`
-                      : isIntuitive
-                        ? 'Slow breath (6/m)'
-                        : 'Pace 6.0/m'
-                  }
-                  title="Links to the single unified Breath Pacer to observe slow-breathing vasodilation"
-                />
-              )}
-              <ActionToggleButton
-                active={hapticsOn}
-                onClick={() => setHapticsOn(h => !h)}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                icon={hapticsOn ? <Vibrate size={12} /> : <VibrateOff size={12} />}
-                label={hapticsOn ? (isIntuitive ? 'Buzz on' : 'Haptics') : isIntuitive ? 'Buzz off' : 'Haptics'}
-                title={
-                  hapticsOn
-                    ? 'Beat haptics active for this session (tap to turn off)'
-                    : 'Opt-in gentle vibration tick on clean detected pulse arrivals'
-                }
-              />
-              <ActionToggleButton
-                active={showCalibrate || gate.isCalibrated}
-                onClick={() => setShowCalibrate(s => !s)}
-                accent={gate.isCalibrated ? 'emerald' : 'amber'}
-                isDarkMode={isDarkMode}
-                icon={gate.isCalibrated ? <Lock size={11} /> : <Sliders size={11} />}
-                label={
-                  gate.isCalibrated
-                    ? isIntuitive
-                      ? 'Redo cuff match'
-                      : 'Recalibrate Cuff'
-                    : isIntuitive
-                      ? 'Match to a cuff'
-                      : 'Calibrate Cuff'
-                }
-              />
-            </>
-          }
-        />
-
-        {/* Status & Provenance Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums min-w-0">
-          <span className={`${subtleText} break-words min-w-0`}>{statusLine}</span>
-          <span className="flex flex-wrap items-center gap-2 shrink-0">
-            {effectiveSimulating && (
-              <span
-                className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
-                  isDarkMode
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                    : 'border-amber-400 bg-amber-50 text-amber-800'
-                }`}
-              >
-                {isIntuitive ? 'Demo mode (not saved)' : 'SIMULATED · UNSAVED'}
-              </span>
-            )}
-            {!effectiveConnected && !effectiveSimulating && (
-              <span
-                className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
-                  isDarkMode
-                    ? 'border-slate-700 bg-slate-900/70 text-slate-300'
-                    : 'border-slate-300 bg-slate-100 text-slate-700'
-                }`}
-              >
-                {isIntuitive ? 'No heart strap connected' : 'DISCONNECTED · NO STORAGE'}
-              </span>
-            )}
-            {chestRespBpm !== undefined && Number.isFinite(chestRespBpm) && chestRespBpm > 0 && !linkedPacer?.running && (
-              <span className={subtleText}>Resp {chestRespBpm.toFixed(1)}/m</span>
-            )}
-          </span>
-        </div>
-
-        {/* Audio mute hygiene notice (no UI toggle desync) */}
-        {audioNotice && (
-          <div
-            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-              isDarkMode
-                ? 'bg-amber-950/35 border-amber-500/45 text-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-            <span className="break-words min-w-0">{audioNotice}</span>
-          </div>
-        )}
-
-        {/* Camera placement guide + SQI bar */}
-        {isCameraActive && (
-          <div className={`rounded-lg border p-3 flex flex-col gap-2.5 ${panelSurface}`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {copy.steps.map((label, i) => (
-                <span
-                  key={label}
-                  className={`px-2 py-1 rounded-md text-[11px] font-medium border ${
-                    i === placementStep
-                      ? isDarkMode
-                        ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-                        : 'border-rose-400 bg-rose-50 text-rose-800'
-                      : i < placementStep
-                        ? isDarkMode
-                          ? 'border-emerald-500/40 text-emerald-400'
-                          : 'border-emerald-400 text-emerald-700'
-                        : isDarkMode
-                          ? 'border-slate-700 text-slate-500'
-                          : 'border-slate-300 text-slate-500'
-                  }`}
-                >
-                  {i + 1}. {label}
-                </span>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className={`text-[11px] font-mono shrink-0 ${subtleText}`}>
-                {copy.sqiLabel}
-              </span>
-              <div
-                className={`flex-1 min-w-[120px] h-1.5 rounded-full overflow-hidden ${
-                  isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-                }`}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${Math.max(2, Math.min(100, sqi))}%`,
-                    background: sqiColor
-                  }}
-                />
-              </div>
-              <span
-                className="text-[11px] font-mono tabular-nums text-right shrink-0"
-                style={{ color: sqiColor }}
-              >
-                {Math.round(sqi)}%
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Explicit Warmup Progress Banner (never displays misleading +0.0 ms baseline shift) */}
-        {gate.stage === 'WARMUP' && (
-          <div
-            className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
-              isDarkMode
-                ? 'bg-cyan-950/25 border-cyan-500/35 text-cyan-300'
-                : 'bg-cyan-50 border-cyan-300 text-cyan-900'
-            }`}
-          >
-            <span className="break-words min-w-0">
-              {isIntuitive
-                ? `Establishing your starting pulse baseline (${gate.warmupBeats} of ${BASELINE_WARMUP_BEATS} clean beats)`
-                : `Baseline warmup: ${gate.warmupBeats}/${BASELINE_WARMUP_BEATS} accepted beats (${gate.warmupPct}%) — relative Δ${pepMeasured ? 'PTT' : 'PAT'} unlocks once settled`}
-            </span>
-            <div
-              className={`w-24 h-1.5 rounded-full overflow-hidden shrink-0 ${
-                isDarkMode ? 'bg-slate-800' : 'bg-cyan-200'
-              }`}
-            >
-              <div
-                className="h-full rounded-full bg-cyan-500 transition-all duration-300"
-                style={{ width: `${gate.warmupPct}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Torch thermal cooldown auto-stop banner */}
-        {gate.thermalCooling && (
-          <div
-            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-              isDarkMode
-                ? 'bg-amber-950/35 border-amber-500/50 text-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-            <span className="break-words min-w-0">
-              {isIntuitive
-                ? 'Camera flash reached its 45-second heat guard and paused automatically. Let the lens cool for a moment before restarting.'
-                : 'Torch Thermal Guard (45 s auto-stop): camera LED is in COOLDOWN to protect fingertip skin and sensor drift. Wait before restarting optical PPG.'}
-            </span>
-          </div>
-        )}
-
-        {/* SQI / Epoch Rejected / Artifact Rate > 20% Protection Banner */}
-        {(effectiveEpochRejected || gate.effectiveArtifactRate > ARTIFACT_GATE_RATE) && (
-          <div
-            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-              isDarkMode
-                ? 'bg-rose-950/35 border-rose-500/45 text-rose-300'
-                : 'bg-rose-50 border-rose-300 text-rose-900'
-            }`}
-          >
-            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-            <span className="break-words min-w-0">
-              {isIntuitive
-                ? `Signal quality dropped (${Math.round(gate.effectiveArtifactRate * 100)}% irregular beats). Cuff calibration and saving are paused until your pulse settles.`
-                : `Signal Quality Hold (${effectiveEpochRejected ? 'epoch rejected · ' : ''}${Math.round(gate.effectiveArtifactRate * 100)}% artifact/rejected rate > ${Math.round(ARTIFACT_GATE_RATE * 100)}% limit): cuff anchor locking, baseline settling, and hardware persistence are paused.`}
-            </span>
-          </div>
-        )}
-
-        {/* Expired 4-hour cuff anchor warning */}
-        {(gate.anchorExpired || expiredAnchorHours !== null) && (
-          <div
-            className={`flex items-start justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-              isDarkMode
-                ? 'bg-amber-950/30 border-amber-500/40 text-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-              <span className="break-words min-w-0">
-                {isIntuitive
-                  ? `Your cuff match is over ${CAL_STALE_HOURS} hours old and expired. Take a fresh cuff reading to show mmHg again.`
-                  : `Same-session cuff anchor expired (${(expiredAnchorHours ?? gate.anchorAgeHours).toFixed(1)} h > ${CAL_STALE_HOURS} h limit). Numeric mmHg disabled until recalibrated with a cuff.`}
-              </span>
-            </div>
-            {expiredAnchorHours !== null && (
-              <button
-                type="button"
-                onClick={() => setExpiredAnchorHours(null)}
-                className="shrink-0 opacity-75 hover:opacity-100"
-                aria-label="Dismiss expired cuff anchor notice"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Schafer & Vagedes Optical PRV vs. ECG HRV Divergence Guardrail */}
-        {sanitizerReport?.prvDivergenceFlag && (
-          <div
-            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-              isDarkMode
-                ? 'bg-amber-950/30 border-amber-500/40 text-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-            <span className="break-words min-w-0">
-              {isIntuitive
-                ? `Fingertip pulse timing is drifting from chest ECG (${sanitizerReport.prvDivergenceRatio.toFixed(2)}x). Stress or motion changes artery travel time, so rely on the chest strap for HRV.`
-                : `Schafer-Vagedes PRV/HRV Divergence Note (${sanitizerReport.prvDivergenceRatio.toFixed(2)}x): peripheral PTT jitter is inflating optical pulse-rate variability relative to chest ECG RR. Prefer chest ECG for HF/RMSSD under stress or movement.`}
-            </span>
-          </div>
-        )}
-
-        {/* Reference Cuff Calibration Drawer */}
-        {showCalibrate && (
-          <div
-            className={`rounded-lg border p-3.5 flex flex-col gap-3 ${
-              isDarkMode
-                ? 'bg-slate-900/90 border-amber-500/40'
-                : 'bg-amber-50/80 border-amber-300'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`text-xs font-semibold ${
-                  isDarkMode ? 'text-amber-300' : 'text-amber-900'
-                }`}
-              >
-                {isIntuitive
-                  ? 'Match to a blood pressure cuff'
-                  : 'Same-session reference cuff calibration (4 h limit)'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowCalibrate(false)}
-                className={`p-1 rounded transition-colors ${
-                  isDarkMode
-                    ? 'text-slate-400 hover:text-slate-100'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-                aria-label={isIntuitive ? 'Close' : 'Close calibration'}
-              >
-                <X size={13} />
-              </button>
-            </div>
-            <p className={`text-[11px] leading-relaxed ${subtleText}`}>
-              {isIntuitive
-                ? `Measure your blood pressure with a normal cuff, type in the two numbers, then press Save while your finger is on the camera. It needs ${CAL_SETTLE_SEC} seconds of clear signal first.`
-                : `Take a brachial cuff reading, enter it, and lock while optical PPG is clean (SQI >= ${MIN_PPG_SQI}%, artifacts <= 20%) for ${CAL_SETTLE_SEC} s so the reference PTT is stable. Uncalibrated sessions never display mmHg.`}
-            </p>
-            {!isHardwareMode && (
-              <div
-                className={`text-[11px] font-mono px-2.5 py-1.5 rounded border ${
-                  isDarkMode
-                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                    : 'border-amber-300 bg-amber-100/70 text-amber-900'
-                }`}
-              >
-                {effectiveSimulating
-                  ? 'Demo mode active: cuff lock stays in session memory only and is never written to hardware storage.'
-                  : 'Hardware strap disconnected: cuff anchor will not be persisted until live ECG + camera hardware are connected.'}
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(
-                [
-                  [isIntuitive ? 'Top number (Systolic)' : 'Systolic (mmHg)', calSys, setCalSys, 70, 220],
-                  [isIntuitive ? 'Bottom number (Diastolic)' : 'Diastolic (mmHg)', calDia, setCalDia, 40, 140]
-                ] as const
-              ).map(([label, val, set, min, max]) => (
-                <label key={label} className={`text-[11px] font-mono flex flex-col gap-1 ${subtleText}`}>
-                  <span>{label}</span>
-                  <input
-                    type="number"
-                    min={min}
-                    max={max}
-                    value={val}
-                    onChange={e => set(parseInt(e.target.value, 10) || 0)}
-                    className={`px-2.5 py-1.5 rounded border font-mono text-sm ${
-                      isDarkMode
-                        ? 'bg-slate-950 border-slate-700 text-white'
-                        : 'bg-white border-slate-300 text-slate-900'
-                    }`}
-                  />
-                </label>
-              ))}
-            </div>
-            <div
-              className="text-[11px] font-mono tabular-nums"
-              style={{
-                color:
-                  goodSignalSec >= CAL_SETTLE_SEC && gate.signalOk
-                    ? isDarkMode
-                      ? '#34d399'
-                      : '#047857'
-                    : isDarkMode
-                      ? '#94a3b8'
-                      : '#475569'
-              }}
-            >
-              {isIntuitive
-                ? `Clear signal ${Math.min(goodSignalSec, CAL_SETTLE_SEC)} of ${CAL_SETTLE_SEC} seconds`
-                : `Clean settled signal ${Math.min(goodSignalSec, CAL_SETTLE_SEC)}/${CAL_SETTLE_SEC} s${ptt > 0 ? ` · ref PTT ${Math.round(ptt)} ms` : ''}`}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={lockAnchor}
-                disabled={!gate.canLockCuff}
-                className="flex-1 min-w-[160px] py-1.5 px-3 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold hover:bg-amber-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {isIntuitive ? 'Save cuff match' : 'Lock reference anchor'}
-              </button>
-              {(activeAnchor || gate.isCalibrated) && (
-                <ActionToggleButton
-                  onClick={clearAnchor}
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                  icon={<Trash2 size={11} />}
-                  label={isIntuitive ? 'Remove' : 'Clear Anchor'}
-                />
-              )}
-            </div>
-            {activeAnchor && (
-              <div className={`text-[11px] font-mono ${subtleText}`}>
-                {isIntuitive
-                  ? `Active cuff match ${activeAnchor.sys}/${activeAnchor.dia} · ${new Date(activeAnchor.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${!isHardwareMode ? ' (demo session only)' : ''}`
-                  : `Active anchor ${activeAnchor.sys}/${activeAnchor.dia} mmHg at PTT ${Math.round(activeAnchor.ptt)} ms · ${new Date(activeAnchor.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${!isHardwareMode ? ' · UNSAVED DEMO' : ''}`}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Canvas 1: Live 60 fps Optical PPG Scope */}
-        <div
-          className={`w-full h-48 rounded-xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
-          }`}
-          onPointerMove={e => {
+      {isIntuitive ? (
+        <VascularIntuitiveBento
+          gate={gate}
+          sqi={sqi}
+          perfusion={perfusion}
+          primaryTransitMs={primaryTransitMs}
+          primaryDeltaMs={primaryDeltaMs}
+          pwv={pwv}
+          sys={sys}
+          dia={dia}
+          isCameraActive={isCameraActive}
+          effectiveSimulating={effectiveSimulating}
+          isFrozen={isFrozen}
+          pacerRunning={Boolean(linkedPacer?.running)}
+          canDrivePacer={canControlLinkedPacer}
+          hapticsOn={hapticsOn}
+          audioActive={audioActive}
+          audioNotice={audioNotice}
+          showCalibrate={showCalibrate}
+          calSys={calSys}
+          calDia={calDia}
+          goodSignalSec={goodSignalSec}
+          activeAnchor={activeAnchor}
+          activeReadings={activeReadings}
+          canSaveAnyReading={canSaveAnyReading}
+          onToggleCamera={onToggleCamera}
+          onTogglePacer={handleLinkedPacerAction}
+          onToggleCalibrate={() => setShowCalibrate(s => !s)}
+          onSetCalSys={setCalSys}
+          onSetCalDia={setCalDia}
+          onLockAnchor={lockAnchor}
+          onClearAnchor={clearAnchor}
+          onSaveReading={saveReading}
+          onDeleteReading={deleteReading}
+          onToggleHaptics={() => setHapticsOn(h => !h)}
+          onToggleAudio={handleToggleAudio}
+          onToggleFreeze={handleToggleFreeze}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onDrawScope={handleScopeDraw}
+          onDrawTrend={handleTrendDraw}
+          onScopePointerMove={e => {
             const rect = e.currentTarget.getBoundingClientRect();
             const frac = (e.clientX - rect.left - 12) / Math.max(1, rect.width - 24);
             scopeHoverFracRef.current = Math.max(0, Math.min(1, frac));
           }}
-          onPointerLeave={() => {
+          onScopePointerLeave={() => {
             scopeHoverFracRef.current = null;
           }}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={handleScopeDraw}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel={
-              isIntuitive
-                ? 'Your live pulse wave'
-                : 'Live 60 fps optical photoplethysmogram with intersecting-tangent foot, systolic peak, dicrotic notch, and ECG R-peak markers'
-            }
-          />
-        </div>
-
-        {/* Core Scientific Telemetry Readouts (Explicit Provenance + Strict Uncalibrated mmHg Gate) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 min-w-0">
-          <MetricReadout
-            label={pepMeasured ? copy.shiftLabelPtt : copy.shiftLabelPat}
-            value={
-              gate.baselineReady && primaryDeltaMs !== null
-                ? `${primaryDeltaMs >= 0 ? '+' : ''}${primaryDeltaMs.toFixed(1)}`
-                : gate.stage === 'WARMUP'
-                  ? `${gate.warmupBeats}/${BASELINE_WARMUP_BEATS}`
-                  : '--'
-            }
-            unit={
-              gate.baselineReady && primaryDeltaMs !== null
-                ? 'ms'
-                : gate.stage === 'WARMUP'
-                  ? 'beats'
-                  : undefined
-            }
-            sublabel={
-              gate.stage === 'WARMUP'
-                ? isIntuitive
-                  ? 'Warming up baseline'
-                  : 'Baseline warmup'
-                : !gate.signalOk
-                  ? isIntuitive
-                    ? 'Waiting for clear signal'
-                    : 'Gated by SQI/freshness'
-                  : primaryDeltaMs !== null
-                    ? primaryDeltaMs >= 3
-                      ? isIntuitive
-                        ? 'Slower wave (more relaxed)'
-                        : 'Vasodilation / lower tone'
-                      : primaryDeltaMs <= -3
-                        ? isIntuitive
-                          ? 'Faster wave (more tense)'
-                          : 'Vasoconstriction / stiffer'
-                        : isIntuitive
-                          ? 'Near session start'
-                          : 'Near session baseline'
-                    : 'Primary uncalibrated trend'
-            }
-            provenance={gate.directProvenance}
-            accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={pepMeasured ? copy.transitLabelPtt : copy.transitLabelPat}
-            value={gate.signalOk && primaryTransitMs > 0 ? Math.round(primaryTransitMs) : '--'}
-            unit={gate.signalOk && primaryTransitMs > 0 ? 'ms' : undefined}
-            sublabel={
-              gate.isIdle
-                ? isIntuitive
-                  ? 'Waiting for your pulse'
-                  : 'Awaiting PPG'
-                : !gate.signalOk
-                  ? isIntuitive
-                    ? 'Signal paused or weak'
-                    : 'SQI / freshness gated'
-                  : pepMeasured
-                    ? isIntuitive
-                      ? 'Heart to fingertip (SCG PEP)'
-                      : `PAT ${Math.round(pat)} - PEP ${Math.round(pep)} ms`
-                    : isIntuitive
-                      ? 'Total arrival time (PAT proxy)'
-                      : 'PEP Unmeasured (PAT Proxy)'
-            }
-            provenance={gate.directProvenance}
-            accentColor={pttColor}
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={
-              gate.isCalibrated
-                ? copy.pwvLabel
-                : pepMeasured
-                  ? copy.shiftLabelPtt
-                  : copy.shiftLabelPat
-            }
-            value={
-              gate.signalOk
-                ? gate.isCalibrated && pwv > 0
-                  ? pwv.toFixed(1)
-                  : Number.isFinite(primaryDeltaMs)
-                    ? `${primaryDeltaMs >= 0 ? '+' : ''}${Math.round(primaryDeltaMs)}`
-                    : '--'
-                : '--'
-            }
-            unit={
-              gate.signalOk
-                ? gate.isCalibrated && pwv > 0
-                  ? copy.pwvUnit
-                  : 'ms'
-                : undefined
-            }
-            sublabel={
-              !gate.signalOk
-                ? isIntuitive
-                  ? 'Signal too weak'
-                  : 'Insufficient signal'
-                : gate.isCalibrated && pwv > 0
-                  ? pwvBandLabel(pwv, lens)
-                  : isIntuitive
-                    ? 'Within-session shift (clock uncalibrated)'
-                    : 'Relative ΔPAT trend · clock offset uncalibrated'
-            }
-            tooltip={
-              gate.isCalibrated
-                ? isIntuitive
-                  ? 'Cuff-anchored pulse wave speed estimate along an assumed 0.9 m arm path.'
-                  : `Cuff-anchored relative stiffness model (${ARTERIAL_PATH_M.toFixed(1)} m / PTT).`
-                : isIntuitive
-                  ? 'Tracks how much faster or slower your pulse travels within this session. Absolute m/s stiffness labels are suppressed until BLE-vs-camera latency is cuff-anchored.'
-                  : 'BLE-to-camera clock latency offset is uncalibrated, so absolute PWV (m/s) stiffness bands are suppressed in favor of unbiased within-session ΔPAT/ΔPTT (ms).'
-            }
-            provenance={gate.isCalibrated ? gate.pwvProvenance : gate.directProvenance}
-            accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={copy.bpLabel}
-            value={
-              gate.canShowMmHg
-                ? `${Math.round(sys)}/${Math.round(dia)}`
-                : gate.isCalibrated
-                  ? '-- / --'
-                  : isIntuitive
-                    ? 'Cuff needed'
-                    : 'Uncalibrated'
-            }
-            unit={gate.canShowMmHg ? 'mmHg' : undefined}
-            sublabel={
-              !gate.isCalibrated
-                ? gate.anchorExpired
-                  ? `${CAL_STALE_HOURS} h cuff anchor expired`
-                  : isIntuitive
-                    ? 'Match with a cuff to view mmHg'
-                    : 'No mmHg without cuff anchor'
-                : !gate.signalOk
-                  ? isIntuitive
-                    ? 'Signal paused or weak'
-                    : 'Gated by SQI/freshness'
-                  : `Moens-Korteweg model (${Math.max(0, Math.ceil(CAL_STALE_HOURS - gate.anchorAgeHours))} h left)`
-            }
-            tooltip={
-              isIntuitive
-                ? 'Numeric blood pressure is never guessed without a same-session cuff match (4-hour limit). Use relative speed shift when uncalibrated.'
-                : 'Uncalibrated PTT cannot output valid mmHg. Requires a same-session cuff anchor (4-hour expiry); Moens-Korteweg trend model only.'
-            }
-            provenance={gate.bpProvenance}
-            accentColor={
-              gate.canShowMmHg
-                ? isDarkMode
-                  ? '#38bdf8'
-                  : '#0369a1'
-                : isDarkMode
-                  ? '#94a3b8'
-                  : '#64748b'
-            }
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={copy.sqiLabel}
-            value={gate.isIdle && sqi <= 0 ? '--' : Math.round(sqi)}
-            unit={gate.isIdle && sqi <= 0 ? undefined : '%'}
-            sublabel={
-              isIntuitive
-                ? sqi >= MIN_PPG_SQI
-                  ? 'Clear'
-                  : 'Noisy — hold still'
-                : `Gate >= ${MIN_PPG_SQI}%`
-            }
-            provenance={gate.directProvenance}
-            accentColor={sqiColor}
-            isDarkMode={isDarkMode}
-          />
-
-          <MetricReadout
-            label={copy.perfusionLabel}
-            value={perfusion > 0 && !gate.isIdle ? perfusion.toFixed(1) : '--'}
-            unit={perfusion > 0 && !gate.isIdle ? '%' : undefined}
-            sublabel={isIntuitive ? 'Warm fingers read stronger' : 'AC/DC optical ratio'}
-            provenance={gate.directProvenance}
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Canvas 2: 60 fps Fluid Beat-to-Beat PTT/PAT Trend */}
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
-              <span className={`text-[11px] font-medium ${subtleText}`}>{copy.trendHeading}</span>
-              {trendStats.count >= 4 && gate.signalOk && (
-                <span className={`text-[10px] font-mono tabular-nums ${subtleText}`}>
-                  {isIntuitive
-                    ? `avg ${Math.round(trendStats.meanMs)} ms · spread ±${Math.round(trendStats.sdMs)} ms`
-                    : `mean ${trendStats.meanMs.toFixed(0)} ms · SD ${trendStats.sdMs.toFixed(1)} ms · slope ${trendStats.slopeMsPer10Beats >= 0 ? '+' : ''}${trendStats.slopeMsPer10Beats.toFixed(1)} ms/10b`}
-                </span>
-              )}
-            </div>
-            <ActionToggleButton
-              onClick={saveReading}
-              disabled={!canSaveAnyReading}
-              accent="emerald"
-              isDarkMode={isDarkMode}
-              icon={<Save size={11} />}
-              label={
-                gate.canPersistHardware
-                  ? 'Save reading'
-                  : effectiveSimulating
-                    ? 'Log demo reading'
-                    : 'Save (Hardware Only)'
-              }
-              title={
-                gate.canPersistHardware
-                  ? 'Persist clean hardware vascular reading to local journal'
-                  : effectiveSimulating
-                    ? 'Logs to temporary demo session list (never persisted to disk)'
-                    : 'Connect live ECG strap and active camera PPG to persist readings'
-              }
-            />
-          </div>
-          <div
-            className={`w-full h-24 rounded-lg border overflow-hidden ${
-              isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-white border-slate-200'
-            }`}
-            onPointerMove={e => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const frac = (e.clientX - rect.left - 38) / Math.max(1, rect.width - 48);
-              trendHoverFracRef.current = Math.max(0, Math.min(1, frac));
-            }}
-            onPointerLeave={() => {
-              trendHoverFracRef.current = null;
-            }}
-          >
-            <CanvasStage
-              mode="continuous"
-              maxFps={60}
-              onDraw={handleTrendDraw}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Pulse travel time over the last 60 beats'
-                  : 'Fluid 60 fps beat-to-beat pulse transit time trend'
-              }
-            />
-          </div>
-        </div>
-
-        {/* Lab Mode: Deep Optical Morphology & Closed-Loop Hemodynamics */}
-        {viewMode === 'LAB' && (
-          <div className="flex flex-col gap-3 min-w-0">
-            <div className={`rounded-lg border p-3 flex flex-col gap-2 ${panelSurface}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`text-xs font-semibold ${strongText}`}>
-                  {isIntuitive
-                    ? 'Pulse Wave Shape Details'
-                    : 'Optical PPG Morphology & Beat Jitter'}
-                </span>
-                <span className={`text-[10px] font-mono ${subtleText}`}>
-                  {gate.isRealHardware ? 'MEASURED OPTICAL' : 'MODELED / STANDBY'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono tabular-nums text-xs">
-                <div
-                  className={`p-2 rounded border ${
-                    isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <div className={`text-[10px] ${subtleText}`}>
-                    {isIntuitive ? 'Upstroke time' : 'Systolic Rise (Foot->Peak)'}
-                  </div>
-                  <div className={`font-semibold mt-0.5 ${strongText}`}>
-                    {gate.signalOk && morphology.medianRiseTimeMs !== null
-                      ? `${Math.round(morphology.medianRiseTimeMs)} ms`
-                      : '--'}
-                  </div>
-                </div>
-                <div
-                  className={`p-2 rounded border ${
-                    isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <div className={`text-[10px] ${subtleText}`}>
-                    {isIntuitive ? 'Bounce delay' : 'Dicrotic Notch Lag'}
-                  </div>
-                  <div className={`font-semibold mt-0.5 ${strongText}`}>
-                    {gate.signalOk && morphology.medianNotchDelayMs !== null
-                      ? `${Math.round(morphology.medianNotchDelayMs)} ms`
-                      : '--'}
-                  </div>
-                </div>
-                <div
-                  className={`p-2 rounded border ${
-                    isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <div className={`text-[10px] ${subtleText}`}>
-                    {isIntuitive ? 'Beat-to-beat spread' : 'PTT Jitter (SD)'}
-                  </div>
-                  <div className={`font-semibold mt-0.5 ${strongText}`}>
-                    {gate.signalOk && trendStats.count >= 3 ? `${trendStats.sdMs.toFixed(1)} ms` : '--'}
-                  </div>
-                </div>
-                <div
-                  className={`p-2 rounded border ${
-                    isDarkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <div className={`text-[10px] ${subtleText}`}>
-                    {isIntuitive ? 'Rejected beats' : 'Outlier Rejection'}
-                  </div>
-                  <div
-                    className={`font-semibold mt-0.5 ${
-                      rejectedPct > 20
-                        ? isDarkMode
-                          ? 'text-rose-400'
-                          : 'text-rose-700'
-                        : strongText
-                    }`}
-                  >
-                    {displayBeats.length > 0 ? `${Math.round(rejectedPct)}%` : '--'}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {diagnostics && cameraState === 'MEASURING' ? (
-              <BaselliClosedLoopPanel metrics={diagnostics} />
-            ) : (
-              <div
-                className={`p-3 rounded-lg border font-mono text-xs ${
-                  isDarkMode
-                    ? 'border-slate-800 bg-[#0c1119] text-slate-400'
-                    : 'border-slate-200 bg-white text-slate-600'
-                }`}
-              >
-                <div className="text-[10px] uppercase text-slate-500">
-                  {isIntuitive
-                    ? 'Heart-Vessel Closed Loop'
-                    : 'Baselli 4-Pole Closed-Loop & Pagani End-Diastolic Foot'}
-                </div>
-                <div className="mt-0.5 text-[11px]">
-                  {isIntuitive
-                    ? 'Standby — turns on automatically when Camera PPG is actively measuring.'
-                    : 'Standby — activates when Camera PPG enters live MEASURING state.'}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Saved Readings Journal (Strict Real-Hardware Persistence vs Ephemeral Demo Log) */}
-        {activeReadings.length > 0 && (
-          <div className={`rounded-lg border ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-              <span className={`text-[11px] font-medium ${subtleText}`}>
-                {isHardwareMode
-                  ? isIntuitive
-                    ? 'Your saved readings'
-                    : 'Saved hardware readings'
-                  : 'Demo session readings (unsaved)'}{' '}
-                ({activeReadings.length})
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={exportCsv}
-                  className={`inline-flex items-center gap-1 text-[11px] transition-colors ${
-                    isDarkMode
-                      ? 'text-cyan-400 hover:text-cyan-300'
-                      : 'text-cyan-700 hover:text-cyan-900'
-                  }`}
-                >
-                  <Download size={11} />
-                  <span>CSV</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={clearLog}
-                  className={`text-[11px] transition-colors ${
-                    confirmClearLog
-                      ? isDarkMode
-                        ? 'text-rose-400 font-semibold'
-                        : 'text-rose-700 font-semibold'
-                      : isDarkMode
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {confirmClearLog
-                    ? isIntuitive
-                      ? 'Tap again to delete all'
-                      : 'Tap again to clear all'
-                    : isIntuitive
-                      ? 'Delete all'
-                      : 'Clear all'}
-                </button>
-              </div>
-            </div>
-            <div className="max-h-40 overflow-y-auto">
-              {activeReadings.slice(0, 20).map(r => (
-                <div
-                  key={r.ts}
-                  className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[11px] font-mono tabular-nums border-t ${
-                    isDarkMode
-                      ? 'border-slate-800/70 text-slate-300'
-                      : 'border-slate-200 text-slate-700'
-                  }`}
-                >
-                  <span className="text-slate-500 whitespace-nowrap shrink-0">
-                    {new Date(r.ts).toLocaleString([], {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })}
-                  </span>
-                  <span>{isIntuitive ? `travel ${r.ptt} ms` : `${r.pepMeasured ? 'PTT' : 'PAT'} ${r.ptt} ms`}</span>
-                  <span>{isIntuitive ? `speed ${r.pwv} m/s` : `PWV ${r.pwv}`}</span>
-                  <span>
-                    {r.calibrated && r.sys > 0 && r.dia > 0
-                      ? `${r.sys}/${r.dia} mmHg (model)`
-                      : 'PAT/PTT only'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => deleteReading(r.ts)}
-                    className={`ml-auto transition-colors ${
-                      isDarkMode
-                        ? 'text-slate-500 hover:text-rose-400'
-                        : 'text-slate-500 hover:text-rose-700'
-                    }`}
-                    aria-label="Delete reading"
-                  >
-                    <Trash2 size={11} />
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className={`px-3 py-1.5 text-[10px] border-t ${isDarkMode ? 'border-slate-800/60 text-slate-500' : 'border-slate-200 text-slate-600'}`}>
-              {isIntuitive
-                ? `mmHg is only recorded with an active same-session cuff match (${CAL_STALE_HOURS} h limit).`
-                : `Uncalibrated readings log PAT/PTT only; mmHg requires a valid ${CAL_STALE_HOURS} h cuff anchor and is tagged as a forward model.`}
-            </div>
-          </div>
-        )}
-
-        <DualLensPanel
-          laymanTitle="How fast your pulse travels"
-          laymanBody="Each heartbeat sends a pressure wave down your arteries. The camera sees it arrive at your fingertip as a tiny change in skin color. The quicker it arrives, the stiffer or more tense your vessels are in that moment. Relaxed, flexible vessels slow the wave down."
-          laymanTakeaway="Slower travel time usually means calmer, more flexible vessels. Watch the relative shift, not single numbers."
-          classicalTitle="Moens-Korteweg Pulse Wave Velocity & PTT"
-          classicalBody="PAT is measured from the ECG R-peak to the PPG intersecting-tangent foot, then SCG PEP is subtracted when available to isolate arterial PTT (otherwise reported explicitly as a PAT proxy). Outlier beats are rejected against a running median, and readouts pause below 50% SQI or above 20% artifact rate. Uncalibrated PTT never fabricates mmHg; cuff-anchored pressure values remain forward model trend proxies valid within a 4-hour same-session window."
-          classicalFormula="PTT = PAT - PEP   |   PWV = L / PTT = sqrt(E * h / (2 * rho * r))"
-          frontierTitle="Hydrodynamic Arterial Resonance"
-          frontierBody="Arterial compliance sets the reflection timing of every systolic pressure wave. The dicrotic notch marks the returning reflected wave, so shifts in its position relative to the systolic foot track how vessel elasticity and 0.10 Hz vagal baroreflex feedback tune the arterial tree beat by beat."
-          frontierCitation="Mukkamala et al. (2015) IEEE TBME — Cuffless BP Monitoring via PTT"
+          onTrendPointerMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = (e.clientX - rect.left - 38) / Math.max(1, rect.width - 48);
+            trendHoverFracRef.current = Math.max(0, Math.min(1, frac));
+          }}
+          onTrendPointerLeave={() => {
+            trendHoverFracRef.current = null;
+          }}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
         />
-      </div>
+      ) : (
+        <VascularEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
+          isCameraActive={isCameraActive}
+          onToggleCamera={onToggleCamera}
+          isFrozen={isFrozen}
+          onToggleFreeze={handleToggleFreeze}
+          canControlLinkedPacer={canControlLinkedPacer}
+          linkedPacer={linkedPacer}
+          onLinkedPacerAction={handleLinkedPacerAction}
+          hapticsOn={hapticsOn}
+          onToggleHaptics={() => setHapticsOn(h => !h)}
+          showCalibrate={showCalibrate}
+          onToggleCalibrate={() => setShowCalibrate(s => !s)}
+          gate={gate}
+          statusLine={statusLine}
+          effectiveSimulating={effectiveSimulating}
+          effectiveConnected={effectiveConnected}
+          chestRespBpm={chestRespBpm}
+          audioNotice={audioNotice}
+          steps={copy.steps}
+          placementStep={placementStep}
+          sqi={sqi}
+          sqiColor={sqiColor}
+          pepMeasured={pepMeasured}
+          effectiveEpochRejected={effectiveEpochRejected}
+          expiredAnchorHours={expiredAnchorHours}
+          onDismissExpiredAnchor={() => setExpiredAnchorHours(null)}
+          sanitizerReport={sanitizerReport}
+          isHardwareMode={isHardwareMode}
+          calSys={calSys}
+          calDia={calDia}
+          onSetCalSys={setCalSys}
+          onSetCalDia={setCalDia}
+          goodSignalSec={goodSignalSec}
+          ptt={ptt}
+          pat={pat}
+          pep={pep}
+          pwv={pwv}
+          sys={sys}
+          dia={dia}
+          perfusion={perfusion}
+          primaryDeltaMs={primaryDeltaMs}
+          primaryTransitMs={primaryTransitMs}
+          pttColor={pttColor}
+          pwvBandLabel={pwvBandLabel(pwv, 'CLASSICAL')}
+          activeAnchor={activeAnchor}
+          onLockAnchor={lockAnchor}
+          onClearAnchor={clearAnchor}
+          onScopePointerMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = (e.clientX - rect.left - 12) / Math.max(1, rect.width - 24);
+            scopeHoverFracRef.current = Math.max(0, Math.min(1, frac));
+          }}
+          onScopePointerLeave={() => {
+            scopeHoverFracRef.current = null;
+          }}
+          onDrawScope={handleScopeDraw}
+          trendStats={trendStats}
+          canSaveAnyReading={canSaveAnyReading}
+          onSaveReading={saveReading}
+          onTrendPointerMove={e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const frac = (e.clientX - rect.left - 38) / Math.max(1, rect.width - 48);
+            trendHoverFracRef.current = Math.max(0, Math.min(1, frac));
+          }}
+          onTrendPointerLeave={() => {
+            trendHoverFracRef.current = null;
+          }}
+          onDrawTrend={handleTrendDraw}
+          morphology={morphology}
+          displayBeats={displayBeats}
+          rejectedPct={rejectedPct}
+          diagnostics={diagnostics}
+          cameraState={cameraState}
+          activeReadings={activeReadings}
+          confirmClearLog={confirmClearLog}
+          onExportCsv={exportCsv}
+          onClearLog={clearLog}
+          onDeleteReading={deleteReading}
+        />
+      )}
     </ModuleWrapper>
   );
 };
