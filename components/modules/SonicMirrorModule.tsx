@@ -1,19 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Award,
-  Download,
-  Headphones,
-  Mic2,
-  MicOff,
-  Pause,
-  Play,
-  Speaker,
-  Square,
-  Trash2,
-  Volume2,
-  VolumeX,
-  Wind
+  Mic2
 } from 'lucide-react';
 import { BreathPhase, DiagnosticsMetrics, VoiceMetrics } from '../../types';
 import { loadContextTags, saveContextTags } from '../../services/chronobiologyStore';
@@ -68,19 +55,18 @@ import {
   summarizeHumSession
 } from '../../services/sonicDsp';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import { CanvasDrawContext } from '../shared/CanvasStage';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { GlobalLensContext } from '../shared/DualLensCard';
 import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricReadout
-} from '../shared/DualLensCard';
-import {
-  HeaderStatusReadout,
-  ModuleActionStrip,
-  ActionToggleButton,
-  ActionSegmentedControl
+  HeaderStatusReadout
 } from '../shared/ModuleTemplatePrimitives';
+import {
+  buildSonicIntuitiveCoaching,
+  computeSonicIntuitiveSummary
+} from './sonic/sonicIntuitiveCanvas';
+import { SonicIntuitiveBento } from './sonic/SonicIntuitiveBento';
+import { SonicEmpiricalBento } from './sonic/SonicEmpiricalBento';
 
 const TARGET_HUM_OPTIONS = [
   { value: 108, label: '108 Hz' },
@@ -224,7 +210,7 @@ interface SonicLensCopy {
 
 const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', SonicLensCopy> = {
   INTUITIVE: {
-    title: 'Calming Hum Coach',
+    title: 'Voice Mirror',
     subtitle: 'Hum along to a note and watch how steady and smooth your voice stays',
     coachingPrefix: 'Calming Hum',
     vagalZoneLabel: 'calming hum zone',
@@ -1765,6 +1751,117 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         ? copy.inhalePrompt
         : copy.holdPrompt;
 
+  // Silent Pagani speech-confound auto-tag in Intuitive mode (live hardware + voiced)
+  useEffect(() => {
+    if (
+      isIntuitive &&
+      isMicActive &&
+      !display.micWarmingUp &&
+      display.f0 > 0 &&
+      sqi.effectiveIsConnected &&
+      !sqi.effectiveIsSimulating &&
+      !speechTagActive
+    ) {
+      setSpeechTagActive(true);
+      const current = loadContextTags();
+      saveContextTags({ ...current, speechActive: true });
+    }
+  }, [
+    isIntuitive,
+    isMicActive,
+    display.micWarmingUp,
+    display.f0,
+    sqi.effectiveIsConnected,
+    sqi.effectiveIsSimulating,
+    speechTagActive
+  ]);
+
+  const intuitiveSummary = useMemo(
+    () =>
+      computeSonicIntuitiveSummary({
+        isMicActive,
+        micWarmingUp: d.micWarmingUp,
+        clipping: d.clipping,
+        gated: d.gated,
+        voiced,
+        f0: d.f0,
+        cents: d.cents,
+        targetHz,
+        liveSteadiness: d.liveSteadiness,
+        pertReady: d.pertReady,
+        hnr: d.hnr,
+        holdSec: d.holdSec,
+        locked: d.locked,
+        lastHum,
+        cardiacConnected: sqi.effectiveIsConnected,
+        cardiacSimulating: sqi.effectiveIsSimulating,
+        cardiacBlocked: sqi.cardiacSqiBlocked,
+        cardiacSyncReady: Boolean(diagnostics?.cardioPulmonary?.ready),
+        cardiacSyncPct: diagnostics?.cardioPulmonary?.vocalizationSyncScore ?? null
+      }),
+    [
+      isMicActive,
+      d.micWarmingUp,
+      d.clipping,
+      d.gated,
+      voiced,
+      d.f0,
+      d.cents,
+      targetHz,
+      d.liveSteadiness,
+      d.pertReady,
+      d.hnr,
+      d.holdSec,
+      d.locked,
+      lastHum,
+      sqi.effectiveIsConnected,
+      sqi.effectiveIsSimulating,
+      sqi.cardiacSqiBlocked,
+      diagnostics?.cardioPulmonary?.ready,
+      diagnostics?.cardioPulmonary?.vocalizationSyncScore
+    ]
+  );
+
+  const intuitiveCoaching = useMemo(
+    () =>
+      buildSonicIntuitiveCoaching({
+        isMicActive,
+        micError,
+        audioNotice,
+        micWarmingUp: d.micWarmingUp,
+        clipping: d.clipping,
+        gated: d.gated,
+        voiced,
+        f0: d.f0,
+        cents: d.cents,
+        targetHz,
+        pertReady: d.pertReady,
+        hnr: d.hnr,
+        locked: d.locked,
+        holdSec: d.holdSec,
+        isHumPlaying,
+        headphones
+      }),
+    [
+      isMicActive,
+      micError,
+      audioNotice,
+      d.micWarmingUp,
+      d.clipping,
+      d.gated,
+      voiced,
+      d.f0,
+      d.cents,
+      targetHz,
+      d.pertReady,
+      d.hnr,
+      d.locked,
+      d.holdSec,
+      isHumPlaying,
+      headphones
+    ]
+  );
+
   return (
     <ModuleWrapper
       id={id}
@@ -1803,7 +1900,9 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         <HeaderStatusReadout
           label={
             d.clipping
-              ? 'SQI'
+              ? isIntuitive
+                ? 'Too Loud'
+                : 'SQI'
               : d.locked
                 ? isIntuitive
                   ? 'On note'
@@ -1818,681 +1917,98 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
           accentColor={headerAccent}
         />
       }
-      coachingPrefix={copy.coachingPrefix}
+      coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
       coachingAccentColor={d.clipping ? '#fb7185' : d.locked ? '#10b981' : '#2dd4bf'}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? undefined : coachingCue}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Layer 2: Primary Action Strip */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionToggleButton
-                active={isMicActive}
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                disabled={isRequestingMic}
-                onClick={toggleMic}
-                icon={isMicActive ? <Mic2 size={12} /> : <MicOff size={12} />}
-                label={isMicActive ? copy.micOnLabel : copy.micOffLabel}
-              />
-              <ActionToggleButton
-                active={isHumPlaying}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                onClick={toggleHum}
-                icon={isHumPlaying ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={humButtonLabel}
-                title={
-                  masterMuted
-                    ? copy.mutedNotice
-                    : isIntuitive
-                      ? headphones
-                        ? 'Plays the note continuously so you can hum along'
-                        : 'Plays the note briefly, then fades so the mic only hears you'
-                      : headphones
-                        ? 'Continuous reference drone (headphones prevent speaker bleed)'
-                        : 'Through speakers the reference plays as a short cue, then fades so the mic only hears you'
-                }
-              />
-              <ActionToggleButton
-                active={headphones}
-                accent="violet"
-                isDarkMode={isDarkMode}
-                onClick={() => setHeadphones(h => !h)}
-                icon={headphones ? <Headphones size={12} /> : <Speaker size={12} />}
-                label={headphones ? 'Headphones' : 'Speakers'}
-                title={
-                  isIntuitive
-                    ? 'With headphones on, the note can keep playing while you hum'
-                    : 'On headphones the reference can drone continuously while you hum along'
-                }
-              />
-              {isMicActive && (
-                <ActionToggleButton
-                  active={isFrozen}
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                  onClick={handleToggleFreeze}
-                  icon={isFrozen ? <Play size={12} /> : <Pause size={12} />}
-                  label={isFrozen ? copy.resumeLabel : copy.freezeLabel}
-                  title="Freeze spectrum and pitch trace for hover inspection"
-                />
-              )}
-            </>
-          }
-          right={
-            <ActionSegmentedControl
-              value={targetHz}
-              onChange={v => setTargetHz(Number(v))}
-              options={TARGET_HUM_OPTIONS}
-              accent="amber"
-              isDarkMode={isDarkMode}
-              ariaLabel={isIntuitive ? 'Which note to hum' : 'Target vocal hum frequency'}
-            />
-          }
-        />
-
-        {/* Inline Notices & SQI Protection Banners */}
-        {micError && (
-          <div
-            className={`text-xs font-mono rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
-              isDarkMode
-                ? 'text-rose-300 bg-rose-950/35 border-rose-500/35'
-                : 'text-rose-800 bg-rose-50 border-rose-300'
-            }`}
-          >
-            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-            <span>{micError}</span>
-          </div>
-        )}
-
-        {audioNotice && (
-          <div
-            className={`text-xs font-mono rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
-              isDarkMode
-                ? 'text-amber-300 bg-amber-950/30 border-amber-500/35'
-                : 'text-amber-900 bg-amber-50 border-amber-300'
-            }`}
-          >
-            <VolumeX size={14} className="shrink-0 mt-0.5" />
-            <span>{audioNotice}</span>
-          </div>
-        )}
-
-        {d.clipping && (
-          <div
-            className={`text-xs rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
-              isDarkMode
-                ? 'text-rose-200 bg-rose-950/35 border-rose-500/40'
-                : 'text-rose-900 bg-rose-50 border-rose-300'
-            }`}
-          >
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-400" />
-            <span>{copy.clippingBanner}</span>
-          </div>
-        )}
-
-        {sqi.cardiacSqiBlocked && (
-          <div
-            className={`text-xs rounded-lg border px-3 py-2 flex items-start gap-2 min-w-0 break-words ${
-              isDarkMode
-                ? 'text-amber-200 bg-amber-950/30 border-amber-500/35'
-                : 'text-amber-900 bg-amber-50 border-amber-300'
-            }`}
-          >
-            <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-400" />
-            <span>{copy.cardiacSqiBanner(Math.round(sqi.effectiveArtifactRate * 100))}</span>
-          </div>
-        )}
-
-        {/* Primary Canvas 1: 60 fps Superfluid Vocal Spectrum & LPC Formant Envelope */}
-        <div
-          onMouseMove={handleSpecMove}
-          onMouseLeave={handleSpecLeave}
-          className={`w-full h-44 rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <CanvasStage
-            mode={isMicActive && !isFrozen ? 'continuous' : 'ondemand'}
-            redrawKey={`${isMicActive}-${isHumPlaying}-${targetHz}-${isDarkMode}-${lens}-${isFrozen}-${d.micWarmingUp}-${hoverTick}`}
-            maxFps={60}
-            onDraw={drawSpectrum}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel={
-              isIntuitive
-                ? 'Picture of your voice with the note to hum'
-                : 'Smoothed vocal spectrum with LPC vocal-tract envelope, formant markers, vagal hum band and target pitch'
-            }
-          />
-        </div>
-
-        {/* Primary Canvas 2: 60 fps Superfluid 20-Second Pitch Stability Trace */}
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-            <div
-              className={`text-[10px] font-mono uppercase tracking-wider break-words ${
-                isDarkMode ? 'text-slate-400' : 'text-slate-600'
-              }`}
-            >
-              {copy.traceCaption(targetHz)}
-            </div>
-            {isMicActive && !d.micWarmingUp && (
-              <div
-                className={`text-[10px] font-mono tabular-nums ${
-                  isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                }`}
-              >
-                {isIntuitive
-                  ? `Hum zone energy: ${Math.round(d.vagalBandPct)}%`
-                  : `100-150 Hz energy ${Math.round(d.vagalBandPct)}% · ${d.rmsDbfs > -115 ? `${d.rmsDbfs.toFixed(0)} dBFS` : 'quiet'}`}
-              </div>
-            )}
-          </div>
-          <div
-            onMouseMove={handleTraceMove}
-            onMouseLeave={handleTraceLeave}
-            className={`w-full h-32 rounded-xl border overflow-hidden cursor-crosshair ${
-              isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <CanvasStage
-              mode={isMicActive && !isFrozen ? 'continuous' : 'ondemand'}
-              redrawKey={`${isMicActive}-${targetHz}-${isDarkMode}-${lens}-${isFrozen}-${isExhalePaced}-${hoverTick}`}
-              maxFps={60}
-              onDraw={drawTrace}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'How close your hum stayed to the note over 20 seconds'
-                  : 'Twenty-second pitch stability spline trace in cents relative to the target'
-              }
-            />
-          </div>
-        </div>
-
-        {/* Unified Breath Pacer Exhale Sync Strip (Links to global pacer; zero duplicate pacer) */}
-        <div
-          className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5 min-w-0 ${
-            isExhalePaced
-              ? isDarkMode
-                ? 'bg-emerald-950/25 border-emerald-500/40'
-                : 'bg-emerald-50/80 border-emerald-300'
-              : isDarkMode
-                ? 'bg-slate-900/40 border-slate-800/85'
-                : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <div className="flex flex-col gap-1 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] min-w-0">
-              <Wind
-                size={13}
-                className={
-                  isExhalePaced
-                    ? isDarkMode
-                      ? 'text-emerald-400 shrink-0'
-                      : 'text-emerald-600 shrink-0'
-                    : isDarkMode
-                      ? 'text-slate-400 shrink-0'
-                      : 'text-slate-500 shrink-0'
-                }
-              />
-              <span
-                className={`font-medium break-words ${
-                  isDarkMode ? 'text-slate-200' : 'text-slate-800'
-                }`}
-              >
-                {copy.pacerTitle}
-              </span>
-              {pacerRateBpm !== null && (
-                <span
-                  className={`font-mono text-[10px] tabular-nums ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  {pacerRateBpm.toFixed(1)} {isIntuitive ? 'breaths/min' : 'BPM'}
-                </span>
-              )}
-              {pacerActive && (
-                <span
-                  className={`font-mono text-[10px] font-semibold ${
-                    isExhalePaced
-                      ? isDarkMode
-                        ? 'text-emerald-300'
-                        : 'text-emerald-700'
-                      : isDarkMode
-                        ? 'text-cyan-300'
-                        : 'text-cyan-700'
-                  }`}
-                >
-                  {pacerPhasePrompt}
-                </span>
-              )}
-            </div>
-            {pacerActive && (
-              <div
-                className={`w-full h-1.5 rounded-full overflow-hidden ${
-                  isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-                }`}
-                aria-hidden="true"
-              >
-                <div
-                  className="h-full rounded-full transition-[width] duration-150"
-                  style={{
-                    width: `${Math.round(Math.max(0, Math.min(1, pacerProgress)) * 100)}%`,
-                    backgroundColor: isExhalePaced ? '#10b981' : '#38bdf8'
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {canControlPacer && (
-              <ActionToggleButton
-                active={pacerActive}
-                accent={pacerActive ? 'rose' : 'emerald'}
-                isDarkMode={isDarkMode}
-                onClick={handleToggleExhalePacer}
-                icon={pacerActive ? <Square size={10} fill="currentColor" /> : <Play size={11} />}
-                label={pacerActive ? copy.pacerStopLabel : copy.pacerStartLabel}
-              />
-            )}
-            {onOpenBreathPacer && (
-              <ActionToggleButton
-                active={false}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                onClick={onOpenBreathPacer}
-                icon={<Wind size={11} />}
-                label={copy.pacerOpenLabel}
-              />
-            )}
-          </div>
-        </div>
-
-        {/* 6 Precision MetricReadouts with Explicit Provenance & Warmup Guards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-2.5 min-w-0">
-          <MetricReadout
-            label={copy.pitchLabel}
-            value={voiced ? (isIntuitive ? Math.round(d.f0) : d.f0.toFixed(1)) : '--'}
-            unit="Hz"
-            provenance="MEASURED"
-            sublabel={
-              d.micWarmingUp
-                ? isIntuitive
-                  ? 'Warming up...'
-                  : 'Filling mic buffer...'
-                : voiced && d.cents !== null
-                  ? isIntuitive
-                    ? pitchWord(d.cents)
-                    : `${fmtCents(d.cents)} vs ${targetHz} Hz`
-                  : isIntuitive
-                    ? `Note: ${targetHz} Hz`
-                    : `Target ${targetHz} Hz`
-            }
-            accentColor={d.clipping ? '#fb7185' : d.locked ? '#10b981' : '#2dd4bf'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.holdLabel}
-            value={voiced ? d.holdSec.toFixed(1) : '--'}
-            unit={isIntuitive ? 'sec' : 's'}
-            provenance="MEASURED"
-            sublabel={
-              d.locked
-                ? isIntuitive
-                  ? 'On the note'
-                  : 'Locked'
-                : isIntuitive
-                  ? `Stay on the note for ${SONIC_LOCK_HOLD_MS / 1000} sec`
-                  : `Within +/-${LOCK_CENTS}c for ${SONIC_LOCK_HOLD_MS / 1000} s to lock`
-            }
-            accentColor={d.locked ? '#10b981' : undefined}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.steadinessLabel}
-            value={
-              d.liveSteadiness !== null
-                ? Math.round(d.liveSteadiness)
-                : lastHum
-                  ? Math.round(lastHum.steadiness)
-                  : '--'
-            }
-            unit="/100"
-            provenance="MODEL"
-            sublabel={
-              d.liveSteadiness !== null
-                ? isIntuitive
-                  ? 'Right now'
-                  : 'Live (last 2 s)'
-                : lastHum
-                  ? isIntuitive
-                    ? 'Last hum'
-                    : 'Last logged hum'
-                  : isIntuitive
-                    ? 'Hum for 2 seconds'
-                    : 'Hum >= 2 s to score'
-            }
-            accentColor={isDarkMode ? '#34d399' : '#059669'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.smoothnessLabel}
-            value={voiced && d.pertReady ? d.hnr.toFixed(1) : '--'}
-            unit={isIntuitive ? undefined : 'dB'}
-            provenance="MEASURED"
-            sublabel={
-              voiced
-                ? d.pertReady
-                  ? isIntuitive
-                    ? smoothWord(d.hnr)
-                    : `Pitch clarity ${(d.clarity * 100).toFixed(0)}%`
-                  : isIntuitive
-                    ? 'Measuring smoothness...'
-                    : 'Sampling glottal cycles...'
-                : isIntuitive
-                  ? 'clear tone vs breathiness'
-                  : 'Harmonics-to-noise · YIN clarity'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.wobbleLabel}
-            value={voiced && d.pertReady ? d.jitter.toFixed(2) : '--'}
-            unit="%"
-            provenance="MEASURED"
-            sublabel={
-              voiced
-                ? d.pertReady
-                  ? isIntuitive
-                    ? `loudness wobble ${d.shimmer.toFixed(1)}%`
-                    : `Shimmer ${d.shimmer.toFixed(1)}%`
-                  : isIntuitive
-                    ? 'Sampling steady cycles...'
-                    : 'Awaiting >= 3 glottal cycles'
-                : isIntuitive
-                  ? 'lower is steadier'
-                  : 'Cycle-to-cycle local perturbation'
-            }
-            tooltip={
-              isIntuitive
-                ? 'How much your pitch and loudness wobble from moment to moment. A relaxed, steady hum is usually under 1% pitch wobble.'
-                : 'Local jitter: period-to-period variation. Local shimmer: amplitude-to-amplitude variation. Typical healthy sustained voice: jitter < 1%, shimmer < 4%.'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.formantLabel}
-            value={
-              voiced && d.formantReady
-                ? isIntuitive
-                  ? `"${vowel}"`
-                  : `${Math.round(d.f1)}/${Math.round(d.f2)}`
-                : '--'
-            }
-            unit={isIntuitive ? undefined : 'Hz'}
-            provenance="MODEL"
-            sublabel={
-              voiced && d.formantReady
-                ? isIntuitive
-                  ? 'Approximate mouth shape'
-                  : `"${vowel}" (12th-order LPC)`
-                : isIntuitive
-                  ? 'the vowel shape of your hum'
-                  : 'Vocal-tract LPC resonances'
-            }
-            accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Cysarz Rhythmic Vocalization Sync + Pagani Speech/Silent Rest Confound Guard */}
-        <div
-          className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums min-w-0 ${
-            isDarkMode
-              ? 'bg-slate-900/45 border-slate-800 text-slate-300'
-              : 'bg-slate-50 border-slate-200 text-slate-700'
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-            <span className="break-words">
-              <strong className={isDarkMode ? 'text-emerald-300' : 'text-emerald-700'}>
-                {copy.syncTitle}:
-              </strong>{' '}
-              {cysarzSyncDisplay}
-            </span>
-            <span
-              className={`text-[9.5px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
-                sqi.effectiveIsSimulating
-                  ? isDarkMode
-                    ? 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300'
-                    : 'border-cyan-300 bg-cyan-50 text-cyan-800'
-                  : sqi.effectiveIsConnected
-                    ? isDarkMode
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                      : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                    : isDarkMode
-                      ? 'border-slate-700 bg-slate-800/60 text-slate-400'
-                      : 'border-slate-300 bg-white text-slate-600'
-              }`}
-            >
-              {cardiacSourceTag}
-            </span>
-            {speechTagActive && (
-              <span className={isDarkMode ? 'text-amber-300 break-words' : 'text-amber-800 break-words'}>
-                {copy.paganiBanner}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={toggleSpeechGuard}
-            aria-pressed={speechTagActive}
-            className={`px-2.5 py-1 rounded-md border text-[11px] font-mono transition-colors shrink-0 ${
-              speechTagActive
-                ? isDarkMode
-                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                  : 'border-amber-400 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {speechTagActive ? copy.speechBtnOn : copy.speechBtnOff}
-          </button>
-        </div>
-
-        {/* Hum Session Log + Hardware-Only Personal Bests + CSV Export */}
-        <div
-          className={`rounded-xl border min-w-0 ${
-            isDarkMode ? 'border-slate-800/80 bg-slate-900/30' : 'border-slate-200 bg-white'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
-              <span
-                className={`text-[11px] font-mono uppercase tracking-wider ${
-                  isDarkMode ? 'text-slate-300' : 'text-slate-700'
-                }`}
-              >
-                {copy.logTitle}
-              </span>
-              {sessionStats.count > 0 && (
-                <span
-                  className={`text-[11px] font-mono tabular-nums ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  {sessionStats.count} hum{sessionStats.count === 1 ? '' : 's'} · best{' '}
-                  {Math.round(sessionStats.bestSteadiness)} · {isIntuitive ? 'average' : 'avg'}{' '}
-                  {Math.round(sessionStats.avgSteadiness)} · longest{' '}
-                  {sessionStats.longestHumSec.toFixed(1)} s
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {records.totalHums > 0 && (
-                <span
-                  className={`inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-2 py-0.5 rounded border ${
-                    isDarkMode
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                      : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                  }`}
-                  title="All-time records saved only during connected hardware sessions (non-simulated)"
-                >
-                  <Award size={10} />
-                  <span>
-                    {copy.hardwarePrLabel}: {Math.round(records.bestSteadiness)}/100 ·{' '}
-                    {records.longestHumSec.toFixed(1)} s
-                  </span>
-                </span>
-              )}
-              {hums.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleExportCsv}
-                    className={`h-6 px-2 inline-flex items-center gap-1 rounded border text-[10px] font-mono transition-colors ${
-                      isDarkMode
-                        ? 'border-slate-700 text-slate-300 hover:text-white hover:border-slate-600'
-                        : 'border-slate-300 text-slate-700 hover:text-slate-950 hover:border-slate-400'
-                    }`}
-                    title="Export session hum log as CSV"
-                  >
-                    <Download size={10} />
-                    <span>CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHums([])}
-                    className={`p-1 rounded transition-colors ${
-                      isDarkMode
-                        ? 'text-slate-500 hover:text-slate-300'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                    title={isIntuitive ? 'Clear these hums' : "Clear this session's hums"}
-                    aria-label={isIntuitive ? 'Clear these hums' : 'Clear hum log'}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {!sqi.canPersistHardware && (
-            <div
-              className={`px-3 pb-2 text-[10px] font-mono ${
-                isDarkMode ? 'text-slate-500' : 'text-slate-500'
-              }`}
-            >
-              {copy.demoPrNote}
-            </div>
-          )}
-
-          {hums.length === 0 ? (
-            <div className={`px-3 pb-3 text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-              {copy.logEmpty}
-            </div>
-          ) : (
-            <div className="overflow-x-auto px-3 pb-2.5">
-              <table
-                className={`w-full text-[11px] font-mono tabular-nums ${
-                  isDarkMode ? 'text-slate-300' : 'text-slate-700'
-                }`}
-              >
-                <thead className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
-                  <tr className="text-left">
-                    <th className="py-1 pr-2 font-normal whitespace-nowrap">#</th>
-                    <th className="py-1 pr-2 font-normal whitespace-nowrap">
-                      {isIntuitive ? 'Length' : 'Dur'}
-                    </th>
-                    <th className="py-1 pr-2 font-normal whitespace-nowrap">
-                      {isIntuitive ? 'Pitch' : 'Mean f0'}
-                    </th>
-                    <th className="py-1 pr-2 font-normal whitespace-nowrap">
-                      {isIntuitive ? 'vs Note' : 'Delta'}
-                    </th>
-                    <th className="py-1 pr-2 font-normal whitespace-nowrap">
-                      {isIntuitive ? 'On note' : 'In lock'}
-                    </th>
-                    {!isIntuitive && (
-                      <th className="py-1 pr-2 font-normal whitespace-nowrap">SD</th>
-                    )}
-                    {!isIntuitive && (
-                      <th className="py-1 pr-2 font-normal whitespace-nowrap">HNR</th>
-                    )}
-                    <th className="py-1 pr-2 font-normal whitespace-nowrap">
-                      {isIntuitive ? 'Steady' : 'Score'}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {hums.map(h => (
-                    <tr
-                      key={h.id}
-                      className={
-                        isDarkMode
-                          ? 'border-t border-slate-800/70'
-                          : 'border-t border-slate-100'
-                      }
-                    >
-                      <td className="py-1 pr-2 text-slate-500 whitespace-nowrap">{h.id}</td>
-                      <td className="py-1 pr-2 whitespace-nowrap">{h.durationSec.toFixed(1)} s</td>
-                      <td className="py-1 pr-2 whitespace-nowrap">{h.meanF0.toFixed(1)} Hz</td>
-                      <td className="py-1 pr-2 whitespace-nowrap">
-                        {isIntuitive
-                          ? Math.abs(h.meanCentsVsTarget) < 10
-                            ? 'on'
-                            : h.meanCentsVsTarget > 0
-                              ? 'a bit high'
-                              : 'a bit low'
-                          : fmtCents(h.meanCentsVsTarget)}
-                      </td>
-                      <td className="py-1 pr-2 whitespace-nowrap">
-                        {Math.round(h.lockFraction * 100)}%
-                      </td>
-                      {!isIntuitive && (
-                        <td className="py-1 pr-2 whitespace-nowrap">
-                          +/-{h.centsSd.toFixed(0)}c
-                        </td>
-                      )}
-                      {!isIntuitive && (
-                        <td className="py-1 pr-2 whitespace-nowrap">{h.hnr.toFixed(1)} dB</td>
-                      )}
-                      <td
-                        className={`py-1 pr-2 font-semibold whitespace-nowrap ${
-                          isDarkMode ? 'text-emerald-400' : 'text-emerald-700'
-                        }`}
-                      >
-                        {Math.round(h.steadiness)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Tri-Lens Scientific Panel */}
-        <DualLensPanel
-          laymanTitle="How Steady and Soothing Does Your Hum Sound?"
-          laymanBody="A slow, relaxed low hum gently vibrates your throat and chest on a long breath out, helping calm your nervous system. Using your microphone, this mirror tracks whether your hum stays steady on one note and sounds smooth rather than tense or breathy."
-          laymanTakeaway="Intuitive cue: Follow a slow exhale and keep your hum relaxed and smooth inside the green target band."
-          classicalTitle="Laryngeal Vagal Afferents & Voice Perturbation"
-          classicalBody="Humming on a long exhale slows breathing and vibrates tissue innervated by the vagus nerve (recurrent and superior laryngeal branches). f0 is tracked with the YIN estimator; local jitter and shimmer measure cycle-to-cycle variation in glottal period and peak amplitude; HNR compares periodic to aperiodic energy. Steady, low-jitter phonation reflects relaxed vocal-fold tension. Formants F1/F2 are vocal-tract resonances estimated by 12th-order linear prediction (LPC)."
-          classicalFormula="Jitter = mean|Ti - Ti-1| / mean T * 100%   |   HNR = 10*log10( r / (1 - r) ) dB"
-          frontierTitle="Acoustic Self-Entrainment"
-          frontierBody="A sustained nasal hum sets up a self-generated mechanical vibration through the sternum and paranasal sinuses, raising nasal nitric oxide output roughly fifteen-fold versus quiet breathing. Holding pitch inside a narrow harmonic corridor on an extended exhale couples respiratory, laryngeal, and cardiac baroreflex rhythms into one coherent loop."
-          frontierCitation="Porges (2011) Polyvagal Theory · Weitzberg & Lundberg (2002) Humming & nasal NO · Cysarz et al. (2004)"
+      {isIntuitive ? (
+        <SonicIntuitiveBento
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isMicActive={isMicActive}
+          isRequestingMic={isRequestingMic}
+          isHumPlaying={isHumPlaying}
+          headphones={headphones}
+          isFrozen={isFrozen}
+          pacerActive={pacerActive}
+          canControlPacer={canControlPacer}
+          targetHz={targetHz}
+          targetOptions={TARGET_HUM_OPTIONS}
+          summary={intuitiveSummary}
+          coaching={intuitiveCoaching}
+          audioNotice={audioNotice}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onToggleMic={toggleMic}
+          onToggleHum={toggleHum}
+          onToggleHeadphones={() => setHeadphones(h => !h)}
+          onToggleFreeze={handleToggleFreeze}
+          onToggleExhalePacer={handleToggleExhalePacer}
+          onSelectTargetHz={hz => setTargetHz(hz)}
+          drawSpectrum={drawSpectrum}
+          drawTrace={drawTrace}
+          onSpecMove={handleSpecMove}
+          onSpecLeave={handleSpecLeave}
+          onTraceMove={handleTraceMove}
+          onTraceLeave={handleTraceLeave}
+          redrawKey={`${isMicActive}-${isHumPlaying}-${targetHz}-${isDarkMode}-${lens}-${isFrozen}-${d.micWarmingUp}-${isExhalePaced}-${hoverTick}`}
+          hums={hums}
         />
-      </div>
+      ) : (
+        <SonicEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isMicActive={isMicActive}
+          isRequestingMic={isRequestingMic}
+          isHumPlaying={isHumPlaying}
+          masterMuted={masterMuted}
+          headphones={headphones}
+          isFrozen={isFrozen}
+          voiced={voiced}
+          targetHz={targetHz}
+          targetOptions={TARGET_HUM_OPTIONS}
+          humButtonLabel={humButtonLabel}
+          micError={micError}
+          audioNotice={audioNotice}
+          d={d}
+          sqi={sqi}
+          copy={copy}
+          lens={lens}
+          isExhalePaced={isExhalePaced}
+          pacerActive={pacerActive}
+          pacerRateBpm={pacerRateBpm}
+          pacerProgress={pacerProgress}
+          pacerPhasePrompt={pacerPhasePrompt}
+          canControlPacer={canControlPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onToggleMic={toggleMic}
+          onToggleHum={toggleHum}
+          onToggleHeadphones={() => setHeadphones(h => !h)}
+          onToggleFreeze={handleToggleFreeze}
+          onSelectTargetHz={hz => setTargetHz(hz)}
+          onToggleExhalePacer={handleToggleExhalePacer}
+          onToggleSpeechGuard={toggleSpeechGuard}
+          speechTagActive={speechTagActive}
+          cysarzSyncDisplay={cysarzSyncDisplay}
+          cardiacSourceTag={cardiacSourceTag}
+          vowel={vowel}
+          lastHum={lastHum}
+          hums={hums}
+          sessionStats={sessionStats}
+          records={records}
+          onExportCsv={handleExportCsv}
+          onClearHums={() => setHums([])}
+          drawSpectrum={drawSpectrum}
+          drawTrace={drawTrace}
+          handleSpecMove={handleSpecMove}
+          handleSpecLeave={handleSpecLeave}
+          handleTraceMove={handleTraceMove}
+          handleTraceLeave={handleTraceLeave}
+          hoverTick={hoverTick}
+          fmtCents={fmtCents}
+        />
+      )}
     </ModuleWrapper>
   );
 };

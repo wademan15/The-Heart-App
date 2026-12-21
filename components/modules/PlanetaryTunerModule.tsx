@@ -1,28 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback, useContext, useMemo } from 'react';
 import {
-  AlertTriangle,
-  Drum,
-  Globe,
-  Headphones,
-  Power,
-  RotateCcw,
-  Save,
-  Square,
-  Timer,
-  Trash2,
-  Volume2,
-  VolumeX,
-  Waves,
-  Wind
+  Globe
 } from 'lucide-react';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
+import { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext, ScienceLens } from '../shared/DualLensCard';
 import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
+  HeaderStatusReadout
 } from '../shared/ModuleTemplatePrimitives';
 import { AlphaMetrics, BreathPhase } from '../../types';
 import { audioArbiter } from '../../services/audioArbiter';
@@ -60,21 +44,30 @@ import {
   saveTunerLockRecords
 } from '../../services/tunerDsp';
 import {
+  KickConfig,
+  KickPreset,
+  LATTICE_CHANNELS,
+  LATTICE_META,
+  CHANNELS_BY_TYPE,
+  LatticeType,
+  PlanetaryPreset,
+  ReverbConfig,
+  ReverbPreset,
   DEFAULT_KICK_CONFIG,
   DEFAULT_KICK_PRESETS,
   DEFAULT_REVERB_CONFIG,
   DEFAULT_REVERB_PRESETS,
   GENTLE_EARTH_PRESET,
-  HarmonicChannel,
-  KickConfig,
-  KickPreset,
-  LATTICE_CHANNELS,
-  LATTICE_META,
-  LatticeType,
-  PlanetaryPreset,
-  ReverbConfig,
-  ReverbPreset
+  HarmonicChannel
 } from './planetary/planetaryTypes';
+import {
+  buildPlanetaryIntuitiveCoaching,
+  computePlanetaryIntuitiveSummary,
+  friendlyMoodLabel,
+  type PlanetaryMoodFamily
+} from './planetary/planetaryIntuitiveCanvas';
+import { PlanetaryIntuitiveBento } from './planetary/PlanetaryIntuitiveBento';
+import { PlanetaryEmpiricalBento } from './planetary/PlanetaryEmpiricalBento';
 import { PlanetaryAudioEngine } from './planetary/planetaryAudioEngine';
 import {
   ConductorInput,
@@ -83,12 +76,6 @@ import {
   lockDeviation,
   PlanetaryConductor
 } from './planetary/planetaryConductor';
-import {
-  KickDesignerPanel,
-  LatticeStackPanel,
-  PrecisionSlider,
-  ReverbDesignerPanel
-} from './planetary/PlanetarySubPanels';
 
 interface Props {
   metrics: AlphaMetrics;
@@ -224,9 +211,8 @@ const formatCanvasCaption = (
   if (winner) {
     const n = Math.max(1, harmonicOrder(winner.freq, exciterHz));
     if (lens === 'INTUITIVE') {
-      return compact
-        ? `In tune · ${winner.name}`
-        : `In tune with ${LATTICE_META[winner.type as Exclude<LatticeType, 'HEART'>].label} (${winner.name})`;
+      const mName = friendlyMoodLabel(winner.type);
+      return compact ? `In tune · ${mName}` : `In tune with ${mName}`;
     }
     if (lens === 'CLASSICAL') {
       return compact
@@ -897,8 +883,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     const smoothHz = exciterHzGlideRef.current;
     const phase = hasSignal && c ? c.beatPhase() : -1;
 
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, width, height);
+    if (v.lens === 'INTUITIVE') {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = p.bg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const cx = width / 2;
     const cy = (height - 22) / 2;
@@ -916,7 +906,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     ctx.lineTo(cx, cy + maxR + 4);
     ctx.stroke();
 
-    if (width >= 260) {
+    if (width >= 260 && v.lens !== 'INTUITIVE') {
       ctx.font = '500 9px "IBM Plex Mono", ui-monospace, monospace';
       ctx.fillStyle = p.text;
       ctx.textAlign = 'left';
@@ -1030,7 +1020,7 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         ctx.beginPath();
         ctx.arc(cx + r, cy, 2.3, 0, Math.PI * 2);
         ctx.fill();
-        if (width >= 300) {
+        if (width >= 300 && v.lens !== 'INTUITIVE') {
           ctx.font = '600 9px "IBM Plex Mono", ui-monospace, monospace';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
@@ -1074,10 +1064,15 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       if (hc) {
         const order = smoothHz > 0.3 ? harmonicOrder(hc.freq, smoothHz) : 0;
         const dev = smoothHz > 0.3 ? lockDeviation(hc, smoothHz) : 1;
+        const pct = Math.round(lockQualityFromDeviation(dev) * 100);
         const text =
-          smoothHz > 0.3 && order >= 1 && order <= MAX_LOCK_HARMONIC
-            ? `${hc.name} · ${hc.freq.toFixed(2)} Hz · n=${order} · ${Math.round(lockQualityFromDeviation(dev) * 100)}%`
-            : `${hc.name} · ${hc.freq.toFixed(2)} Hz · carrier ${octaveFoldCarrier(hc.freq).toFixed(0)} Hz`;
+          v.lens === 'INTUITIVE'
+            ? smoothHz > 0.3 && order >= 1 && order <= MAX_LOCK_HARMONIC
+              ? `${friendlyMoodLabel(hc.type)} · ${pct}% match`
+              : `${friendlyMoodLabel(hc.type)} ring`
+            : smoothHz > 0.3 && order >= 1 && order <= MAX_LOCK_HARMONIC
+              ? `${hc.name} · ${hc.freq.toFixed(2)} Hz · n=${order} · ${pct}%`
+              : `${hc.name} · ${hc.freq.toFixed(2)} Hz · carrier ${octaveFoldCarrier(hc.freq).toFixed(0)} Hz`;
         ctx.save();
         ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
         const tw = Math.min(width - 16, ctx.measureText(text).width + 12);
@@ -1127,8 +1122,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     const v = viewRef.current;
     const p = v.pal;
 
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, width, height);
+    if (v.lens === 'INTUITIVE') {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = p.bg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const padL = 34;
     const padR = 14;
@@ -1223,7 +1222,9 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
       ctx.fillText(
-        `${cor.channel.name} (${cor.harmonic}x · ${cor.targetBpm.toFixed(1)})`,
+        v.lens === 'INTUITIVE'
+          ? `${friendlyMoodLabel(cor.channel.type)} · ${cor.targetBpm.toFixed(0)} bpm`
+          : `${cor.channel.name} (${cor.harmonic}x · ${cor.targetBpm.toFixed(1)})`,
         padL + w - 4,
         Math.max(padT + 10, py - 2)
       );
@@ -1400,8 +1401,12 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     const v = viewRef.current;
     const p = v.pal;
 
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, width, height);
+    if (v.lens === 'INTUITIVE') {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = p.bg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const padL = 12;
     const padR = 12;
@@ -1810,17 +1815,134 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
     ? LATTICE_CHANNELS.find((c) => c.id === records.mostLockedModeId) ?? null
     : null;
 
+  const handleSelectIntuitiveMood = useCallback(
+    (mood: PlanetaryMoodFamily) => {
+      setSelectedLattice(mood);
+      setStackMutes({
+        EARTH: mood !== 'EARTH',
+        COSMIC: mood !== 'COSMIC',
+        FLOW: mood !== 'FLOW',
+        INSIGHT: mood !== 'INSIGHT',
+        HEART: kickMuted
+      });
+      setMutes((prev) => {
+        const next = { ...prev };
+        for (const ch of CHANNELS_BY_TYPE[mood]) {
+          next[ch.id] = false;
+        }
+        return next;
+      });
+    },
+    [kickMuted]
+  );
+
+  // Auto-clear offline manual preview when live hardware or global Demo Mode starts streaming in Intuitive mode
+  useEffect(() => {
+    if (isIntuitive && isSimulatingBpm && (isConnected === true || isSimulating === true)) {
+      setIsSimulatingBpm(false);
+    }
+  }, [isIntuitive, isSimulatingBpm, isConnected, isSimulating]);
+
+  const activeMoodFamily: PlanetaryMoodFamily | null =
+    activeChannel && activeChannel.type !== 'HEART' ? activeChannel.type : null;
+
+  const intuitiveSummary = useMemo(
+    () =>
+      computePlanetaryIntuitiveSummary({
+        opEval,
+        exciterBpm,
+        lockQualityPct,
+        referenceScore: schumannRef ? schumannRef.score : null,
+        coherence,
+        hasActiveLock: Boolean(activeChannel),
+        activeFamily: activeMoodFamily,
+        selectedMood: selectedLattice,
+        lockStreakSec,
+        sessionBestStreakSec,
+        isPreviewActive: isSimulatingBpm
+      }),
+    [
+      opEval,
+      exciterBpm,
+      lockQualityPct,
+      schumannRef,
+      coherence,
+      activeChannel,
+      activeMoodFamily,
+      selectedLattice,
+      lockStreakSec,
+      sessionBestStreakSec,
+      isSimulatingBpm
+    ]
+  );
+
+  const intuitiveCoaching = useMemo(
+    () =>
+      buildPlanetaryIntuitiveCoaching({
+        audioNotice,
+        masterMuted,
+        audioEnabled,
+        opEval,
+        validRrCount: summary.validRrCount,
+        exciterBpm,
+        selectedMood: selectedLattice,
+        activeFamily: activeMoodFamily,
+        isPreviewActive: isSimulatingBpm,
+        nearestTargetBpm: nearest ? nearest.targetBpm : null,
+        nearestDeltaBpm: nearest ? nearest.deltaBpm : null
+      }),
+    [
+      audioNotice,
+      masterMuted,
+      audioEnabled,
+      opEval,
+      summary.validRrCount,
+      exciterBpm,
+      selectedLattice,
+      activeMoodFamily,
+      isSimulatingBpm,
+      nearest
+    ]
+  );
+
+  const handleToggleUnifiedPacer = useCallback(() => {
+    if (linkedPacerRunning) {
+      handleStopUnifiedPacer();
+    } else {
+      handleStartUnifiedPacer();
+    }
+  }, [linkedPacerRunning]);
+
+  const handleTogglePreview = useCallback(() => {
+    setIsSimulatingBpm((prev) => {
+      const next = !prev;
+      if (next) setLocalBpm(60);
+      return next;
+    });
+  }, []);
+
+  const handleToggleHeartPulse = useCallback(() => {
+    setKickMuted((v) => {
+      const next = !v;
+      setStackMutes((prev) => ({ ...prev, HEART: next }));
+      return next;
+    });
+  }, []);
+
+  const showOfflinePreviewToggle =
+    isConnected === false && isSimulating !== true && (!summary.hasSignal || isSimulatingBpm);
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: 'Earth Hum Tuner',
+        intuitive: 'Harmonic Drone',
         empirical: 'Planetary & Schumann Harmonic Tuner',
         frontier: 'Earth-Ionosphere Cavity Harmonic Tuner'
       }}
       subtitle={{
-        intuitive: 'Soft tones paced by your heartbeat against textbook Earth-cavity reference frequencies',
+        intuitive: 'Soft mood-tuned soundscapes paced gently by your heartbeat',
         empirical: 'Binaural/AM Schumann reference lattice driven by your heartbeat (n <= 8)',
         frontier: 'Low-order integer harmonic coupling against textbook Schumann eigenmode constants'
       }}
@@ -1839,27 +1961,33 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
       isDarkMode={isDarkMode}
       headerContent={
         <HeaderStatusReadout
-          value={headerValue}
+          value={
+            opEval.state === 'SQI_GATED' && isIntuitive
+              ? 'Noisy'
+              : opEval.state === 'STALE' && isIntuitive
+                ? 'Paused'
+                : activeChannel && isIntuitive
+                  ? friendlyMoodLabel(activeChannel.type)
+                  : headerValue
+          }
           unit={headerUnit}
           accentColor={statusAccent}
         />
       }
       coachingPrefix={
-        activeChannel
-          ? isIntuitive
-            ? 'In Tune'
-            : lens === 'CLASSICAL'
+        isIntuitive
+          ? undefined
+          : activeChannel
+            ? lens === 'CLASSICAL'
               ? 'Harmonic Lock'
               : 'Cavity Coupled'
-          : opEval.state === 'SQI_GATED'
-            ? 'SQI Gate'
-            : opEval.state === 'WARMUP'
-              ? 'Calibrating'
-              : isIntuitive
-                ? 'Earth Hum'
+            : opEval.state === 'SQI_GATED'
+              ? 'SQI Gate'
+              : opEval.state === 'WARMUP'
+                ? 'Calibrating'
                 : 'Harmonic Tuner'
       }
-      coachingCue={coachText}
+      coachingCue={isIntuitive ? undefined : coachText}
       coachingAccentColor={statusAccent}
       haloAccentHex={statusAccent}
       haloIntensity={activeChannel ? 0.45 + 0.55 * lockQuality : 0.15}
@@ -1868,901 +1996,217 @@ export const PlanetaryTunerModule: React.FC<Props> = ({
         onToggle: toggleAudio,
         onStop: disableAudio,
         onPreempt: disableAudio,
-        profileLabel: isIntuitive ? 'Earth Hum Sound Bath' : 'Planetary Binaural Lattice Synth',
+        profileLabel: isIntuitive ? 'Harmonic Drone Sound Bath' : 'Planetary Binaural Lattice Synth',
         tuningSummary: activeChannel
-          ? `${activeChannel.name} (${activeChannel.freq.toFixed(2)} Hz) · ${exciterBpm.toFixed(1)} BPM`
+          ? isIntuitive
+            ? `${friendlyMoodLabel(activeChannel.type)} · ${Math.round(exciterBpm)} beats/min`
+            : `${activeChannel.name} (${activeChannel.freq.toFixed(2)} Hz) · ${exciterBpm.toFixed(1)} BPM`
           : exciterBpm > 0
-            ? `Exciter ${exciterBpm.toFixed(1)} BPM · Aperture ${isApertureActive ? 'Auto' : 'Bypass'}`
+            ? isIntuitive
+              ? `${Math.round(exciterBpm)} beats/min`
+              : `Exciter ${exciterBpm.toFixed(1)} BPM · Aperture ${isApertureActive ? 'Auto' : 'Bypass'}`
             : 'Standby · Opt-in audio off'
       }}
     >
-      <div className="space-y-3.5 min-w-0">
-        {/* Signal Quality Gate Notice (pauses lock tracking & PRs on >20% artifacts or rejected epochs) */}
-        {opEval.state === 'SQI_GATED' && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="inline-flex items-start gap-1.5 font-medium min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-              <span className="leading-snug break-words">
-                {isIntuitive
-                  ? 'Signal noise detected — adjust your chest strap and stay still briefly. Harmonic locks and records are paused until beats settle.'
-                  : 'Signal quality gate active (>20% beat artifacts or epoch rejected) — harmonic lock acquisition, voice gates, and PR recording paused until clean NN returns.'}
-              </span>
-            </span>
-            <span className="font-mono text-[10px] shrink-0">
-              {provenance.artifactPct > 0 ? `${provenance.artifactPct}% artifacts` : 'Epoch rejected'}
-            </span>
-          </div>
-        )}
-
-        {/* Stale Stream Notice */}
-        {opEval.state === 'STALE' && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="font-medium leading-snug break-words">
-              {isIntuitive
-                ? 'No new heartbeats received for over 8 seconds. Check sensor contact or switch to Manual BPM.'
-                : 'Heartbeat feed stalled (>8 s without fresh RR intervals). Harmonic lock and records paused.'}
-            </span>
-          </div>
-        )}
-
-        {/* Warmup Progress Bar (first 4 live NN beats) */}
-        {opEval.state === 'WARMUP' && (
-          <div
-            className={`rounded-lg border px-3 py-2 space-y-1.5 ${
-              isDarkMode ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium ${heading}`}>
-                {isIntuitive
-                  ? 'Settling onto your live heartbeat rhythm...'
-                  : `Calibrating median NN exciter (${Math.min(TUNER_WARMUP_BEATS, summary.validRrCount)}/${TUNER_WARMUP_BEATS} clean beats)`}
-              </span>
-              <span className={`font-mono tabular-nums text-[10px] ${subtle}`}>
-                {Math.round(opEval.warmupProgress * 100)}%
-              </span>
-            </div>
-            <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className="h-full bg-cyan-500 transition-all duration-300"
-                style={{ width: `${Math.max(8, Math.round(opEval.warmupProgress * 100))}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Top Action Strip: Focus/Lab switch + Opt-in Audio controls + Fade timer */}
-        <ModuleActionStrip
-          left={
-            <ActionSegmentedControl
-              ariaLabel="Planetary tuner view mode"
-              value={viewMode}
-              onChange={setViewMode}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-              options={[
-                { value: 'FOCUS', label: isIntuitive ? 'Focus View' : 'Focus' },
-                { value: 'LAB', label: isIntuitive ? 'Full Science' : 'Lab Inspector' }
-              ]}
-            />
-          }
-          right={
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <ActionToggleButton
-                active={audioEnabled && !masterMuted}
-                onClick={toggleAudio}
-                icon={audioEnabled && !masterMuted ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={
-                  masterMuted
-                    ? 'Master Muted'
-                    : audioEnabled
-                      ? 'Sound On'
-                      : 'Sound Off'
-                }
-                accent={masterMuted ? 'rose' : 'cyan'}
-                isDarkMode={isDarkMode}
-                title={
-                  masterMuted
-                    ? 'Global app master mute is active — unmute app audio to enable sound'
-                    : audioEnabled
-                      ? isIntuitive
-                        ? 'Turn all sound off'
-                        : 'Stop tuner synth and suspend AudioContext'
-                      : isIntuitive
-                        ? 'Turn sound on (opt-in)'
-                        : 'Start opt-in planetary lattice synth'
-                }
-              />
-              <ActionToggleButton
-                active={!droneMuted}
-                onClick={() => setDroneMuted((v) => !v)}
-                icon={<Waves size={12} />}
-                label={
-                  droneMuted
-                    ? isIntuitive
-                      ? 'Hum off'
-                      : 'Drone Muted'
-                    : isIntuitive
-                      ? 'Hum'
-                      : 'Drone'
-                }
-                accent={droneMuted ? 'rose' : 'cyan'}
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'Toggle background hum' : 'Toggle binaural/AM lattice drone'}
-              />
-              <ActionToggleButton
-                active={!kickMuted}
-                onClick={() => setKickMuted((v) => !v)}
-                icon={<Drum size={12} />}
-                label={
-                  kickMuted
-                    ? isIntuitive
-                      ? 'Thump off'
-                      : 'Kick Muted'
-                    : isIntuitive
-                      ? 'Thump'
-                      : 'Kick'
-                }
-                accent={kickMuted ? 'rose' : 'cyan'}
-                isDarkMode={isDarkMode}
-                title={isIntuitive ? 'Toggle heartbeat thump' : 'Toggle cardiac kick trigger'}
-              />
-              <label className={`inline-flex items-center gap-1.5 text-xs shrink-0 ${subtle}`}>
-                <Timer size={12} className="shrink-0" />
-                <select
-                  value={fadeMinutes}
-                  onChange={(e) => setFadeMinutes(Number(e.target.value) as FadeMinutes)}
-                  className={`h-8 sm:h-7 rounded-lg border px-1.5 text-[11px] font-mono ${
-                    isDarkMode
-                      ? 'bg-slate-900 border-slate-800 text-slate-200'
-                      : 'bg-white border-slate-300 text-slate-900'
-                  }`}
-                  aria-label={isIntuitive ? 'Fade sound out after' : 'Session fade-out timer'}
-                >
-                  <option value={0}>No fade</option>
-                  <option value={5}>Fade 5m</option>
-                  <option value={10}>Fade 10m</option>
-                  <option value={20}>Fade 20m</option>
-                </select>
-                {fadeRemainingMin !== null && (
-                  <span className="font-mono text-[11px] tabular-nums">{fadeRemainingMin}m</span>
-                )}
-              </label>
-            </div>
-          }
-        />
-
-        {/* Global Mute / Audio Notice Banner (zero UI desync) */}
-        {(masterMuted || audioNotice) && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/35 bg-amber-950/25 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              {audioNotice ||
-                (isIntuitive
-                  ? 'Global app sound is muted. Unmute master audio in the header bar when you want to listen.'
-                  : 'Global AudioArbiter master mute is active — all oscillators stay stopped and AudioContext suspended.')}
-            </span>
-            {audioNotice && (
-              <button
-                type="button"
-                onClick={() => setAudioNotice(null)}
-                className="text-[10px] font-mono underline shrink-0"
-              >
-                Dismiss
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Synth Sound Patch & Exciter Source Strip */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 min-w-0">
-          <div className="md:col-span-6 flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
-            <select
-              value={activePresetId}
-              onChange={(e) => {
-                const found = presets.find((p) => p.id === e.target.value);
-                if (found) applyMasterPreset(found);
-              }}
-              aria-label={isIntuitive ? 'Sound patch' : 'Master synth sound patch'}
-              className={`flex-1 min-w-[140px] rounded-lg border px-2.5 py-1.5 text-xs font-mono ${
-                isDarkMode
-                  ? 'bg-slate-900 border-slate-700 text-slate-200'
-                  : 'bg-white border-slate-300 text-slate-900'
-              }`}
-            >
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setShowPresetSave((s) => !s)}
-              className={`p-1.5 rounded-lg border shrink-0 ${
-                isDarkMode
-                  ? 'border-slate-700 text-slate-300 hover:border-cyan-500/50'
-                  : 'border-slate-300 text-slate-700 hover:border-slate-400'
-              }`}
-              title={isIntuitive ? 'Save sound patch' : 'Save synth sound patch'}
-              aria-label="Save synth sound patch"
-            >
-              <Save size={13} />
-            </button>
-            {activePresetId !== GENTLE_EARTH_PRESET.id && (
-              <button
-                type="button"
-                onClick={() => deleteMasterPreset(activePresetId)}
-                className={`p-1.5 rounded-lg border shrink-0 ${
-                  isDarkMode
-                    ? 'border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
-                    : 'border-rose-300 text-rose-700 hover:bg-rose-50'
-                }`}
-                title={isIntuitive ? 'Delete saved sound patch' : 'Delete synth sound patch'}
-                aria-label="Delete synth sound patch"
-              >
-                <Trash2 size={13} />
-              </button>
-            )}
-          </div>
-
-          <div className="md:col-span-6 flex flex-wrap sm:flex-nowrap items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsSimulatingBpm((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                isSimulatingBpm
-                  ? isDarkMode
-                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-                    : 'border-rose-400 bg-rose-50 text-rose-800'
-                  : isDarkMode
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-              }`}
-              title={
-                isIntuitive
-                  ? isSimulatingBpm
-                    ? 'You set the preview heart rate by hand'
-                    : 'Follows your live heartbeat signal'
-                  : isSimulatingBpm
-                    ? 'Manual model exciter active (does not record hardware PRs)'
-                    : summary.rrDriven
-                      ? 'Replaying live beat-to-beat NN intervals'
-                      : 'Tracking live HR feed'
-              }
-            >
-              <Power size={12} />
-              {isIntuitive
-                ? isSimulatingBpm
-                  ? 'Set by hand'
-                  : 'Live heartbeat'
-                : isSimulatingBpm
-                  ? 'Manual BPM'
-                  : summary.rrDriven
-                    ? 'Live RR Beats'
-                    : 'Live HR Feed'}
-            </button>
-            <div className="flex-1 min-w-[140px]">
-              <PrecisionSlider
-                label={isIntuitive ? 'Heart rate' : 'Exciter'}
-                valueLabel={
-                  exciterBpm > 0
-                    ? isIntuitive
-                      ? `${exciterBpm.toFixed(1)} beats/min`
-                      : `${exciterBpm.toFixed(1)} BPM`
-                    : '--'
-                }
-                value={isSimulatingBpm ? localBpm : Math.max(40, Math.min(100, exciterBpm || 60))}
-                min={40}
-                max={100}
-                step={0.1}
-                accentColor={isSimulatingBpm ? '#fb7185' : '#10b981'}
-                disabled={!isSimulatingBpm}
-                isDarkMode={isDarkMode}
-                onChange={setLocalBpm}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Source Provenance & Headphone Notice Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0">
-          <span
-            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-[10px] ${sourceBadge.cls}`}
-          >
-            {sourceBadge.label}
-          </span>
-          <span className={`inline-flex items-center gap-1.5 leading-snug break-words ${subtle}`}>
-            <Headphones size={12} className="shrink-0" />
-            <span>
-              {isIntuitive
-                ? 'Use stereo headphones for the full ear-to-ear hum'
-                : 'Stereo headphones required for binaural beats (<=30 Hz); >30 Hz uses isochronic AM'}
-            </span>
-          </span>
-        </div>
-
-        {showPresetSave && (
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <input
-              type="text"
-              value={presetDraftName}
-              onChange={(e) => setPresetDraftName(e.target.value)}
-              placeholder={
-                isIntuitive ? 'Name this sound patch (e.g. Evening calm)...' : 'Synth patch name (e.g. Deep Schumann)...'
-              }
-              className={`flex-1 min-w-[160px] rounded-lg border px-3 py-1.5 text-xs ${
-                isDarkMode
-                  ? 'bg-slate-950 border-slate-700 text-slate-100'
-                  : 'bg-white border-slate-300 text-slate-900'
-              }`}
-            />
-            <button
-              type="button"
-              onClick={saveMasterPreset}
-              className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold shrink-0"
-            >
-              {isIntuitive ? 'Save Patch' : 'Save Sound Patch'}
-            </button>
-          </div>
-        )}
-
-        {/* FOCUS VIEW: 60 fps Concentric Harmonic Lattice + 60 fps Real-Data Exciter Corridor Trace */}
-        {viewMode === 'FOCUS' && (
-          <div className="space-y-3 min-w-0">
-            <div
-              className={`h-64 w-full rounded-lg border overflow-hidden cursor-pointer ${
-                isDarkMode ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-50'
-              }`}
-              onClick={handleStageClick}
-              onPointerMove={handleStageMove}
-              onPointerLeave={() => {
-                latticeHoverRingRef.current = null;
-              }}
-            >
-              <CanvasStage
-                onDraw={drawLattice}
-                isMinimized={isHidden}
-                isPowered={isPowered}
-                maxFps={60}
-                ariaLabel={
-                  isIntuitive
-                    ? 'Rings for Earth reference frequencies with your live heartbeat harmonics'
-                    : 'Concentric log-frequency harmonic lattice with cardiac integer harmonics n=1 to 8'
-                }
-              />
-            </div>
-
-            {/* Real-Data 60 fps Cardiac Exciter & Harmonic Lock Corridor Trace */}
-            <div
-              className={`rounded-lg border p-2.5 space-y-1.5 min-w-0 ${
-                isDarkMode ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-white'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-0.5">
-                <span className={`font-semibold leading-snug break-words ${heading}`}>
-                  {isIntuitive
-                    ? 'Your Heartbeat Path & Reference Note Corridors · last 60 s'
-                    : lens === 'CLASSICAL'
-                      ? 'Beat-to-Beat Cardiac Exciter vs. Harmonic Lock Corridors · 60 s'
-                      : 'Cardiac Oscillator Trajectory Across Cavity Lock Bands · 60 s'}
-                </span>
-                <span className={`text-[10px] font-mono ${subtle}`}>
-                  {isSimulatingBpm
-                    ? 'Manual model line'
-                    : summary.rrDriven
-                      ? `${exciterModelRef.current.count} clean NN beats`
-                      : 'Live HR feed'}
-                </span>
-              </div>
-              <div
-                className="h-36 w-full rounded-md overflow-hidden cursor-crosshair"
-                onPointerMove={handleTraceMove}
-                onPointerLeave={() => {
-                  traceHoverXRef.current = null;
-                }}
-              >
-                <CanvasStage
-                  onDraw={drawExciterTrace}
-                  isMinimized={isHidden}
-                  isPowered={isPowered}
-                  maxFps={60}
-                  ariaLabel="Live beat-to-beat heart rate gliding across harmonic lock corridors over 60 seconds"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* LAB VIEW: 60 fps Harmonic Alignment Spectrum (SpectrumFluid) + Routing Inspector */}
-        {viewMode === 'LAB' && (
-          <div className="space-y-3 min-w-0">
-            <div
-              className={`rounded-lg border p-2.5 space-y-1.5 min-w-0 ${
-                isDarkMode ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-white'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-0.5">
-                <span className={`font-semibold leading-snug break-words ${heading}`}>
-                  {isIntuitive
-                    ? 'Heartbeat Overtones Against Earth Reference Notes (6.5 to 60 Hz)'
-                    : 'Cardiac Harmonic Comb (n = 1..8) vs. Log-Frequency Cavity Lattice (6.5–60 Hz)'}
-                </span>
-                <span className={`text-[10px] font-mono ${subtle}`}>
-                  EXPLORATORY · Hover to probe
-                </span>
-              </div>
-              <div
-                className="h-52 w-full rounded-md overflow-hidden cursor-crosshair"
-                onPointerMove={handleSpecMove}
-                onPointerLeave={() => {
-                  specHoverXRef.current = null;
-                }}
-              >
-                <CanvasStage
-                  onDraw={drawLabSpectrum}
-                  isMinimized={isHidden}
-                  isPowered={isPowered}
-                  maxFps={60}
-                  ariaLabel="Log-frequency harmonic alignment spectrum from 6.5 to 60 Hz"
-                />
-              </div>
-            </div>
-
-            {/* Active Carrier & Entrainment Routing Table (Zero truncation) */}
-            <div
-              className={`rounded-lg border p-3 space-y-2 min-w-0 ${
-                isDarkMode ? 'border-slate-800 bg-slate-900/40' : 'border-slate-200 bg-white'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className={`font-semibold ${heading}`}>
-                  {isIntuitive ? 'Active Reference Notes & Ear Routing' : 'Audible Modes · Carrier Folding & Entrainment Routing'}
-                </span>
-                <span className={`text-[10px] font-mono ${subtle}`}>
-                  {labChannelRows.length} active · carrier cap &lt;= 440 Hz
-                </span>
-              </div>
-              {labChannelRows.length === 0 ? (
-                <p className={`text-xs ${subtle}`}>All lattice modes are currently muted.</p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {labChannelRows.map((row) => {
-                    const color = LATTICE_META[row.ch.type as Exclude<LatticeType, 'HEART'>]?.color || '#38bdf8';
-                    return (
-                      <div
-                        key={row.ch.id}
-                        className={`rounded-md border px-2.5 py-1.5 text-[11px] font-mono flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 min-w-0 ${
-                          row.isWinner
-                            ? isDarkMode
-                              ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-200'
-                              : 'border-cyan-400 bg-cyan-50 text-cyan-900'
-                            : isDarkMode
-                              ? 'border-slate-800 bg-slate-950/50 text-slate-300'
-                              : 'border-slate-200 bg-slate-50 text-slate-800'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5 min-w-0">
-                          <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: color }}
-                            aria-hidden="true"
-                          />
-                          <span className="font-semibold">{row.ch.name}</span>
-                          <span className={subtle}>{row.ch.freq.toFixed(2)} Hz</span>
-                        </span>
-                        <span className="text-[10px] tabular-nums shrink-0">
-                          fc {row.carrierHz.toFixed(0)} Hz · {row.routing} ({row.beatHz.toFixed(1)} Hz)
-                          {opEval.canLock && row.order >= 1 && row.order <= MAX_LOCK_HARMONIC
-                            ? ` · n=${row.order} (${row.qualPct}%)`
-                            : ''}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* 3 Honest Provenance MetricReadouts */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <MetricReadout
-            label={isIntuitive ? 'Heart rhythm' : 'Cardiac Exciter'}
-            value={exciterBpm > 0 ? exciterBpm.toFixed(1) : '--'}
-            unit={exciterBpm > 0 ? 'BPM' : undefined}
-            sublabel={
-              exciterBpm > 0
-                ? `${exciterHz.toFixed(3)} Hz · ${
-                    provenance.sourceMode === 'LIVE_HARDWARE'
-                      ? summary.rrDriven
-                        ? 'Live NN'
-                        : 'Live HR'
-                      : provenance.sourceMode === 'MANUAL_EXCITER'
-                        ? 'Manual model'
-                        : provenance.sourceMode === 'DEMO_SIMULATOR'
-                          ? 'Demo simulator'
-                          : 'Unverified stream'
-                  }`
-                : opEval.state === 'WARMUP'
-                  ? `Warming up (${Math.min(TUNER_WARMUP_BEATS, summary.validRrCount)}/${TUNER_WARMUP_BEATS})`
-                  : 'No active exciter'
-            }
-            provenance={provenance.exciterProvenance}
-            accentColor={isSimulatingBpm ? '#fb7185' : '#10b981'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={isIntuitive ? 'Reference-note match' : 'Harmonic Lock (n <= 8)'}
-            value={opEval.canLock ? `${lockQualityPct}` : '--'}
-            unit={opEval.canLock ? '%' : undefined}
-            sublabel={
-              opEval.state === 'SQI_GATED'
-                ? 'Paused by SQI gate'
-                : opEval.state === 'WARMUP'
-                  ? 'Waiting for 4 clean beats'
-                  : activeChannel
-                    ? `${activeChannel.name} (${activeChannel.freq.toFixed(2)} Hz · n=${harmonicOrder(activeChannel.freq, exciterHz)})`
-                    : qualityChannel
-                      ? `Nearest: ${qualityChannel.name}`
-                      : 'No low-order lock (n <= 8)'
-            }
-            provenance="EXPLORATORY"
-            accentColor="#38bdf8"
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={isIntuitive ? 'Schumann reference score' : 'Schumann Lock Score'}
-            value={schumannRef ? Math.round(schumannRef.score) : '--'}
-            unit={schumannRef ? '/100' : undefined}
-            sublabel={
-              schumannRef
-                ? `${schumannRef.bestLockType} ${schumannRef.targetFreq.toFixed(2)} Hz · d=${schumannRef.deviationHz.toFixed(3)} Hz`
-                : 'Textbook cavity constants (7.83 Hz base)'
-            }
-            provenance="EXPLORATORY"
-            accentColor="#2dd4bf"
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Lock Quality, Unified Breath Pacer Linkage & Hardware-Only Records Card */}
-        <div
-          className={`rounded-lg border p-3 space-y-2.5 min-w-0 ${
-            isDarkMode ? 'border-slate-800 bg-slate-900/40' : 'border-slate-200 bg-white'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs min-w-0">
-            <span className={`font-medium leading-snug break-words ${heading}`}>
-              {isIntuitive ? 'How close to the reference note' : 'Low-order harmonic lock quality'}
-              {opEval.canLock && qualityChannel ? ` · ${qualityChannel.name}` : ''}
-            </span>
-            <span className={`font-mono tabular-nums shrink-0 ${subtle}`}>
-              {opEval.canLock ? `${lockQualityPct}%` : '--'}
-            </span>
-          </div>
-          <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-            <div
-              className="h-full bg-cyan-500 transition-[width] duration-500 ease-out"
-              style={{ width: `${opEval.canLock ? lockQualityPct : 0}%` }}
-            />
-          </div>
-
-          <p className={`text-xs leading-relaxed break-words ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-            {coachText}
-          </p>
-
-          {selectedRing && (
-            <p className={`text-[11px] font-mono leading-snug break-words ${heading}`}>
-              {selectedRing.name}
-              {isIntuitive ? '' : ` · ${selectedRing.freq.toFixed(2)} Hz`} ·{' '}
-              {LATTICE_META[selectedRing.type as Exclude<LatticeType, 'HEART'>].label}
-              {opEval.canLock &&
-              exciterHz > 0.3 &&
-              harmonicOrder(selectedRing.freq, exciterHz) >= 1 &&
-              harmonicOrder(selectedRing.freq, exciterHz) <= MAX_LOCK_HARMONIC
-                ? isIntuitive
-                  ? ` · reference multiple at ~${((selectedRing.freq * 60) / Math.max(1, harmonicOrder(selectedRing.freq, exciterHz))).toFixed(0)} beats/min`
-                  : ` · ratio ${(selectedRing.freq / exciterHz).toFixed(2)} · nearest lock at ${(
-                      (selectedRing.freq * 60) /
-                      Math.max(1, harmonicOrder(selectedRing.freq, exciterHz))
-                    ).toFixed(1)} BPM · carrier ${octaveFoldCarrier(selectedRing.freq).toFixed(0)} Hz`
-                : opEval.canLock && exciterHz > 0.3
-                  ? ` · harmonic order n=${harmonicOrder(selectedRing.freq, exciterHz)} exceeds cap (n <= ${MAX_LOCK_HARMONIC})`
-                  : ` · carrier ${octaveFoldCarrier(selectedRing.freq).toFixed(0)} Hz`}
-            </p>
-          )}
-
-          {/* Pillar 5: Single Unified Breath Pacer Linkage (zero duplicate internal pacer) */}
-          <div
-            className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <Wind
-                size={12}
-                className={`shrink-0 ${linkedPacerRunning ? 'text-violet-400' : subtle}`}
-              />
-              {linkedPacerRunning ? (
-                <span className={`font-mono leading-snug break-words ${isDarkMode ? 'text-violet-300' : 'text-violet-800'}`}>
-                  {isIntuitive ? 'Breath Pacer guiding you' : 'Linked Breath Pacer'}
-                  {linkedPacerRateBpm ? ` · ${linkedPacerRateBpm.toFixed(1)}/min` : ''}
-                  {linkedPacerPhaseLabel ? ` · ${linkedPacerPhaseLabel}` : ''}
-                </span>
-              ) : (
-                <span className={`leading-snug break-words ${subtle}`}>
-                  {validChestRespBpm
-                    ? isIntuitive
-                      ? `Measured breathing ~${validChestRespBpm.toFixed(1)}/min · slow breathing helps steer your heart rate`
-                      : `Chest ACC resp ${validChestRespBpm.toFixed(1)}/min · link unified Breath Pacer to steer HR`
-                    : isIntuitive
-                      ? 'Slow breathing gently guides your heart rate toward a reference note.'
-                      : 'Unified Breath Pacer idle — pace at 6.0 /min to modulate RSA toward harmonic lock.'}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {linkedPacerRunning ? (
-                <button
-                  type="button"
-                  onClick={handleStopUnifiedPacer}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap ${
-                    isDarkMode
-                      ? 'border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
-                  }`}
-                >
-                  <Square size={10} />
-                  Stop Pacer
-                </button>
-              ) : (
-                canControlUnifiedPacer && (
-                  <button
-                    type="button"
-                    onClick={handleStartUnifiedPacer}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap ${
-                      isDarkMode
-                        ? 'border-violet-500/45 bg-violet-500/15 text-violet-300 hover:border-violet-400'
-                        : 'border-violet-400 bg-violet-50 text-violet-800 hover:bg-violet-100'
-                    }`}
-                  >
-                    <Wind size={11} />
-                    {isIntuitive ? 'Guide Slow Breath (6/m)' : 'Start Pacer 6.0/m'}
-                  </button>
-                )
-              )}
-              {onOpenBreathPacer && (
-                <button
-                  type="button"
-                  onClick={onOpenBreathPacer}
-                  className={`text-[10px] font-mono underline whitespace-nowrap ${subtle}`}
-                >
-                  Breath Studio
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Pillar 4: Hardware-Only Lock Streak & Records Summary */}
-          <div
-            className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums min-w-0 ${
-              isDarkMode ? 'border-slate-800/80 text-slate-400' : 'border-slate-200 text-slate-600'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
-              <span>
-                Streak <strong className={heading}>{fmtDuration(lockStreakSec)}</strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Session Best <strong className={heading}>{fmtDuration(sessionBestStreakSec)}</strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                HW Best{' '}
-                <strong className={heading}>
-                  {records.bestLockStreakSec > 0 ? fmtDuration(records.bestLockStreakSec) : '--'}
-                </strong>
-              </span>
-              {records.totalLockedSec > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    HW Total <strong className={heading}>{(records.totalLockedSec / 60).toFixed(1)}m</strong>
-                    {mostLockedChannel ? ` (${mostLockedChannel.name})` : ''}
-                  </span>
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {!provenance.canPersistRecords && (
-                <span className={isDarkMode ? 'text-amber-400/90' : 'text-amber-700'}>
-                  {provenance.sourceMode === 'LIVE_HARDWARE'
-                    ? 'Waiting for clean settled lock'
-                    : 'Hardware-only PRs (not saving in Demo/Manual/Standby)'}
-                </span>
-              )}
-              {records.totalLockedSec > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearTunerLockRecords();
-                    recordsRef.current = { ...EMPTY_TUNER_LOCK_RECORDS, modeLockedSec: {} };
-                    setRecords({ ...EMPTY_TUNER_LOCK_RECORDS, modeLockedSec: {} });
-                  }}
-                  className="inline-flex items-center gap-1 hover:underline"
-                  title="Clear saved hardware lock records"
-                >
-                  <RotateCcw size={10} />
-                  Reset HW PRs
-                </button>
-              )}
-            </div>
-          </div>
-
-          <p className={`text-[10px] leading-snug break-words ${subtle}`}>
-            {isIntuitive
-              ? 'Schumann frequencies (7.83 Hz, 14.3 Hz, etc.) are fixed textbook atmospheric constants, not a live reading of Earth right now.'
-              : `${lensLabel(lens)} lens · Schumann modes are textbook cavity constants; lock capped at n <= ${MAX_LOCK_HARMONIC}; carriers <= 440 Hz with hard L/R stereo isolation (<= 30 Hz binaural, > 30 Hz isochronic AM).`}
-          </p>
-        </div>
-
-        {/* Modular Console Tabs (Zero truncation, wrapping on narrow viewports) */}
-        <ActionSegmentedControl
-          ariaLabel="Synthesizer console section"
-          value={activeTab}
-          onChange={setActiveTab}
-          accent="cyan"
+      {isIntuitive ? (
+        <PlanetaryIntuitiveBento
           isDarkMode={isDarkMode}
-          options={[
-            { id: 'LATTICE' as ConsoleTab, label: isIntuitive ? 'Notes' : 'Harmonic Lattice' },
-            { id: 'KICK' as ConsoleTab, label: isIntuitive ? 'Heartbeat thump' : 'Cardiac Kick' },
-            { id: 'SPACE' as ConsoleTab, label: isIntuitive ? 'Room & echo' : 'Aperture & Reverb' }
-          ].map((t) => ({ value: t.id, label: t.label }))}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          audioEnabled={audioEnabled}
+          masterMuted={masterMuted}
+          audioNotice={audioNotice}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onToggleAudio={toggleAudio}
+          pacerRunning={linkedPacerRunning}
+          canControlPacer={canControlUnifiedPacer}
+          onTogglePacer={handleToggleUnifiedPacer}
+          selectedMood={selectedLattice}
+          onSelectMood={handleSelectIntuitiveMood}
+          heartPulseEnabled={!kickMuted}
+          onToggleHeartPulse={handleToggleHeartPulse}
+          fadeMinutes={fadeMinutes}
+          fadeRemainingMin={fadeRemainingMin}
+          onSelectFadeMinutes={setFadeMinutes}
+          showOfflinePreviewToggle={showOfflinePreviewToggle}
+          isPreviewActive={isSimulatingBpm}
+          onTogglePreview={handleTogglePreview}
+          summary={intuitiveSummary}
+          coaching={intuitiveCoaching}
+          drawLattice={drawLattice}
+          drawExciterTrace={drawExciterTrace}
+          onStageClick={handleStageClick}
+          onStageMove={handleStageMove}
+          onStageLeave={() => {
+            latticeHoverRingRef.current = null;
+          }}
+          onTraceMove={handleTraceMove}
+          onTraceLeave={() => {
+            traceHoverXRef.current = null;
+          }}
         />
-
-        {/* Active Sub-Panel */}
-        {activeTab === 'LATTICE' && (
-          <LatticeStackPanel
-            selectedLattice={selectedLattice}
-            onSelectLattice={setSelectedLattice}
-            stackMutes={stackMutes}
-            onToggleStackMute={(t) => setStackMutes((prev) => ({ ...prev, [t]: !prev[t] }))}
-            volumes={volumes}
-            mutes={mutes}
-            activeChannelId={activeChannel?.id ?? null}
-            binauralFreqs={binauralFreqs}
-            binauralLocks={binauralLocks}
-            onVolumeChange={(chId, val) => setVolumes((prev) => ({ ...prev, [chId]: val }))}
-            onMuteToggle={(chId) => setMutes((prev) => ({ ...prev, [chId]: !prev[chId] }))}
-            onBinauralChange={(t, val) => setBinauralFreqs((prev) => ({ ...prev, [t]: val }))}
-            onToggleBinauralLock={(t) => setBinauralLocks((prev) => ({ ...prev, [t]: !prev[t] }))}
-            isDarkMode={isDarkMode}
-            lens={lens}
-          />
-        )}
-
-        {activeTab === 'KICK' && (
-          <KickDesignerPanel
-            config={kickConfig}
-            onChange={setKickConfig}
-            volume={volumes['HEART_KICK'] ?? 0.8}
-            onVolumeChange={(val) => setVolumes((prev) => ({ ...prev, HEART_KICK: val }))}
-            isMuted={!!mutes['HEART_KICK'] || !!stackMutes['HEART']}
-            onMuteToggle={() => {
-              const currentlyMuted = !!mutes['HEART_KICK'] || !!stackMutes['HEART'];
-              setMutes((prev) => ({ ...prev, HEART_KICK: !currentlyMuted }));
-              if (currentlyMuted) setStackMutes((prev) => ({ ...prev, HEART: false }));
-            }}
-            onTestKick={() => {
-              const played = engineRef.current?.playTestKick(kickConfig, volumes['HEART_KICK'] ?? 0.8);
-              if (!played) {
-                flashAudioNotice(
-                  isIntuitive
-                    ? 'App sound is muted — unmute master audio in the top bar to preview.'
-                    : 'Global master mute is active — kick preview blocked.'
-                );
-              }
-            }}
-            masterMuted={masterMuted}
-            presets={kickPresets}
-            activePresetId={activeKickPresetId}
-            onSelectPreset={(p) => {
-              setKickConfig(p.config);
-              setActiveKickPresetId(p.id);
-            }}
-            onSavePreset={(name) => {
-              const created: KickPreset = { id: `kick_${Date.now()}`, name, config: { ...kickConfig } };
-              const next = [...kickPresets, created];
-              setKickPresets(next);
-              setActiveKickPresetId(created.id);
-              safeStore('ppl_kick_presets', next);
-            }}
-            onDeletePreset={(pid) => {
-              const next = kickPresets.filter((p) => p.id !== pid);
-              setKickPresets(next);
-              safeStore('ppl_kick_presets', next);
-              const fallback = next[0] || DEFAULT_KICK_PRESETS[0];
-              setActiveKickPresetId(fallback.id);
-              setKickConfig(fallback.config);
-            }}
-            isDarkMode={isDarkMode}
-            lens={lens}
-          />
-        )}
-
-        {activeTab === 'SPACE' && (
-          <ReverbDesignerPanel
-            config={reverbConfig}
-            onChange={setReverbConfig}
-            presets={reverbPresets}
-            activePresetId={activeReverbPresetId}
-            onSelectPreset={(p) => {
-              setReverbConfig(p.config);
-              setActiveReverbPresetId(p.id);
-            }}
-            onSavePreset={(name) => {
-              const created: ReverbPreset = { id: `rev_${Date.now()}`, name, config: { ...reverbConfig } };
-              const next = [...reverbPresets, created];
-              setReverbPresets(next);
-              setActiveReverbPresetId(created.id);
-              safeStore('ppl_reverb_presets', next);
-            }}
-            onDeletePreset={(pid) => {
-              const next = reverbPresets.filter((p) => p.id !== pid);
-              setReverbPresets(next);
-              safeStore('ppl_reverb_presets', next);
-              const fallback = next[0] || DEFAULT_REVERB_PRESETS[0];
-              setActiveReverbPresetId(fallback.id);
-              setReverbConfig(fallback.config);
-            }}
-            attackTime={attackTime}
-            releaseTime={releaseTime}
-            onAttackChange={setAttackTime}
-            onReleaseChange={setReleaseTime}
-            isApertureActive={isApertureActive}
-            onToggleAperture={() => setIsApertureActive((v) => !v)}
-            coherence={coherence}
-            isDarkMode={isDarkMode}
-            lens={lens}
-          />
-        )}
-
-        <DualLensPanel
-          laymanTitle="Heart-paced tones against Earth's textbook cavity notes"
-          laymanBody="Earth's atmosphere has well-known textbook electromagnetic resonance constants (the Schumann frequencies, starting near 7.83 Hz). These numbers are fixed reference constants here, not a live antenna reading. This tuner listens to your heart rate and plays a soft drone when a low whole-number multiple (up to 8x) lines up with one of those reference frequencies. With headphones, beats up to 30 Hz use separated left/right ear tones; higher Gamma presets use gentle volume pulsing."
-          laymanTakeaway="Slow, steady breathing gently guides your heart rate; treat the lock bar as an exploratory acoustic exercise."
-          classicalTitle="Coherence-Gated Binaural & Isochronic Synthesis"
-          classicalBody="Maps smoothed cardiac frequency (median NN or HR/60 Hz) onto low-order integer-harmonic oscillator banks (n <= 8) with octave-folded carriers capped at <= 440 Hz. Beats <= 30 Hz use hard stereo separation (-1/+1 pan) bypassing shared convolver reverb to prevent L-R crosstalk; beats > 30 Hz switch to monaural/isochronic amplitude modulation because human superior olivary phase locking rolls off above ~30 Hz. Audio stays strictly opt-in, syncs to global master volume/mute, and suspends its AudioContext when idle."
-          classicalFormula="Lock: n <= 8 & |f_mode / f_HR - n| < 0.045 · Carrier <= 440 Hz · f_c = 300 + C^2.5 * 14.7 kHz"
-          frontierTitle="Earth-Ionosphere Cavity Resonance (Exploratory)"
-          frontierBody="Explores low-order harmonic alignment between human cardiac rates and textbook Schumann cavity eigenmode constants (7.83, 14.3, 20.8, 27.3, 33.8 Hz) discussed in geomagnetic-cardiac synchronization hypotheses. Mode frequencies here are textbook constants; actual cavity modes vary modestly with ionospheric conditions."
-          frontierCitation="Oschman & Oschman (2015) · McCraty et al. (2017) · Geomagnetic Resonance"
+      ) : (
+        <PlanetaryEmpiricalBento
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          lens={lens}
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
+          activeTab={activeTab}
+          onChangeActiveTab={setActiveTab}
+          opEval={opEval}
+          provenance={provenance}
+          audioEnabled={audioEnabled}
+          masterMuted={masterMuted}
+          audioNotice={audioNotice}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onToggleAudio={toggleAudio}
+          droneMuted={droneMuted}
+          onToggleDroneMuted={() => setDroneMuted((v) => !v)}
+          kickMuted={kickMuted}
+          onToggleKickMuted={() => setKickMuted((v) => !v)}
+          fadeMinutes={fadeMinutes}
+          fadeRemainingMin={fadeRemainingMin}
+          onChangeFadeMinutes={setFadeMinutes}
+          presets={presets}
+          activePresetId={activePresetId}
+          onApplyPreset={applyMasterPreset}
+          showPresetSave={showPresetSave}
+          onTogglePresetSave={() => setShowPresetSave((s) => !s)}
+          presetDraftName={presetDraftName}
+          onChangePresetDraftName={setPresetDraftName}
+          onSaveMasterPreset={saveMasterPreset}
+          onDeleteMasterPreset={deleteMasterPreset}
+          isSimulatingBpm={isSimulatingBpm}
+          onToggleSimulatingBpm={() => setIsSimulatingBpm((v) => !v)}
+          localBpm={localBpm}
+          onChangeLocalBpm={setLocalBpm}
+          exciterBpm={exciterBpm}
+          exciterHz={exciterHz}
+          rrDriven={summary.rrDriven}
+          validRrCount={summary.validRrCount}
+          cleanRrCount={exciterModelRef.current.count}
+          sourceBadge={sourceBadge}
+          lockQualityPct={lockQualityPct}
+          activeChannel={activeChannel}
+          qualityChannel={qualityChannel}
+          selectedRing={selectedRing}
+          schumannRef={schumannRef}
+          coachText={coachText}
+          labChannelRows={labChannelRows}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPacerRateBpm={linkedPacerRateBpm}
+          linkedPacerPhaseLabel={linkedPacerPhaseLabel}
+          validChestRespBpm={validChestRespBpm}
+          canControlUnifiedPacer={canControlUnifiedPacer}
+          onStartUnifiedPacer={handleStartUnifiedPacer}
+          onStopUnifiedPacer={handleStopUnifiedPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          lockStreakSec={lockStreakSec}
+          sessionBestStreakSec={sessionBestStreakSec}
+          records={records}
+          mostLockedChannel={mostLockedChannel}
+          onResetRecords={() => {
+            clearTunerLockRecords();
+            recordsRef.current = { ...EMPTY_TUNER_LOCK_RECORDS, modeLockedSec: {} };
+            setRecords({ ...EMPTY_TUNER_LOCK_RECORDS, modeLockedSec: {} });
+          }}
+          drawLattice={drawLattice}
+          drawExciterTrace={drawExciterTrace}
+          drawLabSpectrum={drawLabSpectrum}
+          handleStageClick={handleStageClick}
+          handleStageMove={handleStageMove}
+          handleStageLeave={() => {
+            latticeHoverRingRef.current = null;
+          }}
+          handleTraceMove={handleTraceMove}
+          handleTraceLeave={() => {
+            traceHoverXRef.current = null;
+          }}
+          handleSpecMove={handleSpecMove}
+          handleSpecLeave={() => {
+            specHoverXRef.current = null;
+          }}
+          selectedLattice={selectedLattice}
+          onSelectLattice={setSelectedLattice}
+          stackMutes={stackMutes}
+          onToggleStackMute={(t) => setStackMutes((prev) => ({ ...prev, [t]: !prev[t] }))}
+          volumes={volumes}
+          mutes={mutes}
+          binauralFreqs={binauralFreqs}
+          binauralLocks={binauralLocks}
+          onVolumeChange={(chId, val) => setVolumes((prev) => ({ ...prev, [chId]: val }))}
+          onMuteToggle={(chId) => setMutes((prev) => ({ ...prev, [chId]: !prev[chId] }))}
+          onBinauralChange={(t, val) => setBinauralFreqs((prev) => ({ ...prev, [t]: val }))}
+          onToggleBinauralLock={(t) => setBinauralLocks((prev) => ({ ...prev, [t]: !prev[t] }))}
+          kickConfig={kickConfig}
+          onChangeKickConfig={setKickConfig}
+          onTestKick={() => {
+            const played = engineRef.current?.playTestKick(kickConfig, volumes['HEART_KICK'] ?? 0.8);
+            if (!played) {
+              flashAudioNotice('Global master mute is active — kick preview blocked.');
+            }
+          }}
+          kickPresets={kickPresets}
+          activeKickPresetId={activeKickPresetId}
+          onSelectKickPreset={(p) => {
+            setKickConfig(p.config);
+            setActiveKickPresetId(p.id);
+          }}
+          onSaveKickPreset={(name) => {
+            const created: KickPreset = { id: `kick_${Date.now()}`, name, config: { ...kickConfig } };
+            const next = [...kickPresets, created];
+            setKickPresets(next);
+            setActiveKickPresetId(created.id);
+            safeStore('ppl_kick_presets', next);
+          }}
+          onDeleteKickPreset={(pid) => {
+            const next = kickPresets.filter((p) => p.id !== pid);
+            setKickPresets(next);
+            safeStore('ppl_kick_presets', next);
+            const fallback = next[0] || DEFAULT_KICK_PRESETS[0];
+            setActiveKickPresetId(fallback.id);
+            setKickConfig(fallback.config);
+          }}
+          onToggleKickMuteFromPanel={() => {
+            const currentlyMuted = !!mutes['HEART_KICK'] || !!stackMutes['HEART'];
+            setMutes((prev) => ({ ...prev, HEART_KICK: !currentlyMuted }));
+            if (currentlyMuted) setStackMutes((prev) => ({ ...prev, HEART: false }));
+          }}
+          reverbConfig={reverbConfig}
+          onChangeReverbConfig={setReverbConfig}
+          reverbPresets={reverbPresets}
+          activeReverbPresetId={activeReverbPresetId}
+          onSelectReverbPreset={(p) => {
+            setReverbConfig(p.config);
+            setActiveReverbPresetId(p.id);
+          }}
+          onSaveReverbPreset={(name) => {
+            const created: ReverbPreset = { id: `rev_${Date.now()}`, name, config: { ...reverbConfig } };
+            const next = [...reverbPresets, created];
+            setReverbPresets(next);
+            setActiveReverbPresetId(created.id);
+            safeStore('ppl_reverb_presets', next);
+          }}
+          onDeleteReverbPreset={(pid) => {
+            const next = reverbPresets.filter((p) => p.id !== pid);
+            setReverbPresets(next);
+            safeStore('ppl_reverb_presets', next);
+            const fallback = next[0] || DEFAULT_REVERB_PRESETS[0];
+            setActiveReverbPresetId(fallback.id);
+            setReverbConfig(fallback.config);
+          }}
+          attackTime={attackTime}
+          releaseTime={releaseTime}
+          onAttackChange={setAttackTime}
+          onReleaseChange={setReleaseTime}
+          isApertureActive={isApertureActive}
+          onToggleAperture={() => setIsApertureActive((v) => !v)}
+          coherence={coherence}
+          fmtDuration={fmtDuration}
         />
-      </div>
+      )}
     </ModuleWrapper>
   );
 };

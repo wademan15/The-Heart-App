@@ -633,14 +633,14 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Voice Mirror',
     shortTitle: 'Voice Mirror',
     howTo: {
-      summary: 'Listens to your hum or voice and shows how steady and clear it is.',
-      target: 'A steady, clear hum',
+      summary: 'Pairs a live Hum Steadiness dial with a 20-second Pitch Trail and Voice Wave to guide relaxed, steady humming on long out-breaths.',
+      target: 'Steady and Smooth (75% or higher) right inside the On Note band',
       steps: [
-        'Turn on the microphone in a quiet room.',
-        'Breathe in gently and hum a relaxed, low “mmm” on a long out-breath.',
-        'Watch the readings get steadier as your voice relaxes.'
+        'Tap Start Microphone in the top bar and pick a comfortable target note.',
+        'Start the 6/min Exhale Guide and hum softly through each long out-breath.',
+        'Switch between Pitch Trail and Voice Wave to watch your hum settle in tune.'
       ],
-      tips: ['Use headphones if sound is on, so the microphone doesn’t hear the speakers.']
+      tips: ['Use Headphones mode if you play a reference note continuously, or Speakers mode for a short fading cue.']
     }
   },
   resonance: {
@@ -660,12 +660,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Harmonic Drone',
     shortTitle: 'Harmonic Drone',
     howTo: {
-      summary: 'Plays a calm sound tuned to Earth and planet rhythms that follows your heartbeat.',
-      target: 'Eyes closed, settled breathing',
+      summary: 'Pairs a Harmonic Alignment dial with heart-paced Resonance Rings and a 60-second drift path tuned to calm mood soundscapes.',
+      target: 'In Tune alignment with slow, steady breathing and stereo headphones',
       steps: [
-        'Put on headphones and choose a sound.',
-        'Press play to start.',
-        'Adjust the volume, then close your eyes and let your breathing settle.'
+        'Put on stereo headphones, choose Earth Calm, Warm Fifths, Golden Flow, or Bright Air, and tap Start Harmonic Drone.',
+        'Start the 6/min Breath guide in the top bar to gently steer your heart tempo into harmony.',
+        'Use Fade (5m, 10m, or 20m) or 60 BPM Preview whenever you want a quiet, effortless sound bath.'
       ]
     }
   },
@@ -673,12 +673,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Heart Music',
     shortTitle: 'Heart Music',
     howTo: {
-      summary: 'Turns the timing between your heartbeats into musical notes, which sound sweeter when your rhythm is smooth.',
-      target: 'Sweet, pleasant chords',
+      summary: 'Pairs a Harmony Sweetness dial with a live Harmony Orbit and Note Steps curve that turn beat-to-beat timing into gentle music.',
+      target: 'Sweet Chord harmony with relaxed, breathing-led swings between beats',
       steps: [
-        'Watch your heartbeats turn into musical notes.',
-        'Turn on sound to hear them.',
-        'Breathe smoothly and hear clashing notes turn into pleasant chords.'
+        'Tap Play Heart Music in the top bar and optionally enable Beat Pluck to hear each heartbeat.',
+        'Choose Pure Harmony, Open Fifths, Warm Classic, or Modern Piano and start the 6/min Breath guide.',
+        'Switch between Harmony Orbit and Note Steps as slow out-breaths soften your rhythm into sweet chords.'
       ]
     }
   },
@@ -726,12 +726,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Voice & Sound Biofeedback',
     shortTitle: 'Voice & Sound Biofeedback',
     howTo: {
-      summary: 'Three sound instruments: Voice Mirror, Harmonic Drone, and Heart Music.',
-      target: 'Steady relaxed humming and smooth, pleasant musical harmony',
+      summary: 'Three unified sound-and-voice instruments: Voice Mirror, Harmonic Drone, and Heart Music.',
+      target: 'Steady humming, in-tune ambient sound baths, and sweet breathing-led harmony',
       steps: [
-        'Use Voice Mirror with headphones to practice relaxed humming on slow out-breaths.',
-        'Open Harmonic Drone for a calm background tone that moves gently with your heart.',
-        'Listen to Heart Music to hear smoother timing turn into sweeter chords.'
+        'Use Voice Mirror with the 6/min Exhale Guide to practice smooth humming on long out-breaths.',
+        'Open Harmonic Drone with stereo headphones for a mood-tuned sound bath paced by your heart.',
+        'Listen to Heart Music to hear natural beat-to-beat calm turn into pleasant chords.'
       ]
     }
   },
