@@ -205,16 +205,30 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       tips: ['Try not to move, talk or change your breathing during a round.']
     }
   },
-  syntropy_wave: {
-    title: 'Order vs. Disorder in Your Heartbeat',
-    shortTitle: 'Order & Disorder',
+  nonlinear_suite: {
+    title: 'Resilience, Complexity & Phase Patterns',
+    shortTitle: 'Phase & Resilience',
     howTo: {
-      summary: 'Shows whether your heartbeat pattern is healthily organized, too rigid or too random.',
-      target: 'Balanced: not rigid, not random',
+      summary:
+        'Five unified pattern and flexibility instruments: Adaptability, 3D Rhythm Shape, Pattern Echoes, Spread & Calm, and Order vs. Chaos.',
+      target: 'Rich multi-scale patterns, repeating breath stripes, and calm heartbeat room',
       steps: [
-        'Wait a minute or so for enough heartbeats to collect.',
-        'Watch where the wave sits between too rigid and too random.',
-        'Breathe easily and see it move toward the balanced middle.'
+        'Start in Adaptability to check how rich and flexible your heartbeat stays from single beats out to minute waves.',
+        'Explore 3D Rhythm Shape and Pattern Echoes while following the 6/min Breath Guide to watch smooth looping stripes emerge.',
+        'Check Spread & Calm and Order vs. Chaos to track relaxed timing room and sweet-spot organized flow.'
+      ]
+    }
+  },
+  syntropy_wave: {
+    title: 'Order vs. Chaos',
+    shortTitle: 'Order & Flow',
+    howTo: {
+      summary: 'Shows an Organized Flow Score dial, Order vs. Scatter balance bar, and live Dual-Wave Flow Field.',
+      target: 'Sweet-Spot Flow between rigid lock and scattered drift',
+      steps: [
+        'Wait briefly for steady heartbeats to fill the Organized Flow dial.',
+        'Watch the Dual-Wave Flow Field settle as breathing guides your heart smoothly.',
+        'Use Save Moment in the top bar anytime you want to note a calm check-in.'
       ]
     }
   },
@@ -411,54 +425,54 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
 
   // ── 04. NONLINEAR & PHASE ─────────────────────────────────────────────────
   lorenz: {
-    title: '3D Heartbeat Pattern',
-    shortTitle: '3D Pattern',
+    title: '3D Rhythm Shape',
+    shortTitle: '3D Rhythm Shape',
     howTo: {
-      summary: 'Draws your heartbeats as a 3D path so you can see whether your rhythm is tangled or flowing.',
-      target: 'A smooth, looping path',
+      summary: 'Pairs a Rhythm Loop Clarity dial with your interactive 3D heart rhythm ribbon and flat next-beat slice.',
+      target: 'A smooth, repeating breathing ring',
       steps: [
-        'Let about 40 heartbeats draw the path.',
-        'Drag the 3D view to see if it is a tight knot or an open loop.',
-        'Breathe slowly and watch the scribble fold into a smooth ring.'
+        'Start the 6/min Breath Guide in the top bar and watch the shape fold into a smooth ring.',
+        'Drag the 3D view to inspect from any angle, or switch to Flat Slice for a quick side view.',
+        'Tap Keep Outline when relaxed to compare future breaths against your calm loop.'
       ]
     }
   },
   distribution: {
-    title: 'Heartbeat Spread & Stress',
-    shortTitle: 'Beat Spread',
+    title: 'Beat Spread & Calm',
+    shortTitle: 'Spread & Calm',
     howTo: {
-      summary: 'Shows how widely your heartbeat timing varies, and turns that into a simple stress reading.',
-      target: 'A wide, gentle hill and low stress',
+      summary: 'Shows a positive Calm Comfort Score dial beside your live Heartbeat Spread Hill.',
+      target: 'A wide, gentle hill with high Calm Comfort',
       steps: [
-        'Look at the shape: a tall narrow spike means stress, a wide hill means calm.',
-        'Breathe slowly and watch the hill get wider.',
-        'Watch the stress reading drop as you recover.'
+        'Look at the hill shape: wider and gentler means more relaxed room between heartbeats.',
+        'Use Save Calm Outline to compare future sessions against your resting curve.',
+        'Try slow 6/min exhales and watch Calm Comfort climb as the hill widens.'
       ]
     }
   },
   recurrence: {
-    title: 'Heartbeat Repeat Patterns',
-    shortTitle: 'Repeat Patterns',
+    title: 'Pattern Echoes',
+    shortTitle: 'Pattern Echoes',
     howTo: {
-      summary: 'A picture that lights up whenever your heart rhythm repeats a pattern it had before.',
-      target: 'Clear diagonal stripes',
+      summary: 'Pairs a Rhythm Echo Harmony dial and Flowing vs. Stuck meter with a smooth Rhythm Echo Weave tapestry.',
+      target: 'Parallel teal breathing stripes with few lingering blocks',
       steps: [
-        'Watch the square picture fill in as beats arrive.',
-        'Clean diagonal stripes mean a smooth, repeating rhythm. Dust means scattered.',
-        'Big solid blocks mean the rhythm got stuck, which is not ideal either.'
+        'Spotlight All Echoes, Flowing Stripes, or Stuck Blocks directly from the top bar.',
+        'Hover over any ribbon on the weave to see how many beats apart your rhythm matches.',
+        'Switch to 5-Min Flow Trend to watch echo harmony evolve through your session.'
       ]
     }
   },
   resilience: {
-    title: 'How Adaptable Is Your Heart?',
+    title: 'Adaptability',
     shortTitle: 'Adaptability',
     howTo: {
-      summary: 'Checks how rich and flexible your heart rhythm is across short and longer stretches of time.',
-      target: 'Rich patterns at every time scale',
+      summary: 'Scores how rich and flexible your heartbeat stays across 5 time scales from single beats out to minute waves.',
+      target: 'Strong curve arching cleanly above the grey Random Shuffled Band',
       steps: [
-        'Sit still for a few minutes. The score appears once enough clean beats are collected.',
-        'Compare your line with the grey shuffled band. A real, healthy rhythm sits apart from it.',
-        'Compare rest with focused work to see how your adaptability changes.'
+        'Stay still while clean heartbeats build all 5 zoom scales.',
+        'Compare your live curve with the shaded Random Shuffled Band below it.',
+        'Pin a Calm Reference on a rested day to compare your adaptability over time.'
       ]
     }
   },

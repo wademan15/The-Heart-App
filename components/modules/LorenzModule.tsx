@@ -78,6 +78,9 @@ import {
 } from '../../services/lorenzDsp';
 import { lorenzHarmonicAudio } from '../../services/lorenzAudio';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { LorenzIntuitiveBento } from './lorenz/LorenzIntuitiveBento';
+import { LorenzEmpiricalBento } from './lorenz/LorenzEmpiricalBento';
+import { computeLorenzIntuitiveSummary } from './lorenz/lorenzIntuitiveCanvas';
 
 interface LorenzModuleProps {
   id: string;
@@ -89,6 +92,7 @@ interface LorenzModuleProps {
   artifactRate?: number;
   isConnected?: boolean;
   isSimulating?: boolean;
+  hasNativeRr?: boolean;
   /** Linked single central Breath Pacer state & controls (never spawns a duplicate internal pacer). */
   pacerState?: {
     phase: BreathPhase;
@@ -296,6 +300,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   artifactRate = 0,
   isConnected = false,
   isSimulating = false,
+  hasNativeRr,
   pacerState,
   isPacerRunning = false,
   onSetPacerRate,
@@ -337,6 +342,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   const [view, setView] = useState<LorenzViewMode>('3d');
   const [windowBeats, setWindowBeats] = useState<TakensWindow>(128);
   const [tauSetting, setTauSetting] = useState<TauSetting>('auto');
+  const effectiveView: LorenzViewMode = isIntuitive && view === 'xz' ? 'xy' : view;
+  const effectiveWindowBeats: TakensWindow = isIntuitive ? 128 : windowBeats;
+  const effectiveTauSetting: TauSetting = isIntuitive ? 'auto' : tauSetting;
+  const isDerivedRr = Boolean(isConnected && !isSimulating && hasNativeRr === false);
   const [colorMode, setColorMode] = useState<LorenzColorMode>('infoFlow');
   const [showRibbon, setShowRibbon] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
@@ -478,10 +487,10 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   // Compute current SQI state early so analysis effect can gate corrupted epochs cleanly
   const displayTau = summary.ready
     ? summary.tau
-    : typeof tauSetting === 'number'
-      ? tauSetting
+    : typeof effectiveTauSetting === 'number'
+      ? effectiveTauSetting
       : 1;
-  const currentVectors = Math.max(0, Math.min(rr.length, windowBeats) - 2 * displayTau);
+  const currentVectors = Math.max(0, Math.min(rr.length, effectiveWindowBeats) - 2 * displayTau);
 
   const quality = useMemo(
     () =>
@@ -536,7 +545,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
   // Main Takens analysis & incremental surrogate job effect (paused on isHidden || !isPowered)
   useEffect(() => {
-    const settingsKey = `${windowBeats}|${tauSetting}`;
+    const settingsKey = `${effectiveWindowBeats}|${effectiveTauSetting}`;
     const fp = fingerprintRrSeries(rr);
     const transition = detectLorenzBufferChange(prevFingerprintRef.current, fp);
 
@@ -623,7 +632,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     }
     c.beatsSinceAnalysis = 0;
 
-    let a = analyzeTakens(rr, windowBeats, tauSetting);
+    let a = analyzeTakens(rr, effectiveWindowBeats, effectiveTauSetting);
     if (!a.ready) {
       c.analysed = false;
       curveFluidRef.current.reset();
@@ -631,15 +640,15 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       setSummary({
         ...EMPTY_SUMMARY,
         beatsAvailable: rr.length,
-        tau: typeof tauSetting === 'number' ? tauSetting : a.tau,
+        tau: typeof effectiveTauSetting === 'number' ? effectiveTauSetting : a.tau,
         sdRR: a.sdRR
       });
       return;
     }
 
-    if (tauSetting === 'auto') {
+    if (effectiveTauSetting === 'auto') {
       const gated = tauGate.current.update(a.autoTau, !c.analysed);
-      if (gated !== a.tau) a = analyzeTakens(rr, windowBeats, tauSetting, gated);
+      if (gated !== a.tau) a = analyzeTakens(rr, effectiveWindowBeats, effectiveTauSetting, gated);
     }
     c.analysed = true;
 
@@ -649,7 +658,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       beatsAvailable: a.beatsAvailable,
       beatsUsed: a.beatsUsed,
       tau: a.tau,
-      tauMethod: tauSetting === 'auto' ? a.tauMethod : 'manual',
+      tauMethod: effectiveTauSetting === 'auto' ? a.tauMethod : 'manual',
       d2: a.d2.valid ? a.d2.d2 : null,
       d2R2: a.d2.r2,
       npe: a.npe,
@@ -688,8 +697,8 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     }
   }, [
     rr,
-    windowBeats,
-    tauSetting,
+    effectiveWindowBeats,
+    effectiveTauSetting,
     isHidden,
     isPowered,
     quality.sqiGated,
@@ -699,12 +708,12 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
 
   // ── Per-beat cached view data, Markov Info Flow, and precomputed point cloud ──
   const viewData = useMemo(() => {
-    const slice = rr.length > windowBeats ? rr.slice(-windowBeats) : rr;
+    const slice = rr.length > effectiveWindowBeats ? rr.slice(-effectiveWindowBeats) : rr;
     if (slice.length < 2) frameRef.current = null;
     const frame = updateViewFrame(frameRef.current, slice);
     frameRef.current = slice.length >= 2 ? frame : null;
     return { slice, frame };
-  }, [rr, windowBeats]);
+  }, [rr, effectiveWindowBeats]);
 
   // Compute Markov Info Flow & Scaling Index locally on the exact displayed slice & displayTau
   // (skipped while hidden or powered off; cached per beat outside 60 fps canvas draw loops)
@@ -755,11 +764,11 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     quality.isStale
   ]);
 
-  const version = `${signature}|${windowBeats}|${displayTau}|${colorMode}|${ghost?.id ?? 0}|${localInfoFlow.occupiedCells}`;
+  const version = `${signature}|${effectiveWindowBeats}|${displayTau}|${colorMode}|${ghost?.id ?? 0}|${localInfoFlow.occupiedCells}`;
   const liveRef = useRef<LiveView>(null as unknown as LiveView);
   liveRef.current = {
     version,
-    settingsKey: `${windowBeats}|${displayTau}`,
+    settingsKey: `${effectiveWindowBeats}|${displayTau}`,
     cloud: pointCloud,
     frame: viewData.frame,
     colorMode,
@@ -770,7 +779,7 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     infoFlow: localInfoFlow,
     isDarkMode,
     lens,
-    view
+    view: effectiveView
   };
 
   const curvesLiveRef = useRef({ curves, curveTab, isDarkMode, lens, hasSignal: quality.hasSignal });
@@ -1015,8 +1024,12 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
     const lagMul: 1 | 2 = L.view === 'xz' ? 2 : 1;
     const pal = dark ? LORENZ_PALETTE_DARK : LORENZ_PALETTE_LIGHT;
 
-    ctx.fillStyle = dark ? '#07090e' : '#f8fafc';
-    ctx.fillRect(0, 0, width, height);
+    if (dark) {
+      ctx.fillStyle = '#07090e';
+      ctx.fillRect(0, 0, width, height);
+    } else {
+      ctx.clearRect(0, 0, width, height);
+    }
 
     const padL = 48;
     const padB = 30;
@@ -1782,15 +1795,36 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
   const infoAccentRose = isDarkMode ? '#fb7185' : '#e11d48';
   const infoAccentTeal = isDarkMode ? '#2dd4bf' : '#0d9488';
 
+  const intuitiveSummary = useMemo(
+    () =>
+      computeLorenzIntuitiveSummary({
+        ready: summary.ready,
+        state: summary.state,
+        d2: summary.d2,
+        predictability: summary.predictability,
+        lle: summary.lle,
+        netInfoFlow: localInfoFlow.netInfoFlow,
+        infoFlowReady: localInfoFlow.ready,
+        sqiGated: quality.sqiGated,
+        isStale: quality.isStale,
+        isDerivedRr
+      }),
+    [summary, localInfoFlow.netInfoFlow, localInfoFlow.ready, quality.sqiGated, quality.isStale, isDerivedRr]
+  );
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: 'Heart Rhythm Shape',
+        intuitive: '3D Rhythm Shape',
         empirical: 'Takens Phase-Space Attractor'
       }}
-      subtitle={subtitle}
+      subtitle={
+        isIntuitive
+          ? `Three heartbeats in a row folded into a living shape`
+          : subtitle
+      }
       icon={<Orbit className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1804,10 +1838,20 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
-      headerContent={<HeaderStatusReadout value={headerStatusText} accentColor={headerAccent} />}
-      coachingPrefix={isIntuitive ? 'Heart Shape' : 'Phase Portrait'}
+      headerContent={
+        isIntuitive ? (
+          <HeaderStatusReadout
+            label="Clarity"
+            value={intuitiveSummary.loopClarityPct !== null ? `${intuitiveSummary.loopClarityPct}%` : '--'}
+            accentColor={headerAccent}
+          />
+        ) : (
+          <HeaderStatusReadout value={headerStatusText} accentColor={headerAccent} />
+        )
+      }
+      coachingPrefix={isIntuitive ? undefined : 'Phase Portrait'}
       coachingAccentColor={accent}
-      coachingCue={COACHING[lens][state]}
+      coachingCue={isIntuitive ? undefined : COACHING[lens][state]}
       audioOverride={{
         active: audioActive,
         onToggle: handleToggleAudio,
@@ -1817,665 +1861,111 @@ export const LorenzModule: React.FC<LorenzModuleProps> = ({
           ? 'Heart Shape Calm Chord (162 Hz)'
           : 'Takens Attractor Convergent Chord (162 Hz)',
         tuningSummary: summary.ready && summary.d2 !== null
-          ? `D₂ ${summary.d2.toFixed(2)} · ${STATE_LABEL[lens][state]}`
+          ? `D2 ${summary.d2.toFixed(2)} · ${STATE_LABEL[lens][state]}`
           : isIntuitive
             ? 'Warming up'
             : 'Calibrating'
       }}
     >
-      <div className="flex flex-col gap-3 min-w-0">
-        {/* Signal Quality Gate Notice (connected hardware strap only) */}
-        {quality.sqiGated && isConnected && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="font-medium leading-snug break-words">
-              {isIntuitive
-                ? 'Signal noise detected — adjust your sensor and stay still briefly. Shape updates and saved outlines are paused until beats settle.'
-                : 'Signal quality gate active (>20% beat artifacts or epoch rejected) — state transitions, IAAFT surrogate checks, and hardware baseline saves are paused until clean NN returns.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {quality.effectiveArtifactRate > 0
-                ? `${Math.round(quality.effectiveArtifactRate * 100)}% artifacts`
-                : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Stale Signal Notice (>8 s since last beat) */}
-        {quality.isStale && !quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'border-slate-700 bg-slate-900/75 text-slate-300'
-                : 'border-slate-300 bg-slate-100 text-slate-700'
-            }`}
-          >
-            <span className="leading-snug break-words">
-              {isIntuitive
-                ? 'Heartbeat stream paused — check strap contact or restart the feed to resume tracking.'
-                : 'Heartbeat feed stalled (>8 s without new RR interval) — state transitions and baseline saves paused.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">Stale stream</span>
-          </div>
-        )}
-
-        {/* Transient status notice (mute warning, baseline persistence status, pacer hint) */}
-        {statusNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 text-[11px] leading-snug break-words ${
-              statusNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-400 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-cyan-500/35 bg-cyan-950/25 text-cyan-200'
-                  : 'border-cyan-400 bg-cyan-50 text-cyan-900'
-            }`}
-          >
-            {statusNotice.text}
-          </div>
-        )}
-
-        {/* Explicit Warmup Progress Strip (never display misleading zeros before 64 clean beats) */}
-        {quality.hasSignal && !summary.ready && !quality.sqiGated && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 ${
-              isDarkMode
-                ? 'border-slate-800 bg-slate-900/50'
-                : 'border-slate-200 bg-slate-50'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
-                {isIntuitive
-                  ? `Gathering heartbeats — ${quality.beatsRemaining} more until the full shape score unlocks`
-                  : `Calibrating Takens embedding — ${quality.beatsRemaining} beats remaining for D₂, auto-τ, λ₁ & IAAFT test`}
-              </span>
-              <span
-                className={`font-mono tabular-nums text-[10px] shrink-0 ${
-                  isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                }`}
-              >
-                {Math.min(quality.beatsAvailable, MIN_ANALYSIS_BEATS)} / {MIN_ANALYSIS_BEATS} beats
-              </span>
-            </div>
-            <div
-              className={`h-1.5 w-full rounded-full overflow-hidden ${
-                isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-              }`}
-            >
-              <div
-                className="h-full bg-cyan-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, quality.warmupPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Linked Central Breath Pacer Status Strip (visible only when unified pacer is running) */}
-        {linkedPacerRunning && (
-          <div
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-emerald-500/35 bg-emerald-950/20 text-emerald-200'
-                : 'border-emerald-400/70 bg-emerald-50 text-emerald-900'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-              <Wind size={12} className="shrink-0" />
-              <span className="font-semibold">
-                {isIntuitive ? 'Breathing Guide Active' : 'Linked Breath Pacer'}
-              </span>
-              {linkedPhaseLabel && (
-                <>
-                  <span className="opacity-50" aria-hidden="true">·</span>
-                  <span className="font-mono">{linkedPhaseLabel}</span>
-                </>
-              )}
-              {linkedRateBpm !== null && (
-                <>
-                  <span className="opacity-50" aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{linkedRateBpm.toFixed(1)} /min</span>
-                </>
-              )}
-            </div>
-            <span className="text-[10px] opacity-80">
-              {isIntuitive
-                ? 'Watch the cloud fold into a smooth loop'
-                : 'Driving respiratory entrainment toward a 1D limit cycle'}
-            </span>
-          </div>
-        )}
-
-        {/* Primary 3D / 60 fps 2D Viewport (Focus Theater visibility-aware: isMinimized={isHidden}) */}
-        <div ref={stageWrapRef} className="min-w-0">
-          {view === '3d' ? (
-            <ThreeStage
-              onInit={handleInit}
-              cameraPosition={[3.4, 2.5, 3.8]}
-              cameraTarget={[0, 0, 0]}
-              autoRotate={false}
-              autoRotateSpeed={0.25}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              heightClass="h-80"
-              specLabel={specLabel}
-            />
-          ) : (
-            <div
-              className={`rounded-xl overflow-hidden border ${
-                isDarkMode
-                  ? 'border-slate-800/80 bg-[#07090e]'
-                  : 'border-slate-200 bg-slate-50'
-              }`}
-            >
-              {/* Non-overlapping 2D header strip so spec never covers upper-right high-RR points */}
-              <div
-                className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${
-                  isDarkMode
-                    ? 'border-slate-800/80 bg-[#0b0e17] text-slate-300'
-                    : 'border-slate-200 bg-white text-slate-700'
-                }`}
-              >
-                <span className="leading-snug break-words">
-                  {view === 'xz'
-                    ? isIntuitive
-                      ? 'Flat slice: this gap vs two gaps later'
-                      : '2D Delay Slice · RRₙ × RRₙ₊₂τ'
-                    : isIntuitive
-                      ? 'Flat slice: this gap vs next gap'
-                      : '2D Delay Slice · RRₙ × RRₙ₊τ'}
-                </span>
-                <span
-                  className={`tabular-nums leading-snug break-words ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-500'
-                  }`}
-                >
-                  {specLabel} · {isIntuitive ? 'Hover a dot to inspect' : 'Hover vector to inspect'}
-                </span>
-              </div>
-              <div
-                className="relative w-full h-72 cursor-crosshair"
-                onPointerMove={handle2DPointerMove}
-                onPointerLeave={handle2DPointerLeave}
-              >
-                <CanvasStage
-                  onDraw={draw2D}
-                  mode="continuous"
-                  maxFps={60}
-                  isMinimized={isHidden}
-                  isPowered={isPowered}
-                  ariaLabel={
-                    isIntuitive
-                      ? 'Flat view of the heart rhythm shape'
-                      : 'Two-dimensional slice of the Takens delay embedding'
-                  }
-                />
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Interactive Controls Strip (below viewport so 3D shape stays above the fold on mobile) */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionSegmentedControl<LorenzViewMode>
-                options={[
-                  { value: '3d', label: '3D' },
-                  { value: 'xy', label: isIntuitive ? 'Flat: next' : 'RRₙ × RRₙ₊τ' },
-                  { value: 'xz', label: isIntuitive ? 'Flat: two on' : 'RRₙ × RRₙ₊₂τ' }
-                ]}
-                value={view}
-                onChange={setView}
-                isDarkMode={isDarkMode}
-                ariaLabel={isIntuitive ? 'How to view the shape' : 'Phase-space projection'}
-              />
-              <ActionSegmentedControl<TakensWindow>
-                options={[
-                  { value: 64, label: '64' },
-                  { value: 128, label: '128' },
-                  { value: 256, label: isIntuitive ? '256 beats' : '256 beats' }
-                ]}
-                value={windowBeats}
-                onChange={setWindowBeats}
-                isDarkMode={isDarkMode}
-                ariaLabel={isIntuitive ? 'How many heartbeats to show' : 'Window length in beats'}
-              />
-              <ActionSegmentedControl<TauSetting>
-                options={[
-                  { value: 'auto', label: isIntuitive ? 'Gap: auto' : 'τ auto' },
-                  { value: 1, label: '1' },
-                  { value: 2, label: '2' },
-                  { value: 3, label: '3' }
-                ]}
-                value={tauSetting}
-                onChange={setTauSetting}
-                isDarkMode={isDarkMode}
-                ariaLabel={
-                  isIntuitive
-                    ? 'How many beats apart each corner of a dot is'
-                    : 'Embedding delay in beats'
-                }
-              />
-              <ActionSegmentedControl<LorenzColorMode>
-                options={[
-                  { value: 'infoFlow', label: isIntuitive ? 'Flow' : 'Markov Δᵢ' },
-                  { value: 'scalingAlpha', label: isIntuitive ? 'Density' : 'Scaling αᵢ' },
-                  { value: 'age', label: isIntuitive ? 'Time' : 'Age' },
-                  { value: 'accel', label: isIntuitive ? 'Speed' : 'Accel' }
-                ]}
-                value={colorMode}
-                onChange={setColorMode}
-                isDarkMode={isDarkMode}
-                ariaLabel={isIntuitive ? 'How dots are coloured' : 'Point colouring'}
-              />
-            </>
-          }
-          right={
-            <>
-              <ActionToggleButton
-                active={linkedPacerRunning}
-                onClick={handleToggleLinkedPacer}
-                icon={linkedPacerRunning ? <Square size={10} fill="currentColor" /> : <Wind size={12} />}
-                label={
-                  linkedPacerRunning
-                    ? isIntuitive
-                      ? 'Stop Guide'
-                      : 'Stop Pacer'
-                    : isIntuitive
-                      ? 'Slow Breath 6/m'
-                      : '6/m Pacer'
-                }
-                accent="emerald"
-                title={
-                  linkedPacerRunning
-                    ? 'Stop the unified Breath Pacer'
-                    : 'Start the unified Breath Pacer at 6.0 breaths/min to draw the cloud into a limit cycle'
-                }
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={showRibbon}
-                onClick={() => setShowRibbon(v => !v)}
-                icon={<Spline size={12} />}
-                label="Path"
-                title="Connect the beats in order"
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={showGrid}
-                onClick={() => setShowGrid(v => !v)}
-                icon={<Box size={12} />}
-                label={isIntuitive ? 'Guide' : 'Frame'}
-                title={
-                  isIntuitive
-                    ? 'Show a box and a line where neighbouring beats are equal'
-                    : 'Reference frame and identity line'
-                }
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={showCurves}
-                onClick={() => setShowCurves(v => !v)}
-                icon={<Activity size={12} />}
-                label={isIntuitive ? 'Curves' : 'Diagnostics'}
-                accent="cyan"
-                title={
-                  isIntuitive
-                    ? 'Show or hide live shape curves'
-                    : 'Toggle Grassberger-Procaccia scaling, AMI delay, and Rosenstein divergence curves'
-                }
-                isDarkMode={isDarkMode}
-              />
-              {view === '3d' && (
-                <ActionToggleButton
-                  active={autoOrbit}
-                  onClick={() => setAutoOrbit(v => !v)}
-                  icon={<RotateCw size={12} />}
-                  label="Slow orbit"
-                  accent="amber"
-                  title="Slowly rotate the 3D view (off by default)"
-                  isDarkMode={isDarkMode}
-                />
-              )}
-              <ActionToggleButton
-                active={!!ghost}
-                onClick={handleFreeze}
-                icon={<Snowflake size={12} />}
-                label={
-                  ghost
-                    ? isIntuitive
-                      ? 'Clear outline'
-                      : 'Clear baseline'
-                    : isIntuitive
-                      ? 'Keep outline'
-                      : 'Freeze baseline'
-                }
-                accent="violet"
-                title={
-                  isIntuitive
-                    ? 'Keep the current shape as a faint outline to compare against'
-                    : 'Freeze current attractor as a ghost overlay (persists on real connected hardware only)'
-                }
-                disabled={!ghost && !quality.canFreezeBaseline}
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                onClick={handleSnapshot}
-                icon={<Camera size={12} />}
-                label="PNG"
-                title={isIntuitive ? 'Save a picture of this view' : 'Save a snapshot of the current view'}
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-        />
-
-        {/* Tri-Lens Legend */}
-        <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] ${legendMuted}`}>
-          {colorMode === 'infoFlow' ? (
-            isIntuitive ? (
-              <>
-                <span>{swatch(pal.creationHi)}pushing outward (stirring)</span>
-                <span>{swatch(pal.dissipHi)}settling back (calming)</span>
-                <span>{swatch(pal.neutralHi)}neutral</span>
-              </>
-            ) : (
-              <>
-                <span>{swatch(pal.creationHi)}creation (+Δᵢ perturbation)</span>
-                <span>{swatch(pal.dissipHi)}dissipation (−Δᵢ relaxation)</span>
-                <span>{swatch(pal.neutralHi)}neutral</span>
-              </>
-            )
-          ) : colorMode === 'scalingAlpha' ? (
-            isIntuitive ? (
-              <>
-                <span>{swatch(pal.alphaCore)}tight main core</span>
-                <span>{swatch(pal.alphaEdge)}outer edge</span>
-                <span>{swatch(pal.alphaEctopicLo)}isolated outlier beats</span>
-              </>
-            ) : (
-              <>
-                <span>{swatch(pal.alphaCore)}sinus core (high αᵢ)</span>
-                <span>{swatch(pal.alphaEdge)}edge manifold</span>
-                <span>{swatch(pal.alphaEctopicLo)}ectopic / sparse cluster (αᵢ &lt; 0.85)</span>
-              </>
-            )
-          ) : colorMode === 'age' ? (
-            <>
-              <span>{swatch(pal.old)}older</span>
-              <span>{swatch(pal.mid)}recent</span>
-              <span>{swatch(pal.fresh)}newest</span>
-            </>
-          ) : (
-            <>
-              <span>{swatch(pal.accel)}heart speeding up</span>
-              <span>{swatch(pal.decel)}heart slowing down</span>
-              <span>{swatch(pal.steady)}steady</span>
-            </>
-          )}
-          {ghost && (
-            <span>
-              {swatch(pal.ghost)}
-              {isIntuitive ? 'kept outline' : ghost.persisted ? 'saved baseline' : 'session baseline'}
-              {ghost.d2 !== null && !isIntuitive ? ` (D₂ ${ghost.d2.toFixed(2)})` : ''}
-            </span>
-          )}
-          {pointCloud.outlierCount > 0 && (
-            <span>
-              {swatch(pal.outlier)}
-              {pointCloud.outlierCount} far-out {pointCloud.outlierCount === 1 ? 'point' : 'points'} drawn closer in
-            </span>
-          )}
-        </div>
-
-        {/* Optional 60 fps Phase Diagnostic Curve Strip (SpectrumFluid + traceMonotoneSpline) */}
-        {showCurves && (
-          <div
-            className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${
-              isDarkMode
-                ? 'border-slate-800/80 bg-[#070a10]'
-                : 'border-slate-200 bg-slate-50/90'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <span
-                className={`text-[11px] font-semibold leading-snug break-words ${
-                  isDarkMode ? 'text-slate-200' : 'text-slate-800'
-                }`}
-              >
-                {isIntuitive
-                  ? 'Live Shape Curves'
-                  : 'Takens Embedding Diagnostic Curves'}
-              </span>
-              <ActionSegmentedControl<LorenzCurveTab>
-                options={[
-                  { value: 'gp', label: isIntuitive ? 'Complexity fit' : 'G-P Scaling D₂' },
-                  { value: 'ami', label: isIntuitive ? 'Best gap' : 'AMI Delay τ' },
-                  { value: 'lle', label: isIntuitive ? 'Path drift' : 'Divergence λ₁' }
-                ]}
-                value={curveTab}
-                onChange={setCurveTab}
-                isDarkMode={isDarkMode}
-                ariaLabel="Diagnostic curve selector"
-              />
-            </div>
-            <div className="h-28 w-full rounded-lg overflow-hidden">
-              <CanvasStage
-                onDraw={drawCurves}
-                mode="continuous"
-                maxFps={60}
-                isMinimized={isHidden}
-                isPowered={isPowered}
-                ariaLabel="Live phase-space diagnostic curve"
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Primary Telemetry Grid with Honest Provenance & Dual-Lens Parity */}
-        <div
-          className={`grid grid-cols-2 gap-2 sm:gap-2.5 min-w-0 ${
-            isIntuitive ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
-          }`}
-        >
-          <MetricReadout
-            label={isIntuitive ? 'Shape complexity' : 'Correlation dim D₂'}
-            value={d2Text}
-            provenance={empiricalProv}
-            sublabel={
-              isIntuitive
-                ? '1 = clean loop · 3 = cloud'
-                : summary.ready
-                  ? `G-P fit R² ${summary.d2R2.toFixed(2)} · N = ${summary.beatsUsed}`
-                  : `Grassberger-Procaccia · min ${MIN_ANALYSIS_BEATS} beats`
-            }
-            tooltip={
-              isIntuitive
-                ? 'How tangled the shape is. A clean loop is near 1; a fuzzy cloud is near 3. Random noise sits around 2.6.'
-                : 'Correlation dimension of the 3-dimensional delay embedding, a finite-sample estimate. It cannot exceed 3, and pure noise reads about 2.6 to 2.7.'
-            }
-            accentColor={accent}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={isIntuitive ? 'Echo gap' : 'Delay τ'}
-            value={tauDisplayVal}
-            unit={tauUnit}
-            provenance={tauSetting === 'auto' ? empiricalProv : modelProv}
-            sublabel={
-              isIntuitive
-                ? summary.ready || typeof tauSetting === 'number'
-                  ? 'spacing that best unfolds the shape'
-                  : `finding best spacing (${Math.min(quality.beatsAvailable, MIN_ANALYSIS_BEATS)}/${MIN_ANALYSIS_BEATS})`
-                : tauMethodLabel
-            }
-            tooltip={
-              isIntuitive
-                ? 'Each dot uses three heartbeats. This is how many beats apart they are. Auto picks the spacing that spreads the shape out best.'
-                : 'How many beats apart the three coordinates of each point are. Auto picks the first minimum of the average mutual information.'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={isIntuitive ? 'Predictability' : 'Prediction error'}
-            value={
-              summary.ready
-                ? isIntuitive
-                  ? Math.round(summary.predictability * 100)
-                  : summary.npe.toFixed(2)
-                : '--'
-            }
-            unit={summary.ready ? (isIntuitive ? '%' : '÷ SD') : undefined}
-            provenance={modelProv}
-            sublabel={
-              isIntuitive ? 'how well three beats foretell the next' : 'k-NN · 1 beat ahead'
-            }
-            tooltip={
-              isIntuitive
-                ? 'We guess your next beat from what happened after similar moments earlier. Higher means your rhythm is easier to foresee.'
-                : 'The next interval is predicted from what followed the most similar moments earlier in the window. 0 is perfect; 1 is no better than guessing the average.'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={isIntuitive ? 'Hidden order' : 'Surrogate test'}
-            value={verdictValue}
-            provenance={modelProv}
-            sublabel={verdictSub}
-            tooltip={
-              isIntuitive
-                ? 'Checks whether your rhythm has real order beyond random wobble, by comparing it with 19 scrambled copies. Steady slow breathing can pass too.'
-                : VERDICT_TOOLTIP
-            }
-            accentColor={verdictAccent}
-            isDarkMode={isDarkMode}
-          />
-          {!isIntuitive && (
-            <>
-              <MetricReadout
-                label="Divergence λ₁"
-                value={summary.ready && summary.lle !== null ? summary.lle.toFixed(2) : '--'}
-                unit={summary.ready && summary.lle !== null ? '/ beat' : undefined}
-                provenance={exploratoryProv}
-                sublabel="Rosenstein · noise also reads > 0"
-                tooltip="Initial slope of the mean log distance between neighbouring trajectories. Only a Lyapunov exponent if the surrogate test supports deterministic structure."
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label="Surrogate D₂"
-                value={
-                  summary.ready && surrogate && surrogate.surrogateD2Mean > 0
-                    ? surrogate.surrogateD2Mean.toFixed(2)
-                    : '--'
-                }
-                provenance={modelProv}
-                sublabel={
-                  summary.ready && surrogate && surrogate.surrogateD2Mean > 0
-                    ? `± ${surrogate.surrogateD2Sd.toFixed(2)} · real ${surrogate.realD2.toFixed(2)}`
-                    : 'mean of look-alike series'
-                }
-                tooltip="D₂ of the linear look-alike series. If your D₂ is not clearly below this, the shape is explained by the spectrum alone."
-                isDarkMode={isDarkMode}
-              />
-            </>
-          )}
-        </div>
-
-        {/* Pillar 3: Pointwise Scaling Index & 3D Markov Information Flow (Dual-Lens Parity) */}
-        {localInfoFlow.ready && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 min-w-0">
-            <MetricReadout
-              label={isIntuitive ? 'Pattern tightness' : 'Scaling Index αᵢ · Δα'}
-              value={localInfoFlow.meanAlpha.toFixed(2)}
-              provenance={modelProv}
-              sublabel={
-                isIntuitive
-                  ? `spread ${localInfoFlow.deltaAlpha.toFixed(2)} · ${localInfoFlow.ectopicClusterCount} isolated`
-                  : `Δα spread ${localInfoFlow.deltaAlpha.toFixed(2)} · ${localInfoFlow.ectopicClusterCount} sparse`
-              }
-              tooltip={
-                isIntuitive
-                  ? 'Measures how tightly packed your normal beats are compared to stray outlier beats.'
-                  : 'Schmidt & Morfill pointwise scaling index αᵢ estimating local crowd density around every delay vector; Δα separates the sinus core from sparse ectopic clusters.'
-              }
-              accentColor={infoAccentViolet}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={isIntuitive ? 'Push vs settle' : 'Net Info Flow Δᵢ'}
-              value={`${localInfoFlow.netInfoFlow >= 0 ? '+' : ''}${localInfoFlow.netInfoFlow.toFixed(2)}`}
-              unit={isIntuitive ? undefined : 'bits'}
-              provenance={exploratoryProv}
-              sublabel={
-                isIntuitive
-                  ? localInfoFlow.netInfoFlow >= 0
-                    ? 'rhythm stirring outward'
-                    : 'rhythm settling inward'
-                  : localInfoFlow.netInfoFlow >= 0
-                    ? 'net perturbation'
-                    : 'net attractor relaxation'
-              }
-              tooltip={
-                isIntuitive
-                  ? 'Positive means heartbeats are moving into rarer patterns; negative means they are relaxing back toward a steady core.'
-                  : 'Mean 40 ms coarse-grained 3D Markov transition irreversibility Δᵢ (bits). Positive values mark entropy creation (perturbation); negative values mark relaxation toward denser attractor states.'
-              }
-              accentColor={localInfoFlow.netInfoFlow >= 0 ? infoAccentRose : infoAccentTeal}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={isIntuitive ? 'Stir / settle flow' : 'Creation / Dissipation'}
-              value={`+${localInfoFlow.creationFlow.toFixed(1)} / −${localInfoFlow.dissipationFlow.toFixed(1)}`}
-              unit={isIntuitive ? undefined : 'bits'}
-              provenance={exploratoryProv}
-              sublabel={isIntuitive ? 'outward vs inward steps' : '3D Markov transitions'}
-              tooltip={
-                isIntuitive
-                  ? 'Compares how strongly your rhythm branches outward versus settles back in.'
-                  : 'Decomposition of 3D Markov transition flow into positive entropy creation (+Δᵢ) and negative attractor relaxation (−Δᵢ).'
-              }
-              accentColor={infoAccentCyan}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={isIntuitive ? 'Visited zones' : '40 ms State Cells'}
-              value={localInfoFlow.occupiedCells}
-              provenance={empiricalProv}
-              sublabel={
-                isIntuitive
-                  ? 'distinct 3D rhythm regions'
-                  : `${localInfoFlow.cellSizeMs} ms coarse-grained cube`
-              }
-              tooltip={
-                isIntuitive
-                  ? 'How many separate 3D grid boxes your heartbeat pattern visited in this window.'
-                  : 'Number of occupied 40 ms cubic voxels in the 3D Takens delay space.'
-              }
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        )}
-
-        <DualLensPanel
-          classicalTitle="3D Takens Embedding, Schmidt-Morfill αᵢ & Markov Net Info Flow Δᵢ"
-          classicalBody="Delay vectors (RRₙ, RRₙ₊τ, RRₙ₊₂τ) reconstruct cardiac phase space from Kamath-sanitized NN intervals. Pointwise Scaling Index αᵢ (Schmidt & Morfill) estimates local crowd density around every vector, using Δα to separate healthy sinus cores from isolated ectopic clusters. Coarse-graining the 3D space into 40 ms cells computes Markov transition irreversibility Δᵢ = Σ P(j|i) log₂((P(j|i)+ε)/(P(i|j)+ε)): amber/coral (+Δᵢ) marks forward entropy creation (perturbation), while cyan/teal (−Δᵢ) marks reverse attractor relaxation (dissipation)."
-          classicalFormula="X(n)=[RRₙ, RRₙ₊τ, RRₙ₊₂τ] · αᵢ = d ln Nᵢ(r)/d ln r · 40 ms Markov Δᵢ (+ creation / − dissipation)"
-          frontierTitle="Attractor Geometry & Thermodynamic Information Flow"
-          frontierBody="Read as a nonlinear dynamical system, the heartbeat traces an attractor shaped by breath, baroreflex, and vagal control. Slow paced breathing near 6 breaths/min collapses the diffuse resting cloud toward a low-dimensional limit cycle, while positive creation versus negative dissipation on the 3D manifold shows where perturbations inject entropy and where vagal feedback dissipates it back toward equilibrium."
-          frontierCitation="Takens (1981) · Schmidt & Morfill (1995) · Grassberger & Procaccia (1983) · Schreiber & Schmitz (1996)"
+      {isIntuitive ? (
+        <LorenzIntuitiveBento
+          ready={summary.ready}
+          state={summary.state}
+          d2={summary.d2}
+          predictability={summary.predictability}
+          lle={summary.lle}
+          netInfoFlow={localInfoFlow.netInfoFlow}
+          infoFlowReady={localInfoFlow.ready}
+          beatsAvailable={quality.beatsAvailable}
+          minBeats={MIN_ANALYSIS_BEATS}
+          warmupPct={quality.warmupPct}
+          hasSignal={quality.hasSignal}
+          sqiGated={quality.sqiGated}
+          isStale={quality.isStale}
+          isDerivedRr={isDerivedRr}
+          view={effectiveView}
+          onChangeView={setView}
+          colorMode={colorMode}
+          onChangeColorMode={setColorMode}
+          autoOrbit={autoOrbit}
+          onToggleAutoOrbit={() => setAutoOrbit(v => !v)}
+          hasGhost={Boolean(ghost)}
+          canFreezeBaseline={quality.canFreezeBaseline}
+          onToggleGhost={handleFreeze}
+          pacerRunning={linkedPacerRunning}
+          onTogglePacer={handleToggleLinkedPacer}
+          audioActive={audioActive}
+          onToggleAudio={handleToggleAudio}
+          onSnapshot={handleSnapshot}
+          specLabel={specLabel}
+          onInit3D={handleInit}
+          onDraw2D={draw2D}
+          on2DPointerMove={handle2DPointerMove}
+          on2DPointerLeave={handle2DPointerLeave}
+          stageWrapRef={stageWrapRef}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
         />
-      </div>
+      ) : (
+        <LorenzEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isConnected={isConnected}
+          quality={quality}
+          summary={summary}
+          statusNotice={statusNotice}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          stageWrapRef={stageWrapRef}
+          view={view}
+          onChangeView={setView}
+          windowBeats={windowBeats}
+          onChangeWindowBeats={setWindowBeats}
+          tauSetting={tauSetting}
+          onChangeTauSetting={setTauSetting}
+          colorMode={colorMode}
+          onChangeColorMode={setColorMode}
+          showRibbon={showRibbon}
+          onToggleRibbon={() => setShowRibbon(v => !v)}
+          showGrid={showGrid}
+          onToggleGrid={() => setShowGrid(v => !v)}
+          showCurves={showCurves}
+          onToggleCurves={() => setShowCurves(v => !v)}
+          autoOrbit={autoOrbit}
+          onToggleAutoOrbit={() => setAutoOrbit(v => !v)}
+          ghost={ghost}
+          onFreeze={handleFreeze}
+          onSnapshot={handleSnapshot}
+          onToggleLinkedPacer={handleToggleLinkedPacer}
+          curveTab={curveTab}
+          onChangeCurveTab={setCurveTab}
+          onInit3D={handleInit}
+          onDraw2D={draw2D}
+          onDrawCurves={drawCurves}
+          on2DPointerMove={handle2DPointerMove}
+          on2DPointerLeave={handle2DPointerLeave}
+          specLabel={specLabel}
+          pal={pal as unknown as Record<string, string>}
+          pointCloud={pointCloud}
+          empiricalProv={empiricalProv}
+          modelProv={modelProv}
+          exploratoryProv={exploratoryProv}
+          d2Text={d2Text}
+          tauDisplayVal={tauDisplayVal}
+          tauUnit={tauUnit}
+          tauMethodLabel={tauMethodLabel}
+          verdict={verdict}
+          verdictValue={verdictValue}
+          verdictSub={verdictSub}
+          verdictAccent={verdictAccent}
+          surrogate={surrogate}
+          accent={accent}
+          localInfoFlow={localInfoFlow}
+        />
+      )}
     </ModuleWrapper>
   );
 };

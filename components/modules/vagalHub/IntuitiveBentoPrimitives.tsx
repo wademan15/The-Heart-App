@@ -220,6 +220,35 @@ export const IntuitiveRrOnlyFallbackCard: React.FC<{
   );
 };
 
+export const IntuitiveDerivedRrNoticeCard: React.FC<{
+  featureTitle: string;
+  isDarkMode: boolean;
+}> = ({ featureTitle, isDarkMode }) => {
+  const { cardSurface, subtleText, headingText } = getIntuitiveBentoSurface(isDarkMode);
+  return (
+    <div
+      className={`rounded-2xl border p-5 flex flex-col items-center justify-center text-center gap-2.5 min-h-[204px] min-w-0 ${cardSurface}`}
+    >
+      <span
+        className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[10px] font-semibold tracking-wide ${
+          isDarkMode
+            ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
+            : 'border-amber-400 bg-amber-50 text-amber-900'
+        }`}
+      >
+        True Beat-Timing Strap Needed
+      </span>
+      <h4 className={`text-sm font-semibold leading-snug ${headingText}`}>
+        {featureTitle} needs beat-to-beat timing
+      </h4>
+      <p className={`text-xs leading-relaxed max-w-md ${subtleText}`}>
+        Your sensor sends averaged heart speed rather than individual beat-to-beat timing, so pattern scoring stays
+        paused instead of guessing. Connect a Polar H10 or beat-timing chest strap, or try the 6/min Breath Guide.
+      </p>
+    </div>
+  );
+};
+
 export const IntuitiveCommandBar: React.FC<{
   primary?: React.ReactNode;
   controls?: React.ReactNode;

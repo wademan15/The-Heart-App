@@ -83,6 +83,9 @@ import {
 } from '../../services/resilienceDsp';
 import { resilienceCanopyAudio } from '../../services/resilienceAudio';
 import type { CimvaPersonalBaseline } from '../../services/criticalityCimva';
+import { ResilienceIntuitiveBento } from './resilience/ResilienceIntuitiveBento';
+import { ResilienceEmpiricalBento } from './resilience/ResilienceEmpiricalBento';
+import { computeResilienceIntuitiveSummary } from './resilience/resilienceIntuitiveCanvas';
 
 interface ResilienceModuleProps {
   id: string;
@@ -106,6 +109,7 @@ interface ResilienceModuleProps {
   artifactRate?: number;
   isConnected?: boolean;
   isSimulating?: boolean;
+  hasNativeRr?: boolean;
   lastBeatTime?: number;
   rrIntervals?: number[];
   chestRespBpm?: number;
@@ -297,6 +301,7 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
   artifactRate = 0,
   isConnected = false,
   isSimulating = false,
+  hasNativeRr,
   lastBeatTime,
   rrIntervals,
   chestRespBpm,
@@ -1768,22 +1773,44 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
     advancedComplexity?.ready && advancedComplexity.criticalityRegime !== 'CALIBRATING'
   );
 
+  const isDerivedRr = Boolean(isConnected && !isSimulating && hasNativeRr === false);
+  const intuitiveSummary = useMemo(
+    () =>
+      computeResilienceIntuitiveSummary({
+        display,
+        quality,
+        cimvaCsd,
+        isDerivedRr
+      }),
+    [display, quality, cimvaCsd, isDerivedRr]
+  );
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: 'Heart Rhythm Resilience',
+        intuitive: 'Adaptability',
         empirical: 'Multi-Scale Entropy & Resilience'
       }}
       subtitle={{
-        intuitive: `How rich your rhythm is, up close and zoomed out · ${statusLabel}${isFrozen ? ' · Paused' : ''}`,
-        empirical: `Refined Composite MSE (τ1–τ5) · ${statusLabel}${isFrozen ? ' · Frozen' : ''}`
+        intuitive: `How rich and flexible your heartbeat stays across 5 time scales${isFrozen ? ' · Paused' : ''}`,
+        empirical: `Refined Composite MSE (tau 1-5) · ${statusLabel}${isFrozen ? ' · Frozen' : ''}`
       }}
       icon={<Sprout className={`w-4 h-4 ${isDarkMode ? 'text-teal-400' : 'text-teal-600'}`} />}
-      headerContent={<HeaderStatusReadout label={copy.header} value={ciText} accentColor={statusColor} />}
-      coachingCue={coachingCue}
-      coachingPrefix={copy.coachingPrefix}
+      headerContent={
+        isIntuitive ? (
+          <HeaderStatusReadout
+            label="Adaptability"
+            value={intuitiveSummary.adaptabilityScorePct !== null ? `${intuitiveSummary.adaptabilityScorePct}%` : '--'}
+            accentColor={statusColor}
+          />
+        ) : (
+          <HeaderStatusReadout label={copy.header} value={ciText} accentColor={statusColor} />
+        )
+      }
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
       coachingAccentColor={statusColor}
       haloAccentHex={statusColor}
       audioOverride={{
@@ -1807,769 +1834,107 @@ export const ResilienceModule: React.FC<ResilienceModuleProps> = ({
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Signal Quality Gate Banner (>20% beat artifacts or epoch rejected) */}
-        {quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span className="font-medium leading-snug break-words">
-                {isIntuitive
-                  ? 'Signal noise detected — adjust your strap and stay still briefly. Saving and baseline updates are paused until beats settle.'
-                  : 'Signal quality gate active (>20% beat artifacts or epoch rejected) — RCMSE smoothing, auto-logging, and baseline capture paused until clean NN intervals return.'}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {quality.effectiveArtifactPct > 0 ? `${quality.effectiveArtifactPct.toFixed(0)}% artifacts` : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Warmup Progress Strip (explicit warmup states instead of misleading zeros) */}
-        {quality.warmupStage !== 'READY' && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 ${
-              isDarkMode ? 'bg-slate-900/45 border-slate-800/80' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium leading-snug break-words ${headingCls}`}>
-                {quality.warmupStage === 'WAITING'
-                  ? isIntuitive
-                    ? 'Waiting for heartbeats to start measuring adaptability...'
-                    : 'Waiting for fresh RR intervals...'
-                  : quality.warmupStage === 'COLLECTING'
-                    ? isIntuitive
-                      ? `Collecting clean heartbeats (${display.beats}/${RESILIENCE_MIN_BEATS}) before scoring`
-                      : `Warming up RCMSE window (${display.beats}/${RESILIENCE_MIN_BEATS} clean beats needed)`
-                    : isIntuitive
-                      ? `Building all 5 zoom levels (${validCount}/5 ready) — full score appears once all 5 lock`
-                      : `Defining coarse-grained scales (${validCount}/5 valid; CI withheld until all 5 pass ≥ ${RESILIENCE_MIN_MATCHES} matches)`}
-              </span>
-              <span className={`font-mono text-[10px] tabular-nums shrink-0 ${subtleCls}`}>
-                {quality.warmupPct}%
-              </span>
-            </div>
-            <div className={`h-1 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className="h-full bg-teal-500 transition-all duration-500"
-                style={{ width: `${Math.max(quality.warmupStage === 'WAITING' ? 0 : 4, quality.warmupPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Hardware / Simulation Provenance + Linked Breath Pacer Context Strip */}
-        <div
-          className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${cardSurfaceCls}`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] shrink-0">
-              <ShieldCheck
-                className={`w-3.5 h-3.5 ${
-                  hardwarePersistable
-                    ? isDarkMode
-                      ? 'text-emerald-400'
-                      : 'text-emerald-700'
-                    : isDarkMode
-                      ? 'text-amber-400'
-                      : 'text-amber-700'
-                }`}
-              />
-              <span className={headingCls}>
-                {hardwarePersistable
-                  ? isIntuitive
-                    ? 'Live Sensor · History Saved'
-                    : 'Live Hardware · Persistence Active'
-                  : isSimulating
-                    ? isIntuitive
-                      ? 'Demo Mode · Session Only'
-                      : 'Simulator Model · Storage Protected'
-                    : isIntuitive
-                      ? 'No Live Sensor · Read-Only History'
-                      : 'Standby · Connect Hardware to Persist'}
-              </span>
-            </span>
-
-            {breathCtx.source !== 'NONE' && (
-              <span className={`font-mono text-[10px] leading-snug break-words ${subtleCls}`}>
-                ·{' '}
-                {breathCtx.isPaced
-                  ? isIntuitive
-                    ? `Breathing Guide: ${breathCtx.phaseLabel ?? 'Active'}${breathCtx.rateBpm ? ` (${breathCtx.rateBpm.toFixed(1)}/min)` : ''}`
-                    : `Central Pacer: ${breathCtx.phaseLabel ?? 'Active'}${breathCtx.rateBpm ? ` · ${breathCtx.rateBpm.toFixed(1)}/min` : ''}`
-                  : `Chest ACC Resp: ${breathCtx.rateBpm?.toFixed(1) ?? '--'}/min`}
-              </span>
-            )}
-          </div>
-
-          {(canDrivePacer || onOpenBreathPacer) && (
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {canDrivePacer && (
-                <button
-                  type="button"
-                  onClick={handleToggleRecoveryPacer}
-                  className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    breathCtx.isPaced
-                      ? isDarkMode
-                        ? 'border-violet-500/50 bg-violet-500/15 text-violet-300'
-                        : 'border-violet-400 bg-violet-50 text-violet-800'
-                      : isDarkMode
-                        ? 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
-                        : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
-                  }`}
-                  title={
-                    breathCtx.isPaced
-                      ? 'Stop the linked central Breath Pacer'
-                      : 'Start the linked central Breath Pacer at 6.0 breaths/min to compare paced vs spontaneous complexity'
-                  }
-                >
-                  {breathCtx.isPaced ? <Square className="w-2.5 h-2.5" /> : <Wind className="w-3 h-3" />}
-                  <span>
-                    {breathCtx.isPaced
-                      ? isIntuitive
-                        ? 'Stop Guide'
-                        : 'Stop Pacer'
-                      : isIntuitive
-                        ? 'Try 6/m Pacer'
-                        : 'Pace 6.0/m'}
-                  </span>
-                </button>
-              )}
-              {onOpenBreathPacer && (
-                <button
-                  type="button"
-                  onClick={onOpenBreathPacer}
-                  className={`text-[10px] font-medium hover:underline whitespace-nowrap shrink-0 ${subtleCls}`}
-                >
-                  {isIntuitive ? 'Breathing Guide' : 'Breath Studio'}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Transient status notice (mute warning, demo-only anchor feedback, save feedback) */}
-        {statusNotice && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              statusNotice.tone === 'emerald'
-                ? isDarkMode
-                  ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-200'
-                  : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="leading-snug break-words">{statusNotice.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Primary Action Strip */}
-        <ModuleActionStrip
-          left={
-            <ActionSegmentedControl<ResilienceViewMode>
-              ariaLabel={isIntuitive ? 'What to show' : 'Resilience stage layout'}
-              options={[
-                { value: 'SPLIT', label: copy.viewSplit },
-                { value: 'FUZZY_CSD', label: copy.viewFuzzy },
-                { value: 'CURVE', label: copy.viewCurve },
-                { value: 'CANOPY', label: copy.viewCanopy }
-              ]}
-              value={viewMode}
-              onChange={vm => {
-                setViewMode(vm);
-                setStageHover(null);
-              }}
-              accent="emerald"
-              isDarkMode={isDarkMode}
-            />
-          }
-          right={
-            <>
-              <ActionToggleButton
-                active={Boolean(activeAnchor)}
-                onClick={toggleAnchor}
-                icon={activeAnchor ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={
-                  activeAnchor
-                    ? activeAnchor.ephemeral
-                      ? isIntuitive
-                        ? 'Clear session ref'
-                        : 'Clear Session Ref'
-                      : isIntuitive
-                        ? 'Clear reference'
-                        : 'Clear Anchor'
-                    : hardwarePersistable
-                      ? isIntuitive
-                        ? 'Keep as reference'
-                        : 'Anchor'
-                      : isIntuitive
-                        ? 'Pin for session'
-                        : 'Session Ref'
-                }
-                title={
-                  hardwarePersistable
-                    ? 'Save the current curve as a persistent hardware reference'
-                    : 'Pin the current curve in memory for this session only (not written to localStorage)'
-                }
-                accent="amber"
-                isDarkMode={isDarkMode}
-                disabled={!activeAnchor && !anchorCanSet}
-              />
-              <ActionToggleButton
-                active={isFrozen}
-                onClick={() => setIsFrozen(f => !f)}
-                icon={isFrozen ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={swayOn}
-                onClick={() => setSwayOn(v => !v)}
-                icon={<Wind className="w-3.5 h-3.5" />}
-                label="Sway"
-                title="Gentle canopy sway (off by default)"
-                accent="emerald"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-        />
-
-        {/* Fluid 60 FPS Main Stage Canvas */}
-        <div
-          className={`w-full ${stageContainerHeight} rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-          onPointerMove={handleStagePointerMove}
-          onPointerLeave={() => setStageHover(null)}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={handleDraw}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel={
-              isIntuitive
-                ? 'Curve of how rich your rhythm is at each zoom level, and a tree that grows with it'
-                : 'Multiscale Fuzzy Entropy, CIMVA Critical Slowing Down, and RCMSE resilience canopy'
-            }
-          />
-        </div>
-
-        {/* Stage Legend + Interactive Hover Readout */}
-        <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono min-w-0 ${subtleCls}`}>
-          {stageHover ? (
-            <span className={`font-semibold leading-snug break-words ${headingCls}`}>
-              {stageHover.label}
-            </span>
-          ) : viewMode === 'FUZZY_CSD' ? (
-            <>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-3 h-0.5 bg-teal-400" />
-                {isIntuitive ? 'Near zoom (1-5)' : 'Short scales (τ1-5)'}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-3 h-0.5 bg-sky-400" />
-                {isIntuitive ? 'Far zoom (6-20)' : 'Long scales (τ6-20)'}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-3 border-t border-dashed border-amber-400" />
-                {isIntuitive ? 'Slowing threshold' : 'CSD warn (AC1 0.85)'}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-3 h-0.5" style={{ background: statusColor }} /> Live
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block w-3 border-t border-dashed border-slate-400" />
-                {isIntuitive
-                  ? 'Same beats, shuffled'
-                  : `Shuffled surrogates (n=${display.surrogateCount || RESILIENCE_SURROGATES}, min-max)`}
-              </span>
-              {activeAnchor && (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block w-3 border-t border-dashed border-amber-400" />
-                  {activeAnchor.ephemeral
-                    ? isIntuitive
-                      ? 'Session ref (unsaved)'
-                      : 'Session ref (in-memory)'
-                    : isIntuitive
-                      ? 'Reference'
-                      : 'Anchor'}
-                </span>
-              )}
-            </>
-          )}
-          <span className="ml-auto tabular-nums break-words">{qualityLine}</span>
-        </div>
-
-        {/* Core 4 RCMSE Readouts with Explicit Provenance */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-          <MetricReadout
-            label={copy.ci}
-            value={ciText}
-            provenance={directProvenance}
-            sublabel={
-              display.ci === null || !quality.isSignalFresh
-                ? `${validCount}/5 ${isIntuitive ? 'zoom levels ready' : 'scales defined'}`
-                : deltaCi !== null
-                  ? isIntuitive
-                    ? `${deltaCi >= 0 ? 'up' : 'down'} ${Math.abs(deltaCi).toFixed(2)} from reference`
-                    : `Δ ${deltaCi >= 0 ? '+' : ''}${deltaCi.toFixed(2)} vs anchor`
-                  : zScore !== null
-                    ? isIntuitive
-                      ? zScore >= 0.5
-                        ? 'Above your usual'
-                        : zScore <= -0.5
-                          ? 'Below your usual'
-                          : 'Around your usual'
-                      : `z ${zScore >= 0 ? '+' : ''}${zScore.toFixed(1)} vs your log`
-                    : copy.ciSub
-            }
-            tooltip={
-              isIntuitive
-                ? 'One score for how rich and varied your rhythm is at all five zoom levels. Shown once every level has enough beats.'
-                : 'Sum of Refined Composite Sample Entropy across scales τ1..τ5. Shown only when every scale meets minimum match counts.'
-            }
-            accentColor={statusColor}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.fine}
-            value={quality.isSignalFresh && display.valid[0] ? scale1.toFixed(2) : '--'}
-            provenance={directProvenance}
-            sublabel={
-              quality.isSignalFresh && display.valid[0]
-                ? copy.fineSub
-                : isIntuitive
-                  ? 'Needs more heartbeats'
-                  : 'Needs more beats'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.coarse}
-            value={quality.isSignalFresh && display.valid[4] ? scale5.toFixed(2) : '--'}
-            provenance={directProvenance}
-            sublabel={
-              quality.isSignalFresh && display.valid[4]
-                ? copy.coarseSub
-                : isIntuitive
-                  ? 'Needs more heartbeats'
-                  : 'Needs more beats'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.margin}
-            value={persistenceText}
-            provenance={modelProvenance}
-            sublabel={
-              display.persistence === null || !quality.isSignalFresh
-                ? display.ci === null
-                  ? isIntuitive
-                    ? 'Needs all 5 zoom levels'
-                    : 'Needs all 5 scales'
-                  : 'Needs more beats'
-                : isIntuitive
-                  ? display.persistenceSig
-                    ? 'Clearly better than shuffled'
-                    : 'About the same as shuffled'
-                  : `${copy.marginSub} · ${display.persistenceSig ? 'p ≤ 0.05' : 'n.s.'}`
-            }
-            tooltip={
-              isIntuitive
-                ? 'Compares how well your rhythm stays rich when zoomed out against the same beats in random order. Higher means real structure.'
-                : 'Least-squares slope advantage of RCMSE across scales 1 to 5 vs the shuffled surrogate ensemble. Positive and significant indicates true cross-scale memory.'
-            }
-            accentColor={
-              display.persistenceSig && (display.persistence ?? 0) > 0 && quality.isSignalFresh
-                ? isDarkMode
-                  ? '#2dd4bf'
-                  : '#0f766e'
-                : undefined
-            }
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Pillar 3: Multiscale FuzzyEn, PD2, Hayano λ25s, 1/f β & CIMVA Critical Slowing Down */}
-        {(advancedComplexity?.ready || cimvaCsd?.ready) && (
-          <div className="flex flex-col gap-2.5 min-w-0">
-            {advancedComplexity?.fatTailBurstFlag && (
-              <div
-                className={`rounded-lg border px-3 py-1.5 text-[11px] leading-snug break-words ${
-                  isDarkMode
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                    : 'border-amber-300 bg-amber-50 text-amber-900'
-                }`}
-              >
-                <strong>
-                  {isIntuitive
-                    ? `Sudden Heart-Rate Surges Detected (${advancedComplexity.nonGaussianityLambda25.toFixed(2)}):`
-                    : `Hayano Fat-Tail Burst Detected (λ25s = ${advancedComplexity.nonGaussianityLambda25.toFixed(2)}):`}
-                </strong>{' '}
-                {isIntuitive
-                  ? 'Sharp, uneven spikes appeared in your rhythm — brief bursts like these often reflect sympathetic tension or movement.'
-                  : 'Leptokurtic intermittent heart-rate surges detected — non-Gaussian bursts increase sympathetic stress load.'}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-              <MetricReadout
-                label={copy.fuzzyCard}
-                value={
-                  preparedFuzzy.ready
-                    ? `${preparedFuzzy.area1to5.toFixed(1)} / ${
-                        preparedFuzzy.hasScale6Plus ? preparedFuzzy.area6to20.toFixed(1) : '--'
-                      }`
-                    : '--'
-                }
-                provenance={directProvenance}
-                sublabel={copy.fuzzySub}
-                accentColor={isDarkMode ? '#2dd4bf' : '#0f766e'}
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label={copy.pd2Card}
-                value={pd2Valid ? advancedComplexity!.pd2Median.toFixed(2) : '--'}
-                provenance={modelProvenance}
-                sublabel={
-                  pd2Valid
-                    ? `range ${advancedComplexity!.pd2Min.toFixed(1)}-${advancedComplexity!.pd2Max.toFixed(1)}`
-                    : copy.pd2Sub
-                }
-                accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label={copy.lambdaCard}
-                value={advancedComplexity?.ready ? advancedComplexity.nonGaussianityLambda25.toFixed(2) : '--'}
-                provenance={modelProvenance}
-                sublabel={
-                  advancedComplexity?.ready
-                    ? advancedComplexity.fatTailBurstFlag
-                      ? copy.lambdaSubBurst
-                      : copy.lambdaSubCalm
-                    : isIntuitive
-                      ? 'warming up'
-                      : 'calibrating'
-                }
-                accentColor={
-                  advancedComplexity?.fatTailBurstFlag
-                    ? isDarkMode
-                      ? '#fbbf24'
-                      : '#b45309'
-                    : isDarkMode
-                      ? '#94a3b8'
-                      : '#64748b'
-                }
-                isDarkMode={isDarkMode}
-              />
-              <MetricReadout
-                label={copy.betaCard}
-                value={betaValid ? advancedComplexity!.spectralSlopeBeta.toFixed(2) : '--'}
-                provenance={modelProvenance}
-                sublabel={formatCriticalityRegime(advancedComplexity?.criticalityRegime, lens)}
-                accentColor={
-                  advancedComplexity?.criticalityRegime === 'PINK_CRITICAL'
-                    ? isDarkMode
-                      ? '#2dd4bf'
-                      : '#0f766e'
-                    : advancedComplexity?.criticalityRegime === 'BROWN_RIGID'
-                      ? isDarkMode
-                        ? '#fbbf24'
-                        : '#b45309'
-                      : isDarkMode
-                        ? '#a78bfa'
-                        : '#7c3aed'
-                }
-                isDarkMode={isDarkMode}
-              />
-            </div>
-
-            {cimvaCsd && (
-              <div className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${cardSurfaceCls}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0">
-                  <span className={`font-semibold leading-snug break-words min-w-0 ${headingCls}`}>
-                    {copy.cimvaPanelTitle} ·{' '}
-                    <span className={cimvaRiskColorCls}>{formatCimvaRisk(cimvaCsd.csdRiskLevel, lens)}</span>
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {onCaptureCimvaBaseline && (
-                      <button
-                        type="button"
-                        disabled={!cimvaCaptureAllowed}
-                        title={
-                          isSimulating
-                            ? 'Disabled during simulation to protect personal CIMVA baseline'
-                            : !isConnected
-                              ? 'Connect live hardware sensor to capture personal CIMVA baseline'
-                              : quality.sqiGated
-                                ? 'Paused while signal noise is elevated'
-                                : 'Capture current clean live session as personal CIMVA baseline'
-                        }
-                        onClick={() => {
-                          if (cimvaCaptureAllowed) onCaptureCimvaBaseline();
-                        }}
-                        className={`px-2 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
-                          isDarkMode
-                            ? 'bg-slate-900 border-slate-700 text-slate-200 hover:border-teal-500/60'
-                            : 'bg-white border-slate-300 text-slate-700 hover:border-teal-500'
-                        }`}
-                      >
-                        {!hardwarePersistable
-                          ? isIntuitive
-                            ? 'Live Sensor Needed'
-                            : 'Live Sensor Required'
-                          : cimvaBaseline
-                            ? isIntuitive
-                              ? 'Update Baseline'
-                              : 'Update CIMVA Baseline'
-                            : isIntuitive
-                              ? 'Save Baseline'
-                              : 'Capture CIMVA Baseline'}
-                      </button>
-                    )}
-                    {cimvaBaseline && onClearCimvaBaseline && (
-                      <button
-                        type="button"
-                        onClick={onClearCimvaBaseline}
-                        className={`px-2 py-0.5 rounded border text-[10px] whitespace-nowrap shrink-0 transition-colors ${
-                          isDarkMode
-                            ? 'border-slate-700 text-slate-400 hover:text-rose-400'
-                            : 'border-slate-300 text-slate-600 hover:text-rose-700'
-                        }`}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono tabular-nums min-w-0">
-                  <div className="min-w-0">
-                    <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>
-                      {copy.lag1Label}
-                    </span>
-                    <span className={`font-semibold break-words ${headingCls}`}>
-                      {cimvaCsd.ready ? cimvaCsd.lag1Autocorr.toFixed(2) : '--'}
-                      {cimvaCsd.personalAcDeltaPct !== null
-                        ? ` (${cimvaCsd.personalAcDeltaPct >= 0 ? '+' : ''}${cimvaCsd.personalAcDeltaPct.toFixed(0)}%)`
-                        : ''}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>
-                      {copy.varSkewLabel}
-                    </span>
-                    <span className={`font-semibold break-words ${headingCls}`}>
-                      {cimvaCsd.ready
-                        ? `${cimvaCsd.varianceShiftPct >= 0 ? '+' : ''}${cimvaCsd.varianceShiftPct.toFixed(0)}% · ${cimvaCsd.skewnessShift.toFixed(2)}`
-                        : '--'}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>
-                      {copy.flickerLabel}
-                    </span>
-                    <span className={`font-semibold break-words ${headingCls}`}>
-                      {cimvaCsd.ready ? cimvaCsd.flickeringIndex.toFixed(2) : '--'}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className={`block text-[10px] leading-snug break-words ${mutedCls}`}>
-                      {copy.weberLabel}
-                    </span>
-                    <span
-                      className={`font-semibold break-words ${
-                        cimvaCsd.ready
-                          ? cimvaCsd.weberFastRecovery
-                            ? isDarkMode
-                              ? 'text-teal-400'
-                              : 'text-teal-700'
-                            : isDarkMode
-                              ? 'text-amber-400'
-                              : 'text-amber-700'
-                          : subtleCls
-                      }`}
-                    >
-                      {cimvaCsd.ready ? (cimvaCsd.weberFastRecovery ? copy.weberFast : copy.weberSlow) : '--'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 2024-2026 Frontier Strips: DDFA & DistEn */}
-        {(ddfa || distEntropy) && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 min-w-0">
-            <DdfaThresholdStrip ddfa={ddfa} isDarkMode={isDarkMode} />
-            <DistEntropyComplexityStrip
-              distEntropy={distEntropy}
-              sampEn={
-                Number.isFinite(sampEn) && sampEn > 0
-                  ? sampEn
-                  : display.valid[0] && Number.isFinite(display.entropy[0]) && display.entropy[0] > 0
-                    ? display.entropy[0]
-                    : 0
-              }
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        )}
-
-        {/* Saved Hardware CI Trend & Export */}
-        <div
-          className={`rounded-xl border p-2.5 flex flex-col gap-2 min-w-0 ${
-            isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-white border-slate-200'
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-2 justify-between min-w-0">
-            <div className={`text-[11px] font-medium min-w-0 leading-snug break-words ${headingCls}`}>
-              {isIntuitive ? 'Your history' : 'Saved CI trend'}
-              <span className={`ml-2 font-mono text-[10px] ${subtleCls}`}>
-                {trendHover
-                  ? `${new Date(trendHover.ts).toLocaleDateString()} ${new Date(trendHover.ts).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })} · CI ${trendHover.ci.toFixed(2)}${
-                      trendHover.persistence !== null
-                        ? ` · slope ${trendHover.persistence >= 0 ? '+' : ''}${trendHover.persistence.toFixed(2)}`
-                        : ''
-                    } · ${trendHover.beats} beats`
-                  : personalBand
-                    ? isIntuitive
-                      ? `shaded = your usual range (${personalBand.n} snapshots)`
-                      : `band = mean ±1σ (${personalBand.mean.toFixed(2)} ± ${personalBand.sd.toFixed(2)}, n=${personalBand.n})`
-                    : isIntuitive
-                      ? `your usual range shows after ${RESILIENCE_MIN_BAND_N} saves (${stored.log.length} so far)`
-                      : `usual-range band appears after ${RESILIENCE_MIN_BAND_N} snapshots (${stored.log.length} so far)`}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <ActionToggleButton
-                active={justLogged}
-                onClick={logSnapshot}
-                icon={justLogged ? <Check className="w-3.5 h-3.5" /> : <NotebookPen className="w-3.5 h-3.5" />}
-                label={
-                  justLogged
-                    ? isIntuitive
-                      ? 'Saved'
-                      : 'Logged'
-                    : isIntuitive
-                      ? 'Save now'
-                      : canLogToMemory
-                        ? 'Log to Memory'
-                        : 'Log Snapshot'
-                }
-                title={
-                  !persistenceGuard.allowed
-                    ? persistenceGuard.reason === 'SIMULATING'
-                      ? 'Disabled in demo mode — live hardware required'
-                      : persistenceGuard.reason === 'DISCONNECTED'
-                        ? 'Connect live hardware sensor to log snapshots'
-                        : persistenceGuard.reason === 'SQI_GATED'
-                          ? 'Paused while signal artifacts exceed 20%'
-                          : 'Available once all 5 clean scales are ready'
-                    : canLogToMemory
-                      ? 'Save to your resilience trend and to Coherence Memory'
-                      : 'Save to your resilience trend'
-                }
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                disabled={!persistenceGuard.allowed}
-              />
-              {stored.log.length > 0 && (
-                <ActionToggleButton
-                  active={false}
-                  onClick={exportCsv}
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="CSV"
-                  title="Export saved hardware resilience log as CSV"
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                />
-              )}
-              <ActionToggleButton
-                active={confirmClear}
-                onClick={clearLog}
-                icon={<Trash2 className="w-3.5 h-3.5" />}
-                label={
-                  confirmClear
-                    ? isIntuitive
-                      ? 'Tap again to clear'
-                      : 'Confirm Clear'
-                    : isIntuitive
-                      ? `Clear history (${stored.log.length})`
-                      : `Clear Log (${stored.log.length})`
-                }
-                accent="rose"
-                isDarkMode={isDarkMode}
-                disabled={stored.log.length === 0}
-              />
-            </div>
-          </div>
-          <div
-            className="w-full h-16 cursor-crosshair"
-            onPointerMove={handleTrendPointerMove}
-            onPointerLeave={() => setTrendHover(null)}
-          >
-            <CanvasStage
-              mode="ondemand"
-              redrawKey={`${stored.log.length}-${stored.log[0]?.ts ?? 0}-${display.computedAt}-${
-                activeAnchor ? `${activeAnchor.ts}-${activeAnchor.ephemeral ? 'e' : 'p'}` : 'none'
-              }-${isDarkMode}-${statusColor}-${quality.isSignalFresh}-${trendHover?.ts ?? 0}`}
-              onDraw={handleTrendDraw}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Your saved resilience scores with your usual range'
-                  : 'Saved complexity index snapshots with personal baseline band and live value'
-              }
-            />
-          </div>
-        </div>
-
-        {/* Tri-Lens Scientific Panel */}
-        <DualLensPanel
-          laymanTitle="Measuring Deep Adaptability Across Short & Long Time Scales"
-          laymanBody="True heart resilience is not a rigid metronome and not random static — it is the ability to stay rich and adaptable whether you look beat-by-beat or zoom out across longer stretches. Comparing your live curve against scrambled copies of your own beats confirms that the richness is real living structure rather than sensor noise, while rolling stability checks spot fatigue or strain early."
-          laymanTakeaway="Intuitive cue: A curve that stays elevated above the dashed shuffled band across all 5 zoom levels signals deep, flexible adaptability."
-          classicalTitle="Refined Composite MSE (τ1-5), 20-Scale RC-FuzzyEn, PD2, Hayano λ25s & CIMVA CSD"
-          classicalBody="Refined Composite Multiscale Entropy (RCMSE) pools template matches across all τ start offsets (m=2, r=0.15σ) and tests against 19 shuffled surrogates to separate true multiscale complexity from uncorrelated noise. Continuous exponential fuzzy membership (RC-FuzzyEn across 20 scales, Area 1-5 vs Area 6-20) stabilizes short recordings. Skinner-Vybiral PD2 tracks non-stationary dimensionality, Hayano λ25s detects leptokurtic fat-tail bursts, 1/f slope β monitors pink criticality (~ -1), and Ahmad & Seely's rolling CIMVA engine (10m window, 2m step) tracks Critical Slowing Down alongside Weber's 35.5 ms RMSSD recovery split."
-          classicalFormula="RCMSE(τ) = -ln(ΣA_k / ΣB_k) · FuzzyEn(τ1..20) · PD2 · λ25s · 1/f β ≈ -1.0 · CIMVA CSD (Lag-1 AC, Var, Skew, Weber 35.5ms)"
-          frontierTitle="Edge-of-Chaos Pink Criticality & Adaptive Fractal Branching"
-          frontierBody="Healthy living systems operate near a 1/f pink critical boundary — neither frozen into brown rigidity nor dissolved into white noise. Persistent information across nested temporal horizons reflects multi-loop autonomic memory, while Critical Slowing Down reveals shrinking basin elasticity before a physiological state transition occurs."
-          frontierCitation="Costa (2002) · Wu (2014) · Chen (2007) · Skinner & Vybiral · Hayano (2011) · Ahmad & Seely (2009) · Weber (2010)"
+      {isIntuitive ? (
+        <ResilienceIntuitiveBento
+          display={display}
+          quality={quality}
+          cimvaCsd={cimvaCsd}
+          activeAnchor={activeAnchor}
+          anchorCanSet={anchorCanSet}
+          savedLog={stored.log}
+          canLogSnapshot={persistenceGuard.allowed}
+          justLogged={justLogged}
+          isDerivedRr={isDerivedRr}
+          isFrozen={isFrozen}
+          pacerRunning={breathCtx.isPaced}
+          canDrivePacer={canDrivePacer}
+          audioActive={audioActive}
+          audioNotice={statusNotice?.tone === 'amber' ? statusNotice.text : null}
+          onTogglePacer={handleToggleRecoveryPacer}
+          onToggleAnchor={toggleAnchor}
+          onLogSnapshot={logSnapshot}
+          onToggleFreeze={() => setIsFrozen(f => !f)}
+          onToggleAudio={handleToggleAudio}
+          onDismissAudioNotice={() => setStatusNotice(null)}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
         />
-      </div>
+      ) : (
+        <ResilienceEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isIntuitive={isIntuitive}
+          lens={lens}
+          isConnected={isConnected}
+          isSimulating={isSimulating}
+          hardwarePersistable={hardwarePersistable}
+          display={display}
+          quality={quality}
+          statusColor={statusColor}
+          validCount={validCount}
+          ciText={ciText}
+          persistenceText={persistenceText}
+          scale1={scale1}
+          scale5={scale5}
+          deltaCi={deltaCi}
+          zScore={zScore}
+          personalBand={personalBand}
+          directProvenance={directProvenance}
+          modelProvenance={modelProvenance}
+          breathCtx={breathCtx}
+          canDrivePacer={canDrivePacer}
+          onToggleRecoveryPacer={handleToggleRecoveryPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          statusNotice={statusNotice}
+          onDismissStatusNotice={() => setStatusNotice(null)}
+          viewMode={viewMode}
+          onChangeViewMode={vm => {
+            setViewMode(vm);
+            setStageHover(null);
+          }}
+          activeAnchor={activeAnchor}
+          anchorCanSet={anchorCanSet}
+          onToggleAnchor={toggleAnchor}
+          isFrozen={isFrozen}
+          onToggleFreeze={() => setIsFrozen(f => !f)}
+          swayOn={swayOn}
+          onToggleSway={() => setSwayOn(v => !v)}
+          stageContainerHeight={stageContainerHeight}
+          onStagePointerMove={handleStagePointerMove}
+          onStagePointerLeave={() => setStageHover(null)}
+          onDraw={handleDraw}
+          stageHover={stageHover}
+          qualityLine={qualityLine}
+          advancedComplexity={advancedComplexity}
+          preparedFuzzy={preparedFuzzy}
+          pd2Valid={pd2Valid}
+          betaValid={betaValid}
+          cimvaCsd={cimvaCsd}
+          cimvaRiskColorCls={cimvaRiskColorCls}
+          cimvaCaptureAllowed={cimvaCaptureAllowed}
+          cimvaBaseline={cimvaBaseline}
+          onCaptureCimvaBaseline={onCaptureCimvaBaseline}
+          onClearCimvaBaseline={onClearCimvaBaseline}
+          ddfa={ddfa}
+          distEntropy={distEntropy}
+          sampEn={sampEn}
+          stored={stored}
+          trendHover={trendHover}
+          onTrendPointerMove={handleTrendPointerMove}
+          onTrendPointerLeave={() => setTrendHover(null)}
+          onTrendDraw={handleTrendDraw}
+          justLogged={justLogged}
+          onLogSnapshot={logSnapshot}
+          canLogToMemory={canLogToMemory}
+          persistenceGuard={persistenceGuard}
+          onExportCsv={exportCsv}
+          confirmClear={confirmClear}
+          onClearLog={clearLog}
+          copy={copy as unknown as Record<string, string>}
+        />
+      )}
     </ModuleWrapper>
   );
 };

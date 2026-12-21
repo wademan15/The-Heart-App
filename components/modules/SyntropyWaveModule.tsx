@@ -82,6 +82,9 @@ import {
   SyntropyMetrics,
   TakensInfoFlowMetrics
 } from '../../types';
+import { SyntropyWaveIntuitiveBento } from './syntropy_wave/SyntropyWaveIntuitiveBento';
+import { SyntropyWaveEmpiricalBento } from './syntropy_wave/SyntropyWaveEmpiricalBento';
+import { computeSyntropyWaveIntuitiveSummary } from './syntropy_wave/syntropyWaveIntuitiveCanvas';
 
 interface SyntropyWaveModuleProps {
   id: string;
@@ -104,6 +107,7 @@ interface SyntropyWaveModuleProps {
   /** Optional live hardware vs simulator provenance flags from App.tsx */
   isConnected?: boolean;
   isSimulating?: boolean;
+  hasNativeRr?: boolean;
   /** Optional latest beat timestamp (ms) for strict freshness detection */
   lastBeatTime?: number;
   /** Optional linked central Breath Pacer state & controls (never spawns a duplicate internal pacer) */
@@ -448,6 +452,7 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
   artifactRate,
   isConnected,
   isSimulating = false,
+  hasNativeRr,
   lastBeatTime,
   pacerState,
   breathConfig,
@@ -1088,8 +1093,10 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
     ({ ctx, width, height, dt }: CanvasDrawContext) => {
       const dark = isDarkMode;
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = dark ? '#070a10' : '#f8fafc';
-      ctx.fillRect(0, 0, width, height);
+      if (dark) {
+        ctx.fillStyle = '#070a10';
+        ctx.fillRect(0, 0, width, height);
+      }
 
       const s = smoothRef.current;
       const v = visRef.current;
@@ -1289,12 +1296,12 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       // Bottom-right of left pane: breath-pacing source tag
       const paceTag =
         bp.source === 'PACER'
-          ? `Pacer ${bp.bpm.toFixed(1)}/m`
+          ? `${plain ? 'Guide' : 'Pacer'} ${bp.bpm.toFixed(1)}/m`
           : bp.source === 'CHEST_ACC'
-            ? `Chest ACC ${bp.bpm.toFixed(1)}/m`
+            ? `${plain ? 'Chest' : 'Chest ACC'} ${bp.bpm.toFixed(1)}/m`
             : bp.source === 'RESP_EST'
-              ? `Resp ${bp.bpm.toFixed(1)}/m`
-              : `Idle ${bp.bpm.toFixed(1)}/m`;
+              ? `${plain ? 'Breath' : 'Resp'} ${bp.bpm.toFixed(1)}/m`
+              : `${plain ? 'Calm' : 'Idle'} ${bp.bpm.toFixed(1)}/m`;
       ctx.textAlign = 'right';
       ctx.fillStyle = mutedInk;
       ctx.fillText(paceTag, fieldW - 10, height - 10);
@@ -1416,8 +1423,10 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
     ({ ctx, width, height, elapsed }: CanvasDrawContext) => {
       const dark = isDarkMode;
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = dark ? '#070a10' : '#f8fafc';
-      ctx.fillRect(0, 0, width, height);
+      if (dark) {
+        ctx.fillStyle = '#070a10';
+        ctx.fillRect(0, 0, width, height);
+      }
 
       const cache = trendCacheRef.current;
       const pts = trendRef.current;
@@ -1665,12 +1674,43 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
     }
   })();
 
+  const isDerivedRr = Boolean(isConnected && !isSimulating && hasNativeRr === false);
+  const intuitiveSummary = useMemo(
+    () =>
+      computeSyntropyWaveIntuitiveSummary({
+        signalState,
+        regime: display.regime,
+        syn: display.syn,
+        net: display.net,
+        porta: portaIndex,
+        guzik: guzikIndex,
+        breathHeartDirection: syntropy.breathHeartDirection,
+        isDerivedRr
+      }),
+    [
+      signalState,
+      display.regime,
+      display.syn,
+      display.net,
+      portaIndex,
+      guzikIndex,
+      syntropy.breathHeartDirection,
+      isDerivedRr
+    ]
+  );
+
+  const trendRedrawKey = `${trendVersion}-${snapshots.length}-${globalLens}-${isDarkMode}-${hoveredPoint?.t ?? ''}-${signalState.signalNoisy}`;
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={L.title}
-      subtitle={L.subtitle}
+      title={plain ? 'Order vs. Chaos' : L.title}
+      subtitle={
+        plain
+          ? `Balanced organized flow between rigid lock and scattered drift`
+          : L.subtitle
+      }
       icon={<Waves size={16} />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1684,8 +1724,8 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
       mode={mode}
       theme={theme}
       isDarkMode={isDarkMode}
-      coachingPrefix={coaching.prefix}
-      coachingCue={coaching.text}
+      coachingPrefix={plain ? undefined : coaching.prefix}
+      coachingCue={plain ? undefined : coaching.text}
       coachingAccentColor={signalState.signalNoisy ? (isDarkMode ? '#fbbf24' : '#d97706') : regimeColor}
       audioOverride={{
         active: audioActive,
@@ -1701,783 +1741,141 @@ export const SyntropyWaveModule: React.FC<SyntropyWaveModuleProps> = ({
             : `${L.syn} ${display.syn}% · Net ${fmtNet(display.net)}`
       }}
       headerContent={
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono">
-          {signalState.signalNoisy ? (
-            <HeaderStatusReadout
-              label="SQI"
-              value="Paused"
-              accentColor={isDarkMode ? '#fbbf24' : '#d97706'}
-            />
-          ) : display.regime === 'CALIBRATING' ? (
-            <HeaderStatusReadout
-              label={plain ? 'Warmup' : 'Cal'}
-              value={`${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS}`}
-              accentColor={isDarkMode ? '#94a3b8' : '#64748b'}
-            />
-          ) : (
-            <>
-              <HeaderStatusReadout
-                label={plain ? 'Balance' : 'Net'}
-                value={fmtNet(display.net)}
-                accentColor={regimeColor}
-              />
-              <span className={isDarkMode ? 'text-slate-600' : 'text-slate-400'} aria-hidden="true">
-                ·
-              </span>
-              <span style={{ color: regimeColor }} className="font-semibold whitespace-nowrap">
-                {regimeLabels[display.regime]}
-              </span>
-            </>
-          )}
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Banner (pauses EMA, streaks, and snapshot recording on >20% artifacts) */}
-        {signalState.signalNoisy && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-              <span className="font-medium leading-snug break-words">
-                {plain
-                  ? 'Signal noise detected — adjust your chest strap and stay still briefly. Tracking and saving are paused until clean heartbeats return.'
-                  : 'Signal quality gate active (>20% beat artifacts or epoch rejection) — EMA smoothing, attractor streaks, and snapshot persistence paused until clean NN intervals return.'}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {signalState.artifactPct > 0 ? `${signalState.artifactPct}% artifacts` : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Master-Mute Feedback Notice (prevents UI desync when global audio is muted) */}
-        {audioNotice && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                : 'border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-[min(210px,100%)] flex-1">
-              <VolumeX size={13} className="shrink-0" />
-              <span className="leading-snug break-words">{audioNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAudioNotice(null)}
-              className="p-0.5 rounded opacity-75 hover:opacity-100 shrink-0"
-              aria-label="Dismiss audio notice"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        )}
-
-        {/* Layer 2 Canonical Tactile Action Strip */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionToggleButton
-                active={isStill}
-                onClick={() => setIsStill(v => !v)}
-                icon={isStill ? <Play size={11} /> : <Pause size={11} />}
-                label={isStill ? 'Resume' : plain ? 'Freeze' : 'Still'}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                title={
-                  isStill
-                    ? 'Resume 60 fps field animation'
-                    : 'Hold the wave field still for closer inspection'
-                }
-              />
-              {hasPacerControl && (
-                <ActionToggleButton
-                  active={pacerActive}
-                  onClick={handleToggleLinkedPacer}
-                  icon={<Wind size={11} />}
-                  label={
-                    pacerActive
-                      ? plain
-                        ? `Pacer On (${breathPacing.bpm.toFixed(1)}/m)`
-                        : `Pacer ${breathPacing.bpm.toFixed(1)}/m`
-                      : plain
-                        ? 'Guide Breath (6/m)'
-                        : 'Link Pacer 6.0/m'
-                  }
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                  title="Links directly to the central Breath Pacer (zero duplicate internal pacer)"
-                />
-              )}
-              <ActionToggleButton
-                active={false}
-                onClick={() => resetSessionCaches(false)}
-                disabled={trendRef.current.length === 0 && trailRef.current.length === 0}
-                icon={<RotateCcw size={11} />}
-                label={plain ? 'Clear Session' : 'Reset Trend'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                title="Clear the current session trend and compass trail"
-              />
-            </>
-          }
-          right={
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-              {isSimulating && (
-                <span
-                  className={`px-2 py-0.5 rounded-md border text-[10px] ${
-                    isDarkMode
-                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                      : 'border-amber-300 bg-amber-50 text-amber-800'
-                  }`}
-                >
-                  {plain ? 'Demo Signal · Model' : 'Simulated · Model Provenance'}
-                </span>
-              )}
-              {!isSimulating && signalState.isHardwareLive && (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] ${
-                    isDarkMode
-                      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                      : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                  }`}
-                >
-                  <ShieldCheck size={11} />
-                  <span>{plain ? 'Live Sensor' : 'Hardware Live'}</span>
-                </span>
-              )}
-              {display.longestStreakSec >= 5 && (
-                <span className={`tabular-nums text-[10px] ${mutedText}`}>
-                  {plain ? 'Flow streak' : 'Attractor'}{' '}
-                  <strong className={primaryText}>{fmtDuration(display.currentStreakSec)}</strong>
-                  {' · '}
-                  {plain ? 'best' : 'peak'}{' '}
-                  <strong className={primaryText}>{fmtDuration(display.longestStreakSec)}</strong>
-                </span>
-              )}
-            </div>
-          }
-        />
-
-        {/* Progressive Warmup Strip (explicit milestones instead of misleading zeros) */}
-        {warmingUp && !signalState.signalNoisy && (
-          <div
-            className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 text-[11px] ${cardBorder} ${subtleBg}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
-              <span className={mutedText}>
-                {signalState.warmupStage === 'WAITING'
-                  ? plain
-                    ? 'Waiting for heartbeat telemetry'
-                    : 'Awaiting live RR interval buffer'
-                  : signalState.warmupStage === 'CALIBRATING'
-                    ? plain
-                      ? `Warming up (${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS} beats for first score)`
-                      : `Core warmup (${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS} beats)`
-                    : plain
-                      ? `Live early reading · Full long-term accuracy at ${ALPHA2_MIN_BEATS} beats (${beatCount}/${ALPHA2_MIN_BEATS})`
-                      : `Preliminary horizon · DFA alpha2 stabilizes at ${ALPHA2_MIN_BEATS} beats (${beatCount}/${ALPHA2_MIN_BEATS})`}
-              </span>
-              <span className={`tabular-nums font-semibold ${primaryText}`}>
-                {signalState.warmupPct}%
-              </span>
-            </div>
-            <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${signalState.warmupPct}%`,
-                  backgroundColor: isDarkMode ? '#22d3ee' : '#0891b2'
-                }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {warmupMilestones.map(m => (
-                <span
-                  key={m.label}
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
-                    m.met
-                      ? isDarkMode
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-900/70 text-slate-500'
-                        : 'border-slate-200 bg-white text-slate-500'
-                  }`}
-                >
-                  {m.label} {m.min}b
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Stage 1: 60 fps Dual-Wave Interference Field + Time-Asymmetry Compass */}
-        <div className={`relative w-full h-64 sm:h-72 rounded-xl overflow-hidden border ${cardBorder}`}>
-          <CanvasStage
-            onDraw={drawInterference}
-            mode={isStill ? 'ondemand' : 'continuous'}
-            redrawKey={isStill ? `${trendVersion}-${isDarkMode}-${globalLens}-${signalState.signalNoisy}` : undefined}
-            maxFps={60}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel="Syntropy converging wave versus entropy diverging wave interference field and Porta-Guzik time asymmetry compass"
+        plain ? (
+          <HeaderStatusReadout
+            label="Flow"
+            value={intuitiveSummary.organizedFlowPct !== null ? `${intuitiveSummary.organizedFlowPct}%` : '--'}
+            accentColor={regimeColor}
           />
-        </div>
-
-        {/* Stage 2: 60 fps Fluid Session Trend Strip with Hover Inspector */}
-        <div className="flex flex-col gap-1 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
-            <span className={mutedText}>
-              {hoveredPoint
-                ? `${new Date(hoveredPoint.t).toLocaleTimeString()} · ${L.syn} ${hoveredPoint.syn.toFixed(0)}% · ${plain ? 'Balance' : 'Net'} ${fmtNet(Math.round(hoveredPoint.net))} · ${regimeLabels[hoveredPoint.regime]}`
-                : plain
-                  ? 'Session Wave History (hover to inspect)'
-                  : '30-Min Smoothed Session Trend (hover to inspect)'}
-            </span>
-            {trendStats.sampleCount >= 2 && trendStats.meanSyn !== null && (
-              <span className={`tabular-nums ${mutedText}`}>
-                {plain ? 'Avg' : 'Mean'}{' '}
-                <strong className={primaryText}>{trendStats.meanSyn.toFixed(0)}%</strong>
-                {' · '}
-                {plain ? 'Peak' : 'Max'}{' '}
-                <strong className={primaryText}>{trendStats.peakSyn?.toFixed(0)}%</strong>
-                {' · '}
-                {plain ? 'In Flow' : 'Attractor'}{' '}
-                <strong className={primaryText}>{trendStats.timeInAttractorPct}%</strong>
-              </span>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono">
+            {signalState.signalNoisy ? (
+              <HeaderStatusReadout
+                label="SQI"
+                value="Paused"
+                accentColor={isDarkMode ? '#fbbf24' : '#d97706'}
+              />
+            ) : display.regime === 'CALIBRATING' ? (
+              <HeaderStatusReadout
+                label="Cal"
+                value={`${Math.min(beatCount, CORE_MIN_BEATS)}/${CORE_MIN_BEATS}`}
+                accentColor={isDarkMode ? '#94a3b8' : '#64748b'}
+              />
+            ) : (
+              <>
+                <HeaderStatusReadout
+                  label="Net"
+                  value={fmtNet(display.net)}
+                  accentColor={regimeColor}
+                />
+                <span className={isDarkMode ? 'text-slate-600' : 'text-slate-400'} aria-hidden="true">
+                  ·
+                </span>
+                <span style={{ color: regimeColor }} className="font-semibold whitespace-nowrap">
+                  {regimeLabels[display.regime]}
+                </span>
+              </>
             )}
           </div>
-          <div
-            className={`w-full h-28 sm:h-32 rounded-xl overflow-hidden border ${cardBorder}`}
-            onMouseMove={handleTrendPointerMove}
-            onMouseLeave={handleTrendPointerLeave}
-          >
-            <CanvasStage
-              onDraw={drawTrend}
-              mode={isStill ? 'ondemand' : 'continuous'}
-              redrawKey={`${trendVersion}-${snapshots.length}-${globalLens}-${isDarkMode}-${hoveredPoint?.t ?? ''}`}
-              maxFps={60}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel="Session trend of syntropy index and net negentropy"
-            />
-          </div>
-        </div>
-
-        {/* Primary Telemetry Grid (Honest Provenance + Tri-Lens Parity) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          <MetricReadout
-            label={L.syn}
-            value={display.regime === 'CALIBRATING' ? '--' : display.syn}
-            unit="%"
-            sublabel={L.synSub}
-            provenance="EXPLORATORY"
-            accentColor={regimeColor}
-            tooltip={
-              plain
-                ? 'Smoothly averaged over about 15 seconds. Exploratory composite index.'
-                : 'Time-invariant 15 s EMA of converging vs retarded composite index (exploratory frontier construct).'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.net}
-            value={display.regime === 'CALIBRATING' ? '--' : fmtNet(display.net)}
-            unit={plain ? '' : 'Delta'}
-            sublabel={L.netSub}
-            provenance="EXPLORATORY"
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.mi}
-            value={display.regime === 'CALIBRATING' ? '--' : display.mi.toFixed(2)}
-            unit={plain ? '' : 'nats'}
-            sublabel={
-              syntropy.surrogateCount && syntropy.surrogateCount > 0
-                ? `${L.miSub} · z ${(syntropy.miZScore ?? 0) >= 0 ? '+' : ''}${(syntropy.miZScore ?? 0).toFixed(1)}`
-                : L.miSub
-            }
-            provenance={measuredProv}
-            accentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
-            tooltip={
-              plain
-                ? 'Measures how predictably each heartbeat follows the previous one.'
-                : 'Gaussian lag-1 mutual information I(X_t; X_{t+1}) computed on beat-to-beat RR intervals.'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.se}
-            value={
-              display.regime === 'CALIBRATING' || notReady(ready?.sampEn) || !(sampEn > 0)
-                ? '--'
-                : sampEn.toFixed(2)
-            }
-            unit={plain ? '' : 'nats'}
-            sublabel={
-              notReady(ready?.sampEn)
-                ? `needs ${SAMPEN_MIN_BEATS} beats`
-                : plain
-                  ? 'lower = more predictable'
-                  : `Dispersion ${syntropy.entropyDispersion.toFixed(0)}%`
-            }
-            provenance={measuredProv}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.a1}
-            value={
-              display.regime === 'CALIBRATING' || notReady(ready?.alpha1) || !(alpha1 > 0)
-                ? '--'
-                : alpha1.toFixed(2)
-            }
-            unit={plain ? '' : 'slope'}
-            sublabel={
-              notReady(ready?.alpha1)
-                ? `needs ${ALPHA1_MIN_BEATS} beats`
-                : signalState.dfaArtifactCaution
-                  ? `caution (${signalState.artifactPct}% artifacts)`
-                  : plain
-                    ? 'near 1.0 is flexible'
-                    : readiness && Number.isFinite(readiness.readinessScore) && readiness.readinessScore > 0
-                      ? `Readiness ${readiness.readinessScore.toFixed(0)}%`
-                      : '1/f ideal near 1.00'
-            }
-            provenance={measuredProv}
-            accentColor={isDarkMode ? '#34d399' : '#059669'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.a2}
-            value={
-              display.regime === 'CALIBRATING' || notReady(ready?.alpha2) || !(alpha2 > 0)
-                ? '--'
-                : alpha2.toFixed(2)
-            }
-            unit={plain ? '' : 'slope'}
-            sublabel={
-              notReady(ready?.alpha2)
-                ? `needs ${ALPHA2_MIN_BEATS} beats (${beatCount}/${ALPHA2_MIN_BEATS})`
-                : plain
-                  ? 'long-horizon rhythm'
-                  : `Asym ${syntropy.timeAsymmetryBias.toFixed(1)}%`
-            }
-            provenance={measuredProv}
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Surrogate Nonlinear Irreversibility Test + Directional Breath <-> Heart Coupling */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <MetricReadout
-            label={L.iaaftLabel}
-            value={
-              !syntropy.surrogateCount || display.regime === 'CALIBRATING'
-                ? '--'
-                : plain
-                  ? syntropy.asymSignificant
-                    ? 'Yes (p<0.05)'
-                    : 'Not clear'
-                  : `${(syntropy.asymZScore ?? 0) >= 0 ? '+' : ''}${(syntropy.asymZScore ?? 0).toFixed(2)} sigma`
-            }
-            sublabel={
-              !syntropy.surrogateCount || display.regime === 'CALIBRATING'
-                ? plain
-                  ? `needs ${SURROGATE_MIN_BEATS} beats to test`
-                  : `needs ${SURROGATE_MIN_BEATS} beats (99x IAAFT null)`
-                : plain
-                  ? syntropy.asymSignificant
-                    ? `Confirmed above chance (p = ${(syntropy.asymPValue ?? 1).toFixed(2)})`
-                    : `Could be chance (p = ${(syntropy.asymPValue ?? 1).toFixed(2)})`
-                  : `p = ${(syntropy.asymPValue ?? 1).toFixed(2)} · ${
-                      syntropy.asymSignificant
-                        ? 'nonlinear asymmetry confirmed'
-                        : 'within linear IAAFT null'
-                    }`
-            }
-            tooltip={
-              plain
-                ? 'Checks whether speeding up and slowing down truly differ, compared against 99 randomized test waves.'
-                : 'Compares detrended live Porta/Guzik time-asymmetry against 99 rank-preserving IAAFT surrogates matching both amplitude distribution and linear power spectrum.'
-            }
-            provenance="MODEL"
-            accentColor={
-              syntropy.asymSignificant
-                ? isDarkMode
-                  ? '#34d399'
-                  : '#059669'
-                : isDarkMode
-                  ? '#94a3b8'
-                  : '#64748b'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.breathDirLabel}
-            value={
-              display.regime === 'CALIBRATING'
-                ? '--'
-                : syntropy.breathHeartDirection === 'BREATH_TO_HEART'
-                  ? plain
-                    ? 'Breath -> Heart'
-                    : 'BREATH -> HEART'
-                  : syntropy.breathHeartDirection === 'HEART_TO_BREATH'
-                    ? plain
-                      ? 'Heart -> Breath'
-                      : 'HEART -> BREATH'
-                    : syntropy.breathHeartDirection === 'BALANCED'
-                      ? plain
-                        ? 'Two-way balance'
-                        : 'BALANCED'
-                      : '-- / Calibrating'
-            }
-            sublabel={
-              breathDirLive && display.regime !== 'CALIBRATING'
-                ? plain
-                  ? `Coupling strength ${syntropy.breathHeartStrength ?? 0}%`
-                  : `Phase-slope ${syntropy.breathHeartStrength ?? 0}% (${isSimulating ? 'Sim' : 'ACC/EDR'} x RR)`
-                : plain
-                  ? 'waiting for breath and heart coupling'
-                  : 'awaiting live causality (ACC/EDR x RR)'
-            }
-            tooltip={
-              plain
-                ? 'Shows whether your breathing rhythm is guiding your heart rate or responding to it.'
-                : 'Directional phase-slope coupling between respiratory wave (ACC/EDR) and beat-to-beat RR intervals.'
-            }
-            provenance={breathDirProv}
-            accentColor={
-              syntropy.breathHeartDirection === 'BREATH_TO_HEART'
-                ? isDarkMode
-                  ? '#22d3ee'
-                  : '#0891b2'
-                : syntropy.breathHeartDirection === 'HEART_TO_BREATH'
-                  ? isDarkMode
-                    ? '#f59e0b'
-                    : '#d97706'
-                  : syntropy.breathHeartDirection === 'BALANCED'
-                    ? isDarkMode
-                      ? '#34d399'
-                      : '#059669'
-                    : isDarkMode
-                      ? '#94a3b8'
-                      : '#64748b'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.shuffleLabel}
-            value={
-              !syntropy.surrogateCount || display.regime === 'CALIBRATING'
-                ? '--'
-                : plain
-                  ? (syntropy.miZScore ?? 0) >= 2
-                    ? 'Yes (strong)'
-                    : 'Weak'
-                  : `${(syntropy.miZScore ?? 0) >= 0 ? '+' : ''}${(syntropy.miZScore ?? 0).toFixed(1)} sigma`
-            }
-            sublabel={
-              !syntropy.surrogateCount || display.regime === 'CALIBRATING'
-                ? plain
-                  ? `needs ${SURROGATE_MIN_BEATS} beats to test`
-                  : `needs ${SURROGATE_MIN_BEATS} beats (99x shuffled)`
-                : (syntropy.miZScore ?? 0) >= 2
-                  ? plain
-                    ? `Clear step-to-step pattern (z ${(syntropy.miZScore ?? 0).toFixed(1)})`
-                    : 'linear lag-1 RSA memory above white noise'
-                  : plain
-                    ? 'beats look close to shuffled order'
-                    : 'weak beat-to-beat linear memory'
-            }
-            tooltip={
-              plain
-                ? 'Tests whether the order of your heartbeats has real rhythm compared against 99 randomly shuffled copies.'
-                : 'Compares live lag-1 Gaussian RSA autocorrelation (MI) against 99 Fisher-Yates shuffled RR surrogates.'
-            }
-            provenance="MODEL"
-            accentColor={
-              (syntropy.miZScore ?? 0) >= 2
-                ? isDarkMode
-                  ? '#22d3ee'
-                  : '#0891b2'
-                : isDarkMode
-                  ? '#94a3b8'
-                  : '#64748b'
-            }
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* 3D Markov Net Information Flow (Creation vs Dissipation) */}
-        {takensInfoFlow?.ready && display.regime !== 'CALIBRATING' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <MetricReadout
-              label={L.markovNet}
-              value={`${takensInfoFlow.netInfoFlow >= 0 ? '+' : ''}${takensInfoFlow.netInfoFlow.toFixed(2)}`}
-              unit="bits"
-              sublabel={
-                takensInfoFlow.netInfoFlow >= 0
-                  ? plain
-                    ? 'active change leading'
-                    : 'perturbation dominant'
-                  : plain
-                    ? 'calming settle leading'
-                    : 'relaxation dominant'
-              }
-              provenance="MODEL"
-              accentColor={
-                takensInfoFlow.netInfoFlow >= 0
-                  ? isDarkMode
-                    ? '#fb7185'
-                    : '#e11d48'
-                  : isDarkMode
-                    ? '#2dd4bf'
-                    : '#0d9488'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={L.markovCreate}
-              value={`+${takensInfoFlow.creationFlow.toFixed(2)}`}
-              unit="bits"
-              sublabel={plain ? 'outward variability' : 'active divergence'}
-              provenance="MODEL"
-              accentColor={isDarkMode ? '#fb7185' : '#e11d48'}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={L.markovDiss}
-              value={`-${takensInfoFlow.dissipationFlow.toFixed(2)}`}
-              unit="bits"
-              sublabel={plain ? 'returning to calm' : 'return-to-attractor'}
-              provenance="MODEL"
-              accentColor={isDarkMode ? '#22d3ee' : '#0891b2'}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={L.markovSpread}
-              value={takensInfoFlow.deltaAlpha.toFixed(2)}
-              sublabel={
-                plain
-                  ? `mean ${takensInfoFlow.meanAlpha.toFixed(2)} · ${takensInfoFlow.occupiedCells} zones`
-                  : `mean alpha ${takensInfoFlow.meanAlpha.toFixed(2)} · ${takensInfoFlow.occupiedCells} cells`
-              }
-              provenance="MODEL"
-              accentColor={isDarkMode ? '#a78bfa' : '#7c3aed'}
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        )}
-
-        {/* Snapshot Capture (Strictly hardware-only localStorage persistence) */}
-        <div className="flex flex-col gap-2 pt-1 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className={`text-[11px] font-mono ${mutedText}`}>
-              {plain ? 'Saved moments' : 'Horizon Snapshots'} ({snapshots.length}{' '}
-              {plain ? 'recorded' : 'entries'})
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                className={`flex items-center gap-1.5 text-[11px] font-mono cursor-pointer select-none ${mutedText}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={settledCapture}
-                  onChange={e => setSettledCapture(e.target.checked)}
-                  className="accent-cyan-500"
-                />
-                {plain ? 'Average last 15 s' : '15 s average'}
-              </label>
-              <button
-                type="button"
-                onClick={saveSnapshot}
-                disabled={!canCaptureSnapshot}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                  isDarkMode
-                    ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-300 hover:bg-cyan-500/25'
-                    : 'bg-cyan-50 border-cyan-400 text-cyan-800 hover:bg-cyan-100'
-                }`}
-              >
-                <BookmarkPlus size={12} />
-                <span>
-                  {isSimulating
-                    ? plain
-                      ? 'Pin Demo Moment'
-                      : 'Pin Session Note'
-                    : plain
-                      ? 'Save this moment'
-                      : 'Record Snapshot'}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {persistenceHint && (
-            <div className={`text-[10px] font-mono leading-snug break-words ${mutedText}`}>
-              {persistenceHint}
-            </div>
-          )}
-
-          <input
-            type="text"
-            value={noteDraft}
-            onChange={e => setNoteDraft(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && canCaptureSnapshot) saveSnapshot();
-            }}
-            maxLength={120}
-            placeholder={
-              plain
-                ? 'Add a note if you like (e.g. after breathing practice)'
-                : 'Optional note for the next snapshot (e.g. after breathwork)'
-            }
-            className={`w-full px-2.5 py-1.5 rounded-lg border text-[11px] font-mono focus:outline-none ${
-              isDarkMode
-                ? 'bg-slate-900/60 border-slate-800 text-slate-200 placeholder:text-slate-600 focus:border-cyan-500/50'
-                : 'bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-cyan-500'
-            }`}
-          />
-        </div>
-
-        {/* Snapshot Ledger */}
-        {snapshots.length > 0 && (
-          <div className="flex flex-col gap-2 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setLedgerOpen(v => !v)}
-                className={`flex items-center gap-1 text-[11px] font-mono ${
-                  isDarkMode
-                    ? 'text-slate-300 hover:text-white'
-                    : 'text-slate-700 hover:text-slate-950'
-                }`}
-                aria-expanded={ledgerOpen}
-              >
-                {ledgerOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                {ledgerOpen
-                  ? plain
-                    ? 'Show fewer'
-                    : 'Hide all snapshots'
-                  : plain
-                    ? `Show all ${snapshots.length} saved`
-                    : `Show all ${snapshots.length} snapshots`}
-              </button>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={exportSnapshotsCsv}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-mono transition-colors ${btnNeutral}`}
-                >
-                  <Download size={12} />
-                  <span>{plain ? 'Spreadsheet' : 'CSV'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={exportSnapshotsJson}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-mono transition-colors ${btnNeutral}`}
-                >
-                  <FileJson size={12} />
-                  <span>{plain ? 'File' : 'JSON'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={clearSnapshots}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono transition-colors ${
-                    confirmClear
-                      ? isDarkMode
-                        ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
-                        : 'bg-rose-50 border-rose-400 text-rose-700'
-                      : `${btnNeutral} hover:text-rose-500`
-                  }`}
-                  title="Clear all snapshots"
-                >
-                  <Trash2 size={12} />
-                  {confirmClear && <span>Confirm clear all</span>}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              {(ledgerOpen ? snapshots : snapshots.slice(0, 3)).map(s => (
-                <div
-                  key={s.id}
-                  className={`px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${subtleBg} ${cardBorder}`}
-                >
-                  <div className="min-w-[min(210px,100%)] flex-1">
-                    <div className={`font-semibold tabular-nums leading-snug break-words ${primaryText}`}>
-                      {plain
-                        ? `${L.syn} ${s.syntropyIndex}%`
-                        : `${L.syn} ${s.syntropyIndex}% · a1 ${s.alpha1} / a2 ${s.alpha2} · SampEn ${s.sampEn}`}
-                      {s.ephemeral && (
-                        <span
-                          className={`ml-2 px-1.5 py-0.5 rounded text-[9px] font-normal border ${
-                            isDarkMode
-                              ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                              : 'border-amber-300 bg-amber-50 text-amber-800'
-                          }`}
-                        >
-                          Demo · Unsaved
-                        </span>
-                      )}
-                    </div>
-                    <div className={`text-[10px] leading-snug break-words ${mutedText}`}>
-                      {new Date(s.timestamp).toLocaleString()} ·{' '}
-                      {regimeLabels[s.regime] ?? s.regime.replace(/_/g, ' ')}
-                      {s.windowSec ? ` · ${s.windowSec}s avg` : ''}
-                      {s.note ? ` · ${s.note}` : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`tabular-nums font-semibold ${
-                        isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                      }`}
-                    >
-                      {fmtNet(s.netNegentropy)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => deleteSnapshot(s.id)}
-                      className={`p-1 rounded transition-colors ${
-                        isDarkMode
-                          ? 'text-slate-500 hover:text-rose-400'
-                          : 'text-slate-400 hover:text-rose-600'
-                      }`}
-                      title={plain ? 'Delete this moment' : 'Delete this snapshot'}
-                      aria-label={plain ? 'Delete this moment' : 'Delete this snapshot'}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <DualLensPanel
-          laymanTitle="Healthy Complexity vs. Stressful Rigidity or Chaos"
-          laymanBody="A healthy heart is neither a stiff metronome nor frantic static — it sits in a lively, organized sweet spot. This instrument compares how smoothly your heartbeats organize into natural rhythm against how scattered or rigid they feel, and checks those patterns against 99 randomized shuffles so you know real order is present."
-          laymanTakeaway="Intuitive cue: Positive balance and smooth converging waves mean your rhythm is flexible, alive, and well-organized."
-          classicalTitle="Empirical Nonlinear HRV & Temporal Irreversibility"
-          classicalBody="Quantifies physiological complexity across four validated estimators: (1) Lag-1 Gaussian mutual information measuring short-term linear beat-to-beat predictability, (2) Detrended Fluctuation Analysis (DFA alpha1 >= 64 beats and alpha2 >= 400 beats targeting 1/f criticality near 1.0), (3) Sample Entropy measuring stochastic dispersion, and (4) Porta and Guzik time-irreversibility tested against 99 linearly detrended IAAFT surrogates. Estimators below minimum beat thresholds are excluded and weights renormalized; noisy epochs (>20% artifacts) pause EMA smoothing, streaks, and persistence."
-          classicalFormula="I(X_t; X_{t+1}) = -0.5 ln(1 - r1^2)  |  1/f Optimal Criticality: alpha1 ~ 1.00  |  Time Symmetry Center: Porta = Guzik = 50%"
-          frontierTitle="Fantappie & Szent-Gyorgyi Dual-Wave Syntropy Model"
-          frontierBody="Luigi Fantappie noted that the relativistic wave equation yields both retarded (diverging, entropic) and advanced (converging, syntropic) solutions. Albert Szent-Gyorgyi and Oschman (2015) proposed that living systems maintain negentropic organization by coupling biological order to converging syntropic attractors — mapped here as an exploratory balance between coherent fractal order and entropic dispersion."
-          frontierCitation="Fantappie L (1941) · Di Corpo U & Vannini A · Oschman & Oschman (2015), J Vortex Sci Technol 2:121"
+        )
+      }
+    >
+      {plain ? (
+        <SyntropyWaveIntuitiveBento
+          signalState={signalState}
+          regime={display.regime}
+          syn={display.syn}
+          net={display.net}
+          porta={portaIndex}
+          guzik={guzikIndex}
+          beatCount={beatCount}
+          coreMinBeats={CORE_MIN_BEATS}
+          breathHeartDirection={syntropy.breathHeartDirection}
+          currentStreakSec={display.currentStreakSec}
+          longestStreakSec={display.longestStreakSec}
+          isDerivedRr={isDerivedRr}
+          isStill={isStill}
+          onToggleStill={() => setIsStill(v => !v)}
+          hasPacerControl={hasPacerControl}
+          pacerActive={pacerActive}
+          onTogglePacer={handleToggleLinkedPacer}
+          audioActive={audioActive}
+          audioNotice={audioNotice}
+          onToggleAudio={handleToggleAudio}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          canReset={trendRef.current.length > 0 || trailRef.current.length > 0}
+          onReset={() => resetSessionCaches(false)}
+          canCaptureSnapshot={canCaptureSnapshot}
+          noteDraft={noteDraft}
+          onChangeNoteDraft={setNoteDraft}
+          onSaveSnapshot={saveSnapshot}
+          snapshots={snapshots}
+          onDeleteSnapshot={deleteSnapshot}
+          onDrawInterference={drawInterference}
+          onDrawTrend={drawTrend}
+          onTrendPointerMove={handleTrendPointerMove}
+          onTrendPointerLeave={handleTrendPointerLeave}
+          trendRedrawKey={trendRedrawKey}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
         />
-      </div>
+      ) : (
+        <SyntropyWaveEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isSimulating={isSimulating}
+          signalState={signalState}
+          audioNotice={audioNotice}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          isStill={isStill}
+          onToggleStill={() => setIsStill(v => !v)}
+          hasPacerControl={hasPacerControl}
+          pacerActive={pacerActive}
+          breathPacing={breathPacing}
+          onToggleLinkedPacer={handleToggleLinkedPacer}
+          canReset={trendRef.current.length > 0 || trailRef.current.length > 0}
+          onReset={() => resetSessionCaches(false)}
+          display={display}
+          regimeLabels={regimeLabels}
+          regimeColor={regimeColor}
+          warmingUp={warmingUp}
+          beatCount={beatCount}
+          warmupMilestones={warmupMilestones}
+          onDrawInterference={drawInterference}
+          onDrawTrend={drawTrend}
+          onTrendPointerMove={handleTrendPointerMove}
+          onTrendPointerLeave={handleTrendPointerLeave}
+          trendRedrawKey={trendRedrawKey}
+          hoveredPoint={hoveredPoint}
+          trendStats={trendStats}
+          syntropy={syntropy}
+          readiness={readiness}
+          alpha1={alpha1}
+          alpha2={alpha2}
+          sampEn={sampEn}
+          takensInfoFlow={takensInfoFlow}
+          measuredProv={measuredProv}
+          breathDirProv={breathDirProv}
+          breathDirLive={breathDirLive}
+          snapshots={snapshots}
+          settledCapture={settledCapture}
+          onToggleSettledCapture={setSettledCapture}
+          canCaptureSnapshot={canCaptureSnapshot}
+          onSaveSnapshot={saveSnapshot}
+          persistenceHint={persistenceHint}
+          noteDraft={noteDraft}
+          onChangeNoteDraft={setNoteDraft}
+          ledgerOpen={ledgerOpen}
+          onToggleLedger={() => setLedgerOpen(v => !v)}
+          onExportCsv={exportSnapshotsCsv}
+          onExportJson={exportSnapshotsJson}
+          confirmClear={confirmClear}
+          onClearSnapshots={clearSnapshots}
+          onDeleteSnapshot={deleteSnapshot}
+        />
+      )}
     </ModuleWrapper>
   );
 };

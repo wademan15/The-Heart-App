@@ -397,7 +397,7 @@ export const ConsolidatedSuiteRenderer: React.FC<ConsolidatedSuiteRendererProps>
       },
       {
         id: 'distribution',
-        label: { intuitive: 'Spread & Stress', empirical: 'Distribution & Baevsky', frontier: 'RR Topology & Stress' },
+        label: { intuitive: 'Spread & Calm', empirical: 'Distribution & Baevsky', frontier: 'RR Topology & Stress' },
         render: () => renderLegacyModule('distribution')
       },
       {

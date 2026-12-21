@@ -51,6 +51,9 @@ import {
 } from '../../services/distributionDsp';
 import { distributionHarmonicAudio } from '../../services/distributionAudio';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
+import { DistributionIntuitiveBento } from './distribution/DistributionIntuitiveBento';
+import { DistributionEmpiricalBento } from './distribution/DistributionEmpiricalBento';
+import { computeDistributionIntuitiveSummary } from './distribution/distributionIntuitiveCanvas';
 import {
   glide,
   smoothGaussian1D,
@@ -74,6 +77,7 @@ interface DistributionTopologyModuleProps {
   artifactRate?: number;
   isConnected?: boolean;
   isSimulating?: boolean;
+  hasNativeRr?: boolean;
   /** Linked single central Breath Pacer state & controls (never spawns a duplicate internal pacer). */
   pacerState?: {
     phase: BreathPhase;
@@ -221,6 +225,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   artifactRate = 0,
   isConnected = false,
   isSimulating = false,
+  hasNativeRr,
   pacerState,
   isPacerRunning = false,
   onSetPacerRate,
@@ -311,10 +316,14 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   }, [isHidden, isPowered]);
 
   // ---------- Per-beat cached DSP (NEVER inside 60 fps canvas draw loops) ----------
+  const effectiveBinSize: BinWidthMs = isIntuitive ? 35 : binSize;
+  const effectiveSiMode: SiMode = isIntuitive ? 'robust' : siMode;
+  const effectiveShowTinn = isIntuitive ? false : showTinn;
+  const isDerivedRr = Boolean(isConnected && !isSimulating && hasNativeRr === false);
   const sourceRr = frozenRr ?? rrIntervals;
   const stats: DistributionStats = useMemo(
-    () => computeDistribution(sourceRr, windowSel, binSize),
-    [sourceRr, windowSel, binSize]
+    () => computeDistribution(sourceRr, windowSel, effectiveBinSize),
+    [sourceRr, windowSel, effectiveBinSize]
   );
 
   const quality = useMemo(
@@ -350,14 +359,14 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
   const isSessionBaseline = sessionBaseline !== null;
 
   const renderCache = useMemo(
-    () => prepareDistributionRenderData(stats, binSize, activeBaseline),
-    [stats, binSize, activeBaseline]
+    () => prepareDistributionRenderData(stats, effectiveBinSize, activeBaseline),
+    [stats, effectiveBinSize, activeBaseline]
   );
 
   const enrichment = useMemo(() => computeDistributionEnrichment(stats), [stats]);
 
   const hasData = quality.hasData;
-  const displaySi = siMode === 'robust' ? stats.robustSi : stats.baevsky.si;
+  const displaySi = effectiveSiMode === 'robust' ? stats.robustSi : stats.baevsky.si;
   const zoneKey = classifyBaevskyZone(displaySi, hasData);
   const zone = ZONE_META[zoneKey];
   const zoneLabel = isIntuitive ? zone.intuitive : zone.empirical;
@@ -1374,26 +1383,50 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           ? 'steady'
           : null;
 
+  const intuitiveSummary = useMemo(
+    () =>
+      computeDistributionIntuitiveSummary({
+        stats,
+        quality,
+        trendSummary,
+        isDerivedRr,
+        baselineWidthDeltaMs: baseDelta ? baseDelta.widthMs : null
+      }),
+    [stats, quality, trendSummary, isDerivedRr, baseDelta]
+  );
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
       title={{
-        intuitive: 'Heartbeat Spread & Stress',
+        intuitive: 'Beat Spread & Calm',
         empirical: 'RR Distribution & Baevsky Stress'
       }}
-      subtitle={subtitleText}
+      subtitle={
+        isIntuitive
+          ? `Wide gentle hills mean relaxed room between heartbeats${frozenRr ? ' · Paused' : ''}`
+          : subtitleText
+      }
       icon={<BarChart3 className="w-4 h-4 text-amber-400" />}
       headerContent={
-        <HeaderStatusReadout
-          label={L.headerSi(siMode === 'robust')}
-          value={headerValue}
-          unit={headerUnit}
-          accentColor={headerAccent}
-        />
+        isIntuitive ? (
+          <HeaderStatusReadout
+            label="Calm"
+            value={intuitiveSummary.calmComfortPct !== null ? `${intuitiveSummary.calmComfortPct}%` : '--'}
+            accentColor={headerAccent}
+          />
+        ) : (
+          <HeaderStatusReadout
+            label={L.headerSi(siMode === 'robust')}
+            value={headerValue}
+            unit={headerUnit}
+            accentColor={headerAccent}
+          />
+        )
       }
-      coachingCue={coachingCue}
-      coachingPrefix={coachingPrefix}
+      coachingCue={isIntuitive ? undefined : coachingCue}
+      coachingPrefix={isIntuitive ? undefined : coachingPrefix}
       coachingAccentColor={headerAccent}
       haloAccentHex={zoneColor}
       audioOverride={{
@@ -1406,7 +1439,7 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
           : 'Distribution Harmonic Mirror (136.1 Hz)',
         tuningSummary: hasData
           ? isIntuitive
-            ? `Stress ${formatSiDisplay(displaySi)} · spread ${Math.round(stats.robustRangeMs)} ms`
+            ? `Calm ${intuitiveSummary.calmComfortPct ?? '--'}% · spread ${Math.round(stats.robustRangeMs)} ms`
             : `${L.headerSi(siMode === 'robust')} ${formatSiDisplay(displaySi)} · 95% span ${Math.round(stats.robustRangeMs)} ms`
           : 'Warming up'
       }}
@@ -1423,677 +1456,94 @@ export const DistributionTopologyModule: React.FC<DistributionTopologyModuleProp
       theme={theme}
       isDarkMode={isDarkMode}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Banner (independent of bimodality so neither can hide the other) */}
-        {quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span className="font-medium leading-snug break-words">
-                {isIntuitive
-                  ? 'Signal noise detected — sit still and check strap fit. Stress trend & baseline saving are paused until beats settle.'
-                  : 'SQI gate active (>20% beat artifacts or 5-min epoch <80% valid NN) — trend logging & baseline persistence paused; geometric indices are provisional.'}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {quality.effectiveArtifactRate > 0
-                ? `${Math.round(quality.effectiveArtifactRate * 100)}% ${isIntuitive ? 'glitches' : 'artifacts'}`
-                : isIntuitive
-                  ? 'Noisy signal'
-                  : 'Epoch rejected'}
-            </span>
-          </div>
-        )}
-
-        {/* Signal Freshness Notice (beats stalled > 8 s while unfrozen) */}
-        {quality.isStale && !quality.sqiGated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-slate-700 bg-slate-900/70 text-slate-300'
-                : 'border-slate-300 bg-slate-100 text-slate-700'
-            }`}
-          >
-            <span className="leading-snug break-words min-w-0">
-              {isIntuitive
-                ? 'No new heartbeat received recently — holding last distribution and pausing trend updates.'
-                : 'Beat stream stalled (>8 s since last RR interval) — trend logging & baseline saving suspended.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">{isIntuitive ? 'Waiting' : 'Stale'}</span>
-          </div>
-        )}
-
-        {/* Bimodality Caveat Banner (Malik & Camm geometric caveat — rendered independently of SQI gate) */}
-        {hasData && stats.bimodalFlag && (
-          <div
-            role="status"
-            className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] ${
-              isDarkMode
-                ? 'bg-amber-950/25 border-amber-500/35 text-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-800'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span className="leading-snug break-words min-w-0">
-              {isIntuitive
-                ? 'Two separate heartbeat clusters appeared (such as a mix of rest and movement). Geometric scores work best during one steady state.'
-                : 'Bimodal RR distribution detected (multi-state / circadian shift). Single-triangle TINN/HTI assumes a unimodal epoch; interpret geometric indices with caution.'}
-            </span>
-          </div>
-        )}
-
-        {/* Transient status notice (audio mute guard or hardware/demo baseline save feedback) */}
-        {statusNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              statusNotice.tone === 'amber'
-                ? isDarkMode
-                  ? 'border-amber-500/40 bg-amber-950/25 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
-                : isDarkMode
-                  ? 'border-cyan-500/35 bg-cyan-950/20 text-cyan-200'
-                  : 'border-cyan-300 bg-cyan-50 text-cyan-900'
-            }`}
-          >
-            <span className="leading-snug break-words min-w-0">{statusNotice.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Layer 2 Action Strip 1: Analysis Window, Bin Width & Core Controls */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionSegmentedControl<DistributionWindow>
-                ariaLabel={isIntuitive ? 'How much time to look at' : 'Analysis window'}
-                options={[
-                  { value: 1, label: isIntuitive ? '1 min' : '1m' },
-                  { value: 2, label: isIntuitive ? '2 min' : '2m' },
-                  { value: 5, label: isIntuitive ? '5 min' : '5m' },
-                  { value: 'all', label: 'All' }
-                ]}
-                value={windowSel}
-                onChange={setWindowSel}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-              <ActionSegmentedControl<BinWidthMs>
-                ariaLabel={isIntuitive ? 'Bar width' : 'Histogram bin width'}
-                options={[
-                  { value: 20, label: isIntuitive ? 'Fine' : '20' },
-                  { value: 35, label: isIntuitive ? 'Medium' : '35' },
-                  { value: 50, label: isIntuitive ? 'Coarse' : '50 ms' }
-                ]}
-                value={binSize}
-                onChange={setBinSize}
-                accent="amber"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-          right={
-            <>
-              <ActionToggleButton
-                active={siMode === 'robust'}
-                onClick={() => setSiMode(m => (m === 'robust' ? 'classic' : 'robust'))}
-                icon={<ShieldCheck className="w-3.5 h-3.5" />}
-                label={
-                  siMode === 'robust'
-                    ? isIntuitive
-                      ? 'Ignore odd beats'
-                      : 'Robust SI'
-                    : isIntuitive
-                      ? 'Count every beat'
-                      : 'Classic SI'
-                }
-                title={
-                  isIntuitive
-                    ? 'Ignore extreme outlier beats so one glitch cannot skew your stress score'
-                    : 'Robust SI uses the 2.5-97.5 percentile range so a single ectopic beat cannot spike SI'
-                }
-                accent="emerald"
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={showTinn}
-                onClick={() => setShowTinn(v => !v)}
-                icon={<Triangle className="w-3.5 h-3.5" />}
-                label={isIntuitive ? 'Triangle' : 'TINN'}
-                accent="amber"
-                isDarkMode={isDarkMode}
-              />
-              {(canStartLinkedPacer || linkedPacerRunning) && (
-                <ActionToggleButton
-                  active={linkedPacerRunning}
-                  onClick={handleBreathLinkToggle}
-                  icon={
-                    linkedPacerRunning ? (
-                      <Square className="w-3 h-3" />
-                    ) : (
-                      <Wind className="w-3.5 h-3.5" />
-                    )
-                  }
-                  label={
-                    linkedPacerRunning
-                      ? `${linkedPhaseLabel ?? 'Pacer'}${linkedRateBpm ? ` · ${linkedRateBpm.toFixed(1)}/m` : ''} · Stop`
-                      : isIntuitive
-                        ? 'Slow Breath 6/m'
-                        : 'Pace 6.0/m'
-                  }
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                  title={
-                    linkedPacerRunning
-                      ? 'Stop the unified central Breath Pacer'
-                      : 'Start the unified central Breath Pacer at 6.0 breaths/min (42/58 exhale bias) to widen RR spread and lower SI'
-                  }
-                />
-              )}
-              {onOpenBreathPacer && (
-                <button
-                  type="button"
-                  onClick={onOpenBreathPacer}
-                  className={`text-[11px] font-medium px-1.5 py-1 hover:underline shrink-0 ${subtleText}`}
-                >
-                  {isIntuitive ? 'Breath Guide ->' : 'Breath Studio ->'}
-                </button>
-              )}
-              <ActionToggleButton
-                active={Boolean(activeBaseline)}
-                onClick={markOrClearBaseline}
-                icon={activeBaseline ? <X className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
-                label={
-                  activeBaseline
-                    ? isSessionBaseline
-                      ? isIntuitive
-                        ? 'Clear demo ref'
-                        : 'Clear Session Ref'
-                      : isIntuitive
-                        ? 'Forget baseline'
-                        : 'Clear Baseline'
-                    : isIntuitive
-                      ? 'Mark as normal'
-                      : 'Mark Baseline'
-                }
-                title={
-                  activeBaseline
-                    ? isSessionBaseline
-                      ? 'Remove temporary in-memory demo reference'
-                      : 'Remove saved hardware baseline from this device'
-                    : quality.sqiGated
-                      ? 'Disabled while SQI artifact gate is active'
-                      : !hasData
-                        ? `Collect at least ${DISTRIBUTION_MIN_BEATS} clean beats first`
-                        : quality.canPersistHardware
-                          ? 'Save current distribution as your resting baseline on this device'
-                          : 'Demo / offline: sets a temporary in-memory comparison only (never saved to device)'
-                }
-                accent="violet"
-                isDarkMode={isDarkMode}
-                disabled={!activeBaseline && !quality.canSaveBaseline}
-              />
-              <ActionToggleButton
-                active={Boolean(frozenRr)}
-                onClick={toggleFreeze}
-                icon={frozenRr ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                label={frozenRr ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-            </>
-          }
-        />
-
-        {/* Warmup Progress Strip (zero misleading zeros during initial 20-beat collection) */}
-        {showWarmupStrip && (
-          <div className={`rounded-lg border px-3 py-2 flex flex-col gap-1.5 ${panelBg}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium ${strongText}`}>
-                {isIntuitive
-                  ? `Collecting clean heartbeats (${stats.sampleCount}/${DISTRIBUTION_MIN_BEATS})`
-                  : `Warming up RR distribution & Baevsky SI (${stats.sampleCount}/${DISTRIBUTION_MIN_BEATS} clean beats)`}
-              </span>
-              <span className={`font-mono text-[10px] tabular-nums ${subtleText}`}>
-                {Math.round(quality.warmupBeatsPct)}%
-              </span>
-            </div>
-            <div
-              className={`h-1 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}
-            >
-              <div
-                className="h-full bg-amber-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, quality.warmupBeatsPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Primary Status Row */}
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2 min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 min-w-0">
-            <span
-              className="text-3xl font-mono font-semibold tabular-nums leading-none"
-              style={{ color: zoneColor }}
-            >
-              {hasData ? formatSiDisplay(displaySi) : '--'}
-            </span>
-            <span className={`text-xs font-mono ${subtleText}`}>
-              {L.siCaption(siMode === 'robust')}
-            </span>
-            {hasData && (
-              <span className={`text-xs font-medium ${strongText}`}>{zoneLabel}</span>
-            )}
-          </div>
-          <div
-            className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono tabular-nums min-w-0 ${subtleText}`}
-          >
-            <span
-              className="px-2 py-0.5 rounded-md border shrink-0"
-              style={{ color: confMeta.color, borderColor: `${confMeta.color}55` }}
-              title={`${stats.sampleCount} clean beats · ${stats.durationMin.toFixed(1)} min · ${stats.corrections} ${isIntuitive ? 'glitches cleaned up' : 'artifact corrections'}`}
-            >
-              {confMeta.label} · {stats.durationMin.toFixed(1)} min
-            </span>
-            {hasData && !isIntuitive && (
-              <span className="leading-snug break-words">
-                AMo {stats.baevsky.amo}% · Mo {Math.round(moMs)} ms ·{' '}
-                {siMode === 'robust'
-                  ? `95% span ${Math.round(stats.robustRangeMs)}`
-                  : `MxDM ${Math.round(stats.baevsky.mxdm * 1000)}`}{' '}
-                ms
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* 60 fps Superfluid Histogram + KDE + TINN + Baseline Ghost */}
-        <div
-          ref={chartBoxRef}
-          className={`relative w-full h-56 rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={() => setHoverIdx(null)}
-        >
-          <CanvasStage
-            mode={frozenRr ? 'ondemand' : 'continuous'}
-            maxFps={60}
-            redrawKey={`${stats.sampleCount}-${stats.rr[stats.rr.length - 1] ?? 0}-${binSize}-${windowSel}-${showTinn}-${activeBaseline?.savedAt ?? 0}-${hoverIdx}-${zoneColor}-${isDarkMode}-${lens}-${Boolean(frozenRr)}`}
-            onDraw={handleDraw}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel={
-              isIntuitive
-                ? 'Bar chart and smooth curve of how widely your heartbeats vary'
-                : 'RR interval histogram with 60 fps kernel density curve, TINN triangle, and baseline comparison'
-            }
-          />
-          {hoverBin && (
-            <div
-              className={`pointer-events-none absolute top-2 px-2 py-1 rounded-md text-[10px] font-mono tabular-nums border max-w-[calc(100%-16px)] ${
-                isDarkMode
-                  ? 'bg-slate-900/95 border-slate-700 text-slate-200'
-                  : 'bg-white/95 border-slate-300 text-slate-800 shadow-sm'
-              }`}
-              style={
-                tooltipOnLeft
-                  ? { right: Math.max(8, chartBoxW - hoverX + 10) }
-                  : { left: Math.max(8, Math.min(hoverX + 10, chartBoxW - 180)) }
-              }
-            >
-              {Math.round(hoverBin.start)}-{Math.round(hoverBin.end)} ms{isIntuitive ? ' apart' : ''} ·{' '}
-              {hoverBin.count} beats · {hoverBin.pct.toFixed(1)}%
-            </div>
-          )}
-        </div>
-
-        {/* Legend + Non-Overlapping Export Actions */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[10px] ${isIntuitive ? '' : 'font-mono'} ${subtleText} -mt-1.5`}
-        >
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
-            <span>
-              <span style={{ color: zoneColor }}>━</span> {L.kdeLegend}
-            </span>
-            {showTinn && (
-              <span>
-                <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>┄</span>{' '}
-                {L.tinnLegend(stats.geometricValid)}
-              </span>
-            )}
-            {activeBaseline && (
-              <span>
-                <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>┄</span>{' '}
-                {isSessionBaseline
-                  ? isIntuitive
-                    ? 'demo reference (not saved)'
-                    : 'session ref (demo)'
-                  : isIntuitive
-                    ? 'saved baseline'
-                    : `baseline ${new Date(activeBaseline.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-              </span>
-            )}
-            <span>
-              <span className={isDarkMode ? 'text-rose-400' : 'text-rose-700'}>╷</span> {L.outlierLegend}
-            </span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={exportPng}
-              title={isIntuitive ? 'Save the chart as a picture' : 'Download chart as PNG'}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors ${
-                isDarkMode
-                  ? 'border-slate-800 text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
-                  : 'border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
-              }`}
-            >
-              <Download className="w-3 h-3" />
-              <span>PNG</span>
-            </button>
-            <button
-              type="button"
-              onClick={exportCsv}
-              title={isIntuitive ? 'Save the numbers as a spreadsheet' : 'Download histogram bins as CSV'}
-              disabled={!hasData}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors disabled:opacity-40 ${
-                isDarkMode
-                  ? 'border-slate-800 text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
-                  : 'border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
-              }`}
-            >
-              <FileSpreadsheet className="w-3 h-3" />
-              <span>CSV</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 60 fps Smooth SI Session Trend Strip with Hover Probe & Summary Header */}
-        <div className="flex flex-col gap-1 min-w-0">
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleText}`}>
-            <span>
-              {isIntuitive
-                ? 'Stress score over this session'
-                : `Session ${siMode === 'robust' ? 'Robust SI' : 'SI'} Trend (1 Hz)`}
-            </span>
-            {trendSummary.count >= 2 && (
-              <span className="leading-snug break-words">
-                {isIntuitive
-                  ? `Calm zone ${trendSummary.calmPct}% · avg ${trendSummary.meanSi}${trendDirLabel ? ` · ${trendDirLabel}` : ''}`
-                  : `min ${trendSummary.minSi} · mean ${trendSummary.meanSi} · max ${trendSummary.maxSi} · <=100 ${trendSummary.calmPct}%${trendDirLabel ? ` · ${trendDirLabel}` : ''}`}
-              </span>
-            )}
-          </div>
-          <div
-            className={`w-full h-20 rounded-lg border overflow-hidden cursor-crosshair ${
-              isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-            }`}
-            onPointerMove={handleTrendPointerMove}
-            onPointerLeave={handleTrendPointerLeave}
-          >
-            <CanvasStage
-              mode={frozenRr ? 'ondemand' : 'continuous'}
-              maxFps={60}
-              redrawKey={`${trendVersion}-${trendHoverVer}-${siMode}-${isDarkMode}-${lens}-${Boolean(frozenRr)}`}
-              onDraw={handleTrendDraw}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel={
-                isIntuitive
-                  ? 'Your stress score over this session'
-                  : 'Baevsky stress index smooth trend over this session'
-              }
-            />
-          </div>
-        </div>
-
-        {/* Core Geometric & Moment Readouts (Zero-Overlap Responsive Grid + Honest Provenance) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 min-w-0">
-          <MetricReadout
-            label={L.hti}
-            value={hasData ? stats.hti.toFixed(1) : '--'}
-            provenance={directProvenance}
-            sublabel={
-              geoNote ??
-              (stats.hti >= 15
-                ? isIntuitive
-                  ? 'Wide spread'
-                  : 'High dispersion'
-                : isIntuitive
-                  ? 'Narrow spread'
-                  : 'Low dispersion')
-            }
-            tooltip={
-              isIntuitive
-                ? 'How spread out your heartbeat spacing is. Higher usually means more relaxed. Reliable after 5 minutes.'
-                : 'Total NN beats divided by count in the modal 7.8125 ms (1/128 s) bin. Task Force valid on >=5 min recordings.'
-            }
-            accentColor={
-              stats.geometricValid
-                ? isDarkMode
-                  ? '#38bdf8'
-                  : '#0284c7'
-                : '#64748b'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.tinn}
-            value={hasData ? Math.round(stats.tinn) : '--'}
-            unit={hasData ? 'ms' : undefined}
-            provenance={modelProvenance}
-            sublabel={
-              geoNote ??
-              (isIntuitive
-                ? 'wider = more relaxed'
-                : `N ${Math.round(stats.tinnN)} -> M ${Math.round(stats.tinnM)}`)
-            }
-            tooltip={
-              isIntuitive
-                ? 'Width of a triangle fitted to the bar chart. Wider means your heartbeats vary more freely.'
-                : 'Base width (M - N) of the least-squares triangle fitted to the 1/128 s NN histogram (Task Force 1996).'
-            }
-            accentColor={
-              stats.geometricValid
-                ? isDarkMode
-                  ? '#fbbf24'
-                  : '#b45309'
-                : '#64748b'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.tau}
-            value={hasData && stats.negExpDecayTauMs > 0 ? Math.round(stats.negExpDecayTauMs) : '--'}
-            unit={hasData && stats.negExpDecayTauMs > 0 ? 'ms' : undefined}
-            provenance={modelProvenance}
-            sublabel={
-              !hasData
-                ? 'Warming up'
-                : stats.bimodalFlag
-                  ? isIntuitive
-                    ? '2 peaks seen'
-                    : 'Bimodal flag'
-                  : isIntuitive
-                    ? 'Glitch-safe tail'
-                    : 'Log-linear |dRR| fit'
-            }
-            tooltip={
-              isIntuitive
-                ? 'Measures how smoothly your heartbeat timing changes from beat to beat while ignoring sudden glitches.'
-                : 'Artifact-immune negative-exponential decay constant (tau) fitted to successive-difference |dRR| histogram flanks below the 90th percentile.'
-            }
-            accentColor={
-              stats.bimodalFlag
-                ? isDarkMode
-                  ? '#f59e0b'
-                  : '#b45309'
-                : isDarkMode
-                  ? '#34d399'
-                  : '#059669'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.skew}
-            value={hasData ? `${stats.skewness >= 0 ? '+' : ''}${stats.skewness.toFixed(2)}` : '--'}
-            provenance={directProvenance}
-            sublabel={skewLabel}
-            tooltip={
-              isIntuitive
-                ? 'Shows whether you had more slower beats or more quicker beats than usual.'
-                : 'Third standardized sample moment measuring asymmetry between short-RR and long-RR tails.'
-            }
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={L.kurt}
-            value={hasData ? `${stats.kurtosis >= 0 ? '+' : ''}${stats.kurtosis.toFixed(2)}` : '--'}
-            provenance={directProvenance}
-            sublabel={kurtLabel}
-            tooltip={
-              isIntuitive
-                ? 'Shows whether your beats are tightly bunched in one narrow peak or gently spread out.'
-                : 'Excess fourth sample moment relative to a Gaussian distribution (>0 peaked/leptokurtic, <0 broad/platykurtic).'
-            }
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        {/* Baseline Comparison Deltas (Visible across all lenses with plain/technical parity) */}
-        {baseDelta && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0">
-            <MetricReadout
-              label={L.deltaMo}
-              value={`${baseDelta.moMs >= 0 ? '+' : ''}${baseDelta.moMs}`}
-              unit="ms"
-              provenance={directProvenance}
-              sublabel={
-                isSessionBaseline
-                  ? isIntuitive
-                    ? 'vs demo reference'
-                    : 'vs demo session ref'
-                  : isIntuitive
-                    ? 'vs saved baseline'
-                    : 'vs hardware baseline'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={L.deltaSi}
-              value={`${baseDelta.si >= 0 ? '+' : ''}${baseDelta.si}`}
-              unit={isIntuitive ? undefined : 's^-2'}
-              provenance={directProvenance}
-              accentColor={
-                baseDelta.si <= -10
-                  ? isDarkMode
-                    ? '#34d399'
-                    : '#059669'
-                  : baseDelta.si >= 10
-                    ? isDarkMode
-                      ? '#fbbf24'
-                      : '#b45309'
-                    : undefined
-              }
-              sublabel={
-                baseDelta.si <= -10
-                  ? isIntuitive
-                    ? 'More relaxed than baseline'
-                    : 'Reduced sympathetic tension'
-                  : baseDelta.si >= 10
-                    ? isIntuitive
-                      ? 'Tighter than baseline'
-                      : 'Elevated sympathetic tension'
-                    : 'Near baseline'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={L.deltaWidth}
-              value={`${baseDelta.widthMs >= 0 ? '+' : ''}${baseDelta.widthMs}`}
-              unit="ms"
-              provenance={directProvenance}
-              sublabel={
-                baseDelta.widthPct !== null
-                  ? `${baseDelta.widthPct >= 0 ? '+' : ''}${baseDelta.widthPct}% ${isIntuitive ? 'overall spread' : '95% spread'}`
-                  : isIntuitive
-                    ? 'overall beat spread'
-                    : '95% distribution width'
-              }
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        )}
-
-        {/* Empirical + Frontier State-Space Topology Enrichment Strip (Zero Chart Duplication) */}
-        {!isIntuitive && (
-          <div className={`rounded-lg border p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 min-w-0 ${panelBg}`}>
-            <MetricReadout
-              label="Shannon Bin Entropy (H)"
-              value={enrichment.shannonEntropyBits !== null ? enrichment.shannonEntropyBits.toFixed(2) : '--'}
-              unit={enrichment.shannonEntropyBits !== null ? 'bits' : undefined}
-              provenance={exploratoryProvenance}
-              sublabel={
-                enrichment.occupiedBins > 0
-                  ? `${enrichment.occupiedBins} active ${binSize} ms bins`
-                  : 'Awaiting distribution density'
-              }
-              tooltip="Empirical Shannon entropy -sum(p_i * log2 p_i) of the active RR histogram reflecting state-space occupancy."
-              accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label="State-Space Evenness"
-              value={enrichment.evennessPct !== null ? enrichment.evennessPct.toFixed(0) : '--'}
-              unit={enrichment.evennessPct !== null ? '%' : undefined}
-              provenance={exploratoryProvenance}
-              sublabel="H / log2(occupied bins)"
-              tooltip="Normalized Pielou evenness across occupied RR bins; lower values indicate sharp concentration around one modal attractor."
-              accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label="HR-Normalized Bandwidth"
-              value={
-                enrichment.relativeBandwidthPct !== null
-                  ? enrichment.relativeBandwidthPct.toFixed(1)
-                  : '--'
-              }
-              unit={enrichment.relativeBandwidthPct !== null ? '% Mo' : undefined}
-              provenance={exploratoryProvenance}
-              sublabel="95% span / modal RR"
-              tooltip="Robust 2.5-97.5 percentile RR span normalized by modal beat period Mo, enabling cross-heart-rate plasticity comparison."
-              accentColor={isDarkMode ? '#34d399' : '#059669'}
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        )}
-
-        <DualLensPanel
-          classicalTitle="Task Force Geometric HRV & Baevsky Stress Index"
-          classicalBody="All values are derived from one Kamath-sanitized RR window. Baevsky SI uses 50 ms bins (AMo, Mo) and MxDM; the robust variant replaces max-min with the 2.5-97.5 percentile span so isolated ectopic or missed beats cannot spike SI. HTI and TINN use 1/128 s (7.8125 ms) bins with a least-squares triangle fit (true N and M bases) and are Task Force valid on recordings of 5 minutes or longer."
-          classicalFormula="SI = AMo / (2 * Mo * MxDM)   |   HTI = N / N_modal   |   TINN = M - N"
-          frontierTitle="Phase-Distribution Plasticity"
-          frontierBody="Treat the RR density curve as the probability footprint of the autonomic state space. A broad, high-entropy footprint indicates many accessible rhythms; a tall narrow peak indicates confinement to a rigid sympathetic attractor. Comparing live density against a resting hardware baseline tracks whether slow breathing or recovery is expanding that manifold. This is an exploratory framing rather than a clinical diagnostic."
-          frontierCitation="Baevsky & Chernikova (2017); Task Force ESC/NASPE (1996); Malik & Camm"
+      {isIntuitive ? (
+        <DistributionIntuitiveBento
+          stats={stats}
+          quality={quality}
+          trendSummary={trendSummary}
+          baselineWidthDeltaMs={baseDelta ? baseDelta.widthMs : null}
+          windowSel={windowSel}
+          onChangeWindow={setWindowSel}
+          hasBaseline={Boolean(activeBaseline)}
+          onToggleBaseline={markOrClearBaseline}
+          isDerivedRr={isDerivedRr}
+          isFrozen={Boolean(frozenRr)}
+          onToggleFreeze={toggleFreeze}
+          pacerRunning={linkedPacerRunning}
+          onTogglePacer={handleBreathLinkToggle}
+          audioActive={audioActive}
+          onToggleAudio={handleToggleAudio}
+          onExportPng={exportPng}
+          onDrawHill={handleDraw}
+          onHillPointerMove={handlePointerMove}
+          onHillPointerLeave={() => setHoverIdx(null)}
+          chartBoxRef={chartBoxRef}
+          hoverBin={hoverBin}
+          hoverX={hoverX}
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
         />
-      </div>
+      ) : (
+        <DistributionEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          quality={quality}
+          stats={stats}
+          hasData={hasData}
+          displaySi={displaySi}
+          moMs={moMs}
+          zoneLabel={zoneLabel}
+          zoneColor={zoneColor}
+          confMeta={confMeta}
+          geoNote={geoNote}
+          skewLabel={skewLabel}
+          kurtLabel={kurtLabel}
+          siMode={siMode}
+          onToggleSiMode={() => setSiMode(m => (m === 'robust' ? 'classic' : 'robust'))}
+          windowSel={windowSel}
+          onChangeWindow={setWindowSel}
+          binSize={binSize}
+          onChangeBinSize={setBinSize}
+          showTinn={effectiveShowTinn}
+          onToggleTinn={() => setShowTinn(v => !v)}
+          canStartLinkedPacer={canStartLinkedPacer}
+          linkedPacerRunning={linkedPacerRunning}
+          linkedPhaseLabel={linkedPhaseLabel}
+          linkedRateBpm={linkedRateBpm}
+          onBreathLinkToggle={handleBreathLinkToggle}
+          onOpenBreathPacer={onOpenBreathPacer}
+          activeBaseline={activeBaseline}
+          isSessionBaseline={isSessionBaseline}
+          onToggleBaseline={markOrClearBaseline}
+          frozenRr={frozenRr}
+          onToggleFreeze={toggleFreeze}
+          statusNotice={statusNotice}
+          onDismissStatusNotice={() => setStatusNotice(null)}
+          showWarmupStrip={showWarmupStrip}
+          chartBoxRef={chartBoxRef}
+          onDrawHill={handleDraw}
+          onHillPointerMove={handlePointerMove}
+          onHillPointerLeave={() => setHoverIdx(null)}
+          hoverBin={hoverBin}
+          hoverX={hoverX}
+          onExportPng={exportPng}
+          onExportCsv={exportCsv}
+          trendSummary={trendSummary}
+          trendDirLabel={trendDirLabel}
+          trendVersion={trendVersion}
+          trendHoverVer={trendHoverVer}
+          onTrendDraw={handleTrendDraw}
+          onTrendPointerMove={handleTrendPointerMove}
+          onTrendPointerLeave={handleTrendPointerLeave}
+          baseDelta={baseDelta}
+          enrichment={enrichment}
+          directProvenance={directProvenance}
+          modelProvenance={modelProvenance}
+          exploratoryProvenance={exploratoryProvenance}
+        />
+      )}
     </ModuleWrapper>
   );
 };
