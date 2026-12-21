@@ -540,8 +540,9 @@ export function drawFluidBeatTemplate(
       ctx.fillText(txt, midX, y - 3);
     };
 
-    drawBracket(f.pOnset, f.qrsOnset, 0, labels.pr, c.prColor);
-    drawBracket(f.qrsOnset, f.qrsOffset, 1, labels.qrs, c.qrsColor);
+    const compactRows = w < 360;
+    drawBracket(f.pOnset, f.qrsOnset, compactRows ? 1 : 0, labels.pr, c.prColor);
+    drawBracket(f.qrsOnset, f.qrsOffset, compactRows ? 2 : 1, labels.qrs, c.qrsColor);
     drawBracket(f.qrsOnset, f.tEnd, 0, labels.qt, c.qtColor);
     ctx.textAlign = 'left';
   } else {
