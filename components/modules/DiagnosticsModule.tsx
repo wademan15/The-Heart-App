@@ -1,33 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  Bell,
-  BellOff,
-  BookOpen,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Circle,
-  Copy,
-  Cpu,
-  Database,
-  Download,
-  FileSpreadsheet,
-  FlaskConical,
-  Info,
-  Lock,
-  Radio,
-  Search,
-  ShieldAlert,
-  Sparkles,
-  Square,
-  Trash2,
-  Unlock,
-  Volume2,
-  VolumeX,
-  Wind,
-  X
-} from 'lucide-react';
+import { BookOpen, Database, X } from 'lucide-react';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
 import {
   BreathPhase,
@@ -42,22 +14,12 @@ import { PolarPmdStats } from '../../services/polarPmd';
 import { audioArbiter } from '../../services/audioArbiter';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
-import { DiagnosticsSpectrogram, SpectrumPoint } from '../DiagnosticsSpectrogram';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
+import type { SpectrumPoint } from '../DiagnosticsSpectrogram';
+import type { CanvasDrawContext } from '../shared/CanvasStage';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
 import { definitions } from '../../data/glossary';
-import {
-  DualLensPanel,
-  GlobalLensContext,
-  MetricProvenance,
-  MetricReadout
-} from '../shared/DualLensCard';
-import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
+import { GlobalLensContext, MetricProvenance } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import {
   INTUITIVE_COPY,
   LOCAL_GLOSSARY,
@@ -84,9 +46,12 @@ import {
   resolveMetricProvenance,
   resolveSignalSource
 } from '../../services/diagnosticsDsp';
-import { ProvocativeReflexBattery } from './research/ProvocativeReflexBattery';
-import { HrCorrectionToggleStrip, IciPrecisionStrip, MaestriFrontierPanel } from './research/ResearchTelemetryStrips';
-import { CGraspGuardrailBanner } from './research/Frontier2026Strips';
+import {
+  buildDiagnosticsIntuitiveCoaching,
+  computeDiagnosticsIntuitiveSummary
+} from './diagnostics/diagnosticsIntuitiveCanvas';
+import { DiagnosticsIntuitiveBento } from './diagnostics/DiagnosticsIntuitiveBento';
+import { DiagnosticsEmpiricalBento } from './diagnostics/DiagnosticsEmpiricalBento';
 import { computeIciPrecisionTfd } from '../../services/advancedNeurocardiologyDsp';
 import { reconstructBeatsKamath } from '../../services/beatReconstruction';
 import { loadContextTags, saveContextTags } from '../../services/chronobiologyStore';
@@ -1661,8 +1626,11 @@ export const DiagnosticsModule: React.FC<Props> = ({
       const spec = specCacheRef.current;
       const fluid = specFluidRef.current;
 
-      ctx.fillStyle = canvasPal.bg;
-      ctx.fillRect(0, 0, width, height);
+      ctx.clearRect(0, 0, width, height);
+      if (!meta.plain) {
+        ctx.fillStyle = canvasPal.bg;
+        ctx.fillRect(0, 0, width, height);
+      }
 
       const padL = 12;
       const padR = 12;
@@ -1712,11 +1680,11 @@ export const DiagnosticsModule: React.FC<Props> = ({
       // Top band identifiers
       ctx.textAlign = 'center';
       ctx.fillStyle = canvasPal.text;
-      ctx.fillText('VLF', (xOf(0.003) + xOf(0.04)) * 0.5, padT - 5);
+      ctx.fillText(meta.plain ? 'Slow Drift' : 'VLF', (xOf(0.003) + xOf(0.04)) * 0.5, padT - 5);
       ctx.fillStyle = canvasPal.mayerAccent;
-      ctx.fillText(meta.plain ? '10s Wave (LF)' : 'LF · Mayer', (xOf(0.04) + xOf(0.15)) * 0.5, padT - 5);
+      ctx.fillText(meta.plain ? '10s Wave' : 'LF · Mayer', (xOf(0.04) + xOf(0.15)) * 0.5, padT - 5);
       ctx.fillStyle = canvasPal.hfAccent;
-      ctx.fillText(meta.plain ? 'Breath (HF)' : 'HF · RSA', (xOf(0.15) + xOf(0.4)) * 0.5, padT - 5);
+      ctx.fillText(meta.plain ? 'Breath' : 'HF · RSA', (xOf(0.15) + xOf(0.4)) * 0.5, padT - 5);
 
       // Baseline
       ctx.strokeStyle = canvasPal.grid;
@@ -1807,8 +1775,8 @@ export const DiagnosticsModule: React.FC<Props> = ({
         ctx.restore();
       }
 
-      // Live MBD LF/HF ridge markers along top edge when ready
-      if (meta.mbdReady) {
+      // Live MBD LF/HF ridge markers along top edge when ready (Empirical only)
+      if (meta.mbdReady && !meta.plain) {
         const drawTick = (fHz: number, color: string) => {
           if (fHz <= 0.04 || fHz > PSD_MAX_FREQ_HZ) return;
           const tx = xOf(fHz);
@@ -1849,7 +1817,10 @@ export const DiagnosticsModule: React.FC<Props> = ({
         ctx.fill();
 
         const band = f < 0.04 ? 'VLF' : f < 0.15 ? 'LF' : f <= 0.4 ? 'HF' : '>HF';
-        const label = `${f.toFixed(3)} Hz · ${p.toFixed(1)} ms²/Hz · ${band}`;
+        const plainBand = f < 0.04 ? 'Slow Drift' : f < 0.15 ? '10s Wave' : 'Breath';
+        const label = meta.plain
+          ? `${(f * 60).toFixed(1)}/min (${f.toFixed(2)} Hz) · ${plainBand}`
+          : `${f.toFixed(3)} Hz · ${p.toFixed(1)} ms²/Hz · ${band}`;
         ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
         const boxW = ctx.measureText(label).width + 12;
         const bx = Math.min(padL + w - boxW - 2, Math.max(padL + 2, px + 8));
@@ -2277,1139 +2248,253 @@ export const DiagnosticsModule: React.FC<Props> = ({
   const kpiProvenance = (key: string, base: MetricProvenance): MetricProvenance | undefined =>
     isOffline ? undefined : resolveMetricProvenance({ key, baseProvenance: base, source: sourceMode });
 
-  // Reusable Unified Spectral Stage (ZERO duplication: single switchable 60 fps PSD or MBD+STFT Waterfall)
-  const renderSpectralStage = () => (
-    <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${cardCls}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div className="min-w-0">
-          <div className={`text-xs font-semibold leading-snug break-words ${headingCls}`}>
-            {spectralView === 'LIVE_PSD'
-              ? plain
-                ? 'Live Rhythm Wave Spectrum (60 fps)'
-                : 'Live Welch Spectral Density Monitor (0-0.45 Hz)'
-              : plain
-                ? 'Rhythm History Waterfall'
-                : 'MBD + 10-Connected CPL / STFT Time-Frequency Waterfall'}
-          </div>
-          <div className={`text-[10px] font-mono tabular-nums leading-snug break-words ${mutedCls}`}>
-            {isOffline
-              ? 'Standby — connect hardware or simulator'
-              : spectrumSummary.ready
-                ? `Peak ${spectrumSummary.peakHz.toFixed(3)} Hz · VLF ${spectrumSummary.vlfPct.toFixed(0)}% · LF ${spectrumSummary.lfPct.toFixed(0)}% · HF ${spectrumSummary.hfPct.toFixed(0)}%`
-                : `Acquiring spectral buffer (${rrCount}/30 beats)`}
-          </div>
-        </div>
+  const handleSpecPointerLeave = useCallback(() => {
+    specHoverFracRef.current = null;
+  }, []);
 
-        <ActionSegmentedControl<SpectralViewMode>
-          ariaLabel="Diagnostics spectral visualization mode"
-          value={spectralView}
-          onChange={setSpectralView}
-          accent="cyan"
-          isDarkMode={isDarkMode}
-          options={[
-            { value: 'LIVE_PSD', label: plain ? 'Live Wave' : 'Live PSD (60 fps)' },
-            { value: 'WATERFALL', label: plain ? 'History' : 'T-F Waterfall' }
-          ]}
-        />
-      </div>
-
-      {spectralView === 'LIVE_PSD' ? (
-        <div
-          className={`relative w-full h-40 rounded-lg overflow-hidden border cursor-crosshair ${
-            isDarkMode ? 'bg-[#060a12] border-slate-800' : 'bg-slate-50 border-slate-200'
-          }`}
-          onPointerMove={handleSpecPointerMove}
-          onPointerLeave={() => {
-            specHoverFracRef.current = null;
-          }}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={drawLiveSpectrum}
-            isMinimized={isHidden}
-            isPowered={props.isPowered}
-            ariaLabel="Live 60 fps heart-rate variability power spectrum across VLF, LF, Mayer, and HF bands"
-          />
-        </div>
-      ) : (
-        <DiagnosticsSpectrogram
-          key={`diag-spec-${spectrogramResetKey}`}
-          spectrum={visualizerData}
-          mbdCpl={snap.metrics.mbdCpl}
-          isDarkMode={isDarkMode}
-          isActive={isActiveView}
-          isMinimized={isHidden}
-          isPowered={props.isPowered}
-        />
-      )}
-
-      {/* Compact band-share ratio bar */}
-      {!isOffline && spectrumSummary.ready && (
-        <div className="space-y-1">
-          <div className={`flex h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-            <div style={{ width: `${spectrumSummary.vlfPct}%` }} className="bg-slate-400" title="VLF 0.003-0.04 Hz" />
-            <div style={{ width: `${spectrumSummary.lfPct}%` }} className="bg-amber-400" title="LF 0.04-0.15 Hz" />
-            <div style={{ width: `${spectrumSummary.hfPct}%` }} className="bg-cyan-400" title="HF 0.15-0.40 Hz" />
-          </div>
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono tabular-nums ${subtleCls}`}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span>VLF {spectrumSummary.vlfPct.toFixed(0)}%</span>
-              <span className={isDarkMode ? 'text-amber-400' : 'text-amber-700'}>LF {spectrumSummary.lfPct.toFixed(0)}%</span>
-              <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>HF {spectrumSummary.hfPct.toFixed(0)}%</span>
-            </div>
-            <span>
-              {isSimulating ? 'Simulated Spectrum · MODEL' : 'Hardware RR Spectrum · MEASURED'}
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
+  const intuitiveFilteredSections = useMemo(
+    () =>
+      filteredSections.map((sec) => ({
+        id: sec.id,
+        title: sec.plainTitle ?? sec.title,
+        rows: sec.rows.map((r) => ({
+          key: r.key,
+          label: r.label,
+          val: r.val,
+          unit: r.unit,
+          desc: r.desc,
+          tone: r.tone,
+          glossaryId: r.glossaryId,
+          hasGlossary: Boolean(r.glossaryId && GLOSSARY_MAP.has(r.glossaryId)),
+          isWarmup: r.isWarmup,
+          noSource: r.noSource,
+          status: r.status
+        }))
+      })),
+    [filteredSections]
   );
 
-  // Reusable Collapsible Raw DSP Pipeline Card
-  const renderRawDspPanel = () => (
-    <div className={`rounded-xl border min-w-0 ${cardCls}`}>
-      <button
-        type="button"
-        onClick={() => setDspOpen((o) => !o)}
-        aria-expanded={dspOpen}
-        className={`w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider ${
-          isDarkMode ? 'text-sky-400' : 'text-sky-700'
-        }`}
-      >
-        <span className="flex items-center gap-1.5 min-w-0">
-          <Cpu size={12} className="shrink-0" />
-          <span className="break-words">{plain ? 'How the signal is processed' : 'Raw DSP Pipeline & Hardware Telemetry'}</span>
-        </span>
-        <span className="flex items-center gap-2 shrink-0 font-mono text-[10px] normal-case font-normal">
-          <span className={mutedCls}>{sourceDisplayLabel(sourceMode, simPreset, pmdStats?.deviceName)}</span>
-          {dspOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-        </span>
-      </button>
-      {dspOpen && (
-        <div
-          className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-2 px-3.5 pb-3 pt-2 border-t ${
-            isDarkMode ? 'border-slate-800/70' : 'border-slate-200/80'
-          }`}
-        >
-          {dsp.map((d) => (
-            <div key={d.label} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-              <span className={`text-[10px] leading-snug break-words ${mutedCls}`}>{d.label}</span>
-              <span className={`text-[11px] font-mono tabular-nums leading-snug break-words ${headingCls}`}>
-                {d.value}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+  const intuitiveSummary = useMemo(
+    () =>
+      computeDiagnosticsIntuitiveSummary({
+        isOffline,
+        isSimulating,
+        isHeld,
+        sqiPct: sqiEval.sqiPct,
+        artifactPct: sqiEval.artifactPct,
+        sqiGateActive: sqiEval.sqiGateActive,
+        warmupStage: warmup.stage,
+        warmupOverallPct: warmup.overallPct,
+        timeDomainReady: warmup.timeDomainReady,
+        bpm,
+        rmssd: snap.metrics.rmssd,
+        activeMetricCount: totalVisibleMetrics,
+        outOfRangeCount
+      }),
+    [isOffline, isSimulating, isHeld, sqiEval.sqiPct, sqiEval.artifactPct, sqiEval.sqiGateActive, warmup, bpm, snap.metrics.rmssd, totalVisibleMetrics, outOfRangeCount]
   );
+
+  const intuitiveCoaching = useMemo(
+    () =>
+      buildDiagnosticsIntuitiveCoaching({
+        isOffline,
+        isSimulating,
+        isHeld,
+        sqiGateActive: sqiEval.sqiGateActive,
+        sqiPct: sqiEval.sqiPct,
+        warmupStage: warmup.stage,
+        rrCount,
+        activeMetricCount: totalVisibleMetrics,
+        outOfRangeCount,
+        exportFeedback
+      }),
+    [isOffline, isSimulating, isHeld, sqiEval.sqiGateActive, sqiEval.sqiPct, warmup.stage, rrCount, totalVisibleMetrics, outOfRangeCount, exportFeedback]
+  );
+
+  const intuitiveStageCaption = isOffline
+    ? 'Waiting for strap'
+    : spectrumSummary.ready
+      ? `Peak ${(spectrumSummary.peakHz * 60).toFixed(1)}/min · ${isSimulating ? 'Demo' : 'Live Strap'}`
+      : `Filling in (${rrCount}/30 beats)`;
 
   return (
     <ModuleWrapper
       title={
         plain
-          ? 'Behind the Scenes'
+          ? 'All Raw Numbers'
           : 'Master System Diagnostics & Raw DSP'
       }
       subtitle={
         plain
-          ? 'Every number the app works out, signal health, and saving your data'
+          ? 'Every background calculation, rhythm wave spectrum & one-tap saving'
           : 'Biomarker Matrix · Provenance Audit · 60 fps Spectral Monitor · Auto-ICI Export'
       }
       icon={<Database size={16} />}
       headerContent={
         <HeaderStatusReadout
           label={plain ? 'Signal' : 'SQI'}
-          value={isOffline ? 'STANDBY' : fmt(sqiEval.sqiPct, 0)}
+          value={isOffline ? (plain ? '--' : 'STANDBY') : fmt(sqiEval.sqiPct, 0)}
           unit={isOffline ? undefined : '%'}
           accentColor={sqiAccent}
         />
       }
-      coachingCue={coachingCue}
-      coachingPrefix={plain ? 'Signal check' : 'Telemetry'}
+      coachingCue={plain ? undefined : coachingCue}
+      coachingPrefix={plain ? undefined : 'Telemetry'}
       coachingAccentColor={sqiAccent}
       haloAccentHex={sqiAccent}
       isDarkMode={isDarkMode}
       {...props}
     >
       <div className="flex flex-col gap-3.5 relative min-w-0">
-        {/* Layer 2 Canonical Top Action Strip: Focus / Lab / Reflex + Hold + Opt-In Audio */}
-        <ModuleActionStrip
-          left={
-            <ActionSegmentedControl<ViewMode>
-              ariaLabel="Diagnostics view mode"
-              value={viewMode}
-              onChange={setViewMode}
-              accent="cyan"
-              isDarkMode={isDarkMode}
-              options={[
-                { value: 'FOCUS', label: plain ? 'Overview' : 'Focus' },
-                { value: 'LAB', label: plain ? 'All Readings' : 'Lab Inspector' },
-                { value: 'REFLEX', label: plain ? 'Reflex Tests' : 'Reflex Battery' }
-              ]}
-            />
-          }
-          right={
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <ActionToggleButton
-                active={isHeld}
-                onClick={() => setIsHeld((h) => !h)}
-                icon={isHeld ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                label={isHeld ? 'Held' : 'Hold'}
-                accent="amber"
-                isDarkMode={isDarkMode}
-                title={
-                  plain
-                    ? isHeld
-                      ? 'Start updating again'
-                      : 'Hold the numbers still'
-                    : isHeld
-                      ? 'Resume 3 s settled updates'
-                      : `Freeze displayed readouts and spectrum (otherwise settled every ${SETTLE_MS / 1000} s)`
-                }
-              />
-              <ActionToggleButton
-                active={chimeOn}
-                onClick={() => setChimeOn((prev) => !prev)}
-                icon={chimeOn ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
-                label={chimeOn ? 'Chime On' : 'Chime Off'}
-                accent="violet"
-                isDarkMode={isDarkMode}
-                title="Opt-in soft chime before Speak Summary (starts OFF by default)"
-              />
-              <ActionToggleButton
-                active={isSpeaking}
-                onClick={handleSpeakSummary}
-                icon={masterMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                label={
-                  isSpeaking
-                    ? 'Stop Voice'
-                    : masterMuted
-                      ? 'Muted'
-                      : plain
-                        ? 'Read to me'
-                        : 'Speak Summary'
-                }
-                accent={masterMuted ? 'amber' : 'cyan'}
-                isDarkMode={isDarkMode}
-                title={
-                  masterMuted
-                    ? 'Global audio is muted — unmute app audio to use Speak Summary'
-                    : 'Read an eyes-closed voice summary of source, SQI, BPM, RMSSD, and lock'
-                }
-              />
-            </div>
-          }
+      {plain ? (
+        <DiagnosticsIntuitiveBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={props.isPowered}
+          isActiveView={isActiveView}
+          isOffline={isOffline}
+          isHeld={isHeld}
+          onToggleHold={() => setIsHeld((h) => !h)}
+          spectralView={spectralView}
+          onChangeSpectralView={setSpectralView}
+          spectrogramResetKey={spectrogramResetKey}
+          visualizerData={visualizerData}
+          mbdCpl={snap.metrics.mbdCpl}
+          spectrumSummary={spectrumSummary}
+          onSpecPointerMove={handleSpecPointerMove}
+          onSpecPointerLeave={handleSpecPointerLeave}
+          drawLiveSpectrum={drawLiveSpectrum}
+          activeCategory={activeCategory}
+          onSelectCategory={setActiveCategory}
+          searchQuery={searchQuery}
+          onChangeSearch={setSearchQuery}
+          outOfRangeOnly={outOfRangeOnly}
+          onToggleOutOfRangeOnly={() => setOutOfRangeOnly((v) => !v)}
+          outOfRangeCount={outOfRangeCount}
+          showInactive={showInactive}
+          onToggleShowInactive={() => setShowInactive((v) => !v)}
+          inactiveCount={inactiveCount}
+          filteredSections={intuitiveFilteredSections}
+          totalVisibleMetrics={totalVisibleMetrics}
+          onSelectMetricId={setSelectedMetricId}
+          isRecording={isRecording}
+          onToggleRecording={() => setIsRecording((r) => !r)}
+          recordEverySec={recordEverySec}
+          onChangeRecordInterval={setRecordEverySec}
+          recordCount={recordCount}
+          onExportCsv={handleExportCsv}
+          onExportJson={handleExportJson}
+          onExportRecording={exportRecording}
+          onClearRecording={clearRecording}
+          copiedJson={copiedJson}
+          onCopyJson={handleCopyJson}
+          isSpeaking={isSpeaking}
+          masterMuted={masterMuted}
+          onSpeakSummary={handleSpeakSummary}
+          audioNotice={audioNotice}
+          stageRightCaption={intuitiveStageCaption}
+          summary={intuitiveSummary}
+          coaching={intuitiveCoaching}
         />
-
-        {/* Source & Provenance Audit Bar (Zero ambiguity between Polar H10 hardware vs ODE Simulator vs Standby) */}
-        <div
-          className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${subCardCls}`}
-        >
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1.5 font-mono font-semibold ${
-                sourceMode === 'POLAR_H10_PMD'
-                  ? isDarkMode
-                    ? 'text-emerald-400'
-                    : 'text-emerald-700'
-                  : sourceMode === 'BLE_HRM'
-                    ? isDarkMode
-                      ? 'text-cyan-400'
-                      : 'text-cyan-700'
-                    : sourceMode === 'SIMULATOR'
-                      ? isDarkMode
-                        ? 'text-amber-400'
-                        : 'text-amber-700'
-                      : mutedCls
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  sourceMode === 'POLAR_H10_PMD'
-                    ? 'bg-emerald-400'
-                    : sourceMode === 'BLE_HRM'
-                      ? 'bg-cyan-400'
-                      : sourceMode === 'SIMULATOR'
-                        ? 'bg-amber-400'
-                        : 'bg-slate-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="break-words">{sourceDisplayLabel(sourceMode, simPreset, pmdStats?.deviceName)}</span>
-            </span>
-
-            <span className={`text-[10px] font-mono leading-snug break-words ${mutedCls}`}>
-              {sourceMode === 'SIMULATOR'
-                ? 'Simulated ODE stream — direct readouts tagged MODEL (never Polar H10 MEASURED); persistence locked.'
-                : sourceMode === 'OFFLINE'
-                  ? 'No active hardware sensor — connect Polar H10 / BLE HRM or enable Simulator.'
-                  : 'Live hardware telemetry — direct ECG/RR/ACC metrics tagged MEASURED; models & frontier tagged explicitly.'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-[10px] shrink-0">
-            <span className={mutedCls}>RR {rrCount}</span>
-            {isHeld && (
-              <span className={isDarkMode ? 'text-amber-400 font-semibold' : 'text-amber-700 font-semibold'}>
-                HELD
-              </span>
-            )}
-            {exportFeedback && (
-              <span className={isDarkMode ? 'text-emerald-400 font-semibold' : 'text-emerald-700 font-semibold'}>
-                {exportFeedback}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Audio Mute / Notice Banner (zero UI desync when master mute blocks speech) */}
-        {audioNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
-              isDarkMode
-                ? 'border-amber-500/40 bg-amber-950/30 text-amber-200'
-                : 'border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="leading-snug break-words">{audioNotice}</span>
-            <button
-              type="button"
-              onClick={() => setAudioNotice(null)}
-              className="text-[10px] font-mono underline shrink-0"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Pillar 3: SQI / Artifact (>20%) / Stale Stream Gate Banner */}
-        {!isOffline && sqiEval.sqiGateActive && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
-              sqiEval.tier === 'REJECTED'
-                ? isDarkMode
-                  ? 'border-rose-500/45 bg-rose-950/30 text-rose-200'
-                  : 'border-rose-300 bg-rose-50 text-rose-900'
-                : isDarkMode
-                  ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                  : 'border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-0 flex-1">
-              <ShieldAlert size={14} className="shrink-0 mt-0.5" />
-              <span className="leading-snug break-words">
-                {plain
-                  ? `Signal check warning: ${sqiEval.reason}. Moisten strap electrodes and stay still briefly; noisy epochs are flagged so baselines stay clean.`
-                  : `SQI Gate Active (${sqiEval.tier}): ${sqiEval.reason}. Check strap contact; recorded samples are tagged GATED until valid sinus beats return.`}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] tabular-nums shrink-0">
-              SQI {fmt(sqiEval.sqiPct, 0)}% · Artifacts {fmt(sqiEval.artifactPct, 1)}%
-            </span>
-          </div>
-        )}
-
-        {/* Pillar 3: Explicit Warmup Progress Bar (never misleads with 0.0 during buffer fill) */}
-        {!isOffline && warmup.stage !== 'READY' && (
-          <div className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 ${subCardCls}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className={`font-medium leading-snug break-words ${headingCls}`}>
-                {warmup.stage === 'ACQUIRING_HRV'
-                  ? plain
-                    ? `Gathering first heartbeats (${rrCount}/10 beats)...`
-                    : `Warming up time-domain HRV (${rrCount}/10 beats) · Welch PSD at 30 · DFA-1 at 64`
-                  : warmup.stage === 'ACQUIRING_SPECTRAL'
-                    ? plain
-                      ? `HRV ready — gathering beats for rhythm spectrum (${rrCount}/30 beats)...`
-                      : `Time-domain HRV active · warming up Welch PSD (${rrCount}/30 beats) & DFA-1 (${rrCount}/64)`
-                    : plain
-                      ? `Spectrum ready — finishing complexity calibration (${rrCount}/64 beats)...`
-                      : `HRV & Welch PSD active · warming up DFA alpha-1 (${rrCount}/64 beats)`}
-              </span>
-              <span className={`font-mono tabular-nums text-[10px] shrink-0 ${mutedCls}`}>
-                {Math.min(64, rrCount)} / 64 beats ({warmup.overallPct}%)
-              </span>
-            </div>
-            <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDarkMode ? 'bg-slate-800' : 'bg-slate-200'}`}>
-              <div
-                className="h-full bg-cyan-500 transition-all duration-500"
-                style={{ width: `${Math.max(4, warmup.overallPct)}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* ======================== FOCUS VIEW ======================== */}
-        {viewMode === 'FOCUS' && (
-          <div className="flex flex-col gap-3.5 min-w-0">
-            {/* 6 Precision MetricReadout KPIs with explicit MEASURED / MODEL / EXPLORATORY provenance */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              <MetricReadout
-                label={plain ? 'Signal Quality' : 'Signal Quality (SQI)'}
-                value={isOffline ? '--' : fmt(sqiEval.sqiPct, 0)}
-                unit={isOffline ? undefined : '%'}
-                provenance={kpiProvenance('sqi', 'MEASURED')}
-                sublabel={
-                  isOffline
-                    ? 'Awaiting live stream'
-                    : `${sqiEval.tier} · Artifacts ${fmt(sqiEval.artifactPct, 1)}%`
-                }
-                tooltip="Live electrode contact & beat plausibility score. Below 55% or >20% artifacts triggers the SQI gate."
-                accentColor={sqiAccent}
-                isDarkMode={isDarkMode}
-                onClick={() => setSelectedMetricId('sqi')}
-              />
-
-              <MetricReadout
-                label={plain ? 'Heart Rate' : 'Heart Rate & Buffer'}
-                value={isOffline || bpm <= 0 ? '--' : Math.round(bpm)}
-                unit={isOffline || bpm <= 0 ? undefined : 'bpm'}
-                provenance={kpiProvenance('rmssd', 'MEASURED')}
-                sublabel={
-                  isOffline
-                    ? 'No beats buffered'
-                    : `${rrCount} RR beats · ${pmdStats?.ecgActive ? `${fmt(pmdStats.ecgSampleRate, 0)} Hz ECG` : isSimulating ? 'ODE clock' : 'BLE RR'}`
-                }
-                accentColor={isDarkMode ? '#38bdf8' : '#0284c7'}
-                isDarkMode={isDarkMode}
-                onClick={() => setSelectedMetricId('mean_hr')}
-              />
-
-              <MetricReadout
-                label={plain ? 'Rest-and-Digest Tone' : 'Vagal Tone (RMSSD)'}
-                value={isOffline || !warmup.timeDomainReady ? '--' : fmt(snap.metrics.rmssd, 1)}
-                unit={isOffline || !warmup.timeDomainReady ? undefined : 'ms'}
-                provenance={kpiProvenance('rmssd', 'MEASURED')}
-                sublabel={
-                  isOffline
-                    ? 'Standby'
-                    : !warmup.timeDomainReady
-                      ? `Warmup: ${rrCount}/10 beats`
-                      : `SDNN ${fmt(snap.metrics.sdnn, 1)} ms · DC ${fmt(snap.metrics.decelerationCapacity, 1)} ms`
-                }
-                accentColor={isDarkMode ? '#34d399' : '#059669'}
-                isDarkMode={isDarkMode}
-                onClick={() => setSelectedMetricId('rmssd')}
-              />
-
-              <MetricReadout
-                label={plain ? '5-Min Cleanliness' : 'Epoch Validity & Artifacts'}
-                value={
-                  isOffline
-                    ? '--'
-                    : snap.metrics.sanitizerReport && snap.metrics.sanitizerReport.totalRawBeats > 0
-                      ? fmt(snap.metrics.sanitizerReport.validEpochPct, 1)
-                      : fmt(Math.max(0, 100 - sqiEval.artifactPct), 1)
-                }
-                unit={isOffline ? undefined : '%'}
-                provenance={kpiProvenance('epoch_validity', 'MEASURED')}
-                sublabel={
-                  isOffline
-                    ? 'Awaiting Kamath sanitizer'
-                    : sqiEval.epochRejected
-                      ? 'EPOCH REJECTED (<80% valid NN)'
-                      : `Kamath ${snap.metrics.sanitizerReport?.typeACount ?? 0}A / ${snap.metrics.sanitizerReport?.typeBCount ?? 0}B repairs`
-                }
-                accentColor={sqiEval.epochRejected ? '#f43f5e' : isDarkMode ? '#34d399' : '#059669'}
-                isDarkMode={isDarkMode}
-                onClick={() => setSelectedMetricId('kamath_sanitizer')}
-              />
-
-              <MetricReadout
-                label={plain ? 'Recovery & Confidence' : 'ANS Readiness · C-GRASP'}
-                value={isOffline || !warmup.timeDomainReady ? '--' : fmt(snap.metrics.readinessScore, 0)}
-                unit={isOffline || !warmup.timeDomainReady ? undefined : '/100'}
-                provenance={kpiProvenance('readiness', 'MODEL')}
-                sublabel={
-                  isOffline
-                    ? 'Standby'
-                    : !warmup.timeDomainReady
-                      ? `Warmup: ${rrCount}/10 beats`
-                      : `${snap.metrics.readinessZone || 'CALIBRATING'} · Reliability ${snap.metrics.dynamicHrvGuardrails?.reliabilityScore ?? '--'}%`
-                }
-                accentColor={isDarkMode ? '#a78bfa' : '#6d28d9'}
-                isDarkMode={isDarkMode}
-                onClick={() => setSelectedMetricId('readiness')}
-              />
-
-              <MetricReadout
-                label={plain ? 'Heart-Breath Sync' : 'Mayer Peak & CPC Lock'}
-                value={isOffline || !warmup.spectralReady ? '--' : fmt((snap.metrics.cpcCoherence || 0) * 100, 0)}
-                unit={isOffline || !warmup.spectralReady ? undefined : '%'}
-                provenance={kpiProvenance('cpc', 'MODEL')}
-                sublabel={
-                  isOffline
-                    ? 'Standby'
-                    : !warmup.spectralReady
-                      ? `Warmup: ${rrCount}/30 beats`
-                      : `Peak ${fmt(snap.metrics.mayerPeak, 3)} Hz · LF/HF ${fmt(snap.metrics.lfHfRatio, 2)}`
-                }
-                accentColor={isDarkMode ? '#fbbf24' : '#b45309'}
-                isDarkMode={isDarkMode}
-                onClick={() => setSelectedMetricId('cpc')}
-              />
-            </div>
-
-            {/* C-GRASP Clinical Guardrail Banner */}
-            <CGraspGuardrailBanner metrics={snap.metrics} isDarkMode={isDarkMode} />
-
-            {/* Unified 60 fps Spectral Monitor / Waterfall Stage (Zero Duplication) */}
-            {renderSpectralStage()}
-
-            {/* Collapsible Hardware & DSP Pipeline Strip */}
-            {renderRawDspPanel()}
-
-            {/* Quiet Focus Action Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <ActionToggleButton
-                  active={copiedJson}
-                  onClick={handleCopyJson}
-                  icon={copiedJson ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  label={copiedJson ? 'Copied' : plain ? 'Copy data' : 'Copy JSON'}
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                />
-                <ActionToggleButton
-                  onClick={handleExportJson}
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label={plain ? 'Save JSON' : 'Export JSON'}
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                />
-                <ActionToggleButton
-                  onClick={handleExportCsv}
-                  icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-                  label={plain ? 'Save CSV' : 'Export CSV'}
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('LAB')}
-                className={`text-[11px] font-medium hover:underline ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}
-              >
-                {plain
-                  ? 'Open All Readings, Recorder & Details ->'
-                  : 'Open Lab Inspector (Full Biomarker Matrix, Recorder & Research DSP) ->'}
-              </button>
-            </div>
-
-            {/* Tri-Lens Scientific Framing */}
-            <DualLensPanel
-              isDarkMode={isDarkMode}
-              laymanTitle="Your heart's full dashboard"
-              laymanBody="Every number the app measures about your heart, breathing, and body in one transparent place. Values settle calmly every 3 seconds, badges tell you what is directly measured versus modeled, and noisy epochs are flagged automatically."
-              laymanTakeaway="Check Signal Quality first. When it is clean and real hardware is connected, the rest of the readings are trustworthy."
-              classicalTitle="Empirical Biomarker Matrix, Provenance & Auto-ICI Pipeline"
-              classicalBody="Integrates Kamath Type A/B beat sanitization, Pagani sub-millisecond parabolic R-peak fitting, time-domain HRV (RMSSD, SDNN, PRSA DC/AC), 60 fps Welch spectral density, MBD+CPL ridges, nonlinear complexity (DFA a1/a2, SampEn, DistEn, RQA), and single-lead research electrophysiology with explicit MEASURED / MODEL / EXPLORATORY provenance."
-              classicalFormula="SQI Gate: artifact% > 20% or validEpoch < 80% | CV-RMSSD = 100 * RMSSD / Mean_RR | TP = integral PSD(f) df [0.003-0.40 Hz]"
-              frontierTitle="Unified Classical + Oschman/Fantappie Telemetry Audit"
-              frontierBody="Logs empirical autonomic invariants alongside experimental HVMB Mobius torsion, Fantappie converging-wave syntropy, O-Information/PID network synergy, and Phi-harmonic cascade indices in the same provenance-stamped JSON/CSV archive."
-              frontierCitation="Task Force (1996) · Kamath & Fallen (1995) · Dong et al. (2012) · Maestri et al. · Oschman (2015)"
-            />
-          </div>
-        )}
-
-        {/* ======================== LAB INSPECTOR VIEW ======================== */}
-        {viewMode === 'LAB' && (
-          <div className="flex flex-col gap-3.5 min-w-0">
-            <CGraspGuardrailBanner metrics={snap.metrics} isDarkMode={isDarkMode} />
-
-            {/* Unified 60 fps Spectral Monitor / Waterfall Stage */}
-            {renderSpectralStage()}
-
-            {/* Session Recorder & Snapshot Export Strip */}
-            <div className={`rounded-xl border p-3 flex flex-col gap-2.5 min-w-0 ${cardCls}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <ActionToggleButton
-                    active={isRecording}
-                    onClick={() => setIsRecording((r) => !r)}
-                    icon={isRecording ? <Square className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
-                    label={isRecording ? 'Stop Recording' : 'Record Session'}
-                    accent="rose"
-                    isDarkMode={isDarkMode}
-                    title="Log every biomarker at a fixed interval with per-sample provenance and SQI validity"
-                  />
-                  <ActionSegmentedControl
-                    options={[
-                      { value: 5, label: '5 s' },
-                      { value: 15, label: '15 s' },
-                      { value: 60, label: '60 s' }
-                    ]}
-                    value={recordEverySec}
-                    onChange={setRecordEverySec}
-                    accent="rose"
-                    isDarkMode={isDarkMode}
-                    ariaLabel="Recording interval"
-                  />
-                  <span className={`text-[11px] font-mono tabular-nums ${mutedCls}`}>
-                    {recordCount} sample{recordCount === 1 ? '' : 's'}
-                    {recordedGatedCount > 0 ? ` (${recordedGatedCount} gated)` : ''}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <ActionToggleButton
-                    active={copiedJson}
-                    onClick={handleCopyJson}
-                    icon={copiedJson ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    label={copiedJson ? 'Copied' : 'Copy JSON'}
-                    accent="emerald"
-                    isDarkMode={isDarkMode}
-                  />
-                  <ActionToggleButton
-                    onClick={handleExportJson}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    label="Snapshot JSON"
-                    accent="cyan"
-                    isDarkMode={isDarkMode}
-                  />
-                  <ActionToggleButton
-                    onClick={handleExportCsv}
-                    icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-                    label="Snapshot CSV"
-                    accent="emerald"
-                    isDarkMode={isDarkMode}
-                  />
-                  <ActionToggleButton
-                    onClick={() => exportRecording('csv')}
-                    icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-                    label="Session CSV"
-                    accent="emerald"
-                    isDarkMode={isDarkMode}
-                    disabled={recordCount === 0}
-                  />
-                  <ActionToggleButton
-                    onClick={() => exportRecording('json')}
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    label="Session JSON"
-                    accent="cyan"
-                    isDarkMode={isDarkMode}
-                    disabled={recordCount === 0}
-                  />
-                  <ActionToggleButton
-                    onClick={clearRecording}
-                    icon={<Trash2 className="w-3.5 h-3.5" />}
-                    label="Clear"
-                    accent="rose"
-                    isDarkMode={isDarkMode}
-                    disabled={recordCount === 0 || isRecording}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Collapsible Raw DSP Pipeline */}
-            {renderRawDspPanel()}
-
-            {/* Category Tabs + Search Input (zero truncation, clean wrapping) */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 min-w-0">
-              <div
-                className={`flex flex-wrap gap-1 p-1 rounded-lg border min-w-0 ${
-                  isDarkMode ? 'bg-slate-900/70 border-slate-800' : 'bg-slate-100 border-slate-200'
-                }`}
-              >
-                {CATEGORY_TABS.map((tab) => {
-                  const active = activeCategory === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveCategory(tab.id)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? isDarkMode
-                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                            : 'bg-white text-cyan-800 border border-cyan-300 shadow-sm'
-                          : isDarkMode
-                            ? 'text-slate-400 hover:text-slate-200 border border-transparent'
-                            : 'text-slate-600 hover:text-slate-900 border border-transparent'
-                      }`}
-                    >
-                      {plain ? tab.plain : tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="relative w-full sm:w-auto sm:min-w-[200px]">
-                <Search
-                  size={13}
-                  className={`absolute left-2.5 top-1/2 -translate-y-1/2 ${
-                    isDarkMode ? 'text-slate-500' : 'text-slate-400'
-                  }`}
-                />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={plain ? 'Search readings...' : 'Filter biomarkers or provenance...'}
-                  className={`w-full pl-8 pr-7 py-1.5 rounded-lg text-xs border outline-none transition-colors ${
-                    isDarkMode
-                      ? 'bg-slate-900 border-slate-800 text-slate-100 placeholder:text-slate-500 focus:border-cyan-500/60'
-                      : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-cyan-600'
-                  }`}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className={`absolute right-2 top-1/2 -translate-y-1/2 ${
-                      isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                    aria-label="Clear filter"
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Range, Provenance & Source Filters */}
-            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <ActionSegmentedControl<ProvenanceFilter>
-                  ariaLabel="Filter biomarkers by provenance"
-                  value={provenanceFilter}
-                  onChange={setProvenanceFilter}
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                  options={[
-                    { value: 'ALL', label: 'All Sources' },
-                    { value: 'MEASURED', label: 'Measured' },
-                    { value: 'MODEL', label: 'Model' },
-                    { value: 'EXPLORATORY', label: 'Exploratory' }
-                  ]}
-                />
-                <ActionToggleButton
-                  active={outOfRangeOnly}
-                  onClick={() => setOutOfRangeOnly((v) => !v)}
-                  icon={<ShieldAlert className="w-3.5 h-3.5" />}
-                  label={plain ? `Unusual (${outOfRangeCount})` : `Out of range (${outOfRangeCount})`}
-                  accent="amber"
-                  isDarkMode={isDarkMode}
-                />
-                <ActionToggleButton
-                  active={showInactive}
-                  onClick={() => setShowInactive((v) => !v)}
-                  icon={<Radio className="w-3.5 h-3.5" />}
-                  label={
-                    showInactive
-                      ? `Showing no-source (${inactiveCount})`
-                      : `Hidden: no source (${inactiveCount})`
-                  }
-                  accent="cyan"
-                  isDarkMode={isDarkMode}
-                />
-              </div>
-
-              <span className={`text-[11px] font-mono tabular-nums ${mutedCls}`}>
-                {totalVisibleMetrics} visible metric{totalVisibleMetrics === 1 ? '' : 's'}
-              </span>
-            </div>
-
-            {/* Structured Biomarker Sections (Zero Truncation, Zero Overlap) */}
-            {filteredSections.length === 0 ? (
-              <div className={`text-center py-8 px-4 text-xs rounded-xl border ${subCardCls} ${mutedCls}`}>
-                {searchQuery
-                  ? `No biomarkers match "${searchQuery}".`
-                  : isOffline && !showInactive
-                    ? 'NO SIGNAL — Connect a Polar H10 / BLE heart-rate strap or enable the ODE simulator to populate live biomarkers.'
-                    : provenanceFilter === 'MEASURED' && isSimulating
-                      ? 'ODE Simulator is active: simulated readouts are tagged MODEL (never Polar H10 MEASURED). Switch provenance filter to Model or All Sources.'
-                      : outOfRangeOnly
-                        ? 'Every referenced metric is inside its typical resting range.'
-                        : 'No biomarkers match the current filters.'}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 min-w-0">
-                {filteredSections.map((section) => (
-                  <div
-                    key={section.id}
-                    className={`rounded-xl border p-3.5 flex flex-col gap-1 min-w-0 ${cardCls}`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-1 border-b border-current/10 min-w-0">
-                      <span
-                        className={`text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 leading-snug break-words min-w-0 ${section.accent}`}
-                      >
-                        {section.category === 'frontier' && <Sparkles size={11} className="shrink-0" />}
-                        <span>
-                          {plain
-                            ? section.plainTitle ?? section.title
-                            : section.title}
-                        </span>
-                      </span>
-                      <span className={`text-[10px] font-mono tabular-nums shrink-0 ${subtleCls}`}>
-                        {section.rows.length}
-                      </span>
-                    </div>
-
-                    {section.rows.map((row) => {
-                      const hasGlossary = !!(row.glossaryId && GLOSSARY_MAP.has(row.glossaryId));
-                      return (
-                        <div
-                          key={row.key}
-                          onClick={() => {
-                            if (hasGlossary && row.glossaryId) setSelectedMetricId(row.glossaryId);
-                          }}
-                          className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-1.5 px-1.5 rounded-md transition-colors border-b last:border-b-0 min-w-0 ${
-                            row.noSource ? 'opacity-50' : ''
-                          } ${isDarkMode ? 'border-slate-800/60' : 'border-slate-100'} ${
-                            hasGlossary
-                              ? isDarkMode
-                                ? 'cursor-pointer hover:bg-slate-800/60'
-                                : 'cursor-pointer hover:bg-slate-50'
-                              : ''
-                          }`}
-                        >
-                          <div className="min-w-[160px] flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className={`text-xs font-medium leading-snug break-words ${headingCls}`}>
-                                {row.label}
-                              </span>
-                              {hasGlossary && (
-                                <Info
-                                  size={11}
-                                  className={isDarkMode ? 'text-slate-500 shrink-0' : 'text-slate-400 shrink-0'}
-                                />
-                              )}
-                            </div>
-                            <div className={`text-[10px] leading-snug break-words ${mutedCls}`}>{row.desc}</div>
-                          </div>
-
-                          <div className="flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5 font-mono tabular-nums max-w-full min-w-0">
-                            <span className={`text-xs font-bold break-words ${toneClass(row.tone)}`}>{row.val}</span>
-                            {row.unit && <span className={`text-[10px] ${mutedCls}`}>{row.unit}</span>}
-
-                            {!isOffline && !row.noSource && (
-                              <span
-                                className={`px-1 py-px rounded text-[9px] uppercase border leading-tight ${provPillStyle(row.provenance)}`}
-                                title={
-                                  isSimulating && row.provenance === 'MODEL'
-                                    ? 'ODE Simulator output — tagged MODEL (not live Polar H10 hardware)'
-                                    : `${row.provenance} provenance`
-                                }
-                              >
-                                {row.provenance === 'MEASURED'
-                                  ? 'Measured'
-                                  : row.provenance === 'EXPLORATORY'
-                                    ? 'Exploratory'
-                                    : isSimulating
-                                      ? 'Sim·Model'
-                                      : 'Model'}
-                              </span>
-                            )}
-
-                            {row.isWarmup ? (
-                              <span
-                                className={`px-1 py-px rounded text-[9px] uppercase border leading-tight ${
-                                  isDarkMode
-                                    ? 'border-sky-500/35 text-sky-300'
-                                    : 'border-sky-300 text-sky-700'
-                                }`}
-                              >
-                                warmup
-                              </span>
-                            ) : row.noSource ? (
-                              <span className={`text-[9px] uppercase ${subtleCls}`}>
-                                {plain ? 'not on' : 'no source'}
-                              </span>
-                            ) : row.status !== 'none' && row.range ? (
-                              <span
-                                title={`Typical resting range ${row.range.low}-${row.range.high} (non-diagnostic)`}
-                                className={`px-1 py-px rounded text-[9px] uppercase border leading-tight ${
-                                  row.status === 'typical'
-                                    ? isDarkMode
-                                      ? 'border-emerald-500/30 text-emerald-400'
-                                      : 'border-emerald-300 text-emerald-700'
-                                    : isDarkMode
-                                      ? 'border-amber-500/40 text-amber-300'
-                                      : 'border-amber-300 text-amber-800'
-                                }`}
-                              >
-                                {plain ? (row.status === 'typical' ? 'usual' : 'unusual') : row.status}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Collapsible Research Neurocardiology & 24-48h Load Workbench */}
-            <div className={`rounded-xl border min-w-0 ${cardCls}`}>
-              <button
-                type="button"
-                onClick={() => setResearchOpen((o) => !o)}
-                aria-expanded={researchOpen}
-                className={`w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] font-bold uppercase tracking-wider ${
-                  isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <FlaskConical size={12} className="shrink-0" />
-                  <span className="break-words">
-                    {plain
-                      ? 'Advanced Heart-Rate Adjustments & Research Tools'
-                      : '9-Track Neurocardiology Research DSP & Training Load Guard'}
-                  </span>
-                </span>
-                {researchOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-              </button>
-
-              {researchOpen && (
-                <div
-                  className={`p-3.5 pt-2.5 border-t flex flex-col gap-3 min-w-0 ${
-                    isDarkMode ? 'border-slate-800/70' : 'border-slate-200/80'
-                  }`}
-                >
-                  {/* 24-48h Exercise Load Context Tagger (Real-hardware-only persistence) */}
-                  <div className={`rounded-lg border p-2.5 flex flex-wrap items-center justify-between gap-2 min-w-0 ${subCardCls}`}>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono min-w-0">
-                      <span className={mutedCls}>24-48h Training Load:</span>
-                      {(['MODERATE', 'HIGH', 'MAXIMAL'] as const).map((lvl) => {
-                        const active = exerciseTag?.intensity === lvl;
-                        return (
-                          <button
-                            key={lvl}
-                            type="button"
-                            onClick={() => tagExerciseLoad(lvl)}
-                            className={`px-2 py-0.5 rounded border transition-colors ${
-                              active
-                                ? isDarkMode
-                                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                                  : 'border-amber-500 bg-amber-50 text-amber-800'
-                                : isDarkMode
-                                  ? 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500 hover:text-slate-200'
-                                  : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:text-slate-900'
-                            }`}
-                          >
-                            {lvl}
-                          </button>
-                        );
-                      })}
-                      {exerciseTag && (
-                        <button
-                          type="button"
-                          onClick={() => tagExerciseLoad('CLEAR')}
-                          className={`px-2 py-0.5 rounded border transition-colors ${
-                            isDarkMode
-                              ? 'border-slate-700 text-slate-400 hover:text-rose-400'
-                              : 'border-slate-300 text-slate-600 hover:text-rose-600'
-                          }`}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                    <span className={`text-[10px] font-mono ${subtleCls}`}>
-                      {hardwarePersistenceAllowed
-                        ? 'Persists to local context log (real hardware)'
-                        : exercisePersisted
-                          ? 'Real-hardware required to persist changes'
-                          : 'Session-only preview (Simulator / Standby)'}
-                    </span>
-                  </div>
-
-                  <HrCorrectionToggleStrip metrics={snap.metrics} />
-                  <IciPrecisionStrip metrics={snap.metrics} rrIntervals={rrIntervals} />
-
-                  {/* Explicit isDarkMode PRSA / HDIG / Motion & Recovery Guard Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 font-mono tabular-nums text-xs min-w-0">
-                    <div className={`p-3 rounded-lg border space-y-1.5 min-w-0 ${subCardCls}`}>
-                      <div className={`text-[10px] uppercase leading-snug break-words ${mutedCls}`}>
-                        {plain ? 'Short-Term Brake & Gas (PRSA)' : 'Short-Term PRSA (2-5 min)'}
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>DC (Alert &lt;= 7 ms)</span>
-                        <span
-                          className={`font-semibold ${
-                            snap.metrics.shortTermPrsa?.dcClinicalAlert
-                              ? 'text-rose-500'
-                              : isDarkMode
-                                ? 'text-emerald-400'
-                                : 'text-emerald-700'
-                          }`}
-                        >
-                          {!isOffline && snap.metrics.shortTermPrsa?.ready
-                            ? `${snap.metrics.shortTermPrsa.dcMs.toFixed(2)} ms`
-                            : '--'}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>AC (Alert &gt;= -7 ms)</span>
-                        <span
-                          className={`font-semibold ${
-                            snap.metrics.shortTermPrsa?.acClinicalAlert
-                              ? 'text-amber-500'
-                              : isDarkMode
-                                ? 'text-cyan-400'
-                                : 'text-cyan-700'
-                          }`}
-                        >
-                          {!isOffline && snap.metrics.shortTermPrsa?.ready
-                            ? `${snap.metrics.shortTermPrsa.acMs.toFixed(2)} ms`
-                            : '--'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className={`p-3 rounded-lg border space-y-1.5 min-w-0 ${subCardCls}`}>
-                      <div className={`text-[10px] uppercase leading-snug break-words ${mutedCls}`}>
-                        {plain ? 'Instant Point-Process Fit' : 'HDIG Point-Process & BAND'}
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>Inst mu_RR / KS Fit</span>
-                        <span className={`font-semibold ${headingCls}`}>
-                          {!isOffline && snap.metrics.hdigPointProcess?.ready
-                            ? `${snap.metrics.hdigPointProcess.instMeanRrMs.toFixed(0)} ms · ${(snap.metrics.hdigPointProcess.ksGoodnessFit * 100).toFixed(0)}%`
-                            : '--'}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>BAND Symp / Vagal</span>
-                        <span className={`font-semibold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
-                          {!isOffline && snap.metrics.hdigPointProcess?.ready
-                            ? `${snap.metrics.hdigPointProcess.bandSympathetic.toFixed(0)} / ${snap.metrics.hdigPointProcess.bandVagal.toFixed(0)}`
-                            : '--'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className={`p-3 rounded-lg border space-y-1.5 min-w-0 ${subCardCls}`}>
-                      <div className={`text-[10px] uppercase leading-snug break-words ${mutedCls}`}>
-                        {plain ? 'Movement & Recovery Check' : 'Motion & Recovery Guard'}
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>Step-Freq Peak</span>
-                        <span
-                          className={`font-semibold ${
-                            isOffline
-                              ? subtleCls
-                              : snap.metrics.stepArtifact?.detected
-                                ? isDarkMode
-                                  ? 'text-amber-400'
-                                  : 'text-amber-700'
-                                : isDarkMode
-                                  ? 'text-emerald-400'
-                                  : 'text-emerald-700'
-                          }`}
-                        >
-                          {isOffline
-                            ? 'NO SIGNAL'
-                            : snap.metrics.stepArtifact?.detected
-                              ? `${snap.metrics.stepArtifact.stepFreqHz.toFixed(2)} Hz`
-                              : 'CLEAR'}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
-                        <span className={mutedCls}>24-48h LF Lag</span>
-                        <span
-                          className={`font-semibold ${
-                            exerciseTag || snap.metrics.stepArtifact?.postExerciseLagActive
-                              ? isDarkMode
-                                ? 'text-amber-400'
-                                : 'text-amber-700'
-                              : subtleCls
-                          }`}
-                        >
-                          {exerciseTag ? `ACTIVE (${exerciseTag.intensity})` : 'NONE'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <MaestriFrontierPanel metrics={snap.metrics} />
-                </div>
-              )}
-            </div>
-
-            {/* Dual-Lens Scientific Framing */}
-            <DualLensPanel
-              isDarkMode={isDarkMode}
-              laymanTitle="Your heart's full dashboard"
-              laymanBody="Every number the app measures about your heart, breathing, and body in one place. Values settle calmly every 3 seconds, tags distinguish direct sensor readings from models, and you can record a session to export later."
-              laymanTakeaway="Start with signal quality. When SQI is high and real hardware is connected, every reading below is reliable."
-              classicalTitle="Empirical Biomarker Matrix & Snapshot Export"
-              classicalBody="Time-domain (RMSSD, SDNN, pNN50, DC/AC), frequency-domain (Welch PSD VLF/LF/HF), nonlinear dynamics (DFA a1/a2, Sample Entropy, RQA, MSE, DistEn), and single-lead ECG/SCG research proxies computed live from RR, ECG, and accelerometer buffers. Single-lead consumer chest straps are non-diagnostic."
-              classicalFormula="Kamath NN -> Welch PSD (0.003-0.40 Hz) | Dong Offline ICI + TFPF (SNR <= 0 dB) on Export"
-              frontierTitle="Unified Classical + Oschman/Fantappie Telemetry"
-              frontierBody="Logs empirical autonomic invariants alongside experimental HVMB Mobius torsion, Fantappie converging-wave syntropy, and Phi-harmonic DNA braiding indices in the same timestamped JSON/CSV snapshot for repeatable longitudinal research."
-              frontierCitation="Task Force (1996) · Kamath & Fallen (1995) · Dong et al. (2012) · Oschman (2015)"
-            />
-          </div>
-        )}
-
-        {/* ======================== REFLEX BATTERY VIEW ======================== */}
-        {viewMode === 'REFLEX' && (
-          <div className="flex flex-col gap-3 min-w-0">
-            {/* Pillar 5: Single Unified Breath Pacer Linkage (for 6 BPM Deep Breath Test) */}
-            <div className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2.5 min-w-0 ${cardCls}`}>
-              <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-                <Activity size={14} className={isDarkMode ? 'text-cyan-400 shrink-0 mt-0.5' : 'text-cyan-700 shrink-0 mt-0.5'} />
-                <div className="min-w-0">
-                  <div className={`text-xs font-semibold leading-snug break-words ${headingCls}`}>
-                    {plain ? 'Linked Central Breathing Guide' : 'Unified Breath Pacer Linkage (Deep Breath 6.0 BPM)'}
-                  </div>
-                  <div className={`text-[11px] leading-snug break-words ${mutedCls}`}>
-                    {linkedPacerRunning
-                      ? `Central Breath Pacer running${dockedBreath?.rateBpm ? ` at ${dockedBreath.rateBpm.toFixed(1)} breaths/min` : ''}${pacerState?.phase ? ` · ${pacerState.phase}` : ''}.`
-                      : 'Drive the shared central Breath Pacer at 6.0 breaths/min (5s inhale / 5s exhale) for Step 1 instead of running a separate timer.'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                {!linkedPacerRunning ? (
-                  <ActionToggleButton
-                    onClick={handleStartReflexPacer}
-                    icon={<Wind className="w-3.5 h-3.5" />}
-                    label="Pace 6.0 /min"
-                    accent="emerald"
-                    isDarkMode={isDarkMode}
-                    disabled={!onSetPacerRate && !dockedBreath?.onSetRateBpm}
-                    title="Start the shared Breath Pacer at 6.0 breaths/min (50/50 split)"
-                  />
-                ) : (
-                  <ActionToggleButton
-                    active
-                    onClick={handleStopLinkedPacer}
-                    icon={<Square className="w-3.5 h-3.5" />}
-                    label="Stop Pacer"
-                    accent="amber"
-                    isDarkMode={isDarkMode}
-                  />
-                )}
-                {onOpenBreathPacer && (
-                  <ActionToggleButton
-                    onClick={onOpenBreathPacer}
-                    icon={<Wind className="w-3.5 h-3.5" />}
-                    label="Breath Studio"
-                    accent="cyan"
-                    isDarkMode={isDarkMode}
-                  />
-                )}
-              </div>
-            </div>
-
-            <div className="min-w-0">
-              <ProvocativeReflexBattery metrics={snap.metrics} rrIntervals={rrIntervals} bpm={bpm} />
-            </div>
-          </div>
-        )}
-
+      ) : (
+        <DiagnosticsEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={props.isPowered}
+          isActiveView={isActiveView}
+          plain={plain}
+          isOffline={isOffline}
+          isSimulating={isSimulating}
+          simPreset={simPreset}
+          pmdStats={pmdStats}
+          sourceMode={sourceMode}
+          sourceDisplayLabel={sourceDisplayLabel}
+          viewMode={viewMode}
+          setViewMode={setViewMode}
+          spectralView={spectralView}
+          setSpectralView={setSpectralView}
+          spectrogramResetKey={spectrogramResetKey}
+          visualizerData={visualizerData}
+          spectrumSummary={spectrumSummary}
+          drawLiveSpectrum={drawLiveSpectrum}
+          handleSpecPointerMove={handleSpecPointerMove}
+          handleSpecPointerLeave={handleSpecPointerLeave}
+          isHeld={isHeld}
+          setIsHeld={setIsHeld}
+          chimeOn={chimeOn}
+          setChimeOn={setChimeOn}
+          isSpeaking={isSpeaking}
+          masterMuted={masterMuted}
+          handleSpeakSummary={handleSpeakSummary}
+          audioNotice={audioNotice}
+          setAudioNotice={setAudioNotice}
+          exportFeedback={exportFeedback}
+          copiedJson={copiedJson}
+          handleCopyJson={handleCopyJson}
+          handleExportJson={handleExportJson}
+          handleExportCsv={handleExportCsv}
+          isRecording={isRecording}
+          setIsRecording={setIsRecording}
+          recordEverySec={recordEverySec}
+          setRecordEverySec={setRecordEverySec}
+          recordCount={recordCount}
+          recordedGatedCount={recordedGatedCount}
+          exportRecording={exportRecording}
+          clearRecording={clearRecording}
+          dspOpen={dspOpen}
+          setDspOpen={setDspOpen}
+          dsp={dsp}
+          researchOpen={researchOpen}
+          setResearchOpen={setResearchOpen}
+          categoryTabs={CATEGORY_TABS}
+          activeCategory={activeCategory}
+          setActiveCategory={setActiveCategory}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          provenanceFilter={provenanceFilter}
+          setProvenanceFilter={setProvenanceFilter}
+          outOfRangeOnly={outOfRangeOnly}
+          setOutOfRangeOnly={setOutOfRangeOnly}
+          outOfRangeCount={outOfRangeCount}
+          showInactive={showInactive}
+          setShowInactive={setShowInactive}
+          inactiveCount={inactiveCount}
+          filteredSections={filteredSections}
+          totalVisibleMetrics={totalVisibleMetrics}
+          hasGlossaryId={(id) => Boolean(id && GLOSSARY_MAP.has(id))}
+          setSelectedMetricId={setSelectedMetricId}
+          rrCount={rrCount}
+          rrIntervals={rrIntervals}
+          bpm={bpm}
+          snapMetrics={snap.metrics}
+          hvmb={hvmb}
+          syntropy={syntropy}
+          heartDna={heartDna}
+          sqiEval={sqiEval}
+          warmup={warmup}
+          sqiAccent={sqiAccent}
+          kpiProvenance={kpiProvenance}
+          exerciseTag={exerciseTag}
+          exercisePersisted={exercisePersisted}
+          hardwarePersistenceAllowed={hardwarePersistenceAllowed}
+          tagExerciseLoad={tagExerciseLoad}
+          linkedPacerRunning={linkedPacerRunning}
+          dockedBreathRateBpm={dockedBreath?.rateBpm}
+          hasDockedBreathSetter={Boolean(dockedBreath?.onSetRateBpm)}
+          pacerPhase={pacerState?.phase}
+          hasOnSetPacerRate={Boolean(onSetPacerRate)}
+          handleStartReflexPacer={handleStartReflexPacer}
+          handleStopLinkedPacer={handleStopLinkedPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          cardCls={cardCls}
+          subCardCls={subCardCls}
+          headingCls={headingCls}
+          mutedCls={mutedCls}
+          subtleCls={subtleCls}
+          toneClass={toneClass}
+          provPillStyle={provPillStyle}
+        />
+      )}
         {/* Interactive Glossary Drawer (O(1) Lookup) */}
         {selectedDef && (
           <div
@@ -3459,17 +2544,17 @@ export const DiagnosticsModule: React.FC<Props> = ({
                 </div>
                 <div>
                   <span className={`font-bold ${isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}`}>
-                    Physiological Mechanism:{' '}
+                    {plain ? 'How It Works: ' : 'Physiological Mechanism: '}
                   </span>
                   <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.i}</span>
                 </div>
                 <div>
                   <span className={`font-bold ${isDarkMode ? 'text-violet-400' : 'text-violet-700'}`}>
-                    Interpretation &amp; Basis:{' '}
+                    {plain ? 'What Is Typical: ' : 'Interpretation & Basis: '}
                   </span>
                   <span className={isDarkMode ? 'text-slate-300' : 'text-slate-700'}>{selectedDef.a}</span>
                 </div>
-                {selectedDef.eq && (
+                {!plain && selectedDef.eq && (
                   <div
                     className={`p-2.5 rounded-lg font-mono text-[11px] border break-words ${
                       isDarkMode

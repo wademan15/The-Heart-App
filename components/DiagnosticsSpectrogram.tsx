@@ -16,6 +16,8 @@ interface Props {
   isActive?: boolean;
   isMinimized?: boolean;
   isPowered?: boolean;
+  heightClass?: string;
+  plain?: boolean;
 }
 
 type SpectrogramMode = 'MBD_CPL' | 'STFT';
@@ -89,7 +91,9 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
   isDarkMode = true,
   isActive = true,
   isMinimized = false,
-  isPowered = true
+  isPowered = true,
+  heightClass = 'h-36',
+  plain = false
 }) => {
   const bufferRef = useRef<HTMLCanvasElement | null>(null);
   const bufDarkRef = useRef<boolean>(isDarkMode);
@@ -244,16 +248,23 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
       ctx.fillStyle = isDarkMode ? 'rgba(56,189,248,0.12)' : 'rgba(2,132,199,0.12)';
       ctx.fillRect(0, yOf(0.4), 6, yOf(0.15) - yOf(0.4));
 
-      const markers = [
-        { f: 0.4, label: '0.40 Hz HF', color: isDarkMode ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.55)' },
-        { f: 0.15, label: '0.15 Hz LF/HF', color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)' },
-        { f: 0.1, label: '0.10 Hz Mayer', color: isDarkMode ? 'rgba(251,191,36,0.7)' : 'rgba(217,119,6,0.75)' },
-        {
-          f: 0.04,
-          label: specMode === 'MBD_CPL' ? '0.04 Hz VLF excl.' : '0.04 Hz VLF',
-          color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)'
-        }
-      ];
+      const markers = plain
+        ? [
+            { f: 0.4, label: '0.40 Hz Breath', color: isDarkMode ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.55)' },
+            { f: 0.15, label: '0.15 Hz Split', color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)' },
+            { f: 0.1, label: '0.10 Hz 10s Wave', color: isDarkMode ? 'rgba(251,191,36,0.7)' : 'rgba(217,119,6,0.75)' },
+            { f: 0.04, label: '0.04 Hz Slow Drift', color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)' }
+          ]
+        : [
+            { f: 0.4, label: '0.40 Hz HF', color: isDarkMode ? 'rgba(56,189,248,0.45)' : 'rgba(2,132,199,0.55)' },
+            { f: 0.15, label: '0.15 Hz LF/HF', color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)' },
+            { f: 0.1, label: '0.10 Hz Mayer', color: isDarkMode ? 'rgba(251,191,36,0.7)' : 'rgba(217,119,6,0.75)' },
+            {
+              f: 0.04,
+              label: specMode === 'MBD_CPL' ? '0.04 Hz VLF excl.' : '0.04 Hz VLF',
+              color: isDarkMode ? 'rgba(148,163,184,0.4)' : 'rgba(71,85,105,0.45)'
+            }
+          ];
       ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
       ctx.textBaseline = 'bottom';
       for (const m of markers) {
@@ -279,7 +290,7 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
         ctx.stroke();
       }
     },
-    [spectrum, mbdCpl, specMode, isDarkMode, isActive, paused, hover]
+    [spectrum, mbdCpl, specMode, isDarkMode, isActive, paused, hover, plain]
   );
 
   const hoverInfo = (() => {
@@ -293,7 +304,7 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
 
   return (
     <div
-      className={`relative w-full h-36 rounded-xl overflow-hidden border ${
+      className={`relative w-full ${heightClass} rounded-xl overflow-hidden border ${
         isDarkMode ? 'bg-[#060a12] border-slate-800' : 'bg-slate-50 border-slate-200'
       }`}
       onMouseMove={(e) => {
@@ -310,65 +321,79 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
         isPowered={isPowered}
         ariaLabel="HRV Modified B-Distribution and STFT spectrogram, 0 to 0.5 Hz"
       />
-      <div className="absolute top-2 right-2.5 flex items-center gap-1.5">
-        <div
-          className={`inline-flex flex-wrap items-center p-0.5 rounded border max-w-full text-[9px] font-mono ${
-            isDarkMode ? 'bg-slate-950/85 border-slate-700/70' : 'bg-white/90 border-slate-300'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setSpecMode('MBD_CPL')}
-            className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
-              specMode === 'MBD_CPL'
-                ? 'bg-cyan-500/20 text-cyan-300'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            MBD + CPL
-          </button>
-          <button
-            type="button"
-            onClick={() => setSpecMode('STFT')}
-            className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
-              specMode === 'STFT'
-                ? 'bg-amber-500/20 text-amber-300'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Classic STFT
-          </button>
-        </div>
-
-        {specMode === 'STFT' && (
-          <button
-            type="button"
-            onClick={() => setPaused((p) => !p)}
-            aria-pressed={paused}
-            title={paused ? 'Resume waterfall' : 'Pause waterfall'}
-            className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[9px] font-mono uppercase border whitespace-nowrap shrink-0 ${
+      {plain ? (
+        <div className="absolute top-2 right-2.5 flex items-center gap-1.5">
+          <div
+            className={`px-2 py-0.5 rounded text-[9px] font-mono tabular-nums tracking-wider uppercase border ${
               isDarkMode
-                ? 'bg-slate-950/80 text-slate-300 border-slate-700/70 hover:text-white'
-                : 'bg-white/90 text-slate-700 border-slate-300 hover:text-slate-950'
+                ? 'bg-slate-950/80 text-slate-300 border-slate-700/70'
+                : 'bg-white/90 text-slate-700 border-slate-300'
             }`}
           >
-            {paused ? <Play size={9} /> : <Pause size={9} />}
-            {paused ? 'Paused' : 'Pause'}
-          </button>
-        )}
-
-        <div
-          className={`hidden sm:block px-2 py-0.5 rounded text-[9px] font-mono tabular-nums tracking-wider uppercase border ${
-            isDarkMode
-              ? 'bg-slate-950/80 text-slate-300 border-slate-700/70'
-              : 'bg-white/90 text-slate-700 border-slate-300'
-          }`}
-        >
-          {showingMbd
-            ? `LF ${mbdCpl!.currentLfHz.toFixed(3)} · HF ${mbdCpl!.currentHfHz.toFixed(3)} Hz${mbdCpl!.tfpfApplied ? ' · TFPF' : ''}`
-            : 'STFT Waterfall · 0–0.50 Hz'}
+            Rhythm History · 0 to 0.50 Hz
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="absolute top-2 right-2.5 flex items-center gap-1.5">
+          <div
+            className={`inline-flex flex-wrap items-center p-0.5 rounded border max-w-full text-[9px] font-mono ${
+              isDarkMode ? 'bg-slate-950/85 border-slate-700/70' : 'bg-white/90 border-slate-300'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setSpecMode('MBD_CPL')}
+              className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
+                specMode === 'MBD_CPL'
+                  ? 'bg-cyan-500/20 text-cyan-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              MBD + CPL
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpecMode('STFT')}
+              className={`px-1.5 py-0.5 rounded transition-colors whitespace-nowrap shrink-0 ${
+                specMode === 'STFT'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Classic STFT
+            </button>
+          </div>
+
+          {specMode === 'STFT' && (
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-pressed={paused}
+              title={paused ? 'Resume waterfall' : 'Pause waterfall'}
+              className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[9px] font-mono uppercase border whitespace-nowrap shrink-0 ${
+                isDarkMode
+                  ? 'bg-slate-950/80 text-slate-300 border-slate-700/70 hover:text-white'
+                  : 'bg-white/90 text-slate-700 border-slate-300 hover:text-slate-950'
+              }`}
+            >
+              {paused ? <Play size={9} /> : <Pause size={9} />}
+              {paused ? 'Paused' : 'Pause'}
+            </button>
+          )}
+
+          <div
+            className={`hidden sm:block px-2 py-0.5 rounded text-[9px] font-mono tabular-nums tracking-wider uppercase border ${
+              isDarkMode
+                ? 'bg-slate-950/80 text-slate-300 border-slate-700/70'
+                : 'bg-white/90 text-slate-700 border-slate-300'
+            }`}
+          >
+            {showingMbd
+              ? `LF ${mbdCpl!.currentLfHz.toFixed(3)} · HF ${mbdCpl!.currentHfHz.toFixed(3)} Hz${mbdCpl!.tfpfApplied ? ' · TFPF' : ''}`
+              : 'STFT Waterfall · 0–0.50 Hz'}
+          </div>
+        </div>
+      )}
       {hoverInfo && hover && (
         <div
           className={`pointer-events-none absolute px-2 py-1 rounded text-[10px] font-mono tabular-nums border ${
@@ -382,7 +407,9 @@ export const DiagnosticsSpectrogram: React.FC<Props> = ({
             transform: hover.x > 220 ? 'translateX(calc(-100% - 20px))' : undefined
           }}
         >
-          {hoverInfo.f.toFixed(3)} Hz · {hoverInfo.p.toFixed(1)} ms²/Hz · {hoverInfo.band}
+          {plain
+            ? `${(hoverInfo.f * 60).toFixed(1)}/min (${hoverInfo.f.toFixed(2)} Hz) · ${hoverInfo.f < 0.04 ? 'Slow Drift' : hoverInfo.f < 0.15 ? '10s Wave' : 'Breath'}`
+            : `${hoverInfo.f.toFixed(3)} Hz · ${hoverInfo.p.toFixed(1)} ms²/Hz · ${hoverInfo.band}`}
         </div>
       )}
     </div>

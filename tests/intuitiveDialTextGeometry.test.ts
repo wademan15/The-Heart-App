@@ -17,6 +17,8 @@ import { drawBioinfoAlignmentDialCanvas } from '../components/modules/bioinfo/bi
 import { drawCalmJournalDialCanvas } from '../components/modules/coherenceMemory/coherenceMemoryIntuitiveCanvas.ts';
 import { drawTwoHeartSyncDialCanvas } from '../components/modules/dyadicSync/dyadicSyncIntuitiveCanvas.ts';
 import { drawSpaceWeatherDialCanvas } from '../components/modules/spaceWeather/spaceWeatherIntuitiveCanvas.ts';
+import { drawTelemetryDialCanvas } from '../components/modules/telemetry/telemetryIntuitiveCanvas.ts';
+import { drawDiagnosticsDialCanvas } from '../components/modules/diagnostics/diagnosticsIntuitiveCanvas.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -391,6 +393,38 @@ test('Wave 8 dials enforce 2-line geometry, zero descenders, >=8px air gap, and 
           phaseSec: 0
         });
         assertDialGeometry(`Space Weather ${tag}`, w, h, sw.texts, sw.arcs);
+      }
+    }
+  }
+});
+
+test('Wave 9 Signal Quality & Raw Data dials obey 2-line chord-bounded geometry', () => {
+  for (const [w, h] of [[240, 184], [300, 200]] as const) {
+    for (const pct of [null, 100] as const) {
+      for (const isDarkMode of [true, false] as const) {
+        const tag = `${w}x${h} pct=${pct} dark=${isDarkMode}`;
+
+        const tm = createMockCtx();
+        drawTelemetryDialCanvas(tm.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'STRAP CHECK' : 'SIGNAL CLARITY',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Strap & Signal Quality ${tag}`, w, h, tm.texts, tm.arcs);
+
+        const dg = createMockCtx();
+        drawDiagnosticsDialCanvas(dg.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'RAW NUMBERS' : 'DATA READINESS',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`All Raw Numbers ${tag}`, w, h, dg.texts, dg.arcs);
       }
     }
   }

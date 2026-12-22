@@ -410,12 +410,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Strap & Signal Quality',
     shortTitle: 'Strap & Signal Quality',
     howTo: {
-      summary: 'Shows whether your heart strap is connected well: battery, signal and data flow.',
-      target: 'Good signal, no dropouts',
+      summary: 'Checks your chest strap connection at a glance: signal clarity, skin contact, battery, and 60-second wireless flow.',
+      target: '80% or higher signal clarity with firm skin contact and zero dropouts',
       steps: [
-        'Check that both heart and motion signals are flowing.',
-        'Look at the signal quality before starting a session.',
-        'If quality drops, wet the strap, tighten it, or move closer to the device.'
+        'Tap Run 30s Strap Check in the top bar while wearing a live chest strap to verify your signal before practice.',
+        'Watch the 60s Signal Wave to confirm your green clarity line stays smoothly above the 80% good line.',
+        'If clarity dips, moisten the strap pads, snug the band just below your chest, and sit still briefly.'
       ]
     }
   },
@@ -683,12 +683,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'All Raw Numbers',
     shortTitle: 'All Raw Numbers',
     howTo: {
-      summary: 'Shows every number the app is working out in the background. You don’t need it for practice.',
-      target: 'Only for checking or saving data',
+      summary: 'Shows every background calculation, rhythm wave spectrum, and export tool in plain language when you want to inspect or save your numbers.',
+      target: 'Clean signal readiness with one-tap CSV or JSON saving whenever needed',
       steps: [
-        'Open it when you want to check a number or save your data.',
-        'Tap the info icon to look up any word you don’t know.',
-        'Keep it closed during calm practice.'
+        'Use Save CSV Snapshot or Hold Numbers in the top bar to save or freeze every active reading at once.',
+        'Switch between Live Wave Spectrum and Rhythm Waterfall, or tap a category pill to browse specific numbers.',
+        'Open Browse All Background Numbers below and tap any row to read a plain-English explanation.'
       ]
     }
   },
