@@ -367,9 +367,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     <div ref={shellHeaderRef} className="sticky top-0 z-[60] w-full">
       {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-2 md:gap-2.5 lg:gap-6">
+        <div className="max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-2.5 lg:gap-6">
           {/* Zone 1: Permanent Sidebar Trigger + Brand Wordmark */}
-          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-3 shrink-0">
             <button
               type="button"
               onClick={onToggleRail}
@@ -393,7 +393,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               type="button"
               onClick={() => onSelectLayout('holistic_biofeedback')}
               aria-label="The HeART App"
-              className={`text-[13.5px] sm:text-lg lg:text-xl tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+              className={`text-[13px] sm:text-lg lg:text-xl tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
@@ -448,7 +448,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </nav>
 
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
-          <div className="md:hidden flex items-center gap-1.5 text-xs font-mono tabular-nums min-w-0">
+          <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0">
             <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
               {bpm > 0 ? Math.round(bpm) : '--'}
               <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
@@ -476,7 +476,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               aria-pressed={effectivePacerRunning}
               aria-label="Toggle breath pacer"
               title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)}/m)`}
-              className={`ml-1 h-7 w-7 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 ${
+              className={`h-7 w-7 inline-flex items-center justify-center rounded-md border transition-colors shrink-0 ${
                 effectivePacerRunning
                   ? isDarkMode
                     ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
@@ -541,7 +541,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={onConnectBluetooth}
                 disabled={isConnecting}
-                className={`h-9 inline-flex items-center gap-1.5 lg:gap-2 px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 ${
+                className={`h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 ${
                   isDarkMode ? 'text-slate-950' : 'text-white'
                 }`}
                 style={{ backgroundColor: primaryColor }}
