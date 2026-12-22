@@ -393,7 +393,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               type="button"
               onClick={() => onSelectLayout('holistic_biofeedback')}
               aria-label="The HeART App"
-              className={`text-sm lg:text-base font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+              className={`text-base sm:text-lg lg:text-xl font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
