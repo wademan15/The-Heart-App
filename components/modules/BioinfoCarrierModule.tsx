@@ -1804,25 +1804,25 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
     timing.ptt
   ]);
 
-  const panelCls = isDarkMode
-    ? 'bg-slate-900/45 border-slate-800/85'
-    : 'bg-slate-50 border-slate-200';
-  const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
-  const subtleTextCls = isDarkMode ? 'text-slate-500' : 'text-slate-500';
-
   const headerValue: string | number = sqiGate.signalNoisy
-    ? 'SQI'
+    ? isIntuitive
+      ? 'Settling'
+      : 'SQI'
     : summary.compositeQuality !== null
       ? summary.compositeQuality
       : summary.warmingUp
         ? `${Math.min(displayBeats.length, MIN_BEATS_FOR_STATS)}/${MIN_BEATS_FOR_STATS}`
         : '--';
   const headerUnit = sqiGate.signalNoisy
-    ? 'gate'
+    ? isIntuitive
+      ? ''
+      : 'gate'
     : summary.compositeQuality !== null
       ? '%'
       : summary.warmingUp
-        ? 'cal'
+        ? isIntuitive
+          ? 'beats'
+          : 'cal'
         : '';
   const headerAccent = sqiGate.signalNoisy
     ? '#f59e0b'
