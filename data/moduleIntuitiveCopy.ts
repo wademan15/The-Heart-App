@@ -111,11 +111,11 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       summary: 'Saves short snapshots of your sessions on this device so you can compare today with your own normal.',
       target: 'Save 3 or more sessions at different times of day',
       steps: [
-        'Do a calm session for a minute or two until the numbers settle.',
-        'Press Log Snapshot to save it.',
-        'Come back over the days to see how you compare with your usual self.'
+        'Do a calm session for a minute or two until the 15-second average settles.',
+        'Tap Log Calm Snapshot in the top bar to save it privately on this device.',
+        'Switch between Progress Curve, Time of Day, and Best Pace Map as your baseline grows.'
       ],
-      tips: ['Saving at the same times each day gives you the clearest picture.']
+      tips: ['Saving at similar times each day gives you the clearest personal baseline.']
     }
   },
 
@@ -141,9 +141,9 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       target: 'Both hearts moving in step',
       sensorNote: 'Two heart straps, or demo partner',
       steps: [
-        'Connect a second heart strap, or turn on the demo partner.',
-        'Breathe slowly together at the same pace and stay relaxed.',
-        'Watch the link between the two hearts get stronger as you fall into step.'
+        'Tap Connect Partner Strap for a second strap, or practice with Partner Demo.',
+        'Tap Breathe Together in the top bar and breathe slowly at the same pace.',
+        'Switch between Heart Waves, 3D Twin Field, and Sync Compass to watch your link build.'
       ]
     }
   },
@@ -181,11 +181,11 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
       summary: 'Shows today’s activity from the Sun and Earth’s magnetic field next to how calm your heart is.',
       target: 'Compare quiet days with stormy days',
       steps: [
-        'Check today’s space weather at the top: quiet or stormy.',
-        'Compare it with how calm your heart is right now.',
-        'Save snapshots on quiet and stormy days to see if you are sensitive to it.'
+        'Check Earth Sky Calm and the 7-Day Outlook chart at the top.',
+        'Tap Slow Breath to settle for 2 minutes on your real heart strap.',
+        'Tap Save Reading on quiet and active sky days to compare your personal calm shift.'
       ],
-      tips: ['Refresh the feed if you leave the app open for hours.']
+      tips: ['Tap Update if you leave the app open for hours, or try Calm Demo and Storm Demo to explore.']
     }
   },
   prestimulus_lab: {

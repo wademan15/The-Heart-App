@@ -14,6 +14,9 @@ import { drawHvmbSpiralDialCanvas } from '../components/modules/hvmb/hvmbIntuiti
 import { drawMcgFieldDialCanvas } from '../components/modules/mcg/mcgIntuitiveCanvas.ts';
 import { drawHeartDnaDialCanvas } from '../components/modules/heartDna/heartDnaIntuitiveCanvas.ts';
 import { drawBioinfoAlignmentDialCanvas } from '../components/modules/bioinfo/bioinfoIntuitiveCanvas.ts';
+import { drawCalmJournalDialCanvas } from '../components/modules/coherenceMemory/coherenceMemoryIntuitiveCanvas.ts';
+import { drawTwoHeartSyncDialCanvas } from '../components/modules/dyadicSync/dyadicSyncIntuitiveCanvas.ts';
+import { drawSpaceWeatherDialCanvas } from '../components/modules/spaceWeather/spaceWeatherIntuitiveCanvas.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -338,6 +341,56 @@ test('Wave 7 dials enforce 2-line geometry, zero descenders, >=8px air gap, and 
           phaseSec: 0
         });
         assertDialGeometry(`Four Heart Views ${tag}`, w, h, bi.texts, bi.arcs);
+      }
+    }
+  }
+});
+
+test('Wave 8 dials enforce 2-line geometry, zero descenders, >=8px air gap, and inner-ring fit (LM-007)', () => {
+  const sizes: Array<[number, number]> = [
+    [240, 184],
+    [300, 200]
+  ];
+  const pctCases: Array<number | null> = [null, 100];
+  const themes = [true, false];
+
+  for (const [w, h] of sizes) {
+    for (const pct of pctCases) {
+      for (const isDarkMode of themes) {
+        const tag = `${w}x${h} pct=${pct} dark=${isDarkMode}`;
+
+        const cm = createMockCtx();
+        drawCalmJournalDialCanvas(cm.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'CALM JOURNAL' : 'SETTLED CALM',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Calm Journal ${tag}`, w, h, cm.texts, cm.arcs);
+
+        const ds = createMockCtx();
+        drawTwoHeartSyncDialCanvas(ds.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'TWO-HEART SYNC' : 'IN-STEP SCORE',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Two-Heart Sync ${tag}`, w, h, ds.texts, ds.arcs);
+
+        const sw = createMockCtx();
+        drawSpaceWeatherDialCanvas(sw.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'EARTH SKY' : 'SKY CALMNESS',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Space Weather ${tag}`, w, h, sw.texts, sw.arcs);
       }
     }
   }

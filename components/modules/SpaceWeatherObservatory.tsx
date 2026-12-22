@@ -38,6 +38,8 @@ interface Props {
   lens?: ScienceLens;
   /** Optional live real-hardware HRV point for the HRV vs Kp scatter (strictly null when sim/offline/noisy). */
   liveHrvPoint?: LiveHrvMarker | null;
+  /** Optional explicit Tailwind height class for the chart wrapper (default 'h-56'). */
+  heightClass?: string;
 }
 
 export const kpColor = (kp: number, isDarkMode = true): string => kpColorFor(kp, isDarkMode);
@@ -1017,7 +1019,8 @@ export const SpaceWeatherObservatory: React.FC<Props> = ({
   simulated,
   plain = false,
   lens: lensProp,
-  liveHrvPoint = null
+  liveHrvPoint = null,
+  heightClass = 'h-56'
 }) => {
   const isPlain = lensProp ? lensProp === 'INTUITIVE' : plain;
   const effectiveLens: 'INTUITIVE' | 'CLASSICAL' = isPlain ? 'INTUITIVE' : 'CLASSICAL';
@@ -1149,7 +1152,7 @@ export const SpaceWeatherObservatory: React.FC<Props> = ({
 
   return (
     <div
-      className="w-full h-56 select-none cursor-crosshair"
+      className={`w-full ${heightClass} select-none cursor-crosshair`}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       onPointerCancel={handlePointerLeave}

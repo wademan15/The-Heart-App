@@ -22,7 +22,7 @@ function findIntuitiveBentoFiles(dir: string): string[] {
 
 test('All Intuitive Bento modules obey LM-006 top-first action hierarchy and md 2-column grid', () => {
   const files = findIntuitiveBentoFiles(MODULES_DIR);
-  assert.ok(files.length >= 40, `Expected at least 40 IntuitiveBento files, found ${files.length}`);
+  assert.ok(files.length >= 43, `Expected at least 43 IntuitiveBento files, found ${files.length}`);
 
   const forbiddenSymbols = /[\u25CF\u25CB\u2605\u25C6\u26A1\u2713\u2192\u03A6\u0394\u00D7]/;
   const emojiPattern = /\p{Extended_Pictographic}/u;
