@@ -297,7 +297,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
     const fontFamily = uiConfig.fontTheme === 'SPIRITUAL' ? '"Cinzel", serif'
                      : uiConfig.fontTheme === 'CYBER' ? '"JetBrains Mono", ui-monospace, monospace'
-                     : '"Plus Jakarta Sans", system-ui, sans-serif';
+                     : 'var(--ht-font-body, "Plus Jakarta Sans", system-ui, sans-serif)';
 
     const wrapperStyle = isEmbedded
         ? ({

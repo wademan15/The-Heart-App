@@ -170,10 +170,10 @@ export const TYPOGRAPHY_STACKS: Record<ThemeTypographyId, TypographyStack> = {
   sacred_serif: {
     id: 'sacred_serif',
     label: 'Cormorant Sanctuary',
-    display: "'Cormorant Garamond', 'Cinzel', Georgia, serif",
+    display: "'Cormorant Garamond', Georgia, serif",
     body: "'DM Sans', 'Plus Jakarta Sans', system-ui, sans-serif",
     mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
-    uiFontTheme: 'SPIRITUAL'
+    uiFontTheme: 'SCIENTIFIC'
   },
   literary_serif: {
     id: 'literary_serif',

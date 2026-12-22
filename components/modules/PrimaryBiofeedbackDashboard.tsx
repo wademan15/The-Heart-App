@@ -762,7 +762,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const displayAccentHex = holistic.irregularRhythmFlag
     ? holistic.accentHex
     : holistic.ready
-      ? holistic.accentHex === '#2dd4bf' || holistic.accentHex === '#14b8a6'
+      ? holistic.accentHex === '#2dd4bf' || holistic.accentHex === '#14b8a6' || holistic.accentHex === '#10b981'
         ? activeCanvasPalette.waveCore
         : holistic.accentHex === '#38bdf8' || holistic.accentHex === '#0ea5e9'
           ? activeCanvasPalette.primaryHex
@@ -999,9 +999,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           <span
             className="px-2 py-0.5 rounded-md border text-[11px] font-semibold"
             style={{
-              borderColor: `${holistic.accentHex}55`,
-              backgroundColor: `${holistic.accentHex}18`,
-              color: holistic.accentHex
+              borderColor: `${displayAccentHex}66`,
+              backgroundColor: `${displayAccentHex}18`,
+              color: displayAccentHex
             }}
           >
             {headerStateLabel}
@@ -1015,7 +1015,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         intuitive: holistic.plainGuidance,
         empirical: holistic.empiricalGuidance
       }}
-      coachingAccentColor={holistic.accentHex}
+      coachingAccentColor={displayAccentHex}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -1188,7 +1188,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           <div className={`lg:col-span-4 rounded-xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 ${cardBg}`}>
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold flex items-center gap-1.5">
-                <Sparkles size={13} style={{ color: holistic.accentHex }} />
+                <Sparkles size={13} style={{ color: displayAccentHex }} />
                 {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
               </span>
               <span className={`text-[10px] font-mono ${mutedText}`}>

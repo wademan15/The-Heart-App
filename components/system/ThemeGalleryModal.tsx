@@ -73,17 +73,31 @@ const ThemePreviewCard: React.FC<{
               {categoryLabel}
             </span>
           </div>
-          <span
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono shrink-0"
-            style={{
-              backgroundColor: theme.surfaces.card,
-              color: theme.ink.textMuted,
-              border: `1px solid ${theme.surfaces.border}`
-            }}
-          >
-            {theme.mode === 'light' ? <Sun size={9} /> : <Moon size={9} />}
-            <span>{theme.mode === 'light' ? 'Day' : 'Night'}</span>
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono shrink-0"
+              style={{
+                backgroundColor: theme.surfaces.card,
+                color: theme.ink.textMuted,
+                border: `1px solid ${theme.surfaces.border}`
+              }}
+            >
+              {theme.mode === 'light' ? <Sun size={9} /> : <Moon size={9} />}
+              <span>{theme.mode === 'light' ? 'Day' : 'Night'}</span>
+            </span>
+            {isActive && (
+              <span
+                className="h-4.5 w-4.5 min-w-[18px] min-h-[18px] rounded-full flex items-center justify-center shadow"
+                style={{
+                  backgroundColor: theme.accents.primary,
+                  color: theme.accents.primaryOnFill
+                }}
+                aria-label="Selected theme"
+              >
+                <Check size={10} strokeWidth={3} />
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Miniature console card + heart-breath curves + balance ring */}
@@ -182,19 +196,6 @@ const ThemePreviewCard: React.FC<{
             </svg>
           </div>
         </div>
-
-        {isActive && (
-          <span
-            className="absolute top-2 right-2 h-5 w-5 rounded-full flex items-center justify-center shadow"
-            style={{
-              backgroundColor: theme.accents.primary,
-              color: theme.accents.primaryOnFill
-            }}
-            aria-label="Selected theme"
-          >
-            <Check size={11} strokeWidth={3} />
-          </span>
-        )}
       </div>
 
       {/* Metadata footer */}
