@@ -1,15 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Bookmark,
-  Download,
-  Headphones,
-  Layers,
-  Pause,
-  Play,
-  VolumeX,
-  Wind,
-  X
+  Layers
 } from 'lucide-react';
 import {
   BreathPhase,
@@ -19,19 +10,26 @@ import {
   SeismicMetrics
 } from '../../types';
 import { ModuleFocusContext, ModuleWrapper } from '../ModuleWrapper';
-import { CanvasDrawContext, CanvasStage } from '../shared/CanvasStage';
+import type { CanvasDrawContext } from '../shared/CanvasStage';
 import {
-  DualLensPanel,
   GlobalLensContext,
   MetricProvenance,
-  MetricReadout,
   ScienceLens
 } from '../shared/DualLensCard';
 import {
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
+  HeaderStatusReadout
 } from '../shared/ModuleTemplatePrimitives';
+import {
+  BioinfoIntuitiveBento,
+  type BioinfoChannelChip
+} from './bioinfo/BioinfoIntuitiveBento';
+import {
+  BioinfoEmpiricalBento
+} from './bioinfo/BioinfoEmpiricalBento';
+import {
+  buildBioinfoIntuitiveCoaching,
+  computeBioinfoIntuitiveSummary
+} from './bioinfo/bioinfoIntuitiveCanvas';
 import {
   WaveformFluid,
   detectSampleShift,
@@ -141,28 +139,28 @@ const CHANNELS: ChannelMeta[] = [
   {
     id: 'ecg',
     short: 'ECG',
-    intuitive: 'Electrical spark',
+    intuitive: 'Spark',
     darkColor: '#22d3ee',
     lightColor: '#0891b2'
   },
   {
     id: 'scg',
     short: 'SCG',
-    intuitive: 'Chest thump',
+    intuitive: 'Chest Tap',
     darkColor: '#34d399',
     lightColor: '#059669'
   },
   {
     id: 'torsion',
     short: 'TORSION',
-    intuitive: 'Heart twist',
+    intuitive: 'Heart Twist',
     darkColor: '#fbbf24',
     lightColor: '#d97706'
   },
   {
     id: 'ppg',
     short: 'PPG',
-    intuitive: 'Fingertip pulse',
+    intuitive: 'Finger Pulse',
     darkColor: '#f472b6',
     lightColor: '#db2777'
   }
@@ -215,8 +213,8 @@ interface LensCopy {
 
 const LENS_COPY: Record<'INTUITIVE' | 'CLASSICAL', LensCopy> = {
   INTUITIVE: {
-    title: 'Four Views of One Heartbeat',
-    subtitle: 'Spark, chest thump, modeled twist, and fingertip pulse side by side',
+    title: 'Four Heart Views',
+    subtitle: 'Spark, chest tap, modeled twist, and fingertip pulse aligned in real time',
     headerLabel: 'Signal',
     coachingPrefix: 'Four Signals',
     sqiBanner:
@@ -1539,7 +1537,9 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
             ? intuitive
               ? 'warming up'
               : 'calibrating'
-            : `${state.quality}%`;
+            : state.prov === 'MODEL' && intuitive
+              ? 'Modeled'
+              : `${state.quality}%`;
         ctx.fillText(`${label} · ${qBadge}`, 10, top + 14);
         ctx.fillStyle = p.dimText;
         ctx.textAlign = 'right';
@@ -1580,9 +1580,21 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
 
         const parts = [`-${secAgo.toFixed(2)}s`];
         if (nearest) {
-          if (nearest.rr !== null) parts.push(`RR ${Math.round(nearest.rr)} ms`);
-          if (nearest.pep !== null) parts.push(`PEP ${Math.round(nearest.pep)} ms`);
-          if (nearest.pat !== null) parts.push(`PAT ${Math.round(nearest.pat)} ms`);
+          if (nearest.rr !== null) {
+            parts.push(
+              intuitive ? `Beat gap ${Math.round(nearest.rr)} ms` : `RR ${Math.round(nearest.rr)} ms`
+            );
+          }
+          if (nearest.pep !== null) {
+            parts.push(
+              intuitive ? `Valve ${Math.round(nearest.pep)} ms` : `PEP ${Math.round(nearest.pep)} ms`
+            );
+          }
+          if (nearest.pat !== null) {
+            parts.push(
+              intuitive ? `Finger ${Math.round(nearest.pat)} ms` : `PAT ${Math.round(nearest.pat)} ms`
+            );
+          }
         }
         const tip = parts.join(' · ');
         ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -1846,6 +1858,132 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
   const scgLiveForNote =
     summary.channels.scg.prov === 'MEASURED' || summary.channels.scg.prov === 'SIMULATED';
 
+  const channelChips = useMemo<BioinfoChannelChip[]>(
+    () =>
+      CHANNELS.map(ch => ({
+        id: ch.id,
+        label: isIntuitive ? ch.intuitive : ch.short,
+        color: channelColor(ch),
+        enabled: enabled[ch.id],
+        prov: summary.channels[ch.id].prov
+      })),
+    [isIntuitive, channelColor, enabled, summary.channels]
+  );
+
+  const timelineMarksView = useMemo(
+    () =>
+      laidOutMarks.map(m => ({
+        key: m.key,
+        label: isIntuitive ? m.intuitive : m.label,
+        color: m.color,
+        pctPos: m.pctPos,
+        bandLeftPct: m.bandLeftPct,
+        bandWidthPct: m.bandWidthPct,
+        row: m.row,
+        align: m.align,
+        isModel: m.isModel,
+        ms: m.ms,
+        spread: m.spread
+      })),
+    [laidOutMarks, isIntuitive]
+  );
+
+  const weakMeta = weakest ? CHANNELS.find(c => c.id === weakest.id) : null;
+  const weakLabel = weakMeta ? (isIntuitive ? weakMeta.intuitive : weakMeta.short) : null;
+  const weakReason = weakest
+    ? weakest.prov === 'UNAVAILABLE'
+      ? isIntuitive
+        ? 'off'
+        : 'unavailable'
+      : weakest.prov === 'WARMING_UP'
+        ? 'warming up'
+        : `${weakest.quality}%`
+    : null;
+
+  const intuitiveSummary = useMemo(
+    () =>
+      computeBioinfoIntuitiveSummary({
+        compositeQuality: summary.compositeQuality,
+        warmingUp: summary.warmingUp,
+        warmupPct,
+        sqiNoisy: sqiGate.signalNoisy,
+        liveCount: summary.liveCount,
+        sensorLiveCount: summary.sensorLiveCount,
+        couplingStability,
+        pttMeanMs,
+        bpm,
+        isSimulator: sourceMode === 'SIMULATOR',
+        hasBaseline: Boolean(activeBaseline),
+        deltaPttMs,
+        weakestLabel: weakLabel,
+        weakestState: weakReason
+      }),
+    [
+      summary.compositeQuality,
+      summary.warmingUp,
+      warmupPct,
+      sqiGate.signalNoisy,
+      summary.liveCount,
+      summary.sensorLiveCount,
+      couplingStability,
+      pttMeanMs,
+      bpm,
+      sourceMode,
+      activeBaseline,
+      deltaPttMs,
+      weakLabel,
+      weakReason
+    ]
+  );
+
+  const intuitiveCoaching = useMemo(
+    () =>
+      buildBioinfoIntuitiveCoaching({
+        compositeQuality: summary.compositeQuality,
+        warmingUp: summary.warmingUp,
+        beatsCount: displayBeats.length,
+        beatsNeeded: MIN_BEATS_FOR_STATS,
+        sqiNoisy: sqiGate.signalNoisy,
+        liveCount: summary.liveCount,
+        isSimulator: sourceMode === 'SIMULATOR',
+        weakestLabel: weakLabel,
+        weakestState: weakReason
+      }),
+    [
+      summary.compositeQuality,
+      summary.warmingUp,
+      displayBeats.length,
+      sqiGate.signalNoisy,
+      summary.liveCount,
+      sourceMode,
+      weakLabel,
+      weakReason
+    ]
+  );
+
+  const pacerLabel = linkedPacer?.running
+    ? `${linkedPacer.phaseLabel}${linkedPacer.rateBpm ? ` · ${linkedPacer.rateBpm.toFixed(1)}/m` : ''}`
+    : isIntuitive
+      ? 'Start 6/min Breath'
+      : 'Pace 6.0/m';
+
+  const handleToggleChannel = useCallback((chId: ChannelId) => {
+    setEnabled(prev => ({ ...prev, [chId]: !prev[chId] }));
+  }, []);
+
+  const handleShowAllChannels = useCallback(() => {
+    setEnabled(ALL_ON);
+  }, []);
+
+  const handleDismissNotice = useCallback(() => {
+    setAudioNotice(null);
+    setBaselineNotice(null);
+  }, []);
+
+  const handlePointerLeaveScope = useCallback(() => {
+    hoverXRef.current = null;
+  }, []);
+
   return (
     <ModuleWrapper
       id={id}
@@ -1879,7 +2017,7 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
       }
       coachingPrefix={copy.coachingPrefix}
       coachingAccentColor={headerAccent}
-      coachingCue={coachingCue}
+      coachingCue={isIntuitive ? intuitiveCoaching.text : coachingCue}
       audioOverride={{
         active: audioOn,
         onToggle: handleToggleAudio,
@@ -1889,601 +2027,105 @@ export const BioinfoCarrierModule: React.FC<BioinfoCarrierModuleProps> = ({
         tuningSummary: `128 Hz · ${bioinfoCarrierAudio.getBeatHz().toFixed(1)} Hz beat`
       }}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* SQI Protection Gate Banner */}
-        {sqiGate.signalNoisy && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'border-amber-500/45 bg-amber-950/30 text-amber-200'
-                : 'border-amber-400 bg-amber-50 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-[min(210px,100%)] flex-1">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-400" />
-              <span className="font-medium leading-snug break-words">{copy.sqiBanner}</span>
-            </div>
-            <span className="font-mono text-[10px] shrink-0">
-              {sqiGate.artifactPct > 0 ? `${sqiGate.artifactPct}% artifacts` : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Honest Simulator Provenance Notice */}
-        {sourceMode === 'SIMULATOR' && (
-          <div
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'border-sky-500/35 bg-sky-950/25 text-sky-200'
-                : 'border-sky-300 bg-sky-50 text-sky-900'
-            }`}
-          >
-            <span className="leading-snug break-words">{copy.simNotice}</span>
-            <span className="font-mono text-[10px] uppercase tracking-wider shrink-0 opacity-85">
-              SIMULATED
-            </span>
-          </div>
-        )}
-
-        {/* Master-Mute or Baseline Action Notice */}
-        {(audioNotice || baselineNotice) && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-              isDarkMode
-                ? 'border-cyan-500/35 bg-cyan-950/25 text-cyan-200'
-                : 'border-cyan-300 bg-cyan-50 text-cyan-900'
-            }`}
-          >
-            <span className="leading-snug break-words">{audioNotice || baselineNotice}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setAudioNotice(null);
-                setBaselineNotice(null);
-              }}
-              aria-label="Dismiss notice"
-              className="p-0.5 rounded opacity-75 hover:opacity-100 shrink-0"
-            >
-              <X size={12} />
-            </button>
-          </div>
-        )}
-
-        {/* Layer 2: Channel Toggles + Unified Breath Pacer + Opt-in Audio + Freeze + CSV */}
-        <ModuleActionStrip
-          left={
-            <>
-              {CHANNELS.map(ch => {
-                const on = enabled[ch.id];
-                const col = channelColor(ch);
-                const chLabel = isIntuitive ? ch.intuitive : ch.short;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setEnabled(prev => ({ ...prev, [ch.id]: !prev[ch.id] }))}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                      on
-                        ? isDarkMode
-                          ? 'bg-slate-800/90 text-slate-100 border-slate-700'
-                          : 'bg-white text-slate-900 border-slate-300 shadow-sm'
-                        : isDarkMode
-                          ? 'bg-slate-900/40 text-slate-500 border-slate-800/70'
-                          : 'bg-slate-100 text-slate-500 border-slate-200'
-                    }`}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-sm shrink-0"
-                      style={{ backgroundColor: on ? col : '#64748b' }}
-                    />
-                    <span>{chLabel}</span>
-                    {renderProvBadge(summary.channels[ch.id].prov)}
-                  </button>
-                );
-              })}
-              {summary.activeIds.length < 4 && (
-                <button
-                  type="button"
-                  onClick={() => setEnabled(ALL_ON)}
-                  className={`text-[11px] font-mono px-2 py-1 rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                    isDarkMode
-                      ? 'border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                      : 'border-slate-200 text-slate-700 hover:text-slate-950 hover:border-slate-300'
-                  }`}
-                >
-                  Show all 4
-                </button>
-              )}
-            </>
-          }
-          right={
-            <>
-              {canControlPacer ? (
-                <ActionToggleButton
-                  active={Boolean(linkedPacer?.running)}
-                  onClick={handleLinkedPacerToggle}
-                  icon={<Wind size={11} />}
-                  label={
-                    linkedPacer?.running
-                      ? `${linkedPacer.phaseLabel}${
-                          linkedPacer.rateBpm ? ` · ${linkedPacer.rateBpm.toFixed(1)}/m` : ''
-                        }`
-                      : isIntuitive
-                        ? 'Slow Breath 6/m'
-                        : 'Pace 6.0/m'
-                  }
-                  accent="violet"
-                  isDarkMode={isDarkMode}
-                  title="Link to the app's unified Breath Pacer (never starts a duplicate pacer)"
-                />
-              ) : chestRespBpm && chestRespBpm >= 3 && chestRespBpm <= 30 ? (
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-mono whitespace-nowrap shrink-0 ${panelCls} ${mutedTextCls}`}
-                >
-                  <Wind size={11} />
-                  Chest {chestRespBpm.toFixed(1)}/m
-                </span>
-              ) : null}
-
-              <ActionToggleButton
-                active={audioOn}
-                onClick={handleToggleAudio}
-                icon={audioOn ? <Headphones size={11} /> : <VolumeX size={11} />}
-                label={
-                  isIntuitive
-                    ? audioOn
-                      ? 'Sound On'
-                      : 'Sound Off'
-                    : audioOn
-                      ? 'Carrier Audio On'
-                      : 'Carrier Audio'
-                }
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                title="Opt-in stereo 128 Hz carrier bed synced to master volume and mute"
-              />
-
-              <ActionToggleButton
-                active={isFrozen}
-                onClick={handleToggleFreeze}
-                icon={isFrozen ? <Play size={11} /> : <Pause size={11} />}
-                label={isFrozen ? 'Resume' : isIntuitive ? 'Pause' : 'Freeze'}
-                accent="amber"
-                isDarkMode={isDarkMode}
-              />
-
-              <ActionToggleButton
-                active={false}
-                onClick={handleExportCsv}
-                disabled={displayBeats.length === 0}
-                icon={<Download size={11} />}
-                label="CSV"
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                title="Export multi-channel beat timing ledger to CSV"
-              />
-            </>
-          }
-        />
-
-        {/* Layer 3: 60 fps Synchronized 4-Lane Oscilloscope */}
-        <div
-          onPointerMove={handleScopePointer}
-          onPointerLeave={() => {
-            hoverXRef.current = null;
-          }}
-          className={`w-full h-72 rounded-xl border overflow-hidden cursor-crosshair ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/85' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <CanvasStage
-            mode="continuous"
-            maxFps={60}
-            onDraw={handleDraw}
-            isMinimized={isHidden}
-            isPowered={isPowered}
-            ariaLabel="Four-lane 60 fps cardiac signal scope: ECG, thoracic SCG, modeled LV torsion, and optical PPG"
-          />
-        </div>
-
-        {/* Layer 4: Collision-Free Electromechanical Sequence Timeline + Resting Baseline */}
-        <div className={`rounded-lg border p-3 min-w-0 ${panelCls}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 text-[11px] font-mono">
-            <span className={mutedTextCls}>{copy.timelineHeading}</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={subtleTextCls}>
-                {displayBeats.length} beats
-                {timing.rr
-                  ? isIntuitive
-                    ? ` · ${Math.round(timing.rr.m)} ms apart`
-                    : ` · RR ${Math.round(timing.rr.m)}±${Math.round(timing.rr.s)} ms`
-                  : bpm > 0
-                    ? ` · ${Math.round(bpm)} bpm`
-                    : ''}
-              </span>
-
-              <button
-                type="button"
-                onClick={handleCaptureBaseline}
-                disabled={sqiGate.signalNoisy || displayBeats.length < MIN_BEATS_FOR_STATS}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono transition-colors whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
-                  isDarkMode
-                    ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-500/60'
-                    : 'border-slate-300 bg-white text-slate-700 hover:border-cyan-500'
-                }`}
-                title={
-                  isHardwareMode
-                    ? 'Save current resting intervals to local hardware baseline'
-                    : 'Capture session-only baseline (never persisted in demo mode)'
-                }
-              >
-                <Bookmark size={10} />
-                <span>{activeBaseline ? 'Update Baseline' : 'Set Baseline'}</span>
-              </button>
-
-              {activeBaseline && (
-                <button
-                  type="button"
-                  onClick={handleClearBaseline}
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono whitespace-nowrap ${
-                    isDarkMode
-                      ? 'border-slate-800 text-slate-400 hover:text-slate-200'
-                      : 'border-slate-200 text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Explicit Warmup Strip during first 4 clean beats */}
-          {displayBeats.length < MIN_BEATS_FOR_STATS ? (
-            <div className="py-2 space-y-1.5">
-              <div className={`flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono ${mutedTextCls}`}>
-                <span>
-                  {displayBeats.length === 0
-                    ? isIntuitive
-                      ? 'Waiting for heartbeats to map the cycle...'
-                      : 'Awaiting clean beats with QRS / PEP / PAT timing...'
-                    : isIntuitive
-                      ? `Warming up (${displayBeats.length} of ${MIN_BEATS_FOR_STATS} steady heartbeats)...`
-                      : `Warming up beat ledger (${displayBeats.length}/${MIN_BEATS_FOR_STATS} clean beats)...`}
-                </span>
-                <span className="tabular-nums">{warmupPct}%</span>
-              </div>
-              <div
-                className={`h-1.5 w-full rounded-full overflow-hidden ${
-                  isDarkMode ? 'bg-slate-800' : 'bg-slate-200'
-                }`}
-              >
-                <div
-                  className="h-full rounded-full bg-cyan-500 transition-all duration-300"
-                  style={{ width: `${warmupPct}%` }}
-                />
-              </div>
-            </div>
-          ) : laidOutMarks.length <= 1 ? (
-            <div className={`text-[11px] font-mono py-2 ${subtleTextCls}`}>
-              {isIntuitive
-                ? 'Beats arriving — waiting for timing markers from active sensors.'
-                : 'Beats detected — awaiting QRS/QT, SCG PEP, or optical PAT fiducials.'}
-            </div>
-          ) : (
-            <div className="relative h-16 mx-1">
-              <div
-                className={`absolute left-0 right-0 top-7 h-px ${
-                  isDarkMode ? 'bg-slate-700' : 'bg-slate-300'
-                }`}
-              />
-              {laidOutMarks.map(m => {
-                const transformCls =
-                  m.align === 'left'
-                    ? 'translate-x-0'
-                    : m.align === 'right'
-                      ? '-translate-x-full'
-                      : '-translate-x-1/2';
-                const markTitle = isIntuitive ? m.intuitive : m.label;
-                return (
-                  <React.Fragment key={m.key}>
-                    {m.bandWidthPct > 0 && (
-                      <div
-                        className="absolute top-[22px] h-3 rounded-sm"
-                        style={{
-                          left: `${m.bandLeftPct}%`,
-                          width: `${m.bandWidthPct}%`,
-                          backgroundColor: m.color,
-                          opacity: 0.2,
-                          transition: 'left 0.6s ease, width 0.6s ease'
-                        }}
-                      />
-                    )}
-                    <div
-                      className="absolute top-[23px] w-2.5 h-2.5 -ml-[5px] rounded-full border"
-                      style={{
-                        left: `${m.pctPos}%`,
-                        backgroundColor: m.isModel ? 'transparent' : m.color,
-                        borderColor: m.color,
-                        transition: 'left 0.6s ease'
-                      }}
-                    />
-                    <div
-                      className={`absolute text-[10px] font-mono whitespace-nowrap ${transformCls} ${
-                        m.row === 'top' ? 'top-0' : 'top-10'
-                      }`}
-                      style={{
-                        left: `${m.pctPos}%`,
-                        color: m.color,
-                        transition: 'left 0.6s ease'
-                      }}
-                    >
-                      {markTitle}
-                      {!isIntuitive && m.ms > 0 ? ` ${Math.round(m.ms)}` : ''}
-                      {!isIntuitive && m.spread > 0 ? `±${Math.round(m.spread)}` : ''}
-                    </div>
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Baseline Delta Summary Strip */}
-          {activeBaseline && (
-            <div
-              className={`mt-2 pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono ${
-                isDarkMode ? 'border-slate-800/80 text-slate-300' : 'border-slate-200 text-slate-700'
-              }`}
-            >
-              <span className={subtleTextCls}>
-                {isHardwareMode ? 'Hardware baseline' : 'Session baseline (unsaved)'}:
-                {activeBaseline.pepMs !== null ? ` PEP ${activeBaseline.pepMs} ms` : ''}
-                {activeBaseline.pttMs !== null ? ` · PTT ${activeBaseline.pttMs} ms` : ''}
-                {activeBaseline.compositeQuality !== null
-                  ? ` · Clarity ${activeBaseline.compositeQuality}%`
-                  : ''}
-              </span>
-              {(deltaPepMs !== null || deltaPttMs !== null) && (
-                <span className={isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}>
-                  {deltaPepMs !== null ? `dPEP ${deltaPepMs >= 0 ? '+' : ''}${deltaPepMs} ms` : ''}
-                  {deltaPepMs !== null && deltaPttMs !== null ? ' · ' : ''}
-                  {deltaPttMs !== null ? `dPTT ${deltaPttMs >= 0 ? '+' : ''}${deltaPttMs} ms` : ''}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Layer 5: KPI Readouts + Pairwise Timing-Stability Matrix */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-w-0">
-          <div className="grid grid-cols-2 md:grid-cols-1 gap-2.5 min-w-0">
-            <MetricReadout
-              label={copy.compositeLabel}
-              value={
-                summary.compositeQuality !== null
-                  ? summary.compositeQuality
-                  : summary.warmingUp
-                    ? 'Warmup'
-                    : '--'
-              }
-              unit={summary.compositeQuality !== null ? '%' : ''}
-              sublabel={
-                summary.warmingUp && summary.compositeQuality === null
-                  ? `${displayBeats.length}/${MIN_BEATS_FOR_STATS} beats · torsion excluded`
-                  : sourceMode === 'SIMULATOR'
-                    ? `${summary.sensorLiveCount} sim channel(s) · torsion excluded`
-                    : `${summary.sensorLiveCount} sensor channel(s) · torsion excluded`
-              }
-              tooltip={
-                isIntuitive
-                  ? 'Average clarity of active sensor tracks. The modeled heart twist is excluded so it never inflates the score.'
-                  : 'Mean signal quality across enabled measured/simulated sensor channels (ECG, SCG, PPG). Forward HVMB torsion model is excluded.'
-              }
-              provenance={summary.kpiProvenance}
-              accentColor={
-                summary.compositeQuality !== null && summary.compositeQuality >= 70
-                  ? isDarkMode
-                    ? '#34d399'
-                    : '#059669'
-                  : undefined
-              }
-              isDarkMode={isDarkMode}
-            />
-
-            <MetricReadout
-              label={copy.pttLabel}
-              value={pttMeanMs !== null ? pttMeanMs : '--'}
-              unit={pttMeanMs !== null ? 'ms' : ''}
-              sublabel={
-                pttMeanMs !== null
-                  ? timing.ptt && timing.ptt.n >= 2
-                    ? `±${Math.round(timing.ptt.s)} ms across ${timing.ptt.n} paired beats`
-                    : isIntuitive
-                      ? 'pulse travel time'
-                      : 'paired PAT - PEP'
-                  : isIntuitive
-                    ? 'needs chest motion + fingertip pulse'
-                    : 'requires live SCG + optical PPG'
-              }
-              tooltip="Per-beat arterial Pulse Transit Time (PAT - PEP) isolating vascular wave transit from pre-ejection delay."
-              provenance={pttProvenance}
-              isDarkMode={isDarkMode}
-            />
-
-            <MetricReadout
-              label={copy.couplingLabel}
-              value={couplingStability !== null ? couplingStability : '--'}
-              unit={couplingStability !== null ? '%' : ''}
-              sublabel={
-                weakest
-                  ? `${copy.weakestPrefix}: ${
-                      isIntuitive
-                        ? CHANNELS.find(c => c.id === weakest.id)!.intuitive
-                        : CHANNELS.find(c => c.id === weakest.id)!.short
-                    } (${
-                      weakest.prov === 'UNAVAILABLE'
-                        ? isIntuitive
-                          ? 'off'
-                          : 'unavailable'
-                        : weakest.prov === 'WARMING_UP'
-                          ? 'warmup'
-                          : `${weakest.quality}%`
-                    })`
-                  : isIntuitive
-                    ? 'steady sensor pair timing'
-                    : 'mean non-model sensor pair stability'
-              }
-              tooltip="Mean beat-to-beat lag stability across active non-model sensor pairs (ECG-SCG, ECG-PPG, SCG-PPG)."
-              provenance={summary.kpiProvenance}
-              isDarkMode={isDarkMode}
-            />
-          </div>
-
-          <div className={`md:col-span-2 rounded-lg border p-3 min-w-0 ${panelCls}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] font-mono">
-              <span className={mutedTextCls}>{copy.matrixHeading}</span>
-              <span className={subtleTextCls}>{copy.matrixFormula}</span>
-            </div>
-
-            <div className="grid grid-cols-5 gap-1 text-[10px] font-mono tabular-nums text-center min-w-0">
-              <div />
-              {CHANNELS.map(c => (
-                <div
-                  key={c.id}
-                  className="leading-tight break-words py-1 font-medium"
-                  style={{ color: enabled[c.id] ? channelColor(c) : '#64748b' }}
-                >
-                  {isIntuitive ? c.intuitive.split(' ').pop() : c.short}
-                </div>
-              ))}
-              {CHANNELS.map((rowCh, rIdx) => (
-                <React.Fragment key={rowCh.id}>
-                  <div
-                    className="text-left py-1.5 leading-tight break-words font-medium"
-                    style={{ color: enabled[rowCh.id] ? channelColor(rowCh) : '#64748b' }}
-                  >
-                    {isIntuitive ? rowCh.intuitive.split(' ').pop() : rowCh.short}
-                  </div>
-                  {matrix[rIdx].map((cell, cIdx) => {
-                    const base = `py-1 px-0.5 rounded border min-h-[2.5rem] flex flex-col items-center justify-center min-w-0 ${
-                      isDarkMode
-                        ? 'border-slate-800/80 text-slate-100'
-                        : 'border-slate-200 text-slate-900'
-                    }`;
-                    if (cell.kind === 'diag') {
-                      return (
-                        <div
-                          key={cIdx}
-                          className={base}
-                          style={{
-                            backgroundColor: isDarkMode
-                              ? 'rgba(148,163,184,0.08)'
-                              : 'rgba(15,23,42,0.05)'
-                          }}
-                        />
-                      );
-                    }
-                    if (cell.kind === 'off') {
-                      return (
-                        <div
-                          key={cIdx}
-                          className={`${base} ${subtleTextCls}`}
-                          title={isIntuitive ? 'Signal hidden' : 'Channel disabled'}
-                        >
-                          ·
-                        </div>
-                      );
-                    }
-                    if (cell.kind === 'warming') {
-                      return (
-                        <div
-                          key={cIdx}
-                          className={`${base} ${isDarkMode ? 'text-violet-300' : 'text-violet-700'}`}
-                          title={`Warming up: ${cell.have} of ${cell.need} clean beats`}
-                        >
-                          <span className="text-[9px]">
-                            {cell.have}/{cell.need}
-                          </span>
-                        </div>
-                      );
-                    }
-                    if (cell.kind === 'na') {
-                      return (
-                        <div
-                          key={cIdx}
-                          className={`${base} ${subtleTextCls}`}
-                          title={
-                            isIntuitive
-                              ? 'Channel unavailable or waiting for signal'
-                              : 'Channel unavailable or insufficient paired beats'
-                          }
-                        >
-                          --
-                        </div>
-                      );
-                    }
-                    const op = Math.max(0.08, (cell.stability / 100) * (isDarkMode ? 0.36 : 0.24));
-                    return (
-                      <div
-                        key={cIdx}
-                        className={base}
-                        title={
-                          isIntuitive
-                            ? `${Math.abs(cell.lagMs)} ms apart, varies by about ${cell.jitterMs} ms${
-                                cell.model ? ' (includes modeled heart twist)' : ''
-                              }`
-                            : `Lag ${cell.lagMs} ms, SD ±${cell.jitterMs} ms across ${cell.n} beats${
-                                cell.model ? ' (includes HVMB torsion model)' : ''
-                              }`
-                        }
-                        style={{
-                          backgroundColor: isDarkMode
-                            ? `rgba(6, 182, 212, ${op.toFixed(2)})`
-                            : `rgba(8, 145, 178, ${op.toFixed(2)})`,
-                          transition: 'background-color 0.6s ease'
-                        }}
-                      >
-                        <span className="font-semibold">
-                          {cell.stability}
-                          {cell.model ? '*' : ''}
-                        </span>
-                        <span className={`text-[9px] ${mutedTextCls}`}>
-                          {cell.lagMs > 0 ? '+' : ''}
-                          {cell.lagMs}ms
-                        </span>
-                      </div>
-                    );
-                  })}
-                </React.Fragment>
-              ))}
-            </div>
-
-            <div className={`mt-2.5 text-[10px] font-mono leading-relaxed break-words ${subtleTextCls}`}>
-              {isIntuitive
-                ? '* includes the modeled heart twist (synced to chest-motion timing when active). Fractions show warmup progress; dashes mean a track is off.'
-                : `* torsion lag is ${
-                    scgLiveForNote ? 'SCG-anchored (PEP + 0.78*LVET)' : 'QT-modeled (0.9*QT)'
-                  }. Lag = column event - row event. Requires >=${MIN_BEATS_FOR_STATS} clean beats with both channels; SQI-rejected beats are excluded.`}
-            </div>
-          </div>
-        </div>
-
-        {/* Layer 6: Tri-Lens Scientific Panel */}
-        <DualLensPanel
-          laymanTitle="Four Live Tracks of One Heartbeat"
-          laymanBody="Every heartbeat fires an electrical spark, makes a physical thump in your chest, twists the heart muscle like wringing a towel, and sends a pulse wave to your fingertip. Stacking all four tracks side by side shows which sensors are truly measuring you right now, which one is a computer model, and how steadily they stay in step."
-          laymanTakeaway="Intuitive cue: Keep still and breathe smoothly around 6 breaths per minute; watch real sensor clarity stay high and pairwise lag numbers settle steadily."
-          classicalTitle="Multi-Modal Cardiac Electromechanical Coupling"
-          classicalBody="Each cardiac cycle generates phase-locked signatures in strict physiological order: electrical depolarization (ECG R-peak), aortic valve opening after the pre-ejection period (SCG PEP), and peripheral pulse foot arrival (optical PPG PAT). True per-beat PTT = PAT - PEP isolates arterial transit from electromechanical delay. Beat-to-beat lag SD quantifies coupling steadiness, while LV apical torsion is rendered explicitly as an HVMB forward model excluded from composite sensor quality."
-          classicalFormula="PTT = PAT - PEP · Stability = 100 * exp(-sigma_lag / 20 ms)"
-          frontierTitle="Cardiac Bioinformation Reference Carrier Hypothesis"
-          frontierBody="Burleson & Schwartz (2005, Fig. 2) proposed that helical myocardial torsion, electromagnetic dipole radiation, acoustic valve recoil, and arterial pressure waves act together as a synchronized systemic reference carrier providing a coherent timing scaffold across peripheral tissues. The heuristic dB carrier index in this lens is an exploratory transform of composite sensor quality rather than a calibrated physical SNR."
-          frontierCitation="Burleson & Schwartz (2005) Medical Hypotheses 64:1109-1116, Fig. 2"
+      {isIntuitive ? (
+        <BioinfoIntuitiveBento
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isFrozen={isFrozen}
+          canControlPacer={canControlPacer}
+          pacerRunning={Boolean(linkedPacer?.running)}
+          pacerLabel={pacerLabel}
+          audioOn={audioOn}
+          notice={audioNotice || baselineNotice}
+          canCaptureBaseline={!sqiGate.signalNoisy && displayBeats.length >= MIN_BEATS_FOR_STATS}
+          hasBaseline={Boolean(activeBaseline)}
+          beatsCount={displayBeats.length}
+          beatsNeeded={MIN_BEATS_FOR_STATS}
+          warmupPct={warmupPct}
+          activeChannelCount={summary.activeIds.length}
+          channels={channelChips}
+          timelineMarks={timelineMarksView}
+          summary={intuitiveSummary}
+          coaching={intuitiveCoaching}
+          onToggleFreeze={handleToggleFreeze}
+          onTogglePacer={handleLinkedPacerToggle}
+          onToggleChannel={handleToggleChannel}
+          onShowAllChannels={handleShowAllChannels}
+          onToggleAudio={handleToggleAudio}
+          onCaptureBaseline={handleCaptureBaseline}
+          onClearBaseline={handleClearBaseline}
+          onDismissNotice={handleDismissNotice}
+          onPointerMoveScope={handleScopePointer}
+          onPointerLeaveScope={handlePointerLeaveScope}
+          onDrawScope={handleDraw}
         />
-      </div>
+      ) : (
+        <BioinfoEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          isFrozen={isFrozen}
+          isHardwareMode={isHardwareMode}
+          sourceMode={sourceMode}
+          sqiSignalNoisy={sqiGate.signalNoisy}
+          sqiArtifactPct={sqiGate.artifactPct}
+          audioNotice={audioNotice}
+          baselineNotice={baselineNotice}
+          channels={channelChips}
+          activeIdsCount={summary.activeIds.length}
+          sensorLiveCount={summary.sensorLiveCount}
+          compositeQuality={summary.compositeQuality}
+          warmingUp={summary.warmingUp}
+          warmupPct={warmupPct}
+          beatsCount={displayBeats.length}
+          beatsNeeded={MIN_BEATS_FOR_STATS}
+          rrMeanMs={timing.rr?.m ?? null}
+          rrSdMs={timing.rr?.s ?? null}
+          bpm={bpm}
+          pttMeanMs={pttMeanMs}
+          pttSdMs={timing.ptt?.s ?? null}
+          pttPairedCount={timing.ptt?.n ?? 0}
+          pttProvenance={pttProvenance}
+          kpiProvenance={summary.kpiProvenance}
+          couplingStability={couplingStability}
+          weakestSummary={
+            weakest
+              ? `${copy.weakestPrefix}: ${CHANNELS.find(c => c.id === weakest.id)!.short} (${
+                  weakest.prov === 'UNAVAILABLE'
+                    ? 'unavailable'
+                    : weakest.prov === 'WARMING_UP'
+                      ? 'warmup'
+                      : `${weakest.quality}%`
+                })`
+              : null
+          }
+          activeBaseline={activeBaseline}
+          deltaPepMs={deltaPepMs}
+          deltaPttMs={deltaPttMs}
+          canControlPacer={canControlPacer}
+          pacerRunning={Boolean(linkedPacer?.running)}
+          pacerLabel={pacerLabel}
+          chestRespBpm={chestRespBpm}
+          audioOn={audioOn}
+          scgLiveForNote={scgLiveForNote}
+          timelineMarks={timelineMarksView}
+          matrix={matrix}
+          copy={copy}
+          onDismissNotice={handleDismissNotice}
+          onToggleChannel={handleToggleChannel}
+          onShowAllChannels={handleShowAllChannels}
+          onTogglePacer={handleLinkedPacerToggle}
+          onToggleAudio={handleToggleAudio}
+          onToggleFreeze={handleToggleFreeze}
+          onExportCsv={handleExportCsv}
+          onCaptureBaseline={handleCaptureBaseline}
+          onClearBaseline={handleClearBaseline}
+          onPointerMoveScope={handleScopePointer}
+          onPointerLeaveScope={handlePointerLeaveScope}
+          onDrawScope={handleDraw}
+        />
+      )}
     </ModuleWrapper>
   );
 };

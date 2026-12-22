@@ -124,12 +124,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: '3D Twisting Heart',
     shortTitle: '3D Twisting Heart',
     howTo: {
-      summary: 'A 3D heart that twists and untwists with your real heartbeat, like wringing out a towel.',
-      target: 'A smooth, steady twist',
+      summary: 'A 3D heart band that twists and untwists with your beat, paired with a Spiral Rhythm dial and live view switcher.',
+      target: 'A smooth, steady twisting rhythm with clean sensor contact',
       steps: [
-        'Drag the 3D heart to look at it from any side.',
-        'Switch views to see the squeeze and the release.',
-        'Breathe slowly and watch the twisting flow get smoother.'
+        'Choose 3D Ribbon, Fiber Map, or Twist Loop in the top command bar and drag the heart to inspect any angle.',
+        'Switch between Resting, Calm Breath, and Active Flow or Pause Motion to examine squeeze and release.',
+        'Breathe smoothly near 6 breaths per minute and watch the Spiral Rhythm dial settle higher.'
       ]
     }
   },
@@ -151,26 +151,26 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Four Heart Views',
     shortTitle: 'Four Heart Views',
     howTo: {
-      summary: 'Shows four views of the same heartbeat side by side: its electrical spark, the chest tap, the pulse and the twist.',
-      target: 'All four views moving together cleanly',
+      summary: 'Stacks four synchronized views of one heartbeat (Spark, Chest Tap, modeled Heart Twist, and Finger Pulse) with a View Alignment dial.',
+      target: 'All active real sensor tracks aligned clearly without modeled inflation',
       steps: [
-        'Check that each line looks clean and steady.',
-        'Compare when the electrical spark happens versus when the chest moves.',
-        'Breathe slowly and watch the four views line up more closely.'
+        'Use the top bar to toggle individual tracks, switch between 4 Live Tracks and One-Beat Sequence, or Pause & Inspect.',
+        'Start the 6/min breath guide and save a rest reference once four clean heartbeats settle.',
+        'Watch Sensor Track Clarity and Beat-to-Beat Timing Lock rise while hovering the scope to inspect beat intervals.'
       ],
-      tips: ['If a line gets jumpy, sit still and make sure the strap is snug.']
+      tips: ['If a track gets jumpy, sit softly still and confirm chest strap moisture and fingertip pressure.']
     }
   },
   mcg_dipole: {
     title: 'Magnetic Field',
     shortTitle: 'Magnetic Field',
     howTo: {
-      summary: 'Shows the tiny magnetic field your heart makes with each beat, and how quickly it fades with distance.',
-      target: 'A steady field shape',
+      summary: 'Visualizes your heartbeat magnetic field in 3D, tracks how rapidly strength fades with distance, and scores close-zone presence on a Field Reach dial.',
+      target: 'A calm, steady pulse wave near the chest',
       steps: [
-        'Drag the 3D view to look at the field around the heart.',
-        'Move the distance slider to see how fast the field gets weaker away from the chest.',
-        'Compare normal breathing with slow, calm breathing.'
+        'Toggle 3D Field, Distance Fade, or Live Pulse in the top bar and pick a distance preset from At Chest to Across Room.',
+        'Drag the 3D view or switch on Field Tone to follow the modeled pulse wave smoothly.',
+        'Breathe slowly near 6 breaths per minute and watch the near-field pulse steadiness hold evenly.'
       ]
     }
   },
@@ -233,12 +233,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Harmonic Braid',
     shortTitle: 'Harmonic Braid',
     howTo: {
-      summary: 'Turns the patterns in your heartbeat into a 3D braid that gets tighter and brighter when your rhythm is smooth.',
-      target: 'A tight, bright braid',
+      summary: 'Pairs a 3D rhythm braid with repeating echo peaks, repeat pulse tracking, and a Braid Harmony dial driven by your slow breathing.',
+      target: 'Bright blue even echoes rising smoothly in step with 6/min breathing',
       steps: [
-        'Breathe slowly, about 6 breaths a minute.',
-        'Watch the braid tighten and the match score rise.',
-        'Drag the braid to spin it, or turn on sound to hear it.'
+        'Tap Start 6/min Breath Guide in the top bar and switch between 3D Braid, Echo Peaks, Repeat Pulse, and 5-Min Trend.',
+        'Toggle Glow Shell or Slow Spin while dragging the 3D braid to inspect all 22 rhythm rungs.',
+        'Use Save Moment once the Braid Harmony dial settles to keep a snapshot of your calm rhythm.'
       ]
     }
   },
@@ -749,12 +749,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: '3D Heart & Field Visuals',
     shortTitle: '3D Heart & Field Visuals',
     howTo: {
-      summary: 'Four interactive visualizers: 3D Twisting Heart, Magnetic Field, Harmonic Braid, and Four Heart Views.',
+      summary: 'Four interactive visualizers with top-first controls and clear dials: 3D Twisting Heart, Magnetic Field, Harmonic Braid, and Four Heart Views.',
       target: 'Smooth, aligned visual rhythms moving in step with calm breathing',
       steps: [
-        'Drag the 3D Twisting Heart, Magnetic Field, or Harmonic Braid to inspect from any angle.',
-        'Follow slow breathing to watch the twisting motion and braid settle smoothly.',
-        'Open Four Heart Views to compare spark, chest tap, pulse, and twist side by side.'
+        'Start in 3D Twisting Heart or Harmonic Braid with the top command bar to guide slow breathing near 6/min.',
+        'Use Magnetic Field presets to see how rapidly the heart field fades away from the chest.',
+        'Open Four Heart Views to compare Spark, Chest Tap, modeled Heart Twist, and Finger Pulse together.'
       ]
     }
   },

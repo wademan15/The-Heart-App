@@ -10,6 +10,10 @@ import { drawBentovClarityDialCanvas } from '../components/modules/bentov/bentov
 import { drawInteroSenseDialCanvas } from '../components/modules/interoception/interoceptionIntuitiveCanvas.ts';
 import { drawTimeDilationDialCanvas } from '../components/modules/timeDilation/timeDilationIntuitiveCanvas.ts';
 import { drawPreStimulusReadinessDialCanvas } from '../components/modules/prestimulus/prestimulusIntuitiveCanvas.ts';
+import { drawHvmbSpiralDialCanvas } from '../components/modules/hvmb/hvmbIntuitiveCanvas.ts';
+import { drawMcgFieldDialCanvas } from '../components/modules/mcg/mcgIntuitiveCanvas.ts';
+import { drawHeartDnaDialCanvas } from '../components/modules/heartDna/heartDnaIntuitiveCanvas.ts';
+import { drawBioinfoAlignmentDialCanvas } from '../components/modules/bioinfo/bioinfoIntuitiveCanvas.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -277,6 +281,63 @@ test('Wave 6 dials enforce 2-line geometry, zero descenders, >=8px air gap, and 
           phaseSec: 0
         });
         assertDialGeometry(`Heart Hunch Check ${tag}`, w, h, ps.texts, ps.arcs);
+      }
+    }
+  }
+});
+
+test('Wave 7 dials enforce 2-line geometry, zero descenders, >=8px air gap, and inner-ring fit (LM-007)', () => {
+  const sizes: Array<[number, number]> = [
+    [240, 184],
+    [300, 200]
+  ];
+  const pctCases: Array<number | null> = [null, 100];
+  const themes = [true, false];
+
+  for (const [w, h] of sizes) {
+    for (const pct of pctCases) {
+      for (const isDarkMode of themes) {
+        const tag = `${w}x${h} pct=${pct} dark=${isDarkMode}`;
+
+        const hv = createMockCtx();
+        drawHvmbSpiralDialCanvas(hv.ctx, w, h, {
+          pct,
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`3D Twisting Heart ${tag}`, w, h, hv.texts, hv.arcs);
+
+        const mc = createMockCtx();
+        drawMcgFieldDialCanvas(mc.ctx, w, h, {
+          pct,
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Magnetic Field ${tag}`, w, h, mc.texts, mc.arcs);
+
+        const hd = createMockCtx();
+        drawHeartDnaDialCanvas(hd.ctx, w, h, {
+          pct,
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Harmonic Braid ${tag}`, w, h, hd.texts, hd.arcs);
+
+        const bi = createMockCtx();
+        drawBioinfoAlignmentDialCanvas(bi.ctx, w, h, {
+          pct,
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Four Heart Views ${tag}`, w, h, bi.texts, bi.arcs);
       }
     }
   }

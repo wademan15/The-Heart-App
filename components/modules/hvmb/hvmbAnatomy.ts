@@ -286,8 +286,8 @@ export function createPersistentHvmbGeometry(): THREE.BufferGeometry {
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   return geo;
@@ -545,7 +545,7 @@ export function createDtMriTractographyGeometry(): DtMriTractData {
   const layerIds = new Uint8Array(segLayerIds);
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(livePositions, 3));
+  geometry.setAttribute('position', new THREE.BufferAttribute(livePositions, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   return {
@@ -834,7 +834,7 @@ export function createBiventricularStructures(isSoftwareGl: boolean): Biventricu
 
   const purkinjeGeo = new THREE.BufferGeometry();
   purkinjeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pPos), 3));
-  purkinjeGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pCol), 3));
+  purkinjeGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pCol), 3).setUsage(THREE.DynamicDrawUsage));
   const purkinjeMat = new THREE.LineBasicMaterial({
     vertexColors: true,
     transparent: true,

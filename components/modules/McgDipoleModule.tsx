@@ -1,16 +1,17 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Magnet, Compass, Waves, Volume2, VolumeX, Orbit, Wind, AlertTriangle } from 'lucide-react';
-import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { ThreeStage, ThreeSceneHandles } from '../shared/ThreeStage';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
-import { DualLensPanel, GlobalLensContext, MetricReadout, ScienceLens } from '../shared/DualLensCard';
+import { McgIntuitiveBento } from './mcg/McgIntuitiveBento';
+import { McgEmpiricalBento } from './mcg/McgEmpiricalBento';
 import {
-  HeaderStatusReadout,
-  ModuleActionStrip,
-  ActionToggleButton,
-  ActionSegmentedControl
-} from '../shared/ModuleTemplatePrimitives';
+  buildMcgIntuitiveCoaching,
+  computeMcgIntuitiveSummary
+} from './mcg/mcgIntuitiveCanvas';
+import { Magnet } from 'lucide-react';
+import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
+import type { ThreeSceneHandles } from '../shared/ThreeStage';
+import type { CanvasDrawContext } from '../shared/CanvasStage';
+import { GlobalLensContext } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
 import { BreathPhase } from '../../types';
 import { audioArbiter } from '../../services/audioArbiter';
 import { useDockedBreathSnapshot } from '../../services/breathSessionBridge';
@@ -482,7 +483,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     sqiGated: sqiGate.gated
   });
   live3DRef.current = {
-    explorerMode,
+    explorerMode: plain ? 'MCG_DIPOLE' : explorerMode,
     probeCm,
     motion,
     showVectorLoop,
@@ -581,7 +582,7 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
     const loopPosArr = new Float32Array(LOOP_VERTS * 3);
     buildSyntheticVectorLoop(loopPosArr, LOOP_VERTS);
     const vectorLoopGeo = new THREE.BufferGeometry();
-    vectorLoopGeo.setAttribute('position', new THREE.BufferAttribute(loopPosArr, 3));
+    vectorLoopGeo.setAttribute('position', new THREE.BufferAttribute(loopPosArr, 3).setUsage(THREE.DynamicDrawUsage));
     const vectorLoopMat = new THREE.LineBasicMaterial({ color: 0xfda4af, transparent: true, opacity: 0.62 });
     const vectorLoop = new THREE.Line(vectorLoopGeo, vectorLoopMat);
     heartGroup.add(vectorLoop);
@@ -984,21 +985,25 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
       const pf = formatField(st.fieldPt);
       const compact = w < 380;
       const sourceTag = st.sqiGated
-        ? 'SQI hold'
+        ? st.lens === 'INTUITIVE'
+          ? 'holding steady'
+          : 'SQI hold'
         : hasEcg && ecgFrame.valid
           ? st.isSimulated
-            ? 'sim ECG model'
-            : 'live ECG model'
+            ? st.lens === 'INTUITIVE' ? 'Demo pulse' : 'sim ECG model'
+            : st.lens === 'INTUITIVE' ? 'Live heartbeat pulse' : 'live ECG model'
           : st.signalMode === 'WARMING_UP'
             ? `warming up ${st.warmupPct}%`
             : st.signalMode === 'HR_ONLY'
               ? st.isSimulated
-                ? 'sim HR ref'
-                : 'live HR ref'
-              : '1.15 mV ref';
+                ? st.lens === 'INTUITIVE' ? 'Demo heartbeat' : 'sim HR ref'
+                : st.lens === 'INTUITIVE' ? 'Live heartbeat' : 'live HR ref'
+              : st.lens === 'INTUITIVE' ? 'Reference pulse' : '1.15 mV ref';
 
-      const prefix = st.lens === 'INTUITIVE' ? (compact ? 'Est. peak' : 'Estimated peak') : compact ? 'Peak B' : 'Modeled R peak';
-      const labelText = `${prefix} ≈ ${pf.value} ${pf.unit} · ${sourceTag}`;
+      const labelText =
+        st.lens === 'INTUITIVE'
+          ? sourceTag
+          : `${compact ? 'Peak B' : 'Modeled R peak'} ≈ ${pf.value} ${pf.unit} · ${sourceTag}`;
 
       ctx.font = '10px "JetBrains Mono", monospace';
       const textW = ctx.measureText(labelText).width;
@@ -1471,12 +1476,96 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
           ? `${effectiveRespRate.toFixed(1)} br/m tilt`
           : null;
 
+  const handleSpeakPlainProbe = useCallback(() => {
+    if (audioArbiter.isMuted()) {
+      flashAudioNotice('App sound is muted -- unmute global audio to hear spoken readings.');
+      return;
+    }
+    const sharePct = Math.pow(R0_CM / Math.max(R0_CM, probeCm), 3) * 100;
+    const sharePhrase =
+      sharePct >= 99 ? '100 percent of chest strength' : sharePct >= 0.1 ? `${sharePct.toFixed(1)} percent of chest strength` : 'under one tenth of a percent of chest strength';
+    const sentence = `At ${probeIn.toFixed(1)} inches from your chest, the modeled magnetic bubble is around ${sharePhrase}.`;
+    mcgDipoleAudio.speakProbeReadout(fieldFt, sentence);
+  }, [fieldFt, flashAudioNotice, probeCm, probeIn]);
+
+  const hasDeskSensor = detectingHere.some(s => s.key === 'fluxgate' || s.key === 'phone');
+
+  const intuitiveSummary = useMemo(
+    () =>
+      computeMcgIntuitiveSummary({
+        probeCm,
+        signalMode: signalSource.mode,
+        warmupPct: signalSource.warmupPct,
+        effectiveCarrierAmpMv,
+        coherenceScore: _coherenceScore,
+        detectingCount: detectingHere.length,
+        hasDeskSensor,
+        tiltActive: ecgStreamUi.tiltSource !== 'NONE' || effectiveRespRate > 3,
+        tiltLabel: tiltStatusLabel,
+        sqiGated: sqiGate.gated
+      }),
+    [
+      probeCm,
+      signalSource.mode,
+      signalSource.warmupPct,
+      effectiveCarrierAmpMv,
+      _coherenceScore,
+      detectingHere.length,
+      hasDeskSensor,
+      ecgStreamUi.tiltSource,
+      effectiveRespRate,
+      tiltStatusLabel,
+      sqiGate.gated
+    ]
+  );
+
+  const intuitiveCoaching = useMemo(
+    () =>
+      buildMcgIntuitiveCoaching({
+        probeCm,
+        signalMode: signalSource.mode,
+        warmupPct: signalSource.warmupPct,
+        sqiGated: sqiGate.gated,
+        detectingCount: detectingHere.length,
+        hasDeskSensor,
+        audioActive,
+        masterMuted
+      }),
+    [
+      probeCm,
+      signalSource.mode,
+      signalSource.warmupPct,
+      sqiGate.gated,
+      detectingHere.length,
+      hasDeskSensor,
+      audioActive,
+      masterMuted
+    ]
+  );
+
+  const handleToggleBreathPacer = useCallback(() => {
+    if (dockedBreath?.onToggleRun) {
+      dockedBreath.onToggleRun();
+    } else if (onOpenBreathPacer) {
+      onOpenBreathPacer();
+    }
+  }, [dockedBreath, onOpenBreathPacer]);
+
+  const hasBreathPacerControl = Boolean(dockedBreath?.onToggleRun || onOpenBreathPacer);
+
   return (
     <ModuleWrapper
       id={id}
       index={index}
-      title={copy.title}
-      subtitle={copy.subtitle}
+      title={{
+        intuitive: 'Magnetic Field',
+        empirical: 'Toroidal Magnetic Field & Dipole'
+      }}
+      subtitle={
+        plain
+          ? 'Explore the faint magnetic bubble around your heart and how fast it fades with distance'
+          : copy.subtitle
+      }
       icon={<Magnet className="w-4 h-4 text-cyan-400" />}
       isMinimized={isMinimized}
       isPowered={isPowered}
@@ -1495,400 +1584,93 @@ export const McgDipoleModule: React.FC<McgDipoleModuleProps> = ({
         onToggle: handleToggleAudio,
         onStop: () => mcgDipoleAudio.stop(),
         onPreempt: () => mcgDipoleAudio.stop(),
-        buttonLabel: masterMuted ? 'Master Muted' : effectiveAudioOn ? 'Field Tone On' : 'Field Tone',
+        buttonLabel: masterMuted ? 'Muted' : effectiveAudioOn ? 'Field Tone On' : 'Audio',
         profileLabel: 'MCG Dipole Proximity Harmonic',
         tuningSummary:
-          explorerMode === 'MCG_DIPOLE'
+          explorerMode === 'MCG_DIPOLE' || plain
             ? `${probeCm} cm · ${fmt.value} ${fmt.unit} (model)`
             : 'Wave-Physics Calm Fifth (162 Hz)'
       }}
       headerContent={
         <HeaderStatusReadout
           label={copy.headerLabel}
-          value={fmt.value}
-          unit={fmt.unit}
+          value={plain ? `${intuitiveSummary.nearFieldSharePct ?? '--'}` : fmt.value}
+          unit={plain ? (intuitiveSummary.nearFieldSharePct !== null ? '%' : undefined) : fmt.unit}
           accentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
         />
       }
-      coachingPrefix={copy.coachingPrefix}
+      coachingPrefix={plain ? 'Magnetic Field' : copy.coachingPrefix}
       coachingAccentColor={isDarkMode ? '#22d3ee' : '#0e7490'}
-      coachingCue={copy.coaching}
+      coachingCue={plain ? intuitiveCoaching.text : copy.coaching}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Honest Provenance & Warmup Strip (explicitly separates Derived Model from direct MCG) */}
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] min-w-0 ${
-            isDarkMode
-              ? 'bg-slate-900/50 border-slate-800/80 text-slate-300'
-              : 'bg-slate-50 border-slate-200 text-slate-700'
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono font-medium shrink-0 ${sourceBadge.tone}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${sourceBadge.dot}`} aria-hidden="true" />
-              {sourceBadge.label}
-            </span>
-            <span className={`text-[11px] leading-snug break-words ${mutedTextCls}`}>
-              {explorerMode === 'WAVE_PHYSICS'
-                ? plain
-                  ? 'Visual comparison: Maxwell transverse waves vs. exploratory vector potential (A, Φ).'
-                  : 'Conceptual explorer: classical transverse EM (E ⊥ B) vs. exploratory Aharonov-Bohm potential (A, Φ).'
-                : plain
-                  ? 'Derived dipole estimate scaled from ECG — chest straps do not directly measure magnetic fields.'
-                  : 'Derived 1/r³ Biot-Savart forward model scaled from ECG R-wave (not direct SQUID/OPM magnetocardiography).'}
-            </span>
-          </div>
-          {tiltStatusLabel && explorerMode === 'MCG_DIPOLE' && (
-            <span className={`text-[10px] font-mono shrink-0 ${isDarkMode ? 'text-cyan-400/90' : 'text-cyan-700'}`}>
-              {tiltStatusLabel}
-            </span>
-          )}
-        </div>
-
-        {/* SQI Protection Banner (pauses live ECG dipole scaling on rejected epoch or >20% beat artifacts) */}
-        {sqiGate.gated && (
-          <div
-            role="status"
-            className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] min-w-0 ${
-              isDarkMode
-                ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <AlertTriangle size={13} className="shrink-0 text-amber-400" aria-hidden="true" />
-              <span className="leading-snug break-words">{copy.sqiText}</span>
-            </span>
-            <span className="font-mono text-[10px] shrink-0">
-              {sqiGate.reason === 'HIGH_ARTIFACT' ? `${sqiGate.artifactPct}% artifacts` : 'Epoch gated'}
-            </span>
-          </div>
-        )}
-
-        {/* Transient audio mute notice */}
-        {audioNotice && (
-          <div
-            role="status"
-            className={`rounded-lg border px-3 py-1.5 text-[11px] ${
-              isDarkMode
-                ? 'bg-slate-900/90 border-amber-500/40 text-amber-300'
-                : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            {audioNotice}
-          </div>
-        )}
-
-        {/* 3D Magnetic Dipole / Wave Explorer Viewport first above the fold */}
-        <ThreeStage
-          onInit={handleInit3D}
-          cameraPosition={[0, 1.1, 4.9]}
-          autoRotate={false}
-          specLabel={explorerMode === 'MCG_DIPOLE' ? copy.specDipole : copy.specWave}
-          heightClass="h-72"
-          isMinimized={isHidden}
-          isPowered={isPowered}
-          controlsDock={
-            explorerMode === 'MCG_DIPOLE' ? (
-              <div className={`flex flex-col gap-1.5 text-[11px] font-mono min-w-0 ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="whitespace-nowrap">
-                    {plain ? 'Distance' : 'Probe'}: {probeCm} cm ({probeIn.toFixed(1)} in)
-                  </span>
-                  <input
-                    type="range"
-                    min={PROBE_MIN_CM}
-                    max={PROBE_MAX_CM}
-                    step={1}
-                    value={probeCm}
-                    onChange={e => setProbeCm(Number(e.target.value))}
-                    className="w-28 sm:w-32 accent-cyan-500 cursor-pointer"
-                    aria-label={plain ? 'Distance from your chest in centimetres' : 'Probe distance in centimetres'}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setProbeCm(KNEE_CM)}
-                    className={`px-2 py-0.5 rounded border whitespace-nowrap ${
-                      isDarkMode
-                        ? 'border-amber-500/40 text-amber-300 hover:bg-amber-500/15'
-                        : 'border-amber-500/60 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    }`}
-                  >
-                    {plain ? '4 inches' : '4 in Knee (10 cm)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProbeCm(46)}
-                    className={`px-2 py-0.5 rounded border whitespace-nowrap ${
-                      isDarkMode
-                        ? 'border-slate-700 text-slate-300 hover:text-white'
-                        : 'border-slate-300 bg-slate-100 text-slate-700 hover:text-slate-950'
-                    }`}
-                  >
-                    {plain ? '18 inches' : '18 in (46 cm)'}
-                  </button>
-                </div>
-                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                  <span className={`inline-flex items-center gap-1 ${isDarkMode ? 'text-rose-300' : 'text-rose-700'}`}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
-                    {plain ? 'skin, 5 cm' : 'chest wall 5 cm'}
-                  </span>
-                  <span className={`inline-flex items-center gap-1 ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
-                    {plain ? 'rapid drop-off, 10 cm' : 'knee 10 cm'}
-                  </span>
-                  {sensorReach
-                    .filter(s => s.reachCm)
-                    .map(s => (
-                      <span key={s.key} className="inline-flex items-center gap-1" style={{ color: s.color }}>
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: s.color }}
-                          aria-hidden="true"
-                        />
-                        {s.shortName} {plain ? 'up to' : 'reach'} {Math.round(s.reachCm as number)} cm
-                      </span>
-                    ))}
-                </div>
-              </div>
-            ) : (
-              <span className={`text-[11px] font-mono leading-snug break-words ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                {plain
-                  ? 'Blue: electric wave · Gold: magnetic wave · Green: exploratory potential field A'
-                  : 'Cyan: E-field · Amber: B-field · Emerald: exterior Aharonov-Bohm vector potential A'}
-              </span>
-            )
-          }
-        />
-
-        {/* Explorer Mode & Audio Controls (placed cleanly below 3D field viewport) */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionToggleButton
-                active={explorerMode === 'MCG_DIPOLE'}
-                onClick={() => setExplorerMode('MCG_DIPOLE')}
-                icon={<Compass size={12} />}
-                label={copy.dipoleBtn}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-              />
-              <ActionToggleButton
-                active={explorerMode === 'WAVE_PHYSICS'}
-                onClick={() => setExplorerMode('WAVE_PHYSICS')}
-                icon={<Waves size={12} />}
-                label={copy.waveBtn}
-                accent="amber"
-                isDarkMode={isDarkMode}
-              />
-              {explorerMode === 'MCG_DIPOLE' && (
-                <ActionToggleButton
-                  active={showVectorLoop}
-                  onClick={() => setShowVectorLoop(v => !v)}
-                  icon={<Orbit size={12} />}
-                  label={copy.loopBtn}
-                  accent="rose"
-                  isDarkMode={isDarkMode}
-                  title={
-                    plain
-                      ? 'Illustrative 1D ECG delay-embedding phase loop'
-                      : '1D ECG delay-embedding phase-space loop (illustrative model)'
-                  }
-                />
-              )}
-              {onOpenBreathPacer && (
-                <ActionToggleButton
-                  active={pacerActive}
-                  onClick={onOpenBreathPacer}
-                  icon={<Wind size={12} />}
-                  label={pacerActive ? (plain ? 'Pacer Active' : 'Breath Pacer On') : plain ? 'Breath Pacer' : 'Open Pacer'}
-                  accent="emerald"
-                  isDarkMode={isDarkMode}
-                  title="Jump to the unified central Breath Pacer to observe respiratory cardiac dipole tilt"
-                />
-              )}
-            </>
-          }
-          right={
-            <>
-              <ActionSegmentedControl
-                options={motionOptions}
-                value={motion}
-                onChange={setMotion}
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                ariaLabel="Motion level"
-              />
-              <ActionToggleButton
-                active={effectiveAudioOn}
-                onClick={handleToggleAudio}
-                icon={effectiveAudioOn ? <Volume2 size={12} /> : <VolumeX size={12} />}
-                label={masterMuted ? 'Master Muted' : effectiveAudioOn ? (plain ? 'Tone On' : 'Audio On') : 'Muted'}
-                accent="cyan"
-                isDarkMode={isDarkMode}
-                title={
-                  masterMuted
-                    ? 'Global AudioArbiter master mute is active'
-                    : plain
-                      ? 'Gentle distance-mapped field tone (off by default)'
-                      : 'Opt-in proximity harmonic tone synced to AudioArbiter (off by default)'
-                }
-              />
-              <ActionToggleButton
-                onClick={handleSpeakProbe}
-                disabled={masterMuted}
-                icon={<Volume2 size={12} />}
-                label={plain ? 'Read It Out' : 'Speak Probe'}
-                accent="violet"
-                isDarkMode={isDarkMode}
-                title={
-                  masterMuted
-                    ? 'Unmute global audio to speak probe reading'
-                    : plain
-                      ? 'Hear the modeled field strength at this distance'
-                      : 'Chime and speak the modeled field reading at this probe distance'
-                }
-              />
-            </>
-          }
-        />
-
-        {explorerMode === 'MCG_DIPOLE' && (
-          <div
-            className={`p-3 rounded-xl border min-w-0 ${
-              isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono mb-1.5 min-w-0 ${mutedTextCls}`}>
-              <span className="leading-snug break-words min-w-0">{copy.traceTitle}</span>
-              <span className="shrink-0 tabular-nums">
-                {signalSource.hasLiveBpm
-                  ? `${Math.round(signalSource.effectiveBpm)} ${plain ? 'beats/min' : 'BPM'}`
-                  : `${REF_BPM} ${plain ? 'beats/min (ref)' : 'BPM (ref)'}`}
-                {effectiveRespRate > 3 ? ` · ${effectiveRespRate.toFixed(1)} br/m` : ''}
-              </span>
-            </div>
-            <div className="w-full h-16">
-              <CanvasStage
-                onDraw={drawTrace}
-                maxFps={60}
-                isMinimized={isHidden}
-                isPowered={isPowered}
-                ariaLabel="ECG-derived Biot-Savart forward magnetocardiogram trace"
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 min-w-0">
-          <MetricReadout
-            label={copy.labels.field}
-            value={fmt.value}
-            unit={fmt.unit}
-            sublabel={
-              ecgLiveActive
-                ? signalSource.isSimulated
-                  ? `Simulated ECG (${effectiveCarrierAmpMv.toFixed(2)} mV) · 1/r³`
-                  : plain
-                    ? `${probeIn.toFixed(1)} in · modeled from live ECG`
-                    : `Live ECG (${effectiveCarrierAmpMv.toFixed(2)} mV) · 1/r³`
-                : signalSource.mode === 'WARMING_UP'
-                  ? `Warming up ECG (${signalSource.warmupPct}%)`
-                  : signalSource.mode === 'HR_ONLY'
-                    ? `${signalSource.isSimulated ? 'Sim' : 'Live'} HR · 1.15 mV ref`
-                    : 'Reference 1.15 mV · 1/r³'
-            }
-            tooltip="Derived forward dipole field B(r) = B0 * (r0 / r)^3 scaled from ECG R-wave amplitude, not a direct magnetometer measurement."
-            provenance="MODEL"
-            accentColor={isDarkMode ? '#06b6d4' : '#0e7490'}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.labels.who}
-            value={detectingHere.length ? detectingHere.map(s => s.shortName).join(' · ') : 'None'}
-            sublabel={
-              sensorReach[3].reachCm
-                ? 'Phone can sense it'
-                : `Phone needs ~10${sup(phoneRatioLog)}x more`
-            }
-            tooltip="Comparison of modeled peak B(r) against single-beat noise floors of shielded SQUID, OPM, fluxgate, and smartphone magnetometers."
-            provenance="MODEL"
-            accentColor={detectingHere.length ? (isDarkMode ? '#34d399' : '#047857') : undefined}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.labels.third}
-            value={vsMeg >= 10 ? `${Math.round(vsMeg)}x` : `${vsMeg.toFixed(1)}x`}
-            sublabel={plain ? 'Brain magnetic field is ~75 fT' : 'Ref ~75 fT cortical MEG'}
-            tooltip="Ratio of modeled cardiac field at probe distance to typical ~75 fT cortical magnetoencephalography (MEG) amplitude."
-            provenance="MODEL"
-            accentColor={vsMeg >= 1 ? (isDarkMode ? '#f59e0b' : '#b45309') : undefined}
-            isDarkMode={isDarkMode}
-          />
-          <MetricReadout
-            label={copy.labels.earth}
-            value={`10${sup(earthLog)}`}
-            unit="x"
-            sublabel={plain ? "Earth's field is this much stronger" : 'Geomagnetic ref ~50 uT'}
-            tooltip="Order-of-magnitude ratio of Earth's ~50 uT geomagnetic field to the modeled cardiac dipole field at this distance."
-            provenance="MODEL"
-            isDarkMode={isDarkMode}
-          />
-        </div>
-
-        <div
-          className={`p-3.5 rounded-xl border min-w-0 ${
-            isDarkMode ? 'bg-[#070a11] border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono mb-2 min-w-0 ${mutedTextCls}`}>
-            <span className="leading-snug break-words min-w-0">{copy.chartTitle}</span>
-            <span className={`shrink-0 ${subtleTextCls}`}>{copy.chartHint}</span>
-          </div>
-          <div
-            className="w-full h-48 cursor-crosshair touch-none select-none"
-            onPointerDown={e => {
-              draggingRef.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setProbeCm(chartPointerCm(e));
-            }}
-            onPointerMove={e => {
-              const cm = chartPointerCm(e);
-              if (draggingRef.current) setProbeCm(cm);
-              else setHoverCm(cm);
-            }}
-            onPointerUp={e => {
-              draggingRef.current = false;
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            }}
-            onPointerLeave={() => setHoverCm(null)}
-          >
-            <CanvasStage
-              onDraw={drawChart}
-              maxFps={60}
-              isMinimized={isHidden}
-              isPowered={isPowered}
-              ariaLabel="Log-log cardiac magnetic field attenuation chart with sensor detection floors and Bentov boundary curve"
-            />
-          </div>
-        </div>
-
-        <DualLensPanel
-          moduleId="mcg_dipole"
-          laymanTitle="The Invisible Magnetic Bubble Around Your Heart"
-          laymanBody="Every heartbeat is an electrical pulse, and electricity in motion creates a tiny magnetic field. This explorer estimates that field from your ECG signal: it is strongest right at your chest and fades fast — double the distance and it drops to one-eighth. Chest straps measure electricity, not magnetism directly, and real cardiac magnetism is so faint that only shielded lab magnetometers can detect it; a phone compass cannot."
-          laymanTakeaway="Intuitive cue: Drag the distance probe outward and watch the sensor list shrink. Within a hand's width, the modeled field is already a tiny fraction of what it is at the chest wall."
-          classicalTitle="Quantitative Magnetocardiography (MCG) & Maxwell Wave Physics"
-          classicalBody="Myocardial ionic currents (Na+/K+/Ca2+) generate a quasi-static magnetic dipole peaking near ~50 pT at the anterior chest wall during the R-wave — roughly 100 to 1,000x cortical MEG (~50-100 fT) and ~10^6x weaker than Earth's ~50 uT geomagnetic field, decaying as 1/r^3. Because a wearable strap records single-lead ECG rather than direct magnetometry, this module computes a Biot-Savart forward dipole model scaled from live R-wave amplitude and modulated by respiratory cardiac-axis tilt. Shielded SQUIDs and OPMs resolve cardiac MCG out to tens of centimetres; fluxgates require averaging and phone magnetometers cannot detect it. Radiating EM waves are strictly transverse (E perp B)."
-          classicalFormula="B(r) ≈ B₀ · (r₀ / r)³ · r_max = r₀ · (B₀ / B_floor)^(1/3) · B = ∇×A"
-          frontierTitle="Vector/Scalar Potentials (A, Φ) & Exploratory Bentov Boundary Profile"
-          frontierBody="Non-mainstream 'scalar wave' claims lack peer-reviewed detection of propagating longitudinal vacuum EM waves. Standard quantum electrodynamics confirms physical phase shifts from the curl-free vector potential A and scalar potential Φ (Aharonov-Bohm effect). Bentov (1977, Fig. 19) charted an exploratory near-field capacitive knee near 4 inches (10 cm), tapering past 18 inches. That reference curve is overlaid here against the derived 1/r³ magnetic dipole model strictly for conceptual comparison."
-          frontierCitation="Palantzas & Anagnostouli (2026) · Burleson & Schwartz (2005) · Bentov (1977) Fig. 19 · Zohuri (2025)"
+      {plain ? (
+        <McgIntuitiveBento
           isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          probeCm={probeCm}
+          effectiveAudioOn={effectiveAudioOn}
+          masterMuted={masterMuted}
+          audioNotice={audioNotice}
+          showVectorLoop={showVectorLoop}
+          calmMotion={motion === 'CALM'}
+          pacerActive={pacerActive}
+          hasBreathPacerControl={hasBreathPacerControl}
+          tiltStatusLabel={tiltStatusLabel}
+          summary={intuitiveSummary}
+          coaching={intuitiveCoaching}
+          onSetProbeCm={setProbeCm}
+          onToggleAudio={handleToggleAudio}
+          onSpeakPlainProbe={handleSpeakPlainProbe}
+          onToggleVectorLoop={() => setShowVectorLoop(v => !v)}
+          onToggleMotion={() => setMotion(m => (m === 'CALM' ? 'STILL' : 'CALM'))}
+          onToggleBreathPacer={handleToggleBreathPacer}
+          onDismissAudioNotice={() => setAudioNotice(null)}
+          onInit3D={handleInit3D}
+          onDrawIntuitivePulse={drawTrace}
         />
-      </div>
+      ) : (
+        <McgEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          explorerMode={explorerMode}
+          probeCm={probeCm}
+          probeIn={probeIn}
+          motion={motion}
+          showVectorLoop={showVectorLoop}
+          pacerActive={pacerActive}
+          hasOpenBreathPacer={Boolean(onOpenBreathPacer)}
+          effectiveAudioOn={effectiveAudioOn}
+          masterMuted={masterMuted}
+          audioNotice={audioNotice}
+          effectiveCarrierAmpMv={effectiveCarrierAmpMv}
+          effectiveRespRate={effectiveRespRate}
+          ecgLiveActive={ecgLiveActive}
+          dipole={dipole}
+          signalSource={signalSource}
+          sqiGate={sqiGate}
+          sourceBadge={sourceBadge}
+          tiltStatusLabel={tiltStatusLabel}
+          mutedTextCls={mutedTextCls}
+          subtleTextCls={subtleTextCls}
+          motionOptions={motionOptions}
+          draggingRef={draggingRef}
+          copy={copy}
+          onSetExplorerMode={setExplorerMode}
+          onSetProbeCm={setProbeCm}
+          onSetHoverCm={setHoverCm}
+          onToggleVectorLoop={() => setShowVectorLoop(v => !v)}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onSetMotion={setMotion}
+          onToggleAudio={handleToggleAudio}
+          onSpeakProbe={handleSpeakProbe}
+          onChartPointerCm={chartPointerCm}
+          onInit3D={handleInit3D}
+          onDrawTrace={drawTrace}
+          onDrawChart={drawChart}
+        />
+      )}
     </ModuleWrapper>
   );
 };
