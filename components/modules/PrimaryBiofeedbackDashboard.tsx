@@ -451,7 +451,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           if (p === 0) ctx.moveTo(fx, fy);
           else ctx.lineTo(fx, fy);
         }
-        ctx.strokeStyle = st.pacerActive ? `rgba(${cp.breathLineRgb}, 0.78)` : cp.axisText;
+        ctx.strokeStyle = st.pacerActive ? `rgba(${cp.breathLineRgb}, 0.78)` : cp.cursorLine;
         ctx.lineWidth = 1.6;
         ctx.setLineDash([3, 3]);
         ctx.stroke();
@@ -459,7 +459,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
         // Live breath marker orb at NOW cursor
         const curBreathY = padT + (1 - bBuf[bCount - 1]) * plotH;
-        ctx.fillStyle = st.pacerActive ? cp.breathLine : cp.axisText;
+        ctx.fillStyle = st.pacerActive ? cp.breathLine : cp.cursorLine;
         ctx.beginPath();
         ctx.arc(nowX, curBreathY, 3.2, 0, Math.PI * 2);
         ctx.fill();
