@@ -1,6 +1,7 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CanvasStage, CanvasDrawContext } from './CanvasStage';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
+import { getActiveThemeCanvasPalette, subscribeActiveTheme } from '../../services/themeRuntime';
 
 export interface SpectrumPoint {
   f: number;
@@ -105,6 +106,11 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       hz: number;
       val: number;
     } | null>(null);
+    const [, setThemeTick] = useState(0);
+
+    useEffect(() => {
+      return subscribeActiveTheme(() => setThemeTick(t => t + 1));
+    }, []);
 
     const drawFluidSpectrum = useCallback(({ ctx, width, height, dt, elapsed }: CanvasDrawContext) => {
       const {
@@ -135,6 +141,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       const xForHz = (hz: number) => padL + ((hz - minF) / spanF) * plotW;
 
       // Clear background cleanly
+      const cp = getActiveThemeCanvasPalette();
       ctx.clearRect(0, 0, width, height);
 
       // Sync & advance critically-damped fluid spring per frequency bin
@@ -173,14 +180,14 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         const y = padT + plotH * (1 - frac);
         const val = frac * yCeiling;
 
-        ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.09)' : 'rgba(100, 116, 139, 0.14)';
+        ctx.strokeStyle = cp.gridLine;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(padL, y);
         ctx.lineTo(padL + plotW, y);
         ctx.stroke();
 
-        ctx.fillStyle = dark ? '#64748b' : '#475569';
+        ctx.fillStyle = cp.axisText;
         ctx.fillText(val.toFixed(1), padL - 6, y);
       }
 
@@ -335,7 +342,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       }
 
       // 7. Crisp X-axis baseline & numeric frequency ticks
-      ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.22)' : 'rgba(100, 116, 139, 0.28)';
+      ctx.strokeStyle = cp.cursorLine;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padL, padT + plotH);
@@ -344,7 +351,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
 
       const stepHz = spanF <= 6 ? 0.5 : 1.0;
       ctx.font = '10px JetBrains Mono, ui-monospace, monospace';
-      ctx.fillStyle = dark ? '#64748b' : '#475569';
+      ctx.fillStyle = cp.axisText;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (let hz = Math.ceil(minF / stepHz) * stepHz; hz <= maxF + 1e-4; hz += stepHz) {
@@ -355,7 +362,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       // Subtle Y-axis unit tag top-left
       ctx.textAlign = 'left';
       ctx.textBaseline = 'bottom';
-      ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.65)' : 'rgba(71, 85, 105, 0.75)';
+      ctx.fillStyle = cp.axisText;
       ctx.fillText(yUnit, 4, padT - 4);
     }, []);
 

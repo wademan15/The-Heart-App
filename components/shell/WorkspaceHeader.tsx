@@ -25,8 +25,10 @@ import {
   Upload,
   Pause,
   RotateCcw,
-  X
+  X,
+  Palette
 } from 'lucide-react';
+import { HEART_THEMES, getHeartThemeById } from '../../config/themes';
 import { WORKSPACE_PRESETS } from '../../config/moduleCatalog';
 import { ScienceLens } from '../shared/DualLensCard';
 import { BreathPhase, SimPreset } from '../../types';
@@ -88,6 +90,8 @@ interface WorkspaceHeaderProps {
   onExportSessionPng: () => void;
   onToggleStyleEditor: () => void;
   onCloseStyleEditor?: () => void;
+  onOpenThemeGallery?: () => void;
+  activeThemeId?: string;
   showStyleEditor: boolean;
   onOpenGuide: () => void;
   primaryColor: string;
@@ -156,6 +160,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   onExportSessionPng,
   onToggleStyleEditor,
   onCloseStyleEditor,
+  onOpenThemeGallery,
+  activeThemeId,
   showStyleEditor,
   onOpenGuide,
   primaryColor,
@@ -349,13 +355,15 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     setVoicePopoverOpen(false);
   };
 
+  const activeTheme = getHeartThemeById(activeThemeId);
+
   const surfaceBg = isDarkMode
-    ? 'bg-[#070a11] border-slate-800/80'
-    : 'bg-white border-slate-200';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.94)] backdrop-blur-md border-slate-800/80'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.96)] backdrop-blur-md border-slate-200';
 
   const toolbarBg = isDarkMode
-    ? 'bg-[#05070c] border-slate-800/70'
-    : 'bg-slate-50 border-slate-200';
+    ? 'bg-[rgb(var(--ht-bg-rgb)/0.88)] backdrop-blur-md border-slate-800/70'
+    : 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.94)] backdrop-blur-md border-slate-200';
 
   const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
     isDarkMode
@@ -364,7 +372,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   }`;
 
   return (
-    <div ref={shellHeaderRef} className="sticky top-0 z-[60] w-full">
+    <div ref={shellHeaderRef} data-heart-chrome="true" className="sticky top-0 z-[60] w-full">
       {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
       <header className={`w-full border-b ${surfaceBg} transition-colors`}>
         <div className="max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 min-h-14 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-2.5 lg:gap-6">
@@ -541,10 +549,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={onConnectBluetooth}
                 disabled={isConnecting}
-                className={`h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 ${
-                  isDarkMode ? 'text-slate-950' : 'text-white'
-                }`}
-                style={{ backgroundColor: primaryColor }}
+                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 shadow-sm"
+                style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
               >
                 <Bluetooth size={13} />
                 <span className="hidden lg:inline">
@@ -1081,6 +1087,34 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               {themeMode === 'day' ? <Sun size={13} /> : <Moon size={13} />}
               <span className="hidden lg:inline">{themeMode === 'day' ? 'Day' : 'Night'}</span>
             </button>
+
+            {/* 20-Theme Gallery Button */}
+            {onOpenThemeGallery && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeAllPopovers();
+                  onCloseStyleEditor?.();
+                  onOpenThemeGallery();
+                }}
+                className={iconBtn}
+                title={`Browse ${HEART_THEMES.length} themes (Active: ${activeTheme.name})`}
+                aria-label="Open Theme Gallery"
+              >
+                <Palette size={13} />
+                <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                  <span
+                    className="w-2 h-2 rounded-full border border-black/15"
+                    style={{ backgroundColor: activeTheme.accents.primary }}
+                  />
+                  <span
+                    className="w-2 h-2 rounded-full border border-black/15"
+                    style={{ backgroundColor: activeTheme.accents.harmony }}
+                  />
+                </span>
+                <span className="hidden xl:inline">Themes</span>
+              </button>
+            )}
 
             <button
               type="button"

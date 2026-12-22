@@ -28,6 +28,7 @@ import { computeOptimalResonance, loadCoherenceSessions } from '../../services/c
 import { synthesizeHolisticState } from '../../services/holisticDashboardDsp';
 import { MODULE_MAP } from '../../config/moduleCatalog';
 import { getModuleIntuitiveCopy } from '../../data/moduleIntuitiveCopy';
+import { getActiveThemeCanvasPalette, subscribeActiveTheme } from '../../services/themeRuntime';
 import type { ConsolidatedSuiteId } from '../../services/engineCapabilities';
 import type {
   BreathPhase,
@@ -139,6 +140,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const [selectedCadence, setSelectedCadence] = useState<number>(() =>
     resonantFreq >= 4 && resonantFreq <= 8 ? Number(resonantFreq.toFixed(1)) : 5.5
   );
+  const [themeVersion, setThemeVersion] = useState(0);
+
+  useEffect(() => {
+    return subscribeActiveTheme(() => setThemeVersion(v => v + 1));
+  }, []);
 
   const dockedBreath = useDockedBreathSnapshot();
   const pacerActive = Boolean(isPacerRunning || dockedBreath?.isRunning);
@@ -309,13 +315,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       const W = rect.width;
       const H = rect.height;
       const st = liveRef.current;
+      const cp = getActiveThemeCanvasPalette();
 
       // Clear background
-      ctx.fillStyle = st.isDarkMode ? '#050912' : '#f8fafc';
+      ctx.fillStyle = cp.canvasBg;
       ctx.fillRect(0, 0, W, H);
 
       // Subtle clinical grid
-      ctx.strokeStyle = st.isDarkMode ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.07)';
+      ctx.strokeStyle = cp.gridLine;
       ctx.lineWidth = 1;
       for (let i = 1; i < 4; i++) {
         const gy = (H * i) / 4;
@@ -374,13 +381,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
       // Draw 1-beat Breath Lead Preview Surfing Horizon
       const previewGrad = ctx.createLinearGradient(nowX, 0, W, 0);
-      previewGrad.addColorStop(0, st.isDarkMode ? 'rgba(56,189,248,0.08)' : 'rgba(14,165,233,0.08)');
-      previewGrad.addColorStop(1, 'rgba(56,189,248,0.0)');
+      previewGrad.addColorStop(0, `rgba(${cp.breathLineRgb}, ${cp.isDark ? 0.1 : 0.1})`);
+      previewGrad.addColorStop(1, `rgba(${cp.breathLineRgb}, 0.0)`);
       ctx.fillStyle = previewGrad;
       ctx.fillRect(nowX, padT, padR - 4, plotH);
 
       // Vertical "NOW" cursor line
-      ctx.strokeStyle = st.isDarkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.18)';
+      ctx.strokeStyle = cp.cursorLine;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(nowX, padT);
@@ -409,8 +416,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ctx.beginPath();
           traceMonotoneSplineReverse(ctx, bXs, bYs, bXs.length);
           ctx.strokeStyle = st.pacerActive
-            ? `rgba(56, 189, 248, ${(0.45 + 0.35 * coupling).toFixed(2)})`
-            : 'rgba(148, 163, 184, 0.32)';
+            ? `rgba(${cp.breathLineRgb}, ${(0.5 + 0.35 * coupling).toFixed(2)})`
+            : cp.cursorLine;
           ctx.lineWidth = st.pacerActive ? 1.8 : 1.25;
           ctx.setLineDash(st.pacerActive ? [] : [4, 4]);
           ctx.stroke();
@@ -444,7 +451,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           if (p === 0) ctx.moveTo(fx, fy);
           else ctx.lineTo(fx, fy);
         }
-        ctx.strokeStyle = st.pacerActive ? 'rgba(56, 189, 248, 0.7)' : 'rgba(148, 163, 184, 0.45)';
+        ctx.strokeStyle = st.pacerActive ? `rgba(${cp.breathLineRgb}, 0.78)` : cp.axisText;
         ctx.lineWidth = 1.6;
         ctx.setLineDash([3, 3]);
         ctx.stroke();
@@ -452,7 +459,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
         // Live breath marker orb at NOW cursor
         const curBreathY = padT + (1 - bBuf[bCount - 1]) * plotH;
-        ctx.fillStyle = st.pacerActive ? '#38bdf8' : '#94a3b8';
+        ctx.fillStyle = st.pacerActive ? cp.breathLine : cp.axisText;
         ctx.beginPath();
         ctx.arc(nowX, curBreathY, 3.2, 0, Math.PI * 2);
         ctx.fill();
@@ -528,8 +535,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             ctx.lineTo(xs[xs.length - 1], H - padB);
             ctx.closePath();
             const fillGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
-            fillGrad.addColorStop(0, `rgba(45, 212, 191, ${(0.14 + 0.16 * coupling).toFixed(2)})`);
-            fillGrad.addColorStop(1, 'rgba(45, 212, 191, 0.0)');
+            fillGrad.addColorStop(0, `rgba(${cp.waveGlowRgb}, ${(0.16 + 0.16 * coupling).toFixed(2)})`);
+            fillGrad.addColorStop(1, `rgba(${cp.waveGlowRgb}, 0.0)`);
             ctx.fillStyle = fillGrad;
             ctx.fill();
             ctx.restore();
@@ -538,7 +545,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             ctx.save();
             ctx.beginPath();
             traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
-            ctx.strokeStyle = `rgba(45, 212, 191, ${(0.22 + 0.35 * coupling).toFixed(2)})`;
+            ctx.strokeStyle = `rgba(${cp.waveGlowRgb}, ${(0.22 + 0.34 * coupling).toFixed(2)})`;
             ctx.lineWidth = 4.5 + 3.0 * coupling;
             ctx.lineCap = 'round';
             ctx.stroke();
@@ -548,8 +555,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             ctx.save();
             ctx.beginPath();
             traceMonotoneSplineReverse(ctx, xs, ys, xs.length);
-            ctx.strokeStyle = coupling > 0.65 ? '#99f6e4' : '#2dd4bf';
-            ctx.lineWidth = 2.0;
+            ctx.strokeStyle = coupling > 0.65 ? cp.waveCoreBright : cp.waveCore;
+            ctx.lineWidth = 2.1;
             ctx.lineCap = 'round';
             ctx.stroke();
             ctx.restore();
@@ -559,9 +566,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             const headY = ys[0];
             const glowR = 5 + 4 * coupling;
             const rad = ctx.createRadialGradient(headX, headY, 0, headX, headY, glowR * 2);
-            rad.addColorStop(0, '#ffffff');
-            rad.addColorStop(0.4, 'rgba(45, 212, 191, 0.85)');
-            rad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+            rad.addColorStop(0, cp.isDark ? '#ffffff' : cp.waveCoreBright);
+            rad.addColorStop(0.4, `rgba(${cp.waveGlowRgb}, 0.85)`);
+            rad.addColorStop(1, `rgba(${cp.waveGlowRgb}, 0)`);
             ctx.fillStyle = rad;
             ctx.beginPath();
             ctx.arc(headX, headY, glowR * 2, 0, Math.PI * 2);
@@ -569,14 +576,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           }
         }
       } else {
-        ctx.fillStyle = st.isDarkMode ? 'rgba(148,163,184,0.5)' : 'rgba(71,85,105,0.6)';
+        ctx.fillStyle = cp.axisText;
         ctx.font = '12px ui-sans-serif, system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('Connect your sensor or tap Demo to see your live heart & breath wave', W / 2, H / 2);
       }
 
       // Labels
-      ctx.fillStyle = st.isDarkMode ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.65)';
+      ctx.fillStyle = cp.axisText;
       ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`-${WAVE_WINDOW_SEC}s`, padL, H - 5);
@@ -625,26 +632,27 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     const plotH = Math.max(30, H - padT - padB);
     const xOf = (f: number) => padL + ((f - fMin) / (fMax - fMin)) * plotW;
 
-    ctx.fillStyle = isDarkMode ? '#050912' : '#f8fafc';
+    const cp = getActiveThemeCanvasPalette();
+    ctx.fillStyle = cp.canvasBg;
     ctx.fillRect(0, 0, W, H);
 
     // Highlighted resonance sweet-spot band (0.08–0.12 Hz = ~4.8–7.2 breaths/min)
     const bandX0 = xOf(0.08);
     const bandX1 = xOf(0.12);
     const bandGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    bandGrad.addColorStop(0, isDarkMode ? 'rgba(45, 212, 191, 0.16)' : 'rgba(13, 148, 136, 0.14)');
-    bandGrad.addColorStop(1, isDarkMode ? 'rgba(45, 212, 191, 0.02)' : 'rgba(13, 148, 136, 0.02)');
+    bandGrad.addColorStop(0, `rgba(${cp.calmZoneRgb}, ${cp.isDark ? 0.18 : 0.16})`);
+    bandGrad.addColorStop(1, `rgba(${cp.calmZoneRgb}, 0.02)`);
     ctx.fillStyle = bandGrad;
     ctx.fillRect(bandX0, padT, bandX1 - bandX0, plotH);
 
     // Sweet-spot label
-    ctx.fillStyle = isDarkMode ? 'rgba(94, 234, 212, 0.65)' : 'rgba(15, 118, 110, 0.75)';
+    ctx.fillStyle = cp.calmZoneText;
     ctx.font = '9px ui-monospace, SFMono-Regular, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(isIntuitive ? 'CALM ZONE' : '0.10 Hz', (bandX0 + bandX1) / 2, padT + 9);
 
     // Subtle horizontal grid
-    ctx.strokeStyle = isDarkMode ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.07)';
+    ctx.strokeStyle = cp.gridLine;
     ctx.lineWidth = 1;
     for (let i = 1; i <= 2; i++) {
       const gy = padT + (plotH * i) / 3;
@@ -685,9 +693,9 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       ctx.lineTo(xs[xs.length - 1], padT + plotH);
       ctx.closePath();
       const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-      areaGrad.addColorStop(0, 'rgba(45, 212, 191, 0.36)');
-      areaGrad.addColorStop(0.55, 'rgba(56, 189, 248, 0.14)');
-      areaGrad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+      areaGrad.addColorStop(0, `rgba(${cp.waveGlowRgb}, 0.36)`);
+      areaGrad.addColorStop(0.55, `rgba(${cp.breathLineRgb}, 0.14)`);
+      areaGrad.addColorStop(1, `rgba(${cp.breathLineRgb}, 0.0)`);
       ctx.fillStyle = areaGrad;
       ctx.fill();
 
@@ -700,7 +708,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
         ctx.quadraticCurveTo(xs[i - 1], ys[i - 1], mx, my);
       }
       ctx.lineTo(xs[xs.length - 1], ys[ys.length - 1]);
-      ctx.strokeStyle = '#2dd4bf';
+      ctx.strokeStyle = cp.waveCore;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
@@ -709,15 +717,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       const px = xOf(peakPt.f);
       const py = padT + plotH - Math.min(1, peakPt.p / (maxP * 1.12)) * (plotH - 8);
       const rad = ctx.createRadialGradient(px, py, 0, px, py, 9);
-      rad.addColorStop(0, '#ffffff');
-      rad.addColorStop(0.45, 'rgba(45, 212, 191, 0.85)');
-      rad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+      rad.addColorStop(0, cp.isDark ? '#ffffff' : cp.waveCoreBright);
+      rad.addColorStop(0.45, `rgba(${cp.waveGlowRgb}, 0.85)`);
+      rad.addColorStop(1, `rgba(${cp.waveGlowRgb}, 0)`);
       ctx.fillStyle = rad;
       ctx.beginPath();
       ctx.arc(px, py, 9, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.fillStyle = isDarkMode ? 'rgba(148,163,184,0.45)' : 'rgba(71,85,105,0.55)';
+      ctx.fillStyle = cp.axisText;
       ctx.font = '11px ui-monospace, SFMono-Regular, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(
@@ -728,7 +736,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     }
 
     // Clean frequency / breath-rate axis ticks
-    ctx.fillStyle = isDarkMode ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.65)';
+    ctx.fillStyle = cp.axisText;
     ctx.font = '9px ui-monospace, SFMono-Regular, monospace';
     ctx.textAlign = 'center';
     const ticks = isIntuitive
@@ -748,7 +756,20 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       ctx.fillText(tk.label, xOf(tk.f), H - 5);
     }
     ctx.restore();
-  }, [spectrum, hasLiveSignal, isDarkMode, isIntuitive, isHidden, isPowered]);
+  }, [spectrum, hasLiveSignal, isDarkMode, isIntuitive, isHidden, isPowered, themeVersion]);
+
+  const activeCanvasPalette = getActiveThemeCanvasPalette();
+  const displayAccentHex = holistic.irregularRhythmFlag
+    ? holistic.accentHex
+    : holistic.ready
+      ? holistic.accentHex === '#2dd4bf' || holistic.accentHex === '#14b8a6'
+        ? activeCanvasPalette.waveCore
+        : holistic.accentHex === '#38bdf8' || holistic.accentHex === '#0ea5e9'
+          ? activeCanvasPalette.primaryHex
+          : holistic.accentHex === '#f59e0b'
+            ? activeCanvasPalette.warmthHex
+            : holistic.accentHex
+      : activeCanvasPalette.primaryHex;
 
   // DDFA / Recovery Effort circular gauge geometry
   const ddfa = diagnostics.ddfa;
@@ -841,8 +862,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
     : null;
 
   const cardBg = isDarkMode
-    ? 'bg-slate-900/55 border-slate-800/85'
-    : 'bg-white border-slate-200';
+    ? 'bg-[rgb(var(--ht-card-rgb)/0.88)] border-slate-800/85 heart-card-elevated'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-slate-200 heart-card-elevated';
   const mutedText = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   const launcherTitle = (suiteId: ConsolidatedSuiteId) =>
@@ -1190,7 +1211,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     cy="52"
                     r={balanceRingR}
                     fill="none"
-                    stroke={isDarkMode ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.1)'}
+                    stroke={activeCanvasPalette.ringTrack}
                     strokeWidth="8"
                   />
                   <circle
@@ -1198,7 +1219,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                     cy="52"
                     r={balanceRingR}
                     fill="none"
-                    stroke={holistic.accentHex}
+                    stroke={displayAccentHex}
                     strokeWidth="8"
                     strokeLinecap="round"
                     strokeDasharray={`${balanceRingFill.toFixed(1)} ${balanceRingCirc.toFixed(1)}`}
@@ -1209,7 +1230,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   <span className={`text-3xl font-mono font-bold tabular-nums leading-none ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
                     {holistic.ready ? holistic.holisticScore : '--'}
                   </span>
-                  <span className="text-[10px] font-medium mt-1" style={{ color: holistic.accentHex }}>
+                  <span className="text-[10px] font-medium mt-1" style={{ color: displayAccentHex }}>
                     {activePhaseText ?? headerStateLabel}
                   </span>
                 </div>
@@ -1533,10 +1554,10 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 key={item.suiteId}
                 type="button"
                 onClick={() => onOpenSuite(item.suiteId)}
-                className={`text-left p-2.5 rounded-xl border transition-colors group ${
+                className={`text-left p-2.5 rounded-xl border transition-colors group heart-card-elevated ${
                   isDarkMode
-                    ? 'bg-slate-900/45 border-slate-800/80 hover:border-cyan-500/45 hover:bg-slate-900/80'
-                    : 'bg-slate-50/90 border-slate-200 hover:border-cyan-400 hover:bg-white'
+                    ? 'bg-[rgb(var(--ht-card-inner-rgb)/0.85)] border-slate-800/80 hover:border-cyan-500/45 hover:bg-slate-900/80'
+                    : 'bg-[rgb(var(--ht-card-inner-rgb)/0.9)] border-slate-200 hover:border-cyan-400 hover:bg-white'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">

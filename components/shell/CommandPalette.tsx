@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2 } from 'lucide-react';
+import { Search, ArrowRight, Layers, Compass, Moon, Sun, Bluetooth, Play, ImageDown, MessageSquare, Volume2, Palette } from 'lucide-react';
 import { CHAPTER_META, MODULE_CATALOG, SUITE_CATALOG, WORKSPACE_PRESETS } from '../../config/moduleCatalog';
+import { HEART_THEMES, THEME_CATEGORIES } from '../../config/themes';
 import { ScienceLens } from '../shared/DualLensCard';
 import { sensoryCueEngine } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
@@ -33,6 +34,8 @@ interface CommandPaletteProps {
   onConnectBluetooth: () => void;
   onToggleSim: () => void;
   onExportSessionPng: () => void;
+  onSelectTheme?: (themeId: string) => void;
+  onOpenThemeGallery?: () => void;
   isSimulating: boolean;
   isDarkMode: boolean;
 }
@@ -50,6 +53,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onConnectBluetooth,
   onToggleSim,
   onExportSessionPng,
+  onSelectTheme,
+  onOpenThemeGallery,
   isSimulating,
   isDarkMode
 }) => {
@@ -89,9 +94,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // Quick Actions
     const actions: CommandItem[] = [
       {
+        id: 'act-theme-gallery',
+        label: 'Open Theme Gallery (20 Themes)',
+        sublabel: 'Browse Grounding, Warmth & Love, Supernatural, and Atelier environments',
+        category: 'Action',
+        onSelect: () => {
+          onOpenThemeGallery?.();
+          onClose();
+        }
+      },
+      {
         id: 'act-theme',
         label: themeMode === 'day' ? 'Switch to Night Mode (Dark)' : 'Switch to Day Mode (Light)',
-        sublabel: themeMode === 'day' ? 'Obsidian dark-room theme for low ambient light' : 'Crisp clinical daylight palette for bright environments',
+        sublabel: themeMode === 'day' ? 'Switch to your last dark sanctuary theme' : 'Switch to your last warm daylight theme',
         category: 'Action',
         onSelect: () => {
           onToggleDayNight();
@@ -244,6 +259,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     }
 
+    if (q && onSelectTheme) {
+      for (const theme of HEART_THEMES) {
+        const catLabel = THEME_CATEGORIES.find(c => c.id === theme.category)?.label ?? theme.category;
+        const hay = `${theme.name} ${theme.tagline} ${catLabel} ${theme.mode} theme`.toLowerCase();
+        if (hay.includes(q)) {
+          list.push({
+            id: `theme-${theme.id}`,
+            label: `Theme: ${theme.name}`,
+            sublabel: `${catLabel} · ${theme.mode === 'light' ? 'Day' : 'Night'} · ${theme.tagline}`,
+            category: 'Action',
+            onSelect: () => {
+              onSelectTheme(theme.id);
+              onClose();
+            }
+          });
+        }
+      }
+    }
+
     // 11 Consolidated Suites
     for (const suite of SUITE_CATALOG) {
       const plain = getModuleIntuitiveCopy(suite.id);
@@ -308,6 +342,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onConnectBluetooth,
     onToggleSim,
     onExportSessionPng,
+    onSelectTheme,
+    onOpenThemeGallery,
     onClose
   ]);
 
@@ -341,6 +377,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
+      data-heart-chrome="true"
       className="fixed inset-0 z-[120] flex items-start justify-center pt-[6vh] sm:pt-[12vh] px-3 sm:px-4 bg-black/75"
       onClick={onClose}
     >
@@ -377,7 +414,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               const Icon =
                 item.category === 'Workspace'
                   ? Layers
-                  : item.id === 'act-theme'
+                  : item.id === 'act-theme-gallery' || item.id.startsWith('theme-')
+                    ? Palette
+                    : item.id === 'act-theme'
                     ? themeMode === 'day' ? Moon : Sun
                     : item.id === 'act-ble'
                         ? Bluetooth

@@ -279,9 +279,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
         ? `0 0 18px ${uiConfig.primaryColor}40`
         : eyesClosedHaloShadow
             ? eyesClosedHaloShadow
-            : uiConfig.glowIntensity > 0
-                ? `0 4px ${20 * uiConfig.glowIntensity}px rgba(0,0,0,${0.25 * uiConfig.glowIntensity})`
-                : 'none';
+            : `inset 0 1px 0 var(--ht-card-rim), var(--ht-surface-shadow)`;
 
     let textureStyle = {};
     if (uiConfig.texture === 'GRID') {
@@ -392,7 +390,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
 
                     <div className="flex flex-col min-w-0 flex-1">
                         <h2
-                            className={`text-[13px] font-semibold tracking-tight leading-snug break-words ${
+                            className={`heart-display-font text-[14px] font-semibold tracking-tight leading-snug break-words ${
                                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
                             }`}
                         >

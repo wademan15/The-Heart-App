@@ -27,8 +27,10 @@ import {
   Circle,
   Upload,
   RotateCcw,
-  Pause
+  Pause,
+  Palette
 } from 'lucide-react';
+import { getHeartThemeById } from '../../config/themes';
 import {
   CHAPTER_META,
   MODULE_CATALOG,
@@ -82,6 +84,8 @@ interface InstrumentRailProps {
   onToggleDayNight: () => void;
   onExportSessionPng: () => void;
   onToggleStyleEditor: () => void;
+  onOpenThemeGallery?: () => void;
+  activeThemeId?: string;
   onOpenGuide: () => void;
   primaryColor: string;
   isDarkMode: boolean;
@@ -132,6 +136,8 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   onToggleDayNight,
   onExportSessionPng,
   onToggleStyleEditor,
+  onOpenThemeGallery,
+  activeThemeId,
   onOpenGuide,
   primaryColor,
   isDarkMode,
@@ -226,8 +232,9 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   if (!isOpen) return null;
 
   const railBg = isDarkMode
-    ? 'bg-[#070a11] border-slate-800/80'
-    : 'bg-white border-slate-200';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.98)] border-slate-800/80'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-slate-200';
+  const activeTheme = getHeartThemeById(activeThemeId);
 
   const borderCls = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';
   const sectionLabelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
@@ -766,6 +773,31 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                 <span>Style</span>
               </button>
             </div>
+
+            {onOpenThemeGallery && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenThemeGallery();
+                  onCloseMobile();
+                }}
+                className={`w-full h-9 px-3 inline-flex items-center justify-between gap-2 rounded-lg border text-xs font-medium ${idleBtnCls}`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Palette size={13} style={{ color: activeTheme.accents.primary }} className="shrink-0" />
+                  <span className="truncate">{`Themes (20) · ${activeTheme.name}`}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
+                  {activeTheme.swatch.map((hex, idx) => (
+                    <span
+                      key={idx}
+                      className="w-2.5 h-2.5 rounded-full border border-black/15"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

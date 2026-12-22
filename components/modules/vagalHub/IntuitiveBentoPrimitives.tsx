@@ -14,11 +14,11 @@ export interface IntuitiveBentoSurface {
 export function getIntuitiveBentoSurface(isDarkMode: boolean): IntuitiveBentoSurface {
   return {
     cardSurface: isDarkMode
-      ? 'bg-[#0b1220]/95 border-slate-800/85'
-      : 'bg-white border-slate-200/95 shadow-xs',
+      ? 'bg-[rgb(var(--ht-card-rgb)/0.94)] border-slate-800/80 heart-card-elevated'
+      : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-slate-200/95 heart-card-elevated',
     innerSurface: isDarkMode
-      ? 'bg-[#070d18] border-slate-800/90'
-      : 'bg-slate-50 border-slate-200',
+      ? 'bg-[rgb(var(--ht-card-inner-rgb)/0.94)] border-slate-800/90'
+      : 'bg-[rgb(var(--ht-card-inner-rgb)/0.94)] border-slate-200',
     subtleText: isDarkMode ? 'text-slate-400' : 'text-slate-600',
     headingText: isDarkMode ? 'text-slate-100' : 'text-slate-900'
   };

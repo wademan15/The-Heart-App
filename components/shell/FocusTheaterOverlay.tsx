@@ -126,6 +126,7 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
 
   return (
     <div
+      data-heart-chrome="true"
       className={`fixed inset-0 z-[90] flex flex-col overflow-hidden transition-colors duration-300 ${
         isDarkMode ? 'bg-[#05070c]/96' : 'bg-slate-50/98'
       }`}

@@ -2,6 +2,203 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Default CSS custom properties seeded to Hearthstone Ember (hydrated immediately by themeRuntime.ts) */
+:root {
+  --ht-s50: 251 248 244;
+  --ht-s100: 246 239 230;
+  --ht-s200: 227 215 202;
+  --ht-s300: 207 192 177;
+  --ht-s400: 173 155 138;
+  --ht-s500: 135 117 101;
+  --ht-s600: 104 88 74;
+  --ht-s700: 78 63 53;
+  --ht-s800: 53 41 34;
+  --ht-s900: 26 20 17;
+  --ht-s950: 13 10 8;
+
+  --ht-p50: 253 247 236;
+  --ht-p100: 249 234 209;
+  --ht-p200: 242 211 161;
+  --ht-p300: 236 187 112;
+  --ht-p400: 230 165 71;
+  --ht-p500: 214 140 41;
+  --ht-p600: 176 115 34;
+  --ht-p700: 141 92 27;
+  --ht-p800: 107 70 21;
+  --ht-p900: 77 50 15;
+  --ht-p950: 47 31 9;
+
+  --ht-t50: 240 249 245;
+  --ht-t100: 221 242 233;
+  --ht-t200: 185 227 210;
+  --ht-t300: 149 213 187;
+  --ht-t400: 113 198 164;
+  --ht-t500: 77 179 138;
+  --ht-t600: 63 146 113;
+  --ht-t700: 51 118 91;
+  --ht-t800: 38 89 69;
+  --ht-t900: 28 64 50;
+  --ht-t950: 17 39 30;
+
+  --ht-a50: 252 243 239;
+  --ht-a100: 247 224 214;
+  --ht-a200: 239 191 171;
+  --ht-a300: 231 157 126;
+  --ht-a400: 223 126 85;
+  --ht-a500: 204 94 49;
+  --ht-a600: 168 78 41;
+  --ht-a700: 135 62 33;
+  --ht-a800: 102 47 25;
+  --ht-a900: 74 34 18;
+  --ht-a950: 45 21 11;
+
+  --ht-k50: 242 246 248;
+  --ht-k100: 225 235 240;
+  --ht-k200: 194 214 224;
+  --ht-k300: 164 194 209;
+  --ht-k400: 134 174 194;
+  --ht-k500: 99 149 174;
+  --ht-k600: 81 122 143;
+  --ht-k700: 66 99 115;
+  --ht-k800: 50 75 87;
+  --ht-k900: 36 54 63;
+  --ht-k950: 22 33 38;
+
+  --ht-bg: #110d0b;
+  --ht-bg-elevated: #16110e;
+  --ht-card: #1a1411;
+  --ht-card-inner: #140f0d;
+  --ht-canvas-bg: #0e0b09;
+  --ht-border: #352922;
+  --ht-border-strong: #4b3b31;
+
+  --ht-text: #f6efe6;
+  --ht-text-soft: #dfd1c0;
+  --ht-text-muted: #a89683;
+
+  --ht-primary: #e6a957;
+  --ht-primary-on: #1a1209;
+  --ht-harmony: #68c4a0;
+  --ht-warmth: #dc7b52;
+  --ht-breath: #8ab4c9;
+
+  --ht-bg-rgb: 17 13 11;
+  --ht-bg-elevated-rgb: 22 17 14;
+  --ht-card-rgb: 26 20 17;
+  --ht-card-inner-rgb: 20 15 13;
+  --ht-border-rgb: 53 41 34;
+  --ht-primary-rgb: 230 169 87;
+  --ht-harmony-rgb: 104 196 160;
+  --ht-warmth-rgb: 220 123 82;
+  --ht-breath-rgb: 138 180 201;
+
+  --ht-ambient-bg:
+    radial-gradient(ellipse 90% 52% at 18% -6%, rgba(230, 169, 87, 0.12), transparent 62%),
+    radial-gradient(ellipse 75% 48% at 88% 12%, rgba(220, 123, 82, 0.08), transparent 60%),
+    linear-gradient(180deg, #15100d 0%, #110d0b 48%, #0d0a08 100%);
+  --ht-card-rim: rgba(255, 255, 255, 0.06);
+  --ht-surface-shadow: 0 12px 34px -18px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 255, 255, 0.03);
+  --ht-grain-opacity: 0.032;
+
+  --ht-font-display: 'Fraunces', 'Cormorant Garamond', Georgia, serif;
+  --ht-font-body: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+  --ht-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Atmospheric Workspace Shell (strictly excludes full-bleed AlienTempleStage void) */
+.heart-workspace-shell {
+  position: relative;
+  background-color: var(--ht-bg);
+  background-image: var(--ht-ambient-bg);
+  background-attachment: fixed;
+  color: var(--ht-text);
+  font-family: var(--ht-font-body);
+}
+
+.heart-workspace-shell::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--ht-grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.85'/%3E%3C/svg%3E");
+}
+
+.heart-workspace-shell > * {
+  position: relative;
+  z-index: 1;
+}
+
+.heart-display-font {
+  font-family: var(--ht-font-display);
+  letter-spacing: -0.015em;
+}
+
+.heart-card-elevated {
+  box-shadow: inset 0 1px 0 var(--ht-card-rim), var(--ht-surface-shadow);
+}
+
+/* Zero-leak legacy surface harmonization (strictly scoped to workspace & chrome, never AlienTempleStage) */
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#05070c\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#05070c\] {
+  background-color: rgb(var(--ht-bg-rgb) / var(--tw-bg-opacity, 1));
+}
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#05070c\]\/96,
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#05070c\]\/96 {
+  background-color: rgb(var(--ht-bg-rgb) / 0.96);
+}
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#070a11\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#070a11\] {
+  background-color: rgb(var(--ht-bg-elevated-rgb) / var(--tw-bg-opacity, 1));
+}
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#0b0f17\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#0b0f17\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#0b1220\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#0b1220\] {
+  background-color: rgb(var(--ht-card-rgb) / var(--tw-bg-opacity, 1));
+}
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#0b1220\]\/95,
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#0b1220\]\/95,
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#090d15\]\/95,
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#090d15\]\/95 {
+  background-color: rgb(var(--ht-card-rgb) / 0.95);
+}
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#0b0e14\]\/80,
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#0b0e14\]\/80 {
+  background-color: rgb(var(--ht-card-rgb) / 0.88);
+}
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#070d18\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#070d18\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#090d15\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#090d15\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#080d18\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#080d18\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#070a10\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#070a10\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-\[\#020617\],
+[data-heart-mode="dark"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-\[\#020617\] {
+  background-color: rgb(var(--ht-card-inner-rgb) / var(--tw-bg-opacity, 1));
+}
+
+/* Harmonize stark white utility classes in warm parchment/washi/alabaster/linen Day themes */
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-white,
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-white {
+  background-color: rgb(var(--ht-card-rgb) / var(--tw-bg-opacity, 1));
+}
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-white\/98,
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-white\/98 {
+  background-color: rgb(var(--ht-card-rgb) / 0.98);
+}
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-white\/95,
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-white\/95 {
+  background-color: rgb(var(--ht-card-rgb) / 0.95);
+}
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]).bg-white\/90,
+[data-heart-mode="light"] :is([data-heart-workspace="true"], [data-heart-chrome="true"]) .bg-white\/90 {
+  background-color: rgb(var(--ht-card-rgb) / 0.90);
+}
+
 /* Precision studio slider for Sound Mixer faders (track fill applied via inline gradient) */
 .mixer-slider {
   -webkit-appearance: none;
@@ -35,21 +232,21 @@
   transition: transform 0.12s ease;
 }
 
-/* Minimal Day-Mode adapter for nested native selects and HeartbeatSoundEditor inside Sound Mixer */
+/* Theme-aware Day-Mode adapter for nested native selects and HeartbeatSoundEditor inside Sound Mixer */
 .sound-mixer-day select,
 .sound-mixer-day optgroup,
 .sound-mixer-day option {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  border-color: #d6d3d1 !important;
+  background-color: var(--ht-card) !important;
+  color: var(--ht-text) !important;
+  border-color: var(--ht-border) !important;
 }
 .sound-mixer-day .text-amber-100,
 .sound-mixer-day .text-amber-200 {
-  color: #92400e;
+  color: rgb(var(--ht-a800));
 }
 .sound-mixer-day .text-cyan-100,
 .sound-mixer-day .text-cyan-200 {
-  color: #0e7490;
+  color: rgb(var(--ht-p800));
 }
 .sound-mixer-day .text-rose-200 {
   color: #be123c;
@@ -57,18 +254,27 @@
 .sound-mixer-day .text-slate-100,
 .sound-mixer-day .text-slate-200,
 .sound-mixer-day .text-slate-300 {
-  color: #1c1917;
+  color: var(--ht-text);
 }
 .sound-mixer-day .text-slate-400 {
-  color: #57534e;
+  color: var(--ht-text-muted);
 }
 .sound-mixer-day .mixer-slider::-webkit-slider-thumb {
-  background: #ffffff;
-  border: 2px solid #0f172a;
+  background: var(--ht-card);
+  border: 2px solid var(--ht-text);
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
 }
 .sound-mixer-day .mixer-slider::-moz-range-thumb {
-  background: #ffffff;
-  border: 2px solid #0f172a;
+  background: var(--ht-card);
+  border: 2px solid var(--ht-text);
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28);
+}
+
+/* Subtle horizontal scrollbar hiding for compact mobile filter strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

@@ -45,6 +45,15 @@ import { createAudioContext } from './services/audioArbiter';
 import { useBioEngine } from './hooks/useBioEngine';
 import { ModuleShield } from './components/system/ModuleShield';
 import { StyleEditor, UIConfig, DEFAULT_UI_CONFIG, DAY_UI_CONFIG, StyleContext, UIPreset, FACTORY_PRESETS } from './components/system/StyleEditor';
+import { ThemeGalleryModal } from './components/system/ThemeGalleryModal';
+import { getHeartThemeById, DEFAULT_DARK_THEME_ID, DEFAULT_LIGHT_THEME_ID } from './config/themes';
+import {
+  applyHeartThemeToDocument,
+  loadSavedThemeId,
+  saveSelectedThemeId,
+  loadLastModeThemeId,
+  saveLastModeThemeId
+} from './services/themeRuntime';
 import { GlobalLensContext, ScienceLens } from './components/shared/DualLensCard';
 import { ModuleFocusContext } from './components/ModuleWrapper';
 import { MODULE_MAP, WORKSPACE_PRESETS } from './config/moduleCatalog';
@@ -147,8 +156,10 @@ export const App: React.FC = () => {
   const [isPolar, setIsPolar] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  // UI Config (Style Editor)
-  // --- PERSISTENCE LOGIC START ---
+  // --- 20-THEME LUXURY SYSTEM & STYLE EDITOR PERSISTENCE ---
+  const [activeThemeId, setActiveThemeId] = useState<string>(() => loadSavedThemeId());
+  const [showThemeGallery, setShowThemeGallery] = useState(false);
+
   const [uiConfig, setUiConfig] = useState<UIConfig>(() => {
     try {
         const defaultId = localStorage.getItem('ui_default_id');
@@ -162,13 +173,12 @@ export const App: React.FC = () => {
                    return found.config;
                  }
              }
-             // 2. Check Factory
+             // 2. Check Factory (20 Heart Themes)
              const factory = FACTORY_PRESETS.find(p => p.id === defaultId);
              if (factory) return factory.config;
         }
-        const savedTheme = localStorage.getItem('heart_theme_mode');
-        if (savedTheme === 'day') return DAY_UI_CONFIG;
-        if (savedTheme === 'night') return DEFAULT_UI_CONFIG;
+        const savedThemeId = loadSavedThemeId();
+        return { ...getHeartThemeById(savedThemeId).uiConfig };
     } catch (e) {
         console.error("Failed to load UI Config", e);
     }
@@ -176,11 +186,13 @@ export const App: React.FC = () => {
   });
   // --- PERSISTENCE LOGIC END ---
 
+  const lastDarkThemeIdRef = useRef<string>(loadLastModeThemeId('dark'));
+  const lastLightThemeIdRef = useRef<string>(loadLastModeThemeId('light'));
   const lastDarkConfigRef = useRef<UIConfig>(
-    getLuminance(uiConfig.appBgColor) < 0.5 ? uiConfig : DEFAULT_UI_CONFIG
+    getLuminance(uiConfig.appBgColor) < 0.5 ? uiConfig : { ...getHeartThemeById(DEFAULT_DARK_THEME_ID).uiConfig }
   );
   const lastLightConfigRef = useRef<UIConfig>(
-    getLuminance(uiConfig.appBgColor) >= 0.5 ? uiConfig : DAY_UI_CONFIG
+    getLuminance(uiConfig.appBgColor) >= 0.5 ? uiConfig : { ...getHeartThemeById(DEFAULT_LIGHT_THEME_ID).uiConfig }
   );
 
   // Day/Night Mode derived from active theme canvas luminance
@@ -190,10 +202,40 @@ export const App: React.FC = () => {
 
   const themeMode: 'day' | 'night' = isDarkMode ? 'night' : 'day';
 
+  const handleSelectTheme = useCallback((themeId: string) => {
+    const theme = getHeartThemeById(themeId);
+    setActiveThemeId(theme.id);
+    saveSelectedThemeId(theme.id);
+    saveLastModeThemeId(theme.mode, theme.id);
+    if (theme.mode === 'dark') {
+      lastDarkThemeIdRef.current = theme.id;
+    } else {
+      lastLightThemeIdRef.current = theme.id;
+    }
+    setUiConfig(prev => {
+      const nextCfg: UIConfig = {
+        ...theme.uiConfig,
+        padding: prev.padding,
+        gap: prev.gap,
+        zenMode: prev.zenMode
+      };
+      if (theme.mode === 'dark') {
+        lastDarkConfigRef.current = nextCfg;
+      } else {
+        lastLightConfigRef.current = nextCfg;
+      }
+      return nextCfg;
+    });
+  }, []);
+
   const handleSetThemeMode = useCallback((nextMode: 'day' | 'night') => {
     try {
       localStorage.setItem('heart_theme_mode', nextMode);
     } catch { /* ignore */ }
+    const targetId = nextMode === 'day' ? lastLightThemeIdRef.current : lastDarkThemeIdRef.current;
+    const targetTheme = getHeartThemeById(targetId);
+    setActiveThemeId(targetTheme.id);
+    saveSelectedThemeId(targetTheme.id);
     setUiConfig(prev => {
       const prevIsDark = getLuminance(prev.appBgColor) < 0.5;
       if (prevIsDark) {
@@ -201,18 +243,17 @@ export const App: React.FC = () => {
       } else {
         lastLightConfigRef.current = prev;
       }
-      const target = nextMode === 'day' ? lastLightConfigRef.current : lastDarkConfigRef.current;
-      return {
-        ...target,
+      const nextCfg: UIConfig = {
+        ...targetTheme.uiConfig,
         borderRadius: prev.borderRadius,
         padding: prev.padding,
         gap: prev.gap,
-        fontTheme: prev.fontTheme,
         zenMode: prev.zenMode,
         texture: prev.texture,
         textureOpacity: prev.textureOpacity,
         animationSpeed: prev.animationSpeed
       };
+      return nextCfg;
     });
   }, []);
 
@@ -222,13 +263,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    document.documentElement.classList.toggle('dark', isDarkMode);
-    document.documentElement.style.backgroundColor = uiConfig.appBgColor;
-    document.documentElement.style.color = uiConfig.textColor;
-    document.documentElement.style.colorScheme = isDarkMode ? 'dark' : 'light';
-    document.body.style.backgroundColor = uiConfig.appBgColor;
-    document.body.style.color = uiConfig.textColor;
-  }, [isDarkMode, uiConfig.appBgColor, uiConfig.textColor]);
+    applyHeartThemeToDocument(getHeartThemeById(activeThemeId), uiConfig);
+  }, [activeThemeId, uiConfig]);
 
   const [showStyleEditor, setShowStyleEditor] = useState(false);
 
@@ -615,16 +651,16 @@ export const App: React.FC = () => {
   }, [latestRPeak, isSimulating, isConnected, isReplaying, rrBufferRef]);
 
   const mode = useMemo(() => ({
-      card: isDarkMode ? 'bg-[#0b0e14]/80' : 'bg-white/95',
+      card: isDarkMode ? 'bg-[rgb(var(--ht-card-rgb)/0.92)]' : 'bg-[rgb(var(--ht-card-rgb)/0.98)]',
       text: isDarkMode ? 'text-slate-100' : 'text-slate-900',
       heading: isDarkMode ? 'text-slate-100' : 'text-slate-900',
       subtext: isDarkMode ? 'text-slate-400' : 'text-slate-600',
       muted: isDarkMode ? 'text-slate-500' : 'text-slate-500',
       iconBg: isDarkMode ? 'bg-white/5' : 'bg-slate-100',
-      modalBg: isDarkMode ? 'bg-slate-950' : 'bg-white',
-      modalBorder: isDarkMode ? 'border-white/10' : 'border-slate-200',
-      dockBar: isDarkMode ? 'bg-slate-900/90 border-t border-slate-800' : 'bg-white/95 border-t border-slate-200',
-      bg: isDarkMode ? 'bg-[#020617]' : 'bg-slate-50'
+      modalBg: isDarkMode ? 'bg-[rgb(var(--ht-bg-elevated-rgb))]' : 'bg-[rgb(var(--ht-card-rgb))]',
+      modalBorder: isDarkMode ? 'border-slate-700/80' : 'border-slate-200',
+      dockBar: isDarkMode ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.94)] border-t border-slate-800' : 'bg-[rgb(var(--ht-card-rgb)/0.96)] border-t border-slate-200',
+      bg: isDarkMode ? 'bg-[rgb(var(--ht-bg-rgb))]' : 'bg-[rgb(var(--ht-bg-rgb))]'
   }), [isDarkMode]);
 
   const theme = useMemo(() => ({
@@ -2446,15 +2482,17 @@ export const App: React.FC = () => {
       <GlobalLensContext.Provider value={globalLensCtxValue}>
         <ModuleFocusContext.Provider value={focusCtxValue}>
           <div
+            data-heart-workspace={activeLayoutId === 'alien_temple' ? undefined : 'true'}
             className={
               activeLayoutId === 'alien_temple'
                 ? 'h-[100dvh] w-full overflow-hidden flex flex-col bg-[#02040a]'
-                : 'min-h-screen flex flex-col transition-colors duration-300'
+                : 'min-h-screen flex flex-col transition-colors duration-300 heart-workspace-shell'
             }
-            style={{
-              backgroundColor: activeLayoutId === 'alien_temple' ? '#02040a' : uiConfig.appBgColor,
-              color: uiConfig.textColor
-            }}
+            style={
+              activeLayoutId === 'alien_temple'
+                ? { backgroundColor: '#02040a', color: uiConfig.textColor }
+                : { color: uiConfig.textColor }
+            }
           >
             {/* MODULE DOCUMENTATION MODAL */}
             {activeModal && (
@@ -2463,7 +2501,8 @@ export const App: React.FC = () => {
                 onClick={() => setActiveModal(null)}
               >
                 <div
-                  className={`relative w-full max-w-3xl max-h-[85vh] ${mode.modalBg} border ${mode.modalBorder} rounded-2xl overflow-y-auto flex flex-col shadow-2xl`}
+                  data-heart-chrome="true"
+                  className={`relative w-full max-w-3xl max-h-[85vh] ${mode.modalBg} border ${mode.modalBorder} rounded-2xl overflow-y-auto flex flex-col shadow-2xl heart-card-elevated`}
                   onClick={e => e.stopPropagation()}
                 >
                   <Suspense fallback={<div className="p-8 text-xs font-mono text-slate-400">Loading documentation...</div>}>
@@ -2490,6 +2529,11 @@ export const App: React.FC = () => {
               onConnectBluetooth={connectBluetooth}
               onToggleSim={handleToggleSim}
               onExportSessionPng={handleExportSessionPng}
+              onSelectTheme={handleSelectTheme}
+              onOpenThemeGallery={() => {
+                setShowStyleEditor(false);
+                setShowThemeGallery(true);
+              }}
               isSimulating={isSimulating}
               isDarkMode={isDarkMode}
             />
@@ -2518,16 +2562,35 @@ export const App: React.FC = () => {
               {focusedModuleId ? renderModule(focusedModuleId, 0) : null}
             </FocusTheaterOverlay>
 
+            {/* 20-THEME GALLERY MODAL */}
+            <ThemeGalleryModal
+              isOpen={showThemeGallery}
+              activeThemeId={activeThemeId}
+              onSelectTheme={handleSelectTheme}
+              onClose={() => setShowThemeGallery(false)}
+              onOpenFineTune={() => {
+                setShowThemeGallery(false);
+                setShowStyleEditor(true);
+              }}
+              isDarkMode={isDarkMode}
+            />
+
             {/* STYLE CONSOLE */}
             {showStyleEditor && (
               <StyleEditor
                 config={uiConfig}
                 onChange={setUiConfig}
                 onClose={() => setShowStyleEditor(false)}
-                onReset={() => setUiConfig(themeMode === 'day' ? DAY_UI_CONFIG : DEFAULT_UI_CONFIG)}
+                onReset={() => handleSelectTheme(themeMode === 'day' ? DEFAULT_LIGHT_THEME_ID : DEFAULT_DARK_THEME_ID)}
                 isDarkMode={isDarkMode}
                 themeMode={themeMode}
                 onSetThemeMode={handleSetThemeMode}
+                activeThemeId={activeThemeId}
+                onSelectTheme={handleSelectTheme}
+                onOpenThemeGallery={() => {
+                  setShowStyleEditor(false);
+                  setShowThemeGallery(true);
+                }}
               />
             )}
 
@@ -2578,6 +2641,11 @@ export const App: React.FC = () => {
               onExportSessionPng={handleExportSessionPng}
               onToggleStyleEditor={toggleStyleEditor}
               onCloseStyleEditor={() => setShowStyleEditor(false)}
+              onOpenThemeGallery={() => {
+                setShowStyleEditor(false);
+                setShowThemeGallery(true);
+              }}
+              activeThemeId={activeThemeId}
               showStyleEditor={showStyleEditor}
               onOpenGuide={() => openModuleInfo('info')}
               primaryColor={uiConfig.primaryColor}
@@ -2635,6 +2703,11 @@ export const App: React.FC = () => {
                 onToggleDayNight={handleToggleDayNight}
                 onExportSessionPng={handleExportSessionPng}
                 onToggleStyleEditor={toggleStyleEditor}
+                onOpenThemeGallery={() => {
+                  setShowStyleEditor(false);
+                  setShowThemeGallery(true);
+                }}
+                activeThemeId={activeThemeId}
                 onOpenGuide={() => openModuleInfo('info')}
                 primaryColor={uiConfig.primaryColor}
                 isDarkMode={isDarkMode}
