@@ -393,7 +393,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               type="button"
               onClick={() => onSelectLayout('holistic_biofeedback')}
               aria-label="The HeART App"
-              className={`text-[15px] sm:text-lg lg:text-xl font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
+              className={`text-[13.5px] sm:text-lg lg:text-xl tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
@@ -449,13 +449,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
           <div className="md:hidden flex items-center gap-1.5 text-xs font-mono tabular-nums min-w-0">
-            <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+            <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
               {bpm > 0 ? Math.round(bpm) : '--'}
               <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
             </span>
             <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
             <span
-              className={
+              className={`whitespace-nowrap ${
                 showCoherence && coherenceScore >= 70
                   ? isDarkMode
                     ? 'text-emerald-400 font-semibold'
@@ -463,7 +463,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   : isDarkMode
                     ? 'text-slate-300'
                     : 'text-slate-700'
-              }
+              }`}
             >
               {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
             </span>
