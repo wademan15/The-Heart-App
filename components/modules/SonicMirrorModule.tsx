@@ -1892,7 +1892,7 @@ export const SonicMirrorModule: React.FC<SonicMirrorModuleProps> = ({
         onToggle: toggleHum,
         onStop: stopHumDrone,
         onPreempt: stopHumDrone,
-        buttonLabel: humButtonLabel,
+        buttonLabel: isIntuitive ? (isHumPlaying ? 'Note On' : 'Audio') : humButtonLabel,
         profileLabel: 'Vocal Hum Reference',
         tuningSummary: `${targetHz} Hz`
       }}

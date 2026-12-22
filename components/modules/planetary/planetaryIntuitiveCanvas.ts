@@ -277,28 +277,28 @@ export function drawPlanetaryAlignmentDialCanvas(
   }
 
   // Concentric inner orbital ring
+  const innerR = radius - trackWidth * 1.2;
   ctx.beginPath();
-  ctx.arc(cx, cy, radius - trackWidth * 1.2, 0, Math.PI * 2);
+  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
   ctx.strokeStyle = opts.isDarkMode ? 'rgba(56, 189, 248, 0.14)' : 'rgba(2, 132, 199, 0.12)';
   ctx.lineWidth = 1;
   ctx.setLineDash([3, 4]);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Center numeric reading
+  // Strictly 2 centered lines inside ring: numeric/% or '--' (no descenders) + uppercase label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(radius * 0.50)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : 'Standby', cx, cy - radius * 0.12);
+  ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
-  // Label
-  ctx.fillStyle = opts.isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(8.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText('HARMONIC ALIGNMENT', cx, cy + radius * 0.20);
-
-  // Mood / tier sublabel
-  ctx.fillStyle = accentColor;
-  ctx.font = `600 ${Math.max(10, Math.round(radius * 0.135))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText(opts.ready ? opts.tierLabel : opts.moodLabel, cx, cy + radius * 0.42);
+  ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
+  ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillText(
+    opts.pct !== null ? 'HARMONIC ALIGNMENT' : opts.moodLabel.toUpperCase(),
+    cx,
+    cy + radius * 0.28,
+    Math.round(innerR * 1.60)
+  );
 }

@@ -310,26 +310,26 @@ export function drawHarmonicsSweetnessDialCanvas(
   }
 
   // Inner faint chord ring
+  const innerR = radius - trackWidth * 1.18;
   ctx.beginPath();
-  ctx.arc(cx, cy, radius - trackWidth * 1.18, 0, Math.PI * 2);
+  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
   ctx.strokeStyle = opts.isDarkMode ? 'rgba(52, 211, 153, 0.14)' : 'rgba(5, 150, 105, 0.12)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Center figure
+  // Strictly 2 centered lines inside ring: numeric/% or '--' (no descenders) + uppercase label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(radius * 0.50)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : 'Tuning', cx, cy - radius * 0.12);
+  ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
-  // Label
-  ctx.fillStyle = opts.isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(8.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText('HARMONY SWEETNESS', cx, cy + radius * 0.20);
-
-  // Tier
-  ctx.fillStyle = accentColor;
-  ctx.font = `600 ${Math.max(10, Math.round(radius * 0.135))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText(opts.tierLabel, cx, cy + radius * 0.42);
+  ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
+  ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.115))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillText(
+    opts.pct !== null ? 'HARMONY SWEETNESS' : 'TUNING IN',
+    cx,
+    cy + radius * 0.28,
+    Math.round(innerR * 1.60)
+  );
 }

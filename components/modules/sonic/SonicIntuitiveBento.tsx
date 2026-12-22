@@ -267,6 +267,29 @@ export const SonicIntuitiveBento: React.FC<SonicIntuitiveBentoProps> = ({
         <IntuitiveBentoCard
           title="HUM STEADINESS"
           caption="Combines pitch focus and smooth vocal tone during your out-breath."
+          rightHeader={
+            <span
+              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                summary.tierTone === 'teal'
+                  ? isDarkMode
+                    ? 'border-teal-500/40 bg-teal-500/15 text-teal-200'
+                    : 'border-teal-500/60 bg-teal-50 text-teal-800'
+                  : summary.tierTone === 'amber'
+                    ? isDarkMode
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                    : summary.tierTone === 'sky'
+                      ? isDarkMode
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+                        : 'border-sky-400 bg-sky-50 text-sky-900'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-800/70 text-slate-300'
+                        : 'border-slate-300 bg-slate-100 text-slate-700'
+              }`}
+            >
+              {summary.tierLabel}
+            </span>
+          }
           isDarkMode={isDarkMode}
         >
           <div className="h-[184px] sm:h-[200px] w-full relative">

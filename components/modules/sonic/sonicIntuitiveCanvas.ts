@@ -310,26 +310,26 @@ export function drawSonicSteadinessDialCanvas(
   }
 
   // Inner faint halo ring
+  const innerR = radius - trackWidth * 1.15;
   ctx.beginPath();
-  ctx.arc(cx, cy, radius - trackWidth * 1.15, 0, Math.PI * 2);
+  ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
   ctx.strokeStyle = opts.isDarkMode ? 'rgba(148, 163, 184, 0.10)' : 'rgba(15, 23, 42, 0.06)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Main value
+  // Strictly 2 centered lines inside ring: numeric/% or '--' (no descenders) + uppercase label
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = opts.isDarkMode ? '#f1f5f9' : '#0f172a';
-  ctx.font = `700 ${Math.round(radius * 0.50)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : 'Ready', cx, cy - radius * 0.12);
+  ctx.font = `700 ${Math.round(radius * 0.52)}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
+  ctx.fillText(opts.pct !== null ? `${Math.round(opts.pct)}%` : '--', cx, cy - radius * 0.10, Math.round(innerR * 1.72));
 
-  // Subtitle
-  ctx.fillStyle = opts.isDarkMode ? '#94a3b8' : '#475569';
-  ctx.font = `600 ${Math.max(9, Math.round(radius * 0.13))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText('HUM STEADINESS', cx, cy + radius * 0.20);
-
-  // Tier line
-  ctx.fillStyle = accentColor;
-  ctx.font = `600 ${Math.max(10, Math.round(radius * 0.14))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText(opts.pct !== null ? opts.tierLabel : `${opts.targetHz} Hz Target`, cx, cy + radius * 0.42);
+  ctx.fillStyle = opts.pct !== null ? (opts.isDarkMode ? '#94a3b8' : '#475569') : accentColor;
+  ctx.font = `600 ${Math.max(9.5, Math.round(radius * 0.12))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillText(
+    opts.pct !== null ? 'HUM STEADINESS' : `${opts.targetHz} HZ TARGET`,
+    cx,
+    cy + radius * 0.28,
+    Math.round(innerR * 1.62)
+  );
 }

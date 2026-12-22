@@ -269,6 +269,29 @@ export const HarmonicsIntuitiveBento: React.FC<HarmonicsIntuitiveBentoProps> = (
         <IntuitiveBentoCard
           title="HARMONY SWEETNESS"
           caption="Tracks how smoothly your beat-to-beat timing lands inside musical steps."
+          rightHeader={
+            <span
+              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                summary.tierTone === 'teal'
+                  ? isDarkMode
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                    : 'border-emerald-500/60 bg-emerald-50 text-emerald-800'
+                  : summary.tierTone === 'amber'
+                    ? isDarkMode
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                    : summary.tierTone === 'sky'
+                      ? isDarkMode
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+                        : 'border-sky-400 bg-sky-50 text-sky-900'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-800/70 text-slate-300'
+                        : 'border-slate-300 bg-slate-100 text-slate-700'
+              }`}
+            >
+              {summary.tierLabel}
+            </span>
+          }
           isDarkMode={isDarkMode}
         >
           <div className="h-[184px] sm:h-[200px] w-full relative">

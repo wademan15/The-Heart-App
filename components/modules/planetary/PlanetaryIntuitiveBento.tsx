@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Activity, Headphones, Square, Timer, Volume2, VolumeX, Wind } from 'lucide-react';
+import { Activity, Square, Timer, Volume2, VolumeX, Wind } from 'lucide-react';
 import { CanvasStage, type CanvasDrawContext } from '../../shared/CanvasStage';
 import {
   IntuitiveAudioNotice,
@@ -283,9 +283,26 @@ export const PlanetaryIntuitiveBento: React.FC<PlanetaryIntuitiveBentoProps> = (
           title="HARMONIC ALIGNMENT"
           caption="How closely your heart tempo rests inside the active mood ring."
           rightHeader={
-            <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${subtleText}`}>
-              <Headphones size={11} />
-              <span>Stereo</span>
+            <span
+              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                summary.tierTone === 'teal'
+                  ? isDarkMode
+                    ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                    : 'border-cyan-500/60 bg-cyan-50 text-cyan-800'
+                  : summary.tierTone === 'amber'
+                    ? isDarkMode
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                    : summary.tierTone === 'sky'
+                      ? isDarkMode
+                        ? 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+                        : 'border-sky-400 bg-sky-50 text-sky-900'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-800/70 text-slate-300'
+                        : 'border-slate-300 bg-slate-100 text-slate-700'
+              }`}
+            >
+              {summary.tierLabel}
             </span>
           }
           isDarkMode={isDarkMode}
