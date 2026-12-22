@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { drawSonicSteadinessDialCanvas } from '../components/modules/sonic/sonicIntuitiveCanvas.ts';
 import { drawPlanetaryAlignmentDialCanvas } from '../components/modules/planetary/planetaryIntuitiveCanvas.ts';
 import { drawHarmonicsSweetnessDialCanvas } from '../components/modules/harmonics/harmonicsIntuitiveCanvas.ts';
+import { drawBentovClarityDialCanvas } from '../components/modules/bentov/bentovIntuitiveCanvas.ts';
+import { drawInteroSenseDialCanvas } from '../components/modules/interoception/interoceptionIntuitiveCanvas.ts';
+import { drawTimeDilationDialCanvas } from '../components/modules/timeDilation/timeDilationIntuitiveCanvas.ts';
+import { drawPreStimulusReadinessDialCanvas } from '../components/modules/prestimulus/prestimulusIntuitiveCanvas.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -214,6 +218,65 @@ test('Wave 5 dials enforce 2-line geometry, zero descenders, >=8px air gap, and 
           phaseSec: 0
         });
         assertDialGeometry(`Heart Music ${tag}`, w, h, hm.texts, hm.arcs);
+      }
+    }
+  }
+});
+
+test('Wave 6 dials enforce 2-line geometry, zero descenders, >=8px air gap, and inner-ring fit (LM-007)', () => {
+  const sizes: Array<[number, number]> = [
+    [240, 184],
+    [300, 200]
+  ];
+  const pctCases: Array<number | null> = [null, 100];
+  const themes = [true, false];
+
+  for (const [w, h] of sizes) {
+    for (const pct of pctCases) {
+      for (const isDarkMode of themes) {
+        const tag = `${w}x${h} pct=${pct} dark=${isDarkMode}`;
+
+        const bv = createMockCtx();
+        drawBentovClarityDialCanvas(bv.ctx, w, h, {
+          pct,
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Chest Pulse Echo ${tag}`, w, h, bv.texts, bv.arcs);
+
+        const it = createMockCtx();
+        drawInteroSenseDialCanvas(it.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'BLIND ROUND' : 'PULSE ACCURACY',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Heartbeat Sense ${tag}`, w, h, it.texts, it.arcs);
+
+        const td = createMockCtx();
+        drawTimeDilationDialCanvas(td.ctx, w, h, {
+          pct,
+          tierTone: pct === null ? 'slate' : 'amber',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Time Perception ${tag}`, w, h, td.texts, td.arcs);
+
+        const ps = createMockCtx();
+        drawPreStimulusReadinessDialCanvas(ps.ctx, w, h, {
+          pct,
+          caption: pct === null ? 'HEART HUNCH' : 'ABOVE LUCK',
+          tierTone: pct === null ? 'slate' : 'teal',
+          active: pct !== null,
+          isDarkMode,
+          phaseSec: 0
+        });
+        assertDialGeometry(`Heart Hunch Check ${tag}`, w, h, ps.texts, ps.arcs);
       }
     }
   }

@@ -1,39 +1,19 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  HeartPulse,
-  Play,
-  Square,
-  Check,
-  Keyboard,
-  RotateCcw,
-  Download,
-  Sparkles,
-  AlertTriangle,
-  Volume2,
-  VolumeX,
-  Wind,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  ChevronDown
-} from 'lucide-react';
+import { HeartPulse } from 'lucide-react';
 import { ModuleWrapper, ModuleFocusContext } from '../ModuleWrapper';
-import { CanvasStage, CanvasDrawContext } from '../shared/CanvasStage';
+import type { CanvasDrawContext } from '../shared/CanvasStage';
 import {
-  DualLensPanel,
-  MetricReadout,
   MetricProvenance,
   ScienceLens,
   useLens
 } from '../shared/DualLensCard';
+import { HeaderStatusReadout } from '../shared/ModuleTemplatePrimitives';
+import { InteroceptionIntuitiveBento } from './interoception/InteroceptionIntuitiveBento';
+import { InteroceptionEmpiricalBento } from './interoception/InteroceptionEmpiricalBento';
 import {
-  ActionSegmentedControl,
-  ActionToggleButton,
-  HeaderStatusReadout,
-  ModuleActionStrip
-} from '../shared/ModuleTemplatePrimitives';
-import { EyesClosedPulseFrame } from '../shared/SensoryCueControls';
-import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
+  buildInteroIntuitiveCoaching,
+  computeInteroIntuitiveSummary
+} from './interoception/interoceptionIntuitiveCanvas';
 import { audioArbiter } from '../../services/audioArbiter';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
@@ -276,7 +256,7 @@ interface LensCopy {
 
 const LENS_COPY: Record<ScienceLens, LensCopy> = {
   INTUITIVE: {
-    title: 'Can You Feel Your Own Heartbeat?',
+    title: 'Heartbeat Sense',
     subtitle: 'Train how clearly you sense your pulse from the inside without checking your wrist',
     schandryTab: 'Silent Beat Count',
     whiteheadTab: 'Sync or Delayed?',
@@ -1677,8 +1657,10 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 1 / 60));
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = dark ? '#060910' : '#f8fafc';
-    ctx.fillRect(0, 0, width, height);
+    if (!intuitive) {
+      ctx.fillStyle = dark ? '#060910' : '#f8fafc';
+      ctx.fillRect(0, 0, width, height);
+    }
 
     const hasSideLegend = width >= 430;
     const cx = hasSideLegend ? width * 0.28 : width * 0.5;
@@ -2091,8 +2073,10 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
     trendAnimRef.current.reveal = glide(trendAnimRef.current.reveal, 1, 6, safeDt);
 
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = dark ? '#070b13' : '#ffffff';
-    ctx.fillRect(0, 0, width, height);
+    if (!intuitive) {
+      ctx.fillStyle = dark ? '#070b13' : '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+    }
 
     if (points.length < 2) return;
 
@@ -2221,25 +2205,138 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
   const canStartWhitehead =
     hasLiveSignal && whiteheadTimingValid && !isMasterMuted && !exhaleGateBlocked;
 
+  const handleClearActiveTrials = useCallback(() => {
+    if (isDemoSession) {
+      if (tab === 'SCHANDRY') {
+        setDemoSchandryTrials([]);
+        setLastSchandryFeedback(null);
+      } else {
+        setDemoWhTrials([]);
+        setLastWhFeedback(null);
+      }
+      return;
+    }
+    if (tab === 'SCHANDRY') {
+      setRealSchandryTrials([]);
+      setLastSchandryFeedback(null);
+      saveStoredIntero({ schandry: [], whitehead: realWhRef.current });
+    } else {
+      setRealWhTrials([]);
+      setLastWhFeedback(null);
+      saveStoredIntero({ schandry: realSchandryRef.current, whitehead: [] });
+    }
+  }, [isDemoSession, tab]);
+
+  const handleTogglePacer = useCallback(() => {
+    if (isPacerRunning) {
+      handleStopLinkedPacer();
+    } else {
+      handleStartLinkedPacer();
+    }
+  }, [isPacerRunning, handleStartLinkedPacer, handleStopLinkedPacer]);
+
+  const interoSummary = useMemo(
+    () =>
+      computeInteroIntuitiveSummary({
+        tab,
+        isBlinded,
+        hasLiveSignal,
+        isLiveWarm,
+        countMeanAccPct: schandrySummary.meanAccPct,
+        countRuns: schandrySummary.count,
+        syncAccPct: whAccuracyPct,
+        syncRuns: activeWhTrials.length,
+        lastCountTrial: lastSchandryFeedback
+          ? {
+              countedBeats: lastSchandryFeedback.countedBeats,
+              actualBeats: lastSchandryFeedback.actualBeats,
+              accuracy: lastSchandryFeedback.accuracy,
+              biasBeats: lastSchandryFeedback.biasBeats,
+              durationSec: lastSchandryFeedback.durationSec
+            }
+          : null,
+        lastSyncTrial: lastWhFeedback
+          ? { condition: lastWhFeedback.condition, correct: lastWhFeedback.correct }
+          : null,
+        exhaleSchAcc: exhaleStats.exhaleSchAcc,
+        inhaleSchAcc: exhaleStats.inhaleSchAcc,
+        exhaleWhAcc: exhaleStats.exhaleWhAcc,
+        inhaleWhAcc: exhaleStats.inhaleWhAcc,
+        coherenceScore
+      }),
+    [
+      tab,
+      isBlinded,
+      hasLiveSignal,
+      isLiveWarm,
+      schandrySummary,
+      whAccuracyPct,
+      activeWhTrials.length,
+      lastSchandryFeedback,
+      lastWhFeedback,
+      exhaleStats,
+      coherenceScore
+    ]
+  );
+
+  const interoCoaching = useMemo(
+    () =>
+      buildInteroIntuitiveCoaching({
+        tab,
+        schandryPhase,
+        whPhase,
+        whTonesPlayed,
+        waitingExhaleGate,
+        hasLiveSignal,
+        sqiDegraded: sqi.isDegraded,
+        isMasterMuted,
+        whiteheadTimingValid,
+        lastCountTrial: lastSchandryFeedback
+          ? {
+              countedBeats: lastSchandryFeedback.countedBeats,
+              actualBeats: lastSchandryFeedback.actualBeats,
+              accuracy: lastSchandryFeedback.accuracy
+            }
+          : null,
+        lastSyncTrial: lastWhFeedback
+          ? { condition: lastWhFeedback.condition, correct: lastWhFeedback.correct }
+          : null
+      }),
+    [
+      tab,
+      schandryPhase,
+      whPhase,
+      whTonesPlayed,
+      waitingExhaleGate,
+      hasLiveSignal,
+      sqi.isDegraded,
+      isMasterMuted,
+      whiteheadTimingValid,
+      lastSchandryFeedback,
+      lastWhFeedback
+    ]
+  );
+
+  const mfPowerText = diagnostics?.porgesBohrerRsa?.ready
+    ? `${diagnostics.porgesBohrerRsa.mfAttentionPower.toFixed(1)}%`
+    : '--';
+  const mfWorkloadState = diagnostics?.porgesBohrerRsa?.ready
+    ? diagnostics.porgesBohrerRsa.mfWorkloadState.replace(/_/g, ' ')
+    : 'CALIBRATING';
+
   const coachingCueText = useMemo(() => {
     if (sqi.isDegraded && hasLiveSignal) {
-      return isIntuitive
-        ? 'Your strap signal is noisy right now — pause briefly, wet or snug the strap, and wait for steady beats before scoring.'
-        : `Signal quality degraded (${sqi.artifactPct}% artifacts) — baseline persistence is paused until clean NN intervals resume.`;
+      return `Signal quality degraded (${sqi.artifactPct}% artifacts) - baseline persistence is paused until clean NN intervals resume.`;
     }
     if (schandrySummary.meanAccPct !== null) {
-      if (lens === 'INTUITIVE') {
-        return `Your average pulse accuracy is ${schandrySummary.meanAccPct}% across ${schandrySummary.count} round${schandrySummary.count === 1 ? '' : 's'}. Soft, unhurried out-breaths quiet chest muscles so each beat feels clearer.`;
-      }
       return `Average Schandry IAcc is ${schandrySummary.meanAccPct}% (mean bias ${
         schandrySummary.meanBiasBeats !== null && schandrySummary.meanBiasBeats > 0 ? '+' : ''
       }${schandrySummary.meanBiasBeats ?? 0} beats); quiet exhalations amplify arterial baroreceptor afferents reaching insular cortex.`;
     }
-    if (lens === 'INTUITIVE') {
-      return 'Keep your hands off your wrist and neck — rest quiet attention in your chest. The gentle thump is easiest to notice near the end of an out-breath.';
-    }
     return 'Rest attention gently on the sternum without taking a manual pulse; subtle systolic recoil and vagal-afferent HEP gain peak near the end of an exhale.';
-  }, [sqi.isDegraded, sqi.artifactPct, hasLiveSignal, schandrySummary, lens, isIntuitive]);
+  }, [sqi.isDegraded, sqi.artifactPct, hasLiveSignal, schandrySummary]);
+
+  const redrawKey = `${tab}-${schandryPhase}-${whPhase}-${whTonesPlayed}-${waitingExhaleGate ? 1 : 0}-${isDarkMode ? 1 : 0}-${isIntuitive ? 1 : 0}-${hasLiveSignal ? 1 : 0}`;
 
   return (
     <ModuleWrapper
@@ -2288,6 +2385,7 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
           sensoryCueEngine.cancelSpeech();
         },
         reportInRail: hasAnyAudioEnabled && !isMasterMuted && isRunningActive,
+        buttonLabel: isMasterMuted ? 'Muted' : hasAnyAudioEnabled ? 'Audio On' : 'Audio',
         profileLabel: isIntuitive
           ? 'Heartbeat Test Tones & Cues'
           : 'Interoception HEP Audio (R-Peak Synth)',
@@ -2297,1526 +2395,152 @@ export const InteroceptionLabModule: React.FC<InteroceptionLabModuleProps> = ({
             ? `${activeAudioCount} cue layer${activeAudioCount === 1 ? '' : 's'} armed`
             : 'Audio Off'
       }}
-      coachingPrefix={copy.coachingPrefix}
+      coachingPrefix={isIntuitive ? undefined : copy.coachingPrefix}
       coachingAccentColor={isDarkMode ? '#fb7185' : '#e11d48'}
-      coachingCue={coachingCueText}
+      coachingCue={isIntuitive ? undefined : coachingCueText}
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
-        {/* Demo / Session-Only Hardware Guard Notice */}
-        {isDemoSession && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-cyan-950/30 border-cyan-500/35 text-cyan-200'
-                : 'bg-cyan-50 border-cyan-300 text-cyan-900'
-            }`}
-          >
-            <span>
-              {isSimulating
-                ? isIntuitive
-                  ? 'Practice Demo Mode — your rounds stay temporary and will never overwrite your real heartbeat history.'
-                  : 'Simulator Mode — trial logs and MAIA ratings remain session-only and never persist to real hardware baselines.'
-                : isIntuitive
-                  ? 'No heart sensor connected — connect your chest strap to save real progress.'
-                  : 'Hardware disconnected — session view only; real localStorage baselines are locked until a live sensor connects.'}
-            </span>
-            <span className="font-mono text-[10px] shrink-0">
-              {realSchandryTrials.length + realWhTrials.length} real saved
-            </span>
-          </div>
-        )}
-
-        {/* SQI Protection Banner (epochRejected or artifactRate > 20%) */}
-        {sqi.isDegraded && hasLiveSignal && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
-              isDarkMode
-                ? 'bg-amber-950/35 border-amber-500/45 text-amber-200'
-                : 'bg-amber-50 border-amber-400 text-amber-900'
-            }`}
-          >
-            <div className="flex items-start gap-2 min-w-0">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-              <span>
-                {isIntuitive
-                  ? 'Signal noise detected — sit still and check strap contact. Saving to your real history is paused until beats settle.'
-                  : 'Signal Quality Gate active (>20% beat artifacts or epoch rejected) — real baseline persistence is paused until clean NN beats return.'}
-              </span>
-            </div>
-            <span className="font-mono text-[10px] shrink-0 tabular-nums">
-              {sqi.artifactPct > 0 ? `${sqi.artifactPct}% artifacts` : 'Epoch rejected'}
-            </span>
-          </div>
-        )}
-
-        {/* Transient Protocol / Audio / Exhale-Gate Notice */}
-        {protocolNotice && (
-          <div
-            role="status"
-            className={`px-3 py-2 rounded-lg border text-xs flex items-start gap-2 ${
-              protocolNotice.tone === 'rose'
-                ? isDarkMode
-                  ? 'bg-rose-950/35 border-rose-500/40 text-rose-200'
-                  : 'bg-rose-50 border-rose-300 text-rose-900'
-                : protocolNotice.tone === 'emerald'
-                  ? isDarkMode
-                    ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-200'
-                    : 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                  : protocolNotice.tone === 'cyan'
-                    ? isDarkMode
-                      ? 'bg-cyan-950/35 border-cyan-500/40 text-cyan-200'
-                      : 'bg-cyan-50 border-cyan-300 text-cyan-900'
-                    : isDarkMode
-                      ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
-                      : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-            <span className="min-w-0 break-words">{protocolNotice.text}</span>
-          </div>
-        )}
-
-        {/* Primary Action Strip: Protocol Switcher + Status + Blinded Sensor + Exhale Gate + Opt-In Audio */}
-        <ModuleActionStrip
-          left={
-            <>
-              <ActionSegmentedControl
-                ariaLabel="Interoception protocol selector"
-                value={tab}
-                onChange={nextTab => {
-                  setTab(nextTab);
-                  if (schandryPhase !== 'IDLE' || whPhase !== 'IDLE') cancelActiveProtocol();
-                }}
-                accent="rose"
-                isDarkMode={isDarkMode}
-                options={[
-                  { value: 'SCHANDRY', label: copy.schandryTab },
-                  { value: 'WHITEHEAD', label: copy.whiteheadTab }
-                ]}
-              />
-
-              <span
-                className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-mono font-medium whitespace-nowrap ${statusBadge.cls}`}
-              >
-                {statusBadge.label}
-              </span>
-            </>
-          }
-          right={
-            <>
-              <span
-                className={`inline-flex items-center px-2 py-1 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap ${
-                  isBlinded
-                    ? isDarkMode
-                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
-                      : 'bg-rose-50 border-rose-300 text-rose-800'
-                    : isDarkMode
-                      ? 'bg-slate-900/60 border-slate-800 text-slate-300'
-                      : 'bg-slate-100 border-slate-300 text-slate-700'
-                }`}
-                title={
-                  isIntuitive
-                    ? 'Your heart rate is hidden during a test so it cannot give you hints'
-                    : 'Heart rate is automatically hidden during active trials to preserve true blind testing'
-                }
-              >
-                {isBlinded
-                  ? isIntuitive
-                    ? 'Heart rate hidden'
-                    : 'BPM Blinded'
-                  : hasLiveSignal
-                    ? `${Math.round(bpm)} ${isIntuitive ? 'beats/min' : 'BPM'}`
-                    : isIntuitive
-                      ? 'Awaiting sensor'
-                      : 'No Signal'}
-              </span>
-
-              <ActionToggleButton
-                active={exhaleGatedFocus}
-                disabled={trialControlsLocked}
-                onClick={() => setExhaleGatedFocus(v => !v)}
-                icon={<Wind size={11} />}
-                label={copy.exhaleToggle}
-                accent="emerald"
-                isDarkMode={isDarkMode}
-                title="PMC11016802: Strictly gate trial onset and Whitehead tones to exhalation when cortical HEP gain peaks"
-              />
-
-              <ActionToggleButton
-                active={showAudioDrawer || (hasAnyAudioEnabled && !isMasterMuted)}
-                onClick={() => setShowAudioDrawer(v => !v)}
-                icon={
-                  hasAnyAudioEnabled && !isMasterMuted ? (
-                    <Volume2 size={11} />
-                  ) : (
-                    <VolumeX size={11} />
-                  )
-                }
-                label={
-                  isMasterMuted
-                    ? 'Muted'
-                    : hasAnyAudioEnabled
-                      ? `Audio (${activeAudioCount})`
-                      : 'Audio Off'
-                }
-                accent="rose"
-                isDarkMode={isDarkMode}
-                title="Opt-in trial tones, chimes, and eyes-closed spoken guidance (all OFF by default on mount)"
-              />
-            </>
-          }
-        />
-
-        {/* Collapsible Opt-In Audio & Voice Drawer (strictly OFF by default, synced to AudioArbiter) */}
-        {showAudioDrawer && (
-          <div
-            className={`p-3 rounded-lg border space-y-2.5 ${
-              isDarkMode ? 'bg-slate-900/55 border-slate-800/90' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span
-                className={`font-semibold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}
-              >
-                {isIntuitive
-                  ? 'Optional Test Sounds (all start muted)'
-                  : 'Opt-In Interoception Audio Layers (Synced to AudioArbiter)'}
-              </span>
-              {isMasterMuted ? (
-                <span
-                  className={`font-mono text-[10px] px-2 py-0.5 rounded border ${
-                    isDarkMode
-                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                      : 'bg-amber-50 border-amber-300 text-amber-800'
-                  }`}
-                >
-                  Global App Mute Active
-                </span>
-              ) : (
-                hasAnyAudioEnabled && (
-                  <button
-                    type="button"
-                    onClick={muteAllLocalAudio}
-                    className={`text-[10px] font-mono underline ${
-                      isDarkMode
-                        ? 'text-slate-400 hover:text-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Turn All Off
-                  </button>
-                )
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-              {(
-                [
-                  {
-                    key: 'whiteheadTones' as const,
-                    title: isIntuitive ? '8 Pulse Beeps' : 'Whitehead R-Peak Tones',
-                    desc: isIntuitive
-                      ? 'Short beeps for Sync vs. Delayed test'
-                      : '587 Hz sine scheduled at R+200 / R+500 ms',
-                    preview: () => interoceptionAudio.scheduleWhiteheadTone(20, 587.33, 60, 0)
-                  },
-                  {
-                    key: 'protocolChimes' as const,
-                    title: isIntuitive ? 'Start & End Chimes' : 'Protocol Chimes',
-                    desc: isIntuitive
-                      ? 'Soft chimes to begin and finish counting'
-                      : 'Crystal open, singing bowl close, hit/miss',
-                    preview: () => interoceptionAudio.playChime('open')
-                  },
-                  {
-                    key: 'spokenGuide' as const,
-                    title: isIntuitive ? 'Spoken Instructions' : 'Spoken Eyes-Closed Guide',
-                    desc: isIntuitive
-                      ? 'Calm voice prompts while eyes stay closed'
-                      : 'Web Speech cues for blind trial transitions',
-                    preview: () =>
-                      sensoryCueEngine.speak('Close your eyes and rest attention on your chest.', {
-                        interrupt: true,
-                        force: true
-                      })
-                  }
-                ] as const
-              ).map(layer => {
-                const active = audioPrefs[layer.key] && !isMasterMuted;
-                return (
-                  <div
-                    key={layer.key}
-                    className={`flex flex-col justify-between gap-2 p-2.5 rounded-lg border ${
-                      active
-                        ? isDarkMode
-                          ? 'bg-rose-950/25 border-rose-500/40'
-                          : 'bg-rose-50 border-rose-300'
-                        : isDarkMode
-                          ? 'bg-slate-950/50 border-slate-800'
-                          : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <label className="flex items-start gap-2 cursor-pointer min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={active}
-                        disabled={isMasterMuted}
-                        onChange={e => updateAudioPrefs({ [layer.key]: e.target.checked })}
-                        className="mt-0.5 accent-rose-500"
-                      />
-                      <span className="min-w-0">
-                        <span
-                          className={`block font-medium text-[11px] leading-snug ${
-                            isDarkMode ? 'text-slate-100' : 'text-slate-900'
-                          }`}
-                        >
-                          {layer.title}
-                        </span>
-                        <span
-                          className={`block text-[10px] leading-snug ${
-                            isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                          }`}
-                        >
-                          {layer.desc}
-                        </span>
-                      </span>
-                    </label>
-                    <button
-                      type="button"
-                      disabled={isMasterMuted}
-                      onClick={layer.preview}
-                      className={`self-start px-2 py-0.5 rounded border text-[10px] font-mono transition-colors disabled:opacity-40 ${
-                        isDarkMode
-                          ? 'border-slate-700 text-slate-300 hover:border-slate-500'
-                          : 'border-slate-300 text-slate-700 hover:border-slate-400'
-                      }`}
-                    >
-                      Hear Preview
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 pt-2 border-t ${
-                isDarkMode ? 'border-slate-800/70' : 'border-slate-200'
-              }`}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    sensoryCueEngine.updateConfig({
-                      visualPulseEnabled: !sensoryCfg.visualPulseEnabled
-                    })
-                  }
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
-                    sensoryCfg.visualPulseEnabled
-                      ? isDarkMode
-                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                        : 'bg-amber-50 text-amber-800 border-amber-300'
-                      : isDarkMode
-                        ? 'bg-slate-900/60 text-slate-400 border-slate-800'
-                        : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {sensoryCfg.visualPulseEnabled ? <Eye size={12} /> : <EyeOff size={12} />}
-                  <span>Visual Halo {sensoryCfg.visualPulseEnabled ? 'On' : 'Off'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowVoiceStudio(v => !v)}
-                  aria-expanded={showVoiceStudio}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
-                    showVoiceStudio
-                      ? isDarkMode
-                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                        : 'bg-amber-50 text-amber-800 border-amber-300'
-                      : isDarkMode
-                        ? 'bg-slate-900/60 text-slate-300 border-slate-800 hover:border-slate-700'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  <span>Voice Style</span>
-                  <ChevronDown
-                    size={11}
-                    className={`transition-transform ${showVoiceStudio ? 'rotate-180' : ''}`}
-                  />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`text-[10px] font-mono tabular-nums ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  Master Vol {Math.round(sensoryCfg.masterVolume * 100)}%
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={sensoryCfg.masterVolume}
-                  onChange={e =>
-                    sensoryCueEngine.updateConfig({ masterVolume: parseFloat(e.target.value) })
-                  }
-                  aria-label="Interoception master audio volume"
-                  className="w-24 accent-rose-500 cursor-pointer"
-                />
-              </div>
-            </div>
-
-            {showVoiceStudio && (
-              <div
-                className={`p-2.5 rounded-lg border ${
-                  isDarkMode
-                    ? 'bg-slate-950/60 border-slate-800/80'
-                    : 'bg-white border-slate-200'
-                }`}
-              >
-                <VoiceCustomizerPanel isDarkMode={isDarkMode} compact />
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Instant Post-Trial Feedback Banners */}
-        {tab === 'SCHANDRY' && lastSchandryFeedback && schandryPhase === 'IDLE' && (
-          <div
-            className={`px-3 py-2 rounded-lg border text-xs flex flex-wrap items-center gap-2 ${
-              lastSchandryFeedback.accuracy >= 0.75
-                ? isDarkMode
-                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
-                  : 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                : isDarkMode
-                  ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
-                  : 'bg-rose-50 border-rose-300 text-rose-900'
-            }`}
-          >
-            <Sparkles size={13} className="shrink-0 opacity-80" />
-            <span className="min-w-0 break-words">
-              You felt <strong>{lastSchandryFeedback.countedBeats}</strong> of{' '}
-              <strong>{lastSchandryFeedback.actualBeats}</strong> real heartbeats —{' '}
-              <strong>{Math.round(lastSchandryFeedback.accuracy * 100)}%</strong> accuracy (
-              {lastSchandryFeedback.biasBeats === 0
-                ? 'exact match'
-                : lastSchandryFeedback.biasBeats < 0
-                  ? `undercounted by ${Math.abs(lastSchandryFeedback.biasBeats)}`
-                  : `overcounted by ${lastSchandryFeedback.biasBeats}`}
-              )
-              {lastSchandryFeedback.exhaleGated ? ' · Exhale-gated onset' : ''}
-              {lastSchandryFeedback.sqiFlagged
-                ? ' · SQI noisy (not saved to baseline)'
-                : lastSchandryFeedback.isDemo
-                  ? ' · Demo (not saved)'
-                  : ''}
-              .
-            </span>
-          </div>
-        )}
-
-        {tab === 'WHITEHEAD' && lastWhFeedback && whPhase === 'IDLE' && (
-          <div
-            className={`px-3 py-2 rounded-lg border text-xs flex flex-wrap items-center gap-2 ${
-              lastWhFeedback.correct
-                ? isDarkMode
-                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
-                  : 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                : isDarkMode
-                  ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
-                  : 'bg-amber-50 border-amber-300 text-amber-900'
-            }`}
-          >
-            <Sparkles size={13} className="shrink-0 opacity-80" />
-            <span className="min-w-0 break-words">
-              {lastWhFeedback.correct ? 'Spot on — ' : 'Missed — '}
-              those 8 tones were{' '}
-              <strong>
-                {lastWhFeedback.condition === 'SYNC_200'
-                  ? isIntuitive
-                    ? 'In-Sync with your pulse'
-                    : 'In-Sync (R + 200 ms systole)'
-                  : isIntuitive
-                    ? 'Delayed in the quiet pause'
-                    : `Delayed (R + ${lastWhFeedback.delayMs} ms diastole)`}
-              </strong>
-              {lastWhFeedback.exhaleGated ? ' · Exhale-gated HEP' : ''}
-              {lastWhFeedback.sqiFlagged
-                ? ' · SQI noisy (not saved)'
-                : lastWhFeedback.isDemo
-                  ? ' · Demo (not saved)'
-                  : ''}
-              .
-            </span>
-          </div>
-        )}
-
-        {/* Exhale-Gated HEP Linkage Strip & Phase Split Comparison (PMC11016802) */}
-        {(exhaleGatedFocus || exhaleStats.exhaleCount > 0 || respGate.hasBreathSource) && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] font-mono ${
-              isDarkMode
-                ? 'bg-slate-900/55 border-slate-800 text-slate-300'
-                : 'bg-slate-50 border-slate-200 text-slate-700'
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span
-                className={
-                  exhaleGateBlocked
-                    ? isDarkMode
-                      ? 'text-amber-300 font-semibold'
-                      : 'text-amber-800 font-semibold'
-                    : respGate.isExhaleWindow && exhaleGatedFocus
-                      ? isDarkMode
-                        ? 'text-emerald-300 font-semibold'
-                        : 'text-emerald-700 font-semibold'
-                      : isDarkMode
-                        ? 'text-slate-300'
-                        : 'text-slate-700'
-                }
-              >
-                {exhaleGatedFocus
-                  ? !respGate.hasBreathSource
-                    ? isIntuitive
-                      ? 'Exhale Focus needs the Breathing Guide or chest strap breathing active'
-                      : 'Exhale Gate Armed: start Breath Pacer or Polar ACC to fire trials'
-                    : respGate.isExhaleWindow
-                      ? isIntuitive
-                        ? 'Out-Breath Active (Clearest Pulse Window)'
-                        : 'EXHALE GATE OPEN (PEAK HEP GAIN)'
-                      : isIntuitive
-                        ? 'Waiting for Out-Breath (gating trials to expiration)'
-                        : `Exhale Gate Holding (${respGate.respPhase} · awaiting expiration)`
-                  : isIntuitive
-                    ? 'Out-Breath vs. In-Breath Split'
-                    : 'Exhale vs. Inhale HEP Split'}
-              </span>
-
-              {liveRespRateLabel && (
-                <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>
-                  · {liveRespRateLabel}
-                </span>
-              )}
-
-              {/* Unified Breath Pacer Linkage Actions (never duplicates pacer) */}
-              {exhaleGatedFocus && !respGate.hasBreathSource && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleStartLinkedPacer}
-                    className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
-                      isDarkMode
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
-                        : 'bg-emerald-50 border-emerald-400 text-emerald-800 hover:bg-emerald-100'
-                    }`}
-                  >
-                    Start Breath Pacer (6.0/m)
-                  </button>
-                  {onOpenBreathPacer && (
-                    <button
-                      type="button"
-                      onClick={onOpenBreathPacer}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] transition-colors ${
-                        isDarkMode
-                          ? 'border-slate-700 text-slate-300 hover:text-white'
-                          : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                      }`}
-                    >
-                      <ExternalLink size={10} />
-                      <span>Open Pacer</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {respGate.breathSourceKind === 'PACER' && (onStopPacer || dockedBreath?.onToggleRun) && (
-                <button
-                  type="button"
-                  onClick={handleStopLinkedPacer}
-                  className={`px-2 py-0.5 rounded border text-[10px] transition-colors ${
-                    isDarkMode
-                      ? 'border-slate-700 text-slate-400 hover:text-slate-200'
-                      : 'border-slate-300 text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Stop Pacer
-                </button>
-              )}
-            </div>
-
-            <span className={`tabular-nums shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-              Exhale:{' '}
-              <strong className={isDarkMode ? 'text-emerald-400' : 'text-emerald-700'}>
-                {tab === 'SCHANDRY'
-                  ? exhaleStats.exhaleSchAcc !== null
-                    ? `${exhaleStats.exhaleSchAcc}%`
-                    : '--'
-                  : exhaleStats.exhaleWhAcc !== null
-                    ? `${exhaleStats.exhaleWhAcc}%`
-                    : '--'}
-              </strong>{' '}
-              | Inhale:{' '}
-              <strong className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
-                {tab === 'SCHANDRY'
-                  ? exhaleStats.inhaleSchAcc !== null
-                    ? `${exhaleStats.inhaleSchAcc}%`
-                    : '--'
-                  : exhaleStats.inhaleWhAcc !== null
-                    ? `${exhaleStats.inhaleWhAcc}%`
-                    : '--'}
-              </strong>
-            </span>
-          </div>
-        )}
-
-        {/* Active Protocol Stage */}
-        <EyesClosedPulseFrame
-          intensity={isRunningActive ? 0.72 : 0.14}
-          accentHex="#f43f5e"
-          active={isRunningActive}
+      {isIntuitive ? (
+        <InteroceptionIntuitiveBento
           isDarkMode={isDarkMode}
-        >
-          <div
-            className={`p-4 sm:p-5 flex flex-col gap-4 ${
-              isDarkMode ? 'bg-[#070a11]' : 'bg-slate-50'
-            }`}
-          >
-            <div
-              className={`w-full h-40 sm:h-44 rounded-lg border overflow-hidden ${
-                isDarkMode ? 'border-slate-800/80' : 'border-slate-200'
-              }`}
-            >
-              <CanvasStage
-                mode="continuous"
-                maxFps={60}
-                onDraw={drawInteroCanvas}
-                isMinimized={isHidden}
-                isPowered={isPowered}
-                ariaLabel={
-                  isIntuitive
-                    ? 'Ring showing the pulse part and the quiet pause of each heartbeat'
-                    : 'Cardiac systolic R+200ms vs diastolic R+500ms interoception phase ring'
-                }
-              />
-            </div>
-
-            {tab === 'SCHANDRY' ? (
-              <div className="flex flex-col items-center text-center gap-3.5">
-                <div
-                  className={`flex flex-wrap items-center justify-center gap-2 text-xs font-mono ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  <span className="text-[10px] uppercase tracking-wider">
-                    {isIntuitive ? 'Length:' : 'Window:'}
-                  </span>
-                  {([25, 35, 45] as const).map(sec => (
-                    <button
-                      key={sec}
-                      type="button"
-                      disabled={schandryPhase === 'PREP' || schandryPhase === 'COUNTING'}
-                      onClick={() => setWindowSec(sec)}
-                      className={`px-2.5 py-1 rounded border text-xs tabular-nums transition-colors ${
-                        windowSec === sec
-                          ? isDarkMode
-                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                            : 'bg-rose-50 text-rose-800 border-rose-400'
-                          : isDarkMode
-                            ? 'border-slate-800 text-slate-400 hover:text-slate-200'
-                            : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                      } disabled:opacity-40`}
-                    >
-                      {sec}s
-                    </button>
-                  ))}
-                </div>
-
-                {schandryPhase === 'IDLE' && (
-                  <>
-                    <p
-                      className={`text-xs max-w-md leading-relaxed ${
-                        isDarkMode ? 'text-slate-300' : 'text-slate-700'
-                      }`}
-                    >
-                      {isIntuitive
-                        ? 'Keep your hands off your pulse and close your eyes. After a 3-second settle, silently count every heartbeat you feel inside your chest until the window ends.'
-                        : 'Close your eyes without taking a manual pulse. After a 3 s eyes-closed lead-in, silently count every heartbeat felt across the blinded window (BPM & timer stay masked).'}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={!canStartSchandry}
-                      onClick={startSchandry}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <Play size={14} fill="currentColor" />
-                      <span>
-                        {!hasLiveSignal
-                          ? isIntuitive
-                            ? 'Waiting for Heartbeat Signal'
-                            : 'Awaiting Live Heartbeats'
-                          : exhaleGateBlocked
-                            ? 'Start Breath Pacer for Exhale Gate'
-                            : `Begin ${windowSec}s Blind Count`}
-                      </span>
-                    </button>
-                  </>
-                )}
-
-                {schandryPhase === 'PREP' && (
-                  <div className="flex flex-col items-center gap-2.5 py-1">
-                    <div
-                      className={`text-sm font-semibold ${
-                        waitingExhaleGate
-                          ? isDarkMode
-                            ? 'text-emerald-300'
-                            : 'text-emerald-700'
-                          : isDarkMode
-                            ? 'text-amber-300'
-                            : 'text-amber-700'
-                      }`}
-                    >
-                      {waitingExhaleGate
-                        ? 'Holding for Exhale onset...'
-                        : 'Close your eyes and settle into your chest...'}
-                    </div>
-                    <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                      {waitingExhaleGate
-                        ? 'Exhale-Gated HEP active — the blind counting window opens strictly as your next exhalation begins.'
-                        : audioPrefs.protocolChimes && !isMasterMuted
-                          ? 'Counting begins automatically on the opening crystal chime.'
-                          : 'Counting begins automatically in 3 seconds (enable Audio for chimes or voice cues).'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={cancelActiveProtocol}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
-                        isDarkMode
-                          ? 'border-slate-700 text-slate-300 hover:text-white'
-                          : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                      }`}
-                    >
-                      <Square size={11} fill="currentColor" />
-                      <span>Cancel</span>
-                    </button>
-                  </div>
-                )}
-
-                {schandryPhase === 'COUNTING' && (
-                  <div className="flex flex-col items-center gap-2.5 py-1">
-                    <div
-                      className={`text-sm font-semibold ${
-                        isDarkMode ? 'text-rose-300' : 'text-rose-700'
-                      }`}
-                    >
-                      {isIntuitive
-                        ? 'Feel every heartbeat quietly...'
-                        : 'Blind Counting Window Active'}
-                    </div>
-                    <p
-                      className={`text-xs font-mono ${
-                        isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                      }`}
-                    >
-                      {isIntuitive
-                        ? 'Keep your eyes closed until the counting window finishes.'
-                        : 'Countdown & BPM hidden to prevent time-estimation confounds.'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={cancelActiveProtocol}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
-                        isDarkMode
-                          ? 'border-slate-700 text-slate-300 hover:text-white'
-                          : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                      }`}
-                    >
-                      <Square size={11} fill="currentColor" />
-                      <span>Cancel</span>
-                    </button>
-                  </div>
-                )}
-
-                {schandryPhase === 'INPUT' && (
-                  <form
-                    onSubmit={submitSchandryCount}
-                    className="flex flex-col sm:flex-row items-center justify-center gap-2.5 w-full"
-                  >
-                    <input
-                      type="number"
-                      min={0}
-                      max={200}
-                      autoFocus
-                      value={countedInput}
-                      onChange={e => setCountedInput(e.target.value)}
-                      placeholder="Beats felt (e.g. 26)"
-                      className={`px-3.5 py-2 rounded-lg border font-mono text-sm w-full sm:w-48 max-w-xs ${
-                        isDarkMode
-                          ? 'bg-slate-900 border-slate-700 text-white placeholder:text-slate-500'
-                          : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
-                      }`}
-                    />
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
-                      >
-                        <Check size={14} />
-                        <span>Score Trial</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={cancelActiveProtocol}
-                        className={`px-3 py-2 rounded-lg border text-xs transition-colors ${
-                          isDarkMode
-                            ? 'border-slate-700 text-slate-300 hover:text-white'
-                            : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                        }`}
-                      >
-                        Discard
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center text-center gap-3.5">
-                {!whiteheadTimingValid && (
-                  <div
-                    className={`inline-flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] font-mono text-left max-w-lg ${
-                      isDarkMode
-                        ? 'bg-rose-500/10 border-rose-500/35 text-rose-300'
-                        : 'bg-rose-50 border-rose-300 text-rose-800'
-                    }`}
-                  >
-                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                    <span>
-                      Polar H10 raw PMD ECG (or Simulator) is required for Whitehead R+200 ms vs.
-                      R+500 ms discrimination. Standard BLE HRM (0x2A37) packets have 0-1000 ms
-                      notification jitter, which randomizes systole vs. diastole.
-                    </span>
-                  </div>
-                )}
-
-                {isMasterMuted && (
-                  <div
-                    className={`inline-flex items-start gap-2 px-3 py-2 rounded-lg border text-[11px] font-mono text-left max-w-lg ${
-                      isDarkMode
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-                        : 'bg-amber-50 border-amber-400 text-amber-900'
-                    }`}
-                  >
-                    <VolumeX size={14} className="shrink-0 mt-0.5" />
-                    <span>
-                      Global master audio is muted — unmute app audio to hear the 8 R-peak-locked
-                      Whitehead discrimination tones.
-                    </span>
-                  </div>
-                )}
-
-                <div
-                  className={`inline-flex items-start gap-2 px-3 py-1.5 rounded-lg border text-[10px] font-mono text-left max-w-lg ${
-                    isDarkMode
-                      ? 'bg-amber-500/10 border-amber-500/25 text-amber-300/90'
-                      : 'bg-amber-50 border-amber-300 text-amber-900'
-                  }`}
-                >
-                  <AlertTriangle size={12} className="shrink-0 mt-0.5" />
-                  <span>
-                    Use wired headphones or built-in speakers — Bluetooth audio adds 150-250 ms
-                    output latency and shifts R+200 ms tones into diastole.
-                  </span>
-                </div>
-
-                {hasHighHrWarning && (
-                  <div
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[10px] font-mono ${
-                      isDarkMode
-                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                        : 'bg-amber-50 border-amber-300 text-amber-900'
-                    }`}
-                  >
-                    <AlertTriangle size={12} />
-                    <span>
-                      {delayPlan.isOverlapRisk
-                        ? `Very high HR (${Math.round(bpm)} BPM) — RR cycle (${Math.round(delayPlan.rrMs)} ms) narrows systole/diastole separation; rest before scoring.`
-                        : isIntuitive
-                          ? `Your heart is fast (${Math.round(bpm)} beats/min), so the delayed tone is shifted to R+${delayPlan.delayedMs} ms to stay clear.`
-                          : `Elevated HR (${Math.round(bpm)} BPM) — delayed tone auto-clamped to R+${delayPlan.delayedMs} ms mid-diastole.`}
-                    </span>
-                  </div>
-                )}
-
-                {whPhase === 'IDLE' && (
-                  <>
-                    <p
-                      className={`text-xs max-w-md leading-relaxed ${
-                        isDarkMode ? 'text-slate-300' : 'text-slate-700'
-                      }`}
-                    >
-                      {isIntuitive ? (
-                        <>
-                          You will hear 8 short tones linked to your real heartbeats — either{' '}
-                          <span
-                            className={`font-medium ${
-                              isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                            }`}
-                          >
-                            in sync
-                          </span>{' '}
-                          with each pulse or{' '}
-                          <span
-                            className={`font-medium ${
-                              isDarkMode ? 'text-amber-400' : 'text-amber-700'
-                            }`}
-                          >
-                            delayed
-                          </span>{' '}
-                          in the quiet pause between beats. Close your eyes and feel which one it
-                          is.
-                        </>
-                      ) : (
-                        <>
-                          Eight short tones fire directly from your live R-peaks — either
-                          synchronously at{' '}
-                          <span
-                            className={`font-mono ${
-                              isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                            }`}
-                          >
-                            R + 200 ms
-                          </span>{' '}
-                          (systole) or delayed at{' '}
-                          <span
-                            className={`font-mono ${
-                              isDarkMode ? 'text-amber-400' : 'text-amber-700'
-                            }`}
-                          >
-                            R + {delayPlan.delayedMs} ms
-                          </span>{' '}
-                          (diastole). The phase ring stays blinded until you judge.
-                        </>
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={!canStartWhitehead}
-                      onClick={startWhiteheadTrial}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <Play size={14} fill="currentColor" />
-                      <span>
-                        {!whiteheadTimingValid
-                          ? 'Requires Polar H10 PMD ECG'
-                          : isMasterMuted
-                            ? 'Unmute App Audio for Whitehead Tones'
-                            : !hasLiveSignal
-                              ? 'Awaiting Live Heartbeats'
-                              : exhaleGateBlocked
-                                ? 'Start Breath Pacer for Exhale Gate'
-                                : !audioPrefs.whiteheadTones
-                                  ? isIntuitive
-                                    ? 'Enable Beeps & Start 8-Tone Test'
-                                    : 'Arm R-Peak Tones & Start Trial (8 Tones)'
-                                  : isIntuitive
-                                    ? 'Start 8-Tone Listening Test'
-                                    : 'Start Whitehead Trial (8 Tones)'}
-                      </span>
-                    </button>
-                  </>
-                )}
-
-                {whPhase === 'LISTENING' && (
-                  <div className="flex flex-col items-center gap-2.5 py-1">
-                    <div
-                      className={`text-xl font-mono font-semibold tabular-nums ${
-                        waitingExhaleGate
-                          ? isDarkMode
-                            ? 'text-emerald-400'
-                            : 'text-emerald-700'
-                          : isDarkMode
-                            ? 'text-amber-400'
-                            : 'text-amber-700'
-                      }`}
-                    >
-                      {whAwaitingSpeech
-                        ? 'Preparing tones...'
-                        : waitingExhaleGate
-                          ? `Tone ${whTonesPlayed} / 8 · Waiting for Exhale`
-                          : `Tone ${whTonesPlayed} / 8`}
-                    </div>
-                    <p className={`text-xs ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                      {whAwaitingSpeech
-                        ? 'Waiting for spoken instructions to finish before Tone 1.'
-                        : waitingExhaleGate
-                          ? !respGate.hasBreathSource
-                            ? 'Breath source paused — resume Breath Pacer or Polar ACC to fire remaining exhale-gated tones.'
-                            : 'Exhale-Gated HEP active — next tone fires strictly on your next expiratory heartbeat.'
-                          : isIntuitive
-                            ? 'Listen with eyes closed... feel whether the beeps land on your pulse or between beats.'
-                            : 'Listening blinded... sensing systolic alignment vs. diastolic delay.'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={cancelActiveProtocol}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
-                        isDarkMode
-                          ? 'border-slate-700 text-slate-300 hover:text-white'
-                          : 'border-slate-300 text-slate-700 hover:text-slate-950'
-                      }`}
-                    >
-                      <Square size={11} fill="currentColor" />
-                      <span>Cancel</span>
-                    </button>
-                  </div>
-                )}
-
-                {whPhase === 'JUDGING' && (
-                  <div className="flex flex-col items-center gap-3">
-                    <div
-                      className={`flex items-center gap-1.5 text-xs font-mono ${
-                        isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                      }`}
-                    >
-                      <Keyboard size={13} />
-                      <span>
-                        {isIntuitive
-                          ? 'Press S if it was with your pulse, D if delayed'
-                          : 'Press S (In-Sync) or D (Delayed)'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => submitWhiteheadJudgment('SYNC_200')}
-                        className="px-5 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs"
-                      >
-                        {isIntuitive ? 'In-Sync with Pulse (S)' : 'In-Sync · R+200ms (S)'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => submitWhiteheadJudgment('DELAY_500')}
-                        className="px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs"
-                      >
-                        {isIntuitive ? 'Delayed / Off-Beat (D)' : 'Delayed · Diastole (D)'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </EyesClosedPulseFrame>
-
-        {/* Provenance-Tagged Tri-Lens Metric Readouts */}
-        {isIntuitive ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <MetricReadout
-              label={copy.schandryMetric}
-              value={schandrySummary.meanAccPct !== null ? schandrySummary.meanAccPct : '--'}
-              unit={schandrySummary.meanAccPct !== null ? '%' : undefined}
-              provenance={schandryProvenance}
-              sublabel={
-                schandrySummary.count > 0
-                  ? schandrySummary.meanAccPct !== null && schandrySummary.meanAccPct >= 75
-                    ? `Strong inner radar (${schandrySummary.count} runs)`
-                    : `Building sensitivity (${schandrySummary.count} runs)`
-                  : 'Run a silent beat count'
-              }
-              accentColor={
-                schandrySummary.meanAccPct !== null && schandrySummary.meanAccPct >= 75
-                  ? isDarkMode
-                    ? '#10b981'
-                    : '#047857'
-                  : isDarkMode
-                    ? '#fb7185'
-                    : '#e11d48'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.whiteheadMetric}
-              value={whAccuracyPct !== null ? whAccuracyPct : '--'}
-              unit={whAccuracyPct !== null ? '%' : undefined}
-              provenance={whiteheadProvenance}
-              sublabel={
-                activeWhTrials.length > 0
-                  ? `${whCorrectCount} of ${activeWhTrials.length} calls right`
-                  : 'Try Sync or Delayed?'
-              }
-              accentColor={
-                whAccuracyPct !== null && whAccuracyPct >= 70
-                  ? isDarkMode
-                    ? '#10b981'
-                    : '#047857'
-                  : undefined
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.coherenceMetric}
-              value={isLiveWarm ? Math.round(coherenceScore) : '--'}
-              unit={isLiveWarm ? '%' : undefined}
-              provenance={hardwareLiveProvenance}
-              sublabel={
-                !hasLiveSignal
-                  ? 'Connect heart sensor'
-                  : !isLiveWarm
-                    ? `Warming up (${warmupBeats}/${WARMUP_BEATS_REQUIRED} beats)`
-                    : 'Quieter body = clearer pulse'
-              }
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
-            <MetricReadout
-              label={copy.schandryMetric}
-              value={schandrySummary.meanAccPct !== null ? schandrySummary.meanAccPct : '--'}
-              unit={schandrySummary.meanAccPct !== null ? '%' : undefined}
-              provenance={schandryProvenance}
-              tooltip="Schandry (1981) Interoceptive Accuracy: 1 - |N_actual - N_counted| / N_actual. Mean bias shows systematic undercounting (-) or overcounting (+)."
-              sublabel={
-                schandrySummary.count > 0
-                  ? `${schandrySummary.count} runs · bias ${
-                      schandrySummary.meanBiasBeats !== null && schandrySummary.meanBiasBeats > 0
-                        ? '+'
-                        : ''
-                    }${schandrySummary.meanBiasBeats ?? 0}`
-                  : '0 windows'
-              }
-              accentColor={
-                schandrySummary.meanAccPct !== null && schandrySummary.meanAccPct >= 75
-                  ? isDarkMode
-                    ? '#10b981'
-                    : '#047857'
-                  : isDarkMode
-                    ? '#fb7185'
-                    : '#e11d48'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.whiteheadMetric}
-              value={whAccuracyPct !== null ? whAccuracyPct : '--'}
-              unit={whAccuracyPct !== null ? '%' : undefined}
-              provenance={whiteheadProvenance}
-              tooltip="Percent of Whitehead 8-tone R-peak discrimination trials correctly classified as systolic (R+200 ms) vs. diastolic (R+500 ms)."
-              sublabel={`${whCorrectCount}/${activeWhTrials.length} correct`}
-              accentColor={
-                whAccuracyPct !== null && whAccuracyPct >= 70
-                  ? isDarkMode
-                    ? '#10b981'
-                    : '#047857'
-                  : undefined
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.sdtMetric}
-              value={sdtStats !== null ? sdtStats.dPrime.toFixed(2) : '--'}
-              provenance="MODEL"
-              tooltip="Signal Detection Theory sensitivity d' = Z(Hit) - Z(FalseAlarm) with Hautus log-linear correction. Criterion c < 0 leans Sync; c > 0 leans Delayed."
-              sublabel={
-                sdtStats !== null
-                  ? `c = ${sdtStats.criterionC >= 0 ? '+' : ''}${sdtStats.criterionC.toFixed(2)} · p=${sdtStats.aboveChanceP < 0.001 ? '<.001' : sdtStats.aboveChanceP.toFixed(2)}`
-                  : 'Need >=4 balanced trials'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <MetricReadout
-              label={copy.coherenceMetric}
-              value={isLiveWarm ? Math.round(coherenceScore) : '--'}
-              unit={isLiveWarm ? '%' : undefined}
-              provenance={hardwareLiveProvenance}
-              tooltip="Live HRV coherence context logged automatically during every Schandry and Whitehead trial."
-              sublabel={
-                !hasLiveSignal
-                  ? 'Awaiting sensor'
-                  : !isLiveWarm
-                    ? `Warming up (${warmupBeats}/${WARMUP_BEATS_REQUIRED} bts)`
-                    : 'Autonomic Quietness'
-              }
-              isDarkMode={isDarkMode}
-            />
-          </div>
-        )}
-
-        {/* Trial History Log + Smooth 60 FPS Monotone-Spline Calibration Trajectory */}
-        {((tab === 'SCHANDRY' && activeSchandryTrials.length > 0) ||
-          (tab === 'WHITEHEAD' && activeWhTrials.length > 0)) && (
-          <div
-            className={`rounded-lg border overflow-hidden ${
-              isDarkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b text-[10px] font-mono ${
-                isDarkMode
-                  ? 'border-slate-800/60 text-slate-400'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              <span>
-                {tab === 'SCHANDRY'
-                  ? `Beat-Count Trials (${activeSchandryTrials.length})${isDemoSession ? ' · Session-only (not saved)' : ''}`
-                  : `Sync/Delay Trials (${activeWhTrials.length})${isDemoSession ? ' · Session-only (not saved)' : ''}`}
-              </span>
-              <div className="flex flex-wrap items-center gap-3">
-                {!isIntuitive && (
-                  <button
-                    type="button"
-                    onClick={exportCsv}
-                    className={`inline-flex items-center gap-1 transition-colors ${
-                      isDarkMode ? 'hover:text-rose-300' : 'hover:text-rose-700'
-                    }`}
-                  >
-                    <Download size={11} /> Export CSV
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isDemoSession) {
-                      // Clearing demo trials NEVER touches persisted real hardware baselines
-                      if (tab === 'SCHANDRY') {
-                        setDemoSchandryTrials([]);
-                        setLastSchandryFeedback(null);
-                      } else {
-                        setDemoWhTrials([]);
-                        setLastWhFeedback(null);
-                      }
-                      return;
-                    }
-                    if (tab === 'SCHANDRY') {
-                      setRealSchandryTrials([]);
-                      setLastSchandryFeedback(null);
-                      saveStoredIntero({ schandry: [], whitehead: realWhRef.current });
-                    } else {
-                      setRealWhTrials([]);
-                      setLastWhFeedback(null);
-                      saveStoredIntero({ schandry: realSchandryRef.current, whitehead: [] });
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1 transition-colors ${
-                    isDarkMode ? 'hover:text-slate-200' : 'hover:text-slate-900'
-                  }`}
-                >
-                  <RotateCcw size={11} /> {isDemoSession ? 'Clear Demo' : 'Clear'}
-                </button>
-              </div>
-            </div>
-
-            {/* Smooth Monotone-Spline Calibration Trajectory (60 fps CanvasStage, cached outside draw loop) */}
-            {trendCache.points.length >= 2 && (
-              <div
-                className={`w-full h-24 border-b ${
-                  isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
-                }`}
-              >
-                <CanvasStage
-                  mode="continuous"
-                  maxFps={60}
-                  onDraw={drawTrendCanvas}
-                  isMinimized={isHidden}
-                  isPowered={isPowered}
-                  ariaLabel="Interoceptive accuracy calibration trajectory across trials"
-                />
-              </div>
-            )}
-
-            <div
-              className={`max-h-44 overflow-y-auto divide-y ${
-                isDarkMode ? 'divide-slate-800/40' : 'divide-slate-200/80'
-              }`}
-            >
-              {tab === 'SCHANDRY'
-                ? activeSchandryTrials.slice(0, 10).map((t, i) => (
-                    <div
-                      key={t.id}
-                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-xs tabular-nums"
-                    >
-                      <span
-                        className={`font-mono text-[10px] ${
-                          isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                        }`}
-                      >
-                        #{activeSchandryTrials.length - i} · {t.durationSec}s
-                        {t.exhaleGated ? ' · EXH' : ''}
-                        {t.sqiFlagged ? ' · SQI' : ''}
-                      </span>
-                      <span className={isDarkMode ? 'text-slate-200' : 'text-slate-800'}>
-                        {isIntuitive ? (
-                          <>
-                            Felt <strong>{t.countedBeats}</strong> of{' '}
-                            <strong>{t.actualBeats}</strong> beats
-                          </>
-                        ) : (
-                          <span className="font-mono">
-                            {t.countedBeats} / {t.actualBeats} ({t.biasBeats > 0 ? `+${t.biasBeats}` : t.biasBeats})
-                          </span>
-                        )}
-                      </span>
-                      <span
-                        className={`font-mono font-medium ${
-                          t.accuracy >= 0.75
-                            ? isDarkMode
-                              ? 'text-emerald-400'
-                              : 'text-emerald-700'
-                            : isDarkMode
-                              ? 'text-rose-400'
-                              : 'text-rose-700'
-                        }`}
-                      >
-                        {Math.round(t.accuracy * 100)}%{isIntuitive ? ' match' : ''}
-                      </span>
-                      <span
-                        className={`font-mono text-[10px] ${
-                          isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                        }`}
-                      >
-                        {isIntuitive ? `Calm ${t.meanCoherence}%` : `Coh ${t.meanCoherence}%`}
-                      </span>
-                      {!isIntuitive && (
-                        <span
-                          className={`font-mono text-[10px] ${
-                            isDarkMode ? 'text-slate-500' : 'text-slate-500'
-                          }`}
-                        >
-                          {new Date(t.timestamp).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  ))
-                : activeWhTrials.slice(0, 12).map((t, i) => (
-                    <div
-                      key={t.id}
-                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-xs tabular-nums"
-                    >
-                      <span
-                        className={`font-mono text-[10px] ${
-                          isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                        }`}
-                      >
-                        #{activeWhTrials.length - i}
-                        {t.exhaleGated ? ' · EXH' : ''}
-                        {t.sqiFlagged ? ' · SQI' : ''}
-                      </span>
-                      <span
-                        className={`font-mono ${
-                          t.condition === 'SYNC_200'
-                            ? isDarkMode
-                              ? 'text-cyan-400'
-                              : 'text-cyan-700'
-                            : isDarkMode
-                              ? 'text-amber-400'
-                              : 'text-amber-700'
-                        }`}
-                      >
-                        {isIntuitive
-                          ? t.condition === 'SYNC_200'
-                            ? 'In-Sync'
-                            : 'Delayed'
-                          : t.condition === 'SYNC_200'
-                            ? 'R+200ms'
-                            : `R+${t.delayMs}ms`}
-                      </span>
-                      {!isIntuitive && (
-                        <span className={`font-mono ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                          Call: {t.response === 'SYNC_200' ? 'Sync' : 'Delay'}
-                        </span>
-                      )}
-                      <span
-                        className={`font-mono font-medium ${
-                          t.correct
-                            ? isDarkMode
-                              ? 'text-emerald-400'
-                              : 'text-emerald-700'
-                            : isDarkMode
-                              ? 'text-rose-400'
-                              : 'text-rose-700'
-                        }`}
-                      >
-                        {isIntuitive ? (t.correct ? 'Correct' : 'Missed') : t.correct ? 'HIT' : 'MISS'}
-                      </span>
-                      <span
-                        className={`font-mono text-[10px] ${
-                          isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                        }`}
-                      >
-                        {isIntuitive ? `Calm ${t.meanCoherence}%` : `Coh ${t.meanCoherence}%`}
-                      </span>
-                    </div>
-                  ))}
-            </div>
-          </div>
-        )}
-
-        {/* Mid-Frequency Attentional Effort (0.08-0.15 Hz) & MAIA-Lite Interoceptive Sensibility */}
-        <div
-          className={`rounded-xl border p-3.5 space-y-3 ${
-            isDarkMode ? 'bg-slate-950/50 border-slate-800/80' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div
-                className={`text-xs font-semibold ${
-                  isDarkMode ? 'text-slate-100' : 'text-slate-900'
-                }`}
-              >
-                {copy.maiaHeading}
-              </div>
-              <div className={`text-[11px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                {copy.maiaSubtitle}
-              </div>
-            </div>
-            <div className="font-mono tabular-nums text-xs flex flex-wrap items-center gap-3 shrink-0">
-              <span className={isDarkMode ? 'text-cyan-400' : 'text-cyan-700'}>
-                {copy.maiaMfLabel}:{' '}
-                {diagnostics?.porgesBohrerRsa?.ready
-                  ? `${diagnostics.porgesBohrerRsa.mfAttentionPower.toFixed(1)}%`
-                  : '--'}
-              </span>
-              <span
-                className={
-                  diagnostics?.porgesBohrerRsa?.mfWorkloadState === 'HIGH_COGNITIVE_LOAD'
-                    ? isDarkMode
-                      ? 'text-amber-400'
-                      : 'text-amber-700'
-                    : diagnostics?.porgesBohrerRsa?.mfWorkloadState === 'LOW_LOAD'
-                      ? isDarkMode
-                        ? 'text-emerald-400'
-                        : 'text-emerald-700'
-                      : isDarkMode
-                        ? 'text-slate-400'
-                        : 'text-slate-600'
-                }
-              >
-                {diagnostics?.porgesBohrerRsa?.ready
-                  ? isIntuitive
-                    ? diagnostics.porgesBohrerRsa.mfWorkloadState === 'HIGH_COGNITIVE_LOAD'
-                      ? 'BUSY MIND'
-                      : diagnostics.porgesBohrerRsa.mfWorkloadState === 'LOW_LOAD'
-                        ? 'RELAXED MIND'
-                        : 'MODERATE FOCUS'
-                    : diagnostics.porgesBohrerRsa.mfWorkloadState.replace(/_/g, ' ')
-                  : isIntuitive
-                    ? 'SETTLING'
-                    : 'CALIBRATING'}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 items-stretch text-xs font-mono tabular-nums">
-            {(
-              [
-                ['noticing', isIntuitive ? 'Body Noticing' : 'MAIA Noticing'],
-                ['attention', isIntuitive ? 'Steady Focus' : 'Attention Reg.'],
-                ['trusting', isIntuitive ? 'Body Trust' : 'Body Trusting']
-              ] as const
-            ).map(([key, label]) => (
-              <label
-                key={key}
-                className={`p-2.5 rounded-lg border flex flex-col justify-between gap-1.5 min-w-0 ${
-                  isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
-                }`}
-              >
-                <div
-                  className={`flex justify-between gap-1 text-[10px] ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  <span>{label}</span>
-                  <span
-                    className={`font-semibold ${
-                      isDarkMode ? 'text-cyan-400' : 'text-cyan-700'
-                    }`}
-                  >
-                    {maiaScores[key]}/5
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={5}
-                  step={1}
-                  value={maiaScores[key]}
-                  onChange={e => updateMaia(key, Number(e.target.value))}
-                  className="w-full accent-cyan-500 cursor-pointer"
-                />
-              </label>
-            ))}
-
-            <div
-              className={`p-2.5 rounded-lg border flex flex-col justify-between min-w-0 ${
-                isDarkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
-              }`}
-            >
-              <div className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                {copy.maiaCompareLabel}
-              </div>
-              <div
-                className={`text-sm font-semibold ${
-                  isDarkMode ? 'text-slate-100' : 'text-slate-900'
-                }`}
-              >
-                {maiaCalib.sensibilityPct}%
-                <span
-                  className={`text-[11px] ml-1.5 font-normal ${
-                    isDarkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  vs {maiaCalib.empiricalIaccPct !== null ? `${maiaCalib.empiricalIaccPct}%` : '--'}
-                </span>
-              </div>
-              <div className={`text-[10px] ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                {maiaCalib.alignment === 'UNSCORED'
-                  ? isIntuitive
-                    ? 'Run a count to compare'
-                    : 'MAIA mean / Schandry IAcc'
-                  : maiaCalib.alignment === 'CALIBRATED'
-                    ? 'Well calibrated'
-                    : maiaCalib.alignment === 'OVERCONFIDENT'
-                      ? `+${maiaCalib.gapPct}% above IAcc`
-                      : `${maiaCalib.gapPct}% below IAcc`}
-              </div>
-            </div>
-          </div>
-
-          {maiaSessionOnlyNote && (
-            <div
-              className={`text-[10px] font-mono ${
-                isDarkMode ? 'text-amber-300/90' : 'text-amber-800'
-              }`}
-            >
-              Session preview only — connect real heart hardware to save your MAIA-lite baseline.
-            </div>
-          )}
-        </div>
-
-        <DualLensPanel
-          laymanTitle="Feeling Your Heartbeat from the Inside"
-          laymanBody="This lab measures how clearly your brain hears your own pulse without touching your wrist or neck. Silent counting tests how many real beats you feel; Sync vs. Delayed tests whether you can tell a beep lined up with your heartbeat apart from one placed in the quiet pause between beats."
-          laymanTakeaway="Gentle out-breaths relax your chest wall and make your heartbeat much easier to notice."
-          classicalTitle="Empirical Cardiac Interoception (Schandry & Whitehead Paradigms)"
-          classicalBody="Quantifies interoceptive accuracy using the two gold-standard psychophysiological protocols: silent heartbeat counting (Schandry 1981) and R-peak-locked 200 ms vs. 500 ms tone discrimination (Whitehead 1977). Higher accuracy correlates with stronger cortical Heartbeat-Evoked Potential (HEP) amplitude in insular and somatosensory cortex, which peaks during exhalation (PMC11016802)."
-          classicalFormula="IAcc = 1 - |N_real - N_counted| / N_real · d' = Z(Hit) - Z(FA) · c = -0.5*(Z(Hit) + Z(FA))"
-          frontierTitle="Heart-Brain Afferent Channel Calibration"
-          frontierBody="Burleson & Schwartz (2005) and Garfinkel et al. (2015) frame cardiac interoception across three dissociable dimensions: objective accuracy (IAcc / d'), subjective sensibility (MAIA), and metacognitive insight. Gating perception to quiet expiration reduces respiratory motor gating and sharpens arterial baroreceptor afferent precision."
-          frontierCitation="Schandry (1981) Psychophysiology · Whitehead (1977) · Garfinkel et al. (2015) · PMC11016802"
-          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          tab={tab}
+          setTab={setTab}
+          windowSec={windowSec}
+          setWindowSec={setWindowSec}
+          schandryPhase={schandryPhase}
+          whPhase={whPhase}
+          whTonesPlayed={whTonesPlayed}
+          countedInput={countedInput}
+          setCountedInput={setCountedInput}
+          bpm={bpm}
+          hasLiveSignal={hasLiveSignal}
+          isBlinded={isBlinded}
+          isRunningActive={isRunningActive}
+          whiteheadTimingValid={whiteheadTimingValid}
+          exhaleGatedFocus={exhaleGatedFocus}
+          onToggleExhaleGate={() => setExhaleGatedFocus(v => !v)}
+          pacerActive={Boolean(isPacerRunning)}
+          onTogglePacer={handleTogglePacer}
+          isMasterMuted={isMasterMuted}
+          audioPrefs={audioPrefs}
+          onUpdateAudioPrefs={updateAudioPrefs}
+          onMuteAllLocalAudio={muteAllLocalAudio}
+          audioNotice={protocolNotice?.text ?? null}
+          onDismissAudioNotice={() => setProtocolNotice(null)}
+          canStartSchandry={canStartSchandry}
+          canStartWhitehead={canStartWhitehead}
+          onStartSchandry={startSchandry}
+          onSubmitSchandryCount={submitSchandryCount}
+          onStartWhitehead={startWhiteheadTrial}
+          onSubmitWhiteheadJudgment={submitWhiteheadJudgment}
+          onCancelActiveProtocol={cancelActiveProtocol}
+          onClearActiveTrials={handleClearActiveTrials}
+          activeSchandryTrials={activeSchandryTrials}
+          activeWhTrials={activeWhTrials}
+          trendPointsCount={trendCache.points.length}
+          maiaScores={maiaScores}
+          maiaCalib={maiaCalib}
+          onUpdateMaia={updateMaia}
+          summary={interoSummary}
+          coaching={interoCoaching}
+          drawInteroCanvas={drawInteroCanvas}
+          drawTrendCanvas={drawTrendCanvas}
+          redrawKey={redrawKey}
         />
-      </div>
+      ) : (
+        <InteroceptionEmpiricalBento
+          isDarkMode={isDarkMode}
+          isHidden={isHidden}
+          isPowered={isPowered}
+          tab={tab}
+          setTab={setTab}
+          windowSec={windowSec}
+          setWindowSec={setWindowSec}
+          schandryPhase={schandryPhase}
+          whPhase={whPhase}
+          whTonesPlayed={whTonesPlayed}
+          whAwaitingSpeech={whAwaitingSpeech}
+          waitingExhaleGate={waitingExhaleGate}
+          countedInput={countedInput}
+          setCountedInput={setCountedInput}
+          bpm={bpm}
+          coherenceScore={coherenceScore}
+          hasLiveSignal={hasLiveSignal}
+          isLiveWarm={isLiveWarm}
+          warmupBeats={warmupBeats}
+          warmupRequired={WARMUP_BEATS_REQUIRED}
+          isBlinded={isBlinded}
+          isRunningActive={isRunningActive}
+          isDemoSession={isDemoSession}
+          whiteheadTimingValid={whiteheadTimingValid}
+          hasHighHrWarning={hasHighHrWarning}
+          delayPlan={delayPlan}
+          sqi={sqi}
+          exhaleGatedFocus={exhaleGatedFocus}
+          setExhaleGatedFocus={setExhaleGatedFocus}
+          exhaleGateBlocked={exhaleGateBlocked}
+          respGate={respGate}
+          liveRespRateLabel={liveRespRateLabel}
+          exhaleStats={exhaleStats}
+          isMasterMuted={isMasterMuted}
+          audioPrefs={audioPrefs}
+          activeAudioCount={activeAudioCount}
+          hasAnyAudioEnabled={hasAnyAudioEnabled}
+          showAudioDrawer={showAudioDrawer}
+          setShowAudioDrawer={setShowAudioDrawer}
+          showVoiceStudio={showVoiceStudio}
+          setShowVoiceStudio={setShowVoiceStudio}
+          sensoryCfg={sensoryCfg}
+          onUpdateSensoryConfig={patch => sensoryCueEngine.updateConfig(patch)}
+          protocolNotice={protocolNotice}
+          statusBadge={statusBadge}
+          copy={copy}
+          lastSchandryFeedback={lastSchandryFeedback}
+          lastWhFeedback={lastWhFeedback}
+          activeSchandryTrials={activeSchandryTrials}
+          activeWhTrials={activeWhTrials}
+          realTrialsTotal={realSchandryTrials.length + realWhTrials.length}
+          schandrySummary={schandrySummary}
+          whCorrectCount={whCorrectCount}
+          whAccuracyPct={whAccuracyPct}
+          sdtStats={sdtStats}
+          hardwareLiveProvenance={hardwareLiveProvenance}
+          schandryProvenance={schandryProvenance}
+          whiteheadProvenance={whiteheadProvenance}
+          trendPointsCount={trendCache.points.length}
+          maiaScores={maiaScores}
+          maiaCalib={maiaCalib}
+          maiaSessionOnlyNote={maiaSessionOnlyNote}
+          mfPowerText={mfPowerText}
+          mfWorkloadState={mfWorkloadState}
+          onUpdateMaia={updateMaia}
+          canStartSchandry={canStartSchandry}
+          canStartWhitehead={canStartWhitehead}
+          onStartSchandry={startSchandry}
+          onSubmitSchandryCount={submitSchandryCount}
+          onStartWhitehead={startWhiteheadTrial}
+          onSubmitWhiteheadJudgment={submitWhiteheadJudgment}
+          onCancelActiveProtocol={cancelActiveProtocol}
+          onUpdateAudioPrefs={updateAudioPrefs}
+          onMuteAllLocalAudio={muteAllLocalAudio}
+          onPreviewTone={() => interoceptionAudio.scheduleWhiteheadTone(20, 587.33, 60, 0)}
+          onPreviewChime={() => interoceptionAudio.playChime('open')}
+          onPreviewVoice={() =>
+            sensoryCueEngine.speak('Close your eyes and rest attention on your chest.', {
+              interrupt: true,
+              force: true
+            })
+          }
+          onStartLinkedPacer={handleStartLinkedPacer}
+          onStopLinkedPacer={handleStopLinkedPacer}
+          onOpenBreathPacer={onOpenBreathPacer}
+          onExportCsv={exportCsv}
+          onClearActiveTrials={handleClearActiveTrials}
+          drawInteroCanvas={drawInteroCanvas}
+          drawTrendCanvas={drawTrendCanvas}
+        />
+      )}
     </ModuleWrapper>
   );
 };

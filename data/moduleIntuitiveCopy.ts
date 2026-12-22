@@ -24,45 +24,43 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Chest Pulse Echo',
     shortTitle: 'Chest Pulse Echo',
     howTo: {
-      summary: 'Listens for the gentle echo your heartbeat makes in your chest, which rings more clearly when you sit still and pause softly after breathing out.',
-      target: 'A short, easy pause after each out-breath',
+      summary: 'Pairs an Echo Clarity dial with a locked 4-cycle chest wave, spectrum mountain, and 3D heart view to guide soft out-breath pauses.',
+      target: 'A clear, steady pulse echo inside the 6.8 to 7.5 Hz sweet spot',
       sensorNote: 'Chest strap or demo mode',
       steps: [
-        'Sit upright and still. If you use headphones, pick the tone you like.',
-        'Press Start Guided Practice and follow the voice: settle, a gentle pause, then quiet breathing.',
-        'Watch the wave get smoother and the echo grow stronger as you stay still.',
-        'At the end, look at your summary and save it to your journal if you want.'
+        'Sit upright and still, pick a comfortable 10s, 15s, or 20s pause cap in the top bar, and press Start Guided Practice.',
+        'Switch between Echo Wave, Spectrum Mountain, and 3D Heart & Artery right from the top bar.',
+        'Press Spacebar or Breathe Now the moment you want air, then save settled rounds to your Calm Journal.'
       ],
-      tips: ['Never hold your breath hard. Press Spacebar or Breathe Now the moment you want air.']
+      tips: ['Keep every out-breath pause soft and effortless. Turn on Echo Tone or Voice & Chimes for eyes-closed practice.']
     }
   },
   time_dilation: {
     title: 'Time Perception',
     shortTitle: 'Time Perception',
     howTo: {
-      summary: 'Checks whether feeling calm makes time seem to pass faster or slower, by asking you to guess when a few seconds have gone by with your eyes closed.',
-      target: 'A few guesses while calm and while normal',
+      summary: 'Pairs an Inner Clock Pace dial with a visual time-feel horizon to check whether calm breathing makes time feel wider or faster.',
+      target: 'Compare normal baseline checks with calm 1-minute breathing prep runs',
       steps: [
-        'Pick how long to guess (15, 30 or 60 seconds) and press Start, then close your eyes.',
-        'Don’t count. Just rest, and press Spacebar when it feels like the time is up.',
-        'Try a few rounds, some normal and some after slow breathing, and compare.'
+        'Choose Stillness Timer (15s, 30s, or 60s) or 10s Watch Drill in the top bar and press Start Time Check.',
+        'Close your eyes without counting and press Spacebar when the goal feels complete.',
+        'Compare your calm checks against everyday baseline checks in the horizon fan and trend curve.'
       ],
-      tips: ['Turn on sound so you hear the start chime without looking.']
+      tips: ['Pause the breathing guide before starting a blind check so steady pacing does not act like a clock.']
     }
   },
   interoception_lab: {
     title: 'Heartbeat Sense',
     shortTitle: 'Heartbeat Sense',
     howTo: {
-      summary: 'Tests how well you can feel your heartbeat from the inside, without touching your wrist or neck.',
-      target: 'Get closer to your real heartbeat each round',
+      summary: 'Pairs an Inner Pulse Sense dial with a blind-safe heartbeat ring to train how clearly you feel your own pulse from the inside.',
+      target: 'Closer beat counts and sharper sync detection with practice',
       steps: [
-        'Choose a game: count your heartbeats silently, or judge whether beeps match your heart.',
-        'Keep your hands away from your pulse and rest your attention on your chest.',
-        'Press Start, close your eyes, and give your answer when asked.',
-        'Play a few rounds to see your score improve.'
+        'Pick Silent Count (25s, 35s, or 45s) or Sync or Delayed in the top bar and press Start right above the ring.',
+        'Keep your hands away from your wrist and neck while heart rate stays automatically hidden during blind rounds.',
+        'Try Out-Breath Focus with the 6/min Breath guide to compare clarity on out-breaths versus in-breaths.'
       ],
-      tips: ['Don’t guess from what you think your heart rate usually is. Just feel.']
+      tips: ['Use wired headphones or built-in speakers for the 8-beep Sync or Delayed test so sound timing stays crisp.']
     }
   },
   zeropoint: {
@@ -194,15 +192,14 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Heart Hunch Check',
     shortTitle: 'Heart Hunch Check',
     howTo: {
-      summary: 'A fair, hidden-picture test that checks whether your heart reacts a moment before you see a calm or exciting image.',
-      target: 'Finish all 10 or 20 rounds without stopping',
+      summary: 'A sealed, fair coin-flip picture game that checks whether your heart shifts in the 5-second waiting window before calm or startling scenes appear.',
+      target: 'Complete all 10, 20, or 30 rounds with results sealed until the end',
       steps: [
-        'Choose 10 or 20 rounds.',
-        'Press Start and stay relaxed and still through every round.',
-        'Wait until all rounds are done before reading the result.',
-        'Save the results if you want to share them.'
+        'Pick 10, 20, or 30 rounds in the top bar with Keep Sealed enabled and press Start Hunch Check.',
+        'Stay relaxed and still on the Picture Screen while each picture is chosen by a fair coin flip right as it appears.',
+        'Review the unsealed Reaction Curve and 10,000-shuffle chance check when all rounds finish.'
       ],
-      tips: ['Try not to move, talk or change your breathing during a round.']
+      tips: ['Avoid moving, talking, or changing your breathing rhythm mid-round so every waiting window stays fair.']
     }
   },
   nonlinear_suite: {
@@ -739,12 +736,12 @@ export const MODULE_INTUITIVE_COPY: Record<string, ModuleIntuitiveCopy> = {
     title: 'Contemplative & Inner Sense',
     shortTitle: 'Contemplative & Inner Sense',
     howTo: {
-      summary: 'Four quiet awareness practices: Chest Pulse Echo, Heartbeat Sense, Time Perception, and Heart Hunch Check.',
-      target: 'Still attention on internal body cues with relaxed breathing',
+      summary: 'Four top-first inner-awareness instruments: Chest Pulse Echo, Heartbeat Sense, Time Perception, and Heart Hunch Check.',
+      target: 'Still, effortless attention with consistent Intuitive Bento dials across all 4 awareness practices',
       steps: [
-        'Start in Chest Pulse Echo for a guided gentle-pause practice.',
-        'Try Heartbeat Sense and Time Perception to explore inner awareness with eyes closed.',
-        'Run Heart Hunch Check when you want a short, still anticipation game.'
+        'Start in Chest Pulse Echo for a guided gentle-pause practice with live wave and spectrum feedback.',
+        'Use Heartbeat Sense and Time Perception for blind-safe heartbeat awareness and inner-clock checks.',
+        'Run Heart Hunch Check for a sealed coin-flip anticipation game checked against fair random shuffles.'
       ]
     }
   },
