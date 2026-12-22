@@ -33,6 +33,7 @@ import { BreathPhase, SimPreset } from '../../types';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
+import { BrandWordmark } from './BrandWordmark';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
 import { VoiceCustomizerPanel } from '../shared/VoiceCustomizerPanel';
@@ -391,11 +392,13 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             <button
               type="button"
               onClick={() => onSelectLayout('holistic_biofeedback')}
+              aria-label="The HeART App"
               className={`text-sm lg:text-base font-bold tracking-tight whitespace-nowrap shrink-0 transition-opacity hover:opacity-85 ${
                 isDarkMode ? 'text-slate-100' : 'text-slate-900'
               }`}
             >
-              <span style={{ color: primaryColor }}>The He</span>ART App
+              <BrandWordmark primaryColor={primaryColor} />
+              <span className="sr-only">The HeART App</span>
             </button>
           </div>
 
