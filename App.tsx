@@ -3475,12 +3475,21 @@ export const App: React.FC = () => {
 
                 {/* CREDIBLE SCIENTIFIC DISCLOSURE FOOTER */}
                 <footer className={`mt-8 sm:mt-14 pt-5 sm:pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
-                  <div className="font-mono">
-                    The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
-                  </div>
-                  <div>
-                    Experimental biofeedback and biophysics research instrument — not a medical diagnostic device.
-                  </div>
+                  {experienceDoor === 'calm' && globalLens === 'INTUITIVE' ? (
+                    <>
+                      <div>The HeART App · Local-first on-device biofeedback</div>
+                      <div>Not a medical diagnostic device.</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-mono">
+                        The HeART App · Polar H10 (130 Hz ECG / 200 Hz ACC) & BLE HRM · 100% Local Private Storage · {typeof __BUILD_STAMP__ !== 'undefined' ? __BUILD_STAMP__ : 'local'}
+                      </div>
+                      <div>
+                        Experimental biofeedback and biophysics research instrument — not a medical diagnostic device.
+                      </div>
+                    </>
+                  )}
                 </footer>
               </div>
               )}

@@ -577,10 +577,45 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw Breath guide curve (history + 1-beat future preview)
+      // Draw Breath guide curve (full-span warmup guide + recorded history + 1-beat future preview)
       const bCount = breathCountRef.current;
       const coupling = Math.max(0, Math.min(1, st.mayerLockPct / 100));
+      const cycSec = st.pacerActive
+        ? Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut)
+        : 60 / smoothBreathRateRef.current;
+      const previewRateBpm = 60 / Math.max(1, cycSec);
+      const inhFrac = st.pacerActive
+        ? Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cycSec))
+        : 0.42;
+      const basePhaseCycles = st.pacerActive
+        ? ((st.pacerState.totalProgress % 1) + 1) % 1
+        : breathPhaseCyclesRef.current;
+
       if (bCount >= 4) {
+        // Fill warmup region on left with a serene continuous breathing-pace guide curve
+        const historyCoveredSec = Math.min(WAVE_WINDOW_SEC, (bCount - 1) / BREATH_FS);
+        if (historyCoveredSec < WAVE_WINDOW_SEC - 0.5) {
+          const joinX = nowX - (historyCoveredSec / WAVE_WINDOW_SEC) * plotW;
+          const nWarm = 84;
+          ctx.save();
+          ctx.beginPath();
+          for (let w = 0; w <= nWarm; w++) {
+            const frac = w / nWarm;
+            const wx = padL + frac * Math.max(0, joinX - padL);
+            const ageSec = ((nowX - wx) / plotW) * WAVE_WINDOW_SEC;
+            const rawPhase = basePhaseCycles - (ageSec * previewRateBpm) / 60;
+            const wVol = pacedBreathVolume(((rawPhase % 1) + 1) % 1, 60, inhFrac).volume;
+            const wy = padT + (1 - wVol) * plotH;
+            if (w === 0) ctx.moveTo(wx, wy);
+            else ctx.lineTo(wx, wy);
+          }
+          ctx.strokeStyle = `rgba(${cp.breathLineRgb}, ${cp.isDark ? 0.24 : 0.22})`;
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([4, 5]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
         const bXs: number[] = [];
         const bYs: number[] = [];
         const samplesInWin = Math.min(bCount, Math.floor(WAVE_WINDOW_SEC * BREATH_FS));
@@ -600,7 +635,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           ctx.strokeStyle = st.pacerActive
             ? `rgba(${cp.breathLineRgb}, ${(0.5 + 0.35 * coupling).toFixed(2)})`
             : cp.cursorLine;
-          ctx.lineWidth = st.pacerActive ? 1.8 : 1.25;
+          ctx.lineWidth = st.pacerActive ? 1.8 : 1.35;
           ctx.setLineDash(st.pacerActive ? [] : [4, 4]);
           ctx.stroke();
           ctx.restore();
@@ -608,16 +643,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
         // Project upcoming +1-beat (~1.6 s) Breath Lead Preview curve into the right Surfing Horizon
         const previewSec = Math.max(1.2, 60 / Math.max(40, st.bpm || 60) * 1.6);
-        const cycSec = st.pacerActive
-          ? Math.max(1, st.breathConfig.inhale + st.breathConfig.holdIn + st.breathConfig.exhale + st.breathConfig.holdOut)
-          : 60 / smoothBreathRateRef.current;
-        const previewRateBpm = 60 / Math.max(1, cycSec);
-        const inhFrac = st.pacerActive
-          ? Math.max(0.25, Math.min(0.65, st.breathConfig.inhale / cycSec))
-          : 0.42;
-        const basePhaseCycles = st.pacerActive
-          ? ((st.pacerState.totalProgress % 1) + 1) % 1
-          : breathPhaseCyclesRef.current;
 
         ctx.save();
         ctx.beginPath();
@@ -1212,8 +1237,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
   const innerContent = (
       <div className="flex flex-col gap-2.5 sm:gap-3 min-w-0">
-        {/* DESKTOP FIRST-VISIT WHISPER (0px once dismissed) */}
-        {!welcomed && onDismissWelcome && (
+        {/* DESKTOP FIRST-VISIT WHISPER (omitted in Calm Sanctuary for clean figure-ground) */}
+        {!isCalmSanctuary && !welcomed && onDismissWelcome && (
           <div
             className={`hidden md:flex items-center justify-between gap-3 px-1 text-xs leading-snug ${
               isDarkMode ? 'text-slate-400' : 'text-slate-600'
@@ -1237,10 +1262,16 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
         )}
 
-        {/* MOBILE-ONLY COMPACT NO-STRAP ROW (Desktop carries these directly in Row 2 of WorkspaceHeader) */}
+        {/* MOBILE-ONLY COMPACT NO-STRAP ROW (subtle scrim for crisp contrast over textured themes) */}
         {!isConnected && (onTogglePulseTap || onToggleCamera) && (
-          <div className="md:hidden flex items-center justify-between gap-2 px-0.5 text-xs">
-            <span className={mutedText}>No strap?</span>
+          <div
+            className={`md:hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border backdrop-blur-sm text-xs ${
+              isDarkMode
+                ? 'bg-black/30 border-white/10 text-slate-200'
+                : 'bg-white/65 border-black/10 text-slate-800'
+            }`}
+          >
+            <span className={isDarkMode ? 'text-slate-200/90 font-medium' : 'text-slate-700 font-medium'}>No strap?</span>
             <div className="flex items-center gap-1.5">
               {onTogglePulseTap && (
                 <button
@@ -1397,9 +1428,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <span className="text-xs font-semibold whitespace-nowrap">
                   {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
                 </span>
-                <span className="text-[11px] font-mono text-teal-400 tabular-nums whitespace-nowrap">
+                <span
+                  className={`text-[11px] font-mono tabular-nums whitespace-nowrap ${
+                    !holistic.ready && isIntuitive ? mutedText : 'text-teal-400'
+                  }`}
+                >
                   {isIntuitive
-                    ? `${Math.round(holistic.mayerLockPct)}% harmony`
+                    ? holistic.ready
+                      ? `${Math.round(holistic.mayerLockPct)}% harmony`
+                      : 'Settling'
                     : `Mayer ${holistic.mayerLockPct.toFixed(0)}%`}
                 </span>
                 {!isIntuitive && holistic.mayerPeakHz > 0 && (
@@ -1615,18 +1652,22 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </div>
             )}
 
-            <div className={`relative h-48 sm:h-56 w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
+            <div className={`relative h-[164px] sm:h-56 w-full shrink-0 ${activeTheme.oledCharts ? 'heart-oled-well' : 'heart-chart-well'}`}>
               <canvas ref={canvasRef} className="w-full h-full block" />
             </div>
 
-            {/* INTEGRATED GUIDED BREATH STRIP (Absorbed into Wave Card; zero duration contradictions) */}
+            {/* INTEGRATED GUIDED BREATH STRIP (Borderless segmented row — zero nested boxes) */}
             {onSelectProtocol && (
               <div
-                className={`px-2.5 sm:px-3.5 py-2 border-t flex flex-col gap-1.5 ${
+                className={`border-t flex flex-col ${
                   isDarkMode ? 'border-slate-800/60' : 'border-slate-200'
                 }`}
               >
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <div
+                  className={`grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x ${
+                    isDarkMode ? 'divide-slate-500/15' : 'divide-slate-300/60'
+                  }`}
+                >
                   {QUICK_BREATH_PROTOCOLS.map(proto => {
                     const isActiveProto = pacerActive && activeProtocol === proto.id;
                     const isSuggested = !pacerActive && todPick.protocolId === proto.id;
@@ -1659,18 +1700,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                               ? `${todPick.periodLabel} suggestion — ${proto.subtitle}`
                               : proto.subtitle
                         }
-                        className={`min-h-[36px] px-2 inline-flex items-center justify-center gap-1.5 rounded-xl border text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                        className={`relative min-h-[38px] sm:min-h-[42px] px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
                           isActiveProto
                             ? isDarkMode
-                              ? 'border-teal-400/60 bg-teal-500/20 text-teal-100'
-                              : 'border-teal-600 bg-teal-50 text-teal-900'
+                              ? 'bg-teal-500/15 text-teal-100'
+                              : 'bg-teal-50 text-teal-900'
                             : isSuggested
                               ? isDarkMode
-                                ? 'border-amber-400/40 bg-amber-500/10 text-amber-100 hover:border-amber-300/60'
-                                : 'border-amber-400/80 bg-amber-50/70 text-amber-950 hover:bg-amber-50'
+                                ? 'bg-amber-500/[0.08] text-amber-100 hover:bg-amber-500/15'
+                                : 'bg-amber-50/75 text-amber-950 hover:bg-amber-100/70'
                               : isDarkMode
-                                ? 'border-slate-800/90 bg-slate-950/45 text-slate-300 hover:border-teal-400/40 hover:text-slate-100'
-                                : 'border-slate-200 bg-white/80 text-slate-700 hover:border-teal-400 hover:bg-white'
+                                ? 'text-slate-300/90 hover:bg-slate-800/35 hover:text-slate-100'
+                                : 'text-slate-700 hover:bg-slate-100/70 hover:text-slate-950'
                         }`}
                       >
                         {isSuggested && (
@@ -1681,12 +1722,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                         )}
                         {isActiveProto && <Wind size={12} className="shrink-0" />}
                         <span className="truncate">{`${proto.shortLabel}${remText}`}</span>
+                        {isActiveProto && (
+                          <span
+                            className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-teal-400"
+                            aria-hidden="true"
+                          />
+                        )}
                       </button>
                     );
                   })}
                 </div>
                 {pacerActive && (
-                  <div className={`text-[11px] text-center ${mutedText}`}>
+                  <div className={`px-3 py-1.5 border-t text-[11px] text-center ${isDarkMode ? 'border-slate-800/60' : 'border-slate-200'} ${mutedText}`}>
                     {getProtocolPhasePrompt(activeProtocol, pacerState.phase)}
                   </div>
                 )}
@@ -1695,21 +1742,23 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
 
           {/* Right 4 cols: Live Overall Balance Ring + Vitals */}
-          <div className={`lg:col-span-4 rounded-xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 ${cardBg}`}>
+          <div className={`lg:col-span-4 rounded-xl border p-2.5 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 ${cardBg}`}>
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold flex items-center gap-1.5">
                 <Sparkles size={13} style={{ color: displayAccentHex }} />
                 {isIntuitive ? 'Overall Balance' : 'Holistic Balance Index'}
               </span>
-              <span className={`text-[10px] font-mono ${mutedText}`}>
-                {pacerActive
-                  ? isIntuitive
-                    ? 'Guided Breathing'
-                    : 'PACING'
-                  : isIntuitive
-                    ? 'Natural Rhythm'
-                    : 'REST'}
-              </span>
+              {(pacerActive || holistic.ready || !isIntuitive) && (
+                <span className={`text-[10px] font-mono ${mutedText}`}>
+                  {pacerActive
+                    ? isIntuitive
+                      ? 'Guided Breathing'
+                      : 'PACING'
+                    : isIntuitive
+                      ? 'Natural Rhythm'
+                      : 'REST'}
+                </span>
+              )}
             </div>
 
             {/* Sculpted Theme-Matched Balance Dial */}

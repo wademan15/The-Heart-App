@@ -53,8 +53,8 @@ export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
 
   return (
     <div className="flex flex-col gap-2 min-w-0">
-      <div className={`grid grid-cols-1 ${exploreControl ? 'sm:grid-cols-2' : ''} gap-2.5`}>
-        <div className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 min-h-[48px] ${cardCls}`}>
+      <div className={`grid grid-cols-1 ${exploreControl ? 'lg:grid-cols-12' : ''} gap-3`}>
+        <div className={`${exploreControl ? 'lg:col-span-8' : ''} rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 min-h-[48px] ${cardCls}`}>
           <div className="min-w-0">
             <div className={`text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
               <Compass size={12} />
@@ -75,7 +75,7 @@ export const CalmMomentumStrip: React.FC<CalmMomentumStripProps> = ({
           </button>
         </div>
 
-        {exploreControl}
+        {exploreControl && <div className="lg:col-span-4 flex">{exploreControl}</div>}
       </div>
 
       {journal.length > 0 && (

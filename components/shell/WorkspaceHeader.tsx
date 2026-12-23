@@ -209,6 +209,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 }) => {
   const [soundPopoverOpen, setSoundPopoverOpen] = useState(false);
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
+  const [morePopoverOpen, setMorePopoverOpen] = useState(false);
+  const [showMoreVoice, setShowMoreVoice] = useState(false);
   const [cueCfg, setCueCfg] = useState<SensoryCueConfig>(() => sensoryCueEngine.getConfig());
   const soundState = useSoundStudioState();
   const [masterMuted, setMasterMuted] = useMasterMute();
@@ -229,12 +231,14 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     : [...PACER_CADENCE_OPTIONS, activeCadenceBpm].sort((a, b) => a - b);
 
   const isIntuitive = globalLens === 'INTUITIVE';
+  const isCalmSanctuary = experienceDoor === 'calm' && isIntuitive;
   const hasLiveBpm = bpm > 0;
   const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
   const showVagal = !blindLocked && hasLiveBpm && (vagalReady ?? rmssd > 0);
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
+  const morePopoverRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
   const desktopPhaseRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -349,7 +353,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
 
   useEffect(() => {
-    if (!soundPopoverOpen && !voicePopoverOpen) return;
+    if (!soundPopoverOpen && !voicePopoverOpen && !morePopoverOpen) return;
     const onDocClick = (e: MouseEvent) => {
       if (soundPopoverOpen && soundPopoverRef.current && !soundPopoverRef.current.contains(e.target as Node)) {
         setSoundPopoverOpen(false);
@@ -357,11 +361,15 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       if (voicePopoverOpen && voicePopoverRef.current && !voicePopoverRef.current.contains(e.target as Node)) {
         setVoicePopoverOpen(false);
       }
+      if (morePopoverOpen && morePopoverRef.current && !morePopoverRef.current.contains(e.target as Node)) {
+        setMorePopoverOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSoundPopoverOpen(false);
         setVoicePopoverOpen(false);
+        setMorePopoverOpen(false);
       }
     };
     document.addEventListener('mousedown', onDocClick);
@@ -370,11 +378,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       document.removeEventListener('mousedown', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [soundPopoverOpen, voicePopoverOpen]);
+  }, [soundPopoverOpen, voicePopoverOpen, morePopoverOpen]);
 
   const closeAllPopovers = () => {
     setSoundPopoverOpen(false);
     setVoicePopoverOpen(false);
+    setMorePopoverOpen(false);
   };
 
   const activeTheme = getHeartThemeById(activeThemeId);
@@ -446,32 +455,23 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 ] as const
               ).map(door => {
                 const active = experienceDoor === door.id;
-                const isImmerse = door.id === 'immerse';
                 return (
                   <button
                     key={door.id}
                     type="button"
                     onClick={() => onSelectDoor(door.id)}
-                    className={
-                      isImmerse
-                        ? `min-h-[32px] px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all inline-flex items-center ${
-                            isDarkMode
-                              ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
-                              : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                          }`
-                        : `relative py-2.5 text-xs lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                            active
-                              ? isDarkMode
-                                ? 'text-white'
-                                : 'text-slate-950'
-                              : isDarkMode
-                                ? 'text-slate-400 hover:text-slate-200'
-                                : 'text-slate-600 hover:text-slate-900'
-                          }`
-                    }
+                    className={`relative py-2.5 text-xs lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? isDarkMode
+                          ? 'text-white'
+                          : 'text-slate-950'
+                        : isDarkMode
+                          ? 'text-slate-400 hover:text-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                    }`}
                   >
                     {door.label}
-                    {active && !isImmerse && (
+                    {active && (
                       <span
                         className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
                         style={{ backgroundColor: primaryColor }}
@@ -537,10 +537,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
           <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0 shrink-0">
-            <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
-              {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
-              <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
-            </span>
+            {!isCalmSanctuary && (
+              <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
+                {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
+                <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
+              </span>
+            )}
             {blindLocked ? (
               <span
                 title="Heart rate hidden during active blind heartbeat trial"
@@ -557,20 +559,24 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 DEMO
               </span>
             ) : null}
-            <span className={`hidden min-[445px]:inline ${isDarkMode ? 'text-slate-700' : 'text-slate-300'}`} aria-hidden="true">·</span>
-            <span
-              className={`hidden min-[445px]:inline whitespace-nowrap ${
-                showCoherence && coherenceScore >= 70
-                  ? isDarkMode
-                    ? 'text-emerald-400 font-semibold'
-                    : 'text-emerald-700 font-semibold'
-                  : isDarkMode
-                    ? 'text-slate-300'
-                    : 'text-slate-700'
-              }`}
-            >
-              {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
-            </span>
+            {!isCalmSanctuary && (
+              <>
+                <span className={`hidden min-[445px]:inline ${isDarkMode ? 'text-slate-700' : 'text-slate-300'}`} aria-hidden="true">·</span>
+                <span
+                  className={`hidden min-[445px]:inline whitespace-nowrap ${
+                    showCoherence && coherenceScore >= 70
+                      ? isDarkMode
+                        ? 'text-emerald-400 font-semibold'
+                        : 'text-emerald-700 font-semibold'
+                      : isDarkMode
+                        ? 'text-slate-300'
+                        : 'text-slate-700'
+                  }`}
+                >
+                  {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}
+                </span>
+              </>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -644,8 +650,20 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <button
                 type="button"
                 onClick={isConnecting && onCancelConnect ? onCancelConnect : onConnectBluetooth}
-                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 whitespace-nowrap shrink-0 heart-primary-cta"
-                style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
+                className={
+                  isCalmSanctuary
+                    ? `h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2.5 lg:px-3.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        isDarkMode
+                          ? 'border-amber-400/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 hover:border-amber-300/60'
+                          : 'border-amber-600/40 bg-amber-50/85 text-amber-950 hover:bg-amber-100'
+                      }`
+                    : 'h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 whitespace-nowrap shrink-0 heart-primary-cta'
+                }
+                style={
+                  isCalmSanctuary
+                    ? undefined
+                    : { backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }
+                }
               >
                 <Bluetooth size={13} />
                 <span className="hidden lg:inline">
@@ -666,9 +684,11 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Left: Live Unboxed Telemetry Readout + Source / Sim Controls */}
           <div className="flex flex-wrap items-center gap-x-2 2xl:gap-x-3 gap-y-1.5 shrink-0 max-w-full">
             <div className="flex items-center gap-2 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
-              <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
-                {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
-              </span>
+              {!isCalmSanctuary && (
+                <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
+                  {blindLocked ? '--' : pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
+                </span>
+              )}
               {blindLocked ? (
                 <span
                   title="Heart rate hidden during active blind heartbeat trial"
@@ -685,26 +705,30 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   DEMO
                 </span>
               ) : null}
-              <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
-              <span
-                className={
-                  showCoherence && coherenceScore >= 70
-                    ? isDarkMode
-                      ? 'text-emerald-400 font-semibold'
-                      : 'text-emerald-700 font-semibold'
-                    : isDarkMode
-                      ? 'text-slate-200'
-                      : 'text-slate-800'
-                }
-              >
-                {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}{' '}
-                <span className="text-slate-500 font-normal">Coherence</span>
-              </span>
-              <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden 2xl:inline`} aria-hidden="true">·</span>
-              <span className={`hidden 2xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
-                {showVagal ? Math.round(rmssd) : '--'}{' '}
-                <span className="text-slate-500">{isIntuitive ? 'ms HRV' : 'ms RMSSD'}</span>
-              </span>
+              {!isCalmSanctuary && (
+                <>
+                  <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
+                  <span
+                    className={
+                      showCoherence && coherenceScore >= 70
+                        ? isDarkMode
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-emerald-700 font-semibold'
+                        : isDarkMode
+                          ? 'text-slate-200'
+                          : 'text-slate-800'
+                    }
+                  >
+                    {showCoherence ? `${Math.round(coherenceScore)}%` : '--'}{' '}
+                    <span className="text-slate-500 font-normal">Coherence</span>
+                  </span>
+                  <span className={`${isDarkMode ? 'text-slate-700' : 'text-slate-300'} hidden 2xl:inline`} aria-hidden="true">·</span>
+                  <span className={`hidden 2xl:inline ${isDarkMode ? 'text-slate-300' : 'text-slate-700'}`}>
+                    {showVagal ? Math.round(rmssd) : '--'}{' '}
+                    <span className="text-slate-500">{isIntuitive ? 'ms HRV' : 'ms RMSSD'}</span>
+                  </span>
+                </>
+              )}
             </div>
 
             {experienceDoor === 'calm' && isIntuitive ? (
@@ -1180,6 +1204,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   const opening = !soundPopoverOpen;
                   if (opening) onCloseStyleEditor?.();
                   setVoicePopoverOpen(false);
+                  setMorePopoverOpen(false);
                   setSoundPopoverOpen(o => !o);
                 }}
                 aria-expanded={soundPopoverOpen}
@@ -1213,101 +1238,106 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               )}
             </div>
 
-            {/* 2. Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover */}
-            <div className="relative inline-flex items-center" ref={voicePopoverRef}>
+            {/* 2. Direct 1-Tap Voice Guidance Toggle + Voice Customizer Popover (Science Lab / Empirical) */}
+            {!isCalmSanctuary && (
+              <div className="relative inline-flex items-center" ref={voicePopoverRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseStyleEditor?.();
+                    if (masterMuted) {
+                      setMasterMuted(false);
+                      sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                      sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                    } else {
+                      const next = !cueCfg.voiceEnabled;
+                      sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                      if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                    }
+                  }}
+                  aria-pressed={cueCfg.voiceEnabled && !masterMuted}
+                  className={`${iconBtn} rounded-r-none border-r-0 ${
+                    masterMuted
+                      ? isDarkMode
+                        ? '!border-rose-500/35 !bg-rose-950/20 !text-rose-300/80'
+                        : '!border-rose-300 !bg-rose-50/70 !text-rose-700'
+                      : cueCfg.voiceEnabled
+                        ? isDarkMode
+                          ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300'
+                          : '!border-amber-400 !bg-amber-50 !text-amber-800'
+                        : ''
+                  }`}
+                  title={masterMuted ? 'Unmute and turn Voice Prompts On' : cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
+                >
+                  <MessageSquare size={13} />
+                  <span className="hidden 2xl:inline">
+                    {masterMuted ? 'Voice Muted' : `Voice ${cueCfg.voiceEnabled ? 'On' : 'Off'}`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const opening = !voicePopoverOpen;
+                    if (opening) onCloseStyleEditor?.();
+                    setSoundPopoverOpen(false);
+                    setMorePopoverOpen(false);
+                    setVoicePopoverOpen(o => !o);
+                  }}
+                  aria-expanded={voicePopoverOpen}
+                  aria-label="Customize voice settings"
+                  title="Customize Voice (Speaker, Speed, Pitch, Level)"
+                  className={`min-w-[32px] min-h-[32px] h-8 px-2 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                    voicePopoverOpen || cueCfg.voiceEnabled
+                      ? isDarkMode
+                        ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                        : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : isDarkMode
+                        ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
+                  }`}
+                >
+                  <ChevronDown
+                    size={12}
+                    className={`transition-transform ${voicePopoverOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {voicePopoverOpen && (
+                  <div
+                    className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
+                      isDarkMode
+                        ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. App-wide Master Mute (Science Lab / Empirical — inside More menu in Calm Sanctuary) */}
+            {!isCalmSanctuary && (
               <button
                 type="button"
                 onClick={() => {
                   onCloseStyleEditor?.();
-                  if (masterMuted) {
-                    setMasterMuted(false);
-                    sensoryCueEngine.updateConfig({ voiceEnabled: true });
-                    sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                  } else {
-                    const next = !cueCfg.voiceEnabled;
-                    sensoryCueEngine.updateConfig({ voiceEnabled: next });
-                    if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
-                  }
+                  setMasterMuted(!masterMuted);
                 }}
-                aria-pressed={cueCfg.voiceEnabled && !masterMuted}
-                className={`${iconBtn} rounded-r-none border-r-0 ${
+                aria-pressed={masterMuted}
+                className={`${iconBtn} ${
                   masterMuted
                     ? isDarkMode
-                      ? '!border-rose-500/35 !bg-rose-950/20 !text-rose-300/80'
-                      : '!border-rose-300 !bg-rose-50/70 !text-rose-700'
-                    : cueCfg.voiceEnabled
-                      ? isDarkMode
-                        ? '!border-amber-500/45 !bg-amber-500/15 !text-amber-300'
-                        : '!border-amber-400 !bg-amber-50 !text-amber-800'
-                      : ''
+                      ? '!border-rose-500/50 !bg-rose-500/15 !text-rose-300'
+                      : '!border-rose-400 !bg-rose-50 !text-rose-700'
+                    : ''
                 }`}
-                title={masterMuted ? 'Unmute and turn Voice Prompts On' : cueCfg.voiceEnabled ? 'Turn Voice Prompts Off' : 'Turn Voice Prompts On'}
+                title={masterMuted ? 'Unmute all sound' : 'Mute all sound (music, chimes, voice)'}
               >
-                <MessageSquare size={13} />
-                <span className="hidden 2xl:inline">
-                  {masterMuted ? 'Voice Muted' : `Voice ${cueCfg.voiceEnabled ? 'On' : 'Off'}`}
-                </span>
+                {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                <span className="hidden 2xl:inline">{masterMuted ? 'Muted' : 'Mute All'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const opening = !voicePopoverOpen;
-                  if (opening) onCloseStyleEditor?.();
-                  setSoundPopoverOpen(false);
-                  setVoicePopoverOpen(o => !o);
-                }}
-                aria-expanded={voicePopoverOpen}
-                aria-label="Customize voice settings"
-                title="Customize Voice (Speaker, Speed, Pitch, Level)"
-                className={`min-w-[32px] min-h-[32px] h-8 px-2 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
-                  voicePopoverOpen || cueCfg.voiceEnabled
-                    ? isDarkMode
-                      ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                      : 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900/70 text-slate-400 hover:text-white hover:border-slate-700'
-                      : 'border-slate-200 bg-white text-slate-600 hover:text-slate-950 hover:border-slate-300'
-                }`}
-              >
-                <ChevronDown
-                  size={12}
-                  className={`transition-transform ${voicePopoverOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-
-              {voicePopoverOpen && (
-                <div
-                  className={`absolute right-0 top-full mt-2 w-80 max-w-[92vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-3.5 shadow-2xl z-50 ${
-                    isDarkMode
-                      ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
-                      : 'bg-white border-slate-200 text-slate-800'
-                  }`}
-                >
-                  <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle />
-                </div>
-              )}
-            </div>
-
-            {/* 3. App-wide Master Mute: silences every chime, voice prompt and audio engine */}
-            <button
-              type="button"
-              onClick={() => {
-                onCloseStyleEditor?.();
-                setMasterMuted(!masterMuted);
-              }}
-              aria-pressed={masterMuted}
-              className={`${iconBtn} ${
-                masterMuted
-                  ? isDarkMode
-                    ? '!border-rose-500/50 !bg-rose-500/15 !text-rose-300'
-                    : '!border-rose-400 !bg-rose-50 !text-rose-700'
-                  : ''
-              }`}
-              title={masterMuted ? 'Unmute all sound' : 'Mute all sound (music, chimes, voice)'}
-            >
-              {masterMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-              <span className="hidden 2xl:inline">{masterMuted ? 'Muted' : 'Mute All'}</span>
-            </button>
+            )}
 
             {/* Day / Night Mode Toggle */}
             <button
@@ -1353,47 +1383,191 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={onExportSessionPng}
-              className={iconBtn}
-              title="Download PNG Session Summary Card"
-              aria-label="Download PNG Session Summary Card"
-            >
-              <ImageDown size={13} />
-            </button>
+            {isCalmSanctuary ? (
+              <div className="relative inline-flex items-center" ref={morePopoverRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const opening = !morePopoverOpen;
+                    if (opening) onCloseStyleEditor?.();
+                    setSoundPopoverOpen(false);
+                    setVoicePopoverOpen(false);
+                    setMorePopoverOpen(o => !o);
+                  }}
+                  aria-expanded={morePopoverOpen}
+                  aria-label="More audio and display controls"
+                  title="Voice, Mute All, PNG Card, Style & Guide"
+                  className={`${iconBtn} ${
+                    morePopoverOpen || showStyleEditor
+                      ? isDarkMode
+                        ? '!border-cyan-500/40 !text-cyan-300'
+                        : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
+                      : ''
+                  }`}
+                >
+                  <Sliders size={13} />
+                  <ChevronDown size={11} className={`transition-transform ${morePopoverOpen ? 'rotate-180' : ''}`} />
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                closeAllPopovers();
-                onToggleStyleEditor();
-              }}
-              className={`${iconBtn} ${
-                showStyleEditor
-                  ? isDarkMode
-                    ? '!border-cyan-500/40 !text-cyan-300'
-                    : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
-                  : ''
-              }`}
-              title="Appearance & Style Console"
-              aria-label="Appearance & Style Console"
-            >
-              <Sliders size={13} />
-            </button>
+                {morePopoverOpen && (
+                  <div
+                    className={`absolute right-0 top-full mt-2 w-72 max-w-[92vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-2 shadow-2xl z-50 flex flex-col gap-1 ${
+                      isDarkMode
+                        ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCloseStyleEditor?.();
+                        if (masterMuted) {
+                          setMasterMuted(false);
+                          sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                          sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        } else {
+                          const next = !cueCfg.voiceEnabled;
+                          sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                          if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                        }
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                        isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <MessageSquare size={13} className={cueCfg.voiceEnabled && !masterMuted ? 'text-amber-400' : 'text-slate-400'} />
+                        <span>Voice Prompts</span>
+                      </span>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {masterMuted ? 'Muted' : cueCfg.voiceEnabled ? 'On' : 'Off'}
+                      </span>
+                    </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                closeAllPopovers();
-                onOpenGuide();
-              }}
-              className={iconBtn}
-              title="Scientific User Guide"
-              aria-label="Scientific User Guide"
-            >
-              <BookOpen size={13} />
-            </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMoreVoice(v => !v)}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between transition-colors ${
+                        isDarkMode ? 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>Voice Settings</span>
+                      <ChevronDown size={11} className={`transition-transform ${showMoreVoice ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {showMoreVoice && (
+                      <div className={`px-2 py-2 rounded-lg border ${isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
+                        <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle={false} />
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCloseStyleEditor?.();
+                        setMasterMuted(!masterMuted);
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                        isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {masterMuted ? <VolumeX size={13} className="text-rose-400" /> : <Volume2 size={13} className="text-slate-400" />}
+                        <span>{masterMuted ? 'Unmute All Sound' : 'Mute All Sound'}</span>
+                      </span>
+                    </button>
+
+                    <div className={`my-1 border-t ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`} />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeAllPopovers();
+                        onExportSessionPng();
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors ${
+                        isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <ImageDown size={13} className="text-slate-400" />
+                      <span>Download Session Card</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeAllPopovers();
+                        onToggleStyleEditor();
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors ${
+                        isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <Sliders size={13} className="text-slate-400" />
+                      <span>Appearance &amp; Style</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeAllPopovers();
+                        onOpenGuide();
+                      }}
+                      className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors ${
+                        isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <BookOpen size={13} className="text-slate-400" />
+                      <span>System Guide</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onExportSessionPng}
+                  className={iconBtn}
+                  title="Download PNG Session Summary Card"
+                  aria-label="Download PNG Session Summary Card"
+                >
+                  <ImageDown size={13} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeAllPopovers();
+                    onToggleStyleEditor();
+                  }}
+                  className={`${iconBtn} ${
+                    showStyleEditor
+                      ? isDarkMode
+                        ? '!border-cyan-500/40 !text-cyan-300'
+                        : '!border-cyan-500 !bg-cyan-50 !text-cyan-800'
+                      : ''
+                  }`}
+                  title="Appearance & Style Console"
+                  aria-label="Appearance & Style Console"
+                >
+                  <Sliders size={13} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeAllPopovers();
+                    onOpenGuide();
+                  }}
+                  className={iconBtn}
+                  title="Scientific User Guide"
+                  aria-label="Scientific User Guide"
+                >
+                  <BookOpen size={13} />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
