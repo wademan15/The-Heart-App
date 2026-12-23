@@ -153,7 +153,7 @@ const CardiacLoopModule = lazyWithReload(() => import('./components/modules/Card
 const RecurrenceModule = lazyWithReload(() => import('./components/modules/RecurrenceModule').then(m => ({ default: m.RecurrenceModule })));
 
 import {
-  ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX
+  ShieldAlert, Play, Square, Maximize2, X, Headphones, Search, Moon, Sun, MessageSquare, Volume2, VolumeX, Sliders
 } from 'lucide-react';
 
 const HR_SERVICE = "heart_rate";
@@ -3213,8 +3213,12 @@ export const App: React.FC = () => {
                   </Suspense>
                 </div>
               ) : (
-              <div className="flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20">
-                {/* UNIFIED MOBILE TOP BAR: 3-Door Switcher + Sound + Day/Night + Search */}
+              <div className={
+                experienceDoor === 'calm' && globalLens === 'INTUITIVE'
+                  ? 'flex-1 min-w-0 min-h-[calc(100dvh-57px)] flex flex-col px-3 sm:px-4 lg:px-8 pt-3 sm:pt-5 pb-4 sm:pb-6'
+                  : 'flex-1 min-w-0 px-3 sm:px-4 lg:px-8 py-3 sm:py-5 pb-10 sm:pb-20'
+              }>
+                {/* UNIFIED MOBILE TOP BAR: 3-Door Switcher + Sound + Day/Night + Themes + Search */}
                 <div className="md:hidden mb-2.5 flex items-center justify-between gap-1.5">
                   <div
                     role="tablist"
@@ -3271,18 +3275,18 @@ export const App: React.FC = () => {
                       }}
                       aria-pressed={soundActive && !masterMuted}
                       aria-label={masterMuted ? 'Unmute sound' : soundActive ? 'Pause sound' : 'Start sound'}
-                      className={`h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-transparent text-xs font-medium transition-colors whitespace-nowrap ${
                         masterMuted
                           ? isDarkMode
-                            ? 'border-rose-500/35 bg-rose-950/20 text-rose-300/80'
-                            : 'border-rose-300 bg-rose-50/70 text-rose-700'
+                            ? 'bg-rose-950/45 text-rose-200/90'
+                            : 'bg-rose-50/90 text-rose-700'
                           : soundActive
                             ? isDarkMode
-                              ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                              : 'border-cyan-600/50 bg-cyan-50 text-cyan-800'
+                              ? 'bg-cyan-500/20 text-cyan-200'
+                              : 'bg-cyan-50 text-cyan-800'
                             : isDarkMode
-                              ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                              : 'border-slate-200 bg-white text-slate-600'
+                              ? 'bg-black/30 text-slate-300'
+                              : 'bg-white/80 text-slate-600'
                       }`}
                     >
                       {soundActive && !masterMuted ? <Volume2 size={13} /> : <VolumeX size={13} />}
@@ -3291,10 +3295,10 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleToggleDayNight}
-                      className={`h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`h-8 px-2 inline-flex items-center justify-center gap-1 rounded-lg border border-transparent text-xs font-medium transition-colors whitespace-nowrap ${
                         isDarkMode
-                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                          : 'border-amber-400/70 bg-amber-50 text-amber-800'
+                          ? 'bg-black/30 text-slate-300'
+                          : 'bg-amber-50/90 text-amber-800'
                       }`}
                       title={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
                       aria-label={themeMode === 'night' ? 'Switch to Day Mode' : 'Switch to Night Mode'}
@@ -3305,12 +3309,26 @@ export const App: React.FC = () => {
 
                     <button
                       type="button"
+                      onClick={() => setShowThemeGallery(true)}
+                      aria-label="Themes and appearance"
+                      title="Themes & appearance"
+                      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border border-transparent shrink-0 ${
+                        isDarkMode
+                          ? 'bg-black/30 text-slate-300'
+                          : 'bg-white/80 text-slate-700'
+                      }`}
+                    >
+                      <Sliders size={13} />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setSearchOpen(true)}
                       aria-label="Search 44 instruments"
-                      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                      className={`h-8 w-8 inline-flex items-center justify-center rounded-lg border border-transparent shrink-0 ${
                         isDarkMode
-                          ? 'border-slate-800 bg-slate-900/70 text-slate-300'
-                          : 'border-slate-200 bg-white text-slate-700'
+                          ? 'bg-black/30 text-slate-300'
+                          : 'bg-white/80 text-slate-700'
                       }`}
                     >
                       <Search size={13} />
@@ -3474,7 +3492,15 @@ export const App: React.FC = () => {
                 </main>
 
                 {/* CREDIBLE SCIENTIFIC DISCLOSURE FOOTER */}
-                <footer className={`mt-8 sm:mt-14 pt-5 sm:pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}>
+                <footer
+                  className={`${
+                    experienceDoor === 'calm' && globalLens === 'INTUITIVE'
+                      ? 'mt-auto pt-4 sm:pt-5'
+                      : 'mt-8 sm:mt-14 pt-5 sm:pt-6'
+                  } border-t flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 ${
+                    isDarkMode ? 'border-slate-800/70' : 'border-slate-200'
+                  }`}
+                >
                   {experienceDoor === 'calm' && globalLens === 'INTUITIVE' ? (
                     <>
                       <div>The HeART App · Local-first on-device biofeedback</div>

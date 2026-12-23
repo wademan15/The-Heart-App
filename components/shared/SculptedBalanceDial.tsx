@@ -404,7 +404,9 @@ export const SculptedBalanceDial: React.FC<SculptedBalanceDialProps> = ({
           </radialGradient>
         </defs>
 
-        {renderBezelLayer()}
+        <g opacity={score === null ? 0.42 : 1} style={{ transition: 'opacity 450ms ease' }}>
+          {renderBezelLayer()}
+        </g>
 
         {/* Progress track */}
         <circle
@@ -432,7 +434,7 @@ export const SculptedBalanceDial: React.FC<SculptedBalanceDialProps> = ({
 
         {/* Subtle leading indicator bead at top when calibrating */}
         {score === null && (
-          <circle cx={CX} cy={CY - RING_R} r={3.6} fill={waveStops[2]} opacity={0.9} />
+          <circle cx={CX} cy={CY - RING_R} r={2.5} fill={waveStops[2]} opacity={0.35} />
         )}
       </svg>
 

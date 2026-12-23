@@ -610,7 +610,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             if (w === 0) ctx.moveTo(wx, wy);
             else ctx.lineTo(wx, wy);
           }
-          ctx.strokeStyle = `rgba(${cp.breathLineRgb}, ${cp.isDark ? 0.24 : 0.22})`;
+          ctx.strokeStyle = `rgba(${cp.breathLineRgb}, ${cp.isDark ? 0.30 : 0.28})`;
           ctx.lineWidth = 1.25;
           ctx.setLineDash([4, 5]);
           ctx.stroke();
@@ -800,7 +800,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       }
 
       // Labels (NOW anchored directly beneath vertical dashed playhead line)
-      ctx.fillStyle = cp.axisText;
+      ctx.fillStyle = cp.isDark ? 'rgba(226, 232, 240, 0.72)' : 'rgba(51, 65, 85, 0.78)';
       ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`-${winSec}s`, padL, H - 5);
@@ -1222,6 +1222,14 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   ];
 
   const headerStateLabel = isIntuitive ? holistic.plainStateLabel : holistic.stateLabel;
+  const showCalmVitals = !isIntuitive || holistic.ready || isPulseTapMode;
+  const effectiveBreathDisplay =
+    breathRateDisplay > 0
+      ? breathRateDisplay
+      : holistic.ready && (isSimulating || pacerActive)
+        ? activeBreathBpm
+        : 0;
+  const subtleLabelCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
 
   const exploreButton = onToggleDeepMetrics ? (
     <button
@@ -1432,6 +1440,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <span className="text-xs font-semibold whitespace-nowrap">
                   {isIntuitive ? 'Heart & Breath Wave' : 'Heart-Breath RSA Wave Surfer'}
                 </span>
+                {isCalmSanctuary && isSimulating && !isConnected && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap ${
+                      isDarkMode ? 'bg-amber-500/12 text-amber-200/85' : 'bg-amber-500/15 text-amber-900'
+                    }`}
+                  >
+                    Preview
+                  </span>
+                )}
                 {(holistic.ready || !isIntuitive) && (
                   <span className="text-[11px] font-mono tabular-nums whitespace-nowrap text-teal-400">
                     {isIntuitive
@@ -1452,8 +1469,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   <div
                     role="group"
                     aria-label="Session length"
-                    className={`inline-flex items-center p-0.5 rounded-lg border ${
-                      isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-100'
+                    className={`inline-flex items-center p-0.5 rounded-lg ${
+                      isDarkMode ? 'bg-white/[0.05]' : 'bg-black/[0.05]'
                     }`}
                   >
                     {(
@@ -1473,8 +1490,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                           className={`min-h-[28px] px-2 rounded-md text-[11px] font-medium transition-colors ${
                             active
                               ? isDarkMode
-                                ? 'bg-teal-500/20 text-teal-200'
-                                : 'bg-white text-teal-900 shadow-xs'
+                                ? 'bg-white/[0.13] text-white'
+                                : 'bg-white text-slate-900 shadow-xs'
                               : isDarkMode
                                 ? 'text-slate-400 hover:text-slate-200'
                                 : 'text-slate-600 hover:text-slate-900'
@@ -1529,8 +1546,8 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                         ? 'border-teal-400/55 bg-teal-500/15 text-teal-200'
                         : 'border-teal-600 bg-teal-50 text-teal-900'
                       : isDarkMode
-                        ? 'border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                        : 'border-slate-200 text-slate-700 hover:text-slate-950'
+                        ? 'border-transparent bg-white/[0.05] text-slate-300 hover:text-white hover:bg-white/[0.10]'
+                        : 'border-transparent bg-black/[0.05] text-slate-700 hover:text-slate-950 hover:bg-black/[0.09]'
                   }`}
                 >
                   <SlidersHorizontal size={12} />
@@ -1803,22 +1820,28 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
             {/* Core 3 Vitals Strip: Heart Rate · HRV · Breath */}
             <div
-              className={`grid grid-cols-3 gap-2 pt-2.5 border-t font-mono tabular-nums transition-opacity ${
-                !holistic.ready ? 'opacity-65' : ''
-              } ${isDarkMode ? 'border-slate-800/70' : 'border-slate-200'}`}
+              className={`grid grid-cols-3 gap-2 pt-2.5 border-t font-mono tabular-nums ${
+                isDarkMode ? 'border-slate-800/70' : 'border-slate-200'
+              }`}
             >
               <div>
-                <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                <div className={`text-[10px] flex items-center gap-1 ${subtleLabelCls}`}>
                   <Heart size={10} className="text-rose-400" />
                   <span>{isIntuitive ? 'Heart' : 'HR'}</span>
                 </div>
                 <div className={`text-base font-bold ${isDarkMode ? 'text-slate-100' : 'text-slate-900'}`}>
-                  {isPulseTapMode && tapReading.bpm !== null ? tapReading.bpm : bpm > 0 ? Math.round(bpm) : '--'}
-                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">bpm</span>
+                  {!showCalmVitals
+                    ? '--'
+                    : isPulseTapMode && tapReading.bpm !== null
+                      ? tapReading.bpm
+                      : bpm > 0
+                        ? Math.round(bpm)
+                        : '--'}
+                  <span className={`text-[10px] font-normal ml-0.5 ${subtleLabelCls}`}>bpm</span>
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-slate-500 flex items-center justify-between">
+                <div className={`text-[10px] flex items-center justify-between ${subtleLabelCls}`}>
                   <span>{isIntuitive ? 'Calm HRV' : useHrCorrected ? 'cRMSSD' : 'RMSSD'}</span>
                   {!isIntuitive && hrc?.ready && (
                     <button
@@ -1832,15 +1855,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   )}
                 </div>
                 <div className="text-base font-bold text-cyan-400">
-                  {shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
-                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">ms</span>
+                  {showCalmVitals && shownRmssd > 0 ? shownRmssd.toFixed(0) : '--'}
+                  <span className={`text-[10px] font-normal ml-0.5 ${subtleLabelCls}`}>ms</span>
                 </div>
               </div>
               <div>
-                <div className="text-[10px] text-slate-500">{isIntuitive ? 'Breaths' : 'Resp'}</div>
+                <div className={`text-[10px] ${subtleLabelCls}`}>{isIntuitive ? 'Breaths' : 'Resp'}</div>
                 <div className="text-base font-bold text-teal-400">
-                  {breathRateDisplay > 0 ? breathRateDisplay.toFixed(1) : '--'}
-                  <span className="text-[10px] font-normal text-slate-500 ml-0.5">/m</span>
+                  {showCalmVitals && effectiveBreathDisplay > 0 ? effectiveBreathDisplay.toFixed(1) : '--'}
+                  <span className={`text-[10px] font-normal ml-0.5 ${subtleLabelCls}`}>/m</span>
                 </div>
               </div>
             </div>

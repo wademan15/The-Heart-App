@@ -20,7 +20,7 @@ export const BrandWordmark: React.FC<{ primaryColor: string }> = ({ primaryColor
       <span className="font-normal" style={{ color: primaryColor }}>The </span>
       <span className="font-extrabold" style={{ color: primaryColor }}>He</span>
       <span className="font-extrabold">ART</span>
-      <span className="font-normal"> App</span>
+      <span className="font-normal inline-block ml-[0.22em]">App</span>
     </span>
   </span>
 );

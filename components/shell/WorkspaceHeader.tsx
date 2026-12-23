@@ -409,6 +409,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
       : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
   }`;
 
+  const calmUtilBtn = `h-8 px-2 inline-flex items-center gap-1.5 rounded-lg border border-transparent text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+    isDarkMode
+      ? 'bg-white/[0.04] text-slate-300 hover:text-white hover:bg-white/[0.09]'
+      : 'bg-black/[0.04] text-slate-700 hover:text-slate-950 hover:bg-black/[0.08]'
+  }`;
+
   return (
     <div ref={shellHeaderRef} data-heart-chrome="true" className="sticky top-0 z-[60] w-full">
       {/* ALWAYS-STICKY TOP BAR (Sidebar Menu Permanently Accessible) */}
@@ -561,9 +567,9 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
                 TAP
               </span>
-            ) : isSimulating && !isConnected ? (
+            ) : !isCalmSanctuary && isSimulating && !isConnected ? (
               <span className="px-1.5 py-0.5 rounded text-[8.5px] font-medium tracking-wide bg-amber-500/15 text-amber-200/90 border border-amber-400/30 leading-none">
-                {isCalmSanctuary ? 'Preview' : 'DEMO'}
+                DEMO
               </span>
             ) : null}
             {!isCalmSanctuary && (
@@ -607,8 +613,294 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             </button>
           </div>
 
-          {/* Zone 3: Single Primary Hardware Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Calm Sanctuary Single-Bar Utilities + Hardware Action */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isCalmSanctuary && (
+              <div className="hidden md:flex items-center gap-1 mr-1">
+                {(isRecordingSession || isReplaying) && (
+                  isReplaying ? (
+                    <button
+                      type="button"
+                      onClick={onStopReplay}
+                      aria-label="Exit session replay"
+                      className={`h-8 px-2 inline-flex items-center gap-1 rounded-lg border border-transparent text-[11px] font-mono whitespace-nowrap shrink-0 ${
+                        isDarkMode ? 'bg-cyan-500/20 text-cyan-200' : 'bg-cyan-100 text-cyan-900'
+                      }`}
+                    >
+                      <X size={11} />
+                      <span>Exit Replay</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onToggleRecordSession}
+                      className={`h-8 px-2 inline-flex items-center gap-1 rounded-lg border border-transparent text-[11px] font-mono whitespace-nowrap shrink-0 animate-pulse ${
+                        isDarkMode ? 'bg-rose-500/20 text-rose-200' : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      <Square size={9} fill="currentColor" />
+                      <span>{`Stop ${formatMmSs(recordingElapsedSec * 1000)}`}</span>
+                    </button>
+                  )
+                )}
+
+                <button
+                  type="button"
+                  onClick={onOpenSearch}
+                  className={`${calmUtilBtn} w-8 justify-center px-0`}
+                  title="Quick Jump & Commands (Ctrl/Cmd + K)"
+                  aria-label="Search instruments"
+                >
+                  <Search size={13} />
+                </button>
+
+                <div className="relative inline-flex items-center" ref={soundPopoverRef}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseStyleEditor?.();
+                      if (masterMuted) {
+                        setMasterMuted(false);
+                        if (!soundState.active) alienAudioEngine.toggle('horizon');
+                      } else {
+                        alienAudioEngine.toggle('horizon');
+                      }
+                    }}
+                    aria-pressed={soundState.active && !masterMuted}
+                    className={`${calmUtilBtn} rounded-r-none pr-1.5 ${
+                      masterMuted
+                        ? isDarkMode
+                          ? '!bg-rose-500/15 !text-rose-200/85'
+                          : '!bg-rose-100/80 !text-rose-800'
+                        : soundState.active
+                          ? isDarkMode
+                            ? '!bg-cyan-500/20 !text-cyan-200'
+                            : '!bg-cyan-100 !text-cyan-900'
+                          : ''
+                    }`}
+                    title={masterMuted ? 'Unmute and start Sound Studio' : soundState.active ? 'Pause Sound Studio' : 'Start Sound Studio Biofeedback'}
+                  >
+                    {soundState.active && !masterMuted ? <Headphones size={13} /> : <VolumeX size={13} />}
+                    <span className="hidden lg:inline">Sound</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const opening = !soundPopoverOpen;
+                      if (opening) onCloseStyleEditor?.();
+                      setVoicePopoverOpen(false);
+                      setMorePopoverOpen(false);
+                      setSensorMenuOpen(false);
+                      setSoundPopoverOpen(o => !o);
+                    }}
+                    aria-expanded={soundPopoverOpen}
+                    aria-label="Open Sound Studio Mixer"
+                    title="Sound Studio Mixer"
+                    className={`h-8 w-6 inline-flex items-center justify-center rounded-r-lg border border-transparent text-xs transition-colors shrink-0 ${
+                      soundPopoverOpen || soundState.active
+                        ? isDarkMode
+                          ? 'bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30'
+                          : 'bg-cyan-100 text-cyan-900 hover:bg-cyan-200'
+                        : isDarkMode
+                          ? 'bg-white/[0.04] text-slate-400 hover:text-white hover:bg-white/[0.09]'
+                          : 'bg-black/[0.04] text-slate-600 hover:text-slate-950 hover:bg-black/[0.08]'
+                    }`}
+                  >
+                    <ChevronDown size={11} className={`transition-transform ${soundPopoverOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {soundPopoverOpen && (
+                    <div className="absolute right-0 top-full mt-2 z-50">
+                      <SoundStudioPopover
+                        isDarkMode={isDarkMode}
+                        globalLens={globalLens}
+                        onClose={() => setSoundPopoverOpen(false)}
+                        onBeforeMutate={() => onCloseStyleEditor?.()}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onToggleDayNight}
+                  className={`${calmUtilBtn} w-8 justify-center px-0 ${
+                    themeMode === 'day'
+                      ? '!bg-amber-100 !text-amber-900'
+                      : ''
+                  }`}
+                  title={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+                  aria-label={themeMode === 'day' ? 'Switch to Night Mode' : 'Switch to Day Mode'}
+                >
+                  {themeMode === 'day' ? <Moon size={13} /> : <Sun size={13} />}
+                </button>
+
+                <div className="relative inline-flex items-center" ref={morePopoverRef}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const opening = !morePopoverOpen;
+                      if (opening) onCloseStyleEditor?.();
+                      setSoundPopoverOpen(false);
+                      setVoicePopoverOpen(false);
+                      setSensorMenuOpen(false);
+                      setMorePopoverOpen(o => !o);
+                    }}
+                    aria-expanded={morePopoverOpen}
+                    aria-label="More audio and display controls"
+                    title="Themes, Voice, Mute All, PNG Card, Style & Guide"
+                    className={`${calmUtilBtn} w-8 justify-center px-0 ${
+                      morePopoverOpen || showStyleEditor
+                        ? isDarkMode
+                          ? '!bg-white/[0.12] !text-white'
+                          : '!bg-black/[0.10] !text-slate-950'
+                        : ''
+                    }`}
+                  >
+                    <Sliders size={13} />
+                  </button>
+
+                  {morePopoverOpen && (
+                    <div
+                      className={`absolute right-0 top-full mt-2 w-72 max-w-[92vw] max-h-[min(78vh,calc(100dvh-6rem))] overflow-y-auto rounded-xl border p-2 shadow-2xl z-50 flex flex-col gap-1 ${
+                        isDarkMode
+                          ? 'bg-[#0b0f17] border-slate-800 text-slate-200'
+                          : 'bg-white border-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {onOpenThemeGallery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeAllPopovers();
+                            onCloseStyleEditor?.();
+                            onOpenThemeGallery();
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                            isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Palette size={13} className="text-slate-400" />
+                            <span>Themes</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <span className="truncate max-w-[110px]">{activeTheme.name}</span>
+                            <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                              <span className="w-2 h-2 rounded-full border border-black/15" style={{ backgroundColor: activeTheme.accents.primary }} />
+                              <span className="w-2 h-2 rounded-full border border-black/15" style={{ backgroundColor: activeTheme.accents.harmony }} />
+                            </span>
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCloseStyleEditor?.();
+                          if (masterMuted) {
+                            setMasterMuted(false);
+                            sensoryCueEngine.updateConfig({ voiceEnabled: true });
+                            sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                          } else {
+                            const next = !cueCfg.voiceEnabled;
+                            sensoryCueEngine.updateConfig({ voiceEnabled: next });
+                            if (next) sensoryCueEngine.speak('Voice guidance on', { interrupt: true });
+                          }
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                          isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <MessageSquare size={13} className={cueCfg.voiceEnabled && !masterMuted ? 'text-amber-400' : 'text-slate-400'} />
+                          <span>Voice Prompts</span>
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-400">
+                          {masterMuted ? 'Muted' : cueCfg.voiceEnabled ? 'On' : 'Off'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowMoreVoice(v => !v)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-between transition-colors ${
+                          isDarkMode ? 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200' : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>Voice Settings</span>
+                        <ChevronDown size={11} className={`transition-transform ${showMoreVoice ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {showMoreVoice && (
+                        <div className={`px-2 py-2 rounded-lg border ${isDarkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50'}`}>
+                          <VoiceCustomizerPanel isDarkMode={isDarkMode} showEnableToggle={false} />
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onCloseStyleEditor?.();
+                          setMasterMuted(!masterMuted);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                          isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          {masterMuted ? <VolumeX size={13} className="text-rose-400" /> : <Volume2 size={13} className="text-slate-400" />}
+                          <span>{masterMuted ? 'Unmute All Sound' : 'Mute All Sound'}</span>
+                        </span>
+                      </button>
+
+                      <div className={`my-1 border-t ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`} />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeAllPopovers();
+                          onExportSessionPng();
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors ${
+                          isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <ImageDown size={13} className="text-slate-400" />
+                        <span>Download Session Card</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeAllPopovers();
+                          onToggleStyleEditor();
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors ${
+                          isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <Sliders size={13} className="text-slate-400" />
+                        <span>Appearance &amp; Style</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeAllPopovers();
+                          onOpenGuide();
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors ${
+                          isDarkMode ? 'hover:bg-slate-800/70' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <BookOpen size={13} className="text-slate-400" />
+                        <span>System Guide</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {isConnected ? (
               <button
                 type="button"
@@ -665,10 +957,10 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   }`}
                 >
                   <Bluetooth size={13} />
-                  <span className="hidden lg:inline">
+                  <span className="hidden xl:inline">
                     {isConnecting ? 'Choosing... (Cancel)' : 'Connect Polar H10'}
                   </span>
-                  <span className="lg:hidden">
+                  <span className="xl:hidden">
                     {isConnecting ? 'Cancel Scan' : 'Polar H10'}
                   </span>
                 </button>
@@ -794,7 +1086,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         </div>
       </header>
 
-      {/* DESKTOP-ONLY TELEMETRY & UTILITY RIBBON (Wraps cleanly so controls never overlap) */}
+      {/* DESKTOP-ONLY TELEMETRY & UTILITY RIBBON (Science Lab / Empirical only — Calm Sanctuary uses single bar) */}
+      {!isCalmSanctuary && (
       <div className={`hidden md:block w-full border-b ${toolbarBg} transition-colors`}>
         <div className="max-w-[1600px] mx-auto px-4 lg:px-6 min-h-11 py-1.5 flex flex-wrap items-center justify-between gap-x-2 2xl:gap-x-3 gap-y-1.5">
           {/* Left: Live Unboxed Telemetry Readout + Source / Sim Controls */}
@@ -1666,6 +1959,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* FULL-WIDTH UNDER-HEADER BREATH PACER PROGRESS BAR (All viewports: <md & md+) */}
       {effectivePacerRunning && (
