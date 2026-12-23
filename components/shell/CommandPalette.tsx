@@ -382,10 +382,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
-        className={`w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden ${
+        className={`w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden backdrop-blur-xl heart-card-elevated ${
           isDarkMode
-            ? 'bg-[#0b0f17] border-slate-800 text-slate-100'
-            : 'bg-white border-slate-200 text-slate-900'
+            ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.92)] border-[rgb(var(--ht-border-rgb)/0.8)] text-slate-100'
+            : 'bg-[rgb(var(--ht-card-rgb)/0.94)] border-[rgb(var(--ht-border-rgb)/0.8)] text-slate-900'
         }`}
         onClick={e => e.stopPropagation()}
         onKeyDown={handleKeyDown}

@@ -7,19 +7,22 @@ import {
   DEFAULT_DARK_THEME_ID,
   DEFAULT_LIGHT_THEME_ID,
   HEART_THEMES,
+  LEGACY_THEME_ID_MAP,
+  MATERIAL_CLASSES,
   SCALE_STOPS,
   THEME_CATEGORIES,
   contrastRatio,
   getHeartThemeById,
   perceivedBrightness255,
   relativeLuminance,
+  resolveThemeId,
   rgbTripletToHex
 } from '../config/themes.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
-test('Theme registry ships exactly 20 distinct curated themes across 4 balanced collections', () => {
+test('Theme registry ships exactly 20 distinct materiality themes across 4 balanced collections', () => {
   assert.equal(HEART_THEMES.length, 20, `Expected 20 themes, got ${HEART_THEMES.length}`);
 
   const ids = new Set(HEART_THEMES.map(t => t.id));
@@ -27,13 +30,15 @@ test('Theme registry ships exactly 20 distinct curated themes across 4 balanced 
   assert.equal(ids.size, 20, 'Theme IDs must be unique');
   assert.equal(names.size, 20, 'Theme names must be unique');
 
+  assert.equal(DEFAULT_DARK_THEME_ID, 'redwood_hearth');
+  assert.equal(DEFAULT_LIGHT_THEME_ID, 'kyoto_sanctuary');
   assert.equal(getHeartThemeById(DEFAULT_DARK_THEME_ID).mode, 'dark');
   assert.equal(getHeartThemeById(DEFAULT_LIGHT_THEME_ID).mode, 'light');
 
   const darkCount = HEART_THEMES.filter(t => t.mode === 'dark').length;
   const lightCount = HEART_THEMES.filter(t => t.mode === 'light').length;
-  assert.equal(darkCount, 12, `Expected 12 dark themes, got ${darkCount}`);
-  assert.equal(lightCount, 8, `Expected 8 light themes, got ${lightCount}`);
+  assert.equal(darkCount, 11, `Expected 11 dark themes, got ${darkCount}`);
+  assert.equal(lightCount, 9, `Expected 9 light themes (incl. hybrid), got ${lightCount}`);
 
   assert.equal(THEME_CATEGORIES.length, 4);
   for (const cat of THEME_CATEGORIES) {
@@ -42,7 +47,41 @@ test('Theme registry ships exactly 20 distinct curated themes across 4 balanced 
   }
 });
 
-test('Theme names, taglines, and ThemeGalleryModal contain zero emojis or wingding symbols', () => {
+test('Every theme has a verified WebP backdrop plate under 260 KB and valid material/dial definitions', () => {
+  const dialSrc = fs.readFileSync(path.join(ROOT, 'components/shared/SculptedBalanceDial.tsx'), 'utf8');
+  const hexPattern = /^#[0-9a-f]{6}$/i;
+
+  for (const t of HEART_THEMES) {
+    const assetPath = path.join(ROOT, 'public', t.backdropFile);
+    assert.ok(fs.existsSync(assetPath), `Missing backdrop asset for ${t.id}: ${assetPath}`);
+    const stat = fs.statSync(assetPath);
+    assert.ok(stat.size >= 5_000, `Backdrop ${t.backdropFile} suspiciously small (${stat.size} bytes)`);
+    assert.ok(stat.size <= 260_000, `Backdrop ${t.backdropFile} exceeds 260 KB ceiling (${stat.size} bytes)`);
+
+    assert.ok(
+      MATERIAL_CLASSES.includes(t.materialClass),
+      `Theme ${t.id} uses unknown materialClass: ${t.materialClass}`
+    );
+    assert.equal(t.canvas.waveStops.length, 3, `Theme ${t.id} must define 3 polychromatic waveStops`);
+    for (const stop of t.canvas.waveStops) {
+      assert.ok(hexPattern.test(stop), `Theme ${t.id} has invalid waveStop hex: ${stop}`);
+    }
+    assert.ok(
+      dialSrc.includes(`case '${t.dialStyle}':`),
+      `SculptedBalanceDial.tsx is missing explicit case for dialStyle '${t.dialStyle}' (${t.id})`
+    );
+  }
+});
+
+test('LEGACY_THEME_ID_MAP cleanly upgrades every Phase 1 theme ID to a valid Phase 3 theme', () => {
+  const validIds = new Set(HEART_THEMES.map(t => t.id));
+  for (const [legacyId, targetId] of Object.entries(LEGACY_THEME_ID_MAP)) {
+    assert.ok(validIds.has(targetId), `Legacy map ${legacyId} -> ${targetId} points to invalid theme`);
+    assert.equal(resolveThemeId(legacyId), targetId);
+  }
+});
+
+test('Theme names, taglines, ThemeGalleryModal, and SculptedBalanceDial contain zero emojis or wingding symbols', () => {
   const emojiPattern = /\p{Extended_Pictographic}/u;
   const forbiddenSymbols = /[\u25CF\u25CB\u2605\u25C6\u26A1\u2713\u2192\u03A6\u0394\u00D7]/;
 
@@ -52,14 +91,15 @@ test('Theme names, taglines, and ThemeGalleryModal contain zero emojis or wingdi
     assert.equal(forbiddenSymbols.test(`${t.name} ${t.tagline}`), false, `Forbidden symbol found in ${t.id}`);
   }
 
-  const gallerySrc = fs.readFileSync(path.join(ROOT, 'components/system/ThemeGalleryModal.tsx'), 'utf8');
-  assert.equal(emojiPattern.test(gallerySrc), false, 'ThemeGalleryModal.tsx must contain zero emojis');
-  assert.equal(forbiddenSymbols.test(gallerySrc), false, 'ThemeGalleryModal.tsx must contain zero forbidden symbols');
+  for (const rel of ['components/system/ThemeGalleryModal.tsx', 'components/shared/SculptedBalanceDial.tsx']) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.equal(emojiPattern.test(src), false, `${rel} must contain zero emojis`);
+    assert.equal(forbiddenSymbols.test(src), false, `${rel} must contain zero forbidden symbols`);
+  }
 });
 
 test('All 20 themes satisfy monotonic 50->950 scale luminance and WCAG contrast floors', () => {
   for (const t of HEART_THEMES) {
-    // 1. Strict monotonic luminance across all 5 color scales
     for (const [scaleName, scale] of Object.entries(t.scales)) {
       let prevLum = Infinity;
       for (const stop of SCALE_STOPS) {
@@ -73,7 +113,6 @@ test('All 20 themes satisfy monotonic 50->950 scale luminance and WCAG contrast 
       }
     }
 
-    // 2. WCAG contrast ratios
     const textOnCard = contrastRatio(t.ink.text, t.surfaces.card);
     const textOnBg = contrastRatio(t.ink.text, t.surfaces.bg);
     const btnContrast = contrastRatio(t.accents.primaryOnFill, t.accents.primary);
@@ -90,17 +129,16 @@ test('All 20 themes satisfy monotonic 50->950 scale luminance and WCAG contrast 
       `Theme ${t.id} primaryOnFill on primary contrast too low: ${btnContrast.toFixed(2)} (expected >= 4.5)`
     );
 
-    // 3. Canvas luminance matches Day/Night live-qa contract (DARK_IN_DAY floor >= 38)
     const canvasLum = perceivedBrightness255(t.canvas.canvasBg);
-    if (t.mode === 'light') {
+    if (t.mode === 'light' && !t.oledCharts) {
       assert.ok(
         canvasLum >= 200,
-        `Light theme ${t.id} canvasBg (${t.canvas.canvasBg}) brightness=${canvasLum.toFixed(1)} must be >= 200`
+        `Pure light theme ${t.id} canvasBg (${t.canvas.canvasBg}) brightness=${canvasLum.toFixed(1)} must be >= 200`
       );
     } else {
       assert.ok(
         canvasLum <= 35,
-        `Dark theme ${t.id} canvasBg (${t.canvas.canvasBg}) brightness=${canvasLum.toFixed(1)} must be <= 35`
+        `Dark/OLED theme ${t.id} canvasBg (${t.canvas.canvasBg}) brightness=${canvasLum.toFixed(1)} must be <= 35`
       );
     }
   }

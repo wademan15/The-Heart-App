@@ -1,5 +1,5 @@
 /**
- * Synchronous runtime bridge for HeArt App's 20-theme CSS custom property system
+ * Synchronous runtime bridge for HeArt App's 20-theme materiality CSS custom property system
  * and zero-allocation canvas palette accessor.
  */
 
@@ -7,6 +7,7 @@ import {
   DEFAULT_DARK_THEME_ID,
   DEFAULT_LIGHT_THEME_ID,
   HEART_THEMES,
+  LEGACY_THEME_ID_MAP,
   SCALE_STOPS,
   buildAccentScale,
   buildNeutralScale,
@@ -42,6 +43,20 @@ type ThemeListener = (theme: HeartTheme) => void;
 let activeTheme: HeartTheme = getHeartThemeById(DEFAULT_DARK_THEME_ID);
 let activeCanvasPalette: ThemeCanvasPalette = activeTheme.canvas;
 const listeners = new Set<ThemeListener>();
+
+/**
+ * Resolves a file inside `public/` honoring Vite's configured `BASE_URL`
+ * (e.g. `/The-Heart-App/` on GitHub Pages) while staying safe in Node unit tests.
+ */
+export function resolvePublicAssetUrl(relPath: string): string {
+  const rawBase =
+    typeof import.meta !== 'undefined' &&
+    (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL
+      ? (import.meta as { env?: { BASE_URL?: string } }).env!.BASE_URL!
+      : '/';
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${base}${relPath.replace(/^\/+/, '')}`;
+}
 
 function commaRgbToHex(commaRgb: string | undefined): string | null {
   if (!commaRgb) return null;
@@ -88,11 +103,21 @@ export function applyHeartThemeToDocument(
   const customBorderHex = commaRgbToHex(customOverrides?.borderRgb);
 
   const bgChanged = Boolean(customBg && customBg.toLowerCase() !== theme.surfaces.bg.toLowerCase());
-  const cardChanged = Boolean(customCardHex && customCardHex.toLowerCase() !== theme.surfaces.card.toLowerCase());
-  const borderChanged = Boolean(customBorderHex && customBorderHex.toLowerCase() !== theme.surfaces.border.toLowerCase());
-  const textChanged = Boolean(customText && customText.toLowerCase() !== theme.ink.text.toLowerCase());
-  const primaryChanged = Boolean(customPrimary && customPrimary.toLowerCase() !== theme.accents.primary.toLowerCase());
-  const warmthChanged = Boolean(customSecondary && customSecondary.toLowerCase() !== theme.accents.warmth.toLowerCase());
+  const cardChanged = Boolean(
+    customCardHex && customCardHex.toLowerCase() !== theme.surfaces.card.toLowerCase()
+  );
+  const borderChanged = Boolean(
+    customBorderHex && customBorderHex.toLowerCase() !== theme.surfaces.border.toLowerCase()
+  );
+  const textChanged = Boolean(
+    customText && customText.toLowerCase() !== theme.ink.text.toLowerCase()
+  );
+  const primaryChanged = Boolean(
+    customPrimary && customPrimary.toLowerCase() !== theme.accents.primary.toLowerCase()
+  );
+  const warmthChanged = Boolean(
+    customSecondary && customSecondary.toLowerCase() !== theme.accents.warmth.toLowerCase()
+  );
 
   const effectiveBg = bgChanged && customBg ? customBg : theme.surfaces.bg;
   const effectiveCard = cardChanged && customCardHex ? customCardHex : theme.surfaces.card;
@@ -101,18 +126,18 @@ export function applyHeartThemeToDocument(
   const effectivePrimary = primaryChanged && customPrimary ? customPrimary : theme.accents.primary;
   const effectiveWarmth = warmthChanged && customSecondary ? customSecondary : theme.accents.warmth;
   const effectiveMode: 'dark' | 'light' = relativeLuminance(effectiveBg) < 0.35 ? 'dark' : 'light';
-  const effectivePrimaryOnFill =
-    primaryChanged
-      ? relativeLuminance(effectivePrimary) > 0.38
-        ? '#0f1215'
-        : '#ffffff'
-      : theme.accents.primaryOnFill;
+  const effectivePrimaryOnFill = primaryChanged
+    ? relativeLuminance(effectivePrimary) > 0.38
+      ? '#0f1215'
+      : '#ffffff'
+    : theme.accents.primaryOnFill;
 
-  const effectiveCanvasBg = bgChanged
-    ? effectiveMode === 'dark'
-      ? mixHex(effectiveBg, '#000000', 0.16)
-      : mixHex(effectiveBg, '#ffffff', 0.35)
-    : theme.surfaces.canvasBg;
+  const effectiveCanvasBg =
+    bgChanged && !theme.oledCharts
+      ? effectiveMode === 'dark'
+        ? mixHex(effectiveBg, '#000000', 0.16)
+        : mixHex(effectiveBg, '#ffffff', 0.35)
+      : theme.surfaces.canvasBg;
 
   const effectiveCardInner = cardChanged
     ? effectiveMode === 'dark'
@@ -141,8 +166,8 @@ export function applyHeartThemeToDocument(
           primaryRgb: hexToRgbTriplet(effectivePrimary).replace(/ /g, ', '),
           warmthHex: effectiveWarmth,
           warmthRgb: hexToRgbTriplet(effectiveWarmth).replace(/ /g, ', '),
-          textPrimary: effectiveText,
-          isDark: effectiveMode === 'dark'
+          textPrimary: theme.oledCharts ? '#f8fafc' : effectiveText,
+          isDark: theme.oledCharts ? true : effectiveMode === 'dark'
         }
       : theme.canvas;
 
@@ -195,6 +220,8 @@ export function applyHeartThemeToDocument(
 
     root.dataset.heartTheme = theme.id;
     root.dataset.heartMode = effectiveMode;
+    root.dataset.heartMaterial = theme.materialClass;
+    root.dataset.heartOled = theme.oledCharts ? 'true' : 'false';
     root.classList.toggle('dark', effectiveMode === 'dark');
 
     writeScaleVars(style, 's', slateScale);
@@ -231,10 +258,27 @@ export function applyHeartThemeToDocument(
     style.setProperty('--ht-warmth-rgb', hexToRgbTriplet(effectiveWarmth));
     style.setProperty('--ht-breath-rgb', hexToRgbTriplet(theme.accents.breath));
 
+    const backdropUrl = bgChanged ? 'none' : `url("${resolvePublicAssetUrl(theme.backdropFile)}")`;
+    style.setProperty('--ht-backdrop-url', backdropUrl);
     style.setProperty('--ht-ambient-bg', bgChanged ? 'none' : theme.atmosphere.ambientCss);
+    style.setProperty('--ht-ambient-veil', bgChanged ? 'none' : theme.atmosphere.ambientVeilCss);
     style.setProperty('--ht-card-rim', theme.atmosphere.cardRim);
     style.setProperty('--ht-surface-shadow', theme.atmosphere.surfaceShadow);
+    style.setProperty('--ht-well-shadow', theme.atmosphere.wellShadow);
     style.setProperty('--ht-grain-opacity', String(theme.atmosphere.grainOpacity));
+    style.setProperty('--ht-card-bg-alpha', String(theme.atmosphere.cardBgAlpha));
+    style.setProperty('--ht-card-inner-alpha', String(theme.atmosphere.cardInnerAlpha));
+    style.setProperty('--ht-card-blur', `${theme.atmosphere.cardBlurPx}px`);
+    style.setProperty('--ht-card-sat', `${theme.atmosphere.cardSaturate}%`);
+    style.setProperty('--ht-metallic-trim', theme.atmosphere.metallicTrimHex);
+    style.setProperty('--ht-metallic-trim-rgb', hexToRgbTriplet(theme.atmosphere.metallicTrimHex));
+    style.setProperty('--ht-wave-0', theme.canvas.waveStops[0]);
+    style.setProperty('--ht-wave-1', theme.canvas.waveStops[1]);
+    style.setProperty('--ht-wave-2', theme.canvas.waveStops[2]);
+    style.setProperty(
+      '--ht-wave-gradient',
+      `linear-gradient(90deg, ${theme.canvas.waveStops[0]}, ${theme.canvas.waveStops[1]}, ${theme.canvas.waveStops[2]})`
+    );
 
     const displayFont =
       customOverrides?.fontTheme === 'SPIRITUAL'
@@ -261,16 +305,20 @@ export function applyHeartThemeToDocument(
   }
 }
 
+function lookupThemeId(raw: string | null): string | null {
+  if (!raw) return null;
+  if (HEART_THEMES.some(t => t.id === raw)) return raw;
+  const mapped = LEGACY_THEME_ID_MAP[raw];
+  if (mapped && HEART_THEMES.some(t => t.id === mapped)) return mapped;
+  return null;
+}
+
 export function loadSavedThemeId(): string {
   try {
-    const direct = localStorage.getItem(STORAGE_THEME_ID);
-    if (direct && HEART_THEMES.some(t => t.id === direct)) {
-      return direct;
-    }
-    const legacyDefault = localStorage.getItem(LEGACY_DEFAULT_ID);
-    if (legacyDefault && HEART_THEMES.some(t => t.id === legacyDefault)) {
-      return legacyDefault;
-    }
+    const direct = lookupThemeId(localStorage.getItem(STORAGE_THEME_ID));
+    if (direct) return direct;
+    const legacyDefault = lookupThemeId(localStorage.getItem(LEGACY_DEFAULT_ID));
+    if (legacyDefault) return legacyDefault;
     const legacyMode = localStorage.getItem(LEGACY_THEME_MODE);
     if (legacyMode === 'day') return DEFAULT_LIGHT_THEME_ID;
     if (legacyMode === 'night') return DEFAULT_DARK_THEME_ID;
@@ -294,7 +342,7 @@ export function saveSelectedThemeId(id: string): void {
 export function loadLastModeThemeId(mode: 'dark' | 'light'): string {
   try {
     const key = mode === 'light' ? STORAGE_LAST_LIGHT : STORAGE_LAST_DARK;
-    const saved = localStorage.getItem(key);
+    const saved = lookupThemeId(localStorage.getItem(key));
     if (saved) {
       const found = HEART_THEMES.find(t => t.id === saved && t.mode === mode);
       if (found) return found.id;
@@ -307,7 +355,8 @@ export function loadLastModeThemeId(mode: 'dark' | 'light'): string {
 
 export function saveLastModeThemeId(mode: 'dark' | 'light', id: string): void {
   try {
-    const found = HEART_THEMES.find(t => t.id === id && t.mode === mode);
+    const resolved = lookupThemeId(id);
+    const found = resolved ? HEART_THEMES.find(t => t.id === resolved && t.mode === mode) : undefined;
     if (!found) return;
     localStorage.setItem(mode === 'light' ? STORAGE_LAST_LIGHT : STORAGE_LAST_DARK, found.id);
   } catch {

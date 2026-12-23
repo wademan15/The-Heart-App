@@ -148,10 +148,10 @@ export const MetricReadout: React.FC<MetricReadoutProps> = ({
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       title={tooltip}
-      className={`text-left p-2.5 sm:p-3.5 rounded-lg border transition-colors min-w-0 break-words ${
+      className={`text-left p-2.5 sm:p-3.5 rounded-lg border transition-colors min-w-0 break-words heart-inner-well ${
         isDarkMode
-          ? 'bg-slate-900/50 border-slate-800/90'
-          : 'bg-slate-50 border-slate-200'
+          ? 'border-[rgb(var(--ht-border-rgb)/0.7)]'
+          : 'border-[rgb(var(--ht-border-rgb)/0.75)]'
       } ${onClick ? 'hover:border-cyan-500/50 cursor-pointer' : ''}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-medium text-slate-400 tracking-wide">
@@ -290,11 +290,7 @@ export const DualLensPanel: React.FC<DualLensPanelProps> = ({
 
   return (
     <div
-      className={`rounded-lg border transition-colors ${
-        isDarkMode
-          ? 'bg-[#070a10] border-slate-800/80'
-          : 'bg-slate-50/90 border-slate-200'
-      }`}
+      className="rounded-lg border transition-colors heart-inner-well border-[rgb(var(--ht-border-rgb)/0.7)]"
     >
       {/* Compact Header / Accordion Trigger */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">

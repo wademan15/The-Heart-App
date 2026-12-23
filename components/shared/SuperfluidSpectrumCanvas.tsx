@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CanvasStage, CanvasDrawContext } from './CanvasStage';
 import { SpectrumFluid, glide, traceMonotoneSpline } from '../../services/superfluidSpectrum';
-import { getActiveThemeCanvasPalette, subscribeActiveTheme } from '../../services/themeRuntime';
+import { getActiveHeartTheme, getActiveThemeCanvasPalette, subscribeActiveTheme } from '../../services/themeRuntime';
 
 export interface SpectrumPoint {
   f: number;
@@ -140,9 +140,14 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
 
       const xForHz = (hz: number) => padL + ((hz - minF) / spanF) * plotW;
 
-      // Clear background cleanly
+      // Clear background cleanly (explicit dark fill for OLED hybrid theme)
       const cp = getActiveThemeCanvasPalette();
-      ctx.clearRect(0, 0, width, height);
+      if (cp.wellStyle === 'oled') {
+        ctx.fillStyle = cp.canvasBg;
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        ctx.clearRect(0, 0, width, height);
+      }
 
       // Sync & advance critically-damped fluid spring per frequency bin
       const n = spec ? spec.length : 0;
@@ -197,14 +202,13 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         const bx2 = Math.min(padL + plotW, xForHz(band[1]));
         if (bx2 > bx1) {
           const bandGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-          const baseOp = 0.08 + fluid.smoothZoneGlow * 0.11 + Math.sin(elapsed * 2.2) * 0.015 * fluid.smoothZoneGlow;
-          bandGrad.addColorStop(0, `rgba(245, 158, 11, ${(baseOp * 1.35).toFixed(3)})`);
-          bandGrad.addColorStop(1, `rgba(245, 158, 11, ${(baseOp * 0.25).toFixed(3)})`);
+          bandGrad.addColorStop(0, cp.calmZoneStartRgba);
+          bandGrad.addColorStop(1, cp.calmZoneEndRgba);
           ctx.fillStyle = bandGrad;
           ctx.fillRect(bx1, padT, bx2 - bx1, plotH);
 
           // Soft corridor edges
-          ctx.strokeStyle = `rgba(245, 158, 11, ${(0.18 + fluid.smoothZoneGlow * 0.22).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${cp.calmZoneRgb}, ${(0.22 + fluid.smoothZoneGlow * 0.22).toFixed(3)})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(bx1, padT);
@@ -259,10 +263,15 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         ctx.lineTo(xs[m - 1], padT + plotH);
         ctx.closePath();
 
+        const ridgeGrad = ctx.createLinearGradient(padL, 0, padL + plotW, 0);
+        ridgeGrad.addColorStop(0, cp.waveStops[0]);
+        ridgeGrad.addColorStop(0.52, cp.waveStops[1]);
+        ridgeGrad.addColorStop(1, cp.waveStops[2]);
+
         const fillGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-        fillGrad.addColorStop(0, dark ? 'rgba(245, 158, 11, 0.52)' : 'rgba(245, 158, 11, 0.36)');
-        fillGrad.addColorStop(0.55, dark ? 'rgba(245, 158, 11, 0.16)' : 'rgba(245, 158, 11, 0.12)');
-        fillGrad.addColorStop(1, 'rgba(245, 158, 11, 0.01)');
+        fillGrad.addColorStop(0, cp.fillTopRgba);
+        fillGrad.addColorStop(0.55, cp.fillMidRgba);
+        fillGrad.addColorStop(1, 'rgba(0, 0, 0, 0.01)');
         ctx.fillStyle = fillGrad;
         ctx.fill();
 
@@ -270,8 +279,8 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         ctx.save();
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, m);
-        ctx.strokeStyle = accent;
-        ctx.globalAlpha = 0.28 + fluid.smoothZoneGlow * 0.2;
+        ctx.strokeStyle = ridgeGrad;
+        ctx.globalAlpha = 0.26 + fluid.smoothZoneGlow * 0.18;
         ctx.lineWidth = 6;
         ctx.lineJoin = 'round';
         ctx.lineCap = 'round';
@@ -280,9 +289,9 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         // Crisp luminous top crest
         ctx.beginPath();
         traceMonotoneSpline(ctx, xs, ys, m);
-        ctx.strokeStyle = fluid.smoothZoneGlow > 0.5 ? '#fbbf24' : accent;
+        ctx.strokeStyle = ridgeGrad;
         ctx.globalAlpha = 0.96;
-        ctx.lineWidth = 2.15;
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
 
@@ -292,7 +301,7 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
         const py = yForVal(peakVal);
 
         ctx.save();
-        ctx.strokeStyle = '#fbbf24';
+        ctx.strokeStyle = cp.waveStops[2];
         ctx.globalAlpha = 0.55;
         ctx.lineWidth = 1;
         ctx.setLineDash([2, 3]);
@@ -304,13 +313,13 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
 
         // Soft pulsing halo around crest dot
         const haloR = 6.5 + Math.sin(elapsed * 4.0) * 1.4;
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+        ctx.fillStyle = `rgba(${cp.waveSparkRgb}, 0.30)`;
         ctx.beginPath();
         ctx.arc(px, py, haloR, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = '#fef3c7';
-        ctx.strokeStyle = '#f59e0b';
+        ctx.fillStyle = cp.isDark ? '#ffffff' : cp.waveSparkHex;
+        ctx.strokeStyle = cp.waveStops[2];
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.arc(px, py, 3.3, 0, Math.PI * 2);
@@ -386,9 +395,10 @@ export const SuperfluidSpectrumCanvas: React.FC<SuperfluidSpectrumCanvasProps> =
       setHoverReadout(null);
     }, []);
 
+    const isOled = getActiveHeartTheme().oledCharts;
     return (
       <div
-        className={`relative w-full ${heightClass} select-none`}
+        className={`relative w-full ${heightClass} select-none ${isOled ? 'heart-oled-well rounded-xl overflow-hidden' : ''}`}
         onMouseMove={handlePointerMove}
         onMouseLeave={handlePointerLeave}
       >

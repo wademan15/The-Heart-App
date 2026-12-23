@@ -13,12 +13,8 @@ export interface IntuitiveBentoSurface {
 
 export function getIntuitiveBentoSurface(isDarkMode: boolean): IntuitiveBentoSurface {
   return {
-    cardSurface: isDarkMode
-      ? 'bg-[rgb(var(--ht-card-rgb)/0.94)] border-slate-800/80 heart-card-elevated'
-      : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-slate-200/95 heart-card-elevated',
-    innerSurface: isDarkMode
-      ? 'bg-[rgb(var(--ht-card-inner-rgb)/0.94)] border-slate-800/90'
-      : 'bg-[rgb(var(--ht-card-inner-rgb)/0.94)] border-slate-200',
+    cardSurface: 'heart-bento-card border-[rgb(var(--ht-border-rgb)/0.78)]',
+    innerSurface: 'heart-inner-well border-[rgb(var(--ht-border-rgb)/0.72)]',
     subtleText: isDarkMode ? 'text-slate-400' : 'text-slate-600',
     headingText: isDarkMode ? 'text-slate-100' : 'text-slate-900'
   };
@@ -155,19 +151,25 @@ export const SegmentedReserveBar: React.FC<{
         return (
           <div
             key={idx}
-            className={`h-6 rounded-md transition-colors duration-300 ${
+            className={`h-6 rounded-md transition-all duration-300 ${
               lit
-                ? idx >= 6
-                  ? isDarkMode
-                    ? 'bg-teal-400'
-                    : 'bg-teal-600'
-                  : isDarkMode
-                    ? 'bg-sky-400'
-                    : 'bg-sky-600'
+                ? 'shadow-[inset_0_1px_0_rgba(255,255,255,0.3)]'
                 : isDarkMode
-                  ? 'bg-slate-800/80'
-                  : 'bg-slate-200'
+                  ? 'bg-slate-800/75'
+                  : 'bg-slate-200/85'
             }`}
+            style={
+              lit
+                ? {
+                    backgroundColor:
+                      idx >= 7
+                        ? 'var(--ht-wave-2)'
+                        : idx >= 4
+                          ? 'var(--ht-wave-1)'
+                          : 'var(--ht-wave-0)'
+                  }
+                : undefined
+            }
           />
         );
       })}

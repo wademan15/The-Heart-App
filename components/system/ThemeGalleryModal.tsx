@@ -7,6 +7,7 @@ import {
   type HeartTheme,
   type ThemeCategory
 } from '../../config/themes';
+import { resolvePublicAssetUrl } from '../../services/themeRuntime';
 
 interface ThemeGalleryModalProps {
   isOpen: boolean;
@@ -34,6 +35,10 @@ const ThemePreviewCard: React.FC<{
   const typo = getTypographyStack(theme.typography);
   const categoryLabel =
     THEME_CATEGORIES.find(c => c.id === theme.category)?.label ?? theme.category;
+  const backdropUrl = resolvePublicAssetUrl(theme.backdropFile);
+  const waveGradId = `tg-wave-${theme.id}`;
+  const miniWellBg = theme.oledCharts ? '#090c11' : theme.surfaces.cardInner;
+  const miniTextOnDial = theme.oledCharts ? '#f8fafc' : theme.ink.text;
 
   return (
     <button
@@ -41,49 +46,60 @@ const ThemePreviewCard: React.FC<{
       onClick={onSelect}
       aria-pressed={isActive}
       data-theme-card={theme.id}
-      className="group relative text-left rounded-2xl border overflow-hidden transition-all duration-200 focus:outline-none focus-visible:ring-2 flex flex-col"
+      className="group relative text-left rounded-2xl border overflow-hidden transition-all duration-200 focus:outline-none focus-visible:ring-2 flex flex-col hover:-translate-y-0.5"
       style={{
-        backgroundColor: isDarkMode ? 'rgba(var(--ht-card-rgb), 0.94)' : 'rgba(var(--ht-card-rgb), 0.98)',
-        borderColor: isActive ? theme.accents.primary : isDarkMode ? 'rgb(var(--ht-s700))' : 'rgb(var(--ht-s200))',
+        backgroundColor: isDarkMode ? 'rgb(var(--ht-card-rgb) / 0.88)' : 'rgb(var(--ht-card-rgb) / 0.94)',
+        borderColor: isActive
+          ? theme.accents.primary
+          : isDarkMode
+            ? 'rgb(var(--ht-border-rgb) / 0.82)'
+            : 'rgb(var(--ht-border-rgb) / 0.88)',
         boxShadow: isActive
-          ? `0 0 0 1px ${theme.accents.primary}, 0 14px 30px -16px rgba(0,0,0,0.45)`
-          : '0 8px 22px -18px rgba(0,0,0,0.35)'
+          ? `0 0 0 1px ${theme.accents.primary}, 0 16px 32px -16px rgba(0,0,0,0.48)`
+          : '0 10px 24px -18px rgba(0,0,0,0.38)'
       }}
     >
-      {/* Miniature Architectural Environment Preview */}
+      {/* Real Backdrop Texture + Frosted Mini Console Preview */}
       <div
-        className="relative h-28 w-full p-2.5 overflow-hidden border-b flex flex-col justify-between"
+        className="relative h-32 w-full p-2.5 overflow-hidden border-b flex flex-col justify-between"
         style={{
           backgroundColor: theme.surfaces.bg,
-          backgroundImage: theme.atmosphere.ambientCss,
+          backgroundImage: `${theme.atmosphere.ambientVeilCss}, url("${backdropUrl}")`,
+          backgroundSize: 'cover, cover',
+          backgroundPosition: 'center, center',
           borderColor: theme.surfaces.border
         }}
       >
         {/* Top miniature bar */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className="w-2 h-2 rounded-full shrink-0"
+              className="w-2 h-2 rounded-full shrink-0 ring-1 ring-black/15"
               style={{ backgroundColor: theme.accents.primary }}
             />
             <span
-              className="text-[10px] font-medium truncate"
-              style={{ color: theme.ink.textSoft, fontFamily: typo.body }}
+              className="text-[10px] font-semibold truncate px-1.5 py-0.5 rounded-full backdrop-blur-md"
+              style={{
+                color: theme.ink.text,
+                fontFamily: typo.body,
+                backgroundColor: `rgba(${theme.uiConfig.cardRgb}, 0.68)`,
+                border: `1px solid ${theme.atmosphere.metallicTrimHex}55`
+              }}
             >
               {categoryLabel}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <span
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono shrink-0"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono shrink-0 backdrop-blur-md"
               style={{
-                backgroundColor: theme.surfaces.card,
-                color: theme.ink.textMuted,
-                border: `1px solid ${theme.surfaces.border}`
+                backgroundColor: `rgba(${theme.uiConfig.cardRgb}, 0.78)`,
+                color: theme.ink.textSoft,
+                border: `1px solid ${theme.atmosphere.metallicTrimHex}55`
               }}
             >
               {theme.mode === 'light' ? <Sun size={9} /> : <Moon size={9} />}
-              <span>{theme.mode === 'light' ? 'Day' : 'Night'}</span>
+              <span>{theme.modeBadgeLabel}</span>
             </span>
             {isActive && (
               <span
@@ -100,43 +116,55 @@ const ThemePreviewCard: React.FC<{
           </div>
         </div>
 
-        {/* Miniature console card + heart-breath curves + balance ring */}
-        <div className="flex items-stretch gap-2 mt-1.5">
+        {/* Translucent frosted mini console card + 3-stop wave + sculpted mini dial */}
+        <div className="relative z-10 flex items-stretch gap-2 mt-1.5">
           <div
-            className="flex-1 min-w-0 rounded-lg border px-2 py-1.5 flex flex-col justify-between"
+            className="flex-1 min-w-0 rounded-lg border p-1.5 flex flex-col justify-between backdrop-blur-md"
             style={{
-              backgroundColor: theme.surfaces.card,
-              borderColor: theme.surfaces.border,
+              backgroundColor: `rgba(${theme.uiConfig.cardRgb}, ${Math.max(0.58, theme.atmosphere.cardBgAlpha)})`,
+              borderColor: `${theme.atmosphere.metallicTrimHex}70`,
               boxShadow: `inset 0 1px 0 ${theme.atmosphere.cardRim}`
             }}
           >
-            <svg viewBox="0 0 196 42" className="w-full h-9 block overflow-visible" aria-hidden="true">
-              <path
-                d={MINI_BREATH_PATH}
-                fill="none"
-                stroke={theme.accents.breath}
-                strokeWidth="1.5"
-                strokeDasharray="3 3"
-                opacity="0.72"
-              />
-              <path
-                d={MINI_WAVE_PATH}
-                fill="none"
-                stroke={theme.accents.harmony}
-                strokeWidth="5"
-                strokeLinecap="round"
-                opacity="0.22"
-              />
-              <path
-                d={MINI_WAVE_PATH}
-                fill="none"
-                stroke={theme.accents.harmony}
-                strokeWidth="2.1"
-                strokeLinecap="round"
-              />
-              <circle cx="168" cy="17" r="3" fill={theme.accents.harmony} />
-            </svg>
-            <div className="flex items-center justify-between gap-1 mt-0.5">
+            <div
+              className="rounded-md px-1 py-0.5 overflow-hidden"
+              style={{ backgroundColor: miniWellBg }}
+            >
+              <svg viewBox="0 0 196 42" className="w-full h-9 block overflow-visible" aria-hidden="true">
+                <defs>
+                  <linearGradient id={waveGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor={theme.canvas.waveStops[0]} />
+                    <stop offset="52%" stopColor={theme.canvas.waveStops[1]} />
+                    <stop offset="100%" stopColor={theme.canvas.waveStops[2]} />
+                  </linearGradient>
+                </defs>
+                <path
+                  d={MINI_BREATH_PATH}
+                  fill="none"
+                  stroke={theme.accents.breath}
+                  strokeWidth="1.4"
+                  strokeDasharray="3 3"
+                  opacity="0.7"
+                />
+                <path
+                  d={MINI_WAVE_PATH}
+                  fill="none"
+                  stroke={`url(#${waveGradId})`}
+                  strokeWidth="5.2"
+                  strokeLinecap="round"
+                  opacity="0.26"
+                />
+                <path
+                  d={MINI_WAVE_PATH}
+                  fill="none"
+                  stroke={`url(#${waveGradId})`}
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+                <circle cx="168" cy="17" r="3" fill={theme.canvas.waveSparkHex} />
+              </svg>
+            </div>
+            <div className="flex items-center justify-between gap-1 mt-1 px-0.5">
               <span
                 className="text-[9px] font-mono tabular-nums"
                 style={{ color: theme.ink.textMuted }}
@@ -156,40 +184,50 @@ const ThemePreviewCard: React.FC<{
           </div>
 
           <div
-            className="w-14 shrink-0 rounded-lg border flex items-center justify-center"
+            className="w-14 shrink-0 rounded-lg border flex items-center justify-center backdrop-blur-md"
             style={{
-              backgroundColor: theme.surfaces.card,
-              borderColor: theme.surfaces.border
+              backgroundColor: `rgba(${theme.uiConfig.cardRgb}, ${Math.max(0.62, theme.atmosphere.cardBgAlpha)})`,
+              borderColor: `${theme.atmosphere.metallicTrimHex}70`,
+              boxShadow: `inset 0 1px 0 ${theme.atmosphere.cardRim}`
             }}
           >
-            <svg viewBox="0 0 40 40" className="w-10 h-10" aria-hidden="true">
+            <svg viewBox="0 0 44 44" className="w-11 h-11" aria-hidden="true">
               <circle
-                cx="20"
-                cy="20"
+                cx="22"
+                cy="22"
+                r="19"
+                fill={theme.oledCharts ? '#090c11' : 'none'}
+                stroke={theme.atmosphere.metallicTrimHex}
+                strokeWidth="1.2"
+                strokeOpacity="0.65"
+              />
+              <circle
+                cx="22"
+                cy="22"
                 r="14"
                 fill="none"
                 stroke={theme.canvas.ringTrack}
-                strokeWidth="3.5"
+                strokeWidth="3.2"
               />
               <circle
-                cx="20"
-                cy="20"
+                cx="22"
+                cy="22"
                 r="14"
                 fill="none"
-                stroke={theme.accents.warmth}
-                strokeWidth="3.5"
+                stroke={`url(#${waveGradId})`}
+                strokeWidth="3.2"
                 strokeLinecap="round"
                 strokeDasharray="66 88"
-                transform="rotate(-90 20 20)"
+                transform="rotate(-90 22 22)"
               />
               <text
-                x="20"
-                y="23"
+                x="22"
+                y="25.5"
                 textAnchor="middle"
                 fontSize="9.5"
                 fontWeight="700"
                 fontFamily="monospace"
-                fill={theme.ink.text}
+                fill={miniTextOnDial}
               >
                 84
               </text>
@@ -225,14 +263,14 @@ const ThemePreviewCard: React.FC<{
           </p>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/30 dark:border-slate-800/80">
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[rgb(var(--ht-border-rgb)/0.45)]">
           <div className="flex items-center gap-1" aria-label="Theme color swatches">
             {[
               theme.surfaces.bg,
-              theme.surfaces.card,
-              theme.accents.primary,
-              theme.accents.harmony,
-              theme.accents.warmth
+              theme.canvas.waveStops[0],
+              theme.canvas.waveStops[1],
+              theme.canvas.waveStops[2],
+              theme.accents.primary
             ].map((hex, idx) => (
               <span
                 key={`${theme.id}-sw-${idx}`}
@@ -296,8 +334,8 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
   if (!isOpen) return null;
 
   const surfaceCls = isDarkMode
-    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.98)] border-slate-700/80 text-slate-100'
-    : 'bg-[rgb(var(--ht-card-rgb)/0.99)] border-slate-200 text-slate-900';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.94)] border-[rgb(var(--ht-border-rgb)/0.85)] text-slate-100'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.96)] border-[rgb(var(--ht-border-rgb)/0.90)] text-slate-900';
 
   const pillCls = (selected: boolean) =>
     selected
@@ -309,20 +347,20 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
   return (
     <div
       data-heart-chrome="true"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/65 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/65 backdrop-blur-md"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Atmosphere and Themes Gallery"
     >
       <div
-        className={`relative w-full max-w-6xl max-h-[90vh] border rounded-2xl shadow-2xl overflow-hidden flex flex-col heart-card-elevated ${surfaceCls}`}
+        className={`relative w-full max-w-6xl max-h-[90vh] border rounded-2xl shadow-2xl overflow-hidden flex flex-col heart-card-elevated backdrop-blur-xl ${surfaceCls}`}
         onClick={e => e.stopPropagation()}
       >
         {/* Studio Header */}
         <div
           className={`px-4 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${
-            isDarkMode ? 'border-slate-800/85 bg-slate-900/40' : 'border-slate-200 bg-slate-50/75'
+            isDarkMode ? 'border-[rgb(var(--ht-border-rgb)/0.65)] bg-slate-900/35' : 'border-[rgb(var(--ht-border-rgb)/0.7)] bg-slate-50/70'
           }`}
         >
           <div className="min-w-0">
@@ -355,7 +393,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
               </span>
             </div>
             <p className={`text-xs mt-1 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-              20 curated environments — live preview across every instrument, canvas, and typography scale.
+              20 tactile material environments with bespoke backdrops, sculpted dials, and polychromatic waves across all 44 modules.
             </p>
           </div>
 
@@ -390,7 +428,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
         {/* Filter Strip */}
         <div
           className={`px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-            isDarkMode ? 'border-slate-800/75 bg-slate-950/35' : 'border-slate-200 bg-white/60'
+            isDarkMode ? 'border-[rgb(var(--ht-border-rgb)/0.5)] bg-slate-950/30' : 'border-[rgb(var(--ht-border-rgb)/0.55)] bg-white/55'
           }`}
         >
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by theme collection">

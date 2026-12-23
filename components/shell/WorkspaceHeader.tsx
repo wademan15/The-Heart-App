@@ -358,12 +358,12 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   const activeTheme = getHeartThemeById(activeThemeId);
 
   const surfaceBg = isDarkMode
-    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.94)] backdrop-blur-md border-slate-800/80'
-    : 'bg-[rgb(var(--ht-card-rgb)/0.96)] backdrop-blur-md border-slate-200';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.80)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.65)]'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.84)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.72)]';
 
   const toolbarBg = isDarkMode
-    ? 'bg-[rgb(var(--ht-bg-rgb)/0.88)] backdrop-blur-md border-slate-800/70'
-    : 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.94)] backdrop-blur-md border-slate-200';
+    ? 'bg-[rgb(var(--ht-bg-rgb)/0.74)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.58)]'
+    : 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.80)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.68)]';
 
   const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
     isDarkMode
@@ -549,7 +549,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 type="button"
                 onClick={onConnectBluetooth}
                 disabled={isConnecting}
-                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 shadow-sm"
+                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 heart-primary-cta"
                 style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
               >
                 <Bluetooth size={13} />

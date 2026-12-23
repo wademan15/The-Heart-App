@@ -172,9 +172,7 @@ export const ConsolidatedSuiteShell: React.FC<ConsolidatedSuiteShellProps> = ({
             ) : (
               <EmbeddedInSuiteContext.Provider value={true}>
                 <div
-                  className={`rounded-xl border overflow-hidden min-w-0 ${
-                    isDarkMode ? 'border-slate-800/75 bg-slate-950/30' : 'border-slate-200/90 bg-slate-50/40'
-                  }`}
+                  className="rounded-xl border overflow-hidden min-w-0 heart-inner-well border-[rgb(var(--ht-border-rgb)/0.65)]"
                 >
                   {resolvedTab.render()}
                 </div>

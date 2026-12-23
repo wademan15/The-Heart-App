@@ -335,7 +335,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     const headerStyle: React.CSSProperties = isEmbedded
         ? {
             borderColor,
-            backgroundColor: isDarkMode ? 'rgba(15, 23, 42, 0.35)' : 'rgba(248, 250, 252, 0.85)'
+            backgroundColor: 'rgb(var(--ht-card-inner-rgb) / 0.52)'
         }
         : {
             borderColor,
@@ -351,7 +351,7 @@ export const ModuleWrapper: React.FC<ModuleWrapperProps> = ({
     return (
         <div
             id={isFocused ? undefined : `module-${id}`}
-            className="relative flex flex-col overflow-hidden group scroll-mt-20 md:scroll-mt-32 h-full w-full max-w-full"
+            className={`relative flex flex-col overflow-hidden group scroll-mt-20 md:scroll-mt-32 h-full w-full max-w-full ${isEmbedded ? '' : 'heart-module-card'}`}
             style={wrapperStyle}
             onDragOver={(e) => onDragOverProp && onDragOverProp(e, index)}
             onDrop={(e) => onDrop && onDrop(e, index)}

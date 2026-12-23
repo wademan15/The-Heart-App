@@ -232,8 +232,8 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   if (!isOpen) return null;
 
   const railBg = isDarkMode
-    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.98)] border-slate-800/80'
-    : 'bg-[rgb(var(--ht-card-rgb)/0.98)] border-slate-200';
+    ? 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.88)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.68)]'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.90)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.72)]';
   const activeTheme = getHeartThemeById(activeThemeId);
 
   const borderCls = isDarkMode ? 'border-slate-800/80' : 'border-slate-200';

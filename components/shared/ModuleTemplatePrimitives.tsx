@@ -126,8 +126,8 @@ export const ActionToggleButton: React.FC<ActionToggleButtonProps> = ({
 }) => {
   const activeCls = isDarkMode ? ACCENT_ACTIVE_DARK[accent] : ACCENT_ACTIVE_LIGHT[accent];
   const inactiveCls = isDarkMode
-    ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
-    : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300';
+    ? 'border-[rgb(var(--ht-border-rgb)/0.72)] bg-[rgb(var(--ht-card-inner-rgb)/0.72)] text-slate-300 hover:text-white hover:border-[rgb(var(--ht-metallic-trim-rgb)/0.55)]'
+    : 'border-[rgb(var(--ht-border-rgb)/0.75)] bg-[rgb(var(--ht-card-rgb)/0.85)] text-slate-700 hover:text-slate-950 hover:border-[rgb(var(--ht-metallic-trim-rgb)/0.65)]';
 
   return (
     <button

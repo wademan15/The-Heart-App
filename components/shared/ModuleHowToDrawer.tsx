@@ -38,12 +38,12 @@ export const ModuleHowToDrawer: React.FC<ModuleHowToDrawerProps> = ({
   const accent = accentColor || guide.accentColor || '#06b6d4';
 
   const containerCls = isDarkMode
-    ? 'bg-[#080d18] border-slate-800/90 text-slate-200'
-    : 'bg-slate-50/95 border-slate-200 text-slate-800';
+    ? 'bg-[rgb(var(--ht-card-inner-rgb)/0.82)] border-[rgb(var(--ht-border-rgb)/0.72)] text-slate-200'
+    : 'bg-[rgb(var(--ht-card-inner-rgb)/0.85)] border-[rgb(var(--ht-border-rgb)/0.75)] text-slate-800';
 
   const stepCardCls = isDarkMode
-    ? 'bg-slate-900/65 border-slate-800/80'
-    : 'bg-white border-slate-200/90';
+    ? 'bg-[rgb(var(--ht-card-rgb)/0.72)] border-[rgb(var(--ht-border-rgb)/0.68)]'
+    : 'bg-[rgb(var(--ht-card-rgb)/0.88)] border-[rgb(var(--ht-border-rgb)/0.72)]';
 
   const mutedTextCls = isDarkMode ? 'text-slate-400' : 'text-slate-600';
   const bodyTextCls = isDarkMode ? 'text-slate-200' : 'text-slate-800';
