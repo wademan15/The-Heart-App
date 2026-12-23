@@ -224,25 +224,25 @@ export const SessionCompleteCard: React.FC<SessionCompleteCardProps> = ({
       {/* Before -> After Summary */}
       <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
-          <div className={`text-[10px] font-sans ${mutedCls}`}>Heart Rate</div>
-          <div className="text-sm font-semibold mt-0.5">
-            {`${entry.beforeBpm > 0 ? entry.beforeBpm : '--'} to ${entry.afterBpm > 0 ? entry.afterBpm : '--'} BPM`}
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Heart Rate (BPM)</div>
+          <div className="text-xs sm:text-sm font-semibold mt-0.5 whitespace-nowrap">
+            {`${entry.beforeBpm > 0 ? entry.beforeBpm : '--'} to ${entry.afterBpm > 0 ? entry.afterBpm : '--'}`}
           </div>
           <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBpm, ' BPM')}</div>
         </div>
 
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
-          <div className={`text-[10px] font-sans ${mutedCls}`}>Balance</div>
-          <div className="text-sm font-semibold mt-0.5">
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Balance (/100)</div>
+          <div className="text-xs sm:text-sm font-semibold mt-0.5 whitespace-nowrap">
             {`${entry.beforeBalance > 0 ? entry.beforeBalance : '--'} to ${entry.afterBalance > 0 ? entry.afterBalance : '--'}`}
           </div>
           <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaBal, ' pts')}</div>
         </div>
 
         <div className={`rounded-xl border p-2.5 ${isDarkMode ? 'border-slate-800/80 bg-slate-950/50' : 'border-slate-200 bg-white'}`}>
-          <div className={`text-[10px] font-sans ${mutedCls}`}>Calm HRV</div>
-          <div className="text-sm font-semibold mt-0.5">
-            {`${entry.beforeHrvMs > 0 ? entry.beforeHrvMs : '--'} to ${entry.afterHrvMs > 0 ? entry.afterHrvMs : '--'} ms`}
+          <div className={`text-[10px] font-sans ${mutedCls}`}>Calm HRV (ms)</div>
+          <div className="text-xs sm:text-sm font-semibold mt-0.5 whitespace-nowrap">
+            {`${entry.beforeHrvMs > 0 ? entry.beforeHrvMs : '--'} to ${entry.afterHrvMs > 0 ? entry.afterHrvMs : '--'}`}
           </div>
           <div className={`text-[10.5px] ${mutedCls}`}>{fmtDelta(deltaHrv, ' ms')}</div>
         </div>
@@ -538,7 +538,9 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
         </p>
 
         {/* Live 5-Step Heart-Swing Comparison Bars */}
-        <div className="grid grid-cols-5 gap-2 pt-1">
+        <div className="space-y-1">
+          <div className={`text-[10px] font-mono text-right ${mutedCls}`}>Sync score (0-100)</div>
+          <div className="grid grid-cols-5 gap-2 pt-0.5">
           {scored.map((m, idx) => {
             const isCurrent = !finished && idx === stepIdx;
             const isWinner = finished && winner?.rate === m.rate && !m.skippedForComfort;
@@ -568,6 +570,7 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
               </div>
             );
           })}
+          </div>
         </div>
 
         {comfortNote && (
@@ -642,6 +645,19 @@ export const SweetSpotWizardModal: React.FC<SweetSpotWizardModalProps> = ({
             >
               {lockedRate !== null ? `Locked ${lockedRate.toFixed(1)}/min` : 'Lock Across All Views'}
             </button>
+            {lockedRate !== null && (
+              <button
+                type="button"
+                onClick={onClose}
+                className={`min-h-[42px] px-4 rounded-xl border text-xs font-semibold transition-colors ${
+                  isDarkMode
+                    ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 hover:bg-teal-500/30'
+                    : 'border-teal-600 bg-teal-50 text-teal-900 hover:bg-teal-100'
+                }`}
+              >
+                Done
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

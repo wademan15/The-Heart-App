@@ -229,7 +229,7 @@ export const HvmbIntuitiveBento: React.FC<HvmbIntuitiveBentoProps> = ({
             </div>
 
             {stageMode === '3d' && (
-              <div role="group" aria-label="Camera angle" className={pillGroupClass}>
+              <div role="group" aria-label="Camera angle" className={`${pillGroupClass} hidden sm:inline-flex`}>
                 {cameraPresets.map(preset => (
                   <button
                     key={preset.id}

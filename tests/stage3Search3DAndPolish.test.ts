@@ -47,6 +47,10 @@ test('everydaySearch matches stems, multi-word queries, and everyday synonyms', 
   assert.ok(
     scoreEverydayMatch('partner', ['Dyadic Two-Heart Sync', 'couple plv']) > 0
   );
+  assert.ok(
+    scoreEverydayMatch('3D Heart & Rhythm Fields', ['3D Heart & Field Visuals', 'hvmb dipole']) > 0,
+    'stopwords and field/rhythm synonyms should match 3D Heart & Field Visuals'
+  );
   assert.equal(
     scoreEverydayMatch('zzzzqwerty', ['Breath Pacer Studio', 'calm relax sleep']),
     0,

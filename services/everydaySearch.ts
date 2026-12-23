@@ -77,6 +77,7 @@ const SYNONYM_GROUPS: string[][] = [
   ['export', 'download', 'csv', 'json', 'share', 'card', 'png', 'save', 'backup', 'import'],
   ['partner', 'couple', 'two', 'dyadic', 'together', 'sync'],
   ['3d', 'temple', 'alien', 'chamber', 'immersion', 'immerse', 'spiral', 'hvmb'],
+  ['field', 'fields', 'visual', 'visuals', 'rhythm', '3d', 'braid', 'dipole', 'magnetic'],
   ['solar', 'space', 'weather', 'noaa', 'geomagnetic', 'kp', 'schumann'],
   ['theme', 'color', 'palette', 'dark', 'light', 'day', 'night', 'gallery'],
   ['blind', 'interoception', 'awareness', 'schandry', 'count', 'counting'],
@@ -135,12 +136,16 @@ export function expandEverydaySynonyms(token: string): string[] {
  * Returns 0 if any query token fails to match across the provided fields.
  * Higher scores indicate stronger title/prefix matches.
  */
+const SEARCH_STOPWORDS = new Set(['and', 'or', 'the', 'of', 'for', 'to', 'in', 'with', 'a', 'an']);
+
 export function scoreEverydayMatch(
   query: string,
   fields: Array<string | undefined | null>
 ): number {
-  const qTokens = normalizeSearchTokens(query);
-  if (qTokens.length === 0) return 1;
+  const rawTokens = normalizeSearchTokens(query);
+  if (rawTokens.length === 0) return 1;
+  const nonStop = rawTokens.filter(t => !SEARCH_STOPWORDS.has(t));
+  const qTokens = nonStop.length > 0 ? nonStop : rawTokens;
 
   // Special everyday phrase boosts: "no strap", "no gear", "heart rate", "sweet spot"
   const rawQuery = query.trim().toLowerCase();

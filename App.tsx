@@ -3446,7 +3446,12 @@ export const App: React.FC = () => {
                       <div
                         key={id}
                         id={`module-slot-${id}`}
-                        style={{ scrollMarginTop: 'calc(var(--shell-header-h, 76px) + 12px)' }}
+                        style={{
+                          scrollMarginTop:
+                            activeLayoutId === 'grand_unification'
+                              ? 'calc(var(--shell-header-h, 100px) + 68px)'
+                              : 'calc(var(--shell-header-h, 76px) + 12px)'
+                        }}
                         className={`relative min-w-0 ${
                           gridMode === 'bento' && isWide ? 'xl:col-span-2' : ''
                         }`}

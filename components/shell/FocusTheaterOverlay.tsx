@@ -124,8 +124,8 @@ export const FocusTheaterOverlay: React.FC<FocusTheaterOverlayProps> = ({
     ? 'border-slate-800 bg-slate-900/80 text-slate-300 hover:text-white hover:border-slate-700'
     : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300';
 
-  const showCoherence = coherenceReady && bpm > 0;
-  const showVagal = vagalReady && bpm > 0;
+  const showCoherence = !blindLocked && coherenceReady && bpm > 0;
+  const showVagal = !blindLocked && vagalReady && bpm > 0;
 
   return (
     <div

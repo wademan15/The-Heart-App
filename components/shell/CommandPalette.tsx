@@ -95,7 +95,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
           id: `ws-${ws.id}`,
           label: ws.name,
-          sublabel: `${ws.modules.length} instruments · Switch workspace`,
+          sublabel: `${ws.modules.length} ${ws.modules.length === 1 ? 'instrument' : 'instruments'} · Switch workspace`,
           category: 'Workspace',
           onSelect: () => {
             onSelectWorkspace(ws.id);

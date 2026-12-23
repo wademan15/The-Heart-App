@@ -215,8 +215,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
 
   const isIntuitive = globalLens === 'INTUITIVE';
   const hasLiveBpm = bpm > 0;
-  const showCoherence = hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
-  const showVagal = hasLiveBpm && (vagalReady ?? rmssd > 0);
+  const showCoherence = !blindLocked && hasLiveBpm && (coherenceReady ?? coherenceScore > 0);
+  const showVagal = !blindLocked && hasLiveBpm && (vagalReady ?? rmssd > 0);
   const shellHeaderRef = useRef<HTMLDivElement>(null);
   const soundPopoverRef = useRef<HTMLDivElement>(null);
   const voicePopoverRef = useRef<HTMLDivElement>(null);
