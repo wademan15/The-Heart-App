@@ -1648,8 +1648,8 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             }}
             className={`shrink-0 min-w-[36px] min-h-[36px] inline-flex items-center justify-center p-1.5 sm:p-2 rounded-full border transition-colors ${
               showIrisDrawer
-                ? 'border-amber-300/65 bg-amber-950/85 text-amber-100'
-                : 'border-slate-500/30 bg-[#040814]/[0.90] text-slate-200/85 hover:border-cyan-300/50 hover:text-cyan-100'
+                ? 'border-amber-300/75 bg-amber-950/90 text-amber-100'
+                : 'border-amber-300/45 bg-[#040814]/[0.90] text-amber-100/95 hover:border-amber-300/75 hover:text-amber-50'
             }`}
             title={`Looks & Instruments for ${chamberSpec.name}`}
             aria-label="Open Chamber Looks and Instruments"
@@ -1794,15 +1794,23 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
           <span className="leading-snug">
             {props.isConnecting ? 'Looking for Bluetooth heart strap...' : props.btError}
           </span>
-          {!props.isConnecting && props.onDismissBtError && (
+          {props.isConnecting && props.onCancelConnect ? (
+            <button
+              type="button"
+              onClick={props.onCancelConnect}
+              className="shrink-0 min-h-[36px] px-3 rounded-lg border border-amber-300/60 bg-amber-500/20 text-[11px] font-medium text-amber-100 hover:bg-amber-500/30"
+            >
+              Cancel
+            </button>
+          ) : !props.isConnecting && props.onDismissBtError ? (
             <button
               type="button"
               onClick={props.onDismissBtError}
-              className="shrink-0 min-h-[32px] px-2.5 rounded-lg border border-slate-600/60 text-[11px] text-slate-200 hover:border-amber-300/60"
+              className="shrink-0 min-h-[36px] px-3 rounded-lg border border-slate-600/60 text-[11px] text-slate-200 hover:border-amber-300/60"
             >
               Dismiss
             </button>
-          )}
+          ) : null}
         </div>
       )}
 
@@ -1826,7 +1834,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={() => setShowIrisDrawer(false)}
-              className="text-xs text-slate-400 hover:text-slate-200 px-2 py-1"
+              className="min-h-[38px] min-w-[48px] px-3 rounded-lg border border-slate-600/50 bg-slate-900/70 text-xs text-slate-200 hover:text-white hover:border-amber-300/55 shrink-0"
             >
               Close
             </button>
@@ -1941,13 +1949,13 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 {liveFps !== null ? `${liveFps} FPS · ${liveFrameMs.toFixed(1)}ms` : '-- FPS'}
               </span>
             </div>
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {QUALITY_PILLS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setQualityPreset(opt.id)}
-                  className={`py-1 px-2 rounded-md border text-[9px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap ${
+                  className={`min-h-[36px] px-2.5 inline-flex items-center rounded-md border text-[10px] uppercase tracking-[0.06em] transition-colors whitespace-nowrap ${
                     qualityPreset === opt.id
                       ? 'border-cyan-300/70 bg-cyan-400/20 text-cyan-100'
                       : 'border-slate-700/50 bg-slate-900/55 text-slate-300/85 hover:border-amber-300/45'
@@ -1964,7 +1972,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             <button
               type="button"
               onClick={toggleZenMode}
-              className="flex-1 py-1.5 rounded-lg border border-slate-600/40 bg-slate-800/50 text-[10px] uppercase tracking-[0.16em] text-slate-200 hover:border-cyan-400/40 transition-colors"
+              className="flex-1 min-h-[38px] py-1.5 rounded-lg border border-slate-600/40 bg-slate-800/50 text-[10px] uppercase tracking-[0.14em] text-slate-200 hover:border-cyan-400/40 transition-colors"
             >
               {zenMode ? 'Exit Zen' : 'Pure Zen Void'}
             </button>
@@ -1974,7 +1982,7 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
                 setShowIrisDrawer(false);
                 props.onSwitchToLabWorkspace();
               }}
-              className="flex-1 py-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-[10px] uppercase tracking-[0.16em] text-cyan-200 hover:bg-cyan-500/20 transition-colors"
+              className="flex-1 min-h-[38px] py-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 text-[10px] uppercase tracking-[0.14em] text-cyan-200 hover:bg-cyan-500/20 transition-colors"
             >
               Main Setup
             </button>
@@ -2083,9 +2091,9 @@ export const AlienTempleStage: React.FC<AlienStageProps> = React.memo((props) =>
             </button>
 
             {activeDockPopover === 'breath' && (
-              <div className="absolute bottom-full left-1/2 -translate-x-1/2 pb-3 z-[35]">
+              <div className="absolute bottom-full right-[-4.75rem] sm:left-1/2 sm:right-auto sm:-translate-x-1/2 pb-3 z-[35]">
                 <div className="pb-8 sm:pb-9">
-                <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl whitespace-nowrap">
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1 max-w-[calc(100vw-1.25rem)] w-max px-2.5 py-1.5 rounded-2xl sm:rounded-full bg-[#040814]/[0.95] border border-slate-600/35 shadow-2xl">
                   <button
                     type="button"
                     onClick={handleTogglePacer}

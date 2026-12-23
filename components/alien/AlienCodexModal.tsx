@@ -255,7 +255,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                     key={lk.code}
                     type="button"
                     onClick={() => setViewLook(idx as AlienLookIndex)}
-                    className={`px-2.5 py-1 rounded-full border text-[10px] tracking-[0.14em] uppercase transition-colors ${
+                    className={`min-w-[40px] min-h-[38px] px-3 inline-flex items-center justify-center rounded-full border text-[11px] tracking-[0.14em] uppercase transition-colors ${
                       sel
                         ? 'border-cyan-300/65 bg-cyan-400/18 text-cyan-100'
                         : 'border-slate-700/50 bg-slate-900/50 text-slate-400 hover:text-slate-200'
@@ -275,7 +275,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                     onStartTutorial(viewChamber, viewLook);
                     onClose();
                   }}
-                  className="px-2.5 py-1 rounded-full border border-cyan-300/50 bg-cyan-400/15 text-[10px] uppercase tracking-[0.15em] text-cyan-100 hover:bg-cyan-400/25 transition-colors shrink-0"
+                  className="min-h-[38px] px-3 inline-flex items-center rounded-full border border-cyan-300/50 bg-cyan-400/15 text-[10px] uppercase tracking-[0.14em] text-cyan-100 hover:bg-cyan-400/25 transition-colors shrink-0"
                 >
                   Visual Tutorial
                 </button>
@@ -287,7 +287,7 @@ export const AlienCodexModal: React.FC<AlienCodexModalProps> = ({
                     onJumpToLook(viewChamber, viewLook);
                     onClose();
                   }}
-                  className="px-3 py-1 rounded-full border border-amber-300/55 bg-amber-400/18 text-[10px] uppercase tracking-[0.16em] text-amber-100 hover:bg-amber-400/28 transition-colors shrink-0"
+                  className="min-h-[38px] px-3 inline-flex items-center rounded-full border border-amber-300/55 bg-amber-400/18 text-[10px] uppercase tracking-[0.14em] text-amber-100 hover:bg-amber-400/28 transition-colors shrink-0"
                 >
                   Enter {lookCodex.code}
                 </button>

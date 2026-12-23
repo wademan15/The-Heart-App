@@ -356,6 +356,7 @@ export const App: React.FC = () => {
   const [showDeepMetrics, setShowDeepMetrics] = useState<boolean>(initialPrefs.showDeepMetrics);
   const [welcomed, setWelcomed] = useState<boolean>(initialPrefs.welcomed);
   const [isPulseTapMode, setIsPulseTapMode] = useState<boolean>(false);
+  const [pulseTapBpm, setPulseTapBpm] = useState<number | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(() => wakeLockManager.isActive());
   const [protocolRemainingSec, setProtocolRemainingSec] = useState<number | null>(null);
   const protocolEndsAtRef = useRef<number | null>(null);
@@ -825,9 +826,11 @@ export const App: React.FC = () => {
       setModuleOrder(prev => (prev.includes(suiteId) ? prev : [suiteId, ...prev]));
       window.requestAnimationFrame(() => {
           window.setTimeout(() => {
-              const el = document.getElementById(`module-${suiteId}`);
+              const el =
+                  document.getElementById(`module-${suiteId}`) ||
+                  document.getElementById(`module-slot-${suiteId}`);
               el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 40);
+          }, 50);
       });
   }, []);
 
@@ -850,9 +853,11 @@ export const App: React.FC = () => {
       setModuleOrder(prev => (prev.includes(id) ? prev : [id, ...prev]));
       window.requestAnimationFrame(() => {
           window.setTimeout(() => {
-              const el = document.getElementById(`module-${id}`);
+              const el =
+                  document.getElementById(`module-${id}`) ||
+                  document.getElementById(`module-slot-${id}`);
               el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 40);
+          }, 50);
       });
   }, [activeLayoutId, handleOpenSuite]);
 
@@ -1188,6 +1193,24 @@ export const App: React.FC = () => {
   linkHandlersRef.current = { handleHrUpdate, processEcgBatch, processAccBatch, resetEngine };
   const heartLinkRef = useRef<HeartLink | null>(null);
   const connectingRef = useRef(false);
+  const btConnectGenRef = useRef(0);
+  const btChooserTimerRef = useRef<number | null>(null);
+
+  const clearBtChooserTimer = useCallback(() => {
+      if (btChooserTimerRef.current !== null) {
+          window.clearTimeout(btChooserTimerRef.current);
+          btChooserTimerRef.current = null;
+      }
+  }, []);
+
+  const cancelBluetoothConnect = useCallback(() => {
+      btConnectGenRef.current += 1;
+      clearBtChooserTimer();
+      connectingRef.current = false;
+      setIsConnecting(false);
+      setBtState('idle');
+      setError(null);
+  }, [clearBtChooserTimer]);
 
   const getHeartLink = useCallback((): HeartLink => {
       if (heartLinkRef.current) return heartLinkRef.current;
@@ -1600,6 +1623,8 @@ export const App: React.FC = () => {
   const connectBluetooth = async () => {
       if (connectingRef.current) return;
       if (isReplayingRef.current) stopReplay(true);
+      const gen = ++btConnectGenRef.current;
+      clearBtChooserTimer();
       connectingRef.current = true;
       setIsConnecting(true);
       setError(null);
@@ -1610,7 +1635,7 @@ export const App: React.FC = () => {
           }
           const nav = navigator as any;
           if (!nav.bluetooth) {
-              throw new Error("Web Bluetooth is not supported in this browser. Open this app in Chrome or Edge on desktop or Android.");
+              throw new Error("Web Bluetooth is not supported in this browser. Open this app in Chrome or Edge on desktop or Android (or Bluefy on iOS).");
           }
           if (typeof nav.bluetooth.getAvailability === 'function') {
               try {
@@ -1626,6 +1651,14 @@ export const App: React.FC = () => {
 
           let device: any;
           try {
+              btChooserTimerRef.current = window.setTimeout(() => {
+                  if (gen !== btConnectGenRef.current) return;
+                  if (connectingRef.current) {
+                      connectingRef.current = false;
+                      setIsConnecting(false);
+                      setError('No Bluetooth strap selected yet. If no browser popup appeared, open in Chrome or Edge (desktop/Android) or Bluefy on iOS, enable Bluetooth, moisten the strap pads, and tap Connect again.');
+                  }
+              }, 3200);
               device = await nav.bluetooth.requestDevice({
                   filters: [
                       { services: [HR_SERVICE] },
@@ -1640,6 +1673,8 @@ export const App: React.FC = () => {
                   optionalServices: [HR_SERVICE, BLE_BATTERY_SERVICE, POLAR_PMD_SERVICE, 'device_information']
               });
           } catch (pickErr: any) {
+              clearBtChooserTimer();
+              if (gen !== btConnectGenRef.current) return;
               // Closing the device chooser throws NotFoundError (localized across browser languages).
               if (pickErr?.name === 'NotFoundError') {
                   console.info('[Bluetooth] Device chooser cancelled');
@@ -1652,6 +1687,8 @@ export const App: React.FC = () => {
               }
               throw pickErr;
           }
+          clearBtChooserTimer();
+          if (gen !== btConnectGenRef.current) return;
 
           deviceRef.current = device;
           bleSessionStartedRef.current = false;
@@ -1663,14 +1700,19 @@ export const App: React.FC = () => {
           // HeartLink reports the outcome through onStatus.
           await getHeartLink().connect(device);
       } catch (err: any) {
+          clearBtChooserTimer();
+          if (gen !== btConnectGenRef.current) return;
           console.error('[Bluetooth]', err);
           if (!isConnectedRef.current) {
               setBtState('idle');
           }
           setError(err?.message || "Bluetooth connection failed. Check the strap is worn and moist, then try again.");
       } finally {
-          connectingRef.current = false;
-          setIsConnecting(false);
+          clearBtChooserTimer();
+          if (gen === btConnectGenRef.current) {
+              connectingRef.current = false;
+              setIsConnecting(false);
+          }
       }
   };
   const connectBluetoothRef = useRef(connectBluetooth);
@@ -2281,9 +2323,17 @@ export const App: React.FC = () => {
             isCameraActive={isOpticalGateActive}
             onToggleCamera={toggleOpticalGate}
             onConnectBluetooth={handleConnectBluetooth}
+            onCancelConnect={cancelBluetoothConnect}
+            isConnecting={isConnecting}
+            btError={error}
             onToggleSim={handleToggleSim}
             isPulseTapMode={isPulseTapMode}
-            onTogglePulseTap={() => setIsPulseTapMode(v => !v)}
+            onTogglePulseTap={() => setIsPulseTapMode(v => {
+              const next = !v;
+              if (!next) setPulseTapBpm(null);
+              return next;
+            })}
+            onPulseTapBpmChange={setPulseTapBpm}
             wakeLockActive={wakeLockActive}
             {...commonProps}
           />
@@ -2786,6 +2836,8 @@ export const App: React.FC = () => {
               simPreset={simPreset}
               onSelectSimPreset={setSimPreset}
               onConnectBluetooth={connectBluetooth}
+              onCancelConnect={cancelBluetoothConnect}
+              pulseTapBpm={isPulseTapMode ? pulseTapBpm : null}
               onDisconnect={() => {
                 setIsConnected(false);
                 setIsSimulating(false);
@@ -2952,6 +3004,7 @@ export const App: React.FC = () => {
                       isSimulating={isSimulating || isReplaying}
                       onToggleSim={handleToggleSim}
                       onConnectBluetooth={handleConnectBluetooth}
+                      onCancelConnect={cancelBluetoothConnect}
                       btError={error}
                       isConnecting={isConnecting}
                       onDismissBtError={() => {
@@ -3115,11 +3168,11 @@ export const App: React.FC = () => {
                             setError(null);
                             setBtNeedsNewTab(false);
                           }}
-                          className={
+                          className={`min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg ${
                             isNotice
                               ? isDarkMode ? 'text-amber-400 hover:text-amber-200' : 'text-amber-700 hover:text-amber-900'
                               : isDarkMode ? 'text-rose-400 hover:text-rose-200' : 'text-rose-700 hover:text-rose-900'
-                          }
+                          }`}
                           aria-label="Dismiss notice"
                         >
                           <X size={14} />
@@ -3146,6 +3199,8 @@ export const App: React.FC = () => {
                     return (
                       <div
                         key={id}
+                        id={`module-slot-${id}`}
+                        style={{ scrollMarginTop: 'calc(var(--shell-header-h, 76px) + 12px)' }}
                         className={`relative min-w-0 ${
                           gridMode === 'bento' && isWide ? 'xl:col-span-2' : ''
                         }`}

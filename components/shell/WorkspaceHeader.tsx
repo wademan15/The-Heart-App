@@ -70,6 +70,8 @@ interface WorkspaceHeaderProps {
   simPreset: SimPreset;
   onSelectSimPreset: (preset: SimPreset) => void;
   onConnectBluetooth: () => void;
+  onCancelConnect?: () => void;
+  pulseTapBpm?: number | null;
   onDisconnect: () => void;
   onToggleSim: () => void;
   pmdStats: PolarPmdStats | null;
@@ -140,6 +142,8 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   simPreset,
   onSelectSimPreset,
   onConnectBluetooth,
+  onCancelConnect,
+  pulseTapBpm = null,
   onDisconnect,
   onToggleSim,
   pmdStats,
@@ -425,7 +429,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                   onClick={() => onSelectLayout(preset.id)}
                   className={
                     isAlien
-                      ? `px-2 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all ${
+                      ? `min-h-[32px] px-2 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all inline-flex items-center ${
                           active
                             ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
                             : isDarkMode
@@ -458,9 +462,18 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
           <div className="md:hidden flex items-center gap-1 text-xs font-mono tabular-nums min-w-0">
             <span className={`whitespace-nowrap ${isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}`}>
-              {bpm > 0 ? Math.round(bpm) : '--'}
+              {pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'}
               <span className="text-[10px] text-slate-500 font-normal ml-0.5">BPM</span>
             </span>
+            {pulseTapBpm !== null ? (
+              <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+                TAP
+              </span>
+            ) : isSimulating && !isConnected ? (
+              <span className="px-1 py-0.5 rounded text-[8.5px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
+                DEMO
+              </span>
+            ) : null}
             <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
             <span
               className={`whitespace-nowrap ${
@@ -547,17 +560,16 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             ) : (
               <button
                 type="button"
-                onClick={onConnectBluetooth}
-                disabled={isConnecting}
-                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap shrink-0 heart-primary-cta"
+                onClick={isConnecting && onCancelConnect ? onCancelConnect : onConnectBluetooth}
+                className="h-9 inline-flex items-center gap-1 sm:gap-1.5 lg:gap-2 px-2 sm:px-2.5 lg:px-4 rounded-lg text-xs font-semibold transition-all hover:brightness-110 whitespace-nowrap shrink-0 heart-primary-cta"
                 style={{ backgroundColor: 'var(--ht-primary)', color: 'var(--ht-primary-on)' }}
               >
                 <Bluetooth size={13} />
                 <span className="hidden lg:inline">
-                  {isConnecting ? 'Choosing Sensor...' : 'Connect Polar H10'}
+                  {isConnecting ? 'Choosing... (Cancel)' : 'Connect Polar H10'}
                 </span>
                 <span className="lg:hidden">
-                  {isConnecting ? 'Choosing...' : 'Polar H10'}
+                  {isConnecting ? 'Cancel Scan' : 'Polar H10'}
                 </span>
               </button>
             )}
@@ -572,8 +584,17 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
           <div className="flex flex-wrap items-center gap-x-2 2xl:gap-x-3 gap-y-1.5 shrink-0 max-w-full">
             <div className="flex items-center gap-2 text-xs font-mono tabular-nums whitespace-nowrap shrink-0">
               <span className={isDarkMode ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold'}>
-                {bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
+                {pulseTapBpm !== null ? pulseTapBpm : bpm > 0 ? Math.round(bpm) : '--'} <span className="text-slate-500 font-normal">BPM</span>
               </span>
+              {pulseTapBpm !== null ? (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 leading-none">
+                  TAP
+                </span>
+              ) : isSimulating && !isConnected ? (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-400/40 leading-none">
+                  DEMO
+                </span>
+              ) : null}
               <span className={isDarkMode ? 'text-slate-700' : 'text-slate-300'} aria-hidden="true">·</span>
               <span
                 className={
@@ -795,7 +816,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                       onClick={() => fileInputRef.current?.click()}
                       aria-label="Load recorded session JSON"
                       title="Load a saved session .json file for live playback"
-                      className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                      className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
                         isDarkMode
                           ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                           : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
@@ -826,7 +847,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 aria-pressed={effectivePacerRunning}
                 aria-label="Toggle breath pacer"
                 title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`}
-                className={`h-7 px-2 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
                   effectivePacerRunning
                     ? isDarkMode
                       ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
@@ -958,7 +979,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 aria-expanded={soundPopoverOpen}
                 aria-label="Open Sound Studio Mixer"
                 title="Sound Studio Mixer (Starting Mixes, Channels, Heartbeat, Tuning & Halo)"
-                className={`h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                className={`min-w-[32px] min-h-[32px] h-8 px-2 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
                   soundPopoverOpen || soundState.active
                     ? isDarkMode
                       ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
@@ -1020,7 +1041,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
                 aria-expanded={voicePopoverOpen}
                 aria-label="Customize voice settings"
                 title="Customize Voice (Speaker, Speed, Pitch, Level)"
-                className={`h-8 px-1.5 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
+                className={`min-w-[32px] min-h-[32px] h-8 px-2 inline-flex items-center justify-center rounded-r-lg border text-xs transition-colors shrink-0 ${
                   voicePopoverOpen || cueCfg.voiceEnabled
                     ? isDarkMode
                       ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'

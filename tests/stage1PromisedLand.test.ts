@@ -63,6 +63,7 @@ test('workspacePrefs defaults to Calm Sanctuary Intuitive view and round-trips c
       door: 'science',
       activeLayoutId: 'clinical_hrv',
       globalLens: 'CLASSICAL',
+      simPreset: 'VAGAL_RECOVERY',
       userAge: 42,
       breathConfig: { inhale: 4.5, holdIn: 0, exhale: 6.5, holdOut: 0 },
       showDeepMetrics: true
@@ -74,6 +75,7 @@ test('workspacePrefs defaults to Calm Sanctuary Intuitive view and round-trips c
     assert.equal(loaded.door, 'science');
     assert.equal(loaded.activeLayoutId, 'clinical_hrv');
     assert.equal(loaded.globalLens, 'CLASSICAL');
+    assert.equal(loaded.simPreset, 'VAGAL_RECOVERY');
     assert.equal(loaded.userAge, 42);
     assert.equal(loaded.breathConfig.inhale, 4.5);
     assert.equal(loaded.breathConfig.exhale, 6.5);

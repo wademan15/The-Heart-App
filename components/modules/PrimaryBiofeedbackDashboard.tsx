@@ -96,9 +96,13 @@ export interface PrimaryBiofeedbackDashboardProps {
   isCameraActive?: boolean;
   onToggleCamera?: () => void;
   onConnectBluetooth?: () => void;
+  onCancelConnect?: () => void;
+  isConnecting?: boolean;
+  btError?: string | null;
   onToggleSim?: () => void;
   isPulseTapMode?: boolean;
   onTogglePulseTap?: () => void;
+  onPulseTapBpmChange?: (bpm: number | null) => void;
   wakeLockActive?: boolean;
   isMinimized: boolean;
   isPowered: boolean;
@@ -161,9 +165,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   isCameraActive = false,
   onToggleCamera,
   onConnectBluetooth,
+  onCancelConnect,
+  isConnecting = false,
+  btError = null,
   onToggleSim,
   isPulseTapMode = false,
   onTogglePulseTap,
+  onPulseTapBpmChange,
   wakeLockActive = false,
   isMinimized,
   isPowered,
@@ -192,13 +200,23 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
   const [tapReading, setTapReading] = useState<PulseTapReading>(() => tapDetectorRef.current.getState());
 
   const handlePulseTap = React.useCallback(() => {
-    setTapReading(tapDetectorRef.current.tap(Date.now()));
-  }, []);
+    const next = tapDetectorRef.current.tap(Date.now());
+    setTapReading(next);
+    onPulseTapBpmChange?.(next.bpm);
+  }, [onPulseTapBpmChange]);
 
   const handleResetPulseTap = React.useCallback(() => {
     tapDetectorRef.current.reset();
     setTapReading(tapDetectorRef.current.getState());
-  }, []);
+    onPulseTapBpmChange?.(null);
+  }, [onPulseTapBpmChange]);
+
+  useEffect(() => {
+    const cyc = breathConfig.inhale + breathConfig.holdIn + breathConfig.exhale + breathConfig.holdOut;
+    if (cyc > 1) {
+      setSelectedCadence(Number((60 / cyc).toFixed(1)));
+    }
+  }, [breathConfig]);
 
   useEffect(() => {
     if (!isPulseTapMode) return;
@@ -1131,11 +1149,6 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </span>
         </div>
       }
-      coachingCue={{
-        intuitive: holistic.plainGuidance,
-        empirical: holistic.empiricalGuidance
-      }}
-      coachingAccentColor={displayAccentHex}
       isMinimized={isMinimized}
       isPowered={isPowered}
       onToggleMinimize={onToggleMinimize}
@@ -1150,36 +1163,40 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
       isDarkMode={isDarkMode}
       hideMobileWindowControls
     >
-      <div className="flex flex-col gap-3.5 min-w-0">
+      <div className="flex flex-col gap-3 min-w-0">
         {/* CALM SANCTUARY FRONT DOOR BAR (3-Door Switcher, Signal Sources, One-Tap Protocols) */}
-        <div className={`rounded-xl border p-3 sm:p-3.5 flex flex-col gap-2.5 ${cardBg}`}>
+        <div className={`rounded-xl border p-2.5 sm:p-3.5 flex flex-col gap-2 ${cardBg}`}>
           {!welcomed && onDismissWelcome && (
             <div
-              className={`flex items-start justify-between gap-2 pb-2.5 border-b text-xs leading-relaxed ${
+              className={`flex items-center justify-between gap-2 pb-2 border-b text-[11.5px] sm:text-xs leading-snug ${
                 isDarkMode ? 'border-slate-800/70 text-slate-300' : 'border-slate-200 text-slate-700'
               }`}
             >
               <span>
-                Welcome. Take one slow breath — explore live demo waves right away, tap your own pulse with no gear, or connect a Bluetooth strap whenever you are ready. Everything stays private on your device.
+                Welcome — follow the live wave right away, tap your own pulse with no gear, or connect a strap anytime. 100% private on-device.
               </span>
               <button
                 type="button"
                 onClick={onDismissWelcome}
-                className={`p-1 rounded-md shrink-0 ${isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-800'}`}
+                className={`min-w-[40px] min-h-[40px] px-2.5 inline-flex items-center justify-center rounded-lg border shrink-0 ${
+                  isDarkMode
+                    ? 'border-slate-700/80 bg-slate-900/60 text-slate-300 hover:text-white hover:border-slate-500'
+                    : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                }`}
                 aria-label="Dismiss welcome note"
               >
-                <X size={14} />
+                <X size={15} />
               </button>
             </div>
           )}
 
           {/* Row A: 3-Door Path Switcher + Wake Lock indicator */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-1.5">
             {onSelectDoor && (
               <div
                 role="tablist"
                 aria-label="Experience mode"
-                className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border ${
+                className={`grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center gap-1 p-1 rounded-xl border ${
                   isDarkMode ? 'bg-slate-950/70 border-slate-800/90' : 'bg-slate-100 border-slate-200'
                 }`}
               >
@@ -1197,8 +1214,11 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                       type="button"
                       role="tab"
                       aria-selected={active}
-                      onClick={() => onSelectDoor(item.id)}
-                      className={`min-h-[38px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      onClick={() => {
+                        onDismissWelcome?.();
+                        onSelectDoor(item.id);
+                      }}
+                      className={`min-h-[38px] px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium transition-colors leading-tight text-center inline-flex items-center justify-center ${
                         active
                           ? isDarkMode
                             ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/45'
@@ -1216,7 +1236,17 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
             )}
 
             <div className="flex flex-wrap items-center gap-1.5">
-              {isSimulating && !isConnected && (
+              {isPulseTapMode ? (
+                <span
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                    isDarkMode
+                      ? 'border-cyan-400/50 bg-cyan-950/60 text-cyan-200'
+                      : 'border-cyan-500 bg-cyan-50 text-cyan-900'
+                  }`}
+                >
+                  Pulse Tap Active
+                </span>
+              ) : isSimulating && !isConnected ? (
                 <span
                   className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
                     isDarkMode
@@ -1226,7 +1256,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 >
                   Demo Explorer
                 </span>
-              )}
+              ) : null}
               {wakeLockActive && (
                 <span
                   className={`px-2.5 py-1 rounded-full border text-[11px] font-medium ${
@@ -1242,23 +1272,33 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
           </div>
 
           {/* Row B: Honest Signal Sources */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
             {onConnectBluetooth && (
               <button
                 type="button"
-                onClick={onConnectBluetooth}
-                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
-                  isConnected
+                onClick={() => {
+                  if (isConnecting && onCancelConnect) {
+                    onCancelConnect();
+                  } else {
+                    onConnectBluetooth();
+                  }
+                }}
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
+                  isConnecting
                     ? isDarkMode
-                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
-                      : 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                    : isDarkMode
-                      ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50'
-                      : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-500'
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                      : 'border-amber-500 bg-amber-100 text-amber-950'
+                    : isConnected
+                      ? isDarkMode
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                        : 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : isDarkMode
+                        ? 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-cyan-400/50'
+                        : 'border-slate-300 bg-white text-slate-800 hover:border-cyan-500'
                 }`}
               >
                 <Bluetooth size={13} />
-                <span>{isConnected ? 'Strap Connected' : 'Bluetooth Strap'}</span>
+                <span>{isConnecting ? 'Cancel Scan' : isConnected ? 'Strap Connected' : 'Bluetooth Strap'}</span>
               </button>
             )}
 
@@ -1266,7 +1306,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <button
                 type="button"
                 onClick={onToggleCamera}
-                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
                   isCameraActive
                     ? isDarkMode
                       ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
@@ -1286,7 +1326,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 type="button"
                 onClick={onTogglePulseTap}
                 aria-expanded={isPulseTapMode}
-                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
                   isPulseTapMode
                     ? isDarkMode
                       ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
@@ -1305,7 +1345,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               <button
                 type="button"
                 onClick={onToggleSim}
-                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11.5px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
                   isSimulating
                     ? isDarkMode
                       ? 'border-amber-400/50 bg-amber-950/60 text-amber-200'
@@ -1320,6 +1360,37 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
               </button>
             )}
           </div>
+
+          {/* Inline Bluetooth status / error right beside source controls */}
+          {(isConnecting || (btError && !isConnected)) && (
+            <div
+              role="status"
+              className={`px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                isConnecting
+                  ? isDarkMode
+                    ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
+                    : 'border-amber-400 bg-amber-50 text-amber-950'
+                  : isDarkMode
+                    ? 'border-rose-400/40 bg-rose-950/30 text-rose-200'
+                    : 'border-rose-300 bg-rose-50 text-rose-900'
+              }`}
+            >
+              <span className="leading-snug">
+                {isConnecting
+                  ? 'Opening browser Bluetooth chooser — pick Polar H10, or tap Cancel if blocked.'
+                  : btError}
+              </span>
+              {isConnecting && onCancelConnect && (
+                <button
+                  type="button"
+                  onClick={onCancelConnect}
+                  className="min-h-[34px] px-2.5 rounded-md border border-amber-300/50 text-[11px] font-medium shrink-0"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Inline Zero-Hardware Pulse Tap Panel */}
           {isPulseTapMode && (
@@ -1367,7 +1438,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
 
           {/* Row C: 4 One-Tap Guided Breath Protocols */}
           {onSelectProtocol && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pt-0.5">
               {QUICK_BREATH_PROTOCOLS.map(proto => {
                 const isActiveProto = pacerActive && activeProtocol === proto.id;
                 const remText =
@@ -1378,9 +1449,18 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                   <button
                     key={proto.id}
                     type="button"
-                    onClick={() => onSelectProtocol(proto.id)}
+                    onClick={() => {
+                      onDismissWelcome?.();
+                      onSelectProtocol(proto.id);
+                      window.requestAnimationFrame(() => {
+                        const rect = canvasRef.current?.getBoundingClientRect();
+                        if (rect && rect.bottom > window.innerHeight) {
+                          canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                      });
+                    }}
                     title={proto.subtitle}
-                    className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[38px] px-2 sm:px-2.5 inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap ${
                       isActiveProto
                         ? isDarkMode
                           ? 'border-teal-400/60 bg-teal-500/20 text-teal-200'
@@ -1390,13 +1470,13 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-teal-400 hover:bg-white'
                     }`}
                   >
-                    <Wind size={12} />
+                    <Wind size={12} className="shrink-0" />
                     <span>{`${proto.label}${remText}`}</span>
                   </button>
                 );
               })}
               {pacerActive && (
-                <span className={`text-[11px] px-1 ${mutedText}`}>
+                <span className={`col-span-2 text-[11px] px-1 ${mutedText}`}>
                   {getProtocolPhasePrompt(activeProtocol, pacerState.phase)}
                 </span>
               )}
@@ -1522,11 +1602,15 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                         setSelectedCadence(rate);
                         onSetPacerRate(rate, true, 0.42);
                       }}
-                      className={`px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums transition-colors ${
-                        Math.abs(activeBreathBpm - rate) < 0.15 && pacerActive
-                          ? isDarkMode
-                            ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                            : 'border-cyan-500 bg-cyan-100 text-cyan-900'
+                      className={`min-h-[32px] px-2 py-1 rounded border text-[10px] font-mono tabular-nums transition-colors ${
+                        Math.abs(activeBreathBpm - rate) < 0.15
+                          ? pacerActive
+                            ? isDarkMode
+                              ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100 font-semibold'
+                              : 'border-cyan-600 bg-cyan-100 text-cyan-950 font-semibold'
+                            : isDarkMode
+                              ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-200'
+                              : 'border-cyan-500/70 bg-cyan-50 text-cyan-900'
                           : isDarkMode
                             ? 'border-slate-800 text-slate-400 hover:text-slate-200'
                             : 'border-slate-200 text-slate-600 hover:text-slate-900'
@@ -1940,7 +2024,7 @@ export const PrimaryBiofeedbackDashboard: React.FC<PrimaryBiofeedbackDashboardPr
                 <div className={`text-xs font-medium mt-0.5 leading-snug ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>
                   {item.title}
                 </div>
-                <div className="text-[10px] text-slate-500 mt-0.5 leading-tight truncate">
+                <div className="text-[10px] text-slate-500 mt-0.5 leading-snug line-clamp-2">
                   {item.sub}
                 </div>
               </button>

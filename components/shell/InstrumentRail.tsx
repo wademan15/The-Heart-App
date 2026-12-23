@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Expand,
@@ -185,6 +186,16 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
   useEffect(() => sensoryCueEngine.subscribe(setCueCfg), []);
   useEffect(() => heartbeatAudioEngine.subscribe(setHbCfg), []);
   useEffect(() => moduleAudioEngine.subscribe(setAudioState), []);
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && window.innerWidth < 1024) {
+        onCloseMobile();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onCloseMobile]);
 
   const activeSet = useMemo(() => new Set(activeModuleIds), [activeModuleIds]);
 
@@ -879,7 +890,7 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
                           onFocusModule(item.id);
                           onCloseMobile();
                         }}
-                        className="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
+                        className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-2 lg:p-1.5 rounded-md text-slate-400 hover:text-cyan-400 transition-opacity shrink-0"
                         title={`Open ${displayTitle} in Focus Theater`}
                         aria-label={`Focus ${displayTitle}`}
                       >
@@ -1021,13 +1032,17 @@ export const InstrumentRail: React.FC<InstrumentRailProps> = ({
         {content}
       </aside>
 
-      {/* Mobile / Tablet Slide-Over Drawer */}
-      <div className="lg:hidden fixed inset-0 z-[70] flex">
-        <div className="fixed inset-0 bg-black/70" onClick={onCloseMobile} />
-        <aside className={`relative z-10 w-[300px] max-w-[86vw] h-full border-r shadow-2xl ${borderCls}`}>
-          {content}
-        </aside>
-      </div>
+      {/* Mobile / Tablet Slide-Over Drawer (portaled to body to escape workspace stacking context) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div className="lg:hidden fixed inset-0 z-[70] flex">
+            <div className="fixed inset-0 bg-black/70" onClick={onCloseMobile} />
+            <aside className={`relative z-10 w-[300px] max-w-[86vw] h-full border-r shadow-2xl ${borderCls}`}>
+              {content}
+            </aside>
+          </div>,
+          document.body
+        )}
     </>
   );
 };

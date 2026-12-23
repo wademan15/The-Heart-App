@@ -90,12 +90,11 @@ const VALID_LAYOUT_IDS: ReadonlySet<string> = new Set([
 
 const VALID_SIM_PRESETS: ReadonlySet<string> = new Set([
   'RESONANCE_FLOW',
-  'SYMPATHETIC_STRESS',
-  'DEEP_REST',
-  'ATHLETIC_RECOVERY',
-  'COHERENT_EXHALE',
-  'ARRHYTHMIA_TEST',
-  'NORMAL_SINUS'
+  'SYMPATHETIC_SURGE',
+  'VAGAL_RECOVERY',
+  'DEEP_SYNTROPY',
+  'DONG_CHIRP_BENCHMARK',
+  'PVC_ECTOPIC_STRESS'
 ]);
 
 export const QUICK_BREATH_PROTOCOLS: QuickBreathProtocol[] = [

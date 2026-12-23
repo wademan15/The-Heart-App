@@ -1149,7 +1149,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
   const optionClass = isDarkMode ? 'bg-[#0c111d] text-slate-100' : 'bg-white text-stone-900';
 
   const pillBtn = (selected: boolean, accentDark = 'bg-white/15 border-white/30 text-white', accentDay = 'bg-stone-900 border-stone-900 text-white') =>
-    `px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
+    `min-h-[36px] px-2.5 py-1 inline-flex items-center rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
       selected
         ? isDarkMode
           ? accentDark
@@ -1202,7 +1202,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
             type="button"
             onClick={onToggleActive}
             aria-pressed={active}
-            className={`order-1 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-medium transition-all shrink-0 whitespace-nowrap ${
+            className={`order-1 min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] sm:text-xs font-medium transition-all shrink-0 whitespace-nowrap ${
               active
                 ? isDarkMode
                   ? 'bg-amber-300 text-slate-950 shadow-[0_4px_18px_rgba(251,191,36,0.28)] hover:bg-amber-200'
@@ -1467,7 +1467,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                       setPresetSearch('');
                       setPresetFilter(chip.id);
                     }}
-                    className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[36px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                       selected
                         ? isDarkMode
                           ? 'bg-white/[0.12] text-white'
@@ -1499,7 +1499,7 @@ export const AlienAudioMixerPopover: React.FC<AlienAudioMixerPopoverProps> = ({
                       setPresetSearch('');
                       setPresetFilter(cat.id);
                     }}
-                    className={`inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[36px] inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                       selected
                         ? isDarkMode
                           ? 'bg-white/[0.12] text-white'

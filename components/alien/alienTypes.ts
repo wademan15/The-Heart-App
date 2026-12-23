@@ -518,6 +518,7 @@ export interface AlienStageProps {
   isSimulating: boolean;
   onToggleSim: () => void;
   onConnectBluetooth: () => void;
+  onCancelConnect?: () => void;
   btError?: string | null;
   isConnecting?: boolean;
   onDismissBtError?: () => void;
