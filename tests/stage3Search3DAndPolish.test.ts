@@ -113,3 +113,19 @@ test('Stage 3 fixes enforce Stage-2 critic regressions and polish contracts', ()
   assert.match(exporter, /isIntuitive\?:\s*boolean/);
   assert.match(exporter, /themePalette\?:/);
 });
+
+test('design-intuition subtractive hero-first layout eliminates accretion and echoes', () => {
+  const dashboard = readRepoFile('components/modules/PrimaryBiofeedbackDashboard.tsx');
+  assert.equal(dashboard.includes('Demo Explorer'), false, 'Must not echo Demo Explorer badge');
+  assert.equal(dashboard.includes('proto.label'), false, 'Protocol buttons must use proto.shortLabel without hardcoded duration');
+  assert.ok(
+    dashboard.indexOf('ref={canvasRef}') < dashboard.indexOf('<CalmMomentumStrip'),
+    'Live Heart & Breath Wave canvas must render before CalmMomentumStrip'
+  );
+  assert.match(dashboard, /isCalmSanctuary/);
+  assert.match(dashboard, /Tune Pace/);
+
+  const calmWidgets = readRepoFile('components/modules/CalmRetentionWidgets.tsx');
+  assert.match(calmWidgets, /const \[airHungerRate,\s*setAirHungerRate\]/);
+  assert.match(calmWidgets, /const effectiveWinnerRate = airHungerRate \?\? winner\?\.rate \?\? 6\.0;/);
+});

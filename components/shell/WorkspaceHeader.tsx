@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bluetooth,
+  Camera,
+  Hand,
   Search,
   PanelLeft,
   Sliders,
@@ -35,6 +37,7 @@ import { BreathPhase, SimPreset } from '../../types';
 import { breathSessionBridge, useDockedBreathSnapshot } from '../../services/breathSessionBridge';
 import { PolarPmdStats } from '../../services/polarPmd';
 import { HeartLinkState } from '../../services/heartLink';
+import type { ExperienceDoor } from '../../services/workspacePrefs';
 import { BrandWordmark } from './BrandWordmark';
 import { sensoryCueEngine, SensoryCueConfig } from '../../services/sensoryCueEngine';
 import { alienAudioEngine } from '../../services/alienAudioEngine';
@@ -64,6 +67,12 @@ const SIM_PRESET_OPTIONS: { id: SimPreset; label: string; plainLabel: string }[]
 interface WorkspaceHeaderProps {
   activeLayoutId: string;
   onSelectLayout: (id: string) => void;
+  experienceDoor?: ExperienceDoor;
+  onSelectDoor?: (door: ExperienceDoor) => void;
+  isCameraActive?: boolean;
+  onToggleCamera?: () => void;
+  isPulseTapMode?: boolean;
+  onTogglePulseTap?: () => void;
   isConnected: boolean;
   isConnecting: boolean;
   btState?: HeartLinkState;
@@ -136,6 +145,12 @@ interface WorkspaceHeaderProps {
 export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
   activeLayoutId,
   onSelectLayout,
+  experienceDoor,
+  onSelectDoor,
+  isCameraActive = false,
+  onToggleCamera,
+  isPulseTapMode = false,
+  onTogglePulseTap,
   isConnected,
   isConnecting,
   btState = 'idle',
@@ -372,7 +387,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
     ? 'bg-[rgb(var(--ht-bg-rgb)/0.74)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.58)]'
     : 'bg-[rgb(var(--ht-bg-elevated-rgb)/0.80)] backdrop-blur-xl border-[rgb(var(--ht-border-rgb)/0.68)]';
 
-  const iconBtn = `h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+  const iconBtn = `h-7.5 px-2 inline-flex items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
     isDarkMode
       ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
       : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950 hover:border-slate-300'
@@ -417,49 +432,107 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
             </button>
           </div>
 
-          {/* Zone 2: Desktop Workspace Links OR Mobile Quiet Vitals */}
+          {/* Zone 2: Unified 3-Door Nav (Calm Sanctuary) or Full Lab Presets (Science Lab) */}
           <nav
-            aria-label="Workspace presets"
+            aria-label={experienceDoor === 'calm' && onSelectDoor ? 'Experience mode' : 'Workspace presets'}
             className="hidden md:flex flex-wrap items-center justify-center gap-x-2 lg:gap-x-5 xl:gap-x-6 gap-y-1 min-w-0"
           >
-            {WORKSPACE_PRESETS.map(preset => {
-              const active = activeLayoutId === preset.id;
-              const isAlien = preset.id === 'alien_temple';
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectLayout(preset.id)}
-                  className={
-                    isAlien
-                      ? `min-h-[32px] px-2 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all inline-flex items-center ${
-                          active
-                            ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
-                            : isDarkMode
+            {experienceDoor === 'calm' && onSelectDoor ? (
+              (
+                [
+                  { id: 'calm', label: 'Calm Sanctuary' },
+                  { id: 'immerse', label: '3D Immersion' },
+                  { id: 'science', label: 'Science Lab' }
+                ] as const
+              ).map(door => {
+                const active = experienceDoor === door.id;
+                const isImmerse = door.id === 'immerse';
+                return (
+                  <button
+                    key={door.id}
+                    type="button"
+                    onClick={() => onSelectDoor(door.id)}
+                    className={
+                      isImmerse
+                        ? `min-h-[32px] px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all inline-flex items-center ${
+                            isDarkMode
                               ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
                               : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        }`
-                      : `relative py-2.5 text-[11px] lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          active
-                            ? isDarkMode
-                              ? 'text-white'
-                              : 'text-slate-950'
-                            : isDarkMode
-                              ? 'text-slate-400 hover:text-slate-200'
-                              : 'text-slate-600 hover:text-slate-900'
-                        }`
-                  }
-                >
-                  {preset.shortName}
-                  {active && !isAlien && (
-                    <span
-                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
-                      style={{ backgroundColor: primaryColor }}
-                    />
-                  )}
-                </button>
-              );
-            })}
+                          }`
+                        : `relative py-2.5 text-xs lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                            active
+                              ? isDarkMode
+                                ? 'text-white'
+                                : 'text-slate-950'
+                              : isDarkMode
+                                ? 'text-slate-400 hover:text-slate-200'
+                                : 'text-slate-600 hover:text-slate-900'
+                          }`
+                    }
+                  >
+                    {door.label}
+                    {active && !isImmerse && (
+                      <span
+                        className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
+                        style={{ backgroundColor: primaryColor }}
+                      />
+                    )}
+                  </button>
+                );
+              })
+            ) : (
+              <>
+                {onSelectDoor && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDoor('calm')}
+                    className={`relative py-2.5 text-[11px] lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      isDarkMode ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Calm Sanctuary
+                  </button>
+                )}
+                {WORKSPACE_PRESETS.filter(p => !onSelectDoor || p.id !== 'holistic_biofeedback').map(preset => {
+                  const active = activeLayoutId === preset.id;
+                  const isAlien = preset.id === 'alien_temple';
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onSelectLayout(preset.id)}
+                      className={
+                        isAlien
+                          ? `min-h-[32px] px-2 lg:px-3 py-1 rounded-full border text-xs font-semibold tracking-wide whitespace-nowrap shrink-0 transition-all inline-flex items-center ${
+                              active
+                                ? 'border-amber-300/70 bg-amber-400/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
+                                : isDarkMode
+                                  ? 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 hover:border-amber-300/60'
+                                  : 'border-amber-500/50 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                            }`
+                          : `relative py-2.5 text-[11px] lg:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                              active
+                                ? isDarkMode
+                                  ? 'text-white'
+                                  : 'text-slate-950'
+                                : isDarkMode
+                                  ? 'text-slate-400 hover:text-slate-200'
+                                  : 'text-slate-600 hover:text-slate-900'
+                            }`
+                      }
+                    >
+                      {isAlien && onSelectDoor ? '3D Immersion' : preset.shortName}
+                      {active && !isAlien && (
+                        <span
+                          className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full"
+                          style={{ backgroundColor: primaryColor }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </>
+            )}
           </nav>
 
           {/* Mobile-Only Quiet Live Telemetry + 1-Tap Breath Pacer Toggle */}
@@ -634,270 +707,371 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               </span>
             </div>
 
-            {!isConnected && !isReplaying && (
-              <div className={`flex items-center gap-1.5 border-l pl-2 2xl:pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-                <button
-                  type="button"
-                  onClick={onToggleSim}
-                  className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                    isSimulating
-                      ? isDarkMode
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                        : 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                      : isDarkMode
-                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
-                        : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
-                  }`}
-                  title={isSimulating ? 'Pause live ODE simulator' : 'Start live ODE simulator'}
-                >
-                  {isSimulating ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-                  {isSimulating ? (
-                    <>
-                      <span className="2xl:hidden">Demo</span>
-                      <span className="hidden 2xl:inline">Live Demo</span>
-                    </>
-                  ) : (
-                    <span>Start Demo</span>
-                  )}
-                </button>
-
-                <select
-                  aria-label="Simulation physiological state"
-                  value={simPreset}
-                  onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
-                  className={`h-8 px-2 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 min-w-[138px] max-w-[190px] w-auto ${
-                    isDarkMode
-                      ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
-                      : 'bg-white border-slate-300 text-slate-800'
-                  }`}
-                >
-                  {SIM_PRESET_OPTIONS.map(opt => (
-                    <option key={opt.id} value={opt.id}>
-                      {isIntuitive ? opt.plainLabel : opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {isConnected && (
-              <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-2 2xl:pl-3 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
-                <span>
-                  {pmdStats?.ecgActive
-                    ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
-                    : `${pmdStats?.deviceName || 'BLE HRM'} · RR Stream`}
-                </span>
-                {pmdStats?.batteryLevel !== null && pmdStats?.batteryLevel !== undefined && (
-                  <>
-                    <span className="text-slate-500">·</span>
-                    <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Batt {pmdStats.batteryLevel}%</span>
-                  </>
+            {experienceDoor === 'calm' && isIntuitive ? (
+              <>
+                {!isConnected && !isReplaying && (onTogglePulseTap || onToggleCamera) && (
+                  <div className={`flex items-center gap-1.5 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+                    <span className={`hidden xl:inline text-[11px] ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
+                      No strap:
+                    </span>
+                    {onTogglePulseTap && (
+                      <button
+                        type="button"
+                        onClick={onTogglePulseTap}
+                        aria-pressed={isPulseTapMode}
+                        className={`h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          isPulseTapMode
+                            ? isDarkMode
+                              ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-200'
+                              : 'border-cyan-500 bg-cyan-50 text-cyan-900'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
+                        }`}
+                      >
+                        <Hand size={12} />
+                        <span>Pulse Tap</span>
+                      </button>
+                    )}
+                    {onToggleCamera && (
+                      <button
+                        type="button"
+                        onClick={onToggleCamera}
+                        aria-pressed={isCameraActive}
+                        className={`h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          isCameraActive
+                            ? isDarkMode
+                              ? 'border-teal-400/55 bg-teal-500/20 text-teal-200'
+                              : 'border-teal-500 bg-teal-50 text-teal-900'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-700'
+                              : 'border-slate-200 bg-white text-slate-700 hover:text-slate-950'
+                        }`}
+                      >
+                        <Camera size={12} />
+                        <span>Camera</span>
+                      </button>
+                    )}
+                  </div>
                 )}
-              </div>
-            )}
 
-            {/* Flight Recorder & Raw Session Replay (.json) */}
-            <div className={`flex items-center gap-1 2xl:gap-1.5 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                aria-label="Upload recorded session JSON"
-                className="hidden"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  if (file) onLoadRecordingFile(file);
-                  e.target.value = '';
-                }}
-              />
+                {isConnected && (
+                  <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-2.5 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
+                    <span>
+                      {pmdStats?.ecgActive
+                        ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
+                        : `${pmdStats?.deviceName || 'BLE HRM'} · RR Stream`}
+                    </span>
+                    {pmdStats?.batteryLevel !== null && pmdStats?.batteryLevel !== undefined && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Batt {pmdStats.batteryLevel}%</span>
+                      </>
+                    )}
+                  </div>
+                )}
 
-              {isReplaying ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onToggleReplay}
-                    aria-label={isReplayPaused ? 'Resume session replay' : 'Pause session replay'}
-                    className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono whitespace-nowrap shrink-0 ${
-                      isDarkMode
-                        ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
-                        : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                    }`}
-                  >
-                    {isReplayPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
-                    <span>{isReplayPaused ? 'Resume' : 'Replay'}</span>
-                  </button>
+                {(isRecordingSession || isReplaying) && (
+                  <div className={`flex items-center gap-1.5 border-l pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+                    {isReplaying ? (
+                      <button
+                        type="button"
+                        onClick={onStopReplay}
+                        aria-label="Exit session replay"
+                        className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono whitespace-nowrap shrink-0 ${
+                          isDarkMode
+                            ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                            : 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                        }`}
+                      >
+                        <X size={11} />
+                        <span>Exit Replay</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onToggleRecordSession}
+                        className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono whitespace-nowrap shrink-0 animate-pulse ${
+                          isDarkMode
+                            ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
+                            : 'border-rose-400 bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        <Square size={9} fill="currentColor" />
+                        <span>{`Stop ${formatMmSs(recordingElapsedSec * 1000)}`}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {!isConnected && !isReplaying && (
+                  <div className={`flex items-center gap-1.5 border-l pl-2 2xl:pl-3 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
+                    <button
+                      type="button"
+                      onClick={onToggleSim}
+                      className={`min-h-[30px] h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                        isSimulating
+                          ? isDarkMode
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                            : 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                          : isDarkMode
+                            ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200'
+                            : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                      }`}
+                      title={isSimulating ? 'Pause live ODE simulator' : 'Start live ODE simulator'}
+                    >
+                      {isSimulating ? <Square size={9} fill="currentColor" /> : <Play size={9} fill="currentColor" />}
+                      {isSimulating ? (
+                        <>
+                          <span className="2xl:hidden">Demo</span>
+                          <span className="hidden 2xl:inline">Live Demo</span>
+                        </>
+                      ) : (
+                        <span>Start Demo</span>
+                      )}
+                    </button>
 
+                    <select
+                      aria-label="Simulation physiological state"
+                      value={simPreset}
+                      onChange={e => onSelectSimPreset(e.target.value as SimPreset)}
+                      className={`h-7.5 px-1.5 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 min-w-[112px] max-w-[180px] w-auto ${
+                        isDarkMode
+                          ? 'bg-slate-900/90 border-slate-800 text-cyan-300'
+                          : 'bg-white border-slate-300 text-slate-800'
+                      }`}
+                    >
+                      {SIM_PRESET_OPTIONS.map(opt => (
+                        <option key={opt.id} value={opt.id}>
+                          {isIntuitive ? opt.plainLabel : opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {isConnected && (
+                  <div className={`hidden lg:flex items-center gap-2 text-[11px] font-mono border-l pl-2 2xl:pl-3 whitespace-nowrap shrink-0 ${isDarkMode ? 'text-cyan-400 border-slate-800/80' : 'text-cyan-700 border-slate-200'}`}>
+                    <span>
+                      {pmdStats?.ecgActive
+                        ? `${pmdStats.deviceName || 'Polar H10'} · ${pmdStats.ecgSampleRate || 130} Hz ECG`
+                        : `${pmdStats?.deviceName || 'BLE HRM'} · RR Stream`}
+                    </span>
+                    {pmdStats?.batteryLevel !== null && pmdStats?.batteryLevel !== undefined && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className={isDarkMode ? 'text-slate-400' : 'text-slate-600'}>Batt {pmdStats.batteryLevel}%</span>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* Flight Recorder & Raw Session Replay (.json) */}
+                <div className={`flex items-center gap-1 2xl:gap-1.5 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                   <input
-                    type="range"
-                    min={0}
-                    max={Math.max(100, replayDurationMs)}
-                    value={Math.min(replayDurationMs, Math.max(0, replayProgressMs))}
-                    onChange={e => onSeekReplay(Number(e.target.value))}
-                    aria-label="Replay timeline"
-                    className="w-20 lg:w-28 h-1.5 accent-cyan-400 cursor-pointer shrink-0"
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label="Upload recorded session JSON"
+                    className="hidden"
+                    onChange={e => {
+                      const file = e.target.files?.[0];
+                      if (file) onLoadRecordingFile(file);
+                      e.target.value = '';
+                    }}
                   />
 
-                  <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
-                    {formatMmSs(replayProgressMs)} / {formatMmSs(replayDurationMs)}
-                  </span>
+                  {isReplaying ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onToggleReplay}
+                        aria-label={isReplayPaused ? 'Resume session replay' : 'Pause session replay'}
+                        className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono whitespace-nowrap shrink-0 ${
+                          isDarkMode
+                            ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25'
+                            : 'border-cyan-500 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                        }`}
+                      >
+                        {isReplayPaused ? <Play size={10} fill="currentColor" /> : <Pause size={10} fill="currentColor" />}
+                        <span>{isReplayPaused ? 'Resume' : 'Replay'}</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={onToggleReplaySpeed}
-                    title="Toggle replay speed (1x / 2x)"
-                    aria-label="Toggle replay speed"
-                    className={`h-7 px-1.5 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
-                      replaySpeed === 2
-                        ? isDarkMode
-                          ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                          : 'border-amber-400 bg-amber-50 text-amber-800'
-                        : isDarkMode
-                          ? 'border-slate-800 bg-slate-900 text-slate-300'
-                          : 'border-slate-300 bg-white text-slate-700'
-                    }`}
-                  >
-                    {replaySpeed}x
-                  </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(100, replayDurationMs)}
+                        value={Math.min(replayDurationMs, Math.max(0, replayProgressMs))}
+                        onChange={e => onSeekReplay(Number(e.target.value))}
+                        aria-label="Replay timeline"
+                        className="w-20 lg:w-28 h-1.5 accent-cyan-400 cursor-pointer shrink-0"
+                      />
 
+                      <span className={`text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${isDarkMode ? 'text-slate-400' : 'text-slate-600'}`}>
+                        {formatMmSs(replayProgressMs)} / {formatMmSs(replayDurationMs)}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={onToggleReplaySpeed}
+                        title="Toggle replay speed (1x / 2x)"
+                        aria-label="Toggle replay speed"
+                        className={`h-7 px-1.5 rounded-md border text-[10px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                          replaySpeed === 2
+                            ? isDarkMode
+                              ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
+                              : 'border-amber-400 bg-amber-50 text-amber-800'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900 text-slate-300'
+                              : 'border-slate-300 bg-white text-slate-700'
+                        }`}
+                      >
+                        {replaySpeed}x
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={onStopReplay}
+                        aria-label="Exit session replay"
+                        title="Exit session replay"
+                        className={`h-7 px-1.5 inline-flex items-center justify-center rounded-md border text-[11px] transition-colors shrink-0 ${
+                          isDarkMode
+                            ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-rose-300 hover:border-rose-500/40'
+                            : 'border-slate-300 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-300'
+                        }`}
+                      >
+                        <X size={11} />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onToggleRecordSession}
+                        disabled={!isRecordingSession && !isConnected && !isSimulating}
+                        aria-label={isRecordingSession ? 'Stop and save session recording' : 'Record raw session'}
+                        title={
+                          isRecordingSession
+                            ? 'Stop recording and save raw ECG/ACC/RR session (.json)'
+                            : isConnected || isSimulating
+                              ? 'Record raw 130 Hz ECG, 200 Hz ACC, RR & pacer session (.json)'
+                              : 'Connect Polar H10 or Start Demo to record'
+                        }
+                        className={`min-h-[30px] h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                          isRecordingSession
+                            ? isDarkMode
+                              ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
+                              : 'border-rose-400 bg-rose-50 text-rose-700 animate-pulse'
+                            : isDarkMode
+                              ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
+                              : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
+                        }`}
+                      >
+                        {isRecordingSession ? (
+                          <>
+                            <Square size={9} fill="currentColor" />
+                            <span>{`Stop & Save ${formatMmSs(recordingElapsedSec * 1000)}`}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Circle size={9} fill="currentColor" className="text-rose-500" />
+                            <span>Rec</span>
+                          </>
+                        )}
+                      </button>
+
+                      {hasLoadedRecording && !isRecordingSession && (
+                        <button
+                          type="button"
+                          onClick={onToggleReplay}
+                          aria-label="Replay recorded session"
+                          title="Play back the most recently recorded or loaded session"
+                          className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                            isDarkMode
+                              ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                              : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                          }`}
+                        >
+                          <RotateCcw size={10} />
+                          <span>Replay</span>
+                        </button>
+                      )}
+
+                      {!isRecordingSession && (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          aria-label="Load recorded session JSON"
+                          title="Load a saved session .json file for live playback"
+                          className={`min-h-[30px] h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                            isDarkMode
+                              ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                              : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Upload size={10} />
+                          <span>Load</span>
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {sessionNotice && (
+                    <span className={`hidden 2xl:inline text-[10px] font-mono truncate max-w-[170px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
+                      {sessionNotice}
+                    </span>
+                  )}
+                </div>
+
+                {/* Unified Sticky Header Breath Pacer + Cadence Selector */}
+                <div className={`flex items-center gap-1 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
                   <button
                     type="button"
-                    onClick={onStopReplay}
-                    aria-label="Exit session replay"
-                    title="Exit session replay"
-                    className={`h-7 px-1.5 inline-flex items-center justify-center rounded-md border text-[11px] transition-colors shrink-0 ${
-                      isDarkMode
-                        ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-rose-300 hover:border-rose-500/40'
-                        : 'border-slate-300 bg-white text-slate-600 hover:text-rose-700 hover:border-rose-300'
-                    }`}
-                  >
-                    <X size={11} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={onToggleRecordSession}
-                    disabled={!isRecordingSession && !isConnected && !isSimulating}
-                    aria-label={isRecordingSession ? 'Stop and save session recording' : 'Record raw session'}
-                    title={
-                      isRecordingSession
-                        ? 'Stop recording and save raw ECG/ACC/RR session (.json)'
-                        : isConnected || isSimulating
-                          ? 'Record raw 130 Hz ECG, 200 Hz ACC, RR & pacer session (.json)'
-                          : 'Connect Polar H10 or Start Demo to record'
-                    }
-                    className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
-                      isRecordingSession
+                    onClick={() => {
+                      if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
+                      else onTogglePacer();
+                    }}
+                    aria-pressed={effectivePacerRunning}
+                    aria-label="Toggle breath pacer"
+                    title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`}
+                    className={`min-h-[30px] h-7.5 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
+                      effectivePacerRunning
                         ? isDarkMode
-                          ? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
-                          : 'border-rose-400 bg-rose-50 text-rose-700 animate-pulse'
+                          ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
+                          : 'border-cyan-500 bg-cyan-50 text-cyan-800'
                         : isDarkMode
                           ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
                           : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
                     }`}
                   >
-                    {isRecordingSession ? (
-                      <>
-                        <Square size={9} fill="currentColor" />
-                        <span>{`Stop & Save ${formatMmSs(recordingElapsedSec * 1000)}`}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Circle size={9} fill="currentColor" className="text-rose-500" />
-                        <span>Rec</span>
-                      </>
-                    )}
+                    {effectivePacerRunning ? <Square size={9} fill="currentColor" /> : <Wind size={11} />}
+                    <span ref={desktopPhaseRef} className="tabular-nums">
+                      Pacer
+                    </span>
                   </button>
 
-                  {hasLoadedRecording && !isRecordingSession && (
-                    <button
-                      type="button"
-                      onClick={onToggleReplay}
-                      aria-label="Replay recorded session"
-                      title="Play back the most recently recorded or loaded session"
-                      className={`h-7 px-2 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                        isDarkMode
-                          ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
-                          : 'border-cyan-400 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
-                      }`}
-                    >
-                      <RotateCcw size={10} />
-                      <span>Replay</span>
-                    </button>
-                  )}
-
-                  {!isRecordingSession && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label="Load recorded session JSON"
-                      title="Load a saved session .json file for live playback"
-                      className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                        isDarkMode
-                          ? 'border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                          : 'border-slate-300 bg-white text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Upload size={10} />
-                      <span>Load</span>
-                    </button>
-                  )}
-                </>
-              )}
-
-              {sessionNotice && (
-                <span className={`hidden 2xl:inline text-[10px] font-mono truncate max-w-[170px] ${isDarkMode ? 'text-cyan-300' : 'text-cyan-700'}`}>
-                  {sessionNotice}
-                </span>
-              )}
-            </div>
-
-            {/* Unified Sticky Header Breath Pacer + Cadence Selector */}
-            <div className={`flex items-center gap-1 border-l pl-2 2xl:pl-2.5 ${isDarkMode ? 'border-slate-800/80' : 'border-slate-200'}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (useBridgePacer && bridgeSnap?.onToggleRun) bridgeSnap.onToggleRun();
-                  else onTogglePacer();
-                }}
-                aria-pressed={effectivePacerRunning}
-                aria-label="Toggle breath pacer"
-                title={effectivePacerRunning ? 'Stop breath pacer' : `Start breath pacer (${activeCadenceBpm.toFixed(1)} breaths/min)`}
-                className={`min-h-[32px] h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-mono transition-colors whitespace-nowrap shrink-0 ${
-                  effectivePacerRunning
-                    ? isDarkMode
-                      ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-300'
-                      : 'border-cyan-500 bg-cyan-50 text-cyan-800'
-                    : isDarkMode
-                      ? 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-700'
-                      : 'border-slate-300 bg-white text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                {effectivePacerRunning ? <Square size={9} fill="currentColor" /> : <Wind size={11} />}
-                <span ref={desktopPhaseRef} className="tabular-nums">
-                  Pacer
-                </span>
-              </button>
-
-              <select
-                aria-label="Breath pacer cadence"
-                value={activeCadenceBpm}
-                onChange={e => onSetPacerRate(Number(e.target.value), effectivePacerRunning, 0.42)}
-                title="Breathing pace (breaths per minute)"
-                className={`h-7 px-1.5 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 w-auto ${
-                  isDarkMode
-                    ? 'bg-slate-900/90 border-slate-800 text-slate-300'
-                    : 'bg-white border-slate-300 text-slate-800'
-                }`}
-              >
-                {cadenceOptions.map(rate => (
-                  <option key={rate} value={rate}>
-                    {`${rate.toFixed(1)}/m`}
-                  </option>
-                ))}
-              </select>
-            </div>
+                  <select
+                    aria-label="Breath pacer cadence"
+                    value={activeCadenceBpm}
+                    onChange={e => onSetPacerRate(Number(e.target.value), effectivePacerRunning, 0.42)}
+                    title="Breathing pace (breaths per minute)"
+                    className={`h-7 px-1 rounded-md border text-[11px] font-mono focus:outline-none shrink-0 w-auto ${
+                      isDarkMode
+                        ? 'bg-slate-900/90 border-slate-800 text-slate-300'
+                        : 'bg-white border-slate-300 text-slate-800'
+                    }`}
+                  >
+                    {cadenceOptions.map(rate => (
+                      <option key={rate} value={rate}>
+                        {`${rate.toFixed(1)}/m`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Right: Command Jump, Global Lens, Bento Density, Eyes-Closed Dim, Audio Popover, PNG Card, Style, Guide */}
@@ -914,44 +1088,46 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
               <kbd className="hidden 2xl:inline text-[10px] font-mono text-slate-500 ml-0.5">⌘K</kbd>
             </button>
 
-            <div
-              className={`inline-flex items-center p-0.5 rounded-lg border ${
-                isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
-              }`}
-              role="group"
-              aria-label="Global science lens"
-            >
-              <button
-                type="button"
-                onClick={() => onChangeGlobalLens('INTUITIVE')}
-                className={`min-h-[30px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  globalLens === 'INTUITIVE'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-emerald-300'
-                      : 'bg-white text-emerald-700 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
+            {experienceDoor !== 'calm' && (
+              <div
+                className={`inline-flex items-center p-0.5 rounded-lg border ${
+                  isDarkMode ? 'bg-slate-900/90 border-slate-800' : 'bg-slate-100 border-slate-200'
                 }`}
+                role="group"
+                aria-label="Global science lens"
               >
-                Intuitive
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeGlobalLens('CLASSICAL')}
-                className={`min-h-[30px] px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  globalLens !== 'INTUITIVE'
-                    ? isDarkMode
-                      ? 'bg-slate-800 text-cyan-300'
-                      : 'bg-white text-slate-900 shadow-sm'
-                    : isDarkMode
-                      ? 'text-slate-400 hover:text-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Empirical
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => onChangeGlobalLens('INTUITIVE')}
+                  className={`min-h-[28px] px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    globalLens === 'INTUITIVE'
+                      ? isDarkMode
+                        ? 'bg-slate-800 text-emerald-300'
+                        : 'bg-white text-emerald-700 shadow-sm'
+                      : isDarkMode
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Intuitive
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeGlobalLens('CLASSICAL')}
+                  className={`min-h-[28px] px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    globalLens !== 'INTUITIVE'
+                      ? isDarkMode
+                        ? 'bg-slate-800 text-cyan-300'
+                        : 'bg-white text-slate-900 shadow-sm'
+                      : isDarkMode
+                        ? 'text-slate-400 hover:text-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Empirical
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
